@@ -10,6 +10,7 @@ import { store, type AppState } from './state'
 import { getTerminal } from './terminals'
 import { toast } from './components/toast'
 import { installLimitNotices } from './limitNotices'
+import { installAccounts } from './accounts/accountsClient'
 import { boardShowing } from './sessionsLayout'
 import { markedNeedsYou } from './needsYou'
 import { updateCareMany } from './sessionCare'
@@ -112,6 +113,7 @@ export function acknowledgeAttention(paneId: string): void {
 
 export function installAttention(): void {
   installLimitNotices()
+  installAccounts()
   store.subscribe(evaluate)
   setInterval(pollPrompts, PROMPT_POLL_MS)
   setInterval(() => store.patch({ now: Date.now() }), CLOCK_MS)

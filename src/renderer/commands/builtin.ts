@@ -57,6 +57,9 @@ import { SIDEBAR_FILTER_EVENT } from '../../shared/sidebarModel'
 import { registerCommands, registerProvider, type Command } from './registry'
 import { editSpendLimit, pauseAllAgents } from '../spendActions'
 import { toggleMiniWindow } from '../miniWindowSync'
+import { accountsReport, addAccount, switchAccount } from '../accounts/accountsClient'
+import { accountName } from '../../shared/accounts'
+import { pickNextAccount } from '../../shared/accountRotation'
 
 const hasPane = (state: AppState): boolean => paneById(state, state.focusedId) !== undefined
 
@@ -460,8 +463,32 @@ export function installBuiltinCommands(): void {
   )
   registerProvider(sessionCommands)
   registerProvider(projectCommands)
+  registerProvider(accountCommands)
   // After the session commands, so New session stays first in the palette.
   registerCommands({ id: 'view.mini', title: 'Mini window', group: 'Actions', keywords: 'float always on top sessions', ...withKeys('Ctrl+Alt+M'), run: toggleMiniWindow })
+}
+
+/** One command per saved Claude account, plus next, add and manage. */
+function accountCommands(state: AppState): Command[] {
+  const report = accountsReport()
+  if (!report?.available) return []
+  const others = report.accounts.filter((account) => account.id !== report.activeId)
+  const next = pickNextAccount({ accounts: report.accounts, activeId: report.activeId, settings: { ...state.settings.accounts, threshold: 101 }, now: Date.now() })
+  return [
+    ...others.map((account): Command => ({
+      id: `account:${account.id}`,
+      title: `Switch Claude account to ${accountName(account)}`,
+      group: 'Actions',
+      hint: account.label.trim() ? account.email : account.plan ?? undefined,
+      mark: 'claude',
+      searchOnly: true,
+      keywords: `claude account login switch ${account.email} ${account.label}`,
+      run: () => void switchAccount(account.id)
+    })),
+    ...(next ? [{ id: 'account.next', title: 'Switch to the next Claude account', group: 'Actions', hint: accountName(next), keywords: 'claude account rotate next login', searchOnly: true, run: () => void switchAccount(next.id) } satisfies Command] : []),
+    { id: 'account.add', title: 'Add a Claude account', group: 'Actions', keywords: 'claude account login sign in save', searchOnly: true, run: () => void addAccount() },
+    { id: 'account.manage', title: 'Manage Claude accounts', group: 'Actions', keywords: 'claude accounts settings switch login', searchOnly: true, run: () => openSettings('accounts') }
+  ]
 }
 
 function sessionCommands(state: AppState): Command[] {

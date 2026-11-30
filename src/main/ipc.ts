@@ -62,6 +62,7 @@ import { checkAgentTools } from './agentTools'
 import { readClipboardContent } from './clipboardImage'
 import { bridgeDirs, claudeHome, claudeSettingsPath } from './paths'
 import { createAgentAccountsReader } from './agentAccounts'
+import { activeAccountLimits } from './accounts/accountsIpc'
 import { createCodexLimitsReader } from './codexLimits'
 import { readLinked, scanSources } from './crewSources'
 import { exportSkill, exportSkills, listSkills, resolveSkill, type SkillLocations } from './skillInventory'
@@ -488,7 +489,7 @@ export function registerIpc(
     if (accounts.codex.kind !== 'account' || accounts.codex.plan) return accounts
     return { ...accounts, codex: { ...accounts.codex, plan: (await readCodexLimitsCached()).plan } }
   })
-  ipcMain.handle(IPC.knownLimits, async () => ({ claude: usage.lastClaudeLimits(), codex: (await readCodexLimitsCached()).entry }))
+  ipcMain.handle(IPC.knownLimits, async () => ({ claude: activeAccountLimits() === undefined ? usage.lastClaudeLimits() : activeAccountLimits() ?? null, codex: (await readCodexLimitsCached()).entry }))
   ipcMain.handle(IPC.usageSnapshot, () => usage.snapshot(settings.get().projects, settings.get().spendLimits))
   const work = new WorkService()
   ipcMain.handle(IPC.workGet, async (_event, period: unknown, offset: unknown) => {

@@ -8,6 +8,7 @@ import { sanitizeTurnChecks } from './turnChecks'
 import { isAgent } from './agents'
 import { DEFAULT_DESKTOP, sanitizeDesktopSettings } from './desktopSettings'
 import { sanitizeWarnedWindows } from './limitWarnings'
+import { DEFAULT_ACCOUNT_SETTINGS, sanitizeAccountSettings } from './accounts'
 import { sanitizePresets } from './sessionPresets'
 import { DEFAULT_CHAT_VIEW, isChatView, sanitizeChatViews, sanitizeSessionViews } from './chatLog'
 import { isSessionsLayout } from './board'
@@ -122,6 +123,7 @@ export const defaultSettings = (): Settings => ({
   plantumlJarPath: '',
   trayNoticeShown: false,
   warnUsageLimits: true,
+  accounts: DEFAULT_ACCOUNT_SETTINGS,
   catchUp: false,
   watchPullRequests: true,
   warnedUsageWindows: {},
@@ -519,6 +521,7 @@ export function migrateSettings(raw: unknown): Settings {
     plantumlJarPath: typeof raw.plantumlJarPath === 'string' && raw.plantumlJarPath.length <= 4096 && !/[\x00-\x1f]/.test(raw.plantumlJarPath) ? raw.plantumlJarPath.trim() : '',
     trayNoticeShown: raw.trayNoticeShown === true,
     warnUsageLimits: raw.warnUsageLimits !== false,
+    accounts: sanitizeAccountSettings(raw.accounts),
     catchUp: raw.catchUp === true,
     watchPullRequests: raw.watchPullRequests !== false,
     warnedUsageWindows: sanitizeWarnedWindows(raw.warnedUsageWindows),
