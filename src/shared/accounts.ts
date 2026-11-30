@@ -22,8 +22,10 @@ export interface ClaudeAccount {
   enabled: boolean
   addedAt: number
   lastUsedAt: number | null
-  /** The last limits Claude reported while this account was the active one. */
+  /** The account's latest limits: fetched from Anthropic, or reported by Claude while it was active. */
   limits: AgentLimitEntry | null
+  /** Its saved login stopped working (the refresh token was refused): it needs Update login. */
+  needsLogin: boolean
 }
 
 /** Who Claude Code is signed in as right now, read from its own config. */
@@ -77,6 +79,8 @@ export interface AccountsApi {
   update(id: string, patch: AccountPatch): Promise<AccountsResult>
   reorder(ids: string[]): Promise<AccountsResult>
   remove(id: string): Promise<AccountsResult>
+  /** Fetches every account's limits now (throttled in main); resolves with the fresh report. */
+  refreshLimits(): Promise<AccountsReport | null>
   beginAdd(replaceId?: string | null): Promise<AccountsResult>
   cancelAdd(): Promise<AccountsResult>
   onChanged(listener: (report: AccountsReport) => void): () => void
@@ -92,6 +96,7 @@ export const ACCOUNTS_IPC = {
   remove: 'accounts:remove',
   beginAdd: 'accounts:begin-add',
   cancelAdd: 'accounts:cancel-add',
+  refreshLimits: 'accounts:refresh-limits',
   changed: 'accounts:changed',
   suggestion: 'accounts:suggestion'
 } as const
@@ -111,6 +116,8 @@ export interface AccountSettings {
   openTabs: OpenTabsOnSwitch
   /** Show the account switcher button on the main screen (top bar, or sidebar foot in the Sidebar frame). */
   showInTopbar: boolean
+  /** Ask Anthropic for every saved account's 5-hour and weekly usage, so limits show without Claude running. */
+  fetchLimits: boolean
 }
 
 export const DEFAULT_ACCOUNT_SETTINGS: AccountSettings = {
@@ -119,7 +126,8 @@ export const DEFAULT_ACCOUNT_SETTINGS: AccountSettings = {
   window: 'either',
   pickBy: 'headroom',
   openTabs: 'ask',
-  showInTopbar: true
+  showInTopbar: true,
+  fetchLimits: true
 }
 
 const pick = <T extends string>(value: unknown, options: readonly T[], fallback: T): T => (typeof value === 'string' && (options as readonly string[]).includes(value) ? (value as T) : fallback)
@@ -134,7 +142,8 @@ export function sanitizeAccountSettings(value: unknown): AccountSettings {
     window: pick(raw.window, ['five_hour', 'seven_day', 'either'] as const, d.window),
     pickBy: pick(raw.pickBy, ['headroom', 'order'] as const, d.pickBy),
     openTabs: pick(raw.openTabs, ['ask', 'restart', 'leave'] as const, d.openTabs),
-    showInTopbar: typeof raw.showInTopbar === 'boolean' ? raw.showInTopbar : d.showInTopbar
+    showInTopbar: typeof raw.showInTopbar === 'boolean' ? raw.showInTopbar : d.showInTopbar,
+    fetchLimits: typeof raw.fetchLimits === 'boolean' ? raw.fetchLimits : d.fetchLimits
   }
 }
 

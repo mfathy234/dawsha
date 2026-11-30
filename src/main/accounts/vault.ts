@@ -67,7 +67,8 @@ function sanitizeAccount(value: unknown, index: number): StoredAccount | null {
     enabled: raw.enabled !== false,
     addedAt: num(raw.addedAt) ?? Date.now(),
     lastUsedAt: num(raw.lastUsedAt),
-    limits: sanitizeLimits(raw.limits)
+    limits: sanitizeLimits(raw.limits),
+    needsLogin: raw.needsLogin === true
   }
 }
 

@@ -3,12 +3,23 @@ import type { AgentLimitEntry } from '../../shared/agentLimits'
 import type { StatusInfo } from '../../shared/types'
 import { identityOf, readOauthAccount, writeOauthAccount, type ClaudeLoginPaths, type CredentialStore, type OauthAccount } from './liveLogin'
 import { accountId, type AccountVault, type SavedLogin, type StoredAccount } from './vault'
+import { accessExpired, oauthFields, type RefreshOutcome, type UsageOutcome } from './usageApi'
 
 /** An add that nobody finishes is undone after this long, putting the previous login back. */
 export const ADD_TIMEOUT_MS = 15 * 60_000
 /** For this long after a switch, a Claude session that writes the old account back into the config is corrected. */
 export const GUARD_MS = 2 * 60_000
 const LIMITS_SAVE_MS = 30_000
+/** How old an account's fetched limits may be before the next fetch asks again. */
+export const LIMITS_FETCH_MS = 5 * 60_000
+/** A fetch someone asked for (opening the switcher) is still throttled to this. */
+export const LIMITS_FETCH_MIN_MS = 60_000
+
+/** Talks to Anthropic for limits. Injected so tests never reach the network. */
+export interface UsageClient {
+  fetchUsage(accessToken: string): Promise<UsageOutcome>
+  refresh(credentials: string): Promise<RefreshOutcome>
+}
 
 export interface AccountsServiceDeps {
   vault: AccountVault
@@ -20,6 +31,7 @@ export interface AccountsServiceDeps {
   onChange?: (report: AccountsReport) => void
   /** Told when an add finished by itself (the person signed in in the Claude tab). */
   onAdded?: (account: ClaudeAccount) => void
+  usage?: UsageClient
 }
 
 interface Live {
@@ -42,6 +54,10 @@ export class AccountsService {
   private guard: { id: string; credentials: string; until: number } | null = null
   private liveLimits: AgentLimitEntry | null = null
   private limitsSavedAt = 0
+  private readonly fetchedAt = new Map<string, number>()
+  private fetching: Promise<void> | null = null
+  /** Counts requests sent to Anthropic (usage or token), so a fetch knows whether it reached the network. */
+  private networkCalls = 0
   private readonly now: () => number
 
   constructor(private readonly deps: AccountsServiceDeps) {
@@ -131,7 +147,9 @@ export class AccountsService {
       enabled: known?.enabled ?? true,
       addedAt: known?.addedAt ?? this.now(),
       lastUsedAt: this.now(),
-      limits: known?.limits ?? null
+      limits: known?.limits ?? null,
+      // A login just captured from Claude Code works: it is the one Claude is using.
+      needsLogin: false
     }
     await vault.put(account, { credentials: live.credentials, oauthAccount: live.oauth })
     return account
@@ -340,6 +358,91 @@ export class AccountsService {
     if (this.now() - this.limitsSavedAt < LIMITS_SAVE_MS) return
     this.limitsSavedAt = this.now()
     void this.exclusive(() => this.deps.vault.patch(id, { limits: this.liveLimits })).catch(() => undefined)
+  }
+
+  /**
+   * Asks Anthropic for each saved account's limits. The rule that keeps logins safe: the ACTIVE account's token belongs
+   * to Claude Code, so it is only read, never refreshed (refreshing would rotate it and sign Claude out); when it has
+   * expired that account waits for Claude to refresh it. A saved, inactive login is Dawsha's alone: an expired one is
+   * refreshed and the rotated login stored at once, inside the same queue as switches, so a switch never applies a
+   * stale copy. A refused refresh marks the account as needing Update login.
+   */
+  refreshLimits(force = false): Promise<void> {
+    if (!this.deps.usage || this.available() !== null) return Promise.resolve()
+    this.fetching ??= this.fetchAll(force).finally(() => { this.fetching = null })
+    return this.fetching
+  }
+
+  private async fetchAll(force: boolean): Promise<void> {
+    await this.deps.vault.load()
+    if (this.deps.vault.pendingAdd()) return
+    let changed = false
+    for (const account of this.deps.vault.accounts()) {
+      // A refused login stays refused: no request is sent for it until Update login saves a new one.
+      if (account.needsLogin) continue
+      const last = this.fetchedAt.get(account.id) ?? 0
+      if (this.now() - last < (force ? LIMITS_FETCH_MIN_MS : LIMITS_FETCH_MS)) continue
+      const before = JSON.stringify([account.limits, account.needsLogin])
+      const calls = this.networkCalls
+      const startedAt = this.now()
+      await this.fetchOne(account.id)
+      // The wait starts only once a request went out. A local read that failed (the credential was being rewritten,
+      // or the active token has expired and Claude has not renewed it yet) is tried again next time.
+      if (this.networkCalls !== calls) this.fetchedAt.set(account.id, startedAt)
+      const after = this.deps.vault.find(account.id)
+      if (after && JSON.stringify([after.limits, after.needsLogin]) !== before) changed = true
+    }
+    if (changed) this.deps.onChange?.(await this.report())
+  }
+
+  /** Fetches one account's limits and stores them on the account. */
+  private async fetchOne(id: string): Promise<void> {
+    const usage = this.deps.usage as UsageClient
+    const active = id === this.activeId
+    let token: string | null
+    if (active) {
+      const fields = oauthFields(await this.deps.credentials.read())
+      token = fields.accessToken && !accessExpired(fields, this.now()) ? fields.accessToken : null
+    } else {
+      token = await this.exclusive(() => this.freshSavedToken(id))
+    }
+    if (!token) return
+    this.networkCalls++
+    let outcome = await usage.fetchUsage(token)
+    if (!outcome.ok && outcome.reason === 'unauthorized' && !active) {
+      // The saved access token was refused before its expiry: one refresh, then one more try.
+      const retry = await this.exclusive(() => this.freshSavedToken(id, true))
+      if (retry) {
+        this.networkCalls++
+        outcome = await usage.fetchUsage(retry)
+      }
+    }
+    if (!outcome.ok) return
+    const limits = outcome.limits
+    await this.exclusive(async () => {
+      if (!this.deps.vault.find(id)) return
+      await this.deps.vault.patch(id, { limits, needsLogin: false })
+      if (id === this.activeId && (!this.liveLimits || this.liveLimits.at <= limits.at)) this.liveLimits = limits
+    })
+  }
+
+  /** A usable access token from a saved (inactive) login, refreshing and storing it first when it has expired. */
+  private async freshSavedToken(id: string, forceRefresh = false): Promise<string | null> {
+    if (id === this.activeId) return null
+    const account = this.deps.vault.find(id)
+    const login = account ? await this.deps.vault.readLogin(id) : null
+    if (!account || !login) return null
+    const fields = oauthFields(login.credentials)
+    if (fields.accessToken && !forceRefresh && !accessExpired(fields, this.now())) return fields.accessToken
+    this.networkCalls++
+    const refreshed = await (this.deps.usage as UsageClient).refresh(login.credentials)
+    if (!refreshed.ok) {
+      if (refreshed.reason === 'dead' && !account.needsLogin) await this.deps.vault.patch(id, { needsLogin: true })
+      return null
+    }
+    // Store the rotated login before anything else: the old refresh token no longer works.
+    await this.deps.vault.put({ ...account, needsLogin: false }, { credentials: refreshed.credentials, oauthAccount: login.oauthAccount })
+    return oauthFields(refreshed.credentials).accessToken
   }
 
   /** The active account's newest reading of its own, for the top bar and the near-limit check. */

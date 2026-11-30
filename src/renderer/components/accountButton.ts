@@ -2,7 +2,7 @@ import './accounts.css'
 import { h, icon, leave, placeNearAnchor } from '../dom'
 import { ICONS } from '../icons'
 import type { AccountsReport, ClaudeAccount } from '../../shared/accounts'
-import { accountsReport, findAccount, onAccounts } from '../accounts/accountsClient'
+import { accountsReport, findAccount, onAccounts, refreshAccountLimits } from '../accounts/accountsClient'
 import { accountAvatar, accountSwitcher } from './accountSwitcher'
 import type { AppState } from '../state'
 
@@ -85,6 +85,7 @@ export class AccountButton {
     })
     this.popover = popover
     this.fill(popover)
+    refreshAccountLimits()
     document.body.appendChild(popover)
     placeNearAnchor(popover, this.el, 6)
     this.el.setAttribute('aria-expanded', 'true')

@@ -12,6 +12,7 @@ import {
   cancelAdd,
   loadAccounts,
   onAccounts,
+  refreshAccountLimits,
   removeAccount,
   saveCurrentAccount,
   setAccountSettings,
@@ -58,7 +59,9 @@ export class AccountsSettingsPanel {
   private signature = ''
 
   activate(settings: AccountSettings): void {
+    const firstShow = this.settings === null || this.el.getClientRects().length === 0
     this.settings = settings
+    if (firstShow) refreshAccountLimits()
     if (!this.started) {
       this.started = true
       onAccounts(() => this.render(true))
@@ -130,6 +133,7 @@ export class AccountsSettingsPanel {
     const sub = [account.label.trim() ? account.email : null, account.plan, account.organizationName].filter(Boolean).join(' · ')
     const chips = [
       active ? h('span', { class: 'acct-chip active' }, icon(ICONS.check), 'Active') : null,
+      account.needsLogin ? h('button', { class: 'acct-chip warn', type: 'button', title: 'The saved login stopped working. Sign in again to keep using this account.', onClick: () => void addAccount(account.id) }, 'Sign in again') : null,
       account.enabled ? null : h('span', { class: 'acct-chip', title: 'Not picked when Dawsha suggests or makes a switch' }, 'Paused')
     ]
     const more = iconButton(`More actions for ${accountName(account)}`, ICONS.more, () => undefined, 'small')
@@ -146,7 +150,9 @@ export class AccountsSettingsPanel {
       h('div', { class: 'acct-card-meters' },
         usageMeter(account.limits, 'five_hour', now),
         usageMeter(account.limits, 'seven_day', now),
-        h('span', { class: 'acct-card-age' }, account.limits ? readingAge(account.limits, now) : active ? 'Limits appear after Claude’s next reply' : 'Used here before? Limits show once it has been active'))),
+        h('span', { class: 'acct-card-age' }, account.limits
+          ? readingAge(account.limits, now)
+          : this.settings?.fetchLimits ? 'Fetching limits…' : 'Limits show once this account has been active'))),
     h('div', { class: 'acct-card-actions' },
       active
         ? null
@@ -268,6 +274,9 @@ export class AccountsSettingsPanel {
       row('Open Claude tabs on a switch',
         choice('accounts-open-tabs', 'Open Claude tabs on a switch', [['ask', 'Ask'], ['restart', 'Resume them'], ['leave', 'Leave running']] as const, s.openTabs, (openTabs) => setAccountSettings({ openTabs })),
         hint('Resume restarts each tab on the new account and continues its conversation. Left running, a tab moves over with its next message.')),
+      row('Fetch limits for every account',
+        toggle('accounts-fetch-limits', 'Fetch limits for every account', s.fetchLimits, (fetchLimits) => setAccountSettings({ fetchLimits })),
+        hint('Asks Anthropic for each saved account’s 5-hour and weekly usage every few minutes, with that account’s own login, so limits show without Claude running. The active account’s login is only read, never renewed.')),
       row('Account switcher on the main screen',
         toggle('accounts-show-topbar', 'Show the account switcher on the main screen', s.showInTopbar, (showInTopbar) => setAccountSettings({ showInTopbar })),
         hint('The active account’s avatar and name next to Settings (at the sidebar foot in the Sidebar frame). Click it to switch.'))

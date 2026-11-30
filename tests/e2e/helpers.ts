@@ -127,6 +127,8 @@ export async function launchApp(
       DAWSHA_PIPE: sandbox.pipe,
       // Off-screen window: test runs do not pop up on the desktop. Set DAWSHA_OFFSCREEN=0 to watch a run.
       DAWSHA_OFFSCREEN: process.env.DAWSHA_OFFSCREEN ?? '1',
+      // Saved Claude accounts fetch their limits; a closed local port keeps every run off Anthropic's servers.
+      DAWSHA_CLAUDE_API_BASE: 'http://127.0.0.1:9',
       GCM_INTERACTIVE: 'never',
       GIT_AUTHOR_NAME: 'Test User',
       GIT_AUTHOR_EMAIL: 'test@example.invalid',
