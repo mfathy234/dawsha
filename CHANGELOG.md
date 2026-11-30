@@ -3,9 +3,11 @@
 All notable changes to Dawsha are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.11.1] - 2026-11-30
 
 ### Added
+
+- **A session summary.** The button in a full-screen pane's header (or Ctrl+Alt+R) now shows a summary of the session: each prompt you sent, the gist of the reply, the files changed and the commands run. It used to open the Reading view, which did nothing in agents that draw full screen. The Reading view is still there on Ctrl+Alt+Shift+R.
 
 - **Switch between Claude accounts.** Save each Claude login once in Settings > Accounts, then switch from the limits popover, the Accounts page or the command palette. Each account has a name, a colour and its last 5-hour and weekly readings; a switch keeps the login you leave up to date and puts it back if anything fails.
 - **A nudge before the limit.** When the active account nears its limit Dawsha suggests the account with the most room, with a Switch button, or switches by itself if you turn that on. The threshold, the limit it watches and how it picks the next account are all settings.
@@ -13,6 +15,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - **Limits belong to their account.** After a switch the limits pill shows the new account's numbers, never the old one's.
 - **Limits for every account, always.** Dawsha reads each saved account's 5-hour and weekly usage from Anthropic every few minutes and when you open the switcher, so the numbers show without Claude running. The active account's login is only read, never renewed; a login Anthropic refuses is marked Sign in again.
 - **An account button on the main screen.** The active account's avatar and name sit next to Settings (at the sidebar foot in the Sidebar frame); click it to see every account's limits and switch.
+
+### Fixed
+
+- **No more long freezes from sessions you are not looking at.** A session hidden for ten minutes hands back its graphics; redrawing it while hidden measured every character on the screen again, one by one, and froze the window for 5 to 18 seconds. Hidden sessions no longer measure anything until you open them.
+- **Closing a session no longer stalls the window** for about a second.
+- **The slow log says more.** When the window does freeze, `dawsha-slow.log` now notes how much of the time went to the browser's own drawing work rather than to Dawsha's code.
 
 ## [1.10.5] - 2026-11-28
 

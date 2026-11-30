@@ -265,11 +265,11 @@ test('the page has no em or en dashes, no uppercase labels and no decorative bad
   }
 })
 
-test('New in 1.10.0 leads the page with sized lazy screenshots and no run of three splits', async ({ page }) => {
+test('New in 1.11 leads the page with sized lazy screenshots and no run of three splits', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto(url)
-  await expect(page.locator('nav[aria-label="Primary"] a').first()).toHaveText('New in 1.10.0')
-  await expect(page.locator('#new-h')).toHaveText('New in 1.10.0')
+  await expect(page.locator('nav[aria-label="Primary"] a').first()).toHaveText('New in 1.11')
+  await expect(page.locator('#new-h')).toHaveText('New in 1.11')
   await expect(page.locator('#new #desktop-style h3')).toHaveText('A desktop app style, when you want it')
   await expect(page.locator('#new #desktop-style')).toContainText('Quiet panes sum up the last reply')
   await expect(page.locator('#new #mini-window h3')).toHaveText('A Mini window that stays on top')
