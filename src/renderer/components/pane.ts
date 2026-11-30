@@ -42,7 +42,9 @@ import { replayPane, toggleRecordingPause } from '../replayActions'
 import { api } from '../api'
 import { COPY_SESSION_NAME, copySessionName } from '../copySessionName'
 import { sessionLabel as sessionRowName } from './sidebarRows'
-import { clearScrollback, copyCurrentPrompt, copyLastReply, paneTerminal, toggleReading } from '../terminalActions'
+import { clearScrollback, copyCurrentPrompt, copyLastReply, paneTerminal } from '../terminalActions'
+import { SessionSummaryPanel, type SummarySession } from '../chat/sessionSummaryPanel'
+import { registerSessionSummary, toggleSessionSummary, unregisterSessionSummary } from '../chat/sessionSummaryRegistry'
 import type { AgentKind, TabAgent } from '../../shared/types'
 import { describeSync, formatSync } from '../../shared/gitBranches'
 import { keycaps } from './keycaps'
@@ -171,11 +173,12 @@ export class PaneComponent {
   private actionsAnchor: HTMLElement | null = null
   private readonly restart = h('button', { class: 'btn small pane-restart', type: 'button' }, 'Restart')
   private readonly maxButton = h('span', { class: 'slot pane-maximize-slot' })
-  private readonly readingButton = iconButton('Reading view (Ctrl+Alt+R)', ICONS.reading, () => toggleReading(this.paneId), 'pane-reading')
+  private readonly readingButton = iconButton('Session summary (Ctrl+Alt+R)', ICONS.reading, () => toggleSessionSummary(this.paneId), 'pane-reading')
   private readonly closeButton = iconButton('Close pane', ICONS.close, () => void closePane(this.paneId), 'close-pane')
   private readonly tabs = h('div', { class: 'tabs', role: 'tablist' })
   private readonly body = h('div', { class: 'pane-body' })
   private readonly overlap: OverlapNotice
+  private readonly summary: SessionSummaryPanel
   private readonly drawer: ShellDrawer
   private tabSignature = ''
   private menu: HTMLElement | null = null
@@ -260,7 +263,13 @@ export class PaneComponent {
     this.el = h('section', { class: 'pane', 'data-pane-id': paneId }, header, this.plan, this.recap, content, this.reply.el, this.foot)
     // The chat can learn of a usage limit after the pane last rendered, so it tells the pane to update its pill.
     this.chat = new PaneChat({ ...chatHostFor(paneId, () => this.current), limitChanged: () => this.chatShown && this.showLimitState() }, this.permission)
-    this.body.append(this.chat.el)
+    this.summary = new SessionSummaryPanel({
+      session: () => this.summarySession(),
+      backToTerminal: () => getTerminal(this.current?.primaryTabId ?? '')?.focus(),
+      onScreen: () => this.el.offsetParent !== null
+    })
+    registerSessionSummary(paneId, this.summary)
+    this.body.append(this.chat.el, this.summary.el)
     this.overlap = new OverlapNotice(paneId)
     this.body.append(this.overlap.el)
     this.watchFileDrops()
@@ -332,7 +341,8 @@ export class PaneComponent {
     this.timeline.update(view, maximized && view.timelineOpen)
     this.el.classList.toggle('with-timeline', maximized && view.timelineOpen)
     this.restart.hidden = !view.activeExited
-    this.readingButton.hidden = !maximized || this.chatShown
+    this.readingButton.hidden = !maximized || this.chatShown || !chatCapable(view.agent)
+    if (this.summary.isOpen && (this.chatShown || !chatCapable(view.agent))) this.summary.close()
     this.updateMaximizeButton(maximized)
     this.updateTabs(view)
     this.updateTerminals(view, maximized && store.state.settings.limitLineLength ? TERMINAL_COLUMN_CAP : null)
@@ -428,6 +438,14 @@ export class PaneComponent {
       if (shown) this.chat.focusComposer()
       else getTerminal(view.primaryTabId)?.focus()
     }
+  }
+
+  private summarySession(): SummarySession | null {
+    const view = this.current
+    const tab = view ? primaryTab(view) : null
+    const pane = paneById(store.state, this.paneId)
+    if (!view || !tab || !pane) return null
+    return { agent: tab.agent, sessionId: sessionIdOf(tab) ?? null, folder: folderOfPane(store.state, pane) ?? '', title: view.fullTitle ?? view.title }
   }
 
   /** Quiet panes: the line under the terminal about the last reply, and the plan count under the title. */
@@ -1042,6 +1060,8 @@ export class PaneComponent {
     this.ring.destroy()
     this.timeline.dispose()
     this.chat.dispose()
+    unregisterSessionSummary(this.paneId)
+    this.summary.dispose()
     this.reply.dispose()
     this.drawer.dispose()
     this.el.remove()

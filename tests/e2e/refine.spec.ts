@@ -40,16 +40,16 @@ test('a maximized terminal uses the full width until the line length limit is tu
   }
 })
 
-test('the header is one 36px row and the Reading view button shows only when maximized', async () => {
+test('the header is one 36px row and the Session summary button shows only when maximized', async () => {
   const { app, page } = await launchApp(createSandbox())
   try {
     await page.getByRole('button', { name: 'New Claude session in Smoke', exact: true }).click()
     const pane = page.locator('.pane').first()
     await expect(pane.locator('.pane-header')).toBeVisible()
     if ((await pane.getAttribute('class'))?.includes('maximized') === true) await pane.getByRole('button', { name: 'Restore pane to grid' }).click()
-    await expect(pane.getByRole('button', { name: /^Reading view/ })).toBeHidden()
+    await expect(pane.getByRole('button', { name: /^Session summary/ })).toBeHidden()
     await pane.getByRole('button', { name: 'Maximize pane' }).click()
-    await expect(pane.getByRole('button', { name: /^Reading view/ })).toBeVisible()
+    await expect(pane.getByRole('button', { name: /^Session summary/ })).toBeVisible()
     expect(await pane.locator('.pane-header').evaluate((el) => el.getBoundingClientRect().height)).toBe(36)
     await expect(pane.locator('.pane-recap')).not.toHaveClass(/expanded/)
   } finally {
