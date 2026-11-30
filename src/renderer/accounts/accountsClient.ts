@@ -33,6 +33,12 @@ export function loadAccounts(): Promise<AccountsReport | null> {
   return loading
 }
 
+/** Asks main for fresh limits of every account (main throttles it); the report arrives through onAccounts. */
+export function refreshAccountLimits(): void {
+  if (!store.state.settings.accounts.fetchLimits) return
+  void api.accounts.refreshLimits().then((next) => { if (next) publish(next) }, () => undefined)
+}
+
 export const findAccount = (id: string | null): ClaudeAccount | undefined => (id ? report?.accounts.find((account) => account.id === id) : undefined)
 
 export const accountSettings = (): AccountSettings => store.state.settings.accounts

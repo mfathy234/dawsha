@@ -40,7 +40,7 @@ export function usedPercent(entry: AgentLimitEntry | null, settings: AccountSett
 export function pickNextAccount(input: Omit<RotationInput, 'current'>): ClaudeAccount | null {
   const { accounts, activeId, settings, now } = input
   const candidates = accounts
-    .filter((account) => account.enabled && account.id !== activeId)
+    .filter((account) => account.enabled && !account.needsLogin && account.id !== activeId)
     .map((account, index) => ({ account, index, used: usedPercent(account.limits, settings, now) }))
     .filter((entry) => entry.used < settings.threshold)
   if (candidates.length === 0) return null

@@ -11,6 +11,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - **A nudge before the limit.** When the active account nears its limit Dawsha suggests the account with the most room, with a Switch button, or switches by itself if you turn that on. The threshold, the limit it watches and how it picks the next account are all settings.
 - **Open tabs follow the switch.** Dawsha asks whether to resume open Claude tabs on the new account (picking up each conversation) or leave them running; you can make either the default.
 - **Limits belong to their account.** After a switch the limits pill shows the new account's numbers, never the old one's.
+- **Limits for every account, always.** Dawsha reads each saved account's 5-hour and weekly usage from Anthropic every few minutes and when you open the switcher, so the numbers show without Claude running. The active account's login is only read, never renewed; a login Anthropic refuses is marked Sign in again.
+- **An account button on the main screen.** The active account's avatar and name sit next to Settings (at the sidebar foot in the Sidebar frame); click it to see every account's limits and switch.
 
 ## [1.10.5] - 2026-11-28
 

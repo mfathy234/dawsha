@@ -17,6 +17,7 @@ export function createAccountsPreload(): AccountsApi {
     remove: (id) => ipcRenderer.invoke(ACCOUNTS_IPC.remove, id),
     beginAdd: (replaceId) => ipcRenderer.invoke(ACCOUNTS_IPC.beginAdd, replaceId ?? null),
     cancelAdd: () => ipcRenderer.invoke(ACCOUNTS_IPC.cancelAdd),
+    refreshLimits: () => ipcRenderer.invoke(ACCOUNTS_IPC.refreshLimits),
     onChanged: (listener) => subscribe<AccountsReport>(ACCOUNTS_IPC.changed, listener),
     onSuggestion: (listener) => subscribe<AccountSuggestion>(ACCOUNTS_IPC.suggestion, listener)
   }

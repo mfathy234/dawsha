@@ -13,6 +13,7 @@ export function accountAvatar(account: Pick<ClaudeAccount, 'label' | 'email' | '
 }
 
 const WINDOW_NAMES: Record<string, string> = { five_hour: '5-hour', seven_day: 'Weekly' }
+const SHORT_NAMES: Record<string, string> = { five_hour: '5h', seven_day: 'Wk' }
 
 /** Used percent of a window, or null when there is no reading (or it has reset since). */
 export function windowUse(limits: AgentLimitEntry | null, key: string, now: number): number | null {
@@ -28,16 +29,17 @@ const level = (percent: number): string => (percent >= 95 ? 'full' : percent >= 
 export function usageMeter(limits: AgentLimitEntry | null, key: string, now: number, compact = false): HTMLElement {
   const used = windowUse(limits, key, now)
   const name = WINDOW_NAMES[key] ?? key
+  const label = compact ? SHORT_NAMES[key] ?? name : name
   if (used === null) {
     return h('span', { class: `acct-meter empty${compact ? ' compact' : ''}`, title: `${name}: no reading yet` },
-      compact ? null : h('span', { class: 'acct-meter-name' }, name),
+      h('span', { class: 'acct-meter-name' }, label),
       h('span', { class: 'acct-meter-track' }),
       h('span', { class: 'acct-meter-value' }, '—'))
   }
   const fill = h('span', { class: 'acct-meter-fill' })
   fill.style.width = `${used}%`
   return h('span', { class: `acct-meter lvl-${level(used)}${compact ? ' compact' : ''}`, title: `${name}: ${Math.round(used)}% used`, role: 'img', 'aria-label': `${name} limit ${Math.round(used)}% used` },
-    compact ? null : h('span', { class: 'acct-meter-name' }, name),
+    h('span', { class: 'acct-meter-name' }, label),
     h('span', { class: 'acct-meter-track' }, fill),
     h('span', { class: 'acct-meter-value' }, `${Math.round(used)}%`))
 }
@@ -79,7 +81,7 @@ export function accountSwitcher(report: AccountsReport | null, options: Switcher
   }
   const rows = report.accounts.map((account) => {
     const active = account.id === report.activeId
-    const sub = [account.label.trim() ? account.email : null, account.plan, account.enabled ? null : 'paused'].filter(Boolean).join(' · ')
+    const sub = [account.label.trim() ? account.email : null, account.plan, account.enabled ? null : 'paused'].filter(Boolean).join(' \u00b7 ')
     return h('button', {
       class: `acct-row${active ? ' active' : ''}`,
       type: 'button',
@@ -95,8 +97,12 @@ export function accountSwitcher(report: AccountsReport | null, options: Switcher
     accountAvatar(account, 'sm'),
     h('span', { class: 'acct-text' },
       h('span', { class: 'acct-name' }, accountName(account)),
-      sub ? h('span', { class: 'acct-sub' }, sub) : null),
-    usageMeter(account.limits, 'five_hour', now, true),
+      account.needsLogin
+        ? h('span', { class: 'acct-sub acct-warn' }, 'Sign in again')
+        : sub ? h('span', { class: 'acct-sub' }, sub) : null),
+    h('span', { class: 'acct-meters', title: account.limits ? readingAge(account.limits, now) : 'No reading yet' },
+      usageMeter(account.limits, 'five_hour', now, true),
+      usageMeter(account.limits, 'seven_day', now, true)),
     active ? h('span', { class: 'acct-check' }, icon(ICONS.check), h('span', { class: 'sr-only' }, 'Active')) : h('span', { class: 'acct-check placeholder' }))
   })
   const list = h('div', { class: 'acct-list', role: 'menu', 'aria-label': 'Claude accounts' }, ...rows)

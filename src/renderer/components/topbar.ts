@@ -46,7 +46,7 @@ import { startTour } from './tour'
 import { TOUR_TEXT } from '../../shared/tourSteps'
 import { accountSwitcher } from './accountSwitcher'
 import { AccountButton } from './accountButton'
-import { accountsReport, onAccounts } from '../accounts/accountsClient'
+import { accountsReport, onAccounts, refreshAccountLimits } from '../accounts/accountsClient'
 import type { AccountsReport } from '../../shared/accounts'
 import './topbar.css'
 import './topbarTools.css'
@@ -226,6 +226,10 @@ export class TopBarComponent {
         this.limitsSignature = ''
         if (this.lastLimitsArgs) this.updateLimits(this.lastLimitsArgs.state, this.lastLimitsArgs.views)
       }, () => undefined)
+    } else if (tracked) {
+      // Limits fetched for the active account (from Anthropic) feed the pill too, when newer than what it shows.
+      const own = report.accounts.find((account) => account.id === report.activeId)?.limits
+      if (own && own.at >= since) this.limitStore = recordLimits(this.limitStore, [{ agent: 'claude', windows: own.windows, at: own.at }])
     }
     this.limitsSignature = ''
     if (this.lastLimitsArgs) this.updateLimits(this.lastLimitsArgs.state, this.lastLimitsArgs.views)
@@ -664,6 +668,7 @@ export class TopBarComponent {
     })
     this.limitsPopover = popover
     this.refreshKnownLimits(true)
+    refreshAccountLimits()
     this.fillLimitsPopover(popover)
     // Opening the popover reads again, so signing in after launch shows at once.
     void api.agentAccounts(true).then((accounts) => {

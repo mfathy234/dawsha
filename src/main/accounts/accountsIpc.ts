@@ -1,4 +1,4 @@
-import { ipcMain, safeStorage, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import { ipcMain, net, safeStorage, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { join } from 'node:path'
 import { ACCOUNTS_IPC, cleanLabel, isAccountColor, type AccountPatch, type AccountSettings, type AccountSuggestion, type AccountsReport, type AccountsResult } from '../../shared/accounts'
 import type { AgentLimitEntry } from '../../shared/agentLimits'
@@ -7,11 +7,16 @@ import type { StatusInfo } from '../../shared/types'
 import { claudeLoginPaths, platformCredentialStore, unsupportedReason } from './liveLogin'
 import { AccountsService } from './service'
 import { AccountVault, type Cipher } from './vault'
+import { fetchUsage, refreshCredentials, type FetchLike } from './usageApi'
 
 const BAD = 'That request was not valid.'
 const POLL_ACTIVE_MS = 2000
 const POLL_IDLE_MS = 15_000
 const ROTATION_MS = 10_000
+const LIMITS_TICK_MS = 60_000
+
+/** Electron's net.fetch follows the system proxy, like the rest of Dawsha's network calls. */
+const netFetch: FetchLike = (url, init) => net.fetch(url, init)
 
 const isId = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{16}$/.test(value)
 
@@ -58,7 +63,11 @@ export function registerAccountsIpc({ getWindow, userData, settings }: AccountsI
     credentials: platformCredentialStore(paths),
     paths,
     unsupported: unsupportedReason(),
-    onChange: (report: AccountsReport) => push(ACCOUNTS_IPC.changed, report)
+    onChange: (report: AccountsReport) => push(ACCOUNTS_IPC.changed, report),
+    usage: {
+      fetchUsage: (token) => fetchUsage(netFetch, token),
+      refresh: (credentials) => refreshCredentials(netFetch, credentials)
+    }
   })
   service = accounts
   const ready = accounts.init().catch((error) => console.warn('Could not read saved Claude accounts', error))
@@ -105,6 +114,18 @@ export function registerAccountsIpc({ getWindow, userData, settings }: AccountsI
   handle(ACCOUNTS_IPC.remove, async (id) => (isId(id) ? accounts.remove(id) : { ok: false, error: BAD }))
   handle(ACCOUNTS_IPC.beginAdd, async (replaceId) => (replaceId == null || isId(replaceId) ? watched(accounts.beginAdd(replaceId ?? null)) : { ok: false, error: BAD }))
   handle(ACCOUNTS_IPC.cancelAdd, () => accounts.cancelAdd())
+  // Opening the switcher or the Accounts page asks for fresh limits (main throttles to one fetch a minute per account).
+  ipcMain.handle(ACCOUNTS_IPC.refreshLimits, async (event) => {
+    if (!fromAppWindow(getWindow(), event)) return null
+    await ready
+    if (settings().fetchLimits) await accounts.refreshLimits(true).catch((error) => console.warn('Could not fetch account limits', error))
+    return accounts.report()
+  })
+  const limitsTimer = setInterval(() => {
+    if (settings().fetchLimits) void accounts.refreshLimits().catch((error) => console.warn('Could not fetch account limits', error))
+  }, LIMITS_TICK_MS)
+  limitsTimer.unref?.()
+  void ready.then(() => { if (settings().fetchLimits) void accounts.refreshLimits().catch(() => undefined) })
 
   // Polls fast while an add or a just-made switch needs watching, slowly otherwise (to notice a login made outside Dawsha).
   let stopped = false
@@ -165,6 +186,7 @@ export function registerAccountsIpc({ getWindow, userData, settings }: AccountsI
     stop: async () => {
       stopped = true
       wake?.()
+      clearInterval(limitsTimer)
       clearInterval(rotation)
       await accounts.flush()
     }

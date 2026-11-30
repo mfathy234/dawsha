@@ -15,7 +15,7 @@ const limits = (five: number, week = 0, resetsAt: number | null = NOW + 60_000):
 })
 
 const account = (id: string, entry: AgentLimitEntry | null, extra: Partial<ClaudeAccount> = {}): ClaudeAccount => ({
-  id, email: `${id}@x.com`, organizationName: null, plan: 'Max', label: '', color: 'blue', enabled: true, addedAt: 0, lastUsedAt: null, limits: entry, ...extra
+  id, email: `${id}@x.com`, organizationName: null, plan: 'Max', label: '', color: 'blue', enabled: true, addedAt: 0, lastUsedAt: null, limits: entry, needsLogin: false, ...extra
 })
 
 const settings = (patch: Partial<AccountSettings> = {}): AccountSettings => ({ ...DEFAULT_ACCOUNT_SETTINGS, ...patch })
