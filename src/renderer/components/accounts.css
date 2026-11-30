@@ -141,9 +141,11 @@
 .acct-chip { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 8px; border-radius: var(--r-full); background: var(--well); color: var(--text-2); font-size: var(--fs-0); font-weight: var(--w-medium); }
 .acct-chip.active { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent-ink, var(--accent)); }
 .acct-chip svg { width: 11px; height: 11px; }
-.acct-card-meters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-5); }
-.acct-card-meters .acct-meter { width: min(220px, 100%); }
-.acct-card-age { font-size: var(--fs-1); color: var(--text-3); }
+.acct-card-meters { display: grid; grid-template-columns: repeat(2, minmax(0, 220px)); align-items: center; gap: var(--sp-1) var(--sp-5); }
+.acct-card-meters .acct-meter { grid-template-columns: 52px minmax(48px, 1fr) 34px; width: 100%; }
+.acct-meter-name, .acct-meter-value { white-space: nowrap; }
+/* The reading's age (or why there is none) gets its own line under the meters, so it never squeezes them. */
+.acct-card-age { grid-column: 1 / -1; font-size: var(--fs-1); color: var(--text-3); }
 .acct-card-actions { display: flex; align-items: center; gap: var(--sp-1); }
 .acct-card-actions .icon-btn svg, .acct-card-actions button svg { width: 14px; height: 14px; }
 .acct-drag { cursor: grab; color: var(--text-3); }
@@ -167,6 +169,7 @@
 
 @media (max-width: 640px) {
   .acct-card { grid-template-columns: auto minmax(0, 1fr); }
+  .acct-card-meters { grid-template-columns: minmax(0, 1fr); }
   .acct-card-actions { grid-column: 1 / -1; justify-content: flex-end; }
 }
 

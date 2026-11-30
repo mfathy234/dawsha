@@ -38,7 +38,10 @@ export const findAccount = (id: string | null): ClaudeAccount | undefined => (id
 export const accountSettings = (): AccountSettings => store.state.settings.accounts
 
 export function setAccountSettings(patch: Partial<AccountSettings>): void {
-  void saveSettings({ accounts: { ...store.state.settings.accounts, ...patch } })
+  const accounts = { ...store.state.settings.accounts, ...patch }
+  // Update the page first, like the other settings toggles: saveSettings only writes the file.
+  store.set((s) => ({ ...s, settings: { ...s.settings, accounts } }))
+  void saveSettings({ accounts })
 }
 
 /** Claude tabs whose process is running: these are the ones a switch affects. */
