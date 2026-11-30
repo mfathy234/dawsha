@@ -79,6 +79,7 @@ import type { ChatAgent, SessionViews } from '../../shared/chatLog'
 import { agentMark } from './agentMark'
 import { savedPromptsRow } from './savedPromptsSettings'
 import { presetsSettings } from './presetsSettings'
+import { AccountsSettingsPanel } from './accountsSettings'
 import { DesktopSettingsControls } from './desktopSettingsControls'
 import '../chat/chat.css'
 import '../chat/chatChoice.css'
@@ -88,6 +89,7 @@ const SECTIONS: { id: SettingsSection; label: string; lede: string }[] = [
   { id: 'appearance', label: 'Appearance', lede: 'How Dawsha looks. Changes apply at once.' },
   { id: 'notifications', label: 'Notifications', lede: 'What Dawsha shows and tells you while sessions run.' },
   { id: 'agents', label: 'Agents', lede: 'How new sessions start for each agent.' },
+  { id: 'accounts', label: 'Accounts', lede: 'Claude logins Dawsha can switch between. Stored encrypted on this computer.' },
   { id: 'mcp', label: 'MCP', lede: 'The MCP servers each agent is set up with.' },
   { id: 'import', label: 'Import', lede: 'Bring settings from another Dawsha installation.' },
   ...(isRemoteControlBuild ? [{ id: 'remote' as const, label: 'Remote access', lede: 'Reach this Dawsha installation from your own devices.' }] : []),
@@ -153,6 +155,7 @@ export class SettingsViewComponent {
   private changelogOpen = false
   private importPath = ''
   private readonly mcp = new McpServersPanel()
+  private readonly accountsPanel = new AccountsSettingsPanel()
   private readonly desktopControls = new DesktopSettingsControls(() => this.refresh())
   private navSection: string | null = null
   private shortcutDraft: string | null = null
@@ -219,6 +222,7 @@ export class SettingsViewComponent {
       state.settings.presets,
       state.settings.sessionInfo,
       state.settings.warnUsageLimits,
+      state.settings.accounts,
       state.settings.catchUp,
       state.settings.watchPullRequests,
       state.settings.miniWindow.showOnMinimize,
@@ -328,7 +332,7 @@ export class SettingsViewComponent {
 
   /** While searching, only the blocks of the open section that match are kept, and they are marked. */
   private applyQuery(section: (typeof SECTIONS)[number], query: string): void {
-    if (query === '' || section.id === 'mcp') return
+    if (query === '' || section.id === 'mcp' || section.id === 'accounts') return
     const everything = sectionTitleMatches(section, query)
     for (const block of Array.from(this.panel.children) as HTMLElement[]) {
       const hit = matchesQuery(query, block.textContent ?? '')
@@ -388,6 +392,9 @@ export class SettingsViewComponent {
         return [...this.notifications(state), ...this.highlights(state)]
       case 'agents':
         return this.agents(state)
+      case 'accounts':
+        this.accountsPanel.activate(state.settings.accounts)
+        return [this.accountsPanel.el]
       case 'mcp':
         this.mcp.activate()
         return [this.mcp.el]

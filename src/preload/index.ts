@@ -4,6 +4,7 @@ import { createFilesToolsPreload } from './filesTools'
 import { createPrWatchPreload } from './prWatch'
 import { createTurnPreload } from './turn'
 import { createMcpPreload } from './mcp'
+import { createAccountsPreload } from './accounts'
 import { createChatPreload } from './chat'
 import { MINI_IPC } from '../shared/miniWindow'
 import { AWAY_IPC, isAwayChange } from '../shared/away'
@@ -45,6 +46,7 @@ const api: GridApi = {
   prWatch: createPrWatchPreload(),
   turn: createTurnPreload(),
   mcp: createMcpPreload(),
+  accounts: createAccountsPreload(),
   chat: createChatPreload(),
   ...(isRemoteControlBuild ? {
     remoteAccess: {

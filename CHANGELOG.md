@@ -3,6 +3,15 @@
 All notable changes to Dawsha are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Switch between Claude accounts.** Save each Claude login once in Settings > Accounts, then switch from the limits popover, the Accounts page or the command palette. Each account has a name, a colour and its last 5-hour and weekly readings; a switch keeps the login you leave up to date and puts it back if anything fails.
+- **A nudge before the limit.** When the active account nears its limit Dawsha suggests the account with the most room, with a Switch button, or switches by itself if you turn that on. The threshold, the limit it watches and how it picks the next account are all settings.
+- **Open tabs follow the switch.** Dawsha asks whether to resume open Claude tabs on the new account (picking up each conversation) or leave them running; you can make either the default.
+- **Limits belong to their account.** After a switch the limits pill shows the new account's numbers, never the old one's.
+
 ## [1.10.5] - 2026-11-28
 
 ### Fixed

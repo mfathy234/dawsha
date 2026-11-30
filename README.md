@@ -48,7 +48,8 @@
 - **Remote Access you can read.** The page says plainly whether your phone can reach this PC, notices a dropped tunnel in about ten seconds, offers **Reconnect** and can reconnect on its own and tell you when the link changes. It also shows how to connect a phone, your phones, what a phone can do and a log of recent activity.
 - **Agents on your phone.** The phone app has an Agents tab: run one of your agents on your PC, and follow who is on a job and the goal Maya is working on. It sits behind a **Run agents** permission that is off by default. The phone app has real agent logos, filled cards, big buttons and a light theme.
 - **A project-tree sidebar.** Projects list their sessions by task name, with a Waiting on you block at the top that lists sessions blocked on you across projects. Projects with open sessions sit on their own cards, pinned projects come next, and projects without sessions fold into a quiet "No sessions · N" list with their branch. A project whose folder moved offers **Locate** instead of breaking. Drag a project to reorder, sort, filter (Ctrl+Shift+O), or use the narrow rail with its flyout.
-- **Limits and accounts.** The usage meter names its agent. Its popover lists Claude, Codex and Gemini limits with how old each reading is, including Codex's 5-hour and weekly limits, and the signed-in email and plan under each agent (read from local files, never your login tokens).
+- **Limits and accounts.** The usage meter names its agent. Its popover lists Claude, Codex and Gemini limits with how old each reading is, including Codex's 5-hour and weekly limits, and the signed-in email and plan under each agent (read from local files).
+- **Switch Claude accounts.** Save each Claude login once, then switch from the limits popover, Settings > Accounts or the command palette. Dawsha suggests a switch when the active account nears its limit (or switches by itself, if you choose), shows each account's last 5-hour and weekly readings, and can resume open Claude tabs on the new account. See [Claude accounts](#claude-accounts).
 - **Resize the Projects panel.** Drag its edge or focus the divider and use the arrow keys; Dawsha remembers the width between launches.
 - **Task history.** The Projects > Tasks tab groups related sessions, a task goal, notes and commit references in a dated history that remains after sessions close.
 - **Gemini tool activity.** Gemini panes show the latest tool from the agent's saved chat.
@@ -219,7 +220,7 @@ Version 0.3.0 and older have no updater: install 0.4.0 manually once, later vers
 On a fresh install Dawsha opens **Set up Dawsha** with two steps: add a project (a folder picker) and install your agents (it shows which CLIs it found and has an **Open Agents** button). **Skip** or **Done** closes it for good; **Getting started** in the Theme popover reopens it. You can also do the steps by hand:
 
 1. Open **Projects** (top bar) and add a project: a name and a folder. Choose each project's default agent.
-2. Sign in once to each agent you use, in any terminal: `claude`, `codex`, `gemini`. Dawsha never handles your credentials.
+2. Sign in once to each agent you use, in any terminal: `claude`, `codex`, `gemini`. Dawsha only touches a login when you save Claude accounts to switch between (see [Claude accounts](#claude-accounts)).
 3. Press **Ctrl+N** (or click a project) to start a session. If an agent is not installed, open **Agents** and click **Install**.
 
 Tip: run `dawsha .` in any folder to open it in Dawsha.
@@ -424,11 +425,21 @@ npm-based commands need Node.js 20+; without it the row shows "Needs Node.js 20+
 
 With it on the agent edits files and runs commands without asking, so turn it off for folders you do not trust.
 
+## Claude accounts
+
+Settings > **Accounts** keeps several Claude logins so you can move between them without signing out and in again.
+
+- **Saving.** *Save current login* stores the login Claude Code uses now. *Add account* keeps that login, signs Claude Code out on this computer (nothing is revoked) and opens a Claude tab where you sign in with the other account; Dawsha saves it as soon as the login completes. Cancel, or 15 minutes without a login, puts the previous login back.
+- **Switching.** A switch first stores the live login under its own account (Claude refreshes tokens as it runs), then writes the other account's credential and replaces only the `oauthAccount` key of `~/.claude.json`. If any step fails the previous login is put back. Open Claude tabs can be resumed on the new account or left to pick it up with their next message (**Ask**, **Resume them** or **Leave running**).
+- **Near a limit.** Dawsha can do nothing, suggest a switch (the default) or switch automatically when the active account reaches 70, 80, 90 or 95% of its 5-hour or weekly limit, moving to the account with the most room or the next one in your list. Paused accounts are never picked.
+- **Where it is stored.** Logins are encrypted with your system keystore (Windows DPAPI, macOS Keychain, libsecret on Linux) in `accounts/` inside Dawsha's user-data folder and never leave the computer. Where no keystore is available Dawsha does not store logins. Settings export never includes them.
+- **Files it touches.** `~/.claude/.credentials.json` (or the `Claude Code-credentials` Keychain item on macOS) and the `oauthAccount` key of `~/.claude.json`; with `CLAUDE_CONFIG_DIR` set, both live in that folder. Never run `/logout` to change accounts: it can revoke the login you are leaving.
+
 ## Status-line bridge and ops feed (opt-in)
 
 Both are optional and off until you turn them on.
 
-**Live session info (status-line bridge).** Claude Code runs a status-line command with the session as JSON on stdin. The Theme popover toggle **Show live session info** installs a small script (`bin/statusline-bridge.js` inside Dawsha's user-data folder, run with `node`) as `statusLine` in `~/.claude/settings.json`. It first shows a confirmation naming that file and your current status line. The previous value is kept in `bin/bridge-state.json` and a full copy in `settings.json.dawsha-backup`; turning the toggle off restores it (a status line you changed after install is left alone). The script saves each payload to `status/<session_id>.json` and then runs your previous status line with the same input, so it keeps working. A settings file that is not valid JSON is reported and never touched. This is the only file Dawsha edits outside its own folder.
+**Live session info (status-line bridge).** Claude Code runs a status-line command with the session as JSON on stdin. The Theme popover toggle **Show live session info** installs a small script (`bin/statusline-bridge.js` inside Dawsha's user-data folder, run with `node`) as `statusLine` in `~/.claude/settings.json`. It first shows a confirmation naming that file and your current status line. The previous value is kept in `bin/bridge-state.json` and a full copy in `settings.json.dawsha-backup`; turning the toggle off restores it (a status line you changed after install is left alone). The script saves each payload to `status/<session_id>.json` and then runs your previous status line with the same input, so it keeps working. A settings file that is not valid JSON is reported and never touched. Besides this file, Dawsha edits `~/.claude.json` when you switch an MCP server on or off, and Claude's login when you switch accounts.
 
 **Activity and optional ops feed.** Each live pane discovers activity from its own app-launched process tree, so pane activity works for Claude, Codex and Gemini without a mod. A Claude Code mod can additionally write a snapshot to `ops/<sessionId>.json` inside Dawsha's user-data folder (the legacy Claude Grid ops folder is read too). Dawsha only reads these files: it polls every second, keeps the last good parse of a file that is mid-write, ignores unknown fields and needs only `v`, `sessionId` and `updatedAt`. A snapshot belongs only to the pane whose Claude session ID matches and adds plan progress, files and checks. Context and available rate limits are displayed per pane; unavailable limits are not borrowed from another agent.
 

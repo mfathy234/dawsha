@@ -18,6 +18,7 @@ import { registerPrWatchIpc } from './prWatchIpc'
 import { registerTurnIpc } from './turnIpc'
 import { installAwayWatcher } from './awayWatcher'
 import { registerMcpIpc } from './mcpIpc'
+import { recordAccountStatus, registerAccountsIpc } from './accounts/accountsIpc'
 import { installMiniWindow } from './miniWindow'
 import { PtyManager } from './ptyManager'
 import { configurePendingWorktrees } from './worktreeSetupPending'
@@ -273,6 +274,7 @@ app.whenReady().then(async () => {
   const statusWatcher = new StatusWatcher(bridgeDirs(app.getPath('userData')).statusDir, (infos) => {
     send(IPC.statusUpdate, infos)
     usage.recordStatus(infos)
+    recordAccountStatus(infos)
   })
   const opsWatcher = new OpsWatcher(opsDirs(), (snapshots) => send(IPC.opsUpdate, snapshots))
   const remoteAccess = isRemoteControlBuild
@@ -298,6 +300,8 @@ app.whenReady().then(async () => {
   const stopPrWatch = registerPrWatchIpc(() => mainWindow, store)
   const stopTurnChecks = registerTurnIpc(() => mainWindow, store)
   registerMcpIpc(() => mainWindow, store)
+  const accountsIpc = registerAccountsIpc({ getWindow: () => mainWindow, userData, settings: () => store.get().accounts })
+  app.on('will-quit', () => { void accountsIpc.stop() })
   recordings.startSchedule()
   const openedAtLogin = app.isPackaged && process.platform === 'darwin' && app.getLoginItemSettings().wasOpenedAtLogin
   mainWindow = createWindow(store, startHidden(process.argv, process.platform, store.get().desktop, openedAtLogin))

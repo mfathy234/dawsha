@@ -246,6 +246,8 @@ export interface Settings {
   desktop: import('./desktopSettings').DesktopSettings
   trayNoticeShown: boolean
   warnUsageLimits: boolean
+  /** Settings > Accounts: how Dawsha switches between saved Claude logins. */
+  accounts: import('./accounts').AccountSettings
   /** Show a short card about what happened when the owner comes back after 20 minutes or more. */
   catchUp: boolean
   /** Whether Dawsha polls GitHub for each session's pull request. */

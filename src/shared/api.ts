@@ -87,6 +87,7 @@ export interface GridApi {
   prWatch: import('./prWatch').PrWatchApi
   turn: import('./turnApi').TurnApi
   mcp: import('./mcp').McpApi
+  accounts: import('./accounts').AccountsApi
   chat: import('./chatLog').ChatApi
   getSettings(): Promise<SettingsLoadResult>
   updateSettings(patch: Partial<Settings>): Promise<Settings>

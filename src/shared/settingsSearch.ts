@@ -53,6 +53,11 @@ export const SETTINGS_INDEX: Readonly<Record<string, readonly string[]>> = {
     'Installs manage the command-line agents',
     'Session presets saved from New session'
   ],
+  accounts: [
+    'Claude accounts switch account login sign in add account save current login rename colour remove',
+    'Near a limit suggest a switch automatically threshold 5-hour weekly most room next in list',
+    'Open Claude tabs on a switch ask resume leave running limits pill badge'
+  ],
   mcp: ['MCP servers each agent is set up with'],
   import: ['Import settings file preview projects preferences', 'Export settings Browse'],
   remote: ['Remote access phone pairing link QR code Cloudflare tunnel', 'Phones devices paired', 'Phone alerts and limits'],

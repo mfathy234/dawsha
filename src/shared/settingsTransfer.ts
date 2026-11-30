@@ -24,6 +24,8 @@ export const INCLUDED_KEYS = [
   'crew',
   'sessionInfo',
   'warnUsageLimits',
+  // Only the switching preferences: saved logins live encrypted in userData/accounts and never travel.
+  'accounts',
   'catchUp',
   'autoUpdateCheck',
   'sidebarCollapsed',
@@ -166,7 +168,7 @@ export type ParseResult = { ok: true; transfer: ParsedTransfer } | { ok: false; 
 const fail = (error: string): ParseResult => ({ ok: false, error })
 
 const LIST_KEYS = ['projects', 'layouts'] as const
-const OBJECT_KEYS = ['highlights', 'theme', 'recordings', 'sessionInfo', 'crew', 'appearance'] as const
+const OBJECT_KEYS = ['highlights', 'theme', 'recordings', 'sessionInfo', 'crew', 'appearance', 'accounts'] as const
 const BOOLEAN_KEYS = ['autoUpdateCheck', 'sidebarCollapsed', 'sidebarHideEmpty', 'railShowEmpty', 'dimOtherPanes', 'showRecap', 'sleepHiddenTerminals', 'limitLineLength', 'notifyLongCommands', 'showTerminalImages', 'fontLigatures', 'readingOnScroll', 'colorSessionsByTag', 'othersCollapsed', 'focusMovesSelected', 'warnUsageLimits', 'catchUp'] as const
 
 function checkShapes(data: Raw): string | null {
@@ -281,6 +283,7 @@ const PREFERENCE_LABELS: [keyof TransferData, string][] = [
   ['recordings', 'Recording settings'],
   ['crew', 'Crew members'],
   ['sessionInfo', 'Notifications'],
+  ['accounts', 'Account switching'],
   ['catchUp', 'Catch-up card'],
   ['autoUpdateCheck', 'Update checks'],
   ['sidebarCollapsed', 'Sidebar'],

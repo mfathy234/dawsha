@@ -44,6 +44,10 @@ import { crewAvatar } from './crewAvatar'
 import { openHandDialog } from './crewDialogs'
 import { startTour } from './tour'
 import { TOUR_TEXT } from '../../shared/tourSteps'
+import { accountSwitcher } from './accountSwitcher'
+import { AccountButton } from './accountButton'
+import { accountsReport, onAccounts } from '../accounts/accountsClient'
+import type { AccountsReport } from '../../shared/accounts'
 import './topbar.css'
 import './topbarTools.css'
 
@@ -66,6 +70,7 @@ export interface FrameParts {
   search: HTMLElement
   nav: HTMLElement[]
   settings: HTMLElement
+  account: HTMLElement
   limits: HTMLElement
   updatePill: HTMLElement
   view: HTMLElement
@@ -132,6 +137,8 @@ export class TopBarComponent {
   }
   private readonly nav = h('nav', { class: 'topbar-nav', 'aria-label': 'Main views' })
   private readonly tools = h('div', { class: 'topbar-tools' })
+  /** The Claude account switcher: always on the main screen, unlike the limits pill which hides without data. */
+  private readonly accountButton = new AccountButton()
   private moreMenu: HTMLElement | null = null
   private moreItems: Record<MoreView, HTMLElement> | null = null
   private agentUpdates = false
@@ -178,6 +185,9 @@ export class TopBarComponent {
   private limitsPopover: HTMLElement | null = null
   private accounts: AgentAccounts | null = null
   private accountsRequested = false
+  /** With saved accounts, Claude limits older than this belong to the account that was active before. */
+  private claudeSince = 0
+  private claudeActiveId: string | null = null
   private readonly limitsOutside = (event: Event): void => {
     const target = event.target as Node
     if (this.limitsPopover && !this.limitsPopover.contains(target) && !this.limits.contains(target)) this.closeLimitsPopover()
@@ -197,6 +207,34 @@ export class TopBarComponent {
     this.layOut()
     this.narrowQuery.addEventListener('change', () => this.onNarrowChange())
     this.onNarrowChange()
+    onAccounts((report) => this.onAccountsChanged(report))
+  }
+
+  /** A switch (or a login outside Dawsha) changes whose limits the pill shows: drop the old account's numbers at once. */
+  private onAccountsChanged(report: AccountsReport): void {
+    const tracked = report.available && report.accounts.length > 0
+    const since = tracked ? report.activeSince : 0
+    const changed = report.activeId !== this.claudeActiveId || since !== this.claudeSince
+    this.claudeSince = since
+    if (changed) {
+      this.claudeActiveId = report.activeId
+      const own = report.accounts.find((account) => account.id === report.activeId)?.limits ?? null
+      const { claude: _old, ...rest } = this.limitStore
+      this.limitStore = tracked ? (own ? { ...rest, claude: { windows: [...own.windows], at: own.at } } : rest) : this.limitStore
+      void api.agentAccounts(true).then((accounts) => {
+        this.accounts = accounts
+        this.limitsSignature = ''
+        if (this.lastLimitsArgs) this.updateLimits(this.lastLimitsArgs.state, this.lastLimitsArgs.views)
+      }, () => undefined)
+    }
+    this.limitsSignature = ''
+    if (this.lastLimitsArgs) this.updateLimits(this.lastLimitsArgs.state, this.lastLimitsArgs.views)
+    else if (this.limitsPopover) this.fillLimitsPopover(this.limitsPopover)
+  }
+
+  /** Readings that belong to the active account: Claude ones from before it became active are dropped. */
+  private ownReadings<T extends { agent: TabAgent; at: number }>(observations: T[]): T[] {
+    return this.claudeSince ? observations.filter((item) => item.agent !== 'claude' || item.at >= this.claudeSince) : observations
   }
 
   /** Everything the Sidebar frame moves out of the top bar. The elements keep their ids, menus and handlers. */
@@ -208,6 +246,7 @@ export class TopBarComponent {
       search: this.search,
       nav: [this.sessions, this.background, this.files, this.work, this.skills],
       settings: this.settings,
+      account: this.accountButton.el,
       limits: this.limits,
       updatePill: this.updatePill,
       view: this.viewMenu.el,
@@ -219,7 +258,7 @@ export class TopBarComponent {
   layOut(): void {
     this.nav.replaceChildren(this.sessions, this.background, this.files, this.work, this.skills)
     this.tools.replaceChildren(this.search, this.bell.el, this.settings)
-    this.el.replaceChildren(this.more, this.nav, this.viewMenu.el, this.needsChip, this.crewStrip, this.updatePill, h('span', { class: 'spacer' }), this.limits, this.tools, this.newSession)
+    this.el.replaceChildren(this.more, this.nav, this.viewMenu.el, this.needsChip, this.crewStrip, this.updatePill, h('span', { class: 'spacer' }), this.limits, this.accountButton.el, this.tools, this.newSession)
   }
 
   private get narrow(): boolean {
@@ -233,6 +272,7 @@ export class TopBarComponent {
   }
 
   update(state: AppState, views: PaneView[]): void {
+    this.accountButton.update(state)
     this.updateLimits(state, views)
     this.sessions.setAttribute('aria-pressed', String(state.view === 'grid'))
     this.background.setAttribute('aria-pressed', String(state.view === 'crew'))
@@ -552,10 +592,10 @@ export class TopBarComponent {
     if (!force && now - this.knownLimitsAt < KNOWN_LIMITS_MS) return
     this.knownLimitsAt = now
     void api.knownLimits().then((known) => {
-      const next = recordLimits(this.limitStore, [
+      const next = recordLimits(this.limitStore, this.ownReadings([
         ...(known.claude ? [{ agent: 'claude' as const, windows: known.claude.windows, at: known.claude.at }] : []),
         ...(known.codex ? [{ agent: 'codex' as const, windows: known.codex.windows, at: known.codex.at }] : [])
-      ])
+      ]))
       if (next === this.limitStore || !this.lastLimitsArgs) return
       this.limitStore = next
       this.updateLimits(this.lastLimitsArgs.state, this.lastLimitsArgs.views)
@@ -567,7 +607,7 @@ export class TopBarComponent {
     this.refreshKnownLimits(false)
     this.limitStore = recordLimits(
       this.limitStore,
-      views.map((view) => ({ agent: view.agent, windows: view.info.limits, at: view.info.limitsAt ?? state.now }))
+      this.ownReadings(views.map((view) => ({ agent: view.agent, windows: view.info.limits, at: view.info.limitsAt ?? state.now })))
     )
     const focusedView = views.find((view) => view.pane.id === state.focusedId)
     this.focusedAgent = focusedView?.agent ?? null
@@ -651,11 +691,14 @@ export class TopBarComponent {
     const focused = this.focusedAgent
     const now = this.limitsNow
     const visible = this.lastLimitsArgs ? this.visibleAgents(this.lastLimitsArgs.state) : AGENTS
-    const sections = allAgentLimits(this.limitStore, now).filter((entry) => visible.includes(entry.agent)).map((entry) => limitsSection(entry, entry.agent === focused, now, this.accounts))
+    const switcher = accountSwitcher(accountsReport(), { now: Date.now(), close: () => this.closeLimitsPopover() })
+    const sections = allAgentLimits(this.limitStore, now).filter((entry) => visible.includes(entry.agent)).map((entry) => limitsSection(entry, entry.agent === focused, now, this.accounts, entry.agent === 'claude' ? switcher : null))
     const link = h('button', { class: 'btn ghost small limits-usage-link', type: 'button', onClick: () => { this.closeLimitsPopover(); showView('usage') } }, 'Open Usage')
+    const keepId = popover.contains(document.activeElement) && document.activeElement instanceof HTMLElement ? document.activeElement.id || document.activeElement.getAttribute('data-account-id') : null
     const keep = popover.contains(document.activeElement) && document.activeElement instanceof HTMLElement && document.activeElement.classList.contains('limits-usage-link')
     popover.replaceChildren(h('div', { class: 'popover-title' }, 'Limits by agent'), ...sections, h('div', { class: 'popover-foot limits-foot' }, link))
     if (keep) link.focus()
+    else if (keepId) (popover.querySelector<HTMLElement>(`#${CSS.escape(keepId)}`) ?? popover.querySelector<HTMLElement>(`[data-account-id="${CSS.escape(keepId)}"]`))?.focus()
   }
 
 }
@@ -667,7 +710,7 @@ function accountLine(account: AgentAccount | null): HTMLElement | null {
   return h('div', { class: 'limits-account', title: text }, text)
 }
 
-function limitsSection(entry: AgentLimits, focused: boolean, now: number, accounts: AgentAccounts | null): HTMLElement {
+function limitsSection(entry: AgentLimits, focused: boolean, now: number, accounts: AgentAccounts | null, switcher: HTMLElement | null = null): HTMLElement {
   const name = agentLabel(entry.agent)
   const status = entry.state === 'none' ? 'no limits reported' : `updated ${dataAge(entry.at as number, now)}${entry.state === 'stale' ? ' · stale' : ''}`
   const windows = entry.windows.map((window) =>
@@ -685,8 +728,10 @@ function limitsSection(entry: AgentLimits, focused: boolean, now: number, accoun
       focused ? h('span', { class: 'limits-focused' }, 'focused') : null,
       h('span', { class: 'limits-agent-age' }, status)
     ),
-    entry.agent === 'claude' || entry.agent === 'codex' || entry.agent === 'gemini' ? accountLine(accounts?.[entry.agent] ?? null) : null,
-    ...windows
+    // With saved accounts the switcher lists who is signed in, so the plain account line would repeat it.
+    switcher?.querySelector('.acct-list') ? null : entry.agent === 'claude' || entry.agent === 'codex' || entry.agent === 'gemini' ? accountLine(accounts?.[entry.agent] ?? null) : null,
+    ...windows,
+    switcher
   )
 }
 
