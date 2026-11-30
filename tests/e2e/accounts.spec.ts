@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
-import { closeApp, createSandbox, launchApp, openSettings, type Sandbox } from './helpers'
+import { closeApp, closeSettings, createSandbox, launchApp, openSettings, type Sandbox } from './helpers'
 
 const SCREENS = 'test-results/screens'
 
@@ -22,6 +22,10 @@ test('saves two Claude logins, switches between them, and keeps the rest of the 
   const { app, page } = await launchApp(sandbox)
   try {
     await page.setViewportSize({ width: 1440, height: 900 })
+    // The main screen shows who Claude is signed in as, before anything is saved and without any limits reported.
+    const button = page.locator('#account-button')
+    await expect(button).toBeVisible()
+    await expect(button).toContainText('work')
     await openSettings(page, 'accounts')
     const panel = page.locator('#accounts-panel')
     await expect(panel.locator('#accounts-empty')).toBeVisible()
@@ -51,7 +55,22 @@ test('saves two Claude logins, switches between them, and keeps the rest of the 
     const vault = join(sandbox.userData, 'accounts')
     for (const file of ['index.json']) expect(readFileSync(join(vault, file), 'utf8')).not.toContain('r-w1')
 
+    // The main screen: the account button lists both accounts and switches from its popover.
+    await closeSettings(page)
+    await expect(button).toContainText('work')
+    await button.click()
+    const popover = page.locator('#account-popover')
+    await expect(popover.locator('.acct-row')).toHaveCount(2)
+    await expect(popover.locator('.acct-row.active')).toContainText('work@acme.com')
+    await page.screenshot({ path: `${SCREENS}/accounts-button-popover.png` })
+    await popover.locator('.acct-row', { hasText: 'me@gmail.com' }).click()
+    await expect(popover).toHaveCount(0)
+    await expect(button).toContainText('me')
+    expect(liveEmail(sandbox)).toBe('me@gmail.com')
+    await page.screenshot({ path: `${SCREENS}/accounts-button.png` })
+
     // Settings: change what happens near a limit.
+    await openSettings(page, 'accounts')
     await page.locator('#accounts-near-limit [data-value="auto"]').click()
     await expect(page.locator('#accounts-near-limit [data-value="auto"]')).toHaveAttribute('aria-pressed', 'true')
   } finally {

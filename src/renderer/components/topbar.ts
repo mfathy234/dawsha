@@ -44,8 +44,9 @@ import { crewAvatar } from './crewAvatar'
 import { openHandDialog } from './crewDialogs'
 import { startTour } from './tour'
 import { TOUR_TEXT } from '../../shared/tourSteps'
-import { accountAvatar, accountSwitcher } from './accountSwitcher'
-import { accountsReport, findAccount, onAccounts } from '../accounts/accountsClient'
+import { accountSwitcher } from './accountSwitcher'
+import { AccountButton } from './accountButton'
+import { accountsReport, onAccounts } from '../accounts/accountsClient'
 import type { AccountsReport } from '../../shared/accounts'
 import './topbar.css'
 import './topbarTools.css'
@@ -69,6 +70,7 @@ export interface FrameParts {
   search: HTMLElement
   nav: HTMLElement[]
   settings: HTMLElement
+  account: HTMLElement
   limits: HTMLElement
   updatePill: HTMLElement
   view: HTMLElement
@@ -135,6 +137,8 @@ export class TopBarComponent {
   }
   private readonly nav = h('nav', { class: 'topbar-nav', 'aria-label': 'Main views' })
   private readonly tools = h('div', { class: 'topbar-tools' })
+  /** The Claude account switcher: always on the main screen, unlike the limits pill which hides without data. */
+  private readonly accountButton = new AccountButton()
   private moreMenu: HTMLElement | null = null
   private moreItems: Record<MoreView, HTMLElement> | null = null
   private agentUpdates = false
@@ -242,6 +246,7 @@ export class TopBarComponent {
       search: this.search,
       nav: [this.sessions, this.background, this.files, this.work, this.skills],
       settings: this.settings,
+      account: this.accountButton.el,
       limits: this.limits,
       updatePill: this.updatePill,
       view: this.viewMenu.el,
@@ -253,7 +258,7 @@ export class TopBarComponent {
   layOut(): void {
     this.nav.replaceChildren(this.sessions, this.background, this.files, this.work, this.skills)
     this.tools.replaceChildren(this.search, this.bell.el, this.settings)
-    this.el.replaceChildren(this.more, this.nav, this.viewMenu.el, this.needsChip, this.crewStrip, this.updatePill, h('span', { class: 'spacer' }), this.limits, this.tools, this.newSession)
+    this.el.replaceChildren(this.more, this.nav, this.viewMenu.el, this.needsChip, this.crewStrip, this.updatePill, h('span', { class: 'spacer' }), this.limits, this.accountButton.el, this.tools, this.newSession)
   }
 
   private get narrow(): boolean {
@@ -267,6 +272,7 @@ export class TopBarComponent {
   }
 
   update(state: AppState, views: PaneView[]): void {
+    this.accountButton.update(state)
     this.updateLimits(state, views)
     this.sessions.setAttribute('aria-pressed', String(state.view === 'grid'))
     this.background.setAttribute('aria-pressed', String(state.view === 'crew'))
@@ -608,8 +614,7 @@ export class TopBarComponent {
     this.limitsFocused = meterLimits(this.limitStore, this.focusedAgent, state.now)
     this.limitsNow = state.now
     const model = limitsPillModel(this.limitStore, this.focusedAgent, state.now, this.narrow, this.visibleAgents(state))
-    const badge = this.pillAccount(state)
-    const signature = JSON.stringify([model, badge?.id, badge?.color, badge?.label])
+    const signature = JSON.stringify(model)
     if (signature !== this.limitsSignature) {
       this.limitsSignature = signature
       this.renderLimits(model)
@@ -643,15 +648,7 @@ export class TopBarComponent {
     if (model.hidden) return
     this.limits.setAttribute('aria-label', model.ariaLabel)
     this.limits.title = model.title
-    const account = this.lastLimitsArgs ? this.pillAccount(this.lastLimitsArgs.state) : null
-    this.limits.replaceChildren(...(account ? [h('span', { class: 'limits-pill-avatar', title: `Claude: ${account.email}` }, accountAvatar(account, 'sm'))] : []), ...limitsPillChildren(model))
-  }
-
-  /** The active saved account, when the pill is set to show it and more than one account is saved. */
-  private pillAccount(state: AppState) {
-    const report = accountsReport()
-    if (!state.settings.accounts.showInTopbar || !report || report.accounts.length < 2) return null
-    return findAccount(report.activeId) ?? null
+    this.limits.replaceChildren(...limitsPillChildren(model))
   }
 
   private toggleLimitsPopover(): void {

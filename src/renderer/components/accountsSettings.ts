@@ -268,9 +268,9 @@ export class AccountsSettingsPanel {
       row('Open Claude tabs on a switch',
         choice('accounts-open-tabs', 'Open Claude tabs on a switch', [['ask', 'Ask'], ['restart', 'Resume them'], ['leave', 'Leave running']] as const, s.openTabs, (openTabs) => setAccountSettings({ openTabs })),
         hint('Resume restarts each tab on the new account and continues its conversation. Left running, a tab moves over with its next message.')),
-      row('Show the active account on the limits pill',
-        toggle('accounts-show-topbar', 'Show the active account on the limits pill', s.showInTopbar, (showInTopbar) => setAccountSettings({ showInTopbar })),
-        hint('A small badge with the account’s initials and colour.'))
+      row('Account switcher on the main screen',
+        toggle('accounts-show-topbar', 'Show the account switcher on the main screen', s.showInTopbar, (showInTopbar) => setAccountSettings({ showInTopbar })),
+        hint('The active account’s avatar and name next to Settings (at the sidebar foot in the Sidebar frame). Click it to switch.'))
     ]
   }
 }

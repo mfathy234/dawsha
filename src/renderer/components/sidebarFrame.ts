@@ -29,7 +29,7 @@ export class SidebarFrame {
       parts.search,
       h('nav', { class: 'frame-nav', 'aria-label': 'Main views' }, ...parts.nav)
     )
-    this.bottom.replaceChildren(parts.updatePill, parts.crew, h('div', { class: 'frame-foot' }, parts.settings))
+    this.bottom.replaceChildren(parts.updatePill, parts.crew, h('div', { class: 'frame-foot' }, parts.account, parts.settings))
     // One toolbar row above the panes: the layout switch and View on the left, the usage rings on the right.
     this.bar.replaceChildren(parts.view, h('span', { class: 'frame-bar-spacer' }), this.panelToggle, parts.limits)
     this.collapsed = null

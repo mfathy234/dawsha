@@ -109,7 +109,7 @@ export interface AccountSettings {
   window: LimitWindowChoice
   pickBy: PickAccountBy
   openTabs: OpenTabsOnSwitch
-  /** Show the active account's avatar on the limits pill. */
+  /** Show the account switcher button on the main screen (top bar, or sidebar foot in the Sidebar frame). */
   showInTopbar: boolean
 }
 

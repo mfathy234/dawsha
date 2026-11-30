@@ -94,8 +94,50 @@
 .acct-spinner { width: 12px; height: 12px; flex: none; border-radius: var(--r-circle); border: 2px solid color-mix(in srgb, var(--text-3) 35%, transparent); border-top-color: var(--accent); animation: acct-spin 0.9s linear infinite; }
 @keyframes acct-spin { to { transform: rotate(360deg); } }
 
-/* Limits pill badge. */
-.limits-pill-avatar { margin-inline-end: 6px; }
+/* Account button on the main screen: avatar + short name + chevron. */
+.account-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 200px;
+  height: var(--h-md);
+  padding: 0 6px 0 3px;
+  border: 0;
+  border-radius: var(--r-full);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-2);
+  cursor: pointer;
+  transition: background var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
+}
+.account-button[hidden] { display: none; }
+.account-button:hover, .account-button[aria-expanded='true'] { background: var(--row-hover); color: var(--text); }
+.account-button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.account-button-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.account-button-chevron { display: inline-grid; place-items: center; color: var(--text-3); }
+.account-button-chevron svg { width: 12px; height: 12px; }
+/* A login that is not saved yet: a dashed ring invites saving it. */
+.account-button.unsaved { box-shadow: inset 0 0 0 1px var(--line-strong); }
+.account-button.unsaved .acct-avatar { outline: 1px dashed var(--text-3); outline-offset: 1px; }
+@media (max-width: 1100px) {
+  .topbar .account-button-name, .topbar .account-button-chevron { display: none; }
+  .topbar .account-button { padding: 0 3px; }
+}
+
+/* Sidebar frame: full width at the foot, beside Settings; only the avatar in the narrow rail. */
+.frame-sidebar .sidebar .frame-foot .account-button { flex: 1 1 auto; max-width: none; height: 36px; padding: 0 var(--sp-2); border-radius: var(--r-control); box-shadow: none; font-size: var(--fs-13); }
+.frame-sidebar .sidebar .frame-foot:has(.account-button:not([hidden])) #settings-button { flex: 0 0 auto; }
+.frame-sidebar .sidebar .frame-foot:has(.account-button:not([hidden])) #settings-button .utility-label { display: none; }
+.frame-sidebar .sidebar.rail .frame-foot .account-button-name,
+.frame-sidebar .sidebar.rail .frame-foot .account-button-chevron { display: none; }
+
+.account-popover { width: 340px; max-width: calc(100vw - 24px); padding: var(--sp-2); z-index: var(--z-pop); }
+.account-popover-title { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2) var(--sp-2); }
+.account-popover-intro { margin: 0 var(--sp-2) var(--sp-2); color: var(--text-2); font-size: var(--fs-1); }
+.account-popover .acct-switcher { margin-top: 0; }
+.account-popover .acct-switcher.empty { padding-inline-start: var(--sp-1); }
 
 /* Settings > Accounts. */
 .acct-panel { display: grid; gap: var(--sp-5); }
