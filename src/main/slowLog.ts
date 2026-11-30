@@ -42,8 +42,8 @@ export function installSlowLog(): () => void {
   }
   app.on('web-contents-created', onCreated)
   const write = (report: SlowReport, summary: ProfileSummary | null): void => {
-    const withProfile = summary && summary.self.length > 0 ? { ...report, profile: summary } : report
-    const file = withProfile.profile ? writeSlowProfile(dirname(path), { at: new Date().toISOString(), ms: report.ms, view: report.view, detail: report.detail, phases: report.phases, profile: withProfile.profile }) : null
+    const withProfile = summary && (summary.self.length > 0 || (summary.native ?? 0) > 0) ? { ...report, profile: summary } : report
+    const file = withProfile.profile ? writeSlowProfile(dirname(path), { at: new Date().toISOString(), ms: report.ms, view: report.view, detail: report.detail, phases: report.phases, frame: report.frame, profile: withProfile.profile }) : null
     writeSlowLine(path, slowPageLine(withProfile, file))
   }
   const onPage = (event: IpcMainEvent, report: SlowReport): void => {

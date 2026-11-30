@@ -3,6 +3,7 @@ import { timed } from './slowPhases'
 import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { WebglAddon } from '@xterm/addon-webgl'
+import { guardHiddenMeasure } from './terminalMeasureGuard'
 import { Terminal } from '@xterm/xterm'
 import { loadTerminalUnicode } from '../shared/terminalUnicode'
 import type { TextOrder } from '../shared/arabicRows'
@@ -227,6 +228,7 @@ export class TerminalView {
     this.term.open(this.el)
     this.term.element?.append(this.linkTooltip)
     this.refreshRendering()
+    this.guardMeasure()
     this.loadWebgl()
     this.arabic.attach()
     this.arabic.setTheme(this.bundleTerm)
@@ -409,6 +411,8 @@ export class TerminalView {
       this.blockTools.refreshBars()
       this.hiddenSince = null
       this.loadWebgl()
+      // The DOM renderer drew with placeholder widths while hidden; draw it again with real ones.
+      if (!this.webgl) this.term.refresh(0, this.term.rows - 1)
       this.scheduleFit()
     } else if (this.hiddenSince === null) this.hiddenSince = Date.now()
     this.updateRenderer()
@@ -495,7 +499,9 @@ export class TerminalView {
   }
 
   dispose(): void {
-    this.dropWebgl()
+    // Leave the WebGL addon to term.dispose(): disposing it first would build and draw a DOM renderer for a closing pane.
+    this.webgl = null
+    releaseRenderer(this.id)
     clearTimeout(this.fitTimer)
     clearTimeout(this.visibilityTimer)
     this.observer.disconnect()
@@ -542,6 +548,12 @@ export class TerminalView {
     this.webgl?.dispose()
     this.webgl = null
     releaseRenderer(this.id)
+    // Disposing the WebGL addon puts a new DOM renderer in its place and queues a full redraw.
+    this.guardMeasure()
+  }
+
+  private guardMeasure(): void {
+    guardHiddenMeasure(this.term, () => this.visible)
   }
 
   private handleLink(event: MouseEvent, uri: string): void {

@@ -30,7 +30,7 @@ describe('profile summary', () => {
   })
 
   it('copes with an empty profile', () => {
-    expect(summarizeProfile({ ...profile, samples: [], timeDeltas: [] }, 100)).toEqual({ self: [], inclusive: [] })
+    expect(summarizeProfile({ ...profile, samples: [], timeDeltas: [] }, 100)).toEqual({ self: [], inclusive: [], native: 0, idle: 0 })
   })
 })
 
@@ -48,5 +48,28 @@ describe('slow profile files', () => {
     expect(line).toContain('slowest steps: terminal show 4000 ms')
     expect(line).toContain('ran: scan x.js:1 3000 ms')
     expect(line).toContain('profile: dawsha-slow-a.json')
+  })
+})
+
+describe('time outside JavaScript', () => {
+  it('counts the browser\'s own work and idle time instead of dropping them', () => {
+    const busy: CpuProfile = {
+      nodes: [node(1, '(root)', [2, 3, 4]), node(2, '(program)'), node(3, '(idle)'), node(4, 'scan')],
+      startTime: 0,
+      endTime: 100_000,
+      samples: [2, 2, 2, 3, 4],
+      timeDeltas: [10_000, 10_000, 10_000, 10_000, 10_000]
+    }
+    const summary = summarizeProfile(busy, 1000)
+    expect(summary.native).toBe(30)
+    expect(summary.idle).toBe(10)
+    expect(summary.self).toEqual([{ frame: 'scan index-abc.js:5', ms: 10 }])
+  })
+
+  it('names browser work and frame timing in the log line, and ignores junk numbers from the page', () => {
+    const line = slowPageLine({ ms: 18_000, view: 'grid', detail: '5 panes', profile: { self: [], inclusive: [], native: 17_900, idle: 0 }, frame: { styleAndLayoutMs: 17_800.4, scriptMs: -3 } }, null)
+    expect(line).toContain('browser work 17900 ms, idle 0 ms')
+    expect(line).toContain('frame: style and layout 17800 ms, scripts 0 ms')
+    expect(slowPageLine({ ms: 600, view: 'grid', detail: '1 pane' }, null)).not.toContain('browser work')
   })
 })

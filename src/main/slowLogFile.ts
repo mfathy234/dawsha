@@ -46,10 +46,17 @@ export function writeSlowProfile(dir: string, details: unknown, now: Date = new 
 }
 
 /** The log line for a slow page task: its length, view and detail, the slowest steps, the top three functions and the file that holds the rest. */
+/** A millisecond count from the page, which may send anything: a whole, non-negative number or 0. */
+const wholeMs = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.round(value) : 0)
+
 export function slowPageLine(report: SlowReport, file: string | null): string {
   const phases = report.phases?.length ? `; slowest steps: ${report.phases.slice(0, 3).map((p) => `${p.name} ${p.ms} ms`).join(', ')}` : ''
   const top = report.profile?.self.slice(0, 3).map((f) => `${f.frame} ${f.ms} ms`).join(', ')
   const profile = top ? `; ran: ${top}` : ''
+  const native = wholeMs(report.profile?.native)
+  const idle = wholeMs(report.profile?.idle)
+  const outside = native || idle ? `; browser work ${native} ms, idle ${idle} ms` : ''
+  const frame = report.frame ? `; frame: style and layout ${wholeMs(report.frame.styleAndLayoutMs)} ms, scripts ${wholeMs(report.frame.scriptMs)} ms` : ''
   const saved = file ? `; profile: ${file}` : ''
-  return `page task ${Math.round(report.ms)} ms; view: ${String(report.view).slice(0, 40)}; ${String(report.detail).slice(0, 200)}${phases}${profile}${saved}`
+  return `page task ${Math.round(report.ms)} ms; view: ${String(report.view).slice(0, 40)}; ${String(report.detail).slice(0, 200)}${phases}${profile}${outside}${frame}${saved}`
 }

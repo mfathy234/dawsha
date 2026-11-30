@@ -11,6 +11,10 @@ export interface ProfileSummary {
   self: { frame: string; ms: number }[]
   /** The functions that were on the stack the longest, whatever their own time: shows which feature ran when the time went to native code. */
   inclusive: { frame: string; ms: number }[]
+  /** Time outside JavaScript: the browser's own work (style, layout, paint, GPU) shows as "(program)". */
+  native?: number
+  /** Time the sampler saw the thread idle, as when it waits on something else. */
+  idle?: number
 }
 
 const FRAMES_KEPT = 10
@@ -36,11 +40,15 @@ export function summarizeProfile(profile: CpuProfile, windowMs: number): Profile
   const deltas = profile.timeDeltas ?? []
   const own = new Map<string, number>()
   const inclusive = new Map<string, number>()
+  let native = 0
+  let idle = 0
   let remaining = windowMs
   for (let index = samples.length - 1; index >= 0 && remaining > 0; index -= 1) {
     const weight = (deltas[index] ?? 0) / 1000
     remaining -= weight
     const first = nodes.get(samples[index])
+    if (first?.callFrame.functionName === '(program)') native += weight
+    else if (first?.callFrame.functionName === '(idle)') idle += weight
     if (!first || IDLE.has(first.callFrame.functionName)) continue
     const seen = new Set<string>()
     let current: number | undefined = samples[index]
@@ -54,5 +62,5 @@ export function summarizeProfile(profile: CpuProfile, windowMs: number): Profile
       current = parents.get(current)
     }
   }
-  return { self: top(own), inclusive: top(inclusive) }
+  return { self: top(own), inclusive: top(inclusive), native: Math.round(native), idle: Math.round(idle) }
 }
