@@ -14,6 +14,7 @@ describe('cleanSessionEnv', () => {
       CLAUDE_CODE_ENTRYPOINT: 'cli',
       CLAUDE_CODE_EXECPATH: 'C:\\claude.exe',
       CLAUDECODE: '1',
+      CLAUDE_PID: '4242',
       ELECTRON_RUN_AS_NODE: '1'
     })
     expect(env).toEqual({ PATH: 'C:\\bin' })
