@@ -3,6 +3,18 @@
 All notable changes to Dawsha are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Shell work shows up in In this chat.** Files an agent reads or changes through shell commands (`cat`, `sed`, redirects, `Get-Content`, `Set-Content` and the like) now appear in the Files tree, tagged **shell**, so a session that works mostly in Bash or PowerShell no longer looks idle.
+- **A Commands card.** Every shell command a session runs, newest first, with its purpose, time and failures, plus a fifth summary tile. It updates and animates live like the other cards.
+- **Web calls count.** The agent's own web fetches and searches list under a **Web** connector with each URL or query.
+
+### Fixed
+
+- **A folded card no longer leaves a gap** under its header in the In this chat tab.
+
 ## [1.11.2] - 2026-12-01
 
 ### Added

@@ -22,19 +22,29 @@
 .inv-icon-connectors { --inv-hue: var(--st-working); }
 .inv-icon-files { --inv-hue: var(--st-needs); }
 .inv-icon-skills { --inv-hue: var(--accent); }
+.inv-icon-commands { --inv-hue: var(--text-2); }
 
-/* Summary: four tiles that jump to their card. */
-.inv-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s-2); }
+/*
+ * Summary: five tiles that jump to their card. In the usual panel widths they sit three over two, the two
+ * below wider so the rows end level; a wide panel puts all five in one row.
+ */
+.inv-summary { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
 .inv-summary[hidden] { display: none; }
-@container (max-width: 330px) { .inv-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.inv-summary > .inv-stat { grid-column: span 2; }
+.inv-summary > .inv-stat:nth-child(n + 4) { grid-column: span 3; }
+@container (min-width: 460px) {
+  .inv-summary { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .inv-summary > .inv-stat, .inv-summary > .inv-stat:nth-child(n + 4) { grid-column: auto; }
+}
 .inv-stat {
   display: grid;
   grid-template-columns: auto 1fr;
   grid-template-rows: auto auto;
   align-items: center;
-  column-gap: var(--s-2);
+  column-gap: 6px;
+  row-gap: 2px;
   min-width: 0;
-  padding: var(--s-2);
+  padding: var(--s-2) 6px;
   border: 0;
   border-radius: var(--r-control);
   background: var(--raised);
@@ -48,7 +58,9 @@
 .inv-stat:hover { background: var(--surface-pop); transform: translateY(-1px); box-shadow: var(--ring), var(--shadow-hairline); }
 .inv-stat:active { transform: translateY(0); }
 .inv-stat:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.inv-stat-icon { grid-row: span 2; }
+.inv-stat .inv-stat-icon { width: 22px; height: 22px; border-radius: 7px; }
+.inv-stat .inv-stat-icon svg { width: 12px; height: 12px; }
+.inv-stat-label { grid-column: 1 / -1; }
 .inv-stat-value { font-size: var(--fs-16); font-weight: var(--w-semi); line-height: 1.15; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .inv-stat-label { font-size: var(--fs-12); color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .inv-stat.empty .inv-stat-value { color: var(--text-3); }
@@ -126,7 +138,9 @@
   visibility: hidden;
   transition: grid-template-rows var(--dur-3) var(--ease-out), opacity var(--dur-2) var(--ease-out), visibility 0s linear var(--dur-3);
 }
-.inv-card-inner { min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: var(--s-2); padding: 0 var(--s-3) var(--s-3); }
+.inv-card-inner { min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: var(--s-2); padding: 0 var(--s-3) var(--s-3); transition: padding-bottom var(--dur-3) var(--ease-out); }
+/* The folded body's padding would leave a gap under the header; it closes with the fold. */
+.inv-card.folded .inv-card-inner { padding-bottom: 0; }
 
 /* Small shared pieces */
 .inv-pill {
@@ -241,6 +255,36 @@
 }
 .inv-more:hover { background: var(--hover); }
 .inv-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+/* Commands: the same timeline as connector calls; each row is a button that opens its actions. */
+.inv-cmds { padding-inline-start: 2px; }
+.inv-cmd { min-height: 0; }
+.inv-cmd .inv-call-dot { background: var(--text-3); }
+.inv-cmd.failed .inv-call-dot { background: var(--danger); }
+.inv-cmd-row {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+  min-height: 32px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--r-control);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-12);
+  text-align: start;
+  cursor: pointer;
+}
+.inv-cmd-row:hover { background: var(--hover); }
+.inv-cmd-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.inv-cmd-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.inv-cmd-desc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-weight: var(--w-medium); }
+.inv-cmd-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font-family: var(--font-mono); font-size: var(--fs-status); direction: ltr; text-align: start; }
+.inv-cmd-desc + .inv-cmd-text { margin-top: 1px; }
+.inv-cmd.failed .inv-cmd-desc, .inv-cmd.failed .inv-cmd-text:only-child { color: var(--danger); }
 
 /* Files: a segmented filter, then the tree. */
 .inv-seg { display: flex; padding: 3px; gap: 2px; border-radius: 10px; background: var(--well); }

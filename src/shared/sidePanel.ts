@@ -7,12 +7,12 @@ export interface SidePanelSettings {
   tab: SidePanelTab
   /** Desktop app style: the panel is docked beside the grid or a maximized session, from the toolbar toggle. */
   docked: boolean
-  /** Sections of the In this chat tab the person folded: todo, connectors, files, skills. */
+  /** Sections of the In this chat tab the person folded: todo, connectors, files, commands, skills. */
   inventoryFolded: InventorySection[]
 }
 
-export type InventorySection = 'todo' | 'connectors' | 'files' | 'skills'
-export const INVENTORY_SECTIONS: readonly InventorySection[] = ['todo', 'connectors', 'files', 'skills']
+export type InventorySection = 'todo' | 'connectors' | 'files' | 'commands' | 'skills'
+export const INVENTORY_SECTIONS: readonly InventorySection[] = ['todo', 'connectors', 'files', 'commands', 'skills']
 const isInventorySection = (value: unknown): value is InventorySection => INVENTORY_SECTIONS.includes(value as InventorySection)
 
 export const SIDE_PANEL_TABS: readonly { id: SidePanelTab; label: string }[] = [
