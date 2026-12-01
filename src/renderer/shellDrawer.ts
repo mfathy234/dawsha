@@ -51,6 +51,8 @@ export class ShellDrawer {
     if (!hiding) this.returnFocus = document.activeElement as HTMLElement | null
     this.el.hidden = hiding
     this.update()
+    const host = terminalPane(this.id)
+    if (host) getTerminal(host.activeTabId)?.fitNow()
     if (hiding) {
       if (this.returnFocus?.isConnected && !this.el.contains(this.returnFocus)) this.returnFocus.focus()
       else {
