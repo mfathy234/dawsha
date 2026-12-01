@@ -33,6 +33,7 @@ import { InventoryCard } from './inventoryCard'
 import { INVENTORY_TEXT } from './inventoryText'
 import { skillsBody } from './skillsSection'
 import { quiet, todoBody, todoCount } from './todoSection'
+import { refreshTodoTools, todoToolsOn } from './todoTools'
 import './inventory.css'
 
 const REFRESH_MS = 2000
@@ -392,7 +393,9 @@ export class InventoryPanel {
     const card = (id: InventorySection): InventoryCard => this.cards.get(id) as InventoryCard
     card('todo').setCount(todoCount(plan))
     const agent = this.view?.agent ?? 'claude'
-    card('todo').setBody(`${agent}\u0000${this.keys.todo}`, () => todoBody(plan, agent))
+    // An empty Claude list asks whether the to-do switches are on (cached, at most every 30 s) and redraws if that changed.
+    if (agent === 'claude' && plan.steps.length === 0) refreshTodoTools(() => this.draw())
+    card('todo').setBody(`${agent}\u0000${todoToolsOn()}\u0000${this.keys.todo}`, () => todoBody(plan, agent))
     card('connectors').setCount(connectors.length ? String(connectors.length) : '')
     card('connectors').setBody(JSON.stringify([this.keys.connectors, this.openConnector, [...this.allCalls]]), () =>
       connectorsBody(connectors, { open: this.openConnector, all: this.allCalls }, {

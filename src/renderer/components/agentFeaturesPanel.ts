@@ -1,6 +1,7 @@
 import { AGENT_FEATURES_TEXT, FEATURES, type AgentFeature, type FeatureState, type FeaturesResult } from '../../shared/agentFeatures'
 import { api } from '../api'
 import { h } from '../dom'
+import { resetTodoTools } from '../inventory/todoTools'
 import { toast } from './toast'
 import './mcpPanel.css'
 
@@ -52,6 +53,7 @@ export class AgentFeaturesPanel {
   private toggle(feature: AgentFeature, on: boolean): void {
     this.busy = feature.id
     this.render()
-    void this.run(() => api.agentFeatures.set({ id: feature.id, on }))
+    // The To-do card's hint reads these switches; let it ask again now instead of after its 30 s cache.
+    void this.run(() => api.agentFeatures.set({ id: feature.id, on })).then(resetTodoTools)
   }
 }

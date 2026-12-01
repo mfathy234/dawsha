@@ -109,6 +109,43 @@ async function resumeSeeded(page: Page): Promise<void> {
   await expect(page.locator('.pane')).toHaveCount(1, { timeout: 20_000 })
 }
 
+/** A Claude session that has not made a to-do list, and Claude Code's settings with the to-do switches on or off. */
+function seedListlessSession(sandbox: Sandbox, toolsOn: boolean): void {
+  const dir = join(sandbox.claudeHome, 'projects', sandbox.projectFolder.replace(/[^A-Za-z0-9]/g, '-'))
+  mkdirSync(dir, { recursive: true })
+  const records = [{ type: 'user', timestamp: stamp(0), message: { content: 'Just answer' } }, { type: 'ai-title', aiTitle: 'Just answer' }]
+  writeFileSync(join(dir, `${SESSION_ID}.jsonl`), records.map((record) => JSON.stringify(record)).join('\n') + '\n')
+  mkdirSync(join(sandbox.claudeHome, '.claude'), { recursive: true })
+  const env = toolsOn ? { CLAUDE_CODE_ENABLE_TODO_TOOLS: '1', CLAUDE_CODE_ENABLE_TASKS: '1' } : {}
+  writeFileSync(join(sandbox.claudeHome, '.claude', 'settings.json'), JSON.stringify({ env }))
+}
+
+for (const toolsOn of [false, true]) {
+  test(`an empty To-do card ${toolsOn ? 'stays plain when the to-do switches are on' : 'says the to-do switches are off and opens them'}`, async () => {
+    const sandbox = createSandbox()
+    seedListlessSession(sandbox, toolsOn)
+    seedSettings(sandbox, { appearance: DESKTOP })
+    const { app, page } = await launchApp(sandbox)
+    try {
+      await resumeSeeded(page)
+      await page.keyboard.press('Control+Alt+i')
+      const todo = page.locator('.side-panel [data-inv-card="todo"]')
+      const open = todo.getByRole('button', { name: 'Open Claude Code features' })
+      if (toolsOn) {
+        await expect(todo).toContainText('No to-do list yet. The agent writes one', { timeout: 35_000 })
+        await expect(todo).not.toContainText('are off')
+        await expect(open).toHaveCount(0)
+        return
+      }
+      await expect(todo).toContainText("Claude's to-do tools are off", { timeout: 35_000 })
+      await open.click()
+      await expect(page.locator('.set-row[data-feature="todo-tools"]')).toBeVisible()
+    } finally {
+      await closeApp(app)
+    }
+  })
+}
+
 test('Ctrl+Alt+I shows what the chat used: to-do, connectors with their calls, a file tree and skills', async () => {
   const sandbox = createSandbox()
   seedSession(sandbox)

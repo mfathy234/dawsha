@@ -107,3 +107,9 @@ export function validFeatureRequest(raw: unknown): { feature: AgentFeature; on: 
   const feature = featureById(raw.id)
   return feature ? { feature, on: raw.on } : null
 }
+
+/** On when every switch is on, off when one is off, null when the file could not be read. */
+export function todoToolsState(result: FeaturesResult): boolean | null {
+  if (!result.ok) return null
+  return FEATURES.every((feature) => result.states.some((state) => state.id === feature.id && state.on))
+}

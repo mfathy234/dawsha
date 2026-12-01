@@ -14,8 +14,8 @@ export const INVENTORY_TEXT = {
   stats: { todo: 'done', connectors: 'calls', files: 'files', skills: 'skills', artifacts: 'artifacts', helpers: 'running' },
   statTitle: (section: string) => `Go to ${section}`,
   noTodo: 'No to-do list yet. The agent writes one for jobs with a few steps.',
-  noTodoClaude:
-    'No to-do list yet. Claude writes one only when its to-do tools are on: add "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1" and "CLAUDE_CODE_ENABLE_TASKS": "1" to "env" in ~/.claude/settings.json, then start a new session.',
+  noTodoToolsOff: "No to-do list yet. Claude's to-do tools are off, so it won't keep one. Turn them on, then start a new session.",
+  turnOnTodoTools: 'Open Claude Code features',
   noConnectors: 'No connectors used yet.',
   notConnected: 'Not connected',
   reconnectHint: 'Run /mcp in the session to reconnect',
@@ -86,5 +86,6 @@ export const INVENTORY_TEXT = {
   orderReset: 'Card order reset'
 } as const
 
-/** The empty To-do line: Claude Code only gets its to-do tools when they are switched on, so say how. */
-export const todoEmptyText = (agent: TabAgent): string => (agent === 'claude' ? INVENTORY_TEXT.noTodoClaude : INVENTORY_TEXT.noTodo)
+/** The empty To-do line. It points at the switches only when Dawsha read them as off; on or unknown gets the plain line. */
+export const todoEmptyText = (agent: TabAgent, toolsOn: boolean | null): string =>
+  agent === 'claude' && toolsOn === false ? INVENTORY_TEXT.noTodoToolsOff : INVENTORY_TEXT.noTodo
