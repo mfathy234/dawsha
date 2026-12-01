@@ -8,14 +8,16 @@ import { notifyAttribution } from '../shared/notifyContent'
 import { parsePlanLabel } from '../shared/planProgress'
 import { sessionState } from '../shared/sessionState'
 import { TODO_FEED_MAX, applyTodoChanges, todoDisplay, type TodoChange, type TodoDisplay, type TodoFeedRequest, type TodoProgress } from '../shared/todoFeed'
-import { stepTodoWatch, type TodoEvent, type TodoWatch } from '../shared/todoNotify'
+import { stepTodoWatches, type TodoEvent, type TodoWatch } from '../shared/todoNotify'
 
 const CHECK_MS = 2000
 
 let held: ReadonlyMap<string, TodoProgress> = new Map()
 let version = 0
 let requestKey = ''
-const watches = new Map<string, TodoWatch>()
+let watches: ReadonlyMap<string, TodoWatch> = new Map()
+/** Panes the feed has answered for since this page loaded; a baseline is only taken from a real answer. */
+const answered = new Set<string>()
 
 /** Changes whenever any session's list does, so the sidebar knows to redraw. */
 export const todoFeedVersion = (): number => version
@@ -58,18 +60,20 @@ function announce(view: PaneView, event: TodoEvent, state: AppState): void {
 }
 
 function watchTodos(state: AppState, views: readonly PaneView[]): void {
-  const now = Date.now()
-  const live = new Set<string>()
-  for (const view of views) {
-    if (!watchable(view)) continue
-    const paneId = view.pane.id
-    live.add(paneId)
-    const canStall = sessionState({ status: view.status, attention: view.attention }) === 'working'
-    const step = stepTodoWatch(watches.get(paneId), held.get(paneId) ?? null, { now, canStall })
-    watches.set(paneId, step.watch)
-    for (const event of step.events) announce(view, event, state)
+  const watched = views.filter(watchable)
+  const panes = watched.map((view) => ({
+    paneId: view.pane.id,
+    progress: held.get(view.pane.id) ?? null,
+    canStall: sessionState({ status: view.status, attention: view.attention }) === 'working'
+  }))
+  const step = stepTodoWatches(watches, answered, panes, Date.now())
+  watches = step.watches
+  for (const { paneId, event } of step.events) {
+    const view = watched.find((candidate) => candidate.pane.id === paneId)
+    if (view) announce(view, event, state)
   }
-  for (const paneId of [...watches.keys()]) if (!live.has(paneId)) watches.delete(paneId)
+  const live = new Set(panes.map((pane) => pane.paneId))
+  for (const paneId of [...answered]) if (!live.has(paneId)) answered.delete(paneId)
 }
 
 function check(): void {

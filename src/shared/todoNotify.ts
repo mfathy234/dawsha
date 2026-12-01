@@ -33,9 +33,10 @@ const isStalled = (progress: TodoProgress | null, input: TodoWatchInput): boolea
 /**
  * The first look at a session only sets the baseline: a list that was already done, or a step that was already quiet
  * when Dawsha started, says nothing. After that a list going from not done to done says so once, and a stalled step
- * says so once.
+ * says so once. A list that blinks out and back keeps what was known, so it never reports twice.
  */
 export function stepTodoWatch(previous: TodoWatch | undefined, progress: TodoProgress | null, input: TodoWatchInput): TodoWatchStep {
+  if (previous && progress === null) return { watch: previous, events: [] }
   const allDone = isAllDone(progress)
   const key = progress?.running?.key ?? ''
   const stalled = isStalled(progress, input)
@@ -45,4 +46,35 @@ export function stepTodoWatch(previous: TodoWatch | undefined, progress: TodoPro
   if (previous && fresh && progress?.running) events.push({ kind: 'stuck', label: progress.running.label, title: todoStuckTitle(progress.running.label) })
   const stalledKey = stalled ? key : key === '' ? '' : previous?.stalledKey ?? ''
   return { watch: { allDone, stalledKey }, events }
+}
+
+export interface TodoWatchPane {
+  paneId: string
+  progress: TodoProgress | null
+  canStall: boolean
+}
+
+export interface TodoWatchesStep {
+  watches: Map<string, TodoWatch>
+  events: { paneId: string; event: TodoEvent }[]
+}
+
+/**
+ * Steps every pane the page watches. A pane the feed has not answered yet is left alone, so its baseline is the
+ * feed's first real answer and never a guess made before data arrived; panes that are gone are forgotten.
+ */
+export function stepTodoWatches(previous: ReadonlyMap<string, TodoWatch>, answered: ReadonlySet<string>, panes: readonly TodoWatchPane[], now: number): TodoWatchesStep {
+  const watches = new Map<string, TodoWatch>()
+  const events: TodoWatchesStep['events'] = []
+  for (const { paneId, progress, canStall } of panes) {
+    const before = previous.get(paneId)
+    if (!answered.has(paneId)) {
+      if (before) watches.set(paneId, before)
+      continue
+    }
+    const step = stepTodoWatch(before, progress, { now, canStall })
+    watches.set(paneId, step.watch)
+    for (const event of step.events) events.push({ paneId, event })
+  }
+  return { watches, events }
 }

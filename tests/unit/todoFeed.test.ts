@@ -59,7 +59,7 @@ describe('feed changes', () => {
   it('reports only what changed: a new list, a vanished one and a gone pane', () => {
     const before = new Map<string, TodoProgress | null>([['p1', a], ['p2', a], ['p3', a], ['p4', null]])
     const after = new Map<string, TodoProgress | null>([['p1', a], ['p2', b], ['p3', null], ['p5', b], ['p6', null]])
-    expect(diffTodoFeed(before, after)).toEqual([{ paneId: 'p2', progress: b }, { paneId: 'p3', progress: null }, { paneId: 'p5', progress: b }])
+    expect(diffTodoFeed(before, after)).toEqual([{ paneId: 'p2', progress: b }, { paneId: 'p3', progress: null }, { paneId: 'p5', progress: b }, { paneId: 'p6', progress: null }])
   })
 
   it('reports a pane that is no longer watched', () => {

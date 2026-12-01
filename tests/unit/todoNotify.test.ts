@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { todoProgress, type TodoProgress } from '../../src/shared/todoFeed'
-import { TODO_STALL_MS, stepTodoWatch, type TodoWatch } from '../../src/shared/todoNotify'
+import { TODO_STALL_MS, stepTodoWatch, stepTodoWatches, type TodoWatch } from '../../src/shared/todoNotify'
 import type { PlanStep } from '../../src/shared/chatInventory'
 
 const MIN = 60_000
@@ -104,5 +104,57 @@ describe('stepTodoWatch stall detection', () => {
     step = stepTodoWatch(step.watch, progress(steps('completed', 'completed', 'completed'), 2000), input(2000))
     expect(step.watch.stalledKey).toBe('')
     expect(stepTodoWatch(step.watch, running(9000), input(9000 + 11 * MIN)).events).toHaveLength(1)
+  })
+})
+
+describe('stepTodoWatches startup, reload and flicker', () => {
+  const finished = progress(steps('completed', 'completed'))
+  const open = progress(steps('completed', 'in_progress'))
+  const pane = (paneId: string, value: TodoProgress | null) => ({ paneId, progress: value, canStall: true })
+  const step = (watches: ReadonlyMap<string, TodoWatch>, answered: ReadonlySet<string>, panes: ReturnType<typeof pane>[], now = 0) =>
+    stepTodoWatches(watches, answered, panes, now)
+
+  it('ignores a pane the feed has not answered yet, so a finished list pushed later is only a baseline', () => {
+    let result = step(new Map(), new Set(), [pane('a', null)])
+    expect(result.watches.has('a')).toBe(false)
+    result = step(result.watches, new Set(['a']), [pane('a', finished)])
+    expect(result.events).toEqual([])
+    expect(result.watches.get('a')?.allDone).toBe(true)
+  })
+
+  it('does not report an already finished list again after a reload', () => {
+    const first = step(new Map(), new Set(['a']), [pane('a', finished)])
+    const reloaded = step(new Map(), new Set(), [pane('a', null)])
+    const answered = step(reloaded.watches, new Set(['a']), [pane('a', finished)])
+    expect(first.events).toEqual([])
+    expect(answered.events).toEqual([])
+  })
+
+  it('still reports a list that finishes after the first answer', () => {
+    const first = step(new Map(), new Set(['a']), [pane('a', open)])
+    const next = step(first.watches, new Set(['a']), [pane('a', finished)], 1)
+    expect(next.events).toEqual([{ paneId: 'a', event: { kind: 'done', total: 2, title: 'All 2 steps done' } }])
+  })
+
+  it('does not report again when a finished pane flickers to no list and back', () => {
+    let result = step(new Map(), new Set(['a']), [pane('a', finished)])
+    result = step(result.watches, new Set(['a']), [pane('a', null)], 1)
+    result = step(result.watches, new Set(['a']), [pane('a', finished)], 2)
+    expect(result.events).toEqual([])
+  })
+
+  it('does not report a stuck step again after a flicker', () => {
+    const quiet = progress(steps('completed', 'in_progress'), 1000)
+    let result = step(new Map(), new Set(['a']), [pane('a', quiet)], 1000)
+    result = step(result.watches, new Set(['a']), [pane('a', quiet)], 1000 + 11 * MIN)
+    expect(result.events).toHaveLength(1)
+    result = step(result.watches, new Set(['a']), [pane('a', null)], 1000 + 12 * MIN)
+    result = step(result.watches, new Set(['a']), [pane('a', quiet)], 1000 + 13 * MIN)
+    expect(result.events).toEqual([])
+  })
+
+  it('forgets panes that are gone', () => {
+    const first = step(new Map(), new Set(['a']), [pane('a', open)])
+    expect(step(first.watches, new Set(['a']), []).watches.size).toBe(0)
   })
 })

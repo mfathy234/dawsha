@@ -96,7 +96,7 @@ export const sameProgress = (a: TodoProgress | null, b: TodoProgress | null): bo
 export function diffTodoFeed(previous: ReadonlyMap<string, TodoProgress | null>, next: ReadonlyMap<string, TodoProgress | null>): TodoChange[] {
   const changes: TodoChange[] = []
   for (const [paneId, progress] of next) {
-    if (!sameProgress(previous.get(paneId) ?? null, progress)) changes.push({ paneId, progress })
+    if (!previous.has(paneId) || !sameProgress(previous.get(paneId) ?? null, progress)) changes.push({ paneId, progress })
   }
   for (const [paneId, progress] of previous) {
     if (!next.has(paneId) && progress !== null) changes.push({ paneId, progress: null })
