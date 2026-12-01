@@ -9,6 +9,7 @@ import { buildHandoff } from '../../shared/inventoryHandoff'
 import { ActivityTracker, type ActivityItem } from '../../shared/inventoryActivity'
 import { EMPTY_INVENTORY, type ArtifactEntry, type ChatInventory, type FileTouch, type InventoryRequest, type SkillUse } from '../../shared/chatInventory'
 import { inventorySectionKeys, type InventorySectionKeys } from '../../shared/inventoryKeys'
+import { createRefreshGate } from '../../shared/refreshGate'
 import { relativeTo, type TouchFilter } from '../../shared/inventoryTree'
 import { INVENTORY_SECTIONS, moveInventorySection, nudgeInventorySection, type InventorySection } from '../../shared/sidePanel'
 import { dropSlot, isNoMove, slotToIndex } from '../../shared/tabDrag'
@@ -70,7 +71,7 @@ export class InventoryPanel {
   private status: Status = 'loading'
   private truncated = false
   private timer: ReturnType<typeof setInterval> | null = null
-  private token = 0
+  private readonly gate = createRefreshGate()
   private openConnector = ''
   private openHelper = ''
   private tick: ReturnType<typeof setInterval> | null = null
@@ -110,6 +111,7 @@ export class InventoryPanel {
       this.paneId = view.pane.id
       this.requestKey = requestKey
       this.version = undefined
+      this.gate.invalidate()
       this.status = 'loading'
       this.setInventory(EMPTY_INVENTORY)
       void this.refresh()
@@ -124,7 +126,7 @@ export class InventoryPanel {
     this.timer = null
     if (this.tick) clearInterval(this.tick)
     this.tick = null
-    this.token += 1
+    this.gate.invalidate()
     this.paneId = ''
     this.requestKey = ''
     this.view = null
@@ -164,9 +166,11 @@ export class InventoryPanel {
       this.draw()
       return
     }
-    const token = ++this.token
+    const token = this.gate.begin()
+    if (token === null) return
     const result = await api.inventory.read({ ...request, version: this.version }).catch(() => null)
-    if (token !== this.token || paneId !== this.paneId || !result) return
+    this.gate.end(token)
+    if (!this.gate.current(token) || paneId !== this.paneId || !result) return
     if (result.status === 'ok') {
       this.version = result.version
       this.truncated = result.truncated
