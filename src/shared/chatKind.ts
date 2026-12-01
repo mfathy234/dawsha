@@ -1,3 +1,5 @@
+import { flat } from './transcript'
+
 export type ToolKind = 'agent' | 'shell' | 'edit' | 'create' | 'read' | 'search' | 'web' | 'todo' | 'mcp' | 'question' | 'other'
 
 const KINDS: Record<string, ToolKind> = {
@@ -51,4 +53,10 @@ export function toolKind(name: unknown): ToolKind {
   const key = name.trim().toLowerCase()
   if (key.startsWith('mcp__') || key === 'mcptoolcall') return 'mcp'
   return KINDS[key] ?? 'other'
+}
+
+/** mcp__server__tool, the name Claude logs for a tool an MCP server gives it. */
+export function mcpParts(name: string): { server: string; tool: string } | null {
+  const match = /^mcp__(.+?)__(.+)$/.exec(name)
+  return match ? { server: flat(match[1], 40), tool: flat(match[2], 80) } : null
 }

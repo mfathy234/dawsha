@@ -24,14 +24,15 @@ describe('side panel width', () => {
 describe('side panel settings', () => {
   it('sanitizes saved values and defaults everything else', () => {
     expect(sanitizeSidePanel(undefined)).toEqual(DEFAULT_SIDE_PANEL)
-    expect(sanitizeSidePanel({ open: false, width: 450, tab: 'plan', docked: true })).toEqual({ open: false, width: 450, tab: 'plan', docked: true })
+    expect(sanitizeSidePanel({ open: false, width: 450, tab: 'plan', docked: true })).toEqual({ open: false, width: 450, tab: 'plan', docked: true, inventoryFolded: [] })
+    expect(sanitizeSidePanel({ tab: 'inventory', inventoryFolded: ['files', 'nope', 'files', 'todo'] })).toMatchObject({ tab: 'inventory', inventoryFolded: ['files', 'todo'] })
     expect(DEFAULT_SIDE_PANEL.tab).toBe('session')
     expect(sanitizeSidePanel({ open: 'no', width: 'x', tab: 'preview' })).toEqual(DEFAULT_SIDE_PANEL)
   })
 
   it('is part of the migrated settings', () => {
     expect(migrateSettings({}).sidePanel).toEqual(DEFAULT_SIDE_PANEL)
-    expect(migrateSettings({ sidePanel: { width: 9999, tab: 'checks' } }).sidePanel).toEqual({ open: true, width: MAX_SIDE_PANEL_WIDTH, tab: 'checks', docked: false })
+    expect(migrateSettings({ sidePanel: { width: 9999, tab: 'checks' } }).sidePanel).toEqual({ open: true, width: MAX_SIDE_PANEL_WIDTH, tab: 'checks', docked: false, inventoryFolded: [] })
     expect(migrateSettings({ sessionsLayout: 'panel' }).sessionsLayout).toBe('panel')
   })
 })

@@ -1,0 +1,334 @@
+/**
+ * The In this chat tab of the Side panel: a summary row, then cards for the session's to-do list, the connectors
+ * it called (with every call), the files it read, edited or created as a tree, and the skills it used. It reads
+ * the session log through the main process every few seconds while it is on screen. A card redraws only when its
+ * own data or view state changed, and folds in place, so live updates never fight focus, scroll or animation.
+ */
+import { AGENT_NAMES } from '../../shared/agents'
+import { ActivityTracker, type ActivityItem } from '../../shared/inventoryActivity'
+import { EMPTY_INVENTORY, type ChatInventory, type FileTouch, type InventoryRequest, type SkillUse } from '../../shared/chatInventory'
+import { inventorySectionKeys, type InventorySectionKeys } from '../../shared/inventoryKeys'
+import { relativeTo, type TouchFilter } from '../../shared/inventoryTree'
+import { INVENTORY_SECTIONS, type InventorySection } from '../../shared/sidePanel'
+import { api } from '../api'
+import { openContextMenu, type ContextMenuOptions } from '../components/contextMenu'
+import { toast } from '../components/toast'
+import type { PaneView } from '../derive'
+import { h, icon } from '../dom'
+import { insertIntoSession, openInFiles, promptReference } from '../files/filesActions'
+import { ICONS } from '../icons'
+import { folderOfPane, store } from '../state'
+import { timelineRequest } from '../timelineActions'
+import { connectorsBody } from './connectorsSection'
+import { filesBody } from './filesSection'
+import { InventoryCard } from './inventoryCard'
+import { INVENTORY_TEXT } from './inventoryText'
+import { skillsBody } from './skillsSection'
+import { quiet, todoBody, todoCount } from './todoSection'
+import './inventory.css'
+
+const REFRESH_MS = 2000
+
+type Status = 'loading' | 'ok' | 'waiting' | 'no-session' | 'unsupported'
+
+const GLYPHS: Record<InventorySection, string> = { todo: ICONS.toolTodo, connectors: ICONS.toolMcp, files: ICONS.file, skills: ICONS.navSkills }
+
+export interface InventoryHost {
+  /** Sections the person folded, kept in settings. */
+  folded(): readonly InventorySection[]
+  setFolded(folded: InventorySection[]): void
+}
+
+export class InventoryPanel {
+  readonly el = h('div', { class: 'inv-panel', role: 'group', 'aria-label': INVENTORY_TEXT.label })
+  private readonly note = h('div', { class: 'inv-note', 'aria-live': 'polite' })
+  private readonly summary = h('div', { class: 'inv-summary', role: 'group', 'aria-label': INVENTORY_TEXT.summary })
+  private readonly stats = new Map<InventorySection, { value: HTMLElement; el: HTMLButtonElement }>()
+  private readonly cards = new Map<InventorySection, InventoryCard>()
+  private view: PaneView | null = null
+  private paneId = ''
+  private requestKey = ''
+  private version: string | undefined
+  private inventory: ChatInventory = EMPTY_INVENTORY
+  private keys: InventorySectionKeys = inventorySectionKeys(EMPTY_INVENTORY)
+  private status: Status = 'loading'
+  private truncated = false
+  private timer: ReturnType<typeof setInterval> | null = null
+  private token = 0
+  private openConnector = ''
+  private allCalls = new Set<string>()
+  private filter: TouchFilter = 'all'
+  private closedFolders = new Set<string>()
+  /** What moved since the last draw, for the live activity motion. */
+  private readonly activity = new ActivityTracker()
+
+  constructor(private readonly host: InventoryHost) {
+    for (const id of INVENTORY_SECTIONS) {
+      const value = h('span', { class: 'inv-stat-value' }, '0')
+      const el = h(
+        'button',
+        { class: `inv-stat inv-stat-${id}`, type: 'button', title: INVENTORY_TEXT.statTitle(INVENTORY_TEXT.sections[id]), 'data-inv-stat': id, onClick: () => this.goTo(id) },
+        h('span', { class: `inv-stat-icon inv-icon-${id}`, 'aria-hidden': 'true' }, icon(GLYPHS[id])),
+        value,
+        h('span', { class: 'inv-stat-label' }, INVENTORY_TEXT.stats[id])
+      )
+      this.stats.set(id, { value, el })
+      this.summary.append(el)
+      this.cards.set(id, new InventoryCard(id, INVENTORY_TEXT.sections[id], GLYPHS[id], () => this.toggleSection(id)))
+    }
+    this.el.append(this.note, this.summary, ...[...this.cards.values()].map((card) => card.el))
+  }
+
+  /** Called on every state change while the tab is on screen; starts reading the log the first time. */
+  show(view: PaneView): void {
+    this.view = view
+    const requestKey = JSON.stringify(this.request())
+    if (view.pane.id !== this.paneId || requestKey !== this.requestKey) {
+      if (view.pane.id !== this.paneId) this.resetView()
+      this.paneId = view.pane.id
+      this.requestKey = requestKey
+      this.version = undefined
+      this.status = 'loading'
+      this.setInventory(EMPTY_INVENTORY)
+      void this.refresh()
+    }
+    if (!this.timer) this.timer = setInterval(() => void this.refresh(), REFRESH_MS)
+    this.draw()
+  }
+
+  hide(): void {
+    if (this.timer) clearInterval(this.timer)
+    this.timer = null
+    this.token += 1
+    this.paneId = ''
+    this.requestKey = ''
+    this.view = null
+  }
+
+  private resetView(): void {
+    this.openConnector = ''
+    this.allCalls = new Set()
+    this.filter = 'all'
+    this.closedFolders = new Set()
+    this.activity.reset()
+    for (const card of this.cards.values()) card.reset()
+  }
+
+  private setInventory(inventory: ChatInventory): void {
+    this.inventory = inventory
+    this.keys = inventorySectionKeys(inventory)
+  }
+
+  private folder(): string | null {
+    return this.view ? folderOfPane(store.state, this.view.pane) : null
+  }
+
+  private request(): InventoryRequest | null {
+    const request = this.view ? timelineRequest(this.view.pane.id) : null
+    if (!request?.sessionId) return null
+    return { agent: request.agent, sessionId: request.sessionId, folder: request.folder }
+  }
+
+  private async refresh(): Promise<void> {
+    if (document.hidden || !this.view) return
+    const paneId = this.paneId
+    const request = this.request()
+    if (!request) {
+      this.status = timelineRequest(paneId) === null ? 'unsupported' : 'waiting'
+      this.draw()
+      return
+    }
+    const token = ++this.token
+    const result = await api.inventory.read({ ...request, version: this.version }).catch(() => null)
+    if (token !== this.token || paneId !== this.paneId || !result) return
+    if (result.status === 'ok') {
+      this.version = result.version
+      this.truncated = result.truncated
+      this.status = 'ok'
+      this.setInventory(result.inventory)
+    } else if (result.status !== 'unchanged') {
+      this.status = result.status
+      this.setInventory(EMPTY_INVENTORY)
+    }
+    this.draw()
+  }
+
+  private draw(): void {
+    const view = this.view
+    if (!view) return
+    const note = this.noteText(view)
+    const hint = this.status === 'waiting' || this.status === 'no-session' ? INVENTORY_TEXT.stuckHint : ''
+    if (this.note.dataset.text !== note + hint) {
+      this.note.dataset.text = note + hint
+      this.note.replaceChildren(...(note ? [quiet(note)] : []), ...(hint ? [h('p', { class: 'inv-hint' }, hint)] : []))
+    }
+    const ready = this.status === 'ok'
+    this.summary.hidden = !ready
+    for (const card of this.cards.values()) card.el.hidden = !ready
+    if (!ready) return
+    const folded = this.host.folded()
+    for (const [id, card] of this.cards) card.setFolded(folded.includes(id))
+    this.drawSummary()
+    this.drawCards()
+    this.showActivity()
+  }
+
+  private drawSummary(): void {
+    const { plan, connectors, files, skills } = this.inventory
+    const done = plan.steps.filter((step) => step.status === 'completed').length
+    const values: Record<InventorySection, string> = {
+      todo: plan.steps.length ? `${done}/${plan.steps.length}` : '–',
+      connectors: String(connectors.reduce((sum, entry) => sum + entry.count, 0)),
+      files: String(files.length),
+      skills: String(skills.length)
+    }
+    for (const [id, stat] of this.stats) {
+      if (stat.value.textContent !== values[id]) stat.value.textContent = values[id]
+      stat.el.classList.toggle('empty', values[id] === '0' || values[id] === '–')
+    }
+  }
+
+  private drawCards(): void {
+    const { plan, connectors, files, skills } = this.inventory
+    const folder = this.folder() ?? ''
+    const home = store.state.info.home
+    const card = (id: InventorySection): InventoryCard => this.cards.get(id) as InventoryCard
+    card('todo').setCount(todoCount(plan))
+    card('todo').setBody(this.keys.todo, () => todoBody(plan))
+    card('connectors').setCount(connectors.length ? String(connectors.length) : '')
+    card('connectors').setBody(JSON.stringify([this.keys.connectors, this.openConnector, [...this.allCalls]]), () =>
+      connectorsBody(connectors, { open: this.openConnector, all: this.allCalls }, {
+        toggle: (key) => { this.openConnector = this.openConnector === key ? '' : key; this.draw() },
+        showAll: (key) => { this.allCalls = new Set([...this.allCalls, key]); this.draw() }
+      })
+    )
+    card('files').setCount(files.length ? String(files.length) : '')
+    card('files').setBody(JSON.stringify([this.keys.files, this.filter, [...this.closedFolders], folder, home]), () =>
+      filesBody(files, folder, home, { filter: this.filter, closed: this.closedFolders }, {
+        setFilter: (filter) => { this.filter = filter; this.draw() },
+        toggleFolder: (path) => this.toggleFolder(path),
+        open: (touch) => this.openFile(touch),
+        menu: (touch, at, returnFocus) => this.fileMenu(touch, at, returnFocus)
+      })
+    )
+    card('skills').setCount(skills.length ? String(skills.length) : '')
+    card('skills').setBody(this.keys.skills, () => skillsBody(skills, { menu: (skill, anchor) => this.skillMenu(skill, anchor) }))
+  }
+
+  /**
+   * Shows the agent at work: new rows slide in, rows whose numbers changed glow, both keep a fading live dot for
+   * a few seconds, and summary numbers that changed bump. The tracker always runs, so turning the setting on
+   * later does not replay old changes; only the classes depend on the setting and on reduced motion.
+   */
+  private showActivity(): void {
+    const rows = [...this.cards.values()].flatMap((card) => card.items().map((el) => ({ el, key: `${card.id}:${el.dataset.invItem}` })))
+    const stats = [...this.stats].map(([id, stat]) => ({ el: stat.value, key: `stat:${id}`, sig: stat.value.textContent ?? '' }))
+    const items: ActivityItem[] = [...rows.map(({ el, key }) => ({ key, sig: el.dataset.invSig ?? '' })), ...stats.map(({ key, sig }) => ({ key, sig }))]
+    const activity = this.activity.observe(items, Date.now())
+    if (!this.motion()) return
+    for (const { el, key } of rows) {
+      if (activity.enter.has(key)) restart(el, 'inv-enter')
+      else if (activity.pulse.has(key)) restart(el, 'inv-pulse')
+      const left = activity.live.get(key)
+      if (left === undefined) el.classList.remove('inv-live')
+      else if (!el.classList.contains('inv-live')) {
+        // Set once per element: changing it mid-way would make the dot's fade jump.
+        el.style.setProperty('--inv-live-ms', `${left}ms`)
+        el.classList.add('inv-live')
+      }
+    }
+    for (const { el, key } of stats) if (activity.pulse.has(key)) restart(el, 'inv-bump')
+  }
+
+  /** The live activity setting, and never with reduced motion. */
+  private motion(): boolean {
+    return store.state.settings.liveActivityMotion && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  }
+
+  private noteText(view: PaneView): string {
+    const agent = view.agent
+    if (this.status === 'unsupported') return INVENTORY_TEXT.unsupported(agent === 'shell' ? 'shell sessions' : AGENT_NAMES[agent])
+    if (this.status === 'waiting') return INVENTORY_TEXT.waiting
+    if (this.status === 'no-session') return INVENTORY_TEXT.noSession
+    if (this.status === 'loading') return INVENTORY_TEXT.reading
+    return this.truncated ? INVENTORY_TEXT.truncated : ''
+  }
+
+  private toggleSection(id: InventorySection): void {
+    const folded = this.host.folded()
+    const next = folded.includes(id) ? folded.filter((entry) => entry !== id) : [...folded, id]
+    this.cards.get(id)?.setFolded(next.includes(id))
+    this.host.setFolded(next)
+  }
+
+  /** A summary tile opens its card and brings it into view. */
+  private goTo(id: InventorySection): void {
+    if (this.host.folded().includes(id)) this.toggleSection(id)
+    this.cards.get(id)?.reveal()
+  }
+
+  private toggleFolder(path: string): void {
+    const closed = new Set(this.closedFolders)
+    if (closed.has(path)) closed.delete(path)
+    else closed.add(path)
+    this.closedFolders = closed
+    this.draw()
+  }
+
+  /** The path Files and the prompt know a file by: relative inside the session folder, else null. */
+  private inProject(path: string): string | null {
+    const folder = this.folder()
+    const relative = folder ? relativeTo(folder, path) : null
+    return relative === null || relative === '' ? null : relative
+  }
+
+  private openFile(touch: FileTouch): void {
+    const view = this.view
+    const folder = this.folder()
+    const path = this.inProject(touch.path)
+    if (view && folder && path) openInFiles({ projectId: view.pane.projectId, folder }, path)
+  }
+
+  private copy(text: string): void {
+    void api.writeClipboard(text).then(() => toast(INVENTORY_TEXT.copied, 'info'), () => toast(INVENTORY_TEXT.copyFailed))
+  }
+
+  private fileMenu(touch: FileTouch, at: { x: number; y: number; anchor?: DOMRect }, returnFocus: HTMLElement): void {
+    const path = this.inProject(touch.path)
+    const name = touch.path.split(/[\\/]/).pop() ?? touch.path
+    openContextMenu({
+      ...at,
+      label: INVENTORY_TEXT.fileActions(name),
+      returnFocus,
+      entries: [
+        { label: INVENTORY_TEXT.openInFiles, disabled: path === null, run: () => this.openFile(touch) },
+        { label: INVENTORY_TEXT.addToPrompt, run: () => void insertIntoSession(this.paneId, promptReference(path ?? touch.path)) },
+        { label: INVENTORY_TEXT.copyPath, run: () => this.copy(touch.path) }
+      ]
+    })
+  }
+
+  private skillMenu(skill: SkillUse, anchor: HTMLElement): void {
+    const rect = anchor.getBoundingClientRect()
+    const inside = skill.path ? this.inProject(skill.path) : null
+    const entries: ContextMenuOptions['entries'] = [
+      ...(inside ? [{ label: INVENTORY_TEXT.openInFiles, run: () => this.view && openInFiles({ projectId: this.view.pane.projectId, folder: this.folder() ?? '' }, inside) }] : []),
+      ...(skill.path ? [{ label: INVENTORY_TEXT.copySkillPath, run: () => this.copy(skill.path as string) }] : []),
+      { label: INVENTORY_TEXT.copySkillName, run: () => this.copy(skill.name) }
+    ]
+    openContextMenu({ x: rect.left, y: rect.bottom, anchor: rect, label: INVENTORY_TEXT.skillActions(skill.name), returnFocus: anchor, entries })
+  }
+}
+
+/** Plays a one-shot animation again, even when the element still has its class from the last time. The keyframes share the class name. */
+function restart(el: HTMLElement, cls: 'inv-enter' | 'inv-pulse' | 'inv-bump'): void {
+  el.classList.remove(cls)
+  void el.offsetWidth
+  el.classList.add(cls)
+  const done = (event: AnimationEvent): void => {
+    if (event.target !== el || event.animationName !== cls) return
+    el.classList.remove(cls)
+    el.removeEventListener('animationend', done)
+  }
+  el.addEventListener('animationend', done)
+}

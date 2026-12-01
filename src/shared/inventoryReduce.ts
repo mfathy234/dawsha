@@ -1,0 +1,165 @@
+/**
+ * Pure steps that fold one tool call into the inventory. Each takes the entry as it was (or undefined for a
+ * first use) and returns a new one; the parser keeps the entries in maps so a long log stays linear.
+ */
+import type { TodoStatus } from './chatCards'
+import {
+  INVENTORY_MAX_CALLS,
+  INVENTORY_SUMMARY_MAX,
+  type ConnectorCall,
+  type ConnectorEntry,
+  type FileTouch,
+  type InventoryPlan,
+  type PlanStep,
+  type SkillUse,
+  type SkillVia
+} from './chatInventory'
+import { connectorKey, connectorName } from './connectorName'
+import { flat, isRecord, type Json } from './transcript'
+
+const STATUSES: ReadonlySet<string> = new Set(['pending', 'in_progress', 'completed'])
+const STEP_MAX = 240
+const str = (value: unknown): string => (typeof value === 'string' ? value.trim() : '')
+const idOf = (value: unknown): string => (typeof value === 'number' && Number.isFinite(value) ? String(value) : str(value))
+const statusOf = (value: unknown): TodoStatus => (typeof value === 'string' && STATUSES.has(value) ? (value as TodoStatus) : 'pending')
+
+/** Steps from a list of objects, the text taken from the first key that has some. */
+function stepsOf(raw: unknown, textKeys: readonly string[]): PlanStep[] {
+  if (!Array.isArray(raw)) return []
+  return raw.flatMap((item): PlanStep[] => {
+    if (!isRecord(item)) return []
+    const text = textKeys.map((key) => str(item[key])).find((value) => value !== '')?.slice(0, STEP_MAX) ?? ''
+    if (text === '') return []
+    const active = str(item.activeForm).slice(0, STEP_MAX)
+    return [{ text, status: statusOf(item.status), ...(active ? { active } : {}) }]
+  })
+}
+
+/** True for a plan tool an MCP server offers, such as mcp__helper-desk__plan. */
+export const isMcpPlanTool = (name: string, input: Json): boolean => /^mcp__.+__plan$/i.test(name) && Array.isArray(input.steps)
+
+/**
+ * The to-do list after one call to a plan tool, or null when the call is not one or changes nothing.
+ * `result` is what the log recorded the tool returned; TaskCreate's carries the new task's id.
+ */
+export function applyPlanCall(plan: InventoryPlan, name: string, input: Json, result: unknown, at: number): InventoryPlan | null {
+  const tool = name.toLowerCase()
+  const updatedAt = Math.max(at, plan.updatedAt)
+  if (tool === 'todowrite') return { title: plan.title, steps: stepsOf(input.todos, ['content', 'text']), updatedAt }
+  if (tool === 'update_plan') return { title: str(input.explanation).slice(0, STEP_MAX) || plan.title, steps: stepsOf(input.plan, ['step', 'text']), updatedAt }
+  if (isMcpPlanTool(name, input)) {
+    const title = typeof input.title === 'string' ? input.title.trim().slice(0, STEP_MAX) : plan.title
+    return { title, steps: stepsOf(input.steps, ['text', 'content']), updatedAt }
+  }
+  if (tool === 'taskcreate') {
+    const text = str(input.subject).slice(0, STEP_MAX)
+    if (text === '') return null
+    const made = isRecord(result) && isRecord(result.task) ? idOf(result.task.id) : ''
+    const active = str(input.activeForm)
+    const step: PlanStep = { text, status: 'pending', id: made || String(plan.steps.length + 1), ...(active ? { active } : {}) }
+    return { ...plan, steps: [...plan.steps, step], updatedAt }
+  }
+  if (tool === 'taskupdate') return updateTask(plan, input, updatedAt)
+  return null
+}
+
+function updateTask(plan: InventoryPlan, input: Json, updatedAt: number): InventoryPlan | null {
+  const id = idOf(input.taskId)
+  let index = plan.steps.findIndex((step) => step.id === id)
+  if (index < 0 && /^\d+$/.test(id)) index = Number(id) - 1
+  const old = plan.steps[index]
+  if (!old) return null
+  if (input.status === 'deleted') return { ...plan, steps: plan.steps.filter((_, at) => at !== index), updatedAt }
+  const active = str(input.activeForm) || old.active
+  const step: PlanStep = {
+    ...old,
+    text: str(input.subject).slice(0, STEP_MAX) || old.text,
+    status: input.status === undefined ? old.status : statusOf(input.status),
+    ...(active ? { active } : {})
+  }
+  return { ...plan, steps: plan.steps.map((current, at) => (at === index ? step : current)), updatedAt }
+}
+
+/** Input keys worth showing for a connector call, best first. */
+const SUMMARY_KEYS = [
+  'query', 'q', 'search', 'searchQuery', 'keyword', 'keywords', 'url', 'file_path', 'path', 'filename', 'fileName',
+  'name', 'title', 'subject', 'threadId', 'messageId', 'documentId', 'spreadsheetId', 'fileId', 'pageId', 'eventId',
+  'calendarId', 'id', 'email', 'channel', 'owner', 'repo', 'prompt', 'command'
+]
+
+const lastSegment = (value: string): string => (/[\\/]/.test(value) && !/^https?:/i.test(value) ? value.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? value : value)
+
+/** The main argument of a call, short: the first well-known key with a value, else the first text or number. */
+export function callSummary(input: unknown): string {
+  if (!isRecord(input)) return ''
+  const shown = (value: unknown): string => {
+    if (typeof value === 'string' && value.trim() !== '') return flat(lastSegment(value.trim()), INVENTORY_SUMMARY_MAX)
+    if (typeof value === 'number' && Number.isFinite(value)) return String(value)
+    return ''
+  }
+  for (const key of SUMMARY_KEYS) {
+    const value = shown(input[key])
+    if (value !== '') return value
+  }
+  for (const value of Object.values(input)) {
+    const text = shown(value)
+    if (text !== '') return text
+  }
+  return ''
+}
+
+/** A connector with one more call. Calls past the cap drop the oldest, but the count keeps every one. */
+export function addConnectorCall(entry: ConnectorEntry | undefined, server: string, call: ConnectorCall): ConnectorEntry {
+  const calls = [...(entry?.calls ?? []), call]
+  return {
+    key: connectorKey(server),
+    name: connectorName(server),
+    server,
+    count: (entry?.count ?? 0) + 1,
+    failed: (entry?.failed ?? 0) + (call.failed ? 1 : 0),
+    lastAt: Math.max(entry?.lastAt ?? 0, call.at),
+    calls: calls.length > INVENTORY_MAX_CALLS ? calls.slice(-INVENTORY_MAX_CALLS) : calls
+  }
+}
+
+/** A call already counted turned out to have failed, once its result arrived. */
+export function failConnectorCall(entry: ConnectorEntry, callId: string): ConnectorEntry {
+  const index = entry.calls.findIndex((call) => call.id === callId)
+  if (index < 0 || entry.calls[index].failed) return entry
+  return {
+    ...entry,
+    failed: entry.failed + 1,
+    calls: entry.calls.map((call, at) => (at === index ? { ...call, failed: true } : call))
+  }
+}
+
+export interface Touch {
+  path: string
+  kind: 'read' | 'edit' | 'create'
+  added?: number
+  removed?: number
+  at: number
+  byHelper: boolean
+}
+
+/** A file with one more read, edit or create folded in. */
+export function touchFile(entry: FileTouch | undefined, touch: Touch): FileTouch {
+  const reads = (entry?.reads ?? 0) + (touch.kind === 'read' ? 1 : 0)
+  const edits = (entry?.edits ?? 0) + (touch.kind === 'read' ? 0 : 1)
+  return {
+    path: entry?.path ?? touch.path,
+    reads,
+    edits,
+    created: (entry?.created ?? false) || touch.kind === 'create',
+    added: (entry?.added ?? 0) + (touch.added ?? 0),
+    removed: (entry?.removed ?? 0) + (touch.removed ?? 0),
+    lastAt: Math.max(entry?.lastAt ?? 0, touch.at),
+    byHelper: (entry?.byHelper ?? true) && touch.byHelper
+  }
+}
+
+/** A skill with one more use. A known SKILL.md path is kept when this use names none. */
+export function useSkill(entry: SkillUse | undefined, name: string, via: SkillVia, at: number, path?: string): SkillUse {
+  const known = path ?? entry?.path
+  return { name, uses: (entry?.uses ?? 0) + 1, lastAt: Math.max(entry?.lastAt ?? 0, at), via, ...(known ? { path: known } : {}) }
+}

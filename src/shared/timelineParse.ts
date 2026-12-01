@@ -119,7 +119,8 @@ function editParts(name: string, input: Json): EditPart[] {
   return [{ path, ...pair(input) }]
 }
 
-function patchBody(input: unknown): string {
+/** The patch text of an apply_patch call, whichever field the agent put it in. */
+export function patchBody(input: unknown): string {
   if (typeof input === 'string') return input
   if (!isRecord(input)) return ''
   return str(input.input ?? input.patch ?? input.diff)

@@ -76,6 +76,7 @@
 - **Install and update the agents.** **Agent tools** (in the **Dawsha** menu) shows the installed and latest version of each CLI and runs the install or update in a visible shell tab. Choose per agent whether sessions start with full access, on by default for Claude Code and Codex.
 - **Skills and agents inventory.** The **Skills** tab separates installed skills from agent definitions across user, plugin and project locations. Filter by AI provider, then open, copy a path or export an item to a folder you choose.
 - **Sessions board.** Switch the Sessions view from Grid to Board (Ctrl+Shift+B) for four columns: Needs you, Working, Done to review and Reviewed. Cards move by themselves as sessions change. Allow or Deny a permission prompt on the card, drag a finished session to Reviewed, click a card to peek at its live terminal and send a reply, and filter by project and agent.
+- **What this chat used.** **Ctrl+Alt+I** opens the **In this chat** tab of the Side panel for the focused Claude or Codex session: its to-do list, the connectors (MCP servers) it called with every call, the files it read, edited or created as a tree marked **C**, **E** and **R**, and the skills it ran. It updates while the session works. See [What this chat used](#what-this-chat-used).
 - **Session timeline.** Ctrl+Shift+T lists every prompt, edit, command, test run and approval of a session, with filters, search, insights (files touched most, commands run, test runs) and a Markdown export. **Ctrl+Alt+F** searches the timelines of all your sessions, including closed ones, and opens a match read only at the exact point.
 - **Replay.** Recorded terminals play back like a video, with markers for prompts and permission requests, search inside the recording, 4x and 16x speed and skipping of idle time. **Recording is opt-in**: it is off until you turn it on in Settings, recordings stay on your computer, you choose how many days and how many megabytes to keep, and you can pause recording per pane. Open Replay from the pane header, the timeline, the board or the palette.
 - **Phone approvals (beta).** The Remote Control page has an Approvals tab that lists the sessions waiting on you. Allow once, or Deny with a reason the agent reads. Notifications arrive while the page is open. Only a plain "Yes" can be allowed from the phone; edits to CI, config, `.git` and `.claude` files can only be denied by default.
@@ -245,6 +246,7 @@ Tip: run `dawsha .` in any folder to open it in Dawsha.
 | Ctrl+Shift+J | Go to the next pane that needs you (a permission prompt first, then a finished session) |
 | Ctrl+Shift+B | Switch the Sessions view between Grid and Board |
 | Ctrl+Shift+T | Show or hide the focused session's timeline |
+| Ctrl+Alt+I | Show what the focused session used: the In this chat tab of the Side panel |
 | Ctrl+Alt+F | Search the timelines of all sessions, including closed ones |
 | Ctrl+, | Open Settings |
 | Ctrl+Shift+F | Find in the focused terminal: Enter next, Shift+Enter previous, Esc closes |
@@ -332,6 +334,19 @@ When a session reports its context use (Claude Code with live session info, Code
 ### Dropping files into a terminal
 
 Drag files or folders from Explorer onto a pane: their paths are typed into the tab under the drop, separated by spaces, quoted when they contain spaces and as `@path` for Gemini CLI. Nothing is sent until you press Enter. Up to 20 files per drop.
+
+### What this chat used
+
+Press **Ctrl+Alt+I**, or pick **Show what this chat used** in the command palette (Ctrl+K). In Desktop app style the Side panel docks beside the sessions; otherwise the Side panel layout opens on that session. The **In this chat** tab opens with four summary tiles (steps done, connector calls, files, skills) that jump to their card. Each card folds with its header and stays folded:
+
+- **To-do**: the session's latest list, from TodoWrite, the task tools, Codex `update_plan` or an MCP `plan` tool, with how many steps are done.
+- **Connectors**: one row per MCP server, most recently used first, with its call count and failures. Click a row for its calls, newest first: the tool, its main argument and the time. Calls a sub-agent made are marked **helper**.
+- **Files**: the files the session read, edited or created, as a tree relative to the session's folder. **C**, **E** and **R** mark created, edited and read files, with lines added and removed. **All**, **Changed** and **Read only** filter it. Enter or a click opens a file in Files; the menu key or a right-click offers **Add to prompt** and **Copy path**. Arrow keys move through the tree and open and close folders.
+- **Skills**: skills run with the Skill tool, read from their `SKILL.md`, or typed as a slash command (only commands that actually ran a skill count, so `/model` never shows). Click one to copy its name or the path of its `SKILL.md`, or open it in Files when it lives in the project.
+
+While the session works the tab shows it live: new files, connectors, calls and skills slide in, a row the agent reads, edits or calls again glows, both keep a fading dot for a few seconds, and the summary numbers bump when they change. Turn this off in **Settings > General > Live activity**; Windows' reduced motion turns it off too.
+
+Everything is read from the session log on your computer; nothing is sent anywhere. Gemini sessions show "Not available for Gemini yet".
 
 ### Finding text in a terminal
 
@@ -508,14 +523,15 @@ After publishing, run `npm run release:check -- 1.7.5` (or omit the version to u
 src/shared     types, agents, settings schema, layout, session matching, status-line and ops-feed parsing,
                agent install/update logic, needs-you state machine, themes, contrast, resume index and
                session details, command-line parsing and command handling, command palette matching, layouts,
-               comparison and handoff helpers, usage parsing and aggregation
+               comparison and handoff helpers, usage parsing and aggregation, the chat inventory parser and file tree
 src/main       window, pty manager, agent launch, settings store, user-data migration, watchers, status-line bridge,
                agent version checks, resume lists and the cross-project session index, git, notifications,
-               command-line pipe server and runner, git worktrees for comparisons, usage scan and history, IPC
+               command-line pipe server and runner, git worktrees for comparisons, usage scan and history,
+               the session log tail shared by the timeline and the chat inventory, IPC
 src/preload    typed bridge exposed as window.gridApi
 src/renderer   app shell, sidebar, grid, pane, quick-pick, resume picker, onboarding, projects and agents views,
                command registry and palette, layouts menu, comparison pair, handoff and usage views,
-               theme picker, dialogs, command host
+               theme picker, dialogs, command host, the In this chat tab (renderer/inventory)
 build          icons, the dawsha launcher (dawsha.cmd, dawsha-cli.cjs) and the installer PATH script
 tests/unit     vitest
 tests/e2e      Playwright _electron tests (temp user-data, fake agent commands, the dawsha command over a test pipe)

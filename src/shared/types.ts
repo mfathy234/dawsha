@@ -217,6 +217,8 @@ export interface Settings {
   /** The collapsed rail shows projects without open sessions inline instead of behind the dots tile. */
   railShowEmpty: boolean
   dimOtherPanes: boolean
+  /** The In this chat tab animates what the agent touches as it works: new rows, repeat reads and edits, counts. */
+  liveActivityMotion: boolean
   showRecap: boolean
   sleepHiddenTerminals: boolean
   shellDrawerHeight: number

@@ -15,6 +15,7 @@ import { cancelReview, dismissReview, fixAll, onReviewChange, openFindings, retr
 import { AGENT_NAMES } from '../../shared/agents'
 import { panelSource } from '../sidePanelSources'
 import { folderOfPane, store, type AppState } from '../state'
+import { InventoryPanel } from '../inventory/inventoryPanel'
 import { SessionPanel } from './sessionPanel'
 import './sidePanel.css'
 
@@ -34,7 +35,7 @@ function savePanel(change: Partial<SidePanelSettings>): void {
   void saveSettings({ sidePanel })
 }
 
-/** Session, Changes, Plan and Checks beside the open session. Closes to a thin rail, remembers its width and tab. */
+/** Session, Changes, Plan, Checks and In this chat beside the open session. Closes to a thin rail, remembers its width and tab. */
 export class SidePanelComponent {
   readonly el = h('aside', { class: 'side-panel', 'aria-label': 'Session panel', hidden: true })
   private readonly handle = h('div', {
@@ -50,6 +51,10 @@ export class SidePanelComponent {
   private readonly body = h('div', { class: 'side-panel-body', role: 'tabpanel' })
   private readonly rail = h('button', { class: 'side-panel-rail', type: 'button', 'aria-label': 'Show the session panel', title: 'Show the session panel', onClick: () => savePanel({ open: true }) }, icon(ICONS.chevronLeft))
   private readonly session = new SessionPanel()
+  private readonly inventory = new InventoryPanel({
+    folded: () => store.state.settings.sidePanel.inventoryFolded,
+    setFolded: (inventoryFolded) => savePanel({ inventoryFolded })
+  })
   private readonly card = h('div', { class: 'side-panel-card' })
   private readonly full = h('div', { class: 'side-panel-full' }, this.tabs, this.card, this.body)
   private lastView: PaneView | null = null
@@ -94,6 +99,7 @@ export class SidePanelComponent {
       this.signature = ''
       this.bodyKey = ''
       this.session.hide()
+      this.inventory.hide()
       return
     }
     const settings = state.settings.sidePanel
@@ -106,6 +112,7 @@ export class SidePanelComponent {
     this.applyWidth(open ? (this.dragWidth ?? settings.width) : null)
     if (!open) {
       this.session.hide()
+      this.inventory.hide()
       return
     }
     const source = panelSource(view.pane.id)
@@ -135,11 +142,13 @@ export class SidePanelComponent {
   }
 
   private drawTabs(active: SidePanelTab, files: number, plan: string, checking: boolean, paneId: string): void {
-    const counts: Record<SidePanelTab, string> = { session: '', changes: files > 0 ? String(files) : '', plan: plan.replace(' of ', '/'), checks: checking ? 'running' : '' }
+    const counts: Record<SidePanelTab, string> = { session: '', changes: files > 0 ? String(files) : '', plan: plan.replace(' of ', '/'), checks: checking ? 'running' : '', inventory: '' }
     clear(this.tabs)
+    // The tabs scroll sideways in a narrow panel, so Review and Close always stay in view.
+    const list = h('div', { class: 'side-panel-tab-list' })
     for (const tab of SIDE_PANEL_TABS) {
       const count = counts[tab.id]
-      this.tabs.append(
+      list.append(
         h(
           'button',
           { class: `side-panel-tab${tab.id === active ? ' selected' : ''}`, type: 'button', role: 'tab', 'aria-selected': String(tab.id === active), 'data-panel-tab': tab.id, onClick: () => savePanel({ tab: tab.id }) },
@@ -149,22 +158,32 @@ export class SidePanelComponent {
       )
     }
     this.tabs.append(
+      list,
       h('span', { class: 'side-panel-spacer' }),
       h('button', { class: 'link-quiet side-panel-review', type: 'button', id: 'side-panel-review', onClick: () => void reviewSession(paneId) }, 'Review'),
       ...(this.layoutPanel ? [h('button', { class: 'link-quiet side-panel-grid', type: 'button', onClick: () => setSessionsLayout('grid') }, 'Back to grid')] : []),
       iconButton('Close the session panel', ICONS.closeSmall, () => savePanel(this.layoutPanel ? { open: false } : { docked: false }), 'small side-panel-close')
     )
+    list.querySelector('.side-panel-tab.selected')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }
 
   private drawBody(tab: SidePanelTab, view: PaneView, todos: readonly TodoEntry[], reply: Reply | null, checks: ChecksState | null): void {
     const paneId = view.pane.id
     if (tab === 'session') {
       this.bodyKey = ''
+      this.inventory.hide()
       if (this.body.firstElementChild !== this.session.el) this.body.replaceChildren(this.session.el)
       this.session.show(view)
       return
     }
     this.session.hide()
+    if (tab === 'inventory') {
+      this.bodyKey = ''
+      if (this.body.firstElementChild !== this.inventory.el) this.body.replaceChildren(this.inventory.el)
+      this.inventory.show(view)
+      return
+    }
+    this.inventory.hide()
     if (tab === 'changes' && reply) {
       if (this.body.firstElementChild !== reply.el) this.body.replaceChildren(reply.el)
       this.bodyKey = ''

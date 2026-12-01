@@ -1097,6 +1097,11 @@ export function setDimOtherPanes(dimOtherPanes: boolean): void {
   void saveSettings({ dimOtherPanes })
 }
 
+export function setLiveActivityMotion(liveActivityMotion: boolean): void {
+  store.set((s) => ({ ...s, settings: { ...s.settings, liveActivityMotion } }))
+  void saveSettings({ liveActivityMotion })
+}
+
 export function setColorSessionsByTag(colorSessionsByTag: boolean): void {
   store.set((s) => ({ ...s, settings: { ...s.settings, colorSessionsByTag } }))
   void saveSettings({ colorSessionsByTag })

@@ -3,6 +3,18 @@
 All notable changes to Dawsha are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **See what a chat used.** A new **In this chat** tab in the Side panel (Ctrl+Alt+I, or **Show what this chat used** in the command palette) lists a Claude or Codex session's to-do list, every connector it called with each call (what it asked, when, and whether it failed), the files it read, edited or created as a folder tree, and the skills it ran. It fills in live as the session works.
+- **Watch the agent work.** The In this chat tab animates live activity: new rows slide in, a file read or edited again and a connector called again glow with a fading dot, and the summary numbers bump. **Settings > General > Live activity** turns it off.
+- **A file tree with marks.** Files in the In this chat tab show **C** (created), **E** (edited) or **R** (read) with the lines added and removed. Filter to changed or read-only files, open one in Files, add it to the prompt or copy its path. Files outside the project sit in their own folder.
+
+### Fixed
+
+- **Other sessions keeps the right edge.** With the Side panel docked beside a maximized session, the Other sessions column sat between the session and the panel; it now stays at the right edge, past the panel.
+
 ## [1.11.1] - 2026-11-30
 
 ### Added

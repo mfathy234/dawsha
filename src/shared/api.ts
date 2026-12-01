@@ -89,6 +89,8 @@ export interface GridApi {
   mcp: import('./mcp').McpApi
   accounts: import('./accounts').AccountsApi
   chat: import('./chatLog').ChatApi
+  /** What a session used: its to-do list, connectors, files and skills. */
+  inventory: import('./chatInventory').InventoryApi
   getSettings(): Promise<SettingsLoadResult>
   updateSettings(patch: Partial<Settings>): Promise<Settings>
   exportSettings(): Promise<SettingsExportResult>

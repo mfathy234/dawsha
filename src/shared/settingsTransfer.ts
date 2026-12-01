@@ -33,6 +33,7 @@ export const INCLUDED_KEYS = [
   'sidebarHideEmpty',
   'railShowEmpty',
   'dimOtherPanes',
+  'liveActivityMotion',
   'showRecap',
   'sleepHiddenTerminals',
   'shellDrawerHeight',
@@ -169,7 +170,7 @@ const fail = (error: string): ParseResult => ({ ok: false, error })
 
 const LIST_KEYS = ['projects', 'layouts'] as const
 const OBJECT_KEYS = ['highlights', 'theme', 'recordings', 'sessionInfo', 'crew', 'appearance', 'accounts'] as const
-const BOOLEAN_KEYS = ['autoUpdateCheck', 'sidebarCollapsed', 'sidebarHideEmpty', 'railShowEmpty', 'dimOtherPanes', 'showRecap', 'sleepHiddenTerminals', 'limitLineLength', 'notifyLongCommands', 'showTerminalImages', 'fontLigatures', 'readingOnScroll', 'colorSessionsByTag', 'othersCollapsed', 'focusMovesSelected', 'warnUsageLimits', 'catchUp'] as const
+const BOOLEAN_KEYS = ['autoUpdateCheck', 'sidebarCollapsed', 'sidebarHideEmpty', 'railShowEmpty', 'dimOtherPanes', 'liveActivityMotion', 'showRecap', 'sleepHiddenTerminals', 'limitLineLength', 'notifyLongCommands', 'showTerminalImages', 'fontLigatures', 'readingOnScroll', 'colorSessionsByTag', 'othersCollapsed', 'focusMovesSelected', 'warnUsageLimits', 'catchUp'] as const
 
 function checkShapes(data: Raw): string | null {
   for (const key of LIST_KEYS) {
@@ -291,6 +292,7 @@ const PREFERENCE_LABELS: [keyof TransferData, string][] = [
   ['sidebarHideEmpty', 'Sidebar'],
   ['railShowEmpty', 'Sidebar'],
   ['dimOtherPanes', 'Dim others'],
+  ['liveActivityMotion', 'Live activity motion'],
   ['showRecap', 'Session recap'],
   ['sleepHiddenTerminals', 'Sleep hidden terminals'],
   ['shellDrawerHeight', 'Shell drawer height'],

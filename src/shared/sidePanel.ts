@@ -1,5 +1,5 @@
-/** The Side panel layout: one session beside a panel of Session, Changes, Plan and Checks. */
-export type SidePanelTab = 'session' | 'changes' | 'plan' | 'checks'
+/** The Side panel layout: one session beside a panel of Session, Changes, Plan, Checks and In this chat. */
+export type SidePanelTab = 'session' | 'changes' | 'plan' | 'checks' | 'inventory'
 
 export interface SidePanelSettings {
   open: boolean
@@ -7,13 +7,20 @@ export interface SidePanelSettings {
   tab: SidePanelTab
   /** Desktop app style: the panel is docked beside the grid or a maximized session, from the toolbar toggle. */
   docked: boolean
+  /** Sections of the In this chat tab the person folded: todo, connectors, files, skills. */
+  inventoryFolded: InventorySection[]
 }
+
+export type InventorySection = 'todo' | 'connectors' | 'files' | 'skills'
+export const INVENTORY_SECTIONS: readonly InventorySection[] = ['todo', 'connectors', 'files', 'skills']
+const isInventorySection = (value: unknown): value is InventorySection => INVENTORY_SECTIONS.includes(value as InventorySection)
 
 export const SIDE_PANEL_TABS: readonly { id: SidePanelTab; label: string }[] = [
   { id: 'session', label: 'Session' },
   { id: 'changes', label: 'Changes' },
   { id: 'plan', label: 'Plan' },
-  { id: 'checks', label: 'Checks' }
+  { id: 'checks', label: 'Checks' },
+  { id: 'inventory', label: 'In this chat' }
 ]
 
 export const DEFAULT_SIDE_PANEL_WIDTH = 380
@@ -24,9 +31,9 @@ export const MIN_SESSION_WIDTH = 480
 /** The space the panel keeps to its right edge. */
 export const PANEL_GUTTER = 12
 
-export const DEFAULT_SIDE_PANEL: SidePanelSettings = { open: true, width: DEFAULT_SIDE_PANEL_WIDTH, tab: 'session', docked: false }
+export const DEFAULT_SIDE_PANEL: SidePanelSettings = { open: true, width: DEFAULT_SIDE_PANEL_WIDTH, tab: 'session', docked: false, inventoryFolded: [] }
 
-export const isSidePanelTab = (value: unknown): value is SidePanelTab => value === 'session' || value === 'changes' || value === 'plan' || value === 'checks'
+export const isSidePanelTab = (value: unknown): value is SidePanelTab => SIDE_PANEL_TABS.some((tab) => tab.id === value)
 
 /** A saved or dragged width kept inside the limits; the default for anything that is not a number. */
 export function clampSidePanelWidth(value: unknown): number {
@@ -46,7 +53,8 @@ export function sanitizeSidePanel(value: unknown): SidePanelSettings {
     open: raw.open !== false,
     width: clampSidePanelWidth(raw.width),
     tab: isSidePanelTab(raw.tab) ? raw.tab : DEFAULT_SIDE_PANEL.tab,
-    docked: raw.docked === true
+    docked: raw.docked === true,
+    inventoryFolded: Array.isArray(raw.inventoryFolded) ? [...new Set(raw.inventoryFolded.filter(isInventorySection))] : []
   }
 }
 

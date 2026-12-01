@@ -6,6 +6,7 @@ import { createTurnPreload } from './turn'
 import { createMcpPreload } from './mcp'
 import { createAccountsPreload } from './accounts'
 import { createChatPreload } from './chat'
+import { createInventoryPreload } from './inventory'
 import { MINI_IPC } from '../shared/miniWindow'
 import { AWAY_IPC, isAwayChange } from '../shared/away'
 import type { GridApi } from '../shared/api'
@@ -48,6 +49,7 @@ const api: GridApi = {
   mcp: createMcpPreload(),
   accounts: createAccountsPreload(),
   chat: createChatPreload(),
+  inventory: createInventoryPreload(),
   ...(isRemoteControlBuild ? {
     remoteAccess: {
       getState: () => ipcRenderer.invoke(IPC.remoteAccessGet),
