@@ -51,7 +51,7 @@ export class InventoryPanel {
   private readonly summary = h('div', { class: 'inv-summary', role: 'group', 'aria-label': INVENTORY_TEXT.summary })
   private readonly stats = new Map<InventorySection, { value: HTMLElement; el: HTMLButtonElement; pill: HTMLElement }>()
   private readonly cards = new Map<InventorySection, InventoryCard>()
-  private readonly footer = h('div', { class: 'inv-footer' }, h('button', { class: 'btn ghost small', type: 'button', id: 'inv-continue', onClick: () => void this.continueInNewSession() }, INVENTORY_TEXT.continueLabel))
+  private readonly footer = h('div', { class: 'inv-footer' }, h('button', { class: 'btn small', type: 'button', id: 'inv-continue', onClick: () => void this.continueInNewSession() }, INVENTORY_TEXT.continueLabel))
   private view: PaneView | null = null
   private paneId = ''
   private requestKey = ''
@@ -80,7 +80,8 @@ export class InventoryPanel {
         { class: `inv-stat inv-stat-${id}`, type: 'button', title: INVENTORY_TEXT.statTitle(INVENTORY_TEXT.sections[id]), 'data-inv-stat': id, onClick: () => this.goTo(id) },
         h('span', { class: `inv-stat-icon inv-icon-${id}`, 'aria-hidden': 'true' }, icon(GLYPHS[id])),
         value,
-        h('span', { class: 'inv-stat-label' }, INVENTORY_TEXT.stats[id], pill)
+        h('span', { class: 'inv-stat-label' }, INVENTORY_TEXT.stats[id]),
+        pill
       )
       this.stats.set(id, { value, el, pill })
       this.summary.append(el)
@@ -202,7 +203,7 @@ export class InventoryPanel {
     const done = plan.steps.filter((step) => step.status === 'completed').length
     this.drawActivePill(plan.steps.filter((step) => step.status === 'in_progress').length)
     const values: Record<InventorySection, string> = {
-      todo: plan.steps.length ? `${done}/${plan.steps.length}` : '–',
+      todo: plan.steps.length ? `${done}/${plan.steps.length}` : '-',
       connectors: String(connectors.reduce((sum, entry) => sum + entry.count, 0)),
       files: String(files.length),
       skills: String(skills.length),
@@ -211,7 +212,7 @@ export class InventoryPanel {
     }
     for (const [id, stat] of this.stats) {
       if (stat.value.textContent !== values[id]) stat.value.textContent = values[id]
-      stat.el.classList.toggle('empty', values[id] === '0' || values[id] === '–')
+      stat.el.classList.toggle('empty', values[id] === '0' || values[id] === '-')
     }
   }
 
