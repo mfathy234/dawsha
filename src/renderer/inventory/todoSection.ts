@@ -1,7 +1,8 @@
 import type { InventoryPlan } from '../../shared/chatInventory'
 import { todoCard } from '../chat/chatCards'
 import { h } from '../dom'
-import { INVENTORY_TEXT } from './inventoryText'
+import type { TabAgent } from '../../shared/types'
+import { INVENTORY_TEXT, todoEmptyText } from './inventoryText'
 
 export const quiet = (text: string): HTMLElement => h('p', { class: 'inv-quiet' }, text)
 
@@ -13,8 +14,8 @@ export function todoCount(plan: InventoryPlan): string {
 }
 
 /** A progress bar, then the list drawn with the chat's own to-do card. A step in progress reads in its present tense. */
-export function todoBody(plan: InventoryPlan): Node[] {
-  if (plan.steps.length === 0) return [quiet(INVENTORY_TEXT.noTodo)]
+export function todoBody(plan: InventoryPlan, agent: TabAgent): Node[] {
+  if (plan.steps.length === 0) return [quiet(todoEmptyText(agent))]
   const done = doneCount(plan)
   const percent = Math.round((done / plan.steps.length) * 100)
   const todos = plan.steps.map((step) => ({ text: step.status === 'in_progress' && step.active ? step.active : step.text, status: step.status }))

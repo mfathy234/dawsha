@@ -1,3 +1,5 @@
+import type { TabAgent } from '../../shared/types'
+
 /** Every line the In this chat tab shows, in one place. */
 export const INVENTORY_TEXT = {
   label: 'What this chat used',
@@ -12,6 +14,8 @@ export const INVENTORY_TEXT = {
   stats: { todo: 'done', connectors: 'calls', files: 'files', skills: 'skills' },
   statTitle: (section: string) => `Go to ${section}`,
   noTodo: 'No to-do list yet. The agent writes one for jobs with a few steps.',
+  noTodoClaude:
+    'No to-do list yet. Claude writes one only when its to-do tools are on: add "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1" and "CLAUDE_CODE_ENABLE_TASKS": "1" to "env" in ~/.claude/settings.json, then start a new session.',
   noConnectors: 'No connectors used yet.',
   noFiles: 'No files read or changed yet.',
   noSkills: 'No skills used yet.',
@@ -39,3 +43,6 @@ export const INVENTORY_TEXT = {
   fileActions: (name: string) => `Actions for ${name}`,
   skillActions: (name: string) => `Actions for the ${name} skill`
 } as const
+
+/** The empty To-do line: Claude Code only gets its to-do tools when they are switched on, so say how. */
+export const todoEmptyText = (agent: TabAgent): string => (agent === 'claude' ? INVENTORY_TEXT.noTodoClaude : INVENTORY_TEXT.noTodo)

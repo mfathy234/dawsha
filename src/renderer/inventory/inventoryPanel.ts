@@ -194,7 +194,8 @@ export class InventoryPanel {
     const home = store.state.info.home
     const card = (id: InventorySection): InventoryCard => this.cards.get(id) as InventoryCard
     card('todo').setCount(todoCount(plan))
-    card('todo').setBody(this.keys.todo, () => todoBody(plan))
+    const agent = this.view?.agent ?? 'claude'
+    card('todo').setBody(`${agent} ${this.keys.todo}`, () => todoBody(plan, agent))
     card('connectors').setCount(connectors.length ? String(connectors.length) : '')
     card('connectors').setBody(JSON.stringify([this.keys.connectors, this.openConnector, [...this.allCalls]]), () =>
       connectorsBody(connectors, { open: this.openConnector, all: this.allCalls }, {
