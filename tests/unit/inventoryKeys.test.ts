@@ -7,7 +7,8 @@ const base: ChatInventory = {
   connectors: [{ key: 'github', name: 'GitHub', server: 'github', count: 1, failed: 0, lastAt: 1, calls: [] }],
   files: [{ path: '/a.ts', reads: 1, edits: 0, created: false, added: 0, removed: 0, lastAt: 1, byHelper: false }],
   skills: [{ name: 'pdf', uses: 1, lastAt: 1, via: 'tool' }],
-  failedServers: []
+  failedServers: [],
+  artifacts: []
 }
 
 describe('inventorySectionKeys', () => {

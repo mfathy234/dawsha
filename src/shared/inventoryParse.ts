@@ -3,9 +3,10 @@
  * in pieces and keeps its state between them: a tool result can arrive in a later piece than its call.
  */
 import { mcpParts } from './chatKind'
-import { EMPTY_PLAN, INVENTORY_MAX_FILES, type ChatInventory, type ConnectorEntry, type FailedServer, type FileTouch, type InventoryAgent, type InventoryPlan, type SkillUse, type SkillVia } from './chatInventory'
+import { EMPTY_PLAN, INVENTORY_MAX_FILES, type ArtifactEntry, type ChatInventory, type ConnectorEntry, type FailedServer, type FileTouch, type InventoryAgent, type InventoryPlan, type SkillUse, type SkillVia } from './chatInventory'
 import { connectorKey, humanTool } from './connectorName'
 import { addConnectorCall, applyPlanCall, callSummary, failConnectorCall, failedServersOf, isMcpPlanTool, stillFailed, touchFile, useSkill, type Touch } from './inventoryReduce'
+import { artifactCall, deleteArtifact, deletedUrl, failArtifact, publishArtifact, publishedTitle, publishedUrl, type ArtifactCall } from './inventoryArtifacts'
 import { classifyTool, parsePatch, patchBody } from './timelineParse'
 import { asTime, blockText, codexTool, isRecord, parseJson, records, type Json } from './transcript'
 
@@ -50,6 +51,9 @@ class InventoryBuilder {
   private readonly files = new Map<string, FileTouch>()
   private readonly skills = new Map<string, SkillUse>()
   private failedServers: FailedServer[] = []
+  private readonly artifacts = new Map<string, ArtifactEntry>()
+  /** Artifact tool calls waiting for their result, which names the page's link. */
+  private readonly pendingArtifacts = new Map<string, ArtifactCall>()
   /** Connector key of each MCP call, so a failed result can be marked on it. */
   private readonly callConnector = new Map<string, string>()
   /** TaskCreate calls waiting for the id their result gives, to the provisional id they got. */
@@ -71,6 +75,11 @@ class InventoryBuilder {
     const lower = call.name.toLowerCase()
     if (PLAN_TOOLS.has(lower) || isMcpPlanTool(call.name, call.input)) {
       if (!call.byHelper) this.planCall(call, lower)
+      return
+    }
+    if (call.name === 'Artifact') {
+      const artifact = artifactCall(call.input, call.at)
+      if (artifact && call.id !== '') this.pendingArtifacts.set(call.id, artifact)
       return
     }
     const mcp = mcpParts(call.name)
@@ -95,7 +104,13 @@ class InventoryBuilder {
   }
 
   /** A tool result: marks a failed connector call, a file Write made new, and gives a TaskCreate step its real id. */
-  result(id: string, failed: boolean, value: unknown): void {
+  result(id: string, failed: boolean, value: unknown, text = ''): void {
+    const artifact = this.pendingArtifacts.get(id)
+    if (artifact) {
+      this.pendingArtifacts.delete(id)
+      this.artifactResult(artifact, failed, value, text)
+      return
+    }
     const key = this.callConnector.get(id)
     const entry = key === undefined ? undefined : this.connectors.get(key)
     if (failed && key !== undefined && entry) this.connectors.set(key, failConnectorCall(entry, id))
@@ -116,6 +131,25 @@ class InventoryBuilder {
   /** Claude Code's own list of servers that failed to connect, as of this moment in the log. */
   serversFailed(raw: unknown, at: number): void {
     this.failedServers = failedServersOf(raw, at)
+  }
+
+  private artifactResult(call: ArtifactCall, failed: boolean, value: unknown, text: string): void {
+    if (call.kind === 'delete') {
+      const entry = this.artifacts.get(call.url)
+      if (!failed && entry) bump(this.artifacts, call.url, deleteArtifact(entry))
+      return
+    }
+    if (failed) {
+      const gone = deletedUrl(text)
+      const goneEntry = gone === '' ? undefined : this.artifacts.get(gone)
+      if (goneEntry) bump(this.artifacts, gone, deleteArtifact(goneEntry))
+      const key = call.url || (call.file === '' ? '' : `file:${fileKey(call.file)}`)
+      if (gone === '' && key !== '') bump(this.artifacts, key, failArtifact(this.artifacts.get(key), key, call.url, call))
+      return
+    }
+    const url = publishedUrl(value, text, call.url)
+    const key = url || (call.file === '' ? '' : `file:${fileKey(call.file)}`)
+    if (key !== '') bump(this.artifacts, key, publishArtifact(this.artifacts.get(key), key, url, call, publishedTitle(value)))
   }
 
   skill(name: string, via: SkillVia, at: number, path?: string): void {
@@ -161,7 +195,8 @@ class InventoryBuilder {
       connectors: [...this.connectors.values()].reverse(),
       files: [...this.files.values()],
       skills: [...this.skills.values()].reverse(),
-      failedServers: stillFailed(this.failedServers, [...this.connectors.values()])
+      failedServers: stillFailed(this.failedServers, [...this.connectors.values()]),
+      artifacts: [...this.artifacts.values()].reverse()
     }
   }
 
@@ -224,7 +259,7 @@ function claudeRecord(builder: InventoryBuilder, record: Json): void {
     if (ran) builder.skillRan(ran[1], str(record.sourceToolUseID), at)
     if (!Array.isArray(content)) return
     for (const part of content) {
-      if (isRecord(part) && part.type === 'tool_result') builder.result(str(part.tool_use_id), part.is_error === true, record.toolUseResult)
+      if (isRecord(part) && part.type === 'tool_result') builder.result(str(part.tool_use_id), part.is_error === true, record.toolUseResult, blockText(part.content, ['text']))
     }
     return
   }

@@ -22,6 +22,8 @@ const done = (second: number, id: string, extra: object = {}, isError = false) =
   ...extra
 })
 
+const withText = (second: number, id: string, text: string, extra: object = {}) => ({ type: 'user', timestamp: stamp(second), message: { content: [{ type: 'tool_result', tool_use_id: id, content: text }] }, ...extra })
+
 /** A Claude session that planned, called two connectors, read, edited and wrote files and used a skill. */
 function seedSession(sandbox: Sandbox): string {
   const dir = join(sandbox.claudeHome, 'projects', sandbox.projectFolder.replace(/[^A-Za-z0-9]/g, '-'))
@@ -51,6 +53,10 @@ function seedSession(sandbox: Sandbox): string {
     done(13, 'w1', { toolUseResult: { type: 'create' } }),
     use(14, 's1', 'Skill', { skill: 'frontend-design' }),
     done(15, 's1'),
+    use(16, 'x1', 'Artifact', { file_path: join(sandbox.projectFolder, 'notes.md') }),
+    withText(17, 'x1', 'Published notes at https://claude.ai/artifact/AAAAAAAAAAAAAAAAAAAAAA (Version 1)', { toolUseResult: { url: 'https://claude.ai/artifact/AAAAAAAAAAAAAAAAAAAAAA', title: 'Bug notes' } }),
+    use(18, 'x2', 'Artifact', { url: 'https://claude.ai/artifact/AAAAAAAAAAAAAAAAAAAAAA', file_path: join(sandbox.projectFolder, 'notes.md') }),
+    withText(19, 'x2', 'Updated the Artifact at https://claude.ai/artifact/AAAAAAAAAAAAAAAAAAAAAA (Version 2)'),
     { type: 'ai-title', aiTitle: 'Look into the bug' }
   ]
   const log = join(dir, `${SESSION_ID}.jsonl`)
@@ -131,6 +137,15 @@ test('Ctrl+Alt+I shows what the chat used: to-do, connectors with their calls, a
     await expect(tree.getByRole('treeitem', { name: /^notes\.md/ })).toBeVisible()
 
     await expect(panel.locator('.inv-skill')).toContainText('frontend-design')
+    const artifact = panel.locator('.inv-artifact')
+    await expect(artifact).toHaveCount(1)
+    await expect(artifact).toContainText('Bug notes')
+    await expect(artifact).toContainText('updated 2 times')
+    await expect(panel.locator('[data-inv-stat="artifacts"] .inv-stat-value')).toHaveText('1')
+    await artifact.getByRole('button', { name: /Actions for Bug notes/ }).click()
+    await expect(page.getByRole('menuitem', { name: 'Copy link' })).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: 'Open file in Files' })).toBeVisible()
+    await page.keyboard.press('Escape')
 
     await panel.locator('[data-inv-section="connectors"]').click()
     await expect(panel.locator('#inv-body-connectors')).toBeHidden()

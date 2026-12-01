@@ -75,6 +75,23 @@ export interface SkillUse {
   path?: string
 }
 
+/** A page the session published to claude.ai with the Artifact tool. */
+export interface ArtifactEntry {
+  /** The page's link, or `file:<path>` until a result names one. */
+  key: string
+  /** The claude.ai link; empty until a result names one. */
+  url: string
+  title: string
+  /** The local file last published from; empty for a page made from a type. */
+  file: string
+  /** Successful publishes and updates of this page. */
+  publishes: number
+  lastAt: number
+  /** The last publish of it failed. */
+  failed: boolean
+  deleted: boolean
+}
+
 /** An MCP server Claude Code could not connect to when the session started or last retried. */
 export interface FailedServer {
   /** The same grouping key as a connector of that server. */
@@ -96,6 +113,8 @@ export interface ChatInventory {
   skills: SkillUse[]
   /** Servers whose connection failed and has not been used successfully since. Claude sessions only. */
   failedServers: FailedServer[]
+  /** Most recently published first. Claude sessions only. */
+  artifacts: ArtifactEntry[]
 }
 
 export const INVENTORY_MAX_CALLS = 200
@@ -103,7 +122,7 @@ export const INVENTORY_MAX_FILES = 2000
 export const INVENTORY_SUMMARY_MAX = 80
 
 export const EMPTY_PLAN: InventoryPlan = { title: '', steps: [], updatedAt: 0 }
-export const EMPTY_INVENTORY: ChatInventory = { plan: EMPTY_PLAN, connectors: [], files: [], skills: [], failedServers: [] }
+export const EMPTY_INVENTORY: ChatInventory = { plan: EMPTY_PLAN, connectors: [], files: [], skills: [], failedServers: [], artifacts: [] }
 
 export type InventoryAgent = 'claude' | 'codex'
 

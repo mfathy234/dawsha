@@ -22,6 +22,7 @@
 .inv-icon-connectors { --inv-hue: var(--st-working); }
 .inv-icon-files { --inv-hue: var(--st-needs); }
 .inv-icon-skills { --inv-hue: var(--accent); }
+.inv-icon-artifacts { --inv-hue: var(--st-done); }
 
 /* Summary: four tiles that jump to their card. */
 .inv-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s-2); }
@@ -387,3 +388,15 @@
 .inv-failed-servers { display: flex; flex-direction: column; gap: var(--s-1); margin-bottom: var(--s-2); padding: var(--s-2) var(--s-3); border-radius: var(--r-control); background: color-mix(in srgb, var(--danger) 8%, transparent); }
 .inv-failed-list { display: flex; flex-direction: column; gap: var(--s-1); margin: 0; padding: 0; list-style: none; }
 .inv-failed-server { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); min-width: 0; }
+
+/* Artifacts */
+.inv-artifacts { display: flex; flex-direction: column; gap: var(--s-1); margin: 0; padding: 0; list-style: none; }
+.inv-artifact { display: flex; align-items: center; min-width: 0; border-radius: var(--r-control); }
+.inv-artifact-open { display: flex; flex: 1; align-items: center; gap: var(--s-2); min-width: 0; padding: var(--s-1) var(--s-2); border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; border-radius: var(--r-control); }
+.inv-artifact-open:hover, .inv-artifact-more:hover { background: var(--hover); }
+.inv-artifact-open:disabled { cursor: default; }
+.inv-artifact-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.inv-artifact-title { overflow: hidden; font-size: var(--fs-13); text-overflow: ellipsis; white-space: nowrap; }
+.inv-artifact-meta { font-size: var(--fs-12); color: var(--text-3); }
+.inv-artifact.deleted .inv-artifact-title { color: var(--text-3); text-decoration: line-through; }
+.inv-artifact-more { flex: none; padding: var(--s-1); border: 0; background: none; color: var(--text-3); cursor: pointer; border-radius: var(--r-control); }
