@@ -24,7 +24,7 @@ export function validTodoRequests(raw: unknown): TodoFeedRequest[] {
 export async function readTodoFeed(requests: readonly TodoFeedRequest[], read: ReadInventory = sessionInventory): Promise<Map<string, TodoProgress | null>> {
   const next = new Map<string, TodoProgress | null>()
   for (const { paneId, agent, sessionId, folder } of requests) {
-    const result = await read({ agent, sessionId, folder })
+    const result = await read({ agent, sessionId, folder }, { helpers: false, background: true })
     next.set(paneId, result.status === 'ok' ? todoProgress(result.inventory.plan, result.modifiedAt) : null)
   }
   return next

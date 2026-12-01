@@ -113,7 +113,12 @@ function remember<V>(map: Map<string, V>, key: string, value: V, limit: number):
 }
 
 /** A reader of session logs with its own cache. Each feature keeps one, so their parsers never mix. */
-export function createSessionLogTail<S>(options: LogTailOptions<S>): (request: LogRequest) => Promise<LogResult<S>> {
+/** Per call: a background reader that polls many sessions can remember a missing log for longer than the default. */
+export interface LogReadOptions {
+  missTtlMs?: number
+}
+
+export function createSessionLogTail<S>(options: LogTailOptions<S>): (request: LogRequest, call?: LogReadOptions) => Promise<LogResult<S>> {
   const limit = options.cacheLimit ?? 5
   const missTtl = options.missTtlMs ?? MISS_TTL_MS
   const located = new Map<string, Located>()
@@ -122,7 +127,7 @@ export function createSessionLogTail<S>(options: LogTailOptions<S>): (request: L
   let counter = 0
   const keyOf = (request: LogRequest): string => `${request.agent}:${request.sessionId ?? ''}`
 
-  async function pathFor(request: LogRequest, now: number): Promise<string | null> {
+  async function pathFor(request: LogRequest, now: number, ttl: number): Promise<string | null> {
     const key = keyOf(request)
     const known = located.get(key)
     if (known?.path) {
@@ -131,7 +136,7 @@ export function createSessionLogTail<S>(options: LogTailOptions<S>): (request: L
       } catch {
         located.delete(key)
       }
-    } else if (known && now - known.at < missTtl) {
+    } else if (known && now - known.at < ttl) {
       return null
     }
     const found = await options.locate(request)
@@ -165,10 +170,10 @@ export function createSessionLogTail<S>(options: LogTailOptions<S>): (request: L
     }
   }
 
-  async function load(request: LogRequest): Promise<LogResult<S>> {
+  async function load(request: LogRequest, call: LogReadOptions | undefined): Promise<LogResult<S>> {
     try {
       if (request.agent === 'gemini' && !options.whole) return { status: 'no-session' }
-      const path = await pathFor(request, Date.now())
+      const path = await pathFor(request, Date.now(), call?.missTtlMs ?? missTtl)
       if (!path) return { status: 'no-session' }
       const info = await stat(path)
       const key = keyOf(request)
@@ -186,9 +191,9 @@ export function createSessionLogTail<S>(options: LogTailOptions<S>): (request: L
     }
   }
 
-  return (request) => {
+  return (request, call) => {
     const key = keyOf(request)
-    const next = (locks.get(key) ?? Promise.resolve()).then(() => load(request))
+    const next = (locks.get(key) ?? Promise.resolve()).then(() => load(request, call))
     const tail = next.catch(() => undefined)
     locks.set(key, tail)
     void tail.then(() => {

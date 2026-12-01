@@ -87,6 +87,19 @@ export async function listRolloutFiles(root: string): Promise<string[]> {
   return files
 }
 
+const LISTING_TTL_MS = 5000
+const listings = new Map<string, { at: number; files: Promise<string[]> }>()
+
+/** The same walk as listRolloutFiles, shared for a few seconds so many sessions looked up in one poll cost one walk. */
+export function listRolloutFilesShared(root: string, now: number = Date.now()): Promise<string[]> {
+  const known = listings.get(root)
+  if (known && now - known.at < LISTING_TTL_MS) return known.files
+  const files = listRolloutFiles(root)
+  listings.set(root, { at: now, files })
+  void files.catch(() => listings.delete(root))
+  return files
+}
+
 export async function listCodexSessions(folder: string, home: string = codexHome()): Promise<ResumeEntry[]> {
   const [files, names] = await Promise.all([
     listRolloutFiles(join(home, 'sessions')),

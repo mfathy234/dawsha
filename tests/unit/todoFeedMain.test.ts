@@ -37,6 +37,12 @@ describe('readTodoFeed', () => {
     expect(result.get('p2')).toBeNull()
   })
 
+  it('reads as a background feed, without helpers, so a missing log is not searched for on every poll', async () => {
+    const read = vi.fn(async (): Promise<InventoryResult> => ({ status: 'no-session' }))
+    await readTodoFeed([request('p1')], read)
+    expect(read).toHaveBeenCalledWith(expect.anything(), { helpers: false, background: true })
+  })
+
   it('gives null for a log with no list', async () => {
     const result = await readTodoFeed([request('p1')], async () => okResult([], 5))
     expect(result.get('p1')).toBeNull()

@@ -21,7 +21,7 @@ import { codexHome, geminiHome } from './agentLaunch'
 import { diffStat } from './git'
 import { listGeminiChatFiles, projectSlugs, readGeminiChat } from './geminiWatcher'
 import { claudeProjectsDir } from './paths'
-import { listRolloutFiles } from './projectSessions'
+import { listRolloutFilesShared } from './projectSessions'
 
 export interface Found {
   path: string
@@ -57,7 +57,7 @@ async function findClaude(id: string, folder: string): Promise<Found | null> {
 }
 
 async function findCodex(id: string): Promise<Found | null> {
-  const files = await listRolloutFiles(join(codexHome(), 'sessions'))
+  const files = await listRolloutFilesShared(join(codexHome(), 'sessions'))
   const path = files.find((file) => rolloutIdFromName(basename(file)) === id)
   return path ? statFound(path) : null
 }

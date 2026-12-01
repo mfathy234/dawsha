@@ -7,6 +7,9 @@ import { readHelpers } from './helperInventory'
 import { createSessionLogTail } from './sessionLogTail'
 import { locateSession } from './transcriptExport'
 
+/** How long a background feed remembers that a session has no log, so it does not walk the log folders every poll. */
+export const BACKGROUND_MISS_MS = 30_000
+
 const SESSION_ID = /^[\w-]{1,128}$/
 const FOLDER_MAX = 4096
 
@@ -35,6 +38,8 @@ function validRequest(raw: unknown): InventoryRequest | null {
 export interface InventoryOptions {
   /** Read the session's helper transcripts too. Only the In this chat tab shows them; the to-do feeds poll many sessions and skip them. */
   helpers: boolean
+  /** A feed that polls in the background (to-do feed, Mini window): a log that is not there yet is looked for again only every BACKGROUND_MISS_MS. */
+  background?: boolean
 }
 
 export async function sessionInventory(raw: unknown, options: InventoryOptions = { helpers: false }): Promise<InventoryResult> {
@@ -42,7 +47,7 @@ export async function sessionInventory(raw: unknown, options: InventoryOptions =
   if (!request) return { status: 'no-session' }
   if (!inventoryAgent(request.agent)) return { status: 'unsupported' }
   // The helpers' transcripts grow without the session's log changing, so the version covers both and the log is always read (it is cached).
-  const result = await inventoryTail({ agent: request.agent, sessionId: request.sessionId, folder: request.folder })
+  const result = await inventoryTail({ agent: request.agent, sessionId: request.sessionId, folder: request.folder }, options.background ? { missTtlMs: BACKGROUND_MISS_MS } : undefined)
   if (result.status !== 'ok') return result
   const helpers = options.helpers && request.agent === 'claude' ? await readHelpers(request.sessionId, request.folder, result.value.helperNotes) : { helpers: [], version: '' }
   const version = `${result.version}|${helpers.version}|${helpers.helpers.map((helper) => helper.status).join('')}`

@@ -7,7 +7,7 @@ import { ChatSession } from './chatLog/session'
 
 /** The session's to-do list from the "In this chat" inventory, so the Mini window and the Side panel agree. It reads the inventory's cached log tail. */
 async function inventorySteps(request: MiniPlanRequest): Promise<MiniStep[]> {
-  const result = await sessionInventory({ agent: request.agent, sessionId: request.sessionId, folder: request.folder })
+  const result = await sessionInventory({ agent: request.agent, sessionId: request.sessionId, folder: request.folder }, { helpers: false, background: true })
   return result.status === 'ok' ? stepsOf(result.inventory.plan) : []
 }
 

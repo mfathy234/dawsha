@@ -122,4 +122,23 @@ describe('a log that does not exist yet', () => {
     expect(await tail(request())).toEqual({ status: 'no-session' })
     expect(located).toBe(1)
   })
+
+  it('lets a background reader remember a miss longer while a foreground reader still looks again', async () => {
+    const tail = createSessionLogTail<string[]>({
+      lines: lineList,
+      empty: [],
+      missTtlMs: 0,
+      locate: async () => {
+        located += 1
+        return existsSync(path) ? { path } : null
+      }
+    })
+    await tail(request(), { missTtlMs: 60_000 })
+    await tail(request(), { missTtlMs: 60_000 })
+    expect(located).toBe(1)
+    await writeFile(path, 'first\n')
+    expect(await tail(request(), { missTtlMs: 60_000 })).toEqual({ status: 'no-session' })
+    expect(await tail(request())).toMatchObject({ status: 'ok', value: ['first'] })
+    expect(located).toBe(2)
+  })
 })
