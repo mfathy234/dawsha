@@ -136,6 +136,10 @@
 .strip-status,
 .strip-plan { flex: none; }
 
+/* The number, avatar and agent mark sit side by side; only the title gives way, with an ellipsis. */
+.strip-label { overflow: hidden; }
+.strip-label > .crew-id { flex: none; min-width: auto; margin-inline-end: 0; }
+
 /* The project's initials, the same letters as the sidebar rail, so you can tell which project a tab belongs to. */
 .strip-project {
   flex: none;

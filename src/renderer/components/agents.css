@@ -96,7 +96,7 @@
   gap: var(--s-3);
 }
 
-.crew-id {
+.crew-card-top .crew-id {
   flex: 1;
   min-width: 0;
 }

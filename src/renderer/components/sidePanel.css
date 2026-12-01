@@ -68,21 +68,20 @@
 
 .side-panel-tabs {
   flex: none;
-  height: 48px;
+  min-height: 48px;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 4px;
-  padding: 0 var(--s-2);
+  padding: 7px var(--s-2);
 }
 
 .side-panel-tab-list {
   flex: 0 1 auto;
   min-width: 0;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
-  overflow-x: auto;
-  scrollbar-width: none;
 }
 
 .side-panel-tab {
@@ -91,7 +90,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 10px;
+  padding: 5px 8px;
   border: 0;
   border-radius: var(--r-control);
   background: transparent;
@@ -110,6 +109,8 @@
 }
 
 .side-panel-spacer { flex: 1; }
+.side-panel-tabs > .link-quiet,
+.side-panel-tabs > .icon-btn { margin-top: 3px; }
 .side-panel-grid { white-space: nowrap; }
 
 .side-panel-body {

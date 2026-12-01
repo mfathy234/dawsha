@@ -3,6 +3,17 @@
 All notable changes to Dawsha are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- **The header button opens In this chat.** The button in a full-screen pane's header now opens the In this chat tab (Ctrl+Alt+I). The session summary is still on Ctrl+Alt+R and in the command palette. The pane's ... menu also has an **In this chat** entry.
+
+### Fixed
+
+- **Every Side panel tab is reachable.** In a narrow panel the tabs wrap onto a second line instead of scrolling out of sight, so In this chat can always be clicked.
+- **Session tab icons no longer cover the title.** The number, avatar and agent mark sit side by side, and the title starts after them and ends with an ellipsis.
+
 ## [1.11.2] - 2026-12-01
 
 ### Added

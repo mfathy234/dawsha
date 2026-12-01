@@ -29,6 +29,7 @@ import {
   tagSession,
   startSessionIn
 } from '../actions'
+import { showPanelTab } from '../sessionsLayout'
 import { reviewSession } from '../reviewRun'
 import { derivePanes, type PaneView } from '../derive'
 import { folderOfPane, paneById, store } from '../state'
@@ -44,7 +45,7 @@ import { COPY_SESSION_NAME, copySessionName } from '../copySessionName'
 import { sessionLabel as sessionRowName } from './sidebarRows'
 import { clearScrollback, copyCurrentPrompt, copyLastReply, paneTerminal } from '../terminalActions'
 import { SessionSummaryPanel, type SummarySession } from '../chat/sessionSummaryPanel'
-import { registerSessionSummary, toggleSessionSummary, unregisterSessionSummary } from '../chat/sessionSummaryRegistry'
+import { registerSessionSummary, unregisterSessionSummary } from '../chat/sessionSummaryRegistry'
 import type { AgentKind, TabAgent } from '../../shared/types'
 import { describeSync, formatSync } from '../../shared/gitBranches'
 import { keycaps } from './keycaps'
@@ -173,7 +174,7 @@ export class PaneComponent {
   private actionsAnchor: HTMLElement | null = null
   private readonly restart = h('button', { class: 'btn small pane-restart', type: 'button' }, 'Restart')
   private readonly maxButton = h('span', { class: 'slot pane-maximize-slot' })
-  private readonly readingButton = iconButton('Session summary (Ctrl+Alt+R)', ICONS.reading, () => toggleSessionSummary(this.paneId), 'pane-reading')
+  private readonly readingButton = iconButton('In this chat (Ctrl+Alt+I)', ICONS.inventory, () => showPanelTab(this.paneId, 'inventory'), 'pane-reading')
   private readonly closeButton = iconButton('Close pane', ICONS.close, () => void closePane(this.paneId), 'close-pane')
   private readonly tabs = h('div', { class: 'tabs', role: 'tablist' })
   private readonly body = h('div', { class: 'pane-body' })
@@ -823,6 +824,7 @@ export class PaneComponent {
             if (mark) entry.querySelector('.menu-icon')?.append(mark)
             return entry
           })
+    const inventoryItems = chatCapable(this.current?.agent) ? [item('In this chat', () => showPanelTab(this.paneId, 'inventory'), ICONS.inventory, 'pane.inventory')] : []
     const showDetails = item('Details', () => openDetails(this.paneId), ICONS.info)
     const restartItems = this.current?.activeExited
       ? [item('Restart', () => restartTab(this.paneId, this.current?.pane.activeTabId ?? ''), ICONS.refresh)]
@@ -855,6 +857,7 @@ export class PaneComponent {
       h('div', { class: 'menu-separator', role: 'separator' }),
       h('div', { class: 'menu-heading', role: 'presentation' }, 'Open and review'),
       item('Show session timeline', () => toggleTimeline(this.paneId), ICONS.history, 'pane.timeline'),
+      ...inventoryItems,
       changesItem,
       reviewItem,
       ...mergeItem,

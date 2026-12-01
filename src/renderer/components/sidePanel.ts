@@ -144,7 +144,7 @@ export class SidePanelComponent {
   private drawTabs(active: SidePanelTab, files: number, plan: string, checking: boolean, paneId: string): void {
     const counts: Record<SidePanelTab, string> = { session: '', changes: files > 0 ? String(files) : '', plan: plan.replace(' of ', '/'), checks: checking ? 'running' : '', inventory: '' }
     clear(this.tabs)
-    // The tabs scroll sideways in a narrow panel, so Review and Close always stay in view.
+    // The tabs wrap onto a second line in a narrow panel, so every tab, Review and Close always stay in view.
     const list = h('div', { class: 'side-panel-tab-list' })
     for (const tab of SIDE_PANEL_TABS) {
       const count = counts[tab.id]
@@ -164,7 +164,6 @@ export class SidePanelComponent {
       ...(this.layoutPanel ? [h('button', { class: 'link-quiet side-panel-grid', type: 'button', onClick: () => setSessionsLayout('grid') }, 'Back to grid')] : []),
       iconButton('Close the session panel', ICONS.closeSmall, () => savePanel(this.layoutPanel ? { open: false } : { docked: false }), 'small side-panel-close')
     )
-    list.querySelector('.side-panel-tab.selected')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }
 
   private drawBody(tab: SidePanelTab, view: PaneView, todos: readonly TodoEntry[], reply: Reply | null, checks: ChecksState | null): void {

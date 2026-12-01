@@ -51,6 +51,13 @@ test('Side panel shows one session with a tab strip and a panel, remembers its w
     await page.keyboard.press('Home')
     await expect.poll(async () => (await panel.boundingBox())!.width).toBeLessThanOrEqual(281)
     const narrowest = (await panel.boundingBox())!.width
+    const box = (await panel.boundingBox())!
+    for (const locator of [...(await panel.getByRole('tab').all()), panel.locator('#side-panel-review'), panel.locator('.side-panel-close')]) {
+      const at = (await locator.boundingBox())!
+      expect(at.x).toBeGreaterThanOrEqual(box.x)
+      expect(at.x + at.width).toBeLessThanOrEqual(box.x + box.width + 1)
+    }
+    await expect(panel.getByRole('tab', { name: /^In this chat/ })).toBeInViewport({ ratio: 1 })
     await page.keyboard.press('ArrowLeft')
     await page.keyboard.press('ArrowLeft')
     await expect.poll(async () => (await panel.boundingBox())!.width).toBeGreaterThan(narrowest + 15)
