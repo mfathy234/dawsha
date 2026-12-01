@@ -62,7 +62,9 @@ export class SidePanelComponent {
   private readonly session = new SessionPanel()
   private readonly inventory = new InventoryPanel({
     folded: () => store.state.settings.sidePanel.inventoryFolded,
-    setFolded: (inventoryFolded) => savePanel({ inventoryFolded })
+    setFolded: (inventoryFolded) => savePanel({ inventoryFolded }),
+    order: () => store.state.settings.sidePanel.inventoryOrder,
+    setOrder: (inventoryOrder) => savePanel({ inventoryOrder })
   })
   private readonly card = h('div', { class: 'side-panel-card' })
   private readonly full = h('div', { class: 'side-panel-full' }, this.head, this.tabs, this.card, this.body)

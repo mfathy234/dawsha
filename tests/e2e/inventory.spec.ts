@@ -263,3 +263,54 @@ test('the Live activity setting turns the motion off and on', async () => {
     await closeApp(app)
   }
 })
+
+test('In this chat cards move with Alt and the arrow keys, the order is saved and the summary tiles follow it', async () => {
+  const sandbox = createSandbox()
+  seedSession(sandbox)
+  seedSettings(sandbox, { appearance: DESKTOP })
+  const DEFAULT = ['todo', 'connectors', 'files', 'skills', 'artifacts', 'helpers']
+  const cardOrder = (panel: ReturnType<Page['locator']>): Promise<string[]> => panel.locator('.inv-panel > .inv-card').evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.invCard ?? ''))
+  const tileOrder = (panel: ReturnType<Page['locator']>): Promise<string[]> => panel.locator('.inv-summary > .inv-stat').evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.invStat ?? ''))
+
+  const first = await launchApp(sandbox)
+  try {
+    await resumeSeeded(first.page)
+    await first.page.keyboard.press('Control+Alt+i')
+    const panel = first.page.locator('.side-panel')
+    await expect(panel.locator('[data-inv-card="todo"] .inv-card-count')).toHaveText('1 of 3', { timeout: 35_000 })
+    expect(await cardOrder(panel)).toEqual(DEFAULT)
+
+    await panel.locator('[data-inv-grip="helpers"]').focus()
+    await first.page.keyboard.press('Alt+ArrowUp')
+    await expect(panel.locator('.inv-panel .sr-only[role="status"]')).toHaveText('Helpers moved to position 5 of 6')
+    await expect(panel.locator('[data-inv-grip="helpers"]')).toBeFocused()
+    for (let i = 0; i < 4; i += 1) await first.page.keyboard.press('Alt+ArrowUp')
+    const moved = ['helpers', 'todo', 'connectors', 'files', 'skills', 'artifacts']
+    await expect.poll(() => cardOrder(panel)).toEqual(moved)
+    expect(await tileOrder(panel)).toEqual(moved)
+    await expect.poll(() => settingsOf(sandbox).sidePanel?.inventoryOrder).toEqual(moved)
+    await expect(panel.locator('.inv-panel .sr-only[role="status"]')).toHaveText('Helpers moved to position 1 of 6')
+  } finally {
+    await closeApp(first.app)
+  }
+
+  const next = await launchApp(sandbox)
+  try {
+    await resumeSeeded(next.page)
+    await next.page.keyboard.press('Control+Alt+i')
+    const panel = next.page.locator('.side-panel')
+    await expect(panel.locator('[data-inv-card="todo"] .inv-card-count')).toHaveText('1 of 3', { timeout: 35_000 })
+    const moved = ['helpers', 'todo', 'connectors', 'files', 'skills', 'artifacts']
+    expect(await cardOrder(panel)).toEqual(moved)
+    expect(await tileOrder(panel)).toEqual(moved)
+
+    await panel.locator('[data-inv-more="helpers"]').click()
+    await expect(next.page.getByRole('menuitem', { name: 'Move up' })).toBeDisabled()
+    await next.page.getByRole('menuitem', { name: 'Reset order' }).click()
+    await expect.poll(() => cardOrder(panel)).toEqual(DEFAULT)
+    expect(await tileOrder(panel)).toEqual(DEFAULT)
+    await expect.poll(() => settingsOf(sandbox).sidePanel?.inventoryOrder).toEqual(DEFAULT)
+  } finally {
+    await closeApp(next.app)
+  }
+})

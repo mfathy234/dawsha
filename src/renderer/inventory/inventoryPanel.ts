@@ -10,7 +10,8 @@ import { ActivityTracker, type ActivityItem } from '../../shared/inventoryActivi
 import { EMPTY_INVENTORY, type ArtifactEntry, type ChatInventory, type FileTouch, type InventoryRequest, type SkillUse } from '../../shared/chatInventory'
 import { inventorySectionKeys, type InventorySectionKeys } from '../../shared/inventoryKeys'
 import { relativeTo, type TouchFilter } from '../../shared/inventoryTree'
-import { INVENTORY_SECTIONS, type InventorySection } from '../../shared/sidePanel'
+import { INVENTORY_SECTIONS, moveInventorySection, nudgeInventorySection, type InventorySection } from '../../shared/sidePanel'
+import { dropSlot, isNoMove, slotToIndex } from '../../shared/tabDrag'
 import { api } from '../api'
 import { isArtifactUrl } from '../../shared/inventoryArtifacts'
 import { openContextMenu, type ContextMenuOptions } from '../components/contextMenu'
@@ -43,6 +44,9 @@ export interface InventoryHost {
   /** Sections the person folded, kept in settings. */
   folded(): readonly InventorySection[]
   setFolded(folded: InventorySection[]): void
+  /** The order of the cards, top first. */
+  order(): readonly InventorySection[]
+  setOrder(order: InventorySection[]): void
 }
 
 export class InventoryPanel {
@@ -52,6 +56,11 @@ export class InventoryPanel {
   private readonly stats = new Map<InventorySection, { value: HTMLElement; el: HTMLButtonElement; pill: HTMLElement }>()
   private readonly cards = new Map<InventorySection, InventoryCard>()
   private readonly footer = h('div', { class: 'inv-footer' }, h('button', { class: 'btn small', type: 'button', id: 'inv-continue', onClick: () => void this.continueInNewSession() }, INVENTORY_TEXT.continueLabel))
+  private readonly dropLine = h('div', { class: 'inv-drop-line', 'aria-hidden': 'true', hidden: true })
+  private readonly announcer = h('div', { class: 'sr-only', role: 'status', 'aria-live': 'polite' })
+  private drag: { id: InventorySection; pointerId: number; startY: number; active: boolean; slot: number } | null = null
+  private suppressClick = false
+  private drawn = false
   private view: PaneView | null = null
   private paneId = ''
   private requestKey = ''
@@ -85,9 +94,11 @@ export class InventoryPanel {
       )
       this.stats.set(id, { value, el, pill })
       this.summary.append(el)
-      this.cards.set(id, new InventoryCard(id, INVENTORY_TEXT.sections[id], GLYPHS[id], () => this.toggleSection(id)))
+      const card = new InventoryCard(id, INVENTORY_TEXT.sections[id], GLYPHS[id], () => this.toggleSection(id))
+      this.cards.set(id, card)
+      this.wireCard(id, card)
     }
-    this.el.append(this.note, this.summary, ...[...this.cards.values()].map((card) => card.el), this.footer)
+    this.el.append(this.note, this.summary, ...[...this.cards.values()].map((card) => card.el), this.footer, this.dropLine, this.announcer)
   }
 
   /** Called on every state change while the tab is on screen; starts reading the log the first time. */
@@ -182,11 +193,165 @@ export class InventoryPanel {
     this.footer.hidden = !ready || !this.agentIsKnown()
     for (const card of this.cards.values()) card.el.hidden = !ready
     if (!ready) return
+    this.applyOrder(this.drawn)
+    this.drawn = true
     const folded = this.host.folded()
     for (const [id, card] of this.cards) card.setFolded(folded.includes(id))
     this.drawSummary()
     this.drawCards()
     this.showActivity()
+  }
+
+  private wireCard(id: InventorySection, card: InventoryCard): void {
+    card.grip.addEventListener('pointerdown', (event) => this.onGripDown(id, card, event))
+    card.grip.addEventListener('pointermove', (event) => this.onGripMove(card, event))
+    card.grip.addEventListener('pointerup', (event) => this.onGripUp(event))
+    card.grip.addEventListener('pointercancel', () => this.endDrag())
+    card.grip.addEventListener('keydown', (event) => this.onGripKey(id, event))
+    card.grip.addEventListener('click', (event) => this.onGripClick(id, card, event))
+    card.more.addEventListener('click', () => this.openCardMenu(id, card, null))
+    card.bar.addEventListener('contextmenu', (event) => {
+      event.preventDefault()
+      this.openCardMenu(id, card, event.clientX || event.clientY ? event : null)
+    })
+  }
+
+  private onGripDown(id: InventorySection, card: InventoryCard, event: PointerEvent): void {
+    if (event.button !== 0) return
+    event.preventDefault()
+    this.drag = { id, pointerId: event.pointerId, startY: event.clientY, active: false, slot: 0 }
+    card.grip.setPointerCapture(event.pointerId)
+  }
+
+  private onGripMove(card: InventoryCard, event: PointerEvent): void {
+    const drag = this.drag
+    if (!drag || drag.pointerId !== event.pointerId) return
+    if (!drag.active) {
+      if (Math.abs(event.clientY - drag.startY) < 4) return
+      drag.active = true
+      card.el.classList.add('inv-dragging')
+      this.el.classList.add('inv-reordering')
+      document.addEventListener('keydown', this.onDragKey, true)
+    }
+    const order = this.host.order()
+    const rects = order.map((id) => (this.cards.get(id) as InventoryCard).el.getBoundingClientRect())
+    drag.slot = dropSlot(rects.map((rect) => rect.top + rect.height / 2), event.clientY)
+    if (isNoMove(order.indexOf(drag.id), drag.slot)) {
+      this.dropLine.hidden = true
+      return
+    }
+    const edge = drag.slot === 0 ? rects[0].top - 4 : drag.slot === rects.length ? rects[rects.length - 1].bottom + 4 : (rects[drag.slot - 1].bottom + rects[drag.slot].top) / 2
+    this.dropLine.style.top = `${edge - this.el.getBoundingClientRect().top}px`
+    this.dropLine.hidden = false
+  }
+
+  private onGripUp(event: PointerEvent): void {
+    const drag = this.drag
+    if (!drag || drag.pointerId !== event.pointerId) return
+    const { id, slot, active } = drag
+    this.endDrag()
+    if (!active) return
+    const order = this.host.order()
+    const from = order.indexOf(id)
+    if (!isNoMove(from, slot)) this.commitOrder(moveInventorySection(order, id, slotToIndex(from, slot)), id)
+  }
+
+  private readonly onDragKey = (event: KeyboardEvent): void => {
+    if (event.key !== 'Escape') return
+    event.preventDefault()
+    event.stopPropagation()
+    this.endDrag()
+  }
+
+  /** Ends a drag; the click the browser sends after a real drag is ignored, so dragging never folds the card. */
+  private endDrag(): void {
+    const drag = this.drag
+    this.drag = null
+    this.dropLine.hidden = true
+    this.el.classList.remove('inv-reordering')
+    document.removeEventListener('keydown', this.onDragKey, true)
+    if (!drag) return
+    this.cards.get(drag.id)?.el.classList.remove('inv-dragging')
+    if (drag.active) {
+      this.suppressClick = true
+      setTimeout(() => { this.suppressClick = false }, 0)
+    }
+  }
+
+  /** A pointer click on the handle folds the card like its header; Enter or Space on it opens the card menu. */
+  private onGripClick(id: InventorySection, card: InventoryCard, event: MouseEvent): void {
+    if (this.suppressClick) return
+    if (event.detail === 0) this.openCardMenu(id, card, null)
+    else this.toggleSection(id)
+  }
+
+  private onGripKey(id: InventorySection, event: KeyboardEvent): void {
+    if (!event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return
+    event.preventDefault()
+    event.stopPropagation()
+    this.commitOrder(nudgeInventorySection(this.host.order(), id, event.key === 'ArrowUp' ? -1 : 1), id)
+  }
+
+  private openCardMenu(id: InventorySection, card: InventoryCard, at: MouseEvent | null): void {
+    const order = this.host.order()
+    const index = order.indexOf(id)
+    const rect = card.more.getBoundingClientRect()
+    const isDefault = order.every((entry, i) => entry === INVENTORY_SECTIONS[i])
+    openContextMenu({
+      x: at?.clientX ?? rect.left,
+      y: at?.clientY ?? rect.bottom,
+      anchor: at ? undefined : rect,
+      label: INVENTORY_TEXT.cardActions(INVENTORY_TEXT.sections[id]),
+      returnFocus: card.grip,
+      entries: [
+        { label: INVENTORY_TEXT.moveUp, disabled: index === 0, run: () => this.commitOrder(nudgeInventorySection(order, id, -1), id) },
+        { label: INVENTORY_TEXT.moveDown, disabled: index === order.length - 1, run: () => this.commitOrder(nudgeInventorySection(order, id, 1), id) },
+        { label: INVENTORY_TEXT.moveTop, disabled: index === 0, run: () => this.commitOrder(moveInventorySection(order, id, 0), id) },
+        'separator',
+        { label: INVENTORY_TEXT.resetOrder, disabled: isDefault, run: () => this.commitOrder([...INVENTORY_SECTIONS], null) }
+      ]
+    })
+  }
+
+  /** Saves a new order, moves the cards and tiles to it, keeps focus on the handle that moved, and says where the card went. */
+  private commitOrder(next: InventorySection[], moved: InventorySection | null): void {
+    this.host.setOrder(next)
+    this.applyOrder(true)
+    if (moved) {
+      this.cards.get(moved)?.grip.focus({ preventScroll: true })
+      this.say(INVENTORY_TEXT.moved(INVENTORY_TEXT.sections[moved], next.indexOf(moved) + 1, next.length))
+    } else this.say(INVENTORY_TEXT.orderReset)
+  }
+
+  private say(text: string): void {
+    this.announcer.textContent = this.announcer.textContent === text ? `${text} ` : text
+  }
+
+  /**
+   * Puts the summary tiles and the cards in the saved order. With the live activity motion on, each one slides from
+   * where it was (a transform only, so it never touches the rows' own entrance animations).
+   */
+  private applyOrder(animate: boolean): void {
+    const order = this.host.order()
+    const cards = order.map((id) => (this.cards.get(id) as InventoryCard).el)
+    const tiles = order.map((id) => (this.stats.get(id) as { el: HTMLElement }).el)
+    const shownCards = [...this.el.querySelectorAll(':scope > .inv-card')]
+    const shownTiles = [...this.summary.children]
+    if (cards.every((el, i) => shownCards[i] === el) && tiles.every((el, i) => shownTiles[i] === el)) return
+    const all = [...tiles, ...cards]
+    const first = animate && this.motion() ? new Map(all.map((el) => [el, el.getBoundingClientRect()])) : null
+    const active = document.activeElement instanceof HTMLElement && this.el.contains(document.activeElement) ? document.activeElement : null
+    this.summary.append(...tiles)
+    this.footer.before(...cards)
+    if (active && document.activeElement !== active) active.focus({ preventScroll: true })
+    if (!first) return
+    for (const el of all) {
+      const before = first.get(el) as DOMRect
+      const after = el.getBoundingClientRect()
+      const dx = before.left - after.left
+      const dy = before.top - after.top
+      if (dx !== 0 || dy !== 0) el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 220, easing: 'cubic-bezier(.23, 1, .32, 1)' })
+    }
   }
 
   /** A small "14 in progress" beside the To-do tile's label, only while some steps are under way. */

@@ -459,3 +459,54 @@
 .inv-helper-detail dt { color: var(--text-3); }
 .inv-helper-detail dd { margin: 0; min-width: 0; overflow-wrap: anywhere; user-select: text; }
 .inv-helper-steps { margin: 0; padding: 0; list-style: none; }
+
+/* Reordering: a handle over the card icon and a card menu appear on hover or focus; a line shows where a dragged card lands. */
+.inv-panel { position: relative; }
+.inv-card-bar { position: relative; display: flex; align-items: center; }
+.inv-card-bar .inv-card-head { flex: 1; min-width: 0; width: auto; }
+.inv-card-grip,
+.inv-card-more {
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  color: var(--text-3);
+  opacity: 0;
+  transition: opacity var(--dur-2) var(--ease-out), background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out);
+}
+.inv-card-grip {
+  position: absolute;
+  inset-inline-start: var(--s-3);
+  top: 50%;
+  translate: 0 -50%;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: var(--well);
+  cursor: grab;
+  touch-action: none;
+}
+.inv-card-more { flex: none; width: 28px; height: 28px; margin-inline-end: var(--s-1); border-radius: var(--r-control); background: transparent; cursor: pointer; }
+.inv-card-grip svg, .inv-card-more svg { width: 14px; height: 14px; }
+.inv-card-bar:hover .inv-card-grip,
+.inv-card-bar:hover .inv-card-more,
+.inv-card-grip:focus-visible,
+.inv-card-more:focus-visible,
+.inv-card.inv-dragging .inv-card-grip { opacity: 1; }
+.inv-card-grip:hover, .inv-card-more:hover { color: var(--text); }
+.inv-card-more:hover { background: var(--hover); }
+.inv-card-grip:focus-visible, .inv-card-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.inv-card.inv-dragging { opacity: .6; }
+.inv-card.inv-dragging .inv-card-grip { cursor: grabbing; }
+.inv-reordering, .inv-reordering * { cursor: grabbing; user-select: none; }
+.inv-drop-line {
+  position: absolute;
+  inset-inline: 0;
+  height: 2px;
+  margin-top: -1px;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.inv-drop-line[hidden] { display: none; }
+@media (hover: none) { .inv-card-grip, .inv-card-more { opacity: 1; } }

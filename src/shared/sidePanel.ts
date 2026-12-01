@@ -9,11 +9,31 @@ export interface SidePanelSettings {
   docked: boolean
   /** Sections of the In this chat tab the person folded: todo, connectors, files, skills, artifacts, helpers. */
   inventoryFolded: InventorySection[]
+  /** The order of the In this chat cards (and their summary tiles), top first; always every section once. */
+  inventoryOrder: InventorySection[]
 }
 
 export type InventorySection = 'todo' | 'connectors' | 'files' | 'skills' | 'artifacts' | 'helpers'
 export const INVENTORY_SECTIONS: readonly InventorySection[] = ['todo', 'connectors', 'files', 'skills', 'artifacts', 'helpers']
 const isInventorySection = (value: unknown): value is InventorySection => INVENTORY_SECTIONS.includes(value as InventorySection)
+
+/** A saved card order kept whole: unknown ids and repeats dropped, sections it lacks appended in the default order. */
+export function sanitizeInventoryOrder(value: unknown): InventorySection[] {
+  const saved = Array.isArray(value) ? [...new Set(value.filter(isInventorySection))] : []
+  return [...saved, ...INVENTORY_SECTIONS.filter((id) => !saved.includes(id))]
+}
+
+/** The order with the section moved to an index (counted in the result, kept inside the list). */
+export function moveInventorySection(order: readonly InventorySection[], id: InventorySection, index: number): InventorySection[] {
+  const from = order.indexOf(id)
+  if (from < 0) return [...order]
+  const rest = order.filter((entry) => entry !== id)
+  const to = Math.min(rest.length, Math.max(0, Math.round(index)))
+  return [...rest.slice(0, to), id, ...rest.slice(to)]
+}
+
+/** The order with the section one place up (-1) or down (1). */
+export const nudgeInventorySection = (order: readonly InventorySection[], id: InventorySection, step: -1 | 1): InventorySection[] => moveInventorySection(order, id, order.indexOf(id) + step)
 
 /** The tab strip draws the short label under an icon so all five fit at the narrowest panel; the full label is the heading, tooltip and accessible name. */
 export const SIDE_PANEL_TABS: readonly { id: SidePanelTab; label: string; short: string }[] = [
@@ -32,7 +52,7 @@ export const MIN_SESSION_WIDTH = 480
 /** The space the panel keeps to its right edge. */
 export const PANEL_GUTTER = 12
 
-export const DEFAULT_SIDE_PANEL: SidePanelSettings = { open: true, width: DEFAULT_SIDE_PANEL_WIDTH, tab: 'session', docked: false, inventoryFolded: [] }
+export const DEFAULT_SIDE_PANEL: SidePanelSettings = { open: true, width: DEFAULT_SIDE_PANEL_WIDTH, tab: 'session', docked: false, inventoryFolded: [], inventoryOrder: [...INVENTORY_SECTIONS] }
 
 export const isSidePanelTab = (value: unknown): value is SidePanelTab => SIDE_PANEL_TABS.some((tab) => tab.id === value)
 
@@ -55,7 +75,8 @@ export function sanitizeSidePanel(value: unknown): SidePanelSettings {
     width: clampSidePanelWidth(raw.width),
     tab: isSidePanelTab(raw.tab) ? raw.tab : DEFAULT_SIDE_PANEL.tab,
     docked: raw.docked === true,
-    inventoryFolded: Array.isArray(raw.inventoryFolded) ? [...new Set(raw.inventoryFolded.filter(isInventorySection))] : []
+    inventoryFolded: Array.isArray(raw.inventoryFolded) ? [...new Set(raw.inventoryFolded.filter(isInventorySection))] : [],
+    inventoryOrder: sanitizeInventoryOrder(raw.inventoryOrder)
   }
 }
 

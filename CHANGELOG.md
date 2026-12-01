@@ -16,6 +16,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - **Artifacts in In this chat.** A new Artifacts card lists the pages a Claude session published to claude.ai, newest first, with how often each was updated. A row opens the page in the browser; its menu copies the link or opens the file in Files.
 - **Helpers in In this chat.** A new Helpers card lists the sub-agents a Claude session started: running ones first with a live timer, the tool each is using and the tokens it has written, then finished ones with their total time and tokens. A row opens its task, model, branch and latest steps.
 - **Continue in a new session.** A button at the foot of In this chat writes a handoff message from the to-do list, the files created and edited, the connectors and skills used and the pages published. You read and edit it, then the same agent starts in the same folder with it as its first message.
+- **Reorder the In this chat cards.** Drag a card by the handle that shows over its icon, or press Alt with Up or Down while the handle has focus. The card menu (the dots, or a right-click on the header) has Move up, Move down, Move to top and Reset order. The summary tiles follow the same order, and it is remembered.
 
 ### Changed
 

@@ -74,7 +74,16 @@ export const INVENTORY_TEXT = {
   copied: 'Copied',
   copyFailed: 'Could not copy to the clipboard.',
   fileActions: (name: string) => `Actions for ${name}`,
-  skillActions: (name: string) => `Actions for the ${name} skill`
+  skillActions: (name: string) => `Actions for the ${name} skill`,
+  cardActions: (name: string) => `Actions for the ${name} card`,
+  reorder: (name: string) => `Move ${name}`,
+  reorderHint: 'Drag to move. Alt with Up or Down arrow moves it from the keyboard.',
+  moveUp: 'Move up',
+  moveDown: 'Move down',
+  moveTop: 'Move to top',
+  resetOrder: 'Reset order',
+  moved: (name: string, place: number, total: number) => `${name} moved to position ${place} of ${total}`,
+  orderReset: 'Card order reset'
 } as const
 
 /** The empty To-do line: Claude Code only gets its to-do tools when they are switched on, so say how. */
