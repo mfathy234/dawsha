@@ -56,6 +56,7 @@ test('Settings opens from the top bar and with Ctrl+comma, and every section ren
       agents: '#settings-full-access-claude',
       accounts: '#accounts-near-limit',
       mcp: '#mcp-refresh',
+      features: '#features-panel',
       import: '#import-settings',
       updates: '#check-now',
       highlights: '#highlights-toggle',

@@ -22,6 +22,8 @@
 .inv-icon-connectors { --inv-hue: var(--st-working); }
 .inv-icon-files { --inv-hue: var(--st-needs); }
 .inv-icon-skills { --inv-hue: var(--accent); }
+.inv-icon-artifacts { --inv-hue: var(--st-done); }
+.inv-icon-helpers { --inv-hue: var(--st-working); }
 
 /* Summary: four tiles that jump to their card. */
 .inv-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s-2); }
@@ -384,3 +386,42 @@
   .inv-row.inv-live::before, .inv-conn.inv-live .inv-tile::after, .inv-skill-item.inv-live .inv-skill::after { display: none; }
   .inv-stat:hover, .inv-skill:hover { transform: none; }
 }
+
+/* Connectors that failed to connect */
+.inv-failed-servers { display: flex; flex-direction: column; gap: var(--s-1); margin-bottom: var(--s-2); padding: var(--s-2) var(--s-3); border-radius: var(--r-control); background: color-mix(in srgb, var(--danger) 8%, transparent); }
+.inv-failed-list { display: flex; flex-direction: column; gap: var(--s-1); margin: 0; padding: 0; list-style: none; }
+.inv-failed-server { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); min-width: 0; }
+
+/* Artifacts */
+.inv-artifacts { display: flex; flex-direction: column; gap: var(--s-1); margin: 0; padding: 0; list-style: none; }
+.inv-artifact { display: flex; align-items: center; min-width: 0; border-radius: var(--r-control); }
+.inv-artifact-open { display: flex; flex: 1; align-items: center; gap: var(--s-2); min-width: 0; padding: var(--s-1) var(--s-2); border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; border-radius: var(--r-control); }
+.inv-artifact-open:hover, .inv-artifact-more:hover { background: var(--hover); }
+.inv-artifact-open:disabled { cursor: default; }
+.inv-artifact-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.inv-artifact-title { overflow: hidden; font-size: var(--fs-13); text-overflow: ellipsis; white-space: nowrap; }
+.inv-artifact-meta { font-size: var(--fs-12); color: var(--text-3); }
+.inv-artifact.deleted .inv-artifact-title { color: var(--text-3); text-decoration: line-through; }
+.inv-artifact-more { flex: none; padding: var(--s-1); border: 0; background: none; color: var(--text-3); cursor: pointer; border-radius: var(--r-control); }
+
+.inv-footer { display: flex; justify-content: flex-end; padding-top: var(--s-1); }
+
+/* Helpers */
+.inv-helpers { display: flex; flex-direction: column; gap: var(--s-1); margin: 0; padding: 0; list-style: none; }
+.inv-helper { display: flex; flex-direction: column; min-width: 0; border-radius: var(--r-control); }
+.inv-helper.open { background: var(--surface); box-shadow: var(--ring); }
+.inv-helper-row { display: flex; align-items: center; gap: var(--s-2); min-width: 0; padding: var(--s-1) var(--s-2); border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; border-radius: var(--r-control); }
+.inv-helper-row:hover { background: var(--hover); }
+.inv-helper-state { flex: none; display: inline-flex; width: 16px; height: 16px; align-items: center; justify-content: center; color: var(--text-3); }
+.inv-helper-state svg { width: 14px; height: 14px; }
+.inv-helper.done .inv-helper-state { color: var(--st-done); }
+.inv-helper.failed .inv-helper-state { color: var(--danger); }
+.inv-helper-spinner { width: 12px; height: 12px; border: 2px solid var(--text-3); border-top-color: var(--st-working); border-radius: 50%; animation: inv-helper-spin 0.9s linear infinite; }
+@keyframes inv-helper-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .inv-helper-spinner { animation: none; border-top-color: var(--text-3); } }
+.inv-helper-what { flex: 1; min-width: 0; overflow: hidden; font-size: var(--fs-13); text-overflow: ellipsis; white-space: nowrap; }
+.inv-helper-meta { flex: none; font-size: var(--fs-12); color: var(--text-3); font-variant-numeric: tabular-nums; }
+.inv-helper-detail { display: grid; grid-template-columns: auto 1fr; gap: var(--s-1) var(--s-3); margin: 0; padding: var(--s-1) var(--s-3) var(--s-2); font-size: var(--fs-12); }
+.inv-helper-detail dt { color: var(--text-3); }
+.inv-helper-detail dd { margin: 0; min-width: 0; overflow-wrap: anywhere; user-select: text; }
+.inv-helper-steps { margin: 0; padding: 0; list-style: none; }

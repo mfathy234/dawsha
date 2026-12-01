@@ -22,6 +22,28 @@ const done = (second: number, id: string, extra: object = {}, isError = false) =
   ...extra
 })
 
+const withText = (second: number, id: string, text: string, extra: object = {}) => ({ type: 'user', timestamp: stamp(second), message: { content: [{ type: 'tool_result', tool_use_id: id, content: text }] }, ...extra })
+
+/** Two helpers: one still writing (its records are stamped now) and one the session's log says finished. */
+function seedHelpers(dir: string): void {
+  const folder = join(dir, SESSION_ID, 'subagents')
+  mkdirSync(folder, { recursive: true })
+  const now = Date.now()
+  const at = (secondsAgo: number): string => new Date(now - secondsAgo * 1000).toISOString()
+  const reply = (secondsAgo: number, id: string, content: object[], tokens: number) => ({ type: 'assistant', isSidechain: true, timestamp: at(secondsAgo), message: { id, content, stop_reason: 'tool_use', usage: { output_tokens: tokens } } })
+  const lines = (records: object[]): string => records.map((record) => JSON.stringify(record)).join('\n') + '\n'
+  writeFileSync(join(folder, 'agent-arun.meta.json'), JSON.stringify({ agentType: 'worker', description: 'Edit the inventory spec', model: 'sonnet', worktreeBranch: 'worktree-agent-arun' }))
+  writeFileSync(join(folder, 'agent-arun.jsonl'), lines([
+    { type: 'user', isSidechain: true, timestamp: at(65), message: { content: 'Edit it' } },
+    reply(5, 'm1', [{ type: 'tool_use', id: 't1', name: 'Edit', input: { file_path: 'tests/e2e/inventory.spec.ts' } }], 1234)
+  ]))
+  writeFileSync(join(folder, 'agent-adone.meta.json'), JSON.stringify({ agentType: 'Explore', description: 'Find the callers', model: 'haiku', finished: true }))
+  writeFileSync(join(folder, 'agent-adone.jsonl'), lines([
+    { type: 'user', isSidechain: true, timestamp: at(900), message: { content: 'Find them' } },
+    { ...reply(800, 'm2', [{ type: 'text', text: 'Found.' }], 400), message: { id: 'm2', content: [{ type: 'text', text: 'Found.' }], stop_reason: 'end_turn', usage: { output_tokens: 400 } } }
+  ]))
+}
+
 /** A Claude session that planned, called two connectors, read, edited and wrote files and used a skill. */
 function seedSession(sandbox: Sandbox): string {
   const dir = join(sandbox.claudeHome, 'projects', sandbox.projectFolder.replace(/[^A-Za-z0-9]/g, '-'))
@@ -35,6 +57,7 @@ function seedSession(sandbox: Sandbox): string {
   writeFileSync(readme, '# App\n', 'utf8')
   const records = [
     { type: 'user', timestamp: stamp(0), message: { content: 'Look into the bug' } },
+    { type: 'attachment', timestamp: stamp(0), attachment: { type: 'deferred_tools_delta', addedNames: [], pendingMcpServers: [], needsAuthMcpServers: [], failedMcpServers: [{ name: 'plan', errorCode: 'CONNECT_TIMEOUT', error: 'Version negotiation probe timed out after 5000ms' }] } },
     use(1, 't1', 'TodoWrite', { todos: [{ content: 'Find the bug', status: 'completed' }, { content: 'Fix it', activeForm: 'Fixing it', status: 'in_progress' }, { content: 'Ship', status: 'pending' }] }),
     use(2, 'm1', 'mcp__claude_ai_Gmail__search_threads', { query: 'from:support' }),
     done(3, 'm1'),
@@ -50,8 +73,14 @@ function seedSession(sandbox: Sandbox): string {
     done(13, 'w1', { toolUseResult: { type: 'create' } }),
     use(14, 's1', 'Skill', { skill: 'frontend-design' }),
     done(15, 's1'),
+    use(16, 'x1', 'Artifact', { file_path: join(sandbox.projectFolder, 'notes.md') }),
+    withText(17, 'x1', 'Published notes at https://claude.ai/artifact/AAAAAAAAAAAAAAAAAAAAAA (Version 1)', { toolUseResult: { url: 'https://claude.ai/artifact/AAAAAAAAAAAAAAAAAAAAAA', title: 'Bug notes' } }),
+    use(18, 'x2', 'Artifact', { url: 'https://claude.ai/artifact/AAAAAAAAAAAAAAAAAAAAAA', file_path: join(sandbox.projectFolder, 'notes.md') }),
+    withText(19, 'x2', 'Updated the Artifact at https://claude.ai/artifact/AAAAAAAAAAAAAAAAAAAAAA (Version 2)'),
+    { type: 'user', timestamp: stamp(20), message: { content: '<task-notification>\n<task-id>adone</task-id>\n<status>completed</status>\n<summary>Agent finished</summary>\n<usage><subagent_tokens>190400</subagent_tokens><tool_uses>9</tool_uses><duration_ms>125000</duration_ms></usage>\n</task-notification>' } },
     { type: 'ai-title', aiTitle: 'Look into the bug' }
   ]
+  seedHelpers(dir)
   const log = join(dir, `${SESSION_ID}.jsonl`)
   writeFileSync(log, records.map((record) => JSON.stringify(record)).join('\n') + '\n')
   return log
@@ -99,6 +128,11 @@ test('Ctrl+Alt+I shows what the chat used: to-do, connectors with their calls, a
     await expect(panel.locator('[data-inv-stat="files"] .inv-stat-value')).toHaveText('3')
     await expect(todo.locator('.chat-todos li')).toHaveText([/Find the bug/, /Fixing it/, /Ship/])
 
+    const down = panel.locator('.inv-failed-server')
+    await expect(down).toHaveCount(1)
+    await expect(down).toContainText('Plan')
+    await expect(down).toContainText('Not connected')
+    await expect(panel.locator('.inv-failed-servers')).toContainText('Run /mcp in the session to reconnect')
     const connectors = panel.locator('.inv-conn-row')
     await expect(connectors).toHaveCount(2)
     await expect(connectors.nth(0)).toContainText('GitHub')
@@ -125,7 +159,39 @@ test('Ctrl+Alt+I shows what the chat used: to-do, connectors with their calls, a
     await expect(tree.getByRole('treeitem', { name: /^notes\.md/ })).toBeVisible()
 
     await expect(panel.locator('.inv-skill')).toContainText('frontend-design')
+    const artifact = panel.locator('.inv-artifact')
+    await expect(artifact).toHaveCount(1)
+    await expect(artifact).toContainText('Bug notes')
+    await expect(artifact).toContainText('updated 2 times')
+    await expect(panel.locator('[data-inv-stat="artifacts"] .inv-stat-value')).toHaveText('1')
+    await artifact.getByRole('button', { name: /Actions for Bug notes/ }).click()
+    await expect(page.getByRole('menuitem', { name: 'Copy link' })).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: 'Open file in Files' })).toBeVisible()
+    await page.keyboard.press('Escape')
 
+    const helpers = panel.locator('.inv-helper')
+    await expect(helpers).toHaveCount(2)
+    await expect(helpers.nth(0)).toContainText('worker')
+    await expect(helpers.nth(0)).toContainText('Editing inventory.spec.ts')
+    await expect(helpers.nth(0)).toContainText('↓ 1.2k tokens')
+    await expect(helpers.nth(1)).toContainText('Explore')
+    await expect(helpers.nth(1)).toContainText('Find the callers')
+    await expect(helpers.nth(1)).toContainText('2m 05s · 190.4k tokens')
+    await expect(panel.locator('[data-inv-stat="helpers"] .inv-stat-value')).toHaveText('1')
+    await expect(panel.locator('[data-inv-card="helpers"] .inv-card-count')).toHaveText('1 running')
+    const elapsed = helpers.nth(0).locator('[data-helper-start]')
+    const first = await elapsed.textContent()
+    await expect.poll(async () => await elapsed.textContent()).not.toBe(first)
+    await helpers.nth(0).locator('.inv-helper-row').click()
+    await expect(helpers.nth(0)).toContainText('sonnet')
+    await expect(helpers.nth(0)).toContainText('worktree-agent-arun')
+
+    await panel.locator('#inv-continue').click()
+    const handoff = page.getByRole('dialog', { name: 'Continue in a new session' })
+    await expect(handoff.getByRole('textbox', { name: 'First message' })).toHaveValue(/2\. \[~\] Fix it/)
+    await expect(handoff.getByRole('textbox', { name: 'First message' })).toHaveValue(/Files it created:\s+- notes\.md/)
+    await handoff.getByRole('button', { name: 'Cancel' }).click()
+    await expect(handoff).toBeHidden()
     await panel.locator('[data-inv-section="connectors"]').click()
     await expect(panel.locator('#inv-body-connectors')).toBeHidden()
     await expect.poll(() => settingsOf(sandbox).sidePanel?.inventoryFolded).toEqual(['connectors'])

@@ -1077,6 +1077,11 @@ export function setShowTerminalImages(showTerminalImages: boolean): void {
   void saveSettings({ showTerminalImages })
 }
 
+export function setAskBeforeClipboard(askBeforeClipboard: boolean): void {
+  store.set((s) => ({ ...s, settings: { ...s.settings, askBeforeClipboard } }))
+  void saveSettings({ askBeforeClipboard })
+}
+
 export function setLimitLineLength(limitLineLength: boolean): void {
   store.set((s) => ({ ...s, settings: { ...s.settings, limitLineLength } }))
   void saveSettings({ limitLineLength })

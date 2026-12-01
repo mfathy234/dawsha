@@ -228,6 +228,8 @@ export interface Settings {
   /** Notify when a to-do step has run a long time with no log activity. */
   notifyTodoStuck: boolean
   showTerminalImages: boolean
+  /** Ask before a terminal program sets the clipboard (OSC 52). Off by default; writes only, never reads. */
+  askBeforeClipboard: boolean
   fontLigatures: boolean
   /** Opens the reading view when you scroll far back in a terminal. Ctrl+Alt+R opens it any time. */
   readingOnScroll: boolean

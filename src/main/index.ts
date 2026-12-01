@@ -18,6 +18,7 @@ import { registerPrWatchIpc } from './prWatchIpc'
 import { registerTurnIpc } from './turnIpc'
 import { installAwayWatcher } from './awayWatcher'
 import { registerMcpIpc } from './mcpIpc'
+import { registerAgentFeaturesIpc } from './agentFeatures'
 import { recordAccountStatus, registerAccountsIpc } from './accounts/accountsIpc'
 import { installMiniWindow } from './miniWindow'
 import { installTodoFeed } from './todoFeed'
@@ -301,6 +302,7 @@ app.whenReady().then(async () => {
   const stopPrWatch = registerPrWatchIpc(() => mainWindow, store)
   const stopTurnChecks = registerTurnIpc(() => mainWindow, store)
   registerMcpIpc(() => mainWindow, store)
+  registerAgentFeaturesIpc(() => mainWindow)
   const accountsIpc = registerAccountsIpc({ getWindow: () => mainWindow, userData, settings: () => store.get().accounts })
   app.on('will-quit', () => { void accountsIpc.stop() })
   recordings.startSchedule()

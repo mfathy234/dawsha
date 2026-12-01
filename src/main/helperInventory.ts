@@ -1,0 +1,87 @@
+/** Reads the sub-agents (helpers) a Claude session started, from <session>/subagents next to its log, tailing each transcript as it grows. */
+import { readdir, readFile, stat } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+import type { HelperEntry, HelperNote } from '../shared/chatInventory'
+import { buildHelper, createHelperParser, EMPTY_TRANSCRIPT, parseHelperMeta, sortHelpers, type HelperMeta } from '../shared/inventoryHelpers'
+import { createSessionLogTail } from './sessionLogTail'
+import { locateSession } from './transcriptExport'
+
+/** The newest helpers kept per session. */
+export const HELPERS_MAX = 40
+const META_MAX_BYTES = 64 * 1024
+const AGENT_META = /^agent-([\w-]{1,64})\.meta\.json$/
+const LOG_TTL_MS = 10_000
+
+/** A helper's transcript is read like a session log. Its path travels in `folder`, since the tail only needs it to find the file. */
+const transcriptTail = createSessionLogTail({
+  lines: () => createHelperParser(),
+  empty: EMPTY_TRANSCRIPT,
+  cacheLimit: HELPERS_MAX,
+  missTtlMs: 3000,
+  locate: async (request) => ({ path: request.folder })
+})
+
+const finishedMeta = new Map<string, HelperMeta>()
+const logPaths = new Map<string, { path: string | null; at: number }>()
+
+async function sessionLogPath(sessionId: string, folder: string, now: number): Promise<string | null> {
+  const known = logPaths.get(sessionId)
+  if (known && (known.path !== null || now - known.at < LOG_TTL_MS)) return known.path
+  const found = await locateSession({ agent: 'claude', sessionId, folder })
+  logPaths.set(sessionId, { path: found?.path ?? null, at: now })
+  return found?.path ?? null
+}
+
+async function readMeta(path: string): Promise<HelperMeta | null> {
+  const cached = finishedMeta.get(path)
+  if (cached) return cached
+  try {
+    if ((await stat(path)).size > META_MAX_BYTES) return null
+    const meta = parseHelperMeta(await readFile(path, 'utf8'))
+    if (meta?.finished) finishedMeta.set(path, meta)
+    return meta
+  } catch {
+    return null
+  }
+}
+
+async function newestAgents(dir: string): Promise<{ id: string; meta: string; log: string; at: number }[]> {
+  let names: string[]
+  try {
+    names = await readdir(dir)
+  } catch {
+    return []
+  }
+  const found = await Promise.all(
+    names.flatMap((name) => {
+      const id = AGENT_META.exec(name)?.[1]
+      if (!id) return []
+      const log = join(dir, `agent-${id}.jsonl`)
+      return [stat(log).then((info) => ({ id, meta: join(dir, name), log, at: info.mtimeMs }), () => null)]
+    })
+  )
+  return found.flatMap((entry) => (entry ? [entry] : [])).sort((a, b) => b.at - a.at).slice(0, HELPERS_MAX)
+}
+
+export interface HelpersRead {
+  helpers: HelperEntry[]
+  /** Moves whenever any helper's transcript or meta changed. */
+  version: string
+}
+
+/** The helpers of a Claude session, or none when it started none. `notes` is what the session's own log says about how they ended. */
+export async function readHelpers(sessionId: string, folder: string, notes: readonly HelperNote[], now = Date.now()): Promise<HelpersRead> {
+  const logPath = await sessionLogPath(sessionId, folder, now)
+  if (!logPath) return { helpers: [], version: '' }
+  const agents = await newestAgents(join(dirname(logPath), sessionId, 'subagents'))
+  const byId = new Map(notes.map((note) => [note.id, note]))
+  const read = await Promise.all(
+    agents.map(async (agent) => {
+      const [meta, transcript] = await Promise.all([readMeta(agent.meta), transcriptTail({ agent: 'claude', sessionId: `${sessionId}/${agent.id}`, folder: agent.log })])
+      if (!meta || transcript.status !== 'ok') return null
+      return { helper: buildHelper(agent.id, meta, transcript.value, byId.get(agent.id), now), version: `${agent.id}:${transcript.version}:${meta.finished}` }
+    })
+  )
+  const ok = read.flatMap((entry) => (entry ? [entry] : []))
+  return { helpers: sortHelpers(ok.map((entry) => entry.helper)), version: ok.map((entry) => entry.version).join('|') }
+}

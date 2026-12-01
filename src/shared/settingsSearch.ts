@@ -22,6 +22,7 @@ export const SETTINGS_INDEX: Readonly<Record<string, readonly string[]>> = {
     'Recap one-line summary below the title',
     'Terminal rendering sleep hidden terminals WebGL',
     'Show images in the terminal inline sixel iTerm IIP',
+    'Clipboard ask before terminal programs set the clipboard OSC 52 copy permission prompt',
     'Font ligatures programming symbols contextual font',
     'Limit line length in full screen cap the terminal width columns',
     'Reading view open when I scroll far back in a terminal fold blocks',
@@ -62,6 +63,7 @@ export const SETTINGS_INDEX: Readonly<Record<string, readonly string[]>> = {
     'Open Claude tabs on a switch ask resume leave running limits pill badge'
   ],
   mcp: ['MCP servers each agent is set up with'],
+  features: ['Claude Code features to-do tools CLAUDE_CODE_ENABLE_TODO_TOOLS', 'Task tools CLAUDE_CODE_ENABLE_TASKS settings.json env switch new sessions'],
   import: ['Import settings file preview projects preferences', 'Export settings Browse'],
   remote: ['Remote access phone pairing link QR code Cloudflare tunnel', 'Phones devices paired', 'Phone alerts and limits'],
   updates: ['Current version', 'Automatic checks for updates', 'Status check now download install'],

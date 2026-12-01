@@ -23,6 +23,7 @@ import {
   setShowTerminalImages,
   setFontLigatures,
   setReadingOnScroll,
+  setAskBeforeClipboard,
   setLimitLineLength,
   setSidebarCollapsed,
   showSettingsSection,
@@ -70,6 +71,8 @@ import { pageHeader } from './pageHeader'
 import './appearance.css'
 import './settingsPolish.css'
 import { McpServersPanel } from './mcpPanel'
+import { AgentFeaturesPanel } from './agentFeaturesPanel'
+import { AGENT_FEATURES_TEXT } from '../../shared/agentFeatures'
 import { GRID_STYLE_LABELS, type GridStyle } from '../../shared/gridStyle'
 import { setGridStyle } from '../sessionsLayout'
 import { DEFAULT_APPEARANCE, FRAME_STYLE_LABELS, OPENING_LAYOUT_LABELS, PANE_STYLE_LABELS, TONE_LABELS, isDesktopAppStyle, sameAppearance } from '../../shared/appearance'
@@ -92,6 +95,7 @@ const SECTIONS: { id: SettingsSection; label: string; lede: string }[] = [
   { id: 'agents', label: 'Agents', lede: 'How new sessions start for each agent.' },
   { id: 'accounts', label: 'Accounts', lede: 'Claude logins Dawsha can switch between. Stored encrypted on this computer.' },
   { id: 'mcp', label: 'MCP', lede: 'The MCP servers each agent is set up with.' },
+  { id: 'features', label: 'Claude Code features', lede: AGENT_FEATURES_TEXT.lede },
   { id: 'import', label: 'Import', lede: 'Bring settings from another Dawsha installation.' },
   ...(isRemoteControlBuild ? [{ id: 'remote' as const, label: 'Remote access', lede: 'Reach this Dawsha installation from your own devices.' }] : []),
   { id: 'updates', label: 'Updates', lede: 'Keep Dawsha current.' },
@@ -156,6 +160,7 @@ export class SettingsViewComponent {
   private changelogOpen = false
   private importPath = ''
   private readonly mcp = new McpServersPanel()
+  private readonly features = new AgentFeaturesPanel()
   private readonly accountsPanel = new AccountsSettingsPanel()
   private readonly desktopControls = new DesktopSettingsControls(() => this.refresh())
   private navSection: string | null = null
@@ -236,6 +241,7 @@ export class SettingsViewComponent {
       state.settings.notifyTodoDone,
       state.settings.notifyTodoStuck,
       state.settings.showTerminalImages,
+      state.settings.askBeforeClipboard,
       state.settings.fontLigatures,
       state.settings.readingOnScroll,
       state.settings.limitLineLength,
@@ -335,7 +341,7 @@ export class SettingsViewComponent {
 
   /** While searching, only the blocks of the open section that match are kept, and they are marked. */
   private applyQuery(section: (typeof SECTIONS)[number], query: string): void {
-    if (query === '' || section.id === 'mcp' || section.id === 'accounts') return
+    if (query === '' || section.id === 'mcp' || section.id === 'features' || section.id === 'accounts') return
     const everything = sectionTitleMatches(section, query)
     for (const block of Array.from(this.panel.children) as HTMLElement[]) {
       const hit = matchesQuery(query, block.textContent ?? '')
@@ -401,6 +407,9 @@ export class SettingsViewComponent {
       case 'mcp':
         this.mcp.activate()
         return [this.mcp.el]
+      case 'features':
+        this.features.activate()
+        return [this.features.el]
       case 'updates':
         return this.updates(state)
       case 'highlights':
@@ -603,6 +612,7 @@ export class SettingsViewComponent {
       row('Recap', checkbox('show-recap', 'Show a one-line recap in each session', state.settings.showRecap, false, setShowRecap), h('p', { class: 'hint' }, 'Keep the latest session summary below its title.')),
       row('Terminal rendering', checkbox('sleep-hidden-terminals', 'Sleep hidden terminals', state.settings.sleepHiddenTerminals, false, setSleepHiddenTerminals), h('p', { class: 'hint' }, 'Release WebGL rendering after a hidden terminal has been out of view for one minute.')),
       row('Show images in the terminal', checkbox('show-terminal-images', 'Show images in the terminal', state.settings.showTerminalImages, false, setShowTerminalImages), h('p', { class: 'hint' }, 'Display inline images; keep up to 32 MB per terminal.')),
+      row('Clipboard', checkbox('ask-before-clipboard', 'Ask before terminal programs set the clipboard', state.settings.askBeforeClipboard, false, setAskBeforeClipboard), h('p', { class: 'hint' }, 'Programs can only write to the clipboard, never read it. Off lets them write without asking.')),
       row('Line length', checkbox('limit-line-length', 'Limit line length in full screen', state.settings.limitLineLength, false, setLimitLineLength), h('p', { class: 'hint' }, 'Keep the terminal to 120 columns so long lines stay easy to read.')),
       row('Reading view', checkbox('reading-on-scroll', 'Open it when I scroll far back', state.settings.readingOnScroll, false, setReadingOnScroll), h('p', { class: 'hint' }, 'It folds long output into one row per command. Ctrl+Alt+Shift+R opens it from the keyboard; Ctrl+Alt+R opens the session summary.')),
       row('Font ligatures', checkbox('font-ligatures', 'Font ligatures', state.settings.fontLigatures, false, setFontLigatures), h('p', { class: 'hint' }, 'Join programming symbols in fonts that support ligatures.')),

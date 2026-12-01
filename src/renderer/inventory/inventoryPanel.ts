@@ -5,22 +5,28 @@
  * own data or view state changed, and folds in place, so live updates never fight focus, scroll or animation.
  */
 import { AGENT_NAMES } from '../../shared/agents'
+import { buildHandoff } from '../../shared/inventoryHandoff'
 import { ActivityTracker, type ActivityItem } from '../../shared/inventoryActivity'
-import { EMPTY_INVENTORY, type ChatInventory, type FileTouch, type InventoryRequest, type SkillUse } from '../../shared/chatInventory'
+import { EMPTY_INVENTORY, type ArtifactEntry, type ChatInventory, type FileTouch, type InventoryRequest, type SkillUse } from '../../shared/chatInventory'
 import { inventorySectionKeys, type InventorySectionKeys } from '../../shared/inventoryKeys'
 import { relativeTo, type TouchFilter } from '../../shared/inventoryTree'
 import { INVENTORY_SECTIONS, type InventorySection } from '../../shared/sidePanel'
 import { api } from '../api'
+import { isArtifactUrl } from '../../shared/inventoryArtifacts'
 import { openContextMenu, type ContextMenuOptions } from '../components/contextMenu'
 import { toast } from '../components/toast'
 import type { PaneView } from '../derive'
 import { h, icon } from '../dom'
+import { startHandoff } from '../handoffActions'
 import { insertIntoSession, openInFiles, promptReference } from '../files/filesActions'
 import { ICONS } from '../icons'
 import { folderOfPane, store } from '../state'
 import { timelineRequest } from '../timelineActions'
+import { artifactName, artifactsBody } from './artifactsSection'
+import { continueDialog } from './continueDialog'
 import { connectorsBody } from './connectorsSection'
 import { filesBody } from './filesSection'
+import { helperElapsed, helpersBody } from './helpersSection'
 import { InventoryCard } from './inventoryCard'
 import { INVENTORY_TEXT } from './inventoryText'
 import { skillsBody } from './skillsSection'
@@ -31,7 +37,7 @@ const REFRESH_MS = 2000
 
 type Status = 'loading' | 'ok' | 'waiting' | 'no-session' | 'unsupported'
 
-const GLYPHS: Record<InventorySection, string> = { todo: ICONS.toolTodo, connectors: ICONS.toolMcp, files: ICONS.file, skills: ICONS.navSkills }
+const GLYPHS: Record<InventorySection, string> = { todo: ICONS.toolTodo, connectors: ICONS.toolMcp, files: ICONS.file, skills: ICONS.navSkills, artifacts: ICONS.layout, helpers: ICONS.toolAgent }
 
 export interface InventoryHost {
   /** Sections the person folded, kept in settings. */
@@ -45,6 +51,7 @@ export class InventoryPanel {
   private readonly summary = h('div', { class: 'inv-summary', role: 'group', 'aria-label': INVENTORY_TEXT.summary })
   private readonly stats = new Map<InventorySection, { value: HTMLElement; el: HTMLButtonElement; pill: HTMLElement }>()
   private readonly cards = new Map<InventorySection, InventoryCard>()
+  private readonly footer = h('div', { class: 'inv-footer' }, h('button', { class: 'btn ghost small', type: 'button', id: 'inv-continue', onClick: () => void this.continueInNewSession() }, INVENTORY_TEXT.continueLabel))
   private view: PaneView | null = null
   private paneId = ''
   private requestKey = ''
@@ -56,6 +63,8 @@ export class InventoryPanel {
   private timer: ReturnType<typeof setInterval> | null = null
   private token = 0
   private openConnector = ''
+  private openHelper = ''
+  private tick: ReturnType<typeof setInterval> | null = null
   private allCalls = new Set<string>()
   private filter: TouchFilter = 'all'
   private closedFolders = new Set<string>()
@@ -77,7 +86,7 @@ export class InventoryPanel {
       this.summary.append(el)
       this.cards.set(id, new InventoryCard(id, INVENTORY_TEXT.sections[id], GLYPHS[id], () => this.toggleSection(id)))
     }
-    this.el.append(this.note, this.summary, ...[...this.cards.values()].map((card) => card.el))
+    this.el.append(this.note, this.summary, ...[...this.cards.values()].map((card) => card.el), this.footer)
   }
 
   /** Called on every state change while the tab is on screen; starts reading the log the first time. */
@@ -94,12 +103,15 @@ export class InventoryPanel {
       void this.refresh()
     }
     if (!this.timer) this.timer = setInterval(() => void this.refresh(), REFRESH_MS)
+    if (!this.tick) this.tick = setInterval(() => this.tickElapsed(), 1000)
     this.draw()
   }
 
   hide(): void {
     if (this.timer) clearInterval(this.timer)
     this.timer = null
+    if (this.tick) clearInterval(this.tick)
+    this.tick = null
     this.token += 1
     this.paneId = ''
     this.requestKey = ''
@@ -108,6 +120,7 @@ export class InventoryPanel {
 
   private resetView(): void {
     this.openConnector = ''
+    this.openHelper = ''
     this.allCalls = new Set()
     this.filter = 'all'
     this.closedFolders = new Set()
@@ -165,6 +178,7 @@ export class InventoryPanel {
     }
     const ready = this.status === 'ok'
     this.summary.hidden = !ready
+    this.footer.hidden = !ready || !this.agentIsKnown()
     for (const card of this.cards.values()) card.el.hidden = !ready
     if (!ready) return
     const folded = this.host.folded()
@@ -184,14 +198,16 @@ export class InventoryPanel {
   }
 
   private drawSummary(): void {
-    const { plan, connectors, files, skills } = this.inventory
+    const { plan, connectors, files, skills, artifacts, helpers } = this.inventory
     const done = plan.steps.filter((step) => step.status === 'completed').length
     this.drawActivePill(plan.steps.filter((step) => step.status === 'in_progress').length)
     const values: Record<InventorySection, string> = {
       todo: plan.steps.length ? `${done}/${plan.steps.length}` : '–',
       connectors: String(connectors.reduce((sum, entry) => sum + entry.count, 0)),
       files: String(files.length),
-      skills: String(skills.length)
+      skills: String(skills.length),
+      artifacts: String(artifacts.length),
+      helpers: String(helpers.filter((helper) => helper.status === 'running').length)
     }
     for (const [id, stat] of this.stats) {
       if (stat.value.textContent !== values[id]) stat.value.textContent = values[id]
@@ -200,7 +216,7 @@ export class InventoryPanel {
   }
 
   private drawCards(): void {
-    const { plan, connectors, files, skills } = this.inventory
+    const { plan, connectors, files, skills, failedServers, artifacts, helpers } = this.inventory
     const folder = this.folder() ?? ''
     const home = store.state.info.home
     const card = (id: InventorySection): InventoryCard => this.cards.get(id) as InventoryCard
@@ -212,7 +228,7 @@ export class InventoryPanel {
       connectorsBody(connectors, { open: this.openConnector, all: this.allCalls }, {
         toggle: (key) => { this.openConnector = this.openConnector === key ? '' : key; this.draw() },
         showAll: (key) => { this.allCalls = new Set([...this.allCalls, key]); this.draw() }
-      })
+      }, failedServers)
     )
     card('files').setCount(files.length ? String(files.length) : '')
     card('files').setBody(JSON.stringify([this.keys.files, this.filter, [...this.closedFolders], folder, home]), () =>
@@ -225,6 +241,14 @@ export class InventoryPanel {
     )
     card('skills').setCount(skills.length ? String(skills.length) : '')
     card('skills').setBody(this.keys.skills, () => skillsBody(skills, { menu: (skill, anchor) => this.skillMenu(skill, anchor) }))
+    card('helpers').setCount(helpers.length ? INVENTORY_TEXT.helperCount(helpers.filter((helper) => helper.status === 'running').length, helpers.length) : '')
+    card('helpers').setBody(JSON.stringify([this.keys.helpers, this.openHelper]), () =>
+      helpersBody(helpers, { open: this.openHelper }, { toggle: (id) => { this.openHelper = this.openHelper === id ? '' : id; this.draw() } })
+    )
+    card('artifacts').setCount(artifacts.length ? String(artifacts.length) : '')
+    card('artifacts').setBody(JSON.stringify([this.keys.artifacts, folder]), () =>
+      artifactsBody(artifacts, { open: (artifact) => this.openArtifact(artifact), menu: (artifact, anchor) => this.artifactMenu(artifact, anchor) })
+    )
   }
 
   /**
@@ -318,6 +342,45 @@ export class InventoryPanel {
         { label: INVENTORY_TEXT.copyPath, run: () => this.copy(touch.path) }
       ]
     })
+  }
+
+  /** Counts the running helpers' elapsed time up in place, so a second passing never redraws the card. */
+  private tickElapsed(): void {
+    const now = Date.now()
+    for (const el of this.el.querySelectorAll<HTMLElement>('[data-helper-start]')) {
+      const text = helperElapsed(Number(el.dataset.helperStart), now)
+      if (el.textContent !== text) el.textContent = text
+    }
+  }
+
+  private agentIsKnown(): boolean {
+    return this.view !== null && this.view.agent !== 'shell'
+  }
+
+  /** Builds a handoff message from the inventory, shows it for editing, then starts the same agent on it in this folder. */
+  private async continueInNewSession(): Promise<void> {
+    const view = this.view
+    const folder = this.folder()
+    if (!view || !folder || view.agent === 'shell') return
+    const agent = view.agent
+    const text = await continueDialog(AGENT_NAMES[agent], buildHandoff(this.inventory, { folder, agentName: AGENT_NAMES[agent] }))
+    if (text === null) return
+    await startHandoff(view.pane.id, agent, text, agent).catch(() => toast(INVENTORY_TEXT.continueFailed))
+  }
+
+  private openArtifact(artifact: ArtifactEntry): void {
+    if (isArtifactUrl(artifact.url)) void api.openExternal(artifact.url).catch(() => toast(INVENTORY_TEXT.openFailed))
+  }
+
+  private artifactMenu(artifact: ArtifactEntry, anchor: HTMLElement): void {
+    const rect = anchor.getBoundingClientRect()
+    const inside = artifact.file ? this.inProject(artifact.file) : null
+    const entries: ContextMenuOptions['entries'] = [
+      ...(isArtifactUrl(artifact.url) ? [{ label: INVENTORY_TEXT.copyLink, run: () => this.copy(artifact.url) }] : []),
+      ...(inside ? [{ label: INVENTORY_TEXT.openFile, run: () => this.view && openInFiles({ projectId: this.view.pane.projectId, folder: this.folder() ?? '' }, inside) }] : [])
+    ]
+    if (entries.length === 0) return
+    openContextMenu({ x: rect.left, y: rect.bottom, anchor: rect, label: INVENTORY_TEXT.artifactActions(artifactName(artifact)), returnFocus: anchor, entries })
   }
 
   private skillMenu(skill: SkillUse, anchor: HTMLElement): void {
