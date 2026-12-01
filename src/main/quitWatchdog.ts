@@ -40,8 +40,20 @@ try {
   if ([DateTimeOffset]$watchTarget.StartTime.ToUniversalTime() -gt [DateTimeOffset]::FromUnixTimeMilliseconds([long]$env:DAWSHA_WATCHDOG_ARMED)) {
     return
   }
+  $watchExe = $null
+  try { $watchExe = $watchTarget.MainModule.FileName } catch {}
+  $watchStarted = $watchTarget.StartTime
   $remaining = [Math]::Max(0, [long]$env:DAWSHA_WATCHDOG_DEADLINE - [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())
-  if (-not $watchTarget.WaitForExit([int]$remaining)) {
+  if ($watchTarget.WaitForExit([int]$remaining)) {
+    if ($watchExe) {
+      Start-Sleep -Milliseconds 1500
+      Get-CimInstance Win32_Process -Filter ('ParentProcessId=' + $env:DAWSHA_WATCHDOG_PID) | Where-Object {
+        $_.ExecutablePath -eq $watchExe -and $_.CommandLine -like '*--type=*' -and $_.CreationDate -ge $watchStarted
+      } | ForEach-Object {
+        & taskkill.exe /PID $_.ProcessId /T /F *> $null
+      }
+    }
+  } else {
     if ($env:DAWSHA_WATCHDOG_LOG) {
       try {
         [IO.File]::AppendAllText($env:DAWSHA_WATCHDOG_LOG, [DateTime]::UtcNow.ToString('o') +
