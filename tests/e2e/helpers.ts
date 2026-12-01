@@ -100,9 +100,9 @@ export function createSandbox(options: { empty?: boolean } = {}): Sandbox {
 export async function launchApp(
   sandbox: Sandbox,
   extraEnv: Record<string, string> = {},
-  chromiumArgs: string[] = []
+  chromiumArgs: string[] = [],
+  entry = resolve(__dirname, '../../out/main/index.js')
 ): Promise<{ app: ElectronApplication; page: Page }> {
-  const entry = resolve(__dirname, '../../out/main/index.js')
   if (!existsSync(entry)) throw new Error(`The app is not built: ${entry} is missing. Run npm run build first; Electron is not started without it.`)
   const env = { ...process.env } as Record<string, string>
   delete env.ELECTRON_RUN_AS_NODE

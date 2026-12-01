@@ -50,7 +50,7 @@ describe('Electron cleanup helpers', () => {
     } as unknown as ElectronApplication
     vi.mocked(electron.launch).mockResolvedValueOnce(app)
     try {
-      await launchApp(createSandbox())
+      await launchApp(createSandbox(), {}, [], __filename)
       await exited
       expect(await closeApp(app)).toBeLessThan(1000)
       expect(proc.stdout.destroyed).toBe(true)
@@ -82,7 +82,7 @@ describe('Electron cleanup helpers', () => {
     let fallbackNeeded = false
     const fallback = setTimeout(() => { fallbackNeeded = true; proc.kill() }, 5000)
     try {
-      await launchApp(createSandbox())
+      await launchApp(createSandbox(), {}, [], __filename)
       const closing = closeApp(app)
       await new Promise((resolve) => setTimeout(resolve, 120))
       expect(() => process.kill(proc.pid!, 0)).not.toThrow()
