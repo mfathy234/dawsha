@@ -30,6 +30,7 @@ import {
   startSessionIn
 } from '../actions'
 import { showPanelTab } from '../sessionsLayout'
+import { panelDockedOn } from '../../shared/sidePanel'
 import { derivePanes, type PaneView } from '../derive'
 import { folderOfPane, paneById, store } from '../state'
 import { openReviewInFiles } from '../files/filesActions'
@@ -205,8 +206,8 @@ export class PaneComponent {
       this.ring.el,
       this.viewSwitch.el,
       this.restart,
-      this.maxButton,
       this.readingButton,
+      this.maxButton,
       iconButton('Pane actions', ICONS.more, () => this.toggleActions(), 'pane-actions'),
       this.closeButton
     )
@@ -341,7 +342,8 @@ export class PaneComponent {
     this.timeline.update(view, maximized && view.timelineOpen)
     this.el.classList.toggle('with-timeline', maximized && view.timelineOpen)
     this.restart.hidden = !view.activeExited
-    this.readingButton.hidden = !maximized || this.chatShown || !chatCapable(view.agent)
+    this.readingButton.hidden = !chatCapable(view.agent)
+    this.readingButton.setAttribute('aria-pressed', String(this.inventoryOpen()))
     if (this.summary.isOpen && (this.chatShown || !chatCapable(view.agent))) this.summary.close()
     this.updateMaximizeButton(maximized)
     this.updateTabs(view)
@@ -920,6 +922,14 @@ export class PaneComponent {
     clear(this.mark)
     const mark = identityMark(view, 24)
     if (mark) this.mark.append(mark)
+  }
+
+  private inventoryOpen(): boolean {
+    const { settings, view, maximizedId, focusedId } = store.state
+    const shown = settings.sessionsLayout === 'panel'
+      ? view === 'grid' && settings.sidePanel.open
+      : panelDockedOn({ view, sessionsLayout: settings.sessionsLayout, frame: settings.appearance.frame, docked: settings.sidePanel.docked })
+    return shown && settings.sidePanel.tab === 'inventory' && (maximizedId ?? focusedId) === this.paneId
   }
 
   private updateMaximizeButton(maximized: boolean): void {
