@@ -52,7 +52,7 @@ import { openGlobalSearch } from '../components/globalSearch'
 import { filesTarget, openFolderInFiles, requestFilesCommand, type FilesCommand } from '../files/filesActions'
 import { openTimelineWith, toggleTimeline } from '../timelineActions'
 import { paneById, store, type AppState } from '../state'
-import { setGridStyle, setSessionsLayout, toggleDockedPanel } from '../sessionsLayout'
+import { setGridStyle, setSessionsLayout, showPanelTab, toggleDockedPanel } from '../sessionsLayout'
 import { SIDEBAR_FILTER_EVENT } from '../../shared/sidebarModel'
 import { registerCommands, registerProvider, type Command } from './registry'
 import { editSpendLimit, pauseAllAgents } from '../spendActions'
@@ -322,6 +322,10 @@ export function installBuiltinCommands(): void {
     {
       ...focusedAction('pane.timeline', 'Show session timeline', toggleTimeline, 'history events edits commands tests approvals search insights'),
       ...withKeys('Ctrl+Shift+T')
+    },
+    {
+      ...focusedAction('pane.inventory', 'Show what this chat used', (paneId) => showPanelTab(paneId, 'inventory'), 'inventory in this chat connectors mcp calls files read edited created skills todo to-do plan'),
+      ...withKeys('Ctrl+Alt+I')
     },
     {
       ...focusedAction('timeline.search-all', 'Search all session timelines…', (id) => openTimelineWith(id, { scope: 'all' }), 'find prompts edits commands tests old closed past sessions history'),

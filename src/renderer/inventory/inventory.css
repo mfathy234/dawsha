@@ -1,0 +1,384 @@
+/*
+ * The In this chat tab: a summary row, then one card per section. Theme tokens only, logical sides for
+ * right-to-left, and every motion goes through the --dur tokens, which the app shortens to nothing for
+ * reduced motion; the keyframe animations below also stop there.
+ */
+.inv-panel {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  padding-block: var(--s-2) var(--s-3);
+  min-width: 0;
+}
+.inv-note:empty { display: none; }
+.inv-quiet { margin: var(--s-1) 0; font-size: var(--fs-12); line-height: 1.45; color: var(--text-3); }
+.inv-note { display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-3); border-radius: var(--r-card, 12px); background: var(--raised); box-shadow: var(--ring); }
+.inv-note .inv-quiet { margin: 0; color: var(--text-2); }
+.inv-hint { margin: 0; font-size: var(--fs-12); line-height: 1.45; color: var(--text-3); }
+
+/* Section colours: one hue per section, used by the summary tiles and the card icons. */
+.inv-icon-todo { --inv-hue: var(--st-done); }
+.inv-icon-connectors { --inv-hue: var(--st-working); }
+.inv-icon-files { --inv-hue: var(--st-needs); }
+.inv-icon-skills { --inv-hue: var(--accent); }
+
+/* Summary: four tiles that jump to their card. */
+.inv-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s-2); }
+.inv-summary[hidden] { display: none; }
+@container (max-width: 330px) { .inv-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.inv-stat {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: auto auto;
+  align-items: center;
+  column-gap: var(--s-2);
+  min-width: 0;
+  padding: var(--s-2);
+  border: 0;
+  border-radius: var(--r-control);
+  background: var(--raised);
+  box-shadow: var(--ring);
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: background var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out);
+}
+.inv-stat:hover { background: var(--surface-pop); transform: translateY(-1px); box-shadow: var(--ring), var(--shadow-hairline); }
+.inv-stat:active { transform: translateY(0); }
+.inv-stat:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.inv-stat-icon { grid-row: span 2; }
+.inv-stat-value { font-size: var(--fs-16); font-weight: var(--w-semi); line-height: 1.15; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inv-stat-label { font-size: var(--fs-12); color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inv-stat.empty .inv-stat-value { color: var(--text-3); }
+
+/* The tinted square behind a section icon. */
+.inv-stat-icon, .inv-card-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--inv-hue) 16%, transparent);
+  color: var(--inv-hue);
+}
+.inv-stat-icon svg, .inv-card-icon svg { width: 14px; height: 14px; }
+
+/* Cards */
+.inv-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-radius: var(--r-card, 12px);
+  background: var(--raised);
+  box-shadow: var(--ring), var(--shadow-hairline);
+}
+.inv-card[hidden] { display: none; }
+.inv-card-head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--s-2) var(--s-3);
+  border: 0;
+  border-radius: var(--r-card, 12px);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-13);
+  font-weight: var(--w-medium);
+  text-align: start;
+  cursor: pointer;
+}
+.inv-card-head:hover { background: var(--hover); }
+.inv-card-head:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.inv-card-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inv-card-count {
+  flex: none;
+  min-width: 20px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--well);
+  color: var(--text-2);
+  font-size: var(--fs-12);
+  font-weight: var(--w-medium);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.inv-card-count[hidden] { display: none; }
+.inv-card-chevron { display: inline-flex; color: var(--muted); transform: rotate(90deg); transition: transform var(--dur-3) var(--ease-out); }
+.inv-card-chevron svg { width: 12px; height: 12px; }
+.inv-card.folded .inv-card-chevron { transform: rotate(0deg); }
+[dir='rtl'] .inv-card.folded .inv-card-chevron { transform: rotate(180deg); }
+
+/* The body folds by animating its row from its height to nothing. */
+.inv-card-body {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition: grid-template-rows var(--dur-3) var(--ease-out), opacity var(--dur-2) var(--ease-out), visibility 0s linear 0s;
+}
+.inv-card.folded .inv-card-body {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition: grid-template-rows var(--dur-3) var(--ease-out), opacity var(--dur-2) var(--ease-out), visibility 0s linear var(--dur-3);
+}
+.inv-card-inner { min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: var(--s-2); padding: 0 var(--s-3) var(--s-3); }
+
+/* Small shared pieces */
+.inv-pill {
+  flex: none;
+  min-width: 22px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--well);
+  color: var(--text-2);
+  font-size: var(--fs-12);
+  font-weight: var(--w-medium);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.inv-tag { flex: none; padding: 0 6px; border-radius: 999px; background: var(--well); color: var(--text-3); font-size: var(--fs-status); line-height: 18px; }
+.inv-tag.danger { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
+
+/* To-do */
+.inv-plan-title { margin: 0; font-size: var(--fs-13); color: var(--text-2); }
+.inv-progress { position: relative; height: 6px; border-radius: 999px; background: var(--well); overflow: hidden; }
+.inv-progress-fill {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--st-done) 70%, transparent), var(--st-done));
+  transition: width var(--dur-4) var(--ease-out);
+}
+.inv-card-inner .chat-todos { padding: var(--s-1) 0; background: transparent; }
+
+/* Connectors */
+.inv-connectors, .inv-call-list, .inv-skills { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.inv-conn { display: flex; flex-direction: column; min-width: 0; border-radius: var(--r-control); transition: background var(--dur-2) var(--ease-out); }
+.inv-conn.open { background: var(--surface); box-shadow: var(--ring); }
+.inv-conn-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  width: 100%;
+  min-height: 44px;
+  padding: 6px var(--s-2);
+  border: 0;
+  border-radius: var(--r-control);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-13);
+  text-align: start;
+  cursor: pointer;
+}
+.inv-conn-row:hover { background: var(--hover); }
+.inv-conn-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.inv-tile {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--inv-tone) 18%, transparent);
+  color: var(--inv-tone);
+  font-size: var(--fs-13);
+  font-weight: var(--w-semi);
+}
+.inv-tile.tone-0 { --inv-tone: var(--accent); }
+.inv-tile.tone-1 { --inv-tone: var(--st-working); }
+.inv-tile.tone-2 { --inv-tone: var(--st-needs); }
+.inv-tile.tone-3 { --inv-tone: var(--text-2); }
+.inv-conn-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.inv-conn-name, .inv-conn-last { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inv-conn-name { font-weight: var(--w-medium); }
+.inv-conn-last { font-size: var(--fs-12); color: var(--text-3); }
+.inv-conn-chevron { display: inline-flex; color: var(--muted); transition: transform var(--dur-3) var(--ease-out); }
+.inv-conn-chevron svg { width: 12px; height: 12px; }
+.inv-conn.open .inv-conn-chevron { transform: rotate(90deg); }
+[dir='rtl'] .inv-conn:not(.open) .inv-conn-chevron { transform: rotate(180deg); }
+
+.inv-calls { display: flex; flex-direction: column; gap: var(--s-1); padding: 0 var(--s-2) var(--s-2); animation: inv-reveal var(--dur-3) var(--ease-out) both; }
+.inv-call {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+  min-height: 28px;
+  padding-inline-start: 14px;
+  font-size: var(--fs-12);
+  color: var(--text-2);
+}
+/* A thin timeline through the dots. */
+.inv-call::before { content: ''; position: absolute; inset-block: -2px; inset-inline-start: 3px; width: 1px; background: var(--line); }
+.inv-call:first-child::before { inset-block-start: 50%; }
+.inv-call:last-child::before { inset-block-end: 50%; }
+.inv-call:only-child::before { display: none; }
+.inv-call-dot { position: absolute; inset-inline-start: 0; width: 7px; height: 7px; border-radius: 50%; background: var(--st-working); box-shadow: 0 0 0 2px var(--surface); }
+.inv-call.failed .inv-call-dot { background: var(--danger); }
+.inv-call-main { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: var(--s-2); }
+.inv-call-tool { flex: none; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-weight: var(--w-medium); }
+.inv-call.failed .inv-call-tool { color: var(--danger); }
+.inv-call-summary { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font-family: var(--font-mono); font-size: var(--fs-status); }
+.inv-call-time { flex: none; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.inv-more {
+  align-self: flex-start;
+  padding: 2px var(--s-2);
+  border: 0;
+  border-radius: var(--r-control);
+  background: transparent;
+  color: var(--accent-ink, var(--accent));
+  font: inherit;
+  font-size: var(--fs-12);
+  cursor: pointer;
+}
+.inv-more:hover { background: var(--hover); }
+.inv-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+/* Files: a segmented filter, then the tree. */
+.inv-seg { display: flex; padding: 3px; gap: 2px; border-radius: 10px; background: var(--well); }
+.inv-seg-btn {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 var(--s-2);
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-12);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out), box-shadow var(--dur-2) var(--ease-out);
+}
+.inv-seg-btn:hover { color: var(--text); }
+.inv-seg-btn.selected { background: var(--surface-pop); color: var(--text); box-shadow: var(--ring), var(--shadow-hairline); }
+.inv-seg-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.inv-seg-count { color: var(--text-3); font-variant-numeric: tabular-nums; }
+.inv-tree { display: flex; flex-direction: column; margin-inline: calc(var(--s-2) * -1); font-size: var(--fs-13); }
+.inv-row { display: flex; align-items: center; gap: 6px; height: 28px; padding-inline-end: var(--s-2); border-radius: var(--r-control); color: var(--text); cursor: pointer; white-space: nowrap; }
+.inv-row:hover { background: var(--hover); }
+.inv-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.inv-row.folder .inv-name { font-weight: var(--w-medium); color: var(--text-2); }
+.inv-row .fi { flex: none; }
+.inv-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.inv-folder-count { flex: none; color: var(--text-3); font-size: var(--fs-status); font-variant-numeric: tabular-nums; }
+.inv-twist { display: inline-flex; width: 14px; flex: none; color: var(--muted); transition: transform var(--dur-2) var(--ease-out); }
+.inv-twist.open { transform: rotate(90deg); }
+[dir='rtl'] .inv-twist:not(.open) { transform: rotate(180deg); }
+.inv-twist .icon svg { width: 11px; height: 11px; }
+.inv-lines { flex: none; font-size: var(--fs-status); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.inv-lines .add { color: var(--accent); }
+.inv-lines .del { color: var(--danger); }
+.inv-marks { flex: none; display: inline-flex; gap: 3px; }
+.inv-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: var(--w-semi);
+}
+.inv-mark.b-A { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
+.inv-mark.b-M { background: color-mix(in srgb, var(--busy) 18%, transparent); color: var(--busy); }
+.inv-mark.b-R { background: var(--well); color: var(--text-3); }
+
+/* Skills: chips that wrap. */
+.inv-skills { flex-direction: row; flex-wrap: wrap; gap: 6px; }
+.inv-skill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  height: 32px;
+  padding: 0 6px 0 8px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: var(--ring);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-12);
+  cursor: pointer;
+  transition: background var(--dur-2) var(--ease-out), transform var(--dur-2) var(--ease-out);
+}
+.inv-skill:hover { background: var(--surface-pop); transform: translateY(-1px); }
+.inv-skill:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.inv-skill-icon { display: inline-flex; color: var(--accent); }
+.inv-skill-icon svg { width: 13px; height: 13px; }
+.inv-skill-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--w-medium); }
+.inv-skill .inv-pill { background: var(--well); }
+
+/*
+ * Live activity (Settings > General > Live activity): new rows slide in, rows the agent touched again glow,
+ * both carry a dot that fades over the few seconds they stay live, and summary numbers that changed bump.
+ * The tab adds these classes only with the setting on and without reduced motion.
+ */
+.inv-row, .inv-tile, .inv-skill { position: relative; }
+.inv-enter { animation: inv-enter var(--dur-4) var(--ease-out) both; }
+.inv-pulse { animation: inv-pulse 900ms var(--ease-out); }
+.inv-bump { display: inline-block; animation: inv-bump 420ms var(--ease-out); }
+
+/* The live dot: on a file row at its start, on a connector's tile and a skill chip at the corner. */
+.inv-row.inv-live::before,
+.inv-conn.inv-live .inv-tile::after,
+.inv-skill-item.inv-live .inv-skill::after {
+  content: '';
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 60%, transparent);
+  animation: inv-ping 1200ms var(--ease-out) 3, inv-live-fade var(--inv-live-ms, 6000ms) linear forwards;
+  pointer-events: none;
+}
+.inv-row.inv-live::before { inset-inline-start: 5px; top: calc(50% - 3.5px); }
+.inv-conn.inv-live .inv-tile::after { inset-inline-end: -2px; top: -2px; box-shadow: 0 0 0 2px var(--raised); }
+.inv-skill-item.inv-live .inv-skill::after { inset-inline-end: -1px; top: -1px; }
+.inv-call.inv-live .inv-call-dot { animation: inv-ping 1200ms var(--ease-out) 2; }
+
+@keyframes inv-enter {
+  from { opacity: 0; transform: translateY(6px); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes inv-pulse {
+  0% { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+  100% { background: transparent; }
+}
+@keyframes inv-bump {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.18); color: var(--accent); }
+  100% { transform: scale(1); }
+}
+@keyframes inv-ping {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); }
+  100% { box-shadow: 0 0 0 7px transparent; }
+}
+@keyframes inv-live-fade {
+  0%, 70% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes inv-reveal {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .inv-enter, .inv-pulse, .inv-bump, .inv-calls, .inv-call-dot { animation: none; }
+  .inv-row.inv-live::before, .inv-conn.inv-live .inv-tile::after, .inv-skill-item.inv-live .inv-skill::after { display: none; }
+  .inv-stat:hover, .inv-skill:hover { transform: none; }
+}

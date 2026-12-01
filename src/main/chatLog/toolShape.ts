@@ -1,7 +1,7 @@
 import { parsePlan, parseTodos, todoSummary, type TodoEntry } from '../../shared/chatCards'
 import type { ChatImageRef } from '../../shared/chatImage'
 import { classifyTool } from '../../shared/timelineParse'
-import { toolKind, type ToolKind } from '../../shared/chatKind'
+import { mcpParts, toolKind, type ToolKind } from '../../shared/chatKind'
 import { CHAT_OUTPUT_LINES, CHAT_OUTPUT_MAX, CHAT_TARGET_MAX, boundText } from '../../shared/chatLog'
 import { parseAskQuestions, type AskQuestion } from '../../shared/chatAsk'
 import { CHAT_TEXT } from '../../shared/chatStrings'
@@ -90,12 +90,6 @@ function todoShape(input: Json): ToolShape {
 function agentShape(rawName: unknown, input: Json): ToolShape {
   const what = str(input.description) || toolArg(input)
   return { kind: 'agent', verb: 'Agent', target: flat(what, CHAT_TARGET_MAX), preview: '' }
-}
-
-/** mcp__server__tool, the name Claude logs for a tool an MCP server gives it. */
-export function mcpParts(name: string): { server: string; tool: string } | null {
-  const match = /^mcp__(.+?)__(.+)$/.exec(name)
-  return match ? { server: flat(match[1], 40), tool: flat(match[2], 80) } : null
 }
 
 /** A shell call: the row says what it is for, or the command without its folder `cd`; the raw command opens with it. */

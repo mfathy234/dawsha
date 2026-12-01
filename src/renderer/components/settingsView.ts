@@ -16,6 +16,7 @@ import {
   saveSettings,
   setColorSessionsByTag,
   setDimOtherPanes,
+  setLiveActivityMotion,
   setFocusMovesSelected,
   setShowRecap,
   setSleepHiddenTerminals,
@@ -593,6 +594,7 @@ export class SettingsViewComponent {
         this.shortcutError ? h('p', { class: 'field-error', id: 'palette-shortcut-error', role: 'alert' }, this.shortcutError) : null
       ),
       row('Sessions', checkbox('dim-other-panes', "Dim sessions you're not working in", state.settings.dimOtherPanes, false, setDimOtherPanes), h('p', { class: 'hint' }, 'Keep the focused session clear while the others stay visible.')),
+      row('Live activity', checkbox('live-activity-motion', 'Animate what the agent touches in In this chat', state.settings.liveActivityMotion, false, setLiveActivityMotion), h('p', { class: 'hint' }, 'New files, connectors and skills slide in, rows the agent reads or edits again glow, and counts tick up. Off keeps the tab still; reduced motion in Windows also turns it off.')),
       row('Open sessions as', null, this.sessionViewRows(state.settings.sessionViews), h('p', { class: 'hint' }, 'Gemini and shells always open as terminals. New session can override it, and each session remembers its own choice.')),
       savedPromptsRow(state.settings.savedPrompts),
       row('Tag colours', checkbox('color-sessions-by-tag', 'Colour sessions by their tag (bug, feature, ...)', state.settings.colorSessionsByTag, false, setColorSessionsByTag), h('p', { class: 'hint' }, 'Use a tag colour on each session pane.')),

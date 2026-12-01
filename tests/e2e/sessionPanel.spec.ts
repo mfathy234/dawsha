@@ -167,8 +167,40 @@ test('Classic has no panel toggle and keeps the Side panel layout as it was', as
     await page.locator('#layout-panel').click()
     const panel = page.locator('.side-panel')
     await expect(panel).toBeVisible()
-    await expect(panel.getByRole('tab')).toHaveText([/^Session/, /^Changes/, /^Plan/, /^Checks/])
+    await expect(panel.getByRole('tab')).toHaveText([/^Session/, /^Changes/, /^Plan/, /^Checks/, /^In this chat/])
     await expect(panel.locator('.session-output')).toHaveCount(2, { timeout: 35_000 })
+  } finally {
+    await closeApp(app)
+  }
+})
+
+test('with the panel docked beside a maximized session, Other sessions keeps the right edge and the panel sits between it and the session', async () => {
+  const sandbox = createSandbox()
+  seedSession(sandbox)
+  seedSettings(sandbox, { appearance: DESKTOP, othersCollapsed: false })
+  const { app, page } = await launchApp(sandbox)
+  try {
+    await resumeSeeded(page)
+    for (const count of [2, 3]) {
+      await page.keyboard.press('Control+n')
+      await expect(page.getByRole('dialog', { name: 'New session' })).toBeVisible()
+      await page.keyboard.press('Enter')
+      await expect(page.locator('.pane')).toHaveCount(count, { timeout: 20_000 })
+    }
+    await page.locator('.pane').first().click()
+    await page.keyboard.press('Control+Enter')
+    const others = page.locator('.others-panel')
+    const session = page.locator('.pane.maximized')
+    await expect(others).toBeVisible()
+    const [before, beside] = await Promise.all([others.boundingBox(), session.boundingBox()])
+    expect(beside!.x + beside!.width).toBeLessThanOrEqual(before!.x)
+
+    await page.locator('#session-panel-toggle').click()
+    const panel = page.locator('.side-panel')
+    await expect(panel).toBeVisible()
+    const [s, p, o] = await Promise.all([session.boundingBox(), panel.boundingBox(), others.boundingBox()])
+    expect(s!.x + s!.width).toBeLessThanOrEqual(p!.x)
+    expect(p!.x + p!.width).toBeLessThanOrEqual(o!.x)
   } finally {
     await closeApp(app)
   }

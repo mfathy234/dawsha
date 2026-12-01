@@ -2,7 +2,7 @@ import type { GridStyle } from '../shared/gridStyle'
 import type { SessionsLayout } from '../shared/board'
 import { api } from './api'
 import { toast } from './components/toast'
-import { panelDockedOn, type SidePanelSettings } from '../shared/sidePanel'
+import { panelDockedOn, type SidePanelSettings, type SidePanelTab } from '../shared/sidePanel'
 import { store } from './state'
 
 export function setSessionsLayout(layout: SessionsLayout): void {
@@ -56,4 +56,24 @@ export function toggleDockedPanel(): void {
   const sidePanel: SidePanelSettings = { ...store.state.settings.sidePanel, docked: !store.state.settings.sidePanel.docked }
   store.set((state) => ({ ...state, settings: { ...state.settings, sidePanel } }))
   api.updateSettings({ sidePanel }).catch((error: unknown) => toast((error as Error).message || 'Could not save settings.'))
+}
+
+/**
+ * Shows one tab of a session's Side panel: in Desktop app style the panel docks beside the grid, otherwise the
+ * Side panel layout opens on that session. Used by Ctrl+Alt+I and the pane menu for In this chat.
+ */
+export function showPanelTab(paneId: string, tab: SidePanelTab): void {
+  const state = store.state
+  const dock = state.settings.appearance.frame === 'sidebar' && state.settings.sessionsLayout === 'grid'
+  const sidePanel: SidePanelSettings = { ...state.settings.sidePanel, tab, open: true, ...(dock ? { docked: true } : {}) }
+  const inPanel = state.settings.sessionsLayout === 'panel'
+  store.set((current) => ({
+    ...current,
+    view: 'grid',
+    focusedId: paneId,
+    maximizedId: inPanel ? paneId : current.maximizedId,
+    settings: { ...current.settings, sidePanel }
+  }))
+  api.updateSettings({ sidePanel }).catch((error: unknown) => toast((error as Error).message || 'Could not save settings.'))
+  if (!dock && !inPanel) setSessionsLayout('panel')
 }

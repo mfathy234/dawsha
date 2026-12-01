@@ -1,0 +1,303 @@
+/**
+ * Reads a Claude or Codex session log into a ChatInventory. Logs only grow, so the parser is fed whole lines
+ * in pieces and keeps its state between them: a tool result can arrive in a later piece than its call.
+ */
+import { mcpParts } from './chatKind'
+import { EMPTY_PLAN, INVENTORY_MAX_FILES, type ChatInventory, type ConnectorEntry, type FileTouch, type InventoryAgent, type InventoryPlan, type SkillUse, type SkillVia } from './chatInventory'
+import { connectorKey, humanTool } from './connectorName'
+import { addConnectorCall, applyPlanCall, callSummary, failConnectorCall, isMcpPlanTool, touchFile, useSkill, type Touch } from './inventoryReduce'
+import { classifyTool, parsePatch, patchBody } from './timelineParse'
+import { asTime, blockText, codexTool, isRecord, parseJson, records, type Json } from './transcript'
+
+export interface InventoryParser {
+  /** Adds whole lines of log text. */
+  feed(text: string): void
+  snapshot(): ChatInventory
+}
+
+const PLAN_TOOLS: ReadonlySet<string> = new Set(['todowrite', 'taskcreate', 'taskupdate', 'update_plan'])
+const CREATE_TOOLS: ReadonlySet<string> = new Set(['write', 'create_file', 'write_file'])
+/** Reads that list or search rather than open a file; they are not files the session read. */
+const SEARCH_TOOLS: ReadonlySet<string> = new Set(['glob', 'grep', 'ls', 'list_directory', 'search_file_content', 'grep_search'])
+const SKILL_FILE = /([^\\/]+)[\\/]SKILL\.md$/i
+/** Claude's own copies of big tool results and its session folders: not files anyone gave the session. */
+const SPILL = [/[\\/]tool-results[\\/]/i, /[\\/]\.claude[\\/]projects[\\/][^\\/]+[\\/][0-9a-f-]{36}[\\/]/i]
+const COMMAND_NAME = /<command-name>\s*\/?([^<\s]+)\s*<\/command-name>/
+/** The line Claude Code adds when a skill runs, whether the Skill tool or a typed slash command started it. */
+const SKILL_DIR = /Base directory for this skill:\s*([^\r\n]+)/
+const ADDED_FILE = /^\*\*\* Add File:\s*(.+)$/gm
+
+const str = (value: unknown): string => (typeof value === 'string' ? value : '')
+const fileKey = (path: string): string => path.replace(/\\/g, '/')
+
+/** Map keeps insertion order; moving a key to the end keeps "most recently used" last. */
+function bump<V>(map: Map<string, V>, key: string, value: V): void {
+  map.delete(key)
+  map.set(key, value)
+}
+
+interface Call {
+  id: string
+  name: string
+  input: Json
+  at: number
+  byHelper: boolean
+}
+
+class InventoryBuilder {
+  private plan: InventoryPlan = EMPTY_PLAN
+  private readonly connectors = new Map<string, ConnectorEntry>()
+  private readonly files = new Map<string, FileTouch>()
+  private readonly skills = new Map<string, SkillUse>()
+  /** Connector key of each MCP call, so a failed result can be marked on it. */
+  private readonly callConnector = new Map<string, string>()
+  /** TaskCreate calls waiting for the id their result gives, to the provisional id they got. */
+  private readonly pendingTasks = new Map<string, string>()
+  /** Write calls waiting for their result, which says whether the file was new. */
+  private readonly pendingWrites = new Map<string, string>()
+  /** Skill tool calls by id, so the run that follows can give the skill its folder. */
+  private readonly skillCalls = new Map<string, string>()
+  /** A typed slash command, counted as a skill only if the next record shows a skill ran. */
+  private typed: { name: string; at: number } | null = null
+  /** Call ids already counted, so a log that repeats a call does not count it twice. */
+  private readonly seen = new Set<string>()
+
+  call(call: Call): void {
+    if (call.id !== '') {
+      if (this.seen.has(call.id)) return
+      this.seen.add(call.id)
+    }
+    const lower = call.name.toLowerCase()
+    if (PLAN_TOOLS.has(lower) || isMcpPlanTool(call.name, call.input)) {
+      if (!call.byHelper) this.planCall(call, lower)
+      return
+    }
+    const mcp = mcpParts(call.name)
+    if (mcp) return this.connector(call.id, mcp.server, mcp.tool, call.input, call.at, call.byHelper, false)
+    if (lower === 'skill') {
+      const name = (str(call.input.skill) || str(call.input.command)).trim().replace(/^\//, '')
+      if (name !== '') {
+        this.skill(name, 'tool', call.at)
+        if (call.id !== '') this.skillCalls.set(call.id, name)
+      }
+      return
+    }
+    this.fileCall(call, lower)
+  }
+
+  /** A call to an MCP server, from a Claude tool name or a Codex McpToolCall item. */
+  connector(id: string, server: string, tool: string, input: unknown, at: number, byHelper: boolean, failed: boolean): void {
+    const key = connectorKey(server)
+    const entry = addConnectorCall(this.connectors.get(key), server, { id, tool: humanTool(tool, server), summary: callSummary(input), at, failed, byHelper })
+    bump(this.connectors, key, entry)
+    if (id !== '') this.callConnector.set(id, key)
+  }
+
+  /** A tool result: marks a failed connector call, a file Write made new, and gives a TaskCreate step its real id. */
+  result(id: string, failed: boolean, value: unknown): void {
+    const key = this.callConnector.get(id)
+    const entry = key === undefined ? undefined : this.connectors.get(key)
+    if (failed && key !== undefined && entry) this.connectors.set(key, failConnectorCall(entry, id))
+    const written = this.pendingWrites.get(id)
+    if (written !== undefined) {
+      this.pendingWrites.delete(id)
+      const file = this.files.get(fileKey(written))
+      if (file && !failed && isRecord(value) && value.type === 'create') this.files.set(fileKey(written), { ...file, created: true })
+    }
+    const provisional = this.pendingTasks.get(id)
+    if (provisional === undefined) return
+    this.pendingTasks.delete(id)
+    const real = isRecord(value) && isRecord(value.task) ? str(value.task.id) || (typeof value.task.id === 'number' ? String(value.task.id) : '') : ''
+    if (real === '' || real === provisional) return
+    this.plan = { ...this.plan, steps: this.plan.steps.map((step) => (step.id === provisional ? { ...step, id: real } : step)) }
+  }
+
+  skill(name: string, via: SkillVia, at: number, path?: string): void {
+    bump(this.skills, name, useSkill(this.skills.get(name), name, via, at, path))
+  }
+
+  /** A slash command the person typed. Most are built in (/model, /plugin); a skill is known once it runs. */
+  typedCommand(name: string, at: number): void {
+    this.typed = { name, at }
+  }
+
+  /** The agent answered: a typed command that ran no skill was not one. */
+  replied(): void {
+    this.typed = null
+  }
+
+  /** A skill ran from this folder: it names the skill's SKILL.md and confirms a typed command was a skill. */
+  skillRan(folder: string, sourceCallId: string, at: number): void {
+    const dir = folder.trim().replace(/[\\/]+$/, '')
+    const path = `${dir}${dir.includes('\\') ? '\\' : '/'}SKILL.md`
+    const called = this.skillCalls.get(sourceCallId)
+    if (called !== undefined) {
+      const entry = this.skills.get(called)
+      if (entry) this.skills.set(called, { ...entry, path })
+      return
+    }
+    const typed = this.typed
+    this.typed = null
+    this.skill(typed?.name ?? dir.split(/[\\/]/).pop() ?? dir, 'command', typed?.at ?? at, path)
+  }
+
+  touch(touch: Touch): void {
+    if (SPILL.some((pattern) => pattern.test(touch.path))) return
+    const key = fileKey(touch.path)
+    const old = this.files.get(key)
+    if (!old && this.files.size >= INVENTORY_MAX_FILES) return
+    bump(this.files, key, touchFile(old, touch))
+  }
+
+  snapshot(): ChatInventory {
+    return {
+      plan: this.plan,
+      connectors: [...this.connectors.values()].reverse(),
+      files: [...this.files.values()],
+      skills: [...this.skills.values()].reverse()
+    }
+  }
+
+  private planCall(call: Call, lower: string): void {
+    const next = applyPlanCall(this.plan, call.name, call.input, undefined, call.at)
+    if (!next) return
+    if (lower === 'taskcreate' && call.id !== '') {
+      const added = next.steps[next.steps.length - 1]
+      if (added?.id) this.pendingTasks.set(call.id, added.id)
+    }
+    this.plan = next
+  }
+
+  private fileCall(call: Call, lower: string): void {
+    const tool = classifyTool(call.name, call.input)
+    if (!tool) return
+    const base = { at: call.at, byHelper: call.byHelper }
+    if (tool.kind === 'read') {
+      if (SEARCH_TOOLS.has(lower)) return
+      for (const path of tool.paths) {
+        const skill = SKILL_FILE.exec(path)
+        if (skill) this.skill(skill[1], 'read', call.at, path)
+        else this.touch({ ...base, path, kind: 'read' })
+      }
+      return
+    }
+    if (tool.kind !== 'edit') return
+    // Write replaces a file whole whether or not it existed; its result says which, so it counts as created only then.
+    const added = CREATE_TOOLS.has(lower) ? new Set<string>() : addedFiles(patchBody(call.input) || commandOf(call.input))
+    for (const edit of tool.edits) {
+      this.touch({ ...base, path: edit.path, kind: added.has(fileKey(edit.path)) ? 'create' : 'edit', added: edit.added, removed: edit.removed })
+      if (CREATE_TOOLS.has(lower) && call.id !== '') this.pendingWrites.set(call.id, edit.path)
+    }
+  }
+}
+
+const commandOf = (input: Json): string => (Array.isArray(input.command) ? input.command.map(String).join(' ') : str(input.command))
+
+/** Files an apply_patch body adds whole. */
+function addedFiles(patch: string): Set<string> {
+  return new Set([...patch.matchAll(ADDED_FILE)].map((match) => fileKey(match[1].trim())))
+}
+
+function claudeRecord(builder: InventoryBuilder, record: Json): void {
+  const at = asTime(record.timestamp) ?? 0
+  const byHelper = record.isSidechain === true
+  const message = isRecord(record.message) ? record.message : {}
+  const content = message.content
+  if (record.type === 'user') {
+    const text = blockText(content, ['text'])
+    if (!byHelper && record.isMeta !== true) {
+      const command = COMMAND_NAME.exec(text)
+      if (command) builder.typedCommand(command[1], at)
+    }
+    const ran = record.isMeta === true ? SKILL_DIR.exec(text) : null
+    if (ran) builder.skillRan(ran[1], str(record.sourceToolUseID), at)
+    if (!Array.isArray(content)) return
+    for (const part of content) {
+      if (isRecord(part) && part.type === 'tool_result') builder.result(str(part.tool_use_id), part.is_error === true, record.toolUseResult)
+    }
+    return
+  }
+  if (record.type !== 'assistant') return
+  if (!byHelper) builder.replied()
+  if (!Array.isArray(content)) return
+  for (const part of content) {
+    if (!isRecord(part) || part.type !== 'tool_use') continue
+    builder.call({ id: str(part.id), name: str(part.name), input: isRecord(part.input) ? part.input : {}, at, byHelper })
+  }
+}
+
+/** A finished item of the newer Codex log: an MCP call or a file change. Commands and messages are not inventory. */
+function codexItem(builder: InventoryBuilder, item: Json, at: number): void {
+  const id = str(item.id)
+  if (item.type === 'McpToolCall') {
+    const result = isRecord(item.result) ? item.result : {}
+    builder.connector(id, str(item.server), str(item.tool), item.arguments, at, false, result.isError === true || item.status === 'failed')
+    return
+  }
+  if (item.type !== 'FileChange' || item.status === 'failed') return
+  const changes = isRecord(item.changes) ? Object.entries(item.changes) : []
+  for (const [path, change] of changes) {
+    if (!isRecord(change) || change.type === 'delete') continue
+    const diff = str(change.unified_diff).split('\n')
+    const added = diff.filter((line) => line.startsWith('+') && !line.startsWith('+++')).length
+    const removed = diff.filter((line) => line.startsWith('-') && !line.startsWith('---')).length
+    const content = str(change.content)
+    builder.touch({ path, kind: change.type === 'add' ? 'create' : 'edit', added: added || (content ? content.split('\n').length : 0), removed, at, byHelper: false })
+  }
+  if (changes.length > 0) return
+  const patch = str(item.patch)
+  const created = addedFiles(patch)
+  for (const part of parsePatch(patch)) builder.touch({ path: part.path, kind: created.has(fileKey(part.path)) ? 'create' : 'edit', added: part.added, removed: part.removed, at, byHelper: false })
+}
+
+const isItem = (record: Json): boolean => record.type === 'event_msg' && isRecord(record.payload) && record.payload.type === 'item_completed'
+
+/**
+ * Codex writes tool calls as response items, and newer versions also as finished items. When a log has
+ * finished items they are the record of MCP calls and file changes, so the response items are not counted twice.
+ */
+function codexRecord(builder: InventoryBuilder, record: Json, hasItems: boolean): void {
+  const payload = isRecord(record.payload) ? record.payload : {}
+  const at = asTime(record.timestamp) ?? 0
+  if (record.type === 'event_msg') {
+    if (payload.type === 'item_completed' && isRecord(payload.item)) codexItem(builder, payload.item, at)
+    else if (payload.type === 'mcp_tool_call_end' && isRecord(payload.invocation) && !hasItems) {
+      const call = payload.invocation
+      const result = isRecord(payload.result) ? payload.result : {}
+      builder.connector(str(payload.call_id), str(call.server), str(call.tool), call.arguments, at, false, 'Err' in result || (isRecord(result.Ok) && result.Ok.isError === true))
+    }
+    return
+  }
+  if (record.type !== 'response_item') return
+  const tool = codexTool(payload)
+  if (!tool) return
+  const name = str(tool.name)
+  const lower = name.toLowerCase()
+  if (hasItems && !PLAN_TOOLS.has(lower)) return
+  const input = parseJson(tool.input)
+  builder.call({ id: str(payload.call_id ?? payload.id), name, input: isRecord(input) ? input : typeof input === 'string' ? { input } : {}, at, byHelper: false })
+}
+
+export function createInventoryParser(agent: InventoryAgent): InventoryParser {
+  const builder = new InventoryBuilder()
+  let hasItems = false
+  return {
+    feed(text) {
+      const all = records(text)
+      if (agent === 'claude') {
+        for (const record of all) claudeRecord(builder, record)
+        return
+      }
+      hasItems = hasItems || all.some(isItem)
+      for (const record of all) codexRecord(builder, record, hasItems)
+    },
+    snapshot: () => builder.snapshot()
+  }
+}
+
+/** The inventory of a whole log in one go. */
+export function parseInventory(agent: InventoryAgent, text: string): ChatInventory {
+  const parser = createInventoryParser(agent)
+  parser.feed(text)
+  return parser.snapshot()
+}

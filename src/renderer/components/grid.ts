@@ -54,7 +54,7 @@ export class GridComponent {
   private readonly tabs = new SessionTabs()
   private readonly empty = h('div', { class: 'empty' })
   private readonly others = new OthersPanelComponent()
-  private readonly stage = h('div', { class: 'grid-stage' }, this.grid, this.others.el)
+  private readonly stage = h('div', { class: 'grid-stage' }, this.grid)
   private readonly sidePanel = new SidePanelComponent(() => this.stage)
   private readonly bg = h('div', { class: 'bg-layer', 'aria-hidden': 'true' })
   private readonly gutters = new GridGutters((axis, sizes) => this.resize(axis, sizes))
@@ -66,7 +66,8 @@ export class GridComponent {
   private lastState: AppState | null = null
 
   constructor() {
-    this.stage.append(this.sidePanel.el)
+    // Other sessions keeps the right edge; a docked Side panel sits between it and the session.
+    this.stage.append(this.sidePanel.el, this.others.el)
     this.el = h('div', { class: 'grid-area' }, this.bg, this.tabs.el, this.stage, this.gutters.el, this.empty)
     new ResizeObserver(() => {
       this.gutters.position()
