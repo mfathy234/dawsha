@@ -61,6 +61,30 @@ export interface FileTouch {
   lastAt: number
   /** Every touch came from a sub-agent. */
   byHelper: boolean
+  /** Every touch was read from a shell command (cat, sed -i, Get-Content, a > redirect) rather than a file tool. */
+  viaShell: boolean
+}
+
+/** One shell command the session ran. */
+export interface CommandRun {
+  /** The tool call id from the log. */
+  id: string
+  /** The command, on one line and bounded. */
+  text: string
+  /** What the agent said the command is for, when it said ("Run the tests"); '' otherwise. */
+  description: string
+  at: number
+  /** The command exited with an error. */
+  failed: boolean
+  byHelper: boolean
+}
+
+export interface CommandSummary {
+  /** Every command, including those dropped from `recent` by the cap. */
+  count: number
+  failed: number
+  /** Newest first, the newest INVENTORY_MAX_COMMANDS. */
+  recent: CommandRun[]
 }
 
 export type SkillVia = 'tool' | 'command' | 'read'
@@ -156,14 +180,19 @@ export interface ChatInventory {
   helperNotes: HelperNote[]
   /** Running first, then the newest. Filled by the main process from the helpers' own transcripts. */
   helpers: HelperEntry[]
+  /** Every shell command the session ran, newest first. */
+  commands: CommandSummary
 }
 
 export const INVENTORY_MAX_CALLS = 200
 export const INVENTORY_MAX_FILES = 2000
+export const INVENTORY_MAX_COMMANDS = 100
 export const INVENTORY_SUMMARY_MAX = 80
+export const INVENTORY_COMMAND_MAX = 300
 
 export const EMPTY_PLAN: InventoryPlan = { title: '', steps: [], updatedAt: 0 }
-export const EMPTY_INVENTORY: ChatInventory = { plan: EMPTY_PLAN, connectors: [], files: [], skills: [], failedServers: [], artifacts: [], helperNotes: [], helpers: [] }
+export const EMPTY_COMMANDS: CommandSummary = { count: 0, failed: 0, recent: [] }
+export const EMPTY_INVENTORY: ChatInventory = { plan: EMPTY_PLAN, connectors: [], files: [], skills: [], failedServers: [], artifacts: [], helperNotes: [], helpers: [], commands: EMPTY_COMMANDS }
 
 export type InventoryAgent = 'claude' | 'codex'
 

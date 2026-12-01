@@ -1,6 +1,6 @@
 /**
  * The first message of a "Continue in a new session" run, built from what the In this chat tab knows: the to-do
- * list with its statuses, the files the session created or edited, the connectors and skills it used and the
+ * list with its statuses, the files the session created or edited, its latest commands, the connectors and skills it used and the
  * pages it published. Pure, so the person can read and edit the text before it is sent.
  */
 import type { TodoStatus } from './chatCards'
@@ -12,6 +12,9 @@ export interface HandoffContext {
   /** Shown as the old session's name, such as "Claude Code". */
   agentName: string
 }
+
+/** Newest commands listed in the handoff. */
+export const HANDOFF_COMMANDS_MAX = 5
 
 /** Names listed per group before "and N more". */
 export const HANDOFF_LIST_MAX = 30
@@ -43,6 +46,12 @@ function fileLines(inventory: ChatInventory, folder: string): { created: string[
   }
 }
 
+function commandLines(inventory: ChatInventory): string[] {
+  const { count, failed, recent } = inventory.commands
+  const lines = [...recent].slice(0, HANDOFF_COMMANDS_MAX).reverse().map((run) => `- ${run.description || run.text}${run.failed ? ' (failed)' : ''}`)
+  return count > lines.length ? [...lines, `- ${count} in all${failed > 0 ? `, ${failed} failed` : ''}`] : lines
+}
+
 const callsOf = (count: number): string => `${count} call${count === 1 ? '' : 's'}`
 
 /** The handoff prompt for a session that ran in `context.folder`. */
@@ -60,6 +69,7 @@ export function buildHandoff(inventory: ChatInventory, context: HandoffContext):
     ...section('Files it created', listed(files.created)),
     ...section('Files it edited', listed(files.edited)),
     ...section('Connectors it used', listed(connectors)),
+    ...section('Latest commands it ran', commandLines(inventory)),
     ...section('Skills it used', listed(skills)),
     ...section('Pages it published', listed(artifacts)),
     '',

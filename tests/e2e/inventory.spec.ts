@@ -102,6 +102,21 @@ function moreWork(sandbox: Sandbox, log: string): void {
   appendFileSync(log, records.map((record) => JSON.stringify(record)).join('\n') + '\n')
 }
 
+/** The session works through the shell only: it reads with cat, writes with a redirect, and a test run fails. */
+function shellWork(sandbox: Sandbox, log: string): void {
+  const cwd = sandbox.projectFolder
+  const shell = (second: number, id: string, command: string, description = '') => ({ ...use(second, id, 'Bash', { command, ...(description ? { description } : {}) }), cwd })
+  const records = [
+    shell(40, 'b1', 'cat README.md', 'Read the readme'),
+    { ...done(41, 'b1'), cwd },
+    shell(42, 'b2', 'echo "# Shell" > shell.md'),
+    { ...done(43, 'b2'), cwd },
+    shell(44, 'b3', 'npm test', 'Run the tests'),
+    { ...done(45, 'b3', {}, true), cwd }
+  ]
+  appendFileSync(log, records.map((record) => JSON.stringify(record)).join('\n') + '\n')
+}
+
 async function resumeSeeded(page: Page): Promise<void> {
   await page.keyboard.press('Control+Shift+R')
   await expect(page.locator('.rp-row')).toHaveCount(1)
@@ -284,6 +299,42 @@ for (const motion of [true, false]) {
   })
 }
 
+test('a session that works through the shell shows its commands and the files they touched, live', async () => {
+  const sandbox = createSandbox()
+  const log = seedSession(sandbox)
+  seedSettings(sandbox, { appearance: DESKTOP })
+  const { app, page } = await launchApp(sandbox)
+  try {
+    await resumeSeeded(page)
+    await page.keyboard.press('Control+Alt+i')
+    const panel = page.locator('.side-panel')
+    const commands = panel.locator('[data-inv-card="commands"]')
+    await expect(commands.locator('.inv-quiet')).toHaveText('No commands run yet.', { timeout: 35_000 })
+
+    shellWork(sandbox, log)
+    await expect(panel.locator('[data-inv-stat="commands"] .inv-stat-value')).toHaveText('3', { timeout: 15_000 })
+    await expect(commands.locator('.inv-card-count')).toHaveText('3 · 1 failed')
+    const rows = commands.locator('.inv-cmd')
+    await expect(rows).toHaveCount(3)
+    await expect(rows.nth(0)).toContainText('Run the tests')
+    await expect(rows.nth(0)).toContainText('npm test')
+    await expect(rows.nth(0)).toHaveClass(/failed/)
+    await expect(rows.nth(2)).toContainText('Read the readme')
+    await expect(rows.nth(0)).toHaveClass(/inv-live/)
+
+    const tree = panel.getByRole('tree', { name: 'Files' })
+    await expect(tree.getByRole('treeitem', { name: /^shell\.md, Edited, touched through a shell command/ })).toBeVisible()
+    // README.md was read with the Read tool before, so it is not marked as shell-only.
+    await expect(tree.getByRole('treeitem', { name: /^README\.md, Read$/ })).toBeVisible()
+
+    await rows.nth(0).locator('.inv-cmd-row').click()
+    await expect(page.getByRole('menuitem', { name: 'Copy command' })).toBeVisible()
+    await page.keyboard.press('Escape')
+  } finally {
+    await closeApp(app)
+  }
+})
+
 test('the Live activity setting turns the motion off and on', async () => {
   const sandbox = createSandbox()
   const { app, page } = await launchApp(sandbox)
@@ -305,7 +356,7 @@ test('In this chat cards move with Alt and the arrow keys, the order is saved an
   const sandbox = createSandbox()
   seedSession(sandbox)
   seedSettings(sandbox, { appearance: DESKTOP })
-  const DEFAULT = ['todo', 'connectors', 'files', 'skills', 'artifacts', 'helpers']
+  const DEFAULT = ['todo', 'connectors', 'files', 'commands', 'skills', 'artifacts', 'helpers']
   const cardOrder = (panel: ReturnType<Page['locator']>): Promise<string[]> => panel.locator('.inv-panel > .inv-card').evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.invCard ?? ''))
   const tileOrder = (panel: ReturnType<Page['locator']>): Promise<string[]> => panel.locator('.inv-summary > .inv-stat').evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.invStat ?? ''))
 
@@ -319,14 +370,14 @@ test('In this chat cards move with Alt and the arrow keys, the order is saved an
 
     await panel.locator('[data-inv-grip="helpers"]').focus()
     await first.page.keyboard.press('Alt+ArrowUp')
-    await expect(panel.locator('.inv-panel .sr-only[role="status"]')).toHaveText('Helpers moved to position 5 of 6')
+    await expect(panel.locator('.inv-panel .sr-only[role="status"]')).toHaveText('Helpers moved to position 6 of 7')
     await expect(panel.locator('[data-inv-grip="helpers"]')).toBeFocused()
-    for (let i = 0; i < 4; i += 1) await first.page.keyboard.press('Alt+ArrowUp')
-    const moved = ['helpers', 'todo', 'connectors', 'files', 'skills', 'artifacts']
+    for (let i = 0; i < 5; i += 1) await first.page.keyboard.press('Alt+ArrowUp')
+    const moved = ['helpers', 'todo', 'connectors', 'files', 'commands', 'skills', 'artifacts']
     await expect.poll(() => cardOrder(panel)).toEqual(moved)
     expect(await tileOrder(panel)).toEqual(moved)
     await expect.poll(() => settingsOf(sandbox).sidePanel?.inventoryOrder).toEqual(moved)
-    await expect(panel.locator('.inv-panel .sr-only[role="status"]')).toHaveText('Helpers moved to position 1 of 6')
+    await expect(panel.locator('.inv-panel .sr-only[role="status"]')).toHaveText('Helpers moved to position 1 of 7')
   } finally {
     await closeApp(first.app)
   }
@@ -337,7 +388,7 @@ test('In this chat cards move with Alt and the arrow keys, the order is saved an
     await next.page.keyboard.press('Control+Alt+i')
     const panel = next.page.locator('.side-panel')
     await expect(panel.locator('[data-inv-card="todo"] .inv-card-count')).toHaveText('1 of 3', { timeout: 35_000 })
-    const moved = ['helpers', 'todo', 'connectors', 'files', 'skills', 'artifacts']
+    const moved = ['helpers', 'todo', 'connectors', 'files', 'commands', 'skills', 'artifacts']
     expect(await cardOrder(panel)).toEqual(moved)
     expect(await tileOrder(panel)).toEqual(moved)
 

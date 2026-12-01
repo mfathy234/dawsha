@@ -2,14 +2,31 @@
  * Reads a Claude or Codex session log into a ChatInventory. Logs only grow, so the parser is fed whole lines
  * in pieces and keeps its state between them: a tool result can arrive in a later piece than its call.
  */
-import { mcpParts } from './chatKind'
-import { EMPTY_PLAN, INVENTORY_MAX_FILES, type HelperNote, type ArtifactEntry, type ChatInventory, type ConnectorEntry, type FailedServer, type FileTouch, type InventoryAgent, type InventoryPlan, type SkillUse, type SkillVia } from './chatInventory'
+import { mcpParts, toolKind } from './chatKind'
+import {
+  EMPTY_COMMANDS,
+  EMPTY_PLAN,
+  INVENTORY_COMMAND_MAX,
+  INVENTORY_MAX_FILES,
+  type ArtifactEntry,
+  type ChatInventory,
+  type CommandSummary,
+  type ConnectorEntry,
+  type FailedServer,
+  type FileTouch,
+  type HelperNote,
+  type InventoryAgent,
+  type InventoryPlan,
+  type SkillUse,
+  type SkillVia
+} from './chatInventory'
 import { connectorKey, humanTool } from './connectorName'
-import { addConnectorCall, applyPlanCall, callSummary, failConnectorCall, failedServersOf, isMcpPlanTool, nextTaskId, stillFailed, touchFile, useSkill, type Touch } from './inventoryReduce'
+import { addCommand, addConnectorCall, applyPlanCall, callSummary, failCommand, failConnectorCall, failedServersOf, isMcpPlanTool, nextTaskId, stillFailed, touchFile, useSkill, type Touch } from './inventoryReduce'
 import { artifactCall, deleteArtifact, deletedUrl, failArtifact, publishArtifact, publishedTitle, publishedUrl, type ArtifactCall } from './inventoryArtifacts'
 import { parseTaskNotifications, resultNote } from './inventoryHelpers'
+import { shellTouches, type ShellDialect } from './shellTouches'
 import { classifyTool, parsePatch, patchBody } from './timelineParse'
-import { asTime, blockText, codexTool, isRecord, parseJson, records, type Json } from './transcript'
+import { asTime, blockText, codexTool, flat, isRecord, parseJson, records, type Json } from './transcript'
 
 export interface InventoryParser {
   /** Adds whole lines of log text. */
@@ -22,15 +39,38 @@ const CREATE_TOOLS: ReadonlySet<string> = new Set(['write', 'create_file', 'writ
 /** Reads that list or search rather than open a file; they are not files the session read. */
 const SEARCH_TOOLS: ReadonlySet<string> = new Set(['glob', 'grep', 'ls', 'list_directory', 'search_file_content', 'grep_search'])
 const SKILL_FILE = /([^\\/]+)[\\/]SKILL\.md$/i
-/** Claude's own copies of big tool results and its session folders: not files anyone gave the session. */
-const SPILL = [/[\\/]tool-results[\\/]/i, /[\\/]\.claude[\\/]projects[\\/][^\\/]+[\\/][0-9a-f-]{36}[\\/]/i]
+/**
+ * Claude Code's own files: copies of big tool results, its session folders, and the per-session scratchpad
+ * and background-task output it keeps under the temp folder. Not files anyone gave the session.
+ */
+const SPILL = [
+  /[\\/]tool-results[\\/]/i,
+  /[\\/]\.claude[\\/]projects[\\/][^\\/]+[\\/][0-9a-f-]{36}[\\/]/i,
+  /[\\/][0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[\\/](?:scratchpad|tasks)[\\/]/i
+]
+const WEB_TOOLS: Readonly<Record<string, string>> = { webfetch: 'fetch', web_fetch: 'fetch', websearch: 'search', web_search: 'search', google_web_search: 'search' }
 const COMMAND_NAME = /<command-name>\s*\/?([^<\s]+)\s*<\/command-name>/
 /** The line Claude Code adds when a skill runs, whether the Skill tool or a typed slash command started it. */
 const SKILL_DIR = /Base directory for this skill:\s*([^\r\n]+)/
 const ADDED_FILE = /^\*\*\* Add File:\s*(.+)$/gm
 
 const str = (value: unknown): string => (typeof value === 'string' ? value : '')
-const fileKey = (path: string): string => path.replace(/\\/g, '/')
+/** One key per file however it was spelled: forward slashes, and an upper-case Windows drive letter. */
+const fileKey = (path: string): string => path.replace(/\\/g, '/').replace(/^([a-z]):/, (_match, drive: string) => `${drive.toUpperCase()}:`)
+const WRAPPER = /^(?:bash|sh|zsh|pwsh|powershell|cmd)(?:\.exe)?$/i
+const POWERSHELL = /^(?:pwsh|powershell)(?:\.exe)?$/i
+
+/** The command a shell tool ran, without a `bash -lc` or `powershell -Command` wrapper. */
+function shellCommand(input: Json): { text: string; dialect: ShellDialect } {
+  const command = input.command ?? input.cmd
+  if (Array.isArray(command)) {
+    const parts = command.map(String)
+    const program = parts[0]?.split(/[\\/]/).pop() ?? ''
+    const wrapped = parts.length >= 3 && WRAPPER.test(program) && parts[1].startsWith('-')
+    return { text: wrapped ? parts[parts.length - 1] : parts.join(' '), dialect: POWERSHELL.test(program) ? 'powershell' : 'bash' }
+  }
+  return { text: str(command), dialect: 'bash' }
+}
 
 /** Map keeps insertion order; moving a key to the end keeps "most recently used" last. */
 function bump<V>(map: Map<string, V>, key: string, value: V): void {
@@ -68,6 +108,13 @@ class InventoryBuilder {
   private typed: { name: string; at: number } | null = null
   /** Call ids already counted, so a log that repeats a call does not count it twice. */
   private readonly seen = new Set<string>()
+  private commands: CommandSummary = EMPTY_COMMANDS
+  /** The folder the session's commands run in, from the log; relative paths in commands resolve against it. */
+  private cwd = ''
+
+  setCwd(cwd: string): void {
+    if (cwd.trim() !== '') this.cwd = cwd.trim()
+  }
 
   call(call: Call): void {
     if (call.id !== '') {
@@ -86,6 +133,9 @@ class InventoryBuilder {
     }
     const mcp = mcpParts(call.name)
     if (mcp) return this.connector(call.id, mcp.server, mcp.tool, call.input, call.at, call.byHelper, false)
+    // The agent's own web tools reach outside the machine like a connector does, so they list as one: Web.
+    const web = WEB_TOOLS[lower]
+    if (web) return this.connector(call.id, 'web', web, call.input, call.at, call.byHelper, false)
     if (lower === 'skill') {
       const name = (str(call.input.skill) || str(call.input.command)).trim().replace(/^\//, '')
       if (name !== '') {
@@ -94,7 +144,24 @@ class InventoryBuilder {
       }
       return
     }
+    if (toolKind(call.name) === 'shell') {
+      const shell = shellCommand(call.input)
+      // PowerShell's own tool passes a plain string; it is still PowerShell.
+      const dialect: ShellDialect = lower === 'powershell' ? 'powershell' : shell.dialect
+      this.commandRun(call.id, shell.text, str(call.input.description), dialect, call.at, call.byHelper, false)
+    }
     this.fileCall(call, lower)
+  }
+
+  /** A shell command: counted in Commands, and the files it certainly read or wrote go to Files, marked as via shell. */
+  commandRun(id: string, text: string, description: string, dialect: ShellDialect, at: number, byHelper: boolean, failed: boolean): void {
+    if (text.trim() === '') return
+    this.commands = addCommand(this.commands, { id, text: flat(text, INVENTORY_COMMAND_MAX), description: flat(description, 120), at, failed, byHelper })
+    for (const touch of shellTouches(text, dialect, this.cwd)) {
+      const skill = touch.kind === 'read' ? SKILL_FILE.exec(touch.path) : null
+      if (skill) this.skill(skill[1], 'read', at, touch.path)
+      else this.touch({ path: touch.path, kind: touch.kind, at, byHelper, viaShell: true })
+    }
   }
 
   /** A call to an MCP server, from a Claude tool name or a Codex McpToolCall item. */
@@ -118,6 +185,7 @@ class InventoryBuilder {
     const key = this.callConnector.get(id)
     const entry = key === undefined ? undefined : this.connectors.get(key)
     if (failed && key !== undefined && entry) this.connectors.set(key, failConnectorCall(entry, id))
+    if (failed) this.commands = failCommand(this.commands, id)
     const written = this.pendingWrites.get(id)
     if (written !== undefined) {
       this.pendingWrites.delete(id)
@@ -207,7 +275,8 @@ class InventoryBuilder {
       failedServers: stillFailed(this.failedServers, [...this.connectors.values()]),
       artifacts: [...this.artifacts.values()].reverse(),
       helperNotes: [...this.helperNotes.values()],
-      helpers: []
+      helpers: [],
+      commands: this.commands
     }
   }
 
@@ -247,7 +316,7 @@ class InventoryBuilder {
   }
 }
 
-const commandOf = (input: Json): string => (Array.isArray(input.command) ? input.command.map(String).join(' ') : str(input.command))
+const commandOf = (input: Json): string => shellCommand(input).text
 
 /** Files an apply_patch body adds whole. */
 function addedFiles(patch: string): Set<string> {
@@ -263,6 +332,7 @@ function claudeRecord(builder: InventoryBuilder, record: Json): void {
     builder.serversFailed(record.attachment.failedMcpServers, at)
     return
   }
+  if (typeof record.cwd === 'string' && !byHelper) builder.setCwd(record.cwd)
   if (record.type === 'user') {
     const text = blockText(content, ['text'])
     if (!byHelper && record.isMeta !== true) {
@@ -287,9 +357,16 @@ function claudeRecord(builder: InventoryBuilder, record: Json): void {
   }
 }
 
-/** A finished item of the newer Codex log: an MCP call or a file change. Commands and messages are not inventory. */
+/** A finished item of the newer Codex log: an MCP call, a command or a file change. Messages are not inventory. */
 function codexItem(builder: InventoryBuilder, item: Json, at: number): void {
   const id = str(item.id)
+  if (item.type === 'CommandExecution') {
+    if (typeof item.cwd === 'string') builder.setCwd(item.cwd)
+    const shell = shellCommand(item)
+    const code = typeof item.exit_code === 'number' ? item.exit_code : 0
+    builder.commandRun(id, shell.text, '', shell.dialect, at, false, item.status === 'failed' || code !== 0)
+    return
+  }
   if (item.type === 'McpToolCall') {
     const result = isRecord(item.result) ? item.result : {}
     builder.connector(id, str(item.server), str(item.tool), item.arguments, at, false, result.isError === true || item.status === 'failed')
@@ -320,6 +397,7 @@ const isItem = (record: Json): boolean => record.type === 'event_msg' && isRecor
 function codexRecord(builder: InventoryBuilder, record: Json, hasItems: boolean): void {
   const payload = isRecord(record.payload) ? record.payload : {}
   const at = asTime(record.timestamp) ?? 0
+  if ((record.type === 'session_meta' || record.type === 'turn_context') && typeof payload.cwd === 'string') builder.setCwd(payload.cwd)
   if (record.type === 'event_msg') {
     if (payload.type === 'item_completed' && isRecord(payload.item)) codexItem(builder, payload.item, at)
     else if (payload.type === 'mcp_tool_call_end' && isRecord(payload.invocation) && !hasItems) {

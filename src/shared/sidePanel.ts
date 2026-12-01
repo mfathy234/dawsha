@@ -7,20 +7,22 @@ export interface SidePanelSettings {
   tab: SidePanelTab
   /** Desktop app style: the panel is docked beside the grid or a maximized session, from the toolbar toggle. */
   docked: boolean
-  /** Sections of the In this chat tab the person folded: todo, connectors, files, skills, artifacts, helpers. */
+  /** Sections of the In this chat tab the person folded: todo, connectors, files, commands, skills, artifacts, helpers. */
   inventoryFolded: InventorySection[]
   /** The order of the In this chat cards (and their summary tiles), top first; always every section once. */
   inventoryOrder: InventorySection[]
 }
 
-export type InventorySection = 'todo' | 'connectors' | 'files' | 'skills' | 'artifacts' | 'helpers'
-export const INVENTORY_SECTIONS: readonly InventorySection[] = ['todo', 'connectors', 'files', 'skills', 'artifacts', 'helpers']
+export type InventorySection = 'todo' | 'connectors' | 'files' | 'commands' | 'skills' | 'artifacts' | 'helpers'
+export const INVENTORY_SECTIONS: readonly InventorySection[] = ['todo', 'connectors', 'files', 'commands', 'skills', 'artifacts', 'helpers']
 const isInventorySection = (value: unknown): value is InventorySection => INVENTORY_SECTIONS.includes(value as InventorySection)
 
-/** A saved card order kept whole: unknown ids and repeats dropped, sections it lacks appended in the default order. */
+/** A saved card order kept whole: unknown ids and repeats dropped, sections it lacks appended in the default order, except Commands, which sits right after Files (older saves know neither). */
 export function sanitizeInventoryOrder(value: unknown): InventorySection[] {
   const saved = Array.isArray(value) ? [...new Set(value.filter(isInventorySection))] : []
-  return [...saved, ...INVENTORY_SECTIONS.filter((id) => !saved.includes(id))]
+  const result = [...saved, ...INVENTORY_SECTIONS.filter((id) => !saved.includes(id) && id !== 'commands')]
+  if (!saved.includes('commands')) result.splice(result.includes('files') ? result.indexOf('files') + 1 : result.length, 0, 'commands')
+  return result
 }
 
 /** The order with the section moved to an index (counted in the result, kept inside the list). */

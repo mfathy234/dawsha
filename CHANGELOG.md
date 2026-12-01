@@ -18,6 +18,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - **Helpers in In this chat.** A new Helpers card lists the sub-agents a Claude session started: running ones first with a live timer, the tool each is using and the tokens it has written, then finished ones with their total time and tokens. A row opens its task, model, branch and latest steps.
 - **Continue in a new session.** A button at the foot of In this chat writes a handoff message from the to-do list, the files created and edited, the connectors and skills used and the pages published. You read and edit it, then the same agent starts in the same folder with it as its first message.
 - **Reorder the In this chat cards.** Drag a card by the handle that shows over its icon, or press Alt with Up or Down while the handle has focus. The card menu (the dots, or a right-click on the header) has Move up, Move down, Move to top and Reset order. The summary tiles follow the same order, and it is remembered.
+- **Shell work shows up in In this chat.** Files an agent reads or changes through shell commands (`cat`, `sed`, redirects, `Get-Content`, `Set-Content` and the like) now appear in the Files tree, tagged **shell**, so a session that works mostly in Bash or PowerShell no longer looks idle.
+- **A Commands card.** Every shell command a session runs, newest first, with its purpose, time and failures, plus a Commands summary tile. It updates and animates live like the other cards.
+- **Web calls count.** The agent's own web fetches and searches list under a **Web** connector with each URL or query.
 
 ### Changed
 
@@ -34,6 +37,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - **Quitting leaves nothing behind.** A Chromium helper (the network service) could keep running after Dawsha quit, because Dawsha stops its helpers just before exiting and Chromium restarts the one it stopped. A watcher that outlives the app now ends any helper still left a moment after the app exits.
 - **Session tab icons no longer cover the title.** The number, avatar and agent mark sit side by side, and the title starts after them and ends with an ellipsis.
 - **Removing a worktree never follows a link.** Every junction and symlink anywhere in the folder, such as a `node_modules` that points into another checkout, is unlinked first and checked again before the folder is deleted. Compare and Tidy up used to look only two levels deep.
+- **A folded card no longer leaves a gap** under its header in the In this chat tab.
 
 ## [1.11.2] - 2026-12-01
 

@@ -1,13 +1,14 @@
 /**
  * The In this chat tab of the Side panel: a summary row, then cards for the session's to-do list, the connectors
- * it called (with every call), the files it read, edited or created as a tree, and the skills it used. It reads
+ * it called (with every call), the files it read, edited or created as a tree, the shell commands it ran, and the
+ * skills it used. It reads
  * the session log through the main process every few seconds while it is on screen. A card redraws only when its
  * own data or view state changed, and folds in place, so live updates never fight focus, scroll or animation.
  */
 import { AGENT_NAMES } from '../../shared/agents'
 import { buildHandoff } from '../../shared/inventoryHandoff'
 import { ActivityTracker, type ActivityItem } from '../../shared/inventoryActivity'
-import { EMPTY_INVENTORY, type ArtifactEntry, type ChatInventory, type FileTouch, type InventoryRequest, type SkillUse } from '../../shared/chatInventory'
+import { EMPTY_INVENTORY, type ArtifactEntry, type ChatInventory, type CommandRun, type FileTouch, type InventoryRequest, type SkillUse } from '../../shared/chatInventory'
 import { inventorySectionKeys, type InventorySectionKeys } from '../../shared/inventoryKeys'
 import { createRefreshGate } from '../../shared/refreshGate'
 import { relativeTo, type TouchFilter } from '../../shared/inventoryTree'
@@ -25,6 +26,7 @@ import { ICONS } from '../icons'
 import { folderOfPane, store } from '../state'
 import { timelineRequest } from '../timelineActions'
 import { artifactName, artifactsBody } from './artifactsSection'
+import { commandsBody, commandsCount } from './commandsSection'
 import { continueDialog } from './continueDialog'
 import { connectorsBody } from './connectorsSection'
 import { filesBody } from './filesSection'
@@ -40,7 +42,7 @@ const REFRESH_MS = 2000
 
 type Status = 'loading' | 'ok' | 'waiting' | 'no-session' | 'unsupported'
 
-const GLYPHS: Record<InventorySection, string> = { todo: ICONS.toolTodo, connectors: ICONS.toolMcp, files: ICONS.file, skills: ICONS.navSkills, artifacts: ICONS.layout, helpers: ICONS.toolAgent }
+const GLYPHS: Record<InventorySection, string> = { todo: ICONS.toolTodo, connectors: ICONS.toolMcp, files: ICONS.file, commands: ICONS.toolShell, skills: ICONS.navSkills, artifacts: ICONS.layout, helpers: ICONS.toolAgent }
 
 export interface InventoryHost {
   /** Sections the person folded, kept in settings. */
@@ -79,6 +81,7 @@ export class InventoryPanel {
   private allCalls = new Set<string>()
   private filter: TouchFilter = 'all'
   private closedFolders = new Set<string>()
+  private allCommands = false
   /** What moved since the last draw, for the live activity motion. */
   private readonly activity = new ActivityTracker()
 
@@ -139,6 +142,7 @@ export class InventoryPanel {
     this.allCalls = new Set()
     this.filter = 'all'
     this.closedFolders = new Set()
+    this.allCommands = false
     this.activity.reset()
     for (const card of this.cards.values()) card.reset()
   }
@@ -369,13 +373,14 @@ export class InventoryPanel {
   }
 
   private drawSummary(): void {
-    const { plan, connectors, files, skills, artifacts, helpers } = this.inventory
+    const { plan, connectors, files, skills, artifacts, helpers, commands } = this.inventory
     const done = plan.steps.filter((step) => step.status === 'completed').length
     this.drawActivePill(plan.steps.filter((step) => step.status === 'in_progress').length)
     const values: Record<InventorySection, string> = {
       todo: plan.steps.length ? `${done}/${plan.steps.length}` : '-',
       connectors: String(connectors.reduce((sum, entry) => sum + entry.count, 0)),
       files: String(files.length),
+      commands: String(commands.count),
       skills: String(skills.length),
       artifacts: String(artifacts.length),
       helpers: String(helpers.filter((helper) => helper.status === 'running').length)
@@ -387,7 +392,7 @@ export class InventoryPanel {
   }
 
   private drawCards(): void {
-    const { plan, connectors, files, skills, failedServers, artifacts, helpers } = this.inventory
+    const { plan, connectors, files, skills, failedServers, artifacts, helpers, commands } = this.inventory
     const folder = this.folder() ?? ''
     const home = store.state.info.home
     const card = (id: InventorySection): InventoryCard => this.cards.get(id) as InventoryCard
@@ -410,6 +415,13 @@ export class InventoryPanel {
         toggleFolder: (path) => this.toggleFolder(path),
         open: (touch) => this.openFile(touch),
         menu: (touch, at, returnFocus) => this.fileMenu(touch, at, returnFocus)
+      })
+    )
+    card('commands').setCount(commandsCount(commands))
+    card('commands').setBody(JSON.stringify([this.keys.commands, this.allCommands]), () =>
+      commandsBody(commands, this.allCommands, {
+        showAll: () => { this.allCommands = true; this.draw() },
+        menu: (run, anchor) => this.commandMenu(run, anchor)
       })
     )
     card('skills').setCount(skills.length ? String(skills.length) : '')
@@ -565,6 +577,18 @@ export class InventoryPanel {
       { label: INVENTORY_TEXT.copySkillName, run: () => this.copy(skill.name) }
     ]
     openContextMenu({ x: rect.left, y: rect.bottom, anchor: rect, label: INVENTORY_TEXT.skillActions(skill.name), returnFocus: anchor, entries })
+  }
+
+  private commandMenu(run: CommandRun, anchor: HTMLElement): void {
+    const rect = anchor.getBoundingClientRect()
+    openContextMenu({
+      x: rect.left,
+      y: rect.bottom,
+      anchor: rect,
+      label: INVENTORY_TEXT.commandActions,
+      returnFocus: anchor,
+      entries: [{ label: INVENTORY_TEXT.copyCommand, run: () => this.copy(run.text) }]
+    })
   }
 }
 

@@ -201,3 +201,68 @@ describe('Codex inventory', () => {
     ])
   })
 })
+
+describe('shell commands', () => {
+  const withCwd = (record: Record<string, unknown>, cwd = 'E:\\app') => ({ ...record, cwd })
+
+  it('counts every command with its description and failure, newest first', () => {
+    const inventory = parseInventory('claude', lines(
+      withCwd(use(1, 'b1', 'Bash', { command: 'npm test', description: 'Run the tests' })),
+      withCwd(result(2, 'b1', {}, true)),
+      withCwd(use(3, 'p1', 'PowerShell', { command: 'Start-Sleep -Seconds 4' }))
+    ))
+    expect(inventory.commands.count).toBe(2)
+    expect(inventory.commands.failed).toBe(1)
+    expect(inventory.commands.recent.map((run) => [run.id, run.text, run.description, run.failed])).toEqual([
+      ['p1', 'Start-Sleep -Seconds 4', '', false],
+      ['b1', 'npm test', 'Run the tests', true]
+    ])
+  })
+
+  it('adds the files a command reads or writes, resolved against the log cwd, as the same file the tools name', () => {
+    const inventory = parseInventory('claude', lines(
+      withCwd(use(1, 'r1', 'Read', { file_path: 'E:\\app\\src\\a.ts' })),
+      withCwd(use(2, 'b1', 'Bash', { command: "sed -n '1,40p' src/a.ts && sed -i 's/x/y/' /e/app/src/b.ts" })),
+      withCwd(use(3, 'p1', 'PowerShell', { command: 'Get-Content README.md -TotalCount 5' }))
+    ))
+    const files = Object.fromEntries(inventory.files.map((file) => [file.path.replace(/\\/g, '/'), file]))
+    expect(Object.keys(files).sort()).toEqual(['E:/app/README.md', 'E:/app/src/a.ts', 'E:/app/src/b.ts'])
+    expect(files['E:/app/src/a.ts']).toMatchObject({ reads: 2, viaShell: false })
+    expect(files['E:/app/src/b.ts']).toMatchObject({ edits: 1, reads: 0, viaShell: true })
+    expect(files['E:/app/README.md']).toMatchObject({ reads: 1, viaShell: true })
+  })
+
+  it('lists web fetches and searches under one Web connector', () => {
+    const inventory = parseInventory('claude', lines(
+      use(1, 'w1', 'WebFetch', { url: 'https://example.com/docs', prompt: 'summarise' }),
+      use(2, 'w2', 'WebSearch', { query: 'electron safeStorage' }),
+      result(3, 'w2', {}, true)
+    ))
+    expect(inventory.connectors.map((entry) => [entry.name, entry.count, entry.failed])).toEqual([['Web', 2, 1]])
+    expect(inventory.connectors[0].calls.map((call) => [call.tool, call.summary])).toEqual([['fetch', 'https://example.com/docs'], ['search', 'electron safeStorage']])
+  })
+
+  it("leaves out Claude Code's own scratchpad and background-task output", () => {
+    const inventory = parseInventory('claude', lines(withCwd(use(1, 'b1', 'Bash', {
+      command: 'tail -5 /c/Users/me/AppData/Local/Temp/claude/0666d9c7/e64b5e5d-6bad-4a46-85c2-25fa428b54e5/scratchpad/build.log && cat /c/Users/me/AppData/Local/Temp/claude/0666d9c7/e64b5e5d-6bad-4a46-85c2-25fa428b54e5/tasks/b4ik.output'
+    }))))
+    expect(inventory.files).toEqual([])
+    expect(inventory.commands.count).toBe(1)
+  })
+
+  it('counts a SKILL.md read through the shell as a skill, not a file', () => {
+    const inventory = parseInventory('claude', lines(withCwd(use(1, 'b1', 'Bash', { command: 'cat /c/Users/me/.claude/skills/pdf/SKILL.md' }))))
+    expect(inventory.files).toEqual([])
+    expect(inventory.skills.map((skill) => [skill.name, skill.via])).toEqual([['pdf', 'read']])
+  })
+
+  it('reads Codex commands from finished items, with their exit code and folder', () => {
+    const inventory = parseInventory('codex', lines(
+      codexItem(1, { type: 'CommandExecution', id: 'c1', command: ['bash', '-lc', 'cat src/a.ts'], cwd: '/home/me/app', exit_code: 0, status: 'completed' }),
+      codexItem(2, { type: 'CommandExecution', id: 'c2', command: ['bash', '-lc', 'npm test'], cwd: '/home/me/app', exit_code: 1, status: 'completed' })
+    ))
+    expect(inventory.commands).toMatchObject({ count: 2, failed: 1 })
+    expect(inventory.commands.recent.map((run) => run.text)).toEqual(['npm test', 'cat src/a.ts'])
+    expect(inventory.files.map((file) => [file.path, file.reads, file.viaShell])).toEqual([['/home/me/app/src/a.ts', 1, true]])
+  })
+})

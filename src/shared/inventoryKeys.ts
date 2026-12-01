@@ -4,26 +4,29 @@
  */
 import type { ChatInventory } from './chatInventory'
 
-export type InventorySectionKeys = Record<'todo' | 'connectors' | 'files' | 'skills' | 'artifacts' | 'helpers', string>
+export type InventorySectionKeys = Record<'todo' | 'connectors' | 'files' | 'commands' | 'skills' | 'artifacts' | 'helpers', string>
 
 export function inventorySectionKeys(inventory: ChatInventory): InventorySectionKeys {
-  const { plan, connectors, files, skills, failedServers, artifacts, helpers: helperList } = inventory
+  const { plan, connectors, files, skills, failedServers, artifacts, helpers: helperList, commands } = inventory
   let reads = 0
   let edits = 0
   let lines = 0
   let created = 0
   let helpers = 0
+  let shell = 0
   for (const file of files) {
     reads += file.reads
     edits += file.edits
     lines += file.added + file.removed
     created += file.created ? 1 : 0
     helpers += file.byHelper ? 1 : 0
+    shell += file.viaShell ? 1 : 0
   }
   return {
     todo: `${plan.title}\u0000${plan.steps.map((step) => `${step.status}:${step.active ?? ''}:${step.text}`).join('\u0000')}`,
     connectors: `${connectors.map((entry) => `${entry.key}:${entry.count}:${entry.failed}`).join('|')}#${failedServers.map((server) => `${server.key}:${server.error}`).join('|')}`,
-    files: `${files.length}:${reads}:${edits}:${lines}:${created}:${helpers}`,
+    files: `${files.length}:${reads}:${edits}:${lines}:${created}:${helpers}:${shell}`,
+    commands: `${commands.count}:${commands.failed}:${commands.recent[0]?.id ?? ''}`,
     skills: skills.map((skill) => `${skill.name}:${skill.uses}:${skill.via}:${skill.path ?? ''}`).join('|'),
     artifacts: artifacts.map((artifact) => `${artifact.key}:${artifact.title}:${artifact.publishes}:${artifact.failed}:${artifact.deleted}`).join('|'),
     helpers: helperList.map((helper) => `${helper.id}:${helper.status}:${helper.activity}:${helper.tokens}`).join('|')

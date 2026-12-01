@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { EMPTY_INVENTORY, type ChatInventory, type FileTouch } from '../../src/shared/chatInventory'
 import { buildHandoff, HANDOFF_LIST_MAX } from '../../src/shared/inventoryHandoff'
 
-const file = (path: string, extra: Partial<FileTouch> = {}): FileTouch => ({ path, reads: 0, edits: 0, created: false, added: 0, removed: 0, lastAt: 1, byHelper: false, ...extra })
+const file = (path: string, extra: Partial<FileTouch> = {}): FileTouch => ({ path, reads: 0, edits: 0, created: false, added: 0, removed: 0, lastAt: 1, byHelper: false, viaShell: false, ...extra })
 const context = { folder: 'E:\\app', agentName: 'Claude Code' }
 
 const inventory: ChatInventory = {
@@ -29,6 +29,13 @@ describe('buildHandoff', () => {
     expect(text).toContain('- frontend-design')
     expect(text).toContain('- Bug notes https://claude.ai/artifact/AAAA')
     expect(text).toContain('carry on with the first step that is not done')
+  })
+
+  it('lists the latest commands, oldest first, with failures marked and the total', () => {
+    const run = (id: string, text: string, failed = false) => ({ id, text, description: id === 'c3' ? 'Run the tests' : '', at: 1, failed, byHelper: false })
+    const text = buildHandoff({ ...inventory, commands: { count: 9, failed: 2, recent: [run('c3', 'npm test', true), run('c2', 'git status'), run('c1', 'ls')] } }, context)
+    expect(text).toContain('Latest commands it ran:\n- ls\n- git status\n- Run the tests (failed)\n- 9 in all, 2 failed')
+    expect(buildHandoff(inventory, context)).not.toContain('Latest commands')
   })
 
   it('leaves out files that were only read, and deleted pages', () => {

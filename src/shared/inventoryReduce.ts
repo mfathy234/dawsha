@@ -5,7 +5,10 @@
 import type { TodoStatus } from './chatCards'
 import {
   INVENTORY_MAX_CALLS,
+  INVENTORY_MAX_COMMANDS,
   INVENTORY_SUMMARY_MAX,
+  type CommandRun,
+  type CommandSummary,
   type ConnectorCall,
   type ConnectorEntry,
   type FailedServer,
@@ -147,6 +150,8 @@ export interface Touch {
   removed?: number
   at: number
   byHelper: boolean
+  /** Read from a shell command rather than a file tool. */
+  viaShell?: boolean
 }
 
 /** A file with one more read, edit or create folded in. */
@@ -161,8 +166,22 @@ export function touchFile(entry: FileTouch | undefined, touch: Touch): FileTouch
     added: (entry?.added ?? 0) + (touch.added ?? 0),
     removed: (entry?.removed ?? 0) + (touch.removed ?? 0),
     lastAt: Math.max(entry?.lastAt ?? 0, touch.at),
-    byHelper: (entry?.byHelper ?? true) && touch.byHelper
+    byHelper: (entry?.byHelper ?? true) && touch.byHelper,
+    viaShell: (entry?.viaShell ?? true) && touch.viaShell === true
   }
+}
+
+/** The command summary with one more run. Runs past the cap drop the oldest, but the count keeps every one. */
+export function addCommand(summary: CommandSummary, run: CommandRun, cap = INVENTORY_MAX_COMMANDS): CommandSummary {
+  const recent = [run, ...summary.recent]
+  return { count: summary.count + 1, failed: summary.failed + (run.failed ? 1 : 0), recent: recent.length > cap ? recent.slice(0, cap) : recent }
+}
+
+/** A run already counted turned out to have failed, once its result arrived. */
+export function failCommand(summary: CommandSummary, id: string): CommandSummary {
+  const index = summary.recent.findIndex((run) => run.id === id)
+  if (index < 0 || summary.recent[index].failed) return summary
+  return { ...summary, failed: summary.failed + 1, recent: summary.recent.map((run, at) => (at === index ? { ...run, failed: true } : run)) }
 }
 
 /** A skill with one more use. A known SKILL.md path is kept when this use names none. */
