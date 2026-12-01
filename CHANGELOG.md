@@ -5,6 +5,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **To-do progress on tabs, rows and Board cards.** A session with a to-do list shows a small 3/7 chip on its tab and sidebar row, and its current step with a thin bar on its Board card. Hover the chip for the step ("Running tests · 3 of 7 done"). It turns green when every step is done. Every open Claude and Codex session is followed, not only the one whose chat is open.
+- **Notifications for to-do lists.** Dawsha notifies "All 7 steps done" when a list finishes, and "<step> looks stuck" once when a working session has had one step in progress for 10 minutes with no activity in its log. Both can be switched off in Settings, Notifications.
+
 ### Changed
 
 - **The header button opens In this chat.** The button in a full-screen pane's header now opens the In this chat tab (Ctrl+Alt+I). The session summary is still on Ctrl+Alt+R and in the command palette. The pane's ... menu also has an **In this chat** entry.

@@ -39,6 +39,7 @@ import { toast } from './components/toast'
 import { runCliCommand } from './cliHost'
 import { installRemoteCrew } from './remoteCrewSync'
 import { installMiniWindowSync } from './miniWindowSync'
+import { installTodoFeed } from './todoFeed'
 import { installBuiltinCommands } from './commands/builtin'
 import { installCompareCommands } from './commands/compare'
 import { installTurnChecksCommands } from './commands/turnChecks'
@@ -140,6 +141,7 @@ async function boot(): Promise<void> {
   api.onRemoteSessionStarted(attachRemoteSession)
   installRemoteCrew()
   installMiniWindowSync()
+  installTodoFeed()
   api.onSessions(setClaudeSessions)
   setStatusInfos(statusInfos)
   void refreshBridge()

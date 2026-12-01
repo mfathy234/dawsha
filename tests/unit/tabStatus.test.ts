@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { showsTabPlan, tabNameStrong, tabStatus } from '../../src/shared/tabStatus'
+import { tabNameStrong, tabStatus } from '../../src/shared/tabStatus'
 import { overflowOrder, tabsOutOfView } from '../../src/shared/tabOverflow'
 
 const NOW = 1_791_451_700_000
@@ -18,15 +18,6 @@ describe('tabStatus', () => {
     expect(tabStatus('needs', NOW, NOW, true)).toEqual({ text: 'Needs you', quiet: false })
     expect(tabStatus('done', NOW, NOW, false).text).toBe('Done')
     expect(tabStatus('exited', NOW, NOW, false).text).toBe('Exited')
-  })
-})
-
-describe('showsTabPlan', () => {
-  it('shows plan progress on a working tab and on the open tab, never without a plan', () => {
-    expect(showsTabPlan('working', false, true)).toBe(true)
-    expect(showsTabPlan('idle', true, true)).toBe(true)
-    expect(showsTabPlan('idle', false, true)).toBe(false)
-    expect(showsTabPlan('working', true, false)).toBe(false)
   })
 })
 

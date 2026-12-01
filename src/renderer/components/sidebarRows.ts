@@ -7,7 +7,8 @@ import { permissionTail } from '../actions'
 import type { PaneView } from '../derive'
 import { h } from '../dom'
 import { sessionNote } from '../sessionNotes'
-import { parsePlanLabel } from '../../shared/planProgress'
+import { todoChipText, todoTooltip } from '../../shared/todoFeed'
+import { paneTodo } from '../todoFeed'
 import { stateSince } from '../stateClock'
 import type { AppState } from '../state'
 import { identityMark } from './crewAvatar'
@@ -103,14 +104,14 @@ Pinned in ${pinnedIn}` : facts.tooltip,
   )
 }
 
-/** "5/7" in accent and a thin bar, for a session that has a plan; nothing otherwise. */
+/** "5/7" in accent and a thin bar, for a session that has a to-do list (green once every step is done); nothing otherwise. */
 function planLine(view: PaneView): HTMLElement | null {
-  const plan = parsePlanLabel(sessionNote(view.pane.id).plan)
+  const plan = paneTodo(view.pane.id)
   if (!plan) return null
   return h(
     'span',
-    { class: 'sess-plan', role: 'img', 'aria-label': `Plan, ${plan.done} of ${plan.total} done` },
-    h('span', { class: 'sess-plan-n' }, `${plan.done}/${plan.total}`),
+    { class: `sess-plan${plan.complete ? ' complete' : ''}`, role: 'img', 'aria-label': `To-do, ${plan.done} of ${plan.total} done`, title: todoTooltip(plan) },
+    h('span', { class: 'sess-plan-n' }, todoChipText(plan)),
     h('span', { class: 'sess-plan-bar' }, h('i', { style: `width: ${plan.percent}%` }))
   )
 }

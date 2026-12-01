@@ -3,11 +3,11 @@ import type { PaneView } from '../derive'
 import { clear, h, icon, iconButton } from '../dom'
 import { enableDrag } from '../drag'
 import { ICONS } from '../icons'
-import { sessionNote } from '../sessionNotes'
 import { progressForPane } from '../terminalProgress'
-import { parsePlanLabel } from '../../shared/planProgress'
+import { todoChipText, todoTooltip } from '../../shared/todoFeed'
+import { paneTodo } from '../todoFeed'
 import { SESSION_STATE_LABELS, sessionState, type SessionState } from '../../shared/sessionState'
-import { showsTabPlan, tabNameStrong, tabStatus } from '../../shared/tabStatus'
+import { tabNameStrong, tabStatus } from '../../shared/tabStatus'
 import { overflowLabel, overflowOrder, tabsOutOfView } from '../../shared/tabOverflow'
 import { stateSince } from '../stateClock'
 import { isUnread } from '../unread'
@@ -43,7 +43,7 @@ export class SessionTabs {
     this.el.hidden = !shown
     if (!shown) return
     const facts = views.map((view) => this.facts(view, state, view.pane.id === selectedId))
-    const signature = JSON.stringify([views.map((v, i) => [v.pane.id, v.title, v.project?.name ?? '', v.fullTitle, v.status, v.agent, v.attention, isStarred(v.pane), crewSignature(v), sessionNote(v.pane.id).plan, facts[i].text, facts[i].strong, v.pane.care?.note?.text ?? '', progressForPane(v.pane)]), selectedId])
+    const signature = JSON.stringify([views.map((v, i) => [v.pane.id, v.title, v.project?.name ?? '', v.fullTitle, v.status, v.agent, v.attention, isStarred(v.pane), crewSignature(v), JSON.stringify(paneTodo(v.pane.id)), facts[i].text, facts[i].strong, v.pane.care?.note?.text ?? '', progressForPane(v.pane)]), selectedId])
     if (signature === this.signature || document.body.classList.contains('dragging-ui')) return
     this.signature = signature
     clear(this.el)
@@ -115,7 +115,7 @@ export class SessionTabs {
     const name = view.title
     const stateName = fact.state
     const stateLabel = SESSION_STATE_LABELS[stateName]
-    const plan = parsePlanLabel(sessionNote(view.pane.id).plan)
+    const plan = paneTodo(view.pane.id)
     const progress = progressForPane(view.pane)
     const starred = isStarred(view.pane)
     const project = view.project?.name ?? ''
@@ -126,7 +126,7 @@ export class SessionTabs {
         type: 'button',
         role: 'tab',
         'aria-selected': selected ? 'true' : 'false',
-        title: `${name}${project ? ` (${project})` : ''}, ${stateLabel}${plan ? `, plan ${plan.done} of ${plan.total}` : ''}${view.fullTitle && view.fullTitle !== name ? `\n${view.fullTitle}` : ''}${view.pane.care?.note ? `\n${noteLine(view.pane.care.note)}` : ''}`,
+        title: `${name}${project ? ` (${project})` : ''}, ${stateLabel}${plan ? `, to-do ${plan.done} of ${plan.total}` : ''}${view.fullTitle && view.fullTitle !== name ? `\n${view.fullTitle}` : ''}${view.pane.care?.note ? `\n${noteLine(view.pane.care.note)}` : ''}`,
         onClick: () => focusPane(view.pane.id)
       },
       h('span', { class: 'strip-index' }, `${view.index + 1}`),
@@ -135,7 +135,7 @@ export class SessionTabs {
       project ? h('span', { class: 'strip-project', 'aria-hidden': 'true' }, monogram(project)) : null,
       starred ? h('span', { class: 'strip-pin', role: 'img', 'aria-label': 'Pinned' }, icon(ICONS.pin)) : null,
       fact.text ? h('span', { class: `strip-status state-${stateName}${fact.quiet ? ' quiet' : ''}` }, fact.text) : null,
-      plan && showsTabPlan(stateName, selected, true) ? h('span', { class: 'strip-plan', 'aria-hidden': 'true' }, `${plan.done}/${plan.total}`) : null
+      plan ? h('span', { class: `strip-plan${plan.complete ? ' complete' : ''}`, title: todoTooltip(plan), 'data-todo': `${plan.done}/${plan.total}` }, todoChipText(plan)) : null
     )
     const close = iconButton(`Close ${name}`, ICONS.closeSmall, () => void closePane(view.pane.id), 'strip-close')
     const tab = h(

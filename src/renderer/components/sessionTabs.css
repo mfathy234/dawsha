@@ -49,10 +49,19 @@
 
 .strip-status { margin-inline-start: 0; white-space: nowrap; }
 
+/* The to-do chip: quiet while the list runs, the accent once every step is done. */
 .strip-plan {
   flex: none;
-  color: var(--accent);
+  padding: 0 var(--sp-1);
+  border-radius: var(--r-micro);
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--text-2);
+  font-size: var(--fs-status);
   font-variant-numeric: tabular-nums;
+}
+.strip-plan.complete {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
 }
 
 /* The close button keeps its 22px so tabs never shift; it shows on hover, on focus and on the open tab. */

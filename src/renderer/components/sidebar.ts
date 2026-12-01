@@ -21,6 +21,7 @@ import { crewSignature, identityMark } from './crewAvatar'
 import { projectActivity, SORT_ICON, viewActivity } from './sidebarActivity'
 import { projectState, rowFacts, sessionLabel, sessionRowButton, viewState, waitingRowButton, type RowFacts } from './sidebarRows'
 import { sessionNotesVersion } from '../sessionNotes'
+import { todoFeedVersion } from '../todoFeed'
 import { openFolderInFiles } from '../files/filesActions'
 import { stateIcon } from './stateIcon'
 import { SidebarMenu } from './sidebarMenu'
@@ -264,6 +265,7 @@ export class SidebarComponent {
       starredViews.map((v) => v.pane.id),
       [...this.quietOpen],
       sessionNotesVersion(),
+      todoFeedVersion(),
       entries.map((entry) => closedSummary(entry.closed.map((session) => session.closedAt), state.now))
     ])
     if (signature === this.signature) return
