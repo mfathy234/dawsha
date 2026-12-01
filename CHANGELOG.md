@@ -3,6 +3,18 @@
 All notable changes to Dawsha are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Clean up every worktree.** **Clean up worktrees...** now lists all of a project's linked worktrees, not only the ones Dawsha made for closed sessions. Each row shows badges (Merged, Never pushed, uncommitted files, unpushed commits, Locked, In use) and the folder's size, and the filters All, Merged & clean and Risky narrow the list. It is also in the Projects view menu.
+- **Merged means merged.** A branch counts as merged when it is in the project's default branch (origin's default, else main or master), when every commit has an equal patch there (rebase merges), or when its pull request was merged. Nothing is fetched until you press **Refresh** in the dialog.
+- **Safer removal.** Merged and clean worktrees are ticked and risky ones never are. Removing risky ones asks a second time and names what would be lost. A worktree a session is using is never removed. The confirmation lists the folders and the button says how many, and a result list shows what was removed and why anything was kept.
+
+### Fixed
+
+- **Removing a worktree never follows a link.** Every junction and symlink anywhere in the folder, such as a `node_modules` that points into another checkout, is unlinked first and checked again before the folder is deleted. Compare and Tidy up used to look only two levels deep.
+
 ## [1.11.2] - 2026-12-01
 
 ### Added
