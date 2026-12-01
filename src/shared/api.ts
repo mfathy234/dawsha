@@ -82,6 +82,7 @@ export interface GridApi {
   setLoginItem(enabled: boolean): Promise<import('./desktopSettings').LoginItemState>
   quit(): void
   miniWindow: import('./miniWindow').MiniHostApi
+  todoFeed: import('./todoFeed').TodoFeedApi
   runs: import('./runCommands').RunApi
   tools: import('./filesTools').FilesToolsApi
   prWatch: import('./prWatch').PrWatchApi

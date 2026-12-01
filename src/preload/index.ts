@@ -8,6 +8,7 @@ import { createAccountsPreload } from './accounts'
 import { createChatPreload } from './chat'
 import { createInventoryPreload } from './inventory'
 import { MINI_IPC } from '../shared/miniWindow'
+import { TODO_FEED_IPC } from '../shared/todoFeed'
 import { AWAY_IPC, isAwayChange } from '../shared/away'
 import type { GridApi } from '../shared/api'
 import { IPC } from '../shared/ipc'
@@ -41,6 +42,10 @@ const api: GridApi = {
     onVisibility: listener => subscribe(MINI_IPC.visibility, listener),
     onBounds: listener => subscribe(MINI_IPC.bounds, listener),
     plans: requests => ipcRenderer.invoke(MINI_IPC.plans, requests)
+  },
+  todoFeed: {
+    watch: requests => ipcRenderer.send(TODO_FEED_IPC.watch, requests),
+    onChanges: listener => subscribe(TODO_FEED_IPC.changes, listener)
   },
   runs: createRunPreload(),
   tools: createFilesToolsPreload(),

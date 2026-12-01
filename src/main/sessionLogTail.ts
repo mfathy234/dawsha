@@ -26,7 +26,7 @@ export interface LogRequest {
 }
 
 export type LogResult<S> =
-  | { status: 'ok'; value: S; version: string; truncated: boolean }
+  | { status: 'ok'; value: S; version: string; truncated: boolean; modifiedAt: number }
   | { status: 'unchanged' }
   | { status: 'no-session' }
 
@@ -180,7 +180,7 @@ export function createSessionLogTail<S>(options: LogTailOptions<S>): (request: L
       remember(parsed, key, cached, limit)
       const version = `${key}#${cached.version}`
       if (request.version !== undefined && request.version === version) return { status: 'unchanged' }
-      return { status: 'ok', value: cached.value, version, truncated: cached.truncated }
+      return { status: 'ok', value: cached.value, version, truncated: cached.truncated, modifiedAt: cached.mtime }
     } catch {
       return { status: 'no-session' }
     }

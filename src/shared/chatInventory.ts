@@ -104,7 +104,7 @@ export interface InventoryRequest {
 }
 
 export type InventoryResult =
-  | { status: 'ok'; inventory: ChatInventory; version: string; truncated: boolean }
+  | { status: 'ok'; inventory: ChatInventory; version: string; truncated: boolean; modifiedAt: number }
   | { status: 'unchanged' }
   | { status: 'no-session' }
   | { status: 'unsupported' }

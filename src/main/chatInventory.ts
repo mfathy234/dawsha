@@ -2,6 +2,7 @@
 import { ipcMain } from 'electron'
 import { EMPTY_INVENTORY, INVENTORY_IPC, inventoryAgent, type ChatInventory, type InventoryRequest, type InventoryResult } from '../shared/chatInventory'
 import { createInventoryParser } from '../shared/inventoryParse'
+import { TODO_FEED_MAX } from '../shared/todoFeed'
 import { createSessionLogTail } from './sessionLogTail'
 import { locateSession } from './transcriptExport'
 
@@ -13,8 +14,8 @@ const inventoryTail = createSessionLogTail<ChatInventory>({
   empty: EMPTY_INVENTORY,
   // A new session writes its log with its first message; the tab should fill in within a poll or two of that.
   missTtlMs: 3000,
-  // The Side panel and the Mini window read the same sessions, so the Mini window's list does not push the panel's out.
-  cacheLimit: 16,
+  // The Side panel, the Mini window and the to-do feed read the same sessions; the feed watches at most TODO_FEED_MAX of them, so it never pushes the panel's out.
+  cacheLimit: TODO_FEED_MAX + 8,
   locate: (request) => locateSession({ agent: request.agent, sessionId: request.sessionId, folder: request.folder })
 })
 
@@ -36,7 +37,7 @@ export async function sessionInventory(raw: unknown): Promise<InventoryResult> {
   if (!inventoryAgent(request.agent)) return { status: 'unsupported' }
   const result = await inventoryTail({ agent: request.agent, sessionId: request.sessionId, folder: request.folder, version: request.version })
   if (result.status !== 'ok') return result
-  return { status: 'ok', inventory: result.value, version: result.version, truncated: result.truncated }
+  return { status: 'ok', inventory: result.value, version: result.version, truncated: result.truncated, modifiedAt: result.modifiedAt }
 }
 
 export function registerInventoryIpc(): void {
