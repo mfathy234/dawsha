@@ -22,6 +22,8 @@ const row = (over: Partial<CleanupCandidate> = {}): CleanupCandidate => ({
   sizeCapped: false,
   createdAt: 0,
   dirtyFiles: 0,
+  ignoredFiles: 0,
+  ignoredNames: [],
   statusKnown: true,
   locked: false,
   missing: false,
@@ -142,5 +144,22 @@ describe('badges and reasons', () => {
   it('explains each risk in words, and nothing for a safe row', () => {
     expect(riskReasons(row())).toEqual([])
     expect(riskReasons(row({ statusKnown: false, merged: false, hasUpstream: false }))).toEqual(['its state could not be read', 'its branch was never pushed or merged'])
+  })
+})
+
+describe('ignored files', () => {
+  const withEnv = row({ path: 'e', ignoredFiles: 1, ignoredNames: ['.env'] })
+
+  it('make a merged, clean worktree risky, not safe and not pre-ticked', () => {
+    expect(isRisky(withEnv)).toBe(true)
+    expect(isSafe(withEnv)).toBe(false)
+    expect([...initialTicks([withEnv, row({ path: 'ok' })])]).toEqual(['ok'])
+  })
+
+  it('show a badge that names the first file and counts the rest, and say so in the second confirm', () => {
+    expect(badgesOf(withEnv).map((badge) => badge.label)).toContain('1 ignored file (.env)')
+    const many = row({ ignoredFiles: 3, ignoredNames: ['.env', 'a', 'b'] })
+    expect(badgesOf(many).map((badge) => badge.label)).toContain('3 ignored files (.env and 2 more)')
+    expect(riskReasons(many)).toEqual(['3 ignored files git does not track (.env and 2 more)'])
   })
 })

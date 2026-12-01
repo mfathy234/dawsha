@@ -48,7 +48,7 @@ async function includeRulesOf(repo: string): Promise<string[]> {
 }
 
 /** The ignored files in the worktree that are not disposable, or null when git could not say. */
-async function ignoredData(tree: string, repo: string): Promise<string[] | null> {
+export async function ignoredData(tree: string, repo: string): Promise<string[] | null> {
   const listed = await git(tree, ['status', '--porcelain', '--ignored'])
   if (!listed.ok) return null
   const entries = listed.stdout.split('\n').filter((line) => line.startsWith('!! ')).map((line) => line.slice(3).trim())

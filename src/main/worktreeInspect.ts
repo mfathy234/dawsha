@@ -3,6 +3,7 @@ import { stat } from 'node:fs/promises'
 import { samePath, type CleanupCandidate, type ListedWorktree } from '../shared/worktreeCleanup'
 import { git } from './gitCommit'
 import { folderSize } from './folderSize'
+import { ignoredData } from './worktreeSafeRemove'
 
 const FETCH_MS = 90_000
 
@@ -88,6 +89,8 @@ export interface InspectContext {
 interface GitFacts {
   merged: boolean
   dirtyFiles: number
+  ignoredFiles: number
+  ignoredNames: string[]
   ahead: number
   statusKnown: boolean
 }
@@ -96,13 +99,16 @@ async function readFacts(context: InspectContext, tree: ListedWorktree): Promise
   const branch = tree.branch ?? ''
   const status = await git(tree.path, ['status', '--porcelain', '--untracked-files=all'])
   const aheadRun = await git(tree.path, ['rev-list', '--count', 'HEAD', '--not', '--remotes', ...context.bases])
-  const known = status.ok && aheadRun.ok
+  const ignored = await ignoredData(tree.path, context.main)
+  const known = status.ok && aheadRun.ok && ignored !== null
   const counted = known ? Number.parseInt(aheadRun.stdout, 10) : 0
   const onGithub = await mergedOnGithub(tree.path, context.mergedHeads[branch])
   const merged = onGithub || (await contained(tree.path, 'HEAD', context.bases)) || (await patchesInBase(tree.path, 'HEAD', context.bases))
   return {
     merged,
     dirtyFiles: status.ok ? countLines(status.stdout) : 0,
+    ignoredFiles: ignored?.length ?? 0,
+    ignoredNames: ignored?.slice(0, 3) ?? [],
     ahead: onGithub || !Number.isFinite(counted) ? 0 : counted,
     statusKnown: known && Number.isFinite(counted)
   }
@@ -115,7 +121,7 @@ export async function inspectWorktree(context: InspectContext, tree: ListedWorkt
   const inUse = context.openPaths.some((open) => sameFolder(open, tree.path))
   const upstream = branch === '' ? { hasUpstream: false } : await upstreamOf(context.main, branch)
   const base = { path: tree.path, branch, locked: tree.locked, missing, inUse, hasUpstream: upstream.hasUpstream }
-  if (missing) return { ...base, merged: false, sizeBytes: 0, sizeCapped: false, createdAt: Date.now(), dirtyFiles: 0, statusKnown: true, ahead: 0 }
+  if (missing) return { ...base, merged: false, sizeBytes: 0, sizeCapped: false, createdAt: Date.now(), dirtyFiles: 0, ignoredFiles: 0, ignoredNames: [], statusKnown: true, ahead: 0 }
   const [facts, size, born] = await Promise.all([readFacts(context, tree), folderSize(tree.path), createdAt(tree.path)])
   return { ...base, ...facts, sizeBytes: size.bytes, sizeCapped: size.capped, createdAt: born }
 }

@@ -168,6 +168,29 @@ describe('runCleanup', () => {
     expect(existsSync(tree)).toBe(true)
   })
 
+  it('lists ignored local data such as .env as risky, not the usual build folders, and keeps it unless forced', async () => {
+    const f = fixture()
+    const tree = add(f, 'envful')
+    const plain = add(f, 'plain')
+    for (const folder of [tree, plain]) {
+      mkdirSync(join(folder, 'node_modules'), { recursive: true })
+      writeFileSync(join(folder, 'node_modules', 'a.js'), 'x\n')
+    }
+    writeFileSync(join(f.root, 'exclude'), '.env\n')
+    git(tree, 'config', 'core.excludesFile', join(f.root, 'exclude'))
+    writeFileSync(join(tree, '.env'), 'SECRET=1\n')
+    const found = await listed(f)
+    expect(found.get('feature/plain')).toMatchObject({ ignoredFiles: 0 })
+    const envful = found.get('feature/envful') as CleanupCandidate
+    expect(envful.ignoredFiles).toBe(1)
+    expect(envful.ignoredNames).toEqual(['.env'])
+    expect(isRisky(envful)).toBe(true)
+    expect(isSafe(envful)).toBe(false)
+    const refused = await runCleanup(request(f, [{ path: tree, branch: 'feature/envful' }]))
+    expect(refused).toMatchObject({ ok: true, removed: [], failed: [{ path: tree }] })
+    expect(existsSync(join(tree, '.env'))).toBe(true)
+  })
+
   it('keeps a risky worktree unless the item forces it, and keeps its branch', async () => {
     const f = fixture()
     const tree = add(f, 'dirty')

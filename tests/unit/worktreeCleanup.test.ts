@@ -27,6 +27,8 @@ const candidate = (over: Partial<CleanupCandidate> = {}): CleanupCandidate => ({
   sizeCapped: false,
   createdAt: 0,
   dirtyFiles: 0,
+  ignoredFiles: 0,
+  ignoredNames: [],
   statusKnown: true,
   locked: false,
   missing: false,

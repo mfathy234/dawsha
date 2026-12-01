@@ -22,6 +22,10 @@ export interface CleanupCandidate {
   createdAt: number
   /** Uncommitted and untracked files. */
   dirtyFiles: number
+  /** Git-ignored files that are not build or dependency folders, such as .env; removing the folder deletes them. */
+  ignoredFiles: number
+  /** The first few of those, by path. */
+  ignoredNames: string[]
   /** git could answer every question about the folder. */
   statusKnown: boolean
   locked: boolean
