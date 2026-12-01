@@ -29,7 +29,7 @@ import {
   tagSession,
   startSessionIn
 } from '../actions'
-import { showPanelTab } from '../sessionsLayout'
+import { hidePanel, showPanelTab } from '../sessionsLayout'
 import { panelDockedOn } from '../../shared/sidePanel'
 import { derivePanes, type PaneView } from '../derive'
 import { folderOfPane, paneById, store } from '../state'
@@ -174,7 +174,8 @@ export class PaneComponent {
   private actionsAnchor: HTMLElement | null = null
   private readonly restart = h('button', { class: 'btn small pane-restart', type: 'button' }, 'Restart')
   private readonly maxButton = h('span', { class: 'slot pane-maximize-slot' })
-  private readonly readingButton = iconButton('In this chat (Ctrl+Alt+I)', ICONS.inventory, () => showPanelTab(this.paneId, 'inventory'), 'pane-reading')
+  /** Opens this pane's In this chat tab, or closes the panel when it is already showing it. */
+  private readonly readingButton = iconButton('In this chat (Ctrl+Alt+I)', ICONS.inventory, () => (this.inventoryOpen() ? hidePanel() : showPanelTab(this.paneId, 'inventory')), 'pane-reading')
   private readonly closeButton = iconButton('Close pane', ICONS.close, () => void closePane(this.paneId), 'close-pane')
   private readonly tabs = h('div', { class: 'tabs', role: 'tablist' })
   private readonly body = h('div', { class: 'pane-body' })
