@@ -1,18 +1,15 @@
-import { existsSync, realpathSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { samePath, type CleanupCandidate, type ListedWorktree } from '../shared/worktreeCleanup'
+import { canonicalPathSync } from './canonicalPath'
 import { git } from './gitCommit'
 import { folderSize } from './folderSize'
 import { ignoredData } from './worktreeSafeRemove'
 
 const FETCH_MS = 90_000
 
-const canonical = (path: string): string => {
-  try { return realpathSync.native(path) } catch { return path }
-}
-
 /** Whether two paths name the same folder, comparing the real paths too so a symlinked or 8.3 spelling still matches. */
-export const sameFolder = (a: string, b: string): boolean => samePath(a, b) || samePath(canonical(a), canonical(b))
+export const sameFolder = (a: string, b: string): boolean => samePath(a, b) || samePath(canonicalPathSync(a), canonicalPathSync(b))
 
 const refExists = async (main: string, ref: string): Promise<boolean> => (await git(main, ['rev-parse', '--verify', '-q', `${ref}^{commit}`])).ok
 

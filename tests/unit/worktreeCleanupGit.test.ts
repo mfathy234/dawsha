@@ -140,6 +140,23 @@ describe('listCleanup', () => {
   })
 })
 
+describe('a project reached through a symlinked folder', () => {
+  it('matches a missing worktree and a session folder by real path, as /var and /private/var do on macOS', async () => {
+    const f = fixture()
+    const gone = add(f, 'gone')
+    const busy = add(f, 'busy')
+    const alias = join(f.root, 'alias')
+    symlinkSync(f.root, alias, linkType)
+    const viaAlias = (path: string): string => join(alias, path.slice(f.root.length))
+    rmSync(gone, { recursive: true, force: true })
+    const found = await listed(f, [viaAlias(busy)])
+    expect(found.get('feature/busy')?.inUse).toBe(true)
+    const result = await runCleanup({ repo: f.repo, openPaths: [], items: [{ path: viaAlias(gone), branch: 'feature/gone', force: false, deleteBranch: false }] })
+    expect(result).toMatchObject({ ok: true, removed: [viaAlias(gone)], failed: [] })
+    expect(git(f.repo, 'worktree', 'list', '--porcelain')).not.toContain('repo-gone')
+  })
+})
+
 describe('runCleanup', () => {
   const request = (f: Fixture, items: Array<{ path: string; branch: string; force?: boolean; deleteBranch?: boolean }>, openPaths: string[] = []) => ({
     repo: f.repo,

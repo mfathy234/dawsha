@@ -1,18 +1,17 @@
-import { existsSync, realpathSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { lstat, readdir, readFile, rmdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import type { PrTidyRequest, PrTidyResult } from '../shared/prWatch'
 import { parseWorktreeList, samePath } from '../shared/worktreeCleanup'
 import { matchesWorktreeInclude, parseWorktreeInclude, WORKTREE_SKIP_DIRS } from '../shared/worktreeSetup'
 import { detachLinks, scanLinks, unlinkAll } from './folderLinks'
+import { canonicalPathSync } from './canonicalPath'
 import { git } from './gitCommit'
 
 export { scanLinks, unlinkAll }
 
 /** The real path, so /var/... matches the /private/var/... that git lists on macOS. */
-function canonical(path: string): string {
-  try { return realpathSync.native(path) } catch { return path }
-}
+const canonical = canonicalPathSync
 
 const SLOW_MS = 60_000
 const RETRIES = 6
