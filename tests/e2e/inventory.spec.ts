@@ -22,6 +22,28 @@ const done = (second: number, id: string, extra: object = {}, isError = false) =
   ...extra
 })
 
+const withText = (second: number, id: string, text: string, extra: object = {}) => ({ type: 'user', timestamp: stamp(second), message: { content: [{ type: 'tool_result', tool_use_id: id, content: text }] }, ...extra })
+
+/** Two helpers: one still writing (its records are stamped now) and one the session's log says finished. */
+function seedHelpers(dir: string): void {
+  const folder = join(dir, SESSION_ID, 'subagents')
+  mkdirSync(folder, { recursive: true })
+  const now = Date.now()
+  const at = (secondsAgo: number): string => new Date(now - secondsAgo * 1000).toISOString()
+  const reply = (secondsAgo: number, id: string, content: object[], tokens: number) => ({ type: 'assistant', isSidechain: true, timestamp: at(secondsAgo), message: { id, content, stop_reason: 'tool_use', usage: { output_tokens: tokens } } })
+  const lines = (records: object[]): string => records.map((record) => JSON.stringify(record)).join('\n') + '\n'
+  writeFileSync(join(folder, 'agent-arun.meta.json'), JSON.stringify({ agentType: 'worker', description: 'Edit the inventory spec', model: 'sonnet', worktreeBranch: 'worktree-agent-arun' }))
+  writeFileSync(join(folder, 'agent-arun.jsonl'), lines([
+    { type: 'user', isSidechain: true, timestamp: at(65), message: { content: 'Edit it' } },
+    reply(5, 'm1', [{ type: 'tool_use', id: 't1', name: 'Edit', input: { file_path: 'tests/e2e/inventory.spec.ts' } }], 1234)
+  ]))
+  writeFileSync(join(folder, 'agent-adone.meta.json'), JSON.stringify({ agentType: 'Explore', description: 'Find the callers', model: 'haiku', finished: true }))
+  writeFileSync(join(folder, 'agent-adone.jsonl'), lines([
+    { type: 'user', isSidechain: true, timestamp: at(900), message: { content: 'Find them' } },
+    { ...reply(800, 'm2', [{ type: 'text', text: 'Found.' }], 400), message: { id: 'm2', content: [{ type: 'text', text: 'Found.' }], stop_reason: 'end_turn', usage: { output_tokens: 400 } } }
+  ]))
+}
+
 /** A Claude session that planned, called two connectors, read, edited and wrote files and used a skill. */
 function seedSession(sandbox: Sandbox): string {
   const dir = join(sandbox.claudeHome, 'projects', sandbox.projectFolder.replace(/[^A-Za-z0-9]/g, '-'))
@@ -35,6 +57,7 @@ function seedSession(sandbox: Sandbox): string {
   writeFileSync(readme, '# App\n', 'utf8')
   const records = [
     { type: 'user', timestamp: stamp(0), message: { content: 'Look into the bug' } },
+    { type: 'attachment', timestamp: stamp(0), attachment: { type: 'deferred_tools_delta', addedNames: [], pendingMcpServers: [], needsAuthMcpServers: [], failedMcpServers: [{ name: 'plan', errorCode: 'CONNECT_TIMEOUT', error: 'Version negotiation probe timed out after 5000ms' }] } },
     use(1, 't1', 'TodoWrite', { todos: [{ content: 'Find the bug', status: 'completed' }, { content: 'Fix it', activeForm: 'Fixing it', status: 'in_progress' }, { content: 'Ship', status: 'pending' }] }),
     use(2, 'm1', 'mcp__claude_ai_Gmail__search_threads', { query: 'from:support' }),
     done(3, 'm1'),
@@ -50,8 +73,14 @@ function seedSession(sandbox: Sandbox): string {
     done(13, 'w1', { toolUseResult: { type: 'create' } }),
     use(14, 's1', 'Skill', { skill: 'frontend-design' }),
     done(15, 's1'),
+    use(16, 'x1', 'Artifact', { file_path: join(sandbox.projectFolder, 'notes.md') }),
+    withText(17, 'x1', 'Published notes at https://claude.ai/artifact/AAAAAAAAAAAAAAAAAAAAAA (Version 1)', { toolUseResult: { url: 'https://claude.ai/artifact/AAAAAAAAAAAAAAAAAAAAAA', title: 'Bug notes' } }),
+    use(18, 'x2', 'Artifact', { url: 'https://claude.ai/artifact/AAAAAAAAAAAAAAAAAAAAAA', file_path: join(sandbox.projectFolder, 'notes.md') }),
+    withText(19, 'x2', 'Updated the Artifact at https://claude.ai/artifact/AAAAAAAAAAAAAAAAAAAAAA (Version 2)'),
+    { type: 'user', timestamp: stamp(20), message: { content: '<task-notification>\n<task-id>adone</task-id>\n<status>completed</status>\n<summary>Agent finished</summary>\n<usage><subagent_tokens>190400</subagent_tokens><tool_uses>9</tool_uses><duration_ms>125000</duration_ms></usage>\n</task-notification>' } },
     { type: 'ai-title', aiTitle: 'Look into the bug' }
   ]
+  seedHelpers(dir)
   const log = join(dir, `${SESSION_ID}.jsonl`)
   writeFileSync(log, records.map((record) => JSON.stringify(record)).join('\n') + '\n')
   return log
@@ -73,11 +102,63 @@ function moreWork(sandbox: Sandbox, log: string): void {
   appendFileSync(log, records.map((record) => JSON.stringify(record)).join('\n') + '\n')
 }
 
+/** The session works through the shell only: it reads with cat, writes with a redirect, and a test run fails. */
+function shellWork(sandbox: Sandbox, log: string): void {
+  const cwd = sandbox.projectFolder
+  const shell = (second: number, id: string, command: string, description = '') => ({ ...use(second, id, 'Bash', { command, ...(description ? { description } : {}) }), cwd })
+  const records = [
+    shell(40, 'b1', 'cat README.md', 'Read the readme'),
+    { ...done(41, 'b1'), cwd },
+    shell(42, 'b2', 'echo "# Shell" > shell.md'),
+    { ...done(43, 'b2'), cwd },
+    shell(44, 'b3', 'npm test', 'Run the tests'),
+    { ...done(45, 'b3', {}, true), cwd }
+  ]
+  appendFileSync(log, records.map((record) => JSON.stringify(record)).join('\n') + '\n')
+}
+
 async function resumeSeeded(page: Page): Promise<void> {
   await page.keyboard.press('Control+Shift+R')
   await expect(page.locator('.rp-row')).toHaveCount(1)
   await page.keyboard.press('Enter')
   await expect(page.locator('.pane')).toHaveCount(1, { timeout: 20_000 })
+}
+
+/** A Claude session that has not made a to-do list, and Claude Code's settings with the to-do switches on or off. */
+function seedListlessSession(sandbox: Sandbox, toolsOn: boolean): void {
+  const dir = join(sandbox.claudeHome, 'projects', sandbox.projectFolder.replace(/[^A-Za-z0-9]/g, '-'))
+  mkdirSync(dir, { recursive: true })
+  const records = [{ type: 'user', timestamp: stamp(0), message: { content: 'Just answer' } }, { type: 'ai-title', aiTitle: 'Just answer' }]
+  writeFileSync(join(dir, `${SESSION_ID}.jsonl`), records.map((record) => JSON.stringify(record)).join('\n') + '\n')
+  mkdirSync(join(sandbox.claudeHome, '.claude'), { recursive: true })
+  const env = toolsOn ? { CLAUDE_CODE_ENABLE_TODO_TOOLS: '1', CLAUDE_CODE_ENABLE_TASKS: '1' } : {}
+  writeFileSync(join(sandbox.claudeHome, '.claude', 'settings.json'), JSON.stringify({ env }))
+}
+
+for (const toolsOn of [false, true]) {
+  test(`an empty To-do card ${toolsOn ? 'stays plain when the to-do switches are on' : 'says the to-do switches are off and opens them'}`, async () => {
+    const sandbox = createSandbox()
+    seedListlessSession(sandbox, toolsOn)
+    seedSettings(sandbox, { appearance: DESKTOP })
+    const { app, page } = await launchApp(sandbox)
+    try {
+      await resumeSeeded(page)
+      await page.keyboard.press('Control+Alt+i')
+      const todo = page.locator('.side-panel [data-inv-card="todo"]')
+      const open = todo.getByRole('button', { name: 'Open Claude Code features' })
+      if (toolsOn) {
+        await expect(todo).toContainText('No to-do list yet. The agent writes one', { timeout: 35_000 })
+        await expect(todo).not.toContainText('are off')
+        await expect(open).toHaveCount(0)
+        return
+      }
+      await expect(todo).toContainText("Claude's to-do tools are off", { timeout: 35_000 })
+      await open.click()
+      await expect(page.locator('.set-row[data-feature="todo-tools"]')).toBeVisible()
+    } finally {
+      await closeApp(app)
+    }
+  })
 }
 
 test('Ctrl+Alt+I shows what the chat used: to-do, connectors with their calls, a file tree and skills', async () => {
@@ -99,6 +180,11 @@ test('Ctrl+Alt+I shows what the chat used: to-do, connectors with their calls, a
     await expect(panel.locator('[data-inv-stat="files"] .inv-stat-value')).toHaveText('3')
     await expect(todo.locator('.chat-todos li')).toHaveText([/Find the bug/, /Fixing it/, /Ship/])
 
+    const down = panel.locator('.inv-failed-server')
+    await expect(down).toHaveCount(1)
+    await expect(down).toContainText('Plan')
+    await expect(down).toContainText('Not connected')
+    await expect(panel.locator('.inv-failed-servers')).toContainText('Run /mcp in the session to reconnect')
     const connectors = panel.locator('.inv-conn-row')
     await expect(connectors).toHaveCount(2)
     await expect(connectors.nth(0)).toContainText('GitHub')
@@ -125,7 +211,39 @@ test('Ctrl+Alt+I shows what the chat used: to-do, connectors with their calls, a
     await expect(tree.getByRole('treeitem', { name: /^notes\.md/ })).toBeVisible()
 
     await expect(panel.locator('.inv-skill')).toContainText('frontend-design')
+    const artifact = panel.locator('.inv-artifact')
+    await expect(artifact).toHaveCount(1)
+    await expect(artifact).toContainText('Bug notes')
+    await expect(artifact).toContainText('updated 2 times')
+    await expect(panel.locator('[data-inv-stat="artifacts"] .inv-stat-value')).toHaveText('1')
+    await artifact.getByRole('button', { name: /Actions for Bug notes/ }).click()
+    await expect(page.getByRole('menuitem', { name: 'Copy link' })).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: 'Open file in Files' })).toBeVisible()
+    await page.keyboard.press('Escape')
 
+    const helpers = panel.locator('.inv-helper')
+    await expect(helpers).toHaveCount(2)
+    await expect(helpers.nth(0)).toContainText('worker')
+    await expect(helpers.nth(0)).toContainText('Editing inventory.spec.ts')
+    await expect(helpers.nth(0)).toContainText('↓ 1.2k tokens')
+    await expect(helpers.nth(1)).toContainText('Explore')
+    await expect(helpers.nth(1)).toContainText('Find the callers')
+    await expect(helpers.nth(1)).toContainText('2m 05s · 190.4k tokens')
+    await expect(panel.locator('[data-inv-stat="helpers"] .inv-stat-value')).toHaveText('1')
+    await expect(panel.locator('[data-inv-card="helpers"] .inv-card-count')).toHaveText('1 running')
+    const elapsed = helpers.nth(0).locator('[data-helper-start]')
+    const first = await elapsed.textContent()
+    await expect.poll(async () => await elapsed.textContent()).not.toBe(first)
+    await helpers.nth(0).locator('.inv-helper-row').click()
+    await expect(helpers.nth(0)).toContainText('sonnet')
+    await expect(helpers.nth(0)).toContainText('worktree-agent-arun')
+
+    await panel.locator('#inv-continue').click()
+    const handoff = page.getByRole('dialog', { name: 'Continue in a new session' })
+    await expect(handoff.getByRole('textbox', { name: 'First message' })).toHaveValue(/2\. \[~\] Fix it/)
+    await expect(handoff.getByRole('textbox', { name: 'First message' })).toHaveValue(/Files it created:\s+- notes\.md/)
+    await handoff.getByRole('button', { name: 'Cancel' }).click()
+    await expect(handoff).toBeHidden()
     await panel.locator('[data-inv-section="connectors"]').click()
     await expect(panel.locator('#inv-body-connectors')).toBeHidden()
     await expect.poll(() => settingsOf(sandbox).sidePanel?.inventoryFolded).toEqual(['connectors'])
@@ -181,6 +299,42 @@ for (const motion of [true, false]) {
   })
 }
 
+test('a session that works through the shell shows its commands and the files they touched, live', async () => {
+  const sandbox = createSandbox()
+  const log = seedSession(sandbox)
+  seedSettings(sandbox, { appearance: DESKTOP })
+  const { app, page } = await launchApp(sandbox)
+  try {
+    await resumeSeeded(page)
+    await page.keyboard.press('Control+Alt+i')
+    const panel = page.locator('.side-panel')
+    const commands = panel.locator('[data-inv-card="commands"]')
+    await expect(commands.locator('.inv-quiet')).toHaveText('No commands run yet.', { timeout: 35_000 })
+
+    shellWork(sandbox, log)
+    await expect(panel.locator('[data-inv-stat="commands"] .inv-stat-value')).toHaveText('3', { timeout: 15_000 })
+    await expect(commands.locator('.inv-card-count')).toHaveText('3 · 1 failed')
+    const rows = commands.locator('.inv-cmd')
+    await expect(rows).toHaveCount(3)
+    await expect(rows.nth(0)).toContainText('Run the tests')
+    await expect(rows.nth(0)).toContainText('npm test')
+    await expect(rows.nth(0)).toHaveClass(/failed/)
+    await expect(rows.nth(2)).toContainText('Read the readme')
+    await expect(rows.nth(0)).toHaveClass(/inv-live/)
+
+    const tree = panel.getByRole('tree', { name: 'Files' })
+    await expect(tree.getByRole('treeitem', { name: /^shell\.md, Edited, touched through a shell command/ })).toBeVisible()
+    // README.md was read with the Read tool before, so it is not marked as shell-only.
+    await expect(tree.getByRole('treeitem', { name: /^README\.md, Read$/ })).toBeVisible()
+
+    await rows.nth(0).locator('.inv-cmd-row').click()
+    await expect(page.getByRole('menuitem', { name: 'Copy command' })).toBeVisible()
+    await page.keyboard.press('Escape')
+  } finally {
+    await closeApp(app)
+  }
+})
+
 test('the Live activity setting turns the motion off and on', async () => {
   const sandbox = createSandbox()
   const { app, page } = await launchApp(sandbox)
@@ -195,5 +349,56 @@ test('the Live activity setting turns the motion off and on', async () => {
     await expect.poll(() => settingsOf(sandbox).liveActivityMotion).toBe(true)
   } finally {
     await closeApp(app)
+  }
+})
+
+test('In this chat cards move with Alt and the arrow keys, the order is saved and the summary tiles follow it', async () => {
+  const sandbox = createSandbox()
+  seedSession(sandbox)
+  seedSettings(sandbox, { appearance: DESKTOP })
+  const DEFAULT = ['todo', 'connectors', 'files', 'commands', 'skills', 'artifacts', 'helpers']
+  const cardOrder = (panel: ReturnType<Page['locator']>): Promise<string[]> => panel.locator('.inv-panel > .inv-card').evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.invCard ?? ''))
+  const tileOrder = (panel: ReturnType<Page['locator']>): Promise<string[]> => panel.locator('.inv-summary > .inv-stat').evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.invStat ?? ''))
+
+  const first = await launchApp(sandbox)
+  try {
+    await resumeSeeded(first.page)
+    await first.page.keyboard.press('Control+Alt+i')
+    const panel = first.page.locator('.side-panel')
+    await expect(panel.locator('[data-inv-card="todo"] .inv-card-count')).toHaveText('1 of 3', { timeout: 35_000 })
+    expect(await cardOrder(panel)).toEqual(DEFAULT)
+
+    await panel.locator('[data-inv-grip="helpers"]').focus()
+    await first.page.keyboard.press('Alt+ArrowUp')
+    await expect(panel.locator('.inv-panel .sr-only[role="status"]')).toHaveText('Helpers moved to position 6 of 7')
+    await expect(panel.locator('[data-inv-grip="helpers"]')).toBeFocused()
+    for (let i = 0; i < 5; i += 1) await first.page.keyboard.press('Alt+ArrowUp')
+    const moved = ['helpers', 'todo', 'connectors', 'files', 'commands', 'skills', 'artifacts']
+    await expect.poll(() => cardOrder(panel)).toEqual(moved)
+    expect(await tileOrder(panel)).toEqual(moved)
+    await expect.poll(() => settingsOf(sandbox).sidePanel?.inventoryOrder).toEqual(moved)
+    await expect(panel.locator('.inv-panel .sr-only[role="status"]')).toHaveText('Helpers moved to position 1 of 7')
+  } finally {
+    await closeApp(first.app)
+  }
+
+  const next = await launchApp(sandbox)
+  try {
+    await resumeSeeded(next.page)
+    await next.page.keyboard.press('Control+Alt+i')
+    const panel = next.page.locator('.side-panel')
+    await expect(panel.locator('[data-inv-card="todo"] .inv-card-count')).toHaveText('1 of 3', { timeout: 35_000 })
+    const moved = ['helpers', 'todo', 'connectors', 'files', 'commands', 'skills', 'artifacts']
+    expect(await cardOrder(panel)).toEqual(moved)
+    expect(await tileOrder(panel)).toEqual(moved)
+
+    await panel.locator('[data-inv-more="helpers"]').click()
+    await expect(next.page.getByRole('menuitem', { name: 'Move up' })).toBeDisabled()
+    await next.page.getByRole('menuitem', { name: 'Reset order' }).click()
+    await expect.poll(() => cardOrder(panel)).toEqual(DEFAULT)
+    expect(await tileOrder(panel)).toEqual(DEFAULT)
+    await expect.poll(() => settingsOf(sandbox).sidePanel?.inventoryOrder).toEqual(DEFAULT)
+  } finally {
+    await closeApp(next.app)
   }
 })

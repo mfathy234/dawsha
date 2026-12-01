@@ -22,18 +22,40 @@
 .inv-icon-connectors { --inv-hue: var(--st-working); }
 .inv-icon-files { --inv-hue: var(--st-needs); }
 .inv-icon-skills { --inv-hue: var(--accent); }
+.inv-icon-artifacts { --inv-hue: var(--st-done); }
+.inv-icon-helpers { --inv-hue: var(--st-working); }
+.inv-icon-commands { --inv-hue: var(--text-2); }
 
-/* Summary: four tiles that jump to their card. */
-.inv-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s-2); }
+/*
+ * Summary: seven tiles that jump to their card, in a grid whose rows always end level. Two columns in a narrow panel,
+ * three from 340px and four from 520px; whatever is left over in the last row stretches to fill it, so any number
+ * of tiles (and any card order) fits.
+ */
+.inv-summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-2); }
 .inv-summary[hidden] { display: none; }
-@container (max-width: 330px) { .inv-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.inv-summary > .inv-stat:nth-child(odd):last-child { grid-column: 1 / -1; }
+@container (min-width: 340px) {
+  .inv-summary { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .inv-summary > .inv-stat, .inv-summary > .inv-stat:nth-child(odd):last-child { grid-column: span 2; }
+  .inv-summary > .inv-stat:nth-child(3n + 1):last-child { grid-column: 1 / -1; }
+  .inv-summary > .inv-stat:nth-child(3n + 1):nth-last-child(2), .inv-summary > .inv-stat:nth-child(3n + 2):last-child { grid-column: span 3; }
+}
+@container (min-width: 520px) {
+  .inv-summary { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+  .inv-summary > .inv-stat, .inv-summary > .inv-stat:nth-child(3n + 1):last-child, .inv-summary > .inv-stat:nth-child(3n + 1):nth-last-child(2), .inv-summary > .inv-stat:nth-child(3n + 2):last-child { grid-column: span 3; }
+  .inv-summary > .inv-stat:nth-child(4n + 1):last-child { grid-column: 1 / -1; }
+  .inv-summary > .inv-stat:nth-child(4n + 1):nth-last-child(2), .inv-summary > .inv-stat:nth-child(4n + 2):last-child { grid-column: span 6; }
+  .inv-summary > .inv-stat:nth-child(4n + 1):nth-last-child(3), .inv-summary > .inv-stat:nth-child(4n + 2):nth-last-child(2), .inv-summary > .inv-stat:nth-child(4n + 3):last-child { grid-column: span 4; }
+}
 .inv-stat {
   display: grid;
-  grid-template-columns: auto 1fr;
-  grid-template-rows: auto auto;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: center;
   align-items: center;
-  column-gap: var(--s-2);
+  column-gap: 6px;
+  row-gap: 2px;
   min-width: 0;
+  min-height: 52px;
   padding: var(--s-2);
   border: 0;
   border-radius: var(--r-control);
@@ -48,10 +70,16 @@
 .inv-stat:hover { background: var(--surface-pop); transform: translateY(-1px); box-shadow: var(--ring), var(--shadow-hairline); }
 .inv-stat:active { transform: translateY(0); }
 .inv-stat:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.inv-stat-icon { grid-row: span 2; }
-.inv-stat-value { font-size: var(--fs-16); font-weight: var(--w-semi); line-height: 1.15; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.inv-stat-label { font-size: var(--fs-12); color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.inv-stat.empty .inv-stat-value { color: var(--text-3); }
+.inv-stat-icon { grid-column: 1; grid-row: 1 / span 2; align-self: center; }
+.inv-stat-value { grid-column: 2; grid-row: 1; font-size: var(--fs-16); font-weight: var(--w-semi); line-height: 20px; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inv-stat-label { grid-column: 2; grid-row: 2; font-size: var(--fs-12); line-height: 16px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A section with nothing in it steps back: no fill, a muted number, a grey icon. */
+.inv-stat.empty { background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
+.inv-stat.empty:hover { background: var(--hover); }
+.inv-stat.empty .inv-stat-value { color: var(--text-3); font-weight: var(--w-medium); }
+.inv-stat.empty .inv-stat-icon { background: var(--well); color: var(--text-3); }
+.inv-stat-pill { grid-column: 1 / -1; grid-row: 3; justify-self: start; max-width: 100%; margin-top: 6px; padding: 0 6px; border-radius: 999px; font-size: var(--fs-0); line-height: 18px; font-variant-numeric: tabular-nums; color: var(--accent-ink, var(--accent)); background: color-mix(in srgb, var(--accent) 14%, transparent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inv-stat-pill[hidden] { display: none; }
 
 /* The tinted square behind a section icon. */
 .inv-stat-icon, .inv-card-icon {
@@ -97,6 +125,7 @@
 .inv-card-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .inv-card-count {
   flex: none;
+  white-space: nowrap;
   min-width: 20px;
   padding: 1px 7px;
   border-radius: 999px;
@@ -126,7 +155,9 @@
   visibility: hidden;
   transition: grid-template-rows var(--dur-3) var(--ease-out), opacity var(--dur-2) var(--ease-out), visibility 0s linear var(--dur-3);
 }
-.inv-card-inner { min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: var(--s-2); padding: 0 var(--s-3) var(--s-3); }
+.inv-card-inner { min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: var(--s-2); padding: 0 var(--s-3) var(--s-3); transition: padding-bottom var(--dur-3) var(--ease-out); }
+/* The folded body's padding would leave a gap under the header; it closes with the fold. */
+.inv-card.folded .inv-card-inner { padding-bottom: 0; }
 
 /* Small shared pieces */
 .inv-pill {
@@ -241,6 +272,36 @@
 }
 .inv-more:hover { background: var(--hover); }
 .inv-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+/* Commands: the same timeline as connector calls; each row is a button that opens its actions. */
+.inv-cmds { padding-inline-start: 2px; }
+.inv-cmd { min-height: 0; }
+.inv-cmd .inv-call-dot { background: var(--text-3); }
+.inv-cmd.failed .inv-call-dot { background: var(--danger); }
+.inv-cmd-row {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+  min-height: 32px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--r-control);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-12);
+  text-align: start;
+  cursor: pointer;
+}
+.inv-cmd-row:hover { background: var(--hover); }
+.inv-cmd-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.inv-cmd-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.inv-cmd-desc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-weight: var(--w-medium); }
+.inv-cmd-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font-family: var(--font-mono); font-size: var(--fs-status); direction: ltr; text-align: start; }
+.inv-cmd-desc + .inv-cmd-text { margin-top: 1px; }
+.inv-cmd.failed .inv-cmd-desc, .inv-cmd.failed .inv-cmd-text:only-child { color: var(--danger); }
 
 /* Files: a segmented filter, then the tree. */
 .inv-seg { display: flex; padding: 3px; gap: 2px; border-radius: 10px; background: var(--well); }
@@ -382,3 +443,121 @@
   .inv-row.inv-live::before, .inv-conn.inv-live .inv-tile::after, .inv-skill-item.inv-live .inv-skill::after { display: none; }
   .inv-stat:hover, .inv-skill:hover { transform: none; }
 }
+
+/* Connectors that failed to connect */
+.inv-failed-servers { display: flex; flex-direction: column; gap: var(--s-1); margin-bottom: var(--s-2); padding: var(--s-2); border-radius: var(--r-control); background: color-mix(in srgb, var(--danger) 8%, transparent); }
+.inv-failed-list { display: flex; flex-direction: column; gap: var(--s-1); margin: 0; padding: 0; list-style: none; }
+.inv-failed-server { display: flex; align-items: center; gap: var(--s-2); min-width: 0; min-height: 28px; padding-inline: var(--s-1); font-size: var(--fs-13); }
+.inv-failed-server .inv-conn-name { flex: 1; min-width: 0; }
+.inv-failed-servers .inv-hint { padding-inline: var(--s-1); }
+
+/* Artifacts and helpers: rows 32px high, the same type and icon scale as the other cards. */
+.inv-artifacts, .inv-helpers { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.inv-artifact { display: flex; align-items: center; min-width: 0; border-radius: var(--r-control); }
+.inv-artifact-open { display: flex; flex: 1; align-items: center; gap: var(--s-2); min-width: 0; min-height: 32px; padding: 4px var(--s-2); border: 0; border-radius: var(--r-control); background: none; color: var(--text); font: inherit; font-size: var(--fs-13); text-align: start; cursor: pointer; }
+.inv-artifact-open:hover, .inv-artifact-more:hover { background: var(--hover); }
+.inv-artifact-open:focus-visible, .inv-artifact-more:focus-visible, .inv-helper-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.inv-artifact-open:disabled { cursor: default; }
+.inv-artifact-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.inv-artifact-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--w-medium); }
+.inv-artifact-meta { font-size: var(--fs-12); color: var(--text-3); }
+.inv-artifact.deleted .inv-artifact-title { color: var(--text-3); font-weight: var(--w-regular); text-decoration: line-through; }
+.inv-artifact-more { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--r-control); background: none; color: var(--text-3); cursor: pointer; }
+.inv-artifact-more:hover { color: var(--text); }
+.inv-artifact-more svg { width: 14px; height: 14px; }
+
+.inv-footer { padding-top: var(--s-1); }
+.inv-footer[hidden] { display: none; }
+.inv-footer .btn { width: 100%; }
+
+.inv-helper { display: flex; flex-direction: column; min-width: 0; border-radius: var(--r-control); }
+.inv-helper.open { background: var(--surface); box-shadow: var(--ring); }
+.inv-helper-row {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  grid-template-areas: 'state tag what meta';
+  align-items: center;
+  column-gap: var(--s-2);
+  min-width: 0;
+  min-height: 32px;
+  padding: 4px var(--s-2);
+  border: 0;
+  border-radius: var(--r-control);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-13);
+  text-align: start;
+  cursor: pointer;
+}
+.inv-helper-row:hover { background: var(--hover); }
+.inv-helper-state { grid-area: state; display: inline-flex; width: 16px; height: 16px; align-items: center; justify-content: center; color: var(--text-3); }
+.inv-helper-state svg { width: 14px; height: 14px; }
+.inv-helper.done .inv-helper-state { color: var(--st-done); }
+.inv-helper.failed .inv-helper-state { color: var(--danger); }
+.inv-helper-row .inv-tag { grid-area: tag; max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inv-helper-spinner { width: 12px; height: 12px; border: 2px solid var(--text-3); border-top-color: var(--st-working); border-radius: 50%; animation: inv-helper-spin 0.9s linear infinite; }
+@keyframes inv-helper-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .inv-helper-spinner { animation: none; border-top-color: var(--text-3); } }
+.inv-helper-what { grid-area: what; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The numbers keep their width and line up on the right; the activity gives way first. In a narrow panel they drop under it. */
+.inv-helper-meta { grid-area: meta; justify-self: end; font-size: var(--fs-12); color: var(--text-3); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: end; }
+@container (max-width: 439px) {
+  .inv-helper-row { grid-template-columns: auto auto minmax(0, 1fr); grid-template-areas: 'state tag what' '. meta meta'; row-gap: 2px; }
+  .inv-helper-meta { justify-self: start; }
+}
+.inv-helper-detail { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s-1) var(--s-3); margin: 0; padding: var(--s-1) var(--s-3) var(--s-2); font-size: var(--fs-12); }
+.inv-helper-detail dt { color: var(--text-3); }
+.inv-helper-detail dd { margin: 0; min-width: 0; overflow-wrap: anywhere; user-select: text; }
+.inv-helper-steps { margin: 0; padding: 0; list-style: none; }
+
+/* Reordering: a handle over the card icon and a card menu appear on hover or focus; a line shows where a dragged card lands. */
+.inv-panel { position: relative; }
+.inv-card-bar { position: relative; display: flex; align-items: center; }
+.inv-card-bar .inv-card-head { flex: 1; min-width: 0; width: auto; }
+.inv-card-grip,
+.inv-card-more {
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  color: var(--text-3);
+  opacity: 0;
+  transition: opacity var(--dur-2) var(--ease-out), background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out);
+}
+.inv-card-grip {
+  position: absolute;
+  inset-inline-start: var(--s-3);
+  top: 50%;
+  translate: 0 -50%;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: var(--well);
+  cursor: grab;
+  touch-action: none;
+}
+.inv-card-more { flex: none; width: 28px; height: 28px; margin-inline-end: var(--s-1); border-radius: var(--r-control); background: transparent; cursor: pointer; }
+.inv-card-grip svg, .inv-card-more svg { width: 14px; height: 14px; }
+.inv-card-bar:hover .inv-card-grip,
+.inv-card-bar:hover .inv-card-more,
+.inv-card-grip:focus-visible,
+.inv-card-more:focus-visible,
+.inv-card.inv-dragging .inv-card-grip { opacity: 1; }
+.inv-card-grip:hover, .inv-card-more:hover { color: var(--text); }
+.inv-card-more:hover { background: var(--hover); }
+.inv-card-grip:focus-visible, .inv-card-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.inv-card.inv-dragging { opacity: .6; }
+.inv-card.inv-dragging .inv-card-grip { cursor: grabbing; }
+.inv-reordering, .inv-reordering * { cursor: grabbing; user-select: none; }
+.inv-drop-line {
+  position: absolute;
+  inset-inline: 0;
+  height: 2px;
+  margin-top: -1px;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.inv-drop-line[hidden] { display: none; }
+@media (hover: none) { .inv-card-grip, .inv-card-more { opacity: 1; } }

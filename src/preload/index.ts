@@ -4,10 +4,12 @@ import { createFilesToolsPreload } from './filesTools'
 import { createPrWatchPreload } from './prWatch'
 import { createTurnPreload } from './turn'
 import { createMcpPreload } from './mcp'
+import { createAgentFeaturesPreload } from './agentFeatures'
 import { createAccountsPreload } from './accounts'
 import { createChatPreload } from './chat'
 import { createInventoryPreload } from './inventory'
 import { MINI_IPC } from '../shared/miniWindow'
+import { TODO_FEED_IPC } from '../shared/todoFeed'
 import { AWAY_IPC, isAwayChange } from '../shared/away'
 import type { GridApi } from '../shared/api'
 import { IPC } from '../shared/ipc'
@@ -42,11 +44,16 @@ const api: GridApi = {
     onBounds: listener => subscribe(MINI_IPC.bounds, listener),
     plans: requests => ipcRenderer.invoke(MINI_IPC.plans, requests)
   },
+  todoFeed: {
+    watch: requests => ipcRenderer.send(TODO_FEED_IPC.watch, requests),
+    onChanges: listener => subscribe(TODO_FEED_IPC.changes, listener)
+  },
   runs: createRunPreload(),
   tools: createFilesToolsPreload(),
   prWatch: createPrWatchPreload(),
   turn: createTurnPreload(),
   mcp: createMcpPreload(),
+  agentFeatures: createAgentFeaturesPreload(),
   accounts: createAccountsPreload(),
   chat: createChatPreload(),
   inventory: createInventoryPreload(),
@@ -240,7 +247,7 @@ const api: GridApi = {
   mergeCommit: (request) => ipcRenderer.invoke(IPC.mergeCommit, request),
   mergeInto: (request) => ipcRenderer.invoke(IPC.mergeInto, request),
   mergeRemove: (request) => ipcRenderer.invoke(IPC.mergeRemove, request),
-  worktreeCleanupList: (folder, openPaths) => ipcRenderer.invoke(IPC.worktreeCleanupList, folder, openPaths),
+  worktreeCleanupList: (folder, openPaths, options) => ipcRenderer.invoke(IPC.worktreeCleanupList, folder, openPaths, options),
   worktreeCleanupCount: (folder, openPaths) => ipcRenderer.invoke(IPC.worktreeCleanupCount, folder, openPaths),
   worktreeCleanupRun: (request) => ipcRenderer.invoke(IPC.worktreeCleanupRun, request),
   usageExport: (request) => ipcRenderer.invoke(IPC.usageExport, request),

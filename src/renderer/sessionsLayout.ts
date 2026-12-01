@@ -77,3 +77,11 @@ export function showPanelTab(paneId: string, tab: SidePanelTab): void {
   api.updateSettings({ sidePanel }).catch((error: unknown) => toast((error as Error).message || 'Could not save settings.'))
   if (!dock && !inPanel) setSessionsLayout('panel')
 }
+
+/** Closes the Side panel the way its own close button does: shut in the Side panel layout, undocked otherwise. */
+export function hidePanel(): void {
+  const patch: Partial<SidePanelSettings> = store.state.settings.sessionsLayout === 'panel' ? { open: false } : { docked: false }
+  const sidePanel: SidePanelSettings = { ...store.state.settings.sidePanel, ...patch }
+  store.set((state) => ({ ...state, settings: { ...state.settings, sidePanel } }))
+  api.updateSettings({ sidePanel }).catch((error: unknown) => toast((error as Error).message || 'Could not save settings.'))
+}

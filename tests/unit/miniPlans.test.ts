@@ -19,17 +19,17 @@ describe('Mini plan readers', () => {
     for (const request of requests) writeFileSync(join(folder, `${request.sessionId}.jsonl`), plan('a', 'in_progress'))
     const reader = new MiniPlans()
     expect(Object.keys(await reader.read(requests))).toHaveLength(12)
-    expect(locateSession).toHaveBeenCalledTimes(12)
+    expect(locateSession).toHaveBeenCalledTimes(24)
     for (const request of requests) appendFileSync(join(folder, `${request.sessionId}.jsonl`), plan('b', 'completed'))
     const updated = await reader.read(requests)
     expect(Object.values(updated).every(items => items.todos[0]?.status === 'completed')).toBe(true)
-    expect(locateSession).toHaveBeenCalledTimes(12)
+    expect(locateSession).toHaveBeenCalledTimes(24)
     await reader.read([])
     await reader.read(requests.slice(0, 1))
-    expect(locateSession).toHaveBeenCalledTimes(13)
+    expect(locateSession).toHaveBeenCalledTimes(25)
     reader.clear()
     await reader.read(requests.slice(0, 1))
-    expect(locateSession).toHaveBeenCalledTimes(14)
+    expect(locateSession).toHaveBeenCalledTimes(26)
   })
   it('ignores missing logs and discards an in-flight result when the window hides', async () => {
     const folder = mkdtempSync(join(tmpdir(), 'dawsha-mini-plans-'))
@@ -56,5 +56,17 @@ describe('Mini plan readers', () => {
     const read = (await new MiniPlans().read([request])).p
     expect(read.asked).toBe('Move invoice totals')
     expect(read.reply).toEqual(['Moved them.', 'Tests pass.'])
+  })
+  it('reads the to-do list from the inventory, keeping the present-tense wording of the step in progress', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'dawsha-mini-plans-'))
+    dirs.push(folder)
+    const request: MiniPlanRequest = { paneId: 'p', agent: 'claude', sessionId: 'active', folder }
+    const todos = [{ content: 'Run tests', activeForm: 'Running tests', status: 'in_progress' }, { content: 'Update docs', status: 'pending' }]
+    const line = { type: 'assistant', uuid: 'a', message: { content: [{ type: 'tool_use', id: 'a', name: 'TodoWrite', input: { todos } }] } }
+    writeFileSync(join(folder, 'active.jsonl'), JSON.stringify(line) + String.fromCharCode(10))
+    expect((await new MiniPlans().read([request])).p.todos).toEqual([
+      { text: 'Run tests', status: 'in_progress', active: 'Running tests' },
+      { text: 'Update docs', status: 'pending' }
+    ])
   })
 })

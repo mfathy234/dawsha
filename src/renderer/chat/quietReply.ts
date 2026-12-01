@@ -56,6 +56,7 @@ export class QuietReply {
   private input: QuietReplyInput | null = null
   private refs: Readonly<Record<string, string>> = {}
   private refsSession = ''
+  private refsAsked = 0
   private signature = ''
 
   constructor(private readonly paneId: string, private readonly host: QuietReplyHost) {
@@ -121,8 +122,9 @@ export class QuietReply {
       this.refs = {}
     }
     const ids = this.snapshot.items.flatMap((item) => (item.kind === 'message' && item.role === 'user' ? [item.id] : []))
+    const asked = ++this.refsAsked
     const found = await loadCheckpoints(input.folder, input.sessionId, ids)
-    if (this.input?.sessionId !== input.sessionId || JSON.stringify(found) === JSON.stringify(this.refs)) return
+    if (asked !== this.refsAsked || this.input?.sessionId !== input.sessionId || JSON.stringify(found) === JSON.stringify(this.refs)) return
     this.refs = found
     this.draw()
   }

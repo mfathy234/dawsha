@@ -3,10 +3,25 @@ import type { ChatItem } from './chatLog'
 import { spanShort } from './sessionLine'
 import type { SessionState } from './sessionState'
 
+/** One to-do step with the present-tense wording Claude gives it while it runs ("Running tests"). */
+export interface MiniStep extends TodoEntry {
+  active?: string
+}
+
 export interface MiniLogRead {
-  todos: readonly TodoEntry[]
+  todos: readonly MiniStep[]
   asked: string
   reply: string[]
+}
+
+/** "3 of 7", the same count the Side panel's To-do header shows. */
+export const planCountText = (done: number, total: number): string => `${done} of ${total}`
+
+/** The step to name on a card: the one in progress (in its present tense), else the first not yet done. */
+export function currentStepText(steps: readonly MiniStep[]): string {
+  const running = steps.find(step => step.status === 'in_progress')
+  if (running) return running.active || running.text
+  return steps.find(step => step.status !== 'completed')?.text ?? ''
 }
 
 export interface MiniChanges { files: number; added: number; removed: number }

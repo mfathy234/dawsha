@@ -31,6 +31,8 @@ test('shell drawer toggles without restarting and remembers its dragged height',
     await expect(drawer).toBeVisible()
     expect(await shell.getAttribute('data-term-id')).toBe(id)
     const handle = drawer.getByRole('separator')
+    // The drawer slides in; a box read mid-slide is a few pixels off the handle, so wait for the slide to end.
+    await drawer.evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)))
     const bounds = (await handle.boundingBox())!
     await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
     await page.mouse.down()

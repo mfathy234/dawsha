@@ -4,14 +4,18 @@ import {
   candidateDetail,
   cleanupPlan,
   cleanupTitle,
+  confirmRemovalBody,
+  confirmRemovalTitle,
+  confirmRisksBody,
+  confirmRisksLabel,
+  RISKY_REMOVAL_NOTE,
+  SAFE_REMOVAL_NOTE,
   formatAge,
   formatSize,
-  initialTicks,
   leftoverWorktrees,
   parseWorktreeList,
   removeLabel,
   shouldOfferCleanup,
-  toggled,
   type CleanupCandidate
 } from '../../src/shared/worktreeCleanup'
 
@@ -23,6 +27,14 @@ const candidate = (over: Partial<CleanupCandidate> = {}): CleanupCandidate => ({
   sizeCapped: false,
   createdAt: 0,
   dirtyFiles: 0,
+  ignoredFiles: 0,
+  ignoredNames: [],
+  statusKnown: true,
+  locked: false,
+  missing: false,
+  ahead: 0,
+  hasUpstream: true,
+  inUse: false,
   ...over
 })
 
@@ -36,10 +48,20 @@ describe('parseWorktreeList', () => {
       ['worktree C:/work/other', 'HEAD ccc', 'detached']
     )
     expect(parseWorktreeList(text)).toEqual([
-      { path: 'C:/work/api', branch: 'main' },
-      { path: 'C:/work/api-preset-abc123', branch: 'preset/abc123' },
-      { path: 'C:/work/other', branch: null }
+      { path: 'C:/work/api', branch: 'main', locked: false },
+      { path: 'C:/work/api-preset-abc123', branch: 'preset/abc123', locked: false },
+      { path: 'C:/work/other', branch: null, locked: false }
     ])
+  })
+
+  it('reads the lock, with or without a reason', () => {
+    const text = porcelain(
+      ['worktree C:/work/api', 'branch refs/heads/main'],
+      ['worktree C:/work/a', 'branch refs/heads/a', 'locked'],
+      ['worktree C:/work/b', 'branch refs/heads/b', 'locked on a usb stick'],
+      ['worktree C:/work/c', 'branch refs/heads/c']
+    )
+    expect(parseWorktreeList(text).map((tree) => tree.locked)).toEqual([false, true, true, false])
   })
 })
 
@@ -62,35 +84,25 @@ describe('leftoverWorktrees', () => {
   })
 
   it('never lists the main checkout, even when it looks like a session folder', () => {
-    const main = [{ path: 'C:/work/api-preset-abc123', branch: 'preset/abc123' }]
+    const main = [{ path: 'C:/work/api-preset-abc123', branch: 'preset/abc123', locked: false }]
     expect(leftoverWorktrees(main, [])).toEqual([])
   })
 })
 
-describe('selection', () => {
+describe('cleanupPlan', () => {
   const clean = candidate()
   const dirty = candidate({ path: 'C:/work/api-preset-dirty1', branch: 'preset/dirty1', dirtyFiles: 4, merged: false })
+  const busy = candidate({ path: 'C:/work/api-preset-busy1', branch: 'preset/busy1', inUse: true })
 
-  it('ticks every row except those with uncommitted files', () => {
-    expect([...initialTicks([clean, dirty])]).toEqual([clean.path])
-  })
-
-  it('toggles without changing the old set', () => {
-    const ticks = initialTicks([clean, dirty])
-    const next = toggled(ticks, dirty.path, true)
-    expect(next.has(dirty.path)).toBe(true)
-    expect(ticks.has(dirty.path)).toBe(false)
-    expect(toggled(next, dirty.path, false).has(dirty.path)).toBe(false)
-  })
-
-  it('forces only rows with changes and deletes only merged branches', () => {
+  it('forces only risky rows and deletes only merged branches', () => {
     const plan = cleanupPlan([clean, dirty], new Set([clean.path, dirty.path]), true)
     expect(plan.items).toEqual([
       { path: clean.path, branch: clean.branch, force: false, deleteBranch: true },
       { path: dirty.path, branch: dirty.branch, force: true, deleteBranch: false }
     ])
     expect(plan.mergedBranches).toEqual([clean.branch])
-    expect(plan.lostFiles).toBe(4)
+    expect(plan.risky).toEqual([dirty])
+    expect(plan.folders).toEqual([clean.path, dirty.path])
   })
 
   it('keeps every branch unless the box is ticked', () => {
@@ -99,8 +111,14 @@ describe('selection', () => {
     expect(plan.mergedBranches).toEqual([clean.branch])
   })
 
-  it('leaves out unticked rows', () => {
+  it('leaves out unticked rows and rows a session uses, even when ticked', () => {
     expect(cleanupPlan([clean], new Set(), true).items).toEqual([])
+    expect(cleanupPlan([busy], new Set([busy.path]), true).items).toEqual([])
+  })
+
+  it('never deletes the branch of a detached head', () => {
+    const detached = candidate({ branch: '' })
+    expect(cleanupPlan([detached], new Set([detached.path]), true).items[0].deleteBranch).toBe(false)
   })
 })
 
@@ -108,8 +126,23 @@ describe('copy', () => {
   it('counts worktrees in the button and the title', () => {
     expect(removeLabel(1)).toBe('Remove 1 worktree')
     expect(removeLabel(3)).toBe('Remove 3 worktrees')
-    expect(cleanupTitle('api-gateway', 3)).toBe('Remove 3 worktrees from closed sessions in api-gateway?')
-    expect(cleanupTitle('api-gateway', 0)).toBe('Remove worktrees from closed sessions in api-gateway?')
+    expect(cleanupTitle('api-gateway')).toBe('Clean up worktrees in api-gateway')
+    expect(confirmRemovalTitle(3)).toBe('Remove 3 worktrees?')
+  })
+
+  it('says the safe removal note word for word, and warns when something is risky', () => {
+    const safe = cleanupPlan([candidate()], new Set([candidate().path]), false)
+    expect(confirmRemovalBody(safe)).toBe(SAFE_REMOVAL_NOTE)
+    expect(SAFE_REMOVAL_NOTE).toContain('The folders are deleted, including ignored files such as .env')
+    const risky = candidate({ dirtyFiles: 2, merged: false })
+    expect(confirmRemovalBody(cleanupPlan([risky], new Set([risky.path]), false))).toBe(RISKY_REMOVAL_NOTE)
+  })
+
+  it('names what a risky removal loses, in the message and on the button', () => {
+    const one = candidate({ branch: 'feature/x', dirtyFiles: 2, ahead: 1, merged: false })
+    expect(confirmRisksBody([one])).toBe('This work will be lost for good: feature/x (2 uncommitted files, 1 unpushed commit).')
+    expect(confirmRisksLabel([one])).toBe('Remove feature/x and lose its work')
+    expect(confirmRisksLabel([one, one])).toBe('Remove 2 worktrees and lose their work')
   })
 
   it('names the merged branches', () => {
@@ -127,7 +160,8 @@ describe('copy', () => {
     expect(formatAge(0, day)).toBe('1 day')
     expect(formatAge(0, 100)).toBe('today')
     expect(formatAge(0, 90 * day)).toBe('3 months')
-    expect(candidateDetail(candidate({ createdAt: 0 }), 3 * day)).toBe('merged · 214 MB · 3 days')
+    expect(candidateDetail(candidate({ createdAt: 0 }), 3 * day)).toBe('214 MB · 3 days')
+    expect(candidateDetail(candidate({ missing: true }), 3 * day)).toBe('folder missing')
   })
 
   it('offers the cleanup above three, and again only for more', () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { EMPTY_PLAN, INVENTORY_MAX_CALLS, type ConnectorCall, type InventoryPlan } from '../../src/shared/chatInventory'
-import { addConnectorCall, applyPlanCall, callSummary, failConnectorCall, touchFile, useSkill } from '../../src/shared/inventoryReduce'
+import { EMPTY_COMMANDS, EMPTY_PLAN, INVENTORY_MAX_CALLS, type ConnectorCall, type InventoryPlan } from '../../src/shared/chatInventory'
+import { addCommand, addConnectorCall, applyPlanCall, callSummary, failCommand, failConnectorCall, touchFile, useSkill } from '../../src/shared/inventoryReduce'
 
 const call = (id: string, at = 1, failed = false): ConnectorCall => ({ id, tool: 'search threads', summary: '', at, failed, byHelper: false })
 
@@ -103,7 +103,7 @@ describe('touchFile', () => {
     const read = touchFile(undefined, { path: '/a.ts', kind: 'read', at: 1, byHelper: false })
     const made = touchFile(read, { path: '/a.ts', kind: 'create', added: 10, at: 3, byHelper: false })
     const edited = touchFile(made, { path: '/a.ts', kind: 'edit', added: 2, removed: 1, at: 2, byHelper: false })
-    expect(edited).toEqual({ path: '/a.ts', reads: 1, edits: 2, created: true, added: 12, removed: 1, lastAt: 3, byHelper: false })
+    expect(edited).toEqual({ path: '/a.ts', reads: 1, edits: 2, created: true, added: 12, removed: 1, lastAt: 3, byHelper: false, viaShell: false })
   })
 
   it('is a helper file only while every touch came from a helper', () => {
@@ -117,5 +117,31 @@ describe('useSkill', () => {
   it('counts uses and keeps the latest way it was used', () => {
     const once = useSkill(undefined, 'pdf', 'tool', 4)
     expect(useSkill(once, 'pdf', 'command', 2)).toEqual({ name: 'pdf', uses: 2, lastAt: 4, via: 'command' })
+  })
+})
+
+describe('commands', () => {
+  const run = (id: string, failed = false) => ({ id, text: id, description: '', at: 0, failed, byHelper: false })
+
+  it('keeps the newest runs first, counts every run and every failure', () => {
+    let summary = EMPTY_COMMANDS
+    for (let index = 0; index < 5; index += 1) summary = addCommand(summary, run(String(index), index === 1), 3)
+    expect(summary.count).toBe(5)
+    expect(summary.failed).toBe(1)
+    expect(summary.recent.map((entry) => entry.id)).toEqual(['4', '3', '2'])
+  })
+
+  it('marks a run failed once, when its result says so', () => {
+    const summary = addCommand(EMPTY_COMMANDS, run('a'))
+    const failed = failCommand(summary, 'a')
+    expect(failed).toMatchObject({ failed: 1, recent: [{ id: 'a', failed: true }] })
+    expect(failCommand(failed, 'a')).toBe(failed)
+    expect(failCommand(summary, 'missing')).toBe(summary)
+  })
+
+  it('marks a file via shell only while every touch came from a shell command', () => {
+    const shell = touchFile(undefined, { path: '/a', kind: 'read', at: 1, byHelper: false, viaShell: true })
+    expect(shell.viaShell).toBe(true)
+    expect(touchFile(shell, { path: '/a', kind: 'read', at: 2, byHelper: false }).viaShell).toBe(false)
   })
 })

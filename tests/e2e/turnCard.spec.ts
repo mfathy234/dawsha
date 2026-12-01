@@ -264,7 +264,7 @@ test('a line of a reply diff takes a review comment, and the card sends it to th
     await expect.poll(async () => (await app.evaluate(() => (globalThis as any).__writes as string[])).join('')).toContain('src/a.ts:2')
     expect((await app.evaluate(() => (globalThis as any).__writes as string[])).join('')).toContain('Should this be UTC only?')
     await expect(card.locator('.turn-cm-text.sent')).toBeVisible()
-    await expect(card.getByRole('button', { name: 'Review this session' })).toBeVisible()
+    await expect(card.getByRole('button', { name: 'Review this session' })).toHaveCount(0)
   } finally {
     await closeApp(app)
   }

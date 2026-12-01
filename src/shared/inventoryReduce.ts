@@ -5,9 +5,13 @@
 import type { TodoStatus } from './chatCards'
 import {
   INVENTORY_MAX_CALLS,
+  INVENTORY_MAX_COMMANDS,
   INVENTORY_SUMMARY_MAX,
+  type CommandRun,
+  type CommandSummary,
   type ConnectorCall,
   type ConnectorEntry,
+  type FailedServer,
   type FileTouch,
   type InventoryPlan,
   type PlanStep,
@@ -56,11 +60,17 @@ export function applyPlanCall(plan: InventoryPlan, name: string, input: Json, re
     if (text === '') return null
     const made = isRecord(result) && isRecord(result.task) ? idOf(result.task.id) : ''
     const active = str(input.activeForm)
-    const step: PlanStep = { text, status: 'pending', id: made || String(plan.steps.length + 1), ...(active ? { active } : {}) }
+    const step: PlanStep = { text, status: 'pending', id: made || nextTaskId(plan), ...(active ? { active } : {}) }
     return { ...plan, steps: [...plan.steps, step], updatedAt }
   }
   if (tool === 'taskupdate') return updateTask(plan, input, updatedAt)
   return null
+}
+
+/** One past the highest numbered step, so a new task never takes the id of one still on the list after a delete. */
+export function nextTaskId(plan: InventoryPlan): string {
+  const numbers = plan.steps.map((step) => Number(step.id)).filter((id) => Number.isInteger(id))
+  return String(Math.max(plan.steps.length, ...numbers) + 1)
 }
 
 function updateTask(plan: InventoryPlan, input: Json, updatedAt: number): InventoryPlan | null {
@@ -140,6 +150,8 @@ export interface Touch {
   removed?: number
   at: number
   byHelper: boolean
+  /** Read from a shell command rather than a file tool. */
+  viaShell?: boolean
 }
 
 /** A file with one more read, edit or create folded in. */
@@ -154,12 +166,50 @@ export function touchFile(entry: FileTouch | undefined, touch: Touch): FileTouch
     added: (entry?.added ?? 0) + (touch.added ?? 0),
     removed: (entry?.removed ?? 0) + (touch.removed ?? 0),
     lastAt: Math.max(entry?.lastAt ?? 0, touch.at),
-    byHelper: (entry?.byHelper ?? true) && touch.byHelper
+    byHelper: (entry?.byHelper ?? true) && touch.byHelper,
+    viaShell: (entry?.viaShell ?? true) && touch.viaShell === true
   }
+}
+
+/** The command summary with one more run. Runs past the cap drop the oldest, but the count keeps every one. */
+export function addCommand(summary: CommandSummary, run: CommandRun, cap = INVENTORY_MAX_COMMANDS): CommandSummary {
+  const recent = [run, ...summary.recent]
+  return { count: summary.count + 1, failed: summary.failed + (run.failed ? 1 : 0), recent: recent.length > cap ? recent.slice(0, cap) : recent }
+}
+
+/** A run already counted turned out to have failed, once its result arrived. */
+export function failCommand(summary: CommandSummary, id: string): CommandSummary {
+  const index = summary.recent.findIndex((run) => run.id === id)
+  if (index < 0 || summary.recent[index].failed) return summary
+  return { ...summary, failed: summary.failed + 1, recent: summary.recent.map((run, at) => (at === index ? { ...run, failed: true } : run)) }
 }
 
 /** A skill with one more use. A known SKILL.md path is kept when this use names none. */
 export function useSkill(entry: SkillUse | undefined, name: string, via: SkillVia, at: number, path?: string): SkillUse {
   const known = path ?? entry?.path
   return { name, uses: (entry?.uses ?? 0) + 1, lastAt: Math.max(entry?.lastAt ?? 0, at), via, ...(known ? { path: known } : {}) }
+}
+
+/**
+ * The servers Claude Code reports as failed in a deferred_tools_delta attachment. Each such record restates the
+ * servers failing at that moment, so the newest one replaces the older ones; a server that is back to "pending"
+ * (a retry) or missing is no longer listed.
+ */
+export function failedServersOf(raw: unknown, at: number): FailedServer[] {
+  if (!Array.isArray(raw)) return []
+  return raw.flatMap((item): FailedServer[] => {
+    if (!isRecord(item)) return []
+    const server = str(item.name)
+    if (server === '') return []
+    const error = flat(str(item.error), INVENTORY_SUMMARY_MAX * 2)
+    return [{ key: connectorKey(server), name: connectorName(server), server, error, at }]
+  })
+}
+
+/** A failed server whose connector was called successfully after the failure is working again. */
+export function stillFailed(failed: readonly FailedServer[], connectors: readonly ConnectorEntry[]): FailedServer[] {
+  return failed.filter((server) => {
+    const entry = connectors.find((connector) => connector.key === server.key)
+    return !entry?.calls.some((call) => !call.failed && call.at > server.at)
+  })
 }

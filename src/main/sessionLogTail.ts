@@ -26,7 +26,7 @@ export interface LogRequest {
 }
 
 export type LogResult<S> =
-  | { status: 'ok'; value: S; version: string; truncated: boolean }
+  | { status: 'ok'; value: S; version: string; truncated: boolean; modifiedAt: number }
   | { status: 'unchanged' }
   | { status: 'no-session' }
 
@@ -43,6 +43,8 @@ export interface LogTailOptions<S> {
   cacheLimit?: number
   /** How long a missing log is remembered as missing; a reader that waits for a new session's first line asks sooner. */
   missTtlMs?: number
+  /** Feed the parser at most this many bytes at a time, so reading a big log never holds all of it in one buffer. */
+  chunkBytes?: number
 }
 
 interface Cached<S> {
@@ -74,6 +76,21 @@ export async function readLines(path: string, offset: number, size: number): Pro
   } finally {
     await handle.close()
   }
+}
+
+/** Feeds a parser from `offset` to `size` in pieces of about `chunk` bytes, each cut at a whole line; returns where the whole lines ended. */
+async function feedFrom<S>(parser: LogParser<S>, path: string, offset: number, size: number, chunk: number): Promise<{ fed: boolean; end: number }> {
+  let at = offset
+  let fed = false
+  while (at < size) {
+    let read = await readLines(path, at, Math.min(size, at + chunk))
+    if (read.used === 0 && at + chunk < size) read = await readLines(path, at, size)
+    if (read.used === 0) break
+    parser.feed(read.text)
+    fed = true
+    at += read.used
+  }
+  return { fed, end: at }
 }
 
 /** Where to start reading: the whole file, or its last LOG_MAX_BYTES from the next whole line. */
@@ -113,7 +130,12 @@ function remember<V>(map: Map<string, V>, key: string, value: V, limit: number):
 }
 
 /** A reader of session logs with its own cache. Each feature keeps one, so their parsers never mix. */
-export function createSessionLogTail<S>(options: LogTailOptions<S>): (request: LogRequest) => Promise<LogResult<S>> {
+/** Per call: a background reader that polls many sessions can remember a missing log for longer than the default. */
+export interface LogReadOptions {
+  missTtlMs?: number
+}
+
+export function createSessionLogTail<S>(options: LogTailOptions<S>): (request: LogRequest, call?: LogReadOptions) => Promise<LogResult<S>> {
   const limit = options.cacheLimit ?? 5
   const missTtl = options.missTtlMs ?? MISS_TTL_MS
   const located = new Map<string, Located>()
@@ -122,7 +144,7 @@ export function createSessionLogTail<S>(options: LogTailOptions<S>): (request: L
   let counter = 0
   const keyOf = (request: LogRequest): string => `${request.agent}:${request.sessionId ?? ''}`
 
-  async function pathFor(request: LogRequest, now: number): Promise<string | null> {
+  async function pathFor(request: LogRequest, now: number, ttl: number): Promise<string | null> {
     const key = keyOf(request)
     const known = located.get(key)
     if (known?.path) {
@@ -131,7 +153,7 @@ export function createSessionLogTail<S>(options: LogTailOptions<S>): (request: L
       } catch {
         located.delete(key)
       }
-    } else if (known && now - known.at < missTtl) {
+    } else if (known && now - known.at < ttl) {
       return null
     }
     const found = await options.locate(request)
@@ -149,14 +171,13 @@ export function createSessionLogTail<S>(options: LogTailOptions<S>): (request: L
     const reuse = cached !== undefined && cached.path === path && cached.parser !== null && size >= cached.offset
     const parser = reuse ? (cached.parser as LogParser<S>) : options.lines(agent)
     const start = reuse ? { offset: cached.offset, truncated: cached.truncated } : await startOffset(path, size)
-    const { text, used } = await readLines(path, start.offset, size)
-    if (text !== '') parser.feed(text)
+    const { fed, end } = await feedFrom(parser, path, start.offset, size, options.chunkBytes ?? Infinity)
     counter += 1
-    const changed = !reuse || text !== ''
+    const changed = !reuse || fed
     return {
       path,
       parser,
-      offset: start.offset + used,
+      offset: end,
       size,
       mtime,
       truncated: start.truncated,
@@ -165,10 +186,10 @@ export function createSessionLogTail<S>(options: LogTailOptions<S>): (request: L
     }
   }
 
-  async function load(request: LogRequest): Promise<LogResult<S>> {
+  async function load(request: LogRequest, call: LogReadOptions | undefined): Promise<LogResult<S>> {
     try {
       if (request.agent === 'gemini' && !options.whole) return { status: 'no-session' }
-      const path = await pathFor(request, Date.now())
+      const path = await pathFor(request, Date.now(), call?.missTtlMs ?? missTtl)
       if (!path) return { status: 'no-session' }
       const info = await stat(path)
       const key = keyOf(request)
@@ -180,15 +201,15 @@ export function createSessionLogTail<S>(options: LogTailOptions<S>): (request: L
       remember(parsed, key, cached, limit)
       const version = `${key}#${cached.version}`
       if (request.version !== undefined && request.version === version) return { status: 'unchanged' }
-      return { status: 'ok', value: cached.value, version, truncated: cached.truncated }
+      return { status: 'ok', value: cached.value, version, truncated: cached.truncated, modifiedAt: cached.mtime }
     } catch {
       return { status: 'no-session' }
     }
   }
 
-  return (request) => {
+  return (request, call) => {
     const key = keyOf(request)
-    const next = (locks.get(key) ?? Promise.resolve()).then(() => load(request))
+    const next = (locks.get(key) ?? Promise.resolve()).then(() => load(request, call))
     const tail = next.catch(() => undefined)
     locks.set(key, tail)
     void tail.then(() => {

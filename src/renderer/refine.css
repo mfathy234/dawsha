@@ -68,7 +68,7 @@
 .pane.maximized .term-host .xterm { padding: var(--sp-4) var(--sp-6); }
 
 .pane-header > .pane-reading[hidden] { display: none; }
-@container pane (max-width: 640px) { .pane-header > .pane-reading { display: none; } }
+@container pane (max-width: 360px) { .pane-header > .pane-reading { display: none; } }
 
 .rail-btn.rail-views { position: relative; }
 .rail-btn.rail-views .rail-badge { position: absolute; top: 2px; inset-inline-end: 2px; background: none; color: var(--text-2); font-size: var(--fs-0); font-weight: var(--w-medium); line-height: 1; font-variant-numeric: tabular-nums; }

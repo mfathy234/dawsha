@@ -6988,6 +6988,15 @@ button.tl-event:hover { background: var(--raised); }
 .board-card-reviewed .board-card-title { font-weight: var(--w-regular); }
 .board-card-time { flex: none; color: var(--muted); font-size: var(--fs-ui); }
 .board-card-meta { color: var(--muted); font-size: var(--fs-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board-card-todo { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: var(--fs-ui); }
+.board-card-todo-step { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
+.board-card-todo-line { display: flex; align-items: center; gap: var(--s-2); }
+.board-card-todo-bar { flex: 1; height: 3px; border-radius: var(--r-micro); background: var(--line); overflow: hidden; }
+.board-card-todo-bar i { display: block; height: 3px; border-radius: var(--r-micro); background: var(--text-3); }
+.board-card-todo-count { flex: none; color: var(--muted); font-size: var(--fs-status); font-variant-numeric: tabular-nums; }
+.board-card-todo.complete .board-card-todo-bar i { background: var(--accent); }
+.board-card-todo.complete .board-card-todo-count, .board-card-todo.complete .board-card-todo-step { color: var(--accent); }
+.board-card-todo[hidden], .board-card-todo-step[hidden] { display: none; }
 .board-card-prompt, .board-card-preview {
   margin: 0; padding: var(--s-2) var(--s-2); overflow: hidden; border-radius: var(--r-control); background: var(--bg);
   color: color-mix(in srgb, var(--text) 75%, var(--muted)); font-family: var(--font-mono); font-size: var(--fs-status); line-height: 17px;

@@ -1,50 +1,70 @@
 /**
  * The In this chat tab of the Side panel: a summary row, then cards for the session's to-do list, the connectors
- * it called (with every call), the files it read, edited or created as a tree, and the skills it used. It reads
+ * it called (with every call), the files it read, edited or created as a tree, the shell commands it ran, and the
+ * skills it used. It reads
  * the session log through the main process every few seconds while it is on screen. A card redraws only when its
  * own data or view state changed, and folds in place, so live updates never fight focus, scroll or animation.
  */
 import { AGENT_NAMES } from '../../shared/agents'
+import { buildHandoff } from '../../shared/inventoryHandoff'
 import { ActivityTracker, type ActivityItem } from '../../shared/inventoryActivity'
-import { EMPTY_INVENTORY, type ChatInventory, type FileTouch, type InventoryRequest, type SkillUse } from '../../shared/chatInventory'
+import { EMPTY_INVENTORY, type ArtifactEntry, type ChatInventory, type CommandRun, type FileTouch, type InventoryRequest, type SkillUse } from '../../shared/chatInventory'
 import { inventorySectionKeys, type InventorySectionKeys } from '../../shared/inventoryKeys'
+import { createRefreshGate } from '../../shared/refreshGate'
 import { relativeTo, type TouchFilter } from '../../shared/inventoryTree'
-import { INVENTORY_SECTIONS, type InventorySection } from '../../shared/sidePanel'
+import { INVENTORY_SECTIONS, moveInventorySection, nudgeInventorySection, type InventorySection } from '../../shared/sidePanel'
+import { dropSlot, isNoMove, slotToIndex } from '../../shared/tabDrag'
 import { api } from '../api'
+import { isArtifactUrl } from '../../shared/inventoryArtifacts'
 import { openContextMenu, type ContextMenuOptions } from '../components/contextMenu'
 import { toast } from '../components/toast'
 import type { PaneView } from '../derive'
 import { h, icon } from '../dom'
+import { startHandoff } from '../handoffActions'
 import { insertIntoSession, openInFiles, promptReference } from '../files/filesActions'
 import { ICONS } from '../icons'
 import { folderOfPane, store } from '../state'
 import { timelineRequest } from '../timelineActions'
+import { artifactName, artifactsBody } from './artifactsSection'
+import { commandsBody, commandsCount } from './commandsSection'
+import { continueDialog } from './continueDialog'
 import { connectorsBody } from './connectorsSection'
 import { filesBody } from './filesSection'
+import { helperElapsed, helpersBody } from './helpersSection'
 import { InventoryCard } from './inventoryCard'
 import { INVENTORY_TEXT } from './inventoryText'
 import { skillsBody } from './skillsSection'
 import { quiet, todoBody, todoCount } from './todoSection'
+import { refreshTodoTools, todoToolsOn } from './todoTools'
 import './inventory.css'
 
 const REFRESH_MS = 2000
 
 type Status = 'loading' | 'ok' | 'waiting' | 'no-session' | 'unsupported'
 
-const GLYPHS: Record<InventorySection, string> = { todo: ICONS.toolTodo, connectors: ICONS.toolMcp, files: ICONS.file, skills: ICONS.navSkills }
+const GLYPHS: Record<InventorySection, string> = { todo: ICONS.toolTodo, connectors: ICONS.toolMcp, files: ICONS.file, commands: ICONS.toolShell, skills: ICONS.navSkills, artifacts: ICONS.layout, helpers: ICONS.toolAgent }
 
 export interface InventoryHost {
   /** Sections the person folded, kept in settings. */
   folded(): readonly InventorySection[]
   setFolded(folded: InventorySection[]): void
+  /** The order of the cards, top first. */
+  order(): readonly InventorySection[]
+  setOrder(order: InventorySection[]): void
 }
 
 export class InventoryPanel {
   readonly el = h('div', { class: 'inv-panel', role: 'group', 'aria-label': INVENTORY_TEXT.label })
   private readonly note = h('div', { class: 'inv-note', 'aria-live': 'polite' })
   private readonly summary = h('div', { class: 'inv-summary', role: 'group', 'aria-label': INVENTORY_TEXT.summary })
-  private readonly stats = new Map<InventorySection, { value: HTMLElement; el: HTMLButtonElement }>()
+  private readonly stats = new Map<InventorySection, { value: HTMLElement; el: HTMLButtonElement; pill: HTMLElement }>()
   private readonly cards = new Map<InventorySection, InventoryCard>()
+  private readonly footer = h('div', { class: 'inv-footer' }, h('button', { class: 'btn small', type: 'button', id: 'inv-continue', onClick: () => void this.continueInNewSession() }, INVENTORY_TEXT.continueLabel))
+  private readonly dropLine = h('div', { class: 'inv-drop-line', 'aria-hidden': 'true', hidden: true })
+  private readonly announcer = h('div', { class: 'sr-only', role: 'status', 'aria-live': 'polite' })
+  private drag: { id: InventorySection; pointerId: number; startY: number; active: boolean; slot: number } | null = null
+  private suppressClick = false
+  private drawn = false
   private view: PaneView | null = null
   private paneId = ''
   private requestKey = ''
@@ -54,29 +74,36 @@ export class InventoryPanel {
   private status: Status = 'loading'
   private truncated = false
   private timer: ReturnType<typeof setInterval> | null = null
-  private token = 0
+  private readonly gate = createRefreshGate()
   private openConnector = ''
+  private openHelper = ''
+  private tick: ReturnType<typeof setInterval> | null = null
   private allCalls = new Set<string>()
   private filter: TouchFilter = 'all'
   private closedFolders = new Set<string>()
+  private allCommands = false
   /** What moved since the last draw, for the live activity motion. */
   private readonly activity = new ActivityTracker()
 
   constructor(private readonly host: InventoryHost) {
     for (const id of INVENTORY_SECTIONS) {
       const value = h('span', { class: 'inv-stat-value' }, '0')
+      const pill = h('span', { class: 'inv-stat-pill', hidden: true })
       const el = h(
         'button',
         { class: `inv-stat inv-stat-${id}`, type: 'button', title: INVENTORY_TEXT.statTitle(INVENTORY_TEXT.sections[id]), 'data-inv-stat': id, onClick: () => this.goTo(id) },
         h('span', { class: `inv-stat-icon inv-icon-${id}`, 'aria-hidden': 'true' }, icon(GLYPHS[id])),
         value,
-        h('span', { class: 'inv-stat-label' }, INVENTORY_TEXT.stats[id])
+        h('span', { class: 'inv-stat-label' }, INVENTORY_TEXT.stats[id]),
+        pill
       )
-      this.stats.set(id, { value, el })
+      this.stats.set(id, { value, el, pill })
       this.summary.append(el)
-      this.cards.set(id, new InventoryCard(id, INVENTORY_TEXT.sections[id], GLYPHS[id], () => this.toggleSection(id)))
+      const card = new InventoryCard(id, INVENTORY_TEXT.sections[id], GLYPHS[id], () => this.toggleSection(id))
+      this.cards.set(id, card)
+      this.wireCard(id, card)
     }
-    this.el.append(this.note, this.summary, ...[...this.cards.values()].map((card) => card.el))
+    this.el.append(this.note, this.summary, ...[...this.cards.values()].map((card) => card.el), this.footer, this.dropLine, this.announcer)
   }
 
   /** Called on every state change while the tab is on screen; starts reading the log the first time. */
@@ -88,18 +115,22 @@ export class InventoryPanel {
       this.paneId = view.pane.id
       this.requestKey = requestKey
       this.version = undefined
+      this.gate.invalidate()
       this.status = 'loading'
       this.setInventory(EMPTY_INVENTORY)
       void this.refresh()
     }
     if (!this.timer) this.timer = setInterval(() => void this.refresh(), REFRESH_MS)
+    if (!this.tick) this.tick = setInterval(() => this.tickElapsed(), 1000)
     this.draw()
   }
 
   hide(): void {
     if (this.timer) clearInterval(this.timer)
     this.timer = null
-    this.token += 1
+    if (this.tick) clearInterval(this.tick)
+    this.tick = null
+    this.gate.invalidate()
     this.paneId = ''
     this.requestKey = ''
     this.view = null
@@ -107,9 +138,11 @@ export class InventoryPanel {
 
   private resetView(): void {
     this.openConnector = ''
+    this.openHelper = ''
     this.allCalls = new Set()
     this.filter = 'all'
     this.closedFolders = new Set()
+    this.allCommands = false
     this.activity.reset()
     for (const card of this.cards.values()) card.reset()
   }
@@ -138,9 +171,11 @@ export class InventoryPanel {
       this.draw()
       return
     }
-    const token = ++this.token
+    const token = this.gate.begin()
+    if (token === null) return
     const result = await api.inventory.read({ ...request, version: this.version }).catch(() => null)
-    if (token !== this.token || paneId !== this.paneId || !result) return
+    this.gate.end(token)
+    if (!this.gate.current(token) || paneId !== this.paneId || !result) return
     if (result.status === 'ok') {
       this.version = result.version
       this.truncated = result.truncated
@@ -164,8 +199,11 @@ export class InventoryPanel {
     }
     const ready = this.status === 'ok'
     this.summary.hidden = !ready
+    this.footer.hidden = !ready || !this.agentIsKnown()
     for (const card of this.cards.values()) card.el.hidden = !ready
     if (!ready) return
+    this.applyOrder(this.drawn)
+    this.drawn = true
     const folded = this.host.folded()
     for (const [id, card] of this.cards) card.setFolded(folded.includes(id))
     this.drawSummary()
@@ -173,34 +211,202 @@ export class InventoryPanel {
     this.showActivity()
   }
 
+  private wireCard(id: InventorySection, card: InventoryCard): void {
+    card.grip.addEventListener('pointerdown', (event) => this.onGripDown(id, card, event))
+    card.grip.addEventListener('pointermove', (event) => this.onGripMove(card, event))
+    card.grip.addEventListener('pointerup', (event) => this.onGripUp(event))
+    card.grip.addEventListener('pointercancel', () => this.endDrag())
+    card.grip.addEventListener('keydown', (event) => this.onGripKey(id, event))
+    card.grip.addEventListener('click', (event) => this.onGripClick(id, card, event))
+    card.more.addEventListener('click', () => this.openCardMenu(id, card, null))
+    card.bar.addEventListener('contextmenu', (event) => {
+      event.preventDefault()
+      this.openCardMenu(id, card, event.clientX || event.clientY ? event : null)
+    })
+  }
+
+  private onGripDown(id: InventorySection, card: InventoryCard, event: PointerEvent): void {
+    if (event.button !== 0) return
+    event.preventDefault()
+    this.drag = { id, pointerId: event.pointerId, startY: event.clientY, active: false, slot: 0 }
+    card.grip.setPointerCapture(event.pointerId)
+  }
+
+  private onGripMove(card: InventoryCard, event: PointerEvent): void {
+    const drag = this.drag
+    if (!drag || drag.pointerId !== event.pointerId) return
+    if (!drag.active) {
+      if (Math.abs(event.clientY - drag.startY) < 4) return
+      drag.active = true
+      card.el.classList.add('inv-dragging')
+      this.el.classList.add('inv-reordering')
+      document.addEventListener('keydown', this.onDragKey, true)
+    }
+    const order = this.host.order()
+    const rects = order.map((id) => (this.cards.get(id) as InventoryCard).el.getBoundingClientRect())
+    drag.slot = dropSlot(rects.map((rect) => rect.top + rect.height / 2), event.clientY)
+    if (isNoMove(order.indexOf(drag.id), drag.slot)) {
+      this.dropLine.hidden = true
+      return
+    }
+    const edge = drag.slot === 0 ? rects[0].top - 4 : drag.slot === rects.length ? rects[rects.length - 1].bottom + 4 : (rects[drag.slot - 1].bottom + rects[drag.slot].top) / 2
+    this.dropLine.style.top = `${edge - this.el.getBoundingClientRect().top}px`
+    this.dropLine.hidden = false
+  }
+
+  private onGripUp(event: PointerEvent): void {
+    const drag = this.drag
+    if (!drag || drag.pointerId !== event.pointerId) return
+    const { id, slot, active } = drag
+    this.endDrag()
+    if (!active) return
+    const order = this.host.order()
+    const from = order.indexOf(id)
+    if (!isNoMove(from, slot)) this.commitOrder(moveInventorySection(order, id, slotToIndex(from, slot)), id)
+  }
+
+  private readonly onDragKey = (event: KeyboardEvent): void => {
+    if (event.key !== 'Escape') return
+    event.preventDefault()
+    event.stopPropagation()
+    this.endDrag()
+  }
+
+  /** Ends a drag; the click the browser sends after a real drag is ignored, so dragging never folds the card. */
+  private endDrag(): void {
+    const drag = this.drag
+    this.drag = null
+    this.dropLine.hidden = true
+    this.el.classList.remove('inv-reordering')
+    document.removeEventListener('keydown', this.onDragKey, true)
+    if (!drag) return
+    this.cards.get(drag.id)?.el.classList.remove('inv-dragging')
+    if (drag.active) {
+      this.suppressClick = true
+      setTimeout(() => { this.suppressClick = false }, 0)
+    }
+  }
+
+  /** A pointer click on the handle folds the card like its header; Enter or Space on it opens the card menu. */
+  private onGripClick(id: InventorySection, card: InventoryCard, event: MouseEvent): void {
+    if (this.suppressClick) return
+    if (event.detail === 0) this.openCardMenu(id, card, null)
+    else this.toggleSection(id)
+  }
+
+  private onGripKey(id: InventorySection, event: KeyboardEvent): void {
+    if (!event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return
+    event.preventDefault()
+    event.stopPropagation()
+    this.commitOrder(nudgeInventorySection(this.host.order(), id, event.key === 'ArrowUp' ? -1 : 1), id)
+  }
+
+  private openCardMenu(id: InventorySection, card: InventoryCard, at: MouseEvent | null): void {
+    const order = this.host.order()
+    const index = order.indexOf(id)
+    const rect = card.more.getBoundingClientRect()
+    const isDefault = order.every((entry, i) => entry === INVENTORY_SECTIONS[i])
+    openContextMenu({
+      x: at?.clientX ?? rect.left,
+      y: at?.clientY ?? rect.bottom,
+      anchor: at ? undefined : rect,
+      label: INVENTORY_TEXT.cardActions(INVENTORY_TEXT.sections[id]),
+      returnFocus: card.grip,
+      entries: [
+        { label: INVENTORY_TEXT.moveUp, disabled: index === 0, run: () => this.commitOrder(nudgeInventorySection(order, id, -1), id) },
+        { label: INVENTORY_TEXT.moveDown, disabled: index === order.length - 1, run: () => this.commitOrder(nudgeInventorySection(order, id, 1), id) },
+        { label: INVENTORY_TEXT.moveTop, disabled: index === 0, run: () => this.commitOrder(moveInventorySection(order, id, 0), id) },
+        'separator',
+        { label: INVENTORY_TEXT.resetOrder, disabled: isDefault, run: () => this.commitOrder([...INVENTORY_SECTIONS], null) }
+      ]
+    })
+  }
+
+  /** Saves a new order, moves the cards and tiles to it, keeps focus on the handle that moved, and says where the card went. */
+  private commitOrder(next: InventorySection[], moved: InventorySection | null): void {
+    this.host.setOrder(next)
+    this.applyOrder(true)
+    if (moved) {
+      this.cards.get(moved)?.grip.focus({ preventScroll: true })
+      this.say(INVENTORY_TEXT.moved(INVENTORY_TEXT.sections[moved], next.indexOf(moved) + 1, next.length))
+    } else this.say(INVENTORY_TEXT.orderReset)
+  }
+
+  private say(text: string): void {
+    this.announcer.textContent = this.announcer.textContent === text ? `${text} ` : text
+  }
+
+  /**
+   * Puts the summary tiles and the cards in the saved order. With the live activity motion on, each one slides from
+   * where it was (a transform only, so it never touches the rows' own entrance animations).
+   */
+  private applyOrder(animate: boolean): void {
+    const order = this.host.order()
+    const cards = order.map((id) => (this.cards.get(id) as InventoryCard).el)
+    const tiles = order.map((id) => (this.stats.get(id) as { el: HTMLElement }).el)
+    const shownCards = [...this.el.querySelectorAll(':scope > .inv-card')]
+    const shownTiles = [...this.summary.children]
+    if (cards.every((el, i) => shownCards[i] === el) && tiles.every((el, i) => shownTiles[i] === el)) return
+    const all = [...tiles, ...cards]
+    const first = animate && this.motion() ? new Map(all.map((el) => [el, el.getBoundingClientRect()])) : null
+    const active = document.activeElement instanceof HTMLElement && this.el.contains(document.activeElement) ? document.activeElement : null
+    this.summary.append(...tiles)
+    this.footer.before(...cards)
+    if (active && document.activeElement !== active) active.focus({ preventScroll: true })
+    if (!first) return
+    for (const el of all) {
+      const before = first.get(el) as DOMRect
+      const after = el.getBoundingClientRect()
+      const dx = before.left - after.left
+      const dy = before.top - after.top
+      if (dx !== 0 || dy !== 0) el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: 220, easing: 'cubic-bezier(.23, 1, .32, 1)' })
+    }
+  }
+
+  /** A small "14 in progress" beside the To-do tile's label, only while some steps are under way. */
+  private drawActivePill(active: number): void {
+    const pill = this.stats.get('todo')?.pill
+    if (!pill) return
+    const text = active > 0 ? INVENTORY_TEXT.inProgress(active) : ''
+    if (pill.textContent !== text) pill.textContent = text
+    pill.hidden = active === 0
+  }
+
   private drawSummary(): void {
-    const { plan, connectors, files, skills } = this.inventory
+    const { plan, connectors, files, skills, artifacts, helpers, commands } = this.inventory
     const done = plan.steps.filter((step) => step.status === 'completed').length
+    this.drawActivePill(plan.steps.filter((step) => step.status === 'in_progress').length)
     const values: Record<InventorySection, string> = {
-      todo: plan.steps.length ? `${done}/${plan.steps.length}` : '–',
+      todo: plan.steps.length ? `${done}/${plan.steps.length}` : '-',
       connectors: String(connectors.reduce((sum, entry) => sum + entry.count, 0)),
       files: String(files.length),
-      skills: String(skills.length)
+      commands: String(commands.count),
+      skills: String(skills.length),
+      artifacts: String(artifacts.length),
+      helpers: String(helpers.filter((helper) => helper.status === 'running').length)
     }
     for (const [id, stat] of this.stats) {
       if (stat.value.textContent !== values[id]) stat.value.textContent = values[id]
-      stat.el.classList.toggle('empty', values[id] === '0' || values[id] === '–')
+      stat.el.classList.toggle('empty', values[id] === '0' || values[id] === '-')
     }
   }
 
   private drawCards(): void {
-    const { plan, connectors, files, skills } = this.inventory
+    const { plan, connectors, files, skills, failedServers, artifacts, helpers, commands } = this.inventory
     const folder = this.folder() ?? ''
     const home = store.state.info.home
     const card = (id: InventorySection): InventoryCard => this.cards.get(id) as InventoryCard
     card('todo').setCount(todoCount(plan))
-    card('todo').setBody(this.keys.todo, () => todoBody(plan))
+    const agent = this.view?.agent ?? 'claude'
+    // An empty Claude list asks whether the to-do switches are on (cached, at most every 30 s) and redraws if that changed.
+    if (agent === 'claude' && plan.steps.length === 0) refreshTodoTools(() => this.draw())
+    card('todo').setBody(`${agent}\u0000${todoToolsOn()}\u0000${this.keys.todo}`, () => todoBody(plan, agent))
     card('connectors').setCount(connectors.length ? String(connectors.length) : '')
     card('connectors').setBody(JSON.stringify([this.keys.connectors, this.openConnector, [...this.allCalls]]), () =>
       connectorsBody(connectors, { open: this.openConnector, all: this.allCalls }, {
         toggle: (key) => { this.openConnector = this.openConnector === key ? '' : key; this.draw() },
         showAll: (key) => { this.allCalls = new Set([...this.allCalls, key]); this.draw() }
-      })
+      }, failedServers)
     )
     card('files').setCount(files.length ? String(files.length) : '')
     card('files').setBody(JSON.stringify([this.keys.files, this.filter, [...this.closedFolders], folder, home]), () =>
@@ -211,8 +417,23 @@ export class InventoryPanel {
         menu: (touch, at, returnFocus) => this.fileMenu(touch, at, returnFocus)
       })
     )
+    card('commands').setCount(commandsCount(commands))
+    card('commands').setBody(JSON.stringify([this.keys.commands, this.allCommands]), () =>
+      commandsBody(commands, this.allCommands, {
+        showAll: () => { this.allCommands = true; this.draw() },
+        menu: (run, anchor) => this.commandMenu(run, anchor)
+      })
+    )
     card('skills').setCount(skills.length ? String(skills.length) : '')
     card('skills').setBody(this.keys.skills, () => skillsBody(skills, { menu: (skill, anchor) => this.skillMenu(skill, anchor) }))
+    card('helpers').setCount(helpers.length ? INVENTORY_TEXT.helperCount(helpers.filter((helper) => helper.status === 'running').length, helpers.length) : '')
+    card('helpers').setBody(JSON.stringify([this.keys.helpers, this.openHelper]), () =>
+      helpersBody(helpers, { open: this.openHelper }, { toggle: (id) => { this.openHelper = this.openHelper === id ? '' : id; this.draw() } })
+    )
+    card('artifacts').setCount(artifacts.length ? String(artifacts.length) : '')
+    card('artifacts').setBody(JSON.stringify([this.keys.artifacts, folder]), () =>
+      artifactsBody(artifacts, { open: (artifact) => this.openArtifact(artifact), menu: (artifact, anchor) => this.artifactMenu(artifact, anchor) })
+    )
   }
 
   /**
@@ -308,6 +529,45 @@ export class InventoryPanel {
     })
   }
 
+  /** Counts the running helpers' elapsed time up in place, so a second passing never redraws the card. */
+  private tickElapsed(): void {
+    const now = Date.now()
+    for (const el of this.el.querySelectorAll<HTMLElement>('[data-helper-start]')) {
+      const text = helperElapsed(Number(el.dataset.helperStart), now)
+      if (el.textContent !== text) el.textContent = text
+    }
+  }
+
+  private agentIsKnown(): boolean {
+    return this.view !== null && this.view.agent !== 'shell'
+  }
+
+  /** Builds a handoff message from the inventory, shows it for editing, then starts the same agent on it in this folder. */
+  private async continueInNewSession(): Promise<void> {
+    const view = this.view
+    const folder = this.folder()
+    if (!view || !folder || view.agent === 'shell') return
+    const agent = view.agent
+    const text = await continueDialog(AGENT_NAMES[agent], buildHandoff(this.inventory, { folder, agentName: AGENT_NAMES[agent] }))
+    if (text === null) return
+    await startHandoff(view.pane.id, agent, text, agent).catch(() => toast(INVENTORY_TEXT.continueFailed))
+  }
+
+  private openArtifact(artifact: ArtifactEntry): void {
+    if (isArtifactUrl(artifact.url)) void api.openExternal(artifact.url).catch(() => toast(INVENTORY_TEXT.openFailed))
+  }
+
+  private artifactMenu(artifact: ArtifactEntry, anchor: HTMLElement): void {
+    const rect = anchor.getBoundingClientRect()
+    const inside = artifact.file ? this.inProject(artifact.file) : null
+    const entries: ContextMenuOptions['entries'] = [
+      ...(isArtifactUrl(artifact.url) ? [{ label: INVENTORY_TEXT.copyLink, run: () => this.copy(artifact.url) }] : []),
+      ...(inside ? [{ label: INVENTORY_TEXT.openFile, run: () => this.view && openInFiles({ projectId: this.view.pane.projectId, folder: this.folder() ?? '' }, inside) }] : [])
+    ]
+    if (entries.length === 0) return
+    openContextMenu({ x: rect.left, y: rect.bottom, anchor: rect, label: INVENTORY_TEXT.artifactActions(artifactName(artifact)), returnFocus: anchor, entries })
+  }
+
   private skillMenu(skill: SkillUse, anchor: HTMLElement): void {
     const rect = anchor.getBoundingClientRect()
     const inside = skill.path ? this.inProject(skill.path) : null
@@ -317,6 +577,18 @@ export class InventoryPanel {
       { label: INVENTORY_TEXT.copySkillName, run: () => this.copy(skill.name) }
     ]
     openContextMenu({ x: rect.left, y: rect.bottom, anchor: rect, label: INVENTORY_TEXT.skillActions(skill.name), returnFocus: anchor, entries })
+  }
+
+  private commandMenu(run: CommandRun, anchor: HTMLElement): void {
+    const rect = anchor.getBoundingClientRect()
+    openContextMenu({
+      x: rect.left,
+      y: rect.bottom,
+      anchor: rect,
+      label: INVENTORY_TEXT.commandActions,
+      returnFocus: anchor,
+      entries: [{ label: INVENTORY_TEXT.copyCommand, run: () => this.copy(run.text) }]
+    })
   }
 }
 

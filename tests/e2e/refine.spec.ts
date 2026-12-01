@@ -40,18 +40,40 @@ test('a maximized terminal uses the full width until the line length limit is tu
   }
 })
 
-test('the header is one 36px row and the Session summary button shows only when maximized', async () => {
+test('the header is one 36px row and the In this chat button shows in every state and opens the tab', async () => {
   const { app, page } = await launchApp(createSandbox())
   try {
     await page.getByRole('button', { name: 'New Claude session in Smoke', exact: true }).click()
     const pane = page.locator('.pane').first()
     await expect(pane.locator('.pane-header')).toBeVisible()
     if ((await pane.getAttribute('class'))?.includes('maximized') === true) await pane.getByRole('button', { name: 'Restore pane to grid' }).click()
-    await expect(pane.getByRole('button', { name: /^Session summary/ })).toBeHidden()
-    await pane.getByRole('button', { name: 'Maximize pane' }).click()
-    await expect(pane.getByRole('button', { name: /^Session summary/ })).toBeVisible()
+    const inChat = pane.getByRole('button', { name: 'In this chat (Ctrl+Alt+I)' })
+    await expect(inChat).toBeVisible()
+    await expect(pane.getByRole('button', { name: /^In this chat/ })).toHaveCount(1)
+    await expect(inChat).toHaveAttribute('aria-pressed', 'false')
+    const box = (await inChat.boundingBox())!
+    const maxBox = (await pane.getByRole('button', { name: 'Maximize pane' }).boundingBox())!
+    expect(box.x + box.width).toBeLessThanOrEqual(maxBox.x + 0.5)
+    expect(box.width).toBe((await pane.getByRole('button', { name: 'Pane actions' }).boundingBox())!.width)
+    await inChat.click()
+    await expect(page.locator('.side-panel-tab[data-panel-tab="inventory"]')).toHaveAttribute('aria-selected', 'true')
+    await expect(inChat).toHaveAttribute('aria-pressed', 'true')
+    const maximize = pane.getByRole('button', { name: 'Maximize pane' })
+    if ((await maximize.count()) > 0) await maximize.click()
+    await expect(pane.getByRole('button', { name: 'Restore pane to grid' })).toBeVisible()
+    await expect(pane.getByRole('button', { name: /^In this chat/ })).toHaveCount(1)
+    await expect(pane.getByRole('button', { name: /^In this chat/ })).toBeVisible()
     expect(await pane.locator('.pane-header').evaluate((el) => el.getBoundingClientRect().height)).toBe(36)
     await expect(pane.locator('.pane-recap')).not.toHaveClass(/expanded/)
+    // A second click closes the panel, like its own close button; a third opens In this chat again.
+    const button = pane.getByRole('button', { name: /^In this chat/ })
+    await expect(button).toHaveAttribute('aria-pressed', 'true')
+    await button.click()
+    await expect(page.locator('.side-panel-tab[data-panel-tab="inventory"]')).toBeHidden()
+    await expect(button).toHaveAttribute('aria-pressed', 'false')
+    await button.click()
+    await expect(page.locator('.side-panel-tab[data-panel-tab="inventory"]')).toHaveAttribute('aria-selected', 'true')
+    await expect(button).toHaveAttribute('aria-pressed', 'true')
   } finally {
     await closeApp(app)
   }

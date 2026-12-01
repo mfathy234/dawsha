@@ -153,3 +153,17 @@ describe('listGeminiSessions', () => {
     expect(await listGeminiSessions('C:\\Work\\None', home)).toEqual([])
   })
 })
+
+describe('listRolloutFilesShared', () => {
+  const name = 'rollout-2026-01-01T00-00-00-d55beb28-3eec-4124-9eb8-ac707de4748f.jsonl'
+
+  it('walks once for calls close together and again after the memory time', async () => {
+    const { listRolloutFilesShared } = await import('../../src/main/projectSessions')
+    const root = mkdtempSync(join(tmpdir(), 'dawsha-rollouts-'))
+    writeFileSync(join(root, name), '')
+    expect(await listRolloutFilesShared(root, 1000)).toHaveLength(1)
+    writeFileSync(join(root, name.replace('d55beb28', 'e55beb28')), '')
+    expect(await listRolloutFilesShared(root, 2000)).toHaveLength(1)
+    expect(await listRolloutFilesShared(root, 1000 + 6000)).toHaveLength(2)
+  })
+})

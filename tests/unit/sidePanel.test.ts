@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { migrateSettings } from '../../src/shared/settingsSchema'
-import { clampSidePanelWidth, DEFAULT_SIDE_PANEL, fitSidePanelWidth, MAX_SIDE_PANEL_WIDTH, MIN_SIDE_PANEL_WIDTH, sanitizeSidePanel } from '../../src/shared/sidePanel'
+import { clampSidePanelWidth, DEFAULT_SIDE_PANEL, fitSidePanelWidth, MAX_SIDE_PANEL_WIDTH, MIN_SIDE_PANEL_WIDTH, moveInventorySection, nudgeInventorySection, sanitizeInventoryOrder, sanitizeSidePanel } from '../../src/shared/sidePanel'
 import { isNoMove, dropSlot, slotToIndex } from '../../src/shared/tabDrag'
 import { parsePlanLabel } from '../../src/shared/planProgress'
 import { sideColumnOverflows } from '../../src/shared/gridStyle'
@@ -24,15 +24,15 @@ describe('side panel width', () => {
 describe('side panel settings', () => {
   it('sanitizes saved values and defaults everything else', () => {
     expect(sanitizeSidePanel(undefined)).toEqual(DEFAULT_SIDE_PANEL)
-    expect(sanitizeSidePanel({ open: false, width: 450, tab: 'plan', docked: true })).toEqual({ open: false, width: 450, tab: 'plan', docked: true, inventoryFolded: [] })
-    expect(sanitizeSidePanel({ tab: 'inventory', inventoryFolded: ['files', 'nope', 'files', 'todo'] })).toMatchObject({ tab: 'inventory', inventoryFolded: ['files', 'todo'] })
+    expect(sanitizeSidePanel({ open: false, width: 450, tab: 'plan', docked: true })).toEqual({ open: false, width: 450, tab: 'plan', docked: true, inventoryFolded: [], inventoryOrder: ['todo', 'connectors', 'files', 'commands', 'skills', 'artifacts', 'helpers'] })
+    expect(sanitizeSidePanel({ tab: 'inventory', inventoryFolded: ['files', 'nope', 'files', 'commands', 'todo'] })).toMatchObject({ tab: 'inventory', inventoryFolded: ['files', 'commands', 'todo'] })
     expect(DEFAULT_SIDE_PANEL.tab).toBe('session')
     expect(sanitizeSidePanel({ open: 'no', width: 'x', tab: 'preview' })).toEqual(DEFAULT_SIDE_PANEL)
   })
 
   it('is part of the migrated settings', () => {
     expect(migrateSettings({}).sidePanel).toEqual(DEFAULT_SIDE_PANEL)
-    expect(migrateSettings({ sidePanel: { width: 9999, tab: 'checks' } }).sidePanel).toEqual({ open: true, width: MAX_SIDE_PANEL_WIDTH, tab: 'checks', docked: false, inventoryFolded: [] })
+    expect(migrateSettings({ sidePanel: { width: 9999, tab: 'checks' } }).sidePanel).toEqual({ open: true, width: MAX_SIDE_PANEL_WIDTH, tab: 'checks', docked: false, inventoryFolded: [], inventoryOrder: ['todo', 'connectors', 'files', 'commands', 'skills', 'artifacts', 'helpers'] })
     expect(migrateSettings({ sessionsLayout: 'panel' }).sessionsLayout).toBe('panel')
   })
 })
@@ -81,5 +81,33 @@ describe('calm focus side column', () => {
     expect(sideColumnOverflows(0, 600, 12, 12)).toBe(false)
     expect(sideColumnOverflows(3, 700, 12, 12)).toBe(false)
     expect(sideColumnOverflows(5, 700, 12, 12)).toBe(true)
+  })
+})
+
+describe('In this chat card order', () => {
+  const all = ['todo', 'connectors', 'files', 'commands', 'skills', 'artifacts', 'helpers'] as const
+
+  it('keeps a saved order whole: unknown ids and repeats go, missing sections follow in the default order', () => {
+    expect(sanitizeInventoryOrder(undefined)).toEqual([...all])
+    expect(sanitizeInventoryOrder('files')).toEqual([...all])
+    expect(sanitizeInventoryOrder(['helpers', 'nope', 'helpers', 'files'])).toEqual(['helpers', 'files', 'commands', 'todo', 'connectors', 'skills', 'artifacts'])
+    expect(sanitizeSidePanel({ inventoryOrder: ['skills'] }).inventoryOrder).toEqual(['skills', 'todo', 'connectors', 'files', 'commands', 'artifacts', 'helpers'])
+    expect(sanitizeInventoryOrder(['todo', 'files', 'skills', 'artifacts', 'helpers', 'connectors'])).toEqual(['todo', 'files', 'commands', 'skills', 'artifacts', 'helpers', 'connectors'])
+  })
+
+  it('moves a section to an index, up, down, to the top, and stays inside the list', () => {
+    expect(moveInventorySection(all, 'helpers', 0)).toEqual(['helpers', 'todo', 'connectors', 'files', 'commands', 'skills', 'artifacts'])
+    expect(moveInventorySection(all, 'todo', 99)).toEqual(['connectors', 'files', 'commands', 'skills', 'artifacts', 'helpers', 'todo'])
+    expect(moveInventorySection(all, 'files', -5)[0]).toBe('files')
+    expect(nudgeInventorySection(all, 'files', -1)).toEqual(['todo', 'files', 'connectors', 'commands', 'skills', 'artifacts', 'helpers'])
+    expect(nudgeInventorySection(all, 'files', 1)).toEqual(['todo', 'connectors', 'commands', 'files', 'skills', 'artifacts', 'helpers'])
+    expect(nudgeInventorySection(all, 'todo', -1)).toEqual([...all])
+    expect(nudgeInventorySection(all, 'helpers', 1)).toEqual([...all])
+  })
+
+  it('does not change the order it was given', () => {
+    const order = [...all]
+    moveInventorySection(order, 'helpers', 0)
+    expect(order).toEqual([...all])
   })
 })

@@ -52,6 +52,15 @@ describe('createSessionLogTail', () => {
     expect(located).toBe(1)
   })
 
+  it('feeds a log in chunks without losing a line, even one longer than a chunk', async () => {
+    const tail = createSessionLogTail<string[]>({ lines: lineList, empty: [], chunkBytes: 16, locate: async () => ({ path }) })
+    const long = 'y'.repeat(100)
+    await writeFile(path, `a\nbb\n${long}\nccc\ndd\npartial`)
+    expect(await tail(request())).toMatchObject({ status: 'ok', value: ['a', 'bb', long, 'ccc', 'dd'] })
+    await appendFile(path, ' line\n')
+    expect(await tail(request())).toMatchObject({ status: 'ok', value: ['a', 'bb', long, 'ccc', 'dd', 'partial line'] })
+  })
+
   it('reads a log again from the start when it shrank', async () => {
     const tail = tailFor()
     await writeFile(path, 'a\nb\nc\n')
@@ -121,5 +130,24 @@ describe('a log that does not exist yet', () => {
     await writeFile(path, 'first\n')
     expect(await tail(request())).toEqual({ status: 'no-session' })
     expect(located).toBe(1)
+  })
+
+  it('lets a background reader remember a miss longer while a foreground reader still looks again', async () => {
+    const tail = createSessionLogTail<string[]>({
+      lines: lineList,
+      empty: [],
+      missTtlMs: 0,
+      locate: async () => {
+        located += 1
+        return existsSync(path) ? { path } : null
+      }
+    })
+    await tail(request(), { missTtlMs: 60_000 })
+    await tail(request(), { missTtlMs: 60_000 })
+    expect(located).toBe(1)
+    await writeFile(path, 'first\n')
+    expect(await tail(request(), { missTtlMs: 60_000 })).toEqual({ status: 'no-session' })
+    expect(await tail(request())).toMatchObject({ status: 'ok', value: ['first'] })
+    expect(located).toBe(2)
   })
 })

@@ -124,6 +124,7 @@ export class PaneChat {
   private historyDraft = ''
   private todos: readonly TodoEntry[] = []
   private checkpointRefs: Readonly<Record<string, string>> = {}
+  private checkpointsAsked = 0
   private sendChain: Promise<unknown> = Promise.resolve()
   private checkpointSession = ''
   private historySession = ''
@@ -343,8 +344,9 @@ export class PaneChat {
     const input = this.input
     if (!input?.sessionId) return
     const ids = this.snapshot.items.flatMap((item) => item.kind === 'message' && item.role === 'user' ? [item.id] : [])
+    const asked = ++this.checkpointsAsked
     const refs = await loadCheckpoints(input.folder, input.sessionId, ids)
-    if (this.input?.sessionId !== input.sessionId || JSON.stringify(refs) === JSON.stringify(this.checkpointRefs)) return
+    if (asked !== this.checkpointsAsked || this.input?.sessionId !== input.sessionId || JSON.stringify(refs) === JSON.stringify(this.checkpointRefs)) return
     this.checkpointRefs = refs
     this.render(true)
   }

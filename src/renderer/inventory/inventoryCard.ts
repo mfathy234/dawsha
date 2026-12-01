@@ -5,9 +5,14 @@
  */
 import { h, icon } from '../dom'
 import { ICONS } from '../icons'
+import { INVENTORY_TEXT } from './inventoryText'
 
 export class InventoryCard {
   readonly el: HTMLElement
+  /** The header strip: the fold button, with the drag handle over the icon and the card menu beside it. */
+  readonly bar: HTMLElement
+  readonly grip: HTMLButtonElement
+  readonly more: HTMLButtonElement
   private readonly head: HTMLButtonElement
   private readonly count = h('span', { class: 'inv-card-count' })
   private readonly body: HTMLElement
@@ -15,6 +20,8 @@ export class InventoryCard {
   private key: string | null = null
 
   constructor(readonly id: string, title: string, glyph: string, onToggle: () => void) {
+    this.grip = h('button', { class: 'inv-card-grip', type: 'button', 'aria-label': INVENTORY_TEXT.reorder(title), 'aria-haspopup': 'menu', 'aria-keyshortcuts': 'Alt+ArrowUp Alt+ArrowDown', title: INVENTORY_TEXT.reorderHint, 'data-inv-grip': id }, icon(ICONS.grip))
+    this.more = h('button', { class: 'inv-card-more', type: 'button', 'aria-haspopup': 'menu', 'aria-label': INVENTORY_TEXT.cardActions(title), 'data-inv-more': id }, icon(ICONS.more))
     const bodyId = `inv-body-${id}`
     this.head = h(
       'button',
@@ -25,7 +32,8 @@ export class InventoryCard {
       h('span', { class: 'inv-card-chevron', 'aria-hidden': 'true' }, icon(ICONS.chevronRight))
     )
     this.body = h('div', { class: 'inv-card-body', id: bodyId, role: 'region', 'aria-label': title }, this.inner)
-    this.el = h('section', { class: 'inv-card', 'data-inv-card': id }, this.head, this.body)
+    this.bar = h('div', { class: 'inv-card-bar' }, this.head, this.grip, this.more)
+    this.el = h('section', { class: 'inv-card', 'data-inv-card': id }, this.bar, this.body)
   }
 
   setFolded(folded: boolean): void {

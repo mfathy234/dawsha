@@ -38,7 +38,10 @@ export const INCLUDED_KEYS = [
   'sleepHiddenTerminals',
   'shellDrawerHeight',
   'notifyLongCommands',
+  'notifyTodoDone',
+  'notifyTodoStuck',
   'showTerminalImages',
+  'askBeforeClipboard',
   'fontLigatures',
   'readingOnScroll',
   'limitLineLength',
@@ -170,7 +173,7 @@ const fail = (error: string): ParseResult => ({ ok: false, error })
 
 const LIST_KEYS = ['projects', 'layouts'] as const
 const OBJECT_KEYS = ['highlights', 'theme', 'recordings', 'sessionInfo', 'crew', 'appearance', 'accounts'] as const
-const BOOLEAN_KEYS = ['autoUpdateCheck', 'sidebarCollapsed', 'sidebarHideEmpty', 'railShowEmpty', 'dimOtherPanes', 'liveActivityMotion', 'showRecap', 'sleepHiddenTerminals', 'limitLineLength', 'notifyLongCommands', 'showTerminalImages', 'fontLigatures', 'readingOnScroll', 'colorSessionsByTag', 'othersCollapsed', 'focusMovesSelected', 'warnUsageLimits', 'catchUp'] as const
+const BOOLEAN_KEYS = ['autoUpdateCheck', 'sidebarCollapsed', 'sidebarHideEmpty', 'railShowEmpty', 'dimOtherPanes', 'liveActivityMotion', 'showRecap', 'sleepHiddenTerminals', 'limitLineLength', 'notifyLongCommands', 'notifyTodoDone', 'notifyTodoStuck', 'showTerminalImages', 'fontLigatures', 'readingOnScroll', 'colorSessionsByTag', 'othersCollapsed', 'focusMovesSelected', 'warnUsageLimits', 'catchUp', 'askBeforeClipboard'] as const
 
 function checkShapes(data: Raw): string | null {
   for (const key of LIST_KEYS) {
@@ -297,7 +300,10 @@ const PREFERENCE_LABELS: [keyof TransferData, string][] = [
   ['sleepHiddenTerminals', 'Sleep hidden terminals'],
   ['shellDrawerHeight', 'Shell drawer height'],
   ['notifyLongCommands', 'Long shell commands'],
+  ['notifyTodoDone', 'To-do list done'],
+  ['notifyTodoStuck', 'To-do step looks stuck'],
   ['showTerminalImages', 'Show images in the terminal'],
+  ['askBeforeClipboard', 'Ask before the clipboard is set'],
   ['fontLigatures', 'Font ligatures'],
   ['readingOnScroll', 'Reading view on scroll'],
   ['limitLineLength', 'Limit line length in full screen'],

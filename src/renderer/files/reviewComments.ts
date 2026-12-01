@@ -9,7 +9,6 @@ export interface CommentRow {
   text: string
   sent: boolean
   outdated: boolean
-  reviewer: boolean
 }
 
 export interface CommentsHooks {
@@ -48,7 +47,7 @@ export class CommentsBar {
   }
 
   private row(row: CommentRow): HTMLElement {
-    const actions = row.sent || row.reviewer ? [] : [
+    const actions = row.sent ? [] : [
       h('button', { class: 'icon-btn small', type: 'button', title: 'Edit comment', 'aria-label': `Edit comment on ${refOf(row)}`, onClick: () => this.hooks.edit(row.id) }, 'Edit'),
       h('button', { class: 'icon-btn small', type: 'button', title: 'Delete comment', 'aria-label': `Delete comment on ${refOf(row)}`, onClick: () => this.hooks.remove(row.id) }, 'Delete')
     ]

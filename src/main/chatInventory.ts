@@ -2,8 +2,13 @@
 import { ipcMain } from 'electron'
 import { EMPTY_INVENTORY, INVENTORY_IPC, inventoryAgent, type ChatInventory, type InventoryRequest, type InventoryResult } from '../shared/chatInventory'
 import { createInventoryParser } from '../shared/inventoryParse'
+import { TODO_FEED_MAX } from '../shared/todoFeed'
+import { readHelpers } from './helperInventory'
 import { createSessionLogTail } from './sessionLogTail'
 import { locateSession } from './transcriptExport'
+
+/** How long a background feed remembers that a session has no log, so it does not walk the log folders every poll. */
+export const BACKGROUND_MISS_MS = 30_000
 
 const SESSION_ID = /^[\w-]{1,128}$/
 const FOLDER_MAX = 4096
@@ -13,6 +18,8 @@ const inventoryTail = createSessionLogTail<ChatInventory>({
   empty: EMPTY_INVENTORY,
   // A new session writes its log with its first message; the tab should fill in within a poll or two of that.
   missTtlMs: 3000,
+  // The Side panel, the Mini window and the to-do feed read the same sessions; the feed watches at most TODO_FEED_MAX of them, so it never pushes the panel's out.
+  cacheLimit: TODO_FEED_MAX + 8,
   locate: (request) => locateSession({ agent: request.agent, sessionId: request.sessionId, folder: request.folder })
 })
 
@@ -28,15 +35,26 @@ function validRequest(raw: unknown): InventoryRequest | null {
   return { agent, sessionId, folder, ...(version === undefined ? {} : { version }) }
 }
 
-export async function sessionInventory(raw: unknown): Promise<InventoryResult> {
+export interface InventoryOptions {
+  /** Read the session's helper transcripts too. Only the In this chat tab shows them; the to-do feeds poll many sessions and skip them. */
+  helpers: boolean
+  /** A feed that polls in the background (to-do feed, Mini window): a log that is not there yet is looked for again only every BACKGROUND_MISS_MS. */
+  background?: boolean
+}
+
+export async function sessionInventory(raw: unknown, options: InventoryOptions = { helpers: false }): Promise<InventoryResult> {
   const request = validRequest(raw)
   if (!request) return { status: 'no-session' }
   if (!inventoryAgent(request.agent)) return { status: 'unsupported' }
-  const result = await inventoryTail({ agent: request.agent, sessionId: request.sessionId, folder: request.folder, version: request.version })
+  // The helpers' transcripts grow without the session's log changing, so the version covers both and the log is always read (it is cached).
+  const result = await inventoryTail({ agent: request.agent, sessionId: request.sessionId, folder: request.folder }, options.background ? { missTtlMs: BACKGROUND_MISS_MS } : undefined)
   if (result.status !== 'ok') return result
-  return { status: 'ok', inventory: result.value, version: result.version, truncated: result.truncated }
+  const helpers = options.helpers && request.agent === 'claude' ? await readHelpers(request.sessionId, request.folder, result.value.helperNotes) : { helpers: [], version: '' }
+  const version = `${result.version}|${helpers.version}|${helpers.helpers.map((helper) => helper.status).join('')}`
+  if (request.version !== undefined && request.version === version) return { status: 'unchanged' }
+  return { status: 'ok', inventory: { ...result.value, helpers: helpers.helpers }, version, truncated: result.truncated, modifiedAt: result.modifiedAt }
 }
 
 export function registerInventoryIpc(): void {
-  ipcMain.handle(INVENTORY_IPC.read, (_event, request: unknown) => sessionInventory(request))
+  ipcMain.handle(INVENTORY_IPC.read, (_event, request: unknown) => sessionInventory(request, { helpers: true }))
 }

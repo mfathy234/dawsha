@@ -22,7 +22,7 @@ const CLOCK_MS = 15_000
 const memories = new Map<string, AttentionMemory>()
 const contextMemories = new Map<string, ContextNotice>()
 
-function paneVisible(state: AppState, view: PaneView): boolean {
+export function paneVisible(state: AppState, view: PaneView): boolean {
   if (state.view !== 'grid') return false
   if (boardShowing(state)) return true
   return state.maximizedId === null || state.maximizedId === view.pane.id

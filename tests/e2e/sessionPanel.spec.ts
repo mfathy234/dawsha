@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
-import { closeApp, closePaneViaActions, createSandbox, launchApp, QUIT_BUDGET_MS, type Sandbox } from './helpers'
+import { closeApp, closePaneViaActions, createSandbox, expectSidePanelFits, launchApp, QUIT_BUDGET_MS, type Sandbox } from './helpers'
 
 const SESSION_ID = '33333333-4444-4555-8666-777777777777'
 const DESKTOP = { panes: 'quiet', frame: 'sidebar', tone: 'warm' }
@@ -115,6 +115,7 @@ test('the Session tab lists the files the session wrote and opens one in Files',
     await expect(panel).toBeVisible()
     await expect(panel.getByRole('tab', { name: /^Session/ })).toHaveAttribute('aria-selected', 'true')
     await expect(panel.getByRole('button', { name: 'Back to grid' })).toHaveCount(0)
+    await expectSidePanelFits(page)
     await expect(panel.getByRole('button', { name: 'Compact' })).toBeVisible()
     await expect(panel.getByRole('button', { name: 'Clear' })).toBeVisible()
 
@@ -167,7 +168,7 @@ test('Classic has no panel toggle and keeps the Side panel layout as it was', as
     await page.locator('#layout-panel').click()
     const panel = page.locator('.side-panel')
     await expect(panel).toBeVisible()
-    await expect(panel.getByRole('tab')).toHaveText([/^Session/, /^Changes/, /^Plan/, /^Checks/, /^In this chat/])
+    await expect(panel.getByRole('tab')).toHaveText([/^Session/, /^Changes/, /^Plan/, /^Checks/, /^Chat/])
     await expect(panel.locator('.session-output')).toHaveCount(2, { timeout: 35_000 })
   } finally {
     await closeApp(app)

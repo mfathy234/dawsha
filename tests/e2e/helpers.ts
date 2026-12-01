@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { execFile, spawn } from 'node:child_process'
@@ -100,12 +100,14 @@ export function createSandbox(options: { empty?: boolean } = {}): Sandbox {
 export async function launchApp(
   sandbox: Sandbox,
   extraEnv: Record<string, string> = {},
-  chromiumArgs: string[] = []
+  chromiumArgs: string[] = [],
+  entry = resolve(__dirname, '../../out/main/index.js')
 ): Promise<{ app: ElectronApplication; page: Page }> {
+  if (!existsSync(entry)) throw new Error(`The app is not built: ${entry} is missing. Run npm run build first; Electron is not started without it.`)
   const env = { ...process.env } as Record<string, string>
   delete env.ELECTRON_RUN_AS_NODE
   const app = await electron.launch({
-    args: [resolve(__dirname, '../../out/main/index.js'), '--force-device-scale-factor=1', ...chromiumArgs],
+    args: [entry,'--force-device-scale-factor=1', ...chromiumArgs],
     env: {
       // Shared skills and agents stay inside the sandbox, so no run reads the ~/.agents of whoever runs the tests.
       DAWSHA_SHARED_HOME: join(sandbox.root, 'shared-home'),
@@ -272,7 +274,7 @@ export function runCli(sandbox: Sandbox, args: string[], cwd: string = sandbox.r
   })
 }
 
-export type SettingsSectionId = 'general' | 'appearance' | 'notifications' | 'agents' | 'accounts' | 'mcp' | 'import' | 'updates' | 'highlights' | 'changelog' | 'about' | 'remote'
+export type SettingsSectionId = 'general' | 'appearance' | 'notifications' | 'agents' | 'accounts' | 'mcp' | 'features' | 'import' | 'updates' | 'highlights' | 'changelog' | 'about' | 'remote'
 
 export async function openSettings(page: Page, section: SettingsSectionId = 'general'): Promise<void> {
   const button = page.locator('#settings-button')
@@ -312,4 +314,29 @@ export async function openMore(page: Page, view: MoreMenuView): Promise<void> {
 export async function openQuietProject(page: Page, name = 'Smoke'): Promise<void> {
   const toggle = page.locator('.proj-row.quiet-row', { hasText: name }).locator('.quiet-toggle')
   if ((await toggle.count()) > 0) await toggle.click()
+}
+
+/** Every Side panel tab, its label and the Review button sit fully inside the panel, with no clipped text and no sideways scroll. */
+export async function expectSidePanelFits(page: Page): Promise<void> {
+  const panel = page.locator('.side-panel')
+  const strip = page.locator('.side-panel-tabs')
+  const panelBox = (await panel.boundingBox())!
+  const stripBox = (await strip.boundingBox())!
+  const inside = (box: { x: number; width: number }, outer: { x: number; width: number }): boolean => box.x >= outer.x - 0.5 && box.x + box.width <= outer.x + outer.width + 0.5
+  expect(await strip.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  const tabs = page.locator('.side-panel-tab')
+  expect(await tabs.count()).toBe(5)
+  for (let index = 0; index < 5; index += 1) {
+    const tab = tabs.nth(index)
+    const tabBox = (await tab.boundingBox())!
+    expect(inside(tabBox, stripBox)).toBe(true)
+    expect(inside(tabBox, panelBox)).toBe(true)
+    const label = tab.locator('.side-panel-tab-label')
+    expect(inside((await label.boundingBox())!, tabBox)).toBe(true)
+    expect(await label.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+    const count = tab.locator('.side-panel-count')
+    if ((await count.count()) > 0) expect(inside((await count.boundingBox())!, panelBox)).toBe(true)
+  }
+  await expect(page.locator('#side-panel-review')).toHaveCount(0)
+  expect(inside((await page.locator('.side-panel-close').boundingBox())!, panelBox)).toBe(true)
 }

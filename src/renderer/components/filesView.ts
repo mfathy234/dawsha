@@ -20,7 +20,6 @@ import { focusPane, saveSettings, startSessionIn } from '../actions'
 import { derivePanes } from '../derive'
 import { primaryTab, sendChatMessage } from '../chat/chatActions'
 import { addDraft, changeDraft, draftsOf, isEditing, onDraftsChange, reanchor, removeDrafts, sendDrafts, startEditing, stopEditing } from '../reviewDrafts'
-import { cancelReview, dismissOne, dismissReview, fixAll, onReviewChange, isReviewerPane, openFindings, retryReview, reviewOf, sendOne, showReviewer } from '../reviewRun'
 import { h, icon } from '../dom'
 import { currentBundle, onThemeChange } from '../themeManager'
 import { folderOfPane, projectById, store, type AppState } from '../state'
@@ -192,7 +191,6 @@ export class FilesViewComponent {
       send: (anchor) => this.sendReview(anchor),
       setScope: (scope) => this.setReviewScope(scope),
       comment: { jump: (id) => void this.jumpToComment(id), edit: (id) => void this.jumpToComment(id, true), remove: (id) => void this.deleteComment(id) },
-      card: { fixAll: () => this.withFolder(fixAll), dismissAll: () => this.withFolder(dismissReview), cancel: () => this.withFolder(cancelReview), retry: () => this.withFolder(retryReview), open: () => this.withFolder(showReviewer) },
       all: { openFile: (folder, path) => void this.openAcross(folder, path), jumpToSession: (paneId) => focusPane(paneId) },
       commit: () => void this.commitChanges(),
       discard: (path) => void this.discardFile(path),
@@ -285,7 +283,6 @@ export class FilesViewComponent {
     })
     onFilesRequest(() => this.takeRequest())
     onDraftsChange(() => { if (this.visible) this.renderReview() })
-    onReviewChange(() => { if (this.visible) this.renderReview(false) })
     onFilesSearchRequest(() => {
       if (this.visible) this.explorer.setMode('search')
     })
@@ -563,7 +560,7 @@ export class FilesViewComponent {
     const projectId = this.target?.projectId
     if (!projectId) return []
     return derivePanes(store.state)
-      .filter((view) => view.pane.projectId === projectId && view.agent !== 'shell' && !view.activeExited && paneTerminal(view.pane.id) !== undefined && !isReviewerPane(view.pane.id))
+      .filter((view) => view.pane.projectId === projectId && view.agent !== 'shell' && !view.activeExited && paneTerminal(view.pane.id) !== undefined)
       .map((view) => ({ paneId: view.pane.id, title: view.title, agent: AGENT_NAMES[view.agent] }))
   }
 
@@ -1031,10 +1028,6 @@ export class FilesViewComponent {
     return this.statusFiles.map((file) => ({ path: file.path, letter: statusLetter(file), added: file.added, removed: file.removed }))
   }
 
-  private withFolder(run: (folder: string) => unknown): void {
-    if (this.set) run(this.set.folder)
-  }
-
   private visibleDrafts(set: DocSet): ReviewDraft[] {
     return draftsOf(set.folder).filter((draft) => draft.status !== 'dismissed')
   }
@@ -1043,19 +1036,13 @@ export class FilesViewComponent {
     return this.visibleDrafts(set).map((draft) => {
       const doc = set.docs.get(draft.path)
       const outdated = doc?.status === 'ready' && doc.changes ? anchorDraft(draft, doc.text().split('\n')).outdated : false
-      return { id: draft.id, path: draft.path, line: draft.line, ...(draft.endLine ? { endLine: draft.endLine } : {}), text: draft.text, sent: draft.status === 'sent', outdated, reviewer: draft.author === 'reviewer' }
+      return { id: draft.id, path: draft.path, line: draft.line, ...(draft.endLine ? { endLine: draft.endLine } : {}), text: draft.text, sent: draft.status === 'sent', outdated }
     })
   }
 
   private sendLabel(): string {
     const sessions = this.liveSessions()
     return sessions.length === 1 ? sessions[0].agent : 'agent'
-  }
-
-  private cardModel(set: DocSet): ReviewModel['card'] {
-    const job = reviewOf(set.folder)
-    if (!job) return null
-    return { state: job.state, reviewer: AGENT_NAMES[job.reviewer], scope: job.scopeLabel, summary: job.summary, open: openFindings(set.folder), raw: job.raw }
   }
 
   private renderReview(updateCounts = true): void {
@@ -1069,7 +1056,7 @@ export class FilesViewComponent {
     const total = [...counts.values()].reduce((sum, count) => sum + count, 0)
     this.explorer.review.render({
       newFolders: this.newFolders, files, current: set.review.current ?? set.active, viewed: set.review.viewed, commentCounts: counts, commentTotal: total, note: set.review.note,
-      scope: set.review.scope, groups: set.review.groups, comments: this.commentRows(set), sendLabel: this.sendLabel(), card: this.cardModel(set)
+      scope: set.review.scope, groups: set.review.groups, comments: this.commentRows(set), sendLabel: this.sendLabel()
     })
     if (updateCounts) this.syncAnnotations()
   }
@@ -1124,7 +1111,7 @@ export class FilesViewComponent {
     if (!set || !draft) return
     await this.reviewOpen(draft.path)
     const doc = this.active()
-    if (edit && draft.status === 'open' && draft.author === 'you') startEditing(id)
+    if (edit && draft.status === 'open') startEditing(id)
     if (doc && doc.path === draft.path && doc.editor) doc.editor.reveal(doc.editor.posAt(draft.line, 1))
   }
 
@@ -1369,7 +1356,7 @@ export class FilesViewComponent {
       return
     }
     doc.annotate([this.tools.changes.extensions(doc, blame), reviewExtension({
-      comments, blame, authorName: this.sendLabel(),
+      comments, blame,
       onAdd: (line, endLine) => this.addComment(doc, line, endLine),
       onEdit: (id) => startEditing(id),
       onSave: (id, text) => changeDraft(id, (comment) => (text.trim() === '' ? null : { ...comment, text: text.trim() })),
@@ -1378,9 +1365,7 @@ export class FilesViewComponent {
         if (!comment || comment.text.trim() === '') changeDraft(id, () => null)
         else stopEditing(id)
       },
-      onDelete: (id) => void this.deleteComment(id),
-      onSendFinding: (id) => void sendOne(id),
-      onDismiss: (id) => dismissOne(id)
+      onDelete: (id) => void this.deleteComment(id)
     })])
   }
 

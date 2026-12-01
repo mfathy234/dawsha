@@ -252,7 +252,7 @@ export function registerIpc(
   ipcMain.handle(IPC.mergeCommit, (_event, request: WorktreeCommitRequest) => gated(request?.repo, () => commitWorktree(request)))
   ipcMain.handle(IPC.mergeInto, (_event, request: MergeBackRequest) => gated(request?.repo, () => mergeBranch(request)))
   ipcMain.handle(IPC.mergeRemove, (_event, request: WorktreeRemoveRequest) => gated(request?.repo, () => removeSessionWorktree(request)))
-  ipcMain.handle(IPC.worktreeCleanupList, (_event, folder: unknown, open: unknown) => gated(folder, (root) => listCleanup(root, open)))
+  ipcMain.handle(IPC.worktreeCleanupList, (_event, folder: unknown, open: unknown, options: unknown) => gated(folder, (root) => listCleanup(root, open, options)))
   ipcMain.handle(IPC.worktreeCleanupCount, async (_event, folder: unknown, open: unknown) => {
     const counted = await gated(folder, (root) => countCleanup(root, open))
     return typeof counted === 'number' ? counted : 0

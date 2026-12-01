@@ -7,16 +7,22 @@ import { api } from '../api'
 import { toast } from '../components/toast'
 import { h } from '../dom'
 import { openInFiles, openFolderInFiles, requestFilesCommand } from '../files/filesActions'
+import { AGENT_NAMES } from '../../shared/agents'
+import { derivePanes } from '../derive'
 import { store } from '../state'
-import { draftsOf, onDraftsChange, sendDrafts } from '../reviewDrafts'
+import { draftsOf, onDraftsChange, sendDrafts, type SendTarget } from '../reviewDrafts'
 import { openDrafts } from '../../shared/reviewDrafts'
-import { reviewSession, targetOf } from '../reviewRun'
 import { turnSummaryCard } from './chatTurnSummary'
 import { openCommitBox, pushCommitted, submitCommit, type CommitPort } from './turnCommitFlow'
 import { showFullOutput } from './turnChecks'
 import { emptyCard, type CardActions, type CardState, type ChecksState, type DiffEntry } from './turnState'
 
 const PR_TAB_DELAY_MS = 400
+
+function targetOf(paneId: string): SendTarget | null {
+  const view = derivePanes(store.state).find((candidate) => candidate.pane.id === paneId)
+  return view && view.agent !== 'shell' ? { paneId, title: view.title, agent: AGENT_NAMES[view.agent] } : null
+}
 
 export interface TurnInput {
   paneId: string | null
@@ -290,10 +296,6 @@ export class TurnExtras {
       },
       openPullRequest: () => this.openPullRequest(),
       sendFailures: () => this.sendFailures(id),
-      reviewReply: () => {
-        const paneId = input()?.paneId
-        if (paneId) void reviewSession(paneId, 'reply')
-      },
       sendComments: () => {
         const now = input()
         const target = now?.paneId ? targetOf(now.paneId) : null

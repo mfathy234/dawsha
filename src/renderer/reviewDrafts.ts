@@ -42,13 +42,6 @@ export function addDraft(input: NewDraft): ReviewDraft {
   return draft
 }
 
-/** Adds finished comments (a reviewer's findings) in one save. */
-export function addDrafts(inputs: readonly NewDraft[]): ReviewDraft[] {
-  const made = inputs.map((input) => makeDraft(input, crypto.randomUUID(), Date.now()))
-  if (made.length > 0) write([...allDrafts(), ...made])
-  return made
-}
-
 export function startEditing(id: string): void {
   editing.add(id)
   notify()

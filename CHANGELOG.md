@@ -3,6 +3,43 @@
 All notable changes to Dawsha are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.11.3] - 2026-12-02
+
+### Added
+
+- **To-do progress on tabs, rows and Board cards.** A session with a to-do list shows a small 3/7 chip on its tab and sidebar row, and its current step with a thin bar on its Board card. Hover the chip for the step ("Running tests · 3 of 7 done"). It turns green when every step is done. Every open Claude and Codex session is followed, not only the one whose chat is open.
+- **Notifications for to-do lists.** Dawsha notifies "All 7 steps done" when a list finishes, and "<step> looks stuck" once when a working session has had one step in progress for 10 minutes with no activity in its log. Both can be switched off in Settings, Notifications.
+- **Clean up every worktree.** **Clean up worktrees...** now lists all of a project's linked worktrees, not only the ones Dawsha made for closed sessions. Each row shows badges (Merged, Never pushed, uncommitted files, unpushed commits, Locked, In use) and the folder's size, and the filters All, Merged & clean and Risky narrow the list. It is also in the Projects view menu.
+- **Merged means merged.** A branch counts as merged when it is in the project's default branch (origin's default, else main or master), when every commit has an equal patch there (rebase merges), or when its pull request was merged. Nothing is fetched until you press **Refresh** in the dialog.
+- **Safer removal.** Merged and clean worktrees are ticked and risky ones never are. Removing risky ones asks a second time and names what would be lost. A worktree a session is using is never removed. The confirmation lists the folders and the button says how many, and a result list shows what was removed and why anything was kept. A worktree that holds git-ignored files such as .env counts as risky, and the badge names them.
+- **Claude Code features in Settings.** A new **Claude Code features** page shows whether the to-do and task switches (`CLAUDE_CODE_ENABLE_TODO_TOOLS`, `CLAUDE_CODE_ENABLE_TASKS`) are on in `~/.claude/settings.json`, and turns each on or off. Every other setting in the file is kept, the file is written safely, and a file that is not valid JSON is never touched. Changes apply to new Claude sessions.
+- **Connectors that failed to connect.** The Connectors card in In this chat lists the MCP servers Claude Code could not connect to, with a hint to run /mcp in the session to reconnect.
+- **Artifacts in In this chat.** A new Artifacts card lists the pages a Claude session published to claude.ai, newest first, with how often each was updated. A row opens the page in the browser; its menu copies the link or opens the file in Files.
+- **Helpers in In this chat.** A new Helpers card lists the sub-agents a Claude session started: running ones first with a live timer, the tool each is using and the tokens it has written, then finished ones with their total time and tokens. A row opens its task, model, branch and latest steps.
+- **Continue in a new session.** A button at the foot of In this chat writes a handoff message from the to-do list, the files created and edited, the connectors and skills used and the pages published. You read and edit it, then the same agent starts in the same folder with it as its first message.
+- **Reorder the In this chat cards.** Drag a card by the handle that shows over its icon, or press Alt with Up or Down while the handle has focus. The card menu (the dots, or a right-click on the header) has Move up, Move down, Move to top and Reset order. The summary tiles follow the same order, and it is remembered.
+- **Shell work shows up in In this chat.** Files an agent reads or changes through shell commands (`cat`, `sed`, redirects, `Get-Content`, `Set-Content` and the like) now appear in the Files tree, tagged **shell**, so a session that works mostly in Bash or PowerShell no longer looks idle.
+- **A Commands card.** Every shell command a session runs, newest first, with its purpose, time and failures, plus a Commands summary tile. It updates and animates live like the other cards.
+- **Web calls count.** The agent's own web fetches and searches list under a **Web** connector with each URL or query.
+
+### Changed
+
+- **No clipboard question.** A program in the terminal can now set your clipboard without a popup. **Settings > General > Clipboard** brings the question back; programs still can only write to the clipboard, never read it.
+- **In this chat from the pane header.** Every Claude and Codex pane has an In this chat button beside Maximize (Ctrl+Alt+I), in the grid and full screen. It replaces the full-screen button that opened the session summary, which is still on Ctrl+Alt+R and in the command palette. The pane's ... menu also has an **In this chat** entry.
+
+### Removed
+
+- **Review this session.** The second agent that reviewed a session's changes is gone. Comments you write on a diff and send to the agent still work.
+
+### Fixed
+
+- **Undo shows after every reply.** On a busy computer an early, empty answer could overwrite the right one, so Undo never appeared under the reply. Only the newest answer counts now.
+- **The Side panel tab strip is no longer cut off.** The tabs scrolled sideways in a narrow panel and clipped "Changes". The panel now has a header with the tab's name and close, and under it five equal tabs, each an icon with a short label (**Chat** for In this chat) and its count as a badge. Every tab fits at any panel width, and the arrow keys, Home and End move between them.
+- **Quitting leaves nothing behind.** A Chromium helper (the network service) could keep running after Dawsha quit, because Dawsha stops its helpers just before exiting and Chromium restarts the one it stopped. A watcher that outlives the app now ends any helper still left a moment after the app exits.
+- **Session tab icons no longer cover the title.** The number, avatar and agent mark sit side by side, and the title starts after them and ends with an ellipsis.
+- **Removing a worktree never follows a link.** Every junction and symlink anywhere in the folder, such as a `node_modules` that points into another checkout, is unlinked first and checked again before the folder is deleted. Compare and Tidy up used to look only two levels deep.
+- **A folded card no longer leaves a gap** under its header in the In this chat tab.
+
 ## [1.11.2] - 2026-12-01
 
 ### Added

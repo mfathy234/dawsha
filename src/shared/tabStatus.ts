@@ -14,8 +14,5 @@ export function tabStatus(state: SessionState, since: number, now: number, selec
   return { text: selected ? '' : sessionAge(since, now), quiet: true }
 }
 
-/** Whether a tab shows its plan progress: always while it works, and on the open tab. */
-export const showsTabPlan = (state: SessionState, selected: boolean, hasPlan: boolean): boolean => hasPlan && (selected || state === 'working')
-
 /** A finished reply nobody has read yet makes the tab's name brighter. */
 export const tabNameStrong = (state: SessionState, unread: boolean): boolean => state === 'done' && unread

@@ -61,6 +61,30 @@ export interface FileTouch {
   lastAt: number
   /** Every touch came from a sub-agent. */
   byHelper: boolean
+  /** Every touch was read from a shell command (cat, sed -i, Get-Content, a > redirect) rather than a file tool. */
+  viaShell: boolean
+}
+
+/** One shell command the session ran. */
+export interface CommandRun {
+  /** The tool call id from the log. */
+  id: string
+  /** The command, on one line and bounded. */
+  text: string
+  /** What the agent said the command is for, when it said ("Run the tests"); '' otherwise. */
+  description: string
+  at: number
+  /** The command exited with an error. */
+  failed: boolean
+  byHelper: boolean
+}
+
+export interface CommandSummary {
+  /** Every command, including those dropped from `recent` by the cap. */
+  count: number
+  failed: number
+  /** Newest first, the newest INVENTORY_MAX_COMMANDS. */
+  recent: CommandRun[]
 }
 
 export type SkillVia = 'tool' | 'command' | 'read'
@@ -75,6 +99,72 @@ export interface SkillUse {
   path?: string
 }
 
+/** A page the session published to claude.ai with the Artifact tool. */
+export interface ArtifactEntry {
+  /** The page's link, or `file:<path>` until a result names one. */
+  key: string
+  /** The claude.ai link; empty until a result names one. */
+  url: string
+  title: string
+  /** The local file last published from; empty for a page made from a type. */
+  file: string
+  /** Successful publishes and updates of this page. */
+  publishes: number
+  lastAt: number
+  /** The last publish of it failed. */
+  failed: boolean
+  deleted: boolean
+}
+
+export type HelperStatus = 'running' | 'done' | 'failed' | 'stopped'
+
+/** How a helper ended, from the notification in the session's own log. */
+export interface HelperNote {
+  /** The helper's agent id. */
+  id: string
+  status: HelperStatus
+  /** The usage the notification reports; 0 when it gives none. */
+  tokens: number
+  durationMs: number
+}
+
+/** A sub-agent the session started, read from its own transcript. Claude sessions only. */
+export interface HelperEntry {
+  id: string
+  /** The kind of helper: worker, Explore, ... */
+  type: string
+  description: string
+  model: string
+  status: HelperStatus
+  /** Ms since the epoch; 0 before it wrote anything. */
+  startedAt: number
+  /** 0 while running. */
+  endedAt: number
+  /** 0 while running; the screen counts up from startedAt then. */
+  durationMs: number
+  /** Output tokens so far while running; the total the session reported when it ended. */
+  tokens: number
+  tokensFinal: boolean
+  /** The latest tool call as a phrase; empty before the first. */
+  activity: string
+  /** The last few activities, oldest first. */
+  recent: string[]
+  branch: string
+  worktree: string
+}
+
+/** An MCP server Claude Code could not connect to when the session started or last retried. */
+export interface FailedServer {
+  /** The same grouping key as a connector of that server. */
+  key: string
+  name: string
+  /** The server id as logged. */
+  server: string
+  /** The log's own words, such as "Version negotiation probe timed out after 5000ms"; may be empty. */
+  error: string
+  at: number
+}
+
 export interface ChatInventory {
   plan: InventoryPlan
   /** Most recently used first. */
@@ -82,14 +172,27 @@ export interface ChatInventory {
   files: FileTouch[]
   /** Most recently used first. */
   skills: SkillUse[]
+  /** Servers whose connection failed and has not been used successfully since. Claude sessions only. */
+  failedServers: FailedServer[]
+  /** Most recently published first. Claude sessions only. */
+  artifacts: ArtifactEntry[]
+  /** What the session's log says about how its helpers ended. Read by the main process, which builds `helpers` from it. */
+  helperNotes: HelperNote[]
+  /** Running first, then the newest. Filled by the main process from the helpers' own transcripts. */
+  helpers: HelperEntry[]
+  /** Every shell command the session ran, newest first. */
+  commands: CommandSummary
 }
 
 export const INVENTORY_MAX_CALLS = 200
 export const INVENTORY_MAX_FILES = 2000
+export const INVENTORY_MAX_COMMANDS = 100
 export const INVENTORY_SUMMARY_MAX = 80
+export const INVENTORY_COMMAND_MAX = 300
 
 export const EMPTY_PLAN: InventoryPlan = { title: '', steps: [], updatedAt: 0 }
-export const EMPTY_INVENTORY: ChatInventory = { plan: EMPTY_PLAN, connectors: [], files: [], skills: [] }
+export const EMPTY_COMMANDS: CommandSummary = { count: 0, failed: 0, recent: [] }
+export const EMPTY_INVENTORY: ChatInventory = { plan: EMPTY_PLAN, connectors: [], files: [], skills: [], failedServers: [], artifacts: [], helperNotes: [], helpers: [], commands: EMPTY_COMMANDS }
 
 export type InventoryAgent = 'claude' | 'codex'
 
@@ -104,7 +207,7 @@ export interface InventoryRequest {
 }
 
 export type InventoryResult =
-  | { status: 'ok'; inventory: ChatInventory; version: string; truncated: boolean }
+  | { status: 'ok'; inventory: ChatInventory; version: string; truncated: boolean; modifiedAt: number }
   | { status: 'unchanged' }
   | { status: 'no-session' }
   | { status: 'unsupported' }

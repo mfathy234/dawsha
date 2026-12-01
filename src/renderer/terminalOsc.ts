@@ -4,6 +4,7 @@ import { clipboardWrite, oscDirectory, oscProgress, type TerminalProgress } from
 export interface TerminalOscHost {
   directory(folder: string): void
   progress(value: TerminalProgress): void
+  askBeforeClipboard(): boolean
   allowClipboard(): Promise<boolean>
   clipboard(text: string): Promise<void>
 }
@@ -25,7 +26,12 @@ export function registerTerminalOsc(term: Terminal, host: TerminalOscHost): IDis
     }),
     term.parser.registerOscHandler(52, (data) => {
       const text = clipboardWrite(data)
-      if (text === null || pending) return true
+      if (text === null) return true
+      if (!host.askBeforeClipboard()) {
+        void host.clipboard(text).catch(() => undefined)
+        return true
+      }
+      if (pending) return true
       // Keep parsing while the owner answers; a prompt must never stall terminal output.
       pending = true
       clipboardPermission ??= host.allowClipboard().catch(() => false)

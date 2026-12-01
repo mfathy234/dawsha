@@ -82,11 +82,9 @@ describe('buildDraftMessage', () => {
     expect(message).toContain('1. a.ts:2')
     expect(message.endsWith('Overall: fine overall')).toBe(true)
   })
-  it('keeps one comment on one line and names a reviewer finding with its fix', () => {
-    const finding = draft({ text: 'one\ntwo', reviewer: { agent: 'codex', severity: 'high', title: 't', fix: 'do\nthis' } })
-    const message = buildDraftMessage([finding])
-    expect(message).toContain('   Reviewer (high): one two')
-    expect(message).toContain('   Suggested fix: do this')
+  it('keeps one comment on one line', () => {
+    const message = buildDraftMessage([draft({ text: 'one\ntwo' })])
+    expect(message).toContain('   one two')
   })
   it('skips sent, dismissed and empty comments', () => {
     const all = markSent([draft({}, 'a'), draft({ text: '  ' }, 'b'), { ...draft({}, 'c'), status: 'dismissed' as const }, draft({}, 'd')], new Set(['a']), 5)
@@ -101,8 +99,15 @@ describe('saved drafts', () => {
     const good = draft()
     const read = sanitizeDrafts([good, { id: 'x' }, null, 'y', { ...good, id: 'e', text: '   ' }, { ...good, id: 'f', status: 'weird', author: 'robot' }, good])
     expect(read.map((entry) => entry.id)).toEqual(['d1', 'f'])
-    expect(read[1]).toMatchObject({ status: 'open', author: 'you' })
+    expect(read[1]).toMatchObject({ status: 'open' })
     expect(sanitizeDrafts('nope')).toEqual([])
+  })
+  it('reads a comment saved by the removed reviewer feature as a plain comment', () => {
+    const old = { ...draft(), id: 'r1', author: 'reviewer', reviewer: { agent: 'Claude', severity: 'high', title: 't', fix: 'f' } }
+    const [read] = sanitizeDrafts([old])
+    expect(read).toMatchObject({ id: 'r1', text: 'why one?', status: 'open' })
+    expect(read).not.toHaveProperty('reviewer')
+    expect(read).not.toHaveProperty('author')
   })
   it('keeps open comments and drops the oldest finished ones past the limit', () => {
     const many = Array.from({ length: MAX_DRAFTS + 5 }, (_, index) => ({ ...draft({}, `d${index}`), createdAt: index, status: index < 3 || index > MAX_DRAFTS ? ('open' as const) : ('sent' as const) }))

@@ -9,6 +9,9 @@ import { getTerminal } from '../terminals'
 import { permissionPromptText } from '../../shared/permissionPrompt'
 import { SESSION_STATE_LABELS, type SessionState } from '../../shared/sessionState'
 import { lastLines } from '../../shared/topbarSummary'
+import { planCountText } from '../../shared/miniDetail'
+import { todoDoneTitle } from '../../shared/todoFeed'
+import { paneTodo } from '../todoFeed'
 import type { BoardColumn } from '../../shared/board'
 import { agentMark } from './agentMark'
 import { tagWord } from './sessionTagUi'
@@ -60,6 +63,10 @@ export class BoardCard {
   private tagShown = ''
   private readonly metaText = h('span', {})
   private readonly meta = h('div', { class: 'board-card-meta' }, this.metaText, this.tag)
+  private readonly todoStep = h('span', { class: 'board-card-todo-step', dir: 'auto' })
+  private readonly todoFill = h('i', {})
+  private readonly todoCount = h('span', { class: 'board-card-todo-count' })
+  private readonly todo = h('div', { class: 'board-card-todo', hidden: true }, this.todoStep, h('div', { class: 'board-card-todo-line' }, h('span', { class: 'board-card-todo-bar', 'aria-hidden': 'true' }, this.todoFill), this.todoCount))
   private readonly body = h('div', { class: 'board-card-body' })
   private readonly actions = h('div', { class: 'board-card-actions' })
   private agent = ''
@@ -77,6 +84,7 @@ export class BoardCard {
       { class: 'board-card', tabindex: '0', 'data-pane-id': paneId },
       h('div', { class: 'board-card-head' }, this.mark, this.title, this.time),
       this.meta,
+      this.todo,
       this.body,
       this.actions
     )
@@ -111,7 +119,21 @@ export class BoardCard {
     this.el.setAttribute('aria-label', `${view.title}, ${project}, ${SESSION_STATE_LABELS[state]}`)
     this.el.setAttribute('data-state', state)
     this.el.classList.toggle('attention', column === 'needs')
+    this.showTodo()
     this.refresh(column)
+  }
+
+  /** The current step and how far the session's to-do list has come; nothing without a list. */
+  private showTodo(): void {
+    const todo = paneTodo(this.view.pane.id)
+    this.todo.hidden = todo === null
+    if (!todo) return
+    this.todo.classList.toggle('complete', todo.complete)
+    setText(this.todoStep, todo.complete ? todoDoneTitle(todo.total) : todo.current)
+    this.todoStep.hidden = this.todoStep.textContent === ''
+    setText(this.todoCount, planCountText(todo.done, todo.total))
+    this.todoFill.style.width = `${todo.percent}%`
+    this.todo.title = todo.complete ? todoDoneTitle(todo.total) : `${todo.current ? `${todo.current} · ` : ''}${planCountText(todo.done, todo.total)} done`
   }
 
   private showTag(tag: PaneView['tag'], source: PaneView['tagAuto']): void {

@@ -40,7 +40,7 @@ import type { TimelineSearchRequest, TimelineSearchResult } from './timelineSear
 import type { TranscriptRequest, TranscriptResult } from './transcript'
 import type { HandoffTranscriptRequest, HandoffTranscriptResult } from './handoff'
 import type { UsageRange, UsageReport } from './usage'
-import type { CleanupListResult, CleanupRequest, CleanupResult } from './worktreeCleanup'
+import type { CleanupListOptions, CleanupListResult, CleanupRequest, CleanupResult } from './worktreeCleanup'
 import type { WorktreeSetupInspectResult } from './worktreeSetup'
 import type { ExportGrouping, ExportRange, UsageExportResult } from './usageCsv'
 import type {
@@ -82,11 +82,13 @@ export interface GridApi {
   setLoginItem(enabled: boolean): Promise<import('./desktopSettings').LoginItemState>
   quit(): void
   miniWindow: import('./miniWindow').MiniHostApi
+  todoFeed: import('./todoFeed').TodoFeedApi
   runs: import('./runCommands').RunApi
   tools: import('./filesTools').FilesToolsApi
   prWatch: import('./prWatch').PrWatchApi
   turn: import('./turnApi').TurnApi
   mcp: import('./mcp').McpApi
+  agentFeatures: import('./agentFeatures').AgentFeaturesApi
   accounts: import('./accounts').AccountsApi
   chat: import('./chatLog').ChatApi
   /** What a session used: its to-do list, connectors, files and skills. */
@@ -278,7 +280,7 @@ export interface GridApi {
   mergeCommit(request: WorktreeCommitRequest): Promise<GitCommitResult>
   mergeInto(request: MergeBackRequest): Promise<MergeResult>
   mergeRemove(request: WorktreeRemoveRequest): Promise<GitResult>
-  worktreeCleanupList(folder: string, openPaths: string[]): Promise<CleanupListResult>
+  worktreeCleanupList(folder: string, openPaths: string[], options?: Partial<CleanupListOptions>): Promise<CleanupListResult>
   worktreeCleanupCount(folder: string, openPaths: string[]): Promise<number>
   worktreeCleanupRun(request: CleanupRequest): Promise<CleanupResult>
   usageExport(request: { range: ExportRange; grouping: ExportGrouping }): Promise<UsageExportResult>

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { FileTouch } from '../../src/shared/chatInventory'
 import { OUTSIDE_LABEL, OUTSIDE_PATH, buildTouchTree, relativeTo, shortOutside, touchCounts, type TouchNode } from '../../src/shared/inventoryTree'
 
-const touch = (path: string, change: Partial<FileTouch> = {}): FileTouch => ({ path, reads: 1, edits: 0, created: false, added: 0, removed: 0, lastAt: 0, byHelper: false, ...change })
+const touch = (path: string, change: Partial<FileTouch> = {}): FileTouch => ({ path, reads: 1, edits: 0, created: false, added: 0, removed: 0, lastAt: 0, byHelper: false, viaShell: false, ...change })
 
 /** The tree as indented lines, so a test reads like the panel. */
 const draw = (nodes: TouchNode[], depth = 0): string[] =>

@@ -6,7 +6,6 @@ import { fileIcon } from './fileIcon'
 import { newFolderRow, toggleFolderOpen } from './newFolders'
 import type { CheckoutGroup } from '../../shared/allSessions'
 import { allSessionsView, type AllSessionsHooks } from './reviewAll'
-import { reviewCard, type ReviewCardHooks, type ReviewCardModel } from './reviewCard'
 import { CommentsBar, type CommentRow, type CommentsHooks } from './reviewComments'
 import { isOverlappedFile } from '../overlap'
 import './reviewLoop.css'
@@ -33,7 +32,6 @@ export interface ReviewModel {
   comments: readonly CommentRow[]
   /** The agent the comments go to: "Claude", "Codex" or "agent". */
   sendLabel: string
-  card: ReviewCardModel | null
   /** Folders of new files that fold into one row. */
   newFolders?: readonly UntrackedFolder[]
 }
@@ -41,7 +39,6 @@ export interface ReviewModel {
 export interface ReviewHooks {
   setScope(scope: ReviewScopeView): void
   comment: CommentsHooks
-  card: ReviewCardHooks
   all: AllSessionsHooks
   open(path: string): void
   toggleViewed(path: string, viewed: boolean): void
@@ -87,13 +84,12 @@ export class ReviewPanel {
     class: 'files-review-scope', type: 'button', id: `files-review-scope-${scope}`, 'aria-pressed': 'false', onClick: () => this.hooks.setScope(scope)
   }, scope === 'checkout' ? 'This checkout' : 'All sessions'))
   private readonly scopeRow = h('div', { class: 'files-review-scopes', role: 'group', 'aria-label': 'What to review' }, ...this.scopes)
-  private readonly cardSlot = h('div', { class: 'files-review-card-slot' })
   private readonly comments: CommentsBar
   private readonly foot = h('div', { class: 'files-review-foot' })
 
   constructor(private readonly hooks: ReviewHooks) {
     this.comments = new CommentsBar(hooks.comment)
-    this.el.append(this.scopeRow, this.cardSlot, this.head, this.list, this.comments.el, this.foot)
+    this.el.append(this.scopeRow, this.head, this.list, this.comments.el, this.foot)
     this.head.append(this.progress, this.prev, this.next)
     this.note.hidden = true
     this.foot.append(this.note, this.send, h('div', { class: 'files-review-actions' }, this.noteToggle, this.more, this.commit, this.discard))
@@ -147,7 +143,6 @@ export class ReviewPanel {
     this.current = model.current
     this.last = model
     this.scopes.forEach((button, index) => button.setAttribute('aria-pressed', String(model.scope === (index === 0 ? 'checkout' : 'all'))))
-    this.cardSlot.replaceChildren(...(model.card ? [reviewCard(model.card, this.hooks.card)] : []))
     if (model.scope === 'all') {
       this.head.hidden = true
       this.foot.hidden = true

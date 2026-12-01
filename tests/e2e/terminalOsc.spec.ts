@@ -4,8 +4,10 @@ import { pathToFileURL } from 'node:url'
 import { expect, test } from '@playwright/test'
 import { bufferText, closeApp, createSandbox, feedTerminal, launchApp, openTerminalPicker } from './helpers'
 
-async function oscApp() {
+async function oscApp(settings: Record<string, unknown> = {}) {
   const sandbox = createSandbox()
+  const settingsFile = join(sandbox.userData, 'settings.json')
+  writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(readFileSync(settingsFile, 'utf8')), ...settings }), 'utf8')
   const fixture = join(sandbox.root, 'osc-agent.cjs')
   writeFileSync(fixture, "process.stdin.setRawMode(true); process.stdout.write('Ready>'); setInterval(() => {}, 60000);")
   const launched = await launchApp(sandbox, { DAWSHA_CLAUDE_COMMAND: process.execPath, DAWSHA_CLAUDE_ARGS: JSON.stringify([fixture]) })
@@ -15,8 +17,22 @@ async function oscApp() {
   return { ...launched, sandbox, id }
 }
 
-test('OSC 52 asks once per session, refuses reads, and remembers Allow and Deny', async () => {
+test('OSC 52 sets the clipboard without asking by default, and still refuses reads', async () => {
   const { app, page, id } = await oscApp()
+  const original = await app.evaluate(({ clipboard }) => clipboard.readText())
+  try {
+    await app.evaluate(({ clipboard }) => clipboard.writeText('original'))
+    await feedTerminal(page, id, ']52;c;?')
+    await page.waitForTimeout(150)
+    expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe('original')
+    await feedTerminal(page, id, ']52;c;' + Buffer.from('copied over SSH').toString('base64') + '')
+    await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toBe('copied over SSH')
+    await expect(page.getByRole('alertdialog')).toHaveCount(0)
+  } finally { await app.evaluate(({ clipboard }, text) => clipboard.writeText(text), original); await closeApp(app) }
+})
+
+test('OSC 52 asks once per session when the setting is on, refuses reads, and remembers Allow and Deny', async () => {
+  const { app, page, id } = await oscApp({ askBeforeClipboard: true })
   const original = await app.evaluate(({ clipboard }) => clipboard.readText())
   try {
     await app.evaluate(({ clipboard }) => clipboard.writeText('original'))

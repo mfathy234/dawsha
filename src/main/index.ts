@@ -18,8 +18,10 @@ import { registerPrWatchIpc } from './prWatchIpc'
 import { registerTurnIpc } from './turnIpc'
 import { installAwayWatcher } from './awayWatcher'
 import { registerMcpIpc } from './mcpIpc'
+import { registerAgentFeaturesIpc } from './agentFeatures'
 import { recordAccountStatus, registerAccountsIpc } from './accounts/accountsIpc'
 import { installMiniWindow } from './miniWindow'
+import { installTodoFeed } from './todoFeed'
 import { PtyManager } from './ptyManager'
 import { configurePendingWorktrees } from './worktreeSetupPending'
 import { Recorder } from './recorder'
@@ -300,6 +302,7 @@ app.whenReady().then(async () => {
   const stopPrWatch = registerPrWatchIpc(() => mainWindow, store)
   const stopTurnChecks = registerTurnIpc(() => mainWindow, store)
   registerMcpIpc(() => mainWindow, store)
+  registerAgentFeaturesIpc(() => mainWindow)
   const accountsIpc = registerAccountsIpc({ getWindow: () => mainWindow, userData, settings: () => store.get().accounts })
   app.on('will-quit', () => { void accountsIpc.stop() })
   recordings.startSchedule()
@@ -312,6 +315,7 @@ app.whenReady().then(async () => {
     else if (!process.defaultApp) app.setAsDefaultProtocolClient(NOTIFICATION_SCHEME)
   }
   const stopMiniWindow = installMiniWindow(mainWindow, store)
+  const stopTodoFeed = installTodoFeed(mainWindow)
   const stopAwayWatcher = installAwayWatcher(() => mainWindow)
   // Without a tray icon a hidden window could never be brought back.
   if (!trayAvailable() && !mainWindow.isVisible()) mainWindow.show()
@@ -332,7 +336,7 @@ app.whenReady().then(async () => {
   const shutdownDeps: ShutdownDeps = {
     log: quitLog,
     stopServices: () => stopAllServices([
-      ['Mini window', stopMiniWindow], ['away watcher', stopAwayWatcher], ['CLI bridge', () => stopCliServer(cliServer)],
+      ['Mini window', stopMiniWindow], ['to-do feed', stopTodoFeed], ['away watcher', stopAwayWatcher], ['CLI bridge', () => stopCliServer(cliServer)],
       ['limit notifications', stopLimitNotifications],
       ['code navigation', stopCodeNavigation], ['browser pane', closeBrowserPane], ['pull request watch', stopPrWatch],
       ['sessions watcher', () => watcher.stop()], ['agent files', closeAgentFiles],

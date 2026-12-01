@@ -2,8 +2,11 @@ import { changesLabel, MINI_SEND_MAX } from '../../shared/miniDetail'
 import type { MiniSession } from '../../shared/miniWindow'
 import { h, icon } from '../dom'
 import { ICONS } from '../icons'
-import { spinner, spinPhase } from './motion'
-import { PermissionBlock, ProgressBar, setText, tile, tileKey, WaitingBlock, type MiniHost } from './parts'
+import { todoBody } from '../inventory/todoSection'
+import '../chat/chatMedia.css'
+import '../inventory/inventory.css'
+import { spinner } from './motion'
+import { PermissionBlock, setText, tile, tileKey, WaitingBlock, type MiniHost } from './parts'
 
 const SEND_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19V5M6 11l6-6 6 6"/></svg>'
 const SENT_MS = 2000
@@ -92,8 +95,7 @@ export class DetailView {
   private readonly changesLabel = h('span', { dir: 'ltr' })
   private readonly review = h('button', { type: 'button', class: 'mini-review', onClick: () => this.host.review(this.session) }, 'Review')
   private readonly changes = h('div', { class: 'mini-changes', hidden: true }, this.changesLabel, this.review)
-  private readonly progress = new ProgressBar()
-  private readonly steps = h('ol', { class: 'mini-plan', 'aria-label': 'Plan', hidden: true })
+  private readonly steps = h('section', { class: 'mini-plan', 'aria-label': 'To-do', hidden: true })
   private readonly usage = h('div', { class: 'mini-usage', hidden: true })
   private readonly output = h('pre', { dir: 'auto' })
   private readonly lastLine = h('span', { class: 'mini-terminal-last', dir: 'auto' })
@@ -113,7 +115,7 @@ export class DetailView {
     this.el.dataset.paneId = session.paneId
     this.el.append(
       h('div', { class: 'mini-detail-title' }, this.tileSlot, h('div', { class: 'mini-info' }, this.title, this.project)),
-      this.nowLine, this.permission.el, this.waiting.el, h('div', { class: 'mini-convo' }, this.asked.el, this.reply.el), this.changes, this.progress.el, this.steps,
+      this.nowLine, this.permission.el, this.waiting.el, h('div', { class: 'mini-convo' }, this.asked.el, this.reply.el), this.changes, this.steps,
       this.terminal, this.usage, this.composer.el)
     this.update(session)
   }
@@ -134,7 +136,6 @@ export class DetailView {
     this.fillBlock(this.reply, session.reply)
     this.changes.hidden = !session.changes
     if (session.changes) setText(this.changesLabel, changesLabel(session.changes))
-    this.progress.update(session.plan)
     this.drawSteps(session)
     this.usage.hidden = session.usage === ''
     setText(this.usage, session.usage)
@@ -148,18 +149,14 @@ export class DetailView {
     setText(part.body, lines.join('\n'))
   }
 
+  /** The side panel's To-do body: a progress bar, then the list. Rebuilt only when the list changes. */
   private drawSteps(session: MiniSession): void {
     const items = session.plan?.items ?? []
     this.steps.hidden = items.length === 0
     const key = JSON.stringify(items)
     if (key === this.stepsKey) return
     this.stepsKey = key
-    const phase = spinPhase()
-    this.steps.replaceChildren(...items.map(item =>
-      h('li', { 'data-status': item.status },
-        h('span', { class: 'mini-step', role: 'img', style: `--phase:${phase}`, 'aria-label': item.status === 'completed' ? 'Done' : item.status === 'in_progress' ? 'In progress' : 'Not started' },
-          item.status === 'completed' ? icon(ICONS.check) : ''),
-        h('span', { dir: 'auto' }, item.text))))
+    this.steps.replaceChildren(...todoBody({ title: '', steps: [...items], updatedAt: 0 }, session.agent))
   }
 
   dispose(): void {

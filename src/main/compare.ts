@@ -1,10 +1,10 @@
 import { execFile } from 'node:child_process'
-import { existsSync, lstatSync, readdirSync, rmdirSync, unlinkSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, lstatSync, rmSync } from 'node:fs'
 import { compareNames, isShortId } from '../shared/compare'
 import { isOwnBranch, isOwnWorktree } from '../shared/mergeBack'
 import type { WorktreeStatus } from '../shared/compare'
 import type { GitResult, RepoProbe, WorktreeRemoval, WorktreeResult, WorktreesResult } from '../shared/types'
+import { detachLinks } from './folderLinks'
 import { copyWorktreeEnvironment } from './worktreeEnvironment'
 import { registerPendingWorktree } from './worktreeSetupPending'
 
@@ -88,36 +88,23 @@ export async function worktreeStatus(repo: string, path: string, branch: string)
 
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
-const LINK_SCAN_DEPTH = 2
-
-/**
- * Unlinks symlinks and Windows junctions (such as a node_modules pointing at the main checkout) near the
- * top of a worktree, so removing the folder can never follow them and delete the real files.
- */
-export function unlinkLinks(dir: string, depth = 0): void {
-  let names: string[]
+/** Why a path must not be deleted as a worktree folder: it is a link, or not a folder. Null for a plain folder or one that is gone. */
+function notPlainFolder(path: string): string | null {
   try {
-    names = readdirSync(dir)
+    const info = lstatSync(path)
+    return info.isSymbolicLink() || !info.isDirectory() ? `${path} is a link or not a folder, so it was left alone.` : null
   } catch {
-    return
-  }
-  for (const name of names) {
-    const full = join(dir, name)
-    try {
-      const info = lstatSync(full)
-      if (info.isSymbolicLink()) {
-        try { unlinkSync(full) } catch { rmdirSync(full) }
-      } else if (info.isDirectory() && depth < LINK_SCAN_DEPTH && name !== '.git' && name !== 'node_modules') {
-        unlinkLinks(full, depth + 1)
-      }
-    } catch {
-      // A locked or vanished entry is left for the removal retries to report.
-    }
+    return null
   }
 }
 
 export async function removeWorktreeFolder(repo: string, path: string, force: boolean | undefined): Promise<string | null> {
-  if (existsSync(path)) unlinkLinks(path)
+  const refused = notPlainFolder(path)
+  if (refused) return refused
+  if (existsSync(path)) {
+    const unsafe = await detachLinks(path)
+    if (unsafe) return unsafe
+  }
   for (let attempt = 1; ; attempt += 1) {
     const removed = await git(['worktree', 'remove', ...(force ? ['--force'] : []), path], repo)
     if (removed.ok || !existsSync(path)) return null
@@ -128,6 +115,8 @@ export async function removeWorktreeFolder(repo: string, path: string, force: bo
 }
 
 function deleteLeftover(path: string): string | null {
+  const refused = notPlainFolder(path)
+  if (refused) return refused
   try {
     rmSync(path, { recursive: true, force: true, maxRetries: REMOVE_ATTEMPTS, retryDelay: REMOVE_RETRY_MS })
     return null

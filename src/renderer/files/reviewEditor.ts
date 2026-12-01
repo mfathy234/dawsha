@@ -15,11 +15,7 @@ export interface DraftComment extends ReviewDraft {
 export interface ReviewAnnotations {
   comments: readonly DraftComment[]
   blame: ReadonlyMap<number, LineBlame>
-  /** Who the reviewer's findings go back to, for the button label. */
-  authorName: string
   onAdd(line: number, endLine?: number): void
-  onSendFinding(id: string): void
-  onDismiss(id: string): void
   onEdit(id: string): void
   onSave(id: string, text: string): void
   onCancel(id: string): void
@@ -91,7 +87,7 @@ class CommentWidget extends WidgetType {
   }
 
   override eq(other: CommentWidget): boolean {
-    return other.comment.id === this.comment.id && other.comment.text === this.comment.text && other.comment.editing === this.comment.editing && other.comment.line === this.comment.line && other.comment.endLine === this.comment.endLine && other.comment.status === this.comment.status && other.hooks.authorName === this.hooks.authorName
+    return other.comment.id === this.comment.id && other.comment.text === this.comment.text && other.comment.editing === this.comment.editing && other.comment.line === this.comment.line && other.comment.endLine === this.comment.endLine && other.comment.status === this.comment.status
   }
 
   override ignoreEvent(): boolean {
@@ -142,12 +138,6 @@ class CommentWidget extends WidgetType {
     text.dir = 'auto'
     const actions = document.createElement('div')
     actions.className = 'cm-review-actions'
-    if (comment.reviewer) {
-      const head = document.createElement('div')
-      head.className = `cm-review-head sev-${comment.reviewer.severity}`
-      head.textContent = `Review by ${comment.reviewer.agent}, ${comment.reviewer.severity}`
-      box.append(head)
-    }
     box.classList.toggle('sent', comment.status === 'sent')
     if (comment.status === 'sent') {
       const sent = document.createElement('div')
@@ -157,15 +147,7 @@ class CommentWidget extends WidgetType {
       return box
     }
     box.append(text)
-    if (comment.reviewer?.fix) {
-      const fix = document.createElement('div')
-      fix.className = 'cm-review-fix'
-      fix.dir = 'auto'
-      fix.textContent = `Suggested fix: ${comment.reviewer.fix}`
-      box.append(fix)
-    }
-    if (comment.author === 'reviewer') actions.append(button(`Send to ${hooks.authorName}`, () => hooks.onSendFinding(comment.id)), button('Dismiss', () => hooks.onDismiss(comment.id)))
-    else actions.append(button('Edit', () => hooks.onEdit(comment.id)), button('Delete', () => hooks.onDelete(comment.id)))
+    actions.append(button('Edit', () => hooks.onEdit(comment.id)), button('Delete', () => hooks.onDelete(comment.id)))
     box.append(actions)
     return box
   }
