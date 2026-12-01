@@ -3,6 +3,7 @@ import { statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter } from 'node:path'
 import * as pty from 'node-pty'
+import { cleanSessionEnv } from './sessionEnv'
 import { claudeCommand, codexCommand, geminiCommand, launchSpec, shellCommand, type LaunchSpec } from './agentLaunch'
 import { ptyArguments } from './commandLine'
 import { platformExecutableDirs } from './executables'
@@ -248,10 +249,7 @@ export class PtyManager {
   }
 
   private environment(leadGoal?: string): Record<string, string> {
-    const env: Record<string, string> = {}
-    for (const [key, value] of Object.entries(process.env)) {
-      if (value !== undefined && key !== 'ELECTRON_RUN_AS_NODE') env[key] = value
-    }
+    const env = cleanSessionEnv(process.env)
     env.TERM = 'xterm-256color'
     env.COLORTERM = 'truecolor'
     if (leadGoal) env.DAWSHA_CREW_GOAL = leadGoal
