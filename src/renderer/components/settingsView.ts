@@ -233,6 +233,8 @@ export class SettingsViewComponent {
       state.settings.sleepHiddenTerminals,
       state.settings.shellDrawerHeight,
       state.settings.notifyLongCommands,
+      state.settings.notifyTodoDone,
+      state.settings.notifyTodoStuck,
       state.settings.showTerminalImages,
       state.settings.fontLigatures,
       state.settings.readingOnScroll,
@@ -662,6 +664,14 @@ export class SettingsViewComponent {
         store.set(s => ({ ...s, settings: { ...s.settings, notifyLongCommands: value } }))
         void saveSettings({ notifyLongCommands: value })
       }), h('p', { class: 'hint' }, 'After 30 seconds, notify if the shell is hidden or Dawsha is unfocused.')),
+      row('To-do list done', checkbox('notify-todo-done', 'When a to-do list is done', settings.notifyTodoDone, !info.notifications, value => {
+        store.set(s => ({ ...s, settings: { ...s.settings, notifyTodoDone: value } }))
+        void saveSettings({ notifyTodoDone: value })
+      }), h('p', { class: 'hint' }, 'Notify when every step of a to-do list is done, unless you are looking at that session.')),
+      row('To-do step stuck', checkbox('notify-todo-stuck', 'When a to-do step looks stuck', settings.notifyTodoStuck, !info.notifications, value => {
+        store.set(s => ({ ...s, settings: { ...s.settings, notifyTodoStuck: value } }))
+        void saveSettings({ notifyTodoStuck: value })
+      }), h('p', { class: 'hint' }, 'Notify once when a working session has had one step in progress for 10 minutes with no activity in its log.')),
       row('Warn me before a usage limit', checkbox('usage-warning-toggle', 'Warn me before a usage limit', settings.warnUsageLimits, false, value => {
         store.set(s => ({ ...s, settings: { ...s.settings, warnUsageLimits: value } }))
         void saveSettings({ warnUsageLimits: value })
