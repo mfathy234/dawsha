@@ -20,6 +20,7 @@ export const INVENTORY_TEXT = {
   noFiles: 'No files read or changed yet.',
   noSkills: 'No skills used yet.',
   progress: 'To-do progress',
+  inProgress: (count: number) => `${count} in progress`,
   progressText: (done: number, total: number) => `${done} of ${total} steps done`,
   filters: { all: 'All', changed: 'Changed', read: 'Read only' },
   filtersLabel: 'Show files',

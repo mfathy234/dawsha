@@ -52,6 +52,8 @@
 .inv-stat-value { font-size: var(--fs-16); font-weight: var(--w-semi); line-height: 1.15; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .inv-stat-label { font-size: var(--fs-12); color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .inv-stat.empty .inv-stat-value { color: var(--text-3); }
+.inv-stat-pill { margin-inline-start: 6px; padding: 0 6px; border-radius: 999px; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.inv-stat-pill[hidden] { display: none; }
 
 /* The tinted square behind a section icon. */
 .inv-stat-icon, .inv-card-icon {

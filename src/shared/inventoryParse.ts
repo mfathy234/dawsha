@@ -5,7 +5,7 @@
 import { mcpParts } from './chatKind'
 import { EMPTY_PLAN, INVENTORY_MAX_FILES, type ChatInventory, type ConnectorEntry, type FileTouch, type InventoryAgent, type InventoryPlan, type SkillUse, type SkillVia } from './chatInventory'
 import { connectorKey, humanTool } from './connectorName'
-import { addConnectorCall, applyPlanCall, callSummary, failConnectorCall, isMcpPlanTool, touchFile, useSkill, type Touch } from './inventoryReduce'
+import { addConnectorCall, applyPlanCall, callSummary, nextTaskId, failConnectorCall, isMcpPlanTool, touchFile, useSkill, type Touch } from './inventoryReduce'
 import { classifyTool, parsePatch, patchBody } from './timelineParse'
 import { asTime, blockText, codexTool, isRecord, parseJson, records, type Json } from './transcript'
 
@@ -108,8 +108,8 @@ class InventoryBuilder {
     if (provisional === undefined) return
     this.pendingTasks.delete(id)
     const real = isRecord(value) && isRecord(value.task) ? str(value.task.id) || (typeof value.task.id === 'number' ? String(value.task.id) : '') : ''
-    if (real === '' || real === provisional) return
-    this.plan = { ...this.plan, steps: this.plan.steps.map((step) => (step.id === provisional ? { ...step, id: real } : step)) }
+    const taskId = real || nextTaskId(this.plan)
+    this.plan = { ...this.plan, steps: this.plan.steps.map((step) => (step.id === provisional ? { ...step, id: taskId } : step)) }
   }
 
   skill(name: string, via: SkillVia, at: number, path?: string): void {
@@ -162,8 +162,11 @@ class InventoryBuilder {
     const next = applyPlanCall(this.plan, call.name, call.input, undefined, call.at)
     if (!next) return
     if (lower === 'taskcreate' && call.id !== '') {
-      const added = next.steps[next.steps.length - 1]
-      if (added?.id) this.pendingTasks.set(call.id, added.id)
+      // A placeholder only this call owns until its result gives the real id: two numbered guesses could collide.
+      const placeholder = `~${call.id}`
+      this.pendingTasks.set(call.id, placeholder)
+      this.plan = { ...next, steps: next.steps.map((step, at) => (at === next.steps.length - 1 ? { ...step, id: placeholder } : step)) }
+      return
     }
     this.plan = next
   }

@@ -121,6 +121,40 @@ describe('Claude inventory', () => {
     expect(twice.connectors[0].count).toBe(1)
   })
 
+  it('keeps task ids apart after a delete, so later updates land on the right step', () => {
+    const created = (second: number, call: string, subject: string, id: string) => [
+      use(second, call, 'TaskCreate', { subject }),
+      result(second, call, { toolUseResult: { task: { id } } })
+    ]
+    const tasks = parseInventory('claude', lines(
+      ...created(1, 'c1', 'One', '1'),
+      ...created(2, 'c2', 'Two', '2'),
+      ...created(3, 'c3', 'Three', '3'),
+      use(4, 'd2', 'TaskUpdate', { taskId: '2', status: 'deleted' }),
+      ...created(5, 'c4', 'Four', '4'),
+      ...created(6, 'c5', 'Five', '5'),
+      use(7, 'u3', 'TaskUpdate', { taskId: '3', status: 'completed' }),
+      use(8, 'u5', 'TaskUpdate', { taskId: '5', status: 'in_progress' })
+    ))
+    expect(tasks.plan.steps.map((step) => [step.id, step.text, step.status])).toEqual([
+      ['1', 'One', 'pending'],
+      ['3', 'Three', 'completed'],
+      ['4', 'Four', 'pending'],
+      ['5', 'Five', 'in_progress']
+    ])
+  })
+
+  it('gives parallel TaskCreate calls their own ids when the results come after all the calls', () => {
+    const tasks = parseInventory('claude', lines(
+      use(1, 'c1', 'TaskCreate', { subject: 'A' }),
+      use(1, 'c2', 'TaskCreate', { subject: 'B' }),
+      result(2, 'c1', { toolUseResult: { task: { id: '7' } } }),
+      result(2, 'c2', { toolUseResult: { task: { id: '8' } } }),
+      use(3, 'u8', 'TaskUpdate', { taskId: '8', status: 'completed' })
+    ))
+    expect(tasks.plan.steps.map((step) => [step.id, step.status])).toEqual([['7', 'pending'], ['8', 'completed']])
+  })
+
   it('gives a TaskCreate step the id from its result', () => {
     const tasks = parseInventory('claude', lines(
       use(1, 'c1', 'TaskCreate', { subject: 'Write docs' }),

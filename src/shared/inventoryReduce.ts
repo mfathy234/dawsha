@@ -56,11 +56,17 @@ export function applyPlanCall(plan: InventoryPlan, name: string, input: Json, re
     if (text === '') return null
     const made = isRecord(result) && isRecord(result.task) ? idOf(result.task.id) : ''
     const active = str(input.activeForm)
-    const step: PlanStep = { text, status: 'pending', id: made || String(plan.steps.length + 1), ...(active ? { active } : {}) }
+    const step: PlanStep = { text, status: 'pending', id: made || nextTaskId(plan), ...(active ? { active } : {}) }
     return { ...plan, steps: [...plan.steps, step], updatedAt }
   }
   if (tool === 'taskupdate') return updateTask(plan, input, updatedAt)
   return null
+}
+
+/** One past the highest numbered step, so a new task never takes the id of one still on the list after a delete. */
+export function nextTaskId(plan: InventoryPlan): string {
+  const numbers = plan.steps.map((step) => Number(step.id)).filter((id) => Number.isInteger(id))
+  return String(Math.max(plan.steps.length, ...numbers) + 1)
 }
 
 function updateTask(plan: InventoryPlan, input: Json, updatedAt: number): InventoryPlan | null {

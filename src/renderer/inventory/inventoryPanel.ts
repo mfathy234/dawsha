@@ -43,7 +43,7 @@ export class InventoryPanel {
   readonly el = h('div', { class: 'inv-panel', role: 'group', 'aria-label': INVENTORY_TEXT.label })
   private readonly note = h('div', { class: 'inv-note', 'aria-live': 'polite' })
   private readonly summary = h('div', { class: 'inv-summary', role: 'group', 'aria-label': INVENTORY_TEXT.summary })
-  private readonly stats = new Map<InventorySection, { value: HTMLElement; el: HTMLButtonElement }>()
+  private readonly stats = new Map<InventorySection, { value: HTMLElement; el: HTMLButtonElement; pill: HTMLElement }>()
   private readonly cards = new Map<InventorySection, InventoryCard>()
   private view: PaneView | null = null
   private paneId = ''
@@ -65,14 +65,15 @@ export class InventoryPanel {
   constructor(private readonly host: InventoryHost) {
     for (const id of INVENTORY_SECTIONS) {
       const value = h('span', { class: 'inv-stat-value' }, '0')
+      const pill = h('span', { class: 'inv-stat-pill', hidden: true })
       const el = h(
         'button',
         { class: `inv-stat inv-stat-${id}`, type: 'button', title: INVENTORY_TEXT.statTitle(INVENTORY_TEXT.sections[id]), 'data-inv-stat': id, onClick: () => this.goTo(id) },
         h('span', { class: `inv-stat-icon inv-icon-${id}`, 'aria-hidden': 'true' }, icon(GLYPHS[id])),
         value,
-        h('span', { class: 'inv-stat-label' }, INVENTORY_TEXT.stats[id])
+        h('span', { class: 'inv-stat-label' }, INVENTORY_TEXT.stats[id], pill)
       )
-      this.stats.set(id, { value, el })
+      this.stats.set(id, { value, el, pill })
       this.summary.append(el)
       this.cards.set(id, new InventoryCard(id, INVENTORY_TEXT.sections[id], GLYPHS[id], () => this.toggleSection(id)))
     }
@@ -173,9 +174,19 @@ export class InventoryPanel {
     this.showActivity()
   }
 
+  /** A small "14 in progress" beside the To-do tile's label, only while some steps are under way. */
+  private drawActivePill(active: number): void {
+    const pill = this.stats.get('todo')?.pill
+    if (!pill) return
+    const text = active > 0 ? INVENTORY_TEXT.inProgress(active) : ''
+    if (pill.textContent !== text) pill.textContent = text
+    pill.hidden = active === 0
+  }
+
   private drawSummary(): void {
     const { plan, connectors, files, skills } = this.inventory
     const done = plan.steps.filter((step) => step.status === 'completed').length
+    this.drawActivePill(plan.steps.filter((step) => step.status === 'in_progress').length)
     const values: Record<InventorySection, string> = {
       todo: plan.steps.length ? `${done}/${plan.steps.length}` : '–',
       connectors: String(connectors.reduce((sum, entry) => sum + entry.count, 0)),
@@ -195,7 +206,7 @@ export class InventoryPanel {
     const card = (id: InventorySection): InventoryCard => this.cards.get(id) as InventoryCard
     card('todo').setCount(todoCount(plan))
     const agent = this.view?.agent ?? 'claude'
-    card('todo').setBody(`${agent} ${this.keys.todo}`, () => todoBody(plan, agent))
+    card('todo').setBody(`${agent}\u0000${this.keys.todo}`, () => todoBody(plan, agent))
     card('connectors').setCount(connectors.length ? String(connectors.length) : '')
     card('connectors').setBody(JSON.stringify([this.keys.connectors, this.openConnector, [...this.allCalls]]), () =>
       connectorsBody(connectors, { open: this.openConnector, all: this.allCalls }, {
