@@ -1,3 +1,4 @@
+import { planCountText } from '../../shared/miniDetail'
 import type { MiniSession } from '../../shared/miniWindow'
 import { h } from '../dom'
 import { agentMark } from '../components/agentMark'
@@ -28,23 +29,25 @@ export function setAttr(element: HTMLElement, name: string, value: string): void
   if (element.getAttribute(name) !== value) element.setAttribute(name, value)
 }
 
-/** The plan bar. The fill is scaled, not resized, so a change in progress slides. */
+/** One line on a card: "3 of 7" and the step in progress, with a thin bar. The fill is scaled, not resized, so a change in progress slides. */
 export class ProgressBar {
   readonly el = h('div', { class: 'mini-progress', hidden: true })
   private readonly count = h('b')
+  private readonly now = h('span', { class: 'mini-progress-now', dir: 'auto' })
   private readonly fill = h('i')
-  private readonly track = h('div', { class: 'mini-track', role: 'progressbar', 'aria-label': 'Plan progress', 'aria-valuemin': '0' }, this.fill)
+  private readonly track = h('div', { class: 'mini-track', role: 'progressbar', 'aria-label': 'To-do progress', 'aria-valuemin': '0' }, this.fill)
 
   constructor() {
-    this.el.append(h('span', {}, this.count, ' Plan'), this.track)
+    this.el.append(h('span', { class: 'mini-progress-line' }, this.count, this.now), this.track)
   }
 
   update(plan: MiniSession['plan']): void {
     this.el.hidden = !plan
     if (!plan) return
-    setText(this.count, `${plan.done}/${plan.total}`)
-    setAttr(this.el, 'title', plan.current)
-    setAttr(this.el, 'aria-label', `Plan, ${plan.done} of ${plan.total} done${plan.current ? `. Now: ${plan.current}` : ''}`)
+    setText(this.count, planCountText(plan.done, plan.total))
+    setText(this.now, plan.current)
+    setAttr(this.el, 'title', plan.current ? `${planCountText(plan.done, plan.total)}: ${plan.current}` : planCountText(plan.done, plan.total))
+    setAttr(this.el, 'aria-label', `To-do, ${planCountText(plan.done, plan.total)} done${plan.current ? `. Now: ${plan.current}` : ''}`)
     setAttr(this.track, 'aria-valuemax', String(plan.total))
     setAttr(this.track, 'aria-valuenow', String(plan.done))
     this.fill.style.setProperty('--p', String(Math.min(1, Math.max(0, plan.done / plan.total))))

@@ -77,14 +77,14 @@ test('Mini lists sessions, answers through the host, opens the selected pane and
   } finally { await closeApp(app) }
 })
 
-test('real terminal sessions show live plan items and progress while the host is minimized', async () => {
+test('real terminal sessions show the live to-do list and progress while the host is minimized', async () => {
   const sandbox = createSandbox()
   const sessionId = 'mini-plan-session'
   const folder = join(sandbox.claudeHome, 'projects', sandbox.projectFolder.replace(/[^A-Za-z0-9]/g, '-'))
   mkdirSync(folder, { recursive: true })
   const log = join(folder, `${sessionId}.jsonl`)
   const todo = (id: string, completed: number): string => JSON.stringify({ type: 'assistant', uuid: id,
-    message: { content: [{ type: 'tool_use', id, name: 'TodoWrite', input: { todos: ['Read files', 'Run tests', 'Update docs'].map((content, n) => ({ content, status: n < completed ? 'completed' : n === completed ? 'in_progress' : 'pending' })) } }] } }) + '\n'
+    message: { content: [{ type: 'tool_use', id, name: 'TodoWrite', input: { todos: ['Read files', 'Run tests', 'Update docs'].map((content, n) => ({ content, activeForm: `Doing ${content.toLowerCase()}`, status: n < completed ? 'completed' : n === completed ? 'in_progress' : 'pending' })) } }] } }) + '\n'
   writeFileSync(log, todo('p1', 1))
   const { app, page } = await launchApp(sandbox)
   try {
@@ -93,17 +93,19 @@ test('real terminal sessions show live plan items and progress while the host is
     writeFileSync(join(sandbox.sessionsDir, `${sessionId}.json`), JSON.stringify({ pid: process.pid, sessionId, cwd: sandbox.projectFolder, name: 'Billing refactor', nameSource: 'user', status: 'busy', startedAt: now + 1000, updatedAt: now + 1000 }))
     const mini = await openMini(app, page)
     await expect(mini.locator('.mini-card')).toContainText('Billing refactor')
-    await expect(mini.locator('.mini-progress')).toContainText('1/3')
+    await expect(mini.locator('.mini-progress')).toContainText('1 of 3')
+    await expect(mini.locator('.mini-progress-now')).toHaveText('Doing run tests')
     await expect(mini.locator('.mini-card')).toHaveAttribute('data-state', 'working')
     await mini.locator('.mini-select').click()
-    await expect(mini.locator('.mini-plan li')).toHaveCount(3)
-    await expect(mini.locator('.mini-plan [data-status="in_progress"]')).toContainText('Run tests')
+    await expect(mini.locator('.mini-plan .chat-todos li')).toHaveCount(3)
+    await expect(mini.locator('.mini-plan .todo.in_progress')).toContainText('Doing run tests')
+    await expect(mini.locator('.mini-plan [role="progressbar"]')).toHaveAttribute('aria-valuenow', '1')
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(w => w.getTitle() === 'Dawsha')!.minimize())
     appendFileSync(log, todo('p2', 2))
-    await expect(mini.locator('.mini-progress')).toContainText('2/3')
-    await expect(mini.locator('.mini-plan [data-status="in_progress"]')).toContainText('Update docs')
+    await expect(mini.locator('.mini-plan [role="progressbar"]')).toHaveAttribute('aria-valuenow', '2')
+    await expect(mini.locator('.mini-plan .todo.in_progress')).toContainText('Doing update docs')
     await mini.getByRole('button', { name: 'Back to all sessions' }).click()
-    await expect(mini.locator('.mini-card')).toContainText('2/3')
+    await expect(mini.locator('.mini-card')).toContainText('2 of 3')
   } finally { await closeApp(app) }
 })
 

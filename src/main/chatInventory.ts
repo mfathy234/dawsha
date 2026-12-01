@@ -13,6 +13,8 @@ const inventoryTail = createSessionLogTail<ChatInventory>({
   empty: EMPTY_INVENTORY,
   // A new session writes its log with its first message; the tab should fill in within a poll or two of that.
   missTtlMs: 3000,
+  // The Side panel and the Mini window read the same sessions, so the Mini window's list does not push the panel's out.
+  cacheLimit: 16,
   locate: (request) => locateSession({ agent: request.agent, sessionId: request.sessionId, folder: request.folder })
 })
 

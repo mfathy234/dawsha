@@ -1,9 +1,8 @@
 import type { MiniWindowSettings } from './appearance'
-import type { TodoEntry } from './chatCards'
 import type { CrewIdentity } from './crew'
 import { detectPermissionPrompt, parsePermissionDetail, permissionPromptText } from './permissionPrompt'
 import { cleanText } from './remoteChat'
-import { doneLine, filesLabel, MINI_SEND_MAX, nowLine, usageLine, type MiniChanges, type MiniLogRead } from './miniDetail'
+import { currentStepText, doneLine, filesLabel, MINI_SEND_MAX, nowLine, usageLine, type MiniChanges, type MiniLogRead, type MiniStep } from './miniDetail'
 import { MINI_START_MAX, isAgentKind, type MiniStartOptions } from './miniStart'
 import { outputLines } from './recap'
 import { miniWaiting, type MiniWaiting } from './miniWaiting'
@@ -28,7 +27,7 @@ export interface MiniSessionInput extends SessionStateInput {
   tool: string
   idleFor: string
   changed: number | null
-  todos: readonly TodoEntry[]
+  todos: readonly MiniStep[]
   plan?: { done: number; total: number; current: string } | null
   /** How long the session has been in its state, as spanShort says it. */
   elapsed?: string
@@ -66,7 +65,7 @@ export interface MiniSession {
   /** What a needs-you session waits on when it is not an approval: a picker, a menu or a question. */
   waiting: MiniWaiting | null
   unread: boolean
-  plan: { done: number; total: number; current: string; items: readonly TodoEntry[] } | null
+  plan: { done: number; total: number; current: string; items: readonly MiniStep[] } | null
 }
 
 export interface MiniSnapshot {
@@ -135,11 +134,12 @@ export function miniSession(input: MiniSessionInput): MiniSession {
   const detail = parsePermissionDetail(input.tail)
   const waiting = state === 'needs' && !asking ? miniWaiting(input.tail, input.reply ?? []) : null
   const ask = needsAsk(detail, permissionPromptText(input.tail)) || (waiting?.question ?? '')
-  const items = input.todos.slice(0, 60).map(todo => ({ ...todo, text: cleanText(todo.text, 240) }))
+  const items: MiniStep[] = input.todos.slice(0, 60).map(({ text, status, active }) =>
+    ({ text: cleanText(text, 240), status, ...(active ? { active: cleanText(active, 240) } : {}) }))
   const progress = items.length ? {
     done: items.filter(todo => todo.status === 'completed').length,
     total: items.length,
-    current: items.find(todo => todo.status === 'in_progress')?.text ?? items.find(todo => todo.status !== 'completed')?.text ?? ''
+    current: currentStepText(items)
   } : input.plan
   const changed = input.changed ?? 0
   const pr = input.pr ?? ''

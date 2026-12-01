@@ -85,12 +85,6 @@ body.mini-window { margin: 0; background: var(--chrome); color: var(--text); ove
 .mini-detail h1 { font-size: 18px; line-height: 24px; margin: 0; overflow-wrap: anywhere; font-weight: 600; }
 .mini-switch { display: flex; flex: 1; gap: 6px; overflow-x: auto; -webkit-app-region: no-drag; }
 .mini-switch button { padding: 0; background: transparent; }
-.mini-plan { list-style: none; padding: 4px; margin: 8px 0 0; display: flex; flex-direction: column; gap: 10px; }
-.mini-plan li { display: flex; gap: 10px; align-items: flex-start; color: var(--text-2); overflow-wrap: anywhere; }
-.mini-plan [data-status="completed"] { opacity: .7; }
-.mini-plan [data-status="in_progress"] { color: var(--text); }
-.mini-step { display: grid; place-items: center; border: 1.5px solid currentColor; border-radius: 50%; width: 18px; height: 18px; flex: none; margin-top: 1px; }
-[data-status="in_progress"] .mini-step { border-color: var(--st-working); border-right-color: transparent; animation: mini-spin 900ms linear infinite; animation-delay: var(--phase, 0ms); }
 .mini-detail .mini-terminal { margin-top: 12px; }
 .mini-terminal-label { display: flex; gap: 6px; color: var(--text-2); margin-bottom: 6px; }
 .mini-folded { justify-content: center; }
@@ -143,3 +137,10 @@ body.mini-window { margin: 0; background: var(--chrome); color: var(--text); ove
 .mini-window .mini-open:hover, .mini-window .mini-hide:hover { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text); }
 
 .mini-card[data-unread='true'] .mini-info strong { color: var(--text); font-weight: var(--w-medium); }
+.mini-progress-line { display: flex; gap: 6px; min-width: 0; }
+.mini-progress-now { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mini-progress-now:empty { display: none; }
+.mini-progress-now:not(:empty)::before { content: "·"; margin-inline-end: 6px; }
+.mini-plan { margin: 12px 4px 0; display: flex; flex-direction: column; gap: 8px; }
+.mini-plan[hidden] { display: none; }
+.mini-progress-line b { flex: none; }

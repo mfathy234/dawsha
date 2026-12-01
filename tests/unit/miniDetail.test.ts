@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ChatItem } from '../../src/shared/chatLog'
-import { activeMoment, changesLabel, clockStart, doneLine, DONE_MOMENT_MS, lastExchange, nowLine, replyLines, stepDoneMemory, usageLine, type DoneMemory } from '../../src/shared/miniDetail'
+import { activeMoment, changesLabel, clockStart, currentStepText, doneLine, DONE_MOMENT_MS, lastExchange, nowLine, planCountText, replyLines, stepDoneMemory, usageLine, type DoneMemory, type MiniStep } from '../../src/shared/miniDetail'
 import { isMiniAction, miniSession, type MiniSessionInput } from '../../src/shared/miniWindow'
 
 const message = (id: string, role: 'user' | 'agent', text: string): ChatItem => ({ kind: 'message', id, role, text })
@@ -137,5 +137,33 @@ describe('the card clock', () => {
   it('says how long a request waited, then Done and its age, from the state the card shows', () => {
     expect(nowLine({ state: 'done', ask: '', tool: '', step: '', elapsed: '40s' })).toBe('Done 40s ago')
     expect(nowLine({ state: 'working', ask: '', tool: 'Running npm test', step: '', elapsed: '12s' })).toBe('Running npm test, 12s')
+  })
+})
+
+describe('Mini to-do text', () => {
+  const steps: MiniStep[] = [
+    { text: 'Read files', status: 'completed' },
+    { text: 'Run tests', status: 'in_progress', active: 'Running tests' },
+    { text: 'Update docs', status: 'pending' }
+  ]
+  it('counts the way the Side panel does', () => {
+    expect(planCountText(1, 3)).toBe('1 of 3')
+  })
+  it('names the step in progress in its present tense', () => {
+    expect(currentStepText(steps)).toBe('Running tests')
+  })
+  it('falls back to the plain text, then to the first step not done', () => {
+    expect(currentStepText([{ text: 'Run tests', status: 'in_progress' }])).toBe('Run tests')
+    expect(currentStepText([steps[0], steps[2]])).toBe('Update docs')
+    expect(currentStepText([steps[0]])).toBe('')
+    expect(currentStepText([])).toBe('')
+  })
+})
+
+describe('Mini session plan', () => {
+  it('carries the present-tense wording and names it as the current step', () => {
+    const session = miniSession(input({ todos: [{ text: 'Run tests', status: 'in_progress', active: 'Running tests' }, { text: 'Docs', status: 'pending' }] }))
+    expect(session.plan).toMatchObject({ done: 0, total: 2, current: 'Running tests' })
+    expect(session.plan?.items[0].active).toBe('Running tests')
   })
 })
