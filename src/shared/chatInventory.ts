@@ -92,6 +92,43 @@ export interface ArtifactEntry {
   deleted: boolean
 }
 
+export type HelperStatus = 'running' | 'done' | 'failed' | 'stopped'
+
+/** How a helper ended, from the notification in the session's own log. */
+export interface HelperNote {
+  /** The helper's agent id. */
+  id: string
+  status: HelperStatus
+  /** The usage the notification reports; 0 when it gives none. */
+  tokens: number
+  durationMs: number
+}
+
+/** A sub-agent the session started, read from its own transcript. Claude sessions only. */
+export interface HelperEntry {
+  id: string
+  /** The kind of helper: worker, Explore, ... */
+  type: string
+  description: string
+  model: string
+  status: HelperStatus
+  /** Ms since the epoch; 0 before it wrote anything. */
+  startedAt: number
+  /** 0 while running. */
+  endedAt: number
+  /** 0 while running; the screen counts up from startedAt then. */
+  durationMs: number
+  /** Output tokens so far while running; the total the session reported when it ended. */
+  tokens: number
+  tokensFinal: boolean
+  /** The latest tool call as a phrase; empty before the first. */
+  activity: string
+  /** The last few activities, oldest first. */
+  recent: string[]
+  branch: string
+  worktree: string
+}
+
 /** An MCP server Claude Code could not connect to when the session started or last retried. */
 export interface FailedServer {
   /** The same grouping key as a connector of that server. */
@@ -115,6 +152,10 @@ export interface ChatInventory {
   failedServers: FailedServer[]
   /** Most recently published first. Claude sessions only. */
   artifacts: ArtifactEntry[]
+  /** What the session's log says about how its helpers ended. Read by the main process, which builds `helpers` from it. */
+  helperNotes: HelperNote[]
+  /** Running first, then the newest. Filled by the main process from the helpers' own transcripts. */
+  helpers: HelperEntry[]
 }
 
 export const INVENTORY_MAX_CALLS = 200
@@ -122,7 +163,7 @@ export const INVENTORY_MAX_FILES = 2000
 export const INVENTORY_SUMMARY_MAX = 80
 
 export const EMPTY_PLAN: InventoryPlan = { title: '', steps: [], updatedAt: 0 }
-export const EMPTY_INVENTORY: ChatInventory = { plan: EMPTY_PLAN, connectors: [], files: [], skills: [], failedServers: [], artifacts: [] }
+export const EMPTY_INVENTORY: ChatInventory = { plan: EMPTY_PLAN, connectors: [], files: [], skills: [], failedServers: [], artifacts: [], helperNotes: [], helpers: [] }
 
 export type InventoryAgent = 'claude' | 'codex'
 

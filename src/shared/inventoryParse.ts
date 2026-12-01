@@ -3,10 +3,11 @@
  * in pieces and keeps its state between them: a tool result can arrive in a later piece than its call.
  */
 import { mcpParts } from './chatKind'
-import { EMPTY_PLAN, INVENTORY_MAX_FILES, type ArtifactEntry, type ChatInventory, type ConnectorEntry, type FailedServer, type FileTouch, type InventoryAgent, type InventoryPlan, type SkillUse, type SkillVia } from './chatInventory'
+import { EMPTY_PLAN, INVENTORY_MAX_FILES, type HelperNote, type ArtifactEntry, type ChatInventory, type ConnectorEntry, type FailedServer, type FileTouch, type InventoryAgent, type InventoryPlan, type SkillUse, type SkillVia } from './chatInventory'
 import { connectorKey, humanTool } from './connectorName'
 import { addConnectorCall, applyPlanCall, callSummary, failConnectorCall, failedServersOf, isMcpPlanTool, stillFailed, touchFile, useSkill, type Touch } from './inventoryReduce'
 import { artifactCall, deleteArtifact, deletedUrl, failArtifact, publishArtifact, publishedTitle, publishedUrl, type ArtifactCall } from './inventoryArtifacts'
+import { parseTaskNotifications, resultNote } from './inventoryHelpers'
 import { classifyTool, parsePatch, patchBody } from './timelineParse'
 import { asTime, blockText, codexTool, isRecord, parseJson, records, type Json } from './transcript'
 
@@ -51,6 +52,7 @@ class InventoryBuilder {
   private readonly files = new Map<string, FileTouch>()
   private readonly skills = new Map<string, SkillUse>()
   private failedServers: FailedServer[] = []
+  private readonly helperNotes = new Map<string, HelperNote>()
   private readonly artifacts = new Map<string, ArtifactEntry>()
   /** Artifact tool calls waiting for their result, which names the page's link. */
   private readonly pendingArtifacts = new Map<string, ArtifactCall>()
@@ -105,6 +107,8 @@ class InventoryBuilder {
 
   /** A tool result: marks a failed connector call, a file Write made new, and gives a TaskCreate step its real id. */
   result(id: string, failed: boolean, value: unknown, text = ''): void {
+    const ended = resultNote(value)
+    if (ended) this.helperEnded([ended])
     const artifact = this.pendingArtifacts.get(id)
     if (artifact) {
       this.pendingArtifacts.delete(id)
@@ -126,6 +130,11 @@ class InventoryBuilder {
     const real = isRecord(value) && isRecord(value.task) ? str(value.task.id) || (typeof value.task.id === 'number' ? String(value.task.id) : '') : ''
     if (real === '' || real === provisional) return
     this.plan = { ...this.plan, steps: this.plan.steps.map((step) => (step.id === provisional ? { ...step, id: real } : step)) }
+  }
+
+  /** A notification or a foreground result saying how a helper ended; the newest note of a helper stands. */
+  helperEnded(notes: readonly HelperNote[]): void {
+    for (const note of notes) this.helperNotes.set(note.id, note)
   }
 
   /** Claude Code's own list of servers that failed to connect, as of this moment in the log. */
@@ -196,7 +205,9 @@ class InventoryBuilder {
       files: [...this.files.values()],
       skills: [...this.skills.values()].reverse(),
       failedServers: stillFailed(this.failedServers, [...this.connectors.values()]),
-      artifacts: [...this.artifacts.values()].reverse()
+      artifacts: [...this.artifacts.values()].reverse(),
+      helperNotes: [...this.helperNotes.values()],
+      helpers: []
     }
   }
 
@@ -255,6 +266,7 @@ function claudeRecord(builder: InventoryBuilder, record: Json): void {
       const command = COMMAND_NAME.exec(text)
       if (command) builder.typedCommand(command[1], at)
     }
+    if (!byHelper) builder.helperEnded(parseTaskNotifications(text))
     const ran = record.isMeta === true ? SKILL_DIR.exec(text) : null
     if (ran) builder.skillRan(ran[1], str(record.sourceToolUseID), at)
     if (!Array.isArray(content)) return

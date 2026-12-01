@@ -26,6 +26,7 @@ import { artifactName, artifactsBody } from './artifactsSection'
 import { continueDialog } from './continueDialog'
 import { connectorsBody } from './connectorsSection'
 import { filesBody } from './filesSection'
+import { helperElapsed, helpersBody } from './helpersSection'
 import { InventoryCard } from './inventoryCard'
 import { INVENTORY_TEXT } from './inventoryText'
 import { skillsBody } from './skillsSection'
@@ -36,7 +37,7 @@ const REFRESH_MS = 2000
 
 type Status = 'loading' | 'ok' | 'waiting' | 'no-session' | 'unsupported'
 
-const GLYPHS: Record<InventorySection, string> = { todo: ICONS.toolTodo, connectors: ICONS.toolMcp, files: ICONS.file, skills: ICONS.navSkills, artifacts: ICONS.layout }
+const GLYPHS: Record<InventorySection, string> = { todo: ICONS.toolTodo, connectors: ICONS.toolMcp, files: ICONS.file, skills: ICONS.navSkills, artifacts: ICONS.layout, helpers: ICONS.toolAgent }
 
 export interface InventoryHost {
   /** Sections the person folded, kept in settings. */
@@ -62,6 +63,8 @@ export class InventoryPanel {
   private timer: ReturnType<typeof setInterval> | null = null
   private token = 0
   private openConnector = ''
+  private openHelper = ''
+  private tick: ReturnType<typeof setInterval> | null = null
   private allCalls = new Set<string>()
   private filter: TouchFilter = 'all'
   private closedFolders = new Set<string>()
@@ -99,12 +102,15 @@ export class InventoryPanel {
       void this.refresh()
     }
     if (!this.timer) this.timer = setInterval(() => void this.refresh(), REFRESH_MS)
+    if (!this.tick) this.tick = setInterval(() => this.tickElapsed(), 1000)
     this.draw()
   }
 
   hide(): void {
     if (this.timer) clearInterval(this.timer)
     this.timer = null
+    if (this.tick) clearInterval(this.tick)
+    this.tick = null
     this.token += 1
     this.paneId = ''
     this.requestKey = ''
@@ -113,6 +119,7 @@ export class InventoryPanel {
 
   private resetView(): void {
     this.openConnector = ''
+    this.openHelper = ''
     this.allCalls = new Set()
     this.filter = 'all'
     this.closedFolders = new Set()
@@ -181,14 +188,15 @@ export class InventoryPanel {
   }
 
   private drawSummary(): void {
-    const { plan, connectors, files, skills, artifacts } = this.inventory
+    const { plan, connectors, files, skills, artifacts, helpers } = this.inventory
     const done = plan.steps.filter((step) => step.status === 'completed').length
     const values: Record<InventorySection, string> = {
       todo: plan.steps.length ? `${done}/${plan.steps.length}` : '–',
       connectors: String(connectors.reduce((sum, entry) => sum + entry.count, 0)),
       files: String(files.length),
       skills: String(skills.length),
-      artifacts: String(artifacts.length)
+      artifacts: String(artifacts.length),
+      helpers: String(helpers.filter((helper) => helper.status === 'running').length)
     }
     for (const [id, stat] of this.stats) {
       if (stat.value.textContent !== values[id]) stat.value.textContent = values[id]
@@ -197,7 +205,7 @@ export class InventoryPanel {
   }
 
   private drawCards(): void {
-    const { plan, connectors, files, skills, failedServers, artifacts } = this.inventory
+    const { plan, connectors, files, skills, failedServers, artifacts, helpers } = this.inventory
     const folder = this.folder() ?? ''
     const home = store.state.info.home
     const card = (id: InventorySection): InventoryCard => this.cards.get(id) as InventoryCard
@@ -221,6 +229,10 @@ export class InventoryPanel {
     )
     card('skills').setCount(skills.length ? String(skills.length) : '')
     card('skills').setBody(this.keys.skills, () => skillsBody(skills, { menu: (skill, anchor) => this.skillMenu(skill, anchor) }))
+    card('helpers').setCount(helpers.length ? INVENTORY_TEXT.helperCount(helpers.filter((helper) => helper.status === 'running').length, helpers.length) : '')
+    card('helpers').setBody(JSON.stringify([this.keys.helpers, this.openHelper]), () =>
+      helpersBody(helpers, { open: this.openHelper }, { toggle: (id) => { this.openHelper = this.openHelper === id ? '' : id; this.draw() } })
+    )
     card('artifacts').setCount(artifacts.length ? String(artifacts.length) : '')
     card('artifacts').setBody(JSON.stringify([this.keys.artifacts, folder]), () =>
       artifactsBody(artifacts, { open: (artifact) => this.openArtifact(artifact), menu: (artifact, anchor) => this.artifactMenu(artifact, anchor) })
@@ -318,6 +330,15 @@ export class InventoryPanel {
         { label: INVENTORY_TEXT.copyPath, run: () => this.copy(touch.path) }
       ]
     })
+  }
+
+  /** Counts the running helpers' elapsed time up in place, so a second passing never redraws the card. */
+  private tickElapsed(): void {
+    const now = Date.now()
+    for (const el of this.el.querySelectorAll<HTMLElement>('[data-helper-start]')) {
+      const text = helperElapsed(Number(el.dataset.helperStart), now)
+      if (el.textContent !== text) el.textContent = text
+    }
   }
 
   private agentIsKnown(): boolean {

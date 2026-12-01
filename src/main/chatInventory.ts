@@ -2,6 +2,7 @@
 import { ipcMain } from 'electron'
 import { EMPTY_INVENTORY, INVENTORY_IPC, inventoryAgent, type ChatInventory, type InventoryRequest, type InventoryResult } from '../shared/chatInventory'
 import { createInventoryParser } from '../shared/inventoryParse'
+import { readHelpers } from './helperInventory'
 import { createSessionLogTail } from './sessionLogTail'
 import { locateSession } from './transcriptExport'
 
@@ -32,9 +33,13 @@ export async function sessionInventory(raw: unknown): Promise<InventoryResult> {
   const request = validRequest(raw)
   if (!request) return { status: 'no-session' }
   if (!inventoryAgent(request.agent)) return { status: 'unsupported' }
-  const result = await inventoryTail({ agent: request.agent, sessionId: request.sessionId, folder: request.folder, version: request.version })
+  // The helpers' transcripts grow without the session's log changing, so the version covers both and the log is always read (it is cached).
+  const result = await inventoryTail({ agent: request.agent, sessionId: request.sessionId, folder: request.folder })
   if (result.status !== 'ok') return result
-  return { status: 'ok', inventory: result.value, version: result.version, truncated: result.truncated }
+  const helpers = request.agent === 'claude' ? await readHelpers(request.sessionId, request.folder, result.value.helperNotes) : { helpers: [], version: '' }
+  const version = `${result.version}|${helpers.version}|${helpers.helpers.map((helper) => helper.status).join('')}`
+  if (request.version !== undefined && request.version === version) return { status: 'unchanged' }
+  return { status: 'ok', inventory: { ...result.value, helpers: helpers.helpers }, version, truncated: result.truncated }
 }
 
 export function registerInventoryIpc(): void {

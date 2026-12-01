@@ -8,7 +8,9 @@ const base: ChatInventory = {
   files: [{ path: '/a.ts', reads: 1, edits: 0, created: false, added: 0, removed: 0, lastAt: 1, byHelper: false }],
   skills: [{ name: 'pdf', uses: 1, lastAt: 1, via: 'tool' }],
   failedServers: [],
-  artifacts: []
+  artifacts: [],
+  helperNotes: [],
+  helpers: []
 }
 
 describe('inventorySectionKeys', () => {

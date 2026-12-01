@@ -4,10 +4,10 @@
  */
 import type { ChatInventory } from './chatInventory'
 
-export type InventorySectionKeys = Record<'todo' | 'connectors' | 'files' | 'skills' | 'artifacts', string>
+export type InventorySectionKeys = Record<'todo' | 'connectors' | 'files' | 'skills' | 'artifacts' | 'helpers', string>
 
 export function inventorySectionKeys(inventory: ChatInventory): InventorySectionKeys {
-  const { plan, connectors, files, skills, failedServers, artifacts } = inventory
+  const { plan, connectors, files, skills, failedServers, artifacts, helpers: helperList } = inventory
   let reads = 0
   let edits = 0
   let lines = 0
@@ -25,6 +25,7 @@ export function inventorySectionKeys(inventory: ChatInventory): InventorySection
     connectors: `${connectors.map((entry) => `${entry.key}:${entry.count}:${entry.failed}`).join('|')}#${failedServers.map((server) => `${server.key}:${server.error}`).join('|')}`,
     files: `${files.length}:${reads}:${edits}:${lines}:${created}:${helpers}`,
     skills: skills.map((skill) => `${skill.name}:${skill.uses}:${skill.via}:${skill.path ?? ''}`).join('|'),
-    artifacts: artifacts.map((artifact) => `${artifact.key}:${artifact.title}:${artifact.publishes}:${artifact.failed}:${artifact.deleted}`).join('|')
+    artifacts: artifacts.map((artifact) => `${artifact.key}:${artifact.title}:${artifact.publishes}:${artifact.failed}:${artifact.deleted}`).join('|'),
+    helpers: helperList.map((helper) => `${helper.id}:${helper.status}:${helper.activity}:${helper.tokens}`).join('|')
   }
 }
