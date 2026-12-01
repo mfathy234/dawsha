@@ -61,6 +61,7 @@ export const SETTINGS_INDEX: Readonly<Record<string, readonly string[]>> = {
     'Open Claude tabs on a switch ask resume leave running limits pill badge'
   ],
   mcp: ['MCP servers each agent is set up with'],
+  features: ['Claude Code features to-do tools CLAUDE_CODE_ENABLE_TODO_TOOLS', 'Task tools CLAUDE_CODE_ENABLE_TASKS settings.json env switch new sessions'],
   import: ['Import settings file preview projects preferences', 'Export settings Browse'],
   remote: ['Remote access phone pairing link QR code Cloudflare tunnel', 'Phones devices paired', 'Phone alerts and limits'],
   updates: ['Current version', 'Automatic checks for updates', 'Status check now download install'],

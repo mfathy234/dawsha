@@ -71,6 +71,8 @@ import { pageHeader } from './pageHeader'
 import './appearance.css'
 import './settingsPolish.css'
 import { McpServersPanel } from './mcpPanel'
+import { AgentFeaturesPanel } from './agentFeaturesPanel'
+import { AGENT_FEATURES_TEXT } from '../../shared/agentFeatures'
 import { GRID_STYLE_LABELS, type GridStyle } from '../../shared/gridStyle'
 import { setGridStyle } from '../sessionsLayout'
 import { DEFAULT_APPEARANCE, FRAME_STYLE_LABELS, OPENING_LAYOUT_LABELS, PANE_STYLE_LABELS, TONE_LABELS, isDesktopAppStyle, sameAppearance } from '../../shared/appearance'
@@ -93,6 +95,7 @@ const SECTIONS: { id: SettingsSection; label: string; lede: string }[] = [
   { id: 'agents', label: 'Agents', lede: 'How new sessions start for each agent.' },
   { id: 'accounts', label: 'Accounts', lede: 'Claude logins Dawsha can switch between. Stored encrypted on this computer.' },
   { id: 'mcp', label: 'MCP', lede: 'The MCP servers each agent is set up with.' },
+  { id: 'features', label: 'Claude Code features', lede: AGENT_FEATURES_TEXT.lede },
   { id: 'import', label: 'Import', lede: 'Bring settings from another Dawsha installation.' },
   ...(isRemoteControlBuild ? [{ id: 'remote' as const, label: 'Remote access', lede: 'Reach this Dawsha installation from your own devices.' }] : []),
   { id: 'updates', label: 'Updates', lede: 'Keep Dawsha current.' },
@@ -157,6 +160,7 @@ export class SettingsViewComponent {
   private changelogOpen = false
   private importPath = ''
   private readonly mcp = new McpServersPanel()
+  private readonly features = new AgentFeaturesPanel()
   private readonly accountsPanel = new AccountsSettingsPanel()
   private readonly desktopControls = new DesktopSettingsControls(() => this.refresh())
   private navSection: string | null = null
@@ -335,7 +339,7 @@ export class SettingsViewComponent {
 
   /** While searching, only the blocks of the open section that match are kept, and they are marked. */
   private applyQuery(section: (typeof SECTIONS)[number], query: string): void {
-    if (query === '' || section.id === 'mcp' || section.id === 'accounts') return
+    if (query === '' || section.id === 'mcp' || section.id === 'features' || section.id === 'accounts') return
     const everything = sectionTitleMatches(section, query)
     for (const block of Array.from(this.panel.children) as HTMLElement[]) {
       const hit = matchesQuery(query, block.textContent ?? '')
@@ -401,6 +405,9 @@ export class SettingsViewComponent {
       case 'mcp':
         this.mcp.activate()
         return [this.mcp.el]
+      case 'features':
+        this.features.activate()
+        return [this.features.el]
       case 'updates':
         return this.updates(state)
       case 'highlights':

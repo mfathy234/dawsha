@@ -4,6 +4,7 @@ import { createFilesToolsPreload } from './filesTools'
 import { createPrWatchPreload } from './prWatch'
 import { createTurnPreload } from './turn'
 import { createMcpPreload } from './mcp'
+import { createAgentFeaturesPreload } from './agentFeatures'
 import { createAccountsPreload } from './accounts'
 import { createChatPreload } from './chat'
 import { createInventoryPreload } from './inventory'
@@ -47,6 +48,7 @@ const api: GridApi = {
   prWatch: createPrWatchPreload(),
   turn: createTurnPreload(),
   mcp: createMcpPreload(),
+  agentFeatures: createAgentFeaturesPreload(),
   accounts: createAccountsPreload(),
   chat: createChatPreload(),
   inventory: createInventoryPreload(),
