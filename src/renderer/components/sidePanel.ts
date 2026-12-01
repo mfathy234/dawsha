@@ -185,7 +185,7 @@ export class SidePanelComponent {
     const heading = SIDE_PANEL_TABS.find((tab) => tab.id === active)?.label ?? ''
     this.head.append(
       h('span', { class: 'side-panel-title' }, heading),
-      h('button', { class: 'btn small side-panel-review', type: 'button', id: 'side-panel-review', onClick: () => void reviewSession(paneId) }, icon(ICONS.reading), 'Review'),
+      h('button', { class: 'btn ghost small side-panel-review', type: 'button', id: 'side-panel-review', onClick: () => void reviewSession(paneId) }, icon(ICONS.reading), 'Review'),
       ...(this.layoutPanel ? [h('button', { class: 'link-quiet side-panel-grid', type: 'button', onClick: () => setSessionsLayout('grid') }, 'Back to grid')] : []),
       iconButton('Close the session panel', ICONS.closeSmall, () => savePanel(this.layoutPanel ? { open: false } : { docked: false }), 'small side-panel-close')
     )

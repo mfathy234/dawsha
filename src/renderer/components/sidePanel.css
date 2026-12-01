@@ -83,19 +83,18 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text);
-  font-weight: var(--w-medium, 600);
+  font-size: var(--fs-title);
+  font-weight: var(--w-medium);
 }
 
 .side-panel-review {
   flex: none;
-  display: inline-flex;
-  align-items: center;
   gap: 6px;
   white-space: nowrap;
 }
 
 .side-panel-review .icon { display: inline-grid; place-items: center; }
-.side-panel-close { flex: none; }
+.side-panel-close { flex: none; width: 28px; height: 28px; }
 
 .side-panel-tabs {
   flex: none;
@@ -103,44 +102,59 @@
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
   gap: 2px;
-  padding: 0 var(--s-2) var(--s-2);
+  padding: 0 var(--s-2);
+  border-bottom: 1px solid var(--line);
 }
 
 .side-panel-tab {
   position: relative;
   min-width: 0;
+  min-height: 52px;
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: flex-end;
   gap: 3px;
-  padding: 7px 2px 6px;
+  padding: 0 2px 8px;
   border: 0;
   border-radius: var(--r-control);
   background: transparent;
-  color: var(--muted);
+  color: var(--text-2);
   font: inherit;
-  font-size: 11px;
-  line-height: 1.2;
+  font-size: var(--fs-0);
+  line-height: 14px;
   cursor: pointer;
+  transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out);
 }
 
-.side-panel-tab-label { white-space: nowrap; }
+.side-panel-tab-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .side-panel-tab:hover { background: var(--hover); color: var(--text); }
-.side-panel-tab.selected { background: var(--surface-pop, var(--raised)); color: var(--text); }
+.side-panel-tab.selected { color: var(--text); font-weight: var(--w-medium); }
+.side-panel-tab.selected::after {
+  content: '';
+  position: absolute;
+  inset-inline: var(--s-2);
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
 .side-panel-tab:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 
 .side-panel-count {
   position: absolute;
-  top: 2px;
-  inset-inline-end: 3px;
+  top: 1px;
+  inset-inline-end: 2px;
   min-width: 14px;
   padding: 0 4px;
   border-radius: 7px;
   background: var(--accent);
-  color: var(--on-accent, #fff);
+  color: var(--on-accent);
   font-size: 10px;
+  font-weight: var(--w-medium);
   line-height: 14px;
   text-align: center;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
@@ -148,8 +162,8 @@
   min-width: 8px;
   height: 8px;
   padding: 0;
-  top: 6px;
-  inset-inline-end: 10px;
+  top: 4px;
+  inset-inline-end: calc(50% - 16px);
   border-radius: 50%;
 }
 
