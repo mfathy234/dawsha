@@ -147,6 +147,12 @@ test('Ctrl+Alt+I shows what the chat used: to-do, connectors with their calls, a
     await expect(page.getByRole('menuitem', { name: 'Open file in Files' })).toBeVisible()
     await page.keyboard.press('Escape')
 
+    await panel.locator('#inv-continue').click()
+    const handoff = page.getByRole('dialog', { name: 'Continue in a new session' })
+    await expect(handoff.getByRole('textbox', { name: 'First message' })).toHaveValue(/2\. \[~\] Fix it/)
+    await expect(handoff.getByRole('textbox', { name: 'First message' })).toHaveValue(/Files it created:\s+- notes\.md/)
+    await handoff.getByRole('button', { name: 'Cancel' }).click()
+    await expect(handoff).toBeHidden()
     await panel.locator('[data-inv-section="connectors"]').click()
     await expect(panel.locator('#inv-body-connectors')).toBeHidden()
     await expect.poll(() => settingsOf(sandbox).sidePanel?.inventoryFolded).toEqual(['connectors'])

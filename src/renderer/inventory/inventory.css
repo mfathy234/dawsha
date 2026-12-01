@@ -400,3 +400,5 @@
 .inv-artifact-meta { font-size: var(--fs-12); color: var(--text-3); }
 .inv-artifact.deleted .inv-artifact-title { color: var(--text-3); text-decoration: line-through; }
 .inv-artifact-more { flex: none; padding: var(--s-1); border: 0; background: none; color: var(--text-3); cursor: pointer; border-radius: var(--r-control); }
+
+.inv-footer { display: flex; justify-content: flex-end; padding-top: var(--s-1); }

@@ -5,6 +5,7 @@
  * own data or view state changed, and folds in place, so live updates never fight focus, scroll or animation.
  */
 import { AGENT_NAMES } from '../../shared/agents'
+import { buildHandoff } from '../../shared/inventoryHandoff'
 import { ActivityTracker, type ActivityItem } from '../../shared/inventoryActivity'
 import { EMPTY_INVENTORY, type ArtifactEntry, type ChatInventory, type FileTouch, type InventoryRequest, type SkillUse } from '../../shared/chatInventory'
 import { inventorySectionKeys, type InventorySectionKeys } from '../../shared/inventoryKeys'
@@ -16,11 +17,13 @@ import { openContextMenu, type ContextMenuOptions } from '../components/contextM
 import { toast } from '../components/toast'
 import type { PaneView } from '../derive'
 import { h, icon } from '../dom'
+import { startHandoff } from '../handoffActions'
 import { insertIntoSession, openInFiles, promptReference } from '../files/filesActions'
 import { ICONS } from '../icons'
 import { folderOfPane, store } from '../state'
 import { timelineRequest } from '../timelineActions'
 import { artifactName, artifactsBody } from './artifactsSection'
+import { continueDialog } from './continueDialog'
 import { connectorsBody } from './connectorsSection'
 import { filesBody } from './filesSection'
 import { InventoryCard } from './inventoryCard'
@@ -47,6 +50,7 @@ export class InventoryPanel {
   private readonly summary = h('div', { class: 'inv-summary', role: 'group', 'aria-label': INVENTORY_TEXT.summary })
   private readonly stats = new Map<InventorySection, { value: HTMLElement; el: HTMLButtonElement }>()
   private readonly cards = new Map<InventorySection, InventoryCard>()
+  private readonly footer = h('div', { class: 'inv-footer' }, h('button', { class: 'btn ghost small', type: 'button', id: 'inv-continue', onClick: () => void this.continueInNewSession() }, INVENTORY_TEXT.continueLabel))
   private view: PaneView | null = null
   private paneId = ''
   private requestKey = ''
@@ -78,7 +82,7 @@ export class InventoryPanel {
       this.summary.append(el)
       this.cards.set(id, new InventoryCard(id, INVENTORY_TEXT.sections[id], GLYPHS[id], () => this.toggleSection(id)))
     }
-    this.el.append(this.note, this.summary, ...[...this.cards.values()].map((card) => card.el))
+    this.el.append(this.note, this.summary, ...[...this.cards.values()].map((card) => card.el), this.footer)
   }
 
   /** Called on every state change while the tab is on screen; starts reading the log the first time. */
@@ -166,6 +170,7 @@ export class InventoryPanel {
     }
     const ready = this.status === 'ok'
     this.summary.hidden = !ready
+    this.footer.hidden = !ready || !this.agentIsKnown()
     for (const card of this.cards.values()) card.el.hidden = !ready
     if (!ready) return
     const folded = this.host.folded()
@@ -313,6 +318,21 @@ export class InventoryPanel {
         { label: INVENTORY_TEXT.copyPath, run: () => this.copy(touch.path) }
       ]
     })
+  }
+
+  private agentIsKnown(): boolean {
+    return this.view !== null && this.view.agent !== 'shell'
+  }
+
+  /** Builds a handoff message from the inventory, shows it for editing, then starts the same agent on it in this folder. */
+  private async continueInNewSession(): Promise<void> {
+    const view = this.view
+    const folder = this.folder()
+    if (!view || !folder || view.agent === 'shell') return
+    const agent = view.agent
+    const text = await continueDialog(AGENT_NAMES[agent], buildHandoff(this.inventory, { folder, agentName: AGENT_NAMES[agent] }))
+    if (text === null) return
+    await startHandoff(view.pane.id, agent, text, agent).catch(() => toast(INVENTORY_TEXT.continueFailed))
   }
 
   private openArtifact(artifact: ArtifactEntry): void {
