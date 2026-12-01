@@ -3,6 +3,20 @@
 All notable changes to Dawsha are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Claude Code features in Settings.** A new **Claude Code features** page shows whether the to-do and task switches (`CLAUDE_CODE_ENABLE_TODO_TOOLS`, `CLAUDE_CODE_ENABLE_TASKS`) are on in `~/.claude/settings.json`, and turns each on or off. Every other setting in the file is kept, the file is written safely, and a file that is not valid JSON is never touched. Changes apply to new Claude sessions.
+- **Connectors that failed to connect.** The Connectors card in In this chat lists the MCP servers Claude Code could not connect to, with a hint to run /mcp in the session to reconnect.
+- **Artifacts in In this chat.** A new Artifacts card lists the pages a Claude session published to claude.ai, newest first, with how often each was updated. A row opens the page in the browser; its menu copies the link or opens the file in Files.
+- **Helpers in In this chat.** A new Helpers card lists the sub-agents a Claude session started: running ones first with a live timer, the tool each is using and the tokens it has written, then finished ones with their total time and tokens. A row opens its task, model, branch and latest steps.
+- **Continue in a new session.** A button at the foot of In this chat writes a handoff message from the to-do list, the files created and edited, the connectors and skills used and the pages published. You read and edit it, then the same agent starts in the same folder with it as its first message.
+
+### Changed
+
+- **No clipboard question.** A program in the terminal can now set your clipboard without a popup. **Settings > General > Clipboard** brings the question back; programs still can only write to the clipboard, never read it.
+
 ## [1.11.2] - 2026-12-01
 
 ### Added
