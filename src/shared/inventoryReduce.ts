@@ -8,6 +8,7 @@ import {
   INVENTORY_SUMMARY_MAX,
   type ConnectorCall,
   type ConnectorEntry,
+  type FailedServer,
   type FileTouch,
   type InventoryPlan,
   type PlanStep,
@@ -162,4 +163,28 @@ export function touchFile(entry: FileTouch | undefined, touch: Touch): FileTouch
 export function useSkill(entry: SkillUse | undefined, name: string, via: SkillVia, at: number, path?: string): SkillUse {
   const known = path ?? entry?.path
   return { name, uses: (entry?.uses ?? 0) + 1, lastAt: Math.max(entry?.lastAt ?? 0, at), via, ...(known ? { path: known } : {}) }
+}
+
+/**
+ * The servers Claude Code reports as failed in a deferred_tools_delta attachment. Each such record restates the
+ * servers failing at that moment, so the newest one replaces the older ones; a server that is back to "pending"
+ * (a retry) or missing is no longer listed.
+ */
+export function failedServersOf(raw: unknown, at: number): FailedServer[] {
+  if (!Array.isArray(raw)) return []
+  return raw.flatMap((item): FailedServer[] => {
+    if (!isRecord(item)) return []
+    const server = str(item.name)
+    if (server === '') return []
+    const error = flat(str(item.error), INVENTORY_SUMMARY_MAX * 2)
+    return [{ key: connectorKey(server), name: connectorName(server), server, error, at }]
+  })
+}
+
+/** A failed server whose connector was called successfully after the failure is working again. */
+export function stillFailed(failed: readonly FailedServer[], connectors: readonly ConnectorEntry[]): FailedServer[] {
+  return failed.filter((server) => {
+    const entry = connectors.find((connector) => connector.key === server.key)
+    return !entry?.calls.some((call) => !call.failed && call.at > server.at)
+  })
 }

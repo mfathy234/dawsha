@@ -189,7 +189,7 @@ export class InventoryPanel {
   }
 
   private drawCards(): void {
-    const { plan, connectors, files, skills } = this.inventory
+    const { plan, connectors, files, skills, failedServers } = this.inventory
     const folder = this.folder() ?? ''
     const home = store.state.info.home
     const card = (id: InventorySection): InventoryCard => this.cards.get(id) as InventoryCard
@@ -200,7 +200,7 @@ export class InventoryPanel {
       connectorsBody(connectors, { open: this.openConnector, all: this.allCalls }, {
         toggle: (key) => { this.openConnector = this.openConnector === key ? '' : key; this.draw() },
         showAll: (key) => { this.allCalls = new Set([...this.allCalls, key]); this.draw() }
-      })
+      }, failedServers)
     )
     card('files').setCount(files.length ? String(files.length) : '')
     card('files').setBody(JSON.stringify([this.keys.files, this.filter, [...this.closedFolders], folder, home]), () =>

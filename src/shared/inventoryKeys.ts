@@ -7,7 +7,7 @@ import type { ChatInventory } from './chatInventory'
 export type InventorySectionKeys = Record<'todo' | 'connectors' | 'files' | 'skills', string>
 
 export function inventorySectionKeys(inventory: ChatInventory): InventorySectionKeys {
-  const { plan, connectors, files, skills } = inventory
+  const { plan, connectors, files, skills, failedServers } = inventory
   let reads = 0
   let edits = 0
   let lines = 0
@@ -22,7 +22,7 @@ export function inventorySectionKeys(inventory: ChatInventory): InventorySection
   }
   return {
     todo: `${plan.title}\u0000${plan.steps.map((step) => `${step.status}:${step.active ?? ''}:${step.text}`).join('\u0000')}`,
-    connectors: connectors.map((entry) => `${entry.key}:${entry.count}:${entry.failed}`).join('|'),
+    connectors: `${connectors.map((entry) => `${entry.key}:${entry.count}:${entry.failed}`).join('|')}#${failedServers.map((server) => `${server.key}:${server.error}`).join('|')}`,
     files: `${files.length}:${reads}:${edits}:${lines}:${created}:${helpers}`,
     skills: skills.map((skill) => `${skill.name}:${skill.uses}:${skill.via}:${skill.path ?? ''}`).join('|')
   }

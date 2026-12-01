@@ -382,3 +382,8 @@
   .inv-row.inv-live::before, .inv-conn.inv-live .inv-tile::after, .inv-skill-item.inv-live .inv-skill::after { display: none; }
   .inv-stat:hover, .inv-skill:hover { transform: none; }
 }
+
+/* Connectors that failed to connect */
+.inv-failed-servers { display: flex; flex-direction: column; gap: var(--s-1); margin-bottom: var(--s-2); padding: var(--s-2) var(--s-3); border-radius: var(--r-control); background: color-mix(in srgb, var(--danger) 8%, transparent); }
+.inv-failed-list { display: flex; flex-direction: column; gap: var(--s-1); margin: 0; padding: 0; list-style: none; }
+.inv-failed-server { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); min-width: 0; }

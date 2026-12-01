@@ -3,9 +3,9 @@
  * in pieces and keeps its state between them: a tool result can arrive in a later piece than its call.
  */
 import { mcpParts } from './chatKind'
-import { EMPTY_PLAN, INVENTORY_MAX_FILES, type ChatInventory, type ConnectorEntry, type FileTouch, type InventoryAgent, type InventoryPlan, type SkillUse, type SkillVia } from './chatInventory'
+import { EMPTY_PLAN, INVENTORY_MAX_FILES, type ChatInventory, type ConnectorEntry, type FailedServer, type FileTouch, type InventoryAgent, type InventoryPlan, type SkillUse, type SkillVia } from './chatInventory'
 import { connectorKey, humanTool } from './connectorName'
-import { addConnectorCall, applyPlanCall, callSummary, failConnectorCall, isMcpPlanTool, touchFile, useSkill, type Touch } from './inventoryReduce'
+import { addConnectorCall, applyPlanCall, callSummary, failConnectorCall, failedServersOf, isMcpPlanTool, stillFailed, touchFile, useSkill, type Touch } from './inventoryReduce'
 import { classifyTool, parsePatch, patchBody } from './timelineParse'
 import { asTime, blockText, codexTool, isRecord, parseJson, records, type Json } from './transcript'
 
@@ -49,6 +49,7 @@ class InventoryBuilder {
   private readonly connectors = new Map<string, ConnectorEntry>()
   private readonly files = new Map<string, FileTouch>()
   private readonly skills = new Map<string, SkillUse>()
+  private failedServers: FailedServer[] = []
   /** Connector key of each MCP call, so a failed result can be marked on it. */
   private readonly callConnector = new Map<string, string>()
   /** TaskCreate calls waiting for the id their result gives, to the provisional id they got. */
@@ -112,6 +113,11 @@ class InventoryBuilder {
     this.plan = { ...this.plan, steps: this.plan.steps.map((step) => (step.id === provisional ? { ...step, id: real } : step)) }
   }
 
+  /** Claude Code's own list of servers that failed to connect, as of this moment in the log. */
+  serversFailed(raw: unknown, at: number): void {
+    this.failedServers = failedServersOf(raw, at)
+  }
+
   skill(name: string, via: SkillVia, at: number, path?: string): void {
     bump(this.skills, name, useSkill(this.skills.get(name), name, via, at, path))
   }
@@ -154,7 +160,8 @@ class InventoryBuilder {
       plan: this.plan,
       connectors: [...this.connectors.values()].reverse(),
       files: [...this.files.values()],
-      skills: [...this.skills.values()].reverse()
+      skills: [...this.skills.values()].reverse(),
+      failedServers: stillFailed(this.failedServers, [...this.connectors.values()])
     }
   }
 
@@ -203,6 +210,10 @@ function claudeRecord(builder: InventoryBuilder, record: Json): void {
   const byHelper = record.isSidechain === true
   const message = isRecord(record.message) ? record.message : {}
   const content = message.content
+  if (record.type === 'attachment' && !byHelper && isRecord(record.attachment) && record.attachment.type === 'deferred_tools_delta' && Array.isArray(record.attachment.failedMcpServers)) {
+    builder.serversFailed(record.attachment.failedMcpServers, at)
+    return
+  }
   if (record.type === 'user') {
     const text = blockText(content, ['text'])
     if (!byHelper && record.isMeta !== true) {

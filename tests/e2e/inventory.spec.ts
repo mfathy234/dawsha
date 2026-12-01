@@ -35,6 +35,7 @@ function seedSession(sandbox: Sandbox): string {
   writeFileSync(readme, '# App\n', 'utf8')
   const records = [
     { type: 'user', timestamp: stamp(0), message: { content: 'Look into the bug' } },
+    { type: 'attachment', timestamp: stamp(0), attachment: { type: 'deferred_tools_delta', addedNames: [], pendingMcpServers: [], needsAuthMcpServers: [], failedMcpServers: [{ name: 'plan', errorCode: 'CONNECT_TIMEOUT', error: 'Version negotiation probe timed out after 5000ms' }] } },
     use(1, 't1', 'TodoWrite', { todos: [{ content: 'Find the bug', status: 'completed' }, { content: 'Fix it', activeForm: 'Fixing it', status: 'in_progress' }, { content: 'Ship', status: 'pending' }] }),
     use(2, 'm1', 'mcp__claude_ai_Gmail__search_threads', { query: 'from:support' }),
     done(3, 'm1'),
@@ -99,6 +100,11 @@ test('Ctrl+Alt+I shows what the chat used: to-do, connectors with their calls, a
     await expect(panel.locator('[data-inv-stat="files"] .inv-stat-value')).toHaveText('3')
     await expect(todo.locator('.chat-todos li')).toHaveText([/Find the bug/, /Fixing it/, /Ship/])
 
+    const down = panel.locator('.inv-failed-server')
+    await expect(down).toHaveCount(1)
+    await expect(down).toContainText('Plan')
+    await expect(down).toContainText('Not connected')
+    await expect(panel.locator('.inv-failed-servers')).toContainText('Run /mcp in the session to reconnect')
     const connectors = panel.locator('.inv-conn-row')
     await expect(connectors).toHaveCount(2)
     await expect(connectors.nth(0)).toContainText('GitHub')

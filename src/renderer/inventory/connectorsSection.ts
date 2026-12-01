@@ -1,4 +1,4 @@
-import type { ConnectorCall, ConnectorEntry } from '../../shared/chatInventory'
+import type { ConnectorCall, ConnectorEntry, FailedServer } from '../../shared/chatInventory'
 import { h, icon } from '../dom'
 import { ICONS } from '../icons'
 import { quiet } from './todoSection'
@@ -66,10 +66,27 @@ function callList(entry: ConnectorEntry, showAll: boolean, actions: ConnectorsAc
   )
 }
 
+/** Servers Claude Code could not connect to, with how to fix it. They head the card, since nothing else tells you. */
+function failedServersList(failed: readonly FailedServer[]): HTMLElement {
+  return h(
+    'div',
+    { class: 'inv-failed-servers', role: 'group', 'aria-label': INVENTORY_TEXT.failedServersLabel },
+    h('ul', { class: 'inv-failed-list' }, ...failed.map((server) =>
+      h('li', { class: 'inv-failed-server', 'data-inv-item': `down:${server.key}`, 'data-inv-sig': server.error, title: server.error || server.server },
+        h('span', { class: 'inv-conn-name' }, server.name),
+        h('span', { class: 'inv-tag danger' }, INVENTORY_TEXT.notConnected)
+      )
+    )),
+    h('p', { class: 'inv-hint' }, INVENTORY_TEXT.reconnectHint)
+  )
+}
+
 /** One card row per connector, the most recently used first; a row opens its calls, newest first. */
-export function connectorsBody(connectors: readonly ConnectorEntry[], state: ConnectorsState, actions: ConnectorsActions): Node[] {
-  if (connectors.length === 0) return [quiet(INVENTORY_TEXT.noConnectors)]
+export function connectorsBody(connectors: readonly ConnectorEntry[], state: ConnectorsState, actions: ConnectorsActions, failed: readonly FailedServer[] = []): Node[] {
+  const down = failed.length > 0 ? [failedServersList(failed)] : []
+  if (connectors.length === 0) return [...down, quiet(INVENTORY_TEXT.noConnectors)]
   return [
+    ...down,
     h(
       'ul',
       { class: 'inv-connectors' },

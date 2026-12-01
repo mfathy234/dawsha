@@ -75,6 +75,18 @@ export interface SkillUse {
   path?: string
 }
 
+/** An MCP server Claude Code could not connect to when the session started or last retried. */
+export interface FailedServer {
+  /** The same grouping key as a connector of that server. */
+  key: string
+  name: string
+  /** The server id as logged. */
+  server: string
+  /** The log's own words, such as "Version negotiation probe timed out after 5000ms"; may be empty. */
+  error: string
+  at: number
+}
+
 export interface ChatInventory {
   plan: InventoryPlan
   /** Most recently used first. */
@@ -82,6 +94,8 @@ export interface ChatInventory {
   files: FileTouch[]
   /** Most recently used first. */
   skills: SkillUse[]
+  /** Servers whose connection failed and has not been used successfully since. Claude sessions only. */
+  failedServers: FailedServer[]
 }
 
 export const INVENTORY_MAX_CALLS = 200
@@ -89,7 +103,7 @@ export const INVENTORY_MAX_FILES = 2000
 export const INVENTORY_SUMMARY_MAX = 80
 
 export const EMPTY_PLAN: InventoryPlan = { title: '', steps: [], updatedAt: 0 }
-export const EMPTY_INVENTORY: ChatInventory = { plan: EMPTY_PLAN, connectors: [], files: [], skills: [] }
+export const EMPTY_INVENTORY: ChatInventory = { plan: EMPTY_PLAN, connectors: [], files: [], skills: [], failedServers: [] }
 
 export type InventoryAgent = 'claude' | 'codex'
 
