@@ -24,9 +24,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - **The header button opens In this chat.** The button in a full-screen pane's header now opens the In this chat tab (Ctrl+Alt+I). The session summary is still on Ctrl+Alt+R and in the command palette. The pane's ... menu also has an **In this chat** entry.
 - **No clipboard question.** A program in the terminal can now set your clipboard without a popup. **Settings > General > Clipboard** brings the question back; programs still can only write to the clipboard, never read it.
 
+### Removed
+
+- **Review this session.** The second agent that reviewed a session's changes is gone. Comments you write on a diff and send to the agent still work.
+
 ### Fixed
 
-- **The Side panel tab strip is no longer cut off.** The tabs scrolled sideways in a narrow panel and clipped "Changes". The panel now has a header with the tab's name, **Review** and close, and under it five equal tabs, each an icon with a short label (**Chat** for In this chat) and its count as a badge. Every tab fits at any panel width, and the arrow keys, Home and End move between them.
+- **The Side panel tab strip is no longer cut off.** The tabs scrolled sideways in a narrow panel and clipped "Changes". The panel now has a header with the tab's name and close, and under it five equal tabs, each an icon with a short label (**Chat** for In this chat) and its count as a badge. Every tab fits at any panel width, and the arrow keys, Home and End move between them.
 - **Quitting leaves nothing behind.** A Chromium helper (the network service) could keep running after Dawsha quit, because Dawsha stops its helpers just before exiting and Chromium restarts the one it stopped. A watcher that outlives the app now ends any helper still left a moment after the app exits.
 - **Session tab icons no longer cover the title.** The number, avatar and agent mark sit side by side, and the title starts after them and ends with an ellipsis.
 - **Removing a worktree never follows a link.** Every junction and symlink anywhere in the folder, such as a `node_modules` that points into another checkout, is unlinked first and checked again before the folder is deleted. Compare and Tidy up used to look only two levels deep.

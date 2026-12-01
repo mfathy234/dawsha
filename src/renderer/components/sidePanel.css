@@ -87,13 +87,6 @@
   font-weight: var(--w-medium);
 }
 
-.side-panel-review {
-  flex: none;
-  gap: 6px;
-  white-space: nowrap;
-}
-
-.side-panel-review .icon { display: inline-grid; place-items: center; }
 .side-panel-close { flex: none; width: 28px; height: 28px; }
 
 .side-panel-tabs {

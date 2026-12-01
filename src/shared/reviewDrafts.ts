@@ -1,19 +1,6 @@
 import { toProjectPath } from './projectPaths'
 
-export type DraftAuthor = 'you' | 'reviewer'
 export type DraftStatus = 'open' | 'sent' | 'dismissed'
-export type Severity = 'high' | 'medium' | 'low' | 'info'
-
-export const SEVERITIES: readonly Severity[] = ['high', 'medium', 'low', 'info']
-
-/** What a reviewer said about a line, kept with the comment so the card can show it. */
-export interface ReviewerNote {
-  agent: string
-  severity: Severity
-  title: string
-  fix: string
-}
-
 /** A review comment on a line of a diff. Open ones are drafts; sent ones stay as resolved history. */
 export interface ReviewDraft {
   id: string
@@ -30,11 +17,9 @@ export interface ReviewDraft {
   /** A few lines around the commented line, as sent to the agent. */
   snippet: string[]
   text: string
-  author: DraftAuthor
   status: DraftStatus
   createdAt: number
   sentAt?: number
-  reviewer?: ReviewerNote
 }
 
 export const MAX_DRAFTS = 300
@@ -101,8 +86,6 @@ export interface NewDraft {
   lineText: string
   snippet: string[]
   text: string
-  author?: DraftAuthor
-  reviewer?: ReviewerNote
 }
 
 export function makeDraft(input: NewDraft, id: string, now: number): ReviewDraft {
@@ -116,10 +99,8 @@ export function makeDraft(input: NewDraft, id: string, now: number): ReviewDraft
     hash: input.lineText === '' ? '' : lineHash(input.lineText),
     snippet: input.snippet.slice(0, SNIPPET_LINES),
     text: input.text,
-    author: input.author ?? 'you',
     status: 'open',
-    createdAt: now,
-    ...(input.reviewer ? { reviewer: input.reviewer } : {})
+    createdAt: now
   }
 }
 
@@ -148,8 +129,7 @@ export function buildDraftMessage(drafts: readonly ReviewDraft[], options: Messa
   ordered.forEach((draft, index) => {
     lines.push('', `${index + 1}. ${toProjectPath(options.prefix ?? '', draft.path)}:${lineRef(draft)}`)
     for (const row of draft.snippet) lines.push(`   ${row}`)
-    lines.push(`   ${draft.reviewer ? `Reviewer (${draft.reviewer.severity}): ` : ''}${oneLine(draft.text)}`)
-    if (draft.reviewer?.fix) lines.push(`   Suggested fix: ${oneLine(draft.reviewer.fix)}`)
+    lines.push(`   ${oneLine(draft.text)}`)
   })
   const overall = oneLine(options.note ?? '')
   if (overall) lines.push('', `Overall: ${overall}`)
@@ -163,15 +143,7 @@ export function markSent(drafts: readonly ReviewDraft[], ids: ReadonlySet<string
 export const openDrafts = (drafts: readonly ReviewDraft[], folder: string): ReviewDraft[] => drafts.filter((draft) => draft.folder === folder && draft.status === 'open')
 
 const isStatus = (value: unknown): value is DraftStatus => value === 'open' || value === 'sent' || value === 'dismissed'
-const isSeverity = (value: unknown): value is Severity => SEVERITIES.includes(value as Severity)
 const text = (value: unknown, max: number): string => (typeof value === 'string' ? value.slice(0, max) : '')
-
-function sanitizeNote(value: unknown): ReviewerNote | undefined {
-  if (typeof value !== 'object' || value === null) return undefined
-  const raw = value as Record<string, unknown>
-  if (!isSeverity(raw.severity)) return undefined
-  return { agent: text(raw.agent, 40), severity: raw.severity, title: text(raw.title, 200), fix: text(raw.fix, MAX_TEXT) }
-}
 
 function sanitizeOne(value: unknown): ReviewDraft | null {
   if (typeof value !== 'object' || value === null) return null
@@ -180,7 +152,6 @@ function sanitizeOne(value: unknown): ReviewDraft | null {
   if (typeof raw.id !== 'string' || raw.id === '' || typeof raw.folder !== 'string' || typeof raw.path !== 'string' || raw.path === '' || line === null) return null
   const body = text(raw.text, MAX_TEXT)
   if (oneLine(body) === '') return null
-  const reviewer = sanitizeNote(raw.reviewer)
   return {
     id: raw.id.slice(0, 80),
     folder: raw.folder,
@@ -191,11 +162,9 @@ function sanitizeOne(value: unknown): ReviewDraft | null {
     hash: text(raw.hash, 12),
     snippet: Array.isArray(raw.snippet) ? raw.snippet.filter((row): row is string => typeof row === 'string').slice(0, SNIPPET_LINES).map(clip) : [],
     text: body,
-    author: raw.author === 'reviewer' ? 'reviewer' : 'you',
     status: isStatus(raw.status) ? raw.status : 'open',
     createdAt: typeof raw.createdAt === 'number' && Number.isFinite(raw.createdAt) ? raw.createdAt : 0,
-    ...(typeof raw.sentAt === 'number' && Number.isFinite(raw.sentAt) ? { sentAt: raw.sentAt } : {}),
-    ...(reviewer ? { reviewer } : {})
+    ...(typeof raw.sentAt === 'number' && Number.isFinite(raw.sentAt) ? { sentAt: raw.sentAt } : {})
   }
 }
 

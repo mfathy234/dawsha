@@ -337,8 +337,6 @@ export async function expectSidePanelFits(page: Page): Promise<void> {
     const count = tab.locator('.side-panel-count')
     if ((await count.count()) > 0) expect(inside((await count.boundingBox())!, panelBox)).toBe(true)
   }
-  const review = page.locator('#side-panel-review')
-  await expect(review).toBeVisible()
-  expect(inside((await review.boundingBox())!, panelBox)).toBe(true)
+  await expect(page.locator('#side-panel-review')).toHaveCount(0)
   expect(inside((await page.locator('.side-panel-close').boundingBox())!, panelBox)).toBe(true)
 }

@@ -50,7 +50,6 @@ export interface CardActions {
   sendFailures(): void
   showOutput(): void
   /** Ask another agent to review what this reply changed. */
-  reviewReply(): void
   /** Send the open review comments to the session. */
   sendComments(): void
 }

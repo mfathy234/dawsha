@@ -10,9 +10,6 @@ import { ICONS } from '../icons'
 import { planProgress } from '../../shared/planProgress'
 import { fitSidePanelWidth, MAX_SIDE_PANEL_WIDTH, MIN_SIDE_PANEL_WIDTH, SIDE_PANEL_TABS, type SidePanelSettings, type SidePanelTab } from '../../shared/sidePanel'
 import { setSessionsLayout } from '../sessionsLayout'
-import { reviewCard } from '../files/reviewCard'
-import { cancelReview, dismissReview, fixAll, onReviewChange, openFindings, retryReview, reviewOf, reviewSession, showReviewer } from '../reviewRun'
-import { AGENT_NAMES } from '../../shared/agents'
 import { panelSource } from '../sidePanelSources'
 import { folderOfPane, store, type AppState } from '../state'
 import { InventoryPanel } from '../inventory/inventoryPanel'
@@ -66,9 +63,7 @@ export class SidePanelComponent {
     order: () => store.state.settings.sidePanel.inventoryOrder,
     setOrder: (inventoryOrder) => savePanel({ inventoryOrder })
   })
-  private readonly card = h('div', { class: 'side-panel-card' })
-  private readonly full = h('div', { class: 'side-panel-full' }, this.head, this.tabs, this.card, this.body)
-  private lastView: PaneView | null = null
+  private readonly full = h('div', { class: 'side-panel-full' }, this.head, this.tabs, this.body)
   private dragWidth: number | null = null
   /** The width the last key press asked for, so quick presses add up before the panel re-renders. */
   private keyWidth: number | null = null
@@ -88,26 +83,10 @@ export class SidePanelComponent {
     this.handle.addEventListener('pointercancel', (event) => this.onUp(event))
     this.handle.addEventListener('keydown', (event) => this.onKey(event))
     this.handle.addEventListener('blur', () => { this.keyWidth = null })
-    onReviewChange(() => this.drawCard())
-  }
-
-  private drawCard(): void {
-    const view = this.lastView
-    const folder = view ? folderOfPane(store.state, view.pane) : null
-    const job = folder ? reviewOf(folder) : null
-    if (!folder || !job || job.authorPaneId !== view?.pane.id) {
-      this.card.replaceChildren()
-      return
-    }
-    this.card.replaceChildren(reviewCard(
-      { state: job.state, reviewer: AGENT_NAMES[job.reviewer], scope: job.scopeLabel, summary: job.summary, open: openFindings(folder), raw: job.raw },
-      { fixAll: () => fixAll(folder), dismissAll: () => dismissReview(folder), cancel: () => cancelReview(folder), retry: () => void retryReview(folder), open: () => showReviewer(folder) }
-    ))
   }
 
   update(state: AppState, view: PaneView | null, shown: boolean): void {
     this.el.hidden = !shown || view === null
-    this.lastView = view
     if (this.el.hidden || !view) {
       this.signature = ''
       this.bodyKey = ''
@@ -140,7 +119,6 @@ export class SidePanelComponent {
       this.drawTabs(settings.tab, files, plan?.label ?? '', checks !== null && !checks.done, view.pane.id)
     }
     this.drawBody(settings.tab, view, todos, reply, checks)
-    this.drawCard()
   }
 
   private applyWidth(wanted: number | null): void {
@@ -187,7 +165,6 @@ export class SidePanelComponent {
     const heading = SIDE_PANEL_TABS.find((tab) => tab.id === active)?.label ?? ''
     this.head.append(
       h('span', { class: 'side-panel-title' }, heading),
-      h('button', { class: 'btn ghost small side-panel-review', type: 'button', id: 'side-panel-review', onClick: () => void reviewSession(paneId) }, icon(ICONS.reading), 'Review'),
       ...(this.layoutPanel ? [h('button', { class: 'link-quiet side-panel-grid', type: 'button', onClick: () => setSessionsLayout('grid') }, 'Back to grid')] : []),
       iconButton('Close the session panel', ICONS.closeSmall, () => savePanel(this.layoutPanel ? { open: false } : { docked: false }), 'small side-panel-close')
     )

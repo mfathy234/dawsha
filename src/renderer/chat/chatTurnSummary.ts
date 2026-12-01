@@ -46,7 +46,6 @@ function actions(summary: TurnSummary, review: () => void, undo: (summary: TurnS
     committed && view ? button('Open pull request', view.actions.openPullRequest) : null,
     view && view.openComments > 0 ? button(`Send ${view.openComments} comment${view.openComments === 1 ? '' : 's'} to ${view.agentName}`, view.actions.sendComments, ' turn-ink') : null,
     button(CHAT_TEXT.reviewChanges, review),
-    view && view.comments?.paneId ? button('Review this session', view.actions.reviewReply) : null,
     view && view.canCommit && !committed && !busy ? button('Commit', view.actions.startCommit) : null,
     undoable ? button(CHAT_TEXT.undoReply, () => undo(summary), '', `${CHAT_TEXT.undoReply}: ${summary.files.length} files`) : null)
 }

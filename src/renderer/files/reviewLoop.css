@@ -22,13 +22,6 @@
 .files-comment-row .icon-btn { width: auto; padding: 0 var(--s-2); color: var(--muted); font-size: var(--fs-status); }
 .files-comment-row .icon-btn:hover { color: var(--text); background: var(--hover); }
 
-.review-card { display: flex; flex-direction: column; gap: var(--s-2); margin: 0 var(--s-1) var(--s-2); padding: var(--s-3); border-radius: var(--r-card); background: var(--raised); flex: none; }
-.review-card-title { font-weight: var(--w-medium); }
-.review-card-body { color: var(--muted); font-size: var(--fs-ui); }
-.review-card.done .review-card-body { color: var(--text); }
-.review-card-raw { margin: var(--s-2) 0 0; max-height: 160px; overflow: auto; white-space: pre-wrap; word-break: break-word; font-family: var(--font-mono); font-size: var(--fs-status); color: var(--text); }
-.review-card-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
-
 .all-group { display: flex; flex-direction: column; gap: 2px; padding-bottom: var(--s-3); }
 .all-group-head { display: flex; flex-direction: column; gap: 2px; padding: var(--s-1); }
 .all-group-who { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
@@ -40,18 +33,8 @@
 .all-empty { margin: var(--s-3); color: var(--muted); font-size: var(--fs-ui); }
 .all-row .files-review-open { flex: 1 1 0; }
 
-.cm-review-head { margin-bottom: var(--s-1); color: var(--muted); font-size: var(--fs-status); }
-.cm-review-head.sev-high { color: var(--danger); }
-.cm-review-fix { margin-bottom: var(--s-2); color: var(--muted); white-space: pre-wrap; }
 .cm-review-sent { color: var(--muted); font-size: var(--fs-status); }
 .cm-review-comment.sent .cm-review-text { color: var(--muted); margin-bottom: var(--s-1); }
-
-.review-dialog-options { display: flex; flex-direction: column; gap: var(--s-2); margin: var(--s-3) 0; }
-.review-dialog-group { display: flex; flex-direction: column; gap: var(--s-1); border: 0; margin: 0; padding: 0; }
-.review-dialog-group legend { padding: 0; margin-bottom: var(--s-1); font-weight: var(--w-medium); }
-.review-dialog-choice { display: flex; align-items: baseline; gap: var(--s-2); padding: var(--s-1) 0; cursor: pointer; }
-.review-dialog-choice input { accent-color: var(--accent); }
-.review-dialog-detail { color: var(--muted); font-size: var(--fs-status); }
 
 .turn-cm-add { all: unset; position: absolute; inset-inline-start: 0; width: 16px; text-align: center; cursor: pointer; color: var(--muted); opacity: 0; }
 .turn-ln:hover .turn-cm-add, .turn-cm-add:focus-visible { opacity: 1; }
@@ -64,13 +47,11 @@
 .turn-cm textarea { width: 100%; box-sizing: border-box; padding: var(--s-2); border: 0; border-radius: var(--r-control); background: var(--well, var(--canvas)); color: var(--text); font: inherit; resize: vertical; }
 .turn-cm textarea:focus-visible { outline: 2px solid var(--focus-ring); }
 .turn-cm-actions { display: flex; gap: var(--s-2); margin-top: var(--s-2); }
-.side-panel-card:empty { display: none; }
 .files-review-list > *, .files-comments-list > * { flex: none; }
 .files-comments-list { flex: 1 1 auto; }
 .files-comment-row.sent { opacity: 1; color: var(--text-2); }
 .files-comment-row.sent .files-comment-jump { color: var(--text-2); }
 .cm-review-sent, .cm-review-comment.sent .cm-review-text, .turn-cm-text.sent { color: var(--text-2); }
-.files-review-card-slot { flex: none; max-height: 120px; overflow: auto; }
 .files-comments { max-height: none; }
 .files-comments-list { flex: none; max-height: 72px; }
 .files-pane-review .files-review-list { min-height: 96px; }
