@@ -21,7 +21,8 @@
 .wtc-note { color: var(--text-2); margin: 0 0 var(--sp-2); }
 .wtc-tools { display: flex; align-items: center; gap: var(--sp-3); margin: var(--sp-2) 0; }
 .wtc-tools .seg { flex: 1; }
-.wtc-status { color: var(--text-3); font-size: var(--fs-1); min-height: 1.2em; margin: 0 0 var(--sp-2); }
+.wtc-status { color: var(--text-3); font-size: var(--fs-1); margin: 0 0 var(--sp-2); }
+.wtc-status:empty { display: none; }
 .wtc-empty { color: var(--text-3); padding: var(--sp-3); margin: 0; }
 .wtc-badges { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-1); }
 .wtc-badge { padding: 1px var(--sp-2); border-radius: var(--r-full); font-size: var(--fs-1); white-space: nowrap; background: var(--well); color: var(--text-2); }

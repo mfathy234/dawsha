@@ -57,6 +57,7 @@ test('Clean up worktrees ticks the safe ones, confirms the folders and keeps the
     const dialog = await openCleanup(page)
     const rows = dialog.locator('.wtc-row')
     await expect(rows).toHaveCount(4)
+    await expect(dialog.locator('.wtc-status')).toBeHidden()
     await expect(dialog.locator('[data-filter="all"]')).toHaveText('All 4')
     await expect(dialog.locator('[data-filter="safe"]')).toHaveText('Merged & clean 3')
     await expect(dialog.locator('[data-filter="risky"]')).toHaveText('Risky 1')
