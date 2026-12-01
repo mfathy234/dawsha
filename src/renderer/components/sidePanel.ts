@@ -19,6 +19,14 @@ import { InventoryPanel } from '../inventory/inventoryPanel'
 import { SessionPanel } from './sessionPanel'
 import './sidePanel.css'
 
+const TAB_ICONS: Record<SidePanelTab, string> = {
+  session: ICONS.info,
+  changes: ICONS.diff,
+  plan: ICONS.tabList,
+  checks: ICONS.check,
+  inventory: ICONS.tabStack
+}
+
 const KEY_STEP = 10
 const KEY_STEP_BIG = 40
 
@@ -47,6 +55,7 @@ export class SidePanelComponent {
     'aria-valuemax': MAX_SIDE_PANEL_WIDTH,
     tabindex: '0'
   })
+  private readonly head = h('div', { class: 'side-panel-head' })
   private readonly tabs = h('div', { class: 'side-panel-tabs', role: 'tablist', 'aria-label': 'Panel' })
   private readonly body = h('div', { class: 'side-panel-body', role: 'tabpanel' })
   private readonly rail = h('button', { class: 'side-panel-rail', type: 'button', 'aria-label': 'Show the session panel', title: 'Show the session panel', onClick: () => savePanel({ open: true }) }, icon(ICONS.chevronLeft))
@@ -56,13 +65,15 @@ export class SidePanelComponent {
     setFolded: (inventoryFolded) => savePanel({ inventoryFolded })
   })
   private readonly card = h('div', { class: 'side-panel-card' })
-  private readonly full = h('div', { class: 'side-panel-full' }, this.tabs, this.card, this.body)
+  private readonly full = h('div', { class: 'side-panel-full' }, this.head, this.tabs, this.card, this.body)
   private lastView: PaneView | null = null
   private dragWidth: number | null = null
   /** The width the last key press asked for, so quick presses add up before the panel re-renders. */
   private keyWidth: number | null = null
   private drag: { pointerId: number; x: number; width: number } | null = null
   private signature = ''
+  /** The tab an arrow key moved to; the strip redraws on the change, so focus follows it after the redraw. */
+  private focusTab: SidePanelTab | null = null
   private bodyKey = ''
   /** The Side panel layout owns the panel and can fold it to a rail; in Desktop app style it is docked from the toolbar toggle and just closes. */
   private layoutPanel = true
@@ -144,26 +155,66 @@ export class SidePanelComponent {
   private drawTabs(active: SidePanelTab, files: number, plan: string, checking: boolean, paneId: string): void {
     const counts: Record<SidePanelTab, string> = { session: '', changes: files > 0 ? String(files) : '', plan: plan.replace(' of ', '/'), checks: checking ? 'running' : '', inventory: '' }
     clear(this.tabs)
-    // The tabs wrap onto a second line in a narrow panel, so every tab, Review and Close always stay in view.
-    const list = h('div', { class: 'side-panel-tab-list' })
+    clear(this.head)
     for (const tab of SIDE_PANEL_TABS) {
       const count = counts[tab.id]
-      list.append(
+      const running = tab.id === 'checks' && checking
+      const selected = tab.id === active
+      const name = running ? `${tab.label}, running` : count ? `${tab.label}, ${count}` : tab.label
+      this.tabs.append(
         h(
           'button',
-          { class: `side-panel-tab${tab.id === active ? ' selected' : ''}`, type: 'button', role: 'tab', 'aria-selected': String(tab.id === active), 'data-panel-tab': tab.id, onClick: () => savePanel({ tab: tab.id }) },
-          tab.label,
-          count ? h('span', { class: 'side-panel-count' }, count) : null
+          {
+            class: `side-panel-tab${selected ? ' selected' : ''}`,
+            type: 'button',
+            role: 'tab',
+            'aria-selected': String(selected),
+            'aria-label': name,
+            title: tab.label,
+            tabindex: selected ? '0' : '-1',
+            'data-panel-tab': tab.id,
+            onClick: () => savePanel({ tab: tab.id }),
+            onKeydown: (event: Event) => this.onTabKey(event as KeyboardEvent, tab.id)
+          },
+          icon(TAB_ICONS[tab.id]),
+          h('span', { class: 'side-panel-tab-label' }, tab.short),
+          running ? h('span', { class: 'side-panel-count running', 'aria-hidden': 'true' }) : count ? h('span', { class: 'side-panel-count', 'aria-hidden': 'true' }, count) : null
         )
       )
     }
-    this.tabs.append(
-      list,
-      h('span', { class: 'side-panel-spacer' }),
-      h('button', { class: 'link-quiet side-panel-review', type: 'button', id: 'side-panel-review', onClick: () => void reviewSession(paneId) }, 'Review'),
+    const heading = SIDE_PANEL_TABS.find((tab) => tab.id === active)?.label ?? ''
+    this.head.append(
+      h('span', { class: 'side-panel-title' }, heading),
+      h('button', { class: 'btn small side-panel-review', type: 'button', id: 'side-panel-review', onClick: () => void reviewSession(paneId) }, icon(ICONS.reading), 'Review'),
       ...(this.layoutPanel ? [h('button', { class: 'link-quiet side-panel-grid', type: 'button', onClick: () => setSessionsLayout('grid') }, 'Back to grid')] : []),
       iconButton('Close the session panel', ICONS.closeSmall, () => savePanel(this.layoutPanel ? { open: false } : { docked: false }), 'small side-panel-close')
     )
+    this.focusPendingTab()
+  }
+
+  private onTabKey(event: KeyboardEvent, from: SidePanelTab): void {
+    const ids = SIDE_PANEL_TABS.map((tab) => tab.id)
+    const at = ids.indexOf(from)
+    const rtl = getComputedStyle(this.tabs).direction === 'rtl'
+    let next = at
+    if (event.key === 'ArrowRight') next = at + (rtl ? -1 : 1)
+    else if (event.key === 'ArrowLeft') next = at + (rtl ? 1 : -1)
+    else if (event.key === 'Home') next = 0
+    else if (event.key === 'End') next = ids.length - 1
+    else return
+    event.preventDefault()
+    const target = ids[(next + ids.length) % ids.length]
+    this.focusTab = target
+    savePanel({ tab: target })
+    this.focusPendingTab()
+    requestAnimationFrame(() => {
+      this.focusPendingTab()
+      this.focusTab = null
+    })
+  }
+
+  private focusPendingTab(): void {
+    if (this.focusTab) this.tabs.querySelector<HTMLElement>(`[data-panel-tab="${this.focusTab}"]`)?.focus()
   }
 
   private drawBody(tab: SidePanelTab, view: PaneView, todos: readonly TodoEntry[], reply: Reply | null, checks: ChecksState | null): void {

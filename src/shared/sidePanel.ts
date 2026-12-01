@@ -15,12 +15,13 @@ export type InventorySection = 'todo' | 'connectors' | 'files' | 'skills'
 export const INVENTORY_SECTIONS: readonly InventorySection[] = ['todo', 'connectors', 'files', 'skills']
 const isInventorySection = (value: unknown): value is InventorySection => INVENTORY_SECTIONS.includes(value as InventorySection)
 
-export const SIDE_PANEL_TABS: readonly { id: SidePanelTab; label: string }[] = [
-  { id: 'session', label: 'Session' },
-  { id: 'changes', label: 'Changes' },
-  { id: 'plan', label: 'Plan' },
-  { id: 'checks', label: 'Checks' },
-  { id: 'inventory', label: 'In this chat' }
+/** The tab strip draws the short label under an icon so all five fit at the narrowest panel; the full label is the heading, tooltip and accessible name. */
+export const SIDE_PANEL_TABS: readonly { id: SidePanelTab; label: string; short: string }[] = [
+  { id: 'session', label: 'Session', short: 'Session' },
+  { id: 'changes', label: 'Changes', short: 'Changes' },
+  { id: 'plan', label: 'Plan', short: 'Plan' },
+  { id: 'checks', label: 'Checks', short: 'Checks' },
+  { id: 'inventory', label: 'In this chat', short: 'Chat' }
 ]
 
 export const DEFAULT_SIDE_PANEL_WIDTH = 380

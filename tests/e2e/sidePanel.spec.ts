@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
-import { closeApp, createSandbox, launchApp, QUIT_BUDGET_MS, type Sandbox } from './helpers'
+import { closeApp, createSandbox, launchApp, expectSidePanelFits, QUIT_BUDGET_MS, type Sandbox } from './helpers'
 
 const readSettings = (userData: string): any => JSON.parse(readFileSync(join(userData, 'settings.json'), 'utf8'))
 
@@ -33,7 +33,16 @@ test('Side panel shows one session with a tab strip and a panel, remembers its w
     await expect(page.locator('.pane-strip .strip-tab')).toHaveCount(2)
     const panel = page.locator('.side-panel')
     await expect(panel).toBeVisible()
-    await expect(panel.getByRole('tab')).toHaveText([/^Session/, /^Changes/, /^Plan/, /^Checks/, /^In this chat/])
+    await expect(panel.getByRole('tab')).toHaveText([/^Session/, /^Changes/, /^Plan/, /^Checks/, /^Chat/])
+    await expect(panel.getByRole('tab', { name: /^In this chat/ })).toHaveAttribute('title', 'In this chat')
+    await expect(panel.getByRole('tab', { name: /^Session/ })).toHaveAttribute('aria-selected', 'true')
+    await panel.getByRole('tab', { name: /^Session/ }).focus()
+    await page.keyboard.press('ArrowRight')
+    await expect(panel.getByRole('tab', { name: /^Changes/ })).toHaveAttribute('aria-selected', 'true')
+    await expect(panel.getByRole('tab', { name: /^Changes/ })).toBeFocused()
+    await page.keyboard.press('End')
+    await expect(panel.getByRole('tab', { name: /^In this chat/ })).toBeFocused()
+    await page.keyboard.press('Home')
     await expect(panel.getByRole('tab', { name: /^Session/ })).toHaveAttribute('aria-selected', 'true')
     await expect(panel.getByText('Send a message to see context usage.')).toBeVisible()
     await expect(panel.getByText('Files this session writes show up here.')).toBeVisible()
@@ -51,13 +60,15 @@ test('Side panel shows one session with a tab strip and a panel, remembers its w
     await page.keyboard.press('Home')
     await expect.poll(async () => (await panel.boundingBox())!.width).toBeLessThanOrEqual(281)
     const narrowest = (await panel.boundingBox())!.width
-    const box = (await panel.boundingBox())!
-    for (const locator of [...(await panel.getByRole('tab').all()), panel.locator('#side-panel-review'), panel.locator('.side-panel-close')]) {
-      const at = (await locator.boundingBox())!
-      expect(at.x).toBeGreaterThanOrEqual(box.x)
-      expect(at.x + at.width).toBeLessThanOrEqual(box.x + box.width + 1)
-    }
-    await expect(panel.getByRole('tab', { name: /^In this chat/ })).toBeInViewport({ ratio: 1 })
+    await expectSidePanelFits(page)
+    for (let step = 0; step < 10; step += 1) await page.keyboard.press('ArrowLeft')
+    await expect.poll(async () => Math.round((await panel.boundingBox())!.width)).toBeGreaterThanOrEqual(375)
+    await expectSidePanelFits(page)
+    await page.keyboard.press('End')
+    await expect.poll(async () => (await panel.boundingBox())!.width).toBeGreaterThan(500)
+    await expectSidePanelFits(page)
+    await page.keyboard.press('Home')
+    await expect.poll(async () => (await panel.boundingBox())!.width).toBeLessThanOrEqual(281)
     await page.keyboard.press('ArrowLeft')
     await page.keyboard.press('ArrowLeft')
     await expect.poll(async () => (await panel.boundingBox())!.width).toBeGreaterThan(narrowest + 15)

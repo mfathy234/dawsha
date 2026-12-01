@@ -16,7 +16,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
-- **Every Side panel tab is reachable.** In a narrow panel the tabs wrap onto a second line instead of scrolling out of sight, so In this chat can always be clicked.
+- **The Side panel tab strip is no longer cut off.** The tabs scrolled sideways in a narrow panel and clipped "Changes". The panel now has a header with the tab's name, **Review** and close, and under it five equal tabs, each an icon with a short label (**Chat** for In this chat) and its count as a badge. Every tab fits at any panel width, and the arrow keys, Home and End move between them.
+- **Quitting leaves nothing behind.** A Chromium helper (the network service) could keep running after Dawsha quit, because Dawsha stops its helpers just before exiting and Chromium restarts the one it stopped. A watcher that outlives the app now ends any helper still left a moment after the app exits.
 - **Session tab icons no longer cover the title.** The number, avatar and agent mark sit side by side, and the title starts after them and ends with an ellipsis.
 
 ## [1.11.2] - 2026-12-01
