@@ -1,54 +1,25 @@
 import { existsSync } from 'node:fs'
-import { lstat, readdir, stat } from 'node:fs/promises'
-import { join } from 'node:path'
 import {
   leftoverWorktrees,
+  linkedWorktrees,
   parseWorktreeList,
-  samePath,
-  type CleanupCandidate,
   type CleanupFailure,
   type CleanupItem,
+  type CleanupListOptions,
   type CleanupListResult,
   type CleanupResult,
   type ListedWorktree
 } from '../shared/worktreeCleanup'
+import { isRisky } from '../shared/worktreeHealth'
 import { removeWorktreeFolder } from './compare'
 import { REPO_BUSY, git, tryLockRepo, unlockRepo } from './gitCommit'
+import { defaultBases, inspectWorktree, mapLimited, refreshRemotes, sameFolder, type InspectContext } from './worktreeInspect'
 
-const MAX_ENTRIES = 150_000
 const MAX_ITEMS = 200
 const MAX_OPEN = 1000
+const INSPECT_AT_ONCE = 4
 
 const text = (value: unknown): value is string => typeof value === 'string' && value !== '' && !value.includes('\0')
-
-interface Size {
-  bytes: number
-  capped: boolean
-}
-
-/** Bytes used by the files under a folder. Links are not followed; a very large tree is counted only up to a limit. */
-export async function folderSize(root: string): Promise<Size> {
-  let bytes = 0
-  let seen = 0
-  const pending = [root]
-  while (pending.length > 0) {
-    const dir = pending.pop() as string
-    let entries
-    try {
-      entries = await readdir(dir, { withFileTypes: true })
-    } catch {
-      continue
-    }
-    for (const entry of entries) {
-      seen += 1
-      if (seen > MAX_ENTRIES) return { bytes, capped: true }
-      const full = join(dir, entry.name)
-      if (entry.isDirectory()) pending.push(full)
-      else if (entry.isFile()) bytes += await lstat(full).then((info) => info.size, () => 0)
-    }
-  }
-  return { bytes, capped: false }
-}
 
 async function readTrees(folder: string): Promise<{ ok: true; trees: ListedWorktree[] } | { ok: false; error: string }> {
   const listed = await git(folder, ['worktree', 'list', '--porcelain', '-z'])
@@ -58,51 +29,41 @@ async function readTrees(folder: string): Promise<{ ok: true; trees: ListedWorkt
 
 const openList = (value: unknown): string[] => (Array.isArray(value) ? value.filter(text).slice(0, MAX_OPEN) : [])
 
-/** The branch the main checkout is on, or HEAD while it is detached: what "merged" is measured against. */
-async function baseOf(main: string): Promise<string> {
-  const head = await git(main, ['rev-parse', '--abbrev-ref', 'HEAD'])
-  const name = head.stdout.trim()
-  return head.ok && name !== '' && name !== 'HEAD' ? name : 'HEAD'
-}
+const SHA = /^[0-9a-f]{40}$/i
 
-async function isMerged(main: string, branch: string, base: string): Promise<boolean> {
-  return (await git(main, ['merge-base', '--is-ancestor', branch, base])).ok
-}
-
-async function dirtyFiles(path: string): Promise<number> {
-  const out = await git(path, ['status', '--porcelain', '--untracked-files=all'])
-  return out.ok ? out.stdout.split('\n').filter((line) => line.trim() !== '').length : 0
-}
-
-async function createdAt(path: string): Promise<number> {
-  try {
-    const info = await stat(path)
-    return info.birthtimeMs > 0 ? info.birthtimeMs : info.mtimeMs
-  } catch {
-    return Date.now()
+function mergedHeadsOf(value: unknown): Record<string, string> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  const heads: Record<string, string> = {}
+  for (const [branch, sha] of Object.entries(value as Record<string, unknown>).slice(0, MAX_OPEN)) {
+    if (typeof sha === 'string' && SHA.test(sha)) heads[branch] = sha
   }
+  return heads
 }
 
-async function describe(main: string, base: string, tree: ListedWorktree): Promise<CleanupCandidate> {
-  const branch = tree.branch as string
-  const [merged, dirty, size, born] = await Promise.all([isMerged(main, branch, base), dirtyFiles(tree.path), folderSize(tree.path), createdAt(tree.path)])
-  return { path: tree.path, branch, merged, sizeBytes: size.bytes, sizeCapped: size.capped, createdAt: born, dirtyFiles: dirty }
+function optionsOf(value: unknown): CleanupListOptions {
+  const { refresh, mergedHeads } = (value ?? {}) as Record<string, unknown>
+  return { refresh: refresh === true, mergedHeads: mergedHeadsOf(mergedHeads) }
 }
 
-/** The worktrees Dawsha made for sessions that are now closed, with branch state, size, age and uncommitted files. */
-export async function listCleanup(folder: unknown, openPaths: unknown): Promise<CleanupListResult> {
+async function contextFor(main: string, openPaths: string[], mergedHeads: Record<string, string>): Promise<InspectContext> {
+  return { main, bases: await defaultBases(main), openPaths, mergedHeads }
+}
+
+/** Every linked worktree of the project with what git says about it. `refresh` fetches first, because the user asked for it. */
+export async function listCleanup(folder: unknown, openPaths: unknown, rawOptions?: unknown): Promise<CleanupListResult> {
   if (!text(folder)) return { ok: false, error: 'Choose a project first.' }
   const read = await readTrees(folder)
   if (!read.ok) return read
-  const left = leftoverWorktrees(read.trees, openList(openPaths)).filter((tree) => existsSync(tree.path))
   const main = read.trees[0]?.path
-  if (!main) return { ok: true, candidates: [] }
-  const base = await baseOf(main)
-  const candidates = await Promise.all(left.map((tree) => describe(main, base, tree)))
-  return { ok: true, candidates }
+  if (!main) return { ok: true, candidates: [], fetchError: null }
+  const options = optionsOf(rawOptions)
+  const fetchError = options.refresh ? await refreshRemotes(main) : null
+  const context = await contextFor(main, openList(openPaths), options.mergedHeads)
+  const candidates = await mapLimited(linkedWorktrees(read.trees), INSPECT_AT_ONCE, (tree) => inspectWorktree(context, tree))
+  return { ok: true, candidates, fetchError }
 }
 
-/** How many leftover worktrees a project has; cheap, for the notice. */
+/** How many leftover worktrees from closed sessions a project has; cheap, for the notice. */
 export async function countCleanup(folder: unknown, openPaths: unknown): Promise<number> {
   if (!text(folder)) return 0
   const read = await readTrees(folder)
@@ -113,42 +74,58 @@ function validItems(value: unknown): CleanupItem[] {
   if (!Array.isArray(value)) return []
   return value
     .slice(0, MAX_ITEMS)
-    .filter((item): item is CleanupItem => !!item && text(item.path) && text(item.branch))
+    .filter((item): item is CleanupItem => !!item && text(item.path) && typeof item.branch === 'string')
     .map((item) => ({ path: item.path, branch: item.branch, force: item.force === true, deleteBranch: item.deleteBranch === true }))
 }
 
-async function removeOne(main: string, base: string, item: CleanupItem): Promise<{ failure?: CleanupFailure; branchDeleted?: string }> {
-  const problem = await removeWorktreeFolder(main, item.path, item.force)
-  if (problem) return { failure: { path: item.path, error: problem } }
-  await git(main, ['worktree', 'prune'])
-  if (!item.deleteBranch || !(await isMerged(main, item.branch, base))) return {}
-  const deleted = await git(main, ['branch', '-d', item.branch])
-  return deleted.ok ? { branchDeleted: item.branch } : { failure: { path: item.path, error: `The folder is gone, but git kept ${item.branch}: ${deleted.message}` } }
+async function deleteBranch(context: InspectContext, branch: string, path: string): Promise<CleanupFailure | null> {
+  const soft = await git(context.main, ['branch', '-d', branch])
+  if (soft.ok) return null
+  const forced = await git(context.main, ['branch', '-D', branch])
+  return forced.ok ? null : { path, error: `The folder is gone, but git kept ${branch}: ${soft.message}` }
 }
 
-async function runLocked(main: string, trees: ListedWorktree[], items: CleanupItem[], open: string[]): Promise<CleanupResult> {
-  const allowed = leftoverWorktrees(trees, open)
-  const base = await baseOf(main)
+async function removeOne(context: InspectContext, tree: ListedWorktree, item: CleanupItem, merged: boolean): Promise<{ failure?: CleanupFailure; branchDeleted?: string }> {
+  if (tree.locked) await git(context.main, ['worktree', 'unlock', tree.path])
+  const gone = !existsSync(tree.path)
+  const problem = gone ? null : await removeWorktreeFolder(context.main, tree.path, item.force)
+  if (problem) return { failure: { path: item.path, error: problem } }
+  await git(context.main, ['worktree', 'prune'])
+  if (!item.deleteBranch || !merged || item.branch === '') return {}
+  const failure = await deleteBranch(context, item.branch, item.path)
+  return failure ? { failure } : { branchDeleted: item.branch }
+}
+
+async function removeChecked(context: InspectContext, trees: ListedWorktree[], item: CleanupItem): Promise<{ failure?: CleanupFailure; branchDeleted?: string }> {
+  const tree = trees.find((candidate) => sameFolder(candidate.path, item.path))
+  if (!tree || (tree.branch ?? '') !== item.branch) return { failure: { path: item.path, error: 'That worktree is gone or was changed since the list was made.' } }
+  const health = await inspectWorktree(context, tree)
+  if (health.inUse) return { failure: { path: item.path, error: 'A session is using that worktree, so it was kept.' } }
+  if (isRisky(health) && !item.force) return { failure: { path: item.path, error: 'It gained uncommitted or unpushed work since the list was made, so it was kept.' } }
+  return removeOne(context, tree, item, health.merged)
+}
+
+async function runLocked(context: InspectContext, trees: ListedWorktree[], items: CleanupItem[]): Promise<CleanupResult> {
+  const linked = linkedWorktrees(trees)
   const removed: string[] = []
   const branchesDeleted: string[] = []
   const failed: CleanupFailure[] = []
   for (const item of items) {
-    const tree = allowed.find((candidate) => samePath(candidate.path, item.path))
-    if (!tree || tree.branch !== item.branch) {
-      failed.push({ path: item.path, error: 'That worktree is gone, still in use, or was not made by Dawsha for a session.' })
-      continue
-    }
-    const done = await removeOne(main, base, { ...item, path: tree.path })
+    const done = await removeChecked(context, linked, item)
     if (done.branchDeleted) branchesDeleted.push(done.branchDeleted)
     if (done.failure) failed.push(done.failure)
-    if (!existsSync(tree.path)) removed.push(item.path)
+    else removed.push(item.path)
   }
   return { ok: true, removed, branchesDeleted, failed }
 }
 
-/** Removes the chosen worktrees with `git worktree remove` (forced only when the item says so) and deletes merged branches on request. Every item is checked again against git's own list. */
+/**
+ * Removes the chosen worktrees. Each item is matched against git's own list and inspected again right before removal:
+ * a worktree a session uses is never removed, and one that turned risky is kept unless the item says to force it.
+ * The folder removal unlinks every junction first, so a node_modules link into another checkout is never followed.
+ */
 export async function runCleanup(request: unknown): Promise<CleanupResult> {
-  const { repo, openPaths, items } = (request ?? {}) as Record<string, unknown>
+  const { repo, openPaths, items, mergedHeads } = (request ?? {}) as Record<string, unknown>
   const chosen = validItems(items)
   if (!text(repo) || chosen.length === 0) return { ok: false, error: 'Choose at least one worktree to remove.' }
   const read = await readTrees(repo)
@@ -157,7 +134,7 @@ export async function runCleanup(request: unknown): Promise<CleanupResult> {
   if (!main) return { ok: false, error: 'This project is not a git repository.' }
   if (!tryLockRepo(main)) return { ok: false, error: REPO_BUSY }
   try {
-    return await runLocked(main, read.trees, chosen, openList(openPaths))
+    return await runLocked(await contextFor(main, openList(openPaths), mergedHeadsOf(mergedHeads)), read.trees, chosen)
   } finally {
     unlockRepo(main)
   }

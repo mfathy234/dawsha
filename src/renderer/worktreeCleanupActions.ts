@@ -1,9 +1,25 @@
 import { worktreeOfPane } from '../shared/mergeBack'
-import { nudgeText, shouldOfferCleanup, uncommittedText, type CleanupCandidate, type CleanupResult } from '../shared/worktreeCleanup'
+import {
+  CONFIRM_RISKS_TITLE,
+  confirmRemovalBody,
+  confirmRemovalTitle,
+  confirmRisksBody,
+  confirmRisksLabel,
+  emptyText,
+  nudgeText,
+  removeLabel,
+  resultSummary,
+  shouldOfferCleanup,
+  type CleanupListResult,
+  type CleanupPlan,
+  type CleanupResult
+} from '../shared/worktreeCleanup'
 import { api } from './api'
 import { confirmDialog } from './components/dialogs'
 import { toast } from './components/toast'
 import { worktreeCleanupDialog } from './components/worktreeCleanupDialog'
+import { worktreeResultsDialog } from './components/worktreeCleanupResults'
+import { h } from './dom'
 import { store } from './state'
 
 const OFFERED_KEY = 'dawsha.worktreeCleanupOffered'
@@ -31,39 +47,46 @@ function rememberOffered(projectId: string, count: number): void {
   }
 }
 
-const sum = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`
-
-function summaryOf(result: Extract<CleanupResult, { ok: true }>): string {
-  const base = `Removed ${sum(result.removed.length, 'worktree', 'worktrees')}`
-  const branches = result.branchesDeleted.length > 0 ? ` and ${sum(result.branchesDeleted.length, 'branch', 'branches')}` : ''
-  return `${base}${branches}.`
+/** Branches whose pull request is known to be merged, with the commit it ended on. */
+function mergedHeads(): Record<string, string> {
+  const heads: Record<string, string> = {}
+  for (const state of Object.values(store.state.prWatch)) {
+    if (state.phase === 'merged' && state.headRef !== '' && state.headSha !== '') heads[state.headRef] = state.headSha
+  }
+  return heads
 }
 
-/** A second check before changes are thrown away: names the worktrees that will lose uncommitted files. */
-async function confirmLoss(candidates: CleanupCandidate[], paths: Set<string>): Promise<boolean> {
-  const lossy = candidates.filter((candidate) => paths.has(candidate.path) && candidate.dirtyFiles > 0)
-  if (lossy.length === 0) return true
-  const names = lossy.map((candidate) => `${candidate.branch} (${uncommittedText(candidate.dirtyFiles)})`).join(', ')
-  return confirmDialog({
-    title: 'Remove worktrees with uncommitted changes?',
-    body: `These changes will be lost for good: ${names}.`,
-    confirmLabel: lossy.length === 1 ? `Remove ${lossy[0].branch} and lose its changes` : `Remove ${lossy.length} worktrees and lose their changes`
-  })
+const listOptions = (refresh: boolean) => ({ refresh, mergedHeads: mergedHeads() })
+
+/** The extra check before work is thrown away: names every worktree that may lose something. */
+function confirmRisks(plan: CleanupPlan): Promise<boolean> {
+  if (plan.risky.length === 0) return Promise.resolve(true)
+  return confirmDialog({ title: CONFIRM_RISKS_TITLE, body: confirmRisksBody(plan.risky), confirmLabel: confirmRisksLabel(plan.risky) })
+}
+
+/** Names the folders that will be deleted, in the message and as a list, and the count on the button. */
+function confirmRemoval(plan: CleanupPlan): Promise<boolean> {
+  const list = h('ul', { class: 'wtc-confirm-list' }, ...plan.folders.map((folder) => h('li', {}, folder)))
+  return confirmDialog({ title: confirmRemovalTitle(plan.items.length), body: confirmRemovalBody(plan), content: list, confirmLabel: removeLabel(plan.items.length) })
+}
+
+async function reportResult(result: Extract<CleanupResult, { ok: true }>, folders: string[]): Promise<void> {
+  toast(resultSummary(result), result.failed.length > 0 ? 'error' : 'info')
+  if (result.failed.length > 0) await worktreeResultsDialog(result, folders)
 }
 
 async function removeChosen(projectId: string, folder: string, name: string): Promise<void> {
-  const listed = await api.worktreeCleanupList(folder, openWorktreePaths())
+  const listed = await api.worktreeCleanupList(folder, openWorktreePaths(), listOptions(false))
   if (!listed.ok) return toast(listed.error)
-  if (listed.candidates.length === 0) return toast(`No worktrees are left over from closed sessions in ${name}.`, 'info')
-  const choice = await worktreeCleanupDialog(name, listed.candidates)
-  if (!choice) return
-  const paths = new Set(choice.plan.items.map((item) => item.path))
-  if (!(await confirmLoss(choice.candidates, paths))) return
-  const result = await api.worktreeCleanupRun({ repo: folder, openPaths: openWorktreePaths(), items: choice.plan.items })
+  if (listed.candidates.length === 0) return toast(emptyText(name), 'info')
+  const refresh = (): Promise<CleanupListResult> => api.worktreeCleanupList(folder, openWorktreePaths(), listOptions(true))
+  const choice = await worktreeCleanupDialog({ project: name, candidates: listed.candidates, refresh })
+  if (!choice || choice.plan.items.length === 0) return
+  if (!(await confirmRemoval(choice.plan)) || !(await confirmRisks(choice.plan))) return
+  const result = await api.worktreeCleanupRun({ repo: folder, openPaths: openWorktreePaths(), items: choice.plan.items, mergedHeads: mergedHeads() })
   if (!result.ok) return toast(result.error)
   rememberOffered(projectId, 0)
-  const failed = result.failed.map((entry) => entry.error)
-  toast(failed.length > 0 ? `${summaryOf(result)} ${failed.length} could not be removed: ${failed[0]}` : summaryOf(result), failed.length > 0 ? 'error' : 'info')
+  await reportResult(result, choice.plan.folders)
 }
 
 /** Project menu and command palette: lists the leftover worktrees of a project and removes the ticked ones. */

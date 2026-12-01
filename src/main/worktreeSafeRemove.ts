@@ -1,78 +1,22 @@
 import { existsSync, realpathSync } from 'node:fs'
-import { lstat, readdir, readFile, rmdir, unlink } from 'node:fs/promises'
+import { lstat, readdir, readFile, rmdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import type { PrTidyRequest, PrTidyResult } from '../shared/prWatch'
 import { parseWorktreeList, samePath } from '../shared/worktreeCleanup'
 import { matchesWorktreeInclude, parseWorktreeInclude, WORKTREE_SKIP_DIRS } from '../shared/worktreeSetup'
+import { detachLinks, scanLinks, unlinkAll } from './folderLinks'
 import { git } from './gitCommit'
+
+export { scanLinks, unlinkAll }
 
 /** The real path, so /var/... matches the /private/var/... that git lists on macOS. */
 function canonical(path: string): string {
   try { return realpathSync.native(path) } catch { return path }
 }
 
-const MAX_ENTRIES = 400_000
 const SLOW_MS = 60_000
 const RETRIES = 6
 const RETRY_MS = 500
-
-export interface LinkScan {
-  links: string[]
-  /** More entries than can be checked: removing the folder is not safe to attempt. */
-  tooLarge: boolean
-}
-
-/**
- * Every symlink and directory junction under a folder. The walk never enters a link, so a node_modules
- * junction to another checkout is listed, not read. Windows reports junctions as symbolic links here.
- */
-export async function scanLinks(root: string): Promise<LinkScan> {
-  const links: string[] = []
-  const pending = [root]
-  let seen = 0
-  while (pending.length > 0) {
-    const dir = pending.pop() as string
-    let entries
-    try {
-      entries = await readdir(dir, { withFileTypes: true })
-    } catch {
-      continue
-    }
-    for (const entry of entries) {
-      seen += 1
-      if (seen > MAX_ENTRIES) return { links, tooLarge: true }
-      const full = join(dir, entry.name)
-      if (entry.isSymbolicLink()) links.push(full)
-      else if (entry.isDirectory()) pending.push(full)
-      else if (!entry.isFile() && (await lstat(full).then((info) => info.isSymbolicLink(), () => false))) links.push(full)
-    }
-  }
-  return { links, tooLarge: false }
-}
-
-const gone = (path: string): Promise<boolean> => lstat(path).then(() => false, (error: NodeJS.ErrnoException) => error.code === 'ENOENT')
-
-/** Removes the link itself, never what it points to. A directory junction goes with rmdir when unlink refuses it. */
-async function unlinkOne(path: string): Promise<boolean> {
-  try {
-    await unlink(path)
-  } catch {
-    try {
-      await rmdir(path)
-    } catch {
-      return false
-    }
-  }
-  return gone(path)
-}
-
-/** Unlinks every link in the folder and checks each is gone. Returns the first one that stayed, or null. */
-export async function unlinkAll(links: readonly string[]): Promise<string | null> {
-  for (const link of links) {
-    if (!(await unlinkOne(link))) return link
-  }
-  return null
-}
 
 const count = (text: string): number => text.split('\n').filter((line) => line.trim() !== '').length
 
@@ -183,10 +127,8 @@ export async function removeWorktreeSafely(request: PrTidyRequest): Promise<PrTi
   const unpushed = await unpushedCommits(tree.path, headSha, strict === true)
   if (unpushed > 0) return { ok: false, error: `The worktree has ${plural(unpushed, 'commit')} that are not on any remote, so it was kept.` }
   if (dryRun) return { ok: true }
-  const scan = await scanLinks(tree.path)
-  if (scan.tooLarge) return { ok: false, error: 'The worktree is too large to check for links, so it was kept.' }
-  const stuck = await unlinkAll(scan.links)
-  if (stuck) return { ok: false, error: `Could not unlink ${stuck}, so the worktree was kept.` }
+  const unsafe = await detachLinks(tree.path)
+  if (unsafe) return { ok: false, error: unsafe }
   const removed = await removeWithRetry(repo, tree.path)
   await git(repo, ['worktree', 'prune'])
   if (!removed.ok && existsSync(tree.path)) return { ok: false, error: `git could not remove the worktree: ${removed.message.split('\n')[0]}` }

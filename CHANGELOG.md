@@ -9,6 +9,9 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 - **To-do progress on tabs, rows and Board cards.** A session with a to-do list shows a small 3/7 chip on its tab and sidebar row, and its current step with a thin bar on its Board card. Hover the chip for the step ("Running tests · 3 of 7 done"). It turns green when every step is done. Every open Claude and Codex session is followed, not only the one whose chat is open.
 - **Notifications for to-do lists.** Dawsha notifies "All 7 steps done" when a list finishes, and "<step> looks stuck" once when a working session has had one step in progress for 10 minutes with no activity in its log. Both can be switched off in Settings, Notifications.
+- **Clean up every worktree.** **Clean up worktrees...** now lists all of a project's linked worktrees, not only the ones Dawsha made for closed sessions. Each row shows badges (Merged, Never pushed, uncommitted files, unpushed commits, Locked, In use) and the folder's size, and the filters All, Merged & clean and Risky narrow the list. It is also in the Projects view menu.
+- **Merged means merged.** A branch counts as merged when it is in the project's default branch (origin's default, else main or master), when every commit has an equal patch there (rebase merges), or when its pull request was merged. Nothing is fetched until you press **Refresh** in the dialog.
+- **Safer removal.** Merged and clean worktrees are ticked and risky ones never are. Removing risky ones asks a second time and names what would be lost. A worktree a session is using is never removed. The confirmation lists the folders and the button says how many, and a result list shows what was removed and why anything was kept.
 
 ### Changed
 
@@ -19,6 +22,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - **The Side panel tab strip is no longer cut off.** The tabs scrolled sideways in a narrow panel and clipped "Changes". The panel now has a header with the tab's name, **Review** and close, and under it five equal tabs, each an icon with a short label (**Chat** for In this chat) and its count as a badge. Every tab fits at any panel width, and the arrow keys, Home and End move between them.
 - **Quitting leaves nothing behind.** A Chromium helper (the network service) could keep running after Dawsha quit, because Dawsha stops its helpers just before exiting and Chromium restarts the one it stopped. A watcher that outlives the app now ends any helper still left a moment after the app exits.
 - **Session tab icons no longer cover the title.** The number, avatar and agent mark sit side by side, and the title starts after them and ends with an ellipsis.
+- **Removing a worktree never follows a link.** Every junction and symlink anywhere in the folder, such as a `node_modules` that points into another checkout, is unlinked first and checked again before the folder is deleted. Compare and Tidy up used to look only two levels deep.
 
 ## [1.11.2] - 2026-12-01
 
