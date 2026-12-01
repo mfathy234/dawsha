@@ -21,9 +21,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- **The header button opens In this chat.** The button in a full-screen pane's header now opens the In this chat tab (Ctrl+Alt+I). The session summary is still on Ctrl+Alt+R and in the command palette. The pane's ... menu also has an **In this chat** entry.
 - **No clipboard question.** A program in the terminal can now set your clipboard without a popup. **Settings > General > Clipboard** brings the question back; programs still can only write to the clipboard, never read it.
-- **In this chat from the pane header.** Every Claude and Codex pane has an In this chat button beside Maximize.
+- **In this chat from the pane header.** Every Claude and Codex pane has an In this chat button beside Maximize (Ctrl+Alt+I), in the grid and full screen. It replaces the full-screen button that opened the session summary, which is still on Ctrl+Alt+R and in the command palette. The pane's ... menu also has an **In this chat** entry.
 
 ### Removed
 
