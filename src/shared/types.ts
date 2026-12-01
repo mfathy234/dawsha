@@ -224,6 +224,8 @@ export interface Settings {
   shellDrawerHeight: number
   notifyLongCommands: boolean
   showTerminalImages: boolean
+  /** Ask before a terminal program sets the clipboard (OSC 52). Off by default; writes only, never reads. */
+  askBeforeClipboard: boolean
   fontLigatures: boolean
   /** Opens the reading view when you scroll far back in a terminal. Ctrl+Alt+R opens it any time. */
   readingOnScroll: boolean

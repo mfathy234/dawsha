@@ -14,6 +14,7 @@ export function oscHost(id: string): TerminalOscHost {
   return {
     directory: (folder) => setTerminalDirectory(id, folder),
     progress: (value) => setTerminalProgress(id, value),
+    askBeforeClipboard: () => store.state.settings.askBeforeClipboard,
     allowClipboard: () => confirmDialog({ title: 'Allow this session to set your clipboard?', body: 'Terminal programs in this session will be able to replace the text on your clipboard.', confirmLabel: 'Allow', cancelLabel: 'Deny', danger: false }),
     clipboard: (text) => api.writeClipboard(text)
   }
