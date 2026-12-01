@@ -34,11 +34,10 @@ export class AgentFeaturesPanel {
   }
 
   private render(): void {
-    const note = h('p', { class: 'hint' }, AGENT_FEATURES_TEXT.lede)
     const problem = this.error ? h('p', { class: 'field-error', id: 'features-error', role: 'alert' }, this.error) : null
     const rows = this.states ? FEATURES.map((feature) => this.row(feature, this.states?.find((state) => state.id === feature.id)?.on ?? false)) : this.error ? [] : [h('p', { class: 'hint', role: 'status' }, 'Reading Claude Code settings…')]
     const where = this.file ? h('p', { class: 'hint' }, `Saved in ${this.file}, under "env".`) : null
-    this.el.replaceChildren(...[note, problem, ...rows, where].filter((node): node is HTMLElement => node !== null))
+    this.el.replaceChildren(...[problem, ...rows, where].filter((node): node is HTMLElement => node !== null))
   }
 
   private row(feature: AgentFeature, on: boolean): HTMLElement {

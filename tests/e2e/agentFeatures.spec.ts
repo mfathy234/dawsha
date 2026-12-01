@@ -11,6 +11,7 @@ test('Settings > Claude Code features switches the env keys and keeps the rest o
   const { app, page } = await launchApp(sandbox)
   try {
     await openSettings(page, 'features')
+    await expect(page.getByText('Switches for Claude Code that its settings file does not document')).toHaveCount(1)
     const todo = page.locator('.set-row[data-feature="todo-tools"]')
     await expect(todo).toContainText('CLAUDE_CODE_ENABLE_TODO_TOOLS')
     await expect(todo.getByRole('switch')).toHaveAttribute('aria-checked', 'false')
