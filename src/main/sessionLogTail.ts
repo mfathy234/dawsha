@@ -43,6 +43,8 @@ export interface LogTailOptions<S> {
   cacheLimit?: number
   /** How long a missing log is remembered as missing; a reader that waits for a new session's first line asks sooner. */
   missTtlMs?: number
+  /** Feed the parser at most this many bytes at a time, so reading a big log never holds all of it in one buffer. */
+  chunkBytes?: number
 }
 
 interface Cached<S> {
@@ -74,6 +76,21 @@ export async function readLines(path: string, offset: number, size: number): Pro
   } finally {
     await handle.close()
   }
+}
+
+/** Feeds a parser from `offset` to `size` in pieces of about `chunk` bytes, each cut at a whole line; returns where the whole lines ended. */
+async function feedFrom<S>(parser: LogParser<S>, path: string, offset: number, size: number, chunk: number): Promise<{ fed: boolean; end: number }> {
+  let at = offset
+  let fed = false
+  while (at < size) {
+    let read = await readLines(path, at, Math.min(size, at + chunk))
+    if (read.used === 0 && at + chunk < size) read = await readLines(path, at, size)
+    if (read.used === 0) break
+    parser.feed(read.text)
+    fed = true
+    at += read.used
+  }
+  return { fed, end: at }
 }
 
 /** Where to start reading: the whole file, or its last LOG_MAX_BYTES from the next whole line. */
@@ -154,14 +171,13 @@ export function createSessionLogTail<S>(options: LogTailOptions<S>): (request: L
     const reuse = cached !== undefined && cached.path === path && cached.parser !== null && size >= cached.offset
     const parser = reuse ? (cached.parser as LogParser<S>) : options.lines(agent)
     const start = reuse ? { offset: cached.offset, truncated: cached.truncated } : await startOffset(path, size)
-    const { text, used } = await readLines(path, start.offset, size)
-    if (text !== '') parser.feed(text)
+    const { fed, end } = await feedFrom(parser, path, start.offset, size, options.chunkBytes ?? Infinity)
     counter += 1
-    const changed = !reuse || text !== ''
+    const changed = !reuse || fed
     return {
       path,
       parser,
-      offset: start.offset + used,
+      offset: end,
       size,
       mtime,
       truncated: start.truncated,

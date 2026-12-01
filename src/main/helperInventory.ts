@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path'
 import type { HelperEntry, HelperNote } from '../shared/chatInventory'
 import { buildHelper, createHelperParser, EMPTY_TRANSCRIPT, parseHelperMeta, sortHelpers, type HelperMeta } from '../shared/inventoryHelpers'
 import { createSessionLogTail } from './sessionLogTail'
+import { mapLimited } from './worktreeInspect'
 import { locateSession } from './transcriptExport'
 
 /** The newest helpers kept per session. */
@@ -11,12 +12,18 @@ export const HELPERS_MAX = 40
 const META_MAX_BYTES = 64 * 1024
 const AGENT_META = /^agent-([\w-]{1,64})\.meta\.json$/
 const LOG_TTL_MS = 10_000
+/** Helper transcripts read at once; each read is also cut into chunks, so a busy session cannot spike memory. */
+export const HELPER_READ_AT_ONCE = 4
+const TRANSCRIPT_CHUNK_BYTES = 256 * 1024
+/** Room for the helpers of about three sessions, so switching sessions does not evict the one you just left. */
+export const HELPER_CACHE_LIMIT = HELPERS_MAX * 3
 
 /** A helper's transcript is read like a session log. Its path travels in `folder`, since the tail only needs it to find the file. */
 const transcriptTail = createSessionLogTail({
   lines: () => createHelperParser(),
   empty: EMPTY_TRANSCRIPT,
-  cacheLimit: HELPERS_MAX,
+  cacheLimit: HELPER_CACHE_LIMIT,
+  chunkBytes: TRANSCRIPT_CHUNK_BYTES,
   missTtlMs: 3000,
   locate: async (request) => ({ path: request.folder })
 })
@@ -75,13 +82,11 @@ export async function readHelpers(sessionId: string, folder: string, notes: read
   if (!logPath) return { helpers: [], version: '' }
   const agents = await newestAgents(join(dirname(logPath), sessionId, 'subagents'))
   const byId = new Map(notes.map((note) => [note.id, note]))
-  const read = await Promise.all(
-    agents.map(async (agent) => {
-      const [meta, transcript] = await Promise.all([readMeta(agent.meta), transcriptTail({ agent: 'claude', sessionId: `${sessionId}/${agent.id}`, folder: agent.log })])
-      if (!meta || transcript.status !== 'ok') return null
+const read = await mapLimited(agents, HELPER_READ_AT_ONCE, async (agent) => {
+    const [meta, transcript] = await Promise.all([readMeta(agent.meta), transcriptTail({ agent: 'claude', sessionId: `${sessionId}/${agent.id}`, folder: agent.log })])
+    if (!meta || transcript.status !== 'ok') return null
       return { helper: buildHelper(agent.id, meta, transcript.value, byId.get(agent.id), now), version: `${agent.id}:${transcript.version}:${meta.finished}` }
-    })
-  )
+  })
   const ok = read.flatMap((entry) => (entry ? [entry] : []))
   return { helpers: sortHelpers(ok.map((entry) => entry.helper)), version: ok.map((entry) => entry.version).join('|') }
 }

@@ -129,3 +129,11 @@ describe('formatting', () => {
     expect(formatTokens(1_250_000)).toBe('1.3M')
   })
 })
+
+describe('helper reads are bounded', () => {
+  it('reads few transcripts at once and keeps about three sessions of helpers cached', async () => {
+    const { HELPER_CACHE_LIMIT, HELPER_READ_AT_ONCE, HELPERS_MAX } = await import('../../src/main/helperInventory')
+    expect(HELPER_READ_AT_ONCE).toBe(4)
+    expect(HELPER_CACHE_LIMIT).toBeGreaterThanOrEqual(HELPERS_MAX * 3)
+  })
+})

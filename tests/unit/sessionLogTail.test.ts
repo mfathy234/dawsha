@@ -52,6 +52,15 @@ describe('createSessionLogTail', () => {
     expect(located).toBe(1)
   })
 
+  it('feeds a log in chunks without losing a line, even one longer than a chunk', async () => {
+    const tail = createSessionLogTail<string[]>({ lines: lineList, empty: [], chunkBytes: 16, locate: async () => ({ path }) })
+    const long = 'y'.repeat(100)
+    await writeFile(path, `a\nbb\n${long}\nccc\ndd\npartial`)
+    expect(await tail(request())).toMatchObject({ status: 'ok', value: ['a', 'bb', long, 'ccc', 'dd'] })
+    await appendFile(path, ' line\n')
+    expect(await tail(request())).toMatchObject({ status: 'ok', value: ['a', 'bb', long, 'ccc', 'dd', 'partial line'] })
+  })
+
   it('reads a log again from the start when it shrank', async () => {
     const tail = tailFor()
     await writeFile(path, 'a\nb\nc\n')
