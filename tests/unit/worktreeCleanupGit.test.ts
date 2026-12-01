@@ -99,7 +99,9 @@ describe('listCleanup', () => {
     const locked = add(f, 'locked')
     git(f.repo, 'worktree', 'lock', locked)
     rmSync(gone, { recursive: true, force: true })
-    const found = await listed(f, [`${busy}/`.replace(/\//g, '\\')])
+    // A session's folder as the pane reports it: a trailing separator, and backslashes on Windows only.
+    const open = process.platform === 'win32' ? `${busy}/`.replace(/\//g, '\\') : `${busy}/`
+    const found = await listed(f, [open])
     expect(found.get('feature/busy')?.inUse).toBe(true)
     expect(found.get('feature/gone')).toMatchObject({ missing: true, inUse: false })
     expect(isSafe(found.get('feature/gone') as CleanupCandidate)).toBe(true)
