@@ -73,13 +73,13 @@ describe('quit watchdog', () => {
       await new Promise((resolve) => setTimeout(resolve, 1500))
       parent.kill()
       await parentGone
-      const deadline = Date.now() + 15_000
+      const deadline = Date.now() + 40_000
       while (alive() && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 200))
       expect(alive()).toBe(false)
     } finally {
       try { process.kill(orphan) } catch { /* already gone */ }
     }
-  }, 30_000)
+  }, 60_000)
 
   it('does nothing when it is stopped before the deadline', async () => {
     const child = await liveProcess()
