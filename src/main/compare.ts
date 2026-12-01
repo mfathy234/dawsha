@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { existsSync, rmSync } from 'node:fs'
+import { existsSync, lstatSync, rmSync } from 'node:fs'
 import { compareNames, isShortId } from '../shared/compare'
 import { isOwnBranch, isOwnWorktree } from '../shared/mergeBack'
 import type { WorktreeStatus } from '../shared/compare'
@@ -88,7 +88,19 @@ export async function worktreeStatus(repo: string, path: string, branch: string)
 
 const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
+/** Why a path must not be deleted as a worktree folder: it is a link, or not a folder. Null for a plain folder or one that is gone. */
+function notPlainFolder(path: string): string | null {
+  try {
+    const info = lstatSync(path)
+    return info.isSymbolicLink() || !info.isDirectory() ? `${path} is a link or not a folder, so it was left alone.` : null
+  } catch {
+    return null
+  }
+}
+
 export async function removeWorktreeFolder(repo: string, path: string, force: boolean | undefined): Promise<string | null> {
+  const refused = notPlainFolder(path)
+  if (refused) return refused
   if (existsSync(path)) {
     const unsafe = await detachLinks(path)
     if (unsafe) return unsafe
@@ -103,6 +115,8 @@ export async function removeWorktreeFolder(repo: string, path: string, force: bo
 }
 
 function deleteLeftover(path: string): string | null {
+  const refused = notPlainFolder(path)
+  if (refused) return refused
   try {
     rmSync(path, { recursive: true, force: true, maxRetries: REMOVE_ATTEMPTS, retryDelay: REMOVE_RETRY_MS })
     return null

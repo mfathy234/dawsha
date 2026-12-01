@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -84,5 +84,37 @@ describe('removeWorktreeFolder', () => {
     expect(await removeWorktreeFolder(repo, tree, true)).toBeNull()
     expect(existsSync(tree)).toBe(false)
     expect(survives(shared)).toBe(true)
+  })
+})
+
+describe('removeWorktreeFolder with a link as the root', () => {
+  it('refuses a junction root and changes nothing in its target, nor the junction inside it', async () => {
+    const root = scratch()
+    const repo = join(root, 'repo')
+    mkdirSync(repo)
+    git(repo, 'init', '-q', '-b', 'main')
+    const outside = target(root)
+    const inner = join(root, 'inner')
+    mkdirSync(inner)
+    writeFileSync(join(inner, 'x.txt'), 'inner\n')
+    symlinkSync(inner, join(outside, 'inner-link'), linkType)
+    const rootLink = join(root, 'repo-wt')
+    symlinkSync(outside, rootLink, linkType)
+    const result = await removeWorktreeFolder(repo, rootLink, true)
+    expect(result).toMatch(/left alone/)
+    expect(lstatSync(rootLink).isSymbolicLink()).toBe(true)
+    expect(survives(outside)).toBe(true)
+    expect(lstatSync(join(outside, 'inner-link')).isSymbolicLink()).toBe(true)
+    expect(readFileSync(join(inner, 'x.txt'), 'utf8')).toBe('inner\n')
+  })
+
+  it('refuses a plain file', async () => {
+    const root = scratch()
+    const repo = join(root, 'repo')
+    mkdirSync(repo)
+    git(repo, 'init', '-q', '-b', 'main')
+    writeFileSync(join(root, 'file'), 'x')
+    expect(await removeWorktreeFolder(repo, join(root, 'file'), true)).toMatch(/left alone/)
+    expect(existsSync(join(root, 'file'))).toBe(true)
   })
 })
