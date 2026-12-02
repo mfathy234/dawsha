@@ -333,7 +333,15 @@ export async function fileDiffSince(folder: unknown, path: unknown, rawBaseline:
   if (!current.ok) return { ok: false, error: current.error }
   const root = current.status.root
   const entry = current.status.files.find((file) => file.path === checked.paths[0])
-  if (!entry) return { ok: true, text: '' }
+  if (!entry) {
+    // Nothing uncommitted: what changed since the start was committed (or deleted and committed). The working
+    // tree equals HEAD for this path, so diffing the starting commit against it shows that, and is empty when
+    // the file is back as it was or never reached git.
+    if (!baseline || !(await commitExists(root, baseline.ref))) return { ok: true, text: '' }
+    const diff = await git(root, ['diff', baseline.ref as string, '--no-color', '--', checked.paths[0]])
+    if (!diff.ok) return { ok: false, error: diff.message }
+    return { ok: true, text: diff.stdout.length > MAX_DIFF_CHARS ? diff.stdout.slice(0, MAX_DIFF_CHARS) : diff.stdout }
+  }
   if (entry.untracked) {
     const text = await readTextFile(join(root, entry.path))
     return { ok: true, text: text === null ? '' : asAddedDiff(entry.path, text) }

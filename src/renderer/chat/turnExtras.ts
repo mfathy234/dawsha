@@ -350,7 +350,9 @@ export class TurnExtras {
 
   private openFile(path: string): void {
     const input = this.host.input()
-    if (input?.projectId) openInFiles({ projectId: input.projectId, folder: input.folder }, path, { pin: true })
+    if (!input?.projectId) return
+    const back = input.paneId ? targetOf(input.paneId) : null
+    openInFiles({ projectId: input.projectId, folder: input.folder }, path, { pin: true, from: back ? { paneId: back.paneId, label: back.title } : undefined })
   }
 
   private openPullRequest(): void {

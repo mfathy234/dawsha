@@ -48,7 +48,7 @@ import type { AgentPreset } from '../shared/quickPick'
 import { defaultHighlightRules, describeRules, sameRules, type HighlightSettings } from '../shared/highlights'
 import { sanitizeRecordings, type RecordingSettings } from '../shared/recordings'
 import { api } from './api'
-import { openChangesDialog } from './components/changesDialog'
+import { openChangesDialog, type ChangesOptions } from './components/changesDialog'
 import { recordApproval } from './timelineLog'
 import { confirmDialog } from './components/dialogs'
 import { toast } from './components/toast'
@@ -423,7 +423,8 @@ export function paneHasRepo(paneId: string): boolean {
   return folder !== null && store.state.gitChanges[folder] != null
 }
 
-export async function openChanges(paneId: string, focusPath?: string): Promise<void> {
+/** Opens the Changes dialog; focusPath (absolute, or relative to the pane folder) picks the file shown first. */
+export async function openChanges(paneId: string, focusPath?: string, options: Pick<ChangesOptions, 'scope' | 'focusEditedAt' | 'mode'> = {}): Promise<void> {
   const folder = paneFolder(paneId)
   const view = derivePanes(store.state).find((v) => v.pane.id === paneId)
   if (!folder || !view) return
@@ -439,6 +440,9 @@ export async function openChanges(paneId: string, focusPath?: string): Promise<v
     baseline: tab?.baseline,
     sessionTitle: tab?.agent === 'shell' ? undefined : view.title,
     focusPath,
+    scope: options.scope,
+    focusEditedAt: options.focusEditedAt,
+    mode: options.mode,
     onChanged: () => void refreshGitChanges()
   })
   void refreshGitChanges()

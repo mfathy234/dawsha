@@ -65,6 +65,7 @@ export const INVENTORY_TEXT = {
   callsOf: (name: string) => `Calls to ${name}, newest first`,
   olderCalls: (count: number) => `${count} older call${count === 1 ? '' : 's'} not kept`,
   marks: { created: 'Created', edited: 'Edited', read: 'Read' },
+  showChanges: 'Show changes',
   openInFiles: 'Open in Files',
   addToPrompt: 'Add to prompt',
   copyPath: 'Copy path',

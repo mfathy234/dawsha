@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { FileTouch } from '../../src/shared/chatInventory'
-import { OUTSIDE_LABEL, OUTSIDE_PATH, buildTouchTree, relativeTo, shortOutside, touchCounts, type TouchNode } from '../../src/shared/inventoryTree'
+import { OUTSIDE_LABEL, OUTSIDE_PATH, buildTouchTree, relativeTo, repoPath, shortOutside, touchCounts, type TouchNode } from '../../src/shared/inventoryTree'
 
 const touch = (path: string, change: Partial<FileTouch> = {}): FileTouch => ({ path, reads: 1, edits: 0, created: false, added: 0, removed: 0, lastAt: 0, byHelper: false, viaShell: false, seenByGit: false, ...change })
 
@@ -21,6 +21,29 @@ describe('relativeTo', () => {
 
   it('keeps a relative path, as Codex logs them', () => {
     expect(relativeTo('E:\\app', './src/a.ts')).toBe('src/a.ts')
+  })
+})
+
+describe('repoPath', () => {
+  it('makes an absolute path relative to the repository root', () => {
+    expect(repoPath('E:/app', 'E:\\app', 'e:\\App\\src\\a.ts')).toBe('src/a.ts')
+    expect(repoPath('/home/me/app', '/home/me/app/web', '/home/me/app/web/a.ts')).toBe('web/a.ts')
+  })
+
+  it('returns null for a file outside the repository', () => {
+    expect(repoPath('E:/app', 'E:/app', 'E:/other/a.ts')).toBeNull()
+    expect(repoPath('/home/me/app', '/home/me/app', '/home/me/app')).toBeNull()
+  })
+
+  it('reads a relative path from the session folder, which may be a sub-folder', () => {
+    expect(repoPath('E:/app', 'E:\\app', './src/a.ts')).toBe('src/a.ts')
+    expect(repoPath('E:/app', 'e:\\APP\\web\\', 'src\\a.ts')).toBe('web/src/a.ts')
+  })
+
+  it('takes the folder as the root when the two are spelled differently', () => {
+    expect(repoPath('C:/Users/runneradmin/app', 'C:\\Users\\RUNNER~1\\app', 'C:\\Users\\RUNNER~1\\app\\a.ts')).toBe('a.ts')
+    expect(repoPath('/private/tmp/app', '/tmp/app', 'src/a.ts')).toBe('src/a.ts')
+    expect(repoPath('/private/tmp/app', '/tmp/app', '/elsewhere/a.ts')).toBeNull()
   })
 })
 

@@ -47,6 +47,25 @@ export function relativeTo(folder: string, path: string): string | null {
   return file.slice(root.length + 1)
 }
 
+/**
+ * A file's path inside a git repository, as git status lists it, or null when it is outside the repository.
+ * An absolute path is taken as is; a relative one is relative to the session folder, which may be a sub-folder.
+ * The folder is always inside its repository, so when the two are spelled differently (a short Windows name, a
+ * symlink) the folder is taken as the root.
+ */
+export function repoPath(root: string, folder: string, path: string): string | null {
+  const file = slashes(path).replace(/^\.\//, '')
+  const base = trimEnd(slashes(root))
+  const dir = trimEnd(slashes(folder))
+  const sub = base !== '' && sameStart(`${dir}/`, `${base}/`) ? dir.slice(base.length + 1) : ''
+  const join = (inFolder: string): string => (sub === '' ? inFolder : `${sub}/${inFolder}`)
+  if (!isAbsolute(file)) return join(file)
+  const inRoot = relativeTo(base, file)
+  if (inRoot) return inRoot
+  const inFolder = relativeTo(dir, file)
+  return inFolder ? join(inFolder) : null
+}
+
 /** An outside path shown short: ~ for the home folder. */
 export function shortOutside(path: string, home: string): string {
   const file = slashes(path)
