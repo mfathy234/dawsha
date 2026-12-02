@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { EMPTY_INVENTORY, type ChatInventory, type FileTouch } from '../../src/shared/chatInventory'
 import { buildHandoff, HANDOFF_LIST_MAX } from '../../src/shared/inventoryHandoff'
 
-const file = (path: string, extra: Partial<FileTouch> = {}): FileTouch => ({ path, reads: 0, edits: 0, created: false, added: 0, removed: 0, lastAt: 1, byHelper: false, viaShell: false, ...extra })
+const file = (path: string, extra: Partial<FileTouch> = {}): FileTouch => ({ path, reads: 0, edits: 0, created: false, added: 0, removed: 0, lastAt: 1, byHelper: false, viaShell: false, seenByGit: false, ...extra })
 const context = { folder: 'E:\\app', agentName: 'Claude Code' }
 
 const inventory: ChatInventory = {

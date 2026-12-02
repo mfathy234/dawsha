@@ -63,6 +63,28 @@ export interface FileTouch {
   byHelper: boolean
   /** Every touch was read from a shell command (cat, sed -i, Get-Content, a > redirect) rather than a file tool. */
   viaShell: boolean
+  /**
+   * Git shows the file changed while the session ran, and nothing in the log says how: a script, a generator
+   * (dotnet ef, npm init) or inline code wrote it. Its edit and create marks come from git.
+   */
+  seenByGit: boolean
+}
+
+/** A file git shows changed while the session ran: in a commit the session made, or uncommitted and written since it started. */
+export interface GitChange {
+  /** Absolute, with forward slashes. */
+  path: string
+  kind: 'create' | 'edit'
+}
+
+/** When and where the session worked, so its changes can be checked against git. */
+export interface SessionActivity {
+  /** The first time the readable part of the log names; 0 when it names none. */
+  startedAt: number
+  /** Each `git commit` the session ran and the folder it ran in, oldest first, the newest INVENTORY_MAX_COMMITS. */
+  commits: { at: number; cwd: string }[]
+  /** The folders the session's commands ran in, most recent last, the newest INVENTORY_MAX_FOLDERS. */
+  folders: string[]
 }
 
 /** One shell command the session ran. */
@@ -182,9 +204,12 @@ export interface ChatInventory {
   helpers: HelperEntry[]
   /** Every shell command the session ran, newest first. */
   commands: CommandSummary
+  activity: SessionActivity
 }
 
 export const INVENTORY_MAX_CALLS = 200
+export const INVENTORY_MAX_COMMITS = 50
+export const INVENTORY_MAX_FOLDERS = 20
 export const INVENTORY_MAX_FILES = 2000
 export const INVENTORY_MAX_COMMANDS = 100
 export const INVENTORY_SUMMARY_MAX = 80
@@ -192,7 +217,8 @@ export const INVENTORY_COMMAND_MAX = 300
 
 export const EMPTY_PLAN: InventoryPlan = { title: '', steps: [], updatedAt: 0 }
 export const EMPTY_COMMANDS: CommandSummary = { count: 0, failed: 0, recent: [] }
-export const EMPTY_INVENTORY: ChatInventory = { plan: EMPTY_PLAN, connectors: [], files: [], skills: [], failedServers: [], artifacts: [], helperNotes: [], helpers: [], commands: EMPTY_COMMANDS }
+export const EMPTY_ACTIVITY: SessionActivity = { startedAt: 0, commits: [], folders: [] }
+export const EMPTY_INVENTORY: ChatInventory = { plan: EMPTY_PLAN, connectors: [], files: [], skills: [], failedServers: [], artifacts: [], helperNotes: [], helpers: [], commands: EMPTY_COMMANDS, activity: EMPTY_ACTIVITY }
 
 export type InventoryAgent = 'claude' | 'codex'
 

@@ -304,6 +304,26 @@ function valueOf(rest: string[], param: string): string | undefined {
   return index < 0 ? undefined : rest[index + 1]
 }
 
+export interface ShellSegment {
+  /** The folder this simple command ran in, after any cd before it on the line. */
+  cwd: string
+  /** Its words, operators left out. */
+  words: string[]
+}
+
+/** Each simple command of a line with the folder it ran in, so a caller can spot `git commit` and where it ran. */
+export function shellSegments(command: string, dialect: ShellDialect, cwd: string): ShellSegment[] {
+  const windows = /^[A-Za-z]:/.test(cwd)
+  let folder = slashes(cwd)
+  const out: ShellSegment[] = []
+  for (const words of commandsOf(tokenize(stripBodies(command, dialect), dialect))) {
+    out.push({ cwd: folder, words: words.filter((token) => !token.op).map((token) => token.text) })
+    const read = readCommand(words, dialect, folder, windows)
+    if (read.cwd) folder = read.cwd
+  }
+  return out
+}
+
 /** The files a command line reads and writes, resolved against the folder it ran in. */
 export function shellTouches(command: string, dialect: ShellDialect, cwd: string): ShellTouch[] {
   const windows = /^[A-Za-z]:/.test(cwd)

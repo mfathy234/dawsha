@@ -1,6 +1,7 @@
 /**
- * The files a session touched, as a folder tree relative to the session's folder. Files outside it sit under
- * one "Outside this project" folder. Chains of single folders fold into one row ("src/renderer/inventory"),
+ * The files a session touched, as a folder tree relative to the session's folder. Files in the agent's own
+ * session scratchpad sit under one "Session scratchpad" folder, and other files outside the project under one
+ * "Outside this project" folder. Chains of single folders fold into one row ("src/renderer/inventory"),
  * so a narrow panel stays readable.
  */
 import type { FileTouch } from './chatInventory'
@@ -25,6 +26,10 @@ export interface TouchNode {
 
 export const OUTSIDE_PATH = '\u0000outside'
 export const OUTSIDE_LABEL = 'Outside this project'
+export const SCRATCH_PATH = '\u0000scratchpad'
+export const SCRATCH_LABEL = 'Session scratchpad'
+/** Claude Code's per-session scratchpad: <temp>/claude/<hash>/<session id>/scratchpad/... Files there are shown by their path inside it. */
+const SCRATCHPAD = /[\\/][0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[\\/]scratchpad[\\/](.+)$/i
 
 const slashes = (path: string): string => path.replace(/\\/g, '/')
 const trimEnd = (path: string): string => path.replace(/\/+$/, '')
@@ -87,27 +92,31 @@ function subtree(entries: { key: string; touch: FileTouch }[], prefix: string): 
 export function buildTouchTree(files: readonly FileTouch[], folder: string, filter: TouchFilter = 'all', home = ''): TouchNode[] {
   const inside: { key: string; touch: FileTouch }[] = []
   const outside: { key: string; touch: FileTouch }[] = []
+  const scratch: { key: string; touch: FileTouch }[] = []
   for (const touch of files) {
     if (!keeps(touch, filter)) continue
     const relative = relativeTo(folder, touch.path)
+    const scratchpad = SCRATCHPAD.exec(touch.path)
     if (relative !== null && relative !== '') inside.push({ key: relative, touch })
+    else if (scratchpad) scratch.push({ key: slashes(scratchpad[1]), touch })
     else outside.push({ key: shortOutside(touch.path, home).replace(/^\/+/, ''), touch })
   }
-  const nodes = subtree(inside, '')
-  if (outside.length === 0) return nodes
-  const children = subtree(outside, `${OUTSIDE_PATH}/`)
-  return [
-    ...nodes,
-    {
-      name: OUTSIDE_LABEL,
-      path: OUTSIDE_PATH,
-      kind: 'folder',
-      touch: null,
-      files: children.reduce((sum, child) => sum + child.files, 0),
-      changed: children.reduce((sum, child) => sum + child.changed, 0),
-      children
-    }
-  ]
+  return [...subtree(inside, ''), ...group(scratch, SCRATCH_PATH, SCRATCH_LABEL), ...group(outside, OUTSIDE_PATH, OUTSIDE_LABEL)]
+}
+
+/** One folder row holding a set of files, or nothing when the set is empty. */
+function group(entries: { key: string; touch: FileTouch }[], path: string, name: string): TouchNode[] {
+  if (entries.length === 0) return []
+  const children = subtree(entries, `${path}/`)
+  return [{
+    name,
+    path,
+    kind: 'folder',
+    touch: null,
+    files: children.reduce((sum, child) => sum + child.files, 0),
+    changed: children.reduce((sum, child) => sum + child.changed, 0),
+    children
+  }]
 }
 
 /** How many of the files a filter keeps, for the filter chips. */

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
@@ -330,6 +331,40 @@ test('a session that works through the shell shows its commands and the files th
     await rows.nth(0).locator('.inv-cmd-row').click()
     await expect(page.getByRole('menuitem', { name: 'Copy command' })).toBeVisible()
     await page.keyboard.press('Escape')
+  } finally {
+    await closeApp(app)
+  }
+})
+
+test('files a script changed show from git, created and edited, tagged git', async () => {
+  const sandbox = createSandbox()
+  const log = seedSession(sandbox)
+  const cwd = sandbox.projectFolder
+  const git = (...args: string[]): string => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' })
+  git('init', '-q')
+  git('config', 'user.email', 'test@example.com')
+  git('config', 'user.name', 'Test')
+  git('add', '-A')
+  const earlier = new Date(Date.now() - 3_600_000).toISOString()
+  execFileSync('git', ['-C', cwd, 'commit', '-q', '-m', 'base'], { env: { ...process.env, GIT_AUTHOR_DATE: earlier, GIT_COMMITTER_DATE: earlier } })
+  seedSettings(sandbox, { appearance: DESKTOP })
+  const { app, page } = await launchApp(sandbox)
+  try {
+    await resumeSeeded(page)
+    await page.keyboard.press('Control+Alt+i')
+    const tree = page.locator('.side-panel').getByRole('tree', { name: 'Files' })
+    await expect(tree.getByRole('treeitem', { name: /^README\.md, Read$/ })).toBeVisible({ timeout: 35_000 })
+
+    // The session runs a script that edits README.md and generates a migration; the log names neither change.
+    const now = new Date().toISOString()
+    appendFileSync(log, `${JSON.stringify({ type: 'assistant', timestamp: now, cwd, message: { content: [{ type: 'tool_use', id: 'py1', name: 'Bash', input: { command: 'python tools/fix.py', description: 'Apply the fix' } }] } })}\n`)
+    writeFileSync(join(cwd, 'README.md'), '# App, fixed\n', 'utf8')
+    mkdirSync(join(cwd, 'Migrations'), { recursive: true })
+    writeFileSync(join(cwd, 'Migrations', '0001_Add.cs'), 'generated\n', 'utf8')
+
+    await expect(tree.getByRole('treeitem', { name: /^0001_Add\.cs, Created, changed by a script or tool/ })).toBeVisible({ timeout: 20_000 })
+    await expect(tree.getByRole('treeitem', { name: /^README\.md, Edited, Read, changed by a script or tool/ })).toBeVisible()
+    await expect(tree.locator('.inv-tag', { hasText: 'git' })).toHaveCount(2)
   } finally {
     await closeApp(app)
   }

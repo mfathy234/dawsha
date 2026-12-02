@@ -5,13 +5,14 @@ import { inventorySectionKeys } from '../../src/shared/inventoryKeys'
 const base: ChatInventory = {
   plan: { title: 'Fix', steps: [{ text: 'A', status: 'pending' }], updatedAt: 1 },
   connectors: [{ key: 'github', name: 'GitHub', server: 'github', count: 1, failed: 0, lastAt: 1, calls: [] }],
-  files: [{ path: '/a.ts', reads: 1, edits: 0, created: false, added: 0, removed: 0, lastAt: 1, byHelper: false, viaShell: false }],
+  files: [{ path: '/a.ts', reads: 1, edits: 0, created: false, added: 0, removed: 0, lastAt: 1, byHelper: false, viaShell: false, seenByGit: false }],
   skills: [{ name: 'pdf', uses: 1, lastAt: 1, via: 'tool' }],
   failedServers: [],
   artifacts: [],
   helperNotes: [],
   helpers: [],
-  commands: { count: 1, failed: 0, recent: [{ id: 'b1', text: 'npm test', description: '', at: 1, failed: false, byHelper: false }] }
+  commands: { count: 1, failed: 0, recent: [{ id: 'b1', text: 'npm test', description: '', at: 1, failed: false, byHelper: false }] },
+  activity: { startedAt: 1, commits: [], folders: [] }
 }
 
 describe('inventorySectionKeys', () => {

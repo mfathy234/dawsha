@@ -7,7 +7,9 @@ import {
   EMPTY_COMMANDS,
   EMPTY_PLAN,
   INVENTORY_COMMAND_MAX,
+  INVENTORY_MAX_COMMITS,
   INVENTORY_MAX_FILES,
+  INVENTORY_MAX_FOLDERS,
   type ArtifactEntry,
   type ChatInventory,
   type CommandSummary,
@@ -24,7 +26,7 @@ import { connectorKey, humanTool } from './connectorName'
 import { addCommand, addConnectorCall, applyPlanCall, callSummary, failCommand, failConnectorCall, failedServersOf, isMcpPlanTool, nextTaskId, stillFailed, touchFile, useSkill, type Touch } from './inventoryReduce'
 import { artifactCall, deleteArtifact, deletedUrl, failArtifact, publishArtifact, publishedTitle, publishedUrl, type ArtifactCall } from './inventoryArtifacts'
 import { parseTaskNotifications, resultNote } from './inventoryHelpers'
-import { shellTouches, type ShellDialect } from './shellTouches'
+import { shellSegments, shellTouches, type ShellDialect } from './shellTouches'
 import { classifyTool, parsePatch, patchBody } from './timelineParse'
 import { asTime, blockText, codexTool, flat, isRecord, parseJson, records, type Json } from './transcript'
 
@@ -40,13 +42,13 @@ const CREATE_TOOLS: ReadonlySet<string> = new Set(['write', 'create_file', 'writ
 const SEARCH_TOOLS: ReadonlySet<string> = new Set(['glob', 'grep', 'ls', 'list_directory', 'search_file_content', 'grep_search'])
 const SKILL_FILE = /([^\\/]+)[\\/]SKILL\.md$/i
 /**
- * Claude Code's own files: copies of big tool results, its session folders, and the per-session scratchpad
- * and background-task output it keeps under the temp folder. Not files anyone gave the session.
+ * Claude Code's own files: copies of big tool results, its session folders, and the background-task output it
+ * keeps under the temp folder. Not files anyone gave the session. Its scratchpad stays: the agent writes files there on purpose.
  */
 const SPILL = [
   /[\\/]tool-results[\\/]/i,
   /[\\/]\.claude[\\/]projects[\\/][^\\/]+[\\/][0-9a-f-]{36}[\\/]/i,
-  /[\\/][0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[\\/](?:scratchpad|tasks)[\\/]/i
+  /[\\/][0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[\\/]tasks[\\/]/i
 ]
 const WEB_TOOLS: Readonly<Record<string, string>> = { webfetch: 'fetch', web_fetch: 'fetch', websearch: 'search', web_search: 'search', google_web_search: 'search' }
 const COMMAND_NAME = /<command-name>\s*\/?([^<\s]+)\s*<\/command-name>/
@@ -111,9 +113,26 @@ class InventoryBuilder {
   private commands: CommandSummary = EMPTY_COMMANDS
   /** The folder the session's commands run in, from the log; relative paths in commands resolve against it. */
   private cwd = ''
+  /** When and where the session worked, for checking its changes against git. */
+  private startedAt = 0
+  private readonly commits: { at: number; cwd: string }[] = []
+  private readonly folders: string[] = []
 
   setCwd(cwd: string): void {
     if (cwd.trim() !== '') this.cwd = cwd.trim()
+  }
+
+  /** The earliest time the readable part of the log names. */
+  noteTime(at: number): void {
+    if (at > 0 && (this.startedAt === 0 || at < this.startedAt)) this.startedAt = at
+  }
+
+  private noteFolder(folder: string): void {
+    if (folder === '') return
+    const at = this.folders.indexOf(folder)
+    if (at >= 0) this.folders.splice(at, 1)
+    this.folders.push(folder)
+    if (this.folders.length > INVENTORY_MAX_FOLDERS) this.folders.shift()
   }
 
   call(call: Call): void {
@@ -157,6 +176,15 @@ class InventoryBuilder {
   commandRun(id: string, text: string, description: string, dialect: ShellDialect, at: number, byHelper: boolean, failed: boolean): void {
     if (text.trim() === '') return
     this.commands = addCommand(this.commands, { id, text: flat(text, INVENTORY_COMMAND_MAX), description: flat(description, 120), at, failed, byHelper })
+    // Where each part of the line ran, and which parts were commits: the main process asks git about those folders.
+    for (const segment of shellSegments(text, dialect, this.cwd)) {
+      this.noteFolder(segment.cwd)
+      const words = segment.words.map((word) => word.toLowerCase())
+      if (!failed && words[0] === 'git' && words.includes('commit')) {
+        this.commits.push({ at, cwd: segment.cwd })
+        if (this.commits.length > INVENTORY_MAX_COMMITS) this.commits.shift()
+      }
+    }
     for (const touch of shellTouches(text, dialect, this.cwd)) {
       const skill = touch.kind === 'read' ? SKILL_FILE.exec(touch.path) : null
       if (skill) this.skill(skill[1], 'read', at, touch.path)
@@ -276,7 +304,8 @@ class InventoryBuilder {
       artifacts: [...this.artifacts.values()].reverse(),
       helperNotes: [...this.helperNotes.values()],
       helpers: [],
-      commands: this.commands
+      commands: this.commands,
+      activity: { startedAt: this.startedAt, commits: [...this.commits], folders: [...this.folders] }
     }
   }
 
@@ -325,6 +354,7 @@ function addedFiles(patch: string): Set<string> {
 
 function claudeRecord(builder: InventoryBuilder, record: Json): void {
   const at = asTime(record.timestamp) ?? 0
+  builder.noteTime(at)
   const byHelper = record.isSidechain === true
   const message = isRecord(record.message) ? record.message : {}
   const content = message.content
@@ -397,6 +427,7 @@ const isItem = (record: Json): boolean => record.type === 'event_msg' && isRecor
 function codexRecord(builder: InventoryBuilder, record: Json, hasItems: boolean): void {
   const payload = isRecord(record.payload) ? record.payload : {}
   const at = asTime(record.timestamp) ?? 0
+  builder.noteTime(at)
   if ((record.type === 'session_meta' || record.type === 'turn_context') && typeof payload.cwd === 'string') builder.setCwd(payload.cwd)
   if (record.type === 'event_msg') {
     if (payload.type === 'item_completed' && isRecord(payload.item)) codexItem(builder, payload.item, at)

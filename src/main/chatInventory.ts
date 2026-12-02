@@ -2,8 +2,10 @@
 import { ipcMain } from 'electron'
 import { EMPTY_INVENTORY, INVENTORY_IPC, inventoryAgent, type ChatInventory, type InventoryRequest, type InventoryResult } from '../shared/chatInventory'
 import { createInventoryParser } from '../shared/inventoryParse'
+import { mergeGitChanges } from '../shared/inventoryReduce'
 import { TODO_FEED_MAX } from '../shared/todoFeed'
 import { readHelpers } from './helperInventory'
+import { gitChanges } from './inventoryGit'
 import { createSessionLogTail } from './sessionLogTail'
 import { locateSession } from './transcriptExport'
 
@@ -50,9 +52,12 @@ export async function sessionInventory(raw: unknown, options: InventoryOptions =
   const result = await inventoryTail({ agent: request.agent, sessionId: request.sessionId, folder: request.folder }, options.background ? { missTtlMs: BACKGROUND_MISS_MS } : undefined)
   if (result.status !== 'ok') return result
   const helpers = options.helpers && request.agent === 'claude' ? await readHelpers(request.sessionId, request.folder, result.value.helperNotes) : { helpers: [], version: '' }
-  const version = `${result.version}|${helpers.version}|${helpers.helpers.map((helper) => helper.status).join('')}`
+  // Files a script or a generator changed never show in the log; git sees them. Only the tab asks, never the background feeds.
+  const git = options.helpers ? await gitChanges(result.value.activity, result.value.files) : { changes: [], signature: '' }
+  const version = `${result.version}|${helpers.version}|${helpers.helpers.map((helper) => helper.status).join('')}|${git.signature}`
   if (request.version !== undefined && request.version === version) return { status: 'unchanged' }
-  return { status: 'ok', inventory: { ...result.value, helpers: helpers.helpers }, version, truncated: result.truncated, modifiedAt: result.modifiedAt }
+  const files = mergeGitChanges(result.value.files, git.changes, result.modifiedAt)
+  return { status: 'ok', inventory: { ...result.value, files, helpers: helpers.helpers }, version, truncated: result.truncated, modifiedAt: result.modifiedAt }
 }
 
 export function registerInventoryIpc(): void {

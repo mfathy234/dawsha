@@ -48,6 +48,8 @@ export const INVENTORY_TEXT = {
   copyCommand: 'Copy command',
   viaShell: 'shell',
   viaShellLabel: 'touched through a shell command',
+  seenByGit: 'git',
+  seenByGitLabel: 'changed by a script or tool while the session ran, seen by git',
   progress: 'To-do progress',
   inProgress: (count: number) => `${count} in progress`,
   progressText: (done: number, total: number) => `${done} of ${total} steps done`,
