@@ -3521,14 +3521,68 @@ button.info-changes:hover {
   color: var(--danger);
 }
 
-.changes-since,
-.changes-notice {
+.changes-since {
   display: flex;
   align-items: center;
   gap: var(--sp-3);
   padding: var(--sp-2) var(--sp-6);
   background: color-mix(in srgb, var(--accent) 9%, var(--surface));
   font-size: var(--fs-2);
+}
+
+/* What became of a file with nothing uncommitted: a quiet callout above its diff. */
+.changes-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  margin: 0 var(--sp-4) var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+  border-radius: var(--c-radius);
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+  color: var(--text);
+  font-size: var(--fs-2);
+  line-height: 1.45;
+}
+
+.changes-notice svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--accent);
+}
+
+.changes-state.tone-quiet {
+  color: var(--muted);
+  background: color-mix(in srgb, var(--muted) 14%, transparent);
+}
+
+/* Opened to look: no selecting, committing, discarding or reverting until "Review and commit". */
+.changes-inspect .changes-select,
+.changes-inspect .changes-commit,
+.changes-inspect .changes-row > input[type='checkbox'],
+.changes-inspect [data-revert] {
+  display: none;
+}
+
+/* Headings inside the file list when the chat's file is pinned above the uncommitted ones. */
+.changes-group {
+  padding: var(--sp-3) var(--sp-3) var(--sp-1);
+  color: var(--muted);
+  font-size: var(--fs-1);
+  font-weight: var(--w-medium);
+  letter-spacing: 0.02em;
+}
+
+.changes-pinned {
+  padding-bottom: var(--sp-2);
+  margin-bottom: var(--sp-1);
+  border-bottom: 1px solid var(--line);
+}
+
+.changes-to-review {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
 }
 
 .changes-since b {

@@ -526,7 +526,8 @@ export class InventoryPanel {
   }
 
   private showChanges(touch: FileTouch): void {
-    void openChanges(this.paneId, touch.path, { scope: 'session' })
+    // Opened to look at what the chat did; committing stays one click away in the window.
+    void openChanges(this.paneId, touch.path, { scope: 'session', focusEditedAt: touch.lastAt, mode: 'inspect' })
   }
 
   /** Files opens with a way back to this chat in its header. */

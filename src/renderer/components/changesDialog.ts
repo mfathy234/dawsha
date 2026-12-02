@@ -9,6 +9,7 @@ import {
   type SessionBaseline
 } from '../../shared/gitStatus'
 import { addedLines, gapBefore, parseUnifiedDiff, splitRows, type Hunk, type Range, type Side, type SplitRow } from '../../shared/diffView'
+import { OUTCOME_LABEL, OUTCOME_TONE, fileOutcome, outcomeText, type FileOutcome } from '../../shared/changeOutcome'
 import { repoPath } from '../../shared/inventoryTree'
 import { primaryModifierPressed } from '../../shared/shortcuts'
 import { api } from '../api'
@@ -27,6 +28,10 @@ export interface ChangesOptions {
   focusPath?: string
   // Which changes to list first; 'session' needs a baseline.
   scope?: Scope
+  // When the chat last touched focusPath, from its log: tells work done before this tab opened from a file put back.
+  focusEditedAt?: number
+  // 'inspect' opens it to look, without the commit and discard controls until asked for. The default is 'review'.
+  mode?: 'review' | 'inspect'
   onChanged(): void
 }
 
@@ -97,48 +102,8 @@ function clock(at: number): string {
   return new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 }
 
-/** A file asked for that has nothing uncommitted, and what became of its change since the session started. */
-interface Settled {
-  path: string
-  // The diff from the session's start to now; empty when there is nothing left to show.
-  text: string
-  state: 'committed' | 'created' | 'deleted' | 'same' | 'gone'
-  // Whether the session's starting point was there to compare with.
-  known: boolean
-}
-
-const SETTLED_LABEL: Record<Settled['state'], string> = { committed: 'Committed', created: 'Committed', deleted: 'Deleted', same: 'No change', gone: 'Gone' }
-const SETTLED_TONE: Record<Settled['state'], string> = { committed: 'mod', created: 'new', deleted: 'del', same: 'mod', gone: 'del' }
-
-function settledText({ path, state, known }: Settled): string {
-  const name = splitPath(path).name
-  switch (state) {
-    case 'committed':
-      return `Nothing in ${name} is left uncommitted. This is everything that changed in it since this session started, committed work included.`
-    case 'created':
-      return `${name} was created and committed since this session started.`
-    case 'deleted':
-      return `${name} was deleted, and that is committed. This is what it held when this session started.`
-    case 'same':
-      return known ? `${name} is back as it was when this session started.` : `${name} has no uncommitted changes.`
-    case 'gone':
-      return known ? `${name} no longer exists, and git did not hold it when this session started.` : `${name} no longer exists and has no uncommitted changes.`
-  }
-}
-
-function settledChip(settled: Settled): HTMLElement {
-  return h('span', { class: `changes-state tone-${SETTLED_TONE[settled.state]}` }, SETTLED_LABEL[settled.state])
-}
-
-function settledCounts(settled: Settled): HTMLElement | null {
-  if (!settled.text) return null
-  let added = 0
-  let removed = 0
-  for (const line of settled.text.split('\n')) {
-    if (line.startsWith('+') && !line.startsWith('+++')) added += 1
-    else if (line.startsWith('-') && !line.startsWith('---')) removed += 1
-  }
-  return counts(added, removed)
+function outcomeChip(outcome: FileOutcome): HTMLElement {
+  return h('span', { class: `changes-state tone-${OUTCOME_TONE[outcome.state]}` }, OUTCOME_LABEL[outcome.state])
 }
 
 /** The path as the list spells it; Windows paths match without case. */
@@ -269,7 +234,11 @@ export function openChangesDialog(options: ChangesOptions): Promise<void> {
   // The file asked for, until the first load finds it.
   let focusPending: string | null = options.focusPath ?? null
   // That file when it has nothing uncommitted: what is left of its change since the session started, read only.
-  let settled: Settled | null = null
+  let settled: FileOutcome | null = null
+  // The same file, kept at the top of the list so it can be found again after looking at others.
+  let pinned: FileOutcome | null = null
+  // Opened to look: the commit and discard controls stay away until the person asks to review and commit.
+  let inspecting = options.mode === 'inspect'
   let loadToken = 0
   const unchecked = new Set<string>()
   const diffs = new Map<string, GitDiffResult>()
@@ -295,6 +264,12 @@ export function openChangesDialog(options: ChangesOptions): Promise<void> {
   const sessionButton = h('button', { class: 'seg-btn', type: 'button' }, 'This session') as HTMLButtonElement
   const scopeSeg = h('div', { class: 'changes-seg', role: 'group', 'aria-label': 'Which changes', hidden: !baseline }, allButton, sessionButton)
   const close = h('button', { class: 'cbtn quiet changes-close', type: 'button', 'aria-label': 'Close', title: 'Close' }, icon(ICONS.close)) as HTMLButtonElement
+  const reviewButton = h(
+    'button',
+    { class: 'cbtn changes-to-review', type: 'button', title: 'Show the controls to commit, discard and revert files' },
+    icon(ICONS.commit),
+    'Review and commit'
+  ) as HTMLButtonElement
   const head = h(
     'div',
     { class: 'changes-head' },
@@ -302,6 +277,7 @@ export function openChangesDialog(options: ChangesOptions): Promise<void> {
     h('span', { class: 'changes-ctx' }, h('b', {}, options.title), ' ', branchLine),
     totals,
     h('span', { class: 'spacer' }),
+    reviewButton,
     layoutSeg,
     scopeSeg,
     close
@@ -344,7 +320,8 @@ export function openChangesDialog(options: ChangesOptions): Promise<void> {
   const prev = h('button', { class: 'cbtn', type: 'button' }, 'Previous') as HTMLButtonElement
   const next = h('button', { class: 'cbtn', type: 'button' }, 'Next') as HTMLButtonElement
   const openEditor = h('button', { class: 'cbtn', type: 'button' }, 'Open in editor') as HTMLButtonElement
-  const revert = h('button', { class: 'cbtn quiet', type: 'button' }, 'Revert file') as HTMLButtonElement
+  const revert = h('button', { class: 'cbtn quiet', type: 'button', 'data-revert': '' }, 'Revert file') as HTMLButtonElement
+  const changesHint = h('div', { class: 'changes-hint' })
   const columns = h('div', { class: 'changes-columns' })
   const settledNotice = h('div', { class: 'changes-notice', role: 'status', hidden: true })
   const diffArea = h('div', { class: 'changes-diff', tabindex: '-1' })
@@ -355,7 +332,7 @@ export function openChangesDialog(options: ChangesOptions): Promise<void> {
     settledNotice,
     columns,
     diffArea,
-    h('div', { class: 'changes-hint' }, 'J and K move between files. Space selects the file for the commit.')
+    changesHint
   )
   const changesBody = h('div', { class: 'changes-body' }, side, main)
 
@@ -400,6 +377,9 @@ export function openChangesDialog(options: ChangesOptions): Promise<void> {
   }
 
   const syncHeader = (): void => {
+    dialog.classList.toggle('changes-inspect', inspecting)
+    reviewButton.hidden = !inspecting || tab !== 'changes'
+    changesHint.textContent = inspecting ? 'J and K move between files. Esc goes back.' : 'J and K move between files. Space selects the file for the commit.'
     changesTab.replaceChildren('Changes ', h('span', { class: 'changes-tab-count' }, String(files().length)))
     filesTab.replaceChildren('Files ', h('span', { class: 'changes-tab-count' }, projectList ? String(projectList.length) : '…'))
     changesTab.setAttribute('aria-selected', String(tab === 'changes'))
@@ -503,12 +483,42 @@ export function openChangesDialog(options: ChangesOptions): Promise<void> {
 
   function renderList(): void {
     if (!status) return
+    const rows: HTMLElement[] = pinned ? [pinnedGroup(pinned)] : []
     if (files().length === 0) {
       const empty = scope === 'session' ? 'Nothing changed since this session started.' : 'Working tree clean. Nothing to commit.'
-      list.replaceChildren(h('p', { class: 'changes-empty' }, empty))
-    } else list.replaceChildren(...files().map(row))
+      rows.push(h('p', { class: 'changes-empty' }, empty))
+    } else {
+      if (pinned) rows.push(h('div', { class: 'changes-group' }, 'Uncommitted'))
+      rows.push(...files().map(row))
+    }
+    list.replaceChildren(...rows)
     syncHeader()
     syncControls()
+  }
+
+  // The file asked for when it has nothing uncommitted: on top, under its own heading, so the list says what is shown.
+  function pinnedGroup(outcome: FileOutcome): HTMLElement {
+    const { dir, name } = splitPath(outcome.path)
+    const showing = settled === outcome && current === null
+    const choose = h(
+      'button',
+      { class: 'changes-pick', type: 'button', title: outcome.path, 'aria-current': showing ? 'true' : undefined },
+      outcomeChip(outcome),
+      h('span', { class: 'changes-name' }, h('span', { class: 'changes-file' }, name), dir ? h('span', { class: 'changes-dir' }, dir) : null),
+      outcome.diff ? counts(outcome.added, outcome.removed) : null
+    )
+    choose.addEventListener('click', () => {
+      settled = outcome
+      current = null
+      renderList()
+      void renderDiff()
+    })
+    return h(
+      'div',
+      { class: 'changes-pinned', role: 'group', 'aria-label': 'From the chat' },
+      h('div', { class: 'changes-group' }, 'From the chat'),
+      h('div', { class: `changes-row${showing ? ' current' : ''}`, role: 'listitem', 'data-path': outcome.path, 'data-pinned': '' }, choose)
+    )
   }
 
   const diffFor = async (path: string): Promise<GitDiffResult> => {
@@ -535,7 +545,7 @@ export function openChangesDialog(options: ChangesOptions): Promise<void> {
 
   function renderColumns(): void {
     const before = scope === 'session' ? 'when this session started' : 'last commit'
-    columns.hidden = layout !== 'split' || (!currentFile() && !settled?.text)
+    columns.hidden = layout !== 'split' || (!currentFile() && !settled?.diff)
     columns.replaceChildren(
       h('div', {}, h('b', {}, 'Before'), `, ${before}`),
       h('div', {}, h('b', {}, 'After'), ', your working copy')
@@ -549,24 +559,24 @@ export function openChangesDialog(options: ChangesOptions): Promise<void> {
     renderColumns()
     syncControls()
     settledNotice.hidden = !shown
-    if (shown) settledNotice.replaceChildren(h('b', {}, SETTLED_LABEL[shown.state]), h('span', {}, settledText(shown)))
+    if (shown) settledNotice.replaceChildren(icon(ICONS.info), h('span', {}, outcomeText(shown, clock)))
     if (!file && !shown) {
       fileHead.replaceChildren()
       diffArea.replaceChildren(files().length === 0 ? note(scope === 'session' ? 'Nothing changed since this session started.' : 'Nothing to review.') : note('Pick a file to see its changes.'))
       return
     }
-    const path = file ? file.path : (shown as Settled).path
+    const path = file ? file.path : (shown as FileOutcome).path
     const { dir, name } = splitPath(path)
     fileHead.replaceChildren(
-      file ? stateChip(file) : settledChip(shown as Settled),
+      file ? stateChip(file) : outcomeChip(shown as FileOutcome),
       h('span', { class: 'changes-path' }, dir ? h('span', { class: 'changes-dir' }, dir) : null, name),
-      file ? counts(file.added, file.removed, file.untracked) : (settledCounts(shown as Settled) ?? '')
+      file ? counts(file.added, file.removed, file.untracked) : (shown as FileOutcome).diff ? counts((shown as FileOutcome).added, (shown as FileOutcome).removed) : ''
     )
-    if (shown && !shown.text) {
+    if (shown && !shown.diff) {
       diffArea.replaceChildren(note('No change to show.'))
       return
     }
-    const [result, lines] = await Promise.all([file ? diffFor(path) : Promise.resolve<GitDiffResult>({ ok: true, text: (shown as Settled).text }), textFor(path)])
+    const [result, lines] = await Promise.all([file ? diffFor(path) : Promise.resolve<GitDiffResult>({ ok: true, text: (shown as FileOutcome).diff }), textFor(path)])
     if (token !== loadToken) return
     if (!result.ok) {
       diffArea.replaceChildren(note(result.error))
@@ -658,6 +668,7 @@ export function openChangesDialog(options: ChangesOptions): Promise<void> {
     }
     if (missing) {
       settled = await settle(missing)
+      pinned = settled
       current = null
     }
     status = picked
@@ -672,17 +683,12 @@ export function openChangesDialog(options: ChangesOptions): Promise<void> {
     if (tree) renderTree()
   }
 
-  // What became of a file with nothing uncommitted: its change since the session started was committed,
-  // or it is back as it was, or it is gone. Without a starting point only the last two can be told.
-  async function settle(path: string): Promise<Settled> {
+  // What became of a file with nothing uncommitted, from its diff since the session's starting point.
+  async function settle(path: string): Promise<FileOutcome> {
     const since = baseline ? await api.gitDiffSince(options.folder, path, baseline).catch(() => null) : null
-    const text = since?.ok ? since.text : ''
-    if (text.trim() !== '') {
-      const state = /^deleted file mode/m.test(text) ? 'deleted' : /^new file mode/m.test(text) ? 'created' : 'committed'
-      return { path, text, state, known: true }
-    }
-    const file = await api.projectFile(options.folder, path).catch(() => null)
-    return { path, text: '', state: file?.ok ? 'same' : 'gone', known: since?.ok === true }
+    const diff = since?.ok ? since.text : null
+    const exists = diff?.trim() ? true : (await api.projectFile(options.folder, path).catch(() => null))?.ok === true
+    return fileOutcome({ path, diff, exists, startedAt: baseline?.at ?? null, editedAt: options.focusEditedAt })
   }
 
   const setBusy = (value: boolean): void => {
@@ -969,13 +975,18 @@ export function openChangesDialog(options: ChangesOptions): Promise<void> {
       event.preventDefault()
       move(key === 'j' ? 1 : -1)
       list.querySelector<HTMLElement>('.changes-row.current .changes-pick')?.focus()
-    } else if (event.key === ' ' && current && !busy && (target === dialog || target.classList.contains('changes-pick') || target === diffArea)) {
+    } else if (event.key === ' ' && current && !busy && !inspecting && (target === dialog || target.classList.contains('changes-pick') || target === diffArea)) {
       event.preventDefault()
       toggleChecked(current)
       list.querySelector<HTMLElement>('.changes-row.current .changes-pick')?.focus()
     }
   })
   close.addEventListener('click', () => shown.finish())
+  reviewButton.addEventListener('click', () => {
+    inspecting = false
+    syncHeader()
+    area.focus()
+  })
   commit.addEventListener('click', () => void runCommit(false))
   commitPush.addEventListener('click', () => void runCommit(true))
   discard.addEventListener('click', () => void discardFiles(selected()))

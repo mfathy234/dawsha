@@ -356,6 +356,7 @@ test('files a script changed show from git, created and edited, tagged git', asy
   const cwd = sandbox.projectFolder
   const git = (...args: string[]): string => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' })
   writeFileSync(join(cwd, 'same.md'), 'x\n', 'utf8')
+  writeFileSync(join(cwd, 'earlier.md'), 'y\n', 'utf8')
   git('init', '-q')
   git('config', 'user.email', 'test@example.com')
   git('config', 'user.name', 'Test')
@@ -369,6 +370,9 @@ test('files a script changed show from git, created and edited, tagged git', asy
     await page.keyboard.press('Control+Alt+i')
     const tree = page.locator('.side-panel').getByRole('tree', { name: 'Files' })
     await expect(tree.getByRole('treeitem', { name: /^README\.md, Read$/ })).toBeVisible({ timeout: 35_000 })
+
+    // The tab records git's state as the session starts; what changes after that is the session's.
+    await expect.poll(() => readFileSync(join(sandbox.userData, 'settings.json'), 'utf8').includes('"baseline"'), { timeout: 20_000 }).toBe(true)
 
     // The session runs a script that edits README.md and generates a migration; the log names neither change.
     const now = new Date().toISOString()
@@ -392,18 +396,28 @@ test('files a script changed show from git, created and edited, tagged git', asy
     await expect(dialog).toBeVisible()
     await expect(dialog.locator('.changes-row.current')).toHaveAttribute('data-path', 'README.md')
     await expect(dialog.locator('[data-diff="README.md"] .dv-code.add')).toHaveText('# App, fixed')
+    // Opened to look: no commit, discard or revert until asked for.
+    await expect(dialog.getByRole('button', { name: 'Commit', exact: true })).toBeHidden()
+    await expect(dialog.getByRole('button', { name: 'Discard…' })).toBeHidden()
+    await expect(dialog.getByRole('button', { name: 'Revert file' })).toBeHidden()
+    await expect(dialog.getByRole('checkbox', { name: 'README.md' })).toBeHidden()
+    await dialog.getByRole('button', { name: 'Review and commit' }).click()
+    await expect(dialog.getByRole('button', { name: 'Commit', exact: true })).toBeVisible()
+    await expect(dialog.getByLabel('Commit message')).toBeFocused()
+    await expect(dialog.getByRole('button', { name: 'Review and commit' })).toBeHidden()
     await page.keyboard.press('Escape')
     await expect(dialog).toBeHidden()
     await expect(tree.getByRole('treeitem', { name: /^README\.md/ })).toBeVisible()
 
     // Files with nothing uncommitted say what became of their change since the session started.
-    const record = (id: string, name: string, input: object): void => {
-      const at = new Date().toISOString()
+    const record = (id: string, name: string, input: object, at = new Date().toISOString()): void => {
       appendFileSync(log, `${JSON.stringify({ type: 'assistant', timestamp: at, cwd, message: { content: [{ type: 'tool_use', id, name, input }] } })}\n`)
       appendFileSync(log, `${JSON.stringify({ type: 'user', timestamp: at, cwd, message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } })}\n`)
     }
     record('e2', 'Edit', { file_path: join(cwd, 'same.md'), old_string: 'x', new_string: 'x' })
     record('w2', 'Write', { file_path: join(cwd, 'gone.txt'), content: 'brief\n' })
+    // Edited in an earlier run of the chat, before this tab opened, and committed back then.
+    record('e3', 'Edit', { file_path: join(cwd, 'earlier.md'), old_string: 'y', new_string: 'y' }, stamp(41))
     writeFileSync(join(cwd, 'src', 'a.ts'), 'export const a = 3\n', 'utf8')
     git('rm', '-q', 'notes.md')
     git('add', 'src/a.ts')
@@ -416,23 +430,38 @@ test('files a script changed show from git, created and edited, tagged git', asy
       return dialog
     }
     let shown = await showFor(/^a\.ts/)
-    await expect(shown.locator('.changes-notice')).toContainText('Committed')
+    await expect(shown.locator('.changes-file-head').first()).toContainText('Committed')
+    await expect(shown.locator('.changes-notice')).toContainText('Nothing in a.ts is left uncommitted')
     await expect(shown.locator('[data-diff="src/a.ts"] .dv-code.add')).toHaveText('export const a = 3')
     await expect(shown.locator('[data-diff="src/a.ts"] .dv-code.del')).toHaveText('export const a = 2')
+    // The file stays pinned on top of the list, so looking at another file and back is one click each way.
+    const pinned = shown.getByRole('group', { name: 'From the chat' }).locator('.changes-row[data-pinned]')
+    await expect(pinned).toHaveClass(/current/)
+    await expect(pinned).toHaveAttribute('data-path', 'src/a.ts')
+    await shown.locator('.changes-row[data-path="README.md"] .changes-pick').click()
+    await expect(shown.locator('[data-diff="README.md"]')).toBeVisible()
+    await expect(shown.locator('.changes-notice')).toBeHidden()
+    await pinned.locator('.changes-pick').click()
+    await expect(shown.locator('[data-diff="src/a.ts"] .dv-code.add')).toHaveText('export const a = 3')
     await page.keyboard.press('Escape')
 
     shown = await showFor(/^notes\.md/)
-    await expect(shown.locator('.changes-notice')).toContainText('notes.md was deleted, and that is committed')
+    await expect(shown.locator('.changes-notice')).toContainText('notes.md was deleted and the deletion is committed')
     await expect(shown.locator('[data-diff="notes.md"] .dv-code.del')).toHaveText('# Notes')
     await page.keyboard.press('Escape')
 
     shown = await showFor(/^same\.md/)
-    await expect(shown.locator('.changes-notice')).toContainText('same.md is back as it was when this session started')
+    await expect(shown.locator('.changes-notice')).toContainText('same.md is back as it was at')
     await expect(shown.getByText('No change to show.')).toBeVisible()
     await page.keyboard.press('Escape')
 
     shown = await showFor(/^gone\.txt/)
-    await expect(shown.locator('.changes-notice')).toContainText('gone.txt no longer exists, and git did not hold it when this session started')
+    await expect(shown.locator('.changes-notice')).toContainText('gone.txt no longer exists, and git did not hold it at')
+    await page.keyboard.press('Escape')
+
+    shown = await showFor(/^earlier\.md/)
+    await expect(shown.locator('.changes-file-head').first()).toContainText('Before this tab')
+    await expect(shown.locator('.changes-notice')).toContainText('The chat changed earlier.md before this tab opened at')
     await page.keyboard.press('Escape')
     await expect(dialog).toBeHidden()
   } finally {
