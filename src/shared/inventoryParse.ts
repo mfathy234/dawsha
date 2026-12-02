@@ -21,14 +21,16 @@ import {
   type HelperNote,
   type InventoryAgent,
   type InventoryPlan,
+  type PullEntry,
   type SessionCommit,
   type SkillUse,
   type SkillVia
 } from './chatInventory'
 import { connectorKey, humanTool } from './connectorName'
 import { addCommand, addConnectorCall, applyPlanCall, callSummary, failCommand, failConnectorCall, failedServersOf, isMcpPlanTool, nextTaskId, stillFailed, touchFile, useSkill, type Touch } from './inventoryReduce'
-import { artifactCall, deleteArtifact, deletedUrl, failArtifact, publishArtifact, publishedTitle, publishedUrl, type ArtifactCall } from './inventoryArtifacts'
+import { artifactCall, deleteArtifact, deletedUrl, failArtifact, isArtifactServer, mcpArtifactCall, mcpPublished, publishArtifact, publishedTitle, publishedUrl, type ArtifactCall, type PublishedPage } from './inventoryArtifacts'
 import { parseTaskNotifications, resultNote } from './inventoryHelpers'
+import { azurePullFromJson, INVENTORY_MAX_PULLS, pullCommand, pullConnectorCall, pullRefs, touchPull, type PullCall, type PullRef } from './inventoryPulls'
 import { shellSegments, shellTouches, type ShellDialect } from './shellTouches'
 import { classifyTool, parsePatch, patchBody } from './timelineParse'
 import { asTime, blockText, codexTool, flat, isRecord, parseJson, records, type Json } from './transcript'
@@ -99,8 +101,13 @@ class InventoryBuilder {
   private failedServers: FailedServer[] = []
   private readonly helperNotes = new Map<string, HelperNote>()
   private readonly artifacts = new Map<string, ArtifactEntry>()
-  /** Artifact tool calls waiting for their result, which names the page's link. */
-  private readonly pendingArtifacts = new Map<string, ArtifactCall>()
+  /** Artifact tool and connector calls waiting for their result, which names the page's link. */
+  private readonly pendingArtifacts = new Map<string, { call: ArtifactCall; viaConnector: boolean }>()
+  /** The link of each page the connector named by slug, so a later update or delete finds its row. */
+  private readonly slugUrls = new Map<string, string>()
+  private readonly pulls = new Map<string, PullEntry>()
+  /** Commands and connector calls about pull requests, waiting for the output that names them. */
+  private readonly pendingPulls = new Map<string, PullCall>()
   /** Connector key of each MCP call, so a failed result can be marked on it. */
   private readonly callConnector = new Map<string, string>()
   /** TaskCreate calls waiting for the id their result gives, to the provisional id they got. */
@@ -167,11 +174,17 @@ class InventoryBuilder {
     }
     if (call.name === 'Artifact') {
       const artifact = artifactCall(call.input, call.at)
-      if (artifact && call.id !== '') this.pendingArtifacts.set(call.id, artifact)
+      if (artifact && call.id !== '') this.pendingArtifacts.set(call.id, { call: artifact, viaConnector: false })
       return
     }
     const mcp = mcpParts(call.name)
-    if (mcp) return this.connector(call.id, mcp.server, mcp.tool, call.input, call.at, call.byHelper, false)
+    if (mcp) {
+      // A page published through the artifact connector lists under Artifacts too; the call still counts as a connector call.
+      const artifact = isArtifactServer(mcp.server) ? mcpArtifactCall(mcp.tool, call.input, call.at) : null
+      if (artifact && call.id !== '') this.pendingArtifacts.set(call.id, { call: artifact, viaConnector: true })
+      this.notePullCall(call.id, pullConnectorCall(mcp.tool, call.input, call.at))
+      return this.connector(call.id, mcp.server, mcp.tool, call.input, call.at, call.byHelper, false)
+    }
     // The agent's own web tools reach outside the machine like a connector does, so they list as one: Web.
     const web = WEB_TOOLS[lower]
     if (web) return this.connector(call.id, 'web', web, call.input, call.at, call.byHelper, false)
@@ -188,6 +201,7 @@ class InventoryBuilder {
       // PowerShell's own tool passes a plain string; it is still PowerShell.
       const dialect: ShellDialect = lower === 'powershell' ? 'powershell' : shell.dialect
       this.commandRun(call.id, shell.text, str(call.input.description), dialect, call.at, call.byHelper, false)
+      this.notePullCall(call.id, pullCommand(shell.text, call.at))
     }
     this.fileCall(call, lower)
   }
@@ -278,8 +292,12 @@ class InventoryBuilder {
     const artifact = this.pendingArtifacts.get(id)
     if (artifact) {
       this.pendingArtifacts.delete(id)
-      this.artifactResult(artifact, failed, value, text)
-      return
+      this.artifactResult(artifact.call, artifact.viaConnector, failed, value, text)
+    }
+    const pull = this.pendingPulls.get(id)
+    if (pull) {
+      this.pendingPulls.delete(id)
+      this.pullResult(pull, failed, text)
     }
     const key = this.callConnector.get(id)
     const entry = key === undefined ? undefined : this.connectors.get(key)
@@ -309,23 +327,70 @@ class InventoryBuilder {
     this.failedServers = failedServersOf(raw, at)
   }
 
-  private artifactResult(call: ArtifactCall, failed: boolean, value: unknown, text: string): void {
+  private artifactResult(call: ArtifactCall, viaConnector: boolean, failed: boolean, value: unknown, text: string): void {
+    const known = call.url || (call.slug === '' ? '' : (this.slugUrls.get(call.slug) ?? ''))
+    const keyOf = (url: string): string => url || (call.slug !== '' ? `slug:${call.slug}` : call.kind === 'publish' && call.file !== '' ? `file:${fileKey(call.file)}` : '')
     if (call.kind === 'delete') {
-      const entry = this.artifacts.get(call.url)
-      if (!failed && entry) bump(this.artifacts, call.url, deleteArtifact(entry))
+      const key = keyOf(known)
+      const entry = this.artifacts.get(key)
+      if (!failed && entry) bump(this.artifacts, key, deleteArtifact(entry))
       return
     }
     if (failed) {
       const gone = deletedUrl(text)
       const goneEntry = gone === '' ? undefined : this.artifacts.get(gone)
       if (goneEntry) bump(this.artifacts, gone, deleteArtifact(goneEntry))
-      const key = call.url || (call.file === '' ? '' : `file:${fileKey(call.file)}`)
-      if (gone === '' && key !== '') bump(this.artifacts, key, failArtifact(this.artifacts.get(key), key, call.url, call))
+      const key = keyOf(known)
+      if (gone === '' && key !== '') bump(this.artifacts, key, failArtifact(this.artifacts.get(key), key, known, call))
       return
     }
-    const url = publishedUrl(value, text, call.url)
-    const key = url || (call.file === '' ? '' : `file:${fileKey(call.file)}`)
-    if (key !== '') bump(this.artifacts, key, publishArtifact(this.artifacts.get(key), key, url, call, publishedTitle(value)))
+    const page: PublishedPage = viaConnector ? mcpPublished(value, text) : { url: publishedUrl(value, text, call.url), slug: '', title: publishedTitle(value) }
+    const url = page.url || known
+    for (const slug of [page.slug, call.slug]) if (slug !== '' && url !== '') this.slugUrls.set(slug, url)
+    const key = keyOf(url)
+    if (key === '') return
+    // A page first listed by its slug, after a failed publish, moves to its link once a result names one.
+    const slugKey = page.slug || call.slug
+    const early = url !== '' && slugKey !== '' ? this.artifacts.get(`slug:${slugKey}`) : undefined
+    if (early) this.artifacts.delete(`slug:${slugKey}`)
+    bump(this.artifacts, key, publishArtifact(this.artifacts.get(key) ?? (early && { ...early, key }), key, url, call, page.title))
+  }
+
+  /** A call that may concern pull requests; one without an id (some Codex items) is settled at once. */
+  notePullCall(id: string, pull: PullCall | null, output?: { failed: boolean; text: string }): void {
+    if (!pull) return
+    if (output || id === '') this.pullResult(pull, output?.failed ?? false, output?.text ?? '')
+    else this.pendingPulls.set(id, pull)
+  }
+
+  /** Pull requests a person pasted into a prompt: the session was asked to work on them. */
+  pullsMentioned(text: string, at: number): void {
+    for (const ref of pullRefs(text)) this.pull(ref, 'seen', '', at, false)
+  }
+
+  private pullResult(call: PullCall, failed: boolean, text: string): void {
+    const azure = azurePullFromJson(text)
+    const refs: PullRef[] = [...call.refs, ...pullRefs(text), ...(azure ? [azure] : [])]
+    // `gh pr merge 57` names no repository: it is the listed pull request with that number, when only one has it.
+    for (const number of call.numbers) {
+      if (refs.some((ref) => ref.number === number)) continue
+      const listed = [...this.pulls.values()].filter((entry) => entry.number === number)
+      if (listed.length === 1) refs.push(listed[0])
+    }
+    const once = new Map(refs.map((ref) => [ref.url.toLowerCase(), ref]))
+    // A create prints the new link; links in its body or output that are not that one were only mentioned.
+    const opened = call.action === 'open' ? (call.refs.length > 0 ? call.refs[0] : pullRefs(text).at(-1) ?? azure) : undefined
+    for (const ref of once.values()) {
+      const own = call.action !== 'open' || ref === opened || ref.url.toLowerCase() === opened?.url.toLowerCase()
+      this.pull(ref, own ? call.action : 'seen', own ? call.title : '', call.at, failed)
+    }
+  }
+
+  private pull(ref: PullRef, action: PullCall['action'], title: string, at: number, failed: boolean): void {
+    const key = ref.url.toLowerCase()
+    const old = this.pulls.get(key)
+    if (!old && this.pulls.size >= INVENTORY_MAX_PULLS) return
+    bump(this.pulls, key, touchPull(old, ref, action, title, at, failed))
   }
 
   skill(name: string, via: SkillVia, at: number, path?: string): void {
@@ -373,6 +438,7 @@ class InventoryBuilder {
       skills: [...this.skills.values()].reverse(),
       failedServers: stillFailed(this.failedServers, [...this.connectors.values()]),
       artifacts: [...this.artifacts.values()].reverse(),
+      pulls: [...this.pulls.values()].reverse(),
       helperNotes: [...this.helperNotes.values()],
       helpers: [],
       commands: this.commands,
@@ -452,6 +518,7 @@ function claudeRecord(builder: InventoryBuilder, record: Json): void {
     if (!byHelper && record.isMeta !== true) {
       const command = COMMAND_NAME.exec(text)
       if (command) builder.typedCommand(command[1], at)
+      builder.pullsMentioned(text, at)
     }
     if (!byHelper) {
       const notes = parseTaskNotifications(text)
@@ -484,7 +551,9 @@ function codexItem(builder: InventoryBuilder, item: Json, at: number): void {
     const code = typeof item.exit_code === 'number' ? item.exit_code : 0
     const took = [item.duration_ms, item.durationMs].find((value): value is number => typeof value === 'number' && value >= 0)
     const ran = { from: took === undefined ? builder.lastAt(at) : at - took, to: at }
-    builder.commandRun(id, shell.text, '', shell.dialect, at, false, item.status === 'failed' || code !== 0, ran)
+    const failed = item.status === 'failed' || code !== 0
+    builder.commandRun(id, shell.text, '', shell.dialect, at, false, failed, ran)
+    builder.notePullCall(id, pullCommand(shell.text, at), { failed, text: str(item.aggregated_output ?? item.aggregatedOutput ?? item.output) })
     return
   }
   if (item.type === 'McpToolCall') {

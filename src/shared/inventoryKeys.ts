@@ -4,10 +4,10 @@
  */
 import type { ChatInventory } from './chatInventory'
 
-export type InventorySectionKeys = Record<'todo' | 'connectors' | 'files' | 'commands' | 'skills' | 'artifacts' | 'helpers', string>
+export type InventorySectionKeys = Record<'todo' | 'connectors' | 'files' | 'commands' | 'skills' | 'artifacts' | 'pulls' | 'helpers', string>
 
 export function inventorySectionKeys(inventory: ChatInventory): InventorySectionKeys {
-  const { plan, connectors, files, skills, failedServers, artifacts, helpers: helperList, commands } = inventory
+  const { plan, connectors, files, skills, failedServers, artifacts, pulls, helpers: helperList, commands } = inventory
   let reads = 0
   let edits = 0
   let lines = 0
@@ -31,6 +31,7 @@ export function inventorySectionKeys(inventory: ChatInventory): InventorySection
     commands: `${commands.count}:${commands.failed}:${commands.recent[0]?.id ?? ''}`,
     skills: skills.map((skill) => `${skill.name}:${skill.uses}:${skill.via}:${skill.path ?? ''}`).join('|'),
     artifacts: artifacts.map((artifact) => `${artifact.key}:${artifact.title}:${artifact.publishes}:${artifact.failed}:${artifact.deleted}`).join('|'),
+    pulls: pulls.map((pull) => `${pull.key}:${pull.state}:${pull.title}`).join('|'),
     helpers: helperList.map((helper) => `${helper.id}:${helper.status}:${helper.activity}:${helper.tokens}`).join('|')
   }
 }

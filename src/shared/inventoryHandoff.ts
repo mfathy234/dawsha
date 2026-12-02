@@ -60,6 +60,7 @@ export function buildHandoff(inventory: ChatInventory, context: HandoffContext):
   const connectors = inventory.connectors.map((entry) => `- ${entry.name} (${callsOf(entry.count)}${entry.failed > 0 ? `, ${entry.failed} failed` : ''})`)
   const skills = inventory.skills.map((skill) => `- ${skill.name}`)
   const artifacts = inventory.artifacts.filter((artifact) => !artifact.deleted).map((artifact) => `- ${artifact.title || artifact.file || 'Artifact'}${artifact.url ? ` ${artifact.url}` : ''}`)
+  const pulls = inventory.pulls.map((pull) => `- ${pull.title || `${pull.repo} #${pull.number}`} (${pull.state}) ${pull.url}`)
   const todo = todoLines(inventory)
   const unfinished = inventory.plan.steps.some((step) => step.status !== 'completed')
   return [
@@ -72,6 +73,7 @@ export function buildHandoff(inventory: ChatInventory, context: HandoffContext):
     ...section('Latest commands it ran', commandLines(inventory)),
     ...section('Skills it used', listed(skills)),
     ...section('Pages it published', listed(artifacts)),
+    ...section('Pull requests it worked on', listed(pulls)),
     '',
     unfinished ? 'Look at the current state of these files first, then carry on with the first step that is not done.' : 'Look at the current state of these files first, then ask me what to do next.'
   ].join('\n')
