@@ -3,6 +3,20 @@
 All notable changes to Dawsha are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.12.0] - 2026-12-02
+
+### Added
+
+- **See what a chat changed in a file.** Clicking a file the chat edited or created in **In this chat** opens the Changes window over the chat on **This session**, with that file chosen, showing only the lines the chat changed. It opens view-only: **Review and commit** in its header brings back the checkboxes and the Commit, Discard and Revert file buttons. Esc or × puts you back where you were.
+- **What became of a change.** For a file with nothing uncommitted, the window shows the change since the chat started, committed work included, and says whether it was **Committed**, **Deleted**, put back (**No change**), **Gone**, or changed **Before this tab** opened in a resumed chat. The file stays pinned on top under **From the chat**.
+- **Show changes** in a file's right-click menu in In this chat, greyed out when there is nothing to show.
+- **Back to the chat from Files.** A file the chat only read, a project that is not a git repo, and a reply card's **Open in Files** open Files with **← Back to ‹chat›** in its header.
+
+### Fixed
+
+- **In this chat keeps its state.** Coming back to the same chat keeps its filter, closed folders and open cards instead of resetting them.
+- **The Changes window opens on the file asked for**, whether its path is absolute, relative to a sub-folder, or the same folder spelled two ways (a Windows short name, a symlink).
+
 ## [1.11.4] - 2026-12-02
 
 ### Fixed
