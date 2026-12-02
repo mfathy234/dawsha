@@ -3521,7 +3521,8 @@ button.info-changes:hover {
   color: var(--danger);
 }
 
-.changes-since {
+.changes-since,
+.changes-notice {
   display: flex;
   align-items: center;
   gap: var(--sp-3);

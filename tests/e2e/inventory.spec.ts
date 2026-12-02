@@ -256,11 +256,25 @@ test('Ctrl+Alt+I shows what the chat used: to-do, connectors with their calls, a
     await expect(page.getByRole('menuitem', { name: 'Copy skill name' })).toBeVisible()
     await page.keyboard.press('Escape')
 
-    const file = tree.getByRole('treeitem', { name: /^a\.ts/ })
+    // Not a git repository, so there is no change to show: the file opens in Files, which offers the way back.
+    const file = tree.getByRole('treeitem', { name: /^a\.ts, Edited/ })
+    await expect(file).toHaveAttribute('aria-description', 'Open in Files')
+    await file.click({ button: 'right' })
+    await expect(page.getByRole('menuitem', { name: 'Show changes' })).toBeDisabled()
+    await expect(page.getByRole('menuitem', { name: 'Open in Files' })).toBeEnabled()
+    await page.keyboard.press('Escape')
     await file.focus()
     await page.keyboard.press('Enter')
     await expect(page.locator('.files-view')).toBeVisible()
     await expect(page.locator('.files-view').getByText('a.ts').first()).toBeVisible({ timeout: 20_000 })
+    const back = page.locator('#files-return')
+    await expect(back).toBeVisible()
+    await back.click()
+    await expect(page.locator('.files-view')).toBeHidden()
+    // The chat comes back as it was left: the Changed filter still hides the file it only read.
+    await expect(tree.getByRole('treeitem', { name: /^a\.ts/ })).toBeVisible()
+    await expect(tree.getByRole('treeitem', { name: /^README\.md/ })).toHaveCount(0)
+    await expect(panel.locator('[data-inv-filter="changed"]')).toHaveAttribute('aria-pressed', 'true')
   } finally {
     await closeApp(app)
   }
@@ -368,6 +382,18 @@ test('files a script changed show from git, created and edited, tagged git', asy
     await expect(tree.getByRole('treeitem', { name: /^0001_Add\.cs, Created, changed by a script or tool/ })).toBeVisible({ timeout: 20_000 })
     await expect(tree.getByRole('treeitem', { name: /^README\.md, Edited, Read, changed by a script or tool/ })).toBeVisible()
     await expect(tree.locator('.inv-tag', { hasText: 'git' })).toHaveCount(2)
+
+    // A click shows what the session changed in the file, over the chat; closing it leaves the chat as it was.
+    const readme = tree.getByRole('treeitem', { name: /^README\.md/ })
+    await expect(readme).toHaveAttribute('aria-description', 'Show changes')
+    await readme.click()
+    const dialog = page.getByRole('dialog', { name: /Changes in/ })
+    await expect(dialog).toBeVisible()
+    await expect(dialog.locator('.changes-row.current')).toHaveAttribute('data-path', 'README.md')
+    await expect(dialog.locator('[data-diff="README.md"] .dv-code.add')).toHaveText('# App, fixed')
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+    await expect(tree.getByRole('treeitem', { name: /^README\.md/ })).toBeVisible()
   } finally {
     await closeApp(app)
   }

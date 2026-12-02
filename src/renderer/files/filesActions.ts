@@ -12,11 +12,18 @@ export interface FilesTarget {
   folder: string
 }
 
+/** The session Files was opened from, so its header can offer the way back. */
+export interface FilesReturn {
+  paneId: string
+  label: string
+}
+
 export interface FilesRequest extends FilesTarget {
   path: string
   pin: boolean
   line?: number
   review?: boolean
+  returnTo?: FilesReturn
 }
 
 export interface LineRange {
@@ -89,8 +96,8 @@ export function openReviewFileInFiles(target: FilesTarget, path: string): void {
 }
 
 /** Opens a file in the Files view (loading its editor on first use). */
-export function openInFiles(target: FilesTarget, path: string, options: { pin?: boolean; line?: number } = {}): void {
-  pending = { ...target, path, pin: options.pin === true, line: options.line }
+export function openInFiles(target: FilesTarget, path: string, options: { pin?: boolean; line?: number; from?: FilesReturn } = {}): void {
+  pending = { ...target, path, pin: options.pin === true, line: options.line, returnTo: options.from }
   showView('files')
   for (const listener of listeners) listener()
 }

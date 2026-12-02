@@ -16,13 +16,14 @@ import type { LinkedRepo } from '../../shared/linkedRepos'
 import type { GitFileEntry } from '../../shared/gitStatus'
 import { languageLabel } from '../files/languageInfo'
 import { api } from '../api'
-import { focusPane, saveSettings, startSessionIn } from '../actions'
+import { focusPane, saveSettings, showView, startSessionIn } from '../actions'
 import { derivePanes } from '../derive'
 import { primaryTab, sendChatMessage } from '../chat/chatActions'
 import { addDraft, changeDraft, draftsOf, isEditing, onDraftsChange, reanchor, removeDrafts, sendDrafts, startEditing, stopEditing } from '../reviewDrafts'
 import { h, icon } from '../dom'
+import { ICONS } from '../icons'
 import { currentBundle, onThemeChange } from '../themeManager'
-import { folderOfPane, projectById, store, type AppState } from '../state'
+import { folderOfPane, paneById, projectById, store, type AppState } from '../state'
 import { paneTerminal } from '../terminalActions'
 import { lastOutputAt } from '../ptyActivity'
 import { waitForSessionOutput, waitUntil } from '../files/sessionWait'
@@ -33,7 +34,7 @@ import { neighbourFile } from '../files/changeStep'
 import type { ToolsHost } from '../files/toolsHost'
 import { marksForFile, openTarget } from '../files/problemMarks'
 import { noteOpened } from '../files/fileIndex'
-import { filesTarget, openReviewFileInFiles, insertIntoSession, onFilesCommand, type FilesCommand, onFilesRequest, onFilesSearchRequest, openInVsCode, promptReference, setCurrentTarget, setDirtyProvider, takeFilesRequest, addToPrompt, type FilesTarget } from '../files/filesActions'
+import { filesTarget, openReviewFileInFiles, insertIntoSession, onFilesCommand, type FilesCommand, onFilesRequest, onFilesSearchRequest, openInVsCode, promptReference, setCurrentTarget, setDirtyProvider, takeFilesRequest, addToPrompt, type FilesReturn, type FilesTarget } from '../files/filesActions'
 import { closeTab, openTab, pinTab, type TabRef } from '../files/filesState'
 import { fileIcon } from '../files/fileIcon'
 import { loadSessionData, orderSessions, type TouchMap } from '../files/sessionTouch'
@@ -164,8 +165,11 @@ export class FilesViewComponent {
   private linkedKey = ''
   private readonly commits = new Map<string, FileCommit[]>()
   private readonly fits = window.matchMedia(`(min-width: ${INSPECTOR_MIN_WIDTH}px)`)
+  // The session Files was opened from: the header offers the way back to it.
+  private returnTo: FilesReturn | null = null
+  private readonly backButton = h('button', { class: 'btn small files-return', id: 'files-return', type: 'button', hidden: true, onClick: () => this.goBack() }) as HTMLButtonElement
   // The subtitle names the project and checkout shown, like the other pages' headers.
-  private readonly header = pageHeader({ title: 'Files', subtitle: '' })
+  private readonly header = pageHeader({ title: 'Files', subtitle: '', actions: this.backButton })
   private readonly worktreeNote = h('div', { class: 'files-worktree', id: 'files-live-note', role: 'status', hidden: true }, 'Live updates are off for this folder')
   private readonly explorer = new Explorer({
     tree: {
@@ -321,6 +325,7 @@ export class FilesViewComponent {
     this.visible = true
     if (this.deletionPending) return
     const request = takeFilesRequest()
+    this.setReturn(request?.returnTo ?? null)
     const target = request ?? filesTarget(state)
     if (!target) {
       this.target = null
@@ -337,6 +342,7 @@ export class FilesViewComponent {
 
   private hide(): void {
     this.visible = false
+    this.setReturn(null)
     this.explorer.tree.setLoading(false)
     this.runPanel.setTarget(null)
     this.panel.refresh()
@@ -353,10 +359,27 @@ export class FilesViewComponent {
     setCurrentTarget(null)
   }
 
+  /** Shows the way back to the session Files was opened from, while that session is still open. */
+  private setReturn(returnTo: FilesReturn | null): void {
+    this.returnTo = returnTo && paneById(store.state, returnTo.paneId) ? returnTo : null
+    this.backButton.hidden = this.returnTo === null
+    if (!this.returnTo) return
+    this.backButton.replaceChildren(icon(ICONS.chevronLeft), h('span', { dir: 'auto' }, `Back to ${this.returnTo.label}`))
+    this.backButton.title = `Back to the ${this.returnTo.label} session`
+  }
+
+  private goBack(): void {
+    const paneId = this.returnTo?.paneId
+    this.setReturn(null)
+    if (paneId && paneById(store.state, paneId)) focusPane(paneId)
+    else showView('grid')
+  }
+
   private async takeRequest(): Promise<void> {
     if (!this.visible || this.deletionPending) return
     const request = takeFilesRequest()
     if (!request) return
+    this.setReturn(request.returnTo ?? null)
     if (!this.target || normalizeFolder(this.target.folder) !== normalizeFolder(request.folder) || this.target.projectId !== request.projectId) {
       if (!await this.activateTarget(request)) return
     }

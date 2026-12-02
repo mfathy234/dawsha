@@ -19,8 +19,13 @@ export interface FilesActions {
   setFilter(filter: TouchFilter): void
   toggleFolder(path: string): void
   open(touch: FileTouch): void
+  /** What a click on the file does, for its label and tooltip; null when it does nothing. */
+  openLabel(touch: FileTouch): string | null
   menu(touch: FileTouch, at: { x: number; y: number; anchor?: DOMRect }, returnFocus: HTMLElement): void
 }
+
+/** The session created or edited the file, or git saw it change while the session ran. */
+export const fileChanged = (touch: FileTouch): boolean => touch.created || touch.edits > 0 || touch.seenByGit
 
 /** The marks a file carries, never colour alone: C created, E edited, R read. */
 function marks(touch: FileTouch): { letter: string; label: string; cls: string }[] {
@@ -34,6 +39,7 @@ function marks(touch: FileTouch): { letter: string; label: string; cls: string }
 function fileRow(node: TouchNode, depth: number, actions: FilesActions): HTMLElement {
   const touch = node.touch as FileTouch
   const found = marks(touch)
+  const action = actions.openLabel(touch)
   const label = `${node.name}, ${found.map((mark) => mark.label).join(', ')}${touch.seenByGit ? `, ${INVENTORY_TEXT.seenByGitLabel}` : touch.viaShell ? `, ${INVENTORY_TEXT.viaShellLabel}` : ''}`
   const row = h(
     'div',
@@ -43,10 +49,13 @@ function fileRow(node: TouchNode, depth: number, actions: FilesActions): HTMLEle
       tabindex: '-1',
       'aria-level': String(depth + 1),
       'aria-label': label,
+      // What a click does, read after the name and shown in the tooltip.
+      'aria-description': action ?? undefined,
       'data-inv-focus': `f:${node.path}`,
       'data-inv-item': `f:${node.path}`,
       'data-inv-sig': `${touch.reads}:${touch.edits}:${touch.added}:${touch.removed}:${touch.created}`,
-      title: touch.path,
+      title: action ? `${touch.path}
+${action}` : touch.path,
       style: `padding-inline-start:${depth * INDENT_PX + 18}px`,
       onClick: () => actions.open(touch)
     },

@@ -9,6 +9,7 @@ import {
   type SessionBaseline
 } from '../../shared/gitStatus'
 import { addedLines, gapBefore, parseUnifiedDiff, splitRows, type Hunk, type Range, type Side, type SplitRow } from '../../shared/diffView'
+import { repoPath } from '../../shared/inventoryTree'
 import { primaryModifierPressed } from '../../shared/shortcuts'
 import { api } from '../api'
 import { clear, h, icon } from '../dom'
@@ -22,14 +23,16 @@ export interface ChangesOptions {
   // Where the pane's active session started, so the view can show only what changed since.
   baseline?: SessionBaseline
   sessionTitle?: string
-  // A file to select first, as a path inside the repository.
+  // A file to select first: absolute, or relative to the folder. A file with nothing left to show opens read only.
   focusPath?: string
+  // Which changes to list first; 'session' needs a baseline.
+  scope?: Scope
   onChanged(): void
 }
 
 type Tab = 'changes' | 'files'
 type Layout = 'split' | 'unified'
-type Scope = 'all' | 'session'
+export type Scope = 'all' | 'session'
 
 interface Gap {
   key: string
@@ -92,6 +95,14 @@ function formatSize(bytes: number): string {
 
 function clock(at: number): string {
   return new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+}
+
+/** The path as the list spells it; Windows paths match without case. */
+function listedPath(files: GitFileEntry[], path: string): string | null {
+  const exact = files.find((file) => file.path === path)
+  if (exact) return exact.path
+  const lower = path.toLowerCase()
+  return navigator.platform.startsWith('Win') ? (files.find((file) => file.path.toLowerCase() === lower)?.path ?? null) : null
 }
 
 function fileLines(text: string): string[] {
@@ -204,13 +215,15 @@ export function openChangesDialog(options: ChangesOptions): Promise<void> {
   const baseline = options.baseline
   let tab: Tab = 'changes'
   let layout: Layout = savedLayout()
-  let scope: Scope = 'all'
+  let scope: Scope = options.scope === 'session' && baseline ? 'session' : 'all'
   let status: RepoStatus | null = null
   let allFiles: GitFileEntry[] = []
   let sessionSince: number | null = null
   let fellBack = false
   let busy = false
-  let current: string | null = options.focusPath ?? null
+  let current: string | null = null
+  // The file asked for, until the first load finds it.
+  let focusPending: string | null = options.focusPath ?? null
   let loadToken = 0
   const unchecked = new Set<string>()
   const diffs = new Map<string, GitDiffResult>()
@@ -307,6 +320,7 @@ export function openChangesDialog(options: ChangesOptions): Promise<void> {
   const copyPath = h('button', { class: 'cbtn', type: 'button', disabled: true }, 'Copy path') as HTMLButtonElement
   const openViewed = h('button', { class: 'cbtn', type: 'button', disabled: true }, 'Open in editor') as HTMLButtonElement
   const viewArea = h('div', { class: 'changes-diff files-view diff' })
+  const viewNotice = h('div', { class: 'changes-notice', role: 'status', hidden: true })
   const filesBody = h(
     'div',
     { class: 'changes-body', hidden: true },
@@ -315,6 +329,7 @@ export function openChangesDialog(options: ChangesOptions): Promise<void> {
       'section',
       { class: 'changes-main' },
       h('div', { class: 'changes-file-bar' }, viewHead, h('span', { class: 'spacer' }), showChanges, copyPath, openViewed),
+      viewNotice,
       viewArea,
       h('div', { class: 'changes-hint' }, 'Read only. Lines changed since the last commit are tinted green.')
     )
@@ -571,6 +586,20 @@ export function openChangesDialog(options: ChangesOptions): Promise<void> {
       sessionSince = since.since
       fellBack = since.fellBack
     }
+    let missing: string | null = null
+    if (focusPending !== null) {
+      const wanted = repoPath(full.status.root, options.folder, focusPending)
+      focusPending = null
+      const inSession = wanted ? listedPath(picked.files, wanted) : null
+      const inAll = wanted && !inSession ? listedPath(allFiles, wanted) : null
+      if (inSession) current = inSession
+      else if (inAll) {
+        // Changed before this session started too: show it among all changes rather than not at all.
+        scope = 'all'
+        picked = full.status
+        current = inAll
+      } else missing = wanted
+    }
     status = picked
     const listed = new Set(status.files.map((file) => file.path))
     for (const path of [...unchecked]) if (!allFiles.some((file) => file.path === path)) unchecked.delete(path)
@@ -581,6 +610,10 @@ export function openChangesDialog(options: ChangesOptions): Promise<void> {
     renderList()
     await renderDiff()
     if (tree) renderTree()
+    if (missing) {
+      setTab('files')
+      void viewFile(missing, `No uncommitted changes to ${splitPath(missing).name}. It was committed or put back since, so the file is shown as it is now.`)
+    }
   }
 
   const setBusy = (value: boolean): void => {
@@ -669,6 +702,7 @@ export function openChangesDialog(options: ChangesOptions): Promise<void> {
     truncated = result.truncated
     tree = buildTree(projectList)
     for (const file of allFiles) for (const dir of ancestors(file.path)) openDirs.add(dir)
+    if (viewing) for (const dir of ancestors(viewing)) openDirs.add(dir)
     syncHeader()
     renderTree()
   }
@@ -741,9 +775,11 @@ export function openChangesDialog(options: ChangesOptions): Promise<void> {
       : 'Files ignored by git (node_modules, build output) are hidden. Changed files are marked.'
   }
 
-  async function viewFile(path: string): Promise<void> {
+  async function viewFile(path: string, notice?: string): Promise<void> {
     const token = ++viewToken
     viewing = path
+    viewNotice.hidden = !notice
+    viewNotice.textContent = notice ?? ''
     renderTree()
     const entry = changedEntry(path)
     const { dir, name } = splitPath(path)

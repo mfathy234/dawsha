@@ -21,6 +21,7 @@ import { toast } from '../components/toast'
 import type { PaneView } from '../derive'
 import { h, icon } from '../dom'
 import { startHandoff } from '../handoffActions'
+import { openChanges, paneHasRepo } from '../actions'
 import { insertIntoSession, openInFiles, promptReference } from '../files/filesActions'
 import { ICONS } from '../icons'
 import { folderOfPane, store } from '../state'
@@ -29,7 +30,7 @@ import { artifactName, artifactsBody } from './artifactsSection'
 import { commandsBody, commandsCount } from './commandsSection'
 import { continueDialog } from './continueDialog'
 import { connectorsBody } from './connectorsSection'
-import { filesBody } from './filesSection'
+import { fileChanged, filesBody } from './filesSection'
 import { helperElapsed, helpersBody } from './helpersSection'
 import { InventoryCard } from './inventoryCard'
 import { INVENTORY_TEXT } from './inventoryText'
@@ -68,6 +69,9 @@ export class InventoryPanel {
   private view: PaneView | null = null
   private paneId = ''
   private requestKey = ''
+  /** The pane and session last on screen, kept while hidden so coming back does not start over. */
+  private shownPaneId = ''
+  private shownRequestKey = ''
   private version: string | undefined
   private inventory: ChatInventory = EMPTY_INVENTORY
   private keys: InventorySectionKeys = inventorySectionKeys(EMPTY_INVENTORY)
@@ -111,13 +115,19 @@ export class InventoryPanel {
     this.view = view
     const requestKey = JSON.stringify(this.request())
     if (view.pane.id !== this.paneId || requestKey !== this.requestKey) {
-      if (view.pane.id !== this.paneId) this.resetView()
+      // Coming back to the same chat (from Files, say) keeps what it showed, its filter and its folds; it only rereads.
+      const returning = view.pane.id === this.shownPaneId && requestKey === this.shownRequestKey
+      if (view.pane.id !== this.shownPaneId) this.resetView()
+      this.shownPaneId = view.pane.id
+      this.shownRequestKey = requestKey
       this.paneId = view.pane.id
       this.requestKey = requestKey
-      this.version = undefined
       this.gate.invalidate()
-      this.status = 'loading'
-      this.setInventory(EMPTY_INVENTORY)
+      if (!returning) {
+        this.version = undefined
+        this.status = 'loading'
+        this.setInventory(EMPTY_INVENTORY)
+      }
       void this.refresh()
     }
     if (!this.timer) this.timer = setInterval(() => void this.refresh(), REFRESH_MS)
@@ -409,11 +419,12 @@ export class InventoryPanel {
       }, failedServers)
     )
     card('files').setCount(files.length ? String(files.length) : '')
-    card('files').setBody(JSON.stringify([this.keys.files, this.filter, [...this.closedFolders], folder, home]), () =>
+    card('files').setBody(JSON.stringify([this.keys.files, this.filter, [...this.closedFolders], folder, home, paneHasRepo(this.paneId)]), () =>
       filesBody(files, folder, home, { filter: this.filter, closed: this.closedFolders }, {
         setFilter: (filter) => { this.filter = filter; this.draw() },
         toggleFolder: (path) => this.toggleFolder(path),
         open: (touch) => this.openFile(touch),
+        openLabel: (touch) => (this.canShowChanges(touch) ? INVENTORY_TEXT.showChanges : this.inProject(touch.path) !== null ? INVENTORY_TEXT.openInFiles : null),
         menu: (touch, at, returnFocus) => this.fileMenu(touch, at, returnFocus)
       })
     )
@@ -503,11 +514,27 @@ export class InventoryPanel {
     return relative === null || relative === '' ? null : relative
   }
 
+  /** A file this session changed whose change git can show: in the project, in a repository. */
+  private canShowChanges(touch: FileTouch): boolean {
+    return fileChanged(touch) && this.inProject(touch.path) !== null && paneHasRepo(this.paneId)
+  }
+
+  /** A click shows what the session changed in the file, over the chat; a file it only read opens in Files. */
   private openFile(touch: FileTouch): void {
+    if (this.canShowChanges(touch)) this.showChanges(touch)
+    else this.openInFiles(touch)
+  }
+
+  private showChanges(touch: FileTouch): void {
+    void openChanges(this.paneId, touch.path, { scope: 'session' })
+  }
+
+  /** Files opens with a way back to this chat in its header. */
+  private openInFiles(touch: FileTouch): void {
     const view = this.view
     const folder = this.folder()
     const path = this.inProject(touch.path)
-    if (view && folder && path) openInFiles({ projectId: view.pane.projectId, folder }, path)
+    if (view && folder && path) openInFiles({ projectId: view.pane.projectId, folder }, path, { from: { paneId: view.pane.id, label: view.title } })
   }
 
   private copy(text: string): void {
@@ -522,7 +549,8 @@ export class InventoryPanel {
       label: INVENTORY_TEXT.fileActions(name),
       returnFocus,
       entries: [
-        { label: INVENTORY_TEXT.openInFiles, disabled: path === null, run: () => this.openFile(touch) },
+        { label: INVENTORY_TEXT.showChanges, disabled: !this.canShowChanges(touch), run: () => this.showChanges(touch) },
+        { label: INVENTORY_TEXT.openInFiles, disabled: path === null, run: () => this.openInFiles(touch) },
         { label: INVENTORY_TEXT.addToPrompt, run: () => void insertIntoSession(this.paneId, promptReference(path ?? touch.path)) },
         { label: INVENTORY_TEXT.copyPath, run: () => this.copy(touch.path) }
       ]
