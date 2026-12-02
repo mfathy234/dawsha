@@ -7,16 +7,21 @@ import {
   EMPTY_COMMANDS,
   EMPTY_PLAN,
   INVENTORY_COMMAND_MAX,
+  INVENTORY_MAX_COMMITS,
   INVENTORY_MAX_FILES,
+  INVENTORY_MAX_FOLDERS,
+  INVENTORY_MAX_RUNS,
   type ArtifactEntry,
   type ChatInventory,
   type CommandSummary,
+  type CommandWindow,
   type ConnectorEntry,
   type FailedServer,
   type FileTouch,
   type HelperNote,
   type InventoryAgent,
   type InventoryPlan,
+  type SessionCommit,
   type SkillUse,
   type SkillVia
 } from './chatInventory'
@@ -24,7 +29,7 @@ import { connectorKey, humanTool } from './connectorName'
 import { addCommand, addConnectorCall, applyPlanCall, callSummary, failCommand, failConnectorCall, failedServersOf, isMcpPlanTool, nextTaskId, stillFailed, touchFile, useSkill, type Touch } from './inventoryReduce'
 import { artifactCall, deleteArtifact, deletedUrl, failArtifact, publishArtifact, publishedTitle, publishedUrl, type ArtifactCall } from './inventoryArtifacts'
 import { parseTaskNotifications, resultNote } from './inventoryHelpers'
-import { shellTouches, type ShellDialect } from './shellTouches'
+import { shellSegments, shellTouches, type ShellDialect } from './shellTouches'
 import { classifyTool, parsePatch, patchBody } from './timelineParse'
 import { asTime, blockText, codexTool, flat, isRecord, parseJson, records, type Json } from './transcript'
 
@@ -40,13 +45,13 @@ const CREATE_TOOLS: ReadonlySet<string> = new Set(['write', 'create_file', 'writ
 const SEARCH_TOOLS: ReadonlySet<string> = new Set(['glob', 'grep', 'ls', 'list_directory', 'search_file_content', 'grep_search'])
 const SKILL_FILE = /([^\\/]+)[\\/]SKILL\.md$/i
 /**
- * Claude Code's own files: copies of big tool results, its session folders, and the per-session scratchpad
- * and background-task output it keeps under the temp folder. Not files anyone gave the session.
+ * Claude Code's own files: copies of big tool results, its session folders, and the background-task output it
+ * keeps under the temp folder. Not files anyone gave the session. Its scratchpad stays: the agent writes files there on purpose.
  */
 const SPILL = [
   /[\\/]tool-results[\\/]/i,
   /[\\/]\.claude[\\/]projects[\\/][^\\/]+[\\/][0-9a-f-]{36}[\\/]/i,
-  /[\\/][0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[\\/](?:scratchpad|tasks)[\\/]/i
+  /[\\/][0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[\\/]tasks[\\/]/i
 ]
 const WEB_TOOLS: Readonly<Record<string, string>> = { webfetch: 'fetch', web_fetch: 'fetch', websearch: 'search', web_search: 'search', google_web_search: 'search' }
 const COMMAND_NAME = /<command-name>\s*\/?([^<\s]+)\s*<\/command-name>/
@@ -111,9 +116,43 @@ class InventoryBuilder {
   private commands: CommandSummary = EMPTY_COMMANDS
   /** The folder the session's commands run in, from the log; relative paths in commands resolve against it. */
   private cwd = ''
+  /** When and where the session worked, for checking its changes against git. */
+  private startedAt = 0
+  private previousAt = 0
+  private latestAt = 0
+  /** Commits by the call that made them, oldest first; the call id lets its result add the sha or drop a failed one. */
+  private readonly commits: { call: string; commit: SessionCommit }[] = []
+  /** When each shell command ran, by call id, oldest first; open (to 0) until its result. */
+  private readonly runs = new Map<string, CommandWindow & { cwd: string }>()
+  /** Background commands by task id: their window stays open until the task's notification. */
+  private readonly background = new Map<string, string>()
+  private readonly folders: string[] = []
 
   setCwd(cwd: string): void {
     if (cwd.trim() !== '') this.cwd = cwd.trim()
+  }
+
+  /** The earliest time the readable part of the log names, and the two latest, for when a command began. */
+  noteTime(at: number): void {
+    if (at > 0 && (this.startedAt === 0 || at < this.startedAt)) this.startedAt = at
+    if (at > this.latestAt) {
+      this.previousAt = this.latestAt
+      this.latestAt = at
+    }
+  }
+
+  /** The log's last time before `at`: a Codex item that says nothing of how long it took began after it. */
+  lastAt(at: number): number {
+    if (this.latestAt > 0 && this.latestAt < at) return this.latestAt
+    return this.previousAt > 0 && this.previousAt < at ? this.previousAt : at
+  }
+
+  private noteFolder(folder: string): void {
+    if (folder === '') return
+    const at = this.folders.indexOf(folder)
+    if (at >= 0) this.folders.splice(at, 1)
+    this.folders.push(folder)
+    if (this.folders.length > INVENTORY_MAX_FOLDERS) this.folders.shift()
   }
 
   call(call: Call): void {
@@ -154,13 +193,72 @@ class InventoryBuilder {
   }
 
   /** A shell command: counted in Commands, and the files it certainly read or wrote go to Files, marked as via shell. */
-  commandRun(id: string, text: string, description: string, dialect: ShellDialect, at: number, byHelper: boolean, failed: boolean): void {
+  commandRun(id: string, text: string, description: string, dialect: ShellDialect, at: number, byHelper: boolean, failed: boolean, ran?: CommandWindow): void {
     if (text.trim() === '') return
     this.commands = addCommand(this.commands, { id, text: flat(text, INVENTORY_COMMAND_MAX), description: flat(description, 120), at, failed, byHelper })
+    // Where each part of the line ran, and which parts were commits: the main process asks git about those folders.
+    let cwd = this.cwd
+    for (const segment of shellSegments(text, dialect, this.cwd)) {
+      this.noteFolder(segment.cwd)
+      cwd = segment.cwd || cwd
+      const words = segment.words.map((word) => word.toLowerCase())
+      if (!failed && words[0] === 'git' && words.includes('commit')) this.addCommit(id, { at, cwd: segment.cwd, sha: '' })
+    }
+    // A Claude command runs from its call until its result; a Codex item is logged once it ended.
+    const key = id || `~${this.runs.size}:${at}`
+    this.runs.delete(key)
+    this.runs.set(key, { ...(ran ?? { from: at, to: 0 }), cwd })
+    while (this.runs.size > INVENTORY_MAX_RUNS) {
+      const oldest = this.runs.keys().next().value
+      if (oldest === undefined) break
+      this.runs.delete(oldest)
+    }
     for (const touch of shellTouches(text, dialect, this.cwd)) {
       const skill = touch.kind === 'read' ? SKILL_FILE.exec(touch.path) : null
       if (skill) this.skill(skill[1], 'read', at, touch.path)
       else this.touch({ path: touch.path, kind: touch.kind, at, byHelper, viaShell: true })
+    }
+  }
+
+  private addCommit(call: string, commit: SessionCommit): void {
+    this.commits.push({ call, commit })
+    if (this.commits.length > INVENTORY_MAX_COMMITS) this.commits.shift()
+  }
+
+  /**
+   * A shell command's result: its window closes, unless the command went to the background, whose window closes
+   * on the task's notification. Claude Code records the commit a call made: its sha names the commit's files
+   * exactly. A `git commit` that failed with no commit recorded made none.
+   */
+  private commandEnded(id: string, failed: boolean, value: unknown, at: number): void {
+    const run = this.runs.get(id)
+    if (!run) return
+    const task = isRecord(value) ? str(value.backgroundTaskId) : ''
+    if (task !== '') this.background.set(task, id)
+    else if (run.to === 0) run.to = Math.max(at, run.from)
+    const operation = isRecord(value) && isRecord(value.gitOperation) ? value.gitOperation : {}
+    const sha = isRecord(operation.commit) ? str(operation.commit.sha).trim() : ''
+    const mine = this.commits.filter((entry) => entry.call === id)
+    if (/^[0-9a-f]{4,64}$/i.test(sha)) {
+      if (mine.length === 0) this.addCommit(id, { at: run.from, cwd: run.cwd, sha })
+      for (const entry of mine) entry.commit = { ...entry.commit, sha }
+    } else if (failed) {
+      for (const entry of mine) this.commits.splice(this.commits.indexOf(entry), 1)
+    }
+  }
+
+  /** A Codex command's output came: its window closes. */
+  commandOutput(id: string, at: number): void {
+    const run = this.runs.get(id)
+    if (run && run.to === 0) run.to = Math.max(at, run.from)
+  }
+
+  /** Background tasks that ended: the windows of the commands that started them close. */
+  tasksEnded(ids: readonly string[], at: number): void {
+    for (const task of ids) {
+      const run = this.runs.get(this.background.get(task) ?? '')
+      if (run && run.to === 0) run.to = Math.max(at, run.from)
+      this.background.delete(task)
     }
   }
 
@@ -173,7 +271,8 @@ class InventoryBuilder {
   }
 
   /** A tool result: marks a failed connector call, a file Write made new, and gives a TaskCreate step its real id. */
-  result(id: string, failed: boolean, value: unknown, text = ''): void {
+  result(id: string, failed: boolean, value: unknown, text = '', at = 0): void {
+    this.commandEnded(id, failed, value, at)
     const ended = resultNote(value)
     if (ended) this.helperEnded([ended])
     const artifact = this.pendingArtifacts.get(id)
@@ -276,7 +375,8 @@ class InventoryBuilder {
       artifacts: [...this.artifacts.values()].reverse(),
       helperNotes: [...this.helperNotes.values()],
       helpers: [],
-      commands: this.commands
+      commands: this.commands,
+      activity: { startedAt: this.startedAt, commits: this.commits.map((entry) => entry.commit), runs: mergeRuns([...this.runs.values()]), folders: [...this.folders] }
     }
   }
 
@@ -318,6 +418,19 @@ class InventoryBuilder {
 
 const commandOf = (input: Json): string => shellCommand(input).text
 
+/** Overlapping windows as one, oldest first, the newest INVENTORY_MAX_RUNS; an open window (to 0) runs to now. */
+export function mergeRuns(runs: readonly CommandWindow[]): CommandWindow[] {
+  const end = (run: CommandWindow): number => (run.to === 0 ? Infinity : run.to)
+  const out: CommandWindow[] = []
+  for (const run of [...runs].sort((a, b) => a.from - b.from)) {
+    const last = out[out.length - 1]
+    if (last && run.from <= end(last)) {
+      if (end(run) > end(last)) last.to = run.to
+    } else out.push({ from: run.from, to: run.to })
+  }
+  return out.slice(-INVENTORY_MAX_RUNS)
+}
+
 /** Files an apply_patch body adds whole. */
 function addedFiles(patch: string): Set<string> {
   return new Set([...patch.matchAll(ADDED_FILE)].map((match) => fileKey(match[1].trim())))
@@ -325,6 +438,7 @@ function addedFiles(patch: string): Set<string> {
 
 function claudeRecord(builder: InventoryBuilder, record: Json): void {
   const at = asTime(record.timestamp) ?? 0
+  builder.noteTime(at)
   const byHelper = record.isSidechain === true
   const message = isRecord(record.message) ? record.message : {}
   const content = message.content
@@ -339,12 +453,16 @@ function claudeRecord(builder: InventoryBuilder, record: Json): void {
       const command = COMMAND_NAME.exec(text)
       if (command) builder.typedCommand(command[1], at)
     }
-    if (!byHelper) builder.helperEnded(parseTaskNotifications(text))
+    if (!byHelper) {
+      const notes = parseTaskNotifications(text)
+      builder.helperEnded(notes)
+      builder.tasksEnded(notes.map((note) => note.id), at)
+    }
     const ran = record.isMeta === true ? SKILL_DIR.exec(text) : null
     if (ran) builder.skillRan(ran[1], str(record.sourceToolUseID), at)
     if (!Array.isArray(content)) return
     for (const part of content) {
-      if (isRecord(part) && part.type === 'tool_result') builder.result(str(part.tool_use_id), part.is_error === true, record.toolUseResult, blockText(part.content, ['text']))
+      if (isRecord(part) && part.type === 'tool_result') builder.result(str(part.tool_use_id), part.is_error === true, record.toolUseResult, blockText(part.content, ['text']), at)
     }
     return
   }
@@ -364,7 +482,9 @@ function codexItem(builder: InventoryBuilder, item: Json, at: number): void {
     if (typeof item.cwd === 'string') builder.setCwd(item.cwd)
     const shell = shellCommand(item)
     const code = typeof item.exit_code === 'number' ? item.exit_code : 0
-    builder.commandRun(id, shell.text, '', shell.dialect, at, false, item.status === 'failed' || code !== 0)
+    const took = [item.duration_ms, item.durationMs].find((value): value is number => typeof value === 'number' && value >= 0)
+    const ran = { from: took === undefined ? builder.lastAt(at) : at - took, to: at }
+    builder.commandRun(id, shell.text, '', shell.dialect, at, false, item.status === 'failed' || code !== 0, ran)
     return
   }
   if (item.type === 'McpToolCall') {
@@ -397,6 +517,7 @@ const isItem = (record: Json): boolean => record.type === 'event_msg' && isRecor
 function codexRecord(builder: InventoryBuilder, record: Json, hasItems: boolean): void {
   const payload = isRecord(record.payload) ? record.payload : {}
   const at = asTime(record.timestamp) ?? 0
+  builder.noteTime(at)
   if ((record.type === 'session_meta' || record.type === 'turn_context') && typeof payload.cwd === 'string') builder.setCwd(payload.cwd)
   if (record.type === 'event_msg') {
     if (payload.type === 'item_completed' && isRecord(payload.item)) codexItem(builder, payload.item, at)
@@ -408,6 +529,7 @@ function codexRecord(builder: InventoryBuilder, record: Json, hasItems: boolean)
     return
   }
   if (record.type !== 'response_item') return
+  if (payload.type === 'function_call_output' || payload.type === 'custom_tool_call_output') return builder.commandOutput(str(payload.call_id), at)
   const tool = codexTool(payload)
   if (!tool) return
   const name = str(tool.name)

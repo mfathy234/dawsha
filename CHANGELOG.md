@@ -3,6 +3,14 @@
 All notable changes to Dawsha are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- **Files a script or a generator changed show in In this chat.** When an agent changed files by running a script it wrote, a generator such as `dotnet ef migrations add`, or inline code, its log could not say which files changed, so they showed as read or not at all. The tab now asks git about the repos the session worked in and shows those files edited or created, tagged **git**: the files of each commit the session made (by the commit Claude Code recorded, so exactly), and uncommitted changes written while one of its commands ran. A file you edit between its commands is not counted as the session's.
+- **Files the agent writes in its session scratchpad show again**, under their own **Session scratchpad** folder, instead of being hidden.
+- **A file created with `cat > file` shows as created** once git sees it is new.
+
 ## [1.11.3] - 2026-12-02
 
 ### Added

@@ -13,6 +13,7 @@ import {
   type ConnectorEntry,
   type FailedServer,
   type FileTouch,
+  type GitChange,
   type InventoryPlan,
   type PlanStep,
   type SkillUse,
@@ -167,8 +168,41 @@ export function touchFile(entry: FileTouch | undefined, touch: Touch): FileTouch
     removed: (entry?.removed ?? 0) + (touch.removed ?? 0),
     lastAt: Math.max(entry?.lastAt ?? 0, touch.at),
     byHelper: (entry?.byHelper ?? true) && touch.byHelper,
-    viaShell: (entry?.viaShell ?? true) && touch.viaShell === true
+    viaShell: (entry?.viaShell ?? true) && touch.viaShell === true,
+    seenByGit: entry?.seenByGit ?? false
   }
+}
+
+/** One key per file for matching git's paths with the log's: forward slashes, and no case on Windows. */
+const gitKey = (path: string): string => {
+  const slashed = path.replace(/\\/g, '/')
+  return /^[A-Za-z]:/.test(slashed) ? slashed.toLowerCase() : slashed
+}
+
+/**
+ * The files with git's changes folded in. A file the log already shows edited keeps its own marks, and only
+ * learns it was created; a file the log shows only read, or not at all, takes git's edit or create and is
+ * marked seenByGit, because a script, a generator or inline code changed it where the log cannot see.
+ */
+export function mergeGitChanges(files: readonly FileTouch[], changes: readonly GitChange[], at: number): FileTouch[] {
+  if (changes.length === 0) return [...files]
+  const out = [...files]
+  const index = new Map(out.map((file, position) => [gitKey(file.path), position]))
+  for (const change of changes) {
+    const key = gitKey(change.path)
+    const position = index.get(key)
+    const created = change.kind === 'create'
+    if (position === undefined) {
+      index.set(key, out.length)
+      out.push({ path: change.path, reads: 0, edits: 1, created, added: 0, removed: 0, lastAt: at, byHelper: false, viaShell: false, seenByGit: true })
+      continue
+    }
+    const file = out[position]
+    if (file.edits > 0) {
+      if (created && !file.created) out[position] = { ...file, created: true }
+    } else out[position] = { ...file, edits: 1, created: file.created || created, seenByGit: true }
+  }
+  return out
 }
 
 /** The command summary with one more run. Runs past the cap drop the oldest, but the count keeps every one. */

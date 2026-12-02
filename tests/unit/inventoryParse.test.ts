@@ -242,11 +242,11 @@ describe('shell commands', () => {
     expect(inventory.connectors[0].calls.map((call) => [call.tool, call.summary])).toEqual([['fetch', 'https://example.com/docs'], ['search', 'electron safeStorage']])
   })
 
-  it("leaves out Claude Code's own scratchpad and background-task output", () => {
+  it("keeps the agent's scratchpad files but leaves out Claude Code's background-task output", () => {
     const inventory = parseInventory('claude', lines(withCwd(use(1, 'b1', 'Bash', {
       command: 'tail -5 /c/Users/me/AppData/Local/Temp/claude/0666d9c7/e64b5e5d-6bad-4a46-85c2-25fa428b54e5/scratchpad/build.log && cat /c/Users/me/AppData/Local/Temp/claude/0666d9c7/e64b5e5d-6bad-4a46-85c2-25fa428b54e5/tasks/b4ik.output'
     }))))
-    expect(inventory.files).toEqual([])
+    expect(inventory.files.map((file) => file.path)).toEqual(['C:/Users/me/AppData/Local/Temp/claude/0666d9c7/e64b5e5d-6bad-4a46-85c2-25fa428b54e5/scratchpad/build.log'])
     expect(inventory.commands.count).toBe(1)
   })
 

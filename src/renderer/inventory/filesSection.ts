@@ -34,7 +34,7 @@ function marks(touch: FileTouch): { letter: string; label: string; cls: string }
 function fileRow(node: TouchNode, depth: number, actions: FilesActions): HTMLElement {
   const touch = node.touch as FileTouch
   const found = marks(touch)
-  const label = `${node.name}, ${found.map((mark) => mark.label).join(', ')}${touch.viaShell ? `, ${INVENTORY_TEXT.viaShellLabel}` : ''}`
+  const label = `${node.name}, ${found.map((mark) => mark.label).join(', ')}${touch.seenByGit ? `, ${INVENTORY_TEXT.seenByGitLabel}` : touch.viaShell ? `, ${INVENTORY_TEXT.viaShellLabel}` : ''}`
   const row = h(
     'div',
     {
@@ -53,7 +53,9 @@ function fileRow(node: TouchNode, depth: number, actions: FilesActions): HTMLEle
     fileIcon(node.name),
     h('span', { class: 'inv-name', dir: 'auto' }, node.name),
     touch.byHelper ? h('span', { class: 'inv-tag' }, INVENTORY_TEXT.helper) : null,
-    touch.viaShell ? h('span', { class: 'inv-tag', title: INVENTORY_TEXT.viaShellLabel }, INVENTORY_TEXT.viaShell) : null,
+    touch.seenByGit
+      ? h('span', { class: 'inv-tag', title: INVENTORY_TEXT.seenByGitLabel }, INVENTORY_TEXT.seenByGit)
+      : touch.viaShell ? h('span', { class: 'inv-tag', title: INVENTORY_TEXT.viaShellLabel }, INVENTORY_TEXT.viaShell) : null,
     touch.edits > 0 && (touch.added > 0 || touch.removed > 0)
       ? h('span', { class: 'inv-lines' }, h('span', { class: 'add' }, `+${touch.added}`), ' ', h('span', { class: 'del' }, `−${touch.removed}`))
       : null,

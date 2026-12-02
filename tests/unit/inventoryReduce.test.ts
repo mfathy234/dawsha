@@ -103,7 +103,7 @@ describe('touchFile', () => {
     const read = touchFile(undefined, { path: '/a.ts', kind: 'read', at: 1, byHelper: false })
     const made = touchFile(read, { path: '/a.ts', kind: 'create', added: 10, at: 3, byHelper: false })
     const edited = touchFile(made, { path: '/a.ts', kind: 'edit', added: 2, removed: 1, at: 2, byHelper: false })
-    expect(edited).toEqual({ path: '/a.ts', reads: 1, edits: 2, created: true, added: 12, removed: 1, lastAt: 3, byHelper: false, viaShell: false })
+    expect(edited).toEqual({ path: '/a.ts', reads: 1, edits: 2, created: true, added: 12, removed: 1, lastAt: 3, byHelper: false, viaShell: false, seenByGit: false })
   })
 
   it('is a helper file only while every touch came from a helper', () => {
