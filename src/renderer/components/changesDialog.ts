@@ -97,6 +97,50 @@ function clock(at: number): string {
   return new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 }
 
+/** A file asked for that has nothing uncommitted, and what became of its change since the session started. */
+interface Settled {
+  path: string
+  // The diff from the session's start to now; empty when there is nothing left to show.
+  text: string
+  state: 'committed' | 'created' | 'deleted' | 'same' | 'gone'
+  // Whether the session's starting point was there to compare with.
+  known: boolean
+}
+
+const SETTLED_LABEL: Record<Settled['state'], string> = { committed: 'Committed', created: 'Committed', deleted: 'Deleted', same: 'No change', gone: 'Gone' }
+const SETTLED_TONE: Record<Settled['state'], string> = { committed: 'mod', created: 'new', deleted: 'del', same: 'mod', gone: 'del' }
+
+function settledText({ path, state, known }: Settled): string {
+  const name = splitPath(path).name
+  switch (state) {
+    case 'committed':
+      return `Nothing in ${name} is left uncommitted. This is everything that changed in it since this session started, committed work included.`
+    case 'created':
+      return `${name} was created and committed since this session started.`
+    case 'deleted':
+      return `${name} was deleted, and that is committed. This is what it held when this session started.`
+    case 'same':
+      return known ? `${name} is back as it was when this session started.` : `${name} has no uncommitted changes.`
+    case 'gone':
+      return known ? `${name} no longer exists, and git did not hold it when this session started.` : `${name} no longer exists and has no uncommitted changes.`
+  }
+}
+
+function settledChip(settled: Settled): HTMLElement {
+  return h('span', { class: `changes-state tone-${SETTLED_TONE[settled.state]}` }, SETTLED_LABEL[settled.state])
+}
+
+function settledCounts(settled: Settled): HTMLElement | null {
+  if (!settled.text) return null
+  let added = 0
+  let removed = 0
+  for (const line of settled.text.split('\n')) {
+    if (line.startsWith('+') && !line.startsWith('+++')) added += 1
+    else if (line.startsWith('-') && !line.startsWith('---')) removed += 1
+  }
+  return counts(added, removed)
+}
+
 /** The path as the list spells it; Windows paths match without case. */
 function listedPath(files: GitFileEntry[], path: string): string | null {
   const exact = files.find((file) => file.path === path)
@@ -224,6 +268,8 @@ export function openChangesDialog(options: ChangesOptions): Promise<void> {
   let current: string | null = null
   // The file asked for, until the first load finds it.
   let focusPending: string | null = options.focusPath ?? null
+  // That file when it has nothing uncommitted: what is left of its change since the session started, read only.
+  let settled: Settled | null = null
   let loadToken = 0
   const unchecked = new Set<string>()
   const diffs = new Map<string, GitDiffResult>()
@@ -300,11 +346,13 @@ export function openChangesDialog(options: ChangesOptions): Promise<void> {
   const openEditor = h('button', { class: 'cbtn', type: 'button' }, 'Open in editor') as HTMLButtonElement
   const revert = h('button', { class: 'cbtn quiet', type: 'button' }, 'Revert file') as HTMLButtonElement
   const columns = h('div', { class: 'changes-columns' })
+  const settledNotice = h('div', { class: 'changes-notice', role: 'status', hidden: true })
   const diffArea = h('div', { class: 'changes-diff', tabindex: '-1' })
   const main = h(
     'section',
     { class: 'changes-main' },
     h('div', { class: 'changes-file-bar' }, fileHead, h('span', { class: 'spacer' }), prev, next, openEditor, revert),
+    settledNotice,
     columns,
     diffArea,
     h('div', { class: 'changes-hint' }, 'J and K move between files. Space selects the file for the commit.')
@@ -320,7 +368,6 @@ export function openChangesDialog(options: ChangesOptions): Promise<void> {
   const copyPath = h('button', { class: 'cbtn', type: 'button', disabled: true }, 'Copy path') as HTMLButtonElement
   const openViewed = h('button', { class: 'cbtn', type: 'button', disabled: true }, 'Open in editor') as HTMLButtonElement
   const viewArea = h('div', { class: 'changes-diff files-view diff' })
-  const viewNotice = h('div', { class: 'changes-notice', role: 'status', hidden: true })
   const filesBody = h(
     'div',
     { class: 'changes-body', hidden: true },
@@ -329,7 +376,6 @@ export function openChangesDialog(options: ChangesOptions): Promise<void> {
       'section',
       { class: 'changes-main' },
       h('div', { class: 'changes-file-bar' }, viewHead, h('span', { class: 'spacer' }), showChanges, copyPath, openViewed),
-      viewNotice,
       viewArea,
       h('div', { class: 'changes-hint' }, 'Read only. Lines changed since the last commit are tinted green.')
     )
@@ -406,7 +452,8 @@ export function openChangesDialog(options: ChangesOptions): Promise<void> {
     const index = files().findIndex((file) => file.path === current)
     prev.disabled = index <= 0
     next.disabled = index < 0 || index >= total - 1
-    openEditor.disabled = !currentFile() || fileState(currentFile() as GitFileEntry).tone === 'del'
+    const viewed = currentFile()
+    openEditor.disabled = viewed ? fileState(viewed).tone === 'del' : !settled || settled.state === 'deleted' || settled.state === 'gone'
     revert.disabled = busy || !currentFile()
     const subject = firstLine(area.value)
     hint.textContent = `${subject.length} of ${SUBJECT_HINT_LENGTH} characters`
@@ -424,6 +471,7 @@ export function openChangesDialog(options: ChangesOptions): Promise<void> {
   }
 
   const pick = (path: string): void => {
+    settled = null
     current = path
     renderList()
     void renderDiff()
@@ -487,7 +535,7 @@ export function openChangesDialog(options: ChangesOptions): Promise<void> {
 
   function renderColumns(): void {
     const before = scope === 'session' ? 'when this session started' : 'last commit'
-    columns.hidden = layout !== 'split' || !currentFile()
+    columns.hidden = layout !== 'split' || (!currentFile() && !settled?.text)
     columns.replaceChildren(
       h('div', {}, h('b', {}, 'Before'), `, ${before}`),
       h('div', {}, h('b', {}, 'After'), ', your working copy')
@@ -497,20 +545,28 @@ export function openChangesDialog(options: ChangesOptions): Promise<void> {
   async function renderDiff(): Promise<void> {
     const token = ++loadToken
     const file = currentFile()
+    const shown = file ? null : settled
     renderColumns()
     syncControls()
-    if (!file) {
+    settledNotice.hidden = !shown
+    if (shown) settledNotice.replaceChildren(h('b', {}, SETTLED_LABEL[shown.state]), h('span', {}, settledText(shown)))
+    if (!file && !shown) {
       fileHead.replaceChildren()
       diffArea.replaceChildren(files().length === 0 ? note(scope === 'session' ? 'Nothing changed since this session started.' : 'Nothing to review.') : note('Pick a file to see its changes.'))
       return
     }
-    const { dir, name } = splitPath(file.path)
+    const path = file ? file.path : (shown as Settled).path
+    const { dir, name } = splitPath(path)
     fileHead.replaceChildren(
-      stateChip(file),
+      file ? stateChip(file) : settledChip(shown as Settled),
       h('span', { class: 'changes-path' }, dir ? h('span', { class: 'changes-dir' }, dir) : null, name),
-      counts(file.added, file.removed, file.untracked)
+      file ? counts(file.added, file.removed, file.untracked) : (settledCounts(shown as Settled) ?? '')
     )
-    const [result, lines] = await Promise.all([diffFor(file.path), textFor(file.path)])
+    if (shown && !shown.text) {
+      diffArea.replaceChildren(note('No change to show.'))
+      return
+    }
+    const [result, lines] = await Promise.all([file ? diffFor(path) : Promise.resolve<GitDiffResult>({ ok: true, text: (shown as Settled).text }), textFor(path)])
     if (token !== loadToken) return
     if (!result.ok) {
       diffArea.replaceChildren(note(result.error))
@@ -518,14 +574,14 @@ export function openChangesDialog(options: ChangesOptions): Promise<void> {
     }
     const hunks = parseUnifiedDiff(result.text)
     if (hunks.length === 0) {
-      const binary = /^Binary |\nBinary files |^Binary files /.test(result.text) || (file.added === null && file.removed === null)
+      const binary = /^Binary |\nBinary files |^Binary files /.test(result.text) || (file !== undefined && file.added === null && file.removed === null)
       diffArea.replaceChildren(note(binary ? 'Binary or very large file. There is no text to compare.' : 'No line changes. Only the file mode or name changed.'))
       return
     }
-    const open = expanded.get(`${scope}:${file.path}`) ?? new Set<string>()
+    const open = expanded.get(`${scope}:${path}`) ?? new Set<string>()
     const gaps = gapsOf(hunks, lines ? lines.length : null)
     const split = layout === 'split'
-    const table = h('table', { class: `dv-table ${split ? 'dv-split' : 'dv-unified'}`, 'data-diff': file.path })
+    const table = h('table', { class: `dv-table ${split ? 'dv-split' : 'dv-unified'}`, 'data-diff': path })
     const body = h('tbody', {})
     table.append(
       split
@@ -551,7 +607,7 @@ export function openChangesDialog(options: ChangesOptions): Promise<void> {
       const fold = h('button', { class: 'dv-fold', type: 'button' }, `Show ${count} unchanged ${count === 1 ? 'line' : 'lines'}`)
       fold.addEventListener('click', () => {
         open.add(gap.key)
-        expanded.set(`${scope}:${file.path}`, open)
+        expanded.set(`${scope}:${path}`, open)
         void renderDiff()
       })
       body.append(h('tr', { class: 'dv-gap' }, h('td', { colspan: split ? '4' : '3' }, fold)))
@@ -600,20 +656,33 @@ export function openChangesDialog(options: ChangesOptions): Promise<void> {
         current = inAll
       } else missing = wanted
     }
+    if (missing) {
+      settled = await settle(missing)
+      current = null
+    }
     status = picked
     const listed = new Set(status.files.map((file) => file.path))
     for (const path of [...unchecked]) if (!allFiles.some((file) => file.path === path)) unchecked.delete(path)
-    if (!current || !listed.has(current)) current = status.files[0]?.path ?? null
+    if (!settled && (!current || !listed.has(current))) current = status.files[0]?.path ?? null
     diffs.clear()
     texts.clear()
     renderBranch()
     renderList()
     await renderDiff()
     if (tree) renderTree()
-    if (missing) {
-      setTab('files')
-      void viewFile(missing, `No uncommitted changes to ${splitPath(missing).name}. It was committed or put back since, so the file is shown as it is now.`)
+  }
+
+  // What became of a file with nothing uncommitted: its change since the session started was committed,
+  // or it is back as it was, or it is gone. Without a starting point only the last two can be told.
+  async function settle(path: string): Promise<Settled> {
+    const since = baseline ? await api.gitDiffSince(options.folder, path, baseline).catch(() => null) : null
+    const text = since?.ok ? since.text : ''
+    if (text.trim() !== '') {
+      const state = /^deleted file mode/m.test(text) ? 'deleted' : /^new file mode/m.test(text) ? 'created' : 'committed'
+      return { path, text, state, known: true }
     }
+    const file = await api.projectFile(options.folder, path).catch(() => null)
+    return { path, text: '', state: file?.ok ? 'same' : 'gone', known: since?.ok === true }
   }
 
   const setBusy = (value: boolean): void => {
@@ -775,11 +844,9 @@ export function openChangesDialog(options: ChangesOptions): Promise<void> {
       : 'Files ignored by git (node_modules, build output) are hidden. Changed files are marked.'
   }
 
-  async function viewFile(path: string, notice?: string): Promise<void> {
+  async function viewFile(path: string): Promise<void> {
     const token = ++viewToken
     viewing = path
-    viewNotice.hidden = !notice
-    viewNotice.textContent = notice ?? ''
     renderTree()
     const entry = changedEntry(path)
     const { dir, name } = splitPath(path)
@@ -826,6 +893,7 @@ export function openChangesDialog(options: ChangesOptions): Promise<void> {
   const setScope = (value: Scope): void => {
     if (scope === value) return
     scope = value
+    settled = null
     current = null
     void refresh()
   }
@@ -847,6 +915,7 @@ export function openChangesDialog(options: ChangesOptions): Promise<void> {
   next.addEventListener('click', () => move(1))
   openEditor.addEventListener('click', () => {
     if (current) openInEditor(current, firstChangedLine(current))
+    else if (settled) openInEditor(settled.path)
   })
   revert.addEventListener('click', () => {
     const file = currentFile()

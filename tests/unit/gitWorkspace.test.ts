@@ -167,6 +167,38 @@ describe('this session', () => {
     expect(diff.ok && diff.text).not.toContain('+before the session')
   })
 
+  it('shows what changed since the session started in a file that has nothing uncommitted', async () => {
+    const repo = makeRepo()
+    writeFileSync(join(repo, 'src', 'gone.ts'), 'brief\n')
+    const started = await sessionBaseline(repo)
+    if (!started.ok) throw new Error(started.error)
+
+    writeFileSync(join(repo, 'src', 'a.ts'), 'one\ncommitted in the session\n')
+    writeFileSync(join(repo, 'src', 'made.ts'), 'made and committed\n')
+    rmSync(join(repo, 'src', 'b.ts'))
+    writeFileSync(join(repo, 'README.md'), 'changed for a moment\n')
+    git(repo, 'add', '-A', 'src/a.ts', 'src/made.ts', 'src/b.ts')
+    git(repo, 'commit', '-q', '-m', 'session work')
+    writeFileSync(join(repo, 'README.md'), 'hello\n')
+    rmSync(join(repo, 'src', 'gone.ts'))
+    const listed = await sessionStatus(repo, started.baseline)
+    expect(listed.ok && listed.status.files).toEqual([])
+
+    const since = async (path: string): Promise<string> => {
+      const diff = await fileDiffSince(repo, path, started.baseline)
+      if (!diff.ok) throw new Error(diff.error)
+      return diff.text
+    }
+    expect(await since('src/a.ts')).toContain('+committed in the session')
+    expect(await since('src/made.ts')).toMatch(/new file mode[\s\S]*\+made and committed/)
+    expect(await since('src/b.ts')).toMatch(/deleted file mode[\s\S]*-one/)
+    // Put back as it was, or made and removed without git ever holding it: nothing left to show.
+    expect(await since('README.md')).toBe('')
+    expect(await since('src/gone.ts')).toBe('')
+    expect(await fileDiffSince(repo, '../outside.ts', started.baseline)).toMatchObject({ ok: false })
+    expect(await fileDiffSince(repo, 'src/a.ts', { ref: null, at: Date.now(), untracked: [] })).toEqual({ ok: true, text: '' })
+  })
+
   it('falls back to every change when the starting commit no longer exists', async () => {
     const repo = makeRepo()
     writeFileSync(join(repo, 'src', 'a.ts'), 'changed\n')

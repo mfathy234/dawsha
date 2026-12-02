@@ -355,6 +355,7 @@ test('files a script changed show from git, created and edited, tagged git', asy
   const log = seedSession(sandbox)
   const cwd = sandbox.projectFolder
   const git = (...args: string[]): string => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8' })
+  writeFileSync(join(cwd, 'same.md'), 'x\n', 'utf8')
   git('init', '-q')
   git('config', 'user.email', 'test@example.com')
   git('config', 'user.name', 'Test')
@@ -394,6 +395,46 @@ test('files a script changed show from git, created and edited, tagged git', asy
     await page.keyboard.press('Escape')
     await expect(dialog).toBeHidden()
     await expect(tree.getByRole('treeitem', { name: /^README\.md/ })).toBeVisible()
+
+    // Files with nothing uncommitted say what became of their change since the session started.
+    const record = (id: string, name: string, input: object): void => {
+      const at = new Date().toISOString()
+      appendFileSync(log, `${JSON.stringify({ type: 'assistant', timestamp: at, cwd, message: { content: [{ type: 'tool_use', id, name, input }] } })}\n`)
+      appendFileSync(log, `${JSON.stringify({ type: 'user', timestamp: at, cwd, message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } })}\n`)
+    }
+    record('e2', 'Edit', { file_path: join(cwd, 'same.md'), old_string: 'x', new_string: 'x' })
+    record('w2', 'Write', { file_path: join(cwd, 'gone.txt'), content: 'brief\n' })
+    writeFileSync(join(cwd, 'src', 'a.ts'), 'export const a = 3\n', 'utf8')
+    git('rm', '-q', 'notes.md')
+    git('add', 'src/a.ts')
+    git('commit', '-q', '-m', 'session work')
+    await expect(tree.getByRole('treeitem', { name: /^gone\.txt/ })).toBeVisible({ timeout: 20_000 })
+
+    const showFor = async (name: RegExp) => {
+      await tree.getByRole('treeitem', { name }).click()
+      await expect(dialog).toBeVisible()
+      return dialog
+    }
+    let shown = await showFor(/^a\.ts/)
+    await expect(shown.locator('.changes-notice')).toContainText('Committed')
+    await expect(shown.locator('[data-diff="src/a.ts"] .dv-code.add')).toHaveText('export const a = 3')
+    await expect(shown.locator('[data-diff="src/a.ts"] .dv-code.del')).toHaveText('export const a = 2')
+    await page.keyboard.press('Escape')
+
+    shown = await showFor(/^notes\.md/)
+    await expect(shown.locator('.changes-notice')).toContainText('notes.md was deleted, and that is committed')
+    await expect(shown.locator('[data-diff="notes.md"] .dv-code.del')).toHaveText('# Notes')
+    await page.keyboard.press('Escape')
+
+    shown = await showFor(/^same\.md/)
+    await expect(shown.locator('.changes-notice')).toContainText('same.md is back as it was when this session started')
+    await expect(shown.getByText('No change to show.')).toBeVisible()
+    await page.keyboard.press('Escape')
+
+    shown = await showFor(/^gone\.txt/)
+    await expect(shown.locator('.changes-notice')).toContainText('gone.txt no longer exists, and git did not hold it when this session started')
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
   } finally {
     await closeApp(app)
   }
