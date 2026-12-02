@@ -3,9 +3,9 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { gitChanges, parseLog, parseStatus, repoRoot, resetGitCache } from '../../src/main/inventoryGit'
+import { gitChanges, parseLog, parseStatus, repoRoot, resetGitCache, writtenDuring } from '../../src/main/inventoryGit'
 import { EMPTY_ACTIVITY, type FileTouch, type SessionActivity } from '../../src/shared/chatInventory'
-import { parseInventory } from '../../src/shared/inventoryParse'
+import { mergeRuns, parseInventory } from '../../src/shared/inventoryParse'
 import { mergeGitChanges } from '../../src/shared/inventoryReduce'
 import { SCRATCH_LABEL, buildTouchTree } from '../../src/shared/inventoryTree'
 import { shellSegments } from '../../src/shared/shellTouches'
@@ -43,8 +43,71 @@ describe('session activity', () => {
       bash(9, 'b3', 'ls')
     ))
     expect(activity.startedAt).toBe(Date.parse(T(1)))
-    expect(activity.commits).toEqual([{ at: Date.parse(T(5)), cwd: 'E:/Mail/Designer' }])
+    expect(activity.commits).toEqual([{ at: Date.parse(T(5)), cwd: 'E:/Mail/Designer', sha: '' }])
     expect(activity.folders).toEqual(['E:/Mail/Designer', 'E:/Mail'])
+  })
+
+  const result = (minute: number, id: string, value: Record<string, unknown>, isError = false) => ({
+    type: 'user',
+    timestamp: T(minute),
+    cwd: 'E:\\Mail',
+    toolUseResult: value,
+    message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: isError, content: 'out' }] }
+  })
+
+  it('takes the sha Claude Code recorded for a commit, and drops a commit that failed', () => {
+    const { activity } = parseInventory('claude', lines(
+      bash(1, 'c1', "git commit -m 'one'"),
+      result(2, 'c1', { stdout: '', gitOperation: { commit: { sha: '356b0316', kind: 'committed' } } }),
+      bash(3, 'c2', "git commit -m 'two'"),
+      result(4, 'c2', { stdout: 'nothing to commit' }, true),
+      bash(5, 'c3', 'git cherry-pick abc'),
+      result(6, 'c3', { stdout: '', gitOperation: { commit: { sha: '7b1021ff', kind: 'cherry-picked' } } })
+    ))
+    expect(activity.commits).toEqual([
+      { at: Date.parse(T(1)), cwd: 'E:/Mail', sha: '356b0316' },
+      { at: Date.parse(T(5)), cwd: 'E:/Mail', sha: '7b1021ff' }
+    ])
+  })
+
+  it('records when each command ran: to its result, a background one to its notification, one with no result still open', () => {
+    const notify = (minute: number, task: string) => ({ type: 'user', timestamp: T(minute), message: { content: `<task-notification><task-id>${task}</task-id><status>completed</status></task-notification>` } })
+    const { activity } = parseInventory('claude', lines(
+      bash(1, 'a', 'python fix.py'),
+      result(2, 'a', { stdout: '' }),
+      bash(10, 'b', 'dotnet watch'),
+      result(10, 'b', { stdout: '', backgroundTaskId: 'bg1' }),
+      notify(20, 'bg1'),
+      bash(30, 'c', 'npm run gen')
+    ))
+    expect(activity.runs).toEqual([
+      { from: Date.parse(T(1)), to: Date.parse(T(2)) },
+      { from: Date.parse(T(10)), to: Date.parse(T(20)) },
+      { from: Date.parse(T(30)), to: 0 }
+    ])
+  })
+
+  it('merges overlapping command windows, an open one running to now', () => {
+    expect(mergeRuns([{ from: 5, to: 9 }, { from: 1, to: 3 }, { from: 2, to: 4 }, { from: 8, to: 0 }])).toEqual([{ from: 1, to: 4 }, { from: 5, to: 0 }])
+  })
+
+  it('counts a file written while a command ran, give or take two seconds, and not one written between commands', () => {
+    const runs = [{ from: 10_000, to: 20_000 }, { from: 60_000, to: 0 }]
+    expect(writtenDuring(21_000, runs, 100_000)).toBe(true)
+    expect(writtenDuring(40_000, runs, 100_000)).toBe(false)
+    expect(writtenDuring(90_000, runs, 100_000)).toBe(true)
+  })
+
+  it('times a Codex command by its duration, or from the record before it', () => {
+    const codex = (minute: number, item: Record<string, unknown>) => ({ type: 'event_msg', timestamp: T(minute), payload: { type: 'item_completed', item } })
+    const { activity } = parseInventory('codex', lines(
+      { type: 'session_meta', timestamp: T(0), payload: { cwd: '/home/me/app' } },
+      codex(5, { type: 'CommandExecution', id: 'x', command: ['bash', '-lc', 'make'], cwd: '/home/me/app', exit_code: 0, status: 'completed', duration_ms: 60_000 }),
+      codex(9, { type: 'CommandExecution', id: 'y', command: ['bash', '-lc', 'make gen'], cwd: '/home/me/app', exit_code: 0, status: 'completed' })
+    ))
+    expect(activity.runs).toEqual([
+      { from: Date.parse(T(4)), to: Date.parse(T(9)) }
+    ])
   })
 
   it('splits a line into commands with the folder each ran in', () => {
@@ -112,18 +175,19 @@ describe('gitChanges on a real repo', () => {
     expect(await repoRoot(join(root, 'src'))).toBe(root)
   })
 
-  it('reports what a session committed and what it changed since it started, but not older uncommitted work', async () => {
+  it('reports what a session committed and what its commands wrote, but not work written between commands', async () => {
     const startedAt = Date.now() - 60_000
-    // Changed before the session started: someone else's work.
+    // Changed while no command of the session ran: the person's or another tool's work.
     writeFileSync(join(root, 'src', 'kept.cs'), 'edited earlier\n')
-    utimesSync(join(root, 'src', 'kept.cs'), new Date(startedAt - 3_600_000), new Date(startedAt - 3_600_000))
-    // The session's own work: one file committed, one left uncommitted, one created by a generator.
+    utimesSync(join(root, 'src', 'kept.cs'), new Date(startedAt + 10_000), new Date(startedAt + 10_000))
+    // The session's own work: one file committed, one created by a generator and left uncommitted.
     writeFileSync(join(root, 'src', 'old.cs'), 'changed by a script\n')
     run('add', 'src/old.cs')
     run('commit', '-q', '-m', 'session fix')
     const committedAt = Date.now()
     writeFileSync(join(root, 'src', 'Migration.cs'), 'generated\n')
-    const activity: SessionActivity = { startedAt, commits: [{ at: committedAt, cwd: root }], folders: [root] }
+    const runs = [{ from: startedAt, to: startedAt + 5_000 }, { from: committedAt - 1_000, to: 0 }]
+    const activity: SessionActivity = { startedAt, commits: [{ at: committedAt, cwd: root, sha: '' }], runs, folders: [root] }
     const result = await gitChanges(activity, [])
     const slash = (path: string): string => path.replace(/\\/g, '/')
     expect(result.changes).toEqual([
@@ -133,8 +197,18 @@ describe('gitChanges on a real repo', () => {
     expect(result.signature).not.toBe('')
   })
 
+  it('names a commit by its sha, however long after the command git dated it', async () => {
+    writeFileSync(join(root, 'src', 'old.cs'), 'changed by a script\n')
+    run('add', 'src/old.cs')
+    commitEarlier('session fix, dated an hour back')
+    const sha = run('rev-parse', '--short', 'HEAD').trim()
+    const activity: SessionActivity = { startedAt: Date.now() - 1_000, commits: [{ at: Date.now(), cwd: root, sha }], runs: [], folders: [root] }
+    const slash = (path: string): string => path.replace(/\\/g, '/')
+    expect((await gitChanges(activity, [])).changes).toEqual([{ path: slash(join(root, 'src', 'old.cs')), kind: 'edit' }])
+  })
+
   it('reports nothing for a session with no start time or no repo', async () => {
     expect((await gitChanges(EMPTY_ACTIVITY, [])).changes).toEqual([])
-    expect((await gitChanges({ startedAt: Date.now(), commits: [], folders: [tmpdir()] }, [])).changes).toEqual([])
+    expect((await gitChanges({ startedAt: Date.now(), commits: [], runs: [{ from: 0, to: 0 }], folders: [tmpdir()] }, [])).changes).toEqual([])
   })
 })

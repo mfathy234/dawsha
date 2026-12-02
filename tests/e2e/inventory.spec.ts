@@ -361,6 +361,9 @@ test('files a script changed show from git, created and edited, tagged git', asy
     writeFileSync(join(cwd, 'README.md'), '# App, fixed\n', 'utf8')
     mkdirSync(join(cwd, 'Migrations'), { recursive: true })
     writeFileSync(join(cwd, 'Migrations', '0001_Add.cs'), 'generated\n', 'utf8')
+    // The command ends: only what was written while it ran is the session's.
+    const done = new Date(Date.now() + 1_000).toISOString()
+    appendFileSync(log, `${JSON.stringify({ type: 'user', timestamp: done, cwd, toolUseResult: { stdout: '' }, message: { content: [{ type: 'tool_result', tool_use_id: 'py1', content: '' }] } })}\n`)
 
     await expect(tree.getByRole('treeitem', { name: /^0001_Add\.cs, Created, changed by a script or tool/ })).toBeVisible({ timeout: 20_000 })
     await expect(tree.getByRole('treeitem', { name: /^README\.md, Edited, Read, changed by a script or tool/ })).toBeVisible()

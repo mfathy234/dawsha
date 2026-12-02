@@ -81,10 +81,29 @@ export interface GitChange {
 export interface SessionActivity {
   /** The first time the readable part of the log names; 0 when it names none. */
   startedAt: number
-  /** Each `git commit` the session ran and the folder it ran in, oldest first, the newest INVENTORY_MAX_COMMITS. */
-  commits: { at: number; cwd: string }[]
+  /**
+   * Each commit the session made and the folder it ran in, oldest first, the newest INVENTORY_MAX_COMMITS. `sha` is
+   * the commit Claude Code recorded for the call; it is empty when the log does not say (Codex, older versions).
+   */
+  commits: SessionCommit[]
+  /**
+   * When the session's shell commands ran, merged, oldest first, the newest INVENTORY_MAX_RUNS. A change git sees
+   * counts only when it was written inside one. `to` is 0 while a command still runs.
+   */
+  runs: CommandWindow[]
   /** The folders the session's commands ran in, most recent last, the newest INVENTORY_MAX_FOLDERS. */
   folders: string[]
+}
+
+export interface SessionCommit {
+  at: number
+  cwd: string
+  sha: string
+}
+
+export interface CommandWindow {
+  from: number
+  to: number
 }
 
 /** One shell command the session ran. */
@@ -210,6 +229,7 @@ export interface ChatInventory {
 export const INVENTORY_MAX_CALLS = 200
 export const INVENTORY_MAX_COMMITS = 50
 export const INVENTORY_MAX_FOLDERS = 20
+export const INVENTORY_MAX_RUNS = 300
 export const INVENTORY_MAX_FILES = 2000
 export const INVENTORY_MAX_COMMANDS = 100
 export const INVENTORY_SUMMARY_MAX = 80
@@ -217,7 +237,7 @@ export const INVENTORY_COMMAND_MAX = 300
 
 export const EMPTY_PLAN: InventoryPlan = { title: '', steps: [], updatedAt: 0 }
 export const EMPTY_COMMANDS: CommandSummary = { count: 0, failed: 0, recent: [] }
-export const EMPTY_ACTIVITY: SessionActivity = { startedAt: 0, commits: [], folders: [] }
+export const EMPTY_ACTIVITY: SessionActivity = { startedAt: 0, commits: [], runs: [], folders: [] }
 export const EMPTY_INVENTORY: ChatInventory = { plan: EMPTY_PLAN, connectors: [], files: [], skills: [], failedServers: [], artifacts: [], helperNotes: [], helpers: [], commands: EMPTY_COMMANDS, activity: EMPTY_ACTIVITY }
 
 export type InventoryAgent = 'claude' | 'codex'

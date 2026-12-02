@@ -12,7 +12,7 @@ const base: ChatInventory = {
   helperNotes: [],
   helpers: [],
   commands: { count: 1, failed: 0, recent: [{ id: 'b1', text: 'npm test', description: '', at: 1, failed: false, byHelper: false }] },
-  activity: { startedAt: 1, commits: [], folders: [] }
+  activity: { startedAt: 1, commits: [], runs: [], folders: [] }
 }
 
 describe('inventorySectionKeys', () => {

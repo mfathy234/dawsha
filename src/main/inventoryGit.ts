@@ -4,15 +4,17 @@
  * (python - <<EOF). Git sees all of them. This asks git about the repos the session worked in, and keeps only
  * what is certainly the session's:
  *
- * - commits made within a few minutes of a `git commit` the session ran, in that repo;
- * - uncommitted changes to files written after the session's first logged moment.
+ * - the commits the session made: by the sha Claude Code recorded for the call, or, when the log names none
+ *   (Codex, older versions), the commits made within a few minutes of a `git commit` the session ran in that repo;
+ * - uncommitted changes to files written while one of the session's shell commands ran. A file the person or
+ *   another tool changes between commands is not the session's.
  *
  * Git runs off the main thread with a timeout, at most every GIT_TTL_MS per repo, and never with a shell.
  */
 import { execFile } from 'node:child_process'
 import { stat } from 'node:fs/promises'
 import { dirname, isAbsolute, join } from 'node:path'
-import type { FileTouch, GitChange, SessionActivity } from '../shared/chatInventory'
+import type { CommandWindow, FileTouch, GitChange, SessionActivity, SessionCommit } from '../shared/chatInventory'
 
 const GIT_TTL_MS = 10_000
 const GIT_TIMEOUT_MS = 8_000
@@ -27,6 +29,7 @@ const COMMIT_AFTER_MS = 3 * 60_000
 /** Allows for a log time a little behind the file's own. */
 const MTIME_SLACK_MS = 2_000
 const ROOT_CACHE_MAX = 500
+const SHA_CACHE_MAX = 500
 
 export interface GitResult {
   changes: GitChange[]
@@ -38,7 +41,14 @@ const NONE: GitResult = { changes: [], signature: '' }
 
 /** Folder → the repo it is in (null: none), so a repeated poll does not walk the disk again. */
 const roots = new Map<string, string | null>()
-const cache = new Map<string, { at: number; result: Promise<GitChange[]> }>()
+/** Status per repo, and commit windows, for GIT_TTL_MS. */
+const cache = new Map<string, { at: number; result: Promise<unknown> }>()
+/** A commit's files never change: kept until the cache is full. */
+const shaCache = new Map<string, Promise<GitChange[]>>()
+
+interface StatusEntry extends GitChange {
+  mtime: number
+}
 
 const slashes = (path: string): string => path.replace(/\\/g, '/')
 
@@ -118,23 +128,52 @@ export function parseLog(output: string): { at: number; changes: GitChange[] }[]
   })
 }
 
-async function repoChanges(root: string, startedAt: number, commitTimes: number[]): Promise<GitChange[]> {
-  const out: GitChange[] = []
-  if (commitTimes.length > 0) {
-    const since = new Date(Math.min(...commitTimes) - COMMIT_BEFORE_MS).toISOString()
-    const until = new Date(Math.max(...commitTimes) + COMMIT_AFTER_MS).toISOString()
-    const log = await git(root, ['log', `--since=${since}`, `--until=${until}`, '--format=%x1e%ct', '--name-status', '--no-merges', '-n', '200'])
-    for (const commit of parseLog(log ?? '')) {
-      if (!commitTimes.some((at) => commit.at >= at - COMMIT_BEFORE_MS && commit.at <= at + COMMIT_AFTER_MS)) continue
-      for (const change of commit.changes) out.push({ path: join(root, change.path), kind: change.kind })
-    }
+function cached<T>(key: string, now: number, load: () => Promise<T>): Promise<T> {
+  const hit = cache.get(key)
+  if (hit && now - hit.at < GIT_TTL_MS) return hit.result as Promise<T>
+  const result = load()
+  cache.set(key, { at: now, result })
+  for (const [old, entry] of cache) if (now - entry.at >= GIT_TTL_MS) cache.delete(old)
+  return result
+}
+
+/** The files of one commit, by its sha. `--root` lists a first commit's files too. */
+function commitFiles(root: string, sha: string): Promise<GitChange[]> {
+  const key = `${root}\0${sha}`
+  const hit = shaCache.get(key)
+  if (hit) return hit
+  const result = git(root, ['show', '--no-color', '--format=%x1e%ct', '--name-status', '-M', '--root', sha, '--']).then((out) =>
+    out === null ? [] : parseLog(out).flatMap((commit) => commit.changes.map((change) => ({ path: join(root, change.path), kind: change.kind })))
+  )
+  shaCache.set(key, result)
+  // A failed lookup (a sha from another repo) is not kept, so a later poll can try again.
+  void result.then((changes) => changes.length === 0 && shaCache.delete(key))
+  while (shaCache.size > SHA_CACHE_MAX) {
+    const oldest = shaCache.keys().next().value
+    if (oldest === undefined) break
+    shaCache.delete(oldest)
   }
+  return result
+}
+
+/** Commits made just after a `git commit` the session ran, for the commits whose sha the log does not give. */
+async function commitsNear(root: string, times: readonly number[]): Promise<GitChange[]> {
+  const since = new Date(Math.min(...times) - COMMIT_BEFORE_MS).toISOString()
+  const until = new Date(Math.max(...times) + COMMIT_AFTER_MS).toISOString()
+  const log = await git(root, ['log', `--since=${since}`, `--until=${until}`, '--format=%x1e%ct', '--name-status', '--no-merges', '-n', '200'])
+  return parseLog(log ?? '')
+    .filter((commit) => times.some((at) => commit.at >= at - COMMIT_BEFORE_MS && commit.at <= at + COMMIT_AFTER_MS))
+    .flatMap((commit) => commit.changes.map((change) => ({ path: join(root, change.path), kind: change.kind })))
+}
+
+/** Uncommitted changes in a repo, each with when its file was last written. */
+async function statusOf(root: string): Promise<StatusEntry[]> {
   const status = await git(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all'])
+  const out: StatusEntry[] = []
   for (const change of parseStatus(status ?? '').slice(0, MAX_CHANGES)) {
     const path = join(root, change.path)
     try {
-      // Changed since the session started; older changes in the working tree are someone else's.
-      if ((await stat(path)).mtimeMs >= startedAt - MTIME_SLACK_MS) out.push({ path, kind: change.kind })
+      out.push({ path, kind: change.kind, mtime: (await stat(path)).mtimeMs })
     } catch {
       continue
     }
@@ -142,12 +181,29 @@ async function repoChanges(root: string, startedAt: number, commitTimes: number[
   return out
 }
 
+/** Whether a file written at `mtime` was written while one of the session's commands ran. */
+export function writtenDuring(mtime: number, runs: readonly CommandWindow[], now: number): boolean {
+  return runs.some((run) => mtime >= run.from - MTIME_SLACK_MS && mtime <= (run.to === 0 ? now : run.to) + MTIME_SLACK_MS)
+}
+
+async function repoChanges(root: string, commits: readonly SessionCommit[], runs: readonly CommandWindow[], now: number): Promise<GitChange[]> {
+  const shas = [...new Set(commits.filter((commit) => commit.sha !== '').map((commit) => commit.sha))]
+  const times = commits.filter((commit) => commit.sha === '').map((commit) => commit.at)
+  const [exact, near, status] = await Promise.all([
+    Promise.all(shas.map((sha) => commitFiles(root, sha))),
+    times.length === 0 ? [] : cached(`log\0${root}\0${times.join(',')}`, now, () => commitsNear(root, times)),
+    runs.length === 0 ? [] : cached(`status\0${root}`, now, () => statusOf(root))
+  ])
+  const written = status.filter((entry) => writtenDuring(entry.mtime, runs, now)).map(({ path, kind }) => ({ path, kind }))
+  return [...exact.flat(), ...near, ...written]
+}
+
 /** The repos to ask: where the session committed first, then where it edited files, then where it ran commands. */
-async function reposOf(activity: SessionActivity, files: readonly FileTouch[]): Promise<{ root: string; commits: number[] }[]> {
+async function reposOf(activity: SessionActivity, files: readonly FileTouch[]): Promise<{ root: string; commits: SessionCommit[] }[]> {
   const commitFolders = activity.commits.map((commit) => commit.cwd)
   const edited = files.filter((file) => file.edits > 0 && isAbsolute(file.path)).map((file) => dirname(file.path))
   const folders = [...commitFolders, ...edited, ...[...activity.folders].reverse()].filter((folder) => isAbsolute(folder))
-  const repos = new Map<string, number[]>()
+  const repos = new Map<string, SessionCommit[]>()
   for (const folder of [...new Set(folders)].slice(0, 60)) {
     const root = await repoRoot(folder)
     if (root === null || (!repos.has(root) && repos.size >= MAX_REPOS)) continue
@@ -155,7 +211,7 @@ async function reposOf(activity: SessionActivity, files: readonly FileTouch[]): 
   }
   for (const commit of activity.commits) {
     const root = isAbsolute(commit.cwd) ? await repoRoot(commit.cwd) : null
-    if (root !== null) repos.get(root)?.push(commit.at)
+    if (root !== null) repos.get(root)?.push(commit)
   }
   return [...repos].map(([root, commits]) => ({ root, commits }))
 }
@@ -165,14 +221,7 @@ export async function gitChanges(activity: SessionActivity, files: readonly File
   if (activity.startedAt <= 0) return NONE
   try {
     const repos = await reposOf(activity, files)
-    const lists = await Promise.all(repos.map(({ root, commits }) => {
-      const key = `${root}\0${activity.startedAt}\0${commits.join(',')}`
-      const hit = cache.get(key)
-      if (hit && now - hit.at < GIT_TTL_MS) return hit.result
-      const result = repoChanges(root, activity.startedAt, commits).catch(() => [])
-      cache.set(key, { at: now, result })
-      return result
-    }))
+    const lists = await Promise.all(repos.map(({ root, commits }) => repoChanges(root, commits, activity.runs, now).catch((): GitChange[] => [])))
     // One entry per file; a create wins over an edit of the same file.
     const byPath = new Map<string, GitChange>()
     for (const change of lists.flat()) {
@@ -196,5 +245,6 @@ function signatureOf(changes: readonly GitChange[]): string {
 /** Forgets cached git answers; for tests. */
 export function resetGitCache(): void {
   cache.clear()
+  shaCache.clear()
   roots.clear()
 }
