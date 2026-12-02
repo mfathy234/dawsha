@@ -92,7 +92,9 @@ export async function repoRoot(folder: string): Promise<string | null> {
 
 function git(root: string, args: string[]): Promise<string | null> {
   return new Promise((resolve) => {
-    execFile('git', ['-C', root, ...args], { timeout: GIT_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (error, stdout) => resolve(error ? null : stdout))
+    // A poll must never take .git/index.lock: `git status` refreshes the index when it may, and the agent's own
+    // `git add` or `git commit` at that moment would fail with "index.lock exists".
+    execFile('git', ['--no-optional-locks', '-C', root, ...args], { timeout: GIT_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (error, stdout) => resolve(error ? null : stdout))
   })
 }
 
