@@ -157,6 +157,25 @@ export interface ArtifactEntry {
   deleted: boolean
 }
 
+export type PullHost = 'github' | 'azure'
+/** What the session did to a pull request: opened, merged or closed it, or only looked at it. */
+export type PullState = 'opened' | 'merged' | 'closed' | 'seen'
+
+/** A GitHub or Azure DevOps pull request the session worked with. */
+export interface PullEntry {
+  /** The link, lower-cased. */
+  key: string
+  url: string
+  host: PullHost
+  /** owner/repo on GitHub, project/repo on Azure DevOps. */
+  repo: string
+  number: number
+  /** The title it was opened with; empty when the session did not open it. */
+  title: string
+  state: PullState
+  lastAt: number
+}
+
 export type HelperStatus = 'running' | 'done' | 'failed' | 'stopped'
 
 /** How a helper ended, from the notification in the session's own log. */
@@ -217,6 +236,7 @@ export interface ChatInventory {
   failedServers: FailedServer[]
   /** Most recently published first. Claude sessions only. */
   artifacts: ArtifactEntry[]
+  pulls: PullEntry[]
   /** What the session's log says about how its helpers ended. Read by the main process, which builds `helpers` from it. */
   helperNotes: HelperNote[]
   /** Running first, then the newest. Filled by the main process from the helpers' own transcripts. */
@@ -238,7 +258,7 @@ export const INVENTORY_COMMAND_MAX = 300
 export const EMPTY_PLAN: InventoryPlan = { title: '', steps: [], updatedAt: 0 }
 export const EMPTY_COMMANDS: CommandSummary = { count: 0, failed: 0, recent: [] }
 export const EMPTY_ACTIVITY: SessionActivity = { startedAt: 0, commits: [], runs: [], folders: [] }
-export const EMPTY_INVENTORY: ChatInventory = { plan: EMPTY_PLAN, connectors: [], files: [], skills: [], failedServers: [], artifacts: [], helperNotes: [], helpers: [], commands: EMPTY_COMMANDS, activity: EMPTY_ACTIVITY }
+export const EMPTY_INVENTORY: ChatInventory = { plan: EMPTY_PLAN, connectors: [], files: [], skills: [], failedServers: [], artifacts: [], pulls: [], helperNotes: [], helpers: [], commands: EMPTY_COMMANDS, activity: EMPTY_ACTIVITY }
 
 export type InventoryAgent = 'claude' | 'codex'
 

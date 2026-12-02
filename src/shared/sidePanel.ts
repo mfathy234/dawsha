@@ -7,21 +7,27 @@ export interface SidePanelSettings {
   tab: SidePanelTab
   /** Desktop app style: the panel is docked beside the grid or a maximized session, from the toolbar toggle. */
   docked: boolean
-  /** Sections of the In this chat tab the person folded: todo, connectors, files, commands, skills, artifacts, helpers. */
+  /** Sections of the In this chat tab the person folded: todo, connectors, files, commands, skills, artifacts, pulls, helpers. */
   inventoryFolded: InventorySection[]
   /** The order of the In this chat cards (and their summary tiles), top first; always every section once. */
   inventoryOrder: InventorySection[]
 }
 
-export type InventorySection = 'todo' | 'connectors' | 'files' | 'commands' | 'skills' | 'artifacts' | 'helpers'
-export const INVENTORY_SECTIONS: readonly InventorySection[] = ['todo', 'connectors', 'files', 'commands', 'skills', 'artifacts', 'helpers']
+export type InventorySection = 'todo' | 'connectors' | 'files' | 'commands' | 'skills' | 'artifacts' | 'pulls' | 'helpers'
+export const INVENTORY_SECTIONS: readonly InventorySection[] = ['todo', 'connectors', 'files', 'commands', 'skills', 'artifacts', 'pulls', 'helpers']
 const isInventorySection = (value: unknown): value is InventorySection => INVENTORY_SECTIONS.includes(value as InventorySection)
 
-/** A saved card order kept whole: unknown ids and repeats dropped, sections it lacks appended in the default order, except Commands, which sits right after Files (older saves know neither). */
+/** Sections added after people had saved an order, and the card each one joins right after. */
+const ANCHORED: readonly (readonly [InventorySection, InventorySection])[] = [['commands', 'files'], ['pulls', 'artifacts']]
+
+/** A saved card order kept whole: unknown ids and repeats dropped, sections it lacks appended in the default order, except Commands, which sits right after Files, and Pull requests, right after Artifacts (older saves lack them). */
 export function sanitizeInventoryOrder(value: unknown): InventorySection[] {
   const saved = Array.isArray(value) ? [...new Set(value.filter(isInventorySection))] : []
-  const result = [...saved, ...INVENTORY_SECTIONS.filter((id) => !saved.includes(id) && id !== 'commands')]
-  if (!saved.includes('commands')) result.splice(result.includes('files') ? result.indexOf('files') + 1 : result.length, 0, 'commands')
+  const anchored = new Set(ANCHORED.map(([id]) => id))
+  const result = [...saved, ...INVENTORY_SECTIONS.filter((id) => !saved.includes(id) && !anchored.has(id))]
+  for (const [id, after] of ANCHORED) {
+    if (!saved.includes(id)) result.splice(result.includes(after) ? result.indexOf(after) + 1 : result.length, 0, id)
+  }
   return result
 }
 

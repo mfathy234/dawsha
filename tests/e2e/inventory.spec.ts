@@ -78,6 +78,7 @@ function seedSession(sandbox: Sandbox): string {
     withText(17, 'x1', 'Published notes at https://claude.ai/artifact/AAAAAAAAAAAAAAAAAAAAAA (Version 1)', { toolUseResult: { url: 'https://claude.ai/artifact/AAAAAAAAAAAAAAAAAAAAAA', title: 'Bug notes' } }),
     use(18, 'x2', 'Artifact', { url: 'https://claude.ai/artifact/AAAAAAAAAAAAAAAAAAAAAA', file_path: join(sandbox.projectFolder, 'notes.md') }),
     withText(19, 'x2', 'Updated the Artifact at https://claude.ai/artifact/AAAAAAAAAAAAAAAAAAAAAA (Version 2)'),
+    { type: 'user', timestamp: stamp(19), message: { content: 'Also review https://dev.azure.com/Acme/Proj/_git/Platforms/pullrequest/42' } },
     { type: 'user', timestamp: stamp(20), message: { content: '<task-notification>\n<task-id>adone</task-id>\n<status>completed</status>\n<summary>Agent finished</summary>\n<usage><subagent_tokens>190400</subagent_tokens><tool_uses>9</tool_uses><duration_ms>125000</duration_ms></usage>\n</task-notification>' } },
     { type: 'ai-title', aiTitle: 'Look into the bug' }
   ]
@@ -212,7 +213,7 @@ test('Ctrl+Alt+I shows what the chat used: to-do, connectors with their calls, a
     await expect(tree.getByRole('treeitem', { name: /^notes\.md/ })).toBeVisible()
 
     await expect(panel.locator('.inv-skill')).toContainText('frontend-design')
-    const artifact = panel.locator('.inv-artifact')
+    const artifact = panel.locator('[data-inv-card="artifacts"] .inv-artifact')
     await expect(artifact).toHaveCount(1)
     await expect(artifact).toContainText('Bug notes')
     await expect(artifact).toContainText('updated 2 times')
@@ -220,6 +221,16 @@ test('Ctrl+Alt+I shows what the chat used: to-do, connectors with their calls, a
     await artifact.getByRole('button', { name: /Actions for Bug notes/ }).click()
     await expect(page.getByRole('menuitem', { name: 'Copy link' })).toBeVisible()
     await expect(page.getByRole('menuitem', { name: 'Open file in Files' })).toBeVisible()
+    await page.keyboard.press('Escape')
+
+    const pull = panel.locator('[data-inv-card="pulls"] .inv-pull')
+    await expect(pull).toHaveCount(1)
+    await expect(pull).toContainText('Proj/Platforms #42')
+    await expect(pull).toContainText('Azure DevOps')
+    await expect(panel.locator('[data-inv-stat="pulls"] .inv-stat-value')).toHaveText('1')
+    await pull.getByRole('button', { name: /Actions for Proj\/Platforms #42/ }).click()
+    await expect(page.getByRole('menuitem', { name: 'Open in browser' })).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: 'Copy link' })).toBeVisible()
     await page.keyboard.press('Escape')
 
     const helpers = panel.locator('.inv-helper')
@@ -490,7 +501,7 @@ test('In this chat cards move with Alt and the arrow keys, the order is saved an
   const sandbox = createSandbox()
   seedSession(sandbox)
   seedSettings(sandbox, { appearance: DESKTOP })
-  const DEFAULT = ['todo', 'connectors', 'files', 'commands', 'skills', 'artifacts', 'helpers']
+  const DEFAULT = ['todo', 'connectors', 'files', 'commands', 'skills', 'artifacts', 'pulls', 'helpers']
   const cardOrder = (panel: ReturnType<Page['locator']>): Promise<string[]> => panel.locator('.inv-panel > .inv-card').evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.invCard ?? ''))
   const tileOrder = (panel: ReturnType<Page['locator']>): Promise<string[]> => panel.locator('.inv-summary > .inv-stat').evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.invStat ?? ''))
 
@@ -504,14 +515,14 @@ test('In this chat cards move with Alt and the arrow keys, the order is saved an
 
     await panel.locator('[data-inv-grip="helpers"]').focus()
     await first.page.keyboard.press('Alt+ArrowUp')
-    await expect(panel.locator('.inv-panel .sr-only[role="status"]')).toHaveText('Helpers moved to position 6 of 7')
+    await expect(panel.locator('.inv-panel .sr-only[role="status"]')).toHaveText('Helpers moved to position 7 of 8')
     await expect(panel.locator('[data-inv-grip="helpers"]')).toBeFocused()
-    for (let i = 0; i < 5; i += 1) await first.page.keyboard.press('Alt+ArrowUp')
-    const moved = ['helpers', 'todo', 'connectors', 'files', 'commands', 'skills', 'artifacts']
+    for (let i = 0; i < 6; i += 1) await first.page.keyboard.press('Alt+ArrowUp')
+    const moved = ['helpers', 'todo', 'connectors', 'files', 'commands', 'skills', 'artifacts', 'pulls']
     await expect.poll(() => cardOrder(panel)).toEqual(moved)
     expect(await tileOrder(panel)).toEqual(moved)
     await expect.poll(() => settingsOf(sandbox).sidePanel?.inventoryOrder).toEqual(moved)
-    await expect(panel.locator('.inv-panel .sr-only[role="status"]')).toHaveText('Helpers moved to position 1 of 7')
+    await expect(panel.locator('.inv-panel .sr-only[role="status"]')).toHaveText('Helpers moved to position 1 of 8')
   } finally {
     await closeApp(first.app)
   }
@@ -522,7 +533,7 @@ test('In this chat cards move with Alt and the arrow keys, the order is saved an
     await next.page.keyboard.press('Control+Alt+i')
     const panel = next.page.locator('.side-panel')
     await expect(panel.locator('[data-inv-card="todo"] .inv-card-count')).toHaveText('1 of 3', { timeout: 35_000 })
-    const moved = ['helpers', 'todo', 'connectors', 'files', 'commands', 'skills', 'artifacts']
+    const moved = ['helpers', 'todo', 'connectors', 'files', 'commands', 'skills', 'artifacts', 'pulls']
     expect(await cardOrder(panel)).toEqual(moved)
     expect(await tileOrder(panel)).toEqual(moved)
 

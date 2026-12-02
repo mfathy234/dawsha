@@ -3,6 +3,16 @@
 All notable changes to Dawsha are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.12.1] - 2026-12-02
+
+### Added
+
+- **A Pull requests card in In this chat.** It lists the GitHub and Azure DevOps pull requests a session worked with, newest first, tagged **opened**, **merged** or **closed**: from `gh pr create`, `gh pr merge` and `gh pr close` (a bare `gh pr merge 57` finds the pull request already listed with that number), `az repos pr create` and `az repos pr update --status completed|abandoned`, the GitHub and Azure DevOps connectors, and links pasted into a prompt. A row opens the pull request in the browser; its menu copies the link. A Pull requests summary tile sits beside the others, and a saved card order gets the new card right after Artifacts.
+
+### Fixed
+
+- **Artifacts lists pages published through the claude-artifacts connector.** Sessions that publish with `publish_files`, `publish_version`, `edit_version` or `create_from_type` showed nothing in the Artifacts card, only connector calls. Those pages now list with their title and link, updates count on the same row, and a page deleted with `delete_artifact` is marked deleted.
+
 ## [1.12.0] - 2026-12-02
 
 ### Added

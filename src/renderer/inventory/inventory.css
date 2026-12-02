@@ -23,11 +23,12 @@
 .inv-icon-files { --inv-hue: var(--st-needs); }
 .inv-icon-skills { --inv-hue: var(--accent); }
 .inv-icon-artifacts { --inv-hue: var(--st-done); }
+.inv-icon-pulls { --inv-hue: var(--accent); }
 .inv-icon-helpers { --inv-hue: var(--st-working); }
 .inv-icon-commands { --inv-hue: var(--text-2); }
 
 /*
- * Summary: seven tiles that jump to their card, in a grid whose rows always end level. Two columns in a narrow panel,
+ * Summary: one tile per card that jump to their card, in a grid whose rows always end level. Two columns in a narrow panel,
  * three from 340px and four from 520px; whatever is left over in the last row stretches to fill it, so any number
  * of tiles (and any card order) fits.
  */
@@ -173,6 +174,8 @@
   font-variant-numeric: tabular-nums;
 }
 .inv-tag { flex: none; padding: 0 6px; border-radius: 999px; background: var(--well); color: var(--text-3); font-size: var(--fs-status); line-height: 18px; }
+.inv-tag.done { background: color-mix(in srgb, var(--st-done) 14%, transparent); color: var(--st-done); }
+.inv-tag.accent { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
 .inv-tag.danger { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
 
 /* To-do */

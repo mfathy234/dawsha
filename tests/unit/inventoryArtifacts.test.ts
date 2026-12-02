@@ -103,3 +103,64 @@ describe('artifacts in the inventory', () => {
     expect(inventorySectionKeys(two).artifacts).not.toBe(inventorySectionKeys(one).artifacts)
   })
 })
+
+// Shapes copied from real Claude Code logs of the claude-artifacts connector, with paths, ids and titles replaced.
+describe('artifacts published through the claude-artifacts connector', () => {
+  const PAGE = 'https://claude.ai/artifact/LHvdoAt4kCNXiTiqsu4QRt'
+  const SLUG = '9c3a9697-094d-4a4c-94a7-03aa1e9e7157'
+  const mcp = (second: number, id: string, tool: string, input: object) => ({
+    type: 'assistant',
+    timestamp: T(second),
+    message: { content: [{ type: 'tool_use', id, name: `mcp__claude-artifacts__${tool}`, input }] }
+  })
+  const blocks = (...texts: string[]) => texts.map((text) => ({ type: 'text', text }))
+  const answer = (second: number, id: string, result: object, isError = false, extra = 'Once this session\'s watch connects...') => {
+    const content = isError ? [{ type: 'text', text: String((result as { error: string }).error) }] : blocks(JSON.stringify(result), extra)
+    return { ...reply(second, id, '', { toolUseResult: content }, isError), message: { content: [{ type: 'tool_result', tool_use_id: id, content, ...(isError ? { is_error: true } : {}) }] } }
+  }
+
+  it('lists a page made from a type, then counts its updates by slug', () => {
+    const log = lines(
+      mcp(1, 'c', 'create_from_type', { slug: 'type-slug', title: 'Early Issue Detection' }),
+      answer(2, 'c', { slug: SLUG, title: 'Early Issue Detection', url: PAGE, type: { slug: 'type-slug', title: 'Design' } }, false, '---\ntitle: "Spring Menu Poster"\nurl: https://claude.ai/artifact/OTHER'),
+      mcp(3, 'p', 'publish_files', { slug: SLUG, base_version: '1', files: [{ as: 'project/canvas.json', path: 'C:\scratch\canvas.json' }] }),
+      answer(4, 'p', { appliedOver: '1', slug: SLUG, url: PAGE, version: '2' })
+    )
+    const inventory = parseInventory('claude', log)
+    expect(inventory.artifacts).toEqual([
+      { key: PAGE, url: PAGE, title: 'Early Issue Detection', file: 'C:\scratch\canvas.json', publishes: 2, lastAt: MS(3), failed: false, deleted: false }
+    ])
+    expect(inventory.connectors.map((entry) => entry.count)).toEqual([2])
+  })
+
+  it('lists a new page from publish_version and publish_files with its index.html, and ignores reads and guides', () => {
+    const log = lines(
+      mcp(1, 'g', 'guide', { topic: 'pages' }),
+      answer(2, 'g', { note: 'rules' }),
+      mcp(3, 'n', 'publish_files', { title: 'Explainer', files: [{ as: 'img/a.png', path: 'C:\s\a.png' }, { as: 'index.html', path: 'C:\s\index.html' }] }),
+      answer(4, 'n', { slug: SLUG, url: PAGE, version: '1' }),
+      mcp(5, 'r', 'read_artifact', { slug: SLUG }),
+      answer(6, 'r', { slug: SLUG, url: PAGE, title: 'Explainer' }),
+      mcp(7, 'v', 'publish_version', { title: 'Notes', content: '<!DOCTYPE html>' }),
+      answer(8, 'v', { slug: 'other', url: B, version: '1' })
+    )
+    expect(parseInventory('claude', log).artifacts.map((a) => [a.url, a.title, a.file, a.publishes])).toEqual([
+      [B, 'Notes', '', 1],
+      [PAGE, 'Explainer', 'C:\s\index.html', 1]
+    ])
+  })
+
+  it('marks a failed update on its page and a deleted page by slug', () => {
+    const log = lines(
+      mcp(1, 'n', 'publish_version', { title: 'Explainer', content: 'x' }),
+      answer(2, 'n', { slug: SLUG, url: PAGE }),
+      mcp(3, 'e', 'edit_version', { slug: SLUG, base_version: '1', edits: [] }),
+      answer(4, 'e', { error: 'conflict' }, true),
+      mcp(5, 'd', 'delete_artifact', { slug: SLUG }),
+      answer(6, 'd', { deleted: true })
+    )
+    expect(parseInventory('claude', log).artifacts).toEqual([
+      { key: PAGE, url: PAGE, title: 'Explainer', file: '', publishes: 1, lastAt: MS(3), failed: false, deleted: true }
+    ])
+  })
+})

@@ -9,6 +9,7 @@ const base: ChatInventory = {
   skills: [{ name: 'pdf', uses: 1, lastAt: 1, via: 'tool' }],
   failedServers: [],
   artifacts: [],
+  pulls: [],
   helperNotes: [],
   helpers: [],
   commands: { count: 1, failed: 0, recent: [{ id: 'b1', text: 'npm test', description: '', at: 1, failed: false, byHelper: false }] },

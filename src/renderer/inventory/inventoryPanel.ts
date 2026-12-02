@@ -8,7 +8,7 @@
 import { AGENT_NAMES } from '../../shared/agents'
 import { buildHandoff } from '../../shared/inventoryHandoff'
 import { ActivityTracker, type ActivityItem } from '../../shared/inventoryActivity'
-import { EMPTY_INVENTORY, type ArtifactEntry, type ChatInventory, type CommandRun, type FileTouch, type InventoryRequest, type SkillUse } from '../../shared/chatInventory'
+import { EMPTY_INVENTORY, type ArtifactEntry, type ChatInventory, type PullEntry, type CommandRun, type FileTouch, type InventoryRequest, type SkillUse } from '../../shared/chatInventory'
 import { inventorySectionKeys, type InventorySectionKeys } from '../../shared/inventoryKeys'
 import { createRefreshGate } from '../../shared/refreshGate'
 import { relativeTo, type TouchFilter } from '../../shared/inventoryTree'
@@ -16,6 +16,7 @@ import { INVENTORY_SECTIONS, moveInventorySection, nudgeInventorySection, type I
 import { dropSlot, isNoMove, slotToIndex } from '../../shared/tabDrag'
 import { api } from '../api'
 import { isArtifactUrl } from '../../shared/inventoryArtifacts'
+import { isPullUrl } from '../../shared/inventoryPulls'
 import { openContextMenu, type ContextMenuOptions } from '../components/contextMenu'
 import { toast } from '../components/toast'
 import type { PaneView } from '../derive'
@@ -27,6 +28,7 @@ import { ICONS } from '../icons'
 import { folderOfPane, store } from '../state'
 import { timelineRequest } from '../timelineActions'
 import { artifactName, artifactsBody } from './artifactsSection'
+import { pullName, pullsBody } from './pullsSection'
 import { commandsBody, commandsCount } from './commandsSection'
 import { continueDialog } from './continueDialog'
 import { connectorsBody } from './connectorsSection'
@@ -43,7 +45,7 @@ const REFRESH_MS = 2000
 
 type Status = 'loading' | 'ok' | 'waiting' | 'no-session' | 'unsupported'
 
-const GLYPHS: Record<InventorySection, string> = { todo: ICONS.toolTodo, connectors: ICONS.toolMcp, files: ICONS.file, commands: ICONS.toolShell, skills: ICONS.navSkills, artifacts: ICONS.layout, helpers: ICONS.toolAgent }
+const GLYPHS: Record<InventorySection, string> = { todo: ICONS.toolTodo, connectors: ICONS.toolMcp, files: ICONS.file, commands: ICONS.toolShell, skills: ICONS.navSkills, artifacts: ICONS.layout, pulls: ICONS.branch, helpers: ICONS.toolAgent }
 
 export interface InventoryHost {
   /** Sections the person folded, kept in settings. */
@@ -383,7 +385,7 @@ export class InventoryPanel {
   }
 
   private drawSummary(): void {
-    const { plan, connectors, files, skills, artifacts, helpers, commands } = this.inventory
+    const { plan, connectors, files, skills, artifacts, pulls, helpers, commands } = this.inventory
     const done = plan.steps.filter((step) => step.status === 'completed').length
     this.drawActivePill(plan.steps.filter((step) => step.status === 'in_progress').length)
     const values: Record<InventorySection, string> = {
@@ -393,6 +395,7 @@ export class InventoryPanel {
       commands: String(commands.count),
       skills: String(skills.length),
       artifacts: String(artifacts.length),
+      pulls: String(pulls.length),
       helpers: String(helpers.filter((helper) => helper.status === 'running').length)
     }
     for (const [id, stat] of this.stats) {
@@ -402,7 +405,7 @@ export class InventoryPanel {
   }
 
   private drawCards(): void {
-    const { plan, connectors, files, skills, failedServers, artifacts, helpers, commands } = this.inventory
+    const { plan, connectors, files, skills, failedServers, artifacts, pulls, helpers, commands } = this.inventory
     const folder = this.folder() ?? ''
     const home = store.state.info.home
     const card = (id: InventorySection): InventoryCard => this.cards.get(id) as InventoryCard
@@ -445,6 +448,8 @@ export class InventoryPanel {
     card('artifacts').setBody(JSON.stringify([this.keys.artifacts, folder]), () =>
       artifactsBody(artifacts, { open: (artifact) => this.openArtifact(artifact), menu: (artifact, anchor) => this.artifactMenu(artifact, anchor) })
     )
+    card('pulls').setCount(pulls.length ? String(pulls.length) : '')
+    card('pulls').setBody(this.keys.pulls, () => pullsBody(pulls, { open: (pull) => this.openPull(pull), menu: (pull, anchor) => this.pullMenu(pull, anchor) }))
   }
 
   /**
@@ -595,6 +600,19 @@ export class InventoryPanel {
     ]
     if (entries.length === 0) return
     openContextMenu({ x: rect.left, y: rect.bottom, anchor: rect, label: INVENTORY_TEXT.artifactActions(artifactName(artifact)), returnFocus: anchor, entries })
+  }
+
+  private openPull(pull: PullEntry): void {
+    if (isPullUrl(pull.url)) void api.openExternal(pull.url).catch(() => toast(INVENTORY_TEXT.openFailed))
+  }
+
+  private pullMenu(pull: PullEntry, anchor: HTMLElement): void {
+    if (!isPullUrl(pull.url)) return
+    const rect = anchor.getBoundingClientRect()
+    openContextMenu({
+      x: rect.left, y: rect.bottom, anchor: rect, label: INVENTORY_TEXT.pullActions(pullName(pull)), returnFocus: anchor,
+      entries: [{ label: INVENTORY_TEXT.openInBrowser, run: () => this.openPull(pull) }, { label: INVENTORY_TEXT.copyLink, run: () => this.copy(pull.url) }]
+    })
   }
 
   private skillMenu(skill: SkillUse, anchor: HTMLElement): void {
