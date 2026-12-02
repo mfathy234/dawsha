@@ -74,7 +74,11 @@ describe('listCleanup', () => {
     git(pushed, 'push', '-q', '-u', 'origin', 'feature/pushed')
     const rebased = add(f, 'rebased')
     commitFile(rebased, 'same.txt', 'same\n')
+    // main moves first, so the cherry-pick gets a new parent and a new sha every time, as a real rebase merge does.
+    // Without it a cherry-pick in the same second as the commit made the same sha, and the test passed only then.
+    commitFile(f.repo, 'other.txt', 'other\n')
     git(f.repo, 'cherry-pick', 'feature/rebased')
+    expect(git(f.repo, 'rev-parse', 'HEAD')).not.toBe(git(rebased, 'rev-parse', 'HEAD'))
     git(f.repo, 'push', '-q', 'origin', 'main')
 
     const found = await listed(f)

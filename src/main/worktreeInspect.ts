@@ -106,7 +106,8 @@ async function readFacts(context: InspectContext, tree: ListedWorktree): Promise
     dirtyFiles: status.ok ? countLines(status.stdout) : 0,
     ignoredFiles: ignored?.length ?? 0,
     ignoredNames: ignored?.slice(0, 3) ?? [],
-    ahead: onGithub || !Number.isFinite(counted) ? 0 : counted,
+    // A merged branch's commits are all in the base, by sha or by an equal patch (squash, rebase): none is unpushed work.
+    ahead: merged || !Number.isFinite(counted) ? 0 : counted,
     statusKnown: known && Number.isFinite(counted)
   }
 }

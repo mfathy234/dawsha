@@ -31,33 +31,6 @@ test('OSC 52 sets the clipboard without asking by default, and still refuses rea
   } finally { await app.evaluate(({ clipboard }, text) => clipboard.writeText(text), original); await closeApp(app) }
 })
 
-test('OSC 52 asks once per session when the setting is on, refuses reads, and remembers Allow and Deny', async () => {
-  const { app, page, id } = await oscApp({ askBeforeClipboard: true })
-  const original = await app.evaluate(({ clipboard }) => clipboard.readText())
-  try {
-    await app.evaluate(({ clipboard }) => clipboard.writeText('original'))
-    await feedTerminal(page, id, '\x1b]52;c;?\x07')
-    await expect(page.getByRole('alertdialog')).toHaveCount(0)
-    await feedTerminal(page, id, '\x1b]52;c;' + Buffer.from('copied over SSH').toString('base64') + '\x07')
-    const dialog = page.getByRole('alertdialog', { name: 'Allow this session to set your clipboard?' })
-    await expect(dialog).toBeVisible()
-    await dialog.getByRole('button', { name: 'Allow', exact: true }).click()
-    await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toBe('copied over SSH')
-    await feedTerminal(page, id, '\x1b]52;c;' + Buffer.from('second copy').toString('base64') + '\x07')
-    await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toBe('second copy')
-    await expect(dialog).toHaveCount(0)
-    await page.getByRole('button', { name: 'New Claude session in Smoke', exact: true }).click()
-    const next = (await page.locator('.pane').last().locator('.term-host').getAttribute('data-term-id'))!
-    await feedTerminal(page, next, '\x1b]52;c;eA==\x07')
-    await expect(dialog).toBeVisible()
-    await dialog.getByRole('button', { name: 'Deny', exact: true }).click()
-    await feedTerminal(page, next, '\x1b]52;c;eQ==\x07')
-    await page.waitForTimeout(150)
-    await expect(dialog).toHaveCount(0)
-    expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe('second copy')
-  } finally { await app.evaluate(({ clipboard }, text) => clipboard.writeText(text), original); await closeApp(app) }
-})
-
 test('OSC progress follows the session tab and clears the Windows taskbar', async () => {
   const { app, page, id } = await oscApp()
   try {

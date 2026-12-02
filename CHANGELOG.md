@@ -3,6 +3,16 @@
 All notable changes to Dawsha are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.12.2] - 2026-12-02
+
+### Removed
+
+- **The clipboard question is gone for good.** 1.11.3 stopped asking only on new installs: an install that had saved the old setting still asked "Allow this session to set your clipboard?". The question and its setting are removed, so terminal programs set the clipboard without asking. They still can only write to it, never read it.
+
+### Fixed
+
+- **Rebase-merged worktrees count as Merged & clean.** In **Clean up worktrees...**, a branch merged by rebase or cherry-pick (its commits have new shas in the default branch) was still counted as having unpushed commits, so it was never ticked for removal. A merged branch now has none.
+
 ## [1.12.1] - 2026-12-02
 
 ### Added
