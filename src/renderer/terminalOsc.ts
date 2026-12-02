@@ -4,15 +4,10 @@ import { clipboardWrite, oscDirectory, oscProgress, type TerminalProgress } from
 export interface TerminalOscHost {
   directory(folder: string): void
   progress(value: TerminalProgress): void
-  askBeforeClipboard(): boolean
-  allowClipboard(): Promise<boolean>
   clipboard(text: string): Promise<void>
 }
 
 export function registerTerminalOsc(term: Terminal, host: TerminalOscHost): IDisposable {
-  let clipboardPermission: Promise<boolean> | undefined
-  let disposed = false
-  let pending = false
   const hooks = [
     term.parser.registerOscHandler(7, (data) => {
       const folder = oscDirectory(data)
@@ -27,19 +22,10 @@ export function registerTerminalOsc(term: Terminal, host: TerminalOscHost): IDis
     term.parser.registerOscHandler(52, (data) => {
       const text = clipboardWrite(data)
       if (text === null) return true
-      if (!host.askBeforeClipboard()) {
-        void host.clipboard(text).catch(() => undefined)
-        return true
-      }
-      if (pending) return true
-      // Keep parsing while the owner answers; a prompt must never stall terminal output.
-      pending = true
-      clipboardPermission ??= host.allowClipboard().catch(() => false)
-      void clipboardPermission.then(async (allowed) => {
-        if (allowed && !disposed) await host.clipboard(text)
-      }).catch(() => undefined).finally(() => { pending = false })
+      // Programs may set the clipboard without asking; clipboardWrite never lets them read it.
+      void host.clipboard(text).catch(() => undefined)
       return true
     })
   ]
-  return { dispose: () => { disposed = true; hooks.forEach((hook) => hook.dispose()) } }
+  return { dispose: () => hooks.forEach((hook) => hook.dispose()) }
 }

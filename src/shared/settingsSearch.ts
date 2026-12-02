@@ -22,7 +22,6 @@ export const SETTINGS_INDEX: Readonly<Record<string, readonly string[]>> = {
     'Recap one-line summary below the title',
     'Terminal rendering sleep hidden terminals WebGL',
     'Show images in the terminal inline sixel iTerm IIP',
-    'Clipboard ask before terminal programs set the clipboard OSC 52 copy permission prompt',
     'Font ligatures programming symbols contextual font',
     'Limit line length in full screen cap the terminal width columns',
     'Reading view open when I scroll far back in a terminal fold blocks',

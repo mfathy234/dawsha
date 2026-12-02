@@ -2,7 +2,6 @@ import { commandDuration, type ShellCommand } from '../shared/shellCommands'
 import type { TerminalOscHost } from './terminalOsc'
 import type { TerminalShellHost } from './terminalShell'
 import { api } from './api'
-import { confirmDialog } from './components/dialogs'
 import { toast } from './components/toast'
 import { store } from './state'
 import { getTerminal } from './terminals'
@@ -14,8 +13,6 @@ export function oscHost(id: string): TerminalOscHost {
   return {
     directory: (folder) => setTerminalDirectory(id, folder),
     progress: (value) => setTerminalProgress(id, value),
-    askBeforeClipboard: () => store.state.settings.askBeforeClipboard,
-    allowClipboard: () => confirmDialog({ title: 'Allow this session to set your clipboard?', body: 'Terminal programs in this session will be able to replace the text on your clipboard.', confirmLabel: 'Allow', cancelLabel: 'Deny', danger: false }),
     clipboard: (text) => api.writeClipboard(text)
   }
 }
