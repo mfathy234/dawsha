@@ -35,6 +35,7 @@ export function statusView(server: McpServer, ctx: Pick<RowContext, 'status' | '
   if (!server.enabled) return { cls: 'off', text: 'Off', reason: null }
   if (server.agent !== 'claude') return { cls: 'unk', text: 'Not checked', reason: null }
   const found = ctx.status?.byId[server.id]
+  if (found?.health === 'skipped') return { cls: 'unk', text: 'Not checked: folder not trusted', reason: null }
   if (found) return { cls: found.health === 'connected' ? 'ok' : 'down', text: found.health === 'connected' ? 'Connected' : found.health === 'auth' ? 'Needs sign-in' : 'Not connected', reason: found.reason }
   return { cls: 'unk', text: ctx.statusLoading ? 'Checking…' : 'Not checked', reason: null }
 }

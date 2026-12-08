@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { parseClaudeMcpList } from '../../src/shared/mcpStatus'
-import { claudeStatus, clearStatusCache, statusById, type ListRunner } from '../../src/main/mcpStatus'
+import { claudeStatus, claudeStatusCommand, clearStatusCache, folderTrusted, statusById, type ListRunner } from '../../src/main/mcpStatus'
 import type { McpServerFull } from '../../src/shared/mcp'
 
 const OUTPUT = `Checking MCP server health...
@@ -58,5 +58,57 @@ describe('claudeStatus', () => {
     expect(report).toEqual({ byId: {}, checkedAt: null, error: 'Claude Code did not answer in time.' })
     await claudeStatus(servers, [], { run, now: 2, home: 'h2' })
     expect(calls).toBe(2)
+  })
+})
+
+describe('claudeStatusCommand', () => {
+  const none = () => null
+  it('runs a native program directly, with no shell', () => {
+    expect(claudeStatusCommand('C:\bin\claude.exe', 'win32', none)).toEqual({ file: 'C:\bin\claude.exe', args: ['mcp', 'list'] })
+  })
+  it('runs the program behind an npm shim instead of the shim', () => {
+    const behind = () => ({ file: 'C:\node.exe', args: ['C:\cli.js'] })
+    expect(claudeStatusCommand('C:\npm\claude.cmd', 'win32', behind)).toEqual({ file: 'C:\node.exe', args: ['C:\cli.js', 'mcp', 'list'] })
+  })
+  it('starts a bare .cmd by absolute path through cmd.exe without the current directory in its search', () => {
+    const command = claudeStatusCommand('C:\npm\claude.cmd', 'win32', none)
+    expect(command?.args).toEqual(['/d', '/s', '/c', '""C:\npm\claude.cmd" mcp list"'])
+    expect(command?.verbatim).toBe(true)
+    expect(command?.env).toEqual({ NoDefaultCurrentDirectoryInExePath: '1' })
+  })
+  it('has nothing to run when Claude Code is not installed', () => {
+    expect(claudeStatusCommand(null, 'win32', none)).toBeNull()
+  })
+})
+
+describe('folderTrusted', () => {
+  const text = JSON.stringify({ projects: { 'C:/Code/App': { hasTrustDialogAccepted: true }, 'C:/Code/Other': { hasTrustDialogAccepted: false }, 'C:/Code/Bare': {} } })
+  it('is true only when Claude recorded that the folder was trusted', () => {
+    expect(folderTrusted(text, 'c:\\code\\app\\')).toBe(true)
+    expect(folderTrusted(text, 'C:/Code/Other')).toBe(false)
+    expect(folderTrusted(text, 'C:/Code/Bare')).toBe(false)
+    expect(folderTrusted(text, 'C:/Code/Unknown')).toBe(false)
+    expect(folderTrusted(null, 'C:/Code/App')).toBe(false)
+    expect(folderTrusted('not json', 'C:/Code/App')).toBe(false)
+  })
+})
+
+describe('claudeStatus trust', () => {
+  beforeEach(clearStatusCache)
+  it('skips an untrusted project folder and says so on its servers', async () => {
+    const servers = [server('claude:user:context7', 'context7'), server('claude:mcpjson:/code/app:db', 'db')]
+    const cwds: string[] = []
+    const run: ListRunner = async (cwd) => (cwds.push(cwd), { ok: true, output: OUTPUT })
+    const report = await claudeStatus(servers, [{ name: 'App', folder: '/code/app' }], { run, now: 1, home: 'h3', trusted: () => false })
+    expect(cwds).toEqual(['h3'])
+    expect(report.byId['claude:mcpjson:/code/app:db']).toEqual({ health: 'skipped', reason: 'Folder not trusted' })
+    expect(report.byId['claude:user:context7'].health).toBe('connected')
+  })
+  it('runs a trusted project folder', async () => {
+    const servers = [server('claude:mcpjson:/code/app:context7', 'context7')]
+    const cwds: string[] = []
+    const run: ListRunner = async (cwd) => (cwds.push(cwd), { ok: true, output: OUTPUT })
+    await claudeStatus(servers, [{ name: 'App', folder: '/code/app' }], { run, now: 1, home: 'h4', trusted: () => true })
+    expect(cwds).toEqual(['h4', '/code/app'])
   })
 })

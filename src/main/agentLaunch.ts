@@ -234,7 +234,7 @@ export function npmShimProgram(shim: string): LaunchSpec | null {
 }
 
 /** An npm-installed Claude Code on Windows has no claude.exe on PATH; its program sits inside the npm package. */
-function npmClaudeProgram(pathDirs: string[]): string | null {
+export function npmClaudeProgram(pathDirs: string[]): string | null {
   const installs = scanClaudeInstalls({ pathDirs, extraDirs: claudeFallbackDirs(), platform: 'win32' })
   for (const install of installs) {
     const binary = npmClaudeBinary(install)

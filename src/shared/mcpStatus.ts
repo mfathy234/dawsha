@@ -1,4 +1,4 @@
-export type McpHealth = 'connected' | 'failed' | 'auth'
+export type McpHealth = 'connected' | 'failed' | 'auth' | 'skipped'
 
 export interface McpStatus {
   health: McpHealth
