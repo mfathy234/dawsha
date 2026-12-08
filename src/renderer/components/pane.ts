@@ -104,6 +104,7 @@ import { chatHostFor, syncPaneChat } from '../chat/paneChatController'
 import { LIMIT_PANE_STATE } from '../../shared/chatLimit'
 import '../chat/chat.css'
 import '../chat/chatMedia.css'
+import { MissingFolderNotice } from './missingFolder'
 
 const RESUMED_CHIP_MS = 60_000
 const RECAP_REFRESH_MS = 2_500
@@ -179,6 +180,7 @@ export class PaneComponent {
   private readonly closeButton = iconButton('Close pane', ICONS.close, () => void closePane(this.paneId), 'close-pane')
   private readonly tabs = h('div', { class: 'tabs', role: 'tablist' })
   private readonly body = h('div', { class: 'pane-body' })
+  private readonly missingFolder: MissingFolderNotice
   private readonly overlap: OverlapNotice
   private readonly summary: SessionSummaryPanel
   private readonly drawer: ShellDrawer
@@ -274,6 +276,8 @@ export class PaneComponent {
     this.body.append(this.chat.el, this.summary.el)
     this.overlap = new OverlapNotice(paneId)
     this.body.append(this.overlap.el)
+    this.missingFolder = new MissingFolderNotice(paneId)
+    this.body.append(this.missingFolder.el)
     this.watchFileDrops()
     // Header buttons (menu, details, maximize, close) act on this pane without making it the focused one,
     // which in Calm focus would also move it into the large slot.
@@ -290,6 +294,7 @@ export class PaneComponent {
 
   update(view: PaneView, focused: boolean, maximized: boolean, quiet = false): void {
     this.current = view
+    this.missingFolder.update()
     const title = view.title
     this.updateTitle(view.index + 1, title)
     this.updateMark(view)

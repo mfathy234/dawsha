@@ -80,6 +80,7 @@ const api: GridApi = {
   setLoginItem: (enabled) => ipcRenderer.invoke(IPC.loginItemSet, enabled),
   quit: () => ipcRenderer.send(IPC.quit),
   getSettings: () => ipcRenderer.invoke(IPC.settingsGet),
+  listLayoutSnapshots: () => ipcRenderer.invoke(IPC.layoutSnapshotsList),
   updateSettings: (patch) => ipcRenderer.invoke(IPC.settingsUpdate, patch),
   exportSettings: () => ipcRenderer.invoke(IPC.settingsExport),
   readSettingsImport: () => ipcRenderer.invoke(IPC.settingsImportRead),

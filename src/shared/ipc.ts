@@ -6,6 +6,7 @@ export const IPC = {
   loginItemSet: 'desktop:login-item-set',
   quit: 'desktop:quit',
   settingsGet: 'settings:get',
+  layoutSnapshotsList: 'layout-snapshots:list',
   settingsUpdate: 'settings:update',
   settingsExport: 'settings:export',
   settingsImportRead: 'settings:import-read',

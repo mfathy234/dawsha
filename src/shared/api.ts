@@ -94,6 +94,7 @@ export interface GridApi {
   /** What a session used: its to-do list, connectors, files and skills. */
   inventory: import('./chatInventory').InventoryApi
   getSettings(): Promise<SettingsLoadResult>
+  listLayoutSnapshots(): Promise<import('./layoutSnapshots').LayoutSnapshot[]>
   updateSettings(patch: Partial<Settings>): Promise<Settings>
   exportSettings(): Promise<SettingsExportResult>
   readSettingsImport(): Promise<SettingsImportRead>

@@ -1,5 +1,6 @@
 import { statSync } from 'node:fs'
 import { registerShellIpc } from './shellIpc'
+import { registerLayoutSnapshots } from './layoutSnapshotsIpc'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { BrowserWindow, clipboard, dialog, ipcMain, shell, app } from 'electron'
@@ -88,6 +89,8 @@ import { readSessions } from './sessionsWatcher'
 import { collectProcessActivity } from './processActivity'
 import { appVersion } from './appVersion'
 import type { SettingsStore } from './settingsStore'
+import { agentRuleOverrides } from './agentRules'
+import { configurePermissionDetection } from '../shared/permissionPrompt'
 import type { UsageService } from './usage'
 import { WorkService } from './workDashboard'
 import { projectWorktreeGroups } from './worktreeRoots'
@@ -138,6 +141,7 @@ export function registerIpc(
   recordings?: RecordingService
 ): void {
   registerShellIpc(getWindow, settings)
+  registerLayoutSnapshots(settings)
   const locations = (): BridgeLocations => ({
     settingsPath: claudeSettingsPath(),
     ...bridgeDirs(app.getPath('userData')),
@@ -151,14 +155,17 @@ export function registerIpc(
     projects: settings.get().projects.map((project) => project.folder)
   })
   let warning = initialWarning
+  const agentRules = agentRuleOverrides(app.getPath('userData'))
+  configurePermissionDetection({ enhanced: settings.get().agentStatus.enhancedDetection, overrides: agentRules })
   ipcMain.handle(IPC.settingsGet, () => {
-    const result = { settings: settings.get(), warning }
+    const result = { settings: settings.get(), warning, agentRules }
     warning = null
     return result
   })
   ipcMain.handle(IPC.settingsUpdate, (_event, patch: Partial<Settings>) => {
     if (patch.desktop) reconcileLoginItem(settings.get().desktop, sanitizeDesktopSettings(patch.desktop))
     const updated = settings.update(patch)
+    configurePermissionDetection({ enhanced: updated.agentStatus.enhancedDetection, overrides: agentRules })
     if (patch.projects || patch.recentProjectIds) refreshJumpList(updated)
     return updated
   })
