@@ -9,7 +9,7 @@ const rule = (id: string, state: AgentRule['state'], priority: number, region: A
 
 export const codexRules: readonly AgentRule[] = [
   rule('title_blocked', 'blocked', 1100, 'title', c('Action Required')),
-  rule('title_working', 'working', 1050, 'title', r('(?:^| )[\\u2800-\\u28ff\\u25d0-\\u25d3](?: |$)')),
+  rule('title_working', 'working', 550, 'title', r('(?:^| )[\\u2800-\\u28ff\\u25d0-\\u25d3](?: |$)')),
   rule('trust_directory', 'blocked', 950, 'recent',
     { any: [r('^> You are in [^\\n]+'), c('Folder access')] },
     { any: [r('Do\\s+you\\s+trust\\s+the\\s+contents\\s+of\\s+this\\s+directory\\?'),

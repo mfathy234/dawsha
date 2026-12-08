@@ -88,3 +88,23 @@ describe('declarative agent detection', () => {
     expect(() => validateRuleOverrides(raw)).toThrow(new RegExp(reason, 'i'))
   })
 })
+
+describe('a blocked screen beats the busy title', () => {
+  it.each([
+    ['claude', 'Bash command\nnpm test\nDo you want to proceed?\n❯ Yes\n  No\nEsc to cancel', 'proceed'],
+    ['claude', 'Edit file\nWaiting for permission', 'permission_footer'],
+    ['codex', '› fix the tests\nAllow command?\npress enter to confirm or esc to cancel', 'live_blocker'],
+    ['codex', '› fix the tests\nApply the patch? [y/n]', 'weak_blocker']
+  ] as const)('%s shows %s as blocked while the title spins', (agent, screen, id) => {
+    const detection = explainDetection(agent, { text: screen, title: '⠋ Working' })
+    expect(detection?.state).toBe('blocked')
+    expect(detection?.ruleId).toBe(`${agent}.${id}`)
+  })
+
+  it('still reports working from the title when nothing is blocked', () => {
+    for (const agent of ['claude', 'codex'] as const) {
+      expect(explainDetection(agent, { text: '', title: '⠋ Working' })?.ruleId).toBe(`${agent}.title_working`)
+      expect(explainDetection(agent, { text: '❯ ', title: '⠋ Working' })?.state).toBe('working')
+    }
+  })
+})

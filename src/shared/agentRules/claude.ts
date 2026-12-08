@@ -8,7 +8,7 @@ const rule = (id: string, state: AgentRule['state'], priority: number, region: A
   ({ agent: 'claude', id, state, priority, region, matchers })
 
 export const claudeRules: readonly AgentRule[] = [
-  rule('title_working', 'working', 1100, 'title', regex('^[\\u2800-\\u28ff\\u25d0-\\u25d3] ')),
+  rule('title_working', 'working', 650, 'title', regex('^[\\u2800-\\u28ff\\u25d0-\\u25d3] ')),
   rule('mcp_elicitation', 'blocked', 1090, 'bottomLines(24)',
     regex('^\\s*MCP server ["“].+["”] requests your input\\s*$'),
     regex('^\\s*❯?\\s*(?:Accept|Decline)\\b'), contains('esc to cancel')),
