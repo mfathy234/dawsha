@@ -11,7 +11,13 @@ export interface SidePanelSettings {
   inventoryFolded: InventorySection[]
   /** The order of the In this chat cards (and their summary tiles), top first; always every section once. */
   inventoryOrder: InventorySection[]
+  /** How tall the In this chat rows are: comfortable (the default) or compact, for small windows. */
+  inventoryDensity: InventoryDensity
 }
+
+export type InventoryDensity = 'comfortable' | 'compact'
+export const INVENTORY_DENSITIES: readonly InventoryDensity[] = ['comfortable', 'compact']
+export const isInventoryDensity = (value: unknown): value is InventoryDensity => INVENTORY_DENSITIES.includes(value as InventoryDensity)
 
 export type InventorySection = 'todo' | 'connectors' | 'files' | 'commands' | 'skills' | 'artifacts' | 'pulls' | 'helpers'
 export const INVENTORY_SECTIONS: readonly InventorySection[] = ['todo', 'connectors', 'files', 'commands', 'skills', 'artifacts', 'pulls', 'helpers']
@@ -60,7 +66,7 @@ export const MIN_SESSION_WIDTH = 480
 /** The space the panel keeps to its right edge. */
 export const PANEL_GUTTER = 12
 
-export const DEFAULT_SIDE_PANEL: SidePanelSettings = { open: true, width: DEFAULT_SIDE_PANEL_WIDTH, tab: 'session', docked: false, inventoryFolded: [], inventoryOrder: [...INVENTORY_SECTIONS] }
+export const DEFAULT_SIDE_PANEL: SidePanelSettings = { open: true, width: DEFAULT_SIDE_PANEL_WIDTH, tab: 'session', docked: false, inventoryFolded: [], inventoryOrder: [...INVENTORY_SECTIONS], inventoryDensity: 'comfortable' }
 
 export const isSidePanelTab = (value: unknown): value is SidePanelTab => SIDE_PANEL_TABS.some((tab) => tab.id === value)
 
@@ -84,7 +90,8 @@ export function sanitizeSidePanel(value: unknown): SidePanelSettings {
     tab: isSidePanelTab(raw.tab) ? raw.tab : DEFAULT_SIDE_PANEL.tab,
     docked: raw.docked === true,
     inventoryFolded: Array.isArray(raw.inventoryFolded) ? [...new Set(raw.inventoryFolded.filter(isInventorySection))] : [],
-    inventoryOrder: sanitizeInventoryOrder(raw.inventoryOrder)
+    inventoryOrder: sanitizeInventoryOrder(raw.inventoryOrder),
+    inventoryDensity: isInventoryDensity(raw.inventoryDensity) ? raw.inventoryDensity : 'comfortable'
   }
 }
 

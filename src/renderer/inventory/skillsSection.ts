@@ -1,16 +1,15 @@
 import type { SkillUse } from '../../shared/chatInventory'
-import { h, icon } from '../dom'
-import { ICONS } from '../icons'
-import { quiet } from './todoSection'
+import { h } from '../dom'
+import { empty } from './inventoryRows'
 import { INVENTORY_TEXT } from './inventoryText'
 
 export interface SkillsActions {
   menu(skill: SkillUse, anchor: HTMLElement): void
 }
 
-/** One chip per skill: its name, how many times it ran, and how it was started. A chip opens its actions. */
+/** One chip per skill: its name and how many times it ran; a leading slash marks one the person typed. A chip opens its actions. */
 export function skillsBody(skills: readonly SkillUse[], actions: SkillsActions): Node[] {
-  if (skills.length === 0) return [quiet(INVENTORY_TEXT.noSkills)]
+  if (skills.length === 0) return [empty(INVENTORY_TEXT.noSkills)]
   return [
     h(
       'ul',
@@ -26,10 +25,9 @@ export function skillsBody(skills: readonly SkillUse[], actions: SkillsActions):
             'data-inv-focus': `s:${skill.name}`,
             onClick: () => actions.menu(skill, chip)
           },
-          h('span', { class: 'inv-skill-icon', 'aria-hidden': 'true' }, icon(ICONS.navSkills)),
-          h('span', { class: 'inv-skill-name' }, skill.name),
-          skill.via === 'command' ? h('span', { class: 'inv-tag' }, INVENTORY_TEXT.typed) : null,
-          h('span', { class: 'inv-pill' }, `×${skill.uses}`, h('span', { class: 'sr-only' }, ` ${INVENTORY_TEXT.uses(skill.uses)}`))
+          skill.via === 'command' ? h('span', { class: 'inv-skill-slash', role: 'img', 'aria-label': INVENTORY_TEXT.typedAsCommand }, '/') : null,
+          h('span', { class: 'inv-skill-name', dir: 'auto' }, skill.name),
+          h('span', { class: 'inv-skill-uses' }, `×${skill.uses}`, h('span', { class: 'sr-only' }, ` ${INVENTORY_TEXT.uses(skill.uses)}`))
         )
         return h('li', { class: 'inv-skill-item', 'data-inv-item': `s:${skill.name}`, 'data-inv-sig': String(skill.uses) }, chip)
       })

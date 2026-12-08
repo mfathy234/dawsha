@@ -11,6 +11,7 @@ export interface RemoteTerminalSnapshot {
   projectId: string | null
   agent: TabAgent | null
   remoteManaged?: boolean
+  title?: string
 }
 
 export interface RemoteTerminalScreen {
@@ -29,6 +30,7 @@ interface TerminalState {
   projectId: string | null
   agent: TabAgent | null
   remoteManaged?: boolean
+  title?: string
   cols: number
   rows: number
   screen: Terminal
@@ -55,6 +57,10 @@ export class RemoteTerminalState {
     const serializer = new SerializeAddon()
     screen.loadAddon(serializer)
     this.terminals.set(id, { id, startedAt, projectId: metadata.projectId, agent: metadata.agent, remoteManaged: metadata.remoteManaged, cols, rows, screen, serializer, listeners: new Set() })
+    screen.onTitleChange((title) => {
+      const terminal = this.terminals.get(id)
+      if (terminal?.screen === screen) terminal.title = title
+    })
   }
 
   append(id: string, data: string): void {
@@ -84,7 +90,7 @@ export class RemoteTerminalState {
 
   snapshot(id?: string): RemoteTerminalSnapshot[] {
     const entries = id === undefined ? [...this.terminals.values()] : [this.terminals.get(id)].filter((entry): entry is TerminalState => Boolean(entry))
-    return entries.map(({ id: terminalId, startedAt, cols, rows, projectId, agent, remoteManaged }) => ({ id: terminalId, startedAt, cols, rows, projectId, agent, ...(remoteManaged ? { remoteManaged } : {}) }))
+    return entries.map(({ id: terminalId, startedAt, cols, rows, projectId, agent, remoteManaged, title }) => ({ id: terminalId, startedAt, cols, rows, projectId, agent, ...(remoteManaged ? { remoteManaged } : {}), ...(title ? { title } : {}) }))
   }
 
   /**

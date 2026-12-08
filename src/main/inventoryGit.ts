@@ -14,7 +14,8 @@
 import { execFile } from 'node:child_process'
 import { stat } from 'node:fs/promises'
 import { dirname, isAbsolute, join } from 'node:path'
-import type { CommandWindow, FileTouch, GitChange, SessionActivity, SessionCommit } from '../shared/chatInventory'
+import type { ChatInventory, CommandWindow, FileTouch, GitChange, PullEntry, SessionActivity, SessionCommit } from '../shared/chatInventory'
+import { INVENTORY_MAX_PULLS, pullCommand, pullObservations, touchPull } from '../shared/inventoryPulls'
 
 const GIT_TTL_MS = 10_000
 const GIT_TIMEOUT_MS = 8_000
@@ -242,6 +243,29 @@ function signatureOf(changes: readonly GitChange[]): string {
   let hash = 0
   for (const change of changes) for (const char of `${change.kind}${change.path}`) hash = (hash * 31 + char.charCodeAt(0)) | 0
   return `${changes.length}:${hash >>> 0}`
+}
+
+/** Resolve only explicit PR commands against the remote of the folder where they ran. No network calls. */
+export async function resolveInventoryPulls(inventory: ChatInventory, now = Date.now()): Promise<PullEntry[]> {
+  const pending = inventory.unresolvedPulls || []
+  if (pending.length === 0) return inventory.pulls
+  const folders = [...new Set(pending.map(item => item.cwd).filter(folder => isAbsolute(folder)))].slice(0, MAX_REPOS)
+  const remotes = new Map(await Promise.all(folders.map(async folder => {
+    const remote = await cached('pull-remote:' + folder, now, () => git(folder, ['remote', 'get-url', 'origin']))
+    return [folder, remote?.trim() || ''] as const
+  })))
+  const pulls = new Map(inventory.pulls.map(pull => [pull.key, pull]))
+  for (const item of pending) {
+    const remote = remotes.get(item.cwd)
+    if (!remote || !item.call.command) continue
+    const call = pullCommand(item.call.command, item.call.at, remote)
+    if (!call) continue
+    for (const step of pullObservations(call, item.text, [...pulls.values()])) {
+      const key = step.ref.url.toLowerCase()
+      pulls.set(key, touchPull(pulls.get(key), step.ref, step.action, step.title, call.at, item.failed))
+    }
+  }
+  return [...pulls.values()].sort((a, b) => b.lastAt - a.lastAt).slice(0, INVENTORY_MAX_PULLS)
 }
 
 /** Forgets cached git answers; for tests. */

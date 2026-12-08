@@ -14,6 +14,7 @@ import { openLayoutByName } from './layoutActions'
 import { currentMembers, runMember } from './crewActions'
 import { goalQueue, leadHost } from './crewLead'
 import { crewRunResult, crewRunStatuses } from './crewLive'
+import { runAgentControl } from './agentControlHost'
 import { store } from './state'
 
 async function addProject(folder: string, name?: string): Promise<ReturnType<typeof createProject> | string> {
@@ -37,6 +38,7 @@ async function updateAgents(): Promise<string> {
 }
 
 export function runCliCommand(command: CliCommand): Promise<CliReply> {
+  if (command.kind === 'agent-control') return runAgentControl(command.caller, command.action)
   const host: CliHost = {
     version: '',
     get projects() {

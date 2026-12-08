@@ -15,6 +15,8 @@ import { startRemoteSession } from './remoteSessions'
 import { listClaudeSessions, listCodexSessions, listGeminiSessions } from './projectSessions'
 import { createRemoteCrewHost, type RemoteCrewBridge, type RemoteCrewHost } from './remoteCrew'
 import { createRemoteChatHost } from './remoteChat'
+import { createRemotePromptGuard } from './promptGuard'
+import { agentRuleOverrides } from './agentRules'
 import { readChat } from './chatLog/service'
 import { createRemoteApprovals, type RemoteApprovals } from './remoteApprovals'
 import { clampAwayMinutes } from '../shared/settingsSchema'
@@ -41,7 +43,7 @@ interface HostWindow {
   restore(): void
   show(): void
   focus(): void
-  webContents: { send(channel: string, session: { id: string; projectId: string; agent: AgentKind; pid: number; sessionId?: string }): void }
+  webContents: { send(channel: string, ...args: unknown[]): void }
 }
 
 const SAFE_REMOTE_PATHS = new Set([
@@ -165,7 +167,22 @@ export function createRemoteAccessController(options: RemoteAccessControllerOpti
     idleSeconds: () => options.idleSeconds?.() ?? 0
   })
 
+  const promptGuard = createRemotePromptGuard({
+    snapshot: (id) => options.ptys.remoteSnapshot(id), tail: (id) => options.ptys.remoteTail(id),
+    config: () => options.settings.get().agentStatus,
+    overrides: () => agentRuleOverrides(options.userDataDir),
+    label: (id) => {
+      const terminal = options.ptys.remoteSnapshot(id)[0]
+      const project = options.settings.get().projects.find((candidate) => candidate.id === terminal?.projectId)
+      return `${project?.name ?? 'Session'} · ${terminal?.agent ?? 'Agent'}`
+    },
+    notice: (message) => {
+      const window = options.getWindow()
+      if (window && !window.isDestroyed()) window.webContents.send(IPC.cliNotice, message, true)
+    }
+  })
   const chatHost = createRemoteChatHost({
+    promptGuard,
     terminals: { snapshot: (id) => options.ptys.remoteSnapshot(id), tail: (id) => options.ptys.remoteTail(id), write: (id, data) => options.ptys.write(id, data) },
     getProjects: () => options.settings.get().projects,
     listSessions: (project, agent) => sessions(project, agent),
@@ -479,6 +496,7 @@ export function createRemoteAccessController(options: RemoteAccessControllerOpti
         },
         approvals,
         crew: crewHost,
+        promptGuard,
         chat: chatHost,
         onActivity: (entry) => activity.record(entry),
         assetDirectory: options.assetDirectory,

@@ -73,6 +73,7 @@ import { dropFiles, hasFiles } from '../fileDrop'
 import { sessionState, type SessionState } from '../../shared/sessionState'
 import { detectPermissionPrompt, parsePermissionDetail, permissionPromptText, type PermissionDetail, type PermissionOption } from '../../shared/permissionPrompt'
 import { setStatePillSuffix, stateIcon, statePill } from './stateIcon'
+import { ReasonPopover } from './reasonPopover'
 import { timeInState } from '../stateClock'
 import { toggleTimeline } from '../timelineActions'
 import { openMergeBack, paneWorktree } from '../mergeBackActions'
@@ -104,6 +105,9 @@ import { chatHostFor, syncPaneChat } from '../chat/paneChatController'
 import { LIMIT_PANE_STATE } from '../../shared/chatLimit'
 import '../chat/chat.css'
 import '../chat/chatMedia.css'
+import { MissingFolderNotice } from './missingFolder'
+import { AgentRequestBanner } from './agentRequestBanner'
+import { OpenedByChip } from './openedByChip'
 
 const RESUMED_CHIP_MS = 60_000
 const RECAP_REFRESH_MS = 2_500
@@ -125,6 +129,8 @@ export class PaneComponent {
   private readonly resumed = h('span', { class: 'chip chip-resumed', hidden: true }, 'resumed')
   private readonly compareChip = h('span', { class: 'chip chip-compare', hidden: true })
   private readonly fromChip = h('span', { class: 'chip chip-from', hidden: true })
+  private readonly openedChip = new OpenedByChip()
+  private readonly requests: AgentRequestBanner
   private readonly branch = h('button', {
     class: 'chip chip-branch',
     type: 'button',
@@ -139,6 +145,7 @@ export class PaneComponent {
   private readonly branchName = h('span', { class: 'chip-text' })
   private readonly branchSync = h('span', { class: 'chip-sync', hidden: true })
   private readonly stateHost = h('span', { class: 'pane-state' })
+  private readonly reason = new ReasonPopover(this.stateHost)
   private readonly ring = new ContextRing({ command: (text) => this.runCommand(text) })
   private readonly viewSwitch = new ViewSwitch('Session view', 'pane-view')
   private chat!: PaneChat
@@ -179,6 +186,7 @@ export class PaneComponent {
   private readonly closeButton = iconButton('Close pane', ICONS.close, () => void closePane(this.paneId), 'close-pane')
   private readonly tabs = h('div', { class: 'tabs', role: 'tablist' })
   private readonly body = h('div', { class: 'pane-body' })
+  private readonly missingFolder: MissingFolderNotice
   private readonly overlap: OverlapNotice
   private readonly summary: SessionSummaryPanel
   private readonly drawer: ShellDrawer
@@ -189,6 +197,7 @@ export class PaneComponent {
   private lastActiveTab = ''
 
   constructor(readonly paneId: string) {
+    this.requests = new AgentRequestBanner(paneId)
     this.drawer = new ShellDrawer(paneId)
     this.branch.append(icon(ICONS.branch), this.branchName, this.branchSync)
     this.titles.append(this.index, this.projectName, this.fresh)
@@ -203,6 +212,7 @@ export class PaneComponent {
       this.resumed,
       this.compareChip,
       this.fromChip,
+      this.openedChip.el,
       this.stateHost,
       this.ring.el,
       this.viewSwitch.el,
@@ -262,7 +272,7 @@ export class PaneComponent {
       onScreen: () => this.el.offsetParent !== null
     })
     this.body.append(this.hint, this.permission)
-    this.el = h('section', { class: 'pane', 'data-pane-id': paneId }, header, this.plan, this.recap, content, this.reply.el, this.foot)
+    this.el = h('section', { class: 'pane', 'data-pane-id': paneId }, header, this.plan, this.recap, this.requests.el, content, this.reply.el, this.foot)
     // The chat can learn of a usage limit after the pane last rendered, so it tells the pane to update its pill.
     this.chat = new PaneChat({ ...chatHostFor(paneId, () => this.current), limitChanged: () => this.chatShown && this.showLimitState() }, this.permission)
     this.summary = new SessionSummaryPanel({
@@ -274,6 +284,8 @@ export class PaneComponent {
     this.body.append(this.chat.el, this.summary.el)
     this.overlap = new OverlapNotice(paneId)
     this.body.append(this.overlap.el)
+    this.missingFolder = new MissingFolderNotice(paneId)
+    this.body.append(this.missingFolder.el)
     this.watchFileDrops()
     // Header buttons (menu, details, maximize, close) act on this pane without making it the focused one,
     // which in Calm focus would also move it into the large slot.
@@ -290,6 +302,7 @@ export class PaneComponent {
 
   update(view: PaneView, focused: boolean, maximized: boolean, quiet = false): void {
     this.current = view
+    this.missingFolder.update()
     const title = view.title
     this.updateTitle(view.index + 1, title)
     this.updateMark(view)
@@ -305,6 +318,8 @@ export class PaneComponent {
     const origin = view.pane.tabs.find((t) => t.id === view.primaryTabId)?.from
     this.fromChip.hidden = !origin
     this.fromChip.replaceChildren(...(origin ? ['from ', agentMark(origin) ?? '', ` ${AGENT_NAMES[origin]}`] : []))
+    this.openedChip.update(view.pane.openedBy)
+    this.requests.update(focused)
     const link = view.pane.compare
     this.compareChip.hidden = !link
     this.compareChip.textContent = link ? link.slot.toUpperCase() : ''
@@ -335,7 +350,7 @@ export class PaneComponent {
     this.updateHint(view)
     const asking = state === 'needs' || (this.chatShown && detectPermissionPrompt(permissionTail(this.paneId)))
     this.updatePermission(view, asking ? 'needs' : state)
-    this.updateChat(view, state, asking)
+    this.updateChat(view, state, asking && !this.showsQuestionMenu())
     this.updateQuiet(view, state)
     // Chat already shows the last reply; the recap line is scraped from the terminal screen and only repeats it, stale.
     this.recap.hidden = !store.state.settings.showRecap || this.recapText === '' || this.chatShown
@@ -398,6 +413,7 @@ export class PaneComponent {
     const pillText = this.stateHost.querySelector('.state-pill-text')
     if (setup && pillText) pillText.textContent = setup === 'running' ? 'Setting up' : 'Setup failed'
     else if (!setup && pillText && /^Setting up$|^Setup failed$/.test(pillText.textContent ?? '')) this.stateHost.replaceChildren(statePill(state, inState))
+    this.reason.sync(view, state)
     this.el.classList.toggle('attention', view.attention !== 'none')
     this.el.classList.toggle('needs-you', state === 'needs')
     this.el.dataset.attention = view.attention
@@ -428,6 +444,12 @@ export class PaneComponent {
     this.permissionSignature = signature
     this.permission.hidden = false
     this.permission.replaceChildren(...this.approvalChildren(view, shown, this.permissionPrompt, project))
+  }
+
+  /** A question menu (pick an option, Esc to cancel) needs the user too, but chat answers it with its own question card, not the approval card. */
+  private showsQuestionMenu(): boolean {
+    const tail = permissionTail(this.paneId)
+    return detectTerminalMenu(tail) && !parsePermissionDetail(tail).options.some((option) => option.kind === 'once')
   }
 
   private updateChat(view: PaneView, state: SessionState, asking: boolean): void {
@@ -1071,6 +1093,7 @@ export class PaneComponent {
     this.summary.dispose()
     this.reply.dispose()
     this.drawer.dispose()
+    this.reason.close()
     this.el.remove()
   }
 }

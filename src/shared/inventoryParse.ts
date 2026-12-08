@@ -30,7 +30,7 @@ import { connectorKey, humanTool } from './connectorName'
 import { addCommand, addConnectorCall, applyPlanCall, callSummary, failCommand, failConnectorCall, failedServersOf, isMcpPlanTool, nextTaskId, stillFailed, touchFile, useSkill, type Touch } from './inventoryReduce'
 import { artifactCall, deleteArtifact, deletedUrl, failArtifact, isArtifactServer, mcpArtifactCall, mcpPublished, publishArtifact, publishedTitle, publishedUrl, type ArtifactCall, type PublishedPage } from './inventoryArtifacts'
 import { parseTaskNotifications, resultNote } from './inventoryHelpers'
-import { azurePullFromJson, INVENTORY_MAX_PULLS, pullCommand, pullConnectorCall, pullRefs, touchPull, type PullCall, type PullRef } from './inventoryPulls'
+import { INVENTORY_MAX_PULLS, outputPullRefs, pullCommand, pullConnectorCall, pullObservations, pullOutputFailed, pullOutputSession, pullText, touchPull, type PullCall, type PullRef, type PullResolution } from './inventoryPulls'
 import { shellSegments, shellTouches, type ShellDialect } from './shellTouches'
 import { classifyTool, parsePatch, patchBody } from './timelineParse'
 import { asTime, blockText, codexTool, flat, isRecord, parseJson, records, type Json } from './transcript'
@@ -108,6 +108,10 @@ class InventoryBuilder {
   private readonly pulls = new Map<string, PullEntry>()
   /** Commands and connector calls about pull requests, waiting for the output that names them. */
   private readonly pendingPulls = new Map<string, PullCall>()
+  private unresolvedPulls: PullResolution[] = []
+  private readonly pullSessions = new Map<string, string>()
+  private readonly pullPolls = new Map<string, string>()
+  private readonly pendingPullText = new Map<string, string>()
   /** Connector key of each MCP call, so a failed result can be marked on it. */
   private readonly callConnector = new Map<string, string>()
   /** TaskCreate calls waiting for the id their result gives, to the provisional id they got. */
@@ -168,6 +172,9 @@ class InventoryBuilder {
       this.seen.add(call.id)
     }
     const lower = call.name.toLowerCase()
+    const original = lower === 'write_stdin' ? this.pullSessions.get(String(call.input.session_id)) : undefined
+    if (original) this.pullPolls.set(call.id, original)
+    this.pullsMentioned(pullText(call.input), call.at)
     if (PLAN_TOOLS.has(lower) || isMcpPlanTool(call.name, call.input)) {
       if (!call.byHelper) this.planCall(call, lower)
       return
@@ -182,7 +189,6 @@ class InventoryBuilder {
       // A page published through the artifact connector lists under Artifacts too; the call still counts as a connector call.
       const artifact = isArtifactServer(mcp.server) ? mcpArtifactCall(mcp.tool, call.input, call.at) : null
       if (artifact && call.id !== '') this.pendingArtifacts.set(call.id, { call: artifact, viaConnector: true })
-      this.notePullCall(call.id, pullConnectorCall(mcp.tool, call.input, call.at))
       return this.connector(call.id, mcp.server, mcp.tool, call.input, call.at, call.byHelper, false)
     }
     // The agent's own web tools reach outside the machine like a connector does, so they list as one: Web.
@@ -201,7 +207,7 @@ class InventoryBuilder {
       // PowerShell's own tool passes a plain string; it is still PowerShell.
       const dialect: ShellDialect = lower === 'powershell' ? 'powershell' : shell.dialect
       this.commandRun(call.id, shell.text, str(call.input.description), dialect, call.at, call.byHelper, false)
-      this.notePullCall(call.id, pullCommand(shell.text, call.at))
+      this.shellPull(call.id, shell.text, call.at, undefined, str(call.input.workdir ?? call.input.cwd) || this.cwd, dialect)
     }
     this.fileCall(call, lower)
   }
@@ -261,12 +267,6 @@ class InventoryBuilder {
     }
   }
 
-  /** A Codex command's output came: its window closes. */
-  commandOutput(id: string, at: number): void {
-    const run = this.runs.get(id)
-    if (run && run.to === 0) run.to = Math.max(at, run.from)
-  }
-
   /** Background tasks that ended: the windows of the commands that started them close. */
   tasksEnded(ids: readonly string[], at: number): void {
     for (const task of ids) {
@@ -278,6 +278,7 @@ class InventoryBuilder {
 
   /** A call to an MCP server, from a Claude tool name or a Codex McpToolCall item. */
   connector(id: string, server: string, tool: string, input: unknown, at: number, byHelper: boolean, failed: boolean): void {
+    this.notePullCall(id, pullConnectorCall(tool, input, at, server))
     const key = connectorKey(server)
     const entry = addConnectorCall(this.connectors.get(key), server, { id, tool: humanTool(tool, server), summary: callSummary(input), at, failed, byHelper })
     bump(this.connectors, key, entry)
@@ -286,6 +287,7 @@ class InventoryBuilder {
 
   /** A tool result: marks a failed connector call, a file Write made new, and gives a TaskCreate step its real id. */
   result(id: string, failed: boolean, value: unknown, text = '', at = 0): void {
+    if (this.pullContinuation(id, failed, value, text, at)) return
     this.commandEnded(id, failed, value, at)
     const ended = resultNote(value)
     if (ended) this.helperEnded([ended])
@@ -297,8 +299,9 @@ class InventoryBuilder {
     const pull = this.pendingPulls.get(id)
     if (pull) {
       this.pendingPulls.delete(id)
-      this.pullResult(pull, failed, text)
-    }
+      this.pullResult(pull, failed, (this.pendingPullText.get(id) || '') + '\n' + text + '\n' + pullText(value))
+      this.pendingPullText.delete(id)
+    } else this.pullsMentioned(text + '\n' + pullText(value), at)
     const key = this.callConnector.get(id)
     const entry = key === undefined ? undefined : this.connectors.get(key)
     if (failed && key !== undefined && entry) this.connectors.set(key, failConnectorCall(entry, id))
@@ -315,6 +318,25 @@ class InventoryBuilder {
     const real = isRecord(value) && isRecord(value.task) ? str(value.task.id) || (typeof value.task.id === 'number' ? String(value.task.id) : '') : ''
     const taskId = real || nextTaskId(this.plan)
     this.plan = { ...this.plan, steps: this.plan.steps.map((step) => (step.id === provisional ? { ...step, id: taskId } : step)) }
+  }
+
+  private pullContinuation(id: string, failed: boolean, value: unknown, text: string, at: number): boolean {
+    const original = this.pullPolls.get(id)
+    if (original) {
+      this.pullPolls.delete(id)
+      this.result(original, failed, value, text, at)
+      return true
+    }
+    const session = pullOutputSession(value) || pullOutputSession(text)
+    if (session && this.pendingPulls.has(id)) {
+      this.pullSessions.set(session, id)
+      const output = text + '\n' + pullText(value)
+      this.pendingPullText.set(id, ((this.pendingPullText.get(id) || '') + '\n' + output).slice(0, 128_000))
+      this.pullsMentioned(output, at)
+      return true
+    }
+    for (const [sessionId, callId] of this.pullSessions) if (callId === id) this.pullSessions.delete(sessionId)
+    return false
   }
 
   /** A notification or a foreground result saying how a helper ended; the newest note of a helper stands. */
@@ -359,30 +381,33 @@ class InventoryBuilder {
   /** A call that may concern pull requests; one without an id (some Codex items) is settled at once. */
   notePullCall(id: string, pull: PullCall | null, output?: { failed: boolean; text: string }): void {
     if (!pull) return
+    pull = { ...pull, cwd: pull.cwd ?? this.cwd }
     if (output || id === '') this.pullResult(pull, output?.failed ?? false, output?.text ?? '')
     else this.pendingPulls.set(id, pull)
   }
 
+  shellPull(id: string, text: string, at: number, output?: { failed: boolean; text: string }, cwd = this.cwd, dialect: ShellDialect = 'bash'): void {
+    const segment = shellSegments(text, dialect, cwd).find(part => /^(?:gh pr|az repos pr)\b/.test(part.words.join(' ')))
+    const command = segment?.words.map(word => /[\s"']/.test(word) ? JSON.stringify(word) : word).join(' ') || ''
+    const call = command ? pullCommand(command, at) : null
+    if (!call || !segment) {
+      if (output) this.pullsMentioned(output.text, at)
+      return
+    }
+    this.notePullCall(id, { ...call, cwd: segment.cwd || cwd }, output)
+  }
+
   /** Pull requests a person pasted into a prompt: the session was asked to work on them. */
   pullsMentioned(text: string, at: number): void {
-    for (const ref of pullRefs(text)) this.pull(ref, 'seen', '', at, false)
+    for (const ref of outputPullRefs(text)) this.pull(ref, 'seen', '', at, false)
   }
 
   private pullResult(call: PullCall, failed: boolean, text: string): void {
-    const azure = azurePullFromJson(text)
-    const refs: PullRef[] = [...call.refs, ...pullRefs(text), ...(azure ? [azure] : [])]
-    // `gh pr merge 57` names no repository: it is the listed pull request with that number, when only one has it.
-    for (const number of call.numbers) {
-      if (refs.some((ref) => ref.number === number)) continue
-      const listed = [...this.pulls.values()].filter((entry) => entry.number === number)
-      if (listed.length === 1) refs.push(listed[0])
-    }
-    const once = new Map(refs.map((ref) => [ref.url.toLowerCase(), ref]))
-    // A create prints the new link; links in its body or output that are not that one were only mentioned.
-    const opened = call.action === 'open' ? (call.refs.length > 0 ? call.refs[0] : pullRefs(text).at(-1) ?? azure) : undefined
-    for (const ref of once.values()) {
-      const own = call.action !== 'open' || ref === opened || ref.url.toLowerCase() === opened?.url.toLowerCase()
-      this.pull(ref, own ? call.action : 'seen', own ? call.title : '', call.at, failed)
+    const steps = pullObservations(call, text, [...this.pulls.values()])
+    for (const step of steps) this.pull(step.ref, step.action, step.title, call.at, failed)
+    if (call.host && !steps.some(step => step.target)) {
+      this.unresolvedPulls.push({ call, text, failed, cwd: call.cwd ?? this.cwd })
+      if (this.unresolvedPulls.length > 500) this.unresolvedPulls.shift()
     }
   }
 
@@ -431,6 +456,11 @@ class InventoryBuilder {
   }
 
   snapshot(): ChatInventory {
+    this.unresolvedPulls = this.unresolvedPulls.filter(item => {
+      const steps = pullObservations(item.call, item.text, [...this.pulls.values()])
+      for (const step of steps) if (step.target) this.pull(step.ref, step.action, step.title, item.call.at, item.failed)
+      return !steps.some(step => step.target)
+    })
     return {
       plan: this.plan,
       connectors: [...this.connectors.values()].reverse(),
@@ -438,7 +468,8 @@ class InventoryBuilder {
       skills: [...this.skills.values()].reverse(),
       failedServers: stillFailed(this.failedServers, [...this.connectors.values()]),
       artifacts: [...this.artifacts.values()].reverse(),
-      pulls: [...this.pulls.values()].reverse(),
+      pulls: [...this.pulls.values()].reverse().sort((a, b) => b.lastAt - a.lastAt),
+      ...(this.unresolvedPulls.length ? { unresolvedPulls: [...this.unresolvedPulls] } : {}),
       helperNotes: [...this.helperNotes.values()],
       helpers: [],
       commands: this.commands,
@@ -535,6 +566,7 @@ function claudeRecord(builder: InventoryBuilder, record: Json): void {
   }
   if (record.type !== 'assistant') return
   if (!byHelper) builder.replied()
+  builder.pullsMentioned(blockText(content, ['text']), at)
   if (!Array.isArray(content)) return
   for (const part of content) {
     if (!isRecord(part) || part.type !== 'tool_use') continue
@@ -542,9 +574,13 @@ function claudeRecord(builder: InventoryBuilder, record: Json): void {
   }
 }
 
-/** A finished item of the newer Codex log: an MCP call, a command or a file change. Messages are not inventory. */
+/** Finished Codex items: tool activity, file changes and PR links in messages. */
 function codexItem(builder: InventoryBuilder, item: Json, at: number): void {
   const id = str(item.id)
+  if (item.type === 'UserMessage' || item.type === 'AgentMessage') {
+    builder.pullsMentioned(blockText(item.content, ['text', 'input_text', 'output_text']), at)
+    return
+  }
   if (item.type === 'CommandExecution') {
     if (typeof item.cwd === 'string') builder.setCwd(item.cwd)
     const shell = shellCommand(item)
@@ -553,12 +589,14 @@ function codexItem(builder: InventoryBuilder, item: Json, at: number): void {
     const ran = { from: took === undefined ? builder.lastAt(at) : at - took, to: at }
     const failed = item.status === 'failed' || code !== 0
     builder.commandRun(id, shell.text, '', shell.dialect, at, false, failed, ran)
-    builder.notePullCall(id, pullCommand(shell.text, at), { failed, text: str(item.aggregated_output ?? item.aggregatedOutput ?? item.output) })
+    const text = pullText(item.aggregated_output ?? item.aggregatedOutput ?? item.output)
+    builder.shellPull(id, shell.text, at, { failed, text }, undefined, shell.dialect)
     return
   }
   if (item.type === 'McpToolCall') {
     const result = isRecord(item.result) ? item.result : {}
     builder.connector(id, str(item.server), str(item.tool), item.arguments, at, false, result.isError === true || item.status === 'failed')
+    builder.result(id, result.isError === true || item.status === 'failed', result, pullText(result), at)
     return
   }
   if (item.type !== 'FileChange' || item.status === 'failed') return
@@ -577,7 +615,7 @@ function codexItem(builder: InventoryBuilder, item: Json, at: number): void {
   for (const part of parsePatch(patch)) builder.touch({ path: part.path, kind: created.has(fileKey(part.path)) ? 'create' : 'edit', added: part.added, removed: part.removed, at, byHelper: false })
 }
 
-const isItem = (record: Json): boolean => record.type === 'event_msg' && isRecord(record.payload) && record.payload.type === 'item_completed'
+const isItem = (record: Json): boolean => record.type === 'event_msg' && isRecord(record.payload) && record.payload.type === 'item_completed' && isRecord(record.payload.item) && ['CommandExecution', 'McpToolCall', 'FileChange'].includes(str(record.payload.item.type))
 
 /**
  * Codex writes tool calls as response items, and newer versions also as finished items. When a log has
@@ -589,16 +627,19 @@ function codexRecord(builder: InventoryBuilder, record: Json, hasItems: boolean)
   builder.noteTime(at)
   if ((record.type === 'session_meta' || record.type === 'turn_context') && typeof payload.cwd === 'string') builder.setCwd(payload.cwd)
   if (record.type === 'event_msg') {
+    if (payload.type === 'user_message' || payload.type === 'agent_message') builder.pullsMentioned(str(payload.message), at)
     if (payload.type === 'item_completed' && isRecord(payload.item)) codexItem(builder, payload.item, at)
     else if (payload.type === 'mcp_tool_call_end' && isRecord(payload.invocation) && !hasItems) {
       const call = payload.invocation
       const result = isRecord(payload.result) ? payload.result : {}
       builder.connector(str(payload.call_id), str(call.server), str(call.tool), call.arguments, at, false, 'Err' in result || (isRecord(result.Ok) && result.Ok.isError === true))
+      builder.result(str(payload.call_id), 'Err' in result || (isRecord(result.Ok) && result.Ok.isError === true), result, pullText(result), at)
     }
     return
   }
   if (record.type !== 'response_item') return
-  if (payload.type === 'function_call_output' || payload.type === 'custom_tool_call_output') return builder.commandOutput(str(payload.call_id), at)
+  if (payload.type === 'message' && (payload.role === 'user' || payload.role === 'assistant')) builder.pullsMentioned(blockText(payload.content, ['input_text', 'output_text', 'text']), at)
+  if (payload.type === 'function_call_output' || payload.type === 'custom_tool_call_output') return builder.result(str(payload.call_id), pullOutputFailed(payload.output), payload.output, pullText(payload.output), at)
   const tool = codexTool(payload)
   if (!tool) return
   const name = str(tool.name)

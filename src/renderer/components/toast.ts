@@ -13,6 +13,8 @@ const ALERT_SVG =
 export interface ToastAction {
   label: string
   run: () => void
+  /** A second button beside the first, for example Close pane next to Show. */
+  secondary?: { label: string; run: () => void }
 }
 
 interface LiveToast {
@@ -80,6 +82,8 @@ function buildToast(id: number, message: string, kind: ToastKind, action: ToastA
       consumeNotificationAction(recorded)
     }
     el.append(h('button', { class: 'btn small toast-action', type: 'button', onClick: run }, action.label))
+    const second = action.secondary
+    if (second) el.append(h('button', { class: 'btn small toast-action', type: 'button', onClick: () => second.run() }, second.label))
   }
   el.append(iconButton('Dismiss notification', ICONS.closeSmall, dismiss, 'small toast-x'))
   return { el, badge, ...autoDismiss(el, durationFor(kind, action), dismiss) }

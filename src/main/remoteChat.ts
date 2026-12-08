@@ -3,13 +3,14 @@ import type { ChatReadRequest, ChatReadResult } from '../shared/chatLog'
 import { REMOTE_CHAT_READ_ONLY, isRemoteChatAgent, isTerminalId, toRemoteChat, type RemoteChatPayload } from '../shared/remoteChat'
 import type { AgentKind, Project, ResumeEntry } from '../shared/types'
 import type { RemoteTerminalSnapshot } from './remoteTerminalState'
+import { createRemotePromptGuard, type RemotePromptGuard } from './promptGuard'
 
 export type RemoteChatSendResult = { ok: true } | { ok: false; status: number; error: string }
 
 export interface RemoteChatHost {
   read(terminalId: string, version?: unknown): Promise<RemoteChatPayload>
   /** `allowed` is asked again right before anything is typed, so a permission turned off during the call still wins. */
-  send(terminalId: string, text: string, allowed: () => boolean): RemoteChatSendResult
+  send(terminalId: string, text: string, allowed: () => boolean): Promise<RemoteChatSendResult> | RemoteChatSendResult
 }
 
 export interface RemoteChatDependencies {
@@ -24,6 +25,7 @@ export interface RemoteChatDependencies {
   /** The session a phone-started terminal resumed, when it did. */
   knownSession?(terminalId: string): string | undefined
   schedule?(task: () => void, ms: number): void
+  promptGuard?: RemotePromptGuard
 }
 
 const START_SLACK_MS = 5000
@@ -37,6 +39,12 @@ const UNSUPPORTED = 'Chat is available for Claude and Codex sessions.'
 export function createRemoteChatHost(dependencies: RemoteChatDependencies): RemoteChatHost {
   const resolved = new Map<string, string>()
   const schedule = dependencies.schedule ?? ((task, ms) => { setTimeout(task, ms).unref?.() })
+  const guard = dependencies.promptGuard ?? createRemotePromptGuard({
+    snapshot: (id) => dependencies.terminals.snapshot(id),
+    tail: (id) => dependencies.terminals.tail(id),
+    config: () => ({ guardApproval: true, promptStartNotice: false, enhancedDetection: true, titleSpinner: true }),
+    label: () => 'This session', notice: () => undefined
+  })
 
   function terminalOf(id: string): RemoteTerminalSnapshot | null {
     if (!isTerminalId(id)) return null
@@ -81,30 +89,40 @@ export function createRemoteChatHost(dependencies: RemoteChatDependencies): Remo
       }
     },
 
-    send(terminalId, text, allowed) {
+    async send(terminalId, text, allowed) {
       const terminal = terminalOf(terminalId)
       if (!terminal) return { ok: false, status: 404, error: isTerminalId(terminalId) ? GONE : UNSUPPORTED }
+      if (!allowed()) return { ok: false, status: 403, error: REMOTE_CHAT_READ_ONLY }
+      const refusal = await guard.refusal(terminalId)
+      if (refusal) return { ok: false, status: 409, error: refusal }
       if (!allowed()) return { ok: false, status: 403, error: REMOTE_CHAT_READ_ONLY }
       const agent = terminal.agent as AgentKind
       dependencies.terminals.write(terminalId, text)
       // The same pause the desktop chat leaves between the text and Enter, then the same check that Enter took.
-      schedule(() => {
+      schedule(async () => {
         if (!dependencies.terminals.snapshot(terminalId).length) return
+        const late = await guard.refusal(terminalId)
+        if (late) { guard.inform?.(late); return }
+        if (!allowed()) return
         dependencies.terminals.write(terminalId, '\r')
-        if (agent === 'codex') confirmSent(terminalId, text, 1, 0)
+        guard.submitted(terminalId)
+        if (agent === 'codex') confirmSent(terminalId, text, 1, 0, allowed)
       }, submitDelayFor(agent))
       return { ok: true }
     }
   }
 
-  function confirmSent(id: string, message: string, presses: number, checks: number): void {
+  function confirmSent(id: string, message: string, presses: number, checks: number, allowed: () => boolean): void {
     schedule(() => {
-      void dependencies.terminals.tail(id).then((tail) => {
+      void dependencies.terminals.tail(id).then(async (tail) => {
         if (!tail || !composerHolds(tail, message)) return
+        const refusal = await guard.refusal(id)
+        if (refusal) { guard.inform?.(refusal); return }
+        if (!allowed()) return
         const key = submitKey(tail)
         if (key) dependencies.terminals.write(id, key)
         const pressed = presses + (key ? 1 : 0)
-        if (pressed <= MAX_PRESSES && checks < MAX_CHECKS) confirmSent(id, message, pressed, checks + 1)
+        if (pressed <= MAX_PRESSES && checks < MAX_CHECKS) confirmSent(id, message, pressed, checks + 1, allowed)
       }, () => undefined)
     }, CHECK_MS)
   }

@@ -12,7 +12,7 @@ const NUMBERED_ROW = /^[\s│┃|]*[❯›▸▶●◉>]?\s*\d{1,2}[.)]\s+\S/
  */
 export function detectTerminalMenu(tail: string): boolean {
   const text = tail.replace(ANSI, '')
-  if (detectPermissionPrompt(text)) return false
+  if (detectPermissionPrompt(text, undefined, false)) return false
   const lines = text
     .split('\n')
     .map((line) => line.replace(/\r/g, ''))

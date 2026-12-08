@@ -39,9 +39,11 @@ const SHIFT_ENTER = '\x1b\r'
 const TERMINAL_SLEEP_MS = 10 * 60_000
 const VISIBILITY_RECHECK_MS = 2500
 export interface TerminalCallbacks {
+  canInsertText?(): boolean
   osc: TerminalOscHost
   shell: TerminalShellHost
   onInput(data: string): void
+  onTitleChange?(title: string): void
   onResize(cols: number, rows: number): void
   onZoom(direction: 1 | -1): void
   onFocus(): void
@@ -123,6 +125,7 @@ export class TerminalView {
       }
     })
     loadTerminalUnicode(this.term)
+    this.term.onTitleChange(title => callbacks.onTitleChange?.(title))
     this.osc = registerTerminalOsc(this.term, callbacks.osc)
     this.shell = new TerminalShell(this.term, callbacks.shell)
     this.rendering = new TerminalRendering(this.term)
@@ -356,6 +359,7 @@ export class TerminalView {
   }
 
   insertText(text: string): { flattened: boolean } {
+    if (this.callbacks.canInsertText?.() === false) return { flattened: false }
     const { data, flattened } = insertionData(text, this.term.modes.bracketedPasteMode)
     if (data) this.callbacks.onInput(data)
     return { flattened }

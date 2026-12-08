@@ -237,6 +237,8 @@ export interface ChatInventory {
   /** Most recently published first. Claude sessions only. */
   artifacts: ArtifactEntry[]
   pulls: PullEntry[]
+  /** Calls awaiting a verified repository remote; resolved by the main process without guessing links. */
+  unresolvedPulls?: import('./inventoryPulls').PullResolution[]
   /** What the session's log says about how its helpers ended. Read by the main process, which builds `helpers` from it. */
   helperNotes: HelperNote[]
   /** Running first, then the newest. Filled by the main process from the helpers' own transcripts. */

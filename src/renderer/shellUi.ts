@@ -1,5 +1,4 @@
 import { commandMessage } from '../shared/shellCommands'
-import { detectPermissionPrompt } from '../shared/permissionPrompt'
 import { AGENT_NAMES } from '../shared/agents'
 import { api } from './api'
 import { h } from './dom'
@@ -20,9 +19,7 @@ export async function sendShellCommand(command: string, output: string): Promise
   })) })
   const tab = targets.find((target) => target.tab.id === id)?.tab
   if (!tab || !store.state.panes.some((pane) => pane.tabs.some((current) => current.id === tab.id && current.status === 'running'))) return
-  const safe = (): boolean => !detectPermissionPrompt(getTerminal(tab.id)?.tailText(24) ?? '')
-  if (!safe()) { toast('Answer that session’s permission request first.'); return }
-  sendChatMessage(tab.id, tab.agent, commandMessage(command, output), safe)
+  sendChatMessage(tab.id, tab.agent, commandMessage(command, output))
 }
 
 export async function openShellHistory(id: string): Promise<void> {

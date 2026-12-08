@@ -2,6 +2,11 @@ import type { Attention } from './attention'
 
 export type SessionState = 'needs' | 'working' | 'done' | 'idle' | 'exited'
 
+/** A live working signal holds busy until released; normal timing then decides again. */
+export function sessionActivityStatus(status: SessionStateInput['status'], signal: 'blocked' | 'working' | 'idle' | undefined): SessionStateInput['status'] {
+  return status !== 'exited' && signal === 'working' ? 'busy' : status
+}
+
 export interface SessionStateInput {
   status: 'busy' | 'idle' | 'exited'
   attention: Attention

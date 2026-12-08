@@ -67,8 +67,25 @@ async function answer(request) {
   return { ok: false, exit: 1, out: 'dawsha: Dawsha did not start in time.' }
 }
 
-answer({ args: process.argv.slice(2), cwd: process.cwd(), leadGoal: process.env.DAWSHA_CREW_GOAL || undefined }).then((reply) => {
-  const stream = reply.ok ? process.stdout : process.stderr
+function paneCredentials() {
+  const id = process.env.DAWSHA_PANE_ID
+  const token = process.env.DAWSHA_PANE_TOKEN
+  return id && token ? { id, token } : undefined
+}
+
+const args = process.argv.slice(2)
+const isAgentCommand = args[0] === 'agent'
+const tty = Boolean(process.stdout.isTTY)
+
+answer({
+  args,
+  cwd: process.cwd(),
+  leadGoal: process.env.DAWSHA_CREW_GOAL || undefined,
+  pane: isAgentCommand ? paneCredentials() : undefined,
+  tty: isAgentCommand ? tty : undefined
+}).then((reply) => {
+  // Agent commands answer in JSON for the program that runs them, so even an error goes to stdout there.
+  const stream = reply.ok || (isAgentCommand && !tty) ? process.stdout : process.stderr
   if (reply.out) stream.write(reply.out + '\n')
   process.exitCode = reply.exit
 })

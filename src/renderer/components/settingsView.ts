@@ -17,6 +17,7 @@ import {
   setColorSessionsByTag,
   setDimOtherPanes,
   setLiveActivityMotion,
+  setInventoryDensity,
   setFocusMovesSelected,
   setShowRecap,
   setSleepHiddenTerminals,
@@ -84,6 +85,7 @@ import { savedPromptsRow } from './savedPromptsSettings'
 import { presetsSettings } from './presetsSettings'
 import { AccountsSettingsPanel } from './accountsSettings'
 import { DesktopSettingsControls } from './desktopSettingsControls'
+import { agentStatusSettings } from './agentStatusSettings'
 import '../chat/chat.css'
 import '../chat/chatChoice.css'
 
@@ -92,6 +94,7 @@ const SECTIONS: { id: SettingsSection; label: string; lede: string }[] = [
   { id: 'appearance', label: 'Appearance', lede: 'How Dawsha looks. Changes apply at once.' },
   { id: 'notifications', label: 'Notifications', lede: 'What Dawsha shows and tells you while sessions run.' },
   { id: 'agents', label: 'Agents', lede: 'How new sessions start for each agent.' },
+  { id: 'agent-status', label: 'Agent status', lede: 'Recognise activity and approvals, protect sends and recover layouts.' },
   { id: 'accounts', label: 'Accounts', lede: 'Claude logins Dawsha can switch between. Stored encrypted on this computer.' },
   { id: 'mcp', label: 'MCP', lede: 'The MCP servers each agent is set up with.' },
   { id: 'features', label: 'Claude Code features', lede: AGENT_FEATURES_TEXT.lede },
@@ -214,6 +217,7 @@ export class SettingsViewComponent {
     if (!force && this.editingField()) return
     const signature = JSON.stringify([
       state.settingsSection,
+      state.settings.agentStatus,
       state.settings.desktop,
       state.settings.plantumlJarPath,
       this.desktopControls.revision,
@@ -379,6 +383,8 @@ export class SettingsViewComponent {
     switch (section) {
       case 'general':
         return this.general(state)
+      case 'agent-status':
+        return agentStatusSettings(state.settings)
       case 'appearance':
         return [
           this.desktopStyleCard(state),
@@ -604,6 +610,7 @@ export class SettingsViewComponent {
       ),
       row('Sessions', checkbox('dim-other-panes', "Dim sessions you're not working in", state.settings.dimOtherPanes, false, setDimOtherPanes), h('p', { class: 'hint' }, 'Keep the focused session clear while the others stay visible.')),
       row('Live activity', checkbox('live-activity-motion', 'Animate what the agent touches in In this chat', state.settings.liveActivityMotion, false, setLiveActivityMotion), h('p', { class: 'hint' }, 'New files, connectors and skills slide in, rows the agent reads or edits again glow, and counts tick up. Off keeps the tab still; reduced motion in Windows also turns it off.')),
+      row('In this chat density', checkbox('inventory-compact', 'Compact rows in In this chat', state.settings.sidePanel.inventoryDensity === 'compact', false, (on: boolean) => setInventoryDensity(on ? 'compact' : 'comfortable')), h('p', { class: 'hint' }, 'Shorter rows fit more on small windows. The card menu switches it too.')),
       row('Open sessions as', null, this.sessionViewRows(state.settings.sessionViews), h('p', { class: 'hint' }, 'Gemini and shells always open as terminals. New session can override it, and each session remembers its own choice.')),
       savedPromptsRow(state.settings.savedPrompts),
       row('Tag colours', checkbox('color-sessions-by-tag', 'Colour sessions by their tag (bug, feature, ...)', state.settings.colorSessionsByTag, false, setColorSessionsByTag), h('p', { class: 'hint' }, 'Use a tag colour on each session pane.')),

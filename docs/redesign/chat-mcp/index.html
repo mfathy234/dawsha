@@ -1,0 +1,1736 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dawsha mockups: In this chat, MCP manager, Peek, Agent status</title>
+<style>
+/* Page chrome (not part of the app) */
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:#0c0e12;color:#dfe3ea;font-family:'Geist','Dawsha Arabic',system-ui,-apple-system,'Segoe UI',sans-serif;font-size:14px;line-height:1.5}
+.pg{max-width:1560px;margin:0 auto;padding:32px 32px 96px}
+.pg-top{display:flex;align-items:flex-start;justify-content:space-between;gap:24px;flex-wrap:wrap;margin-bottom:8px}
+.pg h1{margin:0;font-size:26px;font-weight:600;letter-spacing:-.01em}
+.pg .lede{max-width:78ch;color:#9aa3b2;margin:8px 0 0}
+.pg-nav{display:flex;gap:8px;flex-wrap:wrap;margin:20px 0 4px;position:sticky;top:0;z-index:20;padding:10px 0;background:linear-gradient(#0c0e12 70%,transparent)}
+.pg-nav a,.pg-toggle button{height:30px;padding:0 12px;border-radius:8px;border:1px solid #2a303b;background:#151920;color:#cfd5e0;font:inherit;font-size:13px;text-decoration:none;display:inline-flex;align-items:center;cursor:pointer}
+.pg-nav a:hover,.pg-toggle button:hover{border-color:#4a5568}
+.pg-toggle{display:flex;gap:6px;align-items:center;color:#9aa3b2;font-size:13px}
+.pg-toggle button[aria-pressed=true]{background:#e8ebf1;color:#0c0e12;border-color:transparent}
+.pg h2{margin:64px 0 4px;font-size:22px;font-weight:600;letter-spacing:-.01em;scroll-margin-top:60px}
+.pg h2 + p{margin:0 0 8px;color:#9aa3b2;max-width:80ch}
+.dir{margin-top:40px;padding-top:24px;border-top:1px solid #1e232c}
+.dir h3{margin:0;font-size:17px;font-weight:600;display:flex;gap:10px;align-items:baseline}
+.dir h3 .tag{font-size:12px;color:#0c0e12;background:#9aa3b2;border-radius:6px;padding:1px 7px;font-weight:600}
+.dir h3 .tag.base{background:#3a4150;color:#cfd5e0}
+.dir .what{margin:6px 0 4px;max-width:82ch;color:#cfd5e0}
+.dir .why{margin:0 0 14px;max-width:82ch;color:#8a93a3;font-size:13px}
+.motion{margin:10px 0 0;padding:8px 12px;max-width:100ch;border-radius:8px;background:#12161c;color:#9aa3b2;font-size:12.5px;border:1px dashed #2a303b}
+.motion b{color:#cfd5e0;font-weight:600}
+.stage{display:flex;gap:20px;flex-wrap:wrap;align-items:flex-start}
+.cap{margin:0 0 8px;font-size:12px;color:#8a93a3;max-width:336px}
+.cap b{display:block;color:#cfd5e0;font-size:12.5px;font-weight:600}
+.fcap{margin:0 0 8px;font-size:12px;color:#8a93a3;max-width:760px}
+.fcap b{color:#cfd5e0;font-size:12.5px;font-weight:600;margin-inline-end:6px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;margin:10px 0 0;font-size:12px;color:#9aa3b2}
+.rec{margin-top:56px;padding:20px 24px;border-radius:14px;background:#12161c;border:1px solid #2a303b;max-width:110ch}
+.rec h2{margin:0 0 8px}
+.rec p{margin:8px 0;color:#cfd5e0}
+.sub{margin:28px 0 0;font-size:13px;color:#9aa3b2;font-weight:600;text-transform:none}
+
+/* ===== App tokens (real values from styles.css / shared/themes.ts) ===== */
+.th{--ease:cubic-bezier(.23,1,.32,1);--dur-1:100ms;--dur-2:160ms;--dur-3:220ms;--dur-4:320ms;
+  font-family:'Geist','Dawsha Arabic',system-ui,-apple-system,'Segoe UI',sans-serif;font-size:13px;line-height:1.4;color:var(--text);background:var(--pane);border-radius:14px;box-shadow:var(--ring);
+  --hover:color-mix(in srgb,var(--text) 7%,transparent);--mono:'JetBrains Mono','Cascadia Mono',Consolas,monospace;position:relative}
+.th-dark{color-scheme:dark;--pane:#1b1f26;--chrome:#16191f;--raised:#20252d;--pop:#272d37;--well:#0f1115;--text:#e8ebf1;--text-2:#aab3c3;--text-3:#8c96a8;
+  --accent:#34d399;--on-accent:#04261b;--accent-ink:#4ade9f;--working:#72b4ff;--needs:#ffa54f;--done:#4ade9f;--danger:#ff8080;--danger-fill:#d6393f;--on-danger:#fff;--merged:#a78bfa;
+  --line:rgb(255 255 255 / .08);--line-strong:rgb(255 255 255 / .18);--ring:inset 0 0 0 1px rgb(255 255 255 / .06);--focus:#6ee7b7;--scrim:rgb(5 7 10 / .62);--sh:0 1px 2px rgb(4 6 10 / .24);
+  --ag-claude-bg:#d97757;--ag-claude-fg:#1d0f09;--ag-codex-bg:#cfd5e1;--ag-codex-fg:#11151c;--ag-gemini-bg:#a78bfa;--ag-gemini-fg:#180f33}
+.th-light{color-scheme:light;--pane:#ffffff;--chrome:#edf0ee;--raised:#ffffff;--pop:#ffffff;--well:#f6f8f7;--text:#16201b;--text-2:#414c5c;--text-3:#52607a;
+  --accent:#087049;--on-accent:#ffffff;--accent-ink:color-mix(in srgb,#087049 86%,black);--working:#1a5cb0;--needs:#9a4a00;--done:#0a6a40;--danger:#b42323;--danger-fill:#b42323;--on-danger:#fff;--merged:#6544d4;
+  --line:rgb(21 27 35 / .12);--line-strong:rgb(21 27 35 / .30);--ring:inset 0 0 0 1px rgb(24 28 40 / .10);--focus:#087049;--scrim:rgb(24 28 40 / .35);--sh:0 1px 2px rgb(24 28 40 / .1);
+  --ag-claude-bg:#b94b25;--ag-claude-fg:#fff;--ag-codex-bg:#2b3340;--ag-codex-fg:#f1f3f7;--ag-gemini-bg:#6544d4;--ag-gemini-fg:#fff}
+.th *{box-sizing:border-box}
+.th button{font:inherit;color:inherit}
+.th .ic{display:inline-flex;align-items:center;justify-content:center}
+.th .ic svg{display:block}
+.th :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+@media (prefers-reduced-motion:reduce){.th{--dur-1:0ms;--dur-2:0ms;--dur-3:0ms;--dur-4:0ms}.th *{animation:none!important}}
+
+/* ===== In this chat panel ===== */
+.pnl{width:336px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.inv-card{display:flex;flex-direction:column;min-width:0;border-radius:12px;background:var(--raised);box-shadow:var(--ring),var(--sh)}
+.inv-card-bar{position:relative;display:flex;align-items:center}
+.inv-card-head{display:flex;align-items:center;gap:8px;flex:1;min-width:0;min-height:44px;padding:8px 12px;border:0;border-radius:12px;background:transparent;font-size:13px;font-weight:500;text-align:start;cursor:pointer}
+.inv-card-head:hover{background:var(--hover)}
+.inv-card-icon{--hue:var(--working);display:inline-grid;place-items:center;width:26px;height:26px;border-radius:8px;background:color-mix(in srgb,var(--hue) 16%,transparent);color:var(--hue)}
+.inv-card-icon svg{width:14px;height:14px}
+.icon-pulls{--hue:var(--accent)}.icon-todo{--hue:var(--done)}
+.inv-card-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.inv-card-count{flex:none;min-width:20px;padding:1px 7px;border-radius:999px;background:var(--well);color:var(--text-2);font-size:12px;font-weight:500;text-align:center;font-variant-numeric:tabular-nums;transition:opacity var(--dur-2) var(--ease)}
+.inv-card-chevron{display:inline-flex;color:var(--text-3);transform:rotate(90deg);transition:transform var(--dur-3) var(--ease)}
+.inv-card-chevron svg{width:12px;height:12px}
+.inv-card.folded .inv-card-chevron{transform:none}
+.inv-card-warn{display:none;color:var(--needs)}
+.inv-card.folded .inv-card-warn{display:inline-flex}
+.inv-card-warn svg{width:14px;height:14px}
+.inv-card-grip,.inv-card-more{display:inline-grid;place-items:center;padding:0;border:0;color:var(--text-3);opacity:0;cursor:pointer;transition:opacity var(--dur-2) var(--ease),background var(--dur-2) var(--ease),color var(--dur-2) var(--ease)}
+.inv-card-grip svg,.inv-card-more svg{width:14px;height:14px}
+.inv-card-more{width:28px;height:28px;border-radius:8px;background:transparent}
+.inv-card-more:hover{background:var(--hover);color:var(--text)}
+.inv-card-body{display:grid;grid-template-rows:1fr;transition:grid-template-rows var(--dur-3) var(--ease),opacity var(--dur-2) var(--ease)}
+.inv-card.folded .inv-card-body{grid-template-rows:0fr;opacity:0;visibility:hidden}
+.inv-card-inner{min-height:0;overflow:hidden;display:flex;flex-direction:column;gap:8px;padding:0 12px 12px}
+.inv-card.folded .inv-card-inner{padding-bottom:0}
+.inv-quiet{margin:4px 0;font-size:12px;line-height:1.45;color:var(--text-3)}
+.inv-hint{margin:0;font-size:12px;line-height:1.45;color:var(--text-3)}
+.inv-tag{flex:none;padding:0 6px;border-radius:999px;background:var(--well);color:var(--text-3);font-size:12px;line-height:18px}
+.inv-tag.done{background:color-mix(in srgb,var(--done) 14%,transparent);color:var(--done)}
+.inv-tag.accent{background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent)}
+.inv-tag.danger{background:color-mix(in srgb,var(--danger) 14%,transparent);color:var(--danger)}
+.inv-pill{flex:none;min-width:22px;padding:1px 7px;border-radius:999px;background:var(--well);color:var(--text-2);font-size:12px;font-weight:500;text-align:center;font-variant-numeric:tabular-nums}
+.inv-link{border:0;background:none;padding:0;color:var(--accent-ink);font:inherit;font-size:12px;cursor:pointer;text-decoration:underline;text-underline-offset:2px;text-decoration-color:color-mix(in srgb,var(--accent-ink) 40%,transparent)}
+.inv-link:hover{text-decoration-color:currentColor}
+
+/* header: current (hover state forced on in the baseline so the tile the owner saw is visible) */
+.hd-cur .inv-card-grip{position:absolute;inset-inline-start:12px;top:50%;translate:0 -50%;width:26px;height:26px;border-radius:8px;background:var(--well);cursor:grab}
+.hd-cur .inv-card-more{flex:none;margin-inline-end:4px}
+.hd-cur .inv-card-bar:is(:hover,:focus-within) :is(.inv-card-grip,.inv-card-more),.hd-cur.force-hover :is(.inv-card-grip,.inv-card-more){opacity:1}
+/* header H1: hover dots */
+.hd-h1 .inv-card-head{padding-inline-start:20px}
+.hd-h1 .inv-card-grip{position:absolute;inset-inline-start:3px;top:50%;translate:0 -50%;width:14px;height:28px;background:none;cursor:grab}
+.hd-h1 .inv-card-grip svg{width:12px;height:12px}
+.hd-h1 .inv-card-more{position:absolute;inset-inline-end:24px;top:50%;translate:0 -50%}
+.hd-h1 .inv-card-bar:is(:hover,:focus-within) :is(.inv-card-grip,.inv-card-more),.hd-h1.force-hover :is(.inv-card-grip,.inv-card-more){opacity:1}
+.hd-h1 .inv-card-bar:is(:hover,:focus-within) .inv-card-count,.hd-h1.force-hover .inv-card-count{opacity:0}
+/* header H2: leading chevron, bare glyph */
+.hd-h2 .inv-card-head{padding-inline-start:8px;gap:6px}
+.hd-h2 .inv-card-chevron{order:-1;width:20px;height:20px;justify-content:center}
+.hd-h2 .inv-card-icon{background:none;width:18px;height:18px;color:var(--hue)}
+.hd-h2 .inv-card-icon svg{width:15px;height:15px}
+.hd-h2 .inv-card-grip{display:none}
+.hd-h2 .inv-card-more{position:absolute;inset-inline-end:8px;top:50%;translate:0 -50%}
+.hd-h2 .inv-card-bar:is(:hover,:focus-within) .inv-card-more,.hd-h2.force-hover .inv-card-more{opacity:1}
+.hd-h2 .inv-card-bar:is(:hover,:focus-within) .inv-card-count,.hd-h2.force-hover .inv-card-count{opacity:0}
+.hd-h2 .inv-card-count{margin-inline-end:4px}
+/* header H3: title row with inline summary, ⋯ in menu only on hover, no tile */
+.hd-h3 .inv-card-icon{background:none;width:18px;height:18px}
+.hd-h3 .inv-card-grip{display:none}
+.hd-h3 .inv-card-more{position:absolute;inset-inline-end:30px;top:50%;translate:0 -50%}
+.hd-h3 .inv-card-bar:is(:hover,:focus-within) .inv-card-more,.hd-h3.force-hover .inv-card-more{opacity:1}
+.hd-h3 .inv-card-count{background:none;padding:0;color:var(--text-3)}
+.hd-h3 .inv-card-bar:is(:hover,:focus-within) .inv-card-count,.hd-h3.force-hover .inv-card-count{opacity:0}
+.hd-h3 .inv-card-icon svg{width:15px;height:15px}
+.dropline{height:2px;border-radius:2px;background:var(--accent);margin:-5px 0}
+
+/* Connectors: shared */
+.cx-list{display:flex;flex-direction:column;gap:4px;margin:0;padding:0;list-style:none}
+.cx{display:flex;flex-direction:column;min-width:0;border-radius:8px;transition:background var(--dur-2) var(--ease)}
+.cx.open{background:var(--pane);box-shadow:var(--ring)}
+.cx-row{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:6px 8px;border:0;border-radius:8px;background:transparent;font-size:13px;text-align:start;cursor:pointer}
+.cx-row:hover{background:var(--hover)}
+.cx-text{flex:1;min-width:0;display:flex;flex-direction:column}
+.cx-name{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cx-last{font-size:12px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cx-chev{display:inline-flex;color:var(--text-3);transition:transform var(--dur-3) var(--ease)}
+.cx-chev svg{width:12px;height:12px}
+.cx.open .cx-chev{transform:rotate(90deg)}
+[dir=rtl] .cx:not(.open) .cx-chev{transform:rotate(180deg)}
+.xp{display:grid;grid-template-rows:0fr;transition:grid-template-rows var(--dur-2) var(--ease)}
+.cx.open .xp{grid-template-rows:1fr}
+.xp-in{min-height:0;overflow:hidden}
+.calls{padding:0 8px 8px}
+.call-list{display:flex;flex-direction:column;margin:0;padding:0;list-style:none}
+.call{position:relative;display:flex;align-items:center;gap:8px;min-width:0;min-height:28px;padding-inline-start:14px;font-size:12px;color:var(--text-2)}
+.call::before{content:'';position:absolute;inset-block:-2px;inset-inline-start:3px;width:1px;background:var(--line)}
+.call:first-child::before{inset-block-start:50%}.call:last-child::before{inset-block-end:50%}.call:only-child::before{display:none}
+.call-dot{position:absolute;inset-inline-start:0;width:7px;height:7px;border-radius:50%;background:var(--working);box-shadow:0 0 0 2px var(--pane)}
+.call.failed .call-dot{background:var(--danger)}
+.call-main{flex:1;min-width:0;display:flex;align-items:baseline;gap:8px}
+.call-tool{flex:none;max-width:55%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text);font-weight:500}
+.call-sum{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-3);font-family:var(--mono);font-size:12px}
+.call-time{flex:none;color:var(--text-3);font-variant-numeric:tabular-nums}
+.call-failtext{flex:none;color:var(--danger);font-size:12px}
+.tile{flex:none;position:relative;display:inline-grid;place-items:center;width:30px;height:30px;border-radius:9px;background:color-mix(in srgb,var(--tone) 18%,transparent);color:var(--tone);font-size:13px;font-weight:600}
+.tone-0{--tone:var(--accent)}.tone-1{--tone:var(--working)}.tone-2{--tone:var(--needs)}.tone-3{--tone:var(--text-2)}
+
+/* Connectors: baseline (the red block) */
+.b-failed{display:flex;flex-direction:column;gap:4px;margin-bottom:8px;padding:8px;border-radius:8px;background:color-mix(in srgb,var(--danger) 8%,transparent)}
+.b-failed ul{display:flex;flex-direction:column;gap:4px;margin:0;padding:0;list-style:none}
+.b-failed li{display:flex;align-items:center;gap:8px;min-height:28px;padding-inline:4px;font-size:13px}
+.b-failed .cx-name{flex:1}
+.b-failed .inv-hint{padding-inline:4px}
+
+/* A1 Calm Rows */
+.d1 .cx-dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--done);margin-inline:4px 2px}
+.d1 .cx-dot.hollow{background:none;box-shadow:inset 0 0 0 1.5px var(--needs)}
+.d1 .cx-count{flex:none;color:var(--text-2);font-size:12px;font-variant-numeric:tabular-nums;min-width:18px;text-align:end}
+.d1 .cx-fail{flex:none;color:var(--needs);font-size:12px}
+.d1 .cx-down .cx-row{cursor:default}
+.d1 .cx-down .cx-row:hover{background:transparent}
+.d1 .cx-state{font-size:12px;color:var(--needs)}
+.d1 .cx-down .cx-name{color:var(--text-2)}
+.btn-s{flex:none;height:28px;padding:0 10px;border-radius:8px;border:0;background:transparent;box-shadow:inset 0 0 0 1px var(--line-strong);color:var(--text);font-size:12px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.btn-s:hover{background:var(--hover)}
+.btn-s:disabled{color:var(--text-3);cursor:default;background:transparent}
+.btn-s .ic svg{width:12px;height:12px}
+.cx-foot{margin:4px 4px 0;font-size:12px;line-height:1.5;color:var(--text-3)}
+
+/* A2 Tile Status */
+.d2 .tile{width:30px;height:30px}
+.d2 .cx-count{flex:none;color:var(--text-2);font-size:12px;font-variant-numeric:tabular-nums}
+.d2 .cx-fail{flex:none;color:var(--needs);font-size:12px}
+.d2 .tile.off{background:none;color:var(--text-3);box-shadow:inset 0 0 0 1.5px var(--line-strong);border-radius:9px}
+.d2 .tile .badge{position:absolute;inset-block-end:-3px;inset-inline-end:-3px;width:14px;height:14px;border-radius:50%;background:var(--needs);color:var(--raised);display:grid;place-items:center;box-shadow:0 0 0 2px var(--raised)}
+.d2 .tile .badge svg{width:9px;height:9px}
+.d2 .cx-down .cx-row{cursor:default}
+.d2 .cx-down .cx-row:hover{background:transparent}
+.d2 .cx-reason{font-size:12px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.d2 .cx-down .cx-name{color:var(--text-2)}
+.ib{flex:none;width:30px;height:30px;border:0;border-radius:8px;background:transparent;color:var(--text-2);display:inline-grid;place-items:center;cursor:pointer}
+.ib:hover{background:var(--hover);color:var(--text)}
+.ib svg{width:14px;height:14px}
+.ib.done{color:var(--done)}
+.cx-manage{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 8px;margin-top:2px;border:0;border-radius:8px;background:transparent;color:var(--text-2);font-size:12px;cursor:pointer}
+.cx-manage:hover{background:var(--hover);color:var(--text)}
+.cx-manage svg{width:13px;height:13px}
+
+/* A3 Footnote */
+.d3 .cx-count{flex:none;color:var(--text-2);font-size:12px;font-variant-numeric:tabular-nums}
+.d3 .cx-fail{flex:none;color:var(--needs);font-size:12px}
+.fn{border-radius:8px;background:color-mix(in srgb,var(--needs) 9%,transparent);color:var(--text)}
+.fn-head{display:flex;align-items:center;gap:8px;width:100%;min-height:36px;padding:4px 8px;border:0;border-radius:8px;background:transparent;text-align:start;cursor:pointer;font-size:12.5px}
+.fn-head:hover{background:color-mix(in srgb,var(--needs) 8%,transparent)}
+.fn-head .wi{color:var(--needs);display:inline-flex}.fn-head .wi svg{width:14px;height:14px}
+.fn-head .t{flex:1;min-width:0}
+.fn.open .cx-chev{transform:rotate(90deg)}
+.fn .xp{grid-template-rows:0fr}.fn.open .xp{grid-template-rows:1fr}
+.fn-list{display:flex;flex-direction:column;gap:2px;margin:0;padding:0 8px 8px;list-style:none}
+.fn-item{display:flex;align-items:center;gap:8px;min-height:36px}
+.fn-item .cx-text{flex:1}
+.fn-item .cx-last{font-family:var(--mono);font-size:11.5px}
+.fn-act{display:flex;justify-content:space-between;align-items:center;padding:4px 0 0;gap:8px}
+
+/* Pull requests */
+.pr-list{display:flex;flex-direction:column;gap:4px;margin:0;padding:0;list-style:none}
+.pr{display:flex;align-items:center;min-width:0;border-radius:8px}
+.pr-open{display:flex;flex:1;align-items:center;gap:8px;min-width:0;min-height:32px;padding:4px 8px;border:0;border-radius:8px;background:none;font-size:13px;text-align:start;cursor:pointer}
+.pr-open:hover,.pr-more:hover{background:var(--hover)}
+.pr-text{display:flex;flex-direction:column;flex:1;min-width:0}
+.pr-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+.pr-meta{font-size:12px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pr-more{flex:none;display:inline-grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:8px;background:none;color:var(--text-3);cursor:pointer}
+.pr-more svg{width:14px;height:14px}
+.pr-g{flex:none;display:inline-grid;place-items:center;width:20px;height:20px}
+.pr-g svg{width:16px;height:16px}
+.pr-g.opened{color:var(--accent-ink)}.pr-g.merged{color:var(--merged)}.pr-g.closed{color:var(--text-3)}.pr-g.seen{color:var(--text-3)}
+.host{display:inline-block;padding:0 4px;border-radius:4px;background:var(--well);color:var(--text-2);font-family:var(--mono);font-size:10.5px;line-height:15px;letter-spacing:.02em;vertical-align:1px}
+.pr-time{flex:none;color:var(--text-3);font-size:12px;font-variant-numeric:tabular-nums}
+.pr-mono{font-family:var(--mono);font-size:12px}
+.pr.quiet .pr-title{color:var(--text-2);font-weight:400}
+.pr.quiet .pr-g{opacity:.85}
+.grp{display:flex;flex-direction:column;gap:2px}
+.grp+.grp{margin-top:6px}
+.grp-h{display:flex;align-items:center;gap:6px;min-height:24px;padding:0 8px;font-size:12px;color:var(--text-2);font-weight:500}
+.grp-h .n{margin-inline-start:auto;color:var(--text-3);font-weight:400}
+.grp-h .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pr-num{flex:none;font-family:var(--mono);font-size:12px;color:var(--text-3);min-width:36px}
+.earlier{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 8px;border:0;border-radius:8px;background:transparent;color:var(--text-2);font-size:12px;cursor:pointer}
+.earlier:hover{background:var(--hover);color:var(--text)}
+.earlier .cx-chev{transition:transform var(--dur-3) var(--ease)}
+.earlier[aria-expanded=true] .cx-chev{transform:rotate(90deg)}
+.sect{margin:2px 8px 0;font-size:12px;color:var(--text-3);font-weight:500}
+.leg{display:flex;flex-wrap:wrap;gap:4px 12px;padding:4px 8px 0;font-size:12px;color:var(--text-3)}
+.leg span{display:inline-flex;align-items:center;gap:5px}
+.leg .pr-g{width:16px;height:16px}.leg .pr-g svg{width:14px;height:14px}
+
+/* ===== Settings frame ===== */
+.sf{width:760px;display:grid;grid-template-columns:150px minmax(0,1fr);overflow:hidden;position:relative;min-height:420px}
+.sf.wide{width:100%;max-width:1040px}
+.sf-rail{padding:12px 8px;background:var(--chrome);box-shadow:var(--ring);display:flex;flex-direction:column;gap:2px}
+.sf-tab{height:30px;padding:0 10px;border:0;border-radius:8px;background:none;color:var(--text-3);font-size:13px;text-align:start;cursor:default;display:flex;align-items:center}
+.sf-tab.sel{background:var(--raised);box-shadow:var(--ring);color:var(--text);font-weight:500}
+.sf-main{padding:16px 24px 28px;min-width:0}
+.sf-main h1{margin:0;font-size:20px;line-height:28px;font-weight:500}
+.sf-main .lede{margin:4px 0 12px;color:var(--text-3);font-size:13px}
+.scrim{position:absolute;inset:0;background:var(--scrim);display:grid;place-items:center;padding:20px;z-index:5;border-radius:14px;animation:scr var(--dur-3) var(--ease) both}
+.dlg{width:min(460px,100%);max-height:100%;overflow:auto;background:var(--raised);border-radius:14px;box-shadow:0 24px 64px rgb(0 0 0 / .45),0 0 0 1px var(--line-strong);padding:20px;animation:dlg var(--dur-3) var(--ease) both}
+.dlg.form{width:min(520px,100%)}
+.dlg h2{margin:0 0 6px;font-size:16px;font-weight:600}
+.dlg p{margin:0 0 8px;color:var(--text-2);font-size:13px}
+.dlg-act{display:flex;justify-content:flex-end;gap:8px;margin-top:16px;align-items:center}
+.dlg-act .sp{margin-inline-end:auto}
+@keyframes scr{from{opacity:0}}
+@keyframes dlg{from{opacity:0;transform:scale(.97) translateY(4px)}}
+.btn{height:32px;padding:0 14px;border:0;border-radius:8px;background:transparent;box-shadow:inset 0 0 0 1px var(--line-strong);color:var(--text);font-size:13px;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:6px;transition:transform var(--dur-1) var(--ease)}
+.btn:hover{background:var(--hover)}
+.btn:active{transform:scale(.98)}
+.btn.primary{background:var(--accent);color:var(--on-accent);box-shadow:none;font-weight:500}
+.btn.primary:hover{background:color-mix(in srgb,var(--accent) 88%,white)}
+.btn.danger{background:var(--danger-fill);color:var(--on-danger);box-shadow:none;font-weight:500}
+.btn.danger:hover{background:color-mix(in srgb,var(--danger-fill) 88%,white)}
+.btn.ghost{box-shadow:none;color:var(--text-2)}
+.btn.sm{height:28px;padding:0 10px;font-size:12px}
+.btn.txt-danger{box-shadow:none;color:var(--danger)}
+.btn:disabled{opacity:.55;cursor:not-allowed}
+.btn .ic svg{width:13px;height:13px}
+.toggle{position:relative;display:inline-block;flex:none;width:36px;height:20px;padding:0;border:1px solid var(--line-strong);border-radius:999px;background:color-mix(in srgb,var(--text) 20%,var(--pane));cursor:pointer;transition:background var(--dur-1),border-color var(--dur-1)}
+.toggle::after{content:'';position:absolute;top:1px;inset-inline-start:1px;width:16px;height:16px;border-radius:999px;background:var(--text);transition:transform var(--dur-2) var(--ease)}
+.toggle[aria-checked=true]{background:var(--accent);border-color:transparent}
+.toggle[aria-checked=true]::after{transform:translateX(16px);background:var(--on-accent)}
+.toggle:disabled{opacity:.5;cursor:not-allowed}
+.agent-mark{flex:none;display:inline-grid;place-items:center;width:18px;height:18px;border-radius:4px;background:var(--bg-m);color:var(--fg-m);font-size:12px;font-weight:500;line-height:1}
+.agent-mark.claude{--bg-m:var(--ag-claude-bg);--fg-m:var(--ag-claude-fg)}.agent-mark.codex{--bg-m:var(--ag-codex-bg);--fg-m:var(--ag-codex-fg)}.agent-mark.gemini{--bg-m:var(--ag-gemini-bg);--fg-m:var(--ag-gemini-fg)}
+.inp{width:100%;height:34px;padding:0 10px;border:0;border-radius:8px;background:var(--well);box-shadow:var(--ring);color:var(--text);font:inherit;font-size:13px}
+.inp.mono,.mono{font-family:var(--mono);font-size:12.5px}
+.inp.bad{box-shadow:inset 0 0 0 1.5px var(--danger)}
+.inp::placeholder{color:var(--text-3)}
+textarea.inp{height:auto;padding:8px 10px;line-height:1.5;resize:none}
+.err{display:flex;gap:6px;align-items:flex-start;margin:4px 0 0;color:var(--danger);font-size:12px}
+.fld{display:flex;flex-direction:column;gap:6px;margin-bottom:12px;min-width:0}
+.fld>label,.fld>.lab{font-size:12px;font-weight:500;color:var(--text-2)}
+.fld .help{margin:0;font-size:12px;color:var(--text-3)}
+.seg{display:flex;padding:3px;gap:2px;border-radius:10px;background:var(--well);width:fit-content;max-width:100%}
+.seg button{height:28px;padding:0 12px;border:0;border-radius:8px;background:transparent;color:var(--text-2);font-size:12.5px;cursor:pointer;white-space:nowrap}
+.seg button[aria-pressed=true]{background:var(--raised);color:var(--text);box-shadow:var(--ring),var(--sh);font-weight:500}
+.seg button:disabled{opacity:.45;cursor:not-allowed}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:7px;height:30px;padding:0 10px 0 8px;border:0;border-radius:8px;background:transparent;box-shadow:inset 0 0 0 1px var(--line-strong);font-size:13px;cursor:pointer}
+.chip[aria-pressed=true]{background:color-mix(in srgb,var(--accent) 12%,transparent);box-shadow:inset 0 0 0 1.5px var(--accent)}
+.chip .ck{width:14px;height:14px;border-radius:4px;box-shadow:inset 0 0 0 1.5px var(--line-strong);display:grid;place-items:center;color:var(--on-accent)}
+.chip[aria-pressed=true] .ck{background:var(--accent);box-shadow:none}
+.chip .ck svg{width:10px;height:10px}
+.kv{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr) auto;gap:6px;margin-bottom:6px;align-items:start}
+.kv .inp{height:32px}
+.secret{display:flex;gap:6px;align-items:center}
+.secret .inp{flex:1}
+.sec-btn{flex:none;height:32px;padding:0 10px;border:0;border-radius:8px;background:transparent;box-shadow:inset 0 0 0 1px var(--line-strong);font-size:12px;cursor:pointer;color:var(--text-2)}
+.sec-btn:hover{background:var(--hover);color:var(--text)}
+
+/* status */
+.st{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-2);white-space:nowrap}
+.st i{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
+.st.ok i{background:var(--done)}
+.st.down{color:var(--needs)}.st.down i{box-shadow:inset 0 0 0 1.5px var(--needs)}
+.st.off i{background:var(--text-3);opacity:.6}
+.st.unk i{box-shadow:inset 0 0 0 1.5px var(--text-3)}
+.badge-s{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:6px;background:var(--well);color:var(--text-2);font-size:11.5px;white-space:nowrap}
+.badge-s.mono{font-family:var(--mono);font-size:11px}
+.badge-s.warn{background:color-mix(in srgb,var(--needs) 14%,transparent);color:var(--needs)}
+
+/* MCP D1 */
+.mc-tools{display:flex;gap:8px;align-items:center;margin-bottom:12px}
+.mc-tools .inp{flex:1;max-width:260px}
+.mc-tools .sp{flex:1}
+.mc-ag{margin-top:18px}
+.mc-ag-h{display:flex;align-items:center;gap:8px;min-height:30px;margin-bottom:4px}
+.mc-ag-h h3{margin:0;font-size:14px;font-weight:500}
+.mc-ag-h .path{font-family:var(--mono);font-size:11.5px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.mc-ag-h .sp{flex:1}
+.mc-ag-h .cnt{font-size:12px;color:var(--text-3)}
+.mrow{border-radius:10px;transition:background var(--dur-2) var(--ease)}
+.mrow+.mrow{margin-top:2px}
+.mrow.open{background:var(--raised);box-shadow:var(--ring),var(--sh)}
+.mrow-top{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 10px 10px 12px;border-radius:10px;cursor:pointer}
+.mrow:not(.open) .mrow-top:hover{background:color-mix(in srgb,var(--text) 5%,transparent)}
+.mrow-l{min-width:0;display:flex;flex-direction:column;gap:4px}
+.mrow-n{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}
+.mrow-n .nm{font-size:13px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;max-width:100%}
+.mrow.off .nm{color:var(--text-2)}
+.mrow-cmd{font-family:var(--mono);font-size:11.5px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mrow-r{display:flex;align-items:center;gap:10px}
+.mrow .det{display:grid;grid-template-rows:0fr;transition:grid-template-rows var(--dur-2) var(--ease)}
+.mrow.open .det{grid-template-rows:1fr}
+.det-in{min-height:0;overflow:hidden}
+.det-body{padding:2px 12px 12px;display:flex;flex-direction:column;gap:10px}
+.det-grid{display:grid;grid-template-columns:96px minmax(0,1fr);gap:6px 12px;font-size:12.5px;align-items:center}
+.det-grid dt{color:var(--text-3)}
+.det-grid dd{margin:0;min-width:0}
+.det-act{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.notice{display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border-radius:8px;font-size:12.5px;background:color-mix(in srgb,var(--needs) 10%,transparent);color:var(--text)}
+.notice .ic{color:var(--needs);margin-top:1px}.notice .ic svg{width:14px;height:14px}
+.notice .sp{flex:1}
+.notice.err2{background:color-mix(in srgb,var(--danger) 10%,transparent)}
+.notice.err2 .ic{color:var(--danger)}
+.revealed{font-family:var(--mono);font-size:12px;color:var(--text);user-select:text}
+.skel{height:56px;border-radius:10px;background:linear-gradient(90deg,var(--well),color-mix(in srgb,var(--text) 6%,var(--well)),var(--well));background-size:200% 100%;animation:sk 1.4s linear infinite;margin-bottom:4px}
+@keyframes sk{to{background-position:-200% 0}}
+.empty{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:14px 14px;border-radius:10px;box-shadow:inset 0 0 0 1px var(--line);font-size:13px;color:var(--text-2)}
+.empty b{color:var(--text);font-weight:500}
+.menu{position:absolute;z-index:6;min-width:170px;padding:4px;border-radius:10px;background:var(--pop);box-shadow:0 12px 32px rgb(0 0 0 / .4),0 0 0 1px var(--line-strong);font-size:13px}
+.menu button{display:block;width:100%;height:30px;padding:0 10px;border:0;border-radius:6px;background:none;text-align:start;cursor:pointer}
+.menu button:hover{background:var(--hover)}
+.menu .dng{color:var(--danger)}
+.menu hr{border:0;border-top:1px solid var(--line);margin:4px 0}
+
+/* MCP D2 by server */
+.sv-head,.sv-row-top{display:grid;grid-template-columns:minmax(0,1fr) 160px 36px;gap:12px;align-items:center}
+.sv-head{padding:0 12px 6px;font-size:12px;color:var(--text-3)}
+.sv-where{display:flex;gap:6px;align-items:center}
+.wm{position:relative;display:inline-grid;place-items:center;width:24px;height:24px;border-radius:7px;font-size:12px;font-weight:500;background:var(--bg-m);color:var(--fg-m)}
+.wm.claude{--bg-m:var(--ag-claude-bg);--fg-m:var(--ag-claude-fg)}.wm.codex{--bg-m:var(--ag-codex-bg);--fg-m:var(--ag-codex-fg)}.wm.gemini{--bg-m:var(--ag-gemini-bg);--fg-m:var(--ag-gemini-fg)}
+.wm.off{background:none;color:var(--text-3);box-shadow:inset 0 0 0 1.5px var(--line-strong)}
+.wm.none{background:none;color:var(--text-3);opacity:.45;box-shadow:inset 0 0 0 1.5px var(--line);border-style:dashed}
+.mx{display:grid;grid-template-columns:110px minmax(0,1fr) auto auto;gap:8px 12px;align-items:center;font-size:12.5px}
+.mx .lbl{display:flex;align-items:center;gap:8px}
+
+/* MCP D3 master detail */
+.md{display:grid;grid-template-columns:250px minmax(0,1fr);gap:0;border-radius:12px;box-shadow:var(--ring);overflow:hidden;min-height:430px}
+.md-l{background:var(--chrome);padding:8px;box-shadow:var(--ring);display:flex;flex-direction:column;gap:2px}
+.md-l h4{margin:10px 8px 4px;display:flex;align-items:center;gap:6px;font-size:12px;font-weight:500;color:var(--text-2)}
+.md-l h4:first-of-type{margin-top:4px}
+.md-i{display:flex;align-items:center;gap:8px;min-height:32px;padding:4px 8px;border:0;border-radius:8px;background:none;text-align:start;font-size:13px;cursor:pointer;width:100%}
+.md-i:hover{background:var(--hover)}
+.md-i.sel{background:var(--raised);box-shadow:var(--ring)}
+.md-i .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.md-i.off .nm{color:var(--text-3)}
+.md-r{padding:16px 20px;min-width:0}
+.md-r h3{margin:0 0 2px;font-size:16px;font-weight:500;display:flex;gap:10px;align-items:center}
+.md-bar{position:sticky;bottom:0;display:flex;gap:8px;align-items:center;margin-top:8px;padding-top:12px;border-top:1px solid var(--line)}
+.dirty{font-size:12px;color:var(--text-3);margin-inline-end:auto}
+
+.toggle[aria-disabled=true]{opacity:.45;cursor:not-allowed}
+button.mrow-l{background:none;border:0;padding:0;font:inherit;color:inherit;text-align:start;cursor:pointer}
+.ib.x svg{width:12px;height:12px}
+.sub2{margin:14px 0 6px;font-size:12px;font-weight:500;color:var(--text-2)}
+
+/* ===== D: one row system ===== */
+.sys{--rh:32px;--lead:20px}
+.sys.k{--rh:26px}
+.rw{display:grid;grid-template-columns:var(--lead) minmax(0,1fr) auto;align-items:center;column-gap:8px;min-height:var(--rh);padding:2px 8px;border-radius:8px;font-size:13px;color:var(--text);position:relative}
+.rw:hover{background:var(--hover)}
+.rw-l{display:grid;place-items:center;width:var(--lead);height:var(--lead);color:var(--text-3)}
+.rw-l svg{width:14px;height:14px}
+.rw-t{min-width:0;display:flex;flex-direction:column}
+.rw-n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+.rw-n.reg{font-weight:400}
+.rw-n.mono{font-family:var(--mono);font-size:12px;font-weight:400}
+.rw-m{font-size:12px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rw-r{display:flex;align-items:center;gap:8px;color:var(--text-3);font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.rw-r .amber{color:var(--needs)}
+.rw-r .more{opacity:0;display:inline-grid;place-items:center;width:24px;height:24px;border:0;border-radius:6px;background:none;color:var(--text-3);cursor:pointer;transition:opacity var(--dur-2) var(--ease)}
+.rw-r .more svg{width:14px;height:14px}
+.rw:hover .more,.rw:focus-within .more{opacity:1}
+.rw-r .more:hover{background:var(--hover);color:var(--text)}
+.sys.k .rw-t{flex-direction:row;align-items:baseline;gap:8px}
+.sys.k .rw-n{flex:none;max-width:62%}
+.sys.k .rw-m{flex:1;min-width:0}
+.sys.k .cx-row{min-height:36px}
+.sys.k .pr-open{min-height:26px}
+.sys.k .inv-card-head{min-height:38px}
+.sys.k .pnl,.pnl.sys.k{gap:6px}
+.sys.k .inv-card-inner{padding-bottom:8px;gap:4px}
+.sys.k .inv-card-inner .rw-l{--lead:18px}
+.rw-list{display:flex;flex-direction:column;gap:2px;margin:0;padding:0;list-style:none}
+.sys.k .rw-list{gap:0}
+.gl-done{color:var(--accent-ink)}
+.gl-spin{width:13px;height:13px;border:2px solid var(--text-3);border-top-color:var(--working);border-radius:50%;animation:spin .9s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.gl-spin{animation:none;border-top-color:var(--text-3)}}
+.gl-todo{width:12px;height:12px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--line-strong)}
+.gl-fail{color:var(--danger)}
+.gl-warn{color:var(--needs)}
+.rw.cur .rw-n{color:var(--text)}
+.rw.pend .rw-n{color:var(--text-2);font-weight:400}
+.rw.dn .rw-n{color:var(--text-3);font-weight:400}
+.bar4{position:relative;height:4px;border-radius:999px;background:var(--well);overflow:hidden;margin:2px 8px 6px}
+.bar4 i{position:absolute;inset-block:0;inset-inline-start:0;border-radius:inherit;background:var(--done)}
+.plan-t{margin:2px 8px 0;font-size:12px;color:var(--text-2)}
+.fx{display:grid;grid-template-columns:var(--lead) minmax(0,1fr) 62px 22px;align-items:center;column-gap:6px;min-height:var(--rh);padding:2px 8px;border-radius:8px;font-size:13px}
+.fx:hover{background:var(--hover)}
+.fx .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fx .nm small{margin-inline-start:8px;color:var(--text-3);font-size:12px}
+.fx.fold .nm{color:var(--text-2);font-weight:500}
+.fx .ln{font-family:var(--mono);font-size:11.5px;text-align:end;color:var(--text-3);white-space:nowrap}
+.fx .ln b{font-weight:400;color:var(--accent-ink)}.fx .ln u{text-decoration:none;color:var(--danger);margin-inline-start:4px}
+.fx .mk{font-family:var(--mono);font-size:11px;font-weight:600;color:var(--text-2);text-align:center;border-radius:5px;background:var(--well);line-height:18px}
+.fx .mk.c{color:var(--accent-ink)}.fx .mk.e{color:var(--needs)}
+.sys.k .fx{--rh:24px}
+.seg2{display:flex;gap:2px;padding:3px;border-radius:10px;background:var(--well)}
+.seg2 button{flex:1;height:26px;border:0;border-radius:8px;background:none;color:var(--text-2);font-size:12px;cursor:pointer}
+.seg2 button[aria-pressed=true]{background:var(--raised);color:var(--text);box-shadow:var(--ring),var(--sh)}
+.seg2 span{color:var(--text-3);margin-inline-start:4px}
+.chips2{display:flex;flex-wrap:wrap;gap:6px}
+.sk{display:inline-flex;align-items:center;gap:6px;max-width:100%;height:28px;padding:0 10px;border:0;border-radius:8px;background:var(--pane);box-shadow:var(--ring);font-size:12.5px;cursor:pointer}
+.sk:hover{background:var(--hover)}
+.sk .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+.sk .x{color:var(--text-3);font-size:12px;font-variant-numeric:tabular-nums}
+.sk .sl{color:var(--accent-ink);font-family:var(--mono)}
+.sys.k .sk{height:24px;padding:0 8px}
+.empty2{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:4px 8px 2px}
+.empty2 p{margin:0;font-size:12px;line-height:1.45;color:var(--text-3)}
+.rules{margin:0 0 4px;padding:10px 12px;border-radius:10px;background:var(--well);font-size:12.5px;color:var(--text-2)}
+.rules li{margin:2px 0}
+/* today (approximations of current CSS) */
+.t-todo{list-style:none;margin:0;padding:4px 12px;display:grid;gap:2px;border-radius:8px;background:var(--pane)}
+.t-todo li{display:flex;gap:8px;color:var(--text-2)}
+.t-todo li.c .tx{color:var(--text-3);text-decoration:line-through}
+.t-todo li.p{color:var(--text);font-weight:500}
+.t-todo .mk{flex:none;width:1.2em;text-align:center}
+.t-prog{position:relative;height:6px;border-radius:999px;background:var(--well);overflow:hidden}
+.t-prog i{position:absolute;inset-block:0;inset-inline-start:0;background:linear-gradient(90deg,color-mix(in srgb,var(--done) 70%,transparent),var(--done))}
+.t-row{display:flex;align-items:center;gap:6px;height:28px;padding-inline:8px;border-radius:8px;font-size:13px;white-space:nowrap}
+.t-row:hover{background:var(--hover)}
+.t-row .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.t-mark{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:5px;font-family:var(--mono);font-size:10px;font-weight:600}
+.t-mark.A{background:color-mix(in srgb,var(--accent) 18%,transparent);color:var(--accent)}
+.t-mark.M{background:color-mix(in srgb,var(--needs) 18%,transparent);color:var(--needs)}
+.t-mark.R{background:var(--well);color:var(--text-3)}
+.t-help{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;align-items:center;gap:8px;min-height:32px;padding:4px 8px;border-radius:8px;font-size:13px}
+.t-help .w{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.t-help .m{font-size:12px;color:var(--text-3);white-space:nowrap}
+.t-art{display:flex;align-items:center;gap:8px;min-height:32px;padding:4px 8px;border-radius:8px}
+.t-art .tt{flex:1;min-width:0;display:flex;flex-direction:column}
+.t-art .tt b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.t-art .tt span{font-size:12px;color:var(--text-3)}
+.t-art.del b{color:var(--text-3);font-weight:400;text-decoration:line-through}
+.t-skill{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 6px 0 8px;border-radius:999px;background:var(--pane);box-shadow:var(--ring);font-size:12px}
+.t-skill .ic{color:var(--accent)}.t-skill .ic svg{width:13px;height:13px}
+.t-skill b{font-weight:500}
+.t-cmd{display:flex;align-items:center;gap:8px;min-height:32px;padding:4px 6px;font-size:12px;position:relative;padding-inline-start:14px}
+.t-cmd .tx{flex:1;min-width:0;display:flex;flex-direction:column}
+.t-cmd .tx b{font-weight:500;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.t-cmd code{font-family:var(--mono);font-size:12px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.t-cmd .dt{position:absolute;inset-inline-start:0;width:7px;height:7px;border-radius:50%;background:var(--text-3)}
+.t-cmd.f .dt{background:var(--danger)}.t-cmd.f b,.t-cmd.f code{color:var(--danger)}
+
+/* ===== workspace mock (E, F, H) ===== */
+.ws{position:relative;width:1000px;height:600px;display:grid;grid-template-columns:210px minmax(0,1fr);overflow:hidden;background:var(--pane);font-size:13px}
+.ws.small{height:420px}
+.ws-side{background:var(--chrome);box-shadow:var(--ring);padding:10px 8px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.ws-side h4{margin:8px 8px 4px;font-size:12px;font-weight:500;color:var(--text-3)}
+.ws-s{display:flex;align-items:center;gap:8px;min-height:34px;padding:4px 8px;border-radius:8px;border:0;background:none;width:100%;text-align:start;cursor:pointer}
+.ws-s:hover{background:var(--hover)}
+.ws-s .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ws-s .sub{display:block;font-size:11.5px;color:var(--text-3)}
+.ws-main{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:8px;min-width:0}
+.pane{display:flex;flex-direction:column;min-width:0;min-height:0;border-radius:10px;background:var(--raised);box-shadow:var(--ring);overflow:hidden}
+.pane-h{display:flex;align-items:center;gap:8px;min-height:36px;padding:0 8px 0 10px;box-shadow:inset 0 -1px 0 var(--line)}
+.pane-h .nm{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pane-h .sp{flex:1}
+.opby{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 7px 0 5px;border-radius:6px;background:var(--well);color:var(--text-2);font-size:11.5px;white-space:nowrap}
+.opby .agent-mark{width:14px;height:14px;font-size:10px;border-radius:3px}
+.term{margin:0;padding:10px 12px;font-family:var(--mono);font-size:12px;line-height:1.5;color:var(--text);background:var(--well);overflow:hidden;white-space:pre;flex:1;min-height:0}
+.term .dim{color:var(--text-3)}
+.term .hl{display:block;margin-inline:-12px;padding-inline:12px;background:color-mix(in srgb,var(--needs) 16%,transparent)}
+.term .sel{color:var(--needs);font-weight:600}
+.term .ok{color:var(--accent-ink)}
+.stb{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 8px 0 6px;border:0;border-radius:999px;font-size:12px;font-weight:500;white-space:nowrap;background:color-mix(in srgb,var(--sc) 14%,transparent);color:var(--sc);cursor:pointer}
+.stb:hover{background:color-mix(in srgb,var(--sc) 22%,transparent)}
+.stb .g{display:inline-grid;place-items:center;width:12px;height:12px}
+.stb .g svg{width:12px;height:12px}
+.stb.working{--sc:var(--working)}.stb.needs{--sc:var(--needs)}.stb.done{--sc:var(--done)}.stb.idle{--sc:var(--text-3)}
+.stb .ring{width:10px;height:10px;border-radius:50%;border:2px solid color-mix(in srgb,var(--working) 35%,transparent);border-top-color:var(--working);animation:spin .9s linear infinite}
+.sdot{flex:none;width:8px;height:8px;border-radius:50%}
+.sdot.working{background:var(--working)}.sdot.needs{background:var(--needs)}.sdot.done{background:var(--done)}.sdot.idle{box-shadow:inset 0 0 0 1.5px var(--text-3)}
+.sq{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--text-3)}
+.kbd{display:inline-block;padding:0 5px;border-radius:5px;background:var(--well);box-shadow:var(--ring);font-family:var(--mono);font-size:11px;color:var(--text-2);line-height:17px}
+.btn .kbd{margin-inline-start:2px}
+.btn.primary .kbd{background:color-mix(in srgb,var(--on-accent) 16%,transparent);color:var(--on-accent);box-shadow:none}
+/* peek */
+.pk-scrim{position:absolute;inset:0;background:var(--scrim);z-index:4;animation:scr var(--dur-3) var(--ease) both}
+.pk-sheet{position:absolute;z-index:5;inset:7% 9% 7% 9%;display:flex;flex-direction:column;border-radius:14px;background:var(--raised);box-shadow:0 24px 64px rgb(0 0 0 / .5),0 0 0 1px var(--line-strong);overflow:hidden;animation:dlg var(--dur-3) var(--ease) both}
+.pk-drawer{position:absolute;z-index:5;inset-block:0;inset-inline-end:0;width:54%;display:flex;flex-direction:column;background:var(--raised);box-shadow:-18px 0 48px rgb(0 0 0 / .35),0 0 0 1px var(--line-strong);animation:drw 280ms cubic-bezier(.32,.72,0,1) both}
+.pk-dim{position:absolute;inset:0;z-index:4;background:rgb(5 7 10 / .26);animation:scr var(--dur-3) var(--ease) both}
+@keyframes drw{from{transform:translateX(100%)}}
+[dir=rtl] .pk-drawer{animation-name:drwr}@keyframes drwr{from{transform:translateX(-100%)}}
+@media (prefers-reduced-motion:reduce){.pk-sheet,.pk-drawer,.pk-scrim,.pk-dim{animation:none!important}}
+.pk-h{display:flex;align-items:center;gap:10px;padding:10px 12px;box-shadow:inset 0 -1px 0 var(--line);flex-wrap:wrap}
+.pk-h .ti{display:flex;flex-direction:column;min-width:0;flex:1 1 160px}
+.pk-h .ti b{font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pk-h .ti span{font-size:12px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pk-act{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.pk-ask{display:flex;align-items:center;gap:8px;padding:8px 12px;font-size:12.5px;background:color-mix(in srgb,var(--needs) 9%,transparent);flex-wrap:wrap}
+.pk-ask .q{flex:1 1 200px;min-width:0}
+.pk-foot{display:flex;align-items:center;gap:12px;padding:6px 12px;font-size:12px;color:var(--text-3);box-shadow:inset 0 1px 0 var(--line)}
+/* explain popover */
+.xp-wrap{width:420px;height:300px;position:relative;padding:12px}
+.pop{position:absolute;z-index:5;width:384px;border-radius:12px;background:var(--pop);box-shadow:0 16px 40px rgb(0 0 0 / .4),0 0 0 1px var(--line-strong);padding:12px 14px;font-size:12.5px;animation:dlg var(--dur-2) var(--ease) both;transform-origin:top left}
+.pop h5{margin:0 0 8px;font-size:13px;font-weight:600;display:flex;gap:8px;align-items:center}
+.pop dl{margin:0;display:grid;grid-template-columns:70px minmax(0,1fr);gap:6px 10px}
+.pop dt{color:var(--text-3)}.pop dd{margin:0;min-width:0}
+.pop .snip{margin:4px 0 0;padding:6px 8px;border-radius:8px;background:var(--well);font-family:var(--mono);font-size:11.5px;line-height:1.5;white-space:pre;overflow:hidden;color:var(--text-2)}
+.pop .snip .hl{background:color-mix(in srgb,var(--needs) 22%,transparent);color:var(--text);display:block;margin-inline:-8px;padding-inline:8px}
+.pop .pf{display:flex;justify-content:space-between;align-items:center;margin-top:10px;padding-top:8px;border-top:1px solid var(--line)}
+.srcb{display:inline-flex;align-items:center;gap:6px;font-weight:500}
+.srcb .ic{color:var(--text-2)}.srcb .ic svg{width:14px;height:14px}
+/* settings agent status */
+.setrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:start;padding:12px 10px;border-radius:10px;margin-inline:-10px}
+.setrow:hover{background:color-mix(in srgb,var(--text) 4%,transparent)}
+.setrow .nm{font-size:13px}
+.setrow .ds{margin:3px 0 0;font-size:12px;color:var(--text-3);max-width:58ch}
+.setgrp{margin:18px 0 2px;font-size:12px;font-weight:500;color:var(--text-2)}
+.setsub{margin:0 0 6px 16px;padding-inline-start:14px;border-inline-start:1px solid var(--line)}
+.rulebox{padding:10px 12px;border-radius:10px;background:var(--well);box-shadow:var(--ring);display:flex;flex-direction:column;gap:8px;margin-top:8px}
+.rulebox .line{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.rulebox .inp{flex:1;min-width:200px}
+.ruleerr{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:4px}
+.ruleerr li{display:flex;gap:8px;font-size:12px;color:var(--danger)}
+.ruleerr code{font-family:var(--mono);font-size:11.5px;color:var(--text)}
+.agcard{border-radius:12px;box-shadow:inset 0 0 0 1px var(--line-strong);padding:14px 16px;margin-top:14px}
+.agcard.on{box-shadow:inset 0 0 0 1.5px var(--needs)}
+.agcard h4{margin:0;font-size:14px;font-weight:600;display:flex;gap:8px;align-items:center}
+.cmdline{font-family:var(--mono);font-size:12px;padding:6px 8px;border-radius:8px;background:var(--well);color:var(--text-2);display:inline-block;margin:6px 0 0}
+/* H */
+.toast{display:flex;align-items:center;gap:10px;min-width:300px;max-width:420px;padding:10px 12px;border-radius:12px;background:var(--pop);box-shadow:0 12px 32px rgb(0 0 0 / .4),0 0 0 1px var(--line-strong);font-size:12.5px;animation:toastin var(--dur-3) var(--ease) both}
+@keyframes toastin{from{opacity:0;transform:translateY(8px)}}
+.toast .tx{flex:1;min-width:0}
+.toast .tx b{font-weight:600}
+.toast .tx span{display:block;color:var(--text-3);font-size:12px}
+.toast .links{display:flex;gap:4px}
+.apr{width:380px;border-radius:14px;background:var(--pop);box-shadow:0 16px 44px rgb(0 0 0 / .45),0 0 0 1px var(--line-strong);padding:14px;font-size:12.5px;animation:toastin var(--dur-3) var(--ease) both}
+.apr h5{margin:0 0 8px;font-size:13.5px;font-weight:600;line-height:1.35}
+.apr .route{display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap}
+.apr .who{display:inline-flex;align-items:center;gap:6px;padding:3px 8px 3px 5px;border-radius:8px;background:var(--well);font-size:12px}
+.apr .arr{color:var(--text-3)}
+.apr blockquote{margin:0 0 6px;padding:8px 10px;border-radius:8px;background:var(--well);font-family:var(--mono);font-size:12px;line-height:1.5;max-height:92px;overflow:auto;color:var(--text);user-select:text}
+.apr .meta{margin:0 0 10px;font-size:12px;color:var(--text-3)}
+.apr .act{display:flex;gap:6px;flex-wrap:wrap}
+.apr .act .always{margin-inline-start:auto}
+.queue{position:absolute;inset-inline-end:14px;inset-block-end:14px;z-index:6;display:flex;flex-direction:column;gap:8px;align-items:flex-end}
+.pane-ban{display:flex;align-items:center;gap:10px;padding:8px 10px;background:color-mix(in srgb,var(--needs) 11%,transparent);font-size:12px;flex-wrap:wrap}
+.pane-ban .tx{flex:1 1 180px;min-width:0}
+.pane-ban blockquote{margin:4px 0 0;font-family:var(--mono);font-size:11.5px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rules-note{margin:6px 0 0;font-size:12px;color:var(--text-3);max-width:100ch}
+
+.icon-files{--hue:var(--needs)}.icon-artifacts{--hue:var(--done)}.icon-helpers{--hue:var(--working)}.icon-skills{--hue:var(--accent)}.icon-commands{--hue:var(--text-2)}
+.ws-s.sel{background:var(--raised);box-shadow:var(--ring)}
+</style>
+</head>
+<body>
+<div class="pg">
+<header>
+  <div class="pg-top">
+    <div>
+      <h1>In this chat, MCP, peek and agent status: design directions</h1>
+      <p class="lede">Mockups only, no app code changed. Reading this as: a dense desktop developer tool for people who live in terminals, with a calm, low-chroma language, built from the app's real tokens (Geist, JetBrains Mono, 8/12 px radii, the dark theme first, Dawsha Daylight for the light checks). If Geist is not installed on this machine the page falls back to the system font, so widths can differ by a few pixels.</p>
+    </div>
+    <div class="pg-toggle" role="group" aria-label="Theme for unlocked frames"><span>Theme</span>
+      <button type="button" data-theme-btn="dark" aria-pressed="true">Dark</button>
+      <button type="button" data-theme-btn="light" aria-pressed="false">Light</button>
+    </div>
+  </div>
+  <nav class="pg-nav" aria-label="Sections">
+    <a href="#a0">A0 Card header</a><a href="#a">A Connectors</a><a href="#b">B Pull requests</a><a href="#c">C Settings &gt; MCP</a><a href="#d">D Rest of the tab</a><a href="#e">E Peek</a><a href="#f">F Explain</a><a href="#g">G Agent status</a><a href="#h">H Agent control</a><a href="#rec">Recommended mix</a>
+  </nav>
+</header>
+
+<section id="a0">
+  <h2>A0. The card header (affects every In this chat card)</h2>
+  <p>Today the drag tile (26 px, filled) sits on top of the icon on hover, the card menu and its reserved slot push the chevron inward, and three controls compete with the title. Three ways to quiet it. Each is shown at rest, on hover and folded with a problem inside.</p>
+  <div class="stage" id="a0-stage"></div>
+  <div class="motion"><b>Motion.</b> Grip and menu fade in 160ms ease-out on hover or focus-within, the count crossfades with the menu (same slot, nothing shifts). Chevron rotates 220ms ease-out. Drag starts after a 6px move on the header (so a click still folds); the grip is a hint, not the only handle. Reduced motion: all of it becomes instant. Keyboard: Alt+Up/Down and the menu stay exactly as today.</div>
+</section>
+
+<section id="a">
+  <h2>A. In this chat: Connectors</h2>
+  <p>Everything below uses the recommended header (H1) unless the baseline says otherwise. Click rows to expand them, and click Reconnect or the strip to see the states. Five situations per direction: a working session, servers that did not connect, only failures, a long and Arabic mix, and empty.</p>
+  <div id="a-dirs"></div>
+  <h3 class="sub">Light check: recommended pick (Dawsha Daylight)</h3>
+  <div class="stage" id="a-light"></div>
+</section>
+
+<section id="b">
+  <h2>B. In this chat: Pull requests</h2>
+  <p>Real states (opened, merged, closed, seen), both hosts, titled and title-less, a long title and an Arabic title, plus empty. The state is never colour only: each has its own glyph, and the time line says the word ("merged 2 h ago").</p>
+  <div class="legend" id="b-legend" aria-label="State glyphs"></div>
+  <div id="b-dirs"></div>
+  <h3 class="sub">Light check: recommended pick</h3>
+  <div class="stage" id="b-light"></div>
+</section>
+
+<section id="c">
+  <h2>C. Settings &gt; MCP manager</h2>
+  <p>Covers list, scope, transport, enabled switch, live status, add, edit, masked secrets, remove (with confirmation naming the server), a file that cannot be written, an empty agent and loading. Frames are interactive: expand rows, press Show on a secret, use the row menu, press Remove or Add server.</p>
+  <div id="c-dirs"></div>
+  <h3 class="sub">Light check: recommended pick</h3>
+  <div class="stage" id="c-light"></div>
+</section>
+
+
+<section id="d">
+  <h2>D. The rest of In this chat</h2>
+  <p>To-do, Files, Artifacts, Helpers, Skills and Commands, in the H1 header, drawn with Connectors (A1) and Pull requests (B1) so the whole tab can be judged as one system. Each card is shown as it is today and polished, and the tab is shown in two densities.</p>
+  <div class="motion" style="margin-bottom:16px"><b>The row system.</b> One 20px lead column on every row (glyph, spinner, check, dot), so titles always start at the same x. Title 13px medium, one grey 12px second line only when it earns it. Trailing slot: time or count in tabular figures, then a menu that appears on hover. Tags are kept for facts ("helper") and written as quiet words; state is a glyph plus a word, never a coloured pill. Failure is red only where something really failed (a call, a command, a helper), amber for things the user can fix. Content always has dir=auto and logical sides, text is truncated with a tooltip, and a strikethrough is never used. Empty state: one grey sentence, and a button only when there is something to press.</div>
+  <h3 class="sub">The whole tab, comfortable and compact</h3>
+  <div class="stage" id="d-tab"></div>
+  <div id="d-dirs"></div>
+  <h3 class="sub">Light check</h3>
+  <div class="stage" id="d-light"></div>
+</section>
+
+<section id="e">
+  <h2>E. Peek overlay</h2>
+  <p>Clicking an agent in the sidebar, the Board or "Waiting on you" opens its live terminal over the current layout, temporarily. Shown with a permission prompt visible. The layout underneath is two other sessions, so you can see that nothing moves.</p>
+  <div id="e-dirs"></div>
+  <h3 class="sub">Light check</h3>
+  <div class="stage" id="e-light"></div>
+</section>
+
+<section id="f">
+  <h2>F. "Why is this showing Needs you?"</h2>
+  <p>Hover or click a pane's state badge.</p>
+  <div id="f-dirs"></div>
+</section>
+
+<section id="g">
+  <h2>G. Settings > Agent status</h2>
+  <p>Every feature is a setting. Two layouts: one grouped list, and cards by goal with agent control kept apart.</p>
+  <div id="g-dirs"></div>
+  <h3 class="sub">Light check</h3>
+  <div class="stage" id="g-light"></div>
+</section>
+
+<section id="h">
+  <h2>H. Agents control Dawsha, in use</h2>
+  <p>What you see when an agent drives Dawsha: a note that a pane was opened, an approval that names both sessions and the exact text, and how an agent-opened pane is marked.</p>
+  <div id="h-dirs"></div>
+  <h3 class="sub">Light check</h3>
+  <div class="stage" id="h-light"></div>
+</section>
+
+<section class="rec" id="rec">
+  <h2>Recommended mix</h2>
+  <p><b>Connectors:</b> A1 Calm Rows as the base (one list, a status dot instead of a red block, a quiet Reconnect on failed rows), plus A2's rule that a folded card keeps a small amber warning, plus the footer line "Manage servers" from A2 so Settings is one click away. Failed-call text stays red only on the call itself. <b>Header:</b> H1 (hover dots in the gutter, menu replaces the count on hover) on every card.</p>
+  <p><b>Pull requests:</b> B1 State Glyph rows, with B3's habit of putting open ones first and folding the finished ones under "Earlier" once there are more than four. Skip repo grouping unless a session touches three or more repos; B2 can be switched on at that point.</p>
+  <p><b>MCP:</b> C1 By Agent as the page (it matches how the files are laid out and keeps Settings familiar), with C2's "On in" marks as a small column so duplicates across agents are visible, and C3's form-with-sticky-bar as the Edit view when a server is opened full screen later. One form component serves Add and Edit. Remove always uses the named confirmation.</p>
+  <p><b>The whole In this chat tab (D):</b> the comfortable density with the row system (20px lead column, two-line rows only where they earn it, state as glyph plus word), with the compact density kept as a setting for small windows. Per card: D1 Steps You Can Scan, D2 Aligned Columns, D3 Quiet Status, D4 Two-Line Rows, D5 Slash Chips, D6 Description First. Ship them together so no card looks older than the others.</p>
+  <p><b>Peek (E):</b> E2 Right Drawer as the default, because the layout stays visible and the entry and exit path is the same; use E1 only for the "Needs you" case from notifications, where reading and answering is the whole job. <b>Explain (F):</b> F1 as drawn, hover to preview and click to pin. <b>Agent status settings (G):</b> G2, because the one risky switch needs a deliberate confirmation and the other nine read as three small groups. <b>Agent control in use (H):</b> H2 for approvals (the request lands in the pane that would receive the text, and the existing Needs you plumbing carries it), with H1's toast for "opened a pane" and the same "opened by" chip everywhere.</p>
+  <p><b>Open questions for build:</b> Reconnect can only type /mcp (Claude's menu is interactive, so the user still picks the server). Live status needs a new main-process check (claude mcp list); Codex and Gemini have none, so they read "Not checked". Claude user-scope servers and .mcp.json servers have no off switch today, so their switch shows disabled with the reason. Three new glyphs are needed in icons.ts (pull request open, merged, closed). Settings content is capped at 560px today; the manager wants about 640px for C1.</p>
+</section>
+</div>
+<script>
+(()=>{
+const S=(b,sw=1.75,sz=16)=>`<svg width="${sz}" height="${sz}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${b}</svg>`;
+const IC={
+  grip:S('<path d="M9 6h.01 M15 6h.01 M9 12h.01 M15 12h.01 M9 18h.01 M15 18h.01"/>',3),
+  more:S('<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>',2.5),
+  chev:S('<polyline points="9 18 15 12 9 6"/>'),
+  mcp:S('<path d="M9 3v5 M15 3v5 M6 8h12v4a6 6 0 0 1-12 0z M12 18v3"/>',1.75,14),
+  warn:S('<path d="M12 3.5l9 16H3z"/><path d="M12 10v4.5 M12 17.2v.3"/>',2),
+  refresh:S('<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>'),
+  settings:S('<path d="M10 2h4l.5 2.5 2 1 2.3-1.1 2 3.5-1.9 1.6v2.5l1.9 1.6-2 3.5-2.3-1.1-2 1L14 20h-4l-.5-2.5-2-1-2.3 1.1-2-3.5 1.9-1.6V10l-1.9-1.6 2-3.5 2.3 1.1 2-1L10 2Z"/><circle cx="12" cy="11" r="2.5"/>'),
+  plus:S('<path d="M12 5v14 M5 12h14"/>'),
+  check:S('<polyline points="20 6 9 17 4 12"/>',2.4),
+  copy:S('<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>'),
+  search:S('<circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>'),
+  branch:S('<circle cx="6" cy="5" r="2.5"/><circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="9" r="2.5"/><path d="M6 7.5v9 M18 11.5c0 4-6 3-12 5.5"/>',1.75,14),
+  info:S('<circle cx="12" cy="12" r="9"/><path d="M12 11v6 M12 7.5v.5"/>'),
+  prOpen:S('<circle cx="6" cy="5.5" r="2.5"/><circle cx="6" cy="18.5" r="2.5"/><circle cx="18" cy="18.5" r="2.5"/><path d="M6 8v8 M18 16v-5a3 3 0 0 0-3-3h-3 M14.5 5.5L12 8l2.5 2.5"/>'),
+  prMerged:S('<circle cx="6" cy="5.5" r="2.5"/><circle cx="6" cy="18.5" r="2.5"/><circle cx="18" cy="12" r="2.5"/><path d="M6 8v8 M6 8c0 3.2 4.2 4 9.5 4"/>'),
+  prClosed:S('<circle cx="6" cy="5.5" r="2.5"/><circle cx="6" cy="18.5" r="2.5"/><path d="M6 8v8 M15 14.5l5 5 M20 14.5l-5 5"/>'),
+  prSeen:S('<circle cx="6" cy="5.5" r="2.5"/><circle cx="6" cy="18.5" r="2.5"/><circle cx="18" cy="18.5" r="2.5"/><path d="M6 8v8 M18 16v-5a3 3 0 0 0-3-3h-3" stroke-dasharray="2 3"/>')
+};
+function h(tag,attrs,...kids){const e=document.createElement(tag);for(const [n,v] of Object.entries(attrs||{})){if(v==null||v===false)continue;if(typeof v==='function')e.addEventListener(n.replace(/^on/,'').toLowerCase(),v);else if(n==='class')e.className=v;else if(v===true)e.setAttribute(n,'');else e.setAttribute(n,String(v))}for(const c of kids.flat(Infinity)){if(c==null||c===false)continue;e.append(typeof c==='object'?c:document.createTextNode(String(c)))}return e}
+const ic=(s)=>{const e=h('span',{class:'ic'});e.innerHTML=s;return e};
+const $=(id)=>document.getElementById(id);
+const reg=[];
+function th(el,lock){el.classList.add('th',lock==='light'?'th-light':'th-dark');reg.push([el,lock]);return el}
+function setTheme(m){reg.forEach(([el,l])=>{if(l)return;el.classList.toggle('th-light',m==='light');el.classList.toggle('th-dark',m!=='light')});document.querySelectorAll('[data-theme-btn]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.themeBtn===m)))}
+document.querySelectorAll('[data-theme-btn]').forEach(b=>b.addEventListener('click',()=>setTheme(b.dataset.themeBtn)));
+document.addEventListener('click',()=>document.querySelectorAll('.menu').forEach(m=>m.remove()));
+
+function panel(cap,content,lock){
+  const box=th(h('div',{class:'pnl'},content),lock);
+  return h('div',{},h('p',{class:'cap'},h('b',{},cap[0]),cap[1]||''),box);
+}
+function dirBlock(host,o){
+  const el=h('div',{class:'dir'},
+    h('h3',{},h('span',{class:'tag'+(o.base?' base':'')},o.id),o.name),
+    h('p',{class:'what'},o.what),
+    o.why?h('p',{class:'why'},o.why):null,
+    h('div',{class:'stage'},o.stage),
+    o.motion?h('div',{class:'motion'},h('b',{},'Motion. '),o.motion):null);
+  host.append(el);
+}
+
+/* ---------- card shell ---------- */
+function card(o){
+  const id=o.id||'connectors',head=o.head||'h1';
+  const el=h('section',{class:`inv-card hd-${head}${o.folded?' folded':''}${o.force?' force-hover':''}`});
+  const title=o.title||'Connectors';
+  const grip=h('button',{class:'inv-card-grip',type:'button','aria-label':`Move ${title}`},ic(IC.grip));
+  const more=h('button',{class:'inv-card-more',type:'button','aria-haspopup':'menu','aria-label':`Actions for the ${title} card`},ic(IC.more));
+  const headBtn=h('button',{class:'inv-card-head',type:'button','aria-expanded':String(!o.folded),onClick:()=>{el.classList.toggle('folded');headBtn.setAttribute('aria-expanded',String(!el.classList.contains('folded')))}},
+    h('span',{class:`inv-card-icon icon-${id}`,'aria-hidden':'true'},ic(o.glyph||IC.mcp)),
+    h('span',{class:'inv-card-title'},title),
+    o.warn?h('span',{class:'inv-card-warn',title:o.warn,role:'img','aria-label':o.warn},ic(IC.warn)):null,
+    h('span',{class:'inv-card-count'},o.count||''),
+    h('span',{class:'inv-card-chevron','aria-hidden':'true'},ic(IC.chev)));
+  el.append(h('div',{class:'inv-card-bar'},headBtn,grip,more),h('div',{class:'inv-card-body'},h('div',{class:'inv-card-inner'},o.body)));
+  return el;
+}
+
+/* ---------- connectors data ---------- */
+const LEDGER_CALLS=[
+  {tool:'run query',sum:'select status, count(*) from invoices group by status',t:'14:32'},
+  {tool:'run query',sum:'select * from invoice_lines where invoice_id = 2041',t:'14:31',failed:true},
+  {tool:'list tables',sum:'public',t:'14:27',helper:true},
+  {tool:'describe table',sum:'invoices',t:'14:26'},
+  {tool:'run query',sum:'select count(*) from tenants',t:'14:11',failed:true}];
+const AR_CALLS=[
+  {tool:'search invoices',sum:'بحث عن فاتورة INV-2041 للعميل شركة النور',t:'14:05'},
+  {tool:'get invoice',sum:'INV-2041',t:'14:05'},
+  {tool:'send reminder',sum:'تذكير بالدفع: شركة النور (3 فواتير)',t:'13:50',failed:true}];
+const C_LEDGER={key:'ledger',name:'Ledger DB',last:'run query · 14:32',count:14,failed:2,tone:1,calls:LEDGER_CALLS};
+const C_PW={key:'pw',name:'Playwright',last:'browser snapshot · 14:20',count:23,failed:0,tone:0,calls:[{tool:'browser snapshot',sum:'',t:'14:20'},{tool:'browser click',sum:'button "Save"',t:'14:19'}]};
+const C_C7={key:'c7',name:'Context7',last:'query docs · 13:02',count:6,failed:0,tone:2,calls:[{tool:'query docs',sum:'xterm.js fit addon resize',t:'13:02'}]};
+const C_LONG={key:'gcal',name:'claude_ai_Google_Calendar_Workspace_Integration_Production',last:'list events · 13:40',count:9,failed:0,tone:3,calls:[{tool:'list events',sum:'primary, next 7 days',t:'13:40'}]};
+const C_AR={key:'ar',name:'مساعد الفواتير',last:'search invoices · 14:05',count:5,failed:1,tone:0,calls:AR_CALLS};
+const F_DEV={key:'dev',name:'Microtec Devtools',err:'Version negotiation probe timed out after 5000ms'};
+const F_PLAN={key:'plan',name:'Plan',err:'Connection refused (127.0.0.1:8421)'};
+const SC={
+  s1:{used:[C_LEDGER,C_PW,C_C7],failed:[],open:'ledger'},
+  s2:{used:[C_C7],failed:[F_DEV,F_PLAN],open:''},
+  s2b:{used:[],failed:[F_DEV,F_PLAN],open:'',stripOpen:true},
+  s3:{used:[C_LONG,C_AR],failed:[],open:'ar'},
+  s4:{used:[],failed:[],open:''}
+};
+const SC_CAP={
+  s1:['Working session','Ledger DB open: 14 calls, 2 failed, one helper call.'],
+  s2:['Two servers did not connect','Plus one connector that works.'],
+  s2b:['Only failures','Nothing used yet; the failures are all there is to say.'],
+  s3:['Long name and Arabic','dir=auto on names, last call and summaries.'],
+  s4:['Empty','Nothing used, nothing failed.']
+};
+
+/* ---------- connectors pieces ---------- */
+function callList(e,mode){
+  return h('div',{class:'calls',id:`calls-${e.key}`,role:'region','aria-label':`Calls to ${e.name}, newest first`},
+    h('ol',{class:'call-list'},e.calls.map(c=>h('li',{class:'call'+(c.failed?' failed':'')},
+      h('span',{class:'call-dot','aria-hidden':'true'}),
+      h('span',{class:'call-main'},h('span',{class:'call-tool'},c.tool),c.sum?h('span',{class:'call-sum',dir:'auto',title:c.sum},c.sum):null),
+      c.helper?h('span',{class:'inv-tag'},'helper'):null,
+      c.failed?(mode==='base'?h('span',{class:'inv-tag danger'},'failed'):h('span',{class:'call-failtext'},'failed')):null,
+      h('time',{class:'call-time'},c.t)))));
+}
+const chev=()=>h('span',{class:'cx-chev','aria-hidden':'true'},ic(IC.chev));
+const textCol=(e)=>h('span',{class:'cx-text'},h('span',{class:'cx-name',dir:'auto'},e.name),h('span',{class:'cx-last',dir:'auto'},e.last));
+const tileEl=(e)=>h('span',{class:`tile tone-${e.tone||0}`,'aria-hidden':'true'},[...e.name.trim()][0].toUpperCase());
+function connLi(e,mode,open){
+  const li=h('li',{class:'cx'+(open?' open':'')});
+  const row=h('button',{class:'cx-row',type:'button','aria-expanded':String(!!open),'aria-controls':`calls-${e.key}`,title:e.name,onClick:()=>{li.classList.toggle('open');row.setAttribute('aria-expanded',String(li.classList.contains('open')))}});
+  const failTxt=e.failed>0?h('span',{class:'cx-fail'},`${e.failed} failed`):null;
+  if(mode==='base')row.append(tileEl(e),textCol(e),e.failed>0?h('span',{class:'inv-tag danger'},`${e.failed} failed`):null,h('span',{class:'inv-pill'},String(e.count),h('span',{class:'sr'},' calls')),chev());
+  else if(mode==='d1')row.append(h('span',{class:'cx-dot','aria-hidden':'true'}),textCol(e),failTxt,h('span',{class:'cx-count'},String(e.count),h('span',{class:'sr'},' calls')),chev());
+  else row.append(tileEl(e),textCol(e),failTxt,h('span',{class:'cx-count'},String(e.count),h('span',{class:'sr'},' calls')),chev());
+  li.append(row,h('div',{class:'xp'},h('div',{class:'xp-in'},callList(e,mode))));
+  return li;
+}
+function reconnect(name,icon){
+  const tip='Types /mcp in this session. You pick the server in the terminal.';
+  const b=icon?h('button',{class:'ib',type:'button','aria-label':`Reconnect ${name}`,title:tip},ic(IC.refresh)):h('button',{class:'btn-s',type:'button','aria-label':`Reconnect ${name}`,title:tip},ic(IC.refresh),'Reconnect');
+  b.addEventListener('click',()=>{if(b.dataset.sent)return;b.dataset.sent='1';if(icon){b.classList.add('done');b.replaceChildren(ic(IC.check));b.title='Sent /mcp. Pick the server in the terminal.'}else{b.replaceChildren(ic(IC.check),'Sent /mcp');b.disabled=true}});
+  return b;
+}
+function downLi(f,mode){
+  if(mode==='d1')return h('li',{class:'cx cx-down',title:f.err},h('div',{class:'cx-row'},h('span',{class:'cx-dot hollow','aria-hidden':'true'}),h('span',{class:'cx-text'},h('span',{class:'cx-name',dir:'auto'},f.name),h('span',{class:'cx-state'},'Not connected')),reconnect(f.name,false)));
+  return h('li',{class:'cx cx-down',title:f.err},h('div',{class:'cx-row'},
+    h('span',{class:'tile off','aria-hidden':'true'},[...f.name][0].toUpperCase(),h('span',{class:'badge'},ic(S('<path d="M12 7v6 M12 17v.2"/>',3,10)))),
+    h('span',{class:'cx-text'},h('span',{class:'cx-name',dir:'auto'},f.name),h('span',{class:'cx-reason'},'Not connected: '+f.err)),
+    reconnect(f.name,true)));
+}
+function strip(failed,open){
+  const el=h('div',{class:'fn'+(open?' open':'')});
+  const head=h('button',{class:'fn-head',type:'button','aria-expanded':String(!!open),onClick:()=>{el.classList.toggle('open');head.setAttribute('aria-expanded',String(el.classList.contains('open')))}},
+    h('span',{class:'wi'},ic(IC.warn)),h('span',{class:'t'},`${failed.length} not connected`),chev());
+  const list=h('ul',{class:'fn-list'},failed.map(f=>h('li',{class:'fn-item'},h('span',{class:'cx-text'},h('span',{class:'cx-name',dir:'auto'},f.name),h('span',{class:'cx-last',title:f.err},f.err)),reconnect(f.name,false))));
+  const act=h('div',{class:'fn-act',style:'padding:0 8px 8px'},h('span',{class:'inv-hint'},'Reconnect opens /mcp in this session.'),h('button',{class:'inv-link',type:'button'},'Manage servers'));
+  el.append(head,h('div',{class:'xp'},h('div',{class:'xp-in'},list,act)));
+  return el;
+}
+function baseFailed(failed){
+  return h('div',{class:'b-failed',role:'group','aria-label':'Connectors that failed to connect'},
+    h('ul',{},failed.map(f=>h('li',{title:f.err},h('span',{class:'cx-name'},f.name),h('span',{class:'inv-tag danger'},'Not connected')))),
+    h('p',{class:'inv-hint'},'Run /mcp in the session to reconnect'));
+}
+function connectorsBody(mode,sc){
+  const out=[],used=sc.used,failed=sc.failed;
+  if(mode==='base'&&failed.length)out.push(baseFailed(failed));
+  const none=used.length===0;
+  if(none&&(mode==='base'||mode==='d3'||failed.length===0))out.push(h('p',{class:'inv-quiet'},'No connectors used yet.'));
+  const ul=h('ul',{class:'cx-list'});
+  used.forEach(e=>ul.append(connLi(e,mode,e.key===sc.open)));
+  if(mode==='d1'||mode==='d2')failed.forEach(f=>ul.append(downLi(f,mode)));
+  if(ul.children.length)out.push(ul);
+  if(mode==='d3'&&failed.length)out.push(strip(failed,sc.stripOpen));
+  if(mode==='d1'&&failed.length)out.push(h('p',{class:'cx-foot'},'Reconnect opens /mcp in this session, where you pick the server. ',h('button',{class:'inv-link',type:'button'},'Manage servers')));
+  if(mode==='d2')out.push(h('button',{class:'cx-manage',type:'button'},ic(IC.settings),'Manage servers in Settings'));
+  return out;
+}
+const total=(sc)=>String(sc.used.reduce((n,e)=>n+e.count,0));
+function connCard(mode,sc,head,opt){
+  opt=opt||{};
+  return card({id:'connectors',title:'Connectors',glyph:IC.mcp,head:head||'h1',count:total(sc)==='0'?'':total(sc),warn:mode==='base'?null:(sc.failed.length?`${sc.failed.length} not connected`:null),folded:opt.folded,force:opt.force,body:connectorsBody(mode,sc)});
+}
+function connPanels(mode,head,keys){
+  return keys.map(k=>panel(SC_CAP[k],connCard(mode,SC[k],head,{force:mode==='base'&&k==='s1'})));
+}
+
+/* ---------- A0 ---------- */
+(function(){
+  const host=$('a0-stage');
+  const v=[['cur','Baseline: tile over the icon','The grip is a filled 26px tile that covers the icon; the menu keeps a reserved 32px slot so the chevron sits inward.'],
+           ['h1','H1 Hover dots','Grip becomes six quiet dots in the card gutter. The icon tile never changes. The menu takes the count\'s slot on hover.'],
+           ['h2','H2 Leading chevron','Chevron leads (source-list style), icon is a bare glyph, no handle: the header itself drags after 6px. Menu on hover.'],
+           ['h3','H3 Bare title','Like H2 but chevron stays at the end and the count is plain text. Lowest weight; the grip lives only in the menu and Alt+Arrow.']];
+  v.forEach(([k,t,d])=>{
+    const rest=card({head:k,count:'29',warn:'2 not connected',body:[h('p',{class:'inv-quiet'},'Playwright, Context7')]});
+    const hov=card({head:k,count:'29',force:true,body:[h('p',{class:'inv-quiet'},'Hovered: handle and menu visible')]});
+    const fold=card({head:k,count:'29',warn:'2 not connected',folded:true,body:[h('p',{class:'inv-quiet'},'hidden')]});
+    const lab=(s)=>h('p',{class:'inv-hint',style:'margin:2px 4px -2px'},s);
+    host.append(panel([t,d],[lab('Rest'),rest,lab('Hover or focus'),hov,lab('Folded, a server is down: the amber mark stays'),fold]));
+    // the baseline has no folded warning; hide it there to stay honest
+    if(k==='cur')fold.querySelector('.inv-card-warn')?.remove();
+  });
+})();
+
+/* ---------- A directions ---------- */
+(function(){
+  const host=$('a-dirs');
+  dirBlock(host,{id:'Baseline',base:true,name:'Today',
+    what:'The red-tinted block at the top, red "Not connected" pills, a cramped grey hint, and the grip tile over the icon (shown on hover, as in the screenshot).',
+    why:'What the owner pointed at. Alarming for a state the user can fix with one command, and it pushes the useful rows down.',
+    stage:['s1','s2','s3','s4'].map(k=>panel(SC_CAP[k],connCard('base',SC[k],'cur',{force:k==='s2'||k==='s1'})))});
+  dirBlock(host,{id:'A1',name:'Calm Rows',
+    what:'Not-connected servers join the same list as rows with a hollow amber dot and plain amber text, with a quiet Reconnect button on the row. The hint becomes a single footer line with a Manage servers link. Counts are plain numbers, failures are amber text.',
+    why:'One list, one grammar: dot = state. Amber says "needs a look", not "error". Red is kept for a failed call itself.',
+    stage:connPanels('d1','h1',['s1','s2','s2b','s3','s4']),
+    motion:'Row expands <b>160ms ease-out</b> (grid-template-rows 0fr to 1fr, same as the card fold). Reconnect press: button scales .98 in 100ms, label swaps to a check and "Sent /mcp". Dot changes colour 160ms. Reduced motion: instant.'});
+  dirBlock(host,{id:'A2',name:'Tile Status',
+    what:'Keeps the letter tiles (they help tell servers apart). A not-connected server gets an outlined tile with a small amber badge, the reason in its second line, and an icon-only Reconnect. A permanent "Manage servers in Settings" link closes the card.',
+    why:'Most scannable with many servers, and the reason from the log is visible without a tooltip. Costs a little more weight than A1.',
+    stage:connPanels('d2','h1',['s1','s2','s2b','s3','s4']),
+    motion:'Tile badge pops in <b>160ms ease-out</b> (scale .6 to 1) only when a server newly fails, not on every redraw. Reconnect icon swaps to a check, 100ms. Rows expand 160ms ease-out.'});
+  dirBlock(host,{id:'A3',name:'Footnote',
+    what:'The list shows only connectors that were used. Failures collapse into one amber line under it ("2 not connected") that opens to names, reasons and per-server Reconnect plus Manage servers.',
+    why:'The quietest. Good when failures are rare or old; the cost is one extra click to reach the fix.',
+    stage:connPanels('d3','h1',['s1','s2','s2b','s3','s4']),
+    motion:'Strip opens <b>160ms ease-out</b>, chevron rotates 220ms. It starts open only when nothing else is in the card (Only failures).'});
+  // light
+  const lh=$('a-light');
+  lh.append(panel(['A1, working','Light'],connCard('d1',SC.s1,'h1'),'light'),panel(['A1, not connected','Light'],connCard('d1',SC.s2,'h1',{}),'light'),panel(['A1, header on hover','Light'],connCard('d1',SC.s2,'h1',{force:true}),'light'));
+})();
+
+/* ---------- B pull requests ---------- */
+const HOST={github:['GitHub','GH'],azure:['Azure DevOps','ADO']};
+const GLY={opened:IC.prOpen,merged:IC.prMerged,closed:IC.prClosed,seen:IC.prSeen};
+const WORD={opened:'opened',merged:'merged',closed:'closed',seen:'seen'};
+const P=(host,repo,n,title,state,ago)=>({host,repo,n,title,state,ago});
+const PULLS_MIXED=[
+  P('github','dawsha-app/dawsha',412,'Fix worktree cleanup so /var and /private/var agree on macOS','opened','12 min ago'),
+  P('azure','Ledgerline/Billing.Api',3187,'Add retry to the invoice export job','opened','41 min ago'),
+  P('github','dawsha-app/dawsha',409,'Keep the newest checkpoint answer when lookups finish out of order','merged','2 h ago'),
+  P('azure','Ledgerline/Billing.Api',3150,'Revert tax rounding change','closed','3 d ago'),
+  P('github','northwind/field-notes-site',57,'','seen','yesterday')];
+const PULLS_EDGE=[
+  P('github','dawsha-app/dawsha',398,'Replace the grid-style dropdown with a segmented control in Appearance settings for narrow windows and right-to-left layouts','closed','4 d ago'),
+  P('azure','Ledgerline/Billing.Api',3192,'','seen','5 d ago'),
+  P('github','northwind/field-notes-site',1204,'تحسين عرض الأرقام في لوحة الفواتير','opened','6 min ago')];
+const glyph=(state)=>h('span',{class:`pr-g ${state}`,role:'img','aria-label':state,title:state},ic(GLY[state]));
+const hostB=(p)=>h('span',{class:'host',title:HOST[p.host][0]},HOST[p.host][1]);
+const prMore=(name)=>h('button',{class:'pr-more',type:'button','aria-haspopup':'menu','aria-label':`Actions for ${name}`},ic(IC.more));
+const nameOf=(p)=>p.title||`${p.repo} #${p.n}`;
+function prBase(p){
+  const name=nameOf(p),st={opened:'inv-tag accent',merged:'inv-tag done',closed:'inv-tag',seen:''}[p.state];
+  return h('li',{class:'pr'},h('button',{class:'pr-open',type:'button',title:'Open in the browser'},
+    h('span',{class:'pr-text'},h('span',{class:'pr-title',dir:'auto'},name),h('span',{class:'pr-meta',dir:'auto'},p.title?`${HOST[p.host][0]} · ${p.repo} #${p.n}`:HOST[p.host][0])),
+    p.state!=='seen'?h('span',{class:st},WORD[p.state]):null),prMore(name));
+}
+function prB1(p,quiet){
+  const name=nameOf(p);
+  return h('li',{class:'pr'+(quiet?' quiet':'')},h('button',{class:'pr-open',type:'button',title:`${p.state}: open in the browser`},
+    glyph(p.state),
+    h('span',{class:'pr-text'},
+      h('span',{class:'pr-title'+(p.title?'':' pr-mono'),dir:'auto'},name),
+      h('span',{class:'pr-meta',dir:'auto'},hostB(p),' ',p.title?`${p.repo} #${p.n} · `:'',`${WORD[p.state]} ${p.ago}`))),prMore(name));
+}
+function prB2(p){
+  const name=nameOf(p);
+  return h('li',{class:'pr'},h('button',{class:'pr-open',type:'button',title:`${p.state}: open in the browser`},
+    glyph(p.state),
+    h('span',{class:'pr-text'},
+      h('span',{class:'pr-title',dir:'auto'},h('span',{class:'pr-num'},`#${p.n}`),p.title?[' ',p.title]:null),
+      h('span',{class:'pr-meta'},p.title?`${WORD[p.state]} ${p.ago}`:`Seen in this chat ${p.ago}`))),prMore(name));
+}
+function grouped(list){
+  const g=[];list.forEach(p=>{let x=g.find(y=>y.repo===p.repo);if(!x){x={repo:p.repo,host:p.host,items:[]};g.push(x)}x.items.push(p)});
+  return g.map(x=>h('div',{class:'grp',role:'group','aria-label':x.repo},
+    h('div',{class:'grp-h'},hostB(x),h('span',{class:'nm',dir:'ltr'},x.repo),h('span',{class:'n'},String(x.items.length))),
+    h('ul',{class:'pr-list'},x.items.map(prB2))));
+}
+function earlier(list,open){
+  const wrap=h('div',{class:'grp'});
+  const ul=h('ul',{class:'pr-list'},list.map(p=>prB1(p,true)));
+  const xp=h('div',{class:'xp','aria-hidden':String(!open)},h('div',{class:'xp-in'},ul));
+  const b=h('button',{class:'earlier',type:'button','aria-expanded':String(!!open),onClick:()=>{const o=b.getAttribute('aria-expanded')!=='true';b.setAttribute('aria-expanded',String(o));xp.style.gridTemplateRows=o?'1fr':'0fr'}},chev(),`Earlier (${list.length})`);
+  xp.style.gridTemplateRows=open?'1fr':'0fr';
+  wrap.append(b,xp);return wrap;
+}
+function prBody(mode,list,openEarlier){
+  if(!list.length)return [h('p',{class:'inv-quiet'},'No pull requests yet.'),mode==='b1'||mode==='b2'||mode==='b3'?h('p',{class:'inv-hint'},'They appear when this chat opens one with gh or az, or reads its link.'):null];
+  if(mode==='base')return [h('ul',{class:'pr-list'},list.map(prBase))];
+  if(mode==='b1')return [h('ul',{class:'pr-list'},list.map(p=>prB1(p)))];
+  if(mode==='b2')return grouped(list);
+  const live=list.filter(p=>p.state==='opened'),rest=list.filter(p=>p.state!=='opened');
+  return [live.length?h('ul',{class:'pr-list'},live.map(p=>prB1(p))):h('p',{class:'inv-quiet'},'Nothing open right now.'),rest.length?earlier(rest,openEarlier):null];
+}
+function prCard(mode,list,o){
+  o=o||{};
+  const open=list.filter(p=>p.state==='opened').length;
+  return card({id:'pulls',title:'Pull requests',glyph:IC.branch,head:mode==='base'?'cur':'h1',count:list.length?(mode==='b3'?`${open} open`:String(list.length)):'',force:mode==='base'&&o.force,body:prBody(mode,list,o.open)});
+}
+(function(){
+  const lg=$('b-legend');
+  ['opened','merged','closed','seen'].forEach(s=>lg.append(h('span',{style:'display:inline-flex;gap:6px;align-items:center'},th(h('span',{style:'background:var(--pane);border-radius:8px;padding:2px 6px;display:inline-flex;gap:6px;align-items:center;color:var(--text);box-shadow:var(--ring)'},glyph(s),{opened:'opened by this chat',merged:'merged',closed:'closed without merging',seen:'only seen (read or linked)'}[s])))));
+  lg.append(h('span',{},'New icons needed in icons.ts: pull request open, merged, closed (the seen glyph is the open one, dashed).'));
+  const host=$('b-dirs');
+  const three=(mode,o)=>[
+    panel(['Mixed',''],prCard(mode,PULLS_MIXED,{force:true,open:o&&o.open})),
+    panel(['Long title, no title, Arabic',''],prCard(mode,PULLS_EDGE,{open:true})),
+    panel(['Empty',''],prCard(mode,[]))];
+  dirBlock(host,{id:'Baseline',base:true,name:'Today',
+    what:'Title, then "GitHub · repo #number" in grey, and a text tag for the state. Seen has no tag. Host and state are both words only.',
+    why:'Readable but every row looks the same; the tag is the only state cue and it is colour on a tiny pill. Time is missing.',
+    stage:three('base')});
+  dirBlock(host,{id:'B1',name:'State Glyph',
+    what:'A leading glyph carries the state (open, merged, closed, seen) in its own shape and hue (accent, violet, grey, dashed grey). The second line reads "GH repo #412 · opened 12 min ago". Title-less rows show repo and number in mono as the title.',
+    why:'Scannable at a glance without colour dependence, adds the time, and removes the tag pill. The host becomes a 10px micro mark.',
+    stage:three('b1'),
+    motion:'A row that newly appears slides in <b>160ms ease-out</b> (translateY 4px to 0, opacity). When a PR flips opened to merged, the glyph crossfades 160ms and its hue animates; no bounce. Reduced motion: no slide.'});
+  dirBlock(host,{id:'B2',name:'Repo Groups',
+    what:'Rows are grouped under a repository header with its host mark and a count. Rows show "#412 title" and the state glyph; the repo is not repeated.',
+    why:'Best when a session works in two or three repos (a monorepo split, a docs repo). Wasteful with one repo, so it would switch on at 3 or more.',
+    stage:three('b2'),
+    motion:'Same row motion as B1. Group header is static; no collapse in this version.'});
+  dirBlock(host,{id:'B3',name:'Open First',
+    what:'Open pull requests are listed first. Merged, closed and seen ones fold under "Earlier (n)", closed by default. The card count reads "2 open".',
+    why:'The card\'s job is what is still live. Finished ones are history and dim when you open them.',
+    stage:[panel(['Mixed, earlier folded',''],prCard('b3',PULLS_MIXED,{open:false})),panel(['Edge cases, earlier open',''],prCard('b3',PULLS_EDGE,{open:true})),panel(['Empty',''],prCard('b3',[]))],
+    motion:'Earlier unfolds <b>160ms ease-out</b> with the chevron rotating 220ms; items inside are quiet (regular weight, title in text-2).'});
+  const lh=$('b-light');
+  lh.append(panel(['B1 mixed','Light'],prCard('b1',PULLS_MIXED,{}),'light'),panel(['B1 edge cases','Light'],prCard('b1',PULLS_EDGE,{}),'light'),panel(['B3 open first','Light'],prCard('b3',PULLS_MIXED,{open:true}),'light'));
+})();
+
+/* ---------- C Settings > MCP ---------- */
+const AGN={claude:'Claude Code',codex:'Codex',gemini:'Gemini'};
+const MK={claude:'C',codex:'X',gemini:'G'};
+const FILE={claude:'~/.claude.json',codex:'~/.codex/config.toml',gemini:'~/.gemini/settings.json'};
+const mark=(a)=>h('span',{class:`agent-mark ${a}`,'aria-hidden':'true'},MK[a]);
+const XICON=S('<path d="M18 6L6 18 M6 6l12 12"/>',2,12);
+const SV=[
+ {id:'c1',agent:'claude',name:'Microtec Devtools',scope:'dawsha (local)',kind:'project',tr:'stdio',cmd:'npx -y @microtec/devtools-mcp --env dev',status:'down',reason:'Version negotiation probe timed out after 5000ms',checked:'2 min ago',on:true,sw:'on',env:[['MICROTEC_TOKEN','mtk_live_51hQ9xT2',true],['MICROTEC_ENV','dev',false]]},
+ {id:'c2',agent:'claude',name:'Plan',scope:'User',kind:'user',tr:'http',cmd:'https://plan.internal.example/mcp',status:'down',reason:'Connection refused (plan.internal.example)',checked:'2 min ago',on:true,sw:'locked',env:[],hdr:[['Authorization','Bearer pl_7Kd02mXq',true]]},
+ {id:'c3',agent:'claude',name:'Context7',scope:'User',kind:'user',tr:'stdio',cmd:'npx -y @upstash/context7-mcp',status:'ok',checked:'2 min ago',on:true,sw:'locked',env:[]},
+ {id:'c4',agent:'claude',name:'Playwright',scope:'dawsha (.mcp.json)',kind:'file',tr:'stdio',cmd:'npx @playwright/mcp@latest --headless',status:'ok',checked:'2 min ago',on:true,sw:'locked',env:[],shared:true},
+ {id:'c5',agent:'claude',name:'ledgerline-billing-staging-readonly-reports',scope:'User',kind:'user',tr:'stdio',cmd:'node ./tools/reports-mcp.js --readonly --tenant staging',status:'ok',checked:'2 min ago',on:true,sw:'locked',env:[]},
+ {id:'x1',agent:'codex',name:'Context7',scope:'User',kind:'user',tr:'stdio',cmd:'npx -y @upstash/context7-mcp',status:'unk',on:true,sw:'on',env:[]},
+ {id:'x2',agent:'codex',name:'Ledger DB',scope:'User',kind:'user',tr:'stdio',cmd:'uvx mcp-server-postgres --dsn postgres://app:••••••••@localhost/ledger',status:'unk',on:false,sw:'on',env:[['PGPASSWORD','s3cretpw',true]]}
+];
+const byId=(id)=>SV.find(s=>s.id===id);
+function stEl(s){
+  const k=!s.on?'off':s.status;
+  const t={ok:'Connected',down:'Not connected',off:'Off',unk:'Not checked'}[k];
+  return h('span',{class:`st ${k}`},h('i',{'aria-hidden':'true'}),t);
+}
+const LOCK_TIP='Claude Code has no off switch for this kind of server. Edit or remove it instead.';
+function openDlg(frame,dlg){closeDlg(frame);const sc=h('div',{class:'scrim',role:'presentation',onClick:(e)=>{if(e.target===sc)closeDlg(frame)}},dlg);frame.append(sc);dlg.querySelector('[data-autofocus]')?.focus({preventScroll:true})}
+function closeDlg(frame){frame.querySelectorAll(':scope>.scrim').forEach(e=>e.remove())}
+function removeDlg(frame,s){
+  const hid='rm-h-'+s.id+Math.random().toString(36).slice(2,6),pid=hid+'p';
+  return h('div',{class:'dlg',role:'alertdialog','aria-labelledby':hid,'aria-describedby':pid},
+    h('h2',{id:hid},`Remove ${s.name}?`),
+    h('p',{id:pid},`This takes ${s.name} out of ${AGN[s.agent]} (${s.scope}, ${FILE[s.agent]}). Sessions that are already running keep it until they restart. Dawsha saves a copy of the file first.`),
+    h('div',{class:'dlg-act'},h('button',{class:'btn','data-autofocus':'',type:'button',onClick:()=>closeDlg(frame)},'Cancel'),h('button',{class:'btn danger',type:'button',onClick:()=>closeDlg(frame)},`Remove ${s.name}`)));
+}
+function removeMultiDlg(frame,name,list){
+  const hid='rmm-'+Math.random().toString(36).slice(2,6);
+  const boxes=list.map(s=>{const b=h('button',{class:'chip',type:'button','aria-pressed':'true',onClick:()=>{b.setAttribute('aria-pressed',String(b.getAttribute('aria-pressed')!=='true'))}},mark(s.agent),h('span',{},`${AGN[s.agent]}`,h('span',{class:'cnt-note',style:'margin-inline-start:6px'},`${s.scope}, ${FILE[s.agent]}`)),h('span',{class:'ck'},ic(IC.check)));return b});
+  return h('div',{class:'dlg',role:'alertdialog','aria-labelledby':hid},
+    h('h2',{id:hid},`Remove ${name}?`),
+    h('p',{},`${name} is set up in ${list.length} agents. Choose where to remove it.`),
+    h('div',{class:'chips',style:'flex-direction:column;align-items:stretch;margin:8px 0'},boxes),
+    h('p',{class:'hintp'},'Running sessions keep it until they restart. Dawsha saves a copy of each file first.'),
+    h('div',{class:'dlg-act'},h('button',{class:'btn','data-autofocus':'',type:'button',onClick:()=>closeDlg(frame)},'Cancel'),h('button',{class:'btn danger',type:'button',onClick:()=>closeDlg(frame)},`Remove ${name}`)));
+}
+function secret(k,v,masked){
+  const val=h('span',{class:'mono revealed'},masked?'••••••••':v);
+  let t=0;
+  const b=h('button',{class:'sec-btn',type:'button','aria-label':`Show ${k}`},'Show');
+  const hide=()=>{clearTimeout(t);val.textContent='••••••••';b.textContent='Show';b.setAttribute('aria-label',`Show ${k}`);delete b.dataset.on;note.textContent=''};
+  const note=h('span',{class:'cnt-note','aria-live':'polite'});
+  b.addEventListener('click',(e)=>{e.stopPropagation();if(b.dataset.on){hide();return}val.textContent=v;b.textContent='Hide';b.setAttribute('aria-label',`Hide ${k}`);b.dataset.on='1';note.textContent='hides in 10 s';t=setTimeout(hide,10000)});
+  const cp=h('button',{class:'sec-btn',type:'button','aria-label':`Copy ${k}`,onClick:(e)=>{e.stopPropagation();cp.textContent='Copied';setTimeout(()=>cp.textContent='Copy',1400)}},'Copy');
+  return masked?h('span',{style:'display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap'},val,b,cp,note):val;
+}
+function menuBtn(items,label){
+  const wrap=h('span',{style:'position:relative;display:inline-flex'});
+  const b=h('button',{class:'ib',type:'button','aria-haspopup':'menu','aria-label':label,onClick:(e)=>{e.stopPropagation();const open=wrap.querySelector('.menu');document.querySelectorAll('.menu').forEach(m=>m.remove());if(open)return;wrap.append(h('div',{class:'menu',role:'menu',style:'inset-inline-end:0;top:34px'},items.map(it=>it==='-'?h('hr'):h('button',{role:'menuitem',type:'button',class:it.danger?'dng':'',onClick:()=>{it.run&&it.run()}},it.label))))}},ic(IC.more));
+  wrap.append(b);return wrap;
+}
+function sfFrame(o){
+  o=o||{};
+  const tabs=['General','Appearance','Notifications','Agents','Agent status','Accounts','MCP','Claude Code features','Import','Updates','About'];const cur=o.tab||'MCP';
+  const main=h('div',{class:'sf-main'},h('h1',{},o.title||'MCP'),h('p',{class:'lede'},o.lede||'The MCP servers each agent is set up with.'));
+  const f=h('div',{class:'sf'+(o.wide?' wide':'')},h('div',{class:'sf-rail'},tabs.map(t=>h('div',{class:'sf-tab'+(t===cur?' sel':'')},t))),main);
+  th(f,o.lock);f.main=main;return f;
+}
+function frameCap(a,b){return h('p',{class:'fcap'},h('b',{},a),b||'')}
+
+/* ----- the form (Add and Edit share it) ----- */
+const errEl=(id,t)=>h('p',{class:'err',id},ic(S('<path d="M12 3.5l9 16H3z"/><path d="M12 10v4.5 M12 17.2v.3"/>',2,13)),t);
+function kvList(rows,errs,kind,secretValues){
+  const box=h('div',{});
+  const draw=()=>{};
+  rows.forEach((r,i)=>{
+    const ek=errs&&errs[kind+i];
+    const key=h('input',{class:'inp mono'+(ek?' bad':''),value:r[0],'aria-label':`${kind==='env'?'Variable':'Header'} name`,'aria-invalid':ek?'true':null,spellcheck:'false'});
+    const val=h('input',{class:'inp mono',type:r[2]?'password':'text',value:r[1],'aria-label':`${r[0]||'New'} value`,spellcheck:'false',placeholder:'value'});
+    const show=r[2]?h('button',{class:'sec-btn',type:'button','aria-label':`Show ${r[0]}`,onClick:()=>{const on=val.type==='password';val.type=on?'text':'password';show.textContent=on?'Hide':'Show'}},'Show'):null;
+    box.append(h('div',{class:'kv'},key,h('span',{class:'secret'},val,show),h('button',{class:'ib x',type:'button','aria-label':`Remove ${r[0]||'row'}`,style:'height:32px;width:28px',onClick:(e)=>e.currentTarget.closest('.kv').remove()},ic(XICON))));
+    if(ek)box.append(errEl(`e-${kind}${i}`,ek));
+  });
+  return box;
+}
+function formFields(v,e,mode){
+  e=e||{};
+  const st={agents:new Set(v.agents),type:v.type,scope:v.scope};
+  const root=h('div',{});
+  const fld=(label,id,input,help,err)=>h('div',{class:'fld'},h('label',{for:id},label),input,help?h('p',{class:'help'},help):null,err?errEl('e-'+id,err):null);
+  const nameIn=h('input',{class:'inp'+(e.name?' bad':''),id:'f-name',value:v.name,'aria-invalid':e.name?'true':null,'aria-describedby':e.name?'e-f-name':null,spellcheck:'false',placeholder:'for example context7'});
+  root.append(fld('Name','f-name',nameIn,null,e.name));
+  // agents
+  const scopeSeg=h('div',{class:'seg',role:'group','aria-label':'Scope'});
+  const scopeHelp=h('p',{class:'help'});
+  const drawScope=()=>{
+    const nonClaude=[...st.agents].some(a=>a!=='claude');
+    if(nonClaude&&st.scope==='project')st.scope='user';
+    scopeSeg.replaceChildren(
+      h('button',{type:'button','aria-pressed':String(st.scope==='user'),onClick:()=>{st.scope='user';drawScope()}},'User'),
+      h('button',{type:'button','aria-pressed':String(st.scope==='project'),disabled:nonClaude,onClick:()=>{st.scope='project';drawScope()}},'This project: dawsha'));
+    scopeHelp.textContent=nonClaude?'Codex and Gemini keep servers in one user file, so This project is off while they are ticked.':(st.scope==='user'?'Available in every project you open with Claude Code.':'Stored in your local Claude config for dawsha only.');
+  };
+  if(mode==='add'){
+    const chips=h('div',{class:'chips',role:'group','aria-label':'Agents'});
+    const drawChips=()=>chips.replaceChildren(...['claude','codex','gemini'].map(a=>h('button',{class:'chip',type:'button','aria-pressed':String(st.agents.has(a)),onClick:()=>{st.agents.has(a)?st.agents.delete(a):st.agents.add(a);drawChips();drawScope()}},h('span',{class:'ck'},ic(IC.check)),mark(a),AGN[a])));
+    drawChips();
+    root.append(h('div',{class:'fld'},h('span',{class:'lab'},'Add to'),chips,h('p',{class:'help'},'Dawsha writes the server into each agent\'s own file. Ticking two adds it to both.'),e.agents?errEl('e-agents',e.agents):null));
+  }else{
+    root.append(h('div',{class:'fld'},h('span',{class:'lab'},'Agent and file'),h('div',{style:'display:flex;gap:8px;align-items:center'},mark(v.agents[0]),AGN[v.agents[0]],h('span',{class:'mono cnt-note'},FILE[v.agents[0]]))));
+  }
+  drawScope();
+  root.append(h('div',{class:'fld'},h('span',{class:'lab'},'Scope'),scopeSeg,scopeHelp));
+  // transport
+  const stdio=h('div',{}),http=h('div',{});
+  const typeSeg=h('div',{class:'seg',role:'group','aria-label':'Connection'});
+  const drawType=()=>{
+    typeSeg.replaceChildren(...[['stdio','Command'],['http','HTTP'],['sse','SSE']].map(([k,t])=>h('button',{type:'button','aria-pressed':String(st.type===k),onClick:()=>{st.type=k;drawType()}},t)));
+    stdio.hidden=st.type!=='stdio';http.hidden=st.type==='stdio';
+  };
+  root.append(h('div',{class:'fld'},h('span',{class:'lab'},'Connection'),typeSeg,h('p',{class:'help'},'Command starts a program on this computer. HTTP and SSE connect to a URL.')));
+  const cmdIn=h('input',{class:'inp mono'+(e.command?' bad':''),id:'f-cmd',value:v.command,placeholder:'npx',spellcheck:'false','aria-invalid':e.command?'true':null,'aria-describedby':e.command?'e-f-cmd':null});
+  stdio.append(
+    fld('Command','f-cmd',cmdIn,null,e.command),
+    fld('Arguments','f-args',h('textarea',{class:'inp mono',id:'f-args',rows:'3',spellcheck:'false'},v.args),'One argument per line. Values that look like keys are hidden after saving.'),
+    h('div',{class:'fld'},h('span',{class:'lab'},'Environment'),kvList(v.env||[],e,'env'),h('div',{},h('button',{class:'btn sm ghost',type:'button'},ic(IC.plus),'Add variable'))));
+  const urlIn=h('input',{class:'inp mono'+(e.url?' bad':''),id:'f-url',value:v.url||'',placeholder:'https://example.com/mcp',spellcheck:'false','aria-invalid':e.url?'true':null,'aria-describedby':e.url?'e-f-url':null});
+  http.append(
+    fld('URL','f-url',urlIn,null,e.url),
+    h('div',{class:'fld'},h('span',{class:'lab'},'Headers'),kvList(v.hdr||[],e,'hdr'),h('div',{},h('button',{class:'btn sm ghost',type:'button'},ic(IC.plus),'Add header'))));
+  root.append(stdio,http);drawType();
+  return root;
+}
+const vals=(s)=>{
+  if(s.tr==='stdio'){const [c,...a]=s.cmd.split(' ');return {name:s.name,agents:[s.agent],scope:s.kind==='project'?'project':'user',type:'stdio',command:c,args:a.join('\n'),env:s.env||[],hdr:[]}}
+  return {name:s.name,agents:[s.agent],scope:'user',type:s.tr,command:'',args:'',url:s.cmd,env:[],hdr:s.hdr||[]};
+};
+function addDlg(frame,v,e,count){
+  const hid='add-h'+Math.random().toString(36).slice(2,6);
+  const n=Object.keys(e||{}).length;
+  return h('div',{class:'dlg form',role:'dialog','aria-labelledby':hid},
+    h('h2',{id:hid},'Add MCP server'),
+    n?h('div',{class:'notice err2',role:'alert',style:'margin:6px 0 12px'},ic(IC.warn),h('span',{class:'sp'},`${n} things need fixing before this can be saved.`)):null,
+    formFields(v,e,'add'),
+    h('p',{class:'hintp'},'Dawsha saves a copy of each file before it writes, then checks the connection.'),
+    h('div',{class:'dlg-act'},h('button',{class:'btn','data-autofocus':'',type:'button',onClick:()=>closeDlg(frame)},'Cancel'),h('button',{class:'btn primary',type:'button'},'Add server')));
+}
+function editDlg(frame,s){
+  const hid='ed-h'+Math.random().toString(36).slice(2,6);
+  return h('div',{class:'dlg form',role:'dialog','aria-labelledby':hid},
+    h('h2',{id:hid},`Edit ${s.name}`),
+    formFields(vals(s),{},'edit'),
+    h('div',{class:'dlg-act'},h('button',{class:'btn txt-danger sp',type:'button',onClick:()=>openDlg(frame,removeDlg(frame,s))},`Remove ${s.name}`),h('button',{class:'btn','data-autofocus':'',type:'button',onClick:()=>closeDlg(frame)},'Cancel'),h('button',{class:'btn primary',type:'button',onClick:()=>closeDlg(frame)},'Save changes')));
+}
+const ADD_ERR_VALS={name:'plan',agents:['claude','codex'],scope:'user',type:'stdio',command:'',args:'-y\n@acme/plan-mcp',env:[['PLAN TOKEN','',true]],hdr:[]};
+const ADD_ERRS={name:'Claude Code already has a server called plan (User). Pick another name, or edit that one.',command:'Enter the program to run, for example npx or uvx.',env0:'Variable names use letters, digits and underscores, with no spaces.'};
+const ADD_HTTP_VALS={name:'billing-api',agents:['claude'],scope:'user',type:'http',command:'',args:'',url:'billing.internal/mcp',env:[],hdr:[['Authorization','',true]]};
+const ADD_HTTP_ERRS={url:'Enter a full address that starts with http:// or https://.'};
+
+/* ----- C1 By Agent ----- */
+function detailsFor(s,frame,fileLocked){
+  const g=h('dl',{class:'det-grid'});
+  const row=(k,v)=>{g.append(h('dt',{},k),h('dd',{},v))};
+  row('Status',h('span',{style:'display:flex;gap:10px;align-items:center;flex-wrap:wrap'},stEl(s),s.reason?h('span',{class:'cnt-note',dir:'auto'},s.reason):null,s.checked?h('span',{class:'cnt-note'},`checked ${s.checked}`):h('span',{class:'cnt-note'},`${AGN[s.agent]} has no health check`),s.agent==='claude'?h('button',{class:'btn sm ghost',type:'button'},ic(IC.refresh),'Check again'):null));
+  row('File',h('span',{style:'display:flex;gap:8px;align-items:center;flex-wrap:wrap'},h('span',{class:'mono'},FILE[s.agent]),h('button',{class:'inv-link',type:'button'},'Open file')));
+  row(s.tr==='stdio'?'Command':'URL',h('span',{class:'mono',style:'overflow-wrap:anywhere'},s.cmd));
+  (s.env||[]).forEach(([k,v,m])=>row(k,secret(k,v,m)));
+  (s.hdr||[]).forEach(([k,v,m])=>row(`header ${k}`,secret(k,v,m)));
+  const kids=[g];
+  if(s.shared)kids.push(h('div',{class:'notice'},ic(IC.info),h('span',{class:'sp'},'This server lives in the project\'s shared .mcp.json, so a change is a change for everyone who uses the repo.')));
+  kids.push(h('div',{class:'det-act'},
+    h('button',{class:'btn sm',type:'button',disabled:fileLocked,onClick:()=>openDlg(frame,editDlg(frame,s))},'Edit'),
+    h('button',{class:'btn sm ghost',type:'button'},'Copy to another agent'),
+    h('button',{class:'btn sm txt-danger',type:'button',disabled:fileLocked,style:'margin-inline-start:auto',onClick:()=>openDlg(frame,removeDlg(frame,s))},`Remove ${s.name}`)));
+  return h('div',{class:'det-body'},kids);
+}
+function mrow(s,frame,o){
+  o=o||{};
+  const el=h('div',{class:'mrow'+(o.open?' open':'')+(s.on?'':' off'),'data-id':s.id});
+  const lockedSw=s.sw==='locked'||o.fileLocked;
+  const tg=h('button',{class:'toggle',type:'button',role:'switch','aria-checked':String(s.on),'aria-label':`${s.name} on or off`,'aria-disabled':lockedSw?'true':null,title:lockedSw?(o.fileLocked?'This file cannot be written right now.':LOCK_TIP):'',onClick:(e)=>{e.stopPropagation();if(lockedSw)return;const v=tg.getAttribute('aria-checked')!=='true';tg.setAttribute('aria-checked',String(v));el.classList.toggle('off',!v)}});
+  const left=h('button',{class:'mrow-l',type:'button','aria-expanded':String(!!o.open),onClick:()=>{el.classList.toggle('open');left.setAttribute('aria-expanded',String(el.classList.contains('open')))}},
+    h('span',{class:'mrow-n'},h('span',{class:'nm',dir:'auto',title:s.name},s.name),h('span',{class:'badge-s'},s.scope),h('span',{class:'badge-s mono'},s.tr)),
+    h('span',{class:'mrow-cmd',dir:'ltr'},s.cmd));
+  const right=h('span',{class:'mrow-r'},stEl(s),tg,menuBtn([{label:'Edit',run:()=>openDlg(frame,editDlg(frame,s))},{label:'Copy to another agent'},{label:'Open file'},'-',{label:`Remove ${s.name}`,danger:true,run:()=>openDlg(frame,removeDlg(frame,s))}],`More actions for ${s.name}`));
+  el.append(h('div',{class:'mrow-top'},left,right),h('div',{class:'det'},h('div',{class:'det-in'},detailsFor(s,frame,o.fileLocked))));
+  return el;
+}
+function agentSection(a,frame,o){
+  o=o||{};
+  const list=SV.filter(s=>s.agent===a);
+  const sec=h('section',{class:'mc-ag','aria-label':AGN[a]});
+  sec.append(h('div',{class:'mc-ag-h'},mark(a),h('h3',{},AGN[a]),h('span',{class:'path',dir:'ltr'},FILE[a]),h('span',{class:'sp'}),h('span',{class:'cnt'},list.length?`${list.length} server${list.length===1?'':'s'}`:''),h('button',{class:'btn sm ghost',type:'button',disabled:o.fileLocked,onClick:()=>openDlg(frame,addDlg(frame,{name:'',agents:[a],scope:'user',type:'stdio',command:'',args:'',env:[],hdr:[]},{}))},ic(IC.plus),'Add')));
+  if(o.fileLocked)sec.append(h('div',{class:'notice err2',role:'alert',style:'margin-bottom:6px'},ic(IC.warn),h('span',{class:'sp'},`Dawsha cannot write ${FILE[a]}. It is read-only, or another program has it open. Switches and edits are paused for ${AGN[a]}.`),h('button',{class:'btn sm',type:'button'},'Open file'),h('button',{class:'btn sm',type:'button'},'Try again')));
+  if(!list.length)sec.append(h('div',{class:'empty'},h('span',{},h('b',{},`No MCP servers for ${AGN[a]}`),' in ',h('span',{class:'mono'},FILE[a])),h('span',{},'Add one here, or copy a server over from Claude Code.'),h('span',{style:'display:flex;gap:8px'},h('button',{class:'btn sm primary',type:'button'},ic(IC.plus),'Add server'),h('button',{class:'btn sm',type:'button'},'Copy from Claude Code'))));
+  list.forEach(s=>sec.append(mrow(s,frame,{open:o.open===s.id,fileLocked:o.fileLocked})));
+  return sec;
+}
+function toolbar(frame,o){
+  o=o||{};
+  return h('div',{class:'mc-tools'},
+    h('div',{style:'position:relative;flex:1;max-width:240px'},h('input',{class:'inp',style:'padding-inline-start:30px','aria-label':'Filter servers',placeholder:'Filter servers',spellcheck:'false'}),h('span',{style:'position:absolute;inset-inline-start:9px;top:9px;color:var(--text-3)'},ic(S('<circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>',1.75,14)))),
+    h('span',{class:'sp'}),
+    h('span',{class:'cnt-note'},o.loading?'':'Checked 2 min ago'),
+    h('button',{class:'btn sm',type:'button',disabled:!!o.loading},ic(IC.refresh),o.loading?'Reading…':'Refresh'),
+    h('button',{class:'btn sm primary',type:'button',disabled:!!o.loading,onClick:()=>openDlg(frame,addDlg(frame,{name:'',agents:['claude'],scope:'user',type:'stdio',command:'',args:'',env:[],hdr:[]},{}))},ic(IC.plus),'Add server'));
+}
+function c1Frame(o){
+  o=o||{};
+  const f=sfFrame({lock:o.lock});
+  if(o.tall)f.style.minHeight='990px';
+  if(o.loading){
+    f.main.append(toolbar(f,{loading:true}),h('div',{role:'status','aria-live':'polite',class:'sr'},'Reading the MCP files of your agents'),...['claude','codex','gemini'].map(a=>h('section',{class:'mc-ag'},h('div',{class:'mc-ag-h'},mark(a),h('h3',{},AGN[a]),h('span',{class:'path'},FILE[a])),h('div',{class:'skel'}),a==='claude'?h('div',{class:'skel'}):null)));
+    return f;
+  }
+  f.main.append(toolbar(f));
+  if(o.only){o.only.forEach(a=>f.main.append(agentSection(a,f,{fileLocked:a==='codex'&&o.locked,open:o.open})))}
+  else['claude','codex','gemini'].forEach(a=>f.main.append(agentSection(a,f,{open:o.open})));
+  if(o.dlg)openDlg(f,o.dlg(f));
+  return f;
+}
+
+/* ----- C2 By Server ----- */
+const GROUPS=[['Microtec Devtools',['c1']],['Plan',['c2']],['Context7',['c3','x1']],['Playwright',['c4']],['ledgerline-billing-staging-readonly-reports',['c5']],['Ledger DB',['x2']]];
+function worst(list){const live=list.filter(s=>s.on);if(!live.length)return {...list[0],on:false};if(live.some(s=>s.status==='down'))return live.find(s=>s.status==='down');if(live.some(s=>s.status==='unk')&&!live.some(s=>s.status==='ok'))return live[0];return live.find(s=>s.status==='ok')||live[0]}
+function svRow(name,ids,frame,open){
+  const list=ids.map(byId);
+  const el=h('div',{class:'mrow'+(open?' open':'')});
+  const sum=worst(list);
+  const left=h('button',{class:'mrow-l',type:'button','aria-expanded':String(!!open),onClick:()=>{el.classList.toggle('open');left.setAttribute('aria-expanded',String(el.classList.contains('open')))}},
+    h('span',{class:'mrow-n'},h('span',{class:'nm',dir:'auto',title:name},name),h('span',{class:'badge-s mono'},list[0].tr),list.length>1?h('span',{class:'badge-s'},`${list.length} agents`):null),
+    h('span',{class:'mrow-cmd',dir:'ltr'},list[0].cmd));
+  const marks=h('span',{class:'sv-where',role:'group','aria-label':'Where it is set up'},['claude','codex','gemini'].map(a=>{const s=list.find(x=>x.agent===a);const cls=!s?'none':(s.on?'':'off');const lbl=!s?`Not set up in ${AGN[a]}`:(s.on?`On in ${AGN[a]}`:`Off in ${AGN[a]}`);return h('span',{class:`wm ${a} ${cls}`,role:'img','aria-label':lbl,title:lbl},MK[a])}));
+  const right=h('span',{class:'mrow-r'},stEl(sum),marks,menuBtn([{label:'Edit'},{label:'Add to another agent'},'-',{label:`Remove ${name}`,danger:true,run:()=>openDlg(frame,list.length>1?removeMultiDlg(frame,name,list):removeDlg(frame,list[0]))}],`More actions for ${name}`));
+  const mx=h('div',{class:'mx'});
+  ['claude','codex','gemini'].forEach(a=>{
+    const s=list.find(x=>x.agent===a);
+    mx.append(h('span',{class:'lbl'},mark(a),AGN[a]));
+    if(!s){mx.append(h('span',{class:'cnt-note'},'Not set up'),h('span',{}),h('button',{class:'btn sm ghost',type:'button'},ic(IC.plus),`Add to ${AGN[a]}`));return}
+    const lockedSw=s.sw==='locked';
+    const tg=h('button',{class:'toggle',type:'button',role:'switch','aria-checked':String(s.on),'aria-label':`${name} in ${AGN[a]}`,'aria-disabled':lockedSw?'true':null,title:lockedSw?LOCK_TIP:'',onClick:()=>{if(lockedSw)return;tg.setAttribute('aria-checked',String(tg.getAttribute('aria-checked')!=='true'))}});
+    mx.append(h('span',{style:'display:flex;gap:8px;align-items:center;min-width:0;flex-wrap:wrap'},stEl(s),s.reason?h('span',{class:'cnt-note'},s.reason):null),h('span',{class:'badge-s'},s.scope),tg);
+  });
+  const body=h('div',{class:'det-body'},mx,h('div',{class:'det-act'},h('button',{class:'btn sm',type:'button'},'Edit'),h('button',{class:'btn sm txt-danger',type:'button',style:'margin-inline-start:auto',onClick:()=>openDlg(frame,list.length>1?removeMultiDlg(frame,name,list):removeDlg(frame,list[0]))},`Remove ${name}`)));
+  el.append(h('div',{class:'mrow-top'},left,right),h('div',{class:'det'},h('div',{class:'det-in'},body)));
+  return el;
+}
+function c2Frame(o){
+  o=o||{};
+  const f=sfFrame({lock:o.lock});
+  f.main.append(toolbar(f),h('div',{class:'sv-head','aria-hidden':'true',style:'grid-template-columns:minmax(0,1fr) auto'},h('span',{},`${GROUPS.length} servers`),h('span',{style:'padding-inline-end:46px'},'On in')));
+  GROUPS.forEach(([n,ids])=>f.main.append(svRow(n,ids,f,o.open===n)));
+  if(o.dlg)openDlg(f,o.dlg(f));
+  return f;
+}
+
+/* ----- C3 List and inspector ----- */
+function c3Frame(o){
+  o=o||{};
+  const f=sfFrame({wide:true,lock:o.lock});
+  const sel=byId(o.sel||'c1');
+  const left=h('div',{class:'md-l',role:'listbox','aria-label':'MCP servers'},
+    h('button',{class:'btn sm primary',type:'button',style:'margin:2px 4px 6px',onClick:()=>openDlg(f,addDlg(f,ADD_HTTP_VALS,ADD_HTTP_ERRS))},ic(IC.plus),'Add server'),
+    ['claude','codex','gemini'].flatMap(a=>{
+      const l=SV.filter(s=>s.agent===a);
+      return [h('h4',{},mark(a),AGN[a]),...(l.length?l.map(s=>{const k=!s.on?'off':s.status;return h('button',{class:'md-i'+(s===sel&&!o.add?' sel':'')+(s.on?'':' off'),type:'button',role:'option','aria-selected':String(s===sel&&!o.add)},h('span',{class:`st ${k}`,title:{ok:'Connected',down:'Not connected',off:'Off',unk:'Not checked'}[k]},h('i',{})),h('span',{class:'nm',dir:'auto'},s.name))}):[h('p',{class:'inv-hint',style:'margin:0 8px 4px'},'None yet')])];
+    }));
+  let right;
+  if(o.add){
+    right=h('div',{class:'md-r'},h('h3',{},'Add MCP server'),h('div',{class:'notice err2',role:'alert',style:'margin:10px 0 12px'},ic(IC.warn),h('span',{class:'sp'},'1 thing needs fixing before this can be saved.')),formFields(ADD_HTTP_VALS,ADD_HTTP_ERRS,'add'),h('div',{class:'md-bar'},h('span',{class:'dirty'},'Nothing is written until you press Add server.'),h('button',{class:'btn',type:'button'},'Cancel'),h('button',{class:'btn primary',type:'button'},'Add server')));
+  }else{
+    const tg=h('button',{class:'toggle',type:'button',role:'switch','aria-checked':String(sel.on),'aria-label':`${sel.name} on or off`,onClick:()=>tg.setAttribute('aria-checked',String(tg.getAttribute('aria-checked')!=='true'))});
+    right=h('div',{class:'md-r'},
+      h('h3',{},h('span',{dir:'auto'},sel.name),stEl(sel),h('span',{style:'margin-inline-start:auto;display:inline-flex;gap:8px;align-items:center'},h('span',{class:'cnt-note'},'On'),tg)),
+      h('p',{class:'cnt-note',style:'margin:2px 0 12px',dir:'auto'},sel.reason?`${sel.reason}. Checked ${sel.checked}.`:`Checked ${sel.checked||'never'}.`),
+      formFields(vals(sel),{},'edit'),
+      h('div',{class:'md-bar'},h('button',{class:'btn txt-danger',type:'button',onClick:()=>openDlg(f,removeDlg(f,sel))},`Remove ${sel.name}`),h('span',{class:'dirty',style:'margin-inline-start:auto'},'1 unsaved change'),h('button',{class:'btn',type:'button'},'Revert'),h('button',{class:'btn primary',type:'button'},'Save changes')));
+  }
+  f.main.append(h('div',{class:'md'},left,right));
+  if(o.dlg)openDlg(f,o.dlg(f));
+  return f;
+}
+
+(function(){
+  const host=$('c-dirs');
+  const wrap=(cap,f)=>h('div',{style:'width:'+(f.classList.contains('wide')?'min(100%,1040px)':'760px')},frameCap(cap[0],cap[1]),f);
+  dirBlock(host,{id:'Baseline',base:true,name:'Today',
+    what:'Per agent: a title, then rows with name, scope text, a transport line, a Details disclosure, and either a switch or "Edit in file" with an Open file button. Nothing can be added, edited or removed; secrets reveal one by one.',
+    why:'Honest and calm, but it is a viewer. Four different row layouts depending on whether the switch exists, and everything else needs the user to open a JSON or TOML file by hand.',
+    stage:[(function(){const f=sfFrame({});const sec=(a)=>[h('h3',{style:'display:flex;gap:8px;align-items:center;margin:16px 0 6px;font-size:14px;font-weight:500'},mark(a),AGN[a]),...SV.filter(s=>s.agent===a).slice(0,a==='claude'?2:1).map(s=>h('div',{style:'display:grid;grid-template-columns:1fr auto;gap:16px;padding:12px 0'},h('div',{style:'display:flex;flex-direction:column;gap:4px;min-width:0'},h('span',{},s.name),h('span',{class:'cnt-note'},s.scope+(s.on?'':'   Off')),h('span',{class:'mono cnt-note',style:'overflow-wrap:anywhere'},s.cmd),h('span',{class:'cnt-note'},'▸ Details')),s.sw==='on'?h('button',{class:'toggle',type:'button',role:'switch','aria-checked':String(s.on),'aria-label':'on or off'}):h('span',{class:'cnt-note',style:'display:flex;gap:10px;align-items:center'},'Edit in file',h('button',{class:'btn sm ghost',type:'button'},'Open file'))))];
+      f.main.append(h('div',{style:'display:flex;justify-content:flex-end'},h('button',{class:'btn sm ghost',type:'button'},'Refresh')),sec('claude'),sec('codex'),h('h3',{style:'display:flex;gap:8px;align-items:center;margin:16px 0 6px;font-size:14px;font-weight:500'},mark('gemini'),'Gemini'),h('p',{class:'cnt-note'},'No MCP servers set up.'));
+      return wrap(['Today',' Content is capped at 560px; no add, edit or remove.'],f)})()]});
+  dirBlock(host,{id:'C1',name:'By Agent',
+    what:'The same grouping as today, upgraded: each agent shows its file path and an Add button; every server is a row with a status word, scope and transport badges, the command line, a switch and a menu. Click a row to open status, secrets (masked, Show for 10 s, Copy), Edit and Remove.',
+    why:'Matches how the data actually lives (one file per agent) so nothing surprises. Familiar for anyone who used the old page.',
+    stage:[
+      wrap(['Loaded, one row open','Microtec Devtools: not connected, masked token. Plan, Context7 and Playwright show the disabled switch with its reason on hover or focus. Gemini is empty.'],c1Frame({open:'c1'})),
+      wrap(['Add server, with validation','Name taken, command missing, bad variable name. Errors are inline under the field and summarised once at the top (role=alert). Project scope is off while Codex is ticked.'],c1Frame({tall:true,dlg:(f)=>addDlg(f,ADD_ERR_VALS,ADD_ERRS)})),
+      wrap(['Remove, confirmation open','The dialog names the server in the message and on the button. Cancel has focus; nothing is removed until the red button is pressed.'],c1Frame({only:['claude'],dlg:(f)=>removeDlg(f,byId('c1'))})),
+      wrap(['Edit','The same form as Add, prefilled. The token stays hidden until Show.'],c1Frame({only:['claude'],tall:true,dlg:(f)=>editDlg(f,byId('c1'))})),
+      wrap(['Loading','Skeleton rows keep the final layout so nothing jumps. Controls are disabled; the live region says it is reading.'],c1Frame({loading:true})),
+      wrap(['A file that cannot be written, and an empty agent','Codex: the banner explains and offers Open file and Try again; switches, Add, Edit and Remove are paused. Gemini: an empty state that says what to do.'],c1Frame({only:['codex','gemini'],locked:true}))],
+    motion:'Row opens <b>160ms ease-out</b> (grid rows, same as card fold). Dialog enters <b>220ms ease-out</b>: scrim fades, panel scales .97 to 1 and rises 4px; exits in 100ms. Switch thumb slides 160ms. Secret reveal swaps text with no animation; the "hides in 10 s" note is announced politely. Skeleton shimmer 1.4s linear, off under reduced motion. Dialog traps focus and returns it to the row menu button.'});
+  dirBlock(host,{id:'C2',name:'By Server',
+    what:'One row per server name across all agents. A small "On in" column shows Claude, Codex and Gemini marks: filled = on, outlined = off, dashed = not set up. Open a row for a per-agent table: status, scope, switch, and an "Add to Gemini" button where it is missing. Removing a server that lives in two agents asks which ones.',
+    why:'The same server (Context7) is usually installed three times. This shows the duplication and fixes it in one place. The cost is that file paths are less visible.',
+    stage:[
+      wrap(['Loaded, Context7 open','Two agents, per-agent switches, Gemini offers "Add to Gemini".'],c2Frame({open:'Context7'})),
+      wrap(['Remove from two agents','Names the server on the message and on the button, and lists exactly which files will change.'],c2Frame({dlg:(f)=>removeMultiDlg(f,'Context7',[byId('c3'),byId('x1')])}))],
+    motion:'Same row and dialog motion as C1. Toggling a per-agent switch updates its mark in the "On in" column with a 160ms fill crossfade.'});
+  dirBlock(host,{id:'C3',name:'List and Inspector',
+    what:'A list of servers on the left (status dot, grouped by agent) and one always-open editor on the right with a sticky bar: Remove (red text), Revert, Save changes. Add opens the same editor empty.',
+    why:'Best for editing many fields and for secrets; nothing is hidden behind a row click. It needs a wider page (about 860px) and a split pane inside Settings, which is a bigger build.',
+    stage:[
+      wrap(['Edit Microtec Devtools','Unsaved-change counter, status line with the log\'s reason, masked token.'],c3Frame({})),
+      wrap(['Add an HTTP server, with an error','Scope and agent choices are the same chips; the URL error sits under the field.'],c3Frame({add:true})),
+      wrap(['Remove from the inspector','Same named confirmation.'],c3Frame({dlg:(f)=>removeDlg(f,byId('c1'))}))],
+    motion:'Switching the selected server crossfades the inspector <b>120ms</b>; the list highlight moves in 100ms. If there are unsaved changes, selecting another server asks first (Keep editing, Discard changes).'});
+  const lh=$('c-light');
+  lh.append(h('div',{style:'width:760px'},frameCap('C1 loaded, light',''),c1Frame({open:'c1',lock:'light'})),h('div',{style:'width:760px'},frameCap('C1 remove confirmation, light',''),c1Frame({only:['claude'],lock:'light',dlg:(f)=>removeDlg(f,byId('c1'))})));
+})();
+
+/* ====================== D. The rest of In this chat ====================== */
+const IX={
+  file:S('<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>',1.75,14),
+  folder:S('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',1.75,14),
+  layout:S('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16 M3 12h9"/>',1.75,14),
+  skills:S('<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 16v4 M17 18h4"/>',1.75,14),
+  agent:S('<rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 8V5 M9.5 13v1.5 M14.5 13v1.5"/><circle cx="12" cy="4" r="1"/>',1.75,14),
+  shell:S('<polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/>',1.75,14),
+  todo:S('<path d="M4 6l1.6 1.6L8.5 4.7 M4 12.5l1.6 1.6 2.9-2.9 M4 19l1.6 1.6L8.5 17.7 M12 6h8 M12 12.5h8 M12 19h8"/>',1.75,14),
+  bolt:S('<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>',1.75,14),
+  x:S('<path d="M18 6L6 18 M6 6l12 12"/>',2.2,12),
+  exc:S('<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5 M12 16v.2"/>',2,12),
+  okc:S('<circle cx="12" cy="12" r="9"/><polyline points="8 12.5 11 15.5 16 9"/>',2,12),
+  ring:S('<circle cx="12" cy="12" r="8"/>',2,12),
+  link:S('<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1 M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',1.75,12),
+  history:S('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>',1.75,14)
+};
+const sysClass=(k)=>'sys'+(k?' k':'');
+const cardCfg={todo:{title:'To-do',glyph:IX.todo},files:{title:'Files',glyph:IX.file},artifacts:{title:'Artifacts',glyph:IX.layout},helpers:{title:'Helpers',glyph:IX.agent},skills:{title:'Skills',glyph:IX.skills},commands:{title:'Commands',glyph:IX.shell}};
+const mk=(id,count,body,o)=>card({id,title:cardCfg[id].title,glyph:cardCfg[id].glyph,head:(o&&o.head)||'h1',count,body,force:o&&o.force,folded:o&&o.folded});
+const lead=(n)=>h('span',{class:'rw-l','aria-hidden':'true'},n);
+const moreB=(label)=>h('button',{class:'more',type:'button','aria-label':label},ic(IC.more));
+
+/* ----- data ----- */
+const PLAN={title:'Ship the invoice export retry',steps:[
+  {s:'done',t:'Read the export job and its tests'},{s:'done',t:'Add a retry policy with backoff'},{s:'done',t:'Wire the policy into the export job'},
+  {s:'now',t:'Run the billing tests',a:'Running the billing tests'},{s:'todo',t:'مراجعة نص رسالة الخطأ بالعربية'},{s:'todo',t:'Write the changelog entry'},{s:'todo',t:'Open the pull request against the long-lived release branch for the Q4 close'}]};
+const FILES=[
+  {d:0,k:'dir',n:'src',c:6},{d:1,k:'dir',n:'billing',c:3},
+  {d:2,n:'invoiceExport.ts',m:'ER',add:48,del:12},{d:2,n:'retryPolicy.ts',m:'C',add:61,del:0},
+  {d:2,n:'ledgerlineStatementReconciliationService.ts',m:'R'},
+  {d:1,k:'dir',n:'i18n',c:1},{d:2,n:'ar.json',m:'E',add:3,del:1,tag:'helper'},
+  {d:0,k:'dir',n:'tests',c:1},{d:1,n:'invoiceExport.spec.ts',m:'ER',add:22,del:0},
+  {d:0,k:'dir',n:'docs',c:1},{d:1,n:'تقرير-الفواتير.md',m:'R'},
+  {d:0,n:'package.json',m:'R',tag:'shell'},{d:0,n:'bundle.js',m:'E',tag:'git'}];
+const ARTS=[
+  {t:'Invoice export retry plan',up:3,at:'14:20'},{t:'Billing dashboard mockup',failed:true,at:'13:10',up:1},
+  {t:'نتائج مراجعة الفواتير',up:2,at:'12:41'},{t:'',file:'reports/q3-summary.html',del:true,at:'11:02',up:1},
+  {t:'Quarterly reconciliation walkthrough for the finance and audit teams, draft three',up:1,at:'10:15'}];
+const HELPERS=[
+  {st:'running',type:'worker',w:'Fix retry tests in Billing.Api',act:'editing retryPolicy.ts',model:'sonnet',time:'2m 14s',tok:'↓ 3.2k tokens',branch:'fix/invoice-retry',folder:'Billing.Api'},
+  {st:'done',type:'Explore',w:'Find every caller of ExportInvoices',model:'haiku',time:'41s',tok:'1.1k tokens'},
+  {st:'failed',type:'worker',w:'Migrate the legacy report job',model:'sonnet',time:'6m 02s',tok:'8.4k tokens'},
+  {st:'done',type:'worker',w:'تحديث ملفات الترجمة',model:'sonnet',time:'1m 30s',tok:'2.0k tokens'}];
+const SKILLS=[{n:'frontend-design',u:3},{n:'impeccable',u:1,typed:true},{n:'microtec-packages-with-a-very-long-skill-name',u:12},{n:'التحقق من الجودة',u:2}];
+const CMDS=[
+  {d:'Run the billing tests',c:'dotnet test Billing.Api.Tests --filter Category=Export',t:'14:31',f:true},
+  {d:'',c:'git status --short',t:'14:28'},
+  {d:'Apply migrations',c:'dotnet ef database update --project Billing.Api --startup-project Billing.Host --context BillingDbContext',t:'14:20',helper:true},
+  {d:'تشغيل اختبارات الواجهة',c:'npm run test:ui -- --reporter=dot',t:'14:02'}];
+
+/* ----- polished (P) bodies ----- */
+function todoP(){
+  const done=PLAN.steps.filter(s=>s.s==='done').length,n=PLAN.steps.length;
+  return [h('p',{class:'plan-t',dir:'auto'},PLAN.title),
+    h('div',{class:'bar4',role:'progressbar','aria-valuemin':'0','aria-valuemax':String(n),'aria-valuenow':String(done),'aria-valuetext':`${done} of ${n} steps done`},h('i',{style:`width:${Math.round(done/n*100)}%`})),
+    h('ul',{class:'rw-list'},PLAN.steps.map(s=>h('li',{class:'rw '+(s.s==='now'?'cur':s.s==='done'?'dn':'pend')},
+      lead(s.s==='done'?h('span',{class:'gl-done'},ic(IX.okc)):s.s==='now'?h('span',{class:'gl-spin',role:'img','aria-label':'In progress'}):h('span',{class:'gl-todo',role:'img','aria-label':'To do'})),
+      h('span',{class:'rw-t'},h('span',{class:'rw-n reg'+(s.s==='now'?'':''),dir:'auto',title:s.t},s.s==='now'?s.a:s.t)),h('span'))))];
+}
+function todoT(){
+  const done=PLAN.steps.filter(s=>s.s==='done').length,n=PLAN.steps.length;
+  return [h('p',{class:'plan-t',style:'margin:0;font-size:13px',dir:'auto'},PLAN.title),h('div',{class:'t-prog'},h('i',{style:`width:${Math.round(done/n*100)}%`})),
+    h('ul',{class:'t-todo'},PLAN.steps.map(s=>h('li',{class:s.s==='done'?'c':s.s==='now'?'p':''},h('span',{class:'mk'},s.s==='done'?'✓':s.s==='now'?'▸':'○'),h('span',{class:'tx',dir:'auto'},s.s==='now'?s.a:s.t))))];
+}
+const fileGl=(r)=>r.k==='dir'?IC.chev:IX.file;
+function filesP(){
+  return [h('div',{class:'seg2',role:'group','aria-label':'Show files'},[['All',13,1],['Changed',8],['Read only',5]].map(([t,c,p])=>h('button',{type:'button','aria-pressed':String(!!p)},t,h('span',{},String(c))))),
+    h('div',{role:'tree','aria-label':'Files'},FILES.map(r=>r.k==='dir'
+      ?h('div',{class:'fx fold',role:'treeitem','aria-expanded':'true',style:`padding-inline-start:${8+r.d*14}px`},lead(h('span',{style:'display:inline-flex;transform:rotate(90deg);width:12px'},ic(IC.chev))),h('span',{class:'nm',dir:'auto'},r.n),h('span',{class:'ln'},String(r.c)),h('span'))
+      :h('div',{class:'fx',role:'treeitem',style:`padding-inline-start:${8+r.d*14}px`,title:r.n},lead(ic(IX.file)),h('span',{class:'nm',dir:'auto'},r.n,r.tag?h('small',{title:{helper:'Changed by a helper',shell:'Touched through a shell command',git:'Changed by a script, seen by git'}[r.tag]},r.tag):null),
+        h('span',{class:'ln'},r.add!=null?[h('b',{},'+'+r.add),h('u',{},'−'+r.del)]:''),
+        h('span',{class:'mk '+(r.m[0]==='C'?'c':r.m[0]==='E'?'e':''),title:r.m.split('').map(x=>({C:'Created',E:'Edited',R:'Read'}[x])).join(', '),'aria-label':r.m.split('').map(x=>({C:'Created',E:'Edited',R:'Read'}[x])).join(', ')},r.m))))];
+}
+function filesT(){
+  const tg=(t)=>h('span',{class:'inv-tag'},t);
+  return [h('div',{class:'seg2'},[['All',13,1],['Changed',8],['Read only',5]].map(([t,c,p])=>h('button',{type:'button','aria-pressed':String(!!p)},t,h('span',{},String(c))))),
+    h('div',{},FILES.map(r=>r.k==='dir'
+      ?h('div',{class:'t-row',style:`padding-inline-start:${2+r.d*14}px`},h('span',{style:'display:inline-flex;transform:rotate(90deg);width:14px;color:var(--text-3)'},ic(S('<polyline points="9 18 15 12 9 6"/>',1.75,11))),h('span',{class:'nm',style:'font-weight:500;color:var(--text-2)'},r.n),h('span',{class:'cnt-note'},String(r.c)))
+      :h('div',{class:'t-row',style:`padding-inline-start:${18+r.d*14}px`},ic(IX.file),h('span',{class:'nm',dir:'auto'},r.n),r.tag?tg(r.tag):null,r.add!=null?h('span',{class:'mono',style:'font-size:11.5px'},h('span',{style:'color:var(--accent)'},'+'+r.add),' ',h('span',{style:'color:var(--danger)'},'−'+r.del)):null,h('span',{style:'display:inline-flex;gap:3px'},r.m.split('').map(x=>h('span',{class:'t-mark '+({C:'A',E:'M',R:'R'}[x])},x))))))];
+}
+function artsP(){
+  return [h('ul',{class:'rw-list'},ARTS.map(a=>{const nm=a.t||a.file.split('/').pop();return h('li',{class:'rw'+(a.del?' dn':'')},
+    lead(a.failed?h('span',{class:'gl-warn',role:'img','aria-label':'Last publish failed'},ic(IC.warn)):ic(IX.layout)),
+    h('span',{class:'rw-t'},h('span',{class:'rw-n'+(a.del?' reg':''),dir:'auto',title:nm},nm),h('span',{class:'rw-m'},a.del?`Deleted ${a.at}`:a.failed?`Last publish failed ${a.at}`:`${a.up>1?`Updated ${a.up} times, last ${a.at}`:`Published ${a.at}`}`)),
+    h('span',{class:'rw-r'},moreB(`Actions for ${nm}`)))}))];
+}
+function artsT(){
+  return [h('ul',{class:'inv-artifacts',style:'display:flex;flex-direction:column;gap:4px;margin:0;padding:0;list-style:none'},ARTS.map(a=>{const nm=a.t||a.file.split('/').pop();return h('li',{class:'t-art'+(a.del?' del':'')},h('span',{class:'tt'},h('b',{dir:'auto'},nm),a.up>1?h('span',{},`updated ${a.up} times`):null),a.failed?h('span',{class:'inv-tag danger'},'failed'):null,a.del?h('span',{class:'inv-tag'},'deleted'):null,h('button',{class:'ib',type:'button','aria-label':'Actions'},ic(IC.more)))}))];
+}
+function helpersP(){
+  const gl=(st)=>st==='running'?h('span',{class:'gl-spin',role:'img','aria-label':'Running'}):st==='done'?h('span',{class:'gl-done',role:'img','aria-label':'Done'},ic(IX.okc)):h('span',{class:'gl-fail',role:'img','aria-label':'Failed'},ic(IX.exc));
+  return [h('ul',{class:'rw-list'},HELPERS.map((x,i)=>{const li=h('li',{});const row=h('button',{class:'rw'+(x.st==='failed'?'':''),type:'button',style:'width:100%;border:0;background:none;text-align:start;font:inherit;cursor:pointer','aria-expanded':String(i===0),onClick:()=>{const o=li.classList.toggle('open');row.setAttribute('aria-expanded',String(o))}},lead(gl(x.st)),h('span',{class:'rw-t'},h('span',{class:'rw-n',dir:'auto',title:x.w},x.st==='running'?x.act:x.w),h('span',{class:'rw-m',dir:'auto'},`${x.type} · ${x.model} · ${x.time} · ${x.tok}`)),h('span',{class:'rw-r'},x.st==='failed'?h('span',{style:'color:var(--danger)'},'Failed'):null,h('span',{class:'cx-chev','aria-hidden':'true'},ic(IC.chev))));
+    const det=h('div',{class:'xp'},h('div',{class:'xp-in'},h('dl',{class:'det-grid',style:'padding:2px 8px 8px 36px;grid-template-columns:64px minmax(0,1fr)'},h('dt',{},'Task'),h('dd',{dir:'auto'},x.w),h('dt',{},'Model'),h('dd',{},x.model),x.branch?[h('dt',{},'Branch'),h('dd',{class:'mono'},x.branch)]:null,x.folder?[h('dt',{},'Folder'),h('dd',{class:'mono'},x.folder)]:null)));
+    if(i===0){li.classList.add('open')}
+    li.append(row,det);li.className='cx'+(i===0?' open':'');li.style.background='none';li.style.boxShadow='none';return li}))];
+}
+function helpersT(){
+  return [h('ul',{style:'display:flex;flex-direction:column;gap:4px;margin:0;padding:0;list-style:none'},HELPERS.map(x=>h('li',{class:'t-help'},
+    x.st==='running'?h('span',{class:'gl-spin'}):h('span',{style:`color:${x.st==='done'?'var(--done)':'var(--danger)'};display:inline-flex`},ic(x.st==='done'?IC.check:IX.x)),h('span',{class:'inv-tag'},x.type),h('span',{class:'w',dir:'auto'},x.st==='running'?x.act:x.w),h('span',{class:'m'},`${x.time} · ${x.tok}`))))];
+}
+function skillsP(){return [h('div',{class:'chips2'},SKILLS.map(s=>h('button',{class:'sk',type:'button','aria-haspopup':'menu',title:s.n},s.typed?h('span',{class:'sl','aria-label':'typed as a command'},'/'):null,h('span',{class:'n',dir:'auto'},s.n),h('span',{class:'x'},`×${s.u}`))))]}
+function skillsT(){return [h('ul',{style:'display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none'},SKILLS.map(s=>h('li',{},h('button',{class:'t-skill',type:'button'},ic(IX.skills),h('b',{dir:'auto'},s.n),s.typed?h('span',{class:'inv-tag'},'typed'):null,h('span',{class:'inv-pill'},`×${s.u}`)))))]}
+function cmdsP(){
+  return [h('ul',{class:'rw-list'},CMDS.map(c=>h('li',{class:'rw',title:c.c},
+    lead(c.f?h('span',{class:'gl-fail',role:'img','aria-label':'Failed'},ic(IX.x)):ic(IX.shell)),
+    h('span',{class:'rw-t'},h('span',{class:'rw-n'+(c.d?'':' mono'),dir:c.d?'auto':'ltr'},c.d||c.c),c.d?h('span',{class:'rw-m',dir:'ltr',style:'font-family:var(--mono);font-size:11.5px;text-align:start'},c.c):null),
+    h('span',{class:'rw-r'},c.f?h('span',{style:'color:var(--danger)'},'failed'):null,c.helper?h('span',{},'helper'):null,h('time',{},c.t),moreB('Command actions')))))];
+}
+function cmdsT(){
+  return [h('ol',{class:'call-list',style:'margin:0;padding:0;list-style:none'},CMDS.map(c=>h('li',{class:'t-cmd'+(c.f?' f':'')},h('span',{class:'dt'}),h('span',{class:'tx'},c.d?h('b',{dir:'auto'},c.d):null,h('code',{},c.c)),c.helper?h('span',{class:'inv-tag'},'helper'):null,c.f?h('span',{class:'inv-tag danger'},'failed'):null,h('time',{class:'call-time'},c.t))))];
+}
+const EMPTY={
+  todo:()=>[h('div',{class:'empty2'},h('p',{},'No to-do list yet. The agent writes one for jobs with a few steps.'))],
+  todoOff:()=>[h('div',{class:'empty2'},h('p',{},'No to-do list yet. Claude\'s to-do tools are off, so it won\'t keep one.'),h('button',{class:'btn-s',type:'button'},'Turn on to-do tools'))],
+  files:()=>[h('div',{class:'empty2'},h('p',{},'No files read or changed yet.'))],
+  artifacts:()=>[h('div',{class:'empty2'},h('p',{},'No artifacts published yet.'))],
+  helpers:()=>[h('div',{class:'empty2'},h('p',{},'No helpers started yet. A helper is a sub-agent the session starts for part of the job.'))],
+  skills:()=>[h('div',{class:'empty2'},h('p',{},'No skills used yet.'))],
+  commands:()=>[h('div',{class:'empty2'},h('p',{},'No commands run yet.'))]
+};
+const PAIRS={
+  todo:{P:todoP,T:todoT,cnt:'3 of 7'},files:{P:filesP,T:filesT,cnt:'8'},artifacts:{P:artsP,T:artsT,cnt:'5'},helpers:{P:helpersP,T:helpersT,cnt:'1 running'},skills:{P:skillsP,T:skillsT,cnt:'4'},commands:{P:cmdsP,T:cmdsT,cnt:'4 · 1 failed'}
+};
+const panelS=(cap,content,k,lock)=>{const p=panel(cap,content,lock);p.querySelector('.pnl').classList.add(...sysClass(k).split(' '));return p};
+
+(function(){
+  /* whole tab */
+  const stage=$('d-tab');
+  const tab=(k)=>[mk('todo',PAIRS.todo.cnt,todoP(),{}),connCard('d1',SC.s2,'h1'),mk('files',PAIRS.files.cnt,filesP()),mk('artifacts',PAIRS.artifacts.cnt,artsP()),prCard('b1',PULLS_MIXED,{}),mk('helpers',PAIRS.helpers.cnt,helpersP()),mk('skills',PAIRS.skills.cnt,skillsP()),mk('commands',PAIRS.commands.cnt,cmdsP())];
+  stage.append(panelS(['Comfortable','32px rows, one 20px lead column, two-line rows where a second line earns it.'],tab(false),false),panelS(['Compact','26px rows, second lines move inline and truncate; skills and files shrink. About 30% shorter.'],tab(true),true),
+    panelS(['Empty states, all cards','One voice: a short grey sentence, an action only when there is one.'],[mk('todo','',EMPTY.todo()),mk('files','',EMPTY.files()),mk('artifacts','',EMPTY.artifacts()),mk('helpers','',EMPTY.helpers()),mk('skills','',EMPTY.skills()),mk('commands','',EMPTY.commands()),card({id:'todo',title:'To-do (Claude, tools off)',glyph:IX.todo,head:'h1',count:'',body:EMPTY.todoOff()})],false));
+  /* per card */
+  const host=$('d-dirs');
+  const cards=[
+    ['todo','D1','Steps You Can Scan','Done steps lose weight (grey, no strikethrough, which hurts Arabic), the current step is the only bold line with a spinner and its present tense, pending steps are plain. The bar thins to 4px and the count lives in the header ("3 of 7").','Strikethrough and a heavy 6px bar make the list look finished when it is not; the one thing that matters (what is happening now) was not distinguished.'],
+    ['files','D2','Aligned Columns','Line counts and the C/E/R marks sit in fixed columns so they align down the tree. The helper, shell and git tags become quiet words beside the name instead of grey pills. The filter keeps its counts.','Today the tags, counts and coloured marks float to different x positions on every row, which reads as noise.'],
+    ['artifacts','D3','Quiet Status','Two lines: name, then "Updated 3 times, last 14:20". A failed publish is an amber warning glyph and plain words, a deleted one is dimmed with "Deleted" (no strikethrough). The menu appears on hover.','Red "failed" pills and strikethrough overstate a normal event and cost Arabic legibility. The time was missing.'],
+    ['helpers','D4','Two-Line Rows','Line 1 is what it is doing (or its task once done); line 2 is "worker, sonnet, 2m 14s, 3.2k tokens" in grey. The spinner or result sits in the lead column. A row opens a task, model, branch, folder list.','Today the type pill, text, time and tokens fight for one line, and the narrow layout reflows differently.'],
+    ['skills','D5','Slash Chips','Chips lose the sparkle icon and tint: name and a count. A skill the person typed shows a leading slash instead of a "typed" pill. Wrapping and height match the rest of the tab (28px).','The icon and pill add weight to the lightest card.'],
+    ['commands','D6','Description First','The agent\'s description is the title and the command is a grey mono second line (when there is no description, the command is the title). The timeline dots go; failed is a glyph and a word in red because a command did fail.','Dots plus a pill plus two fonts made every row look different; this one grammar matches Artifacts and Helpers.']];
+  cards.forEach(([id,tag,name,what,why])=>{
+    dirBlock(host,{id:tag,name:`${cardCfg[id].title}: ${name}`,what,why,stage:[
+      panelS(['Today',''],mk(id,PAIRS[id].cnt,PAIRS[id].T(),{head:'cur',force:false}),false),
+      panelS(['Polished, comfortable','Long text, Arabic and edge cases included.'],mk(id,PAIRS[id].cnt,PAIRS[id].P()),false),
+      panelS(['Polished, compact',''],mk(id,PAIRS[id].cnt,PAIRS[id].P()),true)]});
+  });
+  const lg=$('d-light');
+  lg.append(panelS(['Whole tab, light','Comfortable'],tab(false).slice(0,5),false,'light'),panelS(['Helpers, commands, skills, light','Compact'],[mk('helpers',PAIRS.helpers.cnt,helpersP()),mk('skills',PAIRS.skills.cnt,skillsP()),mk('commands',PAIRS.commands.cnt,cmdsP())],true,'light'));
+})();
+
+/* ====================== workspace mock for E, F, H ====================== */
+const STW={working:'Working',needs:'Needs you',done:'Done',idle:'Idle'};
+function stBadge(state,pressed){
+  const g=state==='working'?h('span',{class:'ring'}):ic(state==='needs'?IX.exc:state==='done'?IX.okc:IX.ring);
+  return h('button',{class:'stb '+state,type:'button','aria-haspopup':'dialog','aria-label':`${STW[state]}. Why?`,'aria-expanded':pressed?'true':null},h('span',{class:'g','aria-hidden':'true'},g),STW[state]);
+}
+const SESS=[
+  {agent:'claude',name:'Platforms',state:'needs',branch:'feature/26412-stock'},
+  {agent:'codex',name:'Billing API',state:'working',branch:'fix/invoice-retry'},
+  {agent:'claude',name:'Dawsha site',state:'done',branch:'main'},
+  {agent:'gemini',name:'Docs cleanup',state:'idle',branch:'docs/archive'}];
+const W=52;
+const boxL=(inner)=>['╭'+'─'.repeat(W+2)+'╮',...inner.map(t=>'│ '+t.padEnd(W)+' │'),'╰'+'─'.repeat(W+2)+'╯'];
+const T_NEEDS=[['● Bash(dotnet ef database update --project Billing.Api)'],['  ⎿  Running…','dim'],[''],...boxL(['Bash command','  dotnet ef database update --project Billing.Api','  Apply pending migrations to the local database','','Do you want to proceed?','❯ 1. Yes','  2. Yes, and don\'t ask again for dotnet ef commands','  3. No, and tell Claude what to do differently']).map((t,i)=>[t,i===6?'sel':(i===0||i===9||i===1?'dim':'')]),[''],['Esc to cancel','dim']];
+const T_CODEX=[['• Ran dotnet test Billing.Api.Tests'],['  └ Passed: 41, Failed: 0','dim'],[''],['• Explored'],['  └ Read retryPolicy.ts','dim'],[''],['› Summarize the change'],[''],['  gpt-5 · 62% context left','dim']];
+const T_GEM=[['> Tidy the docs folder'],[''],['✦ Moved 6 files into docs/archive.'],['  Nothing else to change.','dim'],[''],['> ']];
+function term(lines,hl){return h('pre',{class:'term',tabindex:'0','aria-label':'Live terminal'},lines.map(([t,c],i)=>h('span',{class:(c||'')+(hl&&hl.includes(i)?' hl':''),style:'display:block;min-height:1.5em'},t)))}
+function paneEl(p){
+  return h('section',{class:'pane','aria-label':p.name},
+    h('div',{class:'pane-h'},mark(p.agent),h('span',{class:'nm'},p.name),p.opby?h('span',{class:'opby',title:`Opened by ${p.opby} through dawsha agent`},ic(IX.link),'opened by ',mark(p.opby.split(' ')[0].toLowerCase()),p.opby):null,h('span',{class:'sp'}),stBadge(p.state)),
+    p.ban||null,term(p.lines));
+}
+function ws(o){
+  const el=th(h('div',{class:'ws'+(o.small?' small':'')}),o.lock);
+  const side=h('div',{class:'ws-side'},h('h4',{},'Sessions'),(o.sess||SESS).map(s=>h('button',{class:'ws-s'+(s.sel?' sel':''),type:'button',onClick:s.onClick},mark(s.agent),h('span',{class:'nm'},h('span',{},s.name),h('span',{class:'sub'},s.sub||STW[s.state])),h('span',{class:'sdot '+s.state,'aria-hidden':'true'}))));
+  const main=h('div',{class:'ws-main',style:`grid-template-columns:repeat(${o.panes.length},minmax(0,1fr))`},o.panes.map(paneEl));
+  el.append(side,main);return el;
+}
+const basePanes=()=>[{agent:'codex',name:'Billing API',state:'working',lines:T_CODEX},{agent:'gemini',name:'Docs cleanup',state:'idle',lines:T_GEM}];
+const sessSel=()=>SESS.map((s,i)=>({...s,sel:i===0}));
+
+/* ====================== E. Peek ====================== */
+function pkHeader(s,o){
+  o=o||{};
+  return h('div',{class:'pk-h'},mark(s.agent),h('div',{class:'ti'},h('b',{dir:'auto'},`${s.name}, ${AGN[s.agent]}`),h('span',{},`${s.branch}${o.from?`  ·  from ${o.from}`:''}`)),stBadge(s.state),
+    h('div',{class:'pk-act'},h('button',{class:'btn sm',type:'button'},ic(S('<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 4v16"/>',1.75,13)),'Keep as pane'),s.state==='needs'?h('button',{class:'btn sm primary',type:'button'},'Answer'):null,h('button',{class:'btn sm ghost',type:'button','aria-label':'Close, Escape'},'Close',h('span',{class:'kbd'},'Esc'))));
+}
+function peekFrame(kind,o){
+  o=o||{};
+  const f=ws({sess:sessSel(),panes:basePanes(),lock:o.lock});
+  const s=SESS[0];
+  const overlay=[];
+  const close=()=>{overlay.forEach(e=>e.remove())};
+  const closeBtnHook=(root)=>{root.querySelectorAll('.pk-act .btn.ghost').forEach(b=>b.addEventListener('click',close))};
+  if(kind==='sheet'){
+    const bg=h('div',{class:'pk-scrim',onClick:close});
+    const sh=h('div',{class:'pk-sheet',role:'dialog','aria-modal':'true','aria-label':`Peek at ${s.name}`},pkHeader(s,{from:'the sidebar'}),term(T_NEEDS),h('div',{class:'pk-foot'},h('span',{},'The session keeps running. Esc closes this view and your layout stays as it is.'),h('span',{style:'margin-inline-start:auto'},'Typing goes to ',s.name)));
+    closeBtnHook(sh);overlay.push(bg,sh);f.append(bg,sh);
+  }else{
+    const bg=h('div',{class:'pk-dim',onClick:close});
+    const dr=h('div',{class:'pk-drawer',role:'dialog','aria-label':`Peek at ${s.name}`},pkHeader(s,{from:'Waiting on you'}),
+      h('div',{class:'pk-ask'},h('span',{class:'q'},h('b',{},'Claude asks: '),'run dotnet ef database update --project Billing.Api?'),h('span',{class:'pk-act'},h('button',{class:'btn sm',type:'button'},'1 Yes'),h('button',{class:'btn sm',type:'button'},'2 Yes, always'),h('button',{class:'btn sm',type:'button'},'3 No'))),
+      term(T_NEEDS),h('div',{class:'pk-foot'},h('span',{},'Quick answers appear when Dawsha knows the options. Otherwise use Answer.'),h('span',{style:'margin-inline-start:auto'},'Esc')));
+    closeBtnHook(dr);overlay.push(bg,dr);f.append(bg,dr);
+  }
+  return f;
+}
+(function(){
+  const host=$('e-dirs');
+  const wr=(cap,f)=>h('div',{style:'width:1000px;max-width:100%'},frameCap(cap[0],cap[1]),f);
+  dirBlock(host,{id:'E1',name:'Centered Sheet',
+    what:'A sheet fills about 80% of the window over a dimmed layout. Header: agent mark, session name and agent, branch and where you came from, a live state badge, then Keep as pane, Answer (only when it needs you) and Close with Esc. The terminal is live, so typing goes to the session.',
+    why:'Strongest focus: reading a permission prompt and answering is one task. Click the dim or press Esc to leave. It hides the layout, so use it for quick answers only.',
+    stage:[wr(['Needs you, permission prompt open','Opened from the sidebar. Close, Esc or a click on the dim returns to the layout untouched.'],peekFrame('sheet'))],
+    motion:'Sheet enters <b>220ms ease-out</b> (scale .97 to 1, rise 4px) with the scrim fading in; exit 100ms. Origin is the row you clicked when it can be measured. Focus goes to the terminal, returns to the sidebar row on close. Reduced motion: crossfade only.'});
+  dirBlock(host,{id:'E2',name:'Right Drawer',
+    what:'A drawer takes 54% of the window from the right and keeps the layout visible and lightly dimmed on the left. The header wraps to two rows when narrow. Because it is narrower, a quick-answer strip (1 Yes, 2 Yes always, 3 No) can sit under it when a rule knows the options.',
+    why:'You keep your place: the other panes stay in view, and the drawer enters and leaves along the same path (spatial consistency). Less room for the terminal, so wide prompts may wrap.',
+    stage:[wr(['Needs you, opened from Waiting on you','Drawer with quick answers. Clicking the dimmed area closes it.'],peekFrame('drawer'))],
+    motion:'Drawer slides <b>280ms</b> on cubic-bezier(.32,.72,0,1) from the right edge (left in RTL) and leaves the same way; the dim fades 220ms. It can be dragged back to the edge to dismiss, carrying the release velocity.'});
+  const states=h('div',{class:'stage'});
+  const hs=th(h('div',{style:'width:760px;padding:8px;display:flex;flex-direction:column;gap:2px'},['needs','working','done','idle'].map(st=>{const s={...SESS[0],state:st,name:st==='needs'?'Platforms':st==='working'?'Billing API':st==='done'?'Dawsha site':'Docs cleanup',agent:st==='needs'||st==='done'?'claude':st==='working'?'codex':'gemini'};return pkHeader(s,{from:'the Board'})})));
+  host.append(h('div',{class:'dir'},h('h3',{},h('span',{class:'tag'},'E'),'Header by state (both directions)'),h('p',{class:'what'},'Answer exists only for Needs you. Keep as pane and Close are always there. Esc always closes. The badge opens the explain popover (section F) from inside the peek too.'),h('div',{class:'stage'},h('div',{},frameCap('Needs you, Working, Done, Idle',''),hs))));
+  const lh=$('e-light');
+  lh.append(h('div',{style:'width:1000px;max-width:100%'},frameCap('E1, light',''),peekFrame('sheet',{lock:'light'})));
+})();
+
+/* ====================== F. Explain popover ====================== */
+const SIG={spin:['Title spinner',IX.bolt],screen:['Screen rule',S('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16 M3 12h9"/>',1.75,14)],log:['Chat log',IX.todo],proc:['Process activity',IX.shell]};
+const EXPL={
+  working:{agent:'codex',name:'Billing API',title:'Why Working?',src:['spin'],rule:'Codex · title spinner',matched:'The terminal title shows a spinner (⠙) that changed 0.4 s ago. While it keeps changing, Dawsha says Working.',when:'Checked just now',snip:null},
+  needs:{agent:'claude',name:'Platforms',title:'Why Needs you?',src:['screen'],rule:'Claude · MCP approval dialog',matched:'‘Accept / Decline’ in the last 12 lines',when:'Detected 8 s ago',snip:['New MCP server found in .mcp.json: ledger-db','It can run code on this computer.','[ Accept ]   [ Decline ]'],hl:2},
+  idle:{agent:'gemini',name:'Docs cleanup',title:'Why Idle?',src:['log','proc'],rule:'Gemini · chat log turn end',matched:'The last chat turn ended normally, and nothing has been written to the terminal for 94 s.',when:'Detected 1 min ago',snip:null}
+};
+function explainPop(k){
+  const e=EXPL[k];
+  return h('div',{class:'pop',role:'dialog','aria-label':e.title,style:'top:52px;left:12px'},
+    h('h5',{},stBadge(k,true),e.title),
+    h('dl',{},
+      h('dt',{},'Signal'),h('dd',{style:'display:flex;flex-direction:column;gap:3px'},e.src.map(s=>h('span',{class:'srcb'},ic(SIG[s][1]),SIG[s][0]))),
+      h('dt',{},'Rule'),h('dd',{dir:'auto'},e.rule),
+      h('dt',{},'Matched'),h('dd',{},e.matched,e.snip?h('div',{class:'snip'},e.snip.map((t,i)=>h('span',{class:i===e.hl?'hl':''},t||' '))):null),
+      h('dt',{},'When'),h('dd',{style:'color:var(--text-3)'},e.when)),
+    h('div',{class:'pf'},h('button',{class:'inv-link',type:'button'},'Show all rules'),h('button',{class:'btn sm',type:'button',title:'Opens ~/.dawsha/agent-rules.json in your editor'},'This is wrong')));
+}
+function explainFrame(k,lock){
+  const e=EXPL[k];
+  const f=th(h('div',{class:'xp-wrap'}),lock);
+  f.append(h('section',{class:'pane',style:'width:396px'},h('div',{class:'pane-h'},mark(e.agent),h('span',{class:'nm'},e.name),h('span',{class:'sp'}),stBadge(k,true))),explainPop(k));
+  return f;
+}
+(function(){
+  const host=$('f-dirs');
+  const wr=(cap,f)=>h('div',{},frameCap(cap[0],cap[1]),f);
+  dirBlock(host,{id:'F1',name:'Reason Popover',
+    what:'The state badge on a pane header becomes a button. Hover for 400ms or click and a small popover names the signal (title spinner, screen rule, chat log, process activity), the matched rule, the evidence (with the matching line highlighted for screen rules) and when it was detected. "This is wrong" opens the rule override file; "Show all rules" lists them.',
+    why:'The owner can answer "why is this red or amber?" in one glance and fix it at the source. It is read-only, so it is safe, and it fits in the existing header without a new place to look.',
+    stage:[wr(['Working','Signal: title spinner'],explainFrame('working')),wr(['Needs you','Signal: screen rule, with the matched lines highlighted'],explainFrame('needs')),wr(['Idle','Two signals: chat log and process activity'],explainFrame('idle')),wr(['Needs you, light','Light'],explainFrame('needs','light'))],
+    motion:'Popover opens <b>160ms ease-out</b> from the badge (scale .97 to 1, origin at the badge). Hover opens it after 400ms and closes it 150ms after the pointer leaves both; a click pins it until Esc or an outside click. The badge keeps focus and exposes aria-expanded; the popover is a dialog with the first control focused when pinned. Reduced motion: opacity only. When "Show why a state was detected" is off the badge is not a button and there is nothing to open.'});
+  host.lastChild.insertAdjacentElement('beforeend',h('p',{class:'rules-note'},'"This is wrong" does not edit anything itself: it opens the rule override file (the path set in Settings > Agent status), with a comment naming the rule that fired, so a correction is one edit away.'));
+})();
+
+/* ====================== G. Settings > Agent status ====================== */
+const GTXT={
+  spin:['Use the agent\'s title spinner to tell when it is working','Claude and Codex show a spinner in the terminal title while they work. Reading it is faster and more exact than watching the screen.'],
+  appr:['Recognise more approval prompts','MCP servers, workflows, and Codex trust and update prompts show Needs you instead of Working.'],
+  hold:['Don\'t send text to an agent that is waiting for approval','Saved prompts, broadcasts and queued tasks wait instead of typing into an approval dialog by mistake.'],
+  nostart:['Tell me when a sent prompt doesn\'t start the agent','If an agent is still idle a few seconds after Dawsha sends it a prompt, you get a notice with a way to try again.'],
+  gone:['Keep panes whose folder is gone, with a warning','A pane stays in your layout with a warning when its project folder was moved or deleted, instead of disappearing.'],
+  snap:['Keep layout snapshots','Dawsha saves your layout as you work, so a crash or a wrong close can be undone. The last 20 are kept.'],
+  peek:['Peek at agents instead of switching layout','Clicking an agent in the sidebar, the Board or Waiting on you opens a temporary view over your layout. Esc closes it and nothing moves.'],
+  why:['Show why a state was detected','Hover or click a state badge to see the rule and signal behind it, and report a wrong one.'],
+  ctl:['Let agents control Dawsha','Agents running in Dawsha panes can open panes, send prompts to other agents and wait for them, through the dawsha agent command. Off unless you turn it on.']
+};
+function sw(label,on,disabled){const b=h('button',{class:'toggle',type:'button',role:'switch','aria-checked':String(!!on),'aria-label':label,disabled:!!disabled,onClick:()=>b.setAttribute('aria-checked',String(b.getAttribute('aria-checked')!=='true'))});return b}
+function setrow(k,on,extra,btn){const [n,d]=GTXT[k];return h('div',{class:'setrow'},h('div',{},h('div',{class:'nm'},n),h('p',{class:'ds'},d),extra||null),h('div',{style:'display:flex;gap:8px;align-items:center;padding-top:2px'},btn||null,sw(n,on)))}
+function rulesBox(bad){
+  return h('div',{class:'setrow',style:'display:block'},h('div',{class:'nm'},'Custom detection rules'),h('p',{class:'ds'},'Add or correct how Dawsha recognises a state. Your rules are checked before the built-in ones.'),
+    h('div',{class:'rulebox'},h('div',{class:'line'},h('input',{class:'inp mono',value:'~/.dawsha/agent-rules.json','aria-label':'Rules file','aria-invalid':bad?'true':null,spellcheck:'false'}),h('button',{class:'btn sm',type:'button'},'Open file'),h('button',{class:'btn sm',type:'button'},ic(IC.refresh),'Reload')),
+      bad?h('ul',{class:'ruleerr',role:'alert'},h('li',{},ic(IC.warn),h('span',{},h('code',{},'Line 14'),' Unknown field “matchs”. Did you mean “match”?')),h('li',{},ic(IC.warn),h('span',{},h('code',{},'codex-trust'),' The pattern is not valid: unterminated group at position 9.'))):h('span',{class:'cnt-note'},'14 built-in rules and 2 of yours loaded. Reloaded 1 s ago.'),
+      bad?h('span',{class:'cnt-note'},'The last good copy of your rules is still in use until these are fixed.'):null));
+}
+function skillBlock(){
+  return h('div',{class:'rulebox',style:'margin-top:8px'},h('div',{class:'line'},h('span',{class:'nm',style:'flex:1;min-width:200px'},'The Dawsha skill teaches an agent the commands.'),h('button',{class:'btn sm',type:'button'},'Install for Claude, Codex')),h('span',{class:'cnt-note'},'Claude: installed. Codex: not installed. Gemini has no skill support, so it reads the commands from its context file instead.'));
+}
+function ctlSub(){
+  return h('div',{class:'setsub'},
+    h('div',{class:'fld',style:'margin:10px 0'},h('span',{class:'lab'},'Allowed agents'),h('div',{class:'chips'},['claude','codex','gemini'].map((a,i)=>h('button',{class:'chip',type:'button','aria-pressed':String(i<2),onClick:(e)=>{const b=e.currentTarget;b.setAttribute('aria-pressed',String(b.getAttribute('aria-pressed')!=='true'))}},h('span',{class:'ck'},ic(IC.check)),mark(a),AGN[a]))),h('p',{class:'help'},'Only these agents can use the dawsha agent command from their panes.')),
+    h('div',{class:'setrow',style:'padding:8px 10px'},h('div',{},h('div',{class:'nm'},'Ask me before an agent opens a pane'),h('p',{class:'ds'},'Shows the agent, folder and command first.')),sw('Ask before an agent opens a pane',true)),
+    h('div',{class:'setrow',style:'padding:8px 10px'},h('div',{},h('div',{class:'nm'},'Ask me before an agent types into another agent'),h('p',{class:'ds'},'Shows both sessions and the exact text. Allow once, Always or Deny.')),sw('Ask before an agent types into another agent',true)),
+    skillBlock());
+}
+function restoreDlg(f){
+  const rows=[['Today 14:32','4 panes: Platforms, Billing API, Dawsha site, Docs cleanup'],['Today 11:05','3 panes: Platforms, Billing API, Dawsha site'],['Yesterday 18:40','2 panes: Platforms, Dawsha site']];
+  return h('div',{class:'dlg',role:'dialog','aria-label':'Restore an earlier layout'},h('h2',{},'Restore an earlier layout'),h('p',{},'Restoring replaces the layout you have now. Your current layout is saved first, so you can come back.'),
+    h('div',{style:'display:flex;flex-direction:column;gap:6px;margin-top:8px'},rows.map(([t,d])=>h('div',{style:'display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 10px;border-radius:10px;background:var(--well)'},h('div',{},h('div',{style:'font-weight:500'},t),h('div',{class:'cnt-note'},d)),h('button',{class:'btn sm',type:'button',onClick:()=>closeDlg(f)},'Restore')))),
+    h('div',{class:'dlg-act'},h('button',{class:'btn','data-autofocus':'',type:'button',onClick:()=>closeDlg(f)},'Cancel')));
+}
+function enableDlg(f){
+  return h('div',{class:'dlg',role:'dialog','aria-label':'Let agents control Dawsha'},h('h2',{},'Let agents control Dawsha?'),h('p',{},'An agent running in a Dawsha pane will be able to:'),
+    h('ul',{style:'margin:0 0 8px;padding-inline-start:18px;color:var(--text-2);font-size:13px;line-height:1.7'},h('li',{},'open and close panes'),h('li',{},'send prompts to other agents'),h('li',{},'wait for another agent to finish')),h('p',{},'You choose next which agents may, and whether each of these asks you first. Both questions are on by default.'),
+    h('div',{class:'dlg-act'},h('button',{class:'btn','data-autofocus':'',type:'button',onClick:()=>closeDlg(f)},'Cancel'),h('button',{class:'btn primary',type:'button',onClick:()=>closeDlg(f)},'Turn on agent control')));
+}
+function g1Frame(o){
+  o=o||{};
+  const f=sfFrame({tab:'Agent status',title:'Agent status',lede:'How Dawsha reads what your agents are doing, and how it protects your prompts and layout.',lock:o.lock});
+  const m=f.main;
+  m.append(h('p',{class:'setgrp'},'Reading agent state'),setrow('spin',true),setrow('appr',true),setrow('why',true),rulesBox(o.bad),
+    h('p',{class:'setgrp'},'Sending prompts'),setrow('hold',true),setrow('nostart',true),
+    h('p',{class:'setgrp'},'Layout'),setrow('gone',true),setrow('snap',true,null,h('button',{class:'btn sm',type:'button',onClick:()=>openDlg(f,restoreDlg(f))},ic(IX.history),'Restore an earlier layout…')),setrow('peek',true),
+    h('p',{class:'setgrp'},'Agents controlling Dawsha'));
+  const ctl=setrow('ctl',!!o.ctl);m.append(ctl);
+  if(o.ctl)m.append(ctlSub());
+  if(o.dlg)openDlg(f,o.dlg(f));
+  return f;
+}
+function g2Frame(o){
+  o=o||{};
+  const f=sfFrame({tab:'Agent status',title:'Agent status',lede:'How Dawsha reads what your agents are doing, and how it protects your prompts and layout.',lock:o.lock});
+  const cardOf=(t,sum,rows)=>h('section',{class:'agcard',style:'margin-top:0;display:flex;flex-direction:column;gap:2px'},h('h4',{},t,h('span',{class:'cnt-note',style:'margin-inline-start:auto;font-weight:400'},sum)),rows);
+  const grid=h('div',{style:'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:6px;align-items:start'},
+    cardOf('What agents are doing','4 of 4 on',[setrow('spin',true),setrow('appr',true),setrow('why',true)]),
+    h('div',{style:'display:flex;flex-direction:column;gap:12px'},cardOf('Your prompts','2 of 2 on',[setrow('hold',true),setrow('nostart',true)]),cardOf('Your layout','3 of 3 on',[setrow('gone',true),setrow('snap',true,null,h('button',{class:'btn sm',type:'button',style:'margin-top:8px',onClick:()=>openDlg(f,restoreDlg(f))},ic(IX.history),'Restore an earlier layout…')),setrow('peek',true)])));
+  f.main.append(grid,h('section',{class:'agcard',style:'margin-top:12px'},h('h4',{},'Detection rules'),rulesBox(false)));
+  const ag=h('section',{class:'agcard'+(o.ctl?' on':'')},h('h4',{},'Agents controlling Dawsha',h('span',{class:'badge-s'+(o.ctl?' warn':''),style:'margin-inline-start:auto;font-weight:400'},o.ctl?'On':'Off')),h('p',{class:'ds',style:'margin:4px 0 8px;font-size:12.5px;color:var(--text-2);max-width:62ch'},GTXT.ctl[1]));
+  if(!o.ctl)ag.append(h('button',{class:'btn',type:'button',onClick:()=>openDlg(f,enableDlg(f))},'Turn on…'));
+  else ag.append(ctlSub(),h('button',{class:'btn txt-danger sm',type:'button',style:'margin-top:6px'},'Turn off agent control'));
+  f.main.append(ag);
+  if(o.dlg)openDlg(f,o.dlg(f));
+  return f;
+}
+(function(){
+  const host=$('g-dirs');
+  const wr=(cap,f)=>h('div',{style:'width:760px'},frameCap(cap[0],cap[1]),f);
+  dirBlock(host,{id:'G1',name:'One Grouped List',
+    what:'Every switch in a single column under four small headings: Reading agent state, Sending prompts, Layout, Agents controlling Dawsha. Each row has the name, one sentence and a switch; extras (Restore button, rules file) sit with their row. Agent control is last, off, and unfolds its options only when on.',
+    why:'The most familiar Settings shape and the easiest to search or scan top to bottom. It makes the risky switch look like the others, so it is separated only by position and a heading.',
+    stage:[wr(['Defaults, rules file has errors','Errors are listed under the field with the line or rule name; the last good rules stay in use.'],g1Frame({bad:true})),wr(['Agent control turned on','Allowed agents, two ask-first switches (both on by default) and the skill installer.'],g1Frame({ctl:true})),wr(['Restore an earlier layout','Opened from the snapshot row. It saves your current layout first.'],g1Frame({dlg:(f)=>restoreDlg(f)}))],
+    motion:'Switch thumb slides <b>160ms ease-out</b>. Agent control options unfold <b>160ms ease-out</b> (grid rows), heading stays put. Rules errors appear in place with no motion beyond a 100ms fade; the live region announces them.'});
+  dirBlock(host,{id:'G2',name:'Cards by Goal, Agent Control Apart',
+    what:'Three cards side by side (what agents are doing, your prompts, your layout) each with an "n of n on" summary, then the rules file in its own card. Agent control gets a separate full-width card with an amber outline, an Off badge, and a "Turn on..." button that opens a confirmation listing what an agent will be able to do. Turning it off is one button.',
+    why:'The nine safe switches are quick to scan as three groups, and the one setting that gives agents power cannot be flipped by a stray click: it needs a deliberate confirmation. More chrome than G1 and the cards need the page at about 700px.',
+    stage:[wr(['Defaults, agent control off','Rules file loaded without errors.'],g2Frame({})),wr(['Turn on, confirmation open','Lists the three abilities; both ask-first questions are on by default.'],g2Frame({dlg:(f)=>enableDlg(f)})),wr(['Agent control on','Amber outline stays as a reminder; Turn off is one click, no confirmation needed to reduce risk.'],g2Frame({ctl:true}))],
+    motion:'Confirmation enters <b>220ms ease-out</b> like every dialog. When turned on, the card\'s outline fades from grey to amber over 160ms and the options unfold 160ms.'});
+  const lh=$('g-light');
+  lh.append(wr(['G1 defaults, light',''],g1Frame({lock:'light'})),wr(['G2 agent control on, light',''],g2Frame({lock:'light',ctl:true})));
+})();
+
+/* ====================== H. Agents control Dawsha, in use ====================== */
+const T_CTRL=[['● Bash(dawsha agent open codex --folder Billing.Api)'],['  ⎿  Opened pane "Billing API" (codex)','dim'],[''],['● Bash(dawsha agent send codex "Review the retry policy…")'],['  ⎿  Waiting for approval from you…','dim']];
+const PROMPT_TXT='Review the retry policy in invoiceExport.ts and list edge cases that could charge a customer twice. Do not edit any files.';
+const who=(a,n)=>h('span',{class:'who'},mark(a),h('b',{style:'font-weight:600'},AGN[a]),h('span',{class:'cnt-note'},n));
+function approvalCard(compactBy){
+  return h('div',{class:'apr',role:'alertdialog','aria-label':'Claude wants to send a prompt to Codex'},
+    h('h5',{},'Claude wants to send a prompt to Codex'),
+    h('div',{class:'route'},who('claude','Platforms'),h('span',{class:'arr','aria-label':'to'},'→'),who('codex','Billing API')),
+    h('blockquote',{dir:'auto',tabindex:'0','aria-label':'Text to be sent'},PROMPT_TXT),
+    h('p',{class:'meta'},`${PROMPT_TXT.length} characters. Codex is idle, so it will start working at once.`),
+    h('div',{class:'act'},h('button',{class:'btn sm','data-autofocus':'',type:'button'},'Deny',h('span',{class:'kbd'},'Esc')),h('button',{class:'btn sm primary',type:'button'},'Allow once'),h('button',{class:'btn sm ghost always',type:'button',title:'Until you turn it off in Settings > Agent status'},'Always allow Claude → Codex')));
+}
+function toastEl(){
+  return h('div',{class:'toast',role:'status'},mark('claude'),h('div',{class:'tx'},h('b',{},'Claude (Platforms)'),' opened a Codex pane',h('span',{},'Billing API, in Billing.Api')),h('div',{class:'links'},h('button',{class:'btn sm ghost',type:'button'},'Show'),h('button',{class:'btn sm ghost',type:'button','aria-label':'Close the pane Claude opened'},'Close pane')));
+}
+function hFrame(kind,lock){
+  const sess=SESS.map((s,i)=>i===1?{...s,sub:kind==='pane'?'Needs you: a prompt from Claude':'opened by Claude',state:kind==='pane'?'needs':'working'}:s);
+  sess.push({agent:'codex',name:'Billing API (2)',state:'idle',sub:'x'});sess.pop();
+  const ban=kind==='pane'?h('div',{class:'pane-ban',role:'alert'},ic(IX.exc),h('div',{class:'tx'},h('b',{},'Claude (Platforms) wants to send a prompt here'),h('blockquote',{dir:'auto'},PROMPT_TXT)),h('div',{class:'pk-act'},h('button',{class:'btn sm',type:'button'},'Deny'),h('button',{class:'btn sm primary',type:'button'},'Allow once'),h('button',{class:'btn sm ghost',type:'button'},'Always'))):null;
+  const panes=[{agent:'claude',name:'Platforms',state:'working',lines:T_CTRL},{agent:'codex',name:'Billing API',state:kind==='pane'?'needs':'working',opby:'Claude',lines:T_CODEX,ban}];
+  const f=ws({sess,panes,small:true,lock});
+  if(kind==='corner')f.append(h('div',{class:'queue'},toastEl(),approvalCard(),h('span',{class:'badge-s'},'1 more request waiting')));
+  else f.append(h('div',{class:'queue'},toastEl()));
+  return f;
+}
+(function(){
+  const host=$('h-dirs');
+  const wr=(cap,f)=>h('div',{style:'width:1000px;max-width:100%'},frameCap(cap[0],cap[1]),f);
+  dirBlock(host,{id:'H1',name:'Ask in the Corner',
+    what:'Two small cards stack in the bottom-right corner. The toast says what happened ("Claude (Platforms) opened a Codex pane") with Show and Close pane. The approval card names both sessions, shows the exact text in a scrollable quote, and offers Deny (Esc), Allow once, and "Always allow Claude to Codex". A pane an agent opened wears an "opened by Claude" chip in its header and a matching line in the sidebar.',
+    why:'One place for every request no matter which pane you are in, and a queue count ("1 more waiting") when several agents ask. The cost: it is away from the pane concerned, so the names must carry the context.',
+    stage:[wr(['Toast and approval, in the corner','Claude is paused in its own pane until you answer; the target pane shows nothing yet.'],hFrame('corner'))],
+    motion:'Cards rise 8px and fade in <b>220ms ease-out</b>, leave in 100ms. A toast stays 6 s unless hovered; an approval waits until answered. Esc means Deny. Focus is not stolen: the card is a live region and Deny is reachable with Tab from the terminal; the dock shortcut (Alt+A) focuses it.'});
+  dirBlock(host,{id:'H2',name:'Ask in the Pane',
+    what:'The request appears as an amber banner at the top of the pane that would receive the text: who is asking, the exact text on one line (the full text on hover or focus), Deny, Allow once, Always. The sidebar row turns to Needs you with "a prompt from Claude", and the pane an agent opened keeps its "opened by Claude" chip. Opening a pane only needs a quiet toast.',
+    why:'You see what is about to be typed right where it will land, and the Needs you plumbing (badge, Waiting on you block, notifications) already works. A request can be missed if the target pane is off screen, which the sidebar state covers.',
+    stage:[wr(['Banner in the target pane','Opened-by chip on the pane header; sidebar row says what it is waiting on.'],hFrame('pane'))],
+    motion:'Banner unfolds <b>160ms ease-out</b> above the terminal (height 0 to auto), pane state badge changes with a 160ms crossfade. Deny and Allow once resolve it with the same 160ms fold. Esc means Deny when the banner has focus.'});
+  const cue=th(h('div',{style:'width:760px;padding:14px;display:flex;flex-direction:column;gap:10px'},
+    h('div',{style:'display:flex;gap:10px;align-items:center;flex-wrap:wrap'},h('b',{style:'width:190px'},'Pane header chip'),h('section',{class:'pane',style:'width:420px'},h('div',{class:'pane-h'},mark('codex'),h('span',{class:'nm'},'Billing API'),h('span',{class:'opby'},ic(IX.link),'opened by ',mark('claude'),'Claude'),h('span',{class:'sp'}),stBadge('working')))),
+    h('div',{style:'display:flex;gap:10px;align-items:center;flex-wrap:wrap'},h('b',{style:'width:190px'},'Sidebar and Board'),h('div',{class:'ws-side',style:'width:210px;box-shadow:none'},h('button',{class:'ws-s',type:'button'},mark('codex'),h('span',{class:'nm'},h('span',{},'Billing API'),h('span',{class:'sub'},'opened by Claude')),h('span',{class:'sdot working'})))),
+    h('div',{style:'display:flex;gap:10px;align-items:center;flex-wrap:wrap'},h('b',{style:'width:190px'},'Line in the target terminal'),h('pre',{class:'term',style:'flex:none;width:420px;border-radius:8px;padding:8px 12px'},'[dawsha] Claude (Platforms) sent a prompt · 14:32\n[dawsha] approved by you, once')),
+    h('p',{class:'cnt-note',style:'margin:0'},'The chip names the agent that opened the pane and is a button: it jumps to that agent. It also appears in Waiting on you and on Board cards. When an agent is later stopped by "Turn off agent control", the chip stays as history.')));
+  host.append(h('div',{class:'dir'},h('h3',{},h('span',{class:'tag'},'H'),'Marks for panes agents opened or typed into (both directions)'),h('div',{class:'stage'},h('div',{},cue))));
+  const lh=$('h-light');
+  lh.append(h('div',{style:'width:1000px;max-width:100%'},frameCap('H1, light',''),hFrame('corner','light')));
+})();
+
+setTheme('dark');
+})();
+</script>
+</body>
+</html>

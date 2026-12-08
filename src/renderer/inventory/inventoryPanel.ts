@@ -12,7 +12,7 @@ import { EMPTY_INVENTORY, type ArtifactEntry, type ChatInventory, type PullEntry
 import { inventorySectionKeys, type InventorySectionKeys } from '../../shared/inventoryKeys'
 import { createRefreshGate } from '../../shared/refreshGate'
 import { relativeTo, type TouchFilter } from '../../shared/inventoryTree'
-import { INVENTORY_SECTIONS, moveInventorySection, nudgeInventorySection, type InventorySection } from '../../shared/sidePanel'
+import { INVENTORY_SECTIONS, moveInventorySection, nudgeInventorySection, type InventoryDensity, type InventorySection } from '../../shared/sidePanel'
 import { dropSlot, isNoMove, slotToIndex } from '../../shared/tabDrag'
 import { api } from '../api'
 import { isArtifactUrl } from '../../shared/inventoryArtifacts'
@@ -22,7 +22,7 @@ import { toast } from '../components/toast'
 import type { PaneView } from '../derive'
 import { h, icon } from '../dom'
 import { startHandoff } from '../handoffActions'
-import { openChanges, paneHasRepo } from '../actions'
+import { openChanges, openSettings, paneHasRepo } from '../actions'
 import { insertIntoSession, openInFiles, promptReference } from '../files/filesActions'
 import { ICONS } from '../icons'
 import { folderOfPane, store } from '../state'
@@ -36,6 +36,8 @@ import { fileChanged, filesBody } from './filesSection'
 import { helperElapsed, helpersBody } from './helpersSection'
 import { InventoryCard } from './inventoryCard'
 import { INVENTORY_TEXT } from './inventoryText'
+import { sendToSession } from '../sendToSession'
+import { agoShort, pullsCount, sendReconnect } from './inventoryModel'
 import { skillsBody } from './skillsSection'
 import { quiet, todoBody, todoCount } from './todoSection'
 import { refreshTodoTools, todoToolsOn } from './todoTools'
@@ -54,6 +56,9 @@ export interface InventoryHost {
   /** The order of the cards, top first. */
   order(): readonly InventorySection[]
   setOrder(order: InventorySection[]): void
+  /** How tall the rows are, kept in settings. */
+  density(): InventoryDensity
+  setDensity(density: InventoryDensity): void
 }
 
 export class InventoryPanel {
@@ -88,6 +93,7 @@ export class InventoryPanel {
   private filter: TouchFilter = 'all'
   private closedFolders = new Set<string>()
   private allCommands = false
+  private earlierPulls = false
   /** What moved since the last draw, for the live activity motion. */
   private readonly activity = new ActivityTracker()
 
@@ -155,6 +161,7 @@ export class InventoryPanel {
     this.filter = 'all'
     this.closedFolders = new Set()
     this.allCommands = false
+    this.earlierPulls = false
     this.activity.reset()
     for (const card of this.cards.values()) card.reset()
   }
@@ -209,6 +216,7 @@ export class InventoryPanel {
       this.note.dataset.text = note + hint
       this.note.replaceChildren(...(note ? [quiet(note)] : []), ...(hint ? [h('p', { class: 'inv-hint' }, hint)] : []))
     }
+    this.el.classList.toggle('inv-compact', this.host.density() === 'compact')
     const ready = this.status === 'ok'
     this.summary.hidden = !ready
     this.footer.hidden = !ready || !this.agentIsKnown()
@@ -318,6 +326,7 @@ export class InventoryPanel {
     const index = order.indexOf(id)
     const rect = card.more.getBoundingClientRect()
     const isDefault = order.every((entry, i) => entry === INVENTORY_SECTIONS[i])
+    const density = this.host.density()
     openContextMenu({
       x: at?.clientX ?? rect.left,
       y: at?.clientY ?? rect.bottom,
@@ -329,9 +338,16 @@ export class InventoryPanel {
         { label: INVENTORY_TEXT.moveDown, disabled: index === order.length - 1, run: () => this.commitOrder(nudgeInventorySection(order, id, 1), id) },
         { label: INVENTORY_TEXT.moveTop, disabled: index === 0, run: () => this.commitOrder(moveInventorySection(order, id, 0), id) },
         'separator',
-        { label: INVENTORY_TEXT.resetOrder, disabled: isDefault, run: () => this.commitOrder([...INVENTORY_SECTIONS], null) }
+        { label: INVENTORY_TEXT.resetOrder, disabled: isDefault, run: () => this.commitOrder([...INVENTORY_SECTIONS], null) },
+        'separator',
+        { label: INVENTORY_TEXT.useDensity(INVENTORY_TEXT.densities[density === 'compact' ? 'comfortable' : 'compact'] ?? ''), run: () => this.setDensity(density === 'compact' ? 'comfortable' : 'compact') }
       ]
     })
+  }
+
+  private setDensity(density: InventoryDensity): void {
+    this.host.setDensity(density)
+    this.el.classList.toggle('inv-compact', density === 'compact')
   }
 
   /** Saves a new order, moves the cards and tiles to it, keeps focus on the handle that moved, and says where the card went. */
@@ -414,13 +430,7 @@ export class InventoryPanel {
     // An empty Claude list asks whether the to-do switches are on (cached, at most every 30 s) and redraws if that changed.
     if (agent === 'claude' && plan.steps.length === 0) refreshTodoTools(() => this.draw())
     card('todo').setBody(`${agent}\u0000${todoToolsOn()}\u0000${this.keys.todo}`, () => todoBody(plan, agent))
-    card('connectors').setCount(connectors.length ? String(connectors.length) : '')
-    card('connectors').setBody(JSON.stringify([this.keys.connectors, this.openConnector, [...this.allCalls]]), () =>
-      connectorsBody(connectors, { open: this.openConnector, all: this.allCalls }, {
-        toggle: (key) => { this.openConnector = this.openConnector === key ? '' : key; this.draw() },
-        showAll: (key) => { this.allCalls = new Set([...this.allCalls, key]); this.draw() }
-      }, failedServers)
-    )
+    this.drawConnectors(card('connectors'), connectors, failedServers)
     card('files').setCount(files.length ? String(files.length) : '')
     card('files').setBody(JSON.stringify([this.keys.files, this.filter, [...this.closedFolders], folder, home, paneHasRepo(this.paneId)]), () =>
       filesBody(files, folder, home, { filter: this.filter, closed: this.closedFolders }, {
@@ -448,8 +458,31 @@ export class InventoryPanel {
     card('artifacts').setBody(JSON.stringify([this.keys.artifacts, folder]), () =>
       artifactsBody(artifacts, { open: (artifact) => this.openArtifact(artifact), menu: (artifact, anchor) => this.artifactMenu(artifact, anchor) })
     )
-    card('pulls').setCount(pulls.length ? String(pulls.length) : '')
-    card('pulls').setBody(this.keys.pulls, () => pullsBody(pulls, { open: (pull) => this.openPull(pull), menu: (pull, anchor) => this.pullMenu(pull, anchor) }))
+    this.drawPulls(card('pulls'), pulls)
+  }
+
+  private drawConnectors(card: InventoryCard, connectors: ChatInventory['connectors'], failed: ChatInventory['failedServers']): void {
+    card.setCount(connectors.length ? String(connectors.length) : '')
+    card.setWarn(failed.length > 0 ? INVENTORY_TEXT.someNotConnected(failed.length) : '')
+    card.setBody(JSON.stringify([this.keys.connectors, this.openConnector, [...this.allCalls]]), () =>
+      connectorsBody(connectors, { open: this.openConnector, all: this.allCalls }, {
+        toggle: (key) => { this.openConnector = this.openConnector === key ? '' : key; this.draw() },
+        showAll: (key) => { this.allCalls = new Set([...this.allCalls, key]); this.draw() },
+        reconnect: () => sendReconnect(this.paneId, sendToSession, (message) => toast(message)),
+        manage: () => openSettings('mcp')
+      }, failed)
+    )
+  }
+
+  private drawPulls(card: InventoryCard, pulls: ChatInventory['pulls']): void {
+    card.setCount(pullsCount(pulls))
+    card.setBody(this.keys.pulls, () =>
+      pullsBody(pulls, { earlierOpen: this.earlierPulls }, {
+        open: (pull) => this.openPull(pull),
+        menu: (pull, anchor) => this.pullMenu(pull, anchor),
+        setEarlier: (open) => { this.earlierPulls = open }
+      })
+    )
   }
 
   /**
@@ -568,6 +601,10 @@ export class InventoryPanel {
     const now = Date.now()
     for (const el of this.el.querySelectorAll<HTMLElement>('[data-helper-start]')) {
       const text = helperElapsed(Number(el.dataset.helperStart), now)
+      if (el.textContent !== text) el.textContent = text
+    }
+    for (const el of this.el.querySelectorAll<HTMLElement>('[data-inv-ago]')) {
+      const text = agoShort(Number(el.dataset.invAgo), now)
       if (el.textContent !== text) el.textContent = text
     }
   }

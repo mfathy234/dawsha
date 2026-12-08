@@ -1,5 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { dirname, join } from 'node:path'
+import { LayoutSnapshotStore } from './layoutSnapshots'
+import type { LayoutSnapshot } from '../shared/layoutSnapshots'
 import { defaultSettings, migrateSettings } from '../shared/settingsSchema'
 import type { Settings, SettingsLoadResult } from '../shared/types'
 
@@ -42,7 +44,11 @@ export class SettingsStore {
   private settings: Settings = defaultSettings()
   private warning: string | null = null
 
-  constructor(private readonly filePath: string) {}
+  private readonly snapshots: LayoutSnapshotStore
+
+  constructor(private readonly filePath: string) {
+    this.snapshots = new LayoutSnapshotStore(join(dirname(filePath), 'layout-snapshots.json'))
+  }
 
   load(): SettingsLoadResult {
     try {
@@ -62,7 +68,17 @@ export class SettingsStore {
   update(patch: Partial<Settings>): Settings {
     this.settings = migrateSettings({ ...this.settings, ...patch })
     this.save()
+    if (patch.workspace) this.captureLayoutSnapshot()
     return this.settings
+  }
+
+  layoutSnapshots(): LayoutSnapshot[] {
+    return this.snapshots.list(this.settings)
+  }
+
+  captureLayoutSnapshot(): void {
+    try { this.snapshots.capture(this.settings) }
+    catch (error) { console.warn('Could not save a layout snapshot.', error) }
   }
 
   save(): void {

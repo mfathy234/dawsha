@@ -11,6 +11,7 @@ export const TRANSFER_VERSION = 1
 export const TRANSFER_MAX_BYTES = 2 * 1024 * 1024
 
 export const INCLUDED_KEYS = [
+  'agentStatus',
   'projects',
   'layouts',
   'highlights',
@@ -171,10 +172,13 @@ export type ParseResult = { ok: true; transfer: ParsedTransfer } | { ok: false; 
 const fail = (error: string): ParseResult => ({ ok: false, error })
 
 const LIST_KEYS = ['projects', 'layouts'] as const
-const OBJECT_KEYS = ['highlights', 'theme', 'recordings', 'sessionInfo', 'crew', 'appearance', 'accounts'] as const
+const OBJECT_KEYS = ['highlights', 'theme', 'recordings', 'sessionInfo', 'crew', 'appearance', 'accounts', 'agentStatus'] as const
 const BOOLEAN_KEYS = ['autoUpdateCheck', 'sidebarCollapsed', 'sidebarHideEmpty', 'railShowEmpty', 'dimOtherPanes', 'liveActivityMotion', 'showRecap', 'sleepHiddenTerminals', 'limitLineLength', 'notifyLongCommands', 'notifyTodoDone', 'notifyTodoStuck', 'showTerminalImages', 'fontLigatures', 'readingOnScroll', 'colorSessionsByTag', 'othersCollapsed', 'focusMovesSelected', 'warnUsageLimits', 'catchUp'] as const
 
 function checkShapes(data: Raw): string | null {
+  if (isRecord(data.agentStatus) && Object.values(data.agentStatus).some(value => typeof value !== 'boolean')) {
+    return '"agentStatus" preferences must be true or false.'
+  }
   for (const key of LIST_KEYS) {
     if (data[key] === undefined) continue
     if (!Array.isArray(data[key])) return `"${key}" must be a list.`
@@ -276,6 +280,7 @@ export interface PlanInput {
 }
 
 const PREFERENCE_LABELS: [keyof TransferData, string][] = [
+  ['agentStatus', 'Agent status'],
   ['theme', 'Theme'],
   ['appearance', 'Appearance'],
   ['highlights', 'Highlight rules'],

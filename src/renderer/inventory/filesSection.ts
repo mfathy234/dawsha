@@ -3,10 +3,11 @@ import { buildTouchTree, touchCounts, type TouchFilter, type TouchNode } from '.
 import { h, icon } from '../dom'
 import { fileIcon } from '../files/fileIcon'
 import { ICONS } from '../icons'
-import { quiet } from './todoSection'
+import { empty, lead } from './inventoryRows'
 import { INVENTORY_TEXT } from './inventoryText'
 
 const INDENT_PX = 14
+const BASE_INDENT_PX = 8
 const FILTERS: readonly TouchFilter[] = ['all', 'changed', 'read']
 
 export interface FilesState {
@@ -28,11 +29,20 @@ export interface FilesActions {
 export const fileChanged = (touch: FileTouch): boolean => touch.created || touch.edits > 0 || touch.seenByGit
 
 /** The marks a file carries, never colour alone: C created, E edited, R read. */
-function marks(touch: FileTouch): { letter: string; label: string; cls: string }[] {
-  const out: { letter: string; label: string; cls: string }[] = []
-  if (touch.created) out.push({ letter: 'C', label: INVENTORY_TEXT.marks.created, cls: 'b-A' })
-  else if (touch.edits > 0) out.push({ letter: 'E', label: INVENTORY_TEXT.marks.edited, cls: 'b-M' })
-  if (touch.reads > 0) out.push({ letter: 'R', label: INVENTORY_TEXT.marks.read, cls: 'b-R' })
+function marks(touch: FileTouch): { letter: string; label: string }[] {
+  const out: { letter: string; label: string }[] = []
+  if (touch.created) out.push({ letter: 'C', label: INVENTORY_TEXT.marks.created })
+  else if (touch.edits > 0) out.push({ letter: 'E', label: INVENTORY_TEXT.marks.edited })
+  if (touch.reads > 0) out.push({ letter: 'R', label: INVENTORY_TEXT.marks.read })
+  return out
+}
+
+/** The quiet words beside a name: who or what changed the file. */
+function tags(touch: FileTouch): HTMLElement[] {
+  const out: HTMLElement[] = []
+  if (touch.byHelper) out.push(h('small', { class: 'inv-tag' }, INVENTORY_TEXT.helper))
+  if (touch.seenByGit) out.push(h('small', { class: 'inv-tag', title: INVENTORY_TEXT.seenByGitLabel }, INVENTORY_TEXT.seenByGit))
+  else if (touch.viaShell) out.push(h('small', { class: 'inv-tag', title: INVENTORY_TEXT.viaShellLabel }, INVENTORY_TEXT.viaShell))
   return out
 }
 
@@ -56,19 +66,17 @@ function fileRow(node: TouchNode, depth: number, actions: FilesActions): HTMLEle
       'data-inv-sig': `${touch.reads}:${touch.edits}:${touch.added}:${touch.removed}:${touch.created}`,
       title: action ? `${touch.path}
 ${action}` : touch.path,
-      style: `padding-inline-start:${depth * INDENT_PX + 18}px`,
+      style: `padding-inline-start:${depth * INDENT_PX + BASE_INDENT_PX}px`,
       onClick: () => actions.open(touch)
     },
-    fileIcon(node.name),
-    h('span', { class: 'inv-name', dir: 'auto' }, node.name),
-    touch.byHelper ? h('span', { class: 'inv-tag' }, INVENTORY_TEXT.helper) : null,
-    touch.seenByGit
-      ? h('span', { class: 'inv-tag', title: INVENTORY_TEXT.seenByGitLabel }, INVENTORY_TEXT.seenByGit)
-      : touch.viaShell ? h('span', { class: 'inv-tag', title: INVENTORY_TEXT.viaShellLabel }, INVENTORY_TEXT.viaShell) : null,
-    touch.edits > 0 && (touch.added > 0 || touch.removed > 0)
-      ? h('span', { class: 'inv-lines' }, h('span', { class: 'add' }, `+${touch.added}`), ' ', h('span', { class: 'del' }, `−${touch.removed}`))
-      : null,
-    h('span', { class: 'inv-marks', 'aria-hidden': 'true' }, ...found.map((mark) => h('span', { class: `inv-mark ${mark.cls}`, title: mark.label }, mark.letter)))
+    lead(fileIcon(node.name)),
+    h('span', { class: 'inv-name', dir: 'auto' }, node.name, ...tags(touch)),
+    h(
+      'span',
+      { class: 'inv-lines' },
+      ...(touch.edits > 0 && (touch.added > 0 || touch.removed > 0) ? [h('b', { class: 'add' }, `+${touch.added}`), h('u', { class: 'del' }, `−${touch.removed}`)] : [])
+    ),
+    h('span', { class: `inv-mk${touch.created ? ' c' : touch.edits > 0 ? ' e' : ''}`, 'aria-hidden': 'true', title: found.map((mark) => mark.label).join(', ') }, found.map((mark) => mark.letter).join(''))
   )
   row.addEventListener('contextmenu', (event) => {
     event.preventDefault()
@@ -87,12 +95,13 @@ function folderRow(node: TouchNode, depth: number, open: boolean, actions: Files
       'aria-level': String(depth + 1),
       'aria-expanded': String(open),
       'data-inv-focus': `d:${node.path}`,
-      style: `padding-inline-start:${depth * INDENT_PX + 2}px`,
+      style: `padding-inline-start:${depth * INDENT_PX + BASE_INDENT_PX}px`,
       onClick: () => actions.toggleFolder(node.path)
     },
-    h('span', { class: `inv-twist${open ? ' open' : ''}`, 'aria-hidden': 'true' }, icon(ICONS.chevronRight)),
+    lead(h('span', { class: `inv-twist${open ? ' open' : ''}`, 'aria-hidden': 'true' }, icon(ICONS.chevronRight))),
     h('span', { class: 'inv-name', dir: 'auto' }, node.name),
-    h('span', { class: 'inv-folder-count' }, String(node.files))
+    h('span', { class: 'inv-folder-count' }, String(node.files)),
+    h('span')
   )
 }
 
@@ -175,10 +184,10 @@ function filterBar(files: readonly FileTouch[], state: FilesState, actions: File
 
 /** The files the session touched as a tree, with filter chips above it. */
 export function filesBody(files: readonly FileTouch[], folder: string, home: string, state: FilesState, actions: FilesActions): Node[] {
-  if (files.length === 0) return [quiet(INVENTORY_TEXT.noFiles)]
+  if (files.length === 0) return [empty(INVENTORY_TEXT.noFiles)]
   const visible: Visible[] = []
   rows(buildTouchTree(files, folder, state.filter, home), 0, -1, state, actions, visible)
-  if (visible.length === 0) return [filterBar(files, state, actions), quiet(INVENTORY_TEXT.noFiles)]
+  if (visible.length === 0) return [filterBar(files, state, actions), empty(INVENTORY_TEXT.noFiles)]
   visible[0].row.tabIndex = 0
   const tree = h('div', { class: 'inv-tree', role: 'tree', 'aria-label': INVENTORY_TEXT.sections.files }, ...visible.map((entry) => entry.row))
   tree.addEventListener('keydown', (event) => onTreeKey(event, visible, state, actions))

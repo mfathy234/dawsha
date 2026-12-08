@@ -14,6 +14,7 @@ import {
   type LeadSettings,
   type RunLoad
 } from './crewLead'
+import type { AgentAction } from './agentControl'
 import type { AgentKind, Project, ResumeQuery, ResumeSession, SavedLayout } from './types'
 
 export type LayoutMode = 'replace' | 'add'
@@ -44,8 +45,17 @@ export type CliCommand =
   | { kind: 'crew-note'; goal: string; text: string }
   | { kind: 'crew-status'; run: string | null }
   | { kind: 'crew-result'; run: string }
+  | { kind: 'agent-control'; caller: AgentCaller; action: AgentAction }
   | { kind: 'help' }
   | { kind: 'version' }
+
+/** The pane an agent command comes from, as Dawsha main verified it. */
+export interface AgentCaller {
+  paneId: string
+  ptyId: string
+  agent: AgentKind
+  cwd: string
+}
 
 export type CliParse = { ok: true; command: CliCommand } | { ok: false; error: string }
 
@@ -54,6 +64,10 @@ export interface CliRequest {
   cwd: string
   /** Set when the command runs in a Lead pane: the goal that pane works for. */
   leadGoal?: string
+  /** The pane id and secret an agent's terminal was given at start (DAWSHA_PANE_ID and DAWSHA_PANE_TOKEN). */
+  pane?: { id: string; token: string }
+  /** The command's output goes to a terminal a person reads, so print text instead of JSON. */
+  tty?: boolean
 }
 
 export interface CliCaller {
@@ -89,6 +103,7 @@ export const HELP_TEXT = [
   '  crew plan --goal <id> --file <plan.json>   Show the Lead plan and wait: approved (0), changes (3), cancelled (2)',
   '  crew ask --goal <id> "<question>" --option "<a>" --option "<b>"   Ask the human and print the answer',
   '  crew note --goal <id> "<text>"          Post a short note on the goal board',
+  '  agent list|start|prompt|wait|read|close|skill   Let an agent in a Dawsha pane drive other panes (needs Settings > Agent status)',
   '  --version                              Print the version'
 ].join('\n')
 
@@ -520,6 +535,8 @@ function runCrewStatus(command: Extract<CliCommand, { kind: 'crew-status' }>, ho
 
 export async function runCli(command: CliCommand, host: CliHost): Promise<CliReply> {
   switch (command.kind) {
+    case 'agent-control':
+      return failure('Agent commands are answered by Dawsha itself.')
     case 'open':
       return success('Opened Dawsha')
     case 'help':

@@ -1,0 +1,17 @@
+.missing-folder {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  background: var(--bg);
+  color: var(--text);
+}
+.missing-folder[hidden] { display: none; }
+.missing-folder h3, .missing-folder p { margin: 0; }
+.missing-folder-path { overflow-wrap: anywhere; font-family: var(--font-mono); }
+.missing-folder-actions { display: flex; gap: 8px; }

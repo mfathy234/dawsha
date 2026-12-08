@@ -167,8 +167,7 @@ function header(r: Reader): string[] {
   return path
 }
 
-/** Every table header and `key = value` line of the text, in order, with the table each belongs to. */
-export function parseToml(text: string): TomlItem[] {
+function scan(text: string): { items: TomlItem[]; skipped: number } {
   const starts = [0]
   for (let i = 0; i < text.length; i++) if (text[i] === '\n') starts.push(i + 1)
   const lineOf = (index: number): number => {
@@ -183,6 +182,7 @@ export function parseToml(text: string): TomlItem[] {
   }
   const r = new Reader(text)
   const items: TomlItem[] = []
+  let skipped = 0
   let table: string[] = []
   for (r.trivia(); !r.done; r.trivia()) {
     const begin = r.i
@@ -201,9 +201,26 @@ export function parseToml(text: string): TomlItem[] {
       if (r.peek() !== '#' && r.peek() !== '\n' && r.peek() !== '\r' && !r.done) throw new Skip()
     } catch (error) {
       if (!(error instanceof Skip)) throw error
+      skipped++
       r.i = Math.max(r.i, begin)
       r.skipLine()
     }
   }
-  return items
+  return { items, skipped }
+}
+
+/** Every table header and `key = value` line of the text, in order, with the table each belongs to. */
+export const parseToml = (text: string): TomlItem[] => scan(text).items
+
+/** How many things are wrong with the text: lines the reader could not read, tables written twice and keys set twice in one table. */
+export function tomlProblems(text: string): number {
+  const { items, skipped } = scan(text)
+  const seen = new Set<string>()
+  let repeated = 0
+  for (const item of items) {
+    const id = item.kind === 'table' ? `t:${JSON.stringify(item.path)}` : `k:${JSON.stringify(item.path)}:${item.key}`
+    if (seen.has(id)) repeated++
+    seen.add(id)
+  }
+  return skipped + repeated
 }

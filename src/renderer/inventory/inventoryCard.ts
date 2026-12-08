@@ -15,6 +15,8 @@ export class InventoryCard {
   readonly more: HTMLButtonElement
   private readonly head: HTMLButtonElement
   private readonly count = h('span', { class: 'inv-card-count' })
+  /** The amber mark a folded card keeps when something in it needs a look. */
+  private readonly warn = h('span', { class: 'inv-card-warn', role: 'img', hidden: true }, icon(ICONS.linkDropped))
   private readonly body: HTMLElement
   private readonly inner = h('div', { class: 'inv-card-inner' })
   private key: string | null = null
@@ -28,6 +30,7 @@ export class InventoryCard {
       { class: 'inv-card-head', type: 'button', 'aria-expanded': 'true', 'aria-controls': bodyId, 'data-inv-section': id, onClick: onToggle },
       h('span', { class: `inv-card-icon inv-icon-${id}`, 'aria-hidden': 'true' }, icon(glyph)),
       h('span', { class: 'inv-card-title' }, title),
+      this.warn,
       this.count,
       h('span', { class: 'inv-card-chevron', 'aria-hidden': 'true' }, icon(ICONS.chevronRight))
     )
@@ -47,6 +50,14 @@ export class InventoryCard {
   setCount(text: string): void {
     if (this.count.textContent !== text) this.count.textContent = text
     this.count.hidden = text === ''
+  }
+
+  /** Says what needs a look, or nothing. The mark shows only while the card is folded, since the body says it otherwise. */
+  setWarn(text: string): void {
+    this.warn.hidden = text === ''
+    this.warn.title = text
+    if (text) this.warn.setAttribute('aria-label', text)
+    else this.warn.removeAttribute('aria-label')
   }
 
   /** Redraws the body when its key changed, and puts focus back on the element that had it. */
