@@ -181,6 +181,7 @@ export async function launch(paneId: string, termId: string, resume: boolean): P
   if (!term.baseline) void recordBaseline(termId, cwd)
   const result = await api.spawn({
     id: termId,
+    paneId,
     projectId: project.id,
     agent: term.agent,
     cwd,
@@ -686,7 +687,7 @@ export async function closePane(paneId: string): Promise<void> {
   await closeAndOffer(paneId, view.title)
 }
 
-async function closeAndOffer(paneId: string, name: string): Promise<void> {
+export async function closeAndOffer(paneId: string, name: string): Promise<void> {
   const index = store.state.panes.findIndex((p) => p.id === paneId)
   const kept = await discardPane(paneId)
   offerReopen(name, kept, () => reopenPane(kept, index))

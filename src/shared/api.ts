@@ -95,6 +95,10 @@ export interface GridApi {
   inventory: import('./chatInventory').InventoryApi
   getSettings(): Promise<SettingsLoadResult>
   listLayoutSnapshots(): Promise<import('./layoutSnapshots').LayoutSnapshot[]>
+  agentSkillStatus(): Promise<import('./agentSkill').SkillStatus>
+  agentSkillInstall(): Promise<import('./agentSkill').SkillChange>
+  agentSkillRemove(): Promise<import('./agentSkill').SkillChange>
+  onAgentControlLog(listener: (message: string, kind: 'info' | 'error') => void): () => void
   agentRulesInfo(): Promise<import('./agentRules/types').AgentRulesInfo>
   /** Opens agent-rules.json in the editor, creating a commented template first when it is missing. Resolves to an error message or null. */
   openAgentRules(): Promise<string | null>

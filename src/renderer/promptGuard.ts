@@ -33,6 +33,23 @@ export function sessionPromptRefusal(id: string): string | null {
   return promptRefusal({ ...session, enabled: store.state.settings.agentStatus.guardApproval, detection: detectionOptions() })
 }
 
+/** The same gate, always on: an agent driving another agent never types into an approval, whatever the person's switch says. */
+export function strictPromptRefusal(id: string): string | null {
+  const session = current(id)
+  if (!session) return 'That session is gone.'
+  if (session.status === 'exited') return `${session.label} has exited.`
+  return promptRefusal({ ...session, enabled: true, detection: detectionOptions() })
+}
+
+/** What the agent did since the last prompt was submitted: the signal that it took the prompt. */
+export function promptStartState(id: string): 'working' | 'needs' | 'idle' | 'exited' | 'gone' {
+  const session = current(id)
+  if (!session) return 'gone'
+  if (session.status === 'exited') return 'exited'
+  if (session.startState === 'working') return 'working'
+  return session.startState === 'needs' || session.startState === 'blocked' ? 'needs' : 'idle'
+}
+
 export function allowSessionPrompt(id: string): boolean {
   const refusal = sessionPromptRefusal(id)
   if (refusal) toast(refusal, 'info')

@@ -406,6 +406,7 @@ The chart stacks the three agents and switches between **Tokens** and **Cost**. 
 | `dawsha crew list` | List your agents and the fields each one asks for |
 | `dawsha crew run <agent> --project <name\|path> [--model <model>] [--field key=value]` | Run an agent in a new pane and print the run id (`--background` keeps the focus where it is) |
 | `dawsha crew status [run]` and `dawsha crew result <run>` | Print a run's state, and what it last said |
+| `dawsha agent list|start|prompt|wait|read|close|skill` | Let an agent in a Dawsha pane drive other panes; see [Agents controlling Dawsha](#agents-controlling-dawsha) |
 | `dawsha update-agents` | Update the installed agents in a visible shell tab |
 | `dawsha --help`, `dawsha --version` | Usage and version |
 
@@ -415,6 +416,24 @@ billing-api: started Codex in pane 3
 PS C:\work\acme-web> dawsha resume --last --agent claude
 Resumed 'Add dark mode toggle' (Claude Code) in pane 4
 ```
+
+### Agents controlling Dawsha
+
+Agents can use `dawsha agent` from their own pane to list sessions, open a pane beside theirs, send a prompt to another agent and wait for it. It is **off** until you turn on **Settings > Agent status > Agents controlling Dawsha**, which asks first.
+
+Every pane Dawsha starts gets `DAWSHA_ENV=1`, `DAWSHA_PANE_ID`, a random per-pane `DAWSHA_PANE_TOKEN` (kept in the main process and checked on every request) and, when the installer shipped it, `DAWSHA_CLI`, the path of the command. Output is JSON, `{"ok":true,"result":...}` or `{"ok":false,"error":{"code","message"}}`, and a table when stdout is a terminal.
+
+| Command | What it does |
+|---|---|
+| `dawsha agent list` | Sessions with id, name, agent, state (working, needs, done, idle, exited), folder and who opened them |
+| `dawsha agent start <claude|codex|gemini> [--cwd DIR] [--name N] [--prompt TEXT] [--no-focus]` | Open a pane beside the caller and wait up to 30 s until the agent is ready; `agent_not_ready` if it is blocked at startup |
+| `dawsha agent prompt <id> "text" [--wait] [--timeout ms]` | Type into another agent through the same guard as saved prompts. `agent_blocked` if it waits for approval, `agent_prompt_stalled` if nothing starts within 5 s; `--wait` returns when it is idle, done or blocked |
+| `dawsha agent wait <id> --until idle|blocked|done [--timeout ms]` | Wait for a state |
+| `dawsha agent read <id> [--lines N]` | The recent screen text (40 lines by default, 500 at most) |
+| `dawsha agent close <id>` | Close a pane the caller opened; any other pane is refused |
+| `dawsha agent skill` | Print the skill text |
+
+Safeguards: only the agents you allow (Claude and Codex by default) can use it; a command can never answer a permission prompt or close a pane it did not open; the folder of a started agent must exist and sit in a project folder or the caller's own folder; prompts are limited to 16 KB; each pane gets 5 starts and 30 prompts a minute; every action is listed in the notification history. With **Ask me before an agent opens a pane** and **Ask me before an agent types into another agent** on (the default), a card in the asking pane names both sessions and the full text with **Allow once**, **Always** (for that pair, until Dawsha restarts) and **Deny** (Esc). The command waits up to 2 minutes (`approval_timeout`). A pane an agent opened shows an "opened by Claude" chip and a toast. **Install skill** writes `skills/dawsha/SKILL.md` for Claude, Codex and Gemini so agents know the commands; it is gated on `DAWSHA_ENV=1`.
 
 ### Closing
 

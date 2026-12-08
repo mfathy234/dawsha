@@ -490,6 +490,8 @@ export interface NotifyRequest {
 
 export interface SpawnRequest {
   id: string
+  /** The pane this terminal belongs to; agents see it as DAWSHA_PANE_ID. Defaults to the terminal id. */
+  paneId?: string
   projectId?: string
   agent: TabAgent
   cwd: string

@@ -143,7 +143,6 @@ export function registerIpc(
 ): void {
   registerShellIpc(getWindow, settings)
   registerLayoutSnapshots(settings)
-  registerAgentRules(settings)
   const locations = (): BridgeLocations => ({
     settingsPath: claudeSettingsPath(),
     ...bridgeDirs(app.getPath('userData')),
@@ -156,6 +155,7 @@ export function registerIpc(
     shared: process.env.DAWSHA_SHARED_HOME ?? join(homedir(), '.agents'),
     projects: settings.get().projects.map((project) => project.folder)
   })
+  registerAgentRules(settings, () => ({ claude: skillLocations().claude, codex: skillLocations().codex, gemini: skillLocations().gemini }))
   let warning = initialWarning
   configurePermissionDetection({ enhanced: settings.get().agentStatus.enhancedDetection, overrides: agentRuleOverrides(app.getPath('userData')) })
   ipcMain.handle(IPC.settingsGet, () => {

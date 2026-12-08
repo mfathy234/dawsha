@@ -14,6 +14,7 @@ import type { AppState } from '../state'
 import { identityMark } from './crewAvatar'
 import { tagTooltip } from './sessionTagUi'
 import { stateIcon } from './stateIcon'
+import { openedByLine } from './openedByChip'
 import { prLineFor } from '../prWatch'
 import { noteLine } from '../../shared/sessionCare'
 
@@ -98,7 +99,7 @@ Pinned in ${pinnedIn}` : facts.tooltip,
       onClick
     },
     identityMark(view),
-    h('span', { class: 'sess-body' }, h('span', { class: 'sess-name', dir: 'auto' }, sessionLabel(view)), lineTwo(facts, dimmed), dimmed ? null : planLine(view)),
+    h('span', { class: 'sess-body' }, h('span', { class: 'sess-name', dir: 'auto' }, sessionLabel(view)), lineTwo(facts, dimmed), dimmed ? null : openedByLine(view.pane.openedBy), dimmed ? null : planLine(view)),
     // No pin glyph here: the Pinned heading says it, and a glyph would take width from the title.
     facts.time && !dimmed ? h('span', { class: 'sess-age', 'aria-label': timeLabel(facts) }, facts.time) : null
   )

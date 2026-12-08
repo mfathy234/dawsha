@@ -72,7 +72,7 @@ export class ShellDrawer {
     this.starting = true
     terminal.fitNow()
     try {
-      const result = await api.spawn({ id: this.id, projectId: pane.projectId, agent: 'shell', cwd, resume: false, cols: terminal.cols, rows: terminal.rows })
+      const result = await api.spawn({ id: this.id, paneId: pane.id, projectId: pane.projectId, agent: 'shell', cwd, resume: false, cols: terminal.cols, rows: terminal.rows })
       if (this.disposed) { void api.kill(this.id); return }
       this.started = result.ok
       if (!result.ok) terminal.writeLine(result.error)

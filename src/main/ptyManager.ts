@@ -16,6 +16,7 @@ import { claimPendingWorktree, completePendingWorktree, hasPendingWorktree, rele
 import type { TerminalSetupAction, TerminalSetupState } from '../shared/terminalSetup'
 import { createSetupCommand, type SetupCommand } from './worktreeSetupCommand'
 import { integratedShell } from './shellIntegration'
+import type { PaneRegistry } from './paneRegistry'
 
 interface RemoteTerminalStateLike {
   snapshot(id?: string): RemoteTerminalSnapshot[]
@@ -78,7 +79,8 @@ export class PtyManager {
     private readonly handlers: PtyHandlers,
     remoteTerminals: RemoteTerminalStateLike | null = null,
     private readonly recording: PtyRecording | null = null,
-    private readonly setupCommand: (repo: string, projectId?: string) => string = () => ''
+    private readonly setupCommand: (repo: string, projectId?: string) => string = () => '',
+    private readonly panes: PaneRegistry | null = null
   ) {
     this.remoteTerminals = remoteTerminals
   }
@@ -135,7 +137,7 @@ export class PtyManager {
     try {
       const cols = Math.max(2, request.cols)
       const rows = Math.max(1, request.rows)
-      const env = this.environment(request.crew?.goal)
+      const env = this.environment(request.crew?.goal, request)
       const first = setup?.shell.spec ?? (request.agent === 'shell' && request.command === undefined ? integratedShell(spec, env) : spec)
       const child = pty.spawn(first.file, ptyArguments(first.args), {
         name: 'xterm-256color',
@@ -195,6 +197,7 @@ export class PtyManager {
     const entry = this.entries.get(id)
     if (!entry) return
     this.entries.delete(id)
+    this.panes?.release(id)
     this.remoteTerminals?.remove(id)
     this.recording?.recorder.stop(id)
     entry.killed = true
@@ -223,6 +226,7 @@ export class PtyManager {
     this.closing = true
     const entries = [...this.entries.entries()]
     this.entries.clear()
+    for (const [id] of entries) this.panes?.release(id)
     const trees = entries.map(([id, entry]) => {
       entry.killed = true
       entry.setup?.shell.dispose()
@@ -248,8 +252,9 @@ export class PtyManager {
     clearTimeout(timer)
   }
 
-  private environment(leadGoal?: string): Record<string, string> {
+  private environment(leadGoal: string | undefined, request: SpawnRequest): Record<string, string> {
     const env = cleanSessionEnv(process.env)
+    if (this.panes) Object.assign(env, this.panes.environment({ paneId: request.paneId ?? request.id, ptyId: request.id, agent: request.agent, cwd: request.cwd }))
     env.TERM = 'xterm-256color'
     env.COLORTERM = 'truecolor'
     if (leadGoal) env.DAWSHA_CREW_GOAL = leadGoal
@@ -290,6 +295,7 @@ export class PtyManager {
         return
       }
       this.entries.delete(id)
+      this.panes?.release(id)
       this.remoteTerminals?.remove(id)
       this.recording?.recorder.stop(id, exitCode)
       if (entry.desktopVisible) this.handlers.onExit(id, exitCode)
@@ -305,7 +311,7 @@ export class PtyManager {
 
   private advanceSetup(id: string, entry: Entry, retry: boolean): SpawnResult {
     const setup = entry.setup!
-    const env = this.environment(setup.request.crew?.goal)
+    const env = this.environment(setup.request.crew?.goal, setup.request)
     const spec = retry ? setup.shell.spec : setup.request.agent === 'shell' && setup.request.command === undefined ? integratedShell(setup.agentSpec, env) : setup.agentSpec
     try {
       const child = pty.spawn(spec.file, ptyArguments(spec.args), {

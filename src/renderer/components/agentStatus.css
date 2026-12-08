@@ -20,7 +20,12 @@
 .agcard-control > .btn.danger-text { margin-top: 6px; color: var(--danger); }
 .agent-control-options { margin: 0 0 6px 16px; padding-inline-start: 14px; border-inline-start: 1px solid var(--line); }
 .agent-control-options .set-row { padding: 8px 10px; }
-.coming-next { margin-inline-start: var(--sp-2); padding: 0 6px; border-radius: var(--r-round); background: var(--well); color: var(--text-3); font-size: var(--fs-1); line-height: 18px; }
+.agent-control-agents { display: flex; flex-direction: column; gap: var(--sp-2); padding: 8px 10px; }
+.agent-chips { display: flex; gap: var(--sp-2); flex-wrap: wrap; }
+.agent-chip { display: inline-flex; gap: 6px; align-items: center; padding: 4px 12px 4px 8px; border: 0; border-radius: var(--r-round); background: var(--well); color: var(--text-2); font: inherit; font-size: var(--fs-2); cursor: pointer; box-shadow: var(--ring); }
+.agent-chip[aria-pressed="true"] { color: var(--text); box-shadow: inset 0 0 0 1.5px var(--accent, var(--needs)); }
+.agent-chip .agent-mark { width: 16px; height: 16px; font-size: 10px; }
+.agent-skill .btn.danger-text { color: var(--danger); }
 .rulebox { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-2); padding: 10px var(--sp-3); border-radius: 10px; background: var(--well); box-shadow: var(--ring); }
 .rulebox .line { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
 .rulebox .line .text-input, .rulebox .line .grow { flex: 1; min-width: 200px; }

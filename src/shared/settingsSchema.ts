@@ -98,16 +98,24 @@ export const AGENT_STATUS_SETTINGS = [
   { key: 'layoutSnapshots', label: 'Keep layout snapshots', description: 'Dawsha saves your layout as you work, so a crash or a wrong close can be undone. The last 48 are kept, one every 15 minutes at most.' },
   { key: 'peekAgents', label: 'Peek at agents instead of switching layout', description: 'Clicking an agent in the sidebar, the Board or Waiting on you opens a temporary view over your layout. Esc closes it and nothing moves.' },
   { key: 'explainState', label: 'Show why a state was detected', description: 'Hover or click a state badge to see the rule and signal behind it, and report a wrong one.' },
-  { key: 'agentControl', label: 'Let agents control Dawsha', description: 'Agents running in Dawsha panes can open panes, send prompts to other agents and wait for them, through the dawsha agent command. Off unless you turn it on.' }
+  { key: 'agentControl', label: 'Let agents control Dawsha', description: 'Agents running in Dawsha panes can open panes, send prompts to other agents and wait for them, through the dawsha agent command. Off unless you turn it on.' },
+  { key: 'agentControlClaude', label: 'Claude may control Dawsha', description: 'Claude sessions can use the dawsha agent command.' },
+  { key: 'agentControlCodex', label: 'Codex may control Dawsha', description: 'Codex sessions can use the dawsha agent command.' },
+  { key: 'agentControlGemini', label: 'Gemini may control Dawsha', description: 'Gemini sessions can use the dawsha agent command.' },
+  { key: 'agentControlAskOpen', label: 'Ask me before an agent opens a pane', description: 'Shows the agent, folder and command first.' },
+  { key: 'agentControlAskPrompt', label: 'Ask me before an agent types into another agent', description: 'Shows both sessions and the exact text. Allow once, Always or Deny.' }
 ] as const
 
 export type AgentStatusKey = typeof AGENT_STATUS_SETTINGS[number]['key']
 export type AgentStatusSettings = Record<AgentStatusKey, boolean>
-export const AGENT_STATUS_DEFAULT_OFF: readonly AgentStatusKey[] = ['agentControl']
+export const AGENT_STATUS_DEFAULT_OFF: readonly AgentStatusKey[] = ['agentControl', 'agentControlGemini']
+/** The options under the agent control switch; they have their own card, not a goal card. */
+export const AGENT_CONTROL_OPTION_KEYS: readonly AgentStatusKey[] = ['agentControlClaude', 'agentControlCodex', 'agentControlGemini', 'agentControlAskOpen', 'agentControlAskPrompt']
 export const defaultAgentStatus = (): AgentStatusSettings => ({
   titleSpinner: true, enhancedDetection: true, guardApproval: true,
   promptStartNotice: true, keepMissingFolders: true, layoutSnapshots: true,
-  peekAgents: true, explainState: true, agentControl: false
+  peekAgents: true, explainState: true, agentControl: false,
+  agentControlClaude: true, agentControlCodex: true, agentControlGemini: false, agentControlAskOpen: true, agentControlAskPrompt: true
 })
 
 function sanitizeAgentStatus(raw: unknown): AgentStatusSettings {

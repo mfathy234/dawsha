@@ -1,4 +1,6 @@
 import { installUsageSnapshot } from './usageSnapshot'
+import { watchAgentRequests } from './agentApprovals'
+import { recordNotification } from './notificationHistory'
 import { installAgentDetection } from './agentDetection'
 import { installSpendWarnings } from './spendActions'
 import '@xterm/xterm/css/xterm.css'
@@ -192,6 +194,8 @@ async function boot(): Promise<void> {
   api.onCliRun(runCliCommand)
   api.onDesktopNewSession(openQuickPick)
   api.onCliNotice((text, ok) => toast(text, ok ? 'info' : 'error'))
+  api.onAgentControlLog((message, kind) => void recordNotification(message, kind))
+  watchAgentRequests()
   if (loaded.warning) toast(loaded.warning, 'info')
   if (!loaded.settings.onboardingDismissed && loaded.settings.projects.length === 0) openOnboarding()
   void clearLegacyModelCache(loaded.settings.legacyModelCacheCleared)

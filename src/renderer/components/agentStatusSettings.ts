@@ -8,6 +8,8 @@ import { ICONS } from '../icons'
 import { restoreEarlierLayout } from '../layoutSnapshotActions'
 import { store } from '../state'
 import { AgentRulesCard } from './agentRulesCard'
+import { AgentSkillBlock } from './agentSkillBlock'
+import { agentMark } from './agentMark'
 
 const rulesCard = new AgentRulesCard()
 const textOf = (key: AgentStatusKey) => AGENT_STATUS_SETTINGS.find(setting => setting.key === key)!
@@ -36,19 +38,31 @@ function goalCard(group: typeof AGENT_STATUS_GROUPS[number], settings: Settings)
     ...group.keys.map(key => settingRow(key, settings, key === 'layoutSnapshots' ? restoreButton() : undefined)))
 }
 
-const comingNext = (): HTMLElement => h('span', { class: 'coming-next' }, 'Coming next')
+const skillBlock = new AgentSkillBlock()
 
-function controlOptions(): HTMLElement {
-  const disabledSwitch = (label: string): HTMLElement => h('button', { class: 'toggle', type: 'button', role: 'switch', 'aria-label': label, 'aria-checked': 'true', disabled: true })
-  const option = (name: string, hint: string): HTMLElement => h('div', { class: 'set-row agent-status-row' },
-    h('div', { class: 'set-main' }, h('div', { class: 'set-name' }, name, comingNext()), h('p', { class: 'hint' }, hint)),
-    h('div', { class: 'set-control' }, disabledSwitch(name)))
-  return h('div', { class: 'agent-control-options', 'aria-label': 'Agent control options, available soon' },
-    option('Ask me before an agent opens a pane', 'Shows the agent, folder and command first.'),
-    option('Ask me before an agent types into another agent', 'Shows both sessions and the exact text. Allow once, Always or Deny.'),
-    h('div', { class: 'rulebox' }, h('div', { class: 'line' },
-      h('span', { class: 'set-name grow' }, 'The Dawsha skill teaches an agent the commands.', comingNext()),
-      h('button', { class: 'btn small', type: 'button', disabled: true }, 'Install for Claude, Codex'))))
+const AGENT_CHOICES: readonly { key: AgentStatusKey; label: string; kind: 'claude' | 'codex' | 'gemini' }[] = [
+  { key: 'agentControlClaude', label: 'Claude', kind: 'claude' },
+  { key: 'agentControlCodex', label: 'Codex', kind: 'codex' },
+  { key: 'agentControlGemini', label: 'Gemini', kind: 'gemini' }
+]
+
+function agentChips(settings: Settings): HTMLElement {
+  return h('div', { class: 'agent-control-agents' },
+    h('span', { class: 'set-name' }, 'Allowed agents'),
+    h('div', { class: 'agent-chips', role: 'group', 'aria-label': 'Allowed agents' }, ...AGENT_CHOICES.map(({ key, label, kind }) => {
+      const on = settings.agentStatus[key]
+      return h('button', { class: 'agent-chip', type: 'button', id: `agent-status-${key}`, 'aria-pressed': String(on), onClick: () => setAgentStatus(key, !store.state.settings.agentStatus[key]) },
+        agentMark(kind), label)
+    })),
+    h('p', { class: 'hint' }, 'Only these agents can use the dawsha agent command from their panes.'))
+}
+
+function controlOptions(settings: Settings): HTMLElement {
+  return h('div', { class: 'agent-control-options', 'aria-label': 'Agent control options' },
+    agentChips(settings),
+    settingRow('agentControlAskOpen', settings),
+    settingRow('agentControlAskPrompt', settings),
+    skillBlock.el)
 }
 
 function controlCard(settings: Settings): HTMLElement {
@@ -60,7 +74,7 @@ function controlCard(settings: Settings): HTMLElement {
   return h('section', { class: `agcard agcard-control${on ? ' on' : ''}`, 'aria-label': 'Agents controlling Dawsha' },
     h('h4', {}, 'Agents controlling Dawsha', h('span', { class: `agent-badge${on ? ' warn' : ''}` }, on ? 'On' : 'Off')),
     h('p', { class: 'hint agent-control-lede' }, description),
-    on ? controlOptions() : null, action)
+    on ? controlOptions(settings) : null, action)
 }
 
 export function agentStatusSettings(settings: Settings): HTMLElement[] {

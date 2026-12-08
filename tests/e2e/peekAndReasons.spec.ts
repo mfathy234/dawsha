@@ -73,7 +73,11 @@ test('Agent status groups switches by goal and agent control asks before turning
     await control.getByRole('button', { name: 'Turn on…' }).click()
     await dialog.getByRole('button', { name: 'Turn on agent control' }).click()
     await expect(control).toContainText('On')
-    await expect(control.getByText('Coming next').first()).toBeVisible()
+    await expect(control.getByRole('switch', { name: 'Ask me before an agent opens a pane' })).toHaveAttribute('aria-checked', 'true')
+    await expect(control.getByRole('switch', { name: 'Ask me before an agent types into another agent' })).toHaveAttribute('aria-checked', 'true')
+    await expect(control.getByRole('button', { name: 'Claude' })).toHaveAttribute('aria-pressed', 'true')
+    await expect(control.getByRole('button', { name: 'Gemini' })).toHaveAttribute('aria-pressed', 'false')
+    await expect(control.getByRole('button', { name: 'Install skill' })).toBeVisible()
     await control.getByRole('button', { name: 'Turn off agent control' }).click()
     await expect(control).toContainText('Off')
   } finally { await closeApp(app) }

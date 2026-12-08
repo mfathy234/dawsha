@@ -106,6 +106,8 @@ import { LIMIT_PANE_STATE } from '../../shared/chatLimit'
 import '../chat/chat.css'
 import '../chat/chatMedia.css'
 import { MissingFolderNotice } from './missingFolder'
+import { AgentRequestBanner } from './agentRequestBanner'
+import { OpenedByChip } from './openedByChip'
 
 const RESUMED_CHIP_MS = 60_000
 const RECAP_REFRESH_MS = 2_500
@@ -127,6 +129,8 @@ export class PaneComponent {
   private readonly resumed = h('span', { class: 'chip chip-resumed', hidden: true }, 'resumed')
   private readonly compareChip = h('span', { class: 'chip chip-compare', hidden: true })
   private readonly fromChip = h('span', { class: 'chip chip-from', hidden: true })
+  private readonly openedChip = new OpenedByChip()
+  private readonly requests: AgentRequestBanner
   private readonly branch = h('button', {
     class: 'chip chip-branch',
     type: 'button',
@@ -193,6 +197,7 @@ export class PaneComponent {
   private lastActiveTab = ''
 
   constructor(readonly paneId: string) {
+    this.requests = new AgentRequestBanner(paneId)
     this.drawer = new ShellDrawer(paneId)
     this.branch.append(icon(ICONS.branch), this.branchName, this.branchSync)
     this.titles.append(this.index, this.projectName, this.fresh)
@@ -207,6 +212,7 @@ export class PaneComponent {
       this.resumed,
       this.compareChip,
       this.fromChip,
+      this.openedChip.el,
       this.stateHost,
       this.ring.el,
       this.viewSwitch.el,
@@ -266,7 +272,7 @@ export class PaneComponent {
       onScreen: () => this.el.offsetParent !== null
     })
     this.body.append(this.hint, this.permission)
-    this.el = h('section', { class: 'pane', 'data-pane-id': paneId }, header, this.plan, this.recap, content, this.reply.el, this.foot)
+    this.el = h('section', { class: 'pane', 'data-pane-id': paneId }, header, this.plan, this.recap, this.requests.el, content, this.reply.el, this.foot)
     // The chat can learn of a usage limit after the pane last rendered, so it tells the pane to update its pill.
     this.chat = new PaneChat({ ...chatHostFor(paneId, () => this.current), limitChanged: () => this.chatShown && this.showLimitState() }, this.permission)
     this.summary = new SessionSummaryPanel({
@@ -312,6 +318,8 @@ export class PaneComponent {
     const origin = view.pane.tabs.find((t) => t.id === view.primaryTabId)?.from
     this.fromChip.hidden = !origin
     this.fromChip.replaceChildren(...(origin ? ['from ', agentMark(origin) ?? '', ` ${AGENT_NAMES[origin]}`] : []))
+    this.openedChip.update(view.pane.openedBy)
+    this.requests.update(focused)
     const link = view.pane.compare
     this.compareChip.hidden = !link
     this.compareChip.textContent = link ? link.slot.toUpperCase() : ''

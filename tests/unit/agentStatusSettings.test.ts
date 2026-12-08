@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { defaultSettings, migrateSettings } from '../../src/shared/settingsSchema'
+import { AGENT_STATUS_SETTINGS, defaultSettings, migrateSettings } from '../../src/shared/settingsSchema'
 import { buildEnvelope, parseTransfer, planImport } from '../../src/shared/settingsTransfer'
 import { sectionsMatching } from '../../src/shared/settingsSearch'
 
@@ -23,7 +23,7 @@ describe('Agent status settings', () => {
 
   it('exports and imports all preferences and rejects malformed toggles', () => {
     const current = defaultSettings()
-    const agentStatus = Object.fromEntries([...keys, 'agentControl'].map(key => [key, false]))
+    const agentStatus = Object.fromEntries(AGENT_STATUS_SETTINGS.map(({ key }) => [key, false]))
     const envelope = buildEnvelope({ ...current, agentStatus } as typeof current, '1.12.2', new Date())
     expect(envelope.data.agentStatus).toEqual(agentStatus)
     const parsed = parseTransfer(JSON.stringify(envelope))

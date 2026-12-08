@@ -15,12 +15,18 @@ export class CliRunner {
   private ready = false
   private waiting: (() => void)[] = []
   private counter = 0
+  private agentControl: ((request: CliRequest) => Promise<CliReply>) | null = null
 
   constructor(private readonly getWindow: () => BrowserWindow | null) {
     ipcMain.on(IPC.cliReady, () => {
       this.ready = true
       for (const release of this.waiting.splice(0)) release()
     })
+  }
+
+  /** Where `dawsha agent ...` requests go; they carry a pane secret and are checked there, never here. */
+  useAgentControl(handler: (request: CliRequest) => Promise<CliReply>): void {
+    this.agentControl = handler
   }
 
   private whenReady(): Promise<boolean> {
@@ -49,7 +55,8 @@ export class CliRunner {
     if (window && !window.isDestroyed()) window.webContents.send(IPC.desktopNewSession)
   }
 
-  private forward(command: CliCommand): Promise<CliReply> {
+  /** Sends a command to the window and waits for its reply. Commands that wait for the person have no limit, others the given one. */
+  forward(command: CliCommand, limitMs: number = COMMAND_WAIT_MS): Promise<CliReply> {
     const window = this.getWindow()
     if (!window || window.isDestroyed()) return Promise.resolve({ ok: false, exit: 1, out: 'dawsha: the window is not open.' })
     this.counter += 1
@@ -63,13 +70,17 @@ export class CliRunner {
       const onDone = (_event: unknown, replyId: number, reply: CliReply): void => {
         if (replyId === id) finish(reply)
       }
-      const timer = waitsForHuman(command) ? undefined : setTimeout(() => finish({ ok: false, exit: 1, out: 'dawsha: Dawsha did not answer in time.' }), COMMAND_WAIT_MS)
+      const timer = waitsForHuman(command) ? undefined : setTimeout(() => finish({ ok: false, exit: 1, out: 'dawsha: Dawsha did not answer in time.' }), limitMs)
       ipcMain.on(IPC.cliDone, onDone)
       window.webContents.send(IPC.cliRun, id, command)
     })
   }
 
   async execute(request: CliRequest): Promise<CliReply> {
+    if (request.args[0] === 'agent') {
+      if (!(await this.whenReady())) return { ok: false, exit: 1, out: 'dawsha: Dawsha is still starting. Try again.' }
+      return this.agentControl ? this.agentControl(request) : { ok: false, exit: 1, out: 'dawsha: agent control is not available.' }
+    }
     const parsed = parseCli(request.args, request.cwd, (path) => resolve(request.cwd, path), { leadGoal: request.leadGoal })
     if (!parsed.ok) return { ok: false, exit: 2, out: `dawsha: ${parsed.error}` }
     const { command } = parsed

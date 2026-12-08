@@ -79,6 +79,8 @@ export interface PaneState {
   starred?: boolean
   /** Unread, a note, a snooze and a when-done rule. */
   care?: SessionCare
+  /** Set when an agent opened this pane with dawsha agent start; kept as history after agent control is turned off. */
+  openedBy?: { paneId: string; agent: AgentKind; name: string }
 }
 
 export type QuickPickMode = 'new' | 'resume'
@@ -153,6 +155,8 @@ export interface AppState {
   /** What each active goal shows right now: the plan, the open question and Maya's notes. */
   goalLive: Record<string, GoalLive>
   waiting: Record<string, boolean>
+  /** What agents asked to do through dawsha agent and the person has not answered yet. Not saved. */
+  agentRequests: readonly import('../shared/agentApprovals').ApprovalRequest[]
   /** The pull request each session opened, by pane id, as the main process last read it. */
   prWatch: Record<string, import('../shared/prWatch').PrWatchState>
   bridge: BridgeState
@@ -209,6 +213,7 @@ export const initialState = (): AppState => ({
   crewStates: {},
   goalLive: {},
   waiting: {},
+  agentRequests: [],
   prWatch: {},
   bridge: { installed: false, busy: false, error: null, note: null },
   agents: { report: null, checking: false },
