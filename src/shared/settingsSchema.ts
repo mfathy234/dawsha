@@ -89,8 +89,30 @@ export const defaultRemoteAccess = (): RemoteAccessSettings => ({
 
 export const defaultImage = (): BackgroundImage => ({ enabled: false, path: null, dim: 60, blur: 0 })
 
+export const AGENT_STATUS_SETTINGS = [
+  { key: 'titleSpinner', label: "Use the agent's title spinner to tell when it is working", description: 'Keep the session working while its title shows a busy spinner.' },
+  { key: 'enhancedDetection', label: 'Recognise more approval prompts (MCP, workflows, Codex trust and update)', description: 'Use agent-specific rules to recognise approval dialogs and live activity.' },
+  { key: 'guardApproval', label: "Don't send text to an agent that is waiting for approval", description: 'Ask you to answer an approval before Dawsha sends another prompt.' },
+  { key: 'promptStartNotice', label: "Tell me when a sent prompt doesn't start the agent", description: 'Show a quiet notice if a sent prompt has no activity within five seconds.' },
+  { key: 'keepMissingFolders', label: 'Keep panes whose folder is gone, with a warning', description: 'Keep the missing path visible and offer Choose folder or Close.' },
+  { key: 'layoutSnapshots', label: 'Keep layout snapshots', description: 'Keep the last 48 layouts, saving at most once every 15 minutes.' }
+] as const
+
+export type AgentStatusKey = typeof AGENT_STATUS_SETTINGS[number]['key']
+export type AgentStatusSettings = Record<AgentStatusKey, boolean>
+export const defaultAgentStatus = (): AgentStatusSettings => ({
+  titleSpinner: true, enhancedDetection: true, guardApproval: true,
+  promptStartNotice: true, keepMissingFolders: true, layoutSnapshots: true
+})
+
+function sanitizeAgentStatus(raw: unknown): AgentStatusSettings {
+  const value = isRecord(raw) ? raw : {}
+  return Object.fromEntries(AGENT_STATUS_SETTINGS.map(({ key }) => [key, value[key] !== false])) as AgentStatusSettings
+}
+
 export const defaultSettings = (): Settings => ({
   version: 2,
+  agentStatus: defaultAgentStatus(),
   projects: [],
   recentProjectIds: [],
   spendLimits: {},
@@ -492,6 +514,7 @@ export function migrateSettings(raw: unknown): Settings {
   }
   return {
     version: 2,
+    agentStatus: sanitizeAgentStatus(raw.agentStatus),
     projects,
     recentProjectIds: sanitizeProjectIds(raw.recentProjectIds, projects).slice(0, 5),
     spendLimits,

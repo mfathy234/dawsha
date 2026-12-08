@@ -202,6 +202,7 @@ export interface SessionInfoSettings {
 
 export interface Settings {
   version: 2
+  agentStatus: import('./settingsSchema').AgentStatusSettings
   projects: Project[]
   /** Most recently used projects for desktop launch actions, local to this PC. */
   recentProjectIds: string[]
@@ -356,6 +357,7 @@ export interface RemoteAccessState {
 export interface SettingsLoadResult {
   settings: Settings
   warning: string | null
+  agentRules?: readonly import('./agentRules/types').AgentRule[]
 }
 
 export interface SessionFile {

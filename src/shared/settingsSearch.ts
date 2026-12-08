@@ -8,6 +8,14 @@ export interface SearchSection {
 
 /** What each section holds, so "Find in Settings" can name a section from a row's label or description without drawing it. */
 export const SETTINGS_INDEX: Readonly<Record<string, readonly string[]>> = {
+  'agent-status': [
+    "Use the agent's title spinner to tell when it is working",
+    'Recognise more approval prompts MCP workflows Codex trust update blocked rules',
+    "Don't send text to an agent that is waiting for approval",
+    "Tell me when a sent prompt doesn't start the agent five seconds",
+    'Keep panes whose folder is gone with a warning Choose folder Close',
+    'Keep layout snapshots restore earlier layout 15 minutes 48'
+  ],
   general: [
     'Shell drawer height Ctrl+` terminal',
     'PlantUML jar path Java local diagrams MIT download',
