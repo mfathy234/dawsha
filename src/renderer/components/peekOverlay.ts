@@ -75,7 +75,7 @@ export class PeekOverlay {
     this.open.ask.hidden = answers.length === 0
     this.open.ask.replaceChildren(...(answers.length === 0 ? [] : [
       h('span', { class: 'peek-ask-q', dir: 'auto' }, h('b', {}, `${agentLabel(view.agent)} asks: `), facts.ask || 'Waiting for your answer'),
-      h('span', { class: 'peek-act' }, ...answers.map((answer) => h('button', { class: 'btn small', type: 'button', title: answer.title, onClick: () => answerPeek(answer.number) }, answer.label)))
+      h('span', { class: 'peek-act' }, ...answers.map((answer) => h('button', { class: 'btn small peek-quick', type: 'button', title: answer.label, 'aria-label': answer.label, onClick: () => answerPeek(answer.number) }, answer.label)))
     ]))
   }
 

@@ -32,9 +32,10 @@ describe('quick answers', () => {
     expect(answers[1].label.startsWith('2 Yes, and')).toBe(true)
   })
 
-  it('shortens long labels so the strip stays on one row', () => {
+  it('keeps the whole option text so the button can wrap instead of cutting it off', () => {
     const [, always] = quickAnswers(parsePermissionDetail(tail))
-    expect(always.label.length).toBeLessThanOrEqual(30)
+    expect(always.label).toBe("2 Yes, and don't ask again for dotnet commands")
+    expect(always.label).not.toContain('…')
     expect(always.title).toContain("don't ask again")
   })
 

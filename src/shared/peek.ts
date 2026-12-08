@@ -29,13 +29,9 @@ export interface QuickAnswer {
   title: string
 }
 
-const MAX_LABEL = 30
-
-const shorten = (text: string): string => (text.length <= MAX_LABEL ? text : `${text.slice(0, MAX_LABEL - 1).trimEnd()}…`)
-
 /** One button per numbered option the prompt shows, so the answer goes through the approval path as that number. */
 export function quickAnswers(detail: PermissionDetail): QuickAnswer[] {
   return detail.options.map((option: PermissionOption) => ({
-    number: option.number, kind: option.kind, label: shorten(`${option.number} ${option.label}`), title: option.label
+    number: option.number, kind: option.kind, label: `${option.number} ${option.label}`, title: option.label
   }))
 }

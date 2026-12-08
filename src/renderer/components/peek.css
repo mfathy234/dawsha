@@ -19,6 +19,7 @@
 .peek-act { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .peek-act .btn { display: inline-flex; align-items: center; gap: 6px; }
 .peek-ask { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; padding: var(--sp-2) var(--sp-3); font-size: 12.5px; background: color-mix(in srgb, var(--needs) 9%, transparent); }
+.peek-act .btn.peek-quick { display: -webkit-box; max-width: 260px; height: auto; min-height: 28px; padding-block: 3px; overflow: hidden; line-height: 1.25; text-align: start; white-space: normal; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 .peek-ask[hidden] { display: none; }
 .peek-ask-q { flex: 1 1 200px; min-width: 0; }
 .peek-term { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--term-bg); }
