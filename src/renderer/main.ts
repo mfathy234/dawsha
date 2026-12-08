@@ -1,4 +1,5 @@
 import { installUsageSnapshot } from './usageSnapshot'
+import { installAgentDetection } from './agentDetection'
 import { installSpendWarnings } from './spendActions'
 import '@xterm/xterm/css/xterm.css'
 import './styles.css'
@@ -103,6 +104,7 @@ async function boot(): Promise<void> {
     api.getUpdateState()
   ])
   store.patch({ settings: loaded.settings, info, sessions, codexSessions, geminiSessions, update, ready: true })
+  installAgentDetection(loaded.agentRules)
   const markStyle = document.documentElement.style
   markStyle.setProperty('--codex-bg', CODEX_MARK.background)
   markStyle.setProperty('--codex-fg', CODEX_MARK.color)

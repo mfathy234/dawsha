@@ -123,9 +123,9 @@ export function isMiniAction(value: unknown): value is MiniAction {
 }
 
 /** Reuses the phone's text limits and the desktop's permission parser and state resolver. */
-export function miniStateOf(input: SessionStateInput & { tail: string }): { state: SessionState; waiting: boolean } {
+export function miniStateOf(input: SessionStateInput & { tail: string; agent?: TabAgent }): { state: SessionState; waiting: boolean } {
   // The main sidebar acknowledges its focused pane; Mini must still show its live request.
-  const waiting = input.status !== 'exited' && detectPermissionPrompt(input.tail)
+  const waiting = input.status !== 'exited' && detectPermissionPrompt(input.tail, input.agent)
   return { state: sessionState({ ...input, attention: waiting ? 'needs' : input.attention }), waiting }
 }
 

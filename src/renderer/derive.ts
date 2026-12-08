@@ -12,7 +12,8 @@ import { autoTag, autoTagSource, type SessionTag } from '../shared/sessionTags'
 import { pickWorkFolder } from '../shared/workFolder'
 import type { CrewIdentity } from '../shared/crew'
 import type { AvatarState } from '../shared/crewLive'
-import { lastOutputAt } from './ptyActivity'
+import { activityDetection, lastOutputAt } from './ptyActivity'
+import { sessionActivityStatus } from '../shared/sessionState'
 import type { CodexSession, GeminiSession, GitChanges, ModelFamily, Project, RateLimitWindow, SessionFile, StatusInfo, TabAgent } from '../shared/types'
 import { folderOfPane, projectById, type AppState, type PaneState, type TermState } from './state'
 
@@ -177,6 +178,7 @@ function nameOf(tab: TermState, matches: Matches): string | null {
 
 function statusOf(tab: TermState, matches: Matches, now: number): PaneStatus {
   if (tab.status === 'exited') return 'exited'
+  if (sessionActivityStatus('idle', activityDetection(tab.id, tab.agent)?.state) === 'busy') return 'busy'
   if (tab.agent === 'claude') return sessionStatus(matches.claude.get(tab.id)) ?? 'idle'
   if (tab.agent === 'codex') return matches.codex.get(tab.id)?.status ?? 'idle'
   if (tab.agent === 'gemini') return ptyStatus(lastOutputAt(tab.id), now)

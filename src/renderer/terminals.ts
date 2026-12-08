@@ -2,7 +2,7 @@ import type { TabAgent } from '../shared/types'
 import { textOrderFor } from '../shared/arabicRows'
 import { api } from './api'
 import { pasteText, shellKindOf } from '../shared/clipboard'
-import { noteOutput } from './ptyActivity'
+import { forgetOutput, noteOutput, noteTitle } from './ptyActivity'
 import { mapTerm, store } from './state'
 import { currentBundle } from './themeManager'
 import { fileLinkHost, highlightHost, watchHighlights } from './terminalExtras'
@@ -12,6 +12,8 @@ import { blockCallbacks } from './terminalBlockHost'
 import { oscHost, shellHost } from './terminalFeatures'
 import { forgetTerminalSession, terminalAgent, terminalPane } from './terminalSession'
 import { setTerminalProgress } from './terminalProgress'
+import { allowSessionPrompt, observePromptStarts } from './promptGuard'
+import { forgetInitialPrompt, initialPromptSetupChanged } from './promptInput'
 
 export interface TerminalEvents {
   onZoom(termId: string, direction: 1 | -1): void
@@ -51,8 +53,10 @@ export function ensureTerminal(id: string, fontSize: number): TerminalView {
   const existing = views.get(id)
   if (existing) return existing
   const view = new TerminalView(id, fontSize, currentBundle(), {
+    canInsertText: () => terminalAgent(id) === undefined || terminalAgent(id) === 'shell' || allowSessionPrompt(id),
     osc: oscHost(id),
     shell: shellHost(id),
+    onTitleChange: title => noteTitle(id, title),
     onInput: (data) => {
       api.write(id, data)
       if (data !== FOCUS_IN && data !== FOCUS_OUT) {
@@ -108,11 +112,13 @@ function showSetup(id: string, state: { phase: 'running' | 'failed'; exitCode?: 
 export const getTerminal = (id: string): TerminalView | undefined => views.get(id)
 
 export function disposeTerminal(id: string): void {
+  forgetInitialPrompt(id)
   views.get(id)?.dispose()
   views.delete(id)
   pending.delete(id)
   setupPhases.delete(id)
   forgetTerminalSession(id)
+  forgetOutput(id)
   if (store.state.terminalProgress[id]) setTerminalProgress(id, null)
 }
 
@@ -144,9 +150,12 @@ export function connectPtyStreams(onExit: (id: string, exitCode: number) => void
     const view = views.get(id)
     if (view) view.write(data)
     else pending.append(id, data)
+    if (view) window.setTimeout(observePromptStarts, 0)
   })
-  api.onTerminalSetup((id, state) => showSetup(id, state))
+  api.onTerminalSetup((id, state) => { showSetup(id, state); initialPromptSetupChanged(id, state) })
   api.onExit((id, exitCode) => {
+    forgetInitialPrompt(id)
+    forgetOutput(id)
     pending.delete(id)
     if (store.state.terminalProgress[id]) setTerminalProgress(id, null)
     onExit(id, exitCode)

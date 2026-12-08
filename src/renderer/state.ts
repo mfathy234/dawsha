@@ -70,6 +70,8 @@ export interface PaneState {
   activeTabId: string
   fontSize: number
   folder?: string
+  /** The saved working folder is unavailable; retain the session until it is located or closed. */
+  missingFolder?: string
   compare?: CompareLink
   worktree?: PaneWorktree
   pinned?: boolean
