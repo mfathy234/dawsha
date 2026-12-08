@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { gitChanges, parseLog, parseStatus, repoRoot, resetGitCache, writtenDuring } from '../../src/main/inventoryGit'
+import { gitChanges, parseLog, parseStatus, repoRoot, resetGitCache, resolveInventoryPulls, writtenDuring } from '../../src/main/inventoryGit'
 import { EMPTY_ACTIVITY, type FileTouch, type SessionActivity } from '../../src/shared/chatInventory'
 import { mergeRuns, parseInventory } from '../../src/shared/inventoryParse'
 import { mergeGitChanges } from '../../src/shared/inventoryReduce'
@@ -173,6 +173,76 @@ describe('gitChanges on a real repo', () => {
 
   it('finds the repo a folder is in', async () => {
     expect(await repoRoot(join(root, 'src'))).toBe(root)
+  })
+
+  it('resolves numeric PR output using the command cwd remote without modifying the parsed inventory', async () => {
+    run('remote', 'add', 'origin', 'https://Acme@dev.azure.com/Acme/My%20Project/_git/Platforms')
+    const log = [
+      { type: 'assistant', cwd: root, message: { content: [{ type: 'tool_use', id: 'c', name: 'Bash', input: { command: 'az repos pr create --query pullRequestId -o tsv' } }] } },
+      { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'c', content: '77' }] } }
+    ].map(r => JSON.stringify(r)).join('\n')
+    const inventory = parseInventory('claude', log)
+    expect(inventory.pulls).toEqual([])
+    expect((await resolveInventoryPulls(inventory)).map(p => [p.url, p.state])).toEqual([['https://dev.azure.com/Acme/My%20Project/_git/Platforms/pullrequest/77', 'opened']])
+    expect(inventory.pulls).toEqual([])
+  })
+
+  it('resolves gh bare numbers from a remote, but skips a repository with no remote', async () => {
+    const log = [
+      { type: 'session_meta', payload: { cwd: root } },
+      { type: 'response_item', payload: { type: 'function_call', call_id: 'm', name: 'exec_command', arguments: JSON.stringify({ cmd: 'gh pr merge 58 --squash' }) } },
+      { type: 'response_item', payload: { type: 'function_call_output', call_id: 'm', output: 'Process exited with code 0\nFinal output:\n' } }
+    ].map(r => JSON.stringify(r)).join('\n')
+    const inventory = parseInventory('codex', log)
+    expect(await resolveInventoryPulls(inventory)).toEqual([])
+    run('remote', 'add', 'origin', 'git@github.com:acme/app.git')
+    resetGitCache()
+    expect((await resolveInventoryPulls(inventory))[0]).toMatchObject({ url: 'https://github.com/acme/app/pull/58', state: 'merged' })
+  })
+
+  it.each(['claude', 'codex'] as const)('uses the effective PR command folder rather than the session folder for %s', async agent => {
+    run('remote', 'add', 'origin', 'https://dev.azure.com/Acme/Proj/_git/Platforms')
+    const other = join(root, 'other')
+    mkdirSync(other)
+    run('-C', 'other', 'init', '-q')
+    run('-C', 'other', 'remote', 'add', 'origin', 'https://github.com/acme/app.git')
+    const records = agent === 'claude' ? [
+      { type: 'assistant', cwd: root, message: { content: [{ type: 'tool_use', id: 'm', name: 'Bash', input: { command: 'cd other && gh pr merge 58 --squash' } }] } },
+      { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'm', content: '' }] } }
+    ] : [
+      { type: 'session_meta', payload: { cwd: root } },
+      { type: 'response_item', payload: { type: 'function_call', call_id: 'm', name: 'exec_command', arguments: JSON.stringify({ cmd: 'gh pr merge 58 --squash', workdir: other }) } },
+      { type: 'response_item', payload: { type: 'function_call_output', call_id: 'm', output: '' } }
+    ]
+    expect((await resolveInventoryPulls(parseInventory(agent, records.map(r => JSON.stringify(r)).join('\n'))))[0]).toMatchObject({ url: 'https://github.com/acme/app/pull/58', state: 'merged' })
+  })
+
+  it('does not merge a same-number PR from a prompt in another GitHub repository', async () => {
+    run('remote', 'add', 'origin', 'https://github.com/acme/current.git')
+    const records = [
+      { type: 'user', cwd: root, message: { content: 'Related https://github.com/acme/other/pull/58' } },
+      { type: 'assistant', cwd: root, message: { content: [{ type: 'tool_use', id: 'm', name: 'Bash', input: { command: 'gh pr merge 58 --squash' } }] } },
+      { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'm', content: '' }] } }
+    ]
+    const inventory = parseInventory('claude', records.map(r => JSON.stringify(r)).join('\n'))
+    expect(inventory.pulls[0].state).toBe('seen')
+    const pulls = await resolveInventoryPulls(inventory)
+    expect(pulls.find(p => p.repo === 'acme/other')?.state).toBe('seen')
+    expect(pulls.find(p => p.repo === 'acme/current')?.state).toBe('merged')
+  })
+
+  it('defers an Azure number to the cwd remote when the command omits the organization', async () => {
+    run('remote', 'add', 'origin', 'https://dev.azure.com/Current/Proj/_git/Platforms')
+    const records = [
+      { type: 'user', cwd: root, message: { content: 'Related https://dev.azure.com/Other/Proj/_git/Platforms/pullrequest/58' } },
+      { type: 'assistant', cwd: root, message: { content: [{ type: 'tool_use', id: 'm', name: 'Bash', input: { command: 'az repos pr update --id 58 --status completed' } }] } },
+      { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'm', content: '' }] } }
+    ]
+    const inventory = parseInventory('claude', records.map(r => JSON.stringify(r)).join('\n'))
+    expect(inventory.pulls[0].state).toBe('seen')
+    const pulls = await resolveInventoryPulls(inventory)
+    expect(pulls.find(p => p.url.includes('/Other/'))?.state).toBe('seen')
+    expect(pulls.find(p => p.url.includes('/Current/'))?.state).toBe('merged')
   })
 
   it('reports what a session committed and what its commands wrote, but not work written between commands', async () => {

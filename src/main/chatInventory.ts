@@ -5,7 +5,7 @@ import { createInventoryParser } from '../shared/inventoryParse'
 import { mergeGitChanges } from '../shared/inventoryReduce'
 import { TODO_FEED_MAX } from '../shared/todoFeed'
 import { readHelpers } from './helperInventory'
-import { gitChanges } from './inventoryGit'
+import { gitChanges, resolveInventoryPulls } from './inventoryGit'
 import { createSessionLogTail } from './sessionLogTail'
 import { locateSession } from './transcriptExport'
 
@@ -54,10 +54,11 @@ export async function sessionInventory(raw: unknown, options: InventoryOptions =
   const helpers = options.helpers && request.agent === 'claude' ? await readHelpers(request.sessionId, request.folder, result.value.helperNotes) : { helpers: [], version: '' }
   // Files a script or a generator changed never show in the log; git sees them. Only the tab asks, never the background feeds.
   const git = options.helpers ? await gitChanges(result.value.activity, result.value.files) : { changes: [], signature: '' }
-  const version = `${result.version}|${helpers.version}|${helpers.helpers.map((helper) => helper.status).join('')}|${git.signature}`
+  const pulls = await resolveInventoryPulls(result.value)
+  const version = `${result.version}|${helpers.version}|${helpers.helpers.map((helper) => helper.status).join('')}|${git.signature}|${JSON.stringify(pulls)}`
   if (request.version !== undefined && request.version === version) return { status: 'unchanged' }
   const files = mergeGitChanges(result.value.files, git.changes, result.modifiedAt)
-  return { status: 'ok', inventory: { ...result.value, files, helpers: helpers.helpers }, version, truncated: result.truncated, modifiedAt: result.modifiedAt }
+  return { status: 'ok', inventory: { ...result.value, unresolvedPulls: undefined, files, pulls, helpers: helpers.helpers }, version, truncated: result.truncated, modifiedAt: result.modifiedAt }
 }
 
 export function registerInventoryIpc(): void {
