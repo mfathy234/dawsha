@@ -1,5 +1,7 @@
 import type { AgentKind } from './types'
 import { isSecretConfig, secretValueShape } from './configSecrets'
+import type { McpDraft, McpDraftErrors } from './mcpDraft'
+import type { McpStatusReport } from './mcpStatus'
 
 export const MASK = '••••••••'
 
@@ -47,7 +49,19 @@ export interface McpServer extends Omit<McpServerFull, 'entries' | 'rawText'> {
   raw: string
 }
 
-export type McpReport = { servers: McpServer[] }
+export interface McpProjectRef {
+  id: string
+  name: string
+}
+
+export type McpReport = {
+  servers: McpServer[]
+  /** Dawsha's projects, for the project scopes of the form. */
+  projects: McpProjectRef[]
+  /** Whether Dawsha can write each agent's file right now. */
+  writable: Record<AgentKind, boolean>
+}
+export type McpWriteResult = { ok: true; report: McpReport } | { ok: false; error: string; errors?: McpDraftErrors }
 export type McpActionResult = { ok: true; report: McpReport } | { ok: false; error: string }
 export type McpRevealResult = { ok: true; value: string } | { ok: false; error: string }
 export type McpOpenResult = { ok: true } | { ok: false; error: string }
@@ -56,7 +70,11 @@ export const MCP_IPC = {
   list: 'mcp:list',
   toggle: 'mcp:toggle',
   reveal: 'mcp:reveal',
-  openFile: 'mcp:open-file'
+  openFile: 'mcp:open-file',
+  add: 'mcp:add',
+  edit: 'mcp:edit',
+  remove: 'mcp:remove',
+  status: 'mcp:status'
 } as const
 
 export interface McpApi {
@@ -64,6 +82,10 @@ export interface McpApi {
   toggle(request: { id: string; enabled: boolean }): Promise<McpActionResult>
   reveal(request: { id: string; key: string; group: 'env' | 'headers' }): Promise<McpRevealResult>
   openFile(request: { id: string }): Promise<McpOpenResult>
+  add(request: { draft: McpDraft }): Promise<McpWriteResult>
+  edit(request: { id: string; draft: McpDraft }): Promise<McpWriteResult>
+  remove(request: { id: string }): Promise<McpWriteResult>
+  status(request: { force: boolean }): Promise<McpStatusReport>
 }
 
 const SECRET_FLAG = /^--?[\w-]*(key|token|secret|password|passwd|auth)[\w-]*$/i

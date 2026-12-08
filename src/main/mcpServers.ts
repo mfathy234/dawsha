@@ -12,6 +12,7 @@ export interface McpPaths {
 }
 
 export interface McpProject {
+  id?: string
   name: string
   folder: string
 }
