@@ -3,6 +3,19 @@
 All notable changes to Dawsha are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Agent status settings.** Six switches, all on by default, control title-spinner activity, expanded approval detection, protected prompt sends, a quiet notice when a prompt does not start, missing-folder recovery and layout snapshots. These preferences are searchable and included in settings export and import.
+- **More reliable agent state.** Claude and Codex title spinners hold a session in Working. Agent-specific rules recognise Claude MCP and workflow dialogs, Codex trust and startup update dialogs, and Gemini approvals. Local `agent-rules.json` overrides can replace rules by id, with validation and an explanation API. Detection patterns are adapted from [herdr](https://github.com/herdrdev/herdr).
+- **Recover an earlier layout.** Dawsha keeps the last 48 layout snapshots, at most one every 15 minutes. **Restore an earlier layout** in the command palette lists them by time, and corrupt history is backed up.
+
+### Fixed
+
+- **Prompts wait for approvals.** Programmatic sends and draft inserts from Files, reviews, compare, handoff, Crew, Maya and Remote Control refuse to type into a session waiting for approval. Approval answers remain available. A sent prompt that shows no working or blocked state within five seconds gets a quiet notice.
+- **Missing folders keep their panes.** A restored pane shows the missing path with **Choose folder** and **Close**, preserving its session instead of launching in another folder.
+
 ## [1.12.2] - 2026-12-02
 
 ### Removed

@@ -467,6 +467,29 @@ Recording is **opt-in** and off by default. Turn it on in Settings, in the recor
 
 ## Data and privacy
 
+### Agent status
+
+Settings > **Agent status** has six preferences, all on by default: title-spinner activity, expanded approval detection, approval send protection, notices for prompts that do not start, missing-folder recovery, and layout snapshots. Turning expanded detection off keeps the legacy numbered Yes/No checks; title-spinner activity has its own switch. Dawsha keeps up to 48 layout snapshots, at most one every 15 minutes. Use **Restore an earlier layout** in the command palette to choose a time. Corrupt snapshot history is kept with a `.corrupt-<time>` suffix.
+
+For local detection customisation, place `agent-rules.json` in Dawsha's user-data folder and restart the app. Rules replace shipped rules with the same agent and id; higher priorities match first. Invalid files are ignored with a logged warning. The built-in data lives in `src/shared/agentRules/`, with patterns adapted from [herdr](https://github.com/herdrdev/herdr) (Apache-2.0).
+
+```json
+{
+  "rules": [
+    {
+      "agent": "claude",
+      "id": "local_approval",
+      "state": "blocked",
+      "priority": 1200,
+      "region": "bottomLines(12)",
+      "matchers": [{ "contains": "Waiting for your approval" }]
+    }
+  ]
+}
+```
+
+Agents are `claude`, `codex` or `gemini`; states are `blocked`, `working` or `idle`. Regions are `title`, `recent`, `bottomLines(n)` (non-empty lines), and `afterLastRule` (after the last horizontal divider, or an optional `anchor` regex). Matchers are combined with AND; each supports `contains` (case-insensitive), `regex` with optional `flags` (`i`, `m`, `s`, `u`), nested `all`/`any` lists, and a `not` matcher. Regex defaults to `im`. `explainDetection(agent, screen, options)` in the shared engine returns the winning rule id, state, region and matching conditions. Local overrides apply while expanded detection is enabled.
+
 Everything is in the Electron user-data folder: `%APPDATA%\Dawsha` on Windows or `~/Library/Application Support/Dawsha` on macOS:
 
 - `settings.json`: projects, theme, notification toggles, sidebar state, the open-panes workspace, saved layouts and the palette key.
