@@ -57,6 +57,11 @@ export class AgentControl {
     this.limiter = deps.limiter ?? new RateLimiter()
   }
 
+  /** A pane that closed no longer counts against the rate limits. */
+  forgetPane(paneId: string): void {
+    this.limiter.forget(paneId)
+  }
+
   private reply(kind: AgentActionKind | null, envelope: Envelope, tty: boolean): CliReply {
     return { ok: envelope.ok, exit: envelope.ok ? 0 : 1, out: renderReply(kind, envelope, tty) }
   }

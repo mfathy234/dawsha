@@ -35,8 +35,20 @@ export class PaneRegistry {
     return record
   }
 
+  private readonly releaseListeners: Array<(identity: PaneIdentity) => void> = []
+
+  /** Calls `listener` when the last terminal of a pane is released. */
+  onRelease(listener: (identity: PaneIdentity) => void): void {
+    this.releaseListeners.push(listener)
+  }
+
   release(ptyId: string): void {
+    const record = this.records.get(ptyId)
+    if (!record) return
     this.records.delete(ptyId)
+    if ([...this.records.values()].some((other) => other.paneId === record.paneId)) return
+    const { token: _secret, ...identity } = record
+    for (const listener of this.releaseListeners) listener(identity)
   }
 
   /** The variables a terminal starts with so its program can tell it runs in Dawsha. */

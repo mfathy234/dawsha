@@ -2,7 +2,7 @@ import { explainDetection } from '../shared/agentRules/engine'
 import type { SessionListEntry } from '../shared/agentControlFormat'
 import type { ReadState } from '../shared/agentControlFlows'
 import { AGENT_NAMES } from '../shared/agents'
-import { openedByLabel } from '../shared/agentControlPanes'
+import { openedByLabel, type ScopePane } from '../shared/agentControlPanes'
 import { sessionState } from '../shared/sessionState'
 import { detectionOptions } from './agentDetection'
 import { derivePanes, primaryTab, workFolderOfPane, type PaneView } from './derive'
@@ -31,8 +31,10 @@ export const readStateOf = (paneId: string): ReadState => readState(viewById(pan
 /** "Claude (Platforms)": which agent, in which project. */
 export const labelOf = (view: PaneView): string => openedByLabel(AGENT_NAMES[view.agent], view.project?.name ?? view.title)
 
+export const scopeOf = (view: PaneView): ScopePane => ({ id: view.pane.id, isShell: view.agent === 'shell', projectId: view.project?.id ?? null, openedByPaneId: view.pane.openedBy?.paneId ?? null })
+
 export function sessionEntries(callerPaneId: string): SessionListEntry[] {
-  return derivePanes(store.state).map((view) => {
+  return derivePanes(store.state).filter((view) => view.agent !== 'shell').map((view) => {
     const by = view.pane.openedBy
     return {
       id: view.pane.id,

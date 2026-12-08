@@ -18,6 +18,8 @@ export type AgentControlCode =
   | 'agent_not_allowed'
   | 'bad_args'
   | 'rate_limited'
+  | 'agent_limit'
+  | 'agent_depth'
   | 'not_found'
   | 'invalid_cwd'
   | 'agent_not_ready'

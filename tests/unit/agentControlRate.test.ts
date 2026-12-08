@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { RateLimiter } from '../../src/shared/agentControlRate'
+import { MAX_AGENT_PANES, openLimit, RateLimiter } from '../../src/shared/agentControlRate'
 
 describe('agent control rate limit', () => {
   it('allows 5 starts a minute per pane and then says when to retry', () => {
@@ -33,6 +33,40 @@ describe('agent control rate limit', () => {
   })
 
   it('forgets a pane', () => {
+    const limiter = new RateLimiter()
+    for (let i = 0; i < 5; i += 1) limiter.take('p', 'start', i)
+    limiter.forget('p')
+    expect(limiter.take('p', 'start', 10).ok).toBe(true)
+  })
+})
+
+describe('agent pane limits', () => {
+  const human = (id: string) => ({ id, openedByPaneId: null })
+  const byAgent = (id: string, by: string) => ({ id, openedByPaneId: by })
+
+  it('allows opening beside a person-opened pane', () => {
+    expect(openLimit([human('a')], 'a')).toBeNull()
+  })
+
+  it('refuses a ninth live pane opened by agents', () => {
+    const panes = [human('a'), ...Array.from({ length: MAX_AGENT_PANES }, (_, i) => byAgent(`n${i}`, 'a'))]
+    expect(openLimit(panes.slice(0, MAX_AGENT_PANES), 'a')).toBeNull()
+    expect(openLimit(panes, 'a')).toMatchObject({ code: 'agent_limit' })
+  })
+
+  it('refuses a chain deeper than 2', () => {
+    const panes = [human('a'), byAgent('b', 'a'), byAgent('c', 'b')]
+    expect(openLimit(panes.slice(0, 2), 'b')).toBeNull()
+    expect(openLimit(panes, 'c')).toMatchObject({ code: 'agent_depth' })
+  })
+
+  it('does not loop on a broken chain', () => {
+    expect(openLimit([byAgent('a', 'b'), byAgent('b', 'a')], 'a')).toMatchObject({ code: 'agent_depth' })
+  })
+})
+
+describe('forget', () => {
+  it('drops a closed pane so a new one starts fresh', () => {
     const limiter = new RateLimiter()
     for (let i = 0; i < 5; i += 1) limiter.take('p', 'start', i)
     limiter.forget('p')

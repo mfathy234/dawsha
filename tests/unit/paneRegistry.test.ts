@@ -57,3 +57,18 @@ describe('pane registry', () => {
     expect(sameSecret('', '')).toBe(true)
   })
 })
+
+describe('release listeners', () => {
+  it('tell when the last terminal of a pane is gone', () => {
+    const registry = new PaneRegistry()
+    const gone: string[] = []
+    registry.onRelease((identity) => gone.push(identity.paneId))
+    registry.register({ paneId: 'p', ptyId: 'p1', agent: 'claude', cwd: '/w' })
+    registry.register({ paneId: 'p', ptyId: 'p2', agent: 'shell', cwd: '/w' })
+    registry.release('p1')
+    expect(gone).toEqual([])
+    registry.release('p2')
+    registry.release('p2')
+    expect(gone).toEqual(['p'])
+  })
+})

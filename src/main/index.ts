@@ -331,6 +331,7 @@ app.whenReady().then(async () => {
     forward: (command, limitMs) => (cli as CliRunner).forward(command, limitMs),
     log: (message, kind) => send(IPC.agentControlLog, message, kind)
   })
+  paneRegistry.onRelease((identity) => agentControl.forgetPane(identity.paneId))
   cli.useAgentControl((request) => agentControl.handle(request))
   installDesktopLaunch(() => store.get(), cli)
   refreshJumpList(store.get())

@@ -14,5 +14,16 @@ export function projectForFolder<T extends { folder: string }>(projects: readonl
   return holders.sort((a, b) => normalize(b.folder).length - normalize(a.folder).length)[0] ?? null
 }
 
+export interface ScopePane {
+  id: string
+  isShell: boolean
+  projectId: string | null
+  openedByPaneId: string | null
+}
+
+/** A session may read a pane it opened, or one in its own project; any other pane needs the person's approval. */
+export const canReadWithoutAsking = (caller: ScopePane, target: ScopePane): boolean =>
+  target.openedByPaneId === caller.id || (caller.projectId !== null && caller.projectId === target.projectId)
+
 /** What the person sees when an agent opened a pane. */
 export const openedByLabel = (agentName: string, projectName: string): string => `${agentName} (${projectName})`

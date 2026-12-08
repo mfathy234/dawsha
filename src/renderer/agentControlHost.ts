@@ -1,5 +1,6 @@
 import { errorEnvelope, okEnvelope, type AgentAction, type Envelope } from '../shared/agentControl'
-import { projectForFolder } from '../shared/agentControlPanes'
+import { canReadWithoutAsking, projectForFolder } from '../shared/agentControlPanes'
+import { openLimit } from '../shared/agentControlRate'
 import { runPromptFlow, waitForState, waitUntilReady, type Clock } from '../shared/agentControlFlows'
 import type { ApprovalDecision, ApprovalInput } from '../shared/agentApprovals'
 import { AGENT_NAMES } from '../shared/agents'
@@ -8,10 +9,10 @@ import { normalizePath } from '../shared/sessionMatch'
 import { chatSendTo } from './agentControlSend'
 import { askApproval } from './agentApprovals'
 import { openAgentPane } from './agentControlStart'
-import { labelOf, readState, readStateOf, screenOf, sessionEntries, viewById } from './agentControlSessions'
+import { labelOf, readState, readStateOf, scopeOf, screenOf, sessionEntries, viewById } from './agentControlSessions'
 import { closeAndOffer, focusPane, closePane } from './actions'
 import { toast } from './components/toast'
-import { primaryTab } from './derive'
+import { derivePanes, primaryTab } from './derive'
 import { recordNotification } from './notificationHistory'
 import { promptStartState, strictPromptRefusal } from './promptGuard'
 import { store } from './state'
@@ -38,6 +39,8 @@ async function startAction(caller: AgentCaller, action: Extract<AgentAction, { k
   const folder = action.cwd ?? caller.cwd
   const project = projectForFolder(store.state.settings.projects, folder, normalizePath) ?? from.project
   if (!project) return errorEnvelope('invalid_cwd', 'No Dawsha project holds that folder.')
+  const limit = openLimit(derivePanes(store.state).map(scopeOf), caller.paneId)
+  if (limit) return errorEnvelope(limit.code, limit.message)
   const callerLabel = labelOf(from)
   const refused = await ask({ kind: 'open', callerPaneId: caller.paneId, callerLabel, callerAgent: caller.agent, targetPaneId: null, targetLabel: `a new ${AGENT_NAMES[action.agent]} pane`, targetAgent: action.agent, cwd: folder, text: action.prompt }, store.state.settings.agentStatus.agentControlAskOpen)
   if (refused) {
@@ -98,10 +101,27 @@ async function closeAction(caller: AgentCaller, id: string): Promise<Envelope> {
   return okEnvelope({ id })
 }
 
-function readAction(id: string, lines: number): Envelope {
+async function readAction(caller: AgentCaller, id: string, lines: number): Promise<Envelope> {
+  const from = viewById(caller.paneId)
   const view = viewById(id)
-  if (!view) return errorEnvelope('not_found', `No session ${id}. Run dawsha agent list.`)
+  if (!from) return errorEnvelope('not_found', 'Your own pane is no longer open.')
+  if (!view || view.agent === 'shell') return errorEnvelope('not_found', `No session ${id}. Run dawsha agent list.`)
+  if (view.pane.id !== from.pane.id && !canReadWithoutAsking(scopeOf(from), scopeOf(view))) {
+    const callerLabel = labelOf(from)
+    const targetLabel = labelOf(view)
+    const refused = await ask({ kind: 'read', callerPaneId: caller.paneId, callerLabel, callerAgent: caller.agent, targetPaneId: view.pane.id, targetLabel, targetAgent: view.agent }, true)
+    if (refused) {
+      note(`${callerLabel}: reading ${targetLabel} was not allowed`)
+      return refused
+    }
+    note(`${callerLabel} read the screen of ${targetLabel}`)
+  }
   return okEnvelope({ id, state: readState(view), text: screenOf(view, lines) })
+}
+
+function waitAction(action: Extract<AgentAction, { kind: 'wait' }>): Promise<Envelope> {
+  if (viewById(action.id)?.agent === 'shell') return Promise.resolve(errorEnvelope('not_found', `No session ${action.id}. Run dawsha agent list.`))
+  return waitForState(() => readStateOf(action.id), action.until, action.timeoutMs, clock)
 }
 
 async function execute(caller: AgentCaller, action: AgentAction): Promise<Envelope> {
@@ -109,8 +129,8 @@ async function execute(caller: AgentCaller, action: AgentAction): Promise<Envelo
     case 'list': return okEnvelope(sessionEntries(caller.paneId))
     case 'start': return startAction(caller, action)
     case 'prompt': return promptAction(caller, action)
-    case 'wait': return waitForState(() => readStateOf(action.id), action.until, action.timeoutMs, clock)
-    case 'read': return readAction(action.id, action.lines)
+    case 'wait': return waitAction(action)
+    case 'read': return readAction(caller, action.id, action.lines)
     case 'close': return closeAction(caller, action.id)
     case 'skill': return errorEnvelope('bad_args', 'The skill is answered by Dawsha itself.')
   }

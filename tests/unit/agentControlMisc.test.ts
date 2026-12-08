@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { isCliRequest } from '../../src/main/cliServer'
 import { errorEnvelope, okEnvelope } from '../../src/shared/agentControl'
 import { humanReply, renderReply } from '../../src/shared/agentControlFormat'
-import { insertBeside, projectForFolder } from '../../src/shared/agentControlPanes'
+import { canReadWithoutAsking, insertBeside, projectForFolder } from '../../src/shared/agentControlPanes'
+import { AGENT_CONTROL_POWERS } from '../../src/shared/agentStatusGroups'
 import { AGENT_CONTROL_OPTION_KEYS, defaultSettings, migrateSettings } from '../../src/shared/settingsSchema'
 import { normalizePath } from '../../src/shared/sessionMatch'
 
@@ -75,5 +76,20 @@ describe('agent control settings', () => {
     const migrated = migrateSettings({ agentStatus: { agentControlGemini: 'yes', agentControlAskOpen: 'no', agentControlAskPrompt: false, agentControlClaude: false } }).agentStatus
     expect(migrated).toMatchObject({ agentControlGemini: false, agentControlAskOpen: true, agentControlAskPrompt: false, agentControlClaude: false })
     expect(migrateSettings({ agentStatus: { agentControlGemini: true } }).agentStatus.agentControlGemini).toBe(true)
+  })
+})
+
+describe('reading another session', () => {
+  const caller = { id: 'a', isShell: false, projectId: 'p1', openedByPaneId: null }
+  it('is free for a pane the caller opened or one in its own project', () => {
+    expect(canReadWithoutAsking(caller, { id: 'b', isShell: false, projectId: 'p2', openedByPaneId: 'a' })).toBe(true)
+    expect(canReadWithoutAsking(caller, { id: 'c', isShell: false, projectId: 'p1', openedByPaneId: null })).toBe(true)
+  })
+  it('needs approval for any other pane, also when neither has a project', () => {
+    expect(canReadWithoutAsking(caller, { id: 'd', isShell: false, projectId: 'p2', openedByPaneId: null })).toBe(false)
+    expect(canReadWithoutAsking({ ...caller, projectId: null }, { id: 'e', isShell: false, projectId: null, openedByPaneId: null })).toBe(false)
+  })
+  it('tells the person that reading is one of the powers', () => {
+    expect(AGENT_CONTROL_POWERS.join(' ')).toMatch(/read/)
   })
 })

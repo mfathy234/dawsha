@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApprovalBroker, requestTitle, type ApprovalInput } from '../../src/shared/agentApprovals'
+import { alwaysLabel, ApprovalBroker, requestTitle, type ApprovalInput } from '../../src/shared/agentApprovals'
 
 const prompt: ApprovalInput = { kind: 'prompt', callerPaneId: 'a', callerLabel: 'Claude (Platforms)', callerAgent: 'claude', targetPaneId: 'b', targetLabel: 'Codex (Billing)', targetAgent: 'codex', text: 'Run the tests' }
 const open: ApprovalInput = { kind: 'open', callerPaneId: 'a', callerLabel: 'Claude (Platforms)', callerAgent: 'claude', targetPaneId: null, targetLabel: 'a new Codex pane', targetAgent: 'codex', cwd: '/work' }
@@ -94,5 +94,59 @@ describe('approval broker', () => {
   it('names both sessions in the title', () => {
     expect(requestTitle(prompt)).toBe('Claude (Platforms) wants to send a prompt to Codex (Billing)')
     expect(requestTitle(open)).toBe('Claude (Platforms) wants to open a new Codex pane')
+  })
+})
+
+describe('Always is scoped', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
+  it('covers opening one kind of agent in one folder, not another folder or agent', async () => {
+    const broker = new ApprovalBroker()
+    const first = broker.ask(open)
+    broker.decide(broker.pending()[0].id, 'always')
+    await first
+    await expect(broker.ask({ ...open, cwd: '/WORK/' })).resolves.toBe('always')
+    void broker.ask({ ...open, cwd: '/other' })
+    void broker.ask({ ...open, targetAgent: 'claude' })
+    void broker.ask({ ...open, callerPaneId: 'x' })
+    expect(broker.pending()).toHaveLength(3)
+  })
+
+  it('does not let Always for opening cover an open that carries a prompt', async () => {
+    const broker = new ApprovalBroker()
+    const first = broker.ask(open)
+    broker.decide(broker.pending()[0].id, 'always')
+    await first
+    void broker.ask({ ...open, text: 'delete everything' })
+    expect(broker.pending()).toHaveLength(1)
+  })
+
+  it('remembers Always for opening with a prompt separately', async () => {
+    const broker = new ApprovalBroker()
+    const first = broker.ask({ ...open, text: 'a' })
+    broker.decide(broker.pending()[0].id, 'always')
+    await first
+    await expect(broker.ask({ ...open, text: 'b' })).resolves.toBe('always')
+  })
+
+  it('asks to read a screen per target', async () => {
+    const read: ApprovalInput = { ...prompt, kind: 'read', text: undefined }
+    const broker = new ApprovalBroker()
+    const first = broker.ask(read)
+    broker.decide(broker.pending()[0].id, 'always')
+    await first
+    await expect(broker.ask(read)).resolves.toBe('always')
+    void broker.ask({ ...read, targetPaneId: 'c' })
+    void broker.ask(prompt)
+    expect(broker.pending()).toHaveLength(2)
+    expect(requestTitle(read)).toBe("Claude (Platforms) wants to read Codex (Billing)'s screen")
+  })
+
+  it('words the Always button for what it allows', () => {
+    expect(alwaysLabel({ ...open, id: 1, cwd: 'C:\Code\App' })).toBe('Always allow opening Codex in C:\Code\App')
+    expect(alwaysLabel({ ...open, id: 1, cwd: '/work', text: 'x' })).toBe('Always allow Claude (Platforms) to prompt Codex in /work')
+    expect(alwaysLabel({ ...prompt, id: 1 })).toBe('Always allow Claude (Platforms) to prompt Codex (Billing)')
+    expect(alwaysLabel({ ...prompt, kind: 'read', id: 1 })).toBe("Always allow Claude (Platforms) to read Codex (Billing)'s screen")
   })
 })

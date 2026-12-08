@@ -1,5 +1,4 @@
-import { requestTitle, type ApprovalRequest } from '../../shared/agentApprovals'
-import { AGENT_NAMES } from '../../shared/agents'
+import { alwaysLabel, requestTitle, type ApprovalRequest } from '../../shared/agentApprovals'
 import { answerRequest } from '../agentApprovals'
 import { h, icon } from '../dom'
 import { ICONS } from '../icons'
@@ -7,11 +6,6 @@ import { store } from '../state'
 import './agentControl.css'
 
 type Answer = 'once' | 'always' | 'deny'
-
-export function alwaysLabel(request: ApprovalRequest): string {
-  if (request.kind === 'open') return 'Always'
-  return `Always allow ${AGENT_NAMES[request.callerAgent]} to ${request.targetAgent ? AGENT_NAMES[request.targetAgent] : 'it'}`
-}
 
 /** The question an agent's command waits on, shown in the pane that asked: who, what exactly, and Allow once, Always or Deny. Esc denies. */
 export class AgentRequestBanner {

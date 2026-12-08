@@ -19,4 +19,4 @@ export const groupSummary = (group: AgentStatusGroup, settings: AgentStatusSetti
 /** Only the switch that gives agents power over Dawsha needs a deliberate yes. */
 export const requiresConfirmation = (key: AgentStatusKey, enabled: boolean): boolean => key === 'agentControl' && enabled
 
-export const AGENT_CONTROL_POWERS = ['open and close panes', 'send prompts to other agents', 'wait for another agent to finish'] as const
+export const AGENT_CONTROL_POWERS = ['open and close panes', 'send prompts to other agents', 'wait for another agent to finish', 'read the screen of agent sessions (other projects ask you first)'] as const
