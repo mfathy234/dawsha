@@ -137,11 +137,11 @@ function focusedAction(id: string, title: string, run: (paneId: string) => unkno
 
 export function installBuiltinCommands(): void {
   registerCommands(
+    { id: 'session.new', title: 'New session', group: 'Actions', ...withKeys('Ctrl+N'), run: () => openQuickPick() },
     {
       id: 'layout.restore-earlier', title: 'Restore an earlier layout', group: 'Actions',
       keywords: 'layout history snapshot restore recover', run: () => void restoreEarlierLayout()
     },
-    { id: 'session.new', title: 'New session', group: 'Actions', ...withKeys('Ctrl+N'), run: () => openQuickPick() },
     {
       id: 'session.new-other',
       title: 'New session with the next agent',
