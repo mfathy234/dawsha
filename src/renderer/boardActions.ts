@@ -1,7 +1,7 @@
-import { api } from './api'
 import { markRead } from './sessionCare'
-import { answerPermission, closePane, focusPane, permissionTail } from './actions'
-import { detectPermissionPrompt } from '../shared/permissionPrompt'
+import { answerPermission, closePane, focusPane } from './actions'
+import { sendChatMessage } from './chat/chatActions'
+import { allowSessionPrompt } from './promptGuard'
 import { confirmDialog } from './components/dialogs'
 import { toast } from './components/toast'
 import { derivePanes } from './derive'
@@ -36,15 +36,8 @@ export function sendReply(paneId: string, text: string): boolean {
     toast(`${view.title} has exited. Restart it before replying.`)
     return false
   }
-  // Enter on a permission prompt picks its default answer, so a reply must never be typed into one.
-  if (store.state.attention[paneId] === 'needs' || detectPermissionPrompt(permissionTail(paneId))) {
-    toast(`Answer the permission in ${view.title} first.`)
-    return false
-  }
-  terminal.insertText(reply)
-  // Mark the prompt as typing Enter would, so Copy last reply and Ctrl+Up point at this reply.
-  terminal.prompts.noteInput('\r')
-  api.write(view.primaryTabId, '\r')
+  if (!allowSessionPrompt(view.primaryTabId)) return false
+  sendChatMessage(view.primaryTabId, view.agent, reply)
   return true
 }
 

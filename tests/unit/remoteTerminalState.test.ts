@@ -2,6 +2,15 @@ import { describe, expect, it, vi } from 'vitest'
 import { RemoteTerminalState } from '../../src/main/remoteTerminalState'
 
 describe('remote terminal state', () => {
+  it('keeps terminal titles after queued output so prompt watches can see activity', async () => {
+    const state = new RemoteTerminalState()
+    state.add('title', 10, { projectId: 'p1', agent: 'claude' })
+    try {
+      state.append('title', '\x1b]0;⠋ Working\x07')
+      await state.tail('title')
+      expect(state.snapshot('title')[0]).toMatchObject({ title: '⠋ Working' })
+    } finally { state.remove('title') }
+  })
   it('overwrites mixed emoji, checkmark and CJK text at Unicode 11 columns', async () => {
     const state = new RemoteTerminalState()
     state.add('widths', 10, undefined, { cols: 20, rows: 2 })

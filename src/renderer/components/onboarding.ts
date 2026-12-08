@@ -5,6 +5,7 @@ import { STARTER_PROMPTS, onboardingProgress, pickStartAgent, starterPromptById 
 import type { AgentKind } from '../../shared/types'
 import { addProject, dismissOnboarding, runAgentTask, showView, startSession } from '../actions'
 import { api } from '../api'
+import { writeSessionInput } from '../promptInput'
 import { h, icon } from '../dom'
 import { store, type AppState } from '../state'
 import { agentMark } from './agentMark'
@@ -23,7 +24,7 @@ function typeWhenReady(paneId: string, text: string): void {
     const tab = pane?.tabs.find((t) => t.id === pane.activeTabId)
     if (!tab || Date.now() - started > READY_TIMEOUT_MS) return
     if (tab.status === 'running') {
-      window.setTimeout(() => api.write(tab.id, text), AGENT_SETTLE_MS)
+      window.setTimeout(() => writeSessionInput(tab.id, text), AGENT_SETTLE_MS)
       return
     }
     window.setTimeout(poll, READY_POLL_MS)

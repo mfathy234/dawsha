@@ -1,4 +1,5 @@
 import { matchSignature, restoreResumeFlags, workspaceSessionFor } from '../shared/sessionRestore'
+import { noteInitialPrompt, writeSessionInput } from './promptInput'
 import type { SidebarSort } from '../shared/sidebarModel'
 import { canDropProject, canMoveProject, moveFromDisplay, moveProject, moveProjectTo, reorderFromDisplay, seedOrder, setProjectPinned, type MoveDirection } from '../shared/projectOrder'
 import {
@@ -78,6 +79,7 @@ import { applyTheme } from './themeManager'
 import { disposeTerminal, getTerminal } from './terminals'
 import { detectPermissionPrompt } from '../shared/permissionPrompt'
 import { closeCopy, confirmsClose } from '../shared/closeConfirm'
+import { guardPaneFolder } from './restoreFolder'
 
 const PERMISSION_TAIL_ROWS = 24
 
@@ -159,6 +161,7 @@ async function recordBaseline(termId: string, cwd: string): Promise<void> {
 }
 
 export async function launch(paneId: string, termId: string, resume: boolean): Promise<void> {
+  if (!await guardPaneFolder(paneId)) return
   await nextFrame()
   await nextFrame()
   const state = store.state
@@ -195,6 +198,7 @@ export async function launch(paneId: string, termId: string, resume: boolean): P
     store.set((s) =>
       mapTerm(s, termId, (t) => ({ ...t, status: 'running', pid: result.pid, startedAt, resumed: resume, prompt: undefined, crewLaunch: undefined }))
     )
+    if (term.prompt) void noteInitialPrompt(termId)
     return
   }
   view?.writeLine(`\x1b[31m${result.error}\x1b[0m`)
@@ -319,7 +323,7 @@ async function openSession(
   void refreshGitChanges()
   const number = store.state.panes.findIndex((p) => p.id === pane.id) + 1
   const launched = launch(pane.id, tab.id, resumeId !== undefined)
-  if (extra.typed) void launched.then(() => api.write(tab.id, extra.typed ?? ''))
+  if (extra.typed) void launched.then(() => writeSessionInput(tab.id, extra.typed ?? ''))
   return { number, paneId: pane.id }
 }
 
@@ -396,7 +400,7 @@ export async function addTab(paneId: string, agent: TabAgent, input?: string): P
   store.set((s) => mapPane(s, paneId, (p) => ({ ...p, tabs: [...p.tabs, tab], activeTabId: tab.id })))
   persistWorkspace()
   await launch(paneId, tab.id, false)
-  if (input) api.write(tab.id, input)
+  if (input) writeSessionInput(tab.id, input)
 }
 
 function paneFolder(paneId: string): string | null {
@@ -756,9 +760,10 @@ export function focusNextAttention(): boolean {
  * selects that numbered option (for example, Allow always).
  */
 export function answerPermission(paneId: string, choice: boolean | number): boolean {
-  const tabId = derivePanes(store.state).find((v) => v.pane.id === paneId)?.primaryTabId
+  const view = derivePanes(store.state).find((v) => v.pane.id === paneId)
+  const tabId = view?.primaryTabId
   const tail = tabId ? (getTerminal(tabId)?.tailText(PERMISSION_TAIL_ROWS) ?? '') : ''
-  if (!tabId || !detectPermissionPrompt(tail)) return false
+  if (!tabId || !detectPermissionPrompt(tail, view?.agent)) return false
   getTerminal(tabId)?.invalidatePermission()
   const allow = choice !== false
   recordApproval(paneId, allow, tail, Date.now())

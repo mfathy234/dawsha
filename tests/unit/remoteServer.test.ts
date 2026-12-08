@@ -40,7 +40,8 @@ async function setup(
   now: () => number = Date.now,
   heartbeatIntervalMs?: number,
   listSessions?: RemoteServerOptions['listSessions'],
-  terminalAgent: RemoteTerminalSnapshot['agent'] = 'codex'
+  terminalAgent: RemoteTerminalSnapshot['agent'] = 'codex',
+  promptGuard?: RemoteServerOptions['promptGuard']
 ) {
   const auth = createRemoteAuth(createStore(), now)
   const pairing = auth.createPairingCode()
@@ -76,7 +77,8 @@ async function setup(
     onActivity: (entry) => activity.push(entry),
     onRequestError,
     onRequestComplete,
-    heartbeatIntervalMs
+    heartbeatIntervalMs,
+    promptGuard
   })
   const base = `http://127.0.0.1:${server.port}/dawsha/api`
   const headers = { Host: 'device.trycloudflare.com', Origin: 'https://device.trycloudflare.com', Cookie: `dawsha_remote=${paired.token}` }
@@ -84,6 +86,40 @@ async function setup(
 }
 
 describe('private remote HTTP API', () => {
+  it('guards remote messages while allowing explicit owner approval keys and interrupt', async () => {
+    const guard = { refusal: vi.fn(async () => 'Maya is waiting for your approval; answer it first'), submitted: vi.fn() }
+    const context = await setup(undefined, undefined, undefined, Date.now, undefined, undefined, 'codex', guard)
+    context.auth.setPermissions({ messages: true })
+    const send = (data: string) => request(`${context.base}/terminal/input`, {
+      method: 'POST', headers: { ...context.headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ id: 'term-1', data })
+    })
+    try {
+      expect((await send('do more\r')).statusCode).toBe(409)
+      expect(context.write).not.toHaveBeenCalled()
+      expect(guard.submitted).not.toHaveBeenCalled()
+      expect((await send('\r')).statusCode).toBe(200)
+      expect((await send('1')).statusCode).toBe(200)
+      expect((await send('\x1b[B')).statusCode).toBe(200)
+      expect((await send('\x03')).statusCode).toBe(200)
+      expect(context.write.mock.calls.map((call) => call[1])).toEqual(['\r', '1', '\x1b[B', '\x03'])
+      expect(guard.submitted).not.toHaveBeenCalled()
+    } finally { await context.server.stop() }
+  })
+
+  it('starts a remote watch for submissions, never draft input', async () => {
+    const guard = { refusal: vi.fn(async () => null), submitted: vi.fn() }
+    const context = await setup(undefined, undefined, undefined, Date.now, undefined, undefined, 'codex', guard)
+    context.auth.setPermissions({ messages: true })
+    const send = (data: string) => request(`${context.base}/terminal/input`, {
+      method: 'POST', headers: { ...context.headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ id: 'term-1', data })
+    })
+    try {
+      expect((await send('draft')).statusCode).toBe(200)
+      expect(guard.submitted).not.toHaveBeenCalled()
+      expect((await send('\r')).statusCode).toBe(200)
+      expect(guard.submitted).toHaveBeenCalledExactlyOnceWith('term-1')
+    } finally { await context.server.stop() }
+  })
   it('stops with a client that never finishes its HTTP headers', async () => {
     const context = await setup()
     const socket = connect(context.server.port, '127.0.0.1')
