@@ -7,8 +7,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- **Agent status settings.** Six switches, all on by default, control title-spinner activity, expanded approval detection, protected prompt sends, a quiet notice when a prompt does not start, missing-folder recovery and layout snapshots. These preferences are searchable and included in settings export and import.
+- **Agent status settings.** Nine switches, grouped into goal cards, control title-spinner activity, expanded approval detection, protected prompt sends, a quiet notice when a prompt does not start, missing-folder recovery, layout snapshots, the agent peek and the reason popover. Agent control is a separate, off-by-default card that asks before it turns on. These preferences are searchable and included in settings export and import.
 - **More reliable agent state.** Claude and Codex title spinners hold a session in Working. Agent-specific rules recognise Claude MCP and workflow dialogs, Codex trust and startup update dialogs, and Gemini approvals. Local `agent-rules.json` overrides can replace rules by id, with validation and an explanation API. Detection patterns are adapted from [herdr](https://github.com/herdrdev/herdr).
+- **Peek at an agent.** Clicking a session in the sidebar, the Board or Waiting on you opens a right drawer with that session's live terminal over your layout. It has Keep as pane, Answer, Close and Esc, and quick-answer buttons for the options a permission prompt shows. A Needs you notification opens a centered sheet instead. Turn it off to switch layout as before.
+- **Why is it Working or Needs you?** The state badge on a pane opens a popover with the signal, the rule, the matching lines and the time. **This is wrong** opens `agent-rules.json`, creating it with a commented template when it is missing.
+- **Detection rules in Settings.** Settings > Agent status shows the rules file path, Open file, Reload and any validation errors, and lists the layout snapshots in **Restore an earlier layout…**.
 - **Recover an earlier layout.** Dawsha keeps the last 48 layout snapshots, at most one every 15 minutes. **Restore an earlier layout** in the command palette lists them by time, and corrupt history is backed up.
 
 ### Fixed
