@@ -15,7 +15,9 @@ import { installAccounts } from './accounts/accountsClient'
 import { boardShowing } from './sessionsLayout'
 import { markedNeedsYou } from './needsYou'
 import { updateCareMany } from './sessionCare'
-import { activityDetection, noteScreen } from './ptyActivity'
+import { activityDetection, noteScreen, titleOf } from './ptyActivity'
+import { detectionOptions } from './agentDetection'
+import { explainDetection } from '../shared/agentRules/engine'
 
 const PROMPT_POLL_MS = 1500
 const PROMPT_TAIL_ROWS = 24
@@ -23,6 +25,7 @@ const CLOCK_MS = 15_000
 
 const memories = new Map<string, AttentionMemory>()
 const contextMemories = new Map<string, ContextNotice>()
+let lastLookKey = ''
 
 export function paneVisible(state: AppState, view: PaneView): boolean {
   if (state.view !== 'grid') return false
@@ -56,8 +59,29 @@ function notifyContext(state: AppState, view: PaneView): void {
   })
 }
 
+/** Reads the screens as they are now, without touching the store, for the moment what the user is looking at changes. */
+function waitingNow(views: readonly PaneView[], state: AppState): Record<string, boolean> {
+  const fresh: Record<string, boolean> = { ...state.waiting }
+  for (const view of views) {
+    const tab = view.pane.tabs.find((t) => t.id === view.primaryTabId)
+    if (!tab || tab.agent === 'shell' || tab.status === 'exited') continue
+    const tail = getTerminal(tab.id)?.tailText(PROMPT_TAIL_ROWS) ?? ''
+    const blocked = detectPermissionPrompt(tail, tab.agent) || explainDetection(tab.agent, { title: titleOf(tab.id), text: tail }, detectionOptions())?.state === 'blocked'
+    if (blocked) fresh[view.pane.id] = true
+    else if (!markedNeedsYou((id) => state.panes.some((pane) => pane.id === id)).includes(view.pane.id)) delete fresh[view.pane.id]
+  }
+  return fresh
+}
+
+const sameFlags = (a: Record<string, boolean>, b: Record<string, boolean>): boolean =>
+  Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((key) => b[key])
+
 function evaluate(state: AppState): void {
   const views = derivePanes(state)
+  const lookKey = `${state.view}|${state.focusedId}|${state.maximizedId}`
+  const lookChanged = lookKey !== lastLookKey
+  lastLookKey = lookKey
+  const waiting = lookChanged ? waitingNow(views, state) : state.waiting
   const next: Record<string, Attention> = {}
   const unreadChanges = new Map<string, { unread: true | undefined }>()
   for (const view of views) {
@@ -66,7 +90,7 @@ function evaluate(state: AppState): void {
     const visible = paneVisible(state, view)
     const step = stepAttention(memories.get(paneId) ?? initialAttention(), {
       status: view.status,
-      waiting: view.fileWaiting || state.waiting[paneId] === true,
+      waiting: view.fileWaiting || waiting[paneId] === true,
       focused,
       visible,
       windowFocused: state.windowFocused,
@@ -87,6 +111,7 @@ function evaluate(state: AppState): void {
   const known = state.attention
   const same = Object.keys(next).length === Object.keys(known).length && Object.entries(next).every(([k, v]) => known[k] === v)
   if (!same) store.patch({ attention: next })
+  if (lookChanged && !sameFlags(waiting, state.waiting)) store.patch({ waiting })
   updateCareMany(unreadChanges)
 }
 
@@ -136,7 +161,7 @@ export function installAttention(): void {
         toast('That request changed. Open the session to review it.')
       }
     }
-    if (answer) focusPaneFromNotification(paneId)
+    if (answer || store.state.attention[paneId] !== 'needs') focusPaneFromNotification(paneId)
     else peekSession(paneId, 'notification')
   })
 }

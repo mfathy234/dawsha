@@ -1,4 +1,4 @@
-import { peekSession } from './peekActions'
+import { focusPaneFromNotification } from './actions'
 import { derivePanes } from './derive'
 import { recordNotification } from './notificationHistory'
 import { needsMessage, newlyNeeding } from '../shared/notifications'
@@ -19,7 +19,7 @@ function check(state: AppState): void {
     if (!fresh.includes(paneId)) continue
     recordNotification(needsMessage(view.title, view.project?.name ?? null), 'needs', {
       label: 'Go to session',
-      run: () => void peekSession(paneId, 'notification'),
+      run: () => focusPaneFromNotification(paneId),
       valid: () => store.state.panes.some((pane) => pane.id === paneId)
     }, view.project?.name)
   }
