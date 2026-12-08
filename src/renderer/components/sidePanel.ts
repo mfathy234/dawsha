@@ -61,7 +61,9 @@ export class SidePanelComponent {
     folded: () => store.state.settings.sidePanel.inventoryFolded,
     setFolded: (inventoryFolded) => savePanel({ inventoryFolded }),
     order: () => store.state.settings.sidePanel.inventoryOrder,
-    setOrder: (inventoryOrder) => savePanel({ inventoryOrder })
+    setOrder: (inventoryOrder) => savePanel({ inventoryOrder }),
+    density: () => store.state.settings.sidePanel.inventoryDensity,
+    setDensity: (inventoryDensity) => savePanel({ inventoryDensity })
   })
   private readonly full = h('div', { class: 'side-panel-full' }, this.head, this.tabs, this.body)
   private dragWidth: number | null = null

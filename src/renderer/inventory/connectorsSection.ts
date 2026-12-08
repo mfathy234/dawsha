@@ -6,7 +6,8 @@ import { INVENTORY_TEXT } from './inventoryText'
 
 /** Calls listed before "Show all". */
 const CALLS_SHOWN = 40
-const TONES = 4
+/** How long a Reconnect button reads "Sent /mcp" before it can be pressed again. */
+const RECONNECT_SENT_MS = 4000
 
 export interface ConnectorsState {
   /** Key of the connector whose calls are open; '' for none. */
@@ -18,20 +19,13 @@ export interface ConnectorsState {
 export interface ConnectorsActions {
   toggle(key: string): void
   showAll(key: string): void
+  /** Types /mcp into the session; true when it went in. */
+  reconnect(server: FailedServer): boolean
+  /** Opens Settings > MCP. */
+  manage(): void
 }
 
 export const clock = (at: number): string => (at > 0 ? new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '')
-
-/** The same connector always gets the same of a few theme colours, so tiles tell connectors apart at a glance. */
-function tone(key: string): number {
-  let hash = 0
-  for (const char of key) hash = (hash * 31 + char.charCodeAt(0)) >>> 0
-  return hash % TONES
-}
-
-/** A tile with the connector's first letter; the name beside it says the rest, so screen readers skip it. */
-const tile = (entry: ConnectorEntry): HTMLElement =>
-  h('span', { class: `inv-tile tone-${tone(entry.key)}`, 'aria-hidden': 'true' }, (entry.name.trim()[0] ?? '?').toUpperCase())
 
 function callRow(call: ConnectorCall): HTMLElement {
   const time = clock(call.at)
@@ -46,7 +40,7 @@ function callRow(call: ConnectorCall): HTMLElement {
       call.summary ? h('span', { class: 'inv-call-summary', dir: 'auto', title: call.summary }, call.summary) : null
     ),
     call.byHelper ? h('span', { class: 'inv-tag' }, INVENTORY_TEXT.helper) : null,
-    call.failed ? h('span', { class: 'inv-tag danger' }, INVENTORY_TEXT.failedTag) : null,
+    call.failed ? h('span', { class: 'inv-call-failtext' }, INVENTORY_TEXT.failedTag) : null,
     time ? h('time', { class: 'inv-call-time', datetime: new Date(call.at).toISOString() }, time) : null
   )
 }
@@ -66,53 +60,80 @@ function callList(entry: ConnectorEntry, showAll: boolean, actions: ConnectorsAc
   )
 }
 
-/** Servers Claude Code could not connect to, with how to fix it. They head the card, since nothing else tells you. */
-function failedServersList(failed: readonly FailedServer[]): HTMLElement {
+/** A quiet Reconnect button: it types /mcp into the session, then reads "Sent /mcp" for a few seconds. */
+function reconnectButton(server: FailedServer, actions: ConnectorsActions): HTMLButtonElement {
+  const button: HTMLButtonElement = h(
+    'button',
+    { class: 'inv-btn-s', type: 'button', 'aria-label': INVENTORY_TEXT.reconnectLabel(server.name), title: INVENTORY_TEXT.reconnectTip, 'data-inv-focus': `r:${server.key}`, onClick: () => {
+      if (button.disabled || !actions.reconnect(server)) return
+      button.disabled = true
+      button.title = INVENTORY_TEXT.reconnectSentTip
+      button.replaceChildren(icon(ICONS.check), INVENTORY_TEXT.reconnectSent)
+      setTimeout(() => {
+        if (!button.isConnected) return
+        button.disabled = false
+        button.title = INVENTORY_TEXT.reconnectTip
+        button.replaceChildren(icon(ICONS.refresh), INVENTORY_TEXT.reconnect)
+      }, RECONNECT_SENT_MS)
+    } },
+    icon(ICONS.refresh),
+    INVENTORY_TEXT.reconnect
+  )
+  return button
+}
+
+/** A server Claude Code could not connect to, in the same list: a hollow amber dot, plain words and a quiet Reconnect. */
+function downRow(server: FailedServer, actions: ConnectorsActions): HTMLElement {
   return h(
-    'div',
-    { class: 'inv-failed-servers', role: 'group', 'aria-label': INVENTORY_TEXT.failedServersLabel },
-    h('ul', { class: 'inv-failed-list' }, ...failed.map((server) =>
-      h('li', { class: 'inv-failed-server', 'data-inv-item': `down:${server.key}`, 'data-inv-sig': server.error, title: server.error || server.server },
-        h('span', { class: 'inv-conn-name' }, server.name),
-        h('span', { class: 'inv-tag danger' }, INVENTORY_TEXT.notConnected)
-      )
-    )),
-    h('p', { class: 'inv-hint' }, INVENTORY_TEXT.reconnectHint)
+    'li',
+    { class: 'inv-conn inv-failed-server', 'data-inv-item': `down:${server.key}`, 'data-inv-sig': server.error, title: server.error || server.server },
+    h(
+      'div',
+      { class: 'inv-conn-down-row' },
+      h('span', { class: 'inv-conn-dot hollow', 'aria-hidden': 'true' }),
+      h('span', { class: 'inv-conn-text' }, h('span', { class: 'inv-conn-name', dir: 'auto' }, server.name), h('span', { class: 'inv-conn-state' }, INVENTORY_TEXT.notConnected)),
+      reconnectButton(server, actions)
+    )
   )
 }
 
-/** One card row per connector, the most recently used first; a row opens its calls, newest first. */
-export function connectorsBody(connectors: readonly ConnectorEntry[], state: ConnectorsState, actions: ConnectorsActions, failed: readonly FailedServer[] = []): Node[] {
-  const down = failed.length > 0 ? [failedServersList(failed)] : []
-  if (connectors.length === 0) return [...down, quiet(INVENTORY_TEXT.noConnectors)]
-  return [
-    ...down,
+function usedRow(entry: ConnectorEntry, state: ConnectorsState, actions: ConnectorsActions): HTMLElement {
+  const open = state.open === entry.key
+  const last = entry.calls[entry.calls.length - 1]
+  return h(
+    'li',
+    { class: `inv-conn${open ? ' open' : ''}`, 'data-inv-item': `conn:${entry.key}`, 'data-inv-sig': `${entry.count}:${entry.failed}` },
     h(
-      'ul',
-      { class: 'inv-connectors' },
-      ...connectors.map((entry) => {
-        const open = state.open === entry.key
-        const last = entry.calls[entry.calls.length - 1]
-        return h(
-          'li',
-          { class: `inv-conn${open ? ' open' : ''}`, 'data-inv-item': `conn:${entry.key}`, 'data-inv-sig': `${entry.count}:${entry.failed}` },
-          h(
-            'button',
-            { class: 'inv-conn-row', type: 'button', 'aria-expanded': String(open), 'aria-controls': `inv-calls-${entry.key}`, 'data-inv-focus': `c:${entry.key}`, title: entry.server, onClick: () => actions.toggle(entry.key) },
-            tile(entry),
-            h(
-              'span',
-              { class: 'inv-conn-text' },
-              h('span', { class: 'inv-conn-name' }, entry.name),
-              last ? h('span', { class: 'inv-conn-last', dir: 'auto' }, [last.tool, clock(last.at)].filter(Boolean).join(' · ')) : null
-            ),
-            entry.failed > 0 ? h('span', { class: 'inv-tag danger' }, INVENTORY_TEXT.failed(entry.failed)) : null,
-            h('span', { class: 'inv-pill' }, String(entry.count), h('span', { class: 'sr-only' }, ` ${INVENTORY_TEXT.calls(entry.count)}`)),
-            h('span', { class: 'inv-conn-chevron', 'aria-hidden': 'true' }, icon(ICONS.chevronRight))
-          ),
-          open ? callList(entry, state.all.has(entry.key), actions) : null
-        )
-      })
-    )
+      'button',
+      { class: 'inv-conn-row', type: 'button', 'aria-expanded': String(open), 'aria-controls': `inv-calls-${entry.key}`, 'data-inv-focus': `c:${entry.key}`, title: entry.server, onClick: () => actions.toggle(entry.key) },
+      h('span', { class: 'inv-conn-dot', 'aria-hidden': 'true' }),
+      h(
+        'span',
+        { class: 'inv-conn-text' },
+        h('span', { class: 'inv-conn-name', dir: 'auto' }, entry.name),
+        last ? h('span', { class: 'inv-conn-last', dir: 'auto' }, [last.tool, clock(last.at)].filter(Boolean).join(' · ')) : null
+      ),
+      entry.failed > 0 ? h('span', { class: 'inv-conn-fail' }, INVENTORY_TEXT.failed(entry.failed)) : null,
+      h('span', { class: 'inv-conn-count' }, String(entry.count), h('span', { class: 'sr-only' }, ` ${INVENTORY_TEXT.calls(entry.count)}`)),
+      h('span', { class: 'inv-conn-chevron', 'aria-hidden': 'true' }, icon(ICONS.chevronRight))
+    ),
+    open ? callList(entry, state.all.has(entry.key), actions) : null
+  )
+}
+
+/** The footer: one line about Reconnect and a link to Settings > MCP when a server is down, else just the link. */
+function footer(failed: readonly FailedServer[], actions: ConnectorsActions): HTMLElement {
+  const manage = h('button', { class: 'inv-link', type: 'button', title: INVENTORY_TEXT.manageServersTip, onClick: () => actions.manage() }, INVENTORY_TEXT.manageServers)
+  if (failed.length > 0) return h('p', { class: 'inv-conn-foot' }, `${INVENTORY_TEXT.reconnectFoot} `, manage)
+  return h('button', { class: 'inv-conn-manage', type: 'button', title: INVENTORY_TEXT.manageServersTip, onClick: () => actions.manage() }, icon(ICONS.settings), INVENTORY_TEXT.manageServers)
+}
+
+/** One list: the connectors used, most recent first, then the servers that are down. A row opens its calls, newest first. */
+export function connectorsBody(connectors: readonly ConnectorEntry[], state: ConnectorsState, actions: ConnectorsActions, failed: readonly FailedServer[] = []): Node[] {
+  const rows = [...connectors.map((entry) => usedRow(entry, state, actions)), ...failed.map((server) => downRow(server, actions))]
+  return [
+    ...(connectors.length === 0 && failed.length === 0 ? [quiet(INVENTORY_TEXT.noConnectors)] : []),
+    ...(rows.length > 0 ? [h('ul', { class: 'inv-connectors' }, ...rows)] : []),
+    footer(failed, actions)
   ]
 }

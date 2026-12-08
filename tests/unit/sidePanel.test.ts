@@ -24,15 +24,22 @@ describe('side panel width', () => {
 describe('side panel settings', () => {
   it('sanitizes saved values and defaults everything else', () => {
     expect(sanitizeSidePanel(undefined)).toEqual(DEFAULT_SIDE_PANEL)
-    expect(sanitizeSidePanel({ open: false, width: 450, tab: 'plan', docked: true })).toEqual({ open: false, width: 450, tab: 'plan', docked: true, inventoryFolded: [], inventoryOrder: ['todo', 'connectors', 'files', 'commands', 'skills', 'artifacts', 'pulls', 'helpers'] })
+    expect(sanitizeSidePanel({ open: false, width: 450, tab: 'plan', docked: true })).toEqual({ open: false, width: 450, tab: 'plan', docked: true, inventoryFolded: [], inventoryOrder: ['todo', 'connectors', 'files', 'commands', 'skills', 'artifacts', 'pulls', 'helpers'], inventoryDensity: 'comfortable' })
     expect(sanitizeSidePanel({ tab: 'inventory', inventoryFolded: ['files', 'nope', 'files', 'commands', 'todo'] })).toMatchObject({ tab: 'inventory', inventoryFolded: ['files', 'commands', 'todo'] })
     expect(DEFAULT_SIDE_PANEL.tab).toBe('session')
     expect(sanitizeSidePanel({ open: 'no', width: 'x', tab: 'preview' })).toEqual(DEFAULT_SIDE_PANEL)
   })
 
+  it('keeps the In this chat density, comfortable unless compact was saved', () => {
+    expect(DEFAULT_SIDE_PANEL.inventoryDensity).toBe('comfortable')
+    expect(sanitizeSidePanel({ inventoryDensity: 'compact' }).inventoryDensity).toBe('compact')
+    expect(sanitizeSidePanel({ inventoryDensity: 'tiny' }).inventoryDensity).toBe('comfortable')
+    expect(migrateSettings({ sidePanel: { inventoryDensity: 'compact' } }).sidePanel.inventoryDensity).toBe('compact')
+  })
+
   it('is part of the migrated settings', () => {
     expect(migrateSettings({}).sidePanel).toEqual(DEFAULT_SIDE_PANEL)
-    expect(migrateSettings({ sidePanel: { width: 9999, tab: 'checks' } }).sidePanel).toEqual({ open: true, width: MAX_SIDE_PANEL_WIDTH, tab: 'checks', docked: false, inventoryFolded: [], inventoryOrder: ['todo', 'connectors', 'files', 'commands', 'skills', 'artifacts', 'pulls', 'helpers'] })
+    expect(migrateSettings({ sidePanel: { width: 9999, tab: 'checks' } }).sidePanel).toEqual({ open: true, width: MAX_SIDE_PANEL_WIDTH, tab: 'checks', docked: false, inventoryFolded: [], inventoryOrder: ['todo', 'connectors', 'files', 'commands', 'skills', 'artifacts', 'pulls', 'helpers'], inventoryDensity: 'comfortable' })
     expect(migrateSettings({ sessionsLayout: 'panel' }).sessionsLayout).toBe('panel')
   })
 })

@@ -1,4 +1,5 @@
 import { matchSignature, restoreResumeFlags, workspaceSessionFor } from '../shared/sessionRestore'
+import type { InventoryDensity } from '../shared/sidePanel'
 import type { SidebarSort } from '../shared/sidebarModel'
 import { canDropProject, canMoveProject, moveFromDisplay, moveProject, moveProjectTo, reorderFromDisplay, seedOrder, setProjectPinned, type MoveDirection } from '../shared/projectOrder'
 import {
@@ -1104,6 +1105,13 @@ export function setDimOtherPanes(dimOtherPanes: boolean): void {
 export function setLiveActivityMotion(liveActivityMotion: boolean): void {
   store.set((s) => ({ ...s, settings: { ...s.settings, liveActivityMotion } }))
   void saveSettings({ liveActivityMotion })
+}
+
+/** The In this chat row height: comfortable, or compact for small windows. Saved with the Side panel settings. */
+export function setInventoryDensity(inventoryDensity: InventoryDensity): void {
+  const sidePanel = { ...store.state.settings.sidePanel, inventoryDensity }
+  store.set((s) => ({ ...s, settings: { ...s.settings, sidePanel } }))
+  void saveSettings({ sidePanel })
 }
 
 export function setColorSessionsByTag(colorSessionsByTag: boolean): void {
