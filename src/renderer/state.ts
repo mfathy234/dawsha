@@ -143,6 +143,8 @@ export interface AppState {
   detailsPaneId: string | null
   timelinePaneId: string | null
   boardPeekId: string | null
+  /** The agent peek over the layout (drawer or sheet), or null when closed. */
+  peek: import('../shared/peek').PeekState | null
   gitChanges: Record<string, GitChanges | null>
   usage: UsageSnapshot
   attention: Record<string, Attention>
@@ -200,6 +202,7 @@ export const initialState = (): AppState => ({
   detailsPaneId: null,
   timelinePaneId: null,
   boardPeekId: null,
+  peek: null,
   gitChanges: {},
   usage: emptySnapshot(),
   attention: {},

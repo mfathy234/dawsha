@@ -2,6 +2,7 @@ import { markRead } from './sessionCare'
 import { answerPermission, closePane, focusPane } from './actions'
 import { sendChatMessage } from './chat/chatActions'
 import { allowSessionPrompt } from './promptGuard'
+import { peekSession } from './peekActions'
 import { confirmDialog } from './components/dialogs'
 import { toast } from './components/toast'
 import { derivePanes } from './derive'
@@ -9,6 +10,7 @@ import { paneById, store } from './state'
 import { getTerminal } from './terminals'
 
 export function openPeek(paneId: string): void {
+  if (store.state.settings.agentStatus.peekAgents && peekSession(paneId, 'board')) return
   if (!paneById(store.state, paneId) || store.state.boardPeekId === paneId) return
   store.patch({ boardPeekId: paneId })
 }

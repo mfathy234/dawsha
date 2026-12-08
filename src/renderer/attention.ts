@@ -5,6 +5,7 @@ import { askingLine, notifyAttribution, replySnippet } from '../shared/notifyCon
 import { canAnswerNotification } from '../shared/notificationAction'
 import { api } from './api'
 import { answerPermission, focusPaneFromNotification, permissionTail } from './actions'
+import { peekSession } from './peekActions'
 import { derivePanes, type PaneView } from './derive'
 import { store, type AppState } from './state'
 import { getTerminal } from './terminals'
@@ -135,6 +136,7 @@ export function installAttention(): void {
         toast('That request changed. Open the session to review it.')
       }
     }
-    focusPaneFromNotification(paneId)
+    if (answer) focusPaneFromNotification(paneId)
+    else peekSession(paneId, 'notification')
   })
 }
