@@ -3,9 +3,12 @@
 All notable changes to Dawsha are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.13.0] - 2026-12-09
 
 ### Added
+
+- **Manage MCP servers in Settings.** Settings > MCP lists each agent's servers with scope, transport, an **On in** column for the agents that share a name, and the live connected or failed status from `claude mcp list` (Codex and Gemini show Not checked). **Add server** and **Edit** write Claude (user, local or the project's `.mcp.json`), Codex (`config.toml`) and Gemini in their own format, change only that entry, keep secrets masked, and show errors inline. **Remove** asks first and names the server. Folders Claude has not trusted are never checked.
+- **A calmer In this chat.** Cards have quiet hover dots instead of a drag tile. Connectors that are not connected sit in the list with an amber dot and a **Reconnect** button that sends `/mcp`; a folded card keeps an amber mark, and **Manage servers** opens Settings > MCP. Pull requests show an opened, merged or closed glyph and how long ago, open ones first and the rest under **Earlier**. To-do, Files, Artifacts, Helpers, Skills and Commands share one row style. **Compact rows in In this chat** is a new setting.
 
 - **Agent status settings.** Nine switches, grouped into goal cards, control title-spinner activity, expanded approval detection, protected prompt sends, a quiet notice when a prompt does not start, missing-folder recovery, layout snapshots, the agent peek and the reason popover. Agent control is a separate, off-by-default card that asks before it turns on. These preferences are searchable and included in settings export and import.
 - **More reliable agent state.** Claude and Codex title spinners hold a session in Working. Agent-specific rules recognise Claude MCP and workflow dialogs, Codex trust and startup update dialogs, and Gemini approvals. Local `agent-rules.json` overrides can replace rules by id, with validation and an explanation API. Detection patterns are adapted from [herdr](https://github.com/herdrdev/herdr).
@@ -15,11 +18,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - **Recover an earlier layout.** Dawsha keeps the last 48 layout snapshots, at most one every 15 minutes. **Restore an earlier layout** in the command palette lists them by time, and corrupt history is backed up.
 
 - **Agents can drive Dawsha.** With **Agents controlling Dawsha** turned on, an agent in a pane can run `dawsha agent list`, `start`, `prompt`, `wait`, `read`, `close` and `skill` to work with other panes. Every pane gets `DAWSHA_ENV=1`, `DAWSHA_PANE_ID`, a secret `DAWSHA_PANE_TOKEN` checked in the main process, and `DAWSHA_CLI`. Answers are JSON, or a table in a terminal. Prompts go through the approval guard (`agent_blocked`, `agent_prompt_stalled`), a started agent reports `agent_not_ready` when it is blocked at startup, and a command can never answer a permission prompt or close a pane it did not open.
-- **Ask in the pane.** Opening a pane and typing into another agent ask first by default: a card in the asking pane names both sessions and the full text, with Allow once, Always for that pair, and Deny (Esc). The command waits up to 2 minutes. A pane an agent opened shows an "opened by Claude" chip in its header and sidebar row, and a toast says "Claude (Platforms) opened a Codex pane" with Show and Close pane.
+- **Ask in the pane.** Opening a pane and typing into another agent ask first by default: a card in the asking pane names both sessions and the full text, with Allow once, a narrow Always (that agent in that folder, or that pair of sessions), and Deny (Esc). Agents read the screens of panes they opened or of their own project; any other pane asks first, and shells are never listed or read. At most 8 agent-opened panes live at once, two levels deep. The command waits up to 2 minutes. A pane an agent opened shows an "opened by Claude" chip in its header and sidebar row, and a toast says "Claude (Platforms) opened a Codex pane" with Show and Close pane.
 - **Agent control options.** Choose which agents may use it (Claude and Codex by default), turn each question off, and install or remove the Dawsha skill for Claude, Codex and Gemini from Settings > Agent status. Requests are limited to 5 starts and 30 prompts a minute per pane, prompts to 16 KB, and every action is kept in the notification history.
 
 ### Fixed
 
+- **The Pull requests card finds far more pull requests.** Links in the agent's replies and in tool results count, and `az repos pr` output printed as a table, TSV or projected JSON builds its link from the command's flags or the folder's git remote. A bare "PR #15" with no repository is still skipped rather than guessed.
 - **Prompts wait for approvals.** Programmatic sends and draft inserts from Files, reviews, compare, handoff, Crew, Maya and Remote Control refuse to type into a session waiting for approval. Approval answers remain available. A sent prompt that shows no working or blocked state within five seconds gets a quiet notice.
 - **Missing folders keep their panes.** A restored pane shows the missing path with **Choose folder** and **Close**, preserving its session instead of launching in another folder.
 
