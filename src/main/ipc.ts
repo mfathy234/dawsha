@@ -1,6 +1,7 @@
 import { statSync } from 'node:fs'
 import { registerShellIpc } from './shellIpc'
 import { registerLayoutSnapshots } from './layoutSnapshotsIpc'
+import { registerAgentRules } from './agentRulesIpc'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { BrowserWindow, clipboard, dialog, ipcMain, shell, app } from 'electron'
@@ -142,6 +143,7 @@ export function registerIpc(
 ): void {
   registerShellIpc(getWindow, settings)
   registerLayoutSnapshots(settings)
+  registerAgentRules(settings)
   const locations = (): BridgeLocations => ({
     settingsPath: claudeSettingsPath(),
     ...bridgeDirs(app.getPath('userData')),
@@ -155,17 +157,16 @@ export function registerIpc(
     projects: settings.get().projects.map((project) => project.folder)
   })
   let warning = initialWarning
-  const agentRules = agentRuleOverrides(app.getPath('userData'))
-  configurePermissionDetection({ enhanced: settings.get().agentStatus.enhancedDetection, overrides: agentRules })
+  configurePermissionDetection({ enhanced: settings.get().agentStatus.enhancedDetection, overrides: agentRuleOverrides(app.getPath('userData')) })
   ipcMain.handle(IPC.settingsGet, () => {
-    const result = { settings: settings.get(), warning, agentRules }
+    const result = { settings: settings.get(), warning, agentRules: agentRuleOverrides(app.getPath('userData')) }
     warning = null
     return result
   })
   ipcMain.handle(IPC.settingsUpdate, (_event, patch: Partial<Settings>) => {
     if (patch.desktop) reconcileLoginItem(settings.get().desktop, sanitizeDesktopSettings(patch.desktop))
     const updated = settings.update(patch)
-    configurePermissionDetection({ enhanced: updated.agentStatus.enhancedDetection, overrides: agentRules })
+    configurePermissionDetection({ enhanced: updated.agentStatus.enhancedDetection, overrides: agentRuleOverrides(app.getPath('userData')) })
     if (patch.projects || patch.recentProjectIds) refreshJumpList(updated)
     return updated
   })

@@ -14,7 +14,10 @@ export const SETTINGS_INDEX: Readonly<Record<string, readonly string[]>> = {
     "Don't send text to an agent that is waiting for approval",
     "Tell me when a sent prompt doesn't start the agent five seconds",
     'Keep panes whose folder is gone with a warning Choose folder Close',
-    'Keep layout snapshots restore earlier layout 15 minutes 48'
+    'Keep layout snapshots restore earlier layout 15 minutes 48',
+    'Peek at agents instead of switching layout drawer sidebar Board Waiting on you',
+    'Show why a state was detected reason popover this is wrong',
+    'Let agents control Dawsha dawsha agent command custom detection rules agent-rules.json'
   ],
   general: [
     'Shell drawer height Ctrl+` terminal',

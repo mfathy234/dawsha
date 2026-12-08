@@ -1,11 +1,11 @@
-import type { LayoutSnapshot } from '../../shared/layoutSnapshots'
-import { paneCountText } from '../../shared/layouts'
+import './agentStatus.css'
+import { describeSnapshot, type LayoutSnapshot } from '../../shared/layoutSnapshots'
 import { h } from '../dom'
 import { nextDialogId, present } from './dialogs'
 
 export function chooseLayoutSnapshot(snapshots: LayoutSnapshot[]): Promise<LayoutSnapshot | null> {
   const titleId = `snapshot-title-${nextDialogId()}`
-  const cancel = h('button', { class: 'btn ghost', type: 'button' }, 'Cancel')
+  const cancel = h('button', { class: 'btn', type: 'button' }, 'Cancel')
   const list = h('div', { class: 'layout-snapshot-list' })
   const dialog = h('div', { class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId },
     h('h2', { id: titleId }, 'Restore an earlier layout'),
@@ -13,10 +13,10 @@ export function chooseLayoutSnapshot(snapshots: LayoutSnapshot[]): Promise<Layou
     list, h('div', { class: 'dialog-actions' }, cancel))
   const shown = present<LayoutSnapshot | null>(dialog, null, cancel)
   for (const snapshot of snapshots) {
-    list.append(h('button', { class: 'btn ghost', type: 'button', onClick: () => shown.finish(snapshot) },
-      `${new Date(snapshot.at).toLocaleString()} · ${paneCountText(snapshot.workspace.panes.length)}`))
+    list.append(h('div', { class: 'layout-snapshot-row' },
+      h('div', {}, h('div', { class: 'layout-snapshot-time' }, new Date(snapshot.at).toLocaleString()), h('div', { class: 'cnt-note', dir: 'auto' }, describeSnapshot(snapshot))),
+      h('button', { class: 'btn small', type: 'button', onClick: () => shown.finish(snapshot) }, 'Restore')))
   }
-  list.style.cssText = 'display:flex;flex-direction:column;align-items:stretch;gap:8px;max-height:50vh;overflow:auto'
   cancel.addEventListener('click', () => shown.finish(null))
   list.querySelector<HTMLButtonElement>('button')?.focus()
   return shown.result

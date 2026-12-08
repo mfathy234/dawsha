@@ -10,6 +10,11 @@ export const detectionOptions = (): DetectionOptions => ({
   overrides
 })
 
+export function setAgentRuleOverrides(rules: readonly AgentRule[]): void {
+  overrides = rules
+  configurePermissionDetection(detectionOptions())
+}
+
 export function installAgentDetection(rules: readonly AgentRule[] = []): void {
   overrides = rules
   configurePermissionDetection(detectionOptions())

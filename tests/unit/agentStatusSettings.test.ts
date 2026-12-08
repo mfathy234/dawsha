@@ -3,9 +3,16 @@ import { defaultSettings, migrateSettings } from '../../src/shared/settingsSchem
 import { buildEnvelope, parseTransfer, planImport } from '../../src/shared/settingsTransfer'
 import { sectionsMatching } from '../../src/shared/settingsSearch'
 
-const keys = ['titleSpinner', 'enhancedDetection', 'guardApproval', 'promptStartNotice', 'keepMissingFolders', 'layoutSnapshots'] as const
+const keys = ['titleSpinner', 'enhancedDetection', 'guardApproval', 'promptStartNotice', 'keepMissingFolders', 'layoutSnapshots', 'peekAgents', 'explainState'] as const
 
 describe('Agent status settings', () => {
+  it('keeps agent control off unless it is explicitly true', () => {
+    expect(defaultSettings().agentStatus.agentControl).toBe(false)
+    expect(migrateSettings({ agentStatus: {} }).agentStatus.agentControl).toBe(false)
+    expect(migrateSettings({ agentStatus: { agentControl: 'yes' } }).agentStatus.agentControl).toBe(false)
+    expect(migrateSettings({ agentStatus: { agentControl: true } }).agentStatus.agentControl).toBe(true)
+  })
+
   it('defaults every feature on and migrates only explicit false as off', () => {
     for (const key of keys) {
       expect(defaultSettings().agentStatus?.[key]).toBe(true)
@@ -16,7 +23,7 @@ describe('Agent status settings', () => {
 
   it('exports and imports all preferences and rejects malformed toggles', () => {
     const current = defaultSettings()
-    const agentStatus = Object.fromEntries(keys.map(key => [key, false]))
+    const agentStatus = Object.fromEntries([...keys, 'agentControl'].map(key => [key, false]))
     const envelope = buildEnvelope({ ...current, agentStatus } as typeof current, '1.12.2', new Date())
     expect(envelope.data.agentStatus).toEqual(agentStatus)
     const parsed = parseTransfer(JSON.stringify(envelope))
@@ -32,7 +39,7 @@ describe('Agent status settings', () => {
 
   it('finds approval, spinner and layout preferences in Agent status', () => {
     const sections = [{ id: 'agent-status', label: 'Agent status', lede: '' }]
-    for (const query of ['title spinner', 'MCP', 'waiting approval', 'layout snapshots', 'folder gone']) {
+    for (const query of ['title spinner', 'MCP', 'waiting approval', 'layout snapshots', 'folder gone', 'peek at agents', 'why a state', 'agents control Dawsha']) {
       expect(sectionsMatching(sections, query)).toEqual(sections)
     }
   })

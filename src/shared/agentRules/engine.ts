@@ -1,7 +1,7 @@
 import { claudeRules } from './claude'
 import { codexRules } from './codex'
 import { geminiRules } from './gemini'
-import type { AgentRule, Detection, DetectionOptions, DetectionScreen, Matcher } from './types'
+import type { AgentRule, Detection, DetectionEvidence, DetectionOptions, DetectionScreen, Matcher } from './types'
 import type { TabAgent } from '../types'
 export { validateRuleOverrides } from './validation'
 
@@ -32,6 +32,8 @@ function matches(matcher: Matcher, text: string): boolean {
   return true
 }
 
+export const builtInRuleCount = (): number => RULES.length
+
 export const legacyRule = (agent: AgentRule['agent']): AgentRule => ({
   agent, id: 'legacy_permission', state: 'blocked', priority: 800, region: 'bottomLines(18)',
   matchers: [{ regex: '\\b1\\.\\s+Yes\\b', flags: '' }, { any: [{ regex: '\\b\\d\\.\\s+No\\b', flags: '' }, { regex: 'Do you want to|Esc to cancel', flags: 'i' }] }]
@@ -47,6 +49,20 @@ function activeRules(agent: AgentRule['agent'], options: DetectionOptions): Agen
     .sort((a, b) => b.priority - a.priority)
 }
 
+function leaves(matcher: Matcher): Matcher[] {
+  const children = [...(matcher.all ?? []), ...(matcher.any ?? [])]
+  return children.length ? children.flatMap(leaves) : [matcher]
+}
+
+const EVIDENCE_LINES = 8
+
+function evidenceOf(rule: AgentRule, text: string): DetectionEvidence {
+  const lines = text.split('\n').filter(line => line.trim() !== '').slice(-EVIDENCE_LINES)
+  const wanted = rule.matchers.flatMap(leaves).filter(leaf => leaf.contains !== undefined || leaf.regex !== undefined)
+  const highlight = lines.findIndex(line => wanted.some(leaf => matches(leaf, line)))
+  return { lines, highlight }
+}
+
 /** Returns the winning rule and evidence without altering the caller's screen or rules. */
 export function explainDetection(agent: TabAgent, input: string | DetectionScreen, options: DetectionOptions = {}): Detection | null {
   if (agent === 'shell') return null
@@ -55,7 +71,8 @@ export function explainDetection(agent: TabAgent, input: string | DetectionScree
     const text = regionText(rule, { ...screen, text: screen.text.slice(-24_000) })
     if (!rule.matchers.every(matcher => matches(matcher, text))) continue
     return { state: rule.state, ruleId: `${agent}.${rule.id}`, region: rule.region,
-      why: `${rule.matchers.length} matcher(s) matched ${rule.region}: ${JSON.stringify(rule.matchers)}` }
+      why: `${rule.matchers.length} matcher(s) matched ${rule.region}: ${JSON.stringify(rule.matchers)}`,
+      evidence: evidenceOf(rule, text) }
   }
   return null
 }

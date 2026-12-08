@@ -46,7 +46,7 @@ test('restores an earlier layout from the command palette time list', async () =
     await page.keyboard.press('Enter')
     const history = page.getByRole('dialog', { name: 'Restore an earlier layout' })
     await expect(history).toBeVisible()
-    await history.getByRole('button', { name: /1 pane/ }).click()
+    await history.getByRole('button', { name: 'Restore' }).first().click()
     await expect(history).toHaveCount(0)
     await expect(page.locator('.pane')).toHaveCount(1)
   } finally { await closeApp(app) }

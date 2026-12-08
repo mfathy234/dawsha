@@ -61,3 +61,16 @@ describe('automatic layout snapshots', () => {
     expect(readdirSync(directory)).not.toContain('layout-snapshots.json')
   })
 })
+
+describe('snapshot description', () => {
+  it('names the panes by session name, then label', async () => {
+    const { describeSnapshot } = await import('../../src/shared/layoutSnapshots')
+    const tab = (label: string, name?: string) => ({ agent: 'claude' as const, label, name })
+    const workspace = { focusedIndex: 0, panes: [
+      { projectId: 'a', tabs: [tab('Claude', 'Platforms')], activeIndex: 0, fontSize: 13 },
+      { projectId: 'b', tabs: [tab('Codex')], activeIndex: 0, fontSize: 13 }
+    ] }
+    expect(describeSnapshot({ at: 0, workspace })).toBe('2 panes: Platforms, Codex')
+    expect(describeSnapshot({ at: 0, workspace: { focusedIndex: 0, panes: [workspace.panes[0]] } })).toBe('1 pane: Platforms')
+  })
+})

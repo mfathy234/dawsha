@@ -29,9 +29,23 @@ export interface DetectionOptions {
   titleSpinner?: boolean
   overrides?: readonly AgentRule[]
 }
+export interface DetectionEvidence {
+  lines: string[]
+  /** Index into lines of the first line a matcher found, or -1 when the match spans the region. */
+  highlight: number
+}
 export interface Detection {
   state: RuleState
   ruleId: string
   region: RuleRegion
   why: string
+  evidence?: DetectionEvidence
+}
+
+export interface AgentRulesInfo {
+  path: string
+  exists: boolean
+  builtIn: number
+  loaded: number
+  errors: string[]
 }
