@@ -1,7 +1,7 @@
 import { writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
-import { bufferText, closeApp, closeSettings, createSandbox, launchApp } from './helpers'
+import { bufferText, closeApp, closeSettings, createSandbox, launchApp, lineText } from './helpers'
 
 const CLI = resolve(__dirname, '../../build/dawsha-cli.cjs')
 
@@ -83,7 +83,7 @@ test('opening a pane asks in the asking pane; Allow once opens it with an opened
     await expect(banner).toBeVisible()
     await banner.locator('[data-deny]').focus()
     await page.keyboard.press('Escape')
-    await expect.poll(() => bufferText(page, id)).toContain('approval_denied')
+    await expect.poll(() => lineText(page, id)).toContain('approval_denied')
     await expect(page.locator('.pane')).toHaveCount(2)
   } finally { await closeApp(app) }
 })

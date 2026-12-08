@@ -88,7 +88,8 @@
 
 @media (max-width: 1100px) {
   .pane.maximized .pane-header .pane-fresh,
-  .pane.maximized .pane-header .chip-from { display: none; }
+  .pane.maximized .pane-header .chip-from,
+  .pane.maximized .pane-header .chip-opened { display: none; }
 }
 
 .panes-quiet .grid-stage > .others-panel { margin: 8px 8px 8px 0; }

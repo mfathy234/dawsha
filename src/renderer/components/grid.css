@@ -146,6 +146,7 @@
 .pane-header .pane-tag,
 .pane-header .pane-fresh,
 .pane-header .chip-from,
+.pane-header .chip-opened,
 .pane-header .chip-resumed {
   flex: 0 1 auto;
   min-width: 0;
@@ -157,7 +158,8 @@
 @container pane (max-width: 560px) {
   .pane-header .pane-tag,
   .pane-header .pane-fresh,
-  .pane-header .chip-from {
+  .pane-header .chip-from,
+  .pane-header .chip-opened {
     display: none;
   }
 }

@@ -9,7 +9,7 @@ type OpenedBy = NonNullable<PaneState['openedBy']>
 
 /** "opened by Claude": the pane header chip for a pane an agent started. It is a button that jumps to that agent. */
 export class OpenedByChip {
-  readonly el = h('button', { class: 'chip chip-from chip-opened', type: 'button', hidden: true, onClick: () => this.jump() })
+  readonly el = h('button', { class: 'chip chip-opened', type: 'button', hidden: true, onClick: () => this.jump() })
   private openedBy: OpenedBy | undefined
 
   update(openedBy: OpenedBy | undefined): void {

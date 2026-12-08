@@ -3065,7 +3065,8 @@ input[type='checkbox'] {
   display: none;
 }
 
-.chip-from {
+.chip-from,
+.chip-opened {
   font-family: inherit;
   color: var(--muted);
 }
