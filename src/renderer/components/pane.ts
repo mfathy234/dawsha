@@ -350,7 +350,7 @@ export class PaneComponent {
     this.updateHint(view)
     const asking = state === 'needs' || (this.chatShown && detectPermissionPrompt(permissionTail(this.paneId)))
     this.updatePermission(view, asking ? 'needs' : state)
-    this.updateChat(view, state, asking)
+    this.updateChat(view, state, asking && !this.showsQuestionMenu())
     this.updateQuiet(view, state)
     // Chat already shows the last reply; the recap line is scraped from the terminal screen and only repeats it, stale.
     this.recap.hidden = !store.state.settings.showRecap || this.recapText === '' || this.chatShown
@@ -444,6 +444,12 @@ export class PaneComponent {
     this.permissionSignature = signature
     this.permission.hidden = false
     this.permission.replaceChildren(...this.approvalChildren(view, shown, this.permissionPrompt, project))
+  }
+
+  /** A question menu (pick an option, Esc to cancel) needs the user too, but chat answers it with its own question card, not the approval card. */
+  private showsQuestionMenu(): boolean {
+    const tail = permissionTail(this.paneId)
+    return detectTerminalMenu(tail) && !parsePermissionDetail(tail).options.some((option) => option.kind === 'once')
   }
 
   private updateChat(view: PaneView, state: SessionState, asking: boolean): void {
