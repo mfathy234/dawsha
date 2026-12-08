@@ -381,13 +381,14 @@ export async function startRemoteServer(options: RemoteServerOptions): Promise<R
           sendJson(response, 403, { error: MESSAGES_DISABLED })
           return
         }
-        const refusal = await options.promptGuard?.refusal(body.id)
+        const submits = /[\r\n]/.test(body.data)
+        const refusal = submits ? await options.promptGuard?.refusal(body.id) : null
         const answering = Boolean(refusal) && isApprovalAnswerInput(body.data)
         if (refusal && !answering) { sendJson(response, 409, { error: refusal }); return }
         if (!options.auth.can(token, 'messages')) { sendJson(response, 403, { error: MESSAGES_DISABLED }); return }
         options.terminals.write(body.id, body.data)
-        if (!answering && /[\r\n]/.test(body.data)) options.promptGuard?.submitted(body.id)
-        if (/[\r\n]/.test(body.data)) record({ device: device.name, action: 'message', session: sessionLabel(body.id), detail: '' })
+        if (!answering && submits) options.promptGuard?.submitted(body.id)
+        if (submits) record({ device: device.name, action: 'message', session: sessionLabel(body.id), detail: '' })
         else if (body.data === '\u0003') record({ device: device.name, action: 'interrupt', session: sessionLabel(body.id), detail: '' })
         sendJson(response, 200, { ok: true })
         return

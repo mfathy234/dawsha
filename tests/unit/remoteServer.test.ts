@@ -106,6 +106,23 @@ describe('private remote HTTP API', () => {
     } finally { await context.server.stop() }
   })
 
+  it('lets a phone type free text while a prompt waits, and checks the screen only when the text would be submitted', async () => {
+    const guard = { refusal: vi.fn(async () => 'Maya is waiting for your approval; answer it first'), submitted: vi.fn() }
+    const context = await setup(undefined, undefined, undefined, Date.now, undefined, undefined, 'codex', guard)
+    context.auth.setPermissions({ messages: true })
+    const send = (data: string) => request(`${context.base}/terminal/input`, {
+      method: 'POST', headers: { ...context.headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ id: 'term-1', data })
+    })
+    try {
+      expect((await send('use the second option')).statusCode).toBe(200)
+      expect((await send('\x7f')).statusCode).toBe(200)
+      expect(guard.refusal).not.toHaveBeenCalled()
+      expect((await send('use the second option\r')).statusCode).toBe(409)
+      expect(guard.refusal).toHaveBeenCalledTimes(1)
+      expect(context.write.mock.calls.map((call) => call[1])).toEqual(['use the second option', '\x7f'])
+    } finally { await context.server.stop() }
+  })
+
   it('starts a remote watch for submissions, never draft input', async () => {
     const guard = { refusal: vi.fn(async () => null), submitted: vi.fn() }
     const context = await setup(undefined, undefined, undefined, Date.now, undefined, undefined, 'codex', guard)
