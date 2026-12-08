@@ -70,6 +70,8 @@ export interface PaneState {
   activeTabId: string
   fontSize: number
   folder?: string
+  /** The saved working folder is unavailable; retain the session until it is located or closed. */
+  missingFolder?: string
   compare?: CompareLink
   worktree?: PaneWorktree
   pinned?: boolean
@@ -77,6 +79,8 @@ export interface PaneState {
   starred?: boolean
   /** Unread, a note, a snooze and a when-done rule. */
   care?: SessionCare
+  /** Set when an agent opened this pane with dawsha agent start; kept as history after agent control is turned off. */
+  openedBy?: { paneId: string; agent: AgentKind; name: string }
 }
 
 export type QuickPickMode = 'new' | 'resume'
@@ -88,7 +92,7 @@ export interface ReplayRef {
   returnView: View
 }
 
-export type SettingsSection = 'general' | 'appearance' | 'notifications' | 'agents' | 'accounts' | 'mcp' | 'features' | 'import' | 'updates' | 'highlights' | 'changelog' | 'about' | 'remote'
+export type SettingsSection = 'general' | 'appearance' | 'notifications' | 'agents' | 'agent-status' | 'accounts' | 'mcp' | 'features' | 'import' | 'updates' | 'highlights' | 'changelog' | 'about' | 'remote'
 
 export type ProjectsTab = 'projects' | 'tasks' | 'instructions'
 
@@ -141,6 +145,8 @@ export interface AppState {
   detailsPaneId: string | null
   timelinePaneId: string | null
   boardPeekId: string | null
+  /** The agent peek over the layout (drawer or sheet), or null when closed. */
+  peek: import('../shared/peek').PeekState | null
   gitChanges: Record<string, GitChanges | null>
   usage: UsageSnapshot
   attention: Record<string, Attention>
@@ -149,6 +155,8 @@ export interface AppState {
   /** What each active goal shows right now: the plan, the open question and Maya's notes. */
   goalLive: Record<string, GoalLive>
   waiting: Record<string, boolean>
+  /** What agents asked to do through dawsha agent and the person has not answered yet. Not saved. */
+  agentRequests: readonly import('../shared/agentApprovals').ApprovalRequest[]
   /** The pull request each session opened, by pane id, as the main process last read it. */
   prWatch: Record<string, import('../shared/prWatch').PrWatchState>
   bridge: BridgeState
@@ -198,12 +206,14 @@ export const initialState = (): AppState => ({
   detailsPaneId: null,
   timelinePaneId: null,
   boardPeekId: null,
+  peek: null,
   gitChanges: {},
   usage: emptySnapshot(),
   attention: {},
   crewStates: {},
   goalLive: {},
   waiting: {},
+  agentRequests: [],
   prWatch: {},
   bridge: { installed: false, busy: false, error: null, note: null },
   agents: { report: null, checking: false },

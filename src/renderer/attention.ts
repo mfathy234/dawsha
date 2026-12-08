@@ -5,6 +5,7 @@ import { askingLine, notifyAttribution, replySnippet } from '../shared/notifyCon
 import { canAnswerNotification } from '../shared/notificationAction'
 import { api } from './api'
 import { answerPermission, focusPaneFromNotification, permissionTail } from './actions'
+import { peekSession } from './peekActions'
 import { derivePanes, type PaneView } from './derive'
 import { store, type AppState } from './state'
 import { getTerminal } from './terminals'
@@ -14,6 +15,7 @@ import { installAccounts } from './accounts/accountsClient'
 import { boardShowing } from './sessionsLayout'
 import { markedNeedsYou } from './needsYou'
 import { updateCareMany } from './sessionCare'
+import { activityDetection, noteScreen } from './ptyActivity'
 
 const PROMPT_POLL_MS = 1500
 const PROMPT_TAIL_ROWS = 24
@@ -93,9 +95,10 @@ function pollPrompts(): void {
   const waiting: Record<string, boolean> = {}
   for (const view of derivePanes(state)) {
     const tab = view.pane.tabs.find((t) => t.id === view.primaryTabId)
-    if (tab?.agent !== 'claude' || tab.status === 'exited') continue
+    if (!tab || tab.agent === 'shell' || tab.status === 'exited') continue
     const tail = getTerminal(tab.id)?.tailText(PROMPT_TAIL_ROWS) ?? ''
-    if (detectPermissionPrompt(tail)) waiting[view.pane.id] = true
+    noteScreen(tab.id, tail)
+    if (detectPermissionPrompt(tail, tab.agent) || activityDetection(tab.id, tab.agent)?.state === 'blocked') waiting[view.pane.id] = true
   }
   for (const paneId of markedNeedsYou((id) => state.panes.some((pane) => pane.id === id))) waiting[paneId] = true
   const known = state.waiting
@@ -133,6 +136,7 @@ export function installAttention(): void {
         toast('That request changed. Open the session to review it.')
       }
     }
-    focusPaneFromNotification(paneId)
+    if (answer) focusPaneFromNotification(paneId)
+    else peekSession(paneId, 'notification')
   })
 }

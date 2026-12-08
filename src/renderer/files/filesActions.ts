@@ -6,6 +6,7 @@ import { toProjectPath } from '../../shared/projectPaths'
 import { unsavedQuitCopy } from '../../shared/dirtyFiles'
 import { folderOfPane, paneById, store, type AppState } from '../state'
 import { paneTerminal } from '../terminalActions'
+import { allowSessionPrompt } from '../promptGuard'
 
 export interface FilesTarget {
   projectId: string
@@ -112,6 +113,8 @@ export function insertIntoSession(paneId: string, text: string): boolean {
     toast('That session is not open any more.', 'info')
     return false
   }
+  const pane = paneById(store.state, paneId)
+  if (pane && !allowSessionPrompt(pane.activeTabId)) return false
   focusPane(paneId)
   view.focus()
   view.insertText(text)

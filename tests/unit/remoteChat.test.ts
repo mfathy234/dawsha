@@ -65,10 +65,11 @@ describe('checkChatSend', () => {
 
 const project = { id: 'p1', name: 'Platforms', folder: 'C:\\work', defaultAgent: 'claude' } as Project
 
-function hostSetup(agent: 'claude' | 'codex' | 'shell' = 'claude') {
+function hostSetup(agent: 'claude' | 'codex' | 'shell' = 'claude', promptGuard?: RemoteChatDependencies['promptGuard']) {
   const writes: string[] = []
   const tasks: Array<() => void> = []
   const dependencies: RemoteChatDependencies = {
+    promptGuard,
     terminals: {
       snapshot: (id) => (id === undefined || id === 'term-1' ? [{ id: 'term-1', startedAt: 10_000, cols: 80, rows: 24, projectId: 'p1', agent }] : []),
       tail: async () => '',
@@ -95,19 +96,45 @@ describe('remote chat host', () => {
     expect((await hostSetup().host.read('nope')).status).toBe('failed')
   })
 
-  it('types the message and presses Enter later, and checks permission before typing', () => {
+  it('types the message and presses Enter later, and checks permission before typing', async () => {
     const { host, writes, tasks } = hostSetup()
-    expect(host.send('term-1', 'hello', () => false)).toMatchObject({ ok: false, status: 403 })
+    expect(await host.send('term-1', 'hello', () => false)).toMatchObject({ ok: false, status: 403 })
     expect(writes).toEqual([])
-    expect(host.send('term-1', 'hello', () => true)).toEqual({ ok: true })
+    expect(await host.send('term-1', 'hello', () => true)).toEqual({ ok: true })
     expect(writes).toEqual(['hello'])
-    tasks[0]()
+    await tasks[0]()
     expect(writes).toEqual(['hello', '\r'])
   })
 
-  it('does not send to shells or ended terminals', () => {
-    expect(hostSetup('shell').host.send('term-1', 'x', () => true)).toMatchObject({ ok: false, status: 404 })
-    expect(hostSetup().host.send('gone', 'x', () => true)).toMatchObject({ ok: false, status: 404 })
+  it('does not send to shells or ended terminals', async () => {
+    expect(await hostSetup('shell').host.send('term-1', 'x', () => true)).toMatchObject({ ok: false, status: 404 })
+    expect(await hostSetup().host.send('gone', 'x', () => true)).toMatchObject({ ok: false, status: 404 })
+  })
+
+  it('refuses a new message while approval is pending', async () => {
+    const { host, dependencies, writes } = hostSetup()
+    dependencies.terminals.tail = async () => 'Do you want to proceed?\n1. Yes\n3. No'
+    expect(await host.send('term-1', 'do more', () => true)).toMatchObject({ ok: false, status: 409, error: expect.stringContaining('waiting for your approval') })
+    expect(writes).toEqual([])
+  })
+
+  it('checks approvals and remote permission again before delayed Enter', async () => {
+    const { host, dependencies, writes, tasks } = hostSetup()
+    await host.send('term-1', 'do more', () => true)
+    dependencies.terminals.tail = async () => 'Do you want to proceed?\n1. Yes\n3. No'
+    await tasks[0]()
+    expect(writes).toEqual(['do more'])
+  })
+
+  it('shows the refusal when an approval arrives during the paste delay', async () => {
+    const inform = vi.fn()
+    const refusal = vi.fn().mockResolvedValueOnce(null).mockResolvedValue('Maya is waiting for your approval; answer it first')
+    const guard = { refusal, submitted: vi.fn(), inform }
+    const { host, writes, tasks } = hostSetup('claude', guard)
+    await host.send('term-1', 'do more', () => true)
+    await tasks[0]()
+    expect(writes).toEqual(['do more'])
+    expect(inform).toHaveBeenCalledWith('Maya is waiting for your approval; answer it first')
   })
 })
 

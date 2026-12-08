@@ -1,5 +1,4 @@
 import { effectiveMergeCommand, prProjectSettings, MERGE_COMMAND_MAX, type PrProjectSettings } from '../shared/prSettings'
-import { miniSendRefusal } from '../shared/miniSend'
 import { notifyAttribution } from '../shared/notifyContent'
 import { worktreeOfPane } from '../shared/mergeBack'
 import {
@@ -22,8 +21,9 @@ import {
 } from '../shared/prWatch'
 import type { KeptSession } from '../shared/types'
 import { api } from './api'
-import { discardPane, saveSettings, permissionTail } from './actions'
-import { sendChatMessage } from './chat/chatActions'
+import { discardPane, saveSettings } from './actions'
+import { sendToSession } from './sendToSession'
+export { sendToSession } from './sendToSession'
 import { confirmDialog, promptDialog } from './components/dialogs'
 import { toast } from './components/toast'
 import { derivePanes, primaryTab, type PaneView } from './derive'
@@ -76,17 +76,6 @@ function savePrSettings(projectId: string, patch: Partial<PrProjectSettings>): v
 }
 
 const viewOf = (paneId: string): PaneView | undefined => derivePanes(store.state).find((view) => view.pane.id === paneId)
-
-/** Types a message into the session the way the chat box does. Returns why it could not, or null once sent. */
-export function sendToSession(paneId: string, text: string): string | null {
-  const view = viewOf(paneId)
-  const tab = view ? primaryTab(view.pane) : null
-  if (!view || !tab) return 'That session is gone.'
-  const refusal = miniSendRefusal({ agent: tab.agent, status: tab.status, tail: permissionTail(paneId) })
-  if (refusal) return refusal
-  sendChatMessage(tab.id, tab.agent, text, () => !miniSendRefusal({ agent: tab.agent, status: tab.status, tail: permissionTail(paneId) }))
-  return null
-}
 
 export async function fixCi(paneId: string, quiet = false): Promise<boolean> {
   const state = prStateOf(paneId)

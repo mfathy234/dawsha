@@ -406,6 +406,7 @@ The chart stacks the three agents and switches between **Tokens** and **Cost**. 
 | `dawsha crew list` | List your agents and the fields each one asks for |
 | `dawsha crew run <agent> --project <name\|path> [--model <model>] [--field key=value]` | Run an agent in a new pane and print the run id (`--background` keeps the focus where it is) |
 | `dawsha crew status [run]` and `dawsha crew result <run>` | Print a run's state, and what it last said |
+| `dawsha agent list|start|prompt|wait|read|close|skill` | Let an agent in a Dawsha pane drive other panes; see [Agents controlling Dawsha](#agents-controlling-dawsha) |
 | `dawsha update-agents` | Update the installed agents in a visible shell tab |
 | `dawsha --help`, `dawsha --version` | Usage and version |
 
@@ -415,6 +416,24 @@ billing-api: started Codex in pane 3
 PS C:\work\acme-web> dawsha resume --last --agent claude
 Resumed 'Add dark mode toggle' (Claude Code) in pane 4
 ```
+
+### Agents controlling Dawsha
+
+Agents can use `dawsha agent` from their own pane to list sessions, open a pane beside theirs, send a prompt to another agent and wait for it. It is **off** until you turn on **Settings > Agent status > Agents controlling Dawsha**, which asks first.
+
+Every pane Dawsha starts gets `DAWSHA_ENV=1`, `DAWSHA_PANE_ID`, a random per-pane `DAWSHA_PANE_TOKEN` (kept in the main process and checked on every request) and, when the installer shipped it, `DAWSHA_CLI`, the path of the command. Output is JSON, `{"ok":true,"result":...}` or `{"ok":false,"error":{"code","message"}}`, and a table when stdout is a terminal.
+
+| Command | What it does |
+|---|---|
+| `dawsha agent list` | Sessions with id, name, agent, state (working, needs, done, idle, exited), folder and who opened them |
+| `dawsha agent start <claude|codex|gemini> [--cwd DIR] [--name N] [--prompt TEXT] [--no-focus]` | Open a pane beside the caller and wait up to 30 s until the agent is ready; `agent_not_ready` if it is blocked at startup |
+| `dawsha agent prompt <id> "text" [--wait] [--timeout ms]` | Type into another agent through the same guard as saved prompts. `agent_blocked` if it waits for approval, `agent_prompt_stalled` if nothing starts within 5 s; `--wait` returns when it is idle, done or blocked |
+| `dawsha agent wait <id> --until idle|blocked|done [--timeout ms]` | Wait for a state |
+| `dawsha agent read <id> [--lines N]` | The recent screen text (40 lines by default, 500 at most) |
+| `dawsha agent close <id>` | Close a pane the caller opened; any other pane is refused |
+| `dawsha agent skill` | Print the skill text |
+
+Safeguards: only the agents you allow (Claude and Codex by default) can use it; a command can never answer a permission prompt or close a pane it did not open; the folder of a started agent must exist and sit in a project folder or the caller's own folder; prompts are limited to 16 KB; each pane gets 5 starts and 30 prompts a minute; every action is listed in the notification history. With **Ask me before an agent opens a pane** and **Ask me before an agent types into another agent** on (the default), a card in the asking pane names both sessions and the full text with **Allow once**, **Always** (for that pair, until Dawsha restarts) and **Deny** (Esc). The command waits up to 2 minutes (`approval_timeout`). A pane an agent opened shows an "opened by Claude" chip and a toast. **Install skill** writes `skills/dawsha/SKILL.md` for Claude, Codex and Gemini so agents know the commands; it is gated on `DAWSHA_ENV=1`.
 
 ### Closing
 
@@ -466,6 +485,31 @@ Both are optional and off until you turn them on.
 Recording is **opt-in** and off by default. Turn it on in Settings, in the recording section, to save what each terminal prints as an asciicast file under `recordings\<date>\` in the user-data folder. Recordings never leave your computer. Choose how many days to keep them and the most disk they may use; Dawsha removes the oldest first. Pause recording for one pane from its menu. Replay (pane header, timeline, board card or the palette) is read only and never changes your files.
 
 ## Data and privacy
+
+### Agent status
+
+Settings > **Agent status** groups its preferences into cards by goal, all on by default: what agents are doing (title-spinner activity, expanded approval detection, the reason popover), your prompts (approval send protection, notices for prompts that do not start) and your layout (missing-folder recovery, layout snapshots, the agent peek). A separate **Agents controlling Dawsha** card is off by default and asks before it turns on; its options arrive with the `dawsha agent` command. Turning expanded detection off keeps the legacy numbered Yes/No checks; title-spinner activity has its own switch. Dawsha keeps up to 48 layout snapshots, at most one every 15 minutes. Use **Restore an earlier layout** in the command palette to choose a time. Corrupt snapshot history is kept with a `.corrupt-<time>` suffix.
+
+With **Peek at agents** on, clicking a session in the sidebar, the Board or Waiting on you opens its live terminal in a right drawer (Esc closes it, **Keep as pane** switches to it); a Needs you notification opens a centered sheet. Click or hover a pane's state badge to see why it shows that state, and press **This is wrong** to open `agent-rules.json` in your user-data folder. Lines starting with `//` in that file are ignored, so the template can explain itself.
+
+For local detection customisation, place `agent-rules.json` in Dawsha's user-data folder and restart the app. Rules replace shipped rules with the same agent and id; higher priorities match first. Invalid files are ignored with a logged warning. The built-in data lives in `src/shared/agentRules/`, with patterns adapted from [herdr](https://github.com/herdrdev/herdr) (Apache-2.0).
+
+```json
+{
+  "rules": [
+    {
+      "agent": "claude",
+      "id": "local_approval",
+      "state": "blocked",
+      "priority": 1200,
+      "region": "bottomLines(12)",
+      "matchers": [{ "contains": "Waiting for your approval" }]
+    }
+  ]
+}
+```
+
+Agents are `claude`, `codex` or `gemini`; states are `blocked`, `working` or `idle`. Regions are `title`, `recent`, `bottomLines(n)` (non-empty lines), and `afterLastRule` (after the last horizontal divider, or an optional `anchor` regex). Matchers are combined with AND; each supports `contains` (case-insensitive), `regex` with optional `flags` (`i`, `m`, `s`, `u`), nested `all`/`any` lists, and a `not` matcher. Regex defaults to `im`. `explainDetection(agent, screen, options)` in the shared engine returns the winning rule id, state, region and matching conditions. Local overrides apply while expanded detection is enabled.
 
 Everything is in the Electron user-data folder: `%APPDATA%\Dawsha` on Windows or `~/Library/Application Support/Dawsha` on macOS:
 

@@ -38,6 +38,7 @@ import { openBroadcast } from './broadcastDialog'
 import { wakePane } from '../sessionCare'
 import './sidebar.css'
 import './sidebarRoomy.css'
+import { peekSession } from '../peekActions'
 import { needsCount } from '../../shared/attentionBadge'
 import { waitingSessionIds } from '../../shared/waitingAttention'
 import { syncAttentionBadge } from '../attentionBadge'
@@ -584,7 +585,7 @@ export class SidebarComponent {
     const facts = this.facts.get(view.pane.id) ?? rowFacts(state, view)
     const main = this.edit?.key === key
       ? this.renameField(key, view.renameTitle ?? view.title, view.agent, selected)
-      : sessionRowButton(view, facts, { key, selected, dimmed: listedAbove, pinnedIn: pinned ? project.name : undefined, onClick: () => focusPane(view.pane.id) })
+      : sessionRowButton(view, facts, { key, selected, dimmed: listedAbove, pinnedIn: pinned ? project.name : undefined, onClick: () => peekSession(view.pane.id, 'sidebar') })
     const star = { on: isStarred(view.pane), toggle: () => toggleStarred(view.pane.id) }
     return h('div', { class: `kept-session-row${selected ? ' selected' : ''}${listedAbove ? ' dimmed' : ''}${pinned ? ' pinned-row' : ''}` },
       main,
@@ -655,7 +656,7 @@ export class SidebarComponent {
       const project = state.settings.projects.find((p) => p.id === view.pane.projectId)
       const selected = view.pane.id === state.focusedId
       const facts = this.facts.get(view.pane.id) ?? rowFacts(state, view)
-      return h('div', { class: `kept-session-row waiting-row${selected ? ' selected' : ''}` }, waitingRowButton(view, facts, project?.name ?? null, selected, () => focusPane(view.pane.id)))
+      return h('div', { class: `kept-session-row waiting-row${selected ? ' selected' : ''}` }, waitingRowButton(view, facts, project?.name ?? null, selected, () => peekSession(view.pane.id, 'waiting')))
     })
     const head = h('div', { class: 'side-sec needs' }, h('span', { class: 'side-sec-label' }, 'Needs you'), h('span', { class: 'side-sec-count' }, String(waiting.length)))
     return { rows: [h('section', { class: 'needs-group', 'aria-label': 'Needs you' }, head, ...rows)], ids: new Set(waiting.map(({ view }) => view.pane.id)) }
@@ -715,7 +716,7 @@ export class SidebarComponent {
       const status = sessionStatusLine(name, view.info.ops?.running.length ?? 0)
       return h(
         'button',
-        { class: 'menu-item fly-session', type: 'button', role: 'menuitem', title: `${view.title}\n${status}`, onClick: () => { this.popup.close(); focusPane(view.pane.id) } },
+        { class: 'menu-item fly-session', type: 'button', role: 'menuitem', title: `${view.title}\n${status}`, onClick: () => { this.popup.close(); peekSession(view.pane.id, 'sidebar') } },
         identityMark(view),
         h('span', { class: 'fly-body' },
           h('span', { class: 'fly-title', dir: 'auto' }, sessionLabel(view)),

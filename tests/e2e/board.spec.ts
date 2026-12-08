@@ -36,6 +36,8 @@ const column = (page: Page, id: 'needs' | 'working' | 'done' | 'reviewed') => pa
 
 test('sessions board: columns follow state, answer, review, peek, reply, filter and switch back', async () => {
   const sandbox = createSandbox()
+  // This test covers the board's own peek panel; the agent peek drawer is covered in peekAndReasons.spec.ts.
+  writeFileSync(join(sandbox.userData, 'settings.json'), JSON.stringify({ ...readSettings(sandbox.userData), agentStatus: { peekAgents: false } }), 'utf8')
   const { app, page } = await launchApp(sandbox)
   try {
     await openPanes(page, 2)
@@ -106,7 +108,7 @@ test('sessions board: columns follow state, answer, review, peek, reply, filter 
     await expect.poll(async () => /^2\. No, and tell Claude/m.test(await bufferText(page, second))).toBe(true)
     await peek.getByRole('textbox', { name: /^Message to/ }).fill('echo blockedreply')
     await peek.getByRole('button', { name: 'Send' }).click()
-    await expect(page.locator('.toasts')).toContainText('Answer the permission')
+    await expect(page.locator('.toasts')).toContainText('waiting for your approval')
     await expect(peek.getByRole('textbox', { name: /^Message to/ })).toHaveValue('echo blockedreply')
     expect(await bufferText(page, second)).not.toContain('blockedreply')
     await shell('cls')

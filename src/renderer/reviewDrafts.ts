@@ -1,10 +1,10 @@
 import { buildDraftMessage, keepDrafts, makeDraft, markSent, sendable, type MessageOptions, type NewDraft, type ReviewDraft } from '../shared/reviewDrafts'
-import { miniSendRefusal } from '../shared/miniSend'
-import { permissionTail, saveSettings } from './actions'
+import { saveSettings } from './actions'
 import { sendChatMessage } from './chat/chatActions'
 import { toast } from './components/toast'
 import { derivePanes, primaryTab } from './derive'
 import { store } from './state'
+import { sessionPromptRefusal } from './promptGuard'
 
 type Listener = () => void
 
@@ -81,7 +81,7 @@ export function sendRefusal(paneId: string): string | null {
   const tab = view ? primaryTab(view.pane) : null
   if (!view || !tab) return 'That session is not open any more.'
   if (tab.agent === 'shell') return 'Review comments only go to agent sessions.'
-  return miniSendRefusal({ agent: tab.agent, status: tab.status, tail: permissionTail(paneId) })
+  return sessionPromptRefusal(tab.id)
 }
 
 /** Sends text to a session the way the chat box does. False (with a note) when the session cannot take it. */

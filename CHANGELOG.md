@@ -3,6 +3,26 @@
 All notable changes to Dawsha are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Agent status settings.** Nine switches, grouped into goal cards, control title-spinner activity, expanded approval detection, protected prompt sends, a quiet notice when a prompt does not start, missing-folder recovery, layout snapshots, the agent peek and the reason popover. Agent control is a separate, off-by-default card that asks before it turns on. These preferences are searchable and included in settings export and import.
+- **More reliable agent state.** Claude and Codex title spinners hold a session in Working. Agent-specific rules recognise Claude MCP and workflow dialogs, Codex trust and startup update dialogs, and Gemini approvals. Local `agent-rules.json` overrides can replace rules by id, with validation and an explanation API. Detection patterns are adapted from [herdr](https://github.com/herdrdev/herdr).
+- **Peek at an agent.** Clicking a session in the sidebar, the Board or Waiting on you opens a right drawer with that session's live terminal over your layout. It has Keep as pane, Answer, Close and Esc, and quick-answer buttons for the options a permission prompt shows. A Needs you notification opens a centered sheet instead. Turn it off to switch layout as before.
+- **Why is it Working or Needs you?** The state badge on a pane opens a popover with the signal, the rule, the matching lines and the time. **This is wrong** opens `agent-rules.json`, creating it with a commented template when it is missing.
+- **Detection rules in Settings.** Settings > Agent status shows the rules file path, Open file, Reload and any validation errors, and lists the layout snapshots in **Restore an earlier layout…**.
+- **Recover an earlier layout.** Dawsha keeps the last 48 layout snapshots, at most one every 15 minutes. **Restore an earlier layout** in the command palette lists them by time, and corrupt history is backed up.
+
+- **Agents can drive Dawsha.** With **Agents controlling Dawsha** turned on, an agent in a pane can run `dawsha agent list`, `start`, `prompt`, `wait`, `read`, `close` and `skill` to work with other panes. Every pane gets `DAWSHA_ENV=1`, `DAWSHA_PANE_ID`, a secret `DAWSHA_PANE_TOKEN` checked in the main process, and `DAWSHA_CLI`. Answers are JSON, or a table in a terminal. Prompts go through the approval guard (`agent_blocked`, `agent_prompt_stalled`), a started agent reports `agent_not_ready` when it is blocked at startup, and a command can never answer a permission prompt or close a pane it did not open.
+- **Ask in the pane.** Opening a pane and typing into another agent ask first by default: a card in the asking pane names both sessions and the full text, with Allow once, Always for that pair, and Deny (Esc). The command waits up to 2 minutes. A pane an agent opened shows an "opened by Claude" chip in its header and sidebar row, and a toast says "Claude (Platforms) opened a Codex pane" with Show and Close pane.
+- **Agent control options.** Choose which agents may use it (Claude and Codex by default), turn each question off, and install or remove the Dawsha skill for Claude, Codex and Gemini from Settings > Agent status. Requests are limited to 5 starts and 30 prompts a minute per pane, prompts to 16 KB, and every action is kept in the notification history.
+
+### Fixed
+
+- **Prompts wait for approvals.** Programmatic sends and draft inserts from Files, reviews, compare, handoff, Crew, Maya and Remote Control refuse to type into a session waiting for approval. Approval answers remain available. A sent prompt that shows no working or blocked state within five seconds gets a quiet notice.
+- **Missing folders keep their panes.** A restored pane shows the missing path with **Choose folder** and **Close**, preserving its session instead of launching in another folder.
+
 ## [1.12.2] - 2026-12-02
 
 ### Removed

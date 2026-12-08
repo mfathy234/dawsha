@@ -21,6 +21,14 @@ export function pipePath(): string {
   return join(process.env.XDG_RUNTIME_DIR || tmpdir(), `dawsha-${user}.sock`)
 }
 
+const CREDENTIAL_MAX = 200
+
+function isPaneCredentials(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false
+  const { id, token } = value as Record<string, unknown>
+  return typeof id === 'string' && typeof token === 'string' && id.length <= CREDENTIAL_MAX && token.length <= CREDENTIAL_MAX
+}
+
 export function isCliRequest(value: unknown): value is CliRequest {
   if (typeof value !== 'object' || value === null) return false
   const request = value as Record<string, unknown>
@@ -28,7 +36,9 @@ export function isCliRequest(value: unknown): value is CliRequest {
     Array.isArray(request.args) &&
     request.args.every((a) => typeof a === 'string') &&
     typeof request.cwd === 'string' &&
-    (request.leadGoal === undefined || typeof request.leadGoal === 'string')
+    (request.leadGoal === undefined || typeof request.leadGoal === 'string') &&
+    (request.tty === undefined || typeof request.tty === 'boolean') &&
+    (request.pane === undefined || isPaneCredentials(request.pane))
   )
 }
 

@@ -3,6 +3,9 @@ import { realpathSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { BrowserWindow, Menu, app, ipcMain, net, powerMonitor, protocol, session } from 'electron'
 import { IPC } from '../shared/ipc'
+import { AgentControl } from './agentControl'
+import { cliLauncherPath } from './cliLauncher'
+import { PaneRegistry } from './paneRegistry'
 import { CodexWatcher } from './codexWatcher'
 import { GeminiWatcher } from './geminiWatcher'
 import { registerIpc } from './ipc'
@@ -252,6 +255,7 @@ app.whenReady().then(async () => {
   configurePendingWorktrees(store.get().pendingWorktreeSetups, (entries) => {
     store.update({ pendingWorktreeSetups: entries })
   })
+  const paneRegistry = new PaneRegistry(cliLauncherPath())
   const ptys = new PtyManager({
     onData: (id, data) => send(IPC.ptyData, id, data),
     onExit: (id, code) => send(IPC.ptyExit, id, code),
@@ -267,7 +271,7 @@ app.whenReady().then(async () => {
     const projects = store.get().projects
     const project = projects.find((item) => item.id === projectId && canonical(item.folder) === source) ?? projects.find((item) => canonical(item.folder) === source)
     return project?.worktreeSetup?.command ?? ''
-  })
+  }, paneRegistry)
   const watcher = new SessionsWatcher((sessions) => { send(IPC.sessionsUpdate, sessions); refreshAgentFiles() })
   const codexWatcher = new CodexWatcher((sessions) => { send(IPC.codexUpdate, sessions); refreshAgentFiles() })
   const geminiWatcher = new GeminiWatcher((sessions) => { send(IPC.geminiUpdate, sessions); refreshAgentFiles() })
@@ -321,6 +325,13 @@ app.whenReady().then(async () => {
   if (!trayAvailable() && !mainWindow.isVisible()) mainWindow.show()
   const stopLimitNotifications = installLimitNotifications(() => mainWindow, store, usage, statusWatcher)
   cli = new CliRunner(() => mainWindow)
+  const agentControl = new AgentControl({
+    settings: () => store.get(),
+    panes: paneRegistry,
+    forward: (command, limitMs) => (cli as CliRunner).forward(command, limitMs),
+    log: (message, kind) => send(IPC.agentControlLog, message, kind)
+  })
+  cli.useAgentControl((request) => agentControl.handle(request))
   installDesktopLaunch(() => store.get(), cli)
   refreshJumpList(store.get())
   const cliServer = startCliServer((request) => (cli as CliRunner).execute(request))

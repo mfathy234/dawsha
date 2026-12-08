@@ -15,6 +15,7 @@ import { ReplayViewComponent } from './replayView'
 import { LayoutsPopoverComponent } from './layoutsPopover'
 import { OnboardingComponent } from './onboarding'
 import { PaletteComponent } from './palette'
+import { PeekOverlay } from './peekOverlay'
 import { QuickPickComponent } from './quickpick'
 import { ResumePickerComponent } from './resumePicker'
 import { SettingsViewComponent } from './settingsView'
@@ -70,6 +71,7 @@ export class AppShell {
   private readonly whatsNew = new WhatsNewComponent()
   private readonly layoutsPopover = new LayoutsPopoverComponent(() => this.topbar.layoutsButton)
   private readonly palette = new PaletteComponent()
+  private readonly peek = new PeekOverlay()
   private lastView: AppState['view'] = 'grid'
   private resizeStart: { pointerId: number; x: number; width: number } | null = null
   private resizeWidth = DEFAULT_SIDEBAR_WIDTH
@@ -83,7 +85,7 @@ export class AppShell {
     this.sidebarResize.addEventListener('pointerup', this.onResizeEnd)
     this.sidebarResize.addEventListener('pointercancel', this.onResizeEnd)
     this.sidebarResize.addEventListener('keydown', this.onResizeKeyDown)
-    this.el = h('div', { class: 'app' }, this.topbar.el, h('div', { class: 'body' }, this.sidebar.el, this.sidebarResize, main))
+    this.el = h('div', { class: 'app' }, this.topbar.el, h('div', { class: 'body' }, this.sidebar.el, this.sidebarResize, main), this.peek.el)
   }
 
   /** The three style options are classes on the root, so a change shows at once and Classic carries no extra rules. */
@@ -213,5 +215,6 @@ export class AppShell {
     this.layoutsPopover.update(state)
     this.palette.update(state)
     this.replayPicker.update(state)
+    this.peek.update(state)
   }
 }

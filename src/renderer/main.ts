@@ -1,4 +1,7 @@
 import { installUsageSnapshot } from './usageSnapshot'
+import { watchAgentRequests } from './agentApprovals'
+import { recordNotification } from './notificationHistory'
+import { installAgentDetection } from './agentDetection'
 import { installSpendWarnings } from './spendActions'
 import '@xterm/xterm/css/xterm.css'
 import './styles.css'
@@ -103,6 +106,7 @@ async function boot(): Promise<void> {
     api.getUpdateState()
   ])
   store.patch({ settings: loaded.settings, info, sessions, codexSessions, geminiSessions, update, ready: true })
+  installAgentDetection(loaded.agentRules)
   const markStyle = document.documentElement.style
   markStyle.setProperty('--codex-bg', CODEX_MARK.background)
   markStyle.setProperty('--codex-fg', CODEX_MARK.color)
@@ -190,6 +194,8 @@ async function boot(): Promise<void> {
   api.onCliRun(runCliCommand)
   api.onDesktopNewSession(openQuickPick)
   api.onCliNotice((text, ok) => toast(text, ok ? 'info' : 'error'))
+  api.onAgentControlLog((message, kind) => void recordNotification(message, kind))
+  watchAgentRequests()
   if (loaded.warning) toast(loaded.warning, 'info')
   if (!loaded.settings.onboardingDismissed && loaded.settings.projects.length === 0) openOnboarding()
   void clearLegacyModelCache(loaded.settings.legacyModelCacheCleared)

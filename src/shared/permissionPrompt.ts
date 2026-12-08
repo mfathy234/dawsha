@@ -1,15 +1,18 @@
-const OPTION_YES = /\b1\.\s+Yes\b/
-const OPTION_NO = /\b\d\.\s+No\b/
-const HINT = /Do you want to|Esc to cancel/i
-const TAIL_LINES = 18
+import { explainDetection } from './agentRules/engine'
+import type { AgentRule, DetectionOptions } from './agentRules/types'
+import type { TabAgent } from './types'
+import { AGENTS } from './agents'
 
-export function detectPermissionPrompt(tail: string): boolean {
-  const text = tail
-    .split('\n')
-    .filter((line) => line.trim() !== '')
-    .slice(-TAIL_LINES)
-    .join('\n')
-  return OPTION_YES.test(text) && (OPTION_NO.test(text) || HINT.test(text))
+let detectionOptions: DetectionOptions = { enhanced: false }
+
+/** Each process installs its persisted settings; the parser below remains independent. */
+export function configurePermissionDetection(options: DetectionOptions): void {
+  detectionOptions = { ...options }
+}
+
+export function detectPermissionPrompt(tail: string, agent?: TabAgent, enhanced = detectionOptions.enhanced, overrides: readonly AgentRule[] = detectionOptions.overrides ?? []): boolean {
+  const agents = agent ? [agent] : AGENTS
+  return agents.some(candidate => explainDetection(candidate, tail, { ...detectionOptions, enhanced, overrides })?.state === 'blocked')
 }
 
 const QUESTION = /Do you want to/i

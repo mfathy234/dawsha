@@ -20,6 +20,11 @@ describe('cleanSessionEnv', () => {
     expect(env).toEqual({ PATH: 'C:\\bin' })
   })
 
+  it('never passes one pane\'s Dawsha secret on to a terminal Dawsha starts', () => {
+    const env = cleanSessionEnv({ DAWSHA_ENV: '1', DAWSHA_PANE_ID: 'p', DAWSHA_PANE_TOKEN: 'secret', DAWSHA_CLI: 'x', DAWSHA_PIPE: 'keep' })
+    expect(env).toEqual({ DAWSHA_PIPE: 'keep' })
+  })
+
   it('keeps the feature switches a person sets on purpose, and skips unset values', () => {
     const env = cleanSessionEnv({ CLAUDE_CODE_ENABLE_TASKS: '1', CLAUDE_CODE_ENABLE_TODO_TOOLS: '1', ANTHROPIC_MODEL: 'x', EMPTY: undefined })
     expect(env).toEqual({ CLAUDE_CODE_ENABLE_TASKS: '1', CLAUDE_CODE_ENABLE_TODO_TOOLS: '1', ANTHROPIC_MODEL: 'x' })

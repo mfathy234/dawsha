@@ -85,6 +85,7 @@ import { savedPromptsRow } from './savedPromptsSettings'
 import { presetsSettings } from './presetsSettings'
 import { AccountsSettingsPanel } from './accountsSettings'
 import { DesktopSettingsControls } from './desktopSettingsControls'
+import { agentStatusSettings } from './agentStatusSettings'
 import '../chat/chat.css'
 import '../chat/chatChoice.css'
 
@@ -93,6 +94,7 @@ const SECTIONS: { id: SettingsSection; label: string; lede: string }[] = [
   { id: 'appearance', label: 'Appearance', lede: 'How Dawsha looks. Changes apply at once.' },
   { id: 'notifications', label: 'Notifications', lede: 'What Dawsha shows and tells you while sessions run.' },
   { id: 'agents', label: 'Agents', lede: 'How new sessions start for each agent.' },
+  { id: 'agent-status', label: 'Agent status', lede: 'Recognise activity and approvals, protect sends and recover layouts.' },
   { id: 'accounts', label: 'Accounts', lede: 'Claude logins Dawsha can switch between. Stored encrypted on this computer.' },
   { id: 'mcp', label: 'MCP', lede: 'The MCP servers each agent is set up with.' },
   { id: 'features', label: 'Claude Code features', lede: AGENT_FEATURES_TEXT.lede },
@@ -215,6 +217,7 @@ export class SettingsViewComponent {
     if (!force && this.editingField()) return
     const signature = JSON.stringify([
       state.settingsSection,
+      state.settings.agentStatus,
       state.settings.desktop,
       state.settings.plantumlJarPath,
       this.desktopControls.revision,
@@ -380,6 +383,8 @@ export class SettingsViewComponent {
     switch (section) {
       case 'general':
         return this.general(state)
+      case 'agent-status':
+        return agentStatusSettings(state.settings)
       case 'appearance':
         return [
           this.desktopStyleCard(state),

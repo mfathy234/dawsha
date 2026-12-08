@@ -8,6 +8,7 @@ import type { PaneView } from '../derive'
 import { mapTerm, store, type TermState } from '../state'
 import { getTerminal } from '../terminals'
 import { sessionIdOf } from '../transcriptActions'
+import { allowSessionPrompt, notePromptSubmitted } from '../promptGuard'
 
 
 export const primaryTab = (view: PaneView): TermState | undefined => view.pane.tabs.find((tab) => tab.id === view.primaryTabId)
@@ -57,15 +58,17 @@ export function setDefaultView(agent: ChatAgent, next: ChatView): void {
 }
 
 /** Types a message into the agent's terminal and presses Enter, the same as typing it there. */
-export function sendChatMessage(tabId: string, agent: TabAgent, text: string, canSubmit: () => boolean = () => true): { flattened: boolean } {
+export function sendChatMessage(tabId: string, agent: TabAgent, text: string, canSubmit: () => boolean = () => true): { flattened: boolean; refusal?: string } {
   const terminal = getTerminal(tabId)
   if (!terminal || text.trim() === '') return { flattened: false }
+  if (!allowSessionPrompt(tabId)) return { flattened: false, refusal: 'approval' }
   const { flattened } = terminal.insertText(text.trim())
   // Mark the prompt as typing Enter would, so Ctrl+Up and Copy last reply point at this message.
   terminal.prompts.noteInput('\r')
   window.setTimeout(() => {
-    if (!canSubmit()) return
+    if (!allowSessionPrompt(tabId) || !canSubmit()) return
     api.write(tabId, '\r')
+    notePromptSubmitted(tabId)
     if (agent === 'codex') confirmSent(tabId, text.trim(), 1)
   }, submitDelayFor(agent))
   return { flattened }
@@ -85,6 +88,7 @@ function confirmSent(tabId: string, message: string, presses: number, checks = 0
   window.setTimeout(() => {
     const tail = getTerminal(tabId)?.tailText(SCREEN_ROWS) ?? ''
     if (tail === '' || detectTerminalMenu(tail) || !composerHolds(tail, message)) return
+    if (!allowSessionPrompt(tabId)) return
     const key = submitKey(tail)
     if (key) api.write(tabId, key)
     const pressed = presses + (key ? 1 : 0)

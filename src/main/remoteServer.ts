@@ -13,6 +13,8 @@ import type { ApprovalsPayload } from '../shared/approvals'
 import type { RemoteActivityInput } from '../shared/remoteActivity'
 import type { RemoteCrewHost } from './remoteCrew'
 import type { RemoteChatHost } from './remoteChat'
+import type { RemotePromptGuard } from './promptGuard'
+import { isApprovalAnswerInput } from '../shared/promptGuard'
 import { REMOTE_CHAT_READ_ONLY, REMOTE_CHAT_SENDS_PER_MINUTE, checkChatSend, isTerminalId } from '../shared/remoteChat'
 import type { RemoteTerminalFrame, RemoteTerminalScreen, RemoteTerminalSnapshot } from './remoteTerminalState'
 
@@ -69,6 +71,7 @@ export interface RemoteServerOptions {
   approvals?: RemoteApprovals
   crew?: RemoteCrewHost
   chat?: RemoteChatHost
+  promptGuard?: RemotePromptGuard
   startSession(input: unknown, authorizeStart: () => boolean): Promise<{ ok: boolean; error?: string; id?: string }>
   stopSession(id: string): boolean
   assetDirectory?: string
@@ -378,7 +381,12 @@ export async function startRemoteServer(options: RemoteServerOptions): Promise<R
           sendJson(response, 403, { error: MESSAGES_DISABLED })
           return
         }
+        const refusal = await options.promptGuard?.refusal(body.id)
+        const answering = Boolean(refusal) && isApprovalAnswerInput(body.data)
+        if (refusal && !answering) { sendJson(response, 409, { error: refusal }); return }
+        if (!options.auth.can(token, 'messages')) { sendJson(response, 403, { error: MESSAGES_DISABLED }); return }
         options.terminals.write(body.id, body.data)
+        if (!answering && /[\r\n]/.test(body.data)) options.promptGuard?.submitted(body.id)
         if (/[\r\n]/.test(body.data)) record({ device: device.name, action: 'message', session: sessionLabel(body.id), detail: '' })
         else if (body.data === '\u0003') record({ device: device.name, action: 'interrupt', session: sessionLabel(body.id), detail: '' })
         sendJson(response, 200, { ok: true })
@@ -494,7 +502,7 @@ export async function startRemoteServer(options: RemoteServerOptions): Promise<R
         return
       }
       const allowed = (): boolean => Boolean(options.auth.authorize(token)) && options.auth.can(token, 'messages')
-      const result = options.chat.send(checked.id, checked.text, allowed)
+      const result = await options.chat.send(checked.id, checked.text, allowed)
       if (!result.ok) {
         if (result.status === 403) record({ device: device.name, action: 'blocked', session: sessionLabel(checked.id), detail: 'sending a message' })
         sendJson(response, result.status, { error: result.error })
