@@ -16,6 +16,7 @@ export const SETTINGS_INDEX: Readonly<Record<string, readonly string[]>> = {
     'Command palette shortcut Ctrl or Alt plus a key',
     'Sessions dim sessions you are not working in',
     'Live activity animate In this chat files connectors skills reads edits motion',
+    'In this chat density compact comfortable rows',
     'Open sessions as Terminal or Chat',
     'Saved prompts slash save',
     'Tag colours colour sessions by their tag',
