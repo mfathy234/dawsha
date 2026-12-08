@@ -4,7 +4,7 @@
 
 **Architecture:** Keep the vanilla TypeScript renderer and existing IPC. Shared declarative rules resolve state and explanations; main loads validated local overrides. All six preferences live in `Settings.agentStatus`, in one Agent status section, and travel with settings exports.
 
-**Constraints:** Preserve legacy detection when enhanced detection is off. Default all six preferences on. Credit herdr where its patterns are adapted. No screenshots or redesign. New functions stay below 50 lines and modules below 800 lines; extract helpers from existing large modules.
+**Constraints:** Preserve legacy detection when enhanced detection is off. Default all six preferences on. No screenshots or redesign. New functions stay below 50 lines and modules below 800 lines; extract helpers from existing large modules.
 
 ## Detection and settings
 

@@ -492,7 +492,7 @@ Settings > **Agent status** groups its preferences into cards by goal, all on by
 
 With **Peek at agents** on, clicking a session in the sidebar, the Board or Waiting on you opens its live terminal in a right drawer (Esc closes it, **Keep as pane** switches to it); a Needs you notification opens a centered sheet. Click or hover a pane's state badge to see why it shows that state, and press **This is wrong** to open `agent-rules.json` in your user-data folder. Lines starting with `//` in that file are ignored, so the template can explain itself.
 
-For local detection customisation, place `agent-rules.json` in Dawsha's user-data folder and restart the app. Rules replace shipped rules with the same agent and id; higher priorities match first. Invalid files are ignored with a logged warning. The built-in data lives in `src/shared/agentRules/`, with patterns adapted from [herdr](https://github.com/herdrdev/herdr) (Apache-2.0).
+For local detection customisation, place `agent-rules.json` in Dawsha's user-data folder and restart the app. Rules replace shipped rules with the same agent and id; higher priorities match first. Invalid files are ignored with a logged warning. The built-in data lives in `src/shared/agentRules/`.
 
 ```json
 {
