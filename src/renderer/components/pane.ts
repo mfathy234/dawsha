@@ -73,6 +73,7 @@ import { dropFiles, hasFiles } from '../fileDrop'
 import { sessionState, type SessionState } from '../../shared/sessionState'
 import { detectPermissionPrompt, parsePermissionDetail, permissionPromptText, type PermissionDetail, type PermissionOption } from '../../shared/permissionPrompt'
 import { setStatePillSuffix, stateIcon, statePill } from './stateIcon'
+import { ReasonPopover } from './reasonPopover'
 import { timeInState } from '../stateClock'
 import { toggleTimeline } from '../timelineActions'
 import { openMergeBack, paneWorktree } from '../mergeBackActions'
@@ -140,6 +141,7 @@ export class PaneComponent {
   private readonly branchName = h('span', { class: 'chip-text' })
   private readonly branchSync = h('span', { class: 'chip-sync', hidden: true })
   private readonly stateHost = h('span', { class: 'pane-state' })
+  private readonly reason = new ReasonPopover(this.stateHost)
   private readonly ring = new ContextRing({ command: (text) => this.runCommand(text) })
   private readonly viewSwitch = new ViewSwitch('Session view', 'pane-view')
   private chat!: PaneChat
@@ -403,6 +405,7 @@ export class PaneComponent {
     const pillText = this.stateHost.querySelector('.state-pill-text')
     if (setup && pillText) pillText.textContent = setup === 'running' ? 'Setting up' : 'Setup failed'
     else if (!setup && pillText && /^Setting up$|^Setup failed$/.test(pillText.textContent ?? '')) this.stateHost.replaceChildren(statePill(state, inState))
+    this.reason.sync(view, state)
     this.el.classList.toggle('attention', view.attention !== 'none')
     this.el.classList.toggle('needs-you', state === 'needs')
     this.el.dataset.attention = view.attention
@@ -1076,6 +1079,7 @@ export class PaneComponent {
     this.summary.dispose()
     this.reply.dispose()
     this.drawer.dispose()
+    this.reason.close()
     this.el.remove()
   }
 }
