@@ -10,7 +10,8 @@ const ANSI = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g
 
 function regionText(rule: AgentRule, screen: DetectionScreen): string {
   if (rule.region === 'title') return screen.title ?? ''
-  const lines = screen.text.replace(ANSI, '').replace(/\r/g, '').split('\n')
+  // Trailing spaces carry no meaning and make `\s*` rules backtrack for seconds on padded rows.
+  const lines = screen.text.replace(ANSI, '').replace(/\r/g, '').split('\n').map(line => line.trimEnd())
   if (rule.region.startsWith('bottomLines(')) {
     const count = Number(rule.region.slice(12, -1))
     return lines.filter(line => line.trim() !== '').slice(-count).join('\n')

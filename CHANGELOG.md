@@ -3,6 +3,13 @@
 All notable changes to Dawsha are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.13.1] - 2026-12-09
+
+### Fixed
+
+- **No more long freezes while Claude asks to proceed.** Two agent-status rules could take seconds to check a screen with space-padded rows, and they ran on every status check while a "Do you want to proceed?" prompt was showing, so the window stalled for 6–30 seconds at a time. The check now takes about a millisecond.
+- **Files always offers the way back.** **Back to ‹session›** now shows however you open Files (the nav, Ctrl+P, terminal links, Review or the sidebar) and returns to the session that was in front.
+
 ## [1.13.0] - 2026-12-09
 
 ### Added

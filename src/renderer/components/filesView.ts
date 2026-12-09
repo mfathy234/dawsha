@@ -325,7 +325,7 @@ export class FilesViewComponent {
     this.visible = true
     if (this.deletionPending) return
     const request = takeFilesRequest()
-    this.setReturn(request?.returnTo ?? null)
+    this.setReturn(request?.returnTo ?? focusedReturn(state))
     const target = request ?? filesTarget(state)
     if (!target) {
       this.target = null
@@ -379,7 +379,7 @@ export class FilesViewComponent {
     if (!this.visible || this.deletionPending) return
     const request = takeFilesRequest()
     if (!request) return
-    this.setReturn(request.returnTo ?? null)
+    this.setReturn(request.returnTo ?? this.returnTo ?? focusedReturn(store.state))
     if (!this.target || normalizeFolder(this.target.folder) !== normalizeFolder(request.folder) || this.target.projectId !== request.projectId) {
       if (!await this.activateTarget(request)) return
     }
@@ -1838,4 +1838,10 @@ export class FilesViewComponent {
     const doc = this.active()
     this.inspector.renderOutline(doc?.status === 'ready' ? doc.outline() : [], !!doc, doc?.status === 'idle' || doc?.status === 'loading')
   }
+}
+
+/** The session in front when Files opened, so every way into Files offers the way back, not only the ones that name it. */
+function focusedReturn(state: AppState): FilesReturn | null {
+  const view = derivePanes(state).find((candidate) => candidate.pane.id === (state.focusedId ?? state.panes[0]?.id))
+  return view ? { paneId: view.pane.id, label: view.title } : null
 }

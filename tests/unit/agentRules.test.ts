@@ -107,4 +107,19 @@ describe('a blocked screen beats the busy title', () => {
       expect(explainDetection(agent, { text: '❯ ', title: '⠋ Working' })?.state).toBe('working')
     }
   })
+  it('stays fast on a prompt with space-padded rows', () => {
+    const padded = Array.from({ length: 24 }, () => ' '.repeat(900)).join('\n')
+    const screens = [
+      `${padded}\n│ Do you want to proceed?\n❯ 1. Yes`,
+      `─────\n${padded}\nMCP server "x" requests your input\n${padded}\n  Accept\nesc to cancel`,
+      ' '.repeat(24_000)
+    ]
+    for (const text of screens) {
+      const started = performance.now()
+      explainDetection('claude', text, { enhanced: true })
+      expect(performance.now() - started).toBeLessThan(200)
+    }
+    expect(explainDetection('claude', screens[0], { enhanced: true })?.ruleId).toBe('claude.proceed')
+    expect(explainDetection('claude', screens[1], { enhanced: true })?.ruleId).toBe('claude.mcp_elicitation')
+  })
 })
