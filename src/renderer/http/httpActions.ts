@@ -8,6 +8,7 @@ import { looksLikeCurl } from './curlDetect'
 import { newId, splitQuery, syncPathVariables } from './requestModel'
 import { activateTab, closeTab, cycleTab, editDraft, isDirty, markSaved, savedTabId } from './tabsModel'
 import { openSaveDialog } from './saveDialog'
+import { settleSend } from './sendFlow'
 
 export function editActive(change: (draft: HttpRequest) => HttpRequest, ...scopes: Scope[]): void {
   const tab = currentTab()
@@ -93,20 +94,8 @@ export async function sendActive(): Promise<void> {
   if (httpUi.state.responses[tab.id]?.kind === 'sending') return
   const startedAt = Date.now()
   const setResponse = (value: (typeof httpUi.state.responses)[string]): void => httpUi.set((state) => ({ responses: { ...state.responses, [tab.id]: value } }), 'response', 'request', 'chrome', 'side')
-  setResponse({ kind: 'sending', startedAt })
-  const result = await http().send({ projectDir: httpUi.state.projectDir, request: tab.draft, collectionId: tab.collectionId, environmentId: workspace.activeEnvironmentId, variables: undefined, caller: { kind: 'user' } })
-  const ms = Date.now() - startedAt
-  if (result.ok) {
-    setResponse({ kind: 'done', response: result.response, at: Date.now() })
-    const { sent, status, timing, logs } = result.response
-    log({ at: Date.now(), kind: 'request', method: sent.method, text: sent.url, status, ms: timing.totalMs })
-    for (const entry of logs) log({ at: Date.now(), kind: entry.level === 'log' ? 'log' : entry.level, text: entry.text })
-  } else if (result.code === 'cancelled') setResponse({ kind: 'empty' })
-  else {
-    setResponse({ kind: 'error', code: result.code, message: result.message, ms })
-    log({ at: Date.now(), kind: 'error', method: tab.draft.method, text: result.message, status: null, ms })
-  }
-  void refreshHistory()
+  await settleSend(() => http().send({ projectDir: httpUi.state.projectDir, request: tab.draft, collectionId: tab.collectionId, environmentId: workspace.activeEnvironmentId, variables: undefined, caller: { kind: 'user' } }), tab.draft.method, startedAt, { set: setResponse, log })
+  void refreshHistory().catch(() => undefined)
 }
 
 export async function cancelActive(): Promise<void> {
