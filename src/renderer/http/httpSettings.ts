@@ -1,4 +1,4 @@
-import { DEFAULT_HTTP_SETTINGS, type AgentAccess, type HttpSettings } from '../../shared/http/types'
+import { DEFAULT_HTTP_SETTINGS, HTTP_BODY_CAP_MAX_BYTES, HTTP_HISTORY_LIMIT_MAX, type AgentAccess, type HttpSettings } from '../../shared/http/types'
 import { h, icon } from '../dom'
 import { HX } from './httpIcons'
 import { http } from './httpClient'
@@ -76,8 +76,8 @@ export class HttpSettingsPanel {
     this.el.replaceChildren(
       this.accessRow(),
       this.trustedRow(),
-      row('History size', numberField('http-history-limit', 'History size', historyLimit, 10, 10000, (value) => this.save({ historyLimit: value })), h('p', { class: 'hint' }, 'How many sent requests are kept on this computer.')),
-      row('Body cap', numberField('http-body-cap', 'Body cap in megabytes', Math.round(bodyCapBytes / MB), 1, 500, (value) => this.save({ bodyCapBytes: value * MB })), h('p', { class: 'hint' }, 'Megabytes. Larger responses are saved to a file instead of shown.')),
+      row('History size', numberField('http-history-limit', 'History size', historyLimit, 10, HTTP_HISTORY_LIMIT_MAX, (value) => this.save({ historyLimit: value })), h('p', { class: 'hint' }, 'How many sent requests are kept on this computer.')),
+      row('Body cap', numberField('http-body-cap', 'Body cap in megabytes', Math.round(bodyCapBytes / MB), 1, HTTP_BODY_CAP_MAX_BYTES / MB, (value) => this.save({ bodyCapBytes: value * MB })), h('p', { class: 'hint' }, 'Megabytes. Larger responses are saved to a file instead of shown.')),
       row('History', h('button', { class: 'btn small danger-text', type: 'button', id: 'http-clear-history', onClick: () => void clearHistoryFlow() }, 'Clear history…'), h('p', { class: 'hint' }, 'Removes every sent request from the list. Collections stay.')),
       row('Cookies', h('button', { class: 'btn small danger-text', type: 'button', id: 'http-clear-cookies', onClick: () => void clearCookiesFlow() }, 'Clear cookies…'), h('p', { class: 'hint' }, 'Empties the cookie jar for this workspace.'))
     )

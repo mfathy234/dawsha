@@ -33,7 +33,7 @@ import { sanitizeDrafts } from './reviewDrafts'
 import { defaultLead, sanitizeGoals, sanitizeLead } from './crewLead'
 import { cleanSessionName, isSessionTag, SESSION_NAME_MAX } from './sessionTags'
 import { sanitizeCare } from './sessionCare'
-import { DEFAULT_HTTP_SETTINGS, type HttpSettings } from './http/types'
+import { DEFAULT_HTTP_SETTINGS, HTTP_BODY_CAP_MAX_BYTES, HTTP_HISTORY_LIMIT_MAX, type HttpSettings } from './http/types'
 import {
   DEFAULT_FONT_SIZE,
   clampFontSize,
@@ -132,8 +132,8 @@ export function sanitizeHttpSettings(raw: unknown): HttpSettings {
     agentAccess,
     trustedWriteEnvironments: Array.isArray(value.trustedWriteEnvironments)
       ? [...new Set(value.trustedWriteEnvironments.filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 200 && !id.includes('\0')))].slice(0, 1000) : [],
-    historyLimit: Math.floor(clampNumber(value.historyLimit, 1, 10_000, DEFAULT_HTTP_SETTINGS.historyLimit)),
-    bodyCapBytes: Math.floor(clampNumber(value.bodyCapBytes, 1024, 100 * 1024 * 1024, DEFAULT_HTTP_SETTINGS.bodyCapBytes))
+    historyLimit: Math.floor(clampNumber(value.historyLimit, 1, HTTP_HISTORY_LIMIT_MAX, DEFAULT_HTTP_SETTINGS.historyLimit)),
+    bodyCapBytes: Math.floor(clampNumber(value.bodyCapBytes, 1024, HTTP_BODY_CAP_MAX_BYTES, DEFAULT_HTTP_SETTINGS.bodyCapBytes))
   }
 }
 
