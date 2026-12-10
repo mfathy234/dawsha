@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events'
-import type { Collection, Environment, EnvVariable, Folder, HttpRequest, HttpSettings, Workspace } from '../../shared/http/types'
+import type { Collection, Environment, EnvVariable, Folder, HttpRequest, HttpSettings, OpenTabs, SaveFilePurpose, SavedTab, Workspace } from '../../shared/http/types'
 import { HttpStorage } from './storage'
 
 export interface HttpServiceDeps {
@@ -9,6 +9,7 @@ export interface HttpServiceDeps {
   settingsChanged?(settings: HttpSettings): Promise<void>
   pickFile?(purpose: 'import' | 'export' | 'body' | 'data'): Promise<string | null>
   trustCollection?(collection: Collection): Promise<boolean>
+  chooseSavePath?(purpose: SaveFilePurpose, suggestedName: string): Promise<string | null>
 }
 
 export class WorkspaceService {
@@ -124,6 +125,15 @@ export class WorkspaceService {
     const workspace = await this.storage.load(project)
     const variables = id === 'globals' ? workspace.globals : workspace.environments.find(e => e.id === id)?.variables ?? []
     return variables.find(v => v.key === key)?.currentValue ?? ''
+  }
+  async loadTabs(project: string | null): Promise<OpenTabs> {
+    const machine = await this.storage.machine(project)
+    return { tabs: structuredClone(machine.tabs as SavedTab[]), activeId: machine.activeTab }
+  }
+  async saveTabs(project: string | null, tabs: OpenTabs): Promise<void> {
+    const machine = await this.storage.machine(project)
+    machine.tabs = structuredClone(tabs.tabs); machine.activeTab = tabs.activeId
+    await this.storage.saveMachine(project)
   }
   async settings(): Promise<HttpSettings> { return structuredClone(this.deps.settings()) }
   async saveSettings(settings: HttpSettings): Promise<void> { await this.deps.saveSettings(settings); await this.deps.settingsChanged?.(settings) }

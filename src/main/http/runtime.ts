@@ -36,6 +36,12 @@ export function installHttp(getWindow: () => BrowserWindow | null, settings: Set
       const window = getWindow(); const result = window ? await dialog.showMessageBox(window, options) : await dialog.showMessageBox(options)
       return result.response === 1
     },
+    chooseSavePath: async (purpose, suggestedName) => {
+      const filters = purpose === 'run-results' ? [{ name: 'JSON', extensions: ['json'] }] : [{ name: 'All files', extensions: ['*'] }]
+      const options = { title: purpose === 'run-results' ? 'Export run results' : 'Save response body', defaultPath: suggestedName, filters }
+      const window = getWindow(); const result = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options)
+      return result.canceled ? null : result.filePath ?? null
+    },
     pickFile: async purpose => {
       if (purpose === 'export') return (await dialog.showSaveDialog({ title: 'Export HTTP collection', defaultPath: 'collection.postman_collection.json' })).filePath ?? null
       const result = await dialog.showOpenDialog({ title: purpose === 'import' ? 'Import HTTP requests' : purpose === 'data' ? 'Choose runner data' : 'Choose request body', properties: ['openFile'] })

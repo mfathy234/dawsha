@@ -4,7 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import type { Caller, Collection, RunConfig, RunProgress, SendRequest, SendResult, Workspace } from '../../shared/http/types'
 import { parseData } from '../../shared/http/data'
 
-export interface RunContext { keepVariables: boolean; workspace?: Workspace }
+export interface RunContext { keepVariables: boolean; saveResponses?: boolean; workspace?: Workspace }
 
 export class HttpRunner {
   private runs = new Map<string, AbortController>()
@@ -26,7 +26,7 @@ export class HttpRunner {
 
   private async execute(runId: string, config: RunConfig, caller: Caller, controller: AbortController): Promise<void> {
     const state: RunProgress = { runId, done: false, total: config.iterations * config.requestIds.length, steps: [] }
-    const context: RunContext = { keepVariables: config.keepVariables }
+    const context: RunContext = { keepVariables: config.keepVariables, saveResponses: config.saveResponses !== false }
     try {
       const collection = await this.collection(config.projectDir, config.collectionId)
       const rows = config.dataFile ? parseData(await readFile(config.dataFile, 'utf8'), config.dataFile.toLowerCase().endsWith('.json') ? 'json' : 'csv') : []

@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import { rm } from 'node:fs/promises'
+import { copyFile, rm, writeFile } from 'node:fs/promises'
+import { basename } from 'node:path'
 import type { HttpApi } from '../../shared/http/api'
-import type { ApprovalAnswer, CookieRow, HistoryEntry, HttpApproval, HttpRequest, HttpResponse, ScriptLog, Scripts, SendRequest, SendResult, Workspace } from '../../shared/http/types'
+import { STORED_BODY_CAP, type ApprovalAnswer, type CookieRow, type HistoryEntry, type HttpApproval, type HttpRequest, type HttpResponse, type SaveFileRequest, type ScriptLog, type Scripts, type SendRequest, type SendResult, type StoredResponse, type Workspace } from '../../shared/http/types'
 import { maskSecrets, resolveRequest } from '../../shared/http/variables'
 import { newRequest, sanitizeRequest } from '../../shared/http/formatHelpers'
 import { HttpApprovalManager } from './approval'
@@ -31,6 +32,11 @@ interface PreparedAttempt extends Attempt {
   allowed: boolean
   approvedFiles: string[]
 }
+const STORED_RESPONSES = 100
+const storedResponse = (response: HttpResponse): StoredResponse => ({
+  status: response.status, statusText: response.statusText, contentType: response.contentType, headers: response.headers, bodyBytes: response.bodyBytes,
+  bodyText: response.bodyText === null ? null : response.bodyText.slice(0, STORED_BODY_CAP), truncated: response.bodyText !== null && response.bodyText.length > STORED_BODY_CAP
+})
 type TokenResult = { ok: boolean; message: string; expiresInSec?: number }
 
 export class HttpService extends ToolsService implements HttpApi {
@@ -53,7 +59,20 @@ export class HttpService extends ToolsService implements HttpApi {
     const text = filter?.text?.toLowerCase()
     return machine.history.filter(h => (!filter?.paneId || h.paneId === filter.paneId) && (!text || `${h.url} ${h.method}`.toLowerCase().includes(text))).slice(0, Math.max(0, filter?.limit ?? this.deps.settings().historyLimit))
   }
-  async clearHistory(project: string | null): Promise<void> { (await this.storage.machine(project)).history = []; await this.clearResponseFiles(project); await this.storage.saveMachine(project) }
+  async historyResponse(project: string | null, historyId: string): Promise<StoredResponse | null> {
+    return structuredClone((await this.storage.machine(project)).responses[historyId] ?? null)
+  }
+  async saveFile(request: SaveFileRequest): Promise<string | null> {
+    const name = basename(request.suggestedName).replace(/[\\/:*?"<>|\0]/g, '_').slice(0, 120) || 'download'
+    const from = 'bodyFile' in request.source ? request.source.bodyFile : null
+    if (from !== null && ![...this.bodyFiles.values()].some(files => files.has(from))) throw new Error('That response file is not available')
+    const target = await this.deps.chooseSavePath?.(request.purpose, name)
+    if (!target) return null
+    if (from !== null) await copyFile(from, target)
+    else await writeFile(target, (request.source as { text: string }).text, 'utf8')
+    return basename(target)
+  }
+  async clearHistory(project: string | null): Promise<void> { const machine = await this.storage.machine(project); machine.history = []; machine.responses = {}; await this.clearResponseFiles(project); await this.storage.saveMachine(project) }
   async cookies(project: string | null): Promise<CookieRow[]> { return (await this.storage.machine(project)).cookies.map(cookie => ({ ...cookie, value: '••••' })) }
   async clearCookies(project: string | null): Promise<void> { (await this.storage.machine(project)).cookies = []; await this.storage.saveMachine(project) }
   async cancel(project: string | null, id: string): Promise<void> { this.active.get(`${this.storage.key(project)}:${id}`)?.abort() }
@@ -61,7 +80,7 @@ export class HttpService extends ToolsService implements HttpApi {
   protected sendRun(input: SendRequest, context: RunContext): Promise<SendResult> {
     return this.track(async () => {
       if (!context.keepVariables) context.workspace ??= await this.privateWorkspace(input.projectDir)
-      return this.exchange(input, 0, false, undefined, context)
+      return this.exchange({ ...input, keepResponse: context.saveResponses !== false }, 0, false, undefined, context)
     })
   }
   private track<T>(action: () => Promise<T>): Promise<T> {
@@ -218,8 +237,11 @@ export class HttpService extends ToolsService implements HttpApi {
   private async record(input: SendRequest, result: SendResult): Promise<void> {
     const workspace = await this.privateWorkspace(input.projectDir)
     const machine = await this.storage.machine(input.projectDir)
-    const entry: HistoryEntry = maskSecrets({ id: randomUUID(), at: Date.now(), method: input.request.method, url: result.ok ? result.response.sent.url : input.request.url, status: result.ok ? result.response.status : null, totalMs: result.ok ? result.response.timing.totalMs : null, caller: input.caller, paneId: input.caller.kind === 'agent' ? input.caller.paneId : null, requestId: input.request.id, collectionId: input.collectionId }, workspaceSecrets(workspace))
+    const entry: HistoryEntry = maskSecrets({ id: randomUUID(), at: Date.now(), method: input.request.method, url: result.ok ? result.response.sent.url : input.request.url, status: result.ok ? result.response.status : null, totalMs: result.ok ? result.response.timing.totalMs : null, caller: input.caller, paneId: input.caller.paneId ?? null, requestId: input.request.id, collectionId: input.collectionId }, workspaceSecrets(workspace))
     machine.history.unshift(entry); machine.history.length = Math.min(machine.history.length, this.deps.settings().historyLimit)
+    if (result.ok && input.keepResponse !== false) machine.responses[entry.id] = storedResponse(result.response)
+    const kept = new Set(machine.history.slice(0, STORED_RESPONSES).map(h => h.id))
+    for (const key of Object.keys(machine.responses)) if (!kept.has(key)) delete machine.responses[key]
     await this.storage.saveMachine(input.projectDir); this.events.emit('history', entry)
   }
   fetchOAuthToken(project: string | null, collectionId: string | null, request: HttpRequest, environmentId: string | null): Promise<TokenResult> {

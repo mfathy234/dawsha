@@ -138,6 +138,11 @@ export abstract class ToolsService extends WorkspaceService {
     if (!mock) throw new Error('Mock server not found')
     const started = await this.mockServers.start(mock, project); Object.assign(mock, started); await this.storage.saveMachine(project); return started
   }
+  async deleteMock(project: string | null, id: string): Promise<void> {
+    await this.mockServers.stop(id)
+    const machine = await this.storage.machine(project)
+    machine.mocks = machine.mocks.filter(m => m.id !== id); await this.storage.saveMachine(project)
+  }
   async stopMock(_project: string | null, id: string): Promise<void> { await this.mockServers.stop(id) }
   onWsEvent(listener: (event: WsEvent) => void): () => void { return this.subscribe('ws', listener) }
   async wsConnect(project: string | null, request: HttpRequest, environmentId: string | null): Promise<string> {

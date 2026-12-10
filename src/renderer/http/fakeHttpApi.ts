@@ -12,10 +12,13 @@ import {
   type HttpSettings,
   type MockHit,
   type MockServer,
+  type OpenTabs,
   type RunConfig,
   type RunProgress,
+  type SaveFileRequest,
   type SendRequest,
   type SendResult,
+  type StoredResponse,
   type Workspace
 } from '../../shared/http/types'
 import { parseCurlText, snippetFor } from './fakeCurl'
@@ -60,12 +63,16 @@ const wait = (ms: number): Promise<void> => new Promise((resolve) => window.setT
 
 export interface FakeHttpApi extends HttpApi {
   emitApproval(partial?: Partial<HttpApproval>): HttpApproval
+  savedFiles: { name: string; request: SaveFileRequest }[]
 }
 
 export function createFakeHttpApi(): FakeHttpApi {
   const stores = new Map<string, Store>()
   const secrets = new Map<string, string>()
   const history: HistoryEntry[] = []
+  const stored = new Map<string, StoredResponse>()
+  const tabs = new Map<string, OpenTabs>()
+  const savedFiles: FakeHttpApi['savedFiles'] = []
   const cancelled = new Set<string>()
   let approvals: HttpApproval[] = []
   let settings: HttpSettings = { ...DEFAULT_HTTP_SETTINGS }
@@ -103,9 +110,10 @@ export function createFakeHttpApi(): FakeHttpApi {
     return request.pathVariables.reduce((text, row) => text.replace(`:${row.key}`, row.value), url)
   }
 
-  const record = (request: SendRequest, url: string, status: number | null, totalMs: number | null): void => {
-    const entry: HistoryEntry = { id: newId('hist'), at: Date.now(), method: request.request.method, url, status, totalMs, caller: request.caller, paneId: request.caller.kind === 'agent' ? request.caller.paneId : null, requestId: request.request.id, collectionId: request.collectionId }
+  const record = (request: SendRequest, url: string, status: number | null, totalMs: number | null, kept?: StoredResponse): void => {
+    const entry: HistoryEntry = { id: newId('hist'), at: Date.now(), method: request.request.method, url, status, totalMs, caller: request.caller, paneId: request.caller.paneId ?? null, requestId: request.request.id, collectionId: request.collectionId }
     history.unshift(entry)
+    if (kept) stored.set(entry.id, kept)
     onHistoryEvent.emit(entry)
   }
 
@@ -207,7 +215,7 @@ export function createFakeHttpApi(): FakeHttpApi {
       const totalMs = Math.round(performance.now() - started)
       const bodyText = JSON.stringify(request.request.method === 'POST' ? { ok: true, received: request.request.body.type === 'raw' ? request.request.body.text.length : 0 } : SAMPLE_BODY)
       const tests = [...request.request.scripts.postResponse.matchAll(/pm\.test\((['"])(.+?)\1/g)].map((match) => ({ name: match[2], passed: true }))
-      record(request, url, 200, totalMs)
+      record(request, url, 200, totalMs, { status: 200, statusText: 'OK', contentType: 'application/json', headers: [{ key: 'content-type', value: 'application/json; charset=utf-8', enabled: true }], bodyText, bodyBytes: bodyText.length, truncated: false })
       return {
         ok: true,
         response: {
@@ -234,8 +242,12 @@ export function createFakeHttpApi(): FakeHttpApi {
       const text = filter?.text?.toLowerCase()
       return history.filter((entry) => (!filter?.paneId || entry.paneId === filter.paneId) && (!text || entry.url.toLowerCase().includes(text))).slice(0, filter?.limit ?? 200)
     },
+    async historyResponse(_projectDir, historyId) {
+      return stored.get(historyId) ?? null
+    },
     async clearHistory() {
       history.length = 0
+      stored.clear()
     },
     async cookies() {
       return COOKIES
@@ -258,6 +270,17 @@ export function createFakeHttpApi(): FakeHttpApi {
     async exportCollection() {},
     async pickFile(purpose) {
       return purpose === 'data' ? 'C:/data/stock.csv' : purpose === 'body' ? 'C:/data/logo.png' : null
+    },
+    async saveFile(request) {
+      const name = request.suggestedName.replace(/[\\/:*?"<>|]/g, '_')
+      savedFiles.push({ name, request })
+      return name
+    },
+    async loadTabs(projectDir) {
+      return tabs.get(projectDir ?? '::personal') ?? { tabs: [], activeId: null }
+    },
+    async saveTabs(projectDir, next) {
+      tabs.set(projectDir ?? '::personal', structuredClone(next))
     },
     async startRun(config: RunConfig) {
       const runId = newId('run')
@@ -302,6 +325,10 @@ export function createFakeHttpApi(): FakeHttpApi {
       const store = storeFor(projectDir)
       store.mocks = store.mocks.map((entry) => (entry.id === mockId ? { ...entry, running: false } : entry))
     },
+    async deleteMock(projectDir, mockId) {
+      const store = storeFor(projectDir)
+      store.mocks = store.mocks.filter((entry) => entry.id !== mockId)
+    },
     onMockHit: (listener) => onHit.on(listener),
     async wsConnect() {
       const id = newId('ws')
@@ -332,6 +359,7 @@ export function createFakeHttpApi(): FakeHttpApi {
     async saveSettings(next) {
       settings = next
     },
+    savedFiles,
     emitApproval(partial = {}) {
       const approval: HttpApproval = {
         id: newId('appr'),

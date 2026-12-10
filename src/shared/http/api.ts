@@ -13,10 +13,13 @@ import type {
   ImportFormat,
   MockHit,
   MockServer,
+  OpenTabs,
   RunConfig,
   RunProgress,
+  SaveFileRequest,
   SendRequest,
   SendResult,
+  StoredResponse,
   Workspace,
 } from './types'
 
@@ -64,6 +67,8 @@ export interface HttpApi {
   send(request: SendRequest): Promise<SendResult>
   cancel(projectDir: string | null, requestId: string): Promise<void>
   history(projectDir: string | null, filter?: { paneId?: string; text?: string; limit?: number }): Promise<HistoryEntry[]>
+  /** The stored response of a history entry (masked, capped), or null when none was kept. */
+  historyResponse(projectDir: string | null, historyId: string): Promise<StoredResponse | null>
   clearHistory(projectDir: string | null): Promise<void>
   cookies(projectDir: string | null): Promise<CookieRow[]>
   clearCookies(projectDir: string | null): Promise<void>
@@ -77,6 +82,11 @@ export interface HttpApi {
   exportCollection(projectDir: string | null, collectionId: string, file: string): Promise<void>
   /** Opens a native file picker; returns null when cancelled. */
   pickFile(purpose: 'import' | 'export' | 'body' | 'data'): Promise<string | null>
+  /** Shows a native save dialog and writes there; resolves with the file name written, or null when cancelled. */
+  saveFile(request: SaveFileRequest): Promise<string | null>
+  /** Open request tabs of this workspace, kept on this machine. */
+  loadTabs(projectDir: string | null): Promise<OpenTabs>
+  saveTabs(projectDir: string | null, tabs: OpenTabs): Promise<void>
 
   startRun(config: RunConfig): Promise<string>
   stopRun(runId: string): Promise<void>
@@ -86,6 +96,8 @@ export interface HttpApi {
   saveMock(projectDir: string | null, mock: MockServer): Promise<MockServer>
   startMock(projectDir: string | null, mockId: string): Promise<MockServer>
   stopMock(projectDir: string | null, mockId: string): Promise<void>
+  /** Stops the mock if it runs and forgets it. Creating one is `saveMock` with a new id. */
+  deleteMock(projectDir: string | null, mockId: string): Promise<void>
   onMockHit(listener: (mockId: string, hit: MockHit) => void): Unsubscribe
 
   wsConnect(projectDir: string | null, request: HttpRequest, environmentId: string | null): Promise<string>

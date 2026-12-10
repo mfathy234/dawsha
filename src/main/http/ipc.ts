@@ -12,7 +12,7 @@ export function registerHttpIpc(getWindow: () => BrowserWindow | null, api: Http
       const window = getWindow()
       if (!window || window.isDestroyed() || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) throw new Error('HTTP requests must come from the app window')
       validateHttpCall(method, args)
-      if (method === 'send') args[0] = { ...(args[0] as object), caller: { kind: 'user' } }
+      if (method === 'send') { const caller = (args[0] as { caller?: { paneId?: string } }).caller; args[0] = { ...(args[0] as object), caller: caller?.paneId ? { kind: 'user', paneId: caller.paneId } : { kind: 'user' } } }
       return (api[method] as (...args: unknown[]) => unknown).apply(api, args)
     })
   }

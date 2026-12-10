@@ -212,7 +212,7 @@ export type SendResult =
   | { ok: true; response: HttpResponse }
   | { ok: false; code: SendFailureCode; message: string; logs: ScriptLog[] }
 
-export type Caller = { kind: 'user' } | { kind: 'agent'; paneId: string; agent: string; title: string }
+export type Caller = { kind: 'user'; paneId?: string } | { kind: 'agent'; paneId: string; agent: string; title: string }
 
 export interface SendRequest {
   projectDir: string | null
@@ -223,6 +223,8 @@ export interface SendRequest {
   /** Extra variables for this send only (agent overrides, runner data rows). */
   variables?: Record<string, string>
   caller: Caller
+  /** False keeps the call in history without its response body (the runner's "Save responses" off). */
+  keepResponse?: boolean
 }
 
 export interface HistoryEntry {
@@ -237,6 +239,43 @@ export interface HistoryEntry {
   paneId: string | null
   requestId: string | null
   collectionId: string | null
+}
+
+/** The response of a past call, kept with its history entry (masked and capped) so a list can show it later. */
+export interface StoredResponse {
+  status: number
+  statusText: string
+  contentType: string
+  headers: KeyValue[]
+  bodyText: string | null
+  bodyBytes: number
+  /** True when `bodyText` was cut at the stored-body cap. */
+  truncated: boolean
+}
+
+export const STORED_BODY_CAP = 32_000
+
+/** One request tab as the window holds it, saved per workspace on this machine. */
+export interface SavedTab {
+  id: string
+  draft: HttpRequest
+  baseline: HttpRequest | null
+  collectionId: string | null
+  parentId: string | null
+}
+
+export interface OpenTabs {
+  tabs: SavedTab[]
+  activeId: string | null
+}
+
+export type SaveFilePurpose = 'response-body' | 'run-results'
+
+/** Main shows the save dialog and writes; the window never chooses or sees a path. */
+export interface SaveFileRequest {
+  purpose: SaveFilePurpose
+  suggestedName: string
+  source: { text: string } | { bodyFile: string }
 }
 
 /* ---------- Agents ---------- */
@@ -282,6 +321,8 @@ export interface RunConfig {
   dataFile: string | null
   stopOnFailure: boolean
   keepVariables: boolean
+  /** Keep each call's response with its history entry. Defaults to true. */
+  saveResponses?: boolean
 }
 
 export interface RunStep {

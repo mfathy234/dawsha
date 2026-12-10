@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { watch, type FSWatcher } from 'node:fs'
 import { mkdir, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { Collection, CookieRow, Environment, EnvVariable, HistoryEntry, HttpRequest, MockServer, Workspace } from '../../shared/http/types'
+import type { Collection, CookieRow, Environment, EnvVariable, HistoryEntry, HttpRequest, MockServer, StoredResponse, Workspace } from '../../shared/http/types'
 import { assertSafePath, atomicJson, readJson, slug, within } from './files'
 import { protectWorkspace, sharedVariables } from './secrets'
 
@@ -13,11 +13,13 @@ export interface MachineState {
   cookies: CookieRow[]
   history: HistoryEntry[]
   tabs: unknown[]
+  activeTab: string | null
+  responses: Record<string, StoredResponse>
   trusted: string[]
   untrusted: string[]
   mocks: MockServer[]
 }
-const emptyMachine = (): MachineState => ({ values: {}, activeEnvironmentId: null, cookies: [], history: [], tabs: [], trusted: [], untrusted: [], mocks: [] })
+const emptyMachine = (): MachineState => ({ values: {}, activeEnvironmentId: null, cookies: [], history: [], tabs: [], activeTab: null, responses: {}, trusted: [], untrusted: [], mocks: [] })
 
 export class HttpStorage {
   private machines = new Map<string, MachineState>()
