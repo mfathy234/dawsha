@@ -235,6 +235,8 @@ test('variables in the Authorization fields and the Environments table are colou
   const sandbox = createSandbox()
   const { app, page } = await launchApp(sandbox)
   try {
+    // The CI screen size, where long values scroll inside their fields.
+    await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].setBounds({ x: 0, y: 0, width: 1024, height: 728 }) })
     await useFakeHttp(page)
     await openHttp(page)
     await page.locator('.hx-tree .hx-node', { hasText: 'List stock' }).click()
@@ -274,6 +276,8 @@ test('variables in the Authorization fields and the Environments table are colou
     await expect(page.locator('.hx-varcard')).not.toContainText('eyJhbGciOiJSUzI1NiIs')
     await page.keyboard.press('Escape')
 
+    // In a narrow window the field is scrolled to its end after typing; bring the start into view first.
+    await env.getByLabel('Shared value').nth(2).press('Home')
     await hoverVar(page, '.hx-env-page', 'tenant')
     const card = page.locator('.hx-varcard')
     await expect(card).toContainText('demo')
