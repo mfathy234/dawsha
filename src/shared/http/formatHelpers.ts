@@ -60,17 +60,20 @@ export function sanitizeRequest(request: HttpRequest, secrets: Record<string, st
     return `${separator}${key}=${moveSecret(key, decoded, secrets)}`
   }).replace(/\/\/([^/@:]+):([^/@]+)@/, (_all, user: string, password: string) => `//${user}:${moveSecret('password', password, secrets)}@`)
   if (request.body.type === 'form' || request.body.type === 'urlencoded') sanitizePairs(request.body.fields, secrets)
-  if (request.body.type === 'raw' && request.body.language === 'json') {
-    try {
-      const original: unknown = JSON.parse(request.body.text)
-      const sanitized = sanitizeJson(original, secrets)
-      if (JSON.stringify(original) !== JSON.stringify(sanitized)) request.body.text = JSON.stringify(sanitized)
-    } catch { /* Raw partial JSON is valid editor content. */ }
-  }
+  if (request.body.type === 'raw') request.body.text = sanitizeJsonText(request.body.text, secrets)
+  if (request.body.type === 'graphql') request.body.variables = sanitizeJsonText(request.body.variables, secrets)
+}
+
+function sanitizeJsonText(text: string, secrets: Record<string, string>): string {
+  try {
+    const original: unknown = JSON.parse(text)
+    const sanitized = sanitizeJson(original, secrets)
+    return JSON.stringify(original) === JSON.stringify(sanitized) ? text : JSON.stringify(sanitized)
+  } catch { return text /* Raw partial JSON is valid editor content. */ }
 }
 
 export function sanitizeAuth(auth: Document, secrets: Record<string, string>): void {
-  for (const key of ['token', 'password', 'value', 'clientSecret', 'secretKey', 'sessionToken']) {
+  for (const key of ['token', 'password', 'value', 'clientSecret', 'accessKey', 'secretKey', 'sessionToken']) {
     if (typeof auth[key] === 'string') auth[key] = moveSecret(key === 'value' ? String(auth.key ?? 'apiKey') : key, auth[key], secrets)
   }
 }

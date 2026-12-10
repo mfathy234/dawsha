@@ -57,8 +57,12 @@ function fillContent(request: HttpRequest, operation: Document, document: Docume
   const entries = Object.entries(body.content ?? {})
   const [mime, content] = (entries.find(([key]) => key.includes('json')) ?? entries[0] ?? []) as [string?, Document?]
   if (mime && content) {
-    request.headers.push(pair('Content-Type', mime))
-    if (mime === 'application/x-www-form-urlencoded') request.body = { type: 'urlencoded', fields: Object.entries((contentExample(content) ?? {}) as Document).map(([key, value]) => pair(key, value)) }
+    if (mime !== 'multipart/form-data') request.headers.push(pair('Content-Type', mime))
+    if (mime === 'multipart/form-data') request.body = { type: 'form', fields: Object.entries(deref(content.schema, document).properties ?? {}).map(([key, value]) => {
+      const schema = deref(value as Document, document)
+      return { ...pair(key, sample(schema)), type: schema.format === 'binary' || schema.format === 'base64' ? 'file' as const : 'text' as const }
+    }) }
+    else if (mime === 'application/x-www-form-urlencoded') request.body = { type: 'urlencoded', fields: Object.entries((contentExample(content) ?? {}) as Document).map(([key, value]) => pair(key, value)) }
     else request.body = { type: 'raw', language: mime.includes('json') ? 'json' : mime.includes('xml') ? 'xml' : 'text', text: mime.includes('json') ? JSON.stringify(contentExample(content), null, 2) : String(contentExample(content) ?? '') }
   }
   for (const [code, original] of Object.entries(operation.responses ?? {})) {

@@ -77,6 +77,23 @@ describe('HTTP imports', () => {
     expect(result.environments[0].variables[0]).toMatchObject({ type: 'secret', sharedValue: '', currentValue: '' })
   })
 
+  it('removes credentials from GraphQL variables, AWS auth and JSON bodies without language metadata', () => {
+    const result = importText('postman-collection', JSON.stringify({ info: { name: 'Private' }, item: [
+      { name: 'GraphQL', request: { url: 'https://api.test', method: 'POST', body: { mode: 'graphql', graphql: { query: 'query Read { me { id } }', variables: '{"password":"graphql-secret"}' } } } },
+      { name: 'AWS', request: { url: 'https://api.test', method: 'POST', auth: { type: 'awsv4', awsv4: [{ key: 'accessKey', value: 'aws-id-secret' }, { key: 'secretKey', value: 'aws-secret-key' }] }, body: { mode: 'raw', raw: '{"access_token":"json-secret"}' } } },
+    ] }))
+    const files = JSON.stringify(result.collections)
+    for (const value of ['graphql-secret', 'aws-id-secret', 'aws-secret-key', 'json-secret']) {
+      expect(files).not.toContain(value)
+      expect(Object.values(result.secrets)).toContain(value)
+    }
+  })
+
+  it('imports multipart OpenAPI bodies with file fields', () => {
+    const result = importText('openapi', JSON.stringify({ openapi: '3.0.3', paths: { '/upload': { post: { requestBody: { content: { 'multipart/form-data': { schema: { type: 'object', properties: { image: { type: 'string', format: 'binary' }, title: { type: 'string', example: 'Book' } } } } } }, responses: {} } } } }))
+    expect(Object.values(result.collections[0].requests)[0].body).toMatchObject({ type: 'form', fields: [{ key: 'image', type: 'file' }, { key: 'title', value: 'Book', type: 'text' }] })
+  })
+
   it('imports OpenAPI 3 paths, security, body examples and server variables', () => {
     const result = importText('openapi', JSON.stringify({ openapi: '3.0.3', info: { title: 'Pets' }, servers: [{ url: 'https://{region}.test', variables: { region: { default: 'dev' } } }], components: { securitySchemes: { key: { type: 'apiKey', name: 'X-Key', in: 'header' } } }, security: [{ key: [] }], paths: { '/pets/{id}': { parameters: [{ name: 'id', in: 'path', schema: { type: 'integer', default: 2 } }], post: { summary: 'Save pet', requestBody: { content: { 'application/json': { example: { name: 'Dog' } } } }, responses: { '200': { description: 'Saved', content: { 'application/json': { example: { ok: true } } } } } } } } }))
     expect(Object.values(result.collections[0].requests)[0]).toMatchObject({ method: 'POST', url: 'https://{{region}}.test/pets/:id', auth: { type: 'apikey', key: 'X-Key' }, pathVariables: [{ key: 'id', value: '2' }], examples: [{ status: 200 }] })
