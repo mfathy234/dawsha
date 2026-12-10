@@ -5,13 +5,15 @@ import { clearCookiesFlow } from './httpClear'
 import { readOnlyTable } from './kvTable'
 import { segment } from './ui'
 
+const shade = (percent: number): string => `color-mix(in srgb, var(--text) ${percent}%, transparent)`
+
 export const TIMING_PARTS: { label: string; pick: (response: HttpResponse) => number; color: string }[] = [
-  { label: 'Socket', pick: (r) => r.timing.socketMs, color: 'var(--text-3)' },
-  { label: 'DNS', pick: (r) => r.timing.dnsMs, color: 'var(--text-2)' },
-  { label: 'TCP', pick: (r) => r.timing.tcpMs, color: 'var(--hx-blue)' },
-  { label: 'TLS', pick: (r) => r.timing.tlsMs, color: 'var(--hx-purple)' },
-  { label: 'Waiting (TTFB)', pick: (r) => r.timing.ttfbMs, color: 'var(--hx-green)' },
-  { label: 'Download', pick: (r) => r.timing.downloadMs, color: 'var(--hx-amber)' }
+  { label: 'Socket', pick: (r) => r.timing.socketMs, color: shade(14) },
+  { label: 'DNS', pick: (r) => r.timing.dnsMs, color: shade(24) },
+  { label: 'TCP', pick: (r) => r.timing.tcpMs, color: shade(34) },
+  { label: 'TLS', pick: (r) => r.timing.tlsMs, color: shade(44) },
+  { label: 'Waiting (TTFB)', pick: (r) => r.timing.ttfbMs, color: shade(30) },
+  { label: 'Download', pick: (r) => r.timing.downloadMs, color: shade(54) }
 ]
 
 export function timingBar(response: HttpResponse): HTMLElement {
