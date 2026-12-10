@@ -8,6 +8,7 @@ import { httpUi, currentTab } from './httpState'
 import { openMenu } from './menus'
 import { AUTH_LABELS, blankAuth } from './requestModel'
 import { hxBtnPlain } from './authParts'
+import { variableField } from './variableField'
 
 type Field = { key: string; label: string; secret?: boolean; optional?: boolean }
 
@@ -29,7 +30,7 @@ function fieldRow(auth: Auth, field: Field): HTMLElement {
   const value = String((auth as unknown as Record<string, unknown>)[field.key] ?? '')
   const input = h('input', { class: 'hx-cell hx-mono', type: 'text', value, spellcheck: 'false', autocomplete: 'off', dir: 'auto', 'aria-label': field.label, placeholder: field.optional ? 'Optional' : '{{variable}} or a value' })
   input.addEventListener('input', () => editActive(setAuth({ ...auth, [field.key]: input.value } as Auth)))
-  return h('div', { class: 'hx-form-row' }, h('label', {}, field.label), h('span', { class: 'hx-field' }, input))
+  return h('div', { class: 'hx-form-row' }, h('label', {}, field.label), h('span', { class: 'hx-field' }, input.type === 'password' ? input : variableField(input)))
 }
 
 async function getToken(request: HttpRequest): Promise<void> {

@@ -2,7 +2,7 @@ import { placeMenu } from '../../shared/menuPlacement'
 import { hitValue, type VariableHit, type VariableTarget } from '../../shared/http/variableScope'
 import { h, icon } from '../dom'
 import { HX } from './httpIcons'
-import { addVariable, isSecretHit, newVariableTarget, saveVariableValue, scopeOf } from './variableEdit'
+import { activeVariableContext, addVariable, isSecretHit, newVariableTarget, saveVariableValue, scopeOf, type VariableContext } from './variableEdit'
 
 const SHOW_DELAY_MS = 300
 const HIDE_DELAY_MS = 250
@@ -11,6 +11,7 @@ interface OpenCard {
   el: HTMLElement
   name: string
   editing: boolean
+  context: VariableContext
   cleanup: () => void
 }
 
@@ -66,20 +67,20 @@ function editor(card: OpenCard, name: string, secret: boolean, initial: string, 
 }
 
 function render(card: OpenCard, rect: DOMRect): void {
-  const { name } = card
-  const hit = scopeOf(name)
+  const { name, context } = card
+  const hit = scopeOf(name, context)
   const secret = isSecretHit(hit, name)
   const value = hitValue(hit)
   const shown = hit.source === 'unset' || hit.source === 'built-in'
     ? h('span', { class: 'hx-muted' }, hit.source === 'unset' ? 'No value in this environment.' : 'Filled in when the request is sent.')
     : h('span', { class: 'hx-vc-value hx-mono' }, secret ? '••••••••' : value === '' || value === null ? '(empty)' : value)
   const body = h('div', { class: 'hx-vc-body' }, shown)
-  const target = newVariableTarget()
+  const target = newVariableTarget(context)
   const action = hit.source === 'unset'
-    ? h('button', { class: 'hx-ghost small', type: 'button', id: 'hx-vc-add', onClick: (event: Event) => { body.replaceChildren(editor(card, name, false, '', (text) => addVariable(name, text), 'Add')); (event.currentTarget as HTMLElement).hidden = true; place(card.el, rect) } }, icon(HX.plus), `Add to ${targetName(target)}`)
+    ? h('button', { class: 'hx-ghost small', type: 'button', id: 'hx-vc-add', onClick: (event: Event) => { body.replaceChildren(editor(card, name, false, '', (text) => addVariable(name, text, context), 'Add')); (event.currentTarget as HTMLElement).hidden = true; place(card.el, rect) } }, icon(HX.plus), `Add to ${targetName(target)}`)
     : hit.source === 'built-in'
       ? null
-      : h('button', { class: 'hx-ghost small', type: 'button', id: 'hx-vc-edit', 'aria-label': `Edit ${name}`, onClick: (event: Event) => { body.replaceChildren(editor(card, name, secret, secret ? '' : (value ?? ''), (text) => saveVariableValue(name, text), 'Save')); (event.currentTarget as HTMLElement).hidden = true; place(card.el, rect) } }, icon(HX.pencil), 'Edit')
+      : h('button', { class: 'hx-ghost small', type: 'button', id: 'hx-vc-edit', 'aria-label': `Edit ${name}`, onClick: (event: Event) => { body.replaceChildren(editor(card, name, secret, secret ? '' : (value ?? ''), (text) => saveVariableValue(name, text, context), 'Save')); (event.currentTarget as HTMLElement).hidden = true; place(card.el, rect) } }, icon(HX.pencil), 'Edit')
   card.el.replaceChildren(
     h('div', { class: 'hx-vc-head' }, h('span', { class: 'hx-vc-name hx-mono' }, name), secret ? h('span', { class: 'hx-muted' }, 'secret') : null),
     body,
@@ -87,13 +88,13 @@ function render(card: OpenCard, rect: DOMRect): void {
   )
 }
 
-function show(name: string, anchor: () => DOMRect): void {
+function show(name: string, anchor: () => DOMRect, context: VariableContext): void {
   closeVariableCard()
   const rect = anchor()
   const el = h('div', { class: 'popover hx-menu hx-varcard', role: 'dialog', 'aria-label': `Variable ${name}`, dir: 'ltr' })
   const onDown = (event: Event): void => { if (!el.contains(event.target as Node)) closeVariableCard() }
   const onKey = (event: KeyboardEvent): void => { if (event.key === 'Escape') closeVariableCard() }
-  const card: OpenCard = { el, name, editing: false, cleanup: () => { document.removeEventListener('mousedown', onDown, true); document.removeEventListener('keydown', onKey, true) } }
+  const card: OpenCard = { el, name, editing: false, context, cleanup: () => { document.removeEventListener('mousedown', onDown, true); document.removeEventListener('keydown', onKey, true) } }
   el.addEventListener('mouseenter', () => window.clearTimeout(hideTimer))
   el.addEventListener('mouseleave', () => leaveVariable())
   document.addEventListener('mousedown', onDown, true)
@@ -104,12 +105,12 @@ function show(name: string, anchor: () => DOMRect): void {
   place(el, rect)
 }
 
-export function hoverVariable(name: string, anchor: () => DOMRect): void {
+export function hoverVariable(name: string, anchor: () => DOMRect, context: VariableContext = activeVariableContext()): void {
   window.clearTimeout(hideTimer)
   if (open?.name === name) return
   if (open?.editing) return
   window.clearTimeout(showTimer)
-  showTimer = window.setTimeout(() => show(name, anchor), SHOW_DELAY_MS)
+  showTimer = window.setTimeout(() => show(name, anchor, context), SHOW_DELAY_MS)
 }
 
 export function leaveVariable(): void {

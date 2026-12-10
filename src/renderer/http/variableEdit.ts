@@ -3,18 +3,18 @@ import { toast } from '../components/toast'
 import { http } from './httpClient'
 import { currentTab, httpUi } from './httpState'
 
-const context = (): { collectionId: string | null; environmentId: string | null } => ({ collectionId: currentTab()?.collectionId ?? null, environmentId: httpUi.state.workspace?.activeEnvironmentId ?? null })
+export interface VariableContext { collectionId: string | null; environmentId: string | null }
 
-export function scopeOf(name: string): VariableHit {
-  const { collectionId, environmentId } = context()
-  return locateVariable(httpUi.state.workspace, collectionId, environmentId, name)
+export const activeVariableContext = (): VariableContext => ({ collectionId: currentTab()?.collectionId ?? null, environmentId: httpUi.state.workspace?.activeEnvironmentId ?? null })
+
+export function scopeOf(name: string, context: VariableContext = activeVariableContext()): VariableHit {
+  return locateVariable(httpUi.state.workspace, context.collectionId, context.environmentId, name)
 }
 
-export const isDefinedVariable = (name: string): boolean => scopeOf(name).source !== 'unset'
+export const isDefinedVariable = (name: string, context?: VariableContext): boolean => scopeOf(name, context).source !== 'unset'
 
-export function newVariableTarget(): VariableTarget {
-  const { collectionId, environmentId } = context()
-  return addTarget(httpUi.state.workspace, collectionId, environmentId)
+export function newVariableTarget(context: VariableContext = activeVariableContext()): VariableTarget {
+  return addTarget(httpUi.state.workspace, context.collectionId, context.environmentId)
 }
 
 export const isSecretHit = (hit: VariableHit, name: string): boolean => (hit.source === 'environment' || hit.source === 'globals' ? hit.variable.type === 'secret' : hit.source === 'collection' && secretName(name))
@@ -35,8 +35,8 @@ async function saved(work: Promise<unknown>, failure: string): Promise<boolean> 
   }
 }
 
-export function saveVariableValue(name: string, value: string): Promise<boolean> {
-  const hit = scopeOf(name)
+export function saveVariableValue(name: string, value: string, context?: VariableContext): Promise<boolean> {
+  const hit = scopeOf(name, context)
   const dir = httpUi.state.projectDir
   const failure = `Could not save ${name}.`
   if (hit.source === 'environment') return saved(http().saveEnvironment(dir, { ...hit.environment, variables: withCurrentValue(hit.environment.variables, name, value) }), failure)
@@ -45,8 +45,8 @@ export function saveVariableValue(name: string, value: string): Promise<boolean>
   return Promise.resolve(false)
 }
 
-export function addVariable(name: string, value: string): Promise<boolean> {
-  const target = newVariableTarget()
+export function addVariable(name: string, value: string, context?: VariableContext): Promise<boolean> {
+  const target = newVariableTarget(context)
   const dir = httpUi.state.projectDir
   const failure = `Could not add ${name}.`
   if (target.kind === 'environment') return saved(http().saveEnvironment(dir, { ...target.environment, variables: withNewVariable(target.environment.variables, name, value) }), failure)

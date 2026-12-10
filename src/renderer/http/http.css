@@ -167,7 +167,9 @@
 .hx-hint { padding: 10px 10px 4px; color: var(--text-3); font-size: var(--fs-1); }
 .hx-area { width: 100%; min-height: 100%; box-sizing: border-box; border: 0; outline: 0; resize: none; background: transparent; color: var(--t-fg, var(--text)); font: 12px/1.65 var(--font-mono); padding: 10px 12px; white-space: pre; tab-size: 2; }
 .hx-code { margin: 0; padding: 10px 12px; font: 12px/1.65 var(--font-mono); color: var(--text); white-space: pre; overflow: auto; user-select: text; }
-.hx-form { display: grid; grid-template-columns: minmax(0, 220px) minmax(0, 1fr); gap: 16px; padding: 12px; }
+.hx-form { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px; padding: 12px; }
+.hx-form > :first-child { flex: 0 1 220px; min-width: 0; }
+.hx-form > :last-child { flex: 1 1 280px; min-width: 0; }
 .hx-card { background: var(--well); border-radius: 10px; }
 .hx-fields { background: var(--raised); border-radius: 10px; padding: 4px 0; }
 .hx-form-row { display: grid; grid-template-columns: minmax(80px, 130px) minmax(0, 1fr); gap: 10px; align-items: center; padding: 5px 12px; }
@@ -328,7 +330,6 @@
 @container hx (max-width: 1040px) {
   .hx-runner { grid-template-columns: minmax(0, 1fr); overflow: auto; }
   .hx-runner > .hx-card { min-height: 260px; }
-  .hx-form { grid-template-columns: minmax(0, 1fr); }
 }
 
 .hx-area:focus-visible, .hx-cm :focus-visible, .hx-cm .cm-editor.cm-focused { outline: none; }
@@ -396,6 +397,9 @@
 .hx-kv .hx-vf:focus-within { background: var(--hover); }
 .hx-kv .hx-vf .hx-cell:focus { background: transparent; }
 .hx-kv tr.off .hx-vf-mirror { color: var(--text-3); text-decoration: line-through; }
+.hx-field .hx-vf { flex: 1 1 auto; align-self: stretch; }
+.hx-field .hx-vf-mirror { font: 12px var(--font-mono); padding: 0 4px; }
+.hx-field .hx-vf .hx-cell:focus { background: transparent; }
 .hx-varcard { position: fixed; width: 300px; max-width: calc(100vw - 16px); padding: 10px 12px; display: grid; gap: 6px; font-size: var(--fs-1); color: var(--text); }
 .hx-vc-head { display: flex; align-items: baseline; gap: 8px; }
 .hx-vc-name { color: var(--hx-green); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

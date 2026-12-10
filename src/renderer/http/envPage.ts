@@ -3,13 +3,15 @@ import type { EnvVariable, Environment } from '../../shared/http/types'
 import { h, icon } from '../dom'
 import { http } from './httpClient'
 import { HX } from './httpIcons'
-import { httpUi } from './httpState'
+import { currentTab, httpUi } from './httpState'
 import { deleteEnvironment, newEnvironment, setActiveEnvironment } from './httpWorkspace'
 import { openImportMenu } from './importMenu'
 import { openMenu } from './menus'
 import { region } from './region'
 import { sectionSlot } from './sectionTabs'
 import { hxCheck, hxGhost, hxIconButton } from './ui'
+import type { VariableContext } from './variableEdit'
+import { variableField } from './variableField'
 
 let reveal = false
 let revealed: Record<string, string> = {}
@@ -63,6 +65,10 @@ function cell(value: string, onInput: (value: string) => void, label: string, ex
   return input
 }
 
+const pageContext = (): VariableContext => ({ collectionId: currentTab()?.collectionId ?? null, environmentId: selected().environment?.id ?? httpUi.state.workspace?.activeEnvironmentId ?? null })
+
+const valueCell = (input: HTMLInputElement): HTMLElement => (input.type === 'password' ? input : variableField(input, pageContext))
+
 function row(entry: EnvVariable, index: number, redraw: () => void): HTMLElement {
   const secret = entry.type === 'secret'
   const current = secret && entry.currentValue === '' ? (revealed[entry.key] ?? '') : entry.currentValue
@@ -73,8 +79,8 @@ function row(entry: EnvVariable, index: number, redraw: () => void): HTMLElement
     h('td', { class: 'c' }, hxCheck(entry.enabled, `Enable ${entry.key}`, (value) => { update(index, { enabled: value }); redraw() })),
     h('td', {}, cell(entry.key, (value) => update(index, { key: value }), 'Variable name')),
     h('td', { class: 't' }, type),
-    h('td', {}, secret ? h('span', { class: 'hx-muted hx-not-shared' }, 'not shared') : cell(entry.sharedValue, (value) => update(index, { sharedValue: value, currentValue: entry.currentValue === entry.sharedValue ? value : entry.currentValue }), 'Shared value')),
-    h('td', {}, secret && !reveal ? h('div', { class: 'hx-secret' }, cell(current, (value) => update(index, { currentValue: value }), 'Current value', { type: 'password', placeholder: entry.currentValue === '' ? '••••••••' : '' }), h('span', { class: 'hx-muted hx-keychain' }, 'keychain')) : cell(current, (value) => update(index, { currentValue: value }), 'Current value')),
+    h('td', {}, secret ? h('span', { class: 'hx-muted hx-not-shared' }, 'not shared') : valueCell(cell(entry.sharedValue, (value) => update(index, { sharedValue: value, currentValue: entry.currentValue === entry.sharedValue ? value : entry.currentValue }), 'Shared value'))),
+    h('td', {}, secret && !reveal ? h('div', { class: 'hx-secret' }, cell(current, (value) => update(index, { currentValue: value }), 'Current value', { type: 'password', placeholder: entry.currentValue === '' ? '••••••••' : '' }), h('span', { class: 'hx-muted hx-keychain' }, 'keychain')) : valueCell(cell(current, (value) => update(index, { currentValue: value }), 'Current value'))),
     h('td', { class: 'x' }, h('button', { class: 'hx-del', type: 'button', 'aria-label': `Delete ${entry.key || 'variable'}`, onClick: () => { vars = vars.filter((_, at) => at !== index); persist(); redraw() } }, icon(HX.x)))
   )
 }
