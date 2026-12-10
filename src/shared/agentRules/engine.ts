@@ -136,7 +136,7 @@ export function explainDetection(agent: TabAgent, input: string | DetectionScree
   return result
 }
 
-function detect(agent: TabAgent, screen: DetectionScreen, options: DetectionOptions): Detection | null {
+function detect(agent: AgentRule['agent'], screen: DetectionScreen, options: DetectionOptions): Detection | null {
   let cached: string[] | undefined
   const lines = (): string[] => cached ??= screenLines(screen.text)
   for (const rule of activeRules(agent, options)) {
