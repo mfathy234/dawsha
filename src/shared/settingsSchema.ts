@@ -33,6 +33,7 @@ import { sanitizeDrafts } from './reviewDrafts'
 import { defaultLead, sanitizeGoals, sanitizeLead } from './crewLead'
 import { cleanSessionName, isSessionTag, SESSION_NAME_MAX } from './sessionTags'
 import { sanitizeCare } from './sessionCare'
+import { DEFAULT_HTTP_SETTINGS, type HttpSettings } from './http/types'
 import {
   DEFAULT_FONT_SIZE,
   clampFontSize,
@@ -123,9 +124,23 @@ function sanitizeAgentStatus(raw: unknown): AgentStatusSettings {
   return Object.fromEntries(AGENT_STATUS_SETTINGS.map(({ key }) => [key, AGENT_STATUS_DEFAULT_OFF.includes(key) ? value[key] === true : value[key] !== false])) as AgentStatusSettings
 }
 
+export function sanitizeHttpSettings(raw: unknown): HttpSettings {
+  const value = isRecord(raw) ? raw : {}
+  const agentAccess = ['off', 'ask-writes', 'ask-all', 'never-ask'].includes(String(value.agentAccess))
+    ? value.agentAccess as HttpSettings['agentAccess'] : DEFAULT_HTTP_SETTINGS.agentAccess
+  return {
+    agentAccess,
+    trustedWriteEnvironments: Array.isArray(value.trustedWriteEnvironments)
+      ? [...new Set(value.trustedWriteEnvironments.filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 200 && !id.includes('\0')))].slice(0, 1000) : [],
+    historyLimit: Math.floor(clampNumber(value.historyLimit, 1, 10_000, DEFAULT_HTTP_SETTINGS.historyLimit)),
+    bodyCapBytes: Math.floor(clampNumber(value.bodyCapBytes, 1024, 100 * 1024 * 1024, DEFAULT_HTTP_SETTINGS.bodyCapBytes))
+  }
+}
+
 export const defaultSettings = (): Settings => ({
   version: 2,
   agentStatus: defaultAgentStatus(),
+  http: sanitizeHttpSettings(undefined),
   projects: [],
   recentProjectIds: [],
   spendLimits: {},
@@ -528,6 +543,7 @@ export function migrateSettings(raw: unknown): Settings {
   return {
     version: 2,
     agentStatus: sanitizeAgentStatus(raw.agentStatus),
+    http: sanitizeHttpSettings(raw.http),
     projects,
     recentProjectIds: sanitizeProjectIds(raw.recentProjectIds, projects).slice(0, 5),
     spendLimits,
