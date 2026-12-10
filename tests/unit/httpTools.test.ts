@@ -47,3 +47,19 @@ it('runs data rows with progress and stops on failure', async () => {
   expect(sent).toHaveLength(1); expect(sent[0].variables).toEqual({ id: '1' })
   expect(updates.at(-1)).toMatchObject({ done: true, total: 3, steps: [{ error: 'failed' }] })
 })
+it('reads the collection on every request so edited examples take effect on a running mock', async () => {
+  let current = collection
+  let broken = false
+  const mocks = new MockServers(async () => { if (broken) throw new Error('gone'); return current }, () => undefined)
+  const started = await mocks.start({ id: 'm2', name: 'Mock', collectionId: 'c', port: 0, delayMs: 0, running: false }, null)
+  try {
+    const url = `http://127.0.0.1:${started.port}/users/5?kind=one`
+    expect((await fetch(url)).status).toBe(201)
+    const edited = { ...request, examples: [{ ...request.examples[0], status: 202, body: 'edited' }] }
+    current = { ...collection, requests: { r: edited } }
+    const after = await fetch(url)
+    expect(after.status).toBe(202); expect(await after.text()).toBe('edited')
+    broken = true
+    expect((await fetch(url)).status).toBe(202)
+  } finally { await mocks.close() }
+})

@@ -30,12 +30,13 @@ export class MockServers {
   async start(mock: MockServer, projectDir: string | null): Promise<MockServer> {
     if (this.servers.has(mock.id)) throw new Error('Mock server is already running')
     if (!Number.isInteger(mock.port) || mock.port < 0 || mock.port > 65535 || !Number.isFinite(mock.delayMs) || mock.delayMs < 0 || mock.delayMs > 3600000) throw new Error('Invalid mock port or delay')
-    const collection = await this.collection(projectDir, mock.collectionId)
+    let collection = await this.collection(projectDir, mock.collectionId)
     const server = createServer((req, res) => {
       let body = ''; let bytes = 0
       req.on('data', chunk => { bytes += chunk.length; if (bytes > 1024 * 1024) req.destroy(); else body += chunk.toString() })
       req.on('error', () => res.destroy())
-      req.on('end', () => {
+      req.on('end', () => void (async () => {
+        try { collection = await this.collection(projectDir, mock.collectionId) } catch { /* The last loaded collection keeps serving. */ }
         let url: URL
         try { url = new URL(req.url ?? '/', 'http://127.0.0.1') } catch { res.writeHead(400).end('Invalid URL'); return }
         const matched = matchExample(collection, req.method ?? 'GET', url, req.headers, body)
@@ -51,7 +52,7 @@ export class MockServers {
           this.hit(mock.id, { at: Date.now(), method: req.method ?? 'GET', path: url.pathname, status: matched?.example.status ?? 404, exampleName: matched?.example.name ?? null })
         }
         if (mock.delayMs) { const timer = setTimeout(() => { this.delays.delete(timer); respond() }, mock.delayMs); this.delays.add(timer) } else respond()
-      })
+      })())
     })
     await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(mock.port, '127.0.0.1', () => { server.removeListener('error', reject); resolve() }) })
     this.servers.set(mock.id, server)
