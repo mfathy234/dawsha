@@ -1,0 +1,173 @@
+import type { Collection, RunProgress } from '../../shared/http/types'
+import { h, icon } from '../dom'
+import { toast } from '../components/toast'
+import { formatMs, methodClass } from './format'
+import { http } from './httpClient'
+import { HX } from './httpIcons'
+import { httpUi } from './httpState'
+import { openMenu, type MenuEntry } from './menus'
+import { region } from './region'
+import { reorder, requestsUnder } from './treeModel'
+import { hxCheck } from './ui'
+
+interface RunUi {
+  collectionId: string | null
+  folderId: string | null
+  order: string[]
+  unticked: Set<string>
+  iterations: number
+  delayMs: number
+  dataFile: string | null
+  stopOnFailure: boolean
+  keepVariables: boolean
+  runId: string | null
+  progress: RunProgress | null
+  scopeKey: string
+}
+
+const ui: RunUi = { collectionId: null, folderId: null, order: [], unticked: new Set(), iterations: 1, delayMs: 0, dataFile: null, stopOnFailure: false, keepVariables: false, runId: null, progress: null, scopeKey: '' }
+let subscribed = false
+let dragFrom = -1
+let redrawResults: () => void = () => undefined
+
+function collectionOf(): Collection | null {
+  const collections = httpUi.state.workspace?.collections ?? []
+  return collections.find((entry) => entry.id === ui.collectionId) ?? collections[0] ?? null
+}
+
+function syncScope(): Collection | null {
+  const collection = collectionOf()
+  if (!collection) return null
+  ui.collectionId = collection.id
+  const key = `${collection.id}:${ui.folderId}`
+  if (key !== ui.scopeKey) {
+    ui.scopeKey = key
+    ui.order = requestsUnder(collection, ui.folderId)
+    ui.unticked = new Set()
+    ui.progress = null
+  }
+  return collection
+}
+
+function scopeEntries(): MenuEntry[] {
+  return (httpUi.state.workspace?.collections ?? []).flatMap((collection): MenuEntry[] => [
+    { label: collection.name, tick: ui.collectionId === collection.id && ui.folderId === null, onSelect: () => { ui.collectionId = collection.id; ui.folderId = null; httpUi.set({}, 'page') } },
+    ...Object.values(collection.folders).map((folder): MenuEntry => ({ label: `${collection.name} / ${folder.name}`, tick: ui.folderId === folder.id, onSelect: () => { ui.collectionId = collection.id; ui.folderId = folder.id; httpUi.set({}, 'page') } }))
+  ])
+}
+
+async function start(collection: Collection): Promise<void> {
+  const requestIds = ui.order.filter((id) => !ui.unticked.has(id))
+  if (requestIds.length === 0) return void toast('Tick at least one request to run.', 'info')
+  ui.progress = { runId: '', done: false, total: requestIds.length * ui.iterations, steps: [] }
+  redrawResults()
+  ui.runId = await http().startRun({ projectDir: httpUi.state.projectDir, collectionId: collection.id, folderId: ui.folderId, requestIds, environmentId: httpUi.state.workspace?.activeEnvironmentId ?? null, iterations: ui.iterations, delayMs: ui.delayMs, dataFile: ui.dataFile, stopOnFailure: ui.stopOnFailure, keepVariables: ui.keepVariables })
+}
+
+function exportResults(): void {
+  if (!ui.progress) return
+  const link = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(ui.progress, null, 2)], { type: 'application/json' })), download: 'run-results.json' })
+  link.click()
+  URL.revokeObjectURL(link.href)
+}
+
+const numberInput = (value: number, label: string, onChange: (value: number) => void): HTMLInputElement => {
+  const input = h('input', { class: 'hx-cell hx-mono', type: 'number', min: '0', value: String(value), 'aria-label': label })
+  input.addEventListener('change', () => {
+    const parsed = Math.max(label === 'Iterations' ? 1 : 0, Math.round(Number(input.value)))
+    input.value = String(Number.isFinite(parsed) ? parsed : value)
+    onChange(Number(input.value))
+  })
+  return input
+}
+
+function orderList(collection: Collection): HTMLElement {
+  const list = h('div', { class: 'hx-order', role: 'list', 'aria-label': 'Run order' })
+  ui.order.forEach((id, index) => {
+    const request = collection.requests[id]
+    if (!request) return
+    const row = h('div', { class: 'hx-node', role: 'listitem', draggable: 'true', 'data-run-row': id }, hxCheck(!ui.unticked.has(id), `Run ${request.name}`, (value) => { ui.unticked = new Set(value ? [...ui.unticked].filter((entry) => entry !== id) : [...ui.unticked, id]); httpUi.set({}, 'page') }), h('span', { class: `hx-mt ${methodClass(request.method)}` }, request.method), h('span', { class: 'hx-nm', dir: 'auto' }, request.name), h('span', { class: 'hx-meta' }, icon(HX.grip)))
+    row.addEventListener('dragstart', () => { dragFrom = index })
+    row.addEventListener('dragover', (event) => { event.preventDefault(); row.classList.toggle('drop-before', event.clientY < row.getBoundingClientRect().top + row.offsetHeight / 2); row.classList.toggle('drop-after', !row.classList.contains('drop-before')) })
+    row.addEventListener('dragleave', () => row.classList.remove('drop-before', 'drop-after'))
+    row.addEventListener('drop', (event) => {
+      event.preventDefault()
+      const after = row.classList.contains('drop-after')
+      const slot = after ? index + 1 : index
+      ui.order = reorder(ui.order, dragFrom, dragFrom < slot ? slot - 1 : slot)
+      dragFrom = -1
+      httpUi.set({}, 'page')
+    })
+    list.append(row)
+  })
+  return list
+}
+
+function configCard(collection: Collection): HTMLElement {
+  const { workspace } = httpUi.state
+  const env = h('select', { class: 'hx-select', 'aria-label': 'Environment', onChange: (event: Event) => void http().setActiveEnvironment(httpUi.state.projectDir, (event.target as HTMLSelectElement).value || null).then(() => httpUi.set((state) => ({ workspace: state.workspace && { ...state.workspace, activeEnvironmentId: (event.target as HTMLSelectElement).value || null } }), 'chrome')) }, h('option', { value: '' }, 'No environment'), ...(workspace?.environments ?? []).map((entry) => h('option', { value: entry.id, selected: entry.id === workspace?.activeEnvironmentId }, entry.name)))
+  const data = h('button', { class: 'hx-btn small', type: 'button', onClick: () => void http().pickFile('data').then((file) => { if (file) { ui.dataFile = file; httpUi.set({}, 'page') } }) }, ui.dataFile ? (ui.dataFile.split(/[\\/]/).pop() ?? ui.dataFile) : 'Choose file…')
+  const row = (label: string, control: Node): HTMLElement => h('div', { class: 'hx-form-row' }, h('span', {}, label), control)
+  const running = ui.progress !== null && !ui.progress.done
+  return h(
+    'div',
+    { class: 'hx-card' },
+    h('div', { style: 'padding:12px 12px 4px;font-weight:500' }, 'Run order'),
+    orderList(collection),
+    h('div', { style: 'border-top:1px solid var(--line);padding:6px 0' },
+      row('Environment', env),
+      row('Iterations', h('span', { class: 'hx-field' }, numberInput(ui.iterations, 'Iterations', (value) => { ui.iterations = value }))),
+      row('Delay (ms)', h('span', { class: 'hx-field' }, numberInput(ui.delayMs, 'Delay', (value) => { ui.delayMs = value }))),
+      row('Data file', h('span', { style: 'display:flex;gap:4px;align-items:center' }, data, ui.dataFile ? h('button', { class: 'hx-ghost small', type: 'button', 'aria-label': 'Remove the data file', onClick: () => { ui.dataFile = null; httpUi.set({}, 'page') } }, icon(HX.x)) : null)),
+      h('div', { style: 'display:flex;gap:14px;padding:6px 12px 2px;color:var(--text-2);flex-wrap:wrap' },
+        h('label', { style: 'display:flex;gap:6px;align-items:center' }, hxCheck(ui.stopOnFailure, 'Stop on failure', (value) => { ui.stopOnFailure = value; httpUi.set({}, 'page') }), 'Stop on failure'),
+        h('label', { style: 'display:flex;gap:6px;align-items:center' }, hxCheck(ui.keepVariables, 'Keep variable values', (value) => { ui.keepVariables = value; httpUi.set({}, 'page') }), 'Keep variable values')),
+      h('div', { style: 'padding:10px 12px' }, running ? h('button', { class: 'hx-btn', type: 'button', style: 'width:100%', onClick: () => void (ui.runId ? http().stopRun(ui.runId) : Promise.resolve()) }, 'Stop the run') : h('button', { class: 'hx-primary', type: 'button', id: 'hx-run', style: 'width:100%;justify-content:center', onClick: () => void start(collection) }, `Run ${ui.folderId ? (collection.folders[ui.folderId]?.name ?? collection.name) : collection.name}`)))
+  )
+}
+
+function resultsCard(): HTMLElement {
+  const card = h('div', { class: 'hx-card', role: 'region', 'aria-label': 'Run results' })
+  redrawResults = (): void => {
+    const progress = ui.progress
+    if (!progress) return card.replaceChildren(h('div', { class: 'hx-empty' }, h('div', {}, h('h3', {}, 'No run yet'), h('p', {}, 'Pick what to run on the left and press Run.'))))
+    const steps = progress.steps
+    const passed = steps.reduce((sum, step) => sum + step.tests.filter((test) => test.passed).length, 0)
+    const failed = steps.reduce((sum, step) => sum + step.tests.filter((test) => !test.passed).length, 0) + steps.filter((step) => step.error || (step.status !== null && step.status >= 400 && step.tests.length === 0)).length
+    const times = steps.flatMap((step) => (step.totalMs === null ? [] : [step.totalMs]))
+    const stat = (value: string, label: string, color = ''): HTMLElement => h('div', {}, h('b', { style: color ? `color:${color}` : '' }, value), h('span', {}, label))
+    const iterations = [...new Set(steps.map((step) => step.iteration))]
+    card.replaceChildren(
+      h('div', { class: 'hx-summary' }, stat(String(steps.length), 'requests'), stat(String(passed), 'tests passed', 'var(--hx-green)'), stat(String(failed), 'failed', failed > 0 ? 'var(--danger)' : ''), stat(formatMs(times.reduce((a, b) => a + b, 0)), 'total'), stat(formatMs(times.length ? times.reduce((a, b) => a + b, 0) / times.length : null), 'average'), h('span', { class: 'hx-grow' }), h('button', { class: 'hx-btn', type: 'button', onClick: exportResults }, 'Export results')),
+      h('div', { class: 'hx-progress', role: 'progressbar', 'aria-valuenow': String(steps.length), 'aria-valuemax': String(progress.total) }, h('i', { style: `width:${progress.total ? (steps.length / progress.total) * 100 : 0}%` })),
+      h('div', { style: 'overflow:auto;flex:1;user-select:text' }, ...iterations.flatMap((iteration) => [h('div', { class: 'hx-iter' }, `Iteration ${iteration}`), ...steps.filter((step) => step.iteration === iteration).map((step) => {
+        const ok = step.tests.filter((test) => test.passed).length
+        return h('div', { class: 'hx-runrow', 'data-step': step.requestId }, h('span', { class: `hx-mono ${methodClass(step.method)}` }, step.method), h('span', { dir: 'auto' }, step.name), h('span', { class: 'hx-mono', style: `color:${step.status !== null && step.status < 300 ? 'var(--hx-green)' : 'var(--danger)'}` }, step.status === null ? 'err' : String(step.status)), h('span', { class: 'hx-mono hx-muted' }, formatMs(step.totalMs)), h('span', { style: `color:${ok === step.tests.length ? 'var(--hx-green)' : 'var(--danger)'}` }, step.error ?? `${ok}/${step.tests.length} tests`))
+      })]))
+    )
+  }
+  redrawResults()
+  return card
+}
+
+export function runnerPage(): HTMLElement {
+  if (!subscribed) {
+    subscribed = true
+    http().onRunProgress((progress) => {
+      if (ui.runId !== null && progress.runId !== ui.runId && ui.progress?.runId !== '') return
+      ui.progress = progress
+      redrawResults()
+      if (progress.done) httpUi.set({}, 'page')
+    })
+  }
+  return region('div', 'hx-page', ['page'], (el) => {
+    const collection = syncScope()
+    if (!collection) return el.replaceChildren(h('div', { class: 'hx-empty' }, h('div', {}, h('h3', {}, 'Nothing to run'), h('p', {}, 'Create or import a collection first.'))))
+    const scope = h('button', { class: 'hx-ghost', type: 'button', id: 'hx-scope', 'aria-haspopup': 'menu', onClick: () => openMenu(scope, scopeEntries(), 260) }, ui.folderId ? `${collection.name} / ${collection.folders[ui.folderId]?.name ?? ''}` : collection.name, icon(HX.chev))
+    const env = httpUi.state.workspace?.environments.find((entry) => entry.id === httpUi.state.workspace?.activeEnvironmentId)?.name
+    el.replaceChildren(
+      h('div', { class: 'hx-page-head' }, h('h2', {}, 'Runner'), scope, h('span', { class: 'hx-grow' }), h('span', { class: 'hx-muted hx-mono', style: 'font-size:12px' }, `dawsha http runner "${collection.name}${ui.folderId ? `/${collection.folders[ui.folderId]?.name}` : ''}"${env ? ` --env ${env}` : ''}`)),
+      h('div', { class: 'hx-runner' }, configCard(collection), resultsCard())
+    )
+  })
+}

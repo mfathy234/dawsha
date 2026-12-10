@@ -107,3 +107,15 @@ export function applyMove(collection: Collection, itemId: string, placement: Pla
 }
 
 export const countRequests = (collection: Collection): number => Object.keys(collection.requests).length
+
+export function requestsUnder(collection: Collection, folderId: string | null): string[] {
+  const walkIds = (ids: readonly string[]): string[] => ids.flatMap((id) => (collection.folders[id] ? walkIds(collection.folders[id].order) : collection.requests[id] ? [id] : []))
+  return walkIds(folderId === null ? collection.order : (collection.folders[folderId]?.order ?? []))
+}
+
+export function reorder<T>(items: readonly T[], from: number, to: number): T[] {
+  if (from === to || from < 0 || from >= items.length) return [...items]
+  const rest = items.filter((_, at) => at !== from)
+  const at = Math.min(rest.length, Math.max(0, to))
+  return [...rest.slice(0, at), items[from], ...rest.slice(at)]
+}

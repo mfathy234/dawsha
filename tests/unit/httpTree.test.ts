@@ -71,3 +71,20 @@ describe('HTTP tree', () => {
     expect(applyMove(collection, 'r1', { parentId: null, index: 1 }).order).toEqual(['f1', 'r1', 'r3'])
   })
 })
+
+describe('Runner ordering', () => {
+  it('lists the requests under a folder or the whole collection in tree order', async () => {
+    const { requestsUnder } = await import('../../src/renderer/http/treeModel')
+    expect(requestsUnder(sample(), null)).toEqual(['r1', 'r2', 'r3'])
+    expect(requestsUnder(sample(), 'f1')).toEqual(['r1', 'r2'])
+    expect(requestsUnder(sample(), 'f2')).toEqual([])
+  })
+
+  it('moves one item to a new slot', async () => {
+    const { reorder } = await import('../../src/renderer/http/treeModel')
+    expect(reorder(['a', 'b', 'c', 'd'], 0, 2)).toEqual(['b', 'c', 'a', 'd'])
+    expect(reorder(['a', 'b', 'c', 'd'], 3, 0)).toEqual(['d', 'a', 'b', 'c'])
+    expect(reorder(['a', 'b'], 1, 1)).toEqual(['a', 'b'])
+    expect(reorder(['a', 'b'], 5, 0)).toEqual(['a', 'b'])
+  })
+})
