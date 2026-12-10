@@ -92,7 +92,7 @@ export interface ReplayRef {
   returnView: View
 }
 
-export type SettingsSection = 'general' | 'appearance' | 'notifications' | 'agents' | 'agent-status' | 'accounts' | 'mcp' | 'features' | 'import' | 'updates' | 'highlights' | 'changelog' | 'about' | 'remote'
+export type SettingsSection = 'general' | 'appearance' | 'notifications' | 'agents' | 'agent-status' | 'http' | 'accounts' | 'mcp' | 'features' | 'import' | 'updates' | 'highlights' | 'changelog' | 'about' | 'remote'
 
 export type ProjectsTab = 'projects' | 'tasks' | 'instructions'
 

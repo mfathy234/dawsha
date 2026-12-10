@@ -19,6 +19,13 @@ export const SETTINGS_INDEX: Readonly<Record<string, readonly string[]>> = {
     'Show why a state was detected reason popover this is wrong',
     'Let agents control Dawsha dawsha agent command custom detection rules agent-rules.json'
   ],
+  http: [
+    'Agent access HTTP requests Off Ask for writes Ask for every request Never ask dawsha-http MCP',
+    'Trusted environments agents never ask before writing',
+    'History size sent requests kept',
+    'Body cap megabytes large responses saved to a file',
+    'Clear history Clear cookies cookie jar'
+  ],
   general: [
     'Shell drawer height Ctrl+` terminal',
     'PlantUML jar path Java local diagrams MIT download',

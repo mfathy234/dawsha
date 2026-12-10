@@ -86,6 +86,7 @@ import { presetsSettings } from './presetsSettings'
 import { AccountsSettingsPanel } from './accountsSettings'
 import { DesktopSettingsControls } from './desktopSettingsControls'
 import { agentStatusSettings } from './agentStatusSettings'
+import { HttpSettingsPanel } from '../http/httpSettings'
 import '../chat/chat.css'
 import '../chat/chatChoice.css'
 
@@ -95,6 +96,7 @@ const SECTIONS: { id: SettingsSection; label: string; lede: string }[] = [
   { id: 'notifications', label: 'Notifications', lede: 'What Dawsha shows and tells you while sessions run.' },
   { id: 'agents', label: 'Agents', lede: 'How new sessions start for each agent.' },
   { id: 'agent-status', label: 'Agent status', lede: 'Recognise activity and approvals, protect sends and recover layouts.' },
+  { id: 'http', label: 'HTTP', lede: 'Agent access, history and cookies for the HTTP workspace.' },
   { id: 'accounts', label: 'Accounts', lede: 'Claude logins Dawsha can switch between. Stored encrypted on this computer.' },
   { id: 'mcp', label: 'MCP', lede: 'The MCP servers each agent is set up with.' },
   { id: 'features', label: 'Claude Code features', lede: AGENT_FEATURES_TEXT.lede },
@@ -103,6 +105,8 @@ const SECTIONS: { id: SettingsSection; label: string; lede: string }[] = [
   { id: 'updates', label: 'Updates', lede: 'Keep Dawsha current.' },
   { id: 'about', label: 'About', lede: 'Version, links and where your data lives.' }
 ]
+
+const httpSettingsPanel = new HttpSettingsPanel()
 
 const visibleSections = (_state: AppState): typeof SECTIONS => SECTIONS
 
@@ -385,6 +389,8 @@ export class SettingsViewComponent {
         return this.general(state)
       case 'agent-status':
         return agentStatusSettings(state.settings)
+      case 'http':
+        return httpSettingsPanel.rows()
       case 'appearance':
         return [
           this.desktopStyleCard(state),

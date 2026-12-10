@@ -38,8 +38,7 @@ function jsonRow(row: JsonRow, query: string, refresh: () => void): HTMLElement 
   return h('div', { class: 'hx-jrow', style: `--d:${row.depth}` }, fold, ...(key ?? []), h('span', { class: valueClass(row) }, ...highlight(row.text, query)), row.comma ? h('span', { class: 'hx-jp' }, ',') : null, tail)
 }
 
-function prettyView(response: HttpResponse, query: string): HTMLElement {
-  const text = response.bodyText ?? ''
+export function jsonView(text: string, query: string): HTMLElement {
   const parsed = parseJson(text)
   if (!parsed.ok) return h('pre', { class: 'hx-code', style: 'white-space:pre-wrap', dir: 'auto' }, ...highlight(text, query))
   const root = h('div', { class: 'hx-json' })
@@ -85,7 +84,7 @@ export function bodyTab(response: HttpResponse): HTMLElement {
   const body = h('div', { class: 'hx-scroll' })
   const fill = (): void => {
     const query = httpUi.state.search
-    if (resMode === 'pretty') body.replaceChildren(prettyView(response, query))
+    if (resMode === 'pretty') body.replaceChildren(jsonView(response.bodyText ?? '', query))
     else if (resMode === 'raw') body.replaceChildren(h('pre', { class: 'hx-code', style: 'white-space:pre-wrap;word-break:break-word', dir: 'auto' }, ...highlight(text, query)))
     else body.replaceChildren(previewView(response))
   }

@@ -4,9 +4,8 @@ import type { AppState } from '../state'
 import { codeDrawer, consolePanel, statusBar } from './drawers'
 import { envPage } from './envPage'
 import { cancelActive, cycle, closeById, saveActive, sendActive, toggleCode, toggleConsole } from './httpActions'
-import { http } from './httpClient'
 import { currentResponse, currentTab, httpUi } from './httpState'
-import { defaultProjectDir, loadWorkspace, openBlankTab, reloadWorkspace } from './httpWorkspace'
+import { loadWorkspace, openBlankTab } from './httpWorkspace'
 import { mocksPage } from './mocksPage'
 import { openEnvMenu } from './tabsBar'
 import { railNav } from './railNav'
@@ -17,22 +16,8 @@ import { runnerPage } from './runnerPage'
 import { sidebar } from './sidebar'
 import { tabsBar } from './tabsBar'
 import { empty } from './ui'
+import { ensureStarted } from './httpStart'
 import './http.css'
-
-let started = false
-
-function start(): void {
-  if (started) return
-  started = true
-  const api = http()
-  api.onHistory(() => void api.history(httpUi.state.projectDir, { limit: 200 }).then((history) => httpUi.set({ history }, 'side')))
-  api.onWorkspaceChanged((dir) => {
-    if (dir === httpUi.state.projectDir) void reloadWorkspace()
-  })
-  api.onApproval((approvals) => httpUi.set({ approvals }, 'chrome', 'side'))
-  void api.approvals().then((approvals) => httpUi.set({ approvals }, 'chrome', 'side'))
-  void loadWorkspace(defaultProjectDir())
-}
 
 function workspacePage(): HTMLElement {
   const split = h('div', { class: 'hx-split stack' }, requestArea(), responsePane())
@@ -80,7 +65,7 @@ export class HttpViewComponent {
     const visible = state.view === 'http'
     this.el.hidden = !visible
     if (visible) {
-      start()
+      ensureStarted()
       setHttpVisible(true)
       this.showPage()
     } else setHttpVisible(false)
