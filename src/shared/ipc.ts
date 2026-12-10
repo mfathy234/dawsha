@@ -1,3 +1,5 @@
+export { HTTP_IPC } from './http/ipc'
+
 export const IPC = {
   shellHistoryGet: 'shell:history-get',
   shellHistoryAdd: 'shell:history-add',

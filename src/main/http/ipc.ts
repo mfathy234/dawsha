@@ -1,0 +1,28 @@
+import { ipcMain, type BrowserWindow } from 'electron'
+import type { HttpApi } from '../../shared/http/api'
+import { HTTP_EVENTS, HTTP_IPC } from '../../shared/http/ipc'
+import { validateHttpCall } from './validation'
+
+export function registerHttpIpc(getWindow: () => BrowserWindow | null, api: HttpApi): () => void {
+  const channels: string[] = []
+  for (const method of Object.keys(HTTP_IPC) as (keyof HttpApi)[]) {
+    if ((HTTP_EVENTS as readonly string[]).includes(method)) continue
+    const channel = HTTP_IPC[method]; channels.push(channel)
+    ipcMain.handle(channel, (event, ...args: unknown[]) => {
+      const window = getWindow()
+      if (!window || window.isDestroyed() || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) throw new Error('HTTP requests must come from the app window')
+      validateHttpCall(method, args)
+      if (method === 'send') args[0] = { ...(args[0] as object), caller: { kind: 'user' } }
+      return (api[method] as (...args: unknown[]) => unknown).apply(api, args)
+    })
+  }
+  const forward = (method: keyof typeof HTTP_IPC, ...args: unknown[]): void => {
+    const window = getWindow(); if (window && !window.isDestroyed()) window.webContents.send(HTTP_IPC[method], ...args)
+  }
+  const stops = [
+    api.onRunProgress(value => forward('onRunProgress', value)), api.onMockHit((id, hit) => forward('onMockHit', id, hit)),
+    api.onWsEvent(value => forward('onWsEvent', value)), api.onApproval(value => forward('onApproval', value)),
+    api.onHistory(value => forward('onHistory', value)), api.onWorkspaceChanged(value => forward('onWorkspaceChanged', value))
+  ]
+  return () => { for (const stop of stops) stop(); for (const channel of channels) ipcMain.removeHandler(channel) }
+}
