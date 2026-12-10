@@ -68,11 +68,11 @@ export function resolveRequest(request: HttpRequest, workspace: Workspace, colle
   const environment = workspace.environments.find(e => e.id === environmentId)
   const layered = typeof overrides.local === 'object' || typeof overrides.data === 'object'
   const extra = layered ? { ...(overrides.data as Record<string, string>), ...(overrides.local as Record<string, string>) } : overrides as Record<string, string>
-  const values = { ...current(workspace.globals), ...Object.fromEntries((collection?.variables ?? []).filter(v => v.enabled).map(v => [v.key, v.value])), ...current(environment?.variables ?? []), ...extra }
+  const values: Record<string, string> = Object.assign(Object.create(null) as Record<string, string>, current(workspace.globals), Object.fromEntries((collection?.variables ?? []).filter(v => v.enabled).map(v => [v.key, v.value])), current(environment?.variables ?? []), extra)
   const replace = (text: string): string => {
     let resolved = text
     for (let count = 0; count < 10; count++) {
-      const next = resolved.replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (match, key: string) => dynamic(key) ?? values[key] ?? match)
+      const next = resolved.replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (match, key: string) => dynamic(key) ?? (Object.hasOwn(values, key) ? values[key] : undefined) ?? match)
       if (next === resolved) break
       resolved = next
     }

@@ -36,3 +36,15 @@ describe('HTTP variables', () => {
     expect(source.form).not.toBe(masked.form)
   })
 })
+
+describe('HTTP variable lookup', () => {
+  it('does not resolve prototype members as variables', () => {
+    const input = request({ url: 'http://localhost/{{constructor}}/{{__proto__}}/{{toString}}/{{hasOwnProperty}}' })
+    const result = resolveRequest(input, workspace, 'c', 'e', {})
+    expect(result.request.url).toBe('http://localhost/{{constructor}}/{{__proto__}}/{{toString}}/{{hasOwnProperty}}')
+  })
+  it('still resolves variables literally named like prototype members when defined', () => {
+    const result = resolveRequest(request({ url: 'http://localhost/{{constructor}}' }), workspace, 'c', 'e', { constructor: 'ok' })
+    expect(result.request.url).toBe('http://localhost/ok')
+  })
+})
