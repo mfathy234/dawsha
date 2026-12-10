@@ -1,3 +1,4 @@
+import { dropdown } from './dropdown'
 import { DEFAULT_HTTP_SETTINGS, HTTP_BODY_CAP_MAX_BYTES, HTTP_HISTORY_LIMIT_MAX, type AgentAccess, type HttpSettings } from '../../shared/http/types'
 import { h, icon } from '../dom'
 import { HX } from './httpIcons'
@@ -9,7 +10,7 @@ import { openMenu } from './menus'
 
 const ACCESS: { id: AgentAccess; label: string; text: string }[] = [
   { id: 'off', label: 'Off', text: 'Agents cannot use HTTP, and the dawsha-http MCP server is removed from their config.' },
-  { id: 'ask-writes', label: 'Ask for writes', text: 'GET, HEAD and OPTIONS go through. POST, PUT, PATCH and DELETE wait for you in the session panel.' },
+  { id: 'ask-writes', label: 'Ask for writes', text: 'GET, HEAD and OPTIONS to a host your saved requests use go through. Writes, new hosts, secrets and files wait for you in the session panel.' },
   { id: 'ask-all', label: 'Ask for every request', text: 'Every request an agent sends waits for your approval.' },
   { id: 'never-ask', label: 'Never ask', text: 'Agents send everything without asking. Use it only for local servers.' }
 ]
@@ -55,8 +56,7 @@ export class HttpSettingsPanel {
 
   private accessRow(): HTMLElement {
     const current = ACCESS.find((entry) => entry.id === this.settings.agentAccess) ?? ACCESS[1]
-    const select = h('select', { class: 'text-input', id: 'http-agent-access', 'aria-label': 'Agent access', style: 'min-width:190px' }, ...ACCESS.map((entry) => h('option', { value: entry.id, selected: entry.id === current.id }, entry.label)))
-    select.addEventListener('change', () => this.save({ agentAccess: select.value as AgentAccess }))
+    const select = dropdown<AgentAccess>('Agent access', 'http-agent-access', ACCESS.map((entry) => ({ id: entry.id, label: entry.label })), current.id, (agentAccess) => this.save({ agentAccess }), 240)
     return row('Agent access', select, h('p', { class: 'hint' }, current.text))
   }
 

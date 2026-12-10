@@ -60,8 +60,9 @@ export async function saveActive(): Promise<void> {
     markActiveSaved(tab.id, tab.collectionId, tab.parentId, tab.draft)
     return void reloadWorkspace()
   }
-  const target = await openSaveDialog(tab.draft.name, workspace.collections)
-  if (!target) return
+  const picked = await openSaveDialog(tab.draft.name, workspace.collections)
+  if (!picked) return
+  const target = picked.newCollection ? { ...picked, collectionId: (await http().saveCollection(httpUi.state.projectDir, { id: newId('col'), name: picked.newCollection, auth: { type: 'none' }, scripts: { preRequest: '', postResponse: '' }, variables: [], order: [] })).id } : picked
   const request = { ...tab.draft, name: target.name }
   await http().saveRequest(httpUi.state.projectDir, target.collectionId, target.parentId, request)
   markActiveSaved(tab.id, target.collectionId, target.parentId, request)
