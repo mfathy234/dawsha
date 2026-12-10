@@ -1,9 +1,12 @@
-import type { HttpResponse } from '../../shared/http/types'
+import type { HttpResponse, SendFailureCode } from '../../shared/http/types'
+import { resolveRequest } from '../../shared/http/variables'
 import { h } from '../dom'
+import { errorHint, unresolvedNames, usesVariables } from './errorHint'
 import { formatBytes, formatMs, statusTone } from './format'
 import { cancelActive, saveAsExample, sendActive, toggleConsole } from './httpActions'
 import { HX } from './httpIcons'
 import { currentResponse, currentTab, httpUi, type ResTab } from './httpState'
+import { effectiveSetting } from './requestModel'
 import { bodyTab } from './responseBody'
 import { cookiesTab, headersTab, testsTab, timingBar, timingTab } from './responseTabs'
 import { region } from './region'
@@ -27,11 +30,29 @@ function sendingView(startedAt: number): HTMLElement[] {
   ]
 }
 
-function errorView(message: string, ms: number): HTMLElement[] {
+function failureHint(code: SendFailureCode): string {
+  const tab = currentTab()
+  const workspace = httpUi.state.workspace
+  if (!tab || !workspace) return 'Open the console for the full exchange.'
+  const draft = tab.draft
+  const used = [draft.url, ...draft.params.map((item) => item.value), ...draft.headers.map((item) => `${item.key}${item.value}`), JSON.stringify(draft.body)]
+  const resolved = resolveRequest(draft, workspace, tab.collectionId, workspace.activeEnvironmentId).request
+  const left = [resolved.url, ...resolved.headers.map((item) => `${item.key}${item.value}`), JSON.stringify(resolved.body)]
+  return errorHint({
+    code,
+    resolvedUrl: resolved.url,
+    unresolved: unresolvedNames(left),
+    usesVariables: usesVariables(used),
+    environmentName: workspace.environments.find((entry) => entry.id === workspace.activeEnvironmentId)?.name ?? null,
+    timeoutMs: effectiveSetting(draft, 'timeoutMs')
+  })
+}
+
+function errorView(code: SendFailureCode, message: string, ms: number): HTMLElement[] {
   const env = h('button', { class: 'hx-btn', type: 'button', 'aria-haspopup': 'menu', onClick: () => openEnvMenu(env) }, 'Switch environment')
   return [
     h('div', { class: 'hx-res-meta' }, h('span', { class: 'hx-status bad' }, 'Could not send'), h('span', {}, `after ${formatMs(ms)}`)),
-    h('div', { class: 'hx-err' }, h('h4', {}, message.split('\n')[0]), h('p', {}, `The environment is ${httpUi.state.workspace?.environments.find((entry) => entry.id === httpUi.state.workspace?.activeEnvironmentId)?.name ?? 'not set'}. Open the console for the full exchange.`), h('div', { style: 'display:flex;gap:8px;margin-top:10px;flex-wrap:wrap' }, h('button', { class: 'hx-btn', type: 'button', onClick: () => void sendActive() }, 'Try again'), env, h('button', { class: 'hx-btn', type: 'button', onClick: () => httpUi.set({ consoleOpen: true }, 'chrome') }, 'Open console')))
+    h('div', { class: 'hx-err' }, h('h4', {}, message.split('\n')[0]), h('p', {}, failureHint(code)), h('div', { style: 'display:flex;gap:8px;margin-top:10px;flex-wrap:wrap' }, h('button', { class: 'hx-btn', type: 'button', onClick: () => void sendActive() }, 'Try again'), env, h('button', { class: 'hx-btn', type: 'button', onClick: () => httpUi.set({ consoleOpen: true }, 'chrome') }, 'Open console')))
   ]
 }
 
@@ -58,7 +79,7 @@ export function responsePane(): HTMLElement {
     const state = currentResponse()
     el.setAttribute('aria-label', 'Response')
     if (state.kind === 'sending') el.replaceChildren(...sendingView(state.startedAt))
-    else if (state.kind === 'error') el.replaceChildren(...errorView(state.message, state.ms))
+    else if (state.kind === 'error') el.replaceChildren(...errorView(state.code, state.message, state.ms))
     else if (state.kind === 'done') el.replaceChildren(...doneView(state.response))
     else el.replaceChildren(empty('Send the request to see a response', 'Ctrl+Enter sends. Paste a curl into the URL bar to import it.', h('button', { class: 'hx-btn', type: 'button', onClick: () => void sendActive() }, 'Send'), h('button', { class: 'hx-btn', type: 'button', onClick: toggleConsole }, 'Open console')))
   })
