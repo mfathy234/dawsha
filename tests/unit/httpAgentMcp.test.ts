@@ -69,7 +69,7 @@ describe('HTTP MCP registration and stdio', () => {
       expect(config.mcpServers['dawsha-http']).toMatchObject({ command: 'C:\\app\\dawsha.exe', args: ['C:\\app\\resources\\dawsha-cli.cjs', '--http-mcp'], env: { ELECTRON_RUN_AS_NODE: '1' } })
       expect(JSON.stringify(config)).not.toContain('TOKEN=')
       const codex = attachments.prepare({ agent: 'codex', id: 'p2' })
-      expect(codex.args.filter(arg => arg === '-c')).toHaveLength(4)
+      expect(codex.args.filter(arg => arg === '-c')).toHaveLength(6)
       expect(codex.args).toContain('mcp_servers.dawsha-http.args=["C:\\\\app\\\\resources\\\\dawsha-cli.cjs","--http-mcp"]')
       const gemini = attachments.prepare({ agent: 'gemini', id: 'p3' })
       const settingsPath = gemini.env.GEMINI_CLI_SYSTEM_SETTINGS_PATH
@@ -132,5 +132,40 @@ describe('HTTP MCP registration and stdio', () => {
       const response = JSON.parse(await answer)
       expect(JSON.parse(response.result.content[0].text)).toMatchObject({ ok: true, result: [{ id: 'env', name: 'Development' }] })
     } finally { child.kill(); await stopCliServer(server) }
+  })
+})
+
+describe('HTTP MCP on every agent', () => {
+  const entry = { command: 'C:\\app\\dawsha.exe', cliFile: 'C:\\app\\resources\\dawsha-cli.cjs' }
+  it('gives Codex and Gemini a tool timeout longer than the two-minute approval wait', async () => {
+    const { codexOverrides, geminiSettings, HTTP_TOOL_TIMEOUT_SEC } = await import('../../src/main/http/mcpAttach')
+    expect(HTTP_TOOL_TIMEOUT_SEC).toBeGreaterThan(120)
+    expect(codexOverrides(entry)).toContain(`mcp_servers.dawsha-http.tool_timeout_sec=${HTTP_TOOL_TIMEOUT_SEC}`)
+    expect(codexOverrides(entry)).toContain('mcp_servers.dawsha-http.startup_timeout_sec=30')
+    expect(JSON.parse(geminiSettings(entry)).mcpServers['dawsha-http'].timeout).toBe(HTTP_TOOL_TIMEOUT_SEC * 1000)
+  })
+  it('puts the Codex overrides before the resume subcommand', async () => {
+    const { launchSpec } = await import('../../src/main/agentLaunch')
+    const directory = await mkdtemp(join(tmpdir(), 'dawsha-codex-'))
+    const saved = { command: process.env.DAWSHA_CODEX_COMMAND, path: process.env.PATH }
+    const program = join(directory, process.platform === 'win32' ? 'codex.exe' : 'codex')
+    await writeFile(program, '')
+    process.env.PATH = `${directory}${process.platform === 'win32' ? ';' : ':'}${saved.path ?? ''}`
+    delete process.env.DAWSHA_CODEX_COMMAND
+    try {
+      const spec = launchSpec({ id: 'x', agent: 'codex', cwd: process.cwd(), resume: true, sessionId: 'abc', cols: 80, rows: 24 }, process.platform, undefined, ['-c', 'mcp_servers.x=1'])
+      expect(typeof spec).toBe('object')
+      if (typeof spec === 'object') expect(spec.args.slice(-4)).toEqual(['-c', 'mcp_servers.x=1', 'resume', 'abc'])
+    } finally {
+      process.env.PATH = saved.path
+      if (saved.command !== undefined) process.env.DAWSHA_CODEX_COMMAND = saved.command
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+  it('tells agents how to use the CLI when the tools are missing', async () => {
+    const { DAWSHA_SKILL } = await import('../../src/shared/dawshaSkill')
+    expect(DAWSHA_SKILL).toContain('not listed in your session')
+    expect(DAWSHA_SKILL).toContain('dawsha http send "curl https://example.test/x"')
+    expect(DAWSHA_SKILL).toContain('DAWSHA_PANE_TOKEN')
   })
 })
