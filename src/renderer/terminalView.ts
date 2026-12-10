@@ -24,7 +24,7 @@ import type { ThemeBundle } from './themeManager'
 import { TERMINAL_FONT } from './terminalFont'
 import { terminalShouldSleep } from '../shared/terminalSleep'
 import { PermissionPromptTracker } from '../shared/notificationAction'
-import { recoverFromContextLoss, releaseRenderer, reserveRenderer } from './terminalGpu'
+import { ContextLossBudget, recoverFromContextLoss, releaseRenderer, reserveRenderer } from './terminalGpu'
 import { registerTerminalOsc, type TerminalOscHost } from './terminalOsc'
 import { TerminalShell, type TerminalShellHost } from './terminalShell'
 import type { IDisposable } from '@xterm/xterm'
@@ -86,6 +86,7 @@ export class TerminalView {
   private bundleTerm: ThemeBundle['theme']['term']
   private hiddenSince: number | null = null
   private visible = false
+  private readonly gpuBudget = new ContextLossBudget()
   private requestedVisible = false
   private visibilityCheckedAt = 0
   private paneHidden = false
@@ -408,7 +409,9 @@ export class TerminalView {
   private applyVisibility(): void {
     clearTimeout(this.visibilityTimer)
     this.visibilityCheckedAt = Date.now()
+    const wasVisible = this.visible
     this.visible = this.requestedVisible && document.visibilityState === 'visible' && (this.el.parentElement?.getClientRects().length ?? 0) > 0
+    if (this.visible && !wasVisible) this.gpuBudget.reset()
     this.el.classList.toggle('active', this.requestedVisible)
     muteHiddenSelectionRedraw(this.term, !this.visible)
     this.highlights.setActive(this.visible)
@@ -510,6 +513,7 @@ export class TerminalView {
     releaseRenderer(this.id)
     clearTimeout(this.fitTimer)
     clearTimeout(this.visibilityTimer)
+    this.gpuBudget.dispose()
     this.observer.disconnect()
     this.search.dispose()
     this.blockTools.dispose()
@@ -529,7 +533,7 @@ export class TerminalView {
   }
 
   private loadWebgl(): void {
-    if (!this.opened || this.webgl || !this.visible) return
+    if (!this.opened || this.webgl || !this.visible || this.gpuBudget.exhausted) return
     // xterm's WebGL renderer applies 50% opacity to SGR dim text after its
     // contrast correction, which makes dim text fail contrast on light panes.
     if (document.documentElement.dataset.kind === 'light') return
@@ -546,9 +550,10 @@ export class TerminalView {
           guard: () => this.guardMeasure(),
           visible: () => this.visible && !this.disposed,
           reload: () => this.loadWebgl(),
-        })
+        }, undefined, this.gpuBudget)
       })
       this.term.loadAddon(webgl)
+      this.gpuBudget.loaded()
     } catch (error) {
       this.webgl = null
       releaseRenderer(this.id)
