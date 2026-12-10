@@ -132,6 +132,7 @@ export const IPC = {
   diagramStatus: 'diagrams:status',
   diagramDownload: 'diagrams:download',
   diagramRender: 'diagrams:render',
+  diagramRenderText: 'diagrams:render-text',
   diagramCopy: 'diagrams:copy',
   diagramSave: 'diagrams:save',
   filesOpenBrowser: 'files:open-browser',

@@ -210,6 +210,7 @@ export interface GridApi {
   fileImage(folder: string, path: string, base: boolean): Promise<import('./filePreview').FileImageResult>
   diagramStatus(): Promise<import('./diagrams').DiagramStatus>
   diagramDownload(): Promise<{ ok: true } | { ok: false; error: string }>
+  diagramRenderText(text: string): Promise<import('./diagrams').DiagramResult>
   diagramRender(folder: string, path: string, text: string, sourceLine?: number): Promise<import('./diagrams').DiagramResult>
   diagramCopy(svg: string): Promise<{ ok: true } | { ok: false; error: string }>
   diagramSave(name: string, svg: string, pngDataUrl?: string): Promise<{ ok: true } | { ok: false; error: string }>

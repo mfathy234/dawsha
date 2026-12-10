@@ -66,6 +66,13 @@ describe('diagram helpers', () => {
     expect(clean).toContain('<rect fill="red"/>')
   })
 
+  it('keeps Mermaid theme CSS that carries @keyframes and still refuses other at-rules', () => {
+    const kept = sanitizeDiagramSvg('<svg xmlns="http://www.w3.org/2000/svg"><style>#f .node rect{fill:#fff} @keyframes dash{ to{stroke-dashoffset:0;} } .edge{animation:dash 1s}</style><rect/></svg>')
+    expect(kept).toContain('@keyframes dash')
+    expect(kept).toContain('.node rect')
+    expect(sanitizeDiagramSvg('<svg xmlns="http://www.w3.org/2000/svg"><style>@keyframes a{to{opacity:1}} @import "https://evil.invalid";</style><rect/></svg>')).not.toContain('evil.invalid')
+  })
+
   it('preserves safe Mermaid theme CSS and local marker references', () => {
     const clean = sanitizeDiagramSvg('<svg xmlns="http://www.w3.org/2000/svg"><style>#flow .node rect{fill:#fff;stroke:#333} #flow .edge{marker-end:url(#arrow)}</style><defs><marker id="arrow"><path d="M0,0L1,1"/></marker></defs><path marker-end="url(#arrow)"/></svg>')
     expect(clean).toContain('fill:#fff;stroke:#333')
