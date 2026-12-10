@@ -1,0 +1,107 @@
+import type { Auth, EnvVariable, HttpRequest, Workspace } from './types'
+
+export type VariableOverrides = Record<string, string> | { data?: Record<string, string>; local?: Record<string, string> }
+
+function current(variables: EnvVariable[]): Record<string, string> {
+  return Object.fromEntries(variables.filter(v => v.enabled).map(v => [v.key, v.currentValue || v.sharedValue]))
+}
+
+function inheritedAuth(workspace: Workspace, collectionId: string | null, requestId: string): Auth {
+  const collection = workspace.collections.find(c => c.id === collectionId)
+  if (!collection) return { type: 'none' }
+  const visit = (ids: string[], auth: Auth, seen: Set<string>): Auth | undefined => {
+    for (const id of ids) {
+      if (id === requestId) return auth
+      const folder = collection.folders[id]
+      if (!folder || seen.has(id)) continue
+      seen.add(id)
+      const found = visit(folder.order, folder.auth.type === 'inherit' ? auth : folder.auth, seen)
+      if (found) return found
+    }
+    return undefined
+  }
+  return visit(collection.order, collection.auth, new Set()) ?? collection.auth
+}
+
+function dynamic(key: string): string | undefined {
+  switch (key) {
+    case '$guid': return crypto.randomUUID()
+    case '$timestamp': return String(Math.floor(Date.now() / 1000))
+    case '$isoTimestamp': return new Date().toISOString()
+    case '$randomInt': return String(Math.floor(Math.random() * 1001))
+    default: return undefined
+  }
+}
+
+function mapStrings<T>(value: T, replace: (text: string) => string): T {
+  if (typeof value === 'string') return replace(value) as T
+  if (Array.isArray(value)) return value.map(item => mapStrings(item, replace)) as T
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, mapStrings(item, replace)])) as T
+  }
+  return value
+}
+
+function basicValue(username: string, password: string): string {
+  return btoa(Array.from(new TextEncoder().encode(`${username}:${password}`), byte => String.fromCharCode(byte)).join(''))
+}
+
+function literalSecrets(request: HttpRequest): string[] {
+  const secrets: string[] = []
+  try {
+    const url = new URL(request.url)
+    if (url.password) {
+      const password = decodeURIComponent(url.password)
+      secrets.push(password, basicValue(decodeURIComponent(url.username), password))
+    }
+  } catch { /* Unresolved URLs are validated when sent. */ }
+  for (const header of request.headers.filter(value => value.enabled)) {
+    if (/^(authorization|proxy-authorization)$/i.test(header.key)) secrets.push(header.value.replace(/^\S+\s+/, ''))
+    if (/token|secret|password|api[-_]?key/i.test(header.key)) secrets.push(header.value)
+    if (/^cookie$/i.test(header.key)) for (const pair of header.value.split(';')) secrets.push(pair.slice(pair.indexOf('=') + 1).trim())
+  }
+  return secrets.filter(Boolean)
+}
+
+export function resolveRequest(request: HttpRequest, workspace: Workspace, collectionId: string | null, environmentId: string | null, overrides: VariableOverrides = {}): { request: HttpRequest; secrets: string[] } {
+  const collection = workspace.collections.find(c => c.id === collectionId)
+  const environment = workspace.environments.find(e => e.id === environmentId)
+  const layered = typeof overrides.local === 'object' || typeof overrides.data === 'object'
+  const extra = layered ? { ...(overrides.data as Record<string, string>), ...(overrides.local as Record<string, string>) } : overrides as Record<string, string>
+  const values = { ...current(workspace.globals), ...Object.fromEntries((collection?.variables ?? []).filter(v => v.enabled).map(v => [v.key, v.value])), ...current(environment?.variables ?? []), ...extra }
+  const replace = (text: string): string => {
+    let resolved = text
+    for (let count = 0; count < 10; count++) {
+      const next = resolved.replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (match, key: string) => dynamic(key) ?? values[key] ?? match)
+      if (next === resolved) break
+      resolved = next
+    }
+    return resolved
+  }
+  const auth = request.auth.type === 'inherit' ? inheritedAuth(workspace, collectionId, request.id) : request.auth
+  const resolved = mapStrings({ ...request, auth }, replace)
+  for (const variable of resolved.pathVariables.filter(v => v.enabled)) {
+    resolved.url = resolved.url.replace(new RegExp(`:${variable.key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=/|[?#]|$)`, 'g'), encodeURIComponent(variable.value))
+  }
+  const secrets = [...workspace.globals, ...(environment?.variables ?? [])].filter(v => v.type === 'secret').map(v => v.currentValue || v.sharedValue).filter(Boolean)
+  const secretKeys = /^(token|password|secretKey|clientSecret|sessionToken|value)$/
+  for (const [key, value] of Object.entries(resolved.auth)) if (secretKeys.test(key) && typeof value === 'string' && value) secrets.push(value)
+  if (resolved.auth.type === 'basic') secrets.push(basicValue(resolved.auth.username, resolved.auth.password))
+  secrets.push(...literalSecrets(resolved))
+  return { request: resolved, secrets: [...new Set(secrets)] }
+}
+
+export function secretVariants(secrets: string[]): string[] {
+  return [...new Set(secrets.filter(Boolean).flatMap(secret => {
+    const encoded = [secret, JSON.stringify(secret).slice(1, -1)]
+    try { encoded.push(encodeURIComponent(secret), encodeURI(secret), new URLSearchParams({ value: secret }).toString().slice('value='.length)) }
+    catch { /* Lone surrogates still need masking in raw text and JSON. */ }
+    return encoded.flatMap(item => [item, item.replace(/%[0-9A-F]{2}/g, code => code.toLowerCase())])
+  }))].sort((a, b) => b.length - a.length)
+}
+
+/** Returns new values; neither the original response nor its nested arrays are mutated. */
+export function maskSecrets<T>(value: T, secrets: string[]): T {
+  const variants = secretVariants(secrets)
+  return mapStrings(value, text => variants.reduce((masked, secret) => masked.split(secret).join('••••'), text))
+}

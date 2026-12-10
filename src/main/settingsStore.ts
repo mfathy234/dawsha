@@ -41,6 +41,7 @@ function withoutShippedCatchUp(raw: unknown): unknown {
 }
 
 export class SettingsStore {
+  private readonly listeners = new Set<(settings: Settings) => void>()
   private settings: Settings = defaultSettings()
   private warning: string | null = null
 
@@ -65,10 +66,16 @@ export class SettingsStore {
     return this.settings
   }
 
+  onChange(listener: (settings: Settings) => void): () => void {
+    this.listeners.add(listener)
+    return () => { this.listeners.delete(listener) }
+  }
+
   update(patch: Partial<Settings>): Settings {
     this.settings = migrateSettings({ ...this.settings, ...patch })
     this.save()
     if (patch.workspace) this.captureLayoutSnapshot()
+    for (const listener of this.listeners) listener(this.settings)
     return this.settings
   }
 

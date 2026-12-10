@@ -55,6 +55,8 @@ export const INCLUDED_KEYS = [
 
 export const EXCLUDED_KEYS = [
   'version',
+  // HTTP access and trusted environment ids belong to this PC; a shared file must never relax approvals.
+  'http',
   'remoteAccess',
   'workspace',
   'pendingWorktreeSetups',
