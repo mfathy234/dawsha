@@ -114,14 +114,18 @@ describe('HTTP MCP registration and stdio', () => {
     const identity = panes.register({ paneId: 'pane', ptyId: 'pty', agent: 'codex', cwd: '/verified-project' })
     const api = { load: async (projectDir: string) => ({ projectDir, collections: [], environments: [{ id: 'env', name: 'Development', variables: [] }], globals: [], activeEnvironmentId: null }) } as unknown as HttpApi
     const bridge = new HttpAgentBridge({ api, panes, settings: () => DEFAULT_HTTP_SETTINGS })
-    const pipe = process.platform === 'win32' ? `\\\\.\\pipe\\dawsha-http-mcp-test-${process.pid}-${Date.now()}` : join(tmpdir(), `dh-mcp-${process.pid}-${Date.now()}.sock`)
+    // A short /tmp path: macOS limits a socket path to 104 bytes and its per-user temp folder is long.
+    const pipe = process.platform === 'win32' ? `\\\\.\\pipe\\dawsha-http-mcp-test-${process.pid}-${Date.now()}` : `/tmp/dh-${process.pid}-${Date.now() % 1e6}.sock`
     const server = startCliServer(request => bridge.handle(request), pipe)
-    await new Promise<void>(done => server.once('listening', done))
+    await new Promise<void>((done, reject) => { server.once('listening', done); server.once('error', reject) })
     const child = spawn(process.execPath, ['build/dawsha-cli.cjs', '--http-mcp'], { cwd: process.cwd(), env: { ...process.env, DAWSHA_PIPE: pipe, DAWSHA_PANE_ID: 'pane', DAWSHA_PANE_TOKEN: identity.token }, stdio: ['pipe', 'pipe', 'pipe'] })
     let output = ''
+    let errors = ''
+    child.stderr.on('data', chunk => { errors += String(chunk) })
     const answer = new Promise<string>((done, reject) => {
       child.stdout.on('data', chunk => { output += String(chunk); if (output.includes('\n')) done(output.split('\n')[0]) })
       child.once('error', reject)
+      child.once('exit', code => reject(new Error(`dawsha-cli exited (${code}) before answering: ${errors}`)))
     })
     child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'http_envs', arguments: {} } })}\n`)
     try {
