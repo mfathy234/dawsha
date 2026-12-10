@@ -3,6 +3,23 @@
 All notable changes to Dawsha are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.14.2] - 2026-12-11
+
+### Added
+
+- **Variables are coloured and editable where you use them.** A `{{variable}}` is green when it has a value and red when it doesn't. This works in the URL bar, in header and parameter values, in the body, in the Authorization fields and in the Environments table. Hover a variable to see its value, masked if it is a secret, and where the value comes from. Use **Edit** to change it, or **Add** to define a missing one in the active environment.
+- **All projects in the HTTP sidebar.** Each project keeps its own collections. The new All projects choice lists every project's collections together, grouped by project. A request opened from that list sends, saves and records history in its own project.
+
+### Changed
+
+- **The HTTP sections are a tab row.** Collections, Environments, History, Runner and Mocks moved from their own icon column to a row of tabs at the top of the sidebar, so History and Runner get the width back in a narrow window.
+
+### Fixed
+
+- **The session HTTP panel shows the response body.** A call made from a session in a different project from the one the HTTP view had open showed "The response body is not kept". The panel now reads each call from the project it was saved under. Open in HTTP brings along the headers and body that were sent. A call that got no response now says that it failed before a response arrived.
+- **Clicking a request right after editing the URL opens it on the first click.**
+- **The HTTP status bar stays on one line** at narrow widths, and the Authorization fields no longer shrink to nothing when the request pane is narrow.
+
 ## [1.14.1] - 2026-12-10
 
 ### Fixed
