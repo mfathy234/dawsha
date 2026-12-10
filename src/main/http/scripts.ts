@@ -31,23 +31,30 @@ const { parentPort, workerData } = require('node:worker_threads');
 const vm = require('node:vm');
 const context = vm.createContext(Object.create(null), { codeGeneration: { strings: false, wasm: false }, microtaskMode: 'afterEvaluate' });
 const evaluate = source => vm.runInContext(source, context, { timeout: 4900 });
+const serialized = (source, cap = 16 * 1024 * 1024) => {
+  const value = evaluate(source);
+  if (typeof value !== 'string') throw new Error('Invalid sandbox output');
+  if (value.length > cap) throw new Error('Script output exceeded resource limit');
+  return JSON.parse(value);
+};
 try {
   evaluate('globalThis.__input = JSON.parse(' + JSON.stringify(JSON.stringify(workerData.input)) + ')');
   evaluate(${JSON.stringify(SANDBOX_RUNTIME)});
   evaluate(workerData.script);
-} catch (error) { parentPort.postMessage({type:'error',message:String(error.message || error)}); process.exit(); }
+} catch { parentPort.postMessage({type:'error',message:'Script execution failed or timed out'}); process.exit(); }
 let completed = false;
 function poll() {
   if (completed) return;
   try {
-    const state = JSON.parse(evaluate('JSON.stringify(__drain())'));
-    for (const job of state.queue) parentPort.postMessage({type:'request',...job});
-    if (state.pending === 0) { completed = true; parentPort.postMessage({type:'done',value:JSON.parse(evaluate('JSON.stringify(__result())'))}); }
-  } catch (error) { completed = true; parentPort.postMessage({type:'error',message:String(error.message || error)}); }
+    const state = serialized('JSON.stringify(__drain())', 2 * 1024 * 1024);
+    if (!Array.isArray(state.queue) || state.queue.length > 100) { completed = true; parentPort.postMessage({type:'error',message:'Script request limit exceeded'}); return; }
+    for (const job of state.queue) parentPort.postMessage({type:'request',id:job.id,value:job.value});
+    if (state.pending === 0) { completed = true; parentPort.postMessage({type:'done',value:serialized('JSON.stringify(__result())')}); }
+  } catch { completed = true; parentPort.postMessage({type:'error',message:'Invalid script output or script timed out'}); }
 }
 parentPort.on('message', message => {
   try { evaluate('__reply(' + Number(message.id) + ', JSON.parse(' + JSON.stringify(JSON.stringify(message.result)) + '))'); poll(); }
-  catch (error) { parentPort.postMessage({type:'error',message:String(error.message || error)}); }
+  catch { parentPort.postMessage({type:'error',message:'Script callback failed or timed out'}); }
 });
 setInterval(poll, 5);
 poll();
@@ -69,19 +76,25 @@ export function scriptRequest(value: unknown, original: HttpRequest): HttpReques
   return { ...original, id: crypto.randomUUID(), url, method: method as HttpRequest['method'], headers, params: [], auth: { type: 'none' }, scripts: { preRequest: '', postResponse: '' }, body: body?.mode === 'raw' ? { type: 'raw', language: 'text', text: body.raw ?? '' } : body?.type ? body as HttpRequest['body'] : { type: 'none' } }
 }
 
-export async function runScript(script: string, input: ScriptInput, sendRequest: (request: HttpRequest) => Promise<SendResult>): Promise<ScriptOutput> {
+export async function runScript(script: string, input: ScriptInput, sendRequest: (request: HttpRequest) => Promise<SendResult>, signal?: AbortSignal): Promise<ScriptOutput> {
   return new Promise((resolve, reject) => {
+    const cancelled = () => Object.assign(new Error('Script cancelled'), { name: 'AbortError' })
+    if (signal?.aborted) { reject(cancelled()); return }
     const worker = new Worker(WORKER_SOURCE, { eval: true, workerData: { script, input }, resourceLimits: { maxOldGenerationSizeMb: 48, maxYoungGenerationSizeMb: 16, stackSizeMb: 2 } })
     let settled = false
+    let requests = 0
     const finish = (error?: Error, result?: ScriptOutput) => {
       if (settled) return
       settled = true
       clearTimeout(timeout)
+      signal?.removeEventListener('abort', abort)
       void worker.terminate()
       if (error) reject(error)
       else resolve(result!)
     }
+    const abort = () => finish(cancelled())
     const timeout = setTimeout(() => finish(new Error('Script timed out after 5 seconds')), 5000)
+    signal?.addEventListener('abort', abort, { once: true })
     worker.on('error', error => finish(error))
     worker.on('exit', code => { if (!settled) finish(new Error(`Script worker exited (${code})`)) })
     worker.on('message', async message => {
@@ -92,6 +105,7 @@ export async function runScript(script: string, input: ScriptInput, sendRequest:
       }
       if (message.type === 'error') finish(new Error(message.message))
       if (message.type === 'request') {
+        if (++requests > 100) { finish(new Error('Script request limit exceeded')); return }
         let result: SendResult
         try { result = await sendRequest(scriptRequest(message.value, input.request)) }
         catch (error) { result = { ok: false, code: 'script_error', message: error instanceof Error ? error.message : String(error), logs: [] } }

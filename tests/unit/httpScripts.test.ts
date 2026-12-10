@@ -31,6 +31,25 @@ describe('HTTP script sandbox', () => {
     expect(result.tests).toEqual([{ name: 'blocked', passed: true }])
     await expect(runScript(`pm.request.body = {type:'binary',file:'/private/secret'};`, input, async () => { throw new Error('unexpected') })).rejects.toThrow(/file/i)
   })
+  it('cancels active workers and does not execute queued callbacks after abort', async () => {
+    const controller = new AbortController()
+    let calls = 0
+    const pending = runScript(`pm.sendRequest('http://localhost/first'); pm.sendRequest('http://localhost/second');`, input, async () => { calls++; controller.abort(); return { ok: false, code: 'cancelled', message: 'cancelled', logs: [] } }, controller.signal)
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+    expect(calls).toBe(1)
+    const alreadyCancelled = new AbortController()
+    alreadyCancelled.abort()
+    await expect(runScript('while(true) {}', input, async () => { throw new Error('unexpected') }, alreadyCancelled.signal)).rejects.toMatchObject({ name: 'AbortError' })
+  })
+  it('enforces request limits outside the untrusted VM', async () => {
+    let calls = 0
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 1000)
+    try {
+      await expect(runScript(`let once = false; __drain = () => ({queue: once ? [] : (once=true,Array.from({length:101},(_,id)=>({id,value:'http://localhost'}))), pending:1});`, input, async () => { calls++; return { ok: false, code: 'other', message: 'test', logs: [] } }, controller.signal)).rejects.toThrow(/request limit/i)
+      expect(calls).toBeLessThanOrEqual(100)
+    } finally { clearTimeout(timer) }
+  })
   it('terminates endless scripts within the five second execution budget', async () => {
     await expect(runScript('while(true) {}', input, async () => { throw new Error('unexpected') })).rejects.toThrow(/timed out|timeout/i)
   }, 8000)

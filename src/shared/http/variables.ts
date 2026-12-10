@@ -93,6 +93,11 @@ export function resolveRequest(request: HttpRequest, workspace: Workspace, colle
 
 /** Returns new values; neither the original response nor its nested arrays are mutated. */
 export function maskSecrets<T>(value: T, secrets: string[]): T {
-  const variants = [...new Set(secrets.filter(Boolean).flatMap(secret => [secret, encodeURIComponent(secret), encodeURI(secret)]))].sort((a, b) => b.length - a.length)
+  const variants = [...new Set(secrets.filter(Boolean).flatMap(secret => {
+    const encoded = [secret, JSON.stringify(secret).slice(1, -1)]
+    try { encoded.push(encodeURIComponent(secret), encodeURI(secret), new URLSearchParams({ value: secret }).toString().slice('value='.length)) }
+    catch { /* Lone surrogates still need masking in raw text and JSON. */ }
+    return encoded.flatMap(item => [item, item.replace(/%[0-9A-F]{2}/g, code => code.toLowerCase())])
+  }))].sort((a, b) => b.length - a.length)
   return mapStrings(value, text => variants.reduce((masked, secret) => masked.split(secret).join('••••'), text))
 }

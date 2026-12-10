@@ -26,4 +26,13 @@ describe('HTTP variables', () => {
     expect(maskSecrets(result.request, result.secrets).url).not.toContain('private%20password')
     expect(maskSecrets(result.request, result.secrets).headers[0].value).not.toContain('literal-token')
   })
+  it('masks form, JSON and case-varied percent encodings without changing the source', () => {
+    const secret = 'private token/"value"'
+    const source = { form: new URLSearchParams({ token: secret }).toString(), json: JSON.stringify({ token: secret }), lower: encodeURIComponent(secret).replace(/%[0-9A-F]{2}/g, item => item.toLowerCase()) }
+    const masked = maskSecrets(source, [secret])
+    expect(masked.form).toBe('token=••••')
+    expect(masked.json).toBe('{"token":"••••"}')
+    expect(masked.lower).toBe('••••')
+    expect(source.form).not.toBe(masked.form)
+  })
 })
