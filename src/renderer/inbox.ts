@@ -7,6 +7,7 @@ import { parseMenuPrompt } from '../shared/menuPrompt'
 import { detectTerminalMenu } from '../shared/terminalMenu'
 import { replySnippet } from '../shared/notifyContent'
 import type { SessionState } from '../shared/sessionState'
+import type { TabAgent } from '../shared/types'
 import { answerPermission, permissionTail } from './actions'
 import { api } from './api'
 import { derivePanes, primaryTab, type PaneView } from './derive'
@@ -43,8 +44,8 @@ const NUMBERED = /^(\d+)\.\s+(.*)$/
 // A terminal repaint can clear the prompt while the session still waits, so the inbox keeps what it last read until the wait ends.
 const lastAsk = new Map<string, { question: string; choices: InboxChoice[] }>()
 
-function choicesOf(tail: string, labels: readonly string[]): InboxChoice[] {
-  if (detectPermissionPrompt(tail)) return parsePermissionDetail(tail).options.slice(0, INBOX_CHOICES_MAX).map((option) => ({ number: option.number, label: option.label }))
+function choicesOf(tail: string, labels: readonly string[], agent: TabAgent): InboxChoice[] {
+  if (detectPermissionPrompt(tail, agent)) return parsePermissionDetail(tail).options.slice(0, INBOX_CHOICES_MAX).map((option) => ({ number: option.number, label: option.label }))
   return labels.flatMap((label) => {
     const match = NUMBERED.exec(label)
     return match ? [{ number: Number(match[1]), label: match[2] }] : []
@@ -72,7 +73,7 @@ export function inboxItems(state: AppState): InboxItem[] {
     const needs = miniStateOf({ status: view.status, attention: view.attention, tail }).state === 'needs'
     const state2: SessionState = needs ? 'needs' : shaped.state
     const waiting = needs && !shaped.permission ? miniWaiting(tail, reply) : null
-    const read = needs ? choicesOf(tail, waiting?.choices ?? []) : []
+    const read = needs ? choicesOf(tail, waiting?.choices ?? [], view.agent) : []
     const held = needs ? lastAsk.get(paneId) : undefined
     const choices = read.length > 0 ? read : (held?.choices ?? [])
     const snippet = reply.length > 0 ? replySnippet(reply.join(' ')) : null
