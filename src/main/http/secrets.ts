@@ -49,7 +49,7 @@ export function protectWorkspace(input: Workspace): Workspace {
         return pattern ? part.replace(new RegExp(pattern, 'g'), secret => `{{${secrets.get(secret)}}}`) : part
       }).join('')
     }
-    if (Array.isArray(value)) return value.map(clean)
+    if (Array.isArray(value)) return value.map(item => clean(item))
     if (!value || typeof value !== 'object') return value
     const obj = value as Record<string, unknown>
     const next = { ...obj }

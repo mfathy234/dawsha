@@ -42,8 +42,10 @@ describe('HTTP storage', () => {
     const c = collection(); c.auth = { type: 'none' }
     c.folders.f = { id: 'f', name: 'Folder', auth: { type: 'inherit' }, scripts: { preRequest: '', postResponse: '' }, order: ['r'] }; c.order = ['f']
     c.requests.r = { id: 'r', name: 'Request', kind: 'http', method: 'GET', url: 'http://localhost', params: [], pathVariables: [], headers: [], body: { type: 'none' }, auth: { type: 'inherit' }, scripts: { preRequest: '', postResponse: '' }, settings: {}, examples: [] }
+    c.folders.empty = { id: 'empty', name: 'Empty', auth: { type: 'inherit' }, scripts: { preRequest: '', postResponse: '' }, order: [] }; c.order.push('empty')
     workspace.collections.push(c); await store.save(workspace)
     const loaded = await store.load(dir); expect(loaded.collections[0].requests.r.name).toBe('Request')
+    expect((await readdir(loaded.collections[0].dir)).some(name => name.startsWith('empty-'))).toBe(true)
     await writeFile(join(loaded.collections[0].dir, 'notes.txt'), 'keep me')
     loaded.collections[0].requests.r.name = 'Renamed'; await store.save(loaded)
     expect(await readFile(join(loaded.collections[0].dir, 'notes.txt'), 'utf8')).toBe('keep me')

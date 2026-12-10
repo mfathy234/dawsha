@@ -1,11 +1,11 @@
 import { createReadStream } from 'node:fs'
 import { open, rename, rm } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
+import { secretVariants } from '../../shared/http/variables'
 
 /** Byte-based redaction preserves binary payloads and secrets crossing stream chunks. */
 export async function redactResponseFile(file: string, secrets: string[]): Promise<void> {
-  const variants = [...new Set(secrets.filter(Boolean).flatMap(value => [value, encodeURIComponent(value), encodeURI(value), encodeURIComponent(value).replace(/%20/g, '+'), JSON.stringify(value).slice(1, -1)]))]
-    .sort((a, b) => b.length - a.length).map(value => Buffer.from(value))
+  const variants = secretVariants(secrets).map(value => Buffer.from(value))
   if (!variants.length) return
   const overlap = Math.max(...variants.map(value => value.length))
   const temporary = `${file}.${randomUUID()}.tmp`

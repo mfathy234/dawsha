@@ -138,7 +138,11 @@ export class HttpStorage {
         if (visited.has(id)) throw new Error('HTTP collection contains a cycle or duplicate item')
         visited.add(id)
         const folder = collection.folders[id]
-        if (folder) await walk(folder.order, join(parent, slug(folder.name, folder.id)))
+        if (folder) {
+          const folderDir = join(parent, slug(folder.name, folder.id))
+          await assertSafePath(folderDir); await mkdir(folderDir, { recursive: true })
+          await walk(folder.order, folderDir)
+        }
         else if (requests[id]) await write(join(parent, `${slug(requests[id].name, id)}.json`), requests[id])
       }
     }
