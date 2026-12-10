@@ -12,7 +12,7 @@ const ACCESS: { id: AgentAccess; label: string; text: string }[] = [
   { id: 'off', label: 'Off', text: 'Agents cannot use HTTP, and the dawsha-http MCP server is removed from their config.' },
   { id: 'ask-writes', label: 'Ask for writes', text: 'GET, HEAD and OPTIONS to a host your saved requests use go through. Writes, new hosts, secrets and files wait for you in the session panel.' },
   { id: 'ask-all', label: 'Ask for every request', text: 'Every request an agent sends waits for your approval.' },
-  { id: 'never-ask', label: 'Never ask', text: 'Agents send everything without asking. Use it only for local servers.' }
+  { id: 'never-ask', label: 'Never ask', text: 'Agents send their requests straight away. They still never see secret values.' }
 ]
 
 const MB = 1024 * 1024
