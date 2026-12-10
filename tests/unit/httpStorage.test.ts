@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdtemp, readFile, readdir, rm, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { HttpStorage } from '../../src/main/http/storage'
@@ -20,6 +20,18 @@ async function files(dir: string): Promise<string[]> {
 }
 afterEach(async () => { await Promise.all(dirs.splice(0).map(d => rm(d, { recursive: true, force: true }))) })
 describe('HTTP storage', () => {
+  it('opens a project reached through a linked folder, as /var and /private/var on macOS, but refuses a link inside .dawsha/http', async () => {
+    const { dir, store } = await setup()
+    const real = join(dir, 'real-project'); await mkdir(real)
+    const linked = join(dir, 'linked-project'); await symlink(real, linked, 'junction')
+    const workspace = await store.load(linked)
+    workspace.collections.push(collection())
+    await store.save(workspace)
+    expect((await store.load(linked)).collections).toHaveLength(1)
+    const outside = join(dir, 'outside'); await mkdir(outside)
+    await symlink(outside, join(real, '.dawsha', 'http', 'sneaky'), 'junction')
+    await expect(store.load(linked)).rejects.toThrow('symbolic links')
+  })
   it('keeps secrets and current values out of every project file and reloads encrypted values', async () => {
     const { dir, store } = await setup()
     const workspace = await store.load(dir)
