@@ -1,8 +1,11 @@
 import { readFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
-import type { Caller, Collection, RunConfig, RunProgress, RunRecord, SendRequest, SendResult, Workspace } from '../../shared/http/types'
+import { RUN_MAX_ITERATIONS, RUN_MAX_STORED_STEPS, type Caller, type Collection, type RunConfig, type RunProgress, type RunRecord, type RunStep, type SendRequest, type SendResult, type Workspace } from '../../shared/http/types'
+import { tallyStep } from '../../shared/http/runTally'
 import { parseData } from '../../shared/http/data'
+
+const PROGRESS_INTERVAL_MS = 100
 
 export interface RunContext { keepVariables: boolean; saveResponses?: boolean; workspace?: Workspace; runId?: string }
 
@@ -18,7 +21,7 @@ export class HttpRunner {
   ) {}
 
   start(config: RunConfig, caller: Caller = { kind: 'user' }): string {
-    if (!Number.isInteger(config.iterations) || config.iterations < 1 || config.iterations > 100000) throw new Error('Iterations must be between 1 and 100000')
+    if (!Number.isInteger(config.iterations) || config.iterations < 1 || config.iterations > RUN_MAX_ITERATIONS) throw new Error(`Iterations must be between 1 and ${RUN_MAX_ITERATIONS}`)
     if (!Number.isFinite(config.delayMs) || config.delayMs < 0 || config.delayMs > 3600000) throw new Error('Invalid runner delay')
     const id = randomUUID(); const controller = new AbortController(); this.runs.set(id, controller)
     void this.execute(id, config, caller, controller).finally(() => { this.runs.delete(id); this.onDone?.() })
@@ -26,7 +29,23 @@ export class HttpRunner {
   }
 
   private async execute(runId: string, config: RunConfig, caller: Caller, controller: AbortController): Promise<void> {
-    const state: RunProgress = { runId, done: false, total: config.iterations * config.requestIds.length, steps: [] }
+    const state: RunProgress = { runId, done: false, total: config.iterations * config.requestIds.length, steps: [], completed: 0, passed: 0, failed: 0 }
+    let pending: RunStep[] = []
+    let lastEmit = 0
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const flush = (): void => {
+      clearTimeout(timer); timer = undefined
+      if (pending.length === 0) return
+      const steps = pending; pending = []; lastEmit = Date.now()
+      this.progress({ runId, done: false, total: state.total, steps, completed: state.completed, passed: state.passed, failed: state.failed, delta: true })
+    }
+    const record = (step: RunStep): void => {
+      const tally = tallyStep(step)
+      state.completed = (state.completed ?? 0) + 1; state.passed = (state.passed ?? 0) + tally.passed; state.failed = (state.failed ?? 0) + tally.failed
+      if (state.steps.length < RUN_MAX_STORED_STEPS) { state.steps.push(step); pending.push(step) }
+      if (Date.now() - lastEmit >= PROGRESS_INTERVAL_MS) flush()
+      else timer ??= setTimeout(flush, PROGRESS_INTERVAL_MS)
+    }
     const context: RunContext = { keepVariables: config.keepVariables, saveResponses: config.saveResponses !== false, runId }
     const startedAt = Date.now()
     let collection: Collection | null = null
@@ -46,16 +65,16 @@ export class HttpRunner {
           controller.signal.addEventListener('abort', cancel, { once: true })
           const result = await this.send({ projectDir: config.projectDir, request, collectionId: config.collectionId, environmentId: config.environmentId, variables: rows[iteration % (rows.length || 1)] ?? {}, caller }, context)
           controller.signal.removeEventListener('abort', cancel)
-          state.steps.push({ iteration: iteration + 1, requestId, name: request.name, method: request.method, status: result.ok ? result.response.status : null, totalMs: result.ok ? result.response.timing.totalMs : null, tests: result.ok ? result.response.tests : [], ...(!result.ok ? { error: result.message } : {}) })
-          this.progress(structuredClone(state))
+          record({ iteration: iteration + 1, requestId, name: request.name, method: request.method, status: result.ok ? result.response.status : null, totalMs: result.ok ? result.response.timing.totalMs : null, tests: result.ok ? result.response.tests : [], ...(!result.ok ? { error: result.message } : {}) })
           const failed = !result.ok || result.response.status >= 400 || result.response.tests.some(t => !t.passed)
           if (failed && config.stopOnFailure) return
           if (config.delayMs) await delay(config.delayMs, undefined, { signal: controller.signal })
         }
       }
     } catch (error) {
-      if (!controller.signal.aborted) state.steps.push({ iteration: 0, requestId: '', name: 'Runner', method: '', status: null, totalMs: null, tests: [], error: (error as Error).message })
+      if (!controller.signal.aborted) record({ iteration: 0, requestId: '', name: 'Runner', method: '', status: null, totalMs: null, tests: [], error: (error as Error).message })
     } finally {
+      clearTimeout(timer); pending = []
       state.done = true
       if (collection) await Promise.resolve(this.onFinished?.(config, { runId, at: startedAt, collectionId: collection.id, collectionName: collection.name, folderName: config.folderId ? collection.folders[config.folderId]?.name ?? null : null, environmentName: null, caller, iterations: config.iterations, progress: structuredClone(state) })).catch(() => undefined)
       this.progress(structuredClone(state))

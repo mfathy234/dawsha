@@ -1,5 +1,5 @@
 import { isAbsolute } from 'node:path'
-import { HTTP_METHODS } from '../../shared/http/types'
+import { HTTP_METHODS, RUN_MAX_ITERATIONS } from '../../shared/http/types'
 
 const obj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 const text = (v: unknown): v is string => typeof v === 'string' && v.length <= 32 * 1024 * 1024 && !v.includes('\0')
@@ -15,7 +15,7 @@ const folder = (v: unknown): boolean => obj(v) && id(v.id) && text(v.name) && au
 const environment = (v: unknown): boolean => obj(v) && id(v.id) && text(v.name) && variables(v.variables)
 const mock = (v: unknown): boolean => obj(v) && id(v.id) && id(v.collectionId) && text(v.name) && Number.isInteger(v.port) && Number.isFinite(v.delayMs)
 const settings = (v: unknown): boolean => obj(v) && ['off', 'ask-writes', 'ask-all', 'never-ask'].includes(String(v.agentAccess)) && Array.isArray(v.trustedWriteEnvironments) && v.trustedWriteEnvironments.every(id) && Number.isInteger(v.historyLimit) && Number(v.historyLimit) >= 0 && Number.isInteger(v.bodyCapBytes) && Number(v.bodyCapBytes) > 0
-const run = (v: unknown): boolean => obj(v) && project(v.projectDir) && id(v.collectionId) && nullableId(v.folderId) && nullableId(v.environmentId) && Array.isArray(v.requestIds) && v.requestIds.every(id) && Number.isInteger(v.iterations) && Number.isFinite(v.delayMs) && (v.dataFile === null || text(v.dataFile) && isAbsolute(v.dataFile)) && typeof v.keepVariables === 'boolean' && (v.saveResponses === undefined || typeof v.saveResponses === 'boolean') && typeof v.stopOnFailure === 'boolean'
+const run = (v: unknown): boolean => obj(v) && project(v.projectDir) && id(v.collectionId) && nullableId(v.folderId) && nullableId(v.environmentId) && Array.isArray(v.requestIds) && v.requestIds.every(id) && Number.isInteger(v.iterations) && Number(v.iterations) >= 1 && Number(v.iterations) <= RUN_MAX_ITERATIONS && Number.isFinite(v.delayMs) && Number(v.delayMs) >= 0 && Number(v.delayMs) <= 3600000 && (v.dataFile === null || text(v.dataFile) && isAbsolute(v.dataFile)) && typeof v.keepVariables === 'boolean' && (v.saveResponses === undefined || typeof v.saveResponses === 'boolean') && typeof v.stopOnFailure === 'boolean'
 const tab = (v: unknown): boolean => obj(v) && id(v.id) && request(v.draft) && (v.baseline === null || request(v.baseline)) && nullableId(v.collectionId) && nullableId(v.parentId)
 const openTabs = (v: unknown): boolean => obj(v) && Array.isArray(v.tabs) && v.tabs.length <= 60 && v.tabs.every(tab) && nullableId(v.activeId)
 const saveFile = (v: unknown): boolean => obj(v) && ['response-body', 'run-results'].includes(String(v.purpose)) && text(v.suggestedName) && v.suggestedName.length > 0 && v.suggestedName.length <= 200 && obj(v.source) && (text(v.source.text) !== text(v.source.bodyFile))

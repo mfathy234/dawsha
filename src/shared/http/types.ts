@@ -370,11 +370,20 @@ export interface RunStep {
   error?: string
 }
 
+export const RUN_MAX_ITERATIONS = 10_000
+export const RUN_MAX_STORED_STEPS = 500
+
 export interface RunProgress {
   runId: string
   done: boolean
   total: number
+  /** The steps stored for the run; on a `delta` event only the steps finished since the previous event. */
   steps: RunStep[]
+  /** Steps finished so far, including any beyond the stored cap. */
+  completed?: number
+  passed?: number
+  failed?: number
+  delta?: boolean
 }
 
 export interface MockServer {

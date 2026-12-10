@@ -7,6 +7,7 @@ import { HX } from './httpIcons'
 import { httpUi } from './httpState'
 import { openMenu, type MenuEntry } from './menus'
 import { region } from './region'
+import { mergeProgress, progressTotals } from './runProgress'
 import { reorder, requestsUnder } from './treeModel'
 import { hxCheck } from './ui'
 
@@ -68,11 +69,7 @@ async function start(collection: Collection): Promise<void> {
   ui.runId = await http().startRun({ projectDir: httpUi.state.projectDir, collectionId: collection.id, folderId: ui.folderId, requestIds, environmentId: httpUi.state.workspace?.activeEnvironmentId ?? null, iterations: ui.iterations, delayMs: ui.delayMs, dataFile: ui.dataFile, stopOnFailure: ui.stopOnFailure, keepVariables: ui.keepVariables, saveResponses: ui.saveResponses })
 }
 
-const runTotals = (record: RunRecord): { passed: number; failed: number } => {
-  const tests = record.progress.steps.flatMap((step) => step.tests)
-  const failedSteps = record.progress.steps.filter((step) => step.error).length
-  return { passed: tests.filter((test) => test.passed).length, failed: tests.filter((test) => !test.passed).length + failedSteps }
-}
+const runTotals = (record: RunRecord): { passed: number; failed: number } => progressTotals(record.progress)
 
 async function openPastRuns(anchor: Element): Promise<void> {
   const runs = await http().listRuns(httpUi.state.projectDir).catch((): RunRecord[] => [])
@@ -156,15 +153,15 @@ function resultsCard(): HTMLElement {
     if (!progress) return card.replaceChildren(h('div', { class: 'hx-empty' }, h('div', {}, h('h3', {}, 'No run yet'), h('p', {}, 'Pick what to run on the left and press Run.'))))
     const steps = progress.steps
     const viewing = ui.viewing
-    const passed = steps.reduce((sum, step) => sum + step.tests.filter((test) => test.passed).length, 0)
-    const failed = steps.reduce((sum, step) => sum + step.tests.filter((test) => !test.passed).length, 0) + steps.filter((step) => step.error || (step.status !== null && step.status >= 400 && step.tests.length === 0)).length
+    const { completed, passed, failed } = progressTotals(progress)
     const times = steps.flatMap((step) => (step.totalMs === null ? [] : [step.totalMs]))
     const stat = (value: string, label: string, color = ''): HTMLElement => h('div', {}, h('b', { style: color ? `color:${color}` : '' }, value), h('span', {}, label))
     const iterations = [...new Set(steps.map((step) => step.iteration))]
     card.replaceChildren(
       ...(viewing ? [h('div', { class: 'hx-runviewing', 'data-past-run': viewing.runId }, `Past run from ${dayLabel(viewing.at)} ${clockTime(viewing.at)}: ${viewing.collectionName}${viewing.folderName ? ` / ${viewing.folderName}` : ''}${viewing.environmentName ? `, ${viewing.environmentName}` : ''}, ${viewing.iterations} ${viewing.iterations === 1 ? 'iteration' : 'iterations'}`, h('span', { class: 'hx-grow' }), h('button', { class: 'hx-ghost small', type: 'button', onClick: () => { ui.viewing = null; ui.progress = null; httpUi.set({}, 'page') } }, 'Close'))] : []),
-      h('div', { class: 'hx-summary' }, stat(String(steps.length), 'requests'), stat(String(passed), 'tests passed', 'var(--hx-green)'), stat(String(failed), 'failed', failed > 0 ? 'var(--danger)' : ''), stat(formatMs(times.reduce((a, b) => a + b, 0)), 'total'), stat(formatMs(times.length ? times.reduce((a, b) => a + b, 0) / times.length : null), 'average'), h('span', { class: 'hx-grow' }), h('button', { class: 'hx-btn', type: 'button', id: 'hx-export-results', onClick: () => void exportResults() }, 'Export results'), progress.done && !viewing ? h('button', { class: 'hx-btn', type: 'button', id: 'hx-run-again', onClick: () => { const collection = collectionOf(); if (collection) void start(collection) } }, 'Run again') : null),
-      h('div', { class: 'hx-progress', role: 'progressbar', 'aria-valuenow': String(steps.length), 'aria-valuemax': String(progress.total) }, h('i', { style: `width:${progress.total ? (steps.length / progress.total) * 100 : 0}%` })),
+      h('div', { class: 'hx-summary' }, stat(String(completed), 'requests'), stat(String(passed), 'tests passed', 'var(--hx-green)'), stat(String(failed), 'failed', failed > 0 ? 'var(--danger)' : ''), stat(formatMs(times.reduce((a, b) => a + b, 0)), 'total'), stat(formatMs(times.length ? times.reduce((a, b) => a + b, 0) / times.length : null), 'average'), h('span', { class: 'hx-grow' }), h('button', { class: 'hx-btn', type: 'button', id: 'hx-export-results', onClick: () => void exportResults() }, 'Export results'), progress.done && !viewing ? h('button', { class: 'hx-btn', type: 'button', id: 'hx-run-again', onClick: () => { const collection = collectionOf(); if (collection) void start(collection) } }, 'Run again') : null),
+      h('div', { class: 'hx-progress', role: 'progressbar', 'aria-valuenow': String(completed), 'aria-valuemax': String(progress.total) }, h('i', { style: `width:${progress.total ? (completed / progress.total) * 100 : 0}%` })),
+      ...(completed > steps.length ? [h('div', { class: 'hx-muted', style: 'padding:4px 12px;font-size:12px' }, `Showing the first ${steps.length} of ${completed} requests. The totals above count them all.`)] : []),
       h('div', { style: 'overflow:auto;flex:1;user-select:text' }, ...iterations.flatMap((iteration) => [h('div', { class: 'hx-iter' }, `Iteration ${iteration}`), ...steps.filter((step) => step.iteration === iteration).map((step) => {
         const ok = step.tests.filter((test) => test.passed).length
         return h('div', { class: 'hx-runrow', 'data-step': step.requestId }, h('span', { class: `hx-mono ${methodClass(step.method)}` }, step.method), h('span', { dir: 'auto' }, step.name), h('span', { class: 'hx-mono', style: `color:${step.status !== null && step.status < 300 ? 'var(--hx-green)' : 'var(--danger)'}` }, step.status === null ? 'err' : String(step.status)), h('span', { class: 'hx-mono hx-muted' }, formatMs(step.totalMs)), h('span', { style: `color:${ok === step.tests.length ? 'var(--hx-green)' : 'var(--danger)'}` }, step.error ?? `${ok}/${step.tests.length} tests`))
@@ -180,7 +177,7 @@ export function runnerPage(): HTMLElement {
     subscribed = true
     http().onRunProgress((progress) => {
       if (ui.runId !== null && progress.runId !== ui.runId && ui.progress?.runId !== '') return
-      ui.progress = progress
+      ui.progress = mergeProgress(ui.progress, progress)
       redrawResults()
       if (progress.done) httpUi.set({}, 'page')
     })

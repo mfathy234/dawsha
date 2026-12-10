@@ -306,7 +306,7 @@ export function createFakeHttpApi(): FakeHttpApi {
             const request = collection.requests[requestId]
             const failing = iteration === 2 && request?.method === 'GET' && requestId.includes('get')
             steps.push({ iteration, requestId, name: request?.name ?? requestId, method: request?.method ?? 'GET', status: failing ? 404 : 200, totalMs: 60 + steps.length * 11, tests: [{ name: 'Status is 200', passed: !failing, error: failing ? 'expected 404 to equal 200' : undefined }] })
-            onRun.emit({ runId, done: false, total, steps: [...steps] })
+            onRun.emit({ runId, done: false, total, steps: [steps[steps.length - 1]], completed: steps.length, delta: true })
           }
         }
         finishRun(config, runId, collection, { runId, done: true, total, steps: [...steps] })
