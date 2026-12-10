@@ -24,3 +24,9 @@ Constraints: only this worktree; no renderer, version, changelog, dependency or 
 - Redirects must drop cross-origin credentials and obey cancellation/timeouts.
 - Script descendants and pm.sendRequest must preserve agent approval, timeout and trust boundaries.
 - Agent runner/mock access must obey the same access policy and verified project identity.
+
+## Completion
+
+All six implementation/review tasks have been executed. Exact test evidence,
+deferred capabilities, scope checks and the commit list are recorded in
+[the delivery report](2026-12-10-http-engine-verification.md).
