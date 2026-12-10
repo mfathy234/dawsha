@@ -9,7 +9,7 @@ import { HttpApprovalManager } from './approval'
 import { runScript, type ScriptInput } from './scripts'
 import { sendHttp } from './transport'
 import { workspaceSecrets } from './secrets'
-import { applyScriptOutput, hasScopeChanges, mergeScriptScopes, oauthFields, requestFiles, requestForScripts, saveOAuthToken, scriptChain, scriptInput, scriptSecrets, validOAuthToken } from './exchange'
+import { applyScriptOutput, hasScopeChanges, hasScripts, mergeScriptScopes, oauthFields, requestFiles, requestForScripts, saveOAuthToken, scriptChain, scriptInput, scriptSecrets, trustEntry, validOAuthToken } from './exchange'
 import { ToolsService } from './tools'
 import type { HttpServiceDeps } from './workspace'
 import type { RunContext } from './runner'
@@ -97,13 +97,16 @@ export class HttpService extends ToolsService implements HttpApi {
     }
     return workspace
   }
-  private async scriptsAllowed(input: SendRequest, workspace: Workspace): Promise<boolean> {
-    if (!input.collectionId) return true
-    const machine = await this.storage.machine(input.projectDir)
-    if (!machine.untrusted.includes(input.collectionId) || machine.trusted.includes(input.collectionId)) return true
+  private async scriptsAllowed(input: SendRequest, workspace: Workspace, chain: Scripts[]): Promise<boolean> {
+    if (!hasScripts(chain)) return true
     const collection = workspace.collections.find(c => c.id === input.collectionId)
-    if (collection && input.caller.kind === 'user' && await this.deps.trustCollection?.(collection)) {
-      machine.trusted.push(input.collectionId); await this.storage.saveMachine(input.projectDir); return true
+    if (!collection) return input.caller.kind === 'user' && !input.collectionId
+    const entry = trustEntry(collection)
+    const machine = await this.storage.machine(input.projectDir)
+    if (machine.trusted.includes(entry)) return true
+    if (input.caller.kind === 'user' && await this.deps.trustCollection?.(collection)) {
+      machine.trusted = [...machine.trusted.filter(item => item !== collection.id && !item.startsWith(`${collection.id}@`)), entry]
+      await this.storage.saveMachine(input.projectDir); return true
     }
     return false
   }
@@ -141,7 +144,7 @@ export class HttpService extends ToolsService implements HttpApi {
     attempt.secrets.push(...workspaceSecrets(workspace))
     const detected: Record<string, string> = {}; sanitizeRequest(structuredClone(input.request), detected); attempt.secrets.push(...Object.values(detected))
     const chain = scriptChain(workspace.collections.find(c => c.id === input.collectionId), input.request)
-    const allowed = await this.scriptsAllowed(input, workspace)
+    const allowed = await this.scriptsAllowed(input, workspace, chain)
     if (!allowed && chain.some(script => script.preRequest || script.postResponse)) attempt.logs.push({ level: 'warn', text: 'Collection scripts are not trusted on this machine; scripts skipped.', phase: 'pre' })
     const initial = resolveRequest(input.request, workspace, input.collectionId, input.environmentId, input.variables)
     attempt.secrets.push(...initial.secrets)

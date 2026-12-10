@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import type { Auth, Collection, EnvVariable, HttpRequest, Scripts, Workspace } from '../../shared/http/types'
 import type { ScriptInput, ScriptOutput } from './scripts'
 import { secretName } from './secrets'
@@ -17,6 +18,17 @@ export function scriptChain(collection: Collection | undefined, request: HttpReq
   }
   return visit(collection.order, [collection.scripts], new Set()) ?? [collection.scripts, request.scripts]
 }
+
+export const hasScripts = (chain: Scripts[]): boolean => chain.some(script => Boolean(script.preRequest || script.postResponse))
+
+export function collectionScriptsHash(collection: Collection): string {
+  const texts = (scripts: Scripts): string[] => [scripts.preRequest, scripts.postResponse]
+  const folders = Object.keys(collection.folders).sort().map(id => [id, texts(collection.folders[id].scripts)])
+  const requests = Object.keys(collection.requests).sort().map(id => [id, texts(collection.requests[id].scripts)])
+  return createHash('sha256').update(JSON.stringify([texts(collection.scripts), folders, requests])).digest('hex')
+}
+
+export const trustEntry = (collection: Collection): string => `${collection.id}@${collectionScriptsHash(collection)}`
 
 export function scriptInput(workspace: Workspace, request: HttpRequest, collectionId: string | null, environmentId: string | null, variables: Record<string, string>): ScriptInput {
   const values = (rows: EnvVariable[]): Record<string, string> => Object.fromEntries(rows.filter(v => v.enabled).map(v => [v.key, v.currentValue || v.sharedValue]))
