@@ -91,7 +91,8 @@
 .hx-resarea { display: flex; flex-direction: column; min-height: 0; min-width: 0; margin: 10px 14px 12px; background: var(--well); border-radius: 8px; overflow: hidden; }
 .hx-split.side .hx-resarea { margin-top: 0; margin-inline-start: 0; }
 .hx-resarea > .hx-scroll { background: transparent; border-radius: 0; user-select: text; }
-.hx-tabs { display: flex; gap: 2px; align-items: center; flex: none; }
+.hx-tabs { display: flex; gap: 2px; align-items: center; flex: none; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.hx-tabs::-webkit-scrollbar { display: none; }
 .hx-tab { padding: 5px 10px; border-radius: 7px; color: var(--text-2); white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
 .hx-tab:hover { color: var(--text); }
 .hx-tab.on { color: var(--text); background: var(--raised); }
