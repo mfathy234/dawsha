@@ -207,7 +207,8 @@ test('variables in the URL are coloured, and the hover card edits a value or add
     await expect(page.locator('.hx-varcard')).not.toContainText('eyJhbGciOiJSUzI1NiIs')
     await page.keyboard.press('Escape')
 
-    await page.locator('#hx-url').blur()
+    await page.locator('#hx-url').click()
+    await page.keyboard.type('x')
     await page.locator('.hx-tree .hx-node', { hasText: 'Purchase SMS' }).click()
     await expect(page.locator('.hx-rtab.on')).toContainText('Purchase SMS')
     await page.locator('[data-req-tab="headers"]').click()

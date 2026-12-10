@@ -68,7 +68,8 @@ export function urlLine(): HTMLElement {
     const method = h('button', { class: `hx-method ${methodClass(request.kind === 'graphql' ? 'GQL' : request.kind === 'websocket' ? 'WS' : request.method)}`, type: 'button', id: 'hx-method', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': `Method: ${methodLabel(request)}`, onClick: () => openMenu(method, methodEntries(httpUi.state.tabs.tabs.find((entry) => entry.id === tab.id)?.draft ?? request), 190) }, methodLabel(request), icon(HX.chev))
     const input = h('input', { type: 'text', id: 'hx-url', value: request.url, spellcheck: 'false', autocomplete: 'off', dir: 'ltr', 'aria-label': 'URL, or paste a curl', placeholder: request.kind === 'websocket' ? 'wss://…' : 'Enter a URL, or paste a curl' })
     input.addEventListener('input', () => setUrl(input.value))
-    input.addEventListener('change', () => commitUrl(input.value))
+    // Leaving the URL by clicking elsewhere (a request in the sidebar) commits after that click lands, so the redraw does not swallow it.
+    input.addEventListener('change', () => { const value = input.value; afterPointer(() => commitUrl(value)) })
     input.addEventListener('paste', (event) => {
       const text = event.clipboardData?.getData('text') ?? ''
       if (!/^\s*curl(\.exe)?\s/i.test(text)) return
@@ -144,4 +145,18 @@ export function requestArea(): HTMLElement {
   })
   area.append(strip, content, socket)
   return area
+}
+
+let pointerHeld = false
+window.addEventListener('pointerdown', () => { pointerHeld = true }, true)
+window.addEventListener('pointerup', () => { setTimeout(() => { pointerHeld = false }, 0) }, true)
+
+/** Runs now, or just after the pressed pointer's click when one is in progress. */
+function afterPointer(run: () => void): void {
+  if (!pointerHeld) return run()
+  let done = false
+  const finish = (): void => { if (done) return; done = true; window.removeEventListener('pointerup', onUp, true); setTimeout(run, 0) }
+  const onUp = (): void => finish()
+  window.addEventListener('pointerup', onUp, true)
+  setTimeout(finish, 1500)
 }
