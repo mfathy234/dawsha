@@ -156,7 +156,7 @@ const CLAUDE_SHIM_REFUSAL =
 
 const systemClaudeLookup: ClaudeLookup = { resolve: resolveExecutable, npmProgram: npmShimProgram }
 
-export function launchSpec(input: SpawnRequest, platform = process.platform, lookup: ClaudeLookup = systemClaudeLookup): LaunchSpec | string {
+export function launchSpec(input: SpawnRequest, platform = process.platform, lookup: ClaudeLookup = systemClaudeLookup, attached: string[] = []): LaunchSpec | string {
   const crew = crewOf(input)
   if (crew && input.agent !== 'shell' && crew.model !== '' && !modelFits(input.agent, crew.model)) return `The crew model is not valid for ${AGENT_NAMES[input.agent]}. Pick one from the list.`
   const request = crew && input.agent !== 'shell' ? { ...input, prompt: crewPrompt(input.agent, crew, input.prompt ?? '') } : input
@@ -175,7 +175,7 @@ export function launchSpec(input: SpawnRequest, platform = process.platform, loo
     const extra = splitArgs(process.env.DAWSHA_CODEX_ARGS)
     const initial = promptFor(base, request)
     if (typeof initial === 'string') return initial
-    return { file: base.file, args: [...base.args, ...extra, ...agentArgs(request, overridden), ...crewExtra, ...initial] }
+    return { file: base.file, args: [...base.args, ...extra, ...agentArgs(request, overridden), ...(overridden ? [] : attached), ...crewExtra, ...initial] }
   }
   if (request.agent === 'gemini') {
     const base = resolveGemini(pathDirs, platform)
@@ -199,6 +199,7 @@ export function launchSpec(input: SpawnRequest, platform = process.platform, loo
   const args = [
     ...base.args,
     ...splitArgs(process.env.DAWSHA_CLAUDE_ARGS),
+    ...(process.env.DAWSHA_CLAUDE_COMMAND ? [] : attached),
     ...agentArgs(request, Boolean(process.env.DAWSHA_CLAUDE_COMMAND)),
     ...crewExtra,
     ...initial

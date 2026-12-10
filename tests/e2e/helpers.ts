@@ -325,8 +325,8 @@ export async function expectSidePanelFits(page: Page): Promise<void> {
   const inside = (box: { x: number; width: number }, outer: { x: number; width: number }): boolean => box.x >= outer.x - 0.5 && box.x + box.width <= outer.x + outer.width + 0.5
   expect(await strip.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
   const tabs = page.locator('.side-panel-tab')
-  expect(await tabs.count()).toBe(5)
-  for (let index = 0; index < 5; index += 1) {
+  expect(await tabs.count()).toBe(6)
+  for (let index = 0; index < 6; index += 1) {
     const tab = tabs.nth(index)
     const tabBox = (await tab.boundingBox())!
     expect(inside(tabBox, stripBox)).toBe(true)

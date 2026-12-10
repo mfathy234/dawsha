@@ -94,8 +94,8 @@
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
-  gap: 2px;
-  padding: 0 var(--s-2);
+  gap: 0;
+  padding: 0 2px;
   border-bottom: 1px solid var(--line);
 }
 
@@ -108,7 +108,7 @@
   align-items: center;
   justify-content: flex-end;
   gap: 3px;
-  padding: 0 2px 8px;
+  padding: 0 0 8px;
   border: 0;
   border-radius: var(--r-control);
   background: transparent;
@@ -120,7 +120,7 @@
   transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out);
 }
 
-.side-panel-tab-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-panel-tab-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; letter-spacing: -0.01em; }
 .side-panel-tab:hover { background: var(--hover); color: var(--text); }
 .side-panel-tab.selected { color: var(--text); font-weight: var(--w-medium); }
 .side-panel-tab.selected::after {

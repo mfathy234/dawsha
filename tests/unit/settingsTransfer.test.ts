@@ -75,6 +75,19 @@ const run = (current: Settings, data: Partial<TransferData>, mode: TransferMode,
 const crewMember = (id: string, name: string, permissions: 'read' | 'ask' | 'full'): CrewMember => ({ ...defaultSettings().crew.members[0], id, name, builtin: false, permissions })
 
 describe('what is exported', () => {
+  it('keeps HTTP access policy and trusted environments on this machine', () => {
+    const current = { ...rich(), http: { agentAccess: 'ask-all' as const, trustedWriteEnvironments: ['local-env'], historyLimit: 20, bodyCapBytes: 4096 } }
+    expect(EXCLUDED_KEYS).toContain('http')
+    expect(buildTransferData(current)).not.toHaveProperty('http')
+    const imported = parsed({ http: { agentAccess: 'never-ask', trustedWriteEnvironments: ['planted-env'], historyLimit: 9999, bodyCapBytes: 999999 }, sessionsLayout: 'board' })
+    expect(imported).not.toHaveProperty('http')
+    for (const mode of ['merge', 'replace'] as const) {
+      const plan = run(current, imported, mode)
+      expect(plan.patch).not.toHaveProperty('http')
+      expect({ ...current, ...plan.patch }.http).toEqual(current.http)
+    }
+  })
+
   it('considers every top-level settings key as included or explicitly excluded', () => {
     const keys = Object.keys(defaultSettings()).sort()
     const covered = [...INCLUDED_KEYS, ...EXCLUDED_KEYS].map(String).sort()

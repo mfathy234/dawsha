@@ -144,6 +144,15 @@ describe('launchSpec', () => {
     expect(launchSpec(request({ agent: 'codex' }))).toContain('Could not find')
   })
 
+  it('puts attached MCP args before the session flags and the prompt, and skips them for a custom command', () => {
+    process.env.DAWSHA_CODEX_COMMAND = process.execPath
+    expect(launchSpec(request({ agent: 'codex' }), undefined, undefined, ['-c', 'x=1'])).toEqual({ file: process.execPath, args: [] })
+    delete process.env.DAWSHA_CLAUDE_COMMAND
+    process.env.DAWSHA_CLAUDE_COMMAND = ''
+    const spec = launchSpec(request({ agent: 'claude', resume: true, sessionId: 's1', prompt: 'hi' }), undefined, { resolve: () => process.execPath, npmProgram: () => null }, ['--mcp-config=f.json'])
+    expect(spec).toEqual({ file: process.execPath, args: ['--mcp-config=f.json', '-r', 's1', 'hi'] })
+  })
+
   it('uses DAWSHA_GEMINI_COMMAND for gemini without session args and reports a missing one', () => {
     process.env.DAWSHA_GEMINI_COMMAND = process.execPath
     expect(launchSpec(request({ agent: 'gemini', sessionId: 'u-1' }))).toEqual({ file: process.execPath, args: [] })

@@ -85,14 +85,14 @@ export interface PaneState {
 
 export type QuickPickMode = 'new' | 'resume'
 
-export type View = 'grid' | 'projects' | 'agents' | 'skills' | 'usage' | 'work' | 'settings' | 'replay' | 'files' | 'crew' | 'inbox'
+export type View = 'grid' | 'projects' | 'agents' | 'skills' | 'usage' | 'work' | 'settings' | 'replay' | 'files' | 'crew' | 'inbox' | 'http'
 
 export interface ReplayRef {
   id: string
   returnView: View
 }
 
-export type SettingsSection = 'general' | 'appearance' | 'notifications' | 'agents' | 'agent-status' | 'accounts' | 'mcp' | 'features' | 'import' | 'updates' | 'highlights' | 'changelog' | 'about' | 'remote'
+export type SettingsSection = 'general' | 'appearance' | 'notifications' | 'agents' | 'agent-status' | 'http' | 'accounts' | 'mcp' | 'features' | 'import' | 'updates' | 'highlights' | 'changelog' | 'about' | 'remote'
 
 export type ProjectsTab = 'projects' | 'tasks' | 'instructions'
 

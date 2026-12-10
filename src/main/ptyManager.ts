@@ -16,6 +16,7 @@ import { claimPendingWorktree, completePendingWorktree, hasPendingWorktree, rele
 import type { TerminalSetupAction, TerminalSetupState } from '../shared/terminalSetup'
 import { createSetupCommand, type SetupCommand } from './worktreeSetupCommand'
 import { integratedShell } from './shellIntegration'
+import type { HttpMcpAttachments } from './http/mcpAttach'
 import type { PaneRegistry } from './paneRegistry'
 
 interface RemoteTerminalStateLike {
@@ -46,6 +47,7 @@ interface SetupGate {
   request: SpawnRequest
   command: string
   agentSpec: LaunchSpec
+  httpEnv: Record<string, string>
   shell: SetupCommand
   state: TerminalSetupState
 }
@@ -73,6 +75,7 @@ function folderProblem(cwd: string): string | null {
 export class PtyManager {
   private readonly entries = new Map<string, Entry>()
   private closing = false
+  private httpMcp: HttpMcpAttachments | null = null
   private readonly remoteTerminals: RemoteTerminalStateLike | null
 
   constructor(
@@ -83,6 +86,10 @@ export class PtyManager {
     private readonly panes: PaneRegistry | null = null
   ) {
     this.remoteTerminals = remoteTerminals
+  }
+
+  useHttpMcp(attachments: HttpMcpAttachments): void {
+    this.httpMcp = attachments
   }
 
   info(userData: string): Omit<AppInfo, 'version'> {
@@ -117,7 +124,8 @@ export class PtyManager {
     const pending = claimPendingWorktree(request.cwd)
     if (!pending && hasPendingWorktree(request.cwd)) return { ok: false, error: 'Worktree setup is waiting in another terminal. Finish it there first.' }
     if (pending?.launch?.agent === request.agent && !request.prompt && !request.initialInput) request = { ...request, ...pending.launch }
-    const spec = launchSpec(request)
+    const httpMcp = this.httpMcp?.prepare(request)
+    const spec = launchSpec(request, undefined, undefined, httpMcp?.args)
     if (typeof spec === 'string') {
       if (pending) releasePendingWorktree(request.cwd)
       return { ok: false, error: spec }
@@ -128,7 +136,7 @@ export class PtyManager {
     if (command) {
       try {
         rememberPendingLaunch(request.cwd, { agent: request.agent, prompt: request.prompt, initialInput: request.initialInput, command: request.command, crew: request.crew, fullAccess: request.fullAccess })
-        setup = { request: { ...request }, command, agentSpec: spec, shell: createSetupCommand(command), state: { phase: 'running' } }
+        setup = { request: { ...request }, command, agentSpec: spec, httpEnv: httpMcp?.env ?? {}, shell: createSetupCommand(command), state: { phase: 'running' } }
       } catch (error) {
         if (repo) releasePendingWorktree(request.cwd)
         return { ok: false, error: `Could not prepare worktree setup: ${(error as Error).message}` }
@@ -137,7 +145,7 @@ export class PtyManager {
     try {
       const cols = Math.max(2, request.cols)
       const rows = Math.max(1, request.rows)
-      const env = this.environment(request.crew?.goal, request)
+      const env = this.environment(request.crew?.goal, request, httpMcp?.env)
       const first = setup?.shell.spec ?? (request.agent === 'shell' && request.command === undefined ? integratedShell(spec, env) : spec)
       const child = pty.spawn(first.file, ptyArguments(first.args), {
         name: 'xterm-256color',
@@ -252,9 +260,10 @@ export class PtyManager {
     clearTimeout(timer)
   }
 
-  private environment(leadGoal: string | undefined, request: SpawnRequest): Record<string, string> {
+  private environment(leadGoal: string | undefined, request: SpawnRequest, httpEnv?: Record<string, string>): Record<string, string> {
     const env = cleanSessionEnv(process.env)
     if (this.panes) Object.assign(env, this.panes.environment({ paneId: request.paneId ?? request.id, ptyId: request.id, agent: request.agent, cwd: request.cwd }))
+    Object.assign(env, httpEnv)
     env.TERM = 'xterm-256color'
     env.COLORTERM = 'truecolor'
     if (leadGoal) env.DAWSHA_CREW_GOAL = leadGoal
@@ -311,7 +320,7 @@ export class PtyManager {
 
   private advanceSetup(id: string, entry: Entry, retry: boolean): SpawnResult {
     const setup = entry.setup!
-    const env = this.environment(setup.request.crew?.goal, setup.request)
+    const env = this.environment(setup.request.crew?.goal, setup.request, setup.httpEnv)
     const spec = retry ? setup.shell.spec : setup.request.agent === 'shell' && setup.request.command === undefined ? integratedShell(setup.agentSpec, env) : setup.agentSpec
     try {
       const child = pty.spawn(spec.file, ptyArguments(spec.args), {

@@ -26,7 +26,9 @@ export class LayoutsPopoverComponent {
 
   private open(): void {
     const rect = this.anchor().getBoundingClientRect()
-    const left = Math.max(8, Math.min(rect.left, window.innerWidth - POPOVER_WIDTH - 16))
+    // Start-aligned with the trigger when it fits; otherwise end-aligned with it, so it never floats between the two.
+    const fitsFromStart = rect.left + POPOVER_WIDTH <= window.innerWidth - 8
+    const left = Math.max(8, fitsFromStart ? rect.left : rect.right - POPOVER_WIDTH)
     this.root = h('div', {
       class: 'popover layouts-popover',
       role: 'dialog',

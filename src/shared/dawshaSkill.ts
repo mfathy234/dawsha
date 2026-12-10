@@ -29,7 +29,13 @@ Dawsha is the app that shows you and other agents side by side, in panes. The \`
 5. If you get \`agent_control_off\`, agent control is turned off in Dawsha settings. Do not look for a way around it.
 6. Keep prompts short and complete: the other agent does not see your conversation. Name the folder, the task and what to report back.
 
-## A typical round
+## HTTP workspace
+
+Use \`dawsha http list\` for saved request paths and \`dawsha http envs\` for environment names (values are never exposed). Run a saved call with \`dawsha http run "Collection/Folder/Request" --env Development --var id=42\`, or send a one-off call with \`dawsha http send "GET https://example.test"\`. \`dawsha http last [n]\` reads your recent masked responses. Bodies are capped at 20 KB.
+
+Use \`dawsha http runner "Collection/Folder" --iterations 3 --data ./rows.csv\` for a collection run, and \`dawsha http mock list|start|stop [id]\` for local mocks. The same commands are available as the dawsha-http MCP tools. These require your live Dawsha pane identity. You cannot reveal secrets or change settings or the active environment. Writes may wait up to two minutes for the person; a denial or timeout means stop, without retrying the same request. HTTP agent access can be turned off in Settings > HTTP.
+
+## A typical agent round
 
 \`\`\`
 dawsha agent list

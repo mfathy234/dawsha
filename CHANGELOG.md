@@ -3,6 +3,41 @@
 All notable changes to Dawsha are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.14.0] - 2026-12-10
+
+### Added
+
+- **HTTP, a request workspace in its own tab.** A new **HTTP** tab next to Skills sends and saves HTTP requests with no agent involved:
+  - Collections with folders, and requests open as tabs (Ctrl+T, Ctrl+W, Ctrl+S).
+  - Paste a curl anywhere in the URL bar to import it. Copy any request back out as cURL, fetch, C# HttpClient, Python requests or raw HTTP.
+  - **Request:** Params with `:path` variables; Authorization (inherit, Bearer, Basic, API key, OAuth 2.0 with automatic token refresh, Digest, AWS Signature); Headers; Body (form-data with files, urlencoded, raw, binary, GraphQL); pre-request and test scripts with the `pm.*` API; Settings for SSL, redirects, timeout, cookies and URL encoding. Bodies and scripts use the Files editor, with syntax colours, folding, Ctrl+F, JSON errors marked, Beautify, and `{{variables}}` that show their value on hover.
+  - **Response:** status, a timing breakdown and size; Pretty, Raw and Preview with search; Cookies, Headers and Test results; Save as example.
+  - WebSocket requests, a console of every exchange, and a code snippet drawer.
+- **Environments and secrets.**
+  - Globals, environments and collection variables. Each has a shared value kept in the project's `.dawsha/http` folder, so it goes in git, and a current value that stays on this machine.
+  - Secret values are encrypted on this machine and never written to the project folder.
+  - Ctrl+E switches the environment.
+- **History of every call.**
+  - Each request has a **History** tab with every past run: who sent it, the status, the time, and the full response and request.
+  - The **History** screen filters all runs, opens one as a new request, and compares a response with the previous run side by side.
+  - History stays on this machine, with secrets masked.
+- **Runner and mock servers.**
+  - The **Runner** runs a folder in order, with iterations, a delay and a CSV or JSON data file, and scores each request's tests. Past runs can be reopened.
+  - **Mock servers** serve a collection's saved examples on a local port, with match rules and a live log of calls.
+- **Import and export.** Import Postman collections, environments and data dumps, curl, OpenAPI 3 and Swagger 2, `.http` and `.rest` files, Insomnia, Bruno and HAR. Export a collection in Postman v2.1 format. Secrets found on import go to the keychain instead of the files.
+- **Agents can send requests, and writes ask you first.**
+  - Agents in Dawsha panes reach your collections and environments through `dawsha http` commands and the `dawsha-http` MCP server. Dawsha adds the server only to the agent sessions it starts.
+  - An agent never sees a secret value.
+  - By default, reads go through and writes ask. Writes are a POST, PUT, PATCH or DELETE.
+  - A request also asks when it would send a secret, upload a file, or go to a host none of your saved requests use.
+  - The approval appears in the session's new **HTTP** side-panel tab, next to Chat, with **Allow**, **Deny** and **Always on this environment**. That tab also lists every call the session made and has a quick request bar.
+  - Collection scripts run only after you trust that collection, and you are asked again when its scripts change.
+  - Settings > HTTP sets agent access (Off, Ask for writes, Ask for every request, Never ask), the trusted environments, the history size and the body cap.
+
+### Fixed
+
+- **No more full-core freezes after sleep or a graphics driver reset.** When the GPU dropped a terminal's WebGL renderer, the fallback renderer measured every character of hidden panes that kept streaming. With one pane maximized, the window could sit at a full CPU core for minutes. Hidden panes are guarded at once now, and a visible pane gets WebGL back after two seconds, with at most three tries a minute.
+
 ## [1.13.1] - 2026-12-09
 
 ### Fixed

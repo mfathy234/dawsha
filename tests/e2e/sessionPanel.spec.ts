@@ -168,7 +168,7 @@ test('Classic has no panel toggle and keeps the Side panel layout as it was', as
     await page.locator('#layout-panel').click()
     const panel = page.locator('.side-panel')
     await expect(panel).toBeVisible()
-    await expect(panel.getByRole('tab')).toHaveText([/^Session/, /^Changes/, /^Plan/, /^Checks/, /^Chat/])
+    await expect(panel.getByRole('tab')).toHaveText([/^Session/, /^Changes/, /^Plan/, /^Checks/, /^Chat/, /^HTTP/])
     await expect(panel.locator('.session-output')).toHaveCount(2, { timeout: 35_000 })
   } finally {
     await closeApp(app)

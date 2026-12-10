@@ -22,7 +22,8 @@ export const RAIL_VIEWS: readonly RailView[] = [
   { view: 'crew', label: 'Agents', svg: ICONS.navAgents, keys: 'Ctrl+Shift+L' },
   { view: 'files', label: 'Files', svg: ICONS.folder, keys: 'Ctrl+Shift+E' },
   { view: 'work', label: 'Work', svg: ICONS.navWork, keys: 'Ctrl+Shift+W' },
-  { view: 'skills', label: 'Skills', svg: ICONS.navSkills, keys: null }
+  { view: 'skills', label: 'Skills', svg: ICONS.navSkills, keys: null },
+  { view: 'http', label: 'HTTP', svg: ICONS.navHttp, keys: null }
 ]
 
 const current = (view: AppState['view']): RailView | undefined => RAIL_VIEWS.find((item) => item.view === view)

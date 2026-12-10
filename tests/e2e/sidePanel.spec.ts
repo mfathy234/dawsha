@@ -33,7 +33,7 @@ test('Side panel shows one session with a tab strip and a panel, remembers its w
     await expect(page.locator('.pane-strip .strip-tab')).toHaveCount(2)
     const panel = page.locator('.side-panel')
     await expect(panel).toBeVisible()
-    await expect(panel.getByRole('tab')).toHaveText([/^Session/, /^Changes/, /^Plan/, /^Checks/, /^Chat/])
+    await expect(panel.getByRole('tab')).toHaveText([/^Session/, /^Changes/, /^Plan/, /^Checks/, /^Chat/, /^HTTP/])
     await expect(panel.getByRole('tab', { name: /^In this chat/ })).toHaveAttribute('title', 'In this chat')
     await expect(panel.getByRole('tab', { name: /^Session/ })).toHaveAttribute('aria-selected', 'true')
     await panel.getByRole('tab', { name: /^Session/ }).focus()
@@ -41,7 +41,7 @@ test('Side panel shows one session with a tab strip and a panel, remembers its w
     await expect(panel.getByRole('tab', { name: /^Changes/ })).toHaveAttribute('aria-selected', 'true')
     await expect(panel.getByRole('tab', { name: /^Changes/ })).toBeFocused()
     await page.keyboard.press('End')
-    await expect(panel.getByRole('tab', { name: /^In this chat/ })).toBeFocused()
+    await expect(panel.getByRole('tab', { name: /^HTTP/ })).toBeFocused()
     await page.keyboard.press('Home')
     await expect(panel.getByRole('tab', { name: /^Session/ })).toHaveAttribute('aria-selected', 'true')
     await expect(panel.getByText('Send a message to see context usage.')).toBeVisible()
@@ -82,7 +82,7 @@ test('Side panel shows one session with a tab strip and a panel, remembers its w
     await expect(panel.getByRole('tab')).toHaveCount(0)
     await expect.poll(() => readSettings(sandbox.userData).sidePanel?.open).toBe(false)
     await panel.getByRole('button', { name: 'Show the session panel' }).click()
-    await expect(panel.getByRole('tab')).toHaveCount(5)
+    await expect(panel.getByRole('tab')).toHaveCount(6)
   } finally {
     expect(await closeApp(first.app)).toBeLessThan(QUIT_BUDGET_MS)
   }

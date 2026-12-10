@@ -16,6 +16,7 @@ export class CliRunner {
   private waiting: (() => void)[] = []
   private counter = 0
   private agentControl: ((request: CliRequest) => Promise<CliReply>) | null = null
+  private http: ((request: CliRequest) => Promise<CliReply>) | null = null
 
   constructor(private readonly getWindow: () => BrowserWindow | null) {
     ipcMain.on(IPC.cliReady, () => {
@@ -27,6 +28,11 @@ export class CliRunner {
   /** Where `dawsha agent ...` requests go; they carry a pane secret and are checked there, never here. */
   useAgentControl(handler: (request: CliRequest) => Promise<CliReply>): void {
     this.agentControl = handler
+  }
+
+  /** HTTP runs in main and authenticates the pane through the same registry as agent control. */
+  useHttp(handler: (request: CliRequest) => Promise<CliReply>): void {
+    this.http = handler
   }
 
   private whenReady(): Promise<boolean> {
@@ -77,6 +83,7 @@ export class CliRunner {
   }
 
   async execute(request: CliRequest): Promise<CliReply> {
+    if (request.args[0] === 'http') return this.http ? this.http(request) : { ok: false, exit: 1, out: JSON.stringify({ ok: false, error: { code: 'unavailable', message: 'HTTP is not available yet.' } }) }
     if (request.args[0] === 'agent') {
       if (!(await this.whenReady())) return { ok: false, exit: 1, out: 'dawsha: Dawsha is still starting. Try again.' }
       return this.agentControl ? this.agentControl(request) : { ok: false, exit: 1, out: 'dawsha: agent control is not available.' }

@@ -435,6 +435,18 @@ Every pane Dawsha starts gets `DAWSHA_ENV=1`, `DAWSHA_PANE_ID`, a random per-pan
 
 Safeguards: only the agents you allow (Claude and Codex by default) can use it; a command can never answer a permission prompt or close a pane it did not open; the folder of a started agent must exist and sit in a project folder or the caller's own folder; prompts are limited to 16 KB; each pane gets 5 starts and 30 prompts a minute; every action is listed in the notification history. With **Ask me before an agent opens a pane** and **Ask me before an agent types into another agent** on (the default), a card in the asking pane names both sessions and the full text with **Allow once**, **Always** (for that pair, until Dawsha restarts) and **Deny** (Esc). The command waits up to 2 minutes (`approval_timeout`). A pane an agent opened shows an "opened by Claude" chip and a toast. **Install skill** writes `skills/dawsha/SKILL.md` for Claude, Codex and Gemini so agents know the commands; it is gated on `DAWSHA_ENV=1`.
 
+### HTTP
+
+The **HTTP** tab, after Skills, is a request workspace that needs no agent: collections with folders, request tabs, environments, a runner, local mock servers and a console. Paste a curl command into the bar and press Send. Collections are plain files under `<project>/.dawsha/http/`, so a team can commit them; secret values and current values stay on this machine in encrypted app data and never reach the project folder.
+
+![The HTTP workspace](docs/screenshots/http-workspace-dark.png)
+
+- **Request:** params, headers, body (JSON, form, GraphQL, binary), auth (bearer, basic, API key, OAuth 2.0, digest, AWS SigV4), pre-request and post-response scripts with the `pm.*` API, WebSocket requests, and code snippets in five languages.
+- **Environments:** globals, environments and collection variables. Each variable has a shared value (in git) and a current value (this machine), and secrets are marked as such.
+- **Runner and mocks:** run a folder or collection with iterations and a CSV or JSON data file, or serve saved examples from a local port.
+- **Agents:** every session's side panel has an **HTTP** tab with the calls that pane made, a quick request bar and approval cards. Agents use `dawsha http` or the `dawsha-http` MCP tools; writes ask first by default (Allow, Deny, or Always on one environment), and an agent can never read a secret. Set the policy in **Settings > HTTP**.
+- **Import:** Postman collections (v2.0 and v2.1) and environments, curl, OpenAPI 3 and Swagger 2, `.http` and `.rest` files, Insomnia, Bruno and HAR. Export a collection as Postman v2.1.
+
 ### Closing
 
 Removing a project always asks for confirmation. Closing a pane asks only while its session is working; idle, done and exited sessions close straight away. Both name the session or project, then stop the whole process tree. Quitting stops all terminals but remembers which panes were open.

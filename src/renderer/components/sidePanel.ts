@@ -14,6 +14,8 @@ import { panelSource } from '../sidePanelSources'
 import { folderOfPane, store, type AppState } from '../state'
 import { InventoryPanel } from '../inventory/inventoryPanel'
 import { SessionPanel } from './sessionPanel'
+import { HttpSessionPanel } from '../http/sessionPanel'
+import { httpUi } from '../http/httpState'
 import './sidePanel.css'
 
 const TAB_ICONS: Record<SidePanelTab, string> = {
@@ -21,7 +23,8 @@ const TAB_ICONS: Record<SidePanelTab, string> = {
   changes: ICONS.diff,
   plan: ICONS.tabList,
   checks: ICONS.check,
-  inventory: ICONS.tabStack
+  inventory: ICONS.tabStack,
+  http: ICONS.navHttp
 }
 
 const KEY_STEP = 10
@@ -65,6 +68,7 @@ export class SidePanelComponent {
     density: () => store.state.settings.sidePanel.inventoryDensity,
     setDensity: (inventoryDensity) => savePanel({ inventoryDensity })
   })
+  private readonly httpPanel = new HttpSessionPanel()
   private readonly full = h('div', { class: 'side-panel-full' }, this.head, this.tabs, this.body)
   private dragWidth: number | null = null
   /** The width the last key press asked for, so quick presses add up before the panel re-renders. */
@@ -94,6 +98,7 @@ export class SidePanelComponent {
       this.bodyKey = ''
       this.session.hide()
       this.inventory.hide()
+      this.httpPanel.hide()
       return
     }
     const settings = state.settings.sidePanel
@@ -107,6 +112,7 @@ export class SidePanelComponent {
     if (!open) {
       this.session.hide()
       this.inventory.hide()
+      this.httpPanel.hide()
       return
     }
     const source = panelSource(view.pane.id)
@@ -115,10 +121,11 @@ export class SidePanelComponent {
     const reply = source?.card() ?? null
     const files = reply?.files ?? view.info.changes?.files ?? 0
     const checks = source?.checks() ?? null
-    const signature = JSON.stringify([settings.tab, this.layoutPanel, view.pane.id, files, plan?.label ?? '', checks?.results.map((result) => result.status) ?? null])
+    const pending = httpUi.state.approvals.filter((entry) => entry.caller.paneId === view.pane.id).length
+    const signature = JSON.stringify([settings.tab, this.layoutPanel, view.pane.id, files, plan?.label ?? '', checks?.results.map((result) => result.status) ?? null, pending])
     if (signature !== this.signature) {
       this.signature = signature
-      this.drawTabs(settings.tab, files, plan?.label ?? '', checks !== null && !checks.done, view.pane.id)
+      this.drawTabs(settings.tab, files, plan?.label ?? '', checks !== null && !checks.done, pending)
     }
     this.drawBody(settings.tab, view, todos, reply, checks)
   }
@@ -134,8 +141,8 @@ export class SidePanelComponent {
     this.handle.setAttribute('aria-valuenow', String(width))
   }
 
-  private drawTabs(active: SidePanelTab, files: number, plan: string, checking: boolean, paneId: string): void {
-    const counts: Record<SidePanelTab, string> = { session: '', changes: files > 0 ? String(files) : '', plan: plan.replace(' of ', '/'), checks: checking ? 'running' : '', inventory: '' }
+  private drawTabs(active: SidePanelTab, files: number, plan: string, checking: boolean, pending: number): void {
+    const counts: Record<SidePanelTab, string> = { session: '', changes: files > 0 ? String(files) : '', plan: plan.replace(' of ', '/'), checks: checking ? 'running' : '', inventory: '', http: pending > 0 ? String(pending) : '' }
     clear(this.tabs)
     clear(this.head)
     for (const tab of SIDE_PANEL_TABS) {
@@ -203,11 +210,20 @@ export class SidePanelComponent {
     if (tab === 'session') {
       this.bodyKey = ''
       this.inventory.hide()
+      this.httpPanel.hide()
       if (this.body.firstElementChild !== this.session.el) this.body.replaceChildren(this.session.el)
       this.session.show(view)
       return
     }
     this.session.hide()
+    if (tab === 'http') {
+      this.bodyKey = ''
+      this.inventory.hide()
+      if (this.body.firstElementChild !== this.httpPanel.el) this.body.replaceChildren(this.httpPanel.el)
+      this.httpPanel.show(view)
+      return
+    }
+    this.httpPanel.hide()
     if (tab === 'inventory') {
       this.bodyKey = ''
       if (this.body.firstElementChild !== this.inventory.el) this.body.replaceChildren(this.inventory.el)
