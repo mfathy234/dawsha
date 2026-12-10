@@ -94,18 +94,18 @@ function mockCard(mock: MockServer): HTMLElement {
   const log = hits.get(mock.id) ?? []
   return h(
     'div',
-    { style: 'display:grid;gap:14px;grid-template-columns:1fr 1fr', 'data-mock': mock.id },
-    h('div', { class: 'hx-card', style: 'grid-column:1/-1;display:flex;align-items:center;gap:14px;padding:12px 14px;flex-wrap:wrap' },
+    { class: 'hx-mock', 'data-mock': mock.id },
+    h('div', { class: 'hx-card hx-mock-head' },
       hxToggle(mock.running, `${mock.running ? 'Stop' : 'Start'} ${mock.name}`, () => void toggle(mock)),
-      h('div', { style: 'flex:1;min-width:180px' }, h('div', { style: 'font-weight:500', dir: 'auto' }, mock.name), h('div', { class: 'hx-muted hx-mono', style: 'font-size:12px' }, mock.running ? `${url} · serving ${routes.length} routes from ${routes.length} examples` : 'stopped')),
+      h('div', { class: 'hx-mock-title' }, h('div', { style: 'font-weight:500', dir: 'auto' }, mock.name), h('div', { class: 'hx-muted hx-mono', style: 'font-size:12px' }, mock.running ? `${url} · serving ${routes.length} routes from ${routes.length} examples` : 'stopped')),
       h('span', { class: 'hx-muted' }, 'Port'), numberField(mock.port, 'Port', mock.running, (value) => void change(mock, { port: value }).then(refresh)),
       h('span', { class: 'hx-muted' }, 'Delay'), numberField(mock.delayMs, 'Delay in ms', false, (value) => void change(mock, { delayMs: value })),
       h('span', { class: 'hx-muted' }, 'Unmatched'), h('span', { class: 'hx-field', style: 'padding:3px 8px' }, '404 with a hint'),
       h('button', { class: 'hx-btn', type: 'button', onClick: () => void navigator.clipboard.writeText(url).then(() => toast(`Copied ${url}`, 'info')) }, icon(HX.copy), 'Copy URL'),
       h('button', { class: 'hx-btn', type: 'button', onClick: () => void useAsEnvironment(mock) }, 'Use as environment'),
       h('button', { class: 'hx-ghost danger', type: 'button', 'data-delete-mock': mock.id, onClick: () => void remove(mock) }, 'Delete…')),
-    h('div', { class: 'hx-card' }, h('div', { style: 'padding:12px 14px 4px;font-weight:500' }, 'Routes'), h('table', { class: 'hx-kv', 'aria-label': 'Routes' }, h('thead', {}, h('tr', {}, ...['Method', 'Path', 'Example', 'Match rule'].map((text) => h('th', {}, text)))), h('tbody', {}, ...routes.map((route) => h('tr', {}, h('td', { class: `ro ${methodClass(route.method)}` }, route.method), h('td', { class: 'ro hx-mono', title: route.path }, route.path), h('td', { class: 'ro', style: 'font-family:var(--font-ui)' }, route.example), h('td', { class: 'ro hx-muted', style: 'font-family:var(--font-ui)' }, route.rule))))), routes.length === 0 ? h('p', { class: 'hx-hint' }, 'This collection has no saved examples. Use "Save as example" on a response.') : null),
-    h('div', { class: 'hx-card' }, h('div', { style: 'padding:12px 14px 4px;font-weight:500' }, 'Calls ', h('span', { class: 'hx-muted', style: 'font-weight:400' }, 'live')), h('table', { class: 'hx-kv', 'aria-label': 'Calls' }, h('thead', {}, h('tr', {}, ...['Time', 'Request', 'Status', 'Served'].map((text) => h('th', {}, text)))), h('tbody', { 'data-hit-log': mock.id }, ...log.map(hitRow))), log.length === 0 ? h('p', { class: 'hx-hint' }, mock.running ? 'Waiting for the first call.' : 'Start the server to see calls.') : null)
+    h('div', { class: 'hx-card hx-mock-card' }, h('div', { class: 'hx-card-title' }, 'Routes'), h('table', { class: 'hx-kv auto', 'aria-label': 'Routes' }, h('thead', {}, h('tr', {}, ...['Method', 'Path', 'Example', 'Match rule'].map((text) => h('th', {}, text)))), h('tbody', {}, ...routes.map((route) => h('tr', {}, h('td', { class: `ro ${methodClass(route.method)}` }, route.method), h('td', { class: 'ro hx-mono', title: route.path }, route.path), h('td', { class: 'ro', style: 'font-family:var(--font-ui)' }, route.example), h('td', { class: 'ro hx-muted', style: 'font-family:var(--font-ui)' }, route.rule))))), routes.length === 0 ? h('p', { class: 'hx-hint' }, 'This collection has no saved examples. Use "Save as example" on a response.') : null),
+    h('div', { class: 'hx-card hx-mock-card' }, h('div', { class: 'hx-card-title' }, 'Calls ', h('span', { class: 'hx-muted' }, 'live')), h('table', { class: 'hx-kv auto', 'aria-label': 'Calls' }, h('thead', {}, h('tr', {}, ...['Time', 'Request', 'Status', 'Served'].map((text) => h('th', {}, text)))), h('tbody', { 'data-hit-log': mock.id }, ...log.map(hitRow))), log.length === 0 ? h('p', { class: 'hx-hint' }, mock.running ? 'Waiting for the first call.' : 'Start the server to see calls.') : null)
   )
 }
 
@@ -128,7 +128,7 @@ export function mocksPage(): HTMLElement {
     const add = h('button', { class: 'hx-btn', type: 'button', id: 'hx-new-mock', 'aria-haspopup': 'menu', onClick: () => openMenu(add, collections.map((collection) => ({ label: collection.name, onSelect: () => void http().saveMock(httpUi.state.projectDir, { id: newId('mock'), name: `${collection.name} mock`, collectionId: collection.id, port: nextPort(), delayMs: 0, running: false }).then(refresh) })), 240) }, icon(HX.plus), 'New mock server')
     el.replaceChildren(
       h('div', { class: 'hx-page-head' }, h('h2', {}, 'Mock servers'), h('span', { class: 'hx-muted' }, 'serve saved examples on a local port'), h('span', { class: 'hx-grow' }), add),
-      h('div', { class: 'hx-page-body', style: 'display:grid;gap:14px;align-content:start' }, ...httpUi.state.mocks.map(mockCard), httpUi.state.mocks.length === 0 ? h('div', { class: 'hx-empty' }, h('div', {}, h('h3', {}, 'No mock servers'), h('p', {}, 'Create one from a collection that has saved examples.'))) : null)
+      h('div', { class: 'hx-page-body hx-mocks' }, ...httpUi.state.mocks.map(mockCard), httpUi.state.mocks.length === 0 ? h('div', { class: 'hx-empty' }, h('div', {}, h('h3', {}, 'No mock servers'), h('p', {}, 'Create one from a collection that has saved examples.'))) : null)
     )
   })
 }
