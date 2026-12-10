@@ -1,0 +1,777 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dawsha HTTP: mockup</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  --font-ui: 'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', 'Cascadia Mono', Consolas, monospace;
+  --fs-0: 11px; --fs-1: 12px; --fs-2: 13px; --fs-3: 14px;
+  --bg: #121419; --chrome: #16191f; --pane: #1b1f26; --raised: #20252d; --overlay: #272d37; --well: #0f1115;
+  --text: #e8ebf1; --text-2: #aab3c3; --text-3: #8c96a8;
+  --accent: #34d399; --on-accent: #04261b; --accent-ink: #4ade9f;
+  --working: #72b4ff; --needs: #ffa54f; --danger: #ff8080;
+  --t-cmd: #86bdff; --t-add: #4ade9f; --t-warn: #f5b54a; --t-dim: #8e98aa; --t-fg: #d9dee8; --t-purple: #c4a7ff;
+  --seam: rgb(255 255 255 / .07); --line: rgb(255 255 255 / .08); --line-strong: rgb(255 255 255 / .18);
+  --ring: inset 0 0 0 1px rgb(255 255 255 / .06);
+  --field: inset 0 1px 3px rgb(0 0 0 / .4), 0 0 0 1px rgb(255 255 255 / .14);
+  --pop: 0 0 0 1px rgb(255 255 255 / .08), 0 16px 40px rgb(0 0 0 / .5);
+  --hover: rgb(232 235 241 / .07);
+  --r-control: 8px; --r-card: 12px; --r-pop: 14px;
+  --ease-out: cubic-bezier(.23, 1, .32, 1); --dur-1: 100ms; --dur-2: 160ms; --dur-3: 220ms;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: #0b0d11; color: var(--text); font: 400 var(--fs-2)/20px var(--font-ui); -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; padding: 0; }
+input, textarea, select { font: inherit; color: inherit; }
+.mono { font-family: var(--font-mono); }
+svg { width: 16px; height: 16px; flex: none; }
+
+/* Mockup chrome */
+.intro { max-width: 1520px; margin: 0 auto; padding: 26px 24px 10px; }
+.intro h1 { font-size: 22px; font-weight: 600; margin: 0 0 4px; letter-spacing: -.01em; }
+.intro p { margin: 0; color: var(--text-2); max-width: 900px; }
+.switches { max-width: 1520px; margin: 0 auto; padding: 10px 24px 6px; display: flex; gap: 22px; flex-wrap: wrap; }
+.switch-group { display: flex; flex-direction: column; gap: 6px; }
+.switch-group > span { color: var(--text-3); font-size: var(--fs-1); }
+.seg { display: inline-flex; background: var(--chrome); border-radius: 10px; padding: 3px; box-shadow: var(--ring); }
+.seg button { padding: 5px 12px; border-radius: 7px; color: var(--text-2); }
+.seg button:hover { color: var(--text); }
+.seg button[aria-pressed="true"] { background: var(--raised); color: var(--text); box-shadow: inset 0 1px 0 rgb(255 255 255 / .06), 0 1px 2px rgb(0 0 0 / .3); }
+.why { max-width: 1520px; margin: 0 auto; padding: 6px 24px 14px; color: var(--text-2); }
+.why b { color: var(--text); font-weight: 500; }
+
+/* App frame */
+.app { max-width: 1520px; height: 860px; margin: 0 auto 40px; background: var(--bg); border-radius: 14px; overflow: hidden; display: grid; grid-template-rows: 48px 1fr; box-shadow: 0 0 0 1px rgb(255 255 255 / .06), 0 30px 80px rgb(0 0 0 / .5); position: relative; }
+.topbar { display: flex; align-items: center; gap: 2px; padding: 0 14px; background: var(--chrome); border-bottom: 1px solid var(--seam); }
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 500; margin-right: 22px; }
+.brand i { width: 20px; height: 15px; border-radius: 4px; background: var(--accent); display: inline-block; }
+.topnav { padding: 6px 10px; color: var(--text-2); position: relative; }
+.topnav:hover { color: var(--text); }
+.topnav.on { color: var(--text); font-weight: 500; }
+.topnav.on::after { content: ''; position: absolute; left: 10px; right: 10px; bottom: -9px; height: 2px; border-radius: 2px; background: var(--accent); }
+.topbar .grow { flex: 1; }
+.btn-new { background: var(--accent); color: var(--on-accent); padding: 6px 14px; border-radius: var(--r-control); font-weight: 500; }
+.main { min-height: 0; display: flex; }
+
+/* Shared controls */
+.icon-btn { width: 28px; height: 28px; display: inline-grid; place-items: center; border-radius: 7px; color: var(--text-2); flex: none; }
+.icon-btn:hover { background: var(--hover); color: var(--text); }
+.icon-btn.on { background: var(--raised); color: var(--text); }
+.ghost { height: 28px; padding: 0 10px; border-radius: 7px; color: var(--text-2); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.ghost:hover { background: var(--hover); color: var(--text); }
+.ghost svg { width: 14px; height: 14px; }
+.btn2 { height: 28px; padding: 0 12px; border-radius: var(--r-control); background: var(--raised); box-shadow: var(--ring); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.btn2:hover { background: var(--overlay); }
+.btn-primary { height: 32px; padding: 0 16px; border-radius: var(--r-control); background: var(--accent); color: var(--on-accent); font-weight: 500; display: inline-flex; align-items: center; gap: 8px; flex: none; transition: transform var(--dur-1) var(--ease-out); }
+.btn-primary:active { transform: scale(.97); }
+.kb { font: 500 10.5px var(--font-mono); opacity: .7; }
+.field { background: var(--well); border-radius: var(--r-control); box-shadow: var(--field); }
+.m-GET { color: var(--accent-ink); } .m-POST { color: var(--working); } .m-PUT, .m-PATCH { color: var(--t-warn); } .m-DELETE { color: var(--danger); } .m-HEAD, .m-OPTIONS { color: var(--t-purple); } .m-WS { color: var(--t-purple); } .m-GQL { color: #f472b6; }
+.var { color: var(--accent-ink); }
+.secret { color: var(--text-3); letter-spacing: .08em; }
+.muted { color: var(--text-3); }
+.check { width: 14px; height: 14px; border-radius: 4px; box-shadow: inset 0 0 0 1.5px var(--line-strong); display: inline-grid; place-items: center; flex: none; }
+.check.on { background: var(--accent); box-shadow: none; }
+.check.on::after { content: ''; width: 7px; height: 4px; border: solid var(--on-accent); border-width: 0 0 1.5px 1.5px; transform: translateY(-1px) rotate(-45deg); }
+.toggle { width: 28px; height: 16px; border-radius: 8px; background: var(--overlay); box-shadow: var(--ring); position: relative; flex: none; }
+.toggle::after { content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--text-2); transition: transform var(--dur-2) var(--ease-out); }
+.toggle.on { background: var(--accent); }
+.toggle.on::after { transform: translateX(12px); background: var(--on-accent); }
+
+.tabs { display: flex; gap: 2px; align-items: center; flex: none; }
+.tab { padding: 5px 10px; border-radius: 7px; color: var(--text-2); white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
+.tab:hover { color: var(--text); }
+.tab.on { color: var(--text); background: var(--raised); }
+.tab .n { color: var(--text-3); font-size: var(--fs-1); }
+.tab .n.ok { color: var(--accent-ink); } .tab .n.bad { color: var(--danger); }
+.grow { flex: 1; }
+
+.kv { width: 100%; border-collapse: collapse; font: 12px var(--font-mono); }
+.kv th { text-align: left; font: 500 12px var(--font-ui); color: var(--text-3); padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.kv td { padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.kv td.c { width: 24px; padding-right: 0; }
+.kv td.k { color: var(--text-2); width: 32%; }
+.kv td.d { color: var(--text-3); font-family: var(--font-ui); }
+.kv tr.off td.k, .kv tr.off td.v { color: var(--text-3); text-decoration: line-through; }
+.kv tr.add td { color: var(--text-3); }
+.kv tr:hover td { background: rgb(255 255 255 / .015); }
+
+.pop { position: absolute; z-index: 40; background: var(--overlay); border-radius: var(--r-pop); box-shadow: var(--pop); padding: 6px; min-width: 200px; animation: pop var(--dur-2) var(--ease-out); }
+@keyframes pop { from { opacity: 0; transform: scale(.97); } }
+.pop .item { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; width: 100%; text-align: left; }
+.pop .item:hover { background: var(--hover); }
+.pop .tick { width: 14px; color: var(--accent-ink); flex: none; }
+.pop .sep { height: 1px; background: var(--line); margin: 6px 4px; }
+.pop .hint { color: var(--text-3); font-size: var(--fs-1); padding: 4px 8px; line-height: 16px; }
+.toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); background: var(--overlay); box-shadow: var(--pop); padding: 8px 14px; border-radius: 10px; z-index: 90; animation: rise var(--dur-3) var(--ease-out); }
+@keyframes rise { from { opacity: 0; transform: translate(-50%, 6px); } }
+
+/* ===== HTTP workspace ===== */
+.rail { width: 64px; flex: none; background: var(--chrome); border-right: 1px solid var(--seam); display: flex; flex-direction: column; align-items: center; padding: 10px 0; gap: 2px; }
+.rail button { width: 56px; padding: 7px 0 6px; border-radius: 9px; display: flex; flex-direction: column; align-items: center; gap: 3px; color: var(--text-3); font-size: 10.5px; }
+.rail button:hover { color: var(--text); background: var(--hover); }
+.rail button.on { color: var(--text); background: var(--raised); }
+.rail svg { width: 18px; height: 18px; }
+.side { width: 272px; flex: none; background: var(--chrome); border-right: 1px solid var(--seam); display: flex; flex-direction: column; min-height: 0; }
+.side-head { display: flex; align-items: center; gap: 4px; padding: 10px 8px 6px 14px; }
+.side-head b { font-weight: 500; flex: 1; }
+.side-search { margin: 0 10px 6px; height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 8px; color: var(--text-3); }
+.side-search svg { width: 13px; height: 13px; }
+.tree { flex: 1; overflow: auto; padding: 2px 6px 10px; }
+.node { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-radius: 7px; width: 100%; text-align: left; white-space: nowrap; overflow: hidden; }
+.node:hover { background: var(--hover); }
+.node.on { background: var(--raised); }
+.node .chev { width: 12px; color: var(--text-3); transition: transform var(--dur-1); }
+.node .chev.closed { transform: rotate(-90deg); }
+.node .mt { font: 500 10px var(--font-mono); width: 36px; flex: none; text-align: right; }
+.node .nm { overflow: hidden; text-overflow: ellipsis; }
+.node .meta { margin-left: auto; color: var(--text-3); font-size: var(--fs-0); }
+.node.coll { font-weight: 500; }
+.node .ex { color: var(--text-3); font-size: var(--fs-1); }
+.d1 { padding-left: 22px; } .d2 { padding-left: 38px; } .d3 { padding-left: 56px; }
+.side-foot { padding: 8px 10px; border-top: 1px solid var(--seam); display: flex; gap: 6px; }
+.hist-day { color: var(--text-3); font-size: var(--fs-1); padding: 10px 8px 4px; }
+
+.work { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
+.reqtabs { display: flex; align-items: flex-end; gap: 2px; padding: 8px 10px 0; border-bottom: 1px solid var(--seam); }
+.rtab { display: flex; align-items: center; gap: 8px; padding: 7px 10px 8px; border-radius: 8px 8px 0 0; color: var(--text-2); max-width: 210px; white-space: nowrap; position: relative; }
+.rtab:hover { color: var(--text); background: var(--hover); }
+.rtab.on { color: var(--text); background: var(--pane); }
+.rtab .mt { font: 500 10px var(--font-mono); }
+.rtab .nm { overflow: hidden; text-overflow: ellipsis; }
+.rtab .dirty { width: 6px; height: 6px; border-radius: 50%; background: var(--text-2); }
+.rtab .x { opacity: 0; color: var(--text-3); }
+.rtab:hover .x, .rtab.on .x { opacity: 1; }
+.reqtabs .right { margin-left: auto; display: flex; align-items: center; gap: 4px; padding-bottom: 4px; }
+.env-btn { height: 28px; padding: 0 10px; border-radius: 7px; display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); box-shadow: var(--ring); }
+.env-btn:hover { background: var(--hover); color: var(--text); }
+.env-btn b { color: var(--text); font-weight: 500; }
+.env-btn svg { width: 12px; height: 12px; }
+
+.reqpane { flex: 1; min-height: 0; background: var(--pane); display: flex; flex-direction: column; position: relative; }
+.crumbs { display: flex; align-items: center; gap: 6px; padding: 10px 14px 0; color: var(--text-3); }
+.crumbs b { color: var(--text); font-weight: 500; }
+.crumbs .grow { flex: 1; }
+.reqline { display: flex; gap: 6px; padding: 8px 14px 10px; align-items: center; }
+.method { height: 32px; padding: 0 10px; border-radius: var(--r-control); background: var(--raised); box-shadow: var(--ring); font: 500 12px var(--font-mono); display: inline-flex; align-items: center; gap: 6px; flex: none; min-width: 84px; justify-content: space-between; }
+.method svg { width: 12px; height: 12px; opacity: .7; }
+.url { flex: 1; min-width: 0; height: 32px; display: flex; align-items: center; padding: 0 10px; }
+.url input { all: unset; flex: 1; min-width: 0; font: 12.5px var(--font-mono); color: var(--text); }
+.urlview { flex: 1; font: 12.5px var(--font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: text; }
+.split { flex: 1; min-height: 0; display: grid; }
+.split.stack { grid-template-rows: minmax(160px, 42%) 1fr; }
+.split.side { grid-template-columns: 1fr 1fr; }
+.reqarea { display: flex; flex-direction: column; min-height: 0; padding: 0 14px; }
+.reqarea .tabs { padding-bottom: 6px; }
+.reqarea .scroll { flex: 1; overflow: auto; background: var(--well); border-radius: 8px; }
+.resarea { display: flex; flex-direction: column; min-height: 0; margin: 10px 14px 12px; background: var(--well); border-radius: 8px; }
+.split.side .resarea { margin-top: 0; margin-left: 0; }
+.resarea .scroll { flex: 1; overflow: auto; }
+.subbar { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-bottom: 1px solid var(--line); font-size: var(--fs-1); color: var(--text-2); }
+.chip-seg { display: inline-flex; gap: 2px; }
+.chip-seg button { padding: 2px 8px; border-radius: 6px; color: var(--text-3); font-size: var(--fs-1); }
+.chip-seg button.on { color: var(--text); background: var(--raised); }
+.radio { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); cursor: pointer; }
+.radio i { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--line-strong); display: inline-block; }
+.radio.on { color: var(--text); }
+.radio.on i { box-shadow: inset 0 0 0 4px var(--accent); }
+
+.code { margin: 0; padding: 10px 12px; font: 12px/1.65 var(--font-mono); color: var(--t-fg); white-space: pre; overflow: auto; counter-reset: ln; }
+.code .ln { display: block; }
+.code .ln::before { counter-increment: ln; content: counter(ln); display: inline-block; width: 26px; color: var(--text-3); opacity: .6; text-align: right; margin-right: 12px; }
+.kw { color: var(--t-purple); } .str { color: var(--t-add); } .num { color: var(--t-warn); } .com { color: var(--text-3); } .fn { color: var(--t-cmd); }
+
+.res-meta { display: flex; align-items: center; gap: 14px; white-space: nowrap; overflow: hidden; padding: 0 10px; height: 38px; flex: none; font-size: var(--fs-1); color: var(--text-2); border-bottom: 1px solid var(--line); }
+.status { font: 500 12px var(--font-mono); }
+.status.ok { color: var(--accent-ink); } .status.bad { color: var(--danger); }
+.timing { display: flex; height: 4px; width: 110px; border-radius: 2px; overflow: hidden; gap: 1px; cursor: help; }
+.timing i { display: block; height: 100%; }
+.json { font: 12px/1.65 var(--font-mono); padding: 8px 12px 16px 26px; color: var(--t-fg); }
+.json details > summary { list-style: none; cursor: pointer; }
+.json details > summary::-webkit-details-marker { display: none; }
+.json details > summary::before { content: '▾'; color: var(--text-3); display: inline-block; width: 14px; margin-left: -14px; transition: transform var(--dur-1); }
+.json details:not([open]) > summary::before { transform: rotate(-90deg); }
+.json details:not([open]) .cn::after { content: ' ' attr(data-n) ' …'; color: var(--text-3); }
+.json .in { padding-left: 18px; }
+.jk { color: var(--t-cmd); } .js { color: var(--t-add); } .jn { color: var(--t-warn); } .jb { color: var(--t-purple); } .jp { color: var(--text-3); }
+mark { background: rgb(245 181 74 / .3); color: inherit; border-radius: 2px; }
+.preview { margin: 10px; background: #fff; color: #222; border-radius: 6px; padding: 16px; font: 14px/1.5 system-ui; }
+.tests { padding: 6px 10px; }
+.trow { display: flex; gap: 10px; padding: 6px 4px; border-bottom: 1px solid var(--line); align-items: baseline; }
+.trow .r { font: 500 11px var(--font-mono); width: 36px; flex: none; }
+.trow .r.ok { color: var(--accent-ink); } .trow .r.bad { color: var(--danger); }
+.trow .msg { color: var(--text-3); font: 11.5px var(--font-mono); }
+.empty { flex: 1; display: grid; place-items: center; text-align: center; color: var(--text-3); padding: 24px; }
+.empty h3 { margin: 0 0 4px; color: var(--text-2); font-weight: 500; font-size: var(--fs-3); }
+.empty p { margin: 0 0 14px; max-width: 340px; }
+.empty .row { display: flex; gap: 8px; justify-content: center; }
+.loading { flex: 1; display: flex; flex-direction: column; gap: 10px; padding: 14px 12px; }
+.bar { height: 10px; border-radius: 4px; background: linear-gradient(90deg, var(--raised) 0%, var(--overlay) 50%, var(--raised) 100%); background-size: 200% 100%; animation: shimmer 1.1s linear infinite; }
+@keyframes shimmer { to { background-position: -200% 0; } }
+.err { padding: 16px 14px; }
+.err h4 { margin: 0 0 4px; color: var(--danger); font-weight: 500; font-size: var(--fs-2); }
+.err p { margin: 0 0 4px; color: var(--text-2); }
+
+/* Bottom drawers: console + code */
+.drawer-r { width: 380px; flex: none; background: var(--chrome); border-left: 1px solid var(--seam); display: flex; flex-direction: column; min-height: 0; animation: slideL var(--dur-3) var(--ease-out); }
+@keyframes slideL { from { opacity: 0; transform: translateX(8px); } }
+.drawer-r .dh { display: flex; align-items: center; gap: 6px; padding: 10px 8px 8px 14px; }
+.drawer-r .dh b { flex: 1; font-weight: 500; }
+.console { height: 190px; flex: none; background: var(--chrome); border-top: 1px solid var(--seam); display: flex; flex-direction: column; animation: slideU var(--dur-3) var(--ease-out); }
+@keyframes slideU { from { opacity: 0; transform: translateY(8px); } }
+.console .dh { display: flex; align-items: center; gap: 6px; padding: 6px 8px 6px 14px; }
+.console .dh b { font-weight: 500; }
+.console .lines { flex: 1; overflow: auto; font: 11.5px/1.7 var(--font-mono); padding: 0 14px 8px; }
+.console .lines div { display: flex; gap: 10px; white-space: nowrap; }
+.console .t { color: var(--text-3); }
+.statusbar { height: 28px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 8px; border-top: 1px solid var(--seam); background: var(--chrome); font-size: var(--fs-1); color: var(--text-3); }
+.statusbar button { padding: 2px 8px; border-radius: 6px; color: var(--text-3); display: inline-flex; gap: 6px; align-items: center; }
+.statusbar button:hover, .statusbar button.on { color: var(--text); background: var(--hover); }
+.statusbar svg { width: 13px; height: 13px; }
+
+/* Full-page views: environments, runner, mocks */
+.page { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; background: var(--pane); }
+.page-head { display: flex; align-items: center; gap: 10px; padding: 16px 20px 10px; }
+.page-head h2 { margin: 0; font-size: 16px; font-weight: 600; }
+.page-head .sub { color: var(--text-3); }
+.page-body { flex: 1; min-height: 0; overflow: auto; padding: 0 20px 20px; }
+.card { background: var(--well); border-radius: 10px; }
+.runner { display: grid; grid-template-columns: 340px 1fr; gap: 14px; padding: 0 20px 20px; flex: 1; min-height: 0; }
+.runner .card { display: flex; flex-direction: column; min-height: 0; }
+.form-row { display: grid; grid-template-columns: 110px 1fr; gap: 10px; align-items: center; padding: 8px 12px; }
+.form-row label { color: var(--text-2); }
+.form-row .field { height: 28px; padding: 0 8px; display: flex; align-items: center; }
+.order { padding: 4px 8px; overflow: auto; flex: 1; }
+.order .node { cursor: grab; }
+.summary { display: flex; gap: 24px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.summary div { display: flex; flex-direction: column; }
+.summary b { font: 500 18px var(--font-mono); }
+.summary span { color: var(--text-3); font-size: var(--fs-1); }
+.iter { padding: 8px 14px 2px; color: var(--text-3); font-size: var(--fs-1); }
+.runrow { display: grid; grid-template-columns: 52px 1fr 60px 70px 90px; gap: 10px; padding: 6px 14px; align-items: baseline; border-bottom: 1px solid var(--line); font-size: var(--fs-1); }
+.runrow .mono { font-size: 11.5px; }
+.progress { height: 3px; background: var(--raised); border-radius: 2px; overflow: hidden; margin: 0 14px 6px; }
+.progress i { display: block; height: 100%; background: var(--accent); transition: width var(--dur-3) var(--ease-out); }
+
+/* ===== Session side panel ===== */
+.sessions { flex: 1; display: grid; grid-template-columns: 236px 1fr 460px; min-height: 0; }
+.sbar { background: var(--chrome); border-right: 1px solid var(--seam); padding: 12px 8px; }
+.sbar .proj { color: var(--text-2); font-weight: 500; padding: 8px 8px 4px; }
+.sbar .sess { display: flex; gap: 8px; padding: 7px 8px; border-radius: 8px; align-items: flex-start; }
+.sbar .sess.on { background: var(--raised); }
+.sbar .sess small { display: block; color: var(--text-3); font-size: var(--fs-1); }
+.mark { width: 20px; height: 20px; border-radius: 6px; display: inline-grid; place-items: center; font: 600 11px var(--font-mono); flex: none; }
+.mark.c { background: #d97757; color: #1d0f09; }
+.termpane { margin: 8px 0 8px 8px; background: var(--pane); border-radius: var(--r-card); box-shadow: var(--ring); display: flex; flex-direction: column; min-width: 0; }
+.termpane .ph { display: flex; align-items: center; gap: 8px; height: 42px; padding: 0 10px; }
+.termpane .ph b { font-weight: 500; }
+.termbody { flex: 1; background: var(--well); margin: 0 8px 8px; border-radius: 8px; padding: 12px 14px; font: 13px/1.55 var(--font-mono); color: var(--t-fg); overflow: hidden; }
+.termbody .dim { color: var(--t-dim); } .termbody .ok { color: var(--t-add); } .termbody .cmd { color: var(--t-cmd); }
+.panel { margin: 8px; background: var(--pane); border-radius: var(--r-card); box-shadow: var(--ring); display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; position: relative; }
+.panel-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.ptabs { display: flex; justify-content: space-around; border-top: 1px solid var(--seam); padding: 4px 6px 2px; flex: none; }
+.ptab { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 8px 7px; color: var(--text-3); font-size: 11.5px; position: relative; min-width: 56px; }
+.ptab:hover { color: var(--text); }
+.ptab.on { color: var(--text); }
+.ptab.on::after { content: ''; position: absolute; left: 10px; right: 10px; bottom: 0; height: 2px; border-radius: 2px; background: var(--accent); }
+.ptab .badge { position: absolute; top: 0; right: 8px; min-width: 16px; height: 16px; border-radius: 8px; background: var(--accent); color: var(--on-accent); font: 600 10px/16px var(--font-ui); padding: 0 4px; }
+.ptab svg { width: 17px; height: 17px; }
+.ph2 { display: flex; align-items: center; gap: 6px; padding: 10px 10px 6px 14px; }
+.ph2 b { font-weight: 500; flex: 1; }
+.feed { flex: 1; overflow: auto; padding: 0 10px 10px; }
+.call { border-radius: 10px; padding: 8px 10px; margin-bottom: 6px; background: var(--well); }
+.call .top { display: flex; gap: 8px; align-items: baseline; font: 12px var(--font-mono); }
+.call .top .p { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.call .by { color: var(--text-3); font-size: var(--fs-1); margin-top: 2px; display: flex; gap: 6px; align-items: center; }
+.call.open { box-shadow: var(--ring); }
+.call .json { padding: 6px 0 0 16px; max-height: 210px; overflow: auto; }
+.approval { margin: 0 0 8px; border-radius: var(--r-card); background: var(--raised); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--needs) 45%, transparent); padding: 12px; animation: rise2 var(--dur-3) var(--ease-out); }
+@keyframes rise2 { from { opacity: 0; transform: translateY(6px); } }
+.approval .who { display: flex; align-items: center; gap: 8px; font-weight: 500; margin-bottom: 8px; }
+.approval .who b { color: var(--needs); font-weight: 500; }
+.approval pre { margin: 0 0 8px; padding: 8px 10px; background: var(--well); border-radius: var(--r-control); font: 12px/1.55 var(--font-mono); color: var(--t-fg); white-space: pre-wrap; }
+.approval .foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.approval .allow { background: var(--needs); color: #2a1300; padding: 4px 12px; border-radius: 7px; font-weight: 500; display: inline-flex; gap: 8px; align-items: center; }
+.approval label { color: var(--text-2); display: inline-flex; gap: 6px; align-items: center; cursor: pointer; font-size: var(--fs-1); }
+.quick { padding: 0 10px 8px; display: flex; flex-direction: column; gap: 6px; }
+.quick .reqline { padding: 0; }
+</style>
+</head>
+<body>
+
+<header class="intro">
+  <h1>HTTP in Dawsha</h1>
+  <p>A Postman-style workspace in its own <b>HTTP</b> tab next to Skills, for working without any agent. Inside a session, an <b>HTTP</b> tab in the side panel next to Chat shows the calls that session made, lets you send one quickly, and is where you approve an agent's writes. Agents use the same collections and environments through the <span class="mono">dawsha-http</span> MCP server. Everything is clickable.</p>
+</header>
+<div class="switches">
+  <div class="switch-group"><span>Screen</span><div class="seg" id="viewSeg"></div></div>
+  <div class="switch-group"><span>Response state</span><div class="seg" id="stateSeg"></div></div>
+  <div class="switch-group"><span>Layout</span><div class="seg" id="layoutSeg"></div></div>
+</div>
+<div class="why" id="why"></div>
+<div class="app" id="app"></div>
+
+<script>
+/* ================= Data ================= */
+const ENVS = {
+  local: { label: 'local', vars: [['baseUrl', 'https://localhost:2007', 'default'], ['tenant', 'demo', 'default'], ['token', 'eyJhbGciOiJSUzI1NiIs…', 'secret'], ['user', 'admin@demo.local', 'default'], ['password', 'P@ss…', 'secret']] },
+  dev: { label: 'dev', vars: [['baseUrl', 'https://api.dev.example.com', 'default'], ['tenant', 'demo', 'default'], ['token', 'eyJhbGciOiJSUzI1NiIs…', 'secret']] },
+  stage: { label: 'stage', vars: [['baseUrl', 'https://api.stage.example.com', 'default'], ['tenant', 'demo', 'default'], ['token', 'eyJhbGciOiJSUzI1NiIs…', 'secret']] },
+}
+const GLOBALS = [['timeout', '30000', 'default'], ['userAgent', 'Dawsha/1.12', 'default']]
+
+const REQS = {
+  list: { name: 'List stock', method: 'GET', url: '{{baseUrl}}/api/v1/service-stock', params: [['page', '1', true, 'Page number'], ['pageSize', '20', true, ''], ['serviceType', 'Sms', false, 'Ocr, Sms or WhatsApp']], headers: [['X-Tenant', '{{tenant}}', true], ['Accept', 'application/json', true]], bodyType: 'none', body: '', auth: 'inherit', examples: ['200 three services', '401 expired token'] },
+  get: { name: 'Get one service', method: 'GET', url: '{{baseUrl}}/api/v1/service-stock/:serviceType', params: [], pathVars: [['serviceType', 'Sms']], headers: [['X-Tenant', '{{tenant}}', true]], bodyType: 'none', body: '', auth: 'inherit', examples: [] },
+  purchase: { name: 'Purchase SMS', method: 'POST', url: '{{baseUrl}}/api/v1/service-stock/purchase', params: [], headers: [['X-Tenant', '{{tenant}}', true], ['Content-Type', 'application/json', true], ['Idempotency-Key', '{{$guid}}', true]], bodyType: 'raw', body: '{\n  "serviceType": "Sms",\n  "quantity": {{quantity}},\n  "unitCost": 2.50\n}', auth: 'inherit', examples: ['200 purchased'] },
+  settings: { name: 'Update settings', method: 'PUT', url: '{{baseUrl}}/api/v1/service-stock/settings/Sms', params: [], headers: [['Content-Type', 'application/json', true]], bodyType: 'raw', body: '{\n  "lowStockThreshold": 10,\n  "alertsEnabled": true\n}', auth: 'inherit', examples: [] },
+  movements: { name: 'Movements', method: 'GET', url: '{{baseUrl}}/api/v1/service-stock/movements', params: [['serviceType', 'Sms', true, '']], headers: [], bodyType: 'none', body: '', auth: 'inherit', examples: [] },
+  login: { name: 'Get token (password)', method: 'POST', url: '{{baseUrl}}/connect/token', params: [], headers: [], bodyType: 'urlencoded', form: [['grant_type', 'password', true], ['client_id', 'admin', true], ['username', '{{user}}', true], ['password', '{{password}}', true]], body: '', auth: 'none', examples: [] },
+  upload: { name: 'Upload logo', method: 'POST', url: '{{baseUrl}}/api/v1/company/logo', params: [], headers: [], bodyType: 'form', form: [['file', 'logo.png', true, 'file'], ['alt', 'Company logo', true]], body: '', auth: 'inherit', examples: [] },
+  gql: { name: 'Tenants (GraphQL)', method: 'GQL', url: '{{baseUrl}}/graphql', params: [], headers: [], bodyType: 'graphql', body: 'query Tenants($first: Int) {\n  tenants(first: $first) {\n    id\n    subdomain\n    plan\n  }\n}', auth: 'inherit', examples: [] },
+  ws: { name: 'Notifications socket', method: 'WS', url: 'wss://localhost:2007/hubs/notifications', params: [], headers: [], bodyType: 'none', body: '', auth: 'inherit', examples: [] },
+  health: { name: 'Health', method: 'GET', url: '{{baseUrl}}/health', params: [], headers: [], bodyType: 'none', body: '', auth: 'none', examples: [] },
+}
+const TREE = [
+  { name: 'Service stock', open: true, items: [
+    { folder: 'Stock', open: true, items: ['list', 'get', 'purchase', 'settings', 'movements'] },
+  ]},
+  { name: 'Auth', open: true, items: ['login'] },
+  { name: 'Company', open: false, items: ['upload'] },
+  { name: 'Imported from Postman', open: true, items: ['gql', 'ws', 'health'] },
+]
+const HISTORY = [
+  ['Today', [['GET', 200, '148 ms', '/service-stock', '14:41', 'you'], ['POST', 200, '311 ms', '/service-stock/purchase', '14:38', 'Claude · pane 1'], ['PUT', 200, '96 ms', '/settings/Sms', '14:36', 'you'], ['GET', 401, '22 ms', '/service-stock', '14:30', 'Claude · pane 1']]],
+  ['Yesterday', [['POST', 200, '412 ms', '/connect/token', '18:02', 'you'], ['GET', 500, '1.2 s', '/service-stock/movements', '17:55', 'Codex · pane 3']]],
+]
+const RESPONSE = { items: [
+  { serviceType: 'Ocr', provider: 'OCR.Space', unit: 'Page', balance: 120, lowStockThreshold: 25, alertsEnabled: true },
+  { serviceType: 'Sms', provider: 'TAQNYAT', unit: 'Message', balance: 5, lowStockThreshold: 10, alertsEnabled: true },
+  { serviceType: 'WhatsApp', provider: 'TAQNYAT', unit: 'Conversation', balance: 0, lowStockThreshold: 10, alertsEnabled: false },
+], page: 1, pageSize: 20, total: 3, synced: true, lastSnapshotAt: null }
+const RES_HEADERS = [['content-type', 'application/json; charset=utf-8'], ['date', 'Thu, 10 Dec 2026 12:41:07 GMT'], ['server', 'Kestrel'], ['x-correlation-id', '00-d3f85e20e9c2dfcd…-01'], ['set-cookie', 'session=7f2…; HttpOnly; Secure'], ['content-length', '612']]
+const COOKIES = [['session', '7f2a…c91', 'localhost', '/', 'Session', 'HttpOnly, Secure'], ['culture', 'en-US', 'localhost', '/', '2027-12-10', '']]
+const TIMING = [['Socket', 0.4, '#8c96a8'], ['DNS', 1, '#aab3c3'], ['TCP', 2, '#72b4ff'], ['TLS', 9, '#c4a7ff'], ['Waiting (TTFB)', 132, '#34d399'], ['Download', 4, '#f5b54a']]
+const TESTS = [['pass', 'Status is 200', ''], ['pass', 'Returns three services', ''], ['pass', 'Response under 500 ms', ''], ['fail', 'SMS balance above threshold', 'expected 5 to be above 10']]
+
+const VIEWS = {
+  workspace: ['HTTP tab', '<b>HTTP tab.</b> A full workspace next to Skills: collections, request tabs, environments, history, scripts and tests, code snippets and a console. Ctrl+Enter sends; paste a curl anywhere in the URL bar.'],
+  env: ['Environments', '<b>Environments.</b> Shared values are kept in <span class="mono">.dawsha/http/env.json</span> (in git); each variable also has a current value that stays on this machine. Secret values live in the OS keychain and show as dots, to you and to agents.'],
+  runner: ['Runner', '<b>Collection runner.</b> Run a folder in order, with iterations, a delay and a CSV/JSON data file. Each request\'s tests are scored, and a run can be saved or rerun from the command line with <span class="mono">dawsha http run</span>.'],
+  mocks: ['Mock servers', '<b>Mock servers.</b> Dawsha serves the saved examples of a collection on a local port, so a frontend can work before the API exists. Routes match by method and path; every hit is logged.'],
+  panel: ['In a session', '<b>In a session.</b> The side panel gets an HTTP tab after Chat. It lists the calls this session made (you or the agent), lets you approve an agent\'s write, and has a quick request bar. "Open in HTTP" carries the call to the full tab.'],
+}
+const STATES = { ok: 'Response', empty: 'Empty', loading: 'Sending', error: 'Error' }
+
+/* ================= State ================= */
+const S = {
+  view: 'workspace', state: 'ok', layout: 'stack', env: 'local',
+  openTabs: ['list', 'purchase', 'login'], active: 'list', dirty: { purchase: true },
+  reqTab: 'params', resTab: 'body', resMode: 'pretty', search: '', sideMode: 'collections',
+  drawer: null, consoleOpen: false, codeLang: 'curl', pop: null, toast: null,
+  envEdit: 'local', reveal: false, runState: 'done', runProgress: 100, mockOn: true,
+  panelTab: 'http', approval: true, always: false, openCall: 1, closed: {},
+}
+const req = () => REQS[S.active]
+
+/* ================= Helpers ================= */
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+const vars = (s) => esc(s).replace(/\{\{(\$?\w+)\}\}/g, '<span class="var">{{$1}}</span>').replace(/\/:(\w+)/g, '/<span class="var">:$1</span>')
+const envVal = (n) => (ENVS[S.env].vars.find(([k]) => k === n) ?? GLOBALS.find(([k]) => k === n))
+const resolve = (s, hide = true) => s.replace(/\{\{(\$?\w+)\}\}/g, (m, n) => { if (n === '$guid') return '3f1c…'; const v = envVal(n); return !v ? m : v[2] === 'secret' && hide ? '••••••' : v[1] })
+const I = {
+  chev: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 6l4 4 4-4"/></svg>',
+  coll: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 6a2 2 0 0 1 2-2h3l2 2h5a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+  env: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="4" width="14" height="12" rx="2"/><path d="M6 8h4M6 11h8"/></svg>',
+  hist: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="10" cy="10" r="7"/><path d="M10 6v4l3 2"/></svg>',
+  run: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 4l10 6-10 6z"/></svg>',
+  mock: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="4" width="14" height="5" rx="1.5"/><rect x="3" y="11" width="14" height="5" rx="1.5"/><path d="M6 6.5h.01M6 13.5h.01"/></svg>',
+  search: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="7" cy="7" r="4"/><path d="M10 10l3 3"/></svg>',
+  plus: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 3v10M3 8h10"/></svg>',
+  x: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" style="width:12px;height:12px"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
+  code: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 4L2 8l4 4M10 4l4 4-4 4"/></svg>',
+  term: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 4l4 4-4 4M8 12h5"/></svg>',
+  copy: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="5" y="5" width="8" height="8" rx="2"/><path d="M3 10V4a1 1 0 0 1 1-1h6"/></svg>',
+  save: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 3h6l3 3v7H4z"/><path d="M6 3v3h4"/></svg>',
+  share: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 10V3M5 6l3-3 3 3M3 10v3h10v-3"/></svg>',
+  stack: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="2.5" width="11" height="11" rx="2"/><path d="M2.5 8h11"/></svg>',
+  side: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="2.5" width="11" height="11" rx="2"/><path d="M8 2.5v11"/></svg>',
+  eye: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg>',
+  ext: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 3h4v4M13 3L7 9M11 9v4H3V5h4"/></svg>',
+  more: '<svg viewBox="0 0 16 16" fill="currentColor"><circle cx="4" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="12" cy="8" r="1.2"/></svg>',
+  info: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="10" cy="10" r="7"/><path d="M10 9v5M10 6.5v.01"/></svg>',
+  pm: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M10 4v12M4 10h12"/></svg>',
+  plan: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M7 6h9M7 10h9M7 14h9M4 6h.01M4 10h.01M4 14h.01"/></svg>',
+  checks: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 10.5l4 4 8-9"/></svg>',
+  chat: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M10 3l7 3.5-7 3.5-7-3.5z"/><path d="M3 10l7 3.5 7-3.5M3 13.5l7 3.5 7-3.5"/></svg>',
+  http: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 7h11l-3-3M16 13H5l3 3"/></svg>',
+}
+
+function jsonHtml(v, key, last = true) {
+  const k = key !== undefined ? `<span class="jk">"${hl(esc(key))}"</span><span class="jp">: </span>` : ''
+  const comma = last ? '' : '<span class="jp">,</span>'
+  if (v === null) return `<div>${k}<span class="jb">null</span>${comma}</div>`
+  if (typeof v === 'string') return `<div>${k}<span class="js">"${hl(esc(v))}"</span>${comma}</div>`
+  if (typeof v === 'number' || typeof v === 'boolean') return `<div>${k}<span class="${typeof v === 'number' ? 'jn' : 'jb'}">${v}</span>${comma}</div>`
+  const arr = Array.isArray(v); const entries = arr ? v.map((x) => [undefined, x]) : Object.entries(v)
+  const inner = entries.map(([kk, vv], i) => jsonHtml(vv, kk, i === entries.length - 1)).join('')
+  return `<details open><summary>${k}<span class="jp">${arr ? '[' : '{'}</span><span class="cn" data-n="${entries.length} ${arr ? 'items' : 'keys'}"></span></summary><div class="in">${inner}</div><div><span class="jp">${arr ? ']' : '}'}</span>${comma}</div></details>`
+}
+function hl(s) { if (!S.search) return s; const q = S.search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); return s.replace(new RegExp(q, 'gi'), (m) => `<mark>${m}</mark>`) }
+
+function parseCurl(text) {
+  const src = text.replace(/\\\r?\n|\^\r?\n|`\r?\n/g, ' ').trim()
+  const toks = []; let cur = ''; let q = null; let has = false
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i]
+    if (q) { if (ch === q) q = null; else if (ch === '\\' && q === '"' && i + 1 < src.length) cur += src[++i]; else cur += ch; continue }
+    if (ch === '"' || ch === "'") { q = ch; has = true; continue }
+    if (/\s/.test(ch)) { if (cur || has) toks.push(cur); cur = ''; has = false; continue }
+    cur += ch
+  }
+  if (cur || has) toks.push(cur)
+  if (!/^curl(\.exe)?$/.test(toks[0] ?? '')) throw new Error('It must start with curl')
+  const r = { method: null, url: '', headers: [], body: '', params: [], bodyType: 'none', auth: 'none', form: [] }
+  for (let i = 1; i < toks.length; i++) {
+    const t = toks[i]; const next = () => toks[++i] ?? ''
+    if (t === '-X' || t === '--request') r.method = next().toUpperCase()
+    else if (t === '-H' || t === '--header') { const h = next(); const j = h.indexOf(':'); if (j > 0) r.headers.push([h.slice(0, j).trim(), h.slice(j + 1).trim(), true]) }
+    else if (/^(-d|--data|--data-raw|--data-binary|--data-ascii|--json)$/.test(t)) { r.body = next(); r.bodyType = 'raw' }
+    else if (t === '-F' || t === '--form') { const f = next(); const j = f.indexOf('='); r.form.push([f.slice(0, j), f.slice(j + 1).replace(/^@/, ''), true, f.includes('=@') ? 'file' : '']); r.bodyType = 'form' }
+    else if (t === '-u' || t === '--user') { r.auth = 'basic' ; next() }
+    else if (/^(-k|--insecure|--compressed|-L|--location|-s|--silent|-i|-v)$/.test(t)) {}
+    else if (t === '--url') r.url = next()
+    else if (!t.startsWith('-') && !r.url) r.url = t
+  }
+  if (!r.url) throw new Error('No URL found')
+  r.method = r.method ?? (r.body || r.form.length ? 'POST' : 'GET')
+  try { const u = new URL(r.url); u.searchParams.forEach((v, k) => r.params.push([k, v, true, ''])); r.url = u.origin + u.pathname } catch {}
+  if (r.body) { try { r.body = JSON.stringify(JSON.parse(r.body), null, 2) } catch {} }
+  const authIdx = r.headers.findIndex(([k, v]) => /^authorization$/i.test(k) && /^bearer /i.test(v))
+  if (authIdx >= 0) { r.headers.splice(authIdx, 1); r.auth = 'bearer' }
+  return r
+}
+
+function snippet(lang) {
+  const r = req(); const url = resolve(r.url).replace(/\/:(\w+)/g, (_, n) => '/' + (r.pathVars?.find(([k]) => k === n)?.[1] ?? n))
+  const qs = r.params.filter((p) => p[2]); const full = url + (qs.length ? '?' + qs.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&') : '')
+  const hs = [...r.headers.filter((h) => h[2]).map(([k, v]) => [k, resolve(v)]), ...(r.auth === 'inherit' || r.auth === 'bearer' ? [['Authorization', 'Bearer ••••••']] : [])]
+  const body = r.bodyType === 'raw' ? resolve(r.body).replace('{{quantity}}', '5') : ''
+  if (lang === 'curl') return [`curl -X ${r.method} '${full}'`, ...hs.map(([k, v]) => `  -H '${k}: ${v}'`), ...(body ? [`  --data-raw '${body.replace(/\s*\n\s*/g, ' ')}'`] : [])].join(' \\\n')
+  if (lang === 'fetch') return `const res = await fetch('${full}', {\n  method: '${r.method}',\n  headers: {\n${hs.map(([k, v]) => `    '${k}': '${v}',`).join('\n')}\n  },${body ? `\n  body: JSON.stringify(${body.replace(/\n/g, '\n  ')}),` : ''}\n})\nconst data = await res.json()`
+  if (lang === 'csharp') return `using var client = new HttpClient();\nvar request = new HttpRequestMessage(HttpMethod.${r.method[0] + r.method.slice(1).toLowerCase()}, "${full}");\n${hs.map(([k, v]) => `request.Headers.TryAddWithoutValidation("${k}", "${v}");`).join('\n')}${body ? `\nrequest.Content = new StringContent("""\n${body}\n""", Encoding.UTF8, "application/json");` : ''}\nvar response = await client.SendAsync(request);\nresponse.EnsureSuccessStatusCode();`
+  if (lang === 'python') return `import requests\n\nres = requests.${r.method.toLowerCase()}(\n    "${full}",\n    headers={\n${hs.map(([k, v]) => `        "${k}": "${v}",`).join('\n')}\n    },${body ? `\n    json=${body.replace(/true/g, 'True').replace(/\n/g, '\n    ')},` : ''}\n)\nprint(res.json())`
+  return `${r.method} ${full}\n${hs.map(([k, v]) => `${k}: ${v}`).join('\n')}${body ? '\n\n' + body : ''}`
+}
+
+/* ================= Workspace pieces ================= */
+function rail() {
+  const b = (id, label, icon, view) => `<button class="${(view ? S.view === view : S.view === 'workspace' && S.sideMode === id) ? 'on' : ''}" data-act="rail" data-v="${id}" data-view="${view ?? ''}">${icon}${label}</button>`
+  return `<nav class="rail">${b('collections', 'Collections', I.coll)}${b('envs', 'Envs', I.env, 'env')}${b('history', 'History', I.hist)}${b('runner', 'Runner', I.run, 'runner')}${b('mocks', 'Mocks', I.mock, 'mocks')}</nav>`
+}
+function sidebar() {
+  if (S.sideMode === 'history') {
+    return `<aside class="side"><div class="side-head"><b>History</b><button class="icon-btn" title="Clear">${I.more}</button></div><div class="side-search field">${I.search}Filter by URL or status</div><div class="tree">${HISTORY.map(([day, rows]) => `<div class="hist-day">${day}</div>${rows.map(([m, st, t, p, at, by]) => `<button class="node" style="flex-wrap:wrap;row-gap:0"><span class="mt m-${m}">${m}</span><span class="nm">${p}</span><span class="meta" style="color:${st < 300 ? 'var(--accent-ink)' : 'var(--danger)'}">${st}</span><span style="width:100%;padding-left:42px;color:var(--text-3);font-size:11px">${at} · ${t} · ${by}</span></button>`).join('')}`).join('')}</div></aside>`
+  }
+  const nodes = TREE.map((c, ci) => {
+    const open = !S.closed['c' + ci] && c.open
+    const items = (list, depth) => list.map((it) => {
+      if (typeof it === 'string') { const r = REQS[it]; return `<button class="node d${depth} ${S.active === it ? 'on' : ''}" data-act="openReq" data-v="${it}"><span class="mt m-${r.method}">${r.method === 'GQL' ? 'GQL' : r.method}</span><span class="nm">${esc(r.name)}</span>${r.examples.length ? `<span class="meta">${r.examples.length} ex</span>` : ''}</button>` }
+      return `<button class="node d${depth}"><span class="chev">${I.chev}</span>${esc(it.folder)}</button>${items(it.items, depth + 1)}`
+    }).join('')
+    return `<button class="node coll" data-act="toggleColl" data-v="${ci}"><span class="chev ${open ? '' : 'closed'}">${I.chev}</span><span class="nm">${esc(c.name)}</span></button>${open ? items(c.items, 1) : ''}`
+  }).join('')
+  return `<aside class="side"><div class="side-head"><b>Collections</b><button class="icon-btn" title="New collection" data-act="toast" data-v="New collection: name it and it becomes a folder in .dawsha/http">${I.plus}</button><button class="ghost" data-act="pop" data-pop="import">Import</button></div><div class="side-search field">${I.search}Find requests</div><div class="tree">${nodes}</div><div class="side-foot"><span class="muted" style="font-size:12px">.dawsha/http · in git</span></div></aside>`
+}
+
+function reqTabsBar() {
+  const tabs = S.openTabs.map((id) => { const r = REQS[id]; return `<button class="rtab ${S.active === id ? 'on' : ''}" data-act="tab" data-v="${id}"><span class="mt m-${r.method}">${r.method}</span><span class="nm">${esc(r.name)}</span>${S.dirty[id] ? '<span class="dirty" title="Unsaved"></span>' : `<span class="x" data-act="closeTab" data-v="${id}">${I.x}</span>`}</button>` }).join('')
+  return `<div class="reqtabs">${tabs}<button class="icon-btn" title="New request (Ctrl+T)" data-act="newTab">${I.plus}</button><div class="right"><button class="env-btn" data-act="pop" data-pop="env">${I.env}<b>${S.env}</b>${I.chev}</button><button class="icon-btn" title="Environment quick look" data-act="pop" data-pop="envlook">${I.eye}</button></div></div>`
+}
+
+function reqTabsInner() {
+  const r = req()
+  const n = (x) => (x ? `<span class="n">${x}</span>` : '')
+  const t = (id, label, extra = '') => `<button class="tab ${S.reqTab === id ? 'on' : ''}" data-act="reqTab" data-v="${id}">${label}${extra}</button>`
+  return `${t('params', 'Params', n(r.params.length + (r.pathVars?.length ?? 0)))}${t('auth', 'Authorization')}${t('headers', 'Headers', n(r.headers.length + 4))}${t('body', 'Body', r.bodyType !== 'none' ? '<span class="n" style="color:var(--accent-ink)">●</span>' : '')}${t('scripts', 'Scripts', '<span class="n">2</span>')}${t('settings', 'Settings')}`
+}
+function kv(rows, cols = ['Key', 'Value', 'Description']) {
+  return `<table class="kv"><tr><th></th>${cols.map((c) => `<th>${c}</th>`).join('')}</tr>${rows.map(([k, v, on = true, d = '', sec]) => `<tr class="${on ? '' : 'off'}"><td class="c"><span class="check ${on ? 'on' : ''}"></span></td><td class="k">${esc(k)}</td><td class="v">${d === 'file' ? `<span class="btn2" style="height:22px;font-size:12px">${esc(v)}</span>` : vars(v)}</td>${cols.length > 2 ? `<td class="d">${d === 'file' ? 'File' : esc(d)}</td>` : ''}</tr>`).join('')}<tr class="add"><td></td><td class="k">Key</td><td>Value</td>${cols.length > 2 ? '<td></td>' : ''}</tr></table>`
+}
+function reqBody() {
+  const r = req()
+  if (S.reqTab === 'params') {
+    const path = r.pathVars?.length ? `<div style="padding:10px 10px 0;color:var(--text-3);font-size:12px">Path variables</div>${kv(r.pathVars.map(([k, v]) => [k, v, true, '']))}` : ''
+    return `<div style="padding:10px 10px 0;color:var(--text-3);font-size:12px">Query params</div>${kv(r.params)}${path}<div style="padding:8px 10px" class="muted"><button class="ghost" style="height:24px">Bulk edit</button></div>`
+  }
+  if (S.reqTab === 'headers') {
+    const auto = [['User-Agent', '{{userAgent}}', true, 'auto'], ['Accept-Encoding', 'gzip, deflate, br', true, 'auto'], ['Host', '<calculated>', true, 'auto'], ['Authorization', 'Bearer {{token}}', true, 'from Authorization']]
+    return `${kv(r.headers.map(([k, v, on]) => [k, v, on, '']))}<div style="padding:10px 10px 2px;color:var(--text-3);font-size:12px">Added by Dawsha</div>${kv(auto, ['Key', 'Value', 'Source'])}`
+  }
+  if (S.reqTab === 'auth') {
+    const types = [['inherit', 'Inherit from collection'], ['none', 'No auth'], ['bearer', 'Bearer token'], ['basic', 'Basic auth'], ['apikey', 'API key'], ['oauth2', 'OAuth 2.0'], ['digest', 'Digest'], ['aws', 'AWS Signature'], ['ntlm', 'NTLM']]
+    const cur = types.find(([k]) => k === r.auth)
+    const detail = r.auth === 'inherit'
+      ? `<p style="margin:0 0 8px;color:var(--text-2)">This request uses the auth of <b style="font-weight:500;color:var(--text)">Service stock</b>: OAuth 2.0, password grant.</p>${oauthBox()}`
+      : r.auth === 'none' ? '<p class="muted" style="margin:0">No Authorization header is sent.</p>' : oauthBox()
+    return `<div style="display:grid;grid-template-columns:220px 1fr;gap:16px;padding:12px"><div><div class="muted" style="font-size:12px;margin-bottom:6px">Type</div><button class="btn2" data-act="pop" data-pop="auth" style="width:100%;justify-content:space-between">${cur[1]}${I.chev}</button><p class="muted" style="font-size:12px;margin:10px 0 0">The token comes from the environment and is never written to the request file.</p></div><div>${detail}</div></div>`
+  }
+  if (S.reqTab === 'body') {
+    const bt = (id, label) => `<span class="radio ${r.bodyType === id ? 'on' : ''}" data-act="bodyType" data-v="${id}"><i></i>${label}</span>`
+    let inner = ''
+    if (r.bodyType === 'none') inner = '<div class="empty" style="padding:30px"><div><p style="margin:0">This request has no body.</p></div></div>'
+    else if (r.bodyType === 'raw') inner = `<pre class="code">${vars(r.body).split('\n').map((l) => `<span class="ln">${l}</span>`).join('')}</pre>`
+    else if (r.bodyType === 'graphql') inner = `<div style="display:grid;grid-template-columns:1.4fr 1fr;gap:1px;background:var(--line)"><div style="background:var(--well)"><div class="muted" style="padding:6px 12px 0;font-size:12px">Query <span style="float:right">schema loaded · autocomplete on</span></div><pre class="code">${esc(r.body).split('\n').map((l) => `<span class="ln">${l}</span>`).join('')}</pre></div><div style="background:var(--well)"><div class="muted" style="padding:6px 12px 0;font-size:12px">Variables</div><pre class="code"><span class="ln">{ "first": 10 }</span></pre></div></div>`
+    else if (r.bodyType === 'binary') inner = '<div style="padding:14px"><button class="btn2">Choose file…</button> <span class="muted">sent as the raw body</span></div>'
+    else inner = kv(r.form ?? [], ['Key', 'Value', 'Type'])
+    return `<div class="subbar">${bt('none', 'none')}${bt('form', 'form-data')}${bt('urlencoded', 'x-www-form-urlencoded')}${bt('raw', 'raw')}${bt('binary', 'binary')}${bt('graphql', 'GraphQL')}${r.bodyType === 'raw' ? '<span class="grow"></span><button class="ghost" style="height:22px" data-act="pop" data-pop="rawType">JSON ' + I.chev + '</button><button class="ghost" style="height:22px">Beautify</button>' : ''}</div>${inner}`
+  }
+  if (S.reqTab === 'scripts') {
+    return `<div class="subbar"><div class="chip-seg"><button class="${S.scriptTab !== 'pre' ? 'on' : ''}" data-act="scriptTab" data-v="post">Post-response</button><button class="${S.scriptTab === 'pre' ? 'on' : ''}" data-act="scriptTab" data-v="pre">Pre-request</button></div><span class="grow"></span><span class="muted">Postman's <span class="mono">pm.*</span> API runs as-is, in a sandbox</span><button class="ghost" style="height:22px" data-act="pop" data-pop="snips">Snippets ${I.chev}</button></div>
+    <pre class="code">${(S.scriptTab === 'pre'
+      ? `<span class="com">// Refresh the token when it is about to expire</span>\n<span class="kw">if</span> (<span class="fn">Date</span>.now() > pm.environment.get(<span class="str">'tokenExpiresAt'</span>)) {\n  pm.sendRequest(<span class="str">'Auth/Get token (password)'</span>, (err, res) => {\n    pm.environment.set(<span class="str">'token'</span>, res.json().access_token)\n  })\n}\npm.variables.set(<span class="str">'quantity'</span>, <span class="num">5</span>)`
+      : `pm.test(<span class="str">'Status is 200'</span>, () => pm.response.to.have.status(<span class="num">200</span>))\npm.test(<span class="str">'Returns three services'</span>, () => {\n  pm.expect(pm.response.json().items).to.have.length(<span class="num">3</span>)\n})\npm.test(<span class="str">'Response under 500 ms'</span>, () => pm.expect(pm.response.responseTime).to.be.below(<span class="num">500</span>))\npm.test(<span class="str">'SMS balance above threshold'</span>, () => {\n  <span class="kw">const</span> sms = pm.response.json().items.find(i => i.serviceType === <span class="str">'Sms'</span>)\n  pm.expect(sms.balance).to.be.above(sms.lowStockThreshold)\n})\n<span class="com">// Keep a value for the next request</span>\npm.collectionVariables.set(<span class="str">'smsBalance'</span>, pm.response.json().items[<span class="num">1</span>].balance)`
+    ).split('\n').map((l) => `<span class="ln">${l}</span>`).join('')}</pre>`
+  }
+  const row = (label, sub, on) => `<div style="display:flex;align-items:center;gap:12px;padding:10px 12px;border-bottom:1px solid var(--line)"><div style="flex:1"><div>${label}</div><div class="muted" style="font-size:12px">${sub}</div></div><span class="toggle ${on ? 'on' : ''}"></span></div>`
+  return `${row('Verify SSL certificates', 'Off for localhost by default, so the dev certificate on :2007 works', S.env !== 'local')}${row('Follow redirects', 'Up to 10, keeping the method on 307/308', true)}${row('Send cookies from the jar', 'Cookies set by earlier responses on the same host', true)}${row('Encode URL automatically', 'Percent-encode the path and query', true)}${row('Use the system proxy', 'Reads HTTPS_PROXY and the OS settings', false)}<div style="display:flex;gap:12px;padding:10px 12px;align-items:center"><div style="flex:1">Timeout</div><span class="field mono" style="padding:3px 8px">30000 ms</span></div>`
+}
+function oauthBox() {
+  return `<div class="card" style="padding:4px 0;background:var(--raised)">${[['Grant type', 'Password credentials'], ['Access token URL', '{{baseUrl}}/connect/token'], ['Client ID', 'admin'], ['Username', '{{user}}'], ['Password', '{{password}}'], ['Scope', 'openid profile api']].map(([k, v]) => `<div class="form-row" style="padding:5px 12px"><label>${k}</label><span class="mono" style="font-size:12px">${vars(v)}</span></div>`).join('')}<div style="display:flex;gap:8px;align-items:center;padding:8px 12px"><button class="btn2" data-act="toast" data-v="New token fetched. It expires in 58 minutes.">Get new access token</button><span class="muted" style="font-size:12px">Current token expires in 41 min · refreshed automatically</span></div></div>`
+}
+
+function timingBar() {
+  const total = TIMING.reduce((a, [, ms]) => a + ms, 0)
+  return `<span class="timing" title="${TIMING.map(([n, ms]) => `${n} ${ms} ms`).join(' · ')}">${TIMING.map(([, ms, c]) => `<i style="width:${(ms / total) * 100}%;background:${c}"></i>`).join('')}</span>`
+}
+function responseArea() {
+  if (S.state === 'empty') return `<div class="empty"><div><h3>Send the request to see a response</h3><p>Ctrl+Enter sends. Paste a curl into the URL bar to import it, or pick a saved example.</p><div class="row"><button class="btn2" data-act="send">Send</button><button class="btn2" data-act="pop" data-pop="examples">Saved examples</button></div></div></div>`
+  if (S.state === 'loading') return `<div class="res-meta"><span style="color:var(--working)">Sending…</span><span class="mono">0.8 s</span><span class="grow"></span><button class="ghost" data-act="cancel">Cancel <span class="kb">Esc</span></button></div><div class="loading"><div class="bar" style="width:40%"></div><div class="bar" style="width:72%"></div><div class="bar" style="width:58%"></div></div>`
+  if (S.state === 'error') return `<div class="res-meta"><span class="status bad">Could not send</span><span>after 2 ms</span></div><div class="err"><h4>Connection refused: localhost:2007</h4><p class="mono" style="font-size:12px">ECONNREFUSED 127.0.0.1:2007</p><p>Is the API running? The environment is <b>${S.env}</b>. Open the console for the full exchange.</p><div style="display:flex;gap:8px;margin-top:10px"><button class="btn2" data-act="send">Try again</button><button class="btn2" data-act="pop" data-pop="env">Switch environment</button><button class="btn2" data-act="console">Open console</button></div></div>`
+  const t = (id, label, extra = '') => `<button class="tab ${S.resTab === id ? 'on' : ''}" data-act="resTab" data-v="${id}">${label}${extra}</button>`
+  const failed = TESTS.filter(([r]) => r === 'fail').length
+  let body = ''
+  if (S.resTab === 'body') {
+    const mode = (id, l) => `<button class="${S.resMode === id ? 'on' : ''}" data-act="resMode" data-v="${id}">${l}</button>`
+    const content = S.resMode === 'raw' ? `<pre class="code" style="white-space:pre-wrap">${hl(esc(JSON.stringify(RESPONSE)))}</pre>` : S.resMode === 'preview' ? `<div class="preview"><b>Preview</b> renders HTML responses in a sandboxed frame with scripts off. This JSON response is shown as a table:<table style="margin-top:8px;border-collapse:collapse;font-size:13px">${RESPONSE.items.map((i) => `<tr>${Object.values(i).map((v) => `<td style="border:1px solid #ddd;padding:3px 6px">${v}</td>`).join('')}</tr>`).join('')}</table></div>` : `<div class="json">${jsonHtml(RESPONSE)}</div>`
+    body = `<div class="subbar"><div class="chip-seg">${mode('pretty', 'Pretty')}${mode('raw', 'Raw')}${mode('preview', 'Preview')}</div><span class="muted">JSON</span><span class="grow"></span><span class="field" style="display:flex;align-items:center;gap:4px;height:24px;padding:0 8px;width:170px">${I.search}<input id="resSearch" value="${esc(S.search)}" placeholder="Search or $.items[1]" style="all:unset;font-size:12px;width:100%"></span><button class="icon-btn" title="Copy">${I.copy}</button></div><div class="scroll">${content}</div>`
+  } else if (S.resTab === 'headers') body = `<div class="scroll">${kv(RES_HEADERS.map(([k, v]) => [k, v, true]), ['Key', 'Value'])}</div>`
+  else if (S.resTab === 'cookies') body = `<div class="scroll"><table class="kv"><tr><th></th><th>Name</th><th>Value</th><th>Domain</th><th>Path</th><th>Expires</th><th>Flags</th></tr>${COOKIES.map((c) => `<tr><td class="c"></td>${c.map((v) => `<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</table><div style="padding:8px 10px"><button class="ghost">Manage cookie jar</button></div></div>`
+  else if (S.resTab === 'tests') body = `<div class="subbar"><div class="chip-seg"><button class="on">All</button><button>Passed</button><button>Failed</button></div></div><div class="scroll tests">${TESTS.map(([r, n, m]) => `<div class="trow"><span class="r ${r === 'pass' ? 'ok' : 'bad'}">${r === 'pass' ? 'PASS' : 'FAIL'}</span><div><div>${n}</div>${m ? `<div class="msg">AssertionError: ${m}</div>` : ''}</div></div>`).join('')}</div>`
+  else { const total = TIMING.reduce((a, [, ms]) => a + ms, 0); let acc = 0; body = `<div class="scroll" style="padding:12px 14px;display:grid;gap:10px;align-content:start">${TIMING.map(([n, ms, c]) => { const l = (acc / total) * 100; acc += ms; return `<div style="display:grid;grid-template-columns:110px 1fr 60px;gap:10px;align-items:center;font-size:12px"><span style="color:var(--text-2)">${n}</span><span style="position:relative;height:6px"><i style="position:absolute;left:${l}%;width:${Math.max(1, (ms / total) * 100)}%;height:6px;border-radius:3px;background:${c}"></i></span><span class="mono" style="text-align:right;color:var(--text-2)">${ms} ms</span></div>` }).join('')}<div style="display:grid;grid-template-columns:110px 1fr 60px;gap:10px;font-size:12px;border-top:1px solid var(--line);padding-top:8px"><span>Total</span><span></span><span class="mono" style="text-align:right">${Math.round(total)} ms</span></div><div class="muted" style="font-size:12px">Request 412 B · Response 612 B body + 238 B headers · HTTP/1.1 · TLS 1.3</div></div>` }
+  return `<div class="res-meta"><span class="status ok">200 OK</span><span>148 ms</span>${timingBar()}<span>612 B</span><span class="grow"></span><button class="ghost" data-act="toast" data-v="Saved as example '200 three services'. The mock server can serve it.">${I.save}Save as example</button></div>
+    <div class="tabs" style="padding:6px 8px">${t('body', 'Body')}${t('cookies', 'Cookies', '<span class="n">2</span>')}${t('headers', 'Headers', `<span class="n">${RES_HEADERS.length}</span>`)}${t('tests', 'Test results', `<span class="n ${failed ? 'bad' : 'ok'}">${TESTS.length - failed}/${TESTS.length}</span>`)}${t('timing', 'Timing')}</div>${body}`
+}
+
+function wsBody() {
+  return `<div class="reqarea" style="padding-bottom:12px"><div class="tabs" style="padding-bottom:6px"><button class="tab on">Messages</button><button class="tab">Params</button><button class="tab">Headers</button><button class="tab">Settings</button><span class="grow"></span><span style="color:var(--accent-ink);font-size:12px">Connected · 4 min</span></div>
+  <div class="scroll" style="padding:8px 12px;font:12px/1.8 var(--font-mono)">${[['↓', '14:40:02', '{"type":"stock.low","service":"Sms","balance":5}'], ['↑', '14:40:10', '{"type":"subscribe","topic":"service-stock"}'], ['↓', '14:40:10', '{"type":"ack","topic":"service-stock"}'], ['↓', '14:41:07', '{"type":"stock.changed","service":"Sms","from":0,"to":5}']].map(([d, t, m]) => `<div><span style="color:${d === '↑' ? 'var(--working)' : 'var(--accent-ink)'}">${d}</span> <span class="muted">${t}</span> ${esc(m)}</div>`).join('')}</div>
+  <div style="display:flex;gap:6px;margin-top:8px"><div class="field" style="flex:1;padding:6px 10px;font:12px var(--font-mono)">{"type":"ping"}</div><button class="btn-primary" style="height:30px">Send</button></div></div>`
+}
+
+function workspace() {
+  const r = req()
+  const ws = r.method === 'WS'
+  const reqArea = ws ? wsBody() : `<div class="reqarea"><div class="tabs">${reqTabsInner()}<span class="grow"></span><button class="ghost" data-act="toast" data-v="Cookie jar: 2 cookies for localhost">Cookies</button></div><div class="scroll">${reqBody()}</div></div>`
+  const urlText = vars(r.url)
+  const sendBtn = ws ? `<button class="btn-primary" data-act="toast" data-v="Disconnected">Disconnect</button>` : S.state === 'loading' ? `<button class="btn2" style="height:32px" data-act="cancel">Cancel</button>` : `<button class="btn-primary" data-act="send">Send <span class="kb">Ctrl ⏎</span></button>`
+  return `${rail()}${sidebar()}<div class="work">${reqTabsBar()}
+    <div class="reqpane">
+      <div class="crumbs"><span>Service stock</span>/<span>Stock</span>/<b>${esc(r.name)}</b>${S.dirty[S.active] ? '<span class="muted">· unsaved</span>' : ''}<span class="grow"></span>
+        <button class="ghost" data-act="save">${I.save}Save <span class="kb">Ctrl S</span></button><button class="ghost" data-act="toast" data-v="Link copied: dawsha://http/service-stock/list-stock">${I.share}Share</button>
+        <button class="icon-btn ${S.layout === 'stack' ? 'on' : ''}" title="Response below" data-act="layout" data-v="stack">${I.stack}</button><button class="icon-btn ${S.layout === 'side' ? 'on' : ''}" title="Response beside" data-act="layout" data-v="side">${I.side}</button>
+        <button class="icon-btn ${S.drawer === 'code' ? 'on' : ''}" title="Code snippet" data-act="drawer" data-v="code">${I.code}</button></div>
+      <div class="reqline"><button class="method m-${r.method}" data-act="pop" data-pop="method">${r.method}${I.chev}</button><div class="url field"><input id="urlIn" value="${esc(r.url)}" spellcheck="false" aria-label="URL, or paste a curl"></div>${sendBtn}</div>
+      <div class="split ${S.layout}">${reqArea}${ws ? '' : `<div class="resarea">${responseArea()}</div>`}</div>
+      ${S.consoleOpen ? consolePanel() : ''}
+      <div class="statusbar"><button class="${S.consoleOpen ? 'on' : ''}" data-act="console">${I.term}Console</button><button data-act="view" data-v="runner">${I.run}Runner</button><button data-act="view" data-v="mocks">${I.mock}Mock: ${S.mockOn ? '<span style="color:var(--accent-ink)">localhost:4010</span>' : 'off'}</button><span class="grow"></span><span>dawsha-http MCP · 3 agents connected</span><button data-act="pop" data-pop="shortcuts">Shortcuts</button></div>
+    </div></div>${S.drawer === 'code' ? codeDrawer() : ''}`
+}
+function consolePanel() {
+  const lines = [['14:41:07.012', 'GET', 'https://localhost:2007/api/v1/service-stock?page=1&pageSize=20', '200', '148 ms'], ['14:41:07.013', '', '▸ Request headers (6) · Response headers (6) · Body 612 B', '', ''], ['14:41:07.160', 'log', 'pm.test: 3 passed, 1 failed', '', ''], ['14:38:22.401', 'POST', 'https://localhost:2007/api/v1/service-stock/purchase', '200', '311 ms'], ['14:38:22.402', 'log', 'pre-request: token still valid (41 min left)', '', ''], ['14:30:11.880', 'GET', 'https://localhost:2007/api/v1/service-stock', '401', '22 ms']]
+  return `<div class="console"><div class="dh"><b>Console</b><span class="muted">every request, with the raw exchange and script logs</span><span class="grow"></span><button class="ghost" style="height:24px">Clear</button><button class="icon-btn" data-act="console">${I.x}</button></div><div class="lines">${lines.map(([t, m, u, st, ms]) => `<div><span class="t">${t}</span><span class="m-${m}" style="width:36px">${m === 'log' ? '<span class="muted">log</span>' : m}</span><span style="flex:1;overflow:hidden;text-overflow:ellipsis">${esc(u)}</span><span style="color:${st && st < 300 ? 'var(--accent-ink)' : 'var(--danger)'}">${st}</span><span class="t">${ms}</span></div>`).join('')}</div></div>`
+}
+function codeDrawer() {
+  const langs = [['curl', 'cURL'], ['fetch', 'JavaScript fetch'], ['csharp', 'C# HttpClient'], ['python', 'Python requests'], ['http', 'Raw HTTP']]
+  return `<aside class="drawer-r"><div class="dh"><b>Code snippet</b><button class="icon-btn" data-act="drawer" data-v="code">${I.x}</button></div><div style="padding:0 14px 8px;display:flex;gap:6px"><button class="btn2" style="flex:1;justify-content:space-between" data-act="pop" data-pop="lang">${langs.find(([k]) => k === S.codeLang)[1]}${I.chev}</button><button class="btn2" data-act="toast" data-v="Copied. The token is shown as dots; tick 'Include secrets' to copy the real one.">${I.copy}Copy</button></div><pre class="code" style="flex:1;margin:0 14px 10px;background:var(--well);border-radius:8px;white-space:pre-wrap">${esc(snippet(S.codeLang))}</pre><label style="padding:0 14px 12px;color:var(--text-2);display:flex;gap:8px;align-items:center"><span class="check"></span>Include secrets when copying</label></aside>`
+}
+
+/* ================= Environments ================= */
+function envPage() {
+  const list = Object.keys(ENVS).map((k) => `<button class="node ${S.envEdit === k ? 'on' : ''}" data-act="envEdit" data-v="${k}"><span class="nm">${k}</span>${S.env === k ? '<span class="meta" style="color:var(--accent-ink)">active</span>' : ''}</button>`).join('')
+  const vs = S.envEdit === 'globals' ? GLOBALS : ENVS[S.envEdit].vars
+  return `${rail()}<aside class="side"><div class="side-head"><b>Environments</b><button class="icon-btn">${I.plus}</button><button class="ghost" data-act="pop" data-pop="import">Import</button></div><div class="tree"><button class="node ${S.envEdit === 'globals' ? 'on' : ''}" data-act="envEdit" data-v="globals"><span class="nm">Globals</span></button><div class="hist-day">Environments</div>${list}</div><div class="side-foot"><span class="muted" style="font-size:12px">Ctrl+E switches the active one</span></div></aside>
+  <div class="page"><div class="page-head"><h2>${S.envEdit === 'globals' ? 'Globals' : S.envEdit}</h2><span class="sub">${S.envEdit === 'globals' ? 'available in every environment' : '.dawsha/http/env.' + S.envEdit + '.json'}</span><span class="grow"></span><button class="ghost" data-act="reveal">${I.eye}${S.reveal ? 'Hide' : 'Show'} secrets</button>${S.envEdit !== 'globals' ? `<button class="btn2" data-act="env" data-v="${S.envEdit}">${S.env === S.envEdit ? 'Active' : 'Make active'}</button>` : ''}</div>
+  <div class="page-body"><div class="card"><table class="kv"><tr><th></th><th>Variable</th><th>Type</th><th>Shared value <span class="muted">(in git)</span></th><th>Current value <span class="muted">(this machine)</span></th></tr>
+  ${vs.map(([k, v, type]) => `<tr><td class="c"><span class="check on"></span></td><td class="k">${k}</td><td class="d">${type === 'secret' ? 'secret' : 'default'}</td><td>${type === 'secret' ? '<span class="muted">not shared</span>' : esc(v)}</td><td>${type === 'secret' ? (S.reveal ? esc(v) : '<span class="secret">••••••••••••</span> <span class="muted" style="font-family:var(--font-ui)">keychain</span>') : esc(v)}</td></tr>`).join('')}
+  <tr class="add"><td></td><td class="k">Add variable</td><td></td><td></td><td></td></tr></table></div>
+  <p class="muted" style="max-width:720px">Variables resolve in this order: local (set by a script) → data file (runner) → environment → collection → globals. Agents can read names and non-secret values, and can use secrets only by sending a request through Dawsha; they never see the value.</p></div></div>`
+}
+
+/* ================= Runner ================= */
+function runnerPage() {
+  const order = ['list', 'get', 'purchase', 'settings', 'movements']
+  const rows = [[1, 'list', 200, '148 ms', '3/4'], [1, 'get', 200, '61 ms', '1/1'], [1, 'purchase', 200, '311 ms', '2/2'], [1, 'settings', 200, '96 ms', '1/1'], [1, 'movements', 200, '88 ms', '2/2'], [2, 'list', 200, '133 ms', '4/4'], [2, 'get', 404, '40 ms', '0/1'], [2, 'purchase', 200, '290 ms', '2/2']]
+  const shown = S.runState === 'running' ? rows.slice(0, Math.max(1, Math.round(rows.length * S.runProgress / 100))) : rows
+  const res = rows.length ? `<div class="summary"><div><b>${S.runState === 'running' ? shown.length : 10}</b><span>requests</span></div><div><b style="color:var(--accent-ink)">${S.runState === 'running' ? 11 : 17}</b><span>tests passed</span></div><div><b style="color:var(--danger)">${S.runState === 'running' ? 1 : 2}</b><span>failed</span></div><div><b>${S.runState === 'running' ? '0.9 s' : '1.6 s'}</b><span>total</span></div><div><b>140 ms</b><span>average</span></div><span class="grow"></span><div style="flex-direction:row;gap:6px;align-items:center"><button class="btn2">Export results</button><button class="btn2" data-act="runAgain">Run again</button></div></div>
+  <div class="progress"><i style="width:${S.runProgress}%"></i></div>
+  <div style="overflow:auto;flex:1">${[1, 2].map((it) => { const rs = shown.filter((r) => r[0] === it); return rs.length ? `<div class="iter">Iteration ${it} · data row: serviceType=${it === 1 ? 'Sms' : 'Ocr'}, quantity=${it === 1 ? 5 : 20}</div>${rs.map(([, id, st, t, tests]) => { const [p, a] = tests.split('/'); return `<div class="runrow"><span class="mono m-${REQS[id].method}">${REQS[id].method}</span><span>${REQS[id].name}</span><span class="mono" style="color:${st < 300 ? 'var(--accent-ink)' : 'var(--danger)'}">${st}</span><span class="mono muted">${t}</span><span style="color:${p === a ? 'var(--accent-ink)' : 'var(--danger)'}">${tests} tests</span></div>` }).join('')}` : '' }).join('')}</div>` : ''
+  return `${rail()}<div class="page"><div class="page-head"><h2>Runner</h2><span class="sub">Service stock / Stock</span><span class="grow"></span><span class="muted mono" style="font-size:12px">dawsha http run "Service stock/Stock" --env local --data stock.csv</span></div>
+  <div class="runner"><div class="card"><div style="padding:12px 12px 4px;font-weight:500">Run order</div><div class="order">${order.map((id) => `<div class="node"><span class="check on"></span><span class="mt m-${REQS[id].method}">${REQS[id].method}</span><span class="nm">${REQS[id].name}</span><span class="meta">⋮⋮</span></div>`).join('')}</div>
+  <div style="border-top:1px solid var(--line);padding:6px 0">${[['Environment', S.env], ['Iterations', '2'], ['Delay', '0 ms'], ['Data file', 'stock.csv · 2 rows'], ['On failure', 'Keep going']].map(([k, v]) => `<div class="form-row"><label>${k}</label><span class="field">${v}</span></div>`).join('')}
+  <div style="display:flex;gap:14px;padding:6px 12px 2px;color:var(--text-2)"><label style="display:flex;gap:6px;align-items:center"><span class="check on"></span>Save responses</label><label style="display:flex;gap:6px;align-items:center"><span class="check"></span>Keep variable values</label></div>
+  <div style="padding:10px 12px"><button class="btn-primary" style="width:100%;justify-content:center" data-act="runAgain">Run Stock</button></div></div></div>
+  <div class="card">${res}</div></div></div>`
+}
+
+/* ================= Mocks ================= */
+function mocksPage() {
+  const routes = [['GET', '/api/v1/service-stock', '200 three services', 'list'], ['GET', '/api/v1/service-stock', '401 expired token', 'when header Authorization is missing'], ['POST', '/api/v1/service-stock/purchase', '200 purchased', ''], ['GET', '/health', '200 ok (inline)', '']]
+  const log = [['14:42:10', 'GET', '/api/v1/service-stock?page=1', '200', '200 three services'], ['14:42:09', 'POST', '/api/v1/service-stock/purchase', '200', '200 purchased'], ['14:41:55', 'GET', '/api/v1/service-stock/movements', '404', 'no example matches']]
+  return `${rail()}<div class="page"><div class="page-head"><h2>Mock servers</h2><span class="sub">serve saved examples on a local port</span><span class="grow"></span><button class="btn2">${I.plus}New mock server</button></div>
+  <div class="page-body" style="display:grid;gap:14px;grid-template-columns:1fr 1fr;align-content:start">
+  <div class="card" style="grid-column:1/-1;display:flex;align-items:center;gap:14px;padding:12px 14px"><span class="toggle ${S.mockOn ? 'on' : ''}" data-act="mockToggle" style="cursor:pointer"></span><div style="flex:1"><div style="font-weight:500">Service stock mock</div><div class="muted mono" style="font-size:12px">${S.mockOn ? 'http://localhost:4010 · serving 4 routes from 4 examples' : 'stopped'}</div></div><span class="muted">Delay</span><span class="field mono" style="padding:3px 8px">120 ms</span><span class="muted">Unmatched</span><span class="field" style="padding:3px 8px">404 with a hint</span><button class="btn2" data-act="toast" data-v="Copied http://localhost:4010">${I.copy}Copy URL</button><button class="btn2" data-act="toast" data-v="Added environment 'mock' with baseUrl = http://localhost:4010">Use as environment</button></div>
+  <div class="card"><div style="padding:12px 14px 4px;font-weight:500">Routes</div><table class="kv"><tr><th></th><th>Method</th><th>Path</th><th>Example</th><th>Match rule</th></tr>${routes.map(([m, p, e, rule]) => `<tr><td class="c"></td><td class="m-${m}">${m}</td><td>${p}</td><td style="font-family:var(--font-ui)">${e}</td><td class="d">${rule || 'default'}</td></tr>`).join('')}</table></div>
+  <div class="card"><div style="padding:12px 14px 4px;font-weight:500">Calls <span class="muted" style="font-weight:400">live</span></div><table class="kv"><tr><th></th><th>Time</th><th>Request</th><th>Status</th><th>Served</th></tr>${log.map(([t, m, p, st, e]) => `<tr><td class="c"></td><td class="muted">${t}</td><td><span class="m-${m}">${m}</span> ${p}</td><td style="color:${st < 300 ? 'var(--accent-ink)' : 'var(--danger)'}">${st}</td><td class="d">${e}</td></tr>`).join('')}</table></div>
+  </div></div>`
+}
+
+/* ================= Session side panel ================= */
+function sessionPanel() {
+  const tabs = [['session', 'Session', I.info], ['changes', 'Changes', I.pm, 3], ['plan', 'Plan', I.plan], ['checks', 'Checks', I.checks], ['chat', 'Chat', I.chat], ['http', 'HTTP', I.http, S.approval ? 1 : 0]]
+  const calls = [
+    ['GET', '/api/v1/service-stock', 200, '148 ms', 'Claude', '14:41'],
+    ['GET', '/api/v1/service-stock', 401, '22 ms', 'Claude', '14:30'],
+    ['PUT', '/settings/Sms', 200, '96 ms', 'You', '14:36'],
+  ]
+  let body = ''
+  if (S.panelTab === 'http') {
+    body = `<div class="ph2"><b>HTTP</b><button class="env-btn" data-act="pop" data-pop="env">${I.env}<b>${S.env}</b>${I.chev}</button><button class="ghost" data-act="view" data-v="workspace">${I.ext}Open in HTTP</button></div>
+    <div class="quick"><div class="reqline"><button class="method m-GET" style="min-width:0">GET</button><div class="url field"><input value="{{baseUrl}}/api/v1/service-stock/movements" style="font-size:12px"></div><button class="btn-primary" style="padding:0 12px" data-act="toast" data-v="Sent. 200 OK in 88 ms">Send</button></div><div class="muted" style="font-size:12px">Paste a curl here, or type the name of a saved request · Ctrl+Enter</div></div>
+    <div class="feed">${S.approval ? `<div class="approval"><div class="who"><span class="mark c">C</span><span>Claude wants to send a write</span><span class="grow"></span><b>${S.env}</b></div><pre><span class="m-POST">POST</span> ${resolve('{{baseUrl}}')}/api/v1/service-stock/purchase
+{ "serviceType": "Sms", "quantity": 5, "unitCost": 2.50 }
+<span class="muted">from: Service stock / Purchase SMS · auth from keychain</span></pre><div class="foot"><button class="allow" data-act="allow">Allow <span class="kb">Enter</span></button><button class="ghost" data-act="deny">Deny <span class="kb">Esc</span></button><button class="ghost" data-act="toast" data-v="Opened in the HTTP tab so you can edit it before sending">Edit first</button><span class="grow"></span><label data-act="always"><span class="check ${S.always ? 'on' : ''}"></span>Always on ${S.env}</label></div></div>` : ''}
+    ${calls.map(([m, p, st, t, by, at], i) => `<div class="call ${S.openCall === i ? 'open' : ''}" data-act="openCall" data-v="${i}" style="cursor:pointer"><div class="top"><span class="m-${m}">${m}</span><span class="p">${p}</span><span style="color:${st < 300 ? 'var(--accent-ink)' : 'var(--danger)'}">${st}</span><span class="muted">${t}</span></div><div class="by">${by === 'Claude' ? '<span class="mark c" style="width:14px;height:14px;font-size:9px;border-radius:4px">C</span>' : ''}${by} · ${at}${st === 401 ? ' · token expired, Dawsha refreshed it and Claude retried' : ''}</div>${S.openCall === i ? `<div class="json">${jsonHtml(RESPONSE.items.slice(0, 2))}</div>` : ''}</div>`).join('')}</div>`
+  } else {
+    body = `<div class="empty"><div><h3>${tabs.find(([k]) => k === S.panelTab)[1]}</h3><p>Unchanged in this mockup. Pick HTTP to see the new tab.</p></div></div>`
+  }
+  return `<div class="sessions"><aside class="sbar"><div class="proj">Platforms</div><div class="sess on"><span class="mark c">C</span><div>Service stock purchase<small>Working · 2 agents</small></div></div><div class="sess"><span class="mark c">C</span><div>PR 14415 Keycloak<small>Idle</small></div></div><div class="proj">Dawsha</div><div class="sess"><span class="mark c">C</span><div>HTTP pane design<small>Idle</small></div></div></aside>
+  <section class="termpane"><div class="ph"><span class="mark c">C</span><b>1 · Service stock purchase</b><span class="grow"></span><span style="color:var(--working);font-size:12px">Working</span></div>
+  <div class="termbody"><div>● Checking the purchase flow end to end.</div><div class="dim">&nbsp;&nbsp;└ dawsha-http · run_request("Service stock/List stock", env: "local")</div><div>&nbsp;&nbsp;&nbsp;&nbsp;<span class="ok">200</span> · SMS balance 5, threshold 10</div><br><div>● Now buying 5 more SMS.</div><div class="dim">&nbsp;&nbsp;└ dawsha-http · run_request("Service stock/Purchase SMS", vars: { quantity: 5 })</div><div class="dim">&nbsp;&nbsp;&nbsp;&nbsp;${S.approval ? 'waiting for your approval in the HTTP tab…' : '<span class="ok">200</span> · balance 5 → 10'}</div><br><div class="dim">✻ ${S.approval ? 'Waiting…' : 'Thinking…'}</div></div></section>
+  <section class="panel"><div class="panel-body">${body}</div><nav class="ptabs">${tabs.map(([k, l, ic, badge]) => `<button class="ptab ${S.panelTab === k ? 'on' : ''}" data-act="panelTab" data-v="${k}">${badge ? `<span class="badge">${badge}</span>` : ''}${ic}${l}</button>`).join('')}</nav></section></div>`
+}
+
+/* ================= Popovers ================= */
+function popover() {
+  const p = S.pop
+  if (!p) return ''
+  const at = (top, left, w = 220, origin = 'top left') => `style="top:${top}px;${left < 0 ? `right:${-left}px` : `left:${left}px`};width:${w}px;transform-origin:${origin}"`
+  if (p === 'method') return `<div class="pop" ${at(150, 400, 180)}>${['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'].map((m) => `<button class="item" data-act="method" data-v="${m}"><span class="tick">${m === req().method ? '✓' : ''}</span><span class="mono m-${m}">${m}</span></button>`).join('')}<div class="sep"></div><div class="hint">Other request types</div><button class="item" data-act="openReq" data-v="gql"><span class="tick"></span><span class="mono m-GQL">GraphQL</span></button><button class="item" data-act="openReq" data-v="ws"><span class="tick"></span><span class="mono m-WS">WebSocket</span></button><button class="item"><span class="tick"></span><span class="mono" style="color:var(--text-2)">gRPC</span><span class="muted" style="margin-left:auto;font-size:11px">later</span></button></div>`
+  if (p === 'env') return `<div class="pop" ${at(98, S.view === 'panel' ? -200 : -60, 300, 'top right')}>${Object.keys(ENVS).map((n) => `<button class="item" data-act="env" data-v="${n}"><span class="tick">${n === S.env ? '✓' : ''}</span><span>${n}</span><span class="muted mono" style="margin-left:auto;font-size:11px">${ENVS[n].vars[0][1].replace('https://', '')}</span></button>`).join('')}<button class="item" data-act="env" data-v="local"><span class="tick"></span>No environment</button><div class="sep"></div><button class="item" data-act="view" data-v="env"><span class="tick"></span>Manage environments…</button></div>`
+  if (p === 'envlook') return `<div class="pop" ${at(98, -20, 340, 'top right')}><div class="hint">${S.env} · environment</div>${ENVS[S.env].vars.map(([k, v, t]) => `<div style="display:flex;gap:10px;padding:3px 8px;font:12px var(--font-mono)"><span style="color:var(--text-2);width:80px">${k}</span><span>${t === 'secret' ? '<span class="secret">••••••••</span>' : esc(v)}</span></div>`).join('')}<div class="sep"></div><div class="hint">Globals</div>${GLOBALS.map(([k, v]) => `<div style="display:flex;gap:10px;padding:3px 8px;font:12px var(--font-mono)"><span style="color:var(--text-2);width:80px">${k}</span><span>${esc(v)}</span></div>`).join('')}</div>`
+  if (p === 'import') return `<div class="pop" ${at(98, 74, 340)}><div class="hint">Import into .dawsha/http</div>${['Postman collection (v2.0 / v2.1 JSON)', 'Postman environment / globals', 'Postman data dump (everything)', 'cURL command', 'OpenAPI 3 / Swagger 2', '.http / .rest files (VS Code REST Client)', 'Insomnia or Bruno export', 'HAR file (from the browser)'].map((x) => `<button class="item" data-act="toast" data-v="Imported. Secrets went to the keychain."><span class="tick"></span>${x}</button>`).join('')}<div class="sep"></div><button class="item" data-act="toast" data-v="Exported as a Postman v2.1 collection"><span class="tick"></span>Export as Postman collection…</button></div>`
+  if (p === 'auth') return `<div class="pop" ${at(290, 420, 220)}>${[['inherit', 'Inherit from collection'], ['none', 'No auth'], ['bearer', 'Bearer token'], ['basic', 'Basic auth'], ['apikey', 'API key'], ['oauth2', 'OAuth 2.0'], ['digest', 'Digest'], ['aws', 'AWS Signature'], ['ntlm', 'NTLM']].map(([k, l]) => `<button class="item" data-act="auth" data-v="${k}"><span class="tick">${req().auth === k ? '✓' : ''}</span>${l}</button>`).join('')}</div>`
+  if (p === 'lang') return `<div class="pop" ${at(150, -170, 200, 'top right')}>${[['curl', 'cURL'], ['fetch', 'JavaScript fetch'], ['csharp', 'C# HttpClient'], ['python', 'Python requests'], ['http', 'Raw HTTP']].map(([k, l]) => `<button class="item" data-act="lang" data-v="${k}"><span class="tick">${S.codeLang === k ? '✓' : ''}</span>${l}</button>`).join('')}</div>`
+  if (p === 'snips') return `<div class="pop" ${at(290, -60, 260, 'top right')}>${['Status code is 200', 'Response time is below 500 ms', 'JSON value check', 'Set an environment variable', 'Use a collection variable', 'Send another request', 'Validate against a JSON schema'].map((x) => `<button class="item"><span class="tick"></span>${x}</button>`).join('')}</div>`
+  if (p === 'examples') return `<div class="pop" ${at(400, 600, 260)}>${(req().examples.length ? req().examples : ['No examples yet']).map((x) => `<button class="item" data-act="pickExample"><span class="tick"></span>${x}</button>`).join('')}</div>`
+  if (p === 'rawType') return `<div class="pop" ${at(290, -60, 160, 'top right')}>${['Text', 'JavaScript', 'JSON', 'HTML', 'XML'].map((x) => `<button class="item"><span class="tick">${x === 'JSON' ? '✓' : ''}</span>${x}</button>`).join('')}</div>`
+  if (p === 'shortcuts') return `<div class="pop" style="bottom:36px;right:12px;width:290px">${[['Send', 'Ctrl ⏎'], ['Save', 'Ctrl S'], ['New request tab', 'Ctrl T'], ['Close tab', 'Ctrl W'], ['Switch environment', 'Ctrl E'], ['Find request', 'Ctrl P'], ['Console', 'Ctrl Alt C'], ['Code snippet', 'Ctrl Alt K']].map(([a, k]) => `<div style="display:flex;padding:4px 8px"><span style="flex:1">${a}</span><span class="kb">${k}</span></div>`).join('')}</div>`
+  return ''
+}
+
+/* ================= Render ================= */
+function render() {
+  const seg = (id, entries, key) => { document.getElementById(id).innerHTML = entries.map(([k, n]) => `<button aria-pressed="${S[key] === k}" data-act="${key}" data-v="${k}">${n}</button>`).join('') }
+  seg('viewSeg', Object.entries(VIEWS).map(([k, [n]]) => [k, n]), 'view')
+  seg('stateSeg', Object.entries(STATES), 'state')
+  seg('layoutSeg', [['stack', 'Response below'], ['side', 'Response beside']], 'layout')
+  document.getElementById('why').innerHTML = VIEWS[S.view][1]
+  const inSession = S.view === 'panel'
+  const top = `<div class="topbar"><div class="brand"><i></i>Dawsha</div>${['Sessions', 'Agents', 'Files', 'Work', 'Skills', 'HTTP'].map((n) => `<button class="topnav ${(n === 'HTTP' && !inSession) || (n === 'Sessions' && inSession) ? 'on' : ''}" data-act="topnav" data-v="${n}">${n}</button>`).join('')}<div class="grow"></div><button class="btn-new">+ New session</button></div>`
+  const main = S.view === 'workspace' ? workspace() : S.view === 'env' ? envPage() : S.view === 'runner' ? runnerPage() : S.view === 'mocks' ? mocksPage() : sessionPanel()
+  document.getElementById('app').innerHTML = `${top}<div class="main">${main}</div>${popover()}`
+  document.querySelector('.toast')?.remove()
+  if (S.toast) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = S.toast; document.body.append(t) }
+  const url = document.getElementById('urlIn')
+  url?.addEventListener('paste', (e) => { const text = e.clipboardData.getData('text'); if (/^\s*curl(\.exe)?\s/.test(text)) { e.preventDefault(); importCurl(text) } })
+  const rs = document.getElementById('resSearch')
+  rs?.addEventListener('input', () => { S.search = rs.value; const pos = rs.selectionStart; render(); const n = document.getElementById('resSearch'); n.focus(); n.setSelectionRange(pos, pos) })
+}
+function toast(msg) { S.toast = msg; render(); clearTimeout(toast.t); toast.t = setTimeout(() => { S.toast = null; render() }, 2200) }
+function importCurl(text) {
+  try {
+    const r = parseCurl(text)
+    const base = ENVS[S.env].vars[0][1]
+    const url = r.url.startsWith(base) ? '{{baseUrl}}' + r.url.slice(base.length) : r.url
+    REQS.pasted = { name: 'Pasted curl', method: r.method, url, params: r.params, headers: r.headers, bodyType: r.bodyType, body: r.body, form: r.form, auth: r.auth === 'bearer' ? 'bearer' : r.auth, examples: [] }
+    if (!S.openTabs.includes('pasted')) S.openTabs = [...S.openTabs, 'pasted']
+    S.active = 'pasted'; S.dirty = { ...S.dirty, pasted: true }; S.reqTab = r.params.length ? 'params' : r.bodyType !== 'none' ? 'body' : 'headers'
+    toast(`Imported ${r.method} with ${r.headers.length} headers${r.auth === 'bearer' ? '. The Bearer token moved to Authorization → {{token}}' : ''}.`)
+  } catch (err) { toast(err.message) }
+}
+function send() { S.state = 'loading'; render(); clearTimeout(send.t); send.t = setTimeout(() => { if (S.state === 'loading') { S.state = 'ok'; render() } }, 900) }
+function runAnim() { S.runState = 'running'; S.runProgress = 0; render(); const step = () => { S.runProgress = Math.min(100, S.runProgress + 14); if (S.runProgress >= 100) S.runState = 'done'; render(); if (S.runState === 'running') setTimeout(step, 220) }; setTimeout(step, 220) }
+
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-act]')
+  if (!el) { if (S.pop && !e.target.closest('.pop')) { S.pop = null; render() } return }
+  e.stopPropagation()
+  const v = el.dataset.v
+  switch (el.dataset.act) {
+    case 'view': S.view = v; S.pop = null; break
+    case 'state': S.state = v; break
+    case 'layout': S.layout = v; break
+    case 'topnav': if (v === 'HTTP') S.view = 'workspace'; else if (v === 'Sessions') S.view = 'panel'; else return toast(`${v} is unchanged`); break
+    case 'rail': if (el.dataset.view) S.view = el.dataset.view; else { S.view = 'workspace'; S.sideMode = v }; break
+    case 'pop': S.pop = S.pop === el.dataset.pop ? null : el.dataset.pop; break
+    case 'method': REQS[S.active] = { ...req(), method: v }; S.dirty = { ...S.dirty, [S.active]: true }; S.pop = null; break
+    case 'env': S.env = v; S.pop = null; break
+    case 'auth': REQS[S.active] = { ...req(), auth: v }; S.pop = null; break
+    case 'lang': S.codeLang = v; S.pop = null; break
+    case 'reqTab': S.reqTab = v; break
+    case 'resTab': S.resTab = v; break
+    case 'resMode': S.resMode = v; break
+    case 'scriptTab': S.scriptTab = v; break
+    case 'bodyType': REQS[S.active] = { ...req(), bodyType: v, body: v === 'raw' && !req().body ? '{\n  \n}' : req().body, form: req().form ?? [] }; break
+    case 'tab': S.active = v; S.reqTab = req().bodyType !== 'none' ? 'body' : 'params'; break
+    case 'closeTab': S.openTabs = S.openTabs.filter((t) => t !== v); if (S.active === v) S.active = S.openTabs[0] ?? 'list'; if (!S.openTabs.length) S.openTabs = ['list']; break
+    case 'newTab': REQS.untitled = { name: 'Untitled request', method: 'GET', url: '', params: [], headers: [], bodyType: 'none', body: '', auth: 'inherit', examples: [] }; if (!S.openTabs.includes('untitled')) S.openTabs = [...S.openTabs, 'untitled']; S.active = 'untitled'; S.state = 'empty'; break
+    case 'openReq': if (!S.openTabs.includes(v)) S.openTabs = [...S.openTabs, v]; S.active = v; S.view = 'workspace'; S.sideMode = 'collections'; S.pop = null; S.reqTab = REQS[v].bodyType !== 'none' ? 'body' : 'params'; break
+    case 'toggleColl': S.closed = { ...S.closed, ['c' + v]: !S.closed['c' + v] }; break
+    case 'drawer': S.drawer = S.drawer === v ? null : v; break
+    case 'console': S.consoleOpen = !S.consoleOpen; break
+    case 'send': send(); return
+    case 'cancel': S.state = 'empty'; toast('Request cancelled.'); return
+    case 'save': S.dirty = { ...S.dirty, [S.active]: false }; toast(`Saved to .dawsha/http/service-stock/${req().name.toLowerCase().replace(/\W+/g, '-')}.http`); return
+    case 'toast': toast(v); return
+    case 'envEdit': S.envEdit = v; break
+    case 'reveal': S.reveal = !S.reveal; break
+    case 'runAgain': runAnim(); return
+    case 'mockToggle': S.mockOn = !S.mockOn; break
+    case 'panelTab': S.panelTab = v; break
+    case 'openCall': S.openCall = S.openCall === Number(v) ? -1 : Number(v); break
+    case 'allow': S.approval = false; toast('Allowed. Claude gets the response.'); return
+    case 'deny': S.approval = false; toast('Denied. Claude is told you said no.'); return
+    case 'always': S.always = !S.always; break
+    case 'pickExample': S.state = 'ok'; S.pop = null; break
+  }
+  render()
+})
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && S.pop) { S.pop = null; render() }
+  else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send() }
+  else if (e.key.toLowerCase() === 's' && e.ctrlKey) { e.preventDefault(); document.querySelector('[data-act="save"]')?.click() }
+  else if (e.key.toLowerCase() === 'e' && e.ctrlKey) { e.preventDefault(); S.pop = 'env'; render() }
+  else if (S.view === 'panel' && S.approval && e.key === 'Enter' && !e.target.closest('input,textarea')) { S.approval = false; toast('Allowed. Claude gets the response.') }
+  else if (S.view === 'panel' && S.approval && e.key === 'Escape') { S.approval = false; toast('Denied. Claude is told you said no.') }
+})
+render()
+</script>
+</body>
+</html>
