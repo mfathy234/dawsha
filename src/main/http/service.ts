@@ -8,7 +8,7 @@ import { HttpApprovalManager } from './approval'
 import { runScript, type ScriptInput } from './scripts'
 import { sendHttp } from './transport'
 import { workspaceSecrets } from './secrets'
-import { applyScriptOutput, hasScopeChanges, mergeScriptScopes, oauthFields, requestFiles, requestForScripts, saveOAuthToken, scriptChain, scriptInput, scriptSecrets, type OAuthToken } from './exchange'
+import { applyScriptOutput, hasScopeChanges, mergeScriptScopes, oauthFields, requestFiles, requestForScripts, saveOAuthToken, scriptChain, scriptInput, scriptSecrets, validOAuthToken } from './exchange'
 import { ToolsService } from './tools'
 import type { HttpServiceDeps } from './workspace'
 import type { RunContext } from './runner'
@@ -189,7 +189,7 @@ export class HttpService extends ToolsService implements HttpApi {
     const result = await sendHttp(request, { signal: attempt.controller.signal, projectDir: attempt.input.projectDir, cookies: machine.cookies, bodyCapBytes: this.deps.settings().bodyCapBytes })
     if (result.ok) {
       if (result.response.bodyFile) { attempt.bodyFile = result.response.bodyFile; this.rememberResponseFile(attempt.input.projectDir, attempt.bodyFile) }
-      machine.cookies = result.response.cookies
+      if (request.settings.useCookieJar !== false) machine.cookies = result.response.cookies
       attempt.secrets.push(...machine.cookies.map(cookie => cookie.value))
       for (const header of result.response.headers) if (header.key.toLowerCase() === 'set-cookie') {
         const value = /^[^=]+=([^;]*)/.exec(header.value)?.[1]; if (value) attempt.secrets.push(value)
@@ -240,9 +240,9 @@ export class HttpService extends ToolsService implements HttpApi {
       tokenRequest.body = { type: 'urlencoded', fields: Object.entries(fields).map(([key, value]) => ({ key, value, enabled: true })) }
       const result = await this.exchange({ projectDir: project, request: tokenRequest, collectionId: null, environmentId, caller }, 1, true, signal)
       if (!result.ok) return { ok: false, message: maskSecrets(result.message, secrets) }
-      const token = JSON.parse(result.response.bodyText ?? '{}') as OAuthToken
+      const token: unknown = JSON.parse(result.response.bodyText ?? '{}')
       if (signal?.aborted) return { ok: false, message: 'OAuth token request cancelled' }
-      if (result.response.status >= 400 || typeof token.access_token !== 'string' || !token.access_token) return { ok: false, message: 'OAuth provider did not return an access token' }
+      if (result.response.status >= 400 || !validOAuthToken(token)) return { ok: false, message: 'OAuth provider returned invalid token fields' }
       await this.mutate(project, current => saveOAuthToken(current, environmentId, auth, token))
       return { ok: true, message: 'Access token stored securely', expiresInSec: token.expires_in }
     } catch (error) { return { ok: false, message: maskSecrets(error instanceof SyntaxError ? 'OAuth provider returned invalid JSON' : (error as Error).message, secrets) } }

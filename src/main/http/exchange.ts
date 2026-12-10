@@ -92,6 +92,14 @@ export function mergeScriptScopes(workspace: Workspace, before: ScriptInput, aft
 export type OAuthAuth = Extract<Auth, { type: 'oauth2' }>
 export interface OAuthToken { access_token: string; refresh_token?: string; expires_in?: number }
 
+export function validOAuthToken(value: unknown): value is OAuthToken {
+  if (!value || typeof value !== 'object') return false
+  const token = value as Record<string, unknown>
+  return typeof token.access_token === 'string' && !!token.access_token
+    && (token.refresh_token === undefined || typeof token.refresh_token === 'string')
+    && (token.expires_in === undefined || typeof token.expires_in === 'number' && Number.isFinite(token.expires_in) && token.expires_in > 0)
+}
+
 export function oauthFields(auth: OAuthAuth, variables: EnvVariable[]): Record<string, string> {
   const get = (key: string): string => variables.find(variable => variable.key === key)?.currentValue ?? ''
   const refresh = get(`${auth.tokenVariable}_refresh_token`)

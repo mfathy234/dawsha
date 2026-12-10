@@ -171,6 +171,15 @@ it('records the original request when OAuth token acquisition fails', async () =
   expect(await service.send({ projectDir: dir, request: input, collectionId: null, environmentId: null, caller: { kind: 'user' } })).toMatchObject({ ok: false, code: 'bad_request' })
   expect(await service.history(dir)).toHaveLength(1)
 })
+it.each([{ refresh_token: {} }, { expires_in: '3600' }, { expires_in: -1 }, { expires_in: null }])('rejects malformed OAuth provider fields %j', async extra => {
+  const { dir, service } = await setup()
+  const server = createServer((_req, res) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ access_token: 'private-access', ...extra })) }); servers.push(server)
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve)); const address = server.address() as { port: number }
+  const input = request(`http://127.0.0.1:${address.port}/resource`)
+  input.auth = { type: 'oauth2', grant: 'client_credentials', tokenUrl: `http://127.0.0.1:${address.port}/token`, clientId: 'client', tokenVariable: 'access_token' }
+  expect(await service.fetchOAuthToken(dir, null, input, null)).toMatchObject({ ok: false })
+  expect(await service.revealSecret(dir, 'globals', 'access_token')).toBe('')
+})
 it('masks cookie values newly issued by a server and later sent from the jar', async () => {
   const { dir, service } = await setup()
   const server = createServer((_req, res) => { res.setHeader('set-cookie', 'sid=new-session-credential; HttpOnly'); res.end('ok') }); servers.push(server)
@@ -179,6 +188,17 @@ it('masks cookie values newly issued by a server and later sent from the jar', a
     const result = await service.send({ projectDir: dir, request: request(`http://127.0.0.1:${address.port}`), collectionId: null, environmentId: null, caller: { kind: 'user' } })
     expect(JSON.stringify(result)).not.toContain('new-session-credential')
   }
+})
+it('preserves existing cookies when a request disables the cookie jar', async () => {
+  const { dir, service } = await setup()
+  const server = createServer((req, res) => { if (req.url === '/cookie') res.setHeader('Set-Cookie', 'session=private; Path=/'); res.end(req.headers.cookie ?? '') }); servers.push(server)
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve)); const address = server.address() as { port: number }
+  const input = request(`http://127.0.0.1:${address.port}/cookie`)
+  await service.send({ projectDir: dir, request: input, collectionId: null, environmentId: null, caller: { kind: 'user' } })
+  input.url = `http://127.0.0.1:${address.port}/no-cookie`; input.settings.useCookieJar = false
+  const result = await service.send({ projectDir: dir, request: input, collectionId: null, environmentId: null, caller: { kind: 'user' } })
+  expect(result).toMatchObject({ ok: true, response: { bodyText: '' } })
+  expect(await service.cookies(dir)).toHaveLength(1)
 })
 it('masks secrets first discovered by post-response scripts', async () => {
   const { dir, service } = await setup()
