@@ -51,8 +51,10 @@ export class HttpAgentBridge {
   }
 
   private reply(envelope: unknown): CliReply {
-    const clean = JSON.parse(this.deps.mask?.(JSON.stringify(envelope)) ?? JSON.stringify(envelope)) as { ok: boolean }
-    return { ok: clean.ok, exit: clean.ok ? 0 : 1, out: JSON.stringify(clean) }
+    const mask = this.deps.mask ?? ((text: string) => text)
+    const clean = JSON.stringify(envelope, (_key, value: unknown) => typeof value === 'string' ? mask(value) : value)
+    const ok = (envelope as { ok: boolean }).ok
+    return { ok, exit: ok ? 0 : 1, out: clean }
   }
 
   private caller(caller: AgentCaller): Extract<Caller, { kind: 'agent' }> {

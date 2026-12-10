@@ -67,4 +67,13 @@ describe('HTTP agent commands', () => {
     expect(Buffer.byteLength(reply.result.sent.bodyPreview)).toBeLessThanOrEqual(20 * 1024)
     expect(reply.result.bodyFile).toBeNull()
   })
+  it('masks secrets containing JSON escape characters before serializing replies', async () => {
+    const panes = new PaneRegistry()
+    const identity = panes.register({ paneId: 'pane', ptyId: 'pty', agent: 'codex', cwd: '/project' })
+    const secret = 'private"\\token'
+    const api = { load: async () => workspace, send: async () => ({ ok: false, code: 'other', message: `failed ${secret}`, logs: [] }) } as unknown as HttpApi
+    const bridge = new HttpAgentBridge({ api, panes, settings: () => DEFAULT_HTTP_SETTINGS, mask: text => text.replaceAll(secret, '***') })
+    const reply = JSON.parse((await bridge.handle({ args: ['http', 'run', 'API/Users/Read'], cwd: '/', pane: { id: 'pane', token: identity.token } })).out)
+    expect(reply.error.message).toBe('failed ***')
+  })
 })
