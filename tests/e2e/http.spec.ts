@@ -38,6 +38,7 @@ test('the HTTP tab opens a pasted curl, sends it, saves it to a collection and s
     await expect(page.locator('#hx-method')).toContainText('POST')
     await expect(page.locator('.hx-rtab.on .hx-dirty')).toBeVisible()
     await expect(page.locator('[data-req-tab="params"]')).toContainText('1')
+    await expect(page.locator('[data-req-tab="headers"]')).toBeVisible()
 
     await page.locator('#hx-send').click()
     await expect(page.locator('.hx-status').first()).toHaveText('200 OK')

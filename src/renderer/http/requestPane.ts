@@ -127,8 +127,8 @@ export function requestArea(): HTMLElement {
     const tab = currentTab()
     el.hidden = tab?.draft.kind !== 'websocket'
     area.classList.toggle('ws', !el.hidden)
-    strip.hidden = !el.hidden ? false : true
-    content.hidden = !el.hidden ? false : true
+    strip.hidden = !el.hidden
+    content.hidden = !el.hidden
     if (tab && !el.hidden) el.replaceChildren(websocketPane(tab.draft))
     else el.replaceChildren()
   })
