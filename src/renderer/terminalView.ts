@@ -38,6 +38,7 @@ const SHIFT_ENTER = '\x1b\r'
  */
 const TERMINAL_SLEEP_MS = 10 * 60_000
 const VISIBILITY_RECHECK_MS = 2500
+const MAX_WRAP_WALKBACK_ROWS = 200
 export interface TerminalCallbacks {
   canInsertText?(): boolean
   osc: TerminalOscHost
@@ -296,7 +297,8 @@ export class TerminalView {
     if (end < top) return ''
     let start = this.term.rows >= rows ? Math.max(top, end - rows + 1) : Math.max(0, end - rows + 1)
     // Start at the beginning of a wrapped line, and join wrapped rows back into the line the program printed.
-    while (start > 0 && buffer.getLine(start)?.isWrapped) start -= 1
+    const floor = Math.max(0, start - MAX_WRAP_WALKBACK_ROWS)
+    while (start > floor && buffer.getLine(start)?.isWrapped) start -= 1
     return this.readable(this.joinedRows(start, end))
   }
 
