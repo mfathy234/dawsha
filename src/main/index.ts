@@ -21,6 +21,8 @@ import { registerPrWatchIpc } from './prWatchIpc'
 import { registerTurnIpc } from './turnIpc'
 import { installAwayWatcher } from './awayWatcher'
 import { registerMcpIpc } from './mcpIpc'
+import { installHttp } from './http/runtime'
+import { HttpAgentBridge } from './http/agentBridge'
 import { registerAgentFeaturesIpc } from './agentFeatures'
 import { recordAccountStatus, registerAccountsIpc } from './accounts/accountsIpc'
 import { installMiniWindow } from './miniWindow'
@@ -306,6 +308,7 @@ app.whenReady().then(async () => {
   const stopPrWatch = registerPrWatchIpc(() => mainWindow, store)
   const stopTurnChecks = registerTurnIpc(() => mainWindow, store)
   registerMcpIpc(() => mainWindow, store)
+  const http = installHttp(() => mainWindow, store, userData)
   registerAgentFeaturesIpc(() => mainWindow)
   const accountsIpc = registerAccountsIpc({ getWindow: () => mainWindow, userData, settings: () => store.get().accounts })
   app.on('will-quit', () => { void accountsIpc.stop() })
@@ -333,6 +336,20 @@ app.whenReady().then(async () => {
   })
   paneRegistry.onRelease((identity) => agentControl.forgetPane(identity.paneId))
   cli.useAgentControl((request) => agentControl.handle(request))
+  const httpAgents = new HttpAgentBridge({
+    api: http.service, panes: paneRegistry, settings: () => store.get().http,
+    startRun: (config, caller) => http.service.startAgentRun(config, caller),
+    approveMutation: input => http.service.approvalManager.authorize(input)
+  })
+  cli.useHttp(request => httpAgents.handle(request))
+  paneRegistry.onRelease(identity => { httpAgents.forgetPane(identity.paneId); http.service.approvalManager.forgetPane(identity.paneId) })
+  let pendingHttp = new Set<string>()
+  http.service.onApproval(approvals => {
+    for (const approval of approvals) if (!pendingHttp.has(approval.id)) {
+      notifyUser(() => mainWindow, { paneId: approval.caller.paneId, title: 'HTTP request needs approval', body: `${approval.method} ${approval.url}`, sound: false }, () => routeNotificationClick(approval.caller.paneId))
+    }
+    pendingHttp = new Set(approvals.map(approval => approval.id))
+  })
   installDesktopLaunch(() => store.get(), cli)
   refreshJumpList(store.get())
   const cliServer = startCliServer((request) => (cli as CliRunner).execute(request))
@@ -350,6 +367,7 @@ app.whenReady().then(async () => {
     stopServices: () => stopAllServices([
       ['Mini window', stopMiniWindow], ['to-do feed', stopTodoFeed], ['away watcher', stopAwayWatcher], ['CLI bridge', () => stopCliServer(cliServer)],
       ['limit notifications', stopLimitNotifications],
+      ['HTTP workspace', () => http.stop()],
       ['code navigation', stopCodeNavigation], ['browser pane', closeBrowserPane], ['pull request watch', stopPrWatch],
       ['sessions watcher', () => watcher.stop()], ['agent files', closeAgentFiles],
       ['Codex watcher', () => codexWatcher.stop()], ['Gemini watcher', () => geminiWatcher.stop()],
