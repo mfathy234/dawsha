@@ -56,6 +56,13 @@ function useCleanProject(sandbox: Sandbox): string {
   return path
 }
 
+// Never ask is the default; these tests cover the approval card, so they turn it on.
+function askForWrites(sandbox: Sandbox): void {
+  const settingsFile = join(sandbox.userData, 'settings.json')
+  const settings = JSON.parse(readFileSync(settingsFile, 'utf8')) as Record<string, unknown>
+  writeFileSync(settingsFile, JSON.stringify({ ...settings, http: { agentAccess: 'ask-writes', trustedWriteEnvironments: [], historyLimit: 500, bodyCapBytes: 10 * 1024 * 1024 } }), 'utf8')
+}
+
 function listFiles(dir: string): string[] {
   if (!existsSync(dir)) return []
   return readdirSync(dir).flatMap((name) => {
@@ -83,7 +90,7 @@ async function pasteInto(page: Page, selector: string, text: string): Promise<vo
 }
 
 async function createCollection(page: Page, name: string): Promise<void> {
-  await page.getByRole('button', { name: 'New collection', exact: true }).click()
+  await page.locator('button.hx-icon[aria-label="New collection"]').click()
   const dialog = page.getByRole('dialog', { name: 'New collection' })
   await dialog.getByLabel('Collection name').fill(name)
   await dialog.getByRole('button', { name: 'Create collection' }).click()
@@ -167,7 +174,8 @@ test('a secret variable value never reaches a file in the project folder', async
 
     await page.locator('#hx-add-var').click()
     await page.locator('.hx-env-page').getByLabel('Variable name').first().fill('apiToken')
-    await page.locator('.hx-env-page').getByLabel('Variable type').first().selectOption('secret')
+    await page.locator('.hx-env-page').getByLabel(/ type: default$/).first().click()
+    await page.getByRole('menuitem', { name: 'secret', exact: true }).click()
     await page.locator('.hx-env-page').getByLabel('Current value').first().fill(secret)
     await expect.poll(() => listFiles(join(project, '.dawsha', 'http', 'environments')).some((file) => readFileSync(file, 'utf8').includes('apiToken'))).toBe(true)
     await page.locator('#hx-make-active').click()
@@ -202,6 +210,7 @@ test('a secret variable value never reaches a file in the project folder', async
 async function agentPane(echo: Echo): Promise<{ sandbox: Sandbox; app: Awaited<ReturnType<typeof launchApp>>['app']; page: Page; id: string; paneId: string }> {
   const sandbox = createSandbox()
   useCleanProject(sandbox)
+  askForWrites(sandbox)
   const targetFile = join(sandbox.root, 'target.txt')
   writeFileSync(targetFile, echo.url, 'utf8')
   const fixture = join(sandbox.root, 'http-agent.cjs')
