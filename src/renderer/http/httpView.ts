@@ -18,6 +18,8 @@ import { sidebar } from './sidebar'
 import { tabsBar } from './tabsBar'
 import { empty } from './ui'
 import { ensureStarted } from './httpStart'
+import { enterHttp } from './httpReturn'
+import { focusUrl } from './httpWorkspace'
 import './http.css'
 
 function workspacePage(): HTMLElement {
@@ -65,11 +67,14 @@ export class HttpViewComponent {
 
   update(state: AppState): void {
     const visible = state.view === 'http'
+    const opening = visible && this.el.hidden
     this.el.hidden = !visible
     if (visible) {
       ensureStarted()
+      if (opening) enterHttp(state)
       setHttpVisible(true)
       this.showPage()
+      if (opening) focusUrl()
     } else setHttpVisible(false)
   }
 
@@ -79,7 +84,7 @@ export class HttpViewComponent {
     const ctrl = event.ctrlKey || event.metaKey
     const key = event.key.toLowerCase()
     const stop = (): void => { event.preventDefault(); event.stopPropagation() }
-    if (ctrl && !event.altKey && key === 't') { stop(); openBlankTab() }
+    if (ctrl && !event.altKey && key === 't') { stop(); openBlankTab(); focusUrl() }
     else if (ctrl && !event.altKey && key === 'w') { stop(); const tab = currentTab(); if (tab) void closeById(tab.id) }
     else if (ctrl && !event.altKey && key === 's') { stop(); void saveActive() }
     else if (ctrl && !event.altKey && key === 'e') { stop(); const button = document.getElementById('hx-env'); if (button) openEnvMenu(button) }

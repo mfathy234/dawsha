@@ -9,6 +9,8 @@ import { openMenu, openPopover, type MenuEntry } from './menus'
 import { region } from './region'
 import { isDirty } from './tabsModel'
 import { hxIconButton } from './ui'
+import { httpReturn, leaveHttp } from './httpReturn'
+import { ICONS } from '../icons'
 
 function varRow(entry: EnvVariable): HTMLElement {
   return h('div', { class: 'hx-look-row' }, h('span', { class: 'hx-muted' }, entry.key), h('span', {}, entry.type === 'secret' ? '••••••••' : entry.currentValue))
@@ -69,6 +71,8 @@ export function tabsBar(): HTMLElement {
         )
       })
     )
-    el.replaceChildren(list, hxIconButton('New request (Ctrl+T)', HX.plus, () => openBlankTab()), envPicker())
+    const back = httpReturn()
+    const backButton = back ? h('button', { class: 'hx-ghost hx-back', type: 'button', id: 'hx-back', title: `Back to the ${back.label} session`, onClick: leaveHttp }, icon(ICONS.chevronLeft), h('span', { dir: 'auto' }, `Back to ${back.label}`)) : null
+    el.replaceChildren(...(backButton ? [backButton] : []), list, hxIconButton('New request (Ctrl+T)', HX.plus, () => openBlankTab()), envPicker())
   })
 }
