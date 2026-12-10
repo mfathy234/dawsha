@@ -213,8 +213,11 @@
 .hx-console .hx-drawer-head { padding: 6px 8px 6px 14px; }
 .hx-lines { flex: 1; overflow: auto; font: 11.5px/1.7 var(--font-mono); padding: 0 14px 8px; user-select: text; }
 .hx-lines > div { display: flex; gap: 10px; white-space: nowrap; }
-.hx-statusbar { height: 28px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 8px; border-top: 1px solid var(--seam); background: var(--chrome); font-size: var(--fs-1); color: var(--text-3); }
-.hx-statusbar button { padding: 2px 8px; border-radius: 6px; color: var(--text-3); display: inline-flex; gap: 6px; align-items: center; }
+.hx-statusbar { height: 28px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 8px; border-top: 1px solid var(--seam); background: var(--chrome); font-size: var(--fs-1); color: var(--text-3); white-space: nowrap; overflow: hidden; min-width: 0; }
+.hx-statusbar button { flex: none; padding: 2px 8px; border-radius: 6px; color: var(--text-3); display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
+.hx-statusbar .hx-sb-workspace { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 0 4px; }
+@container hx (max-width: 900px) { .hx-statusbar .hx-sb-shortcuts { display: none; } }
+@container hx (max-width: 640px) { .hx-statusbar .hx-sb-count { display: none; } }
 .hx-statusbar button:hover, .hx-statusbar button.on { color: var(--text); background: var(--hover); }
 .hx-statusbar svg { width: 13px; height: 13px; }
 

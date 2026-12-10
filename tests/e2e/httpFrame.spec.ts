@@ -5,6 +5,19 @@ import { closeApp, createSandbox, launchApp } from './helpers'
 
 const readSettings = (userData: string): Record<string, unknown> => JSON.parse(readFileSync(join(userData, 'settings.json'), 'utf8'))
 
+async function expectOneLineStatusBar(page: Page): Promise<void> {
+  const bar = await page.evaluate(() => {
+    const el = document.querySelector<HTMLElement>('.hx-statusbar')!
+    const line = parseFloat(getComputedStyle(el).lineHeight) || 20
+    const items = [...el.children].filter((child) => (child as HTMLElement).offsetWidth > 0).map((child) => ({ text: (child as HTMLElement).innerText, height: Math.round(child.getBoundingClientRect().height) }))
+    return { line, height: Math.round(el.getBoundingClientRect().height), scroll: el.scrollHeight, client: el.clientHeight, items }
+  })
+  console.log('STATUSBAR', JSON.stringify(bar))
+  expect(bar.height).toBeLessThanOrEqual(29)
+  expect(bar.scroll).toBeLessThanOrEqual(bar.client)
+  for (const item of bar.items) expect(item.height, item.text).toBeLessThan(bar.line * 1.5)
+}
+
 async function openFake(page: Page): Promise<void> {
   await page.evaluate(() => window.localStorage.setItem('dawsha.http.fake', '1'))
   await page.reload()
@@ -42,6 +55,7 @@ for (const size of [{ width: 2400, height: 1350 }, { width: 1024, height: 728 }]
       console.log(JSON.stringify(geometry))
       expect(geometry.view!.right).toBeLessThanOrEqual(geometry.window)
       for (const key of ['save', 'env', 'send'] as const) expect(geometry[key]!.right, key).toBeLessThanOrEqual(geometry.window)
+      await expectOneLineStatusBar(page)
     } finally { await closeApp(app) }
   })
 }
@@ -65,6 +79,7 @@ test('History, Runner and Mocks keep usable room at 1024x728 in the Sidebar fram
       return { left: Math.round(found.x), right: Math.round(found.x + found.width), width: Math.round(found.width), height: Math.round(found.height) }
     }
     const width = await page.evaluate(() => window.innerWidth)
+    await expectOneLineStatusBar(page)
     await expect(page.locator('.hx-rail')).toHaveCount(0)
     const side = await box('.hx-ws-page .hx-side')
     const lastTab = await box('.hx-ws-page .hx-sections [data-rail="mocks"]')
