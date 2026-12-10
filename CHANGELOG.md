@@ -3,6 +3,28 @@
 All notable changes to Dawsha are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.14.1] - 2026-12-10
+
+### Fixed
+
+- **No more long freezes from the agent status check.** Two status rules added in 1.13.0 could take from half a second to many seconds on ordinary screens: Codex output that ends in a time like `(12s)` followed by indented lines, and a Claude spinner above wide rows of spaces. The window ran them again on every redraw, so it froze for up to 30 seconds. Both rules are rewritten and take about a millisecond. Status results are now cached per screen, each rule reads a bounded amount of text, a pane only runs its own agent's rules, and any rule that ever takes over 100 ms is switched off for the session instead of freezing the window. A test times every built-in rule on worst-case screens, including the real one that froze.
+- **HTTP tools reach Codex and Gemini too.** Their tool timeouts outlast a request, Codex sessions that resume get the tools, and the Dawsha skill tells agents to use `dawsha http` when the tools are missing.
+
+### Changed
+
+- **Agents send HTTP requests without asking.** Never ask is the new default. Ask for writes and Ask for every request are still in Settings > HTTP. Agents still never see secret values.
+- **A smoother HTTP workspace.**
+  - **Back to ‹session›** returns to the session you came from. The URL box is focused when the view opens and stays focused after Send.
+  - The request and response sit side by side in a wide window. Drag the divider to resize; the split is remembered. A new send keeps the last response, dimmed, until the answer arrives.
+  - Empty screens offer the next step, and Save can create a collection.
+  - Every dropdown uses Dawsha's own menu.
+- **The session HTTP tab edits a pasted curl.** Pasting a curl fills in the method, URL, headers and body, so you can change them before Send. A sending row shows the time with Cancel, and your own calls are listed next to the agent's.
+- **History copies a call as cURL.** Copy as cURL and Copy response are on every call. Open as new request keeps the headers and body. The newest call is selected when History opens.
+
+### Added
+
+- **Diagrams in Chat.** When an agent answers with a `mermaid` or `plantuml` block, Chat draws it, in the same style as Files. Hover for Source, Copy and Save as SVG or PNG, and click to enlarge. The Dawsha skill asks agents to answer diagram requests this way.
+
 ## [1.14.0] - 2026-12-10
 
 ### Added
