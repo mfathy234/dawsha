@@ -309,6 +309,7 @@ app.whenReady().then(async () => {
   const stopTurnChecks = registerTurnIpc(() => mainWindow, store)
   registerMcpIpc(() => mainWindow, store)
   const http = installHttp(() => mainWindow, store, userData)
+  ptys.useHttpMcp(http.mcp)
   registerAgentFeaturesIpc(() => mainWindow)
   const accountsIpc = registerAccountsIpc({ getWindow: () => mainWindow, userData, settings: () => store.get().accounts })
   app.on('will-quit', () => { void accountsIpc.stop() })

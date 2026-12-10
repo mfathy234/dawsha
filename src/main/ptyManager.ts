@@ -16,6 +16,7 @@ import { claimPendingWorktree, completePendingWorktree, hasPendingWorktree, rele
 import type { TerminalSetupAction, TerminalSetupState } from '../shared/terminalSetup'
 import { createSetupCommand, type SetupCommand } from './worktreeSetupCommand'
 import { integratedShell } from './shellIntegration'
+import type { HttpMcpAttachments } from './http/mcpAttach'
 import type { PaneRegistry } from './paneRegistry'
 
 interface RemoteTerminalStateLike {
@@ -73,6 +74,7 @@ function folderProblem(cwd: string): string | null {
 export class PtyManager {
   private readonly entries = new Map<string, Entry>()
   private closing = false
+  private httpMcp: HttpMcpAttachments | null = null
   private readonly remoteTerminals: RemoteTerminalStateLike | null
 
   constructor(
@@ -83,6 +85,10 @@ export class PtyManager {
     private readonly panes: PaneRegistry | null = null
   ) {
     this.remoteTerminals = remoteTerminals
+  }
+
+  useHttpMcp(attachments: HttpMcpAttachments): void {
+    this.httpMcp = attachments
   }
 
   info(userData: string): Omit<AppInfo, 'version'> {
@@ -117,7 +123,7 @@ export class PtyManager {
     const pending = claimPendingWorktree(request.cwd)
     if (!pending && hasPendingWorktree(request.cwd)) return { ok: false, error: 'Worktree setup is waiting in another terminal. Finish it there first.' }
     if (pending?.launch?.agent === request.agent && !request.prompt && !request.initialInput) request = { ...request, ...pending.launch }
-    const spec = launchSpec(request)
+    const spec = launchSpec(request, undefined, undefined, this.httpMcp?.prepare(request).args)
     if (typeof spec === 'string') {
       if (pending) releasePendingWorktree(request.cwd)
       return { ok: false, error: spec }
@@ -255,6 +261,7 @@ export class PtyManager {
   private environment(leadGoal: string | undefined, request: SpawnRequest): Record<string, string> {
     const env = cleanSessionEnv(process.env)
     if (this.panes) Object.assign(env, this.panes.environment({ paneId: request.paneId ?? request.id, ptyId: request.id, agent: request.agent, cwd: request.cwd }))
+    Object.assign(env, this.httpMcp?.prepare(request).env)
     env.TERM = 'xterm-256color'
     env.COLORTERM = 'truecolor'
     if (leadGoal) env.DAWSHA_CREW_GOAL = leadGoal

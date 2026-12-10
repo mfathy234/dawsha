@@ -56,10 +56,18 @@ pane credentials. The effective HTTP method is approved after pre-request script
 GraphQL is treated as POST. Child requests and OAuth token requests retain caller
 identity. Pending approvals expire as denied after 120 seconds.
 
-The packaged `build/dawsha-cli.cjs --http-mcp` provides seven stdio tools through the
-same pipe. Claude, Codex and Gemini entries are maintained using the existing atomic
-MCP writers while agent access is enabled. Offscreen test launches do not edit the
-person's MCP files. Portable settings exports omit HTTP permissions and trust.
+`build/dawsha-cli.cjs --http-mcp` provides seven stdio tools through the same pipe. The
+server is never written to the person's own Claude, Codex or Gemini config. Dawsha gives
+it only to agent terminals it starts, while agent access is not Off: Claude gets
+`--mcp-config=<app data>/http-mcp/<pane>-claude.json`, Codex gets `-c mcp_servers.dawsha-http.*`
+overrides, and Gemini gets `GEMINI_CLI_SYSTEM_SETTINGS_PATH` pointing at a per-pane file
+(an existing value is merged, not replaced). Pane credentials are inherited from the
+terminal environment, never stored in those files. Crew members started without their
+usual MCP servers do not get it. Turning access Off removes the per-pane files, and new
+terminals no longer get the server. A one-time migration removes a `dawsha-http` entry
+whose args include `--http-mcp` from the user-level configs an earlier build wrote.
+Offscreen test launches skip the migration. Portable settings exports omit HTTP
+permissions and trust.
 
 ## Window-facing additions
 

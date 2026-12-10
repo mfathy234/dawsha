@@ -1,12 +1,14 @@
 import { app, dialog, safeStorage, type BrowserWindow } from 'electron'
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { HttpStorage } from './storage'
 import { HttpService } from './service'
 import { registerHttpIpc } from './ipc'
-import { syncHttpMcp } from './mcpRegistration'
+import { HttpMcpAttachments } from './mcpAttach'
+import { migrateLegacyHttpMcp } from './mcpMigration'
 import type { SettingsStore } from '../settingsStore'
 
-export function installHttp(getWindow: () => BrowserWindow | null, settings: SettingsStore, appData: string): { service: HttpService; stop(): Promise<void> } {
+export function installHttp(getWindow: () => BrowserWindow | null, settings: SettingsStore, appData: string): { service: HttpService; mcp: HttpMcpAttachments; stop(): Promise<void> } {
   const cipher = {
     encryptString(value: string): Buffer {
       if (!safeStorage.isEncryptionAvailable() || process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text') throw new Error('Secure OS credential storage is unavailable; HTTP secrets cannot be saved')
@@ -14,19 +16,17 @@ export function installHttp(getWindow: () => BrowserWindow | null, settings: Set
     },
     decryptString(value: Buffer): string { return safeStorage.decryptString(value) }
   }
-  let sync = Promise.resolve()
-  let enabled: boolean | undefined
-  const synchronize = (): void => {
-    const next = settings.get().http.agentAccess !== 'off'
-    if (next === enabled) return
-    enabled = next
-    // Automated/offscreen runs must not edit the person's agent configuration.
-    if (process.env.DAWSHA_OFFSCREEN === '1') return
-    sync = sync.catch(() => undefined).then(async () => {
-      const result = await syncHttpMcp(next, { command: process.execPath, cliFile: app.isPackaged ? join(process.resourcesPath, 'dawsha-cli.cjs') : join(app.getAppPath(), 'build', 'dawsha-cli.cjs') })
-      if (!result.ok) { enabled = undefined; console.warn('HTTP MCP configuration could not be updated:', result.error) }
-    })
-  }
+  const offscreen = process.env.DAWSHA_OFFSCREEN === '1'
+  const mcp = new HttpMcpAttachments({
+    dir: join(appData, 'http-mcp'),
+    enabled: () => settings.get().http.agentAccess !== 'off',
+    entrypoint: () => {
+      const cliFile = app.isPackaged ? join(process.resourcesPath, 'dawsha-cli.cjs') : join(app.getAppPath(), 'build', 'dawsha-cli.cjs')
+      return existsSync(cliFile) ? { command: process.execPath, cliFile } : null
+    }
+  })
+  mcp.clear()
+  const migration = offscreen ? Promise.resolve() : migrateLegacyHttpMcp(join(appData, 'http-mcp-migrated'))
   const service = new HttpService({
     storage: new HttpStorage(appData, cipher),
     settings: () => settings.get().http,
@@ -50,9 +50,9 @@ export function installHttp(getWindow: () => BrowserWindow | null, settings: Set
   })
   const stopIpc = registerHttpIpc(getWindow, service)
   const stopSettings = settings.onChange(() => {
-    synchronize()
-    if (settings.get().http.agentAccess === 'off') for (const approval of service.approvalManager.list()) void service.answerApproval(approval.id, 'deny')
+    if (settings.get().http.agentAccess !== 'off') return
+    mcp.clear()
+    for (const approval of service.approvalManager.list()) void service.answerApproval(approval.id, 'deny')
   })
-  synchronize()
-  return { service, stop: async () => { stopIpc(); stopSettings(); await service.close(); await sync.catch(() => undefined) } }
+  return { service, mcp, stop: async () => { stopIpc(); stopSettings(); await service.close(); await migration.catch(() => undefined); mcp.clear() } }
 }
