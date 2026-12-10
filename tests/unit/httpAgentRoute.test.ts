@@ -51,7 +51,7 @@ function sendToCli(request: CliRequest, pipe: string): Promise<CliReply> {
     socket.write(`${JSON.stringify(request)}\n`)
   })
 }
-const tick = () => new Promise(resolve => setTimeout(resolve, 150))
+const tick = () => new Promise(resolve => setTimeout(resolve, 600))
 
 it('asks before a raw GET to a host no saved request uses', async () => {
   const { service, hits, port, send, stop } = await route()

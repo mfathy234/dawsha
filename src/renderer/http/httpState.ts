@@ -110,7 +110,7 @@ export function initialUi(): HttpUi {
     resTab: 'body',
     resMode: 'pretty',
     scriptPhase: 'post',
-    layout: prefs.layout ? (prefs.layout === 'side' ? 'side' : 'stack') : window.innerWidth > WIDE_VIEW ? 'side' : 'stack',
+    layout: prefs.layout ? (prefs.layout === 'side' ? 'side' : 'stack') : typeof window !== 'undefined' && window.innerWidth > WIDE_VIEW ? 'side' : 'stack',
     split: typeof prefs.split === 'number' ? Math.min(MAX_SPLIT, Math.max(MIN_SPLIT, prefs.split)) : 0.5,
     drawer: null,
     consoleOpen: false,
