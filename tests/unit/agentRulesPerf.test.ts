@@ -21,7 +21,18 @@ const inputs: Record<string, string> = {
   mixedIndents: ['• Working (12s)', ...Array.from({ length: 30 }, (_, i) => ' '.repeat((i * 7) % 40) + (i % 3 ? 'row ' + i : '')), 'Summary'].join('\n'),
   ...Object.fromEntries(statusLines.flatMap((status, s) => [4, 8, 40].map(indent => [`status${s}Indent${indent}`, indented(status, indent, 'Summary')]))),
   indentedBlankTail: indented('• Working (12s)', 8, '        '),
-  repeatedStatus: fill('Working (1s)\n \n')
+  repeatedStatus: fill('Working (1s)\n \n'),
+  // A real Claude screen from a wide pane: the spinner line, then rows of padding spaces (claude.background_mcp took 550 ms on it).
+  spinnerThenPaddedRows: [
+    `✻ Waiting for 3 background agents to finish${' '.repeat(160)}`,
+    `${' '.repeat(200)}● Agent "Chat diagrams" is waiting on its own background work · 8m 37s${' '.repeat(140)}`,
+    `${' '.repeat(200)}● The other two workers are still going.${' '.repeat(170)}`,
+    `${' '.repeat(190)}✻ Waiting for 2 background agents to finish`,
+    '',
+    `${'─'.repeat(1000)} ⏵⏵ bypass permissions on · 4 background tasks · ↓ to manage`,
+    '  ● main',
+    '  ◯ worker  waiting on 2 shells · Chat diagrams · since 9:13 PM'
+  ].join('\n')
 }
 
 const leaves = (matcher: Matcher): Matcher[] => {
