@@ -6,8 +6,9 @@ import { httpUi, currentTab, type ConsoleLine, type ReqTab, type Scope } from '.
 import { openBlankTab, openDraft, reloadWorkspace } from './httpWorkspace'
 import { looksLikeCurl } from './curlDetect'
 import { newId, splitQuery, syncPathVariables } from './requestModel'
-import { activateTab, closeTab, cycleTab, editDraft, isDirty, markSaved, savedTabId } from './tabsModel'
+import { activateTab, closeTab, cycleTab, editDraft, isDirty, markSaved, savedTabId, type RequestTab } from './tabsModel'
 import { openSaveDialog } from './saveDialog'
+import { closeSocket } from './websocketPane'
 import { settleSend } from './sendFlow'
 
 export function editActive(change: (draft: HttpRequest) => HttpRequest, ...scopes: Scope[]): void {
@@ -35,6 +36,8 @@ export function activate(id: string): void {
 
 export const cycle = (step: 1 | -1): void => httpUi.set((state) => ({ tabs: cycleTab(state.tabs, step) }), 'tabs', 'request', 'response', 'chrome')
 
+const omitKey = <T>(record: Record<string, T>, key: string): Record<string, T> => Object.fromEntries(Object.entries(record).filter(([name]) => name !== key))
+
 export async function closeById(id: string): Promise<void> {
   const tab = httpUi.state.tabs.tabs.find((entry) => entry.id === id)
   if (!tab) return
@@ -42,7 +45,9 @@ export async function closeById(id: string): Promise<void> {
     const ok = await confirmDialog({ title: 'Close without saving?', body: `"${tab.draft.name}" has changes that are not saved.`, confirmLabel: `Close ${tab.draft.name}` })
     if (!ok) return
   }
-  httpUi.set((state) => ({ tabs: closeTab(state.tabs, id) }), 'tabs', 'request', 'response', 'chrome')
+  if (httpUi.state.responses[id]?.kind === 'sending') void http().cancel(httpUi.state.projectDir, tab.draft.id).catch(() => undefined)
+  if (tab.draft.kind === 'websocket') void closeSocket(tab.draft.id)
+  httpUi.set((state) => ({ tabs: closeTab(state.tabs, id), responses: omitKey(state.responses, id) }), 'tabs', 'request', 'response', 'chrome')
   if (httpUi.state.tabs.tabs.length === 0) openBlankTab()
 }
 
@@ -93,8 +98,13 @@ export async function sendActive(): Promise<void> {
   if (tab.draft.url.trim() === '') return void toast('Type a URL first.', 'info')
   if (httpUi.state.responses[tab.id]?.kind === 'sending') return
   const startedAt = Date.now()
-  const setResponse = (value: (typeof httpUi.state.responses)[string]): void => httpUi.set((state) => ({ responses: { ...state.responses, [tab.id]: value } }), 'response', 'request', 'chrome', 'side')
-  await settleSend(() => http().send({ projectDir: httpUi.state.projectDir, request: tab.draft, collectionId: tab.collectionId, environmentId: workspace.activeEnvironmentId, variables: undefined, caller: { kind: 'user' } }), tab.draft.method, startedAt, { set: setResponse, log })
+  const requestId = tab.draft.id
+  const liveTab = (): RequestTab | undefined => httpUi.state.tabs.tabs.find((entry) => entry.draft.id === requestId)
+  const setResponse = (value: (typeof httpUi.state.responses)[string]): void => {
+    const live = liveTab()
+    if (live) httpUi.set((state) => ({ responses: { ...state.responses, [live.id]: value } }), 'response', 'request', 'chrome', 'side')
+  }
+  await settleSend(() => http().send({ projectDir: httpUi.state.projectDir, request: tab.draft, collectionId: tab.collectionId, environmentId: workspace.activeEnvironmentId, variables: undefined, caller: { kind: 'user' } }), tab.draft.method, startedAt, { open: () => liveTab() !== undefined, set: setResponse, log })
   void refreshHistory().catch(() => undefined)
 }
 

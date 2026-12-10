@@ -3,13 +3,24 @@ import { settleSend } from '../../src/renderer/http/sendFlow'
 import type { ConsoleLine, ResponseState } from '../../src/renderer/http/httpState'
 import type { SendResult } from '../../src/shared/http/types'
 
+const open = { value: true }
+
 const sinkOf = (): { states: ResponseState[]; lines: ConsoleLine[]; sink: Parameters<typeof settleSend>[3] } => {
   const states: ResponseState[] = []
   const lines: ConsoleLine[] = []
-  return { states, lines, sink: { set: (value) => states.push(value), log: (line) => lines.push(line) } }
+  return { states, lines, sink: { open: () => open.value, set: (value) => states.push(value), log: (line) => lines.push(line) } }
 }
 
 describe('settleSend', () => {
+  it('ignores a late result for a tab that was closed', async () => {
+    const { states, lines, sink } = sinkOf()
+    open.value = true
+    await settleSend(async (): Promise<SendResult> => { open.value = false; return { ok: false, code: 'timeout', message: 'slow', logs: [] } }, 'GET', Date.now(), sink)
+    open.value = true
+    expect(states.map((state) => state.kind)).toEqual(['sending'])
+    expect(lines).toEqual([])
+  })
+
   it('turns a rejected send into an error state instead of staying sending', async () => {
     const { states, lines, sink } = sinkOf()
     await settleSend(() => Promise.reject(new Error('ipc broke')), 'GET', Date.now(), sink)

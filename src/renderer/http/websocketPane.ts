@@ -1,9 +1,11 @@
 import type { HttpRequest } from '../../shared/http/types'
 import type { WsEvent } from '../../shared/http/api'
 import { h } from '../dom'
+import { toast } from '../components/toast'
 import { http } from './httpClient'
 import { httpUi } from './httpState'
 import { hxPrimary } from './ui'
+import { appendWsLog } from './wsLog'
 
 interface Socket {
   connectionId: string | null
@@ -38,7 +40,7 @@ function listen(): void {
     for (const [requestId, socket] of sockets) {
       if (socket.connectionId !== event.connectionId) continue
       const open = event.kind === 'open' ? true : event.kind === 'close' || event.kind === 'error' ? false : socket.open
-      sockets.set(requestId, { ...socket, open, log: [...socket.log, event] })
+      sockets.set(requestId, { ...socket, open, log: appendWsLog(socket.log, event) })
       if (open !== socket.open) httpUi.set({}, 'request')
       else drawLog()
     }
@@ -47,10 +49,20 @@ function listen(): void {
 
 async function toggle(request: HttpRequest): Promise<void> {
   const socket = socketOf(request.id)
-  if (socket.connectionId && socket.open) return void (await http().wsClose(socket.connectionId))
-  const connectionId = await http().wsConnect(httpUi.state.projectDir, request, httpUi.state.workspace?.activeEnvironmentId ?? null)
-  sockets.set(request.id, { connectionId, open: false, log: [] })
-  drawLog()
+  try {
+    if (socket.connectionId && socket.open) return void (await http().wsClose(socket.connectionId))
+    const connectionId = await http().wsConnect(httpUi.state.projectDir, request, httpUi.state.workspace?.activeEnvironmentId ?? null)
+    sockets.set(request.id, { connectionId, open: false, log: [] })
+    drawLog()
+  } catch (error) {
+    toast(`${socket.open ? 'Disconnect' : 'Connect'} failed: ${error instanceof Error ? error.message : String(error)}`, 'error')
+  }
+}
+
+export async function closeSocket(requestId: string): Promise<void> {
+  const socket = sockets.get(requestId)
+  sockets.delete(requestId)
+  if (socket?.connectionId) await http().wsClose(socket.connectionId).catch(() => undefined)
 }
 
 export function websocketPane(request: HttpRequest): HTMLElement {
