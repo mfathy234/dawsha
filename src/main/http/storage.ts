@@ -1,0 +1,163 @@
+import { createHash } from 'node:crypto'
+import { watch, type FSWatcher } from 'node:fs'
+import { mkdir, readdir, rm } from 'node:fs/promises'
+import { join } from 'node:path'
+import type { Collection, CookieRow, Environment, EnvVariable, HistoryEntry, HttpRequest, MockServer, Workspace } from '../../shared/http/types'
+import { assertSafePath, atomicJson, readJson, slug, within } from './files'
+import { protectWorkspace, sharedVariables } from './secrets'
+
+export interface Cipher { encryptString(value: string): Buffer; decryptString(value: Buffer): string }
+export interface MachineState {
+  values: Record<string, Record<string, string>>
+  activeEnvironmentId: string | null
+  cookies: CookieRow[]
+  history: HistoryEntry[]
+  tabs: unknown[]
+  trusted: string[]
+  untrusted: string[]
+  mocks: MockServer[]
+}
+const emptyMachine = (): MachineState => ({ values: {}, activeEnvironmentId: null, cookies: [], history: [], tabs: [], trusted: [], untrusted: [], mocks: [] })
+
+export class HttpStorage {
+  private machines = new Map<string, MachineState>()
+  private managed = new Map<string, Set<string>>()
+  private watchers = new Map<string, FSWatcher>()
+  private pending = new Map<string, Promise<unknown>>()
+  constructor(private readonly appData: string, private readonly cipher: Cipher) {}
+
+  key(projectDir: string | null): string { return createHash('sha256').update(projectDir ?? 'personal').digest('hex').slice(0, 24) }
+  root(projectDir: string | null): string { return projectDir ? join(projectDir, '.dawsha', 'http') : join(this.appData, 'http', 'personal') }
+  private machineFile(projectDir: string | null): string { return join(this.appData, 'http', this.key(projectDir), 'current.json') }
+
+  async machine(projectDir: string | null): Promise<MachineState> {
+    const key = this.key(projectDir)
+    if (!this.machines.has(key)) {
+      const saved = await readJson<{ encrypted?: string }>(this.machineFile(projectDir), {})
+      const state = saved.encrypted ? JSON.parse(this.cipher.decryptString(Buffer.from(saved.encrypted, 'base64'))) as MachineState : emptyMachine()
+      this.machines.set(key, { ...emptyMachine(), ...state })
+    }
+    return this.machines.get(key)!
+  }
+
+  async saveMachine(projectDir: string | null): Promise<void> {
+    const state = await this.machine(projectDir)
+    await atomicJson(this.machineFile(projectDir), { encrypted: this.cipher.encryptString(JSON.stringify(state)).toString('base64') })
+  }
+
+  async transaction<T>(projectDir: string | null, action: (workspace: Workspace) => Promise<T> | T): Promise<T> {
+    const key = this.key(projectDir)
+    const previous = this.pending.get(key) ?? Promise.resolve()
+    const next = previous.catch(() => undefined).then(async () => {
+      const workspace = await this.load(projectDir)
+      const result = await action(workspace)
+      await this.save(workspace)
+      return result
+    })
+    this.pending.set(key, next)
+    try { return await next } finally { if (this.pending.get(key) === next) this.pending.delete(key) }
+  }
+
+  async load(projectDir: string | null): Promise<Workspace> {
+    const root = this.root(projectDir)
+    await assertSafePath(root); await mkdir(root, { recursive: true })
+    const machine = await this.machine(projectDir)
+    const managed = new Set<string>()
+    const collections: Collection[] = []
+    const environments: Environment[] = []
+    for (const entry of await readdir(root, { withFileTypes: true })) {
+      if (entry.isSymbolicLink()) throw new Error('HTTP workspace cannot contain symbolic links')
+      if (entry.name === 'environments' || !entry.isDirectory()) continue
+      const dir = join(root, entry.name)
+      const file = join(dir, 'collection.json')
+      const collection = await readJson<Collection | null>(file, null)
+      if (!collection) continue
+      collection.dir = dir; collection.requests = {}; collection.folders ??= {}
+      managed.add(file)
+      await this.readRequests(dir, collection, managed)
+      collections.push(collection)
+    }
+    const envDir = join(root, 'environments')
+    await assertSafePath(envDir); await mkdir(envDir, { recursive: true })
+    for (const entry of await readdir(envDir, { withFileTypes: true })) {
+      if (entry.isSymbolicLink()) throw new Error('HTTP workspace cannot contain symbolic links')
+      if (!entry.isFile() || !entry.name.endsWith('.json')) continue
+      const file = join(envDir, entry.name)
+      const environment = await readJson<Environment | null>(file, null)
+      if (environment) { environment.variables = this.restore(environment.variables, machine.values[environment.id]); environments.push(environment); managed.add(file) }
+    }
+    const globals = this.restore(await readJson<EnvVariable[]>(join(root, 'globals.json'), []), machine.values.globals)
+    this.managed.set(this.key(projectDir), managed)
+    return { projectDir, collections, environments, globals, activeEnvironmentId: machine.activeEnvironmentId }
+  }
+
+  private restore(variables: EnvVariable[], values: Record<string, string> = {}): EnvVariable[] {
+    return variables.map(v => ({ ...v, sharedValue: v.type === 'secret' ? '' : v.sharedValue, currentValue: values[v.key] ?? (v.type === 'secret' ? '' : v.sharedValue) }))
+  }
+
+  private async readRequests(dir: string, collection: Collection, managed: Set<string>): Promise<void> {
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      const file = join(dir, entry.name)
+      if (entry.isSymbolicLink()) throw new Error('HTTP workspace cannot contain symbolic links')
+      if (entry.isDirectory()) await this.readRequests(file, collection, managed)
+      else if (entry.name !== 'collection.json' && entry.name.endsWith('.json')) {
+        const request = await readJson<HttpRequest | null>(file, null)
+        if (request?.id && request.method && request.kind) { collection.requests[request.id] = request; managed.add(file) }
+      }
+    }
+  }
+
+  async save(input: Workspace): Promise<void> {
+    const workspace = protectWorkspace(input)
+    const { projectDir } = workspace
+    const root = this.root(projectDir)
+    const machine = await this.machine(projectDir)
+    machine.activeEnvironmentId = workspace.activeEnvironmentId
+    machine.values = Object.fromEntries([{ id: 'globals', variables: workspace.globals }, ...workspace.environments]
+      .map(e => [e.id, Object.fromEntries(e.variables.map(v => [v.key, v.currentValue]))]))
+    // Save credentials first: a failed project write must not lose them.
+    await this.saveMachine(projectDir)
+    const next = new Set<string>()
+    const write = async (file: string, data: unknown): Promise<void> => { if (!within(root, file)) throw new Error('Invalid HTTP storage path'); await atomicJson(file, data); next.add(file) }
+    for (const collection of workspace.collections) await this.writeCollection(root, collection, write)
+    for (const env of workspace.environments) await write(join(root, 'environments', `${slug(env.name, env.id)}.json`), { ...env, variables: sharedVariables(env.variables) })
+    await write(join(root, 'globals.json'), sharedVariables(workspace.globals))
+    for (const file of this.managed.get(this.key(projectDir)) ?? []) {
+      if (!next.has(file) && within(root, file)) { await assertSafePath(file); await rm(file, { force: true }) }
+    }
+    this.managed.set(this.key(projectDir), next)
+  }
+
+  private async writeCollection(root: string, collection: Collection, write: (path: string, data: unknown) => Promise<void>): Promise<void> {
+    const dir = join(root, slug(collection.name, collection.id))
+    const { requests, dir: _dir, ...meta } = collection
+    await write(join(dir, 'collection.json'), meta)
+    const visited = new Set<string>()
+    const walk = async (ids: string[], parent: string): Promise<void> => {
+      for (const id of ids) {
+        if (visited.has(id)) throw new Error('HTTP collection contains a cycle or duplicate item')
+        visited.add(id)
+        const folder = collection.folders[id]
+        if (folder) await walk(folder.order, join(parent, slug(folder.name, folder.id)))
+        else if (requests[id]) await write(join(parent, `${slug(requests[id].name, id)}.json`), requests[id])
+      }
+    }
+    await walk(collection.order, dir)
+    for (const request of Object.values(requests)) if (!visited.has(request.id)) await write(join(dir, `${slug(request.name, request.id)}.json`), request)
+  }
+
+  watch(projectDir: string | null, listener: (projectDir: string | null) => void): void {
+    const key = this.key(projectDir)
+    if (this.watchers.has(key)) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const watcher = watch(this.root(projectDir), { recursive: true }, (_event, file) => {
+      if (file?.toString().endsWith('.tmp')) return
+      clearTimeout(timer); timer = setTimeout(() => listener(projectDir), 60)
+    })
+    watcher.on('error', () => { watcher.close(); this.watchers.delete(key) })
+    watcher.once('close', () => clearTimeout(timer))
+    this.watchers.set(key, watcher)
+  }
+
+  close(): void { for (const watcher of this.watchers.values()) watcher.close(); this.watchers.clear() }
+}
