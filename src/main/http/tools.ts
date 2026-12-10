@@ -14,6 +14,8 @@ import { HttpRunner, type RunContext } from './runner'
 import { workspaceSecrets } from './secrets'
 import { WorkspaceService, type HttpServiceDeps } from './workspace'
 import { sanitizeRequest } from '../../shared/http/formatHelpers'
+import { applyAuth } from './auth'
+import { cookiesFor } from './cookies'
 
 export abstract class ToolsService extends WorkspaceService {
   protected readonly runner: HttpRunner
@@ -142,11 +144,22 @@ export abstract class ToolsService extends WorkspaceService {
     const resolved = await this.resolveTool(project, request, environmentId)
     const url = new URL(resolved.request.url)
     if (!['ws:', 'wss:'].includes(url.protocol)) throw new Error('WebSocket URL must use ws or wss')
+    for (const row of resolved.request.params.filter(row => row.enabled)) url.searchParams.append(row.key, row.value)
     const id = randomUUID()
-    const headers = Object.fromEntries(resolved.request.headers.filter(h => h.enabled).map(h => [h.key, h.value]))
-    if (resolved.request.auth.type === 'bearer') headers.Authorization = `Bearer ${resolved.request.auth.token}`
-    else if (resolved.request.auth.type === 'basic') headers.Authorization = `Basic ${Buffer.from(`${resolved.request.auth.username}:${resolved.request.auth.password}`).toString('base64')}`
-    else if (!['none', 'inherit'].includes(resolved.request.auth.type)) throw new Error('This WebSocket authorization type is not supported yet')
+    const headers = Object.fromEntries(resolved.request.headers.filter(h => h.enabled).map(h => [h.key.toLowerCase(), h.value]))
+    if (resolved.request.settings.useSystemProxy) throw new Error('System proxy support is not available for WebSocket connections')
+    if (resolved.request.auth.type === 'digest') throw new Error('Digest WebSocket authorization is not supported yet')
+    if (resolved.request.auth.type === 'oauth2') {
+      const token = await this.revealSecret(project, environmentId ?? 'globals', resolved.request.auth.tokenVariable) || await this.revealSecret(project, 'globals', resolved.request.auth.tokenVariable)
+      if (!token) throw new Error('Fetch an OAuth access token before connecting the WebSocket')
+      headers.authorization = `Bearer ${token}`; resolved.secrets.push(token)
+    } else applyAuth(resolved.request.auth, url, headers, 'GET', Buffer.alloc(0))
+    if (resolved.request.settings.useCookieJar !== false && !headers.cookie) {
+      const jar = (await this.storage.machine(project)).cookies
+      const cookieUrl = new URL(url); cookieUrl.protocol = url.protocol === 'wss:' ? 'https:' : 'http:'
+      const value = cookiesFor(cookieUrl, jar); if (value) headers.cookie = value
+      resolved.secrets.push(...jar.map(cookie => cookie.value))
+    }
     const verify = resolved.request.settings.verifySsl ?? 'auto'
     const socket = new WebSocket(url, { headers, rejectUnauthorized: verify === 'on' || verify === 'auto' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname), handshakeTimeout: resolved.request.settings.timeoutMs ?? 30000, maxPayload: this.deps.settings().bodyCapBytes })
     this.sockets.set(id, { socket, secrets: resolved.secrets })

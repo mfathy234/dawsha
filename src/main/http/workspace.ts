@@ -1,8 +1,6 @@
 import { EventEmitter } from 'node:events'
 import type { Collection, Environment, EnvVariable, Folder, HttpRequest, HttpSettings, Workspace } from '../../shared/http/types'
-import { maskSecrets } from '../../shared/http/variables'
 import { HttpStorage } from './storage'
-import { workspaceSecrets } from './secrets'
 
 export interface HttpServiceDeps {
   storage: HttpStorage
