@@ -14,7 +14,7 @@ import { icon } from '../dom'
 import { empty } from './ui'
 import { openEnvMenu } from './tabsBar'
 
-function elapsed(startedAt: number): HTMLElement {
+export function elapsed(startedAt: number): HTMLElement {
   const label = h('span', { class: 'hx-mono' }, '0.0 s')
   const timer = window.setInterval(() => {
     if (!label.isConnected) return window.clearInterval(timer)

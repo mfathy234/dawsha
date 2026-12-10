@@ -118,3 +118,15 @@ it('still asks for a raw write to a new host in a trusted environment, and lets 
     await pending
   } finally { await stop() }
 })
+
+it('lists the owner quick sends and the agent calls of one pane under the same folder', async () => {
+  const { dir, service, port, send, stop } = await route({ agentAccess: 'never-ask' })
+  const target = { id: 'quick', name: 'Quick', kind: 'http' as const, method: 'POST' as const, url: `http://127.0.0.1:${port}/mine`, params: [], pathVariables: [], headers: [], body: { type: 'none' as const }, auth: { type: 'none' as const }, scripts: { preRequest: '', postResponse: '' }, settings: {}, examples: [] }
+  try {
+    await send('send', `GET http://127.0.0.1:${port}/agent`)
+    await service.send({ projectDir: dir, request: target, collectionId: null, environmentId: null, caller: { kind: 'user', paneId: 'pane' } })
+    const entries = await service.history(dir, { paneId: 'pane' })
+    expect(entries.map(entry => entry.caller.kind).sort()).toEqual(['agent', 'user'])
+    expect(await service.history(dir, { paneId: 'other' })).toEqual([])
+  } finally { await stop() }
+})
