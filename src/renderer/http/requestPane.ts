@@ -17,6 +17,7 @@ import { openMenu, type MenuEntry } from './menus'
 import { isDirty } from './tabsModel'
 import { requestPath } from './treeModel'
 import { hxGhost, hxIconButton, kbd } from './ui'
+import { variableField } from './variableField'
 import { websocketPane } from './websocketPane'
 
 const TABS: { id: ReqTab; label: string }[] = [{ id: 'params', label: 'Params' }, { id: 'auth', label: 'Authorization' }, { id: 'headers', label: 'Headers' }, { id: 'body', label: 'Body' }, { id: 'scripts', label: 'Scripts' }, { id: 'settings', label: 'Settings' }, { id: 'history', label: 'History' }]
@@ -67,7 +68,8 @@ export function urlLine(): HTMLElement {
     const method = h('button', { class: `hx-method ${methodClass(request.kind === 'graphql' ? 'GQL' : request.kind === 'websocket' ? 'WS' : request.method)}`, type: 'button', id: 'hx-method', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': `Method: ${methodLabel(request)}`, onClick: () => openMenu(method, methodEntries(httpUi.state.tabs.tabs.find((entry) => entry.id === tab.id)?.draft ?? request), 190) }, methodLabel(request), icon(HX.chev))
     const input = h('input', { type: 'text', id: 'hx-url', value: request.url, spellcheck: 'false', autocomplete: 'off', dir: 'ltr', 'aria-label': 'URL, or paste a curl', placeholder: request.kind === 'websocket' ? 'wss://…' : 'Enter a URL, or paste a curl' })
     input.addEventListener('input', () => setUrl(input.value))
-    input.addEventListener('change', () => commitUrl(input.value))
+    // Leaving the URL by clicking elsewhere (a request in the sidebar) commits after that click lands, so the redraw does not swallow it.
+    input.addEventListener('change', () => { const value = input.value; afterPointer(() => commitUrl(value)) })
     input.addEventListener('paste', (event) => {
       const text = event.clipboardData?.getData('text') ?? ''
       if (!/^\s*curl(\.exe)?\s/i.test(text)) return
@@ -81,7 +83,8 @@ export function urlLine(): HTMLElement {
       void sendActive()
     })
     const send = request.kind === 'websocket' ? null : sending ? h('button', { class: 'hx-btn', type: 'button', style: 'height:32px', onClick: () => void cancelActive() }, 'Cancel') : h('button', { class: 'hx-primary', type: 'button', id: 'hx-send', 'aria-label': 'Send', onClick: () => void sendActive() }, 'Send ', kbd('Ctrl ⏎'))
-    el.replaceChildren(...(send ? [method, h('div', { class: 'hx-url' }, input), send] : [method, h('div', { class: 'hx-url' }, input)]))
+    const field = h('div', { class: 'hx-url' }, variableField(input))
+    el.replaceChildren(...(send ? [method, field, send] : [method, field]))
     if (focused) {
       input.focus()
       if (caret?.[0] != null && caret[1] != null) input.setSelectionRange(caret[0], caret[1])
@@ -142,4 +145,18 @@ export function requestArea(): HTMLElement {
   })
   area.append(strip, content, socket)
   return area
+}
+
+let pointerHeld = false
+window.addEventListener('pointerdown', () => { pointerHeld = true }, true)
+window.addEventListener('pointerup', () => { setTimeout(() => { pointerHeld = false }, 0) }, true)
+
+/** Runs now, or just after the pressed pointer's click when one is in progress. */
+function afterPointer(run: () => void): void {
+  if (!pointerHeld) return run()
+  let done = false
+  const finish = (): void => { if (done) return; done = true; window.removeEventListener('pointerup', onUp, true); setTimeout(run, 0) }
+  const onUp = (): void => finish()
+  window.addEventListener('pointerup', onUp, true)
+  setTimeout(finish, 1500)
 }

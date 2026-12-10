@@ -1,5 +1,6 @@
 import type { HistoryEntry, HttpApproval, HttpResponse, HttpSettings, MockServer, SendFailureCode, Workspace } from '../../shared/http/types'
 import { activeTab, emptyTabs, type RequestTab, type TabsState } from './tabsModel'
+import type { ProjectTree } from './treeModel'
 
 export type HttpPage = 'workspace' | 'env' | 'runner' | 'mocks' | 'history'
 export type SideMode = 'collections'
@@ -29,6 +30,9 @@ export interface HttpUi {
   side: SideMode
   projectDir: string | null
   workspace: Workspace | null
+  /** The sidebar lists the collections of every project; opening one moves to its project. */
+  allProjects: boolean
+  everything: readonly ProjectTree[] | null
   loading: boolean
   loadError: string | null
   tabs: TabsState
@@ -102,6 +106,8 @@ export function initialUi(): HttpUi {
     side: 'collections',
     projectDir: null,
     workspace: null,
+    allProjects: false,
+    everything: null,
     loading: false,
     loadError: null,
     tabs: emptyTabs,

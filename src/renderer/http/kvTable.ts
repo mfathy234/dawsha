@@ -5,6 +5,7 @@ import { http } from './httpClient'
 import { HX } from './httpIcons'
 import { emptyRow } from './requestModel'
 import { hxCheck } from './ui'
+import { variableField } from './variableField'
 
 export interface KvOptions {
   columns?: readonly ('key' | 'value' | 'description' | 'type')[]
@@ -31,7 +32,7 @@ export function kvTable(initial: readonly Row[], onChange: (rows: Row[]) => void
   }
   const patch = (index: number, change: Partial<FormField>): void => commit(rows.map((row, at) => (at === index ? { ...row, ...change } : row)))
 
-  const input = (index: number, column: 'key' | 'value' | 'description', blank: boolean): HTMLElement => {
+  const input = (index: number, column: 'key' | 'value' | 'description', blank: boolean): HTMLInputElement => {
     const row = rows[index] ?? emptyRow()
     const cell = h('input', {
       class: 'hx-cell', type: 'text', spellcheck: 'false', autocomplete: 'off', dir: 'auto', value: row[column] ?? '', 'data-col': column, 'data-row': String(index), 'aria-label': `${options.label} ${HEADINGS[column].toLowerCase()}${blank ? ' (new row)' : ''}`,
@@ -53,7 +54,7 @@ export function kvTable(initial: readonly Row[], onChange: (rows: Row[]) => void
   const fileButton = (index: number, row: Row): HTMLElement =>
     h('button', { class: 'hx-btn small', type: 'button', onClick: () => void http().pickFile('body').then((file) => { if (file) { patch(index, { value: file }); draw() } }) }, (row as FormField).value === '' ? 'Choose file…' : (row.value.split(/[\\/]/).pop() ?? row.value))
 
-  const valueCell = (index: number, row: Row, blank: boolean): HTMLElement => (typed && !blank && (row as FormField).type === 'file' ? fileButton(index, row) : input(index, 'value', blank))
+  const valueCell = (index: number, row: Row, blank: boolean): HTMLElement => (typed && !blank && (row as FormField).type === 'file' ? fileButton(index, row) : variableField(input(index, 'value', blank)))
 
   const line = (index: number, blank: boolean): HTMLElement => {
     const row = rows[index] ?? emptyRow()

@@ -74,13 +74,13 @@ export function statusBar(): HTMLElement {
   return region('div', 'hx-statusbar', ['chrome'], (el) => {
     const { consoleOpen, workspace, projectDir, mocks } = httpUi.state
     const running = workspace?.environments.length ?? 0
-    const shortcuts = h('button', { type: 'button', 'aria-haspopup': 'dialog', onClick: () => openPopover(shortcuts, h('div', {}, ...SHORTCUTS.map(([name, keys]) => h('div', { style: 'display:flex;padding:4px 8px' }, h('span', { style: 'flex:1' }, name), h('span', { class: 'hx-kb' }, keys)))), 290) }, 'Shortcuts')
+    const shortcuts = h('button', { class: 'hx-sb-shortcuts', type: 'button', 'aria-haspopup': 'dialog', onClick: () => openPopover(shortcuts, h('div', {}, ...SHORTCUTS.map(([name, keys]) => h('div', { style: 'display:flex;padding:4px 8px' }, h('span', { style: 'flex:1' }, name), h('span', { class: 'hx-kb' }, keys)))), 290) }, 'Shortcuts')
     el.replaceChildren(
       h('button', { class: consoleOpen ? 'on' : '', type: 'button', 'aria-pressed': String(consoleOpen), onClick: toggleConsole }, icon(HX.term), 'Console'),
       h('button', { type: 'button', onClick: () => httpUi.set({ page: 'runner' }, 'page', 'side') }, icon(HX.run), 'Runner'),
       h('button', { type: 'button', id: 'hx-mock-status', onClick: () => httpUi.set({ page: 'mocks' }, 'page', 'side') }, icon(HX.mock), 'Mock: ', mockLabel(mocks)),
       h('span', { class: 'hx-grow' }),
-      h('span', {}, `${projectDir === null ? 'Personal' : 'Project'} workspace · ${running} environments`),
+      h('span', { class: 'hx-sb-workspace', title: `${projectDir === null ? 'Personal' : 'Project'} workspace · ${running} environments` }, `${projectDir === null ? 'Personal' : 'Project'} workspace`, h('span', { class: 'hx-sb-count' }, ` · ${running} environments`)),
       shortcuts
     )
   })

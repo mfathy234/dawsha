@@ -265,6 +265,37 @@ test('an agent http send of a POST waits for approval in the pane HTTP panel and
     expect(echo.seen[0].method).toBe('POST')
     expect(echo.seen[0].url).toBe('/agent-write')
     expect(echo.seen[0].body).toBe('{"marker":"agent-body-1"}')
+    // The call is stored under the session's folder; opening it in the panel shows its body.
+    const call = page.locator('.side-panel .hx-call').first()
+    await call.click()
+    await expect(call).toContainText('agent-body-1')
+    await expect(call).not.toContainText('not kept')
+  } finally {
+    await closeApp(app)
+    await echo.close()
+  }
+})
+
+test('a session call shows its body even when the HTTP view is on another project', async () => {
+  const echo = await startEcho()
+  const { app, page, id } = await agentPane(echo)
+  try {
+    // The HTTP view moves to Personal, while the session keeps working in the Smoke folder.
+    await page.locator('.side-panel').getByRole('button', { name: 'Open in HTTP' }).first().click()
+    await expect(page.locator('#http-view')).toBeVisible()
+    await page.locator('#hx-project').click()
+    await page.getByRole('menuitem', { name: /^Personal/ }).click()
+    await expect(page.locator('#hx-project')).toHaveAttribute('aria-label', 'Project: Personal')
+    await page.locator('#hx-back').click()
+    await expect(page.locator('#http-view')).toBeHidden()
+    await page.locator('.term-host.active').click()
+    await page.keyboard.type('P')
+    await page.locator('.side-panel .hx-approval').getByRole('button', { name: /^Allow/ }).click()
+    await expect.poll(() => bufferText(page, id)).toContain('AGENT:OK=200=true:END')
+    const call = page.locator('.side-panel .hx-call').first()
+    await call.click()
+    await expect(call).toContainText('agent-body-1')
+    await expect(call).not.toContainText('not kept')
   } finally {
     await closeApp(app)
     await echo.close()
@@ -334,5 +365,47 @@ test.afterAll(() => {
     if (name.startsWith('dawsha-http-e2e-')) {
       try { rmSync(join(parse(tmpdir()).root, name), { recursive: true, force: true }) } catch { /* another run may still hold it */ }
     }
+  }
+})
+
+test('All projects lists every project collection, and opening a request sends it from its own project', async () => {
+  const echo = await startEcho()
+  const sandbox = createSandbox()
+  useCleanProject(sandbox)
+  const { app, page } = await launchApp(sandbox)
+  try {
+    await openHttp(page)
+    await createCollection(page, 'Echo API')
+    await pasteInto(page, '#hx-url', `curl -X POST '${echo.url}/from-smoke' -H 'Content-Type: application/json' --data-raw '{"a":1}'`)
+    await saveActiveRequest(page)
+    const saved = (await page.locator('#hx-name').textContent())!.trim()
+
+    await page.locator('#hx-project').click()
+    await page.getByRole('menuitem', { name: /^Personal/ }).click()
+    await expect(page.locator('#hx-project')).toHaveAttribute('aria-label', 'Project: Personal')
+    await expect(page.locator('.hx-tree .hx-node', { hasText: 'Echo API' })).toHaveCount(0)
+
+    await page.locator('#hx-project').click()
+    await page.getByRole('menuitem', { name: 'All projects' }).click()
+    await expect(page.locator('#hx-project')).toHaveAttribute('aria-label', 'Project: All projects')
+    await expect(page.locator('.hx-node.proj', { hasText: 'Personal' })).toBeVisible()
+    await expect(page.locator('.hx-node.proj', { hasText: 'Smoke' })).toBeVisible()
+    await expect(page.locator('.hx-node[data-node]').filter({ hasText: 'Echo API' })).toBeVisible()
+    await expect(page.locator('[aria-label="Collections in every project"] .hx-node.on')).toHaveCount(0)
+
+    await page.locator('[aria-label="Collections in every project"] .hx-node[data-node]').filter({ hasText: saved }).click()
+    await expect(page.locator('#hx-url')).toHaveValue(`${echo.url}/from-smoke`)
+    await expect(page.locator('#hx-project')).toHaveAttribute('aria-label', 'Project: All projects')
+    await page.locator('#hx-send').click()
+    await expect(page.locator('.hx-status').first()).toHaveText('200 OK')
+    expect(echo.seen).toHaveLength(1)
+
+    await page.locator('#hx-project').click()
+    await page.getByRole('menuitem', { name: 'Smoke', exact: true }).click()
+    await expect(page.locator('#hx-project')).toHaveAttribute('aria-label', 'Project: Smoke')
+    await expect(page.locator('.hx-rtab.on')).toContainText(saved)
+  } finally {
+    await closeApp(app)
+    await echo.close()
   }
 })

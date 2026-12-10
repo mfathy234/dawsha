@@ -13,3 +13,17 @@ export function scanVariables(text: string): VariableToken[] {
 }
 
 export const variableAt = (text: string, offset: number): VariableToken | null => scanVariables(text).find((token) => offset >= token.from && offset <= token.to) ?? null
+
+export type TextPart = { text: string; name: string | null }
+
+export function splitVariables(text: string): TextPart[] {
+  const parts: TextPart[] = []
+  let at = 0
+  for (const token of scanVariables(text)) {
+    if (token.from > at) parts.push({ text: text.slice(at, token.from), name: null })
+    parts.push({ text: text.slice(token.from, token.to), name: token.name })
+    at = token.to
+  }
+  if (at < text.length) parts.push({ text: text.slice(at), name: null })
+  return parts
+}

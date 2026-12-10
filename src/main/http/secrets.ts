@@ -1,11 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import type { EnvVariable, Workspace } from '../../shared/http/types'
 import { sanitizeRequest } from '../../shared/http/formatHelpers'
+import { secretName } from '../../shared/http/variableScope'
 
-const sensitive = /(?:token|secret|password|api[-_]?key|authorization|cookie)/i
-const timing = /expires|token[-_]?type/i
 const MIN_SECRET_LENGTH = 6
-export const secretName = (name: string): boolean => sensitive.test(name) && !timing.test(name)
+export { secretName }
 const reference = (value: string): boolean => /^\{\{[^{}]+\}\}$/.test(value)
 
 const structural = new Set(['id', 'name', 'dir', 'kind', 'method', 'key', 'type', 'language', 'order', 'preRequest', 'postResponse'])

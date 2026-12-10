@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Collection, HttpRequest } from '../../src/shared/http/types'
-import { applyMove, dropPlacement, flattenCollections, parentOf, requestPath } from '../../src/renderer/http/treeModel'
+import { applyMove, dropPlacement, flattenCollections, flattenProjects, parentOf, projectKey, requestPath, type ProjectTree } from '../../src/renderer/http/treeModel'
 import { blankRequest } from '../../src/renderer/http/requestModel'
 
 const request = (id: string, name: string, method: HttpRequest['method'] = 'GET'): HttpRequest => ({ ...blankRequest(name), id, method })
@@ -86,5 +86,28 @@ describe('Runner ordering', () => {
     expect(reorder(['a', 'b', 'c', 'd'], 3, 0)).toEqual(['d', 'a', 'b', 'c'])
     expect(reorder(['a', 'b'], 1, 1)).toEqual(['a', 'b'])
     expect(reorder(['a', 'b'], 5, 0)).toEqual(['a', 'b'])
+  })
+})
+
+describe('all projects tree', () => {
+  const projects: ProjectTree[] = [
+    { name: 'Personal', folder: null, collections: [] },
+    { name: 'Shop', folder: 'C:/shop', collections: [sample()] },
+    { name: 'Broken', folder: 'C:/broken', collections: null }
+  ]
+
+  it('groups every project collection under the project name, one level deeper', () => {
+    const rows = flattenProjects(projects, new Set())
+    expect(rows[0]).toEqual({ kind: 'project', id: projectKey(null), name: 'Personal', folder: null, open: true, note: 'No collections yet.' })
+    expect(rows[1]).toMatchObject({ kind: 'project', name: 'Shop', folder: 'C:/shop', note: null })
+    expect(rows[2]).toMatchObject({ kind: 'collection', name: 'Service stock', depth: 1, folder: 'C:/shop' })
+    expect(rows.filter((row) => row.kind === 'request').every((row) => row.folder === 'C:/shop')).toBe(true)
+    expect(rows.at(-1)).toMatchObject({ kind: 'project', name: 'Broken', note: 'Could not be loaded.' })
+  })
+
+  it('folds a closed project and drops projects with no match while searching', () => {
+    expect(flattenProjects(projects, new Set([projectKey('C:/shop')])).filter((row) => row.kind !== 'project')).toEqual([])
+    const found = flattenProjects(projects, new Set([projectKey('C:/shop')]), 'purch')
+    expect(found.map((row) => row.name)).toEqual(['Shop', 'Service stock', 'Stock', 'Purchase'])
   })
 })

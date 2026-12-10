@@ -80,6 +80,8 @@ export class HttpSessionPanel {
   private draft: HttpRequest = blankRequest('Quick request')
   private expanded = false
   private calls: HistoryEntry[] = []
+  /** The project each listed call was saved under, so its stored response is read from the same place. */
+  private readonly callDirs = new Map<string, string | null>()
   private view: PaneView | null = null
   private open = new Set<string>()
   private signature = ''
@@ -136,6 +138,7 @@ export class HttpSessionPanel {
     try {
       const lists = await Promise.all(dirs.map((dir) => http().history(dir, { paneId, limit: 100 })))
       if (this.paneId() !== paneId) return
+      lists.forEach((list, at) => list.forEach((entry) => this.callDirs.set(entry.id, dirs[at])))
       const seen = new Set<string>()
       this.calls = lists.flat().filter((entry) => (seen.has(entry.id) ? false : (seen.add(entry.id), true))).sort((a, b) => b.at - a.at)
       this.render()
@@ -217,7 +220,7 @@ export class HttpSessionPanel {
 
   private openWorkspace(entry?: HistoryEntry): void {
     showHttp(returnFor(this.paneId()))
-    if (entry) openDraft(requestFromHistory(entry))
+    if (entry) openDraft(requestFromHistory(entry, cachedResponse(entry.id)))
   }
 
   private async run(): Promise<void> {
@@ -270,7 +273,7 @@ export class HttpSessionPanel {
   private callCard(entry: HistoryEntry): HTMLElement {
     const open = this.open.has(entry.id)
     const tone = statusTone(entry.status)
-    if (open) loadStoredResponse(entry.id, () => this.render())
+    if (open) loadStoredResponse(entry.id, () => this.render(), this.callDirs.get(entry.id) ?? this.paneDir())
     const by = entry.caller.kind === 'agent' ? [mark(entry.caller.agent, true), `${callerName(entry.caller)} · ${clockTime(entry.at)}`] : [`${callerName(entry.caller)} · ${clockTime(entry.at)}`]
     const card = h(
       'div',
@@ -279,7 +282,7 @@ export class HttpSessionPanel {
         onKeydown: (event: Event) => { const key = (event as KeyboardEvent).key; if (key === 'Enter' || key === ' ') { event.preventDefault(); (event.currentTarget as HTMLElement).click() } } },
       h('div', { class: 'top' }, h('span', { class: methodClass(entry.method) }, entry.method), h('span', { class: 'p', title: entry.url }, pathOf(entry.url)), h('span', { class: `hx-status ${tone}` }, entry.status === null ? 'err' : String(entry.status)), h('span', { class: 'hx-muted' }, formatMs(entry.totalMs))),
       h('div', { class: 'by' }, ...by),
-      open ? h('div', { class: 'more' }, h('div', { class: 'hx-mono hx-muted', style: 'font-size:11.5px;word-break:break-all;user-select:text' }, entry.url), storedResponseView(cachedResponse(entry.id)), h('div', {}, h('button', { class: 'hx-ghost small', type: 'button', 'data-open-call': entry.id, onClick: (event: Event) => { event.stopPropagation(); entry.collectionId && entry.requestId && httpUi.state.workspace?.collections.some((c) => c.id === entry.collectionId && entry.requestId! in c.requests) ? (showHttp(returnFor(this.paneId())), openSaved(entry.collectionId, entry.requestId)) : this.openWorkspace(entry) } }, icon(HX.ext), 'Open in HTTP'))) : null
+      open ? h('div', { class: 'more' }, h('div', { class: 'hx-mono hx-muted', style: 'font-size:11.5px;word-break:break-all;user-select:text' }, entry.url), storedResponseView(cachedResponse(entry.id), entry.status), h('div', {}, h('button', { class: 'hx-ghost small', type: 'button', 'data-open-call': entry.id, onClick: (event: Event) => { event.stopPropagation(); entry.collectionId && entry.requestId && httpUi.state.workspace?.collections.some((c) => c.id === entry.collectionId && entry.requestId! in c.requests) ? (showHttp(returnFor(this.paneId())), openSaved(entry.collectionId, entry.requestId)) : this.openWorkspace(entry) } }, icon(HX.ext), 'Open in HTTP'))) : null
     )
     return card
   }

@@ -1,13 +1,13 @@
-import type { Collection, Environment, Folder, HttpRequest, MockServer, OpenTabs } from '../../shared/http/types'
+import type { Collection, Environment, Folder, HttpRequest, MockServer, OpenTabs, Workspace } from '../../shared/http/types'
 import { confirmDialog, promptDialog } from '../components/dialogs'
 import { toast } from '../components/toast'
 import { folderOfPane, paneById, store } from '../state'
 import { http } from './httpClient'
 import { httpUi, rememberProject, savedProject } from './httpState'
 import { newId } from './requestModel'
-import { dropMissing, openTab, refreshBaselines, savedTabId, type RequestTab } from './tabsModel'
+import { dropMissing, emptyTabs, openTab, refreshBaselines, savedTabId, type RequestTab } from './tabsModel'
 import { fromOpenTabs, rememberSavedTabs } from './tabsPersist'
-import { applyMove, dropPlacement, type DropWhere } from './treeModel'
+import { applyMove, dropPlacement, type DropWhere, type ProjectTree } from './treeModel'
 import { blankRequest } from './requestModel'
 
 export function defaultProjectDir(): string | null {
@@ -22,7 +22,7 @@ export const projectChoices = (): { name: string; folder: string | null }[] => [
 
 export const projectName = (folder: string | null): string => projectChoices().find((choice) => choice.folder === folder)?.name ?? 'Personal'
 
-export async function loadWorkspace(projectDir: string | null): Promise<void> {
+export async function loadWorkspace(projectDir: string | null, options: { blankTab?: boolean } = {}): Promise<void> {
   httpUi.set({ loading: true, loadError: null, projectDir }, 'page', 'side', 'tabs')
   try {
     const [workspace, history, settings, mocks, stored] = await Promise.all([http().load(projectDir), http().history(projectDir, { limit: 200 }), http().settings(), http().mocks(projectDir).catch((): MockServer[] => []), http().loadTabs(projectDir).catch((): OpenTabs => ({ tabs: [], activeId: null }))])
@@ -30,7 +30,8 @@ export async function loadWorkspace(projectDir: string | null): Promise<void> {
     const restored = httpUi.state.tabs.tabs.length > 0 ? httpUi.state.tabs : fromOpenTabs(stored)
     const tabs = refreshBaselines(dropMissing(restored, (tab) => workspace.collections.some((entry) => entry.id === tab.collectionId && tab.draft.id in entry.requests)), (tab) => workspace.collections.find((entry) => entry.id === tab.collectionId)?.requests[tab.draft.id] ?? null)
     httpUi.set({ workspace, history, settings, mocks, tabs, loading: false }, 'page', 'side', 'tabs', 'request', 'response', 'chrome')
-    if (tabs.tabs.length === 0) openBlankTab()
+    syncEverything(workspace)
+    if (tabs.tabs.length === 0 && options.blankTab !== false) openBlankTab()
   } catch (error) {
     httpUi.set({ loading: false, loadError: error instanceof Error ? error.message : 'The workspace could not be loaded.' }, 'page', 'side')
   }
@@ -41,15 +42,49 @@ export async function reloadWorkspace(): Promise<void> {
   try {
     const workspace = await http().load(projectDir)
     httpUi.set({ workspace }, 'side', 'page', 'chrome', 'tabs')
+    syncEverything(workspace)
   } catch {
     toast('Could not refresh the collections.', 'error')
   }
 }
 
 export function switchProject(projectDir: string | null): void {
+  if (projectDir === httpUi.state.projectDir && httpUi.state.workspace) {
+    httpUi.set({ allProjects: false, everything: null }, 'side')
+    return
+  }
   rememberProject(projectDir)
-  httpUi.set({ tabs: { tabs: [], activeId: null }, responses: {} })
+  httpUi.set({ tabs: { tabs: [], activeId: null }, responses: {}, allProjects: false, everything: null })
   void loadWorkspace(projectDir)
+}
+
+function syncEverything(workspace: Workspace): void {
+  const { everything, projectDir } = httpUi.state
+  if (everything) httpUi.set({ everything: everything.map((entry) => (entry.folder === projectDir ? { ...entry, collections: workspace.collections } : entry)) }, 'side')
+}
+
+export async function showAllProjects(): Promise<void> {
+  httpUi.set({ allProjects: true, everything: null }, 'side')
+  const trees = await Promise.all(projectChoices().map(async (choice): Promise<ProjectTree> => {
+    const { projectDir, workspace } = httpUi.state
+    if (choice.folder === projectDir && workspace) return { ...choice, collections: workspace.collections }
+    try {
+      return { ...choice, collections: (await http().load(choice.folder)).collections }
+    } catch {
+      return { ...choice, collections: null }
+    }
+  }))
+  if (httpUi.state.allProjects) httpUi.set({ everything: trees }, 'side')
+}
+
+export async function openFromProject(projectDir: string | null, collectionId: string, requestId: string): Promise<void> {
+  if (projectDir !== httpUi.state.projectDir) {
+    rememberProject(projectDir)
+    httpUi.set({ tabs: emptyTabs, responses: {} })
+    await loadWorkspace(projectDir, { blankTab: false })
+  }
+  openSaved(collectionId, requestId)
+  if (httpUi.state.tabs.tabs.length === 0) openBlankTab()
 }
 
 export function focusUrl(): void {
