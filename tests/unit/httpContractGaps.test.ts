@@ -33,6 +33,7 @@ afterEach(async () => {
 
 it('records the pane of a person call and filters history by pane for people and agents', async () => {
   const { dir, service, url } = await setup()
+  service.onApproval(list => { for (const item of list) void service.answerApproval(item.id, 'allow') })
   const base = { projectDir: dir, request: draft(url), collectionId: null, environmentId: null }
   await service.send({ ...base, caller: { kind: 'user', paneId: 'pane-a' } })
   await service.send({ ...base, caller: { kind: 'user' } })

@@ -32,9 +32,11 @@ function header(text: string): ReturnType<typeof pair> {
   return pair(text.slice(0, colon).trim(), text.slice(colon + 1).trim())
 }
 
-export function parseCurl(text: string): { request: HttpRequest; movedToken: boolean; secrets: Record<string, string> } {
+export function parseCurl(text: string, options: { allowFiles?: boolean } = {}): { request: HttpRequest; movedToken: boolean; secrets: Record<string, string> } {
   const words = curlWords(text.trim())
   if (!/^curl(?:\.exe)?$/i.test(words.shift() ?? '')) throw new Error('Expected a curl command')
+  const allowFiles = options.allowFiles !== false
+  const noFiles = (): never => { throw new Error('Curl commands from agents cannot read local files (@file)') }
   const request = newRequest('Imported curl')
   const secrets: Record<string, string> = {}
   let explicitMethod = false, queryData = false, digest = false
@@ -46,6 +48,7 @@ export function parseCurl(text: string): { request: HttpRequest; movedToken: boo
     else if (['-H', '--header'].includes(option)) request.headers.push(header(value()))
     else if (['-d', '--data', '--data-raw', '--data-binary', '--data-urlencode'].includes(option)) {
       const content = value()
+      if (!allowFiles && option !== '--data-raw' && option !== '--data-urlencode' && content.startsWith('@')) noFiles()
       if (option !== '--data-raw' && option !== '--data-urlencode' && content.startsWith('@')) request.body = { type: 'binary', file: content.slice(1) }
       else data.push(option === '--data-urlencode' ? encodeData(content) : content)
     } else if (['-F', '--form', '--form-string'].includes(option)) {
@@ -53,6 +56,7 @@ export function parseCurl(text: string): { request: HttpRequest; movedToken: boo
       if (index < 1) throw new Error('Curl form fields must use name=value')
       if (request.body.type !== 'form') request.body = { type: 'form', fields: [] }
       const field = content.slice(index + 1), file = option !== '--form-string' && field.startsWith('@')
+      if (file && !allowFiles) noFiles()
       request.body.fields.push({ ...pair(content.slice(0, index), file ? field.slice(1).split(';')[0] : field), type: file ? 'file' : 'text' })
     } else if (['-u', '--user'].includes(option)) {
       const content = value(), index = content.indexOf(':')

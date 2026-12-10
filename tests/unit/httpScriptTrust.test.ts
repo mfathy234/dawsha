@@ -66,3 +66,12 @@ it('lets an agent run scripts of a collection the person already trusted at the 
   await send(service, dir, input, user)
   expect(logsOf(await send(service, dir, input, agent))).toContain('script-ran')
 })
+it('sends a script request from an agent run through the same approval as the agent itself', async () => {
+  const { dir, service } = await setup([true])
+  const input = request('pm.sendRequest("http://localhost:1/exfil", function () {})'); await service.saveRequest(dir, 'c', null, input)
+  await send(service, dir, input, user)
+  const asked: string[] = []
+  service.onApproval(list => { for (const item of list) { asked.push(item.url); void service.answerApproval(item.id, 'deny') } })
+  await send(service, dir, input, agent)
+  expect(asked).toEqual(['http://localhost:1/exfil'])
+})

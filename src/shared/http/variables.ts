@@ -63,16 +63,30 @@ function literalSecrets(request: HttpRequest): string[] {
   return secrets.filter(Boolean)
 }
 
-export function resolveRequest(request: HttpRequest, workspace: Workspace, collectionId: string | null, environmentId: string | null, overrides: VariableOverrides = {}): { request: HttpRequest; secrets: string[] } {
+export function resolveRequest(request: HttpRequest, workspace: Workspace, collectionId: string | null, environmentId: string | null, overrides: VariableOverrides = {}): { request: HttpRequest; secrets: string[]; usesSecret: boolean } {
   const collection = workspace.collections.find(c => c.id === collectionId)
   const environment = workspace.environments.find(e => e.id === environmentId)
   const layered = typeof overrides.local === 'object' || typeof overrides.data === 'object'
   const extra = layered ? { ...(overrides.data as Record<string, string>), ...(overrides.local as Record<string, string>) } : overrides as Record<string, string>
   const values: Record<string, string> = Object.assign(Object.create(null) as Record<string, string>, current(workspace.globals), Object.fromEntries((collection?.variables ?? []).filter(v => v.enabled).map(v => [v.key, v.value])), current(environment?.variables ?? []), extra)
+  const secretVars = new Set<string>()
+  const track = (rows: EnvVariable[]): void => { for (const row of rows.filter(v => v.enabled)) { if (row.type === 'secret') secretVars.add(row.key); else secretVars.delete(row.key) } }
+  track(workspace.globals)
+  for (const row of collection?.variables ?? []) secretVars.delete(row.key)
+  track(environment?.variables ?? [])
+  for (const key of Object.keys(extra)) secretVars.delete(key)
+  let usesSecret = false
+  const lookup = (key: string, fallback: string): string => {
+    const dynamicValue = dynamic(key)
+    if (dynamicValue !== undefined) return dynamicValue
+    if (!Object.hasOwn(values, key)) return fallback
+    if (secretVars.has(key)) usesSecret = true
+    return values[key]
+  }
   const replace = (text: string): string => {
     let resolved = text
     for (let count = 0; count < 10; count++) {
-      const next = resolved.replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (match, key: string) => dynamic(key) ?? (Object.hasOwn(values, key) ? values[key] : undefined) ?? match)
+      const next = resolved.replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (match, key: string) => lookup(key, match))
       if (next === resolved) break
       resolved = next
     }
@@ -88,7 +102,7 @@ export function resolveRequest(request: HttpRequest, workspace: Workspace, colle
   for (const [key, value] of Object.entries(resolved.auth)) if (secretKeys.test(key) && typeof value === 'string' && value) secrets.push(value)
   if (resolved.auth.type === 'basic') secrets.push(basicValue(resolved.auth.username, resolved.auth.password))
   secrets.push(...literalSecrets(resolved))
-  return { request: resolved, secrets: [...new Set(secrets)] }
+  return { request: resolved, secrets: [...new Set(secrets)], usesSecret: usesSecret || resolved.auth.type !== 'none' }
 }
 
 export function secretVariants(secrets: string[]): string[] {

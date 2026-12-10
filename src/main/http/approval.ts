@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { APPROVAL_TIMEOUT_MS } from '../../shared/agentControl'
-import { approvalPolicy } from '../../shared/http/policy'
+import { approvalPolicy, type RequestRisk } from '../../shared/http/policy'
 import type { ApprovalAnswer, HttpApproval, HttpSettings, SendRequest } from '../../shared/http/types'
 
 export interface HttpApprovalDeps {
@@ -36,10 +36,10 @@ export class HttpApprovalManager {
     for (const listener of this.listeners) listener(this.list())
   }
 
-  authorize(input: SendRequest, environmentName = '', requestName: string | null = null, signal?: AbortSignal): Promise<boolean> {
+  authorize(input: SendRequest, environmentName = '', requestName: string | null = null, signal?: AbortSignal, risk?: RequestRisk): Promise<boolean> {
     if (signal?.aborted) return Promise.resolve(false)
     if (input.caller.kind === 'user') return Promise.resolve(true)
-    const decision = approvalPolicy(this.deps.settings(), input.request.method, input.environmentId)
+    const decision = approvalPolicy(this.deps.settings(), input.request.method, input.environmentId, risk)
     if (decision !== 'ask') return Promise.resolve(decision === 'allow')
     const id = randomUUID()
     const body = input.request.body

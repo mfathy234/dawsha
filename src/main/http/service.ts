@@ -5,6 +5,8 @@ import type { HttpApi } from '../../shared/http/api'
 import { STORED_BODY_CAP, type ApprovalAnswer, type CookieRow, type HistoryEntry, type HttpApproval, type HttpRequest, type HttpResponse, type SaveFileRequest, type ScriptLog, type Scripts, type SendRequest, type SendResult, type StoredResponse, type Workspace } from '../../shared/http/types'
 import { maskSecrets, resolveRequest } from '../../shared/http/variables'
 import { newRequest, sanitizeRequest } from '../../shared/http/formatHelpers'
+import { approvalRisk } from './risk'
+import { confineRequestFiles } from './agentFiles'
 import { HttpApprovalManager } from './approval'
 import { runScript, type ScriptInput } from './scripts'
 import { sendHttp } from './transport'
@@ -160,8 +162,13 @@ export class HttpService extends ToolsService implements HttpApi {
     const detected: Record<string, string> = {}; sanitizeRequest(structuredClone(request), detected); attempt.secrets.push(...Object.values(detected))
     attempt.secrets.push(...resolved.secrets, ...workspaceSecrets(attempt.workspace), ...scriptSecrets(attempt.state))
     attempt.input = { ...attempt.input, request }
+    if (attempt.input.caller.kind === 'agent') {
+      try { request = await confineRequestFiles(request, attempt.input.projectDir) }
+      catch (error) { return { ok: false, code: 'bad_request', message: (error as Error).message, logs: attempt.logs } }
+      attempt.input = { ...attempt.input, request }
+    }
     const environmentName = attempt.workspace.environments.find(e => e.id === attempt.input.environmentId)?.name ?? 'No environment'
-    const authorized = await this.approvalManager.authorize(maskSecrets(attempt.input, attempt.secrets), environmentName, attempt.input.collectionId ? request.name : null, attempt.controller.signal)
+    const authorized = await this.approvalManager.authorize(maskSecrets(attempt.input, attempt.secrets), environmentName, attempt.input.collectionId ? request.name : null, attempt.controller.signal, attempt.input.caller.kind === 'agent' ? approvalRisk(attempt.workspace, attempt.input, request, resolved.usesSecret, [...workspaceSecrets(attempt.workspace), ...scriptSecrets(attempt.state)]) : undefined)
     if (!authorized || attempt.controller.signal.aborted) return { ok: false, code: attempt.controller.signal.aborted ? 'cancelled' : 'denied', message: 'HTTP request denied or cancelled', logs: attempt.logs }
     const authenticated = await this.authorizeOAuth(attempt, request)
     if (!authenticated.ok) return { ok: false, code: attempt.controller.signal.aborted ? 'cancelled' : 'bad_request', message: authenticated.message, logs: attempt.logs }

@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto'
-import { resolve } from 'node:path'
 import { RateLimiter } from '../../shared/agentControlRate'
 import type { AgentCaller, CliReply, CliRequest } from '../../shared/cli'
+import { parseCurl } from '../../shared/http/curl'
 import { parseHttpArgs, type HttpAgentAction } from '../../shared/http/agentArgs'
 import type { HttpApi } from '../../shared/http/api'
 import { HTTP_METHODS, type Caller, type HttpRequest, type HttpSettings, type RunConfig, type SendRequest, type SendResult, type Workspace } from '../../shared/http/types'
 import type { PaneRegistry } from '../paneRegistry'
+import { confineToProject } from './agentFiles'
 import { collectionPaths, findFolder, requestPaths } from './agentPaths'
 
 export interface HttpAgentBridgeDeps {
@@ -85,6 +86,7 @@ export class HttpAgentBridge {
 
   private async rawRequest(action: HttpAgentAction): Promise<HttpRequest> {
     if (/^curl\s/i.test(action.target)) {
+      try { parseCurl(action.target, { allowFiles: false }) } catch (error) { fail('bad_request', (error as Error).message) }
       const parsed = await this.deps.api.parseCurl(action.target)
       if (!parsed.ok) fail('bad_request', parsed.error)
       return parsed.request
@@ -113,7 +115,8 @@ export class HttpAgentBridge {
     const folderId = findFolder(collection, action.target)
     if (folderId === undefined) fail('bad_request', 'Folder not found. Run dawsha http list.')
     const requests = requestPaths(collection, folderId)
-    const config: RunConfig = { projectDir: caller.cwd, collectionId: collection.id, folderId, requestIds: requests.map(item => item.request.id), environmentId, iterations: action.iterations, delayMs: 0, dataFile: action.dataFile ? resolve(caller.cwd, action.dataFile) : null, stopOnFailure: true, keepVariables: false }
+    const dataFile = action.dataFile ? await confineToProject(caller.cwd, action.dataFile).catch((error: Error) => fail('bad_request', error.message)) : null
+    const config: RunConfig = { projectDir: caller.cwd, collectionId: collection.id, folderId, requestIds: requests.map(item => item.request.id), environmentId, iterations: action.iterations, delayMs: 0, dataFile, stopOnFailure: true, keepVariables: false }
     if (this.deps.startRun) return { runId: await this.deps.startRun(config, this.caller(caller)) }
     if (config.dataFile) fail('not_supported', 'Agent runner data files require the collection runner adapter.')
     const responses: unknown[] = []
