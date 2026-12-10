@@ -5,7 +5,10 @@ import { randomUUID } from 'node:crypto'
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib'
 import type { IncomingMessage } from 'node:http'
 
-export async function readResponseBody(response: IncomingMessage, cap: number): Promise<{ bodyText: string | null; bodyFile: string | null; bodyBytes: number }> {
+const HARD_LIMIT_FLOOR = 256 * 1024 * 1024
+export const absoluteBodyLimit = (cap: number): number => Math.max(cap * 10, HARD_LIMIT_FLOOR)
+
+export async function readResponseBody(response: IncomingMessage, cap: number, hardLimit = absoluteBodyLimit(cap)): Promise<{ bodyText: string | null; bodyFile: string | null; bodyBytes: number }> {
   const encoding = response.headers['content-encoding']?.toLowerCase()
   const decoder = encoding === 'gzip' ? createGunzip() : encoding === 'deflate' ? createInflate() : encoding === 'br' ? createBrotliDecompress() : null
   const stream = decoder ? response.pipe(decoder) : response
@@ -20,6 +23,11 @@ export async function readResponseBody(response: IncomingMessage, cap: number): 
     for await (const chunk of stream) {
       const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
       bodyBytes += bytes.length
+      if (bodyBytes > hardLimit) {
+        stream.destroy()
+        response.destroy()
+        throw Object.assign(new Error(`Response body exceeded the ${hardLimit} byte limit`), { code: 'ERR_RESPONSE_TOO_LARGE' })
+      }
       if (!handle && (!text || bodyBytes > cap)) {
         bodyFile = join(tmpdir(), `dawsha-http-${randomUUID()}.body`)
         handle = await open(bodyFile, 'wx', 0o600)

@@ -35,7 +35,7 @@ function connect(url: URL, method: string, headers: Record<string, string>, byte
 
 function failure(error: unknown, signal: AbortSignal | undefined, timedOut: boolean): SendResult {
   const code = (error as NodeJS.ErrnoException).code
-  const codes: Record<string, SendFailureCode> = { ECONNREFUSED: 'connection_refused', ENOTFOUND: 'dns', EAI_AGAIN: 'dns', ETIMEDOUT: 'timeout', ERR_INVALID_URL: 'bad_request', ERR_INVALID_PROTOCOL: 'bad_request' }
+  const codes: Record<string, SendFailureCode> = { ECONNREFUSED: 'connection_refused', ENOTFOUND: 'dns', EAI_AGAIN: 'dns', ETIMEDOUT: 'timeout', ERR_INVALID_URL: 'bad_request', ERR_INVALID_PROTOCOL: 'bad_request', ERR_RESPONSE_TOO_LARGE: 'too_large' }
   const failureCode = timedOut ? 'timeout' : signal?.aborted ? 'cancelled' : code && /CERT|TLS|SSL|SELF_SIGNED/.test(code) ? 'tls' : codes[code ?? ''] ?? 'other'
   return { ok: false, code: failureCode, message: error instanceof Error ? error.message : String(error), logs: [] }
 }
