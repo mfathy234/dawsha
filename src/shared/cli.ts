@@ -80,7 +80,7 @@ export interface CliReply {
   out: string
 }
 
-export const COMMAND_NAMES = ['open', 'start', 'resume', 'ls', 'layouts', 'sessions', 'add', 'update-agents', 'crew', 'help'] as const
+export const COMMAND_NAMES = ['open', 'start', 'resume', 'ls', 'layouts', 'sessions', 'add', 'update-agents', 'crew', 'http', 'help'] as const
 
 export const HELP_TEXT = [
   'Usage: dawsha [command]',
@@ -104,6 +104,7 @@ export const HELP_TEXT = [
   '  crew ask --goal <id> "<question>" --option "<a>" --option "<b>"   Ask the human and print the answer',
   '  crew note --goal <id> "<text>"          Post a short note on the goal board',
   '  agent list|start|prompt|wait|read|close|skill   Let an agent in a Dawsha pane drive other panes (needs Settings > Agent status)',
+  '  http list|envs|run|send|last|runner|mock  Use the HTTP workspace from a verified agent pane',
   '  --version                              Print the version'
 ].join('\n')
 
