@@ -9,7 +9,7 @@ import { currentResponse, currentTab, httpUi } from './httpState'
 import { loadWorkspace, openBlankTab } from './httpWorkspace'
 import { mocksPage } from './mocksPage'
 import { openEnvMenu } from './tabsBar'
-import { railNav } from './railNav'
+import { sectionSlot, sectionTabs } from './sectionTabs'
 import { region, setHttpVisible } from './region'
 import { crumbs, requestArea, urlLine } from './requestPane'
 import { responsePane } from './responsePane'
@@ -49,16 +49,17 @@ function loadingOrError(): HTMLElement {
 export class HttpViewComponent {
   readonly el = h('section', { class: 'hx', id: 'http-view', hidden: true, 'aria-label': 'HTTP' })
   private readonly pages: Record<'workspace' | 'env' | 'runner' | 'mocks' | 'history', HTMLElement>
+  private readonly sections = sectionTabs()
 
   constructor() {
     this.pages = {
       workspace: workspacePage(),
       env: envPage(),
-      runner: h('div', { class: 'hx-runner-page', style: 'display:flex;flex:1;min-width:0;min-height:0' }, runnerPage()),
-      mocks: h('div', { class: 'hx-mocks-page', style: 'display:flex;flex:1;min-width:0;min-height:0' }, mocksPage()),
-      history: h('div', { class: 'hx-history-page', style: 'display:flex;flex:1;min-width:0;min-height:0' }, historyPage())
+      runner: h('div', { class: 'hx-runner-page hx-sectioned' }, sectionSlot(), runnerPage()),
+      mocks: h('div', { class: 'hx-mocks-page hx-sectioned' }, sectionSlot(), mocksPage()),
+      history: h('div', { class: 'hx-history-page hx-sectioned' }, sectionSlot(), historyPage())
     }
-    this.el.append(railNav(), ...Object.values(this.pages), loadingOrError())
+    this.el.append(...Object.values(this.pages), loadingOrError())
     httpUi.subscribe(() => this.showPage())
     document.addEventListener('keydown', this.onKey, true)
   }
@@ -66,6 +67,8 @@ export class HttpViewComponent {
   private showPage(): void {
     const { page } = httpUi.state
     for (const [id, el] of Object.entries(this.pages)) el.hidden = id !== page
+    const slot = this.pages[page].querySelector('.hx-sections-slot')
+    if (slot && this.sections.parentElement !== slot) slot.append(this.sections)
   }
 
   update(state: AppState): void {

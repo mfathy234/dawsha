@@ -45,3 +45,55 @@ for (const size of [{ width: 2400, height: 1350 }, { width: 1024, height: 728 }]
     } finally { await closeApp(app) }
   })
 }
+
+test('History, Runner and Mocks keep usable room at 1024x728 in the Sidebar frame', async () => {
+  const sandbox = createSandbox()
+  writeFileSync(join(sandbox.userData, 'settings.json'), JSON.stringify({ ...readSettings(sandbox.userData), appearance: { panes: 'quiet', frame: 'sidebar', tone: 'warm' } }), 'utf8')
+  const { app, page } = await launchApp(sandbox)
+  try {
+    await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].setBounds({ x: 0, y: 0, width: 1024, height: 728 }) })
+    await openFake(page)
+    await page.locator('#http-button').click()
+    await expect(page.locator('.hx-tree .hx-node').first()).toBeVisible()
+    await page.locator('.hx-tree .hx-node', { hasText: 'List stock' }).click()
+    await page.locator('#hx-send').click()
+    await expect(page.locator('.hx-status').first()).toBeVisible()
+    await page.waitForTimeout(400)
+    const box = async (selector: string): Promise<{ left: number; right: number; width: number; height: number }> => {
+      const found = await page.locator(selector).first().boundingBox()
+      if (!found) throw new Error(`${selector} is not on screen`)
+      return { left: Math.round(found.x), right: Math.round(found.x + found.width), width: Math.round(found.width), height: Math.round(found.height) }
+    }
+    const width = await page.evaluate(() => window.innerWidth)
+    await expect(page.locator('.hx-rail')).toHaveCount(0)
+    const side = await box('.hx-ws-page .hx-side')
+    const lastTab = await box('.hx-ws-page .hx-sections [data-rail="mocks"]')
+    expect(lastTab.right).toBeLessThanOrEqual(side.right)
+
+    await page.locator('[data-rail="history"]').click()
+    await expect(page.locator('.hx-hrun').first()).toBeVisible()
+    const list = await box('.hx-history > .hx-hlist')
+    const detail = await box('.hx-history > .hx-hdetail')
+    console.log('HISTORY', JSON.stringify({ width, list, detail }))
+    expect(list.width).toBeGreaterThanOrEqual(300)
+    expect(list.height).toBeGreaterThanOrEqual(120)
+    expect(detail.height).toBeGreaterThanOrEqual(200)
+    expect(detail.right).toBeLessThanOrEqual(width)
+    expect((await box('.hx-hrun-url')).width).toBeGreaterThanOrEqual(200)
+
+    await page.locator('[data-rail="runner"]').click()
+    const cards = page.locator('.hx-runner > .hx-card')
+    await expect(cards.first()).toBeVisible()
+    const config = await box('.hx-runner > .hx-card')
+    console.log('RUNNER', JSON.stringify(config))
+    expect(config.width).toBeGreaterThanOrEqual(240)
+    expect(config.right).toBeLessThanOrEqual(width)
+
+    await page.locator('[data-rail="mocks"]').click()
+    await expect(page.locator('.hx-mock').first()).toBeVisible()
+    const mock = await box('.hx-mock')
+    console.log('MOCKS', JSON.stringify(mock))
+    expect(mock.width).toBeGreaterThanOrEqual(440)
+    expect(mock.right).toBeLessThanOrEqual(width)
+  } finally { await closeApp(app) }
+})

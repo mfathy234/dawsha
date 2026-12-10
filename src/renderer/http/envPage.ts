@@ -8,6 +8,7 @@ import { deleteEnvironment, newEnvironment, setActiveEnvironment } from './httpW
 import { openImportMenu } from './importMenu'
 import { openMenu } from './menus'
 import { region } from './region'
+import { sectionSlot } from './sectionTabs'
 import { hxCheck, hxGhost, hxIconButton } from './ui'
 
 let reveal = false
@@ -103,7 +104,7 @@ function envNode(environment: Environment, on: boolean, isActive: boolean): HTML
 }
 
 export function envSide(): HTMLElement {
-  return region('aside', 'hx-side', ['page'], (el) => {
+  return h('aside', { class: 'hx-side' }, sectionSlot(), region('div', 'hx-side-body', ['page'], (el) => {
     const { workspace, envEdit } = httpUi.state
     const active = workspace?.activeEnvironmentId
     el.replaceChildren(
@@ -114,7 +115,7 @@ export function envSide(): HTMLElement {
         ...(workspace?.environments ?? []).map((environment) => envNode(environment, envEdit === environment.id, environment.id === active))),
       h('div', { class: 'hx-side-foot' }, 'Ctrl+E switches the active one')
     )
-  })
+  }))
 }
 
 export function envBody(): HTMLElement {

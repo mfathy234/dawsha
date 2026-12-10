@@ -6,6 +6,7 @@ import { httpUi, currentTab } from './httpState'
 import { openImportMenu, exportCollectionTo } from './importMenu'
 import { openMenu, type MenuEntry } from './menus'
 import { region } from './region'
+import { sectionSlot } from './sectionTabs'
 import { flattenCollections, flattenProjects, type DropWhere, type ProjectRow, type TreeRow } from './treeModel'
 import { hxGhost, hxIconButton } from './ui'
 import { blankRequest } from './requestModel'
@@ -136,11 +137,12 @@ function projectFoot(): HTMLElement {
 }
 
 export function sidebar(): HTMLElement {
-  return region('aside', 'hx-side', ['side', 'tabs'], (el) => {
+  const body = region('div', 'hx-side-body', ['side', 'tabs'], (el) => {
     const keep = document.activeElement?.id === 'hx-find'
     el.replaceChildren(...(collectionsPane()))
     if (keep) { const input = document.getElementById('hx-find') as HTMLInputElement | null; input?.focus(); input?.setSelectionRange(input.value.length, input.value.length) }
   })
+  return h('aside', { class: 'hx-side' }, sectionSlot(), body)
 }
 
 
