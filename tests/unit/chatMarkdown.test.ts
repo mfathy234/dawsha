@@ -86,7 +86,7 @@ describe('parseMarkdown blocks', () => {
 
   it('keeps a fenced block verbatim, even unclosed', () => {
     expect(parseMarkdown('```ts\n# not heading\n- not list\n```')).toEqual([{ type: 'code', text: '# not heading\n- not list', lang: 'ts' }])
-    expect(parseMarkdown('```\nopen')).toEqual([{ type: 'code', text: 'open', lang: '' }])
+    expect(parseMarkdown('```\nopen')).toEqual([{ type: 'code', text: 'open', lang: '', unclosed: true }])
   })
 
   it('reads bullet and numbered lists', () => {

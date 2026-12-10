@@ -2,6 +2,8 @@ import { parseMarkdown, type Block, type ListBlock } from '../../shared/chatMark
 import { isWebLink, type Inline } from '../../shared/chatMarkdownInline'
 import { api } from '../api'
 import { h } from '../dom'
+import { drawableDiagram } from '../../shared/chatDiagram'
+import { chatDiagram } from './chatDiagram'
 import { copyButton } from './chatCopy'
 import { renderTable } from './chatTable'
 
@@ -35,8 +37,11 @@ function renderBlock(block: Block): HTMLElement {
       return h('p', { class: 'chat-p', dir: 'auto' }, ...renderInline(block.inline))
     case 'heading':
       return h('p', { class: `chat-h chat-h${Math.min(block.level, 3)}`, dir: 'auto', role: 'heading', 'aria-level': Math.min(block.level + 1, 6) }, ...renderInline(block.inline))
-    case 'code':
+    case 'code': {
+      const diagram = drawableDiagram(block)
+      if (diagram) return chatDiagram(diagram, block.text)
       return h('div', { class: 'chat-codewrap' }, h('pre', { class: 'chat-code', dir: 'ltr' }, block.text), copyButton(() => block.text))
+    }
     case 'quote':
       return h('blockquote', { class: 'chat-quote', dir: 'auto' }, ...block.blocks.map(renderBlock))
     case 'rule':

@@ -173,6 +173,7 @@ const api: GridApi = {
   fileImage: (folder, path, base) => ipcRenderer.invoke(IPC.filesImage, folder, path, base),
   diagramStatus: () => ipcRenderer.invoke(IPC.diagramStatus),
   diagramDownload: () => ipcRenderer.invoke(IPC.diagramDownload),
+  diagramRenderText: (text) => ipcRenderer.invoke(IPC.diagramRenderText, text),
   diagramRender: (folder, path, text, sourceLine) => ipcRenderer.invoke(IPC.diagramRender, folder, path, text, sourceLine),
   diagramCopy: (svg) => ipcRenderer.invoke(IPC.diagramCopy, svg),
   diagramSave: (name, svg, pngDataUrl) => ipcRenderer.invoke(IPC.diagramSave, name, svg, pngDataUrl),

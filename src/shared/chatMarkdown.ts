@@ -21,7 +21,7 @@ export interface ListBlock {
 export type Block =
   | { type: 'paragraph'; inline: Inline[] }
   | { type: 'heading'; level: 1 | 2 | 3 | 4 | 5 | 6; inline: Inline[] }
-  | { type: 'code'; text: string; lang: string }
+  | { type: 'code'; text: string; lang: string; /** Set only when the closing fence never arrived, e.g. a message still streaming. */ unclosed?: true }
   | { type: 'quote'; blocks: Block[] }
   | { type: 'rule' }
   | ListBlock
@@ -114,7 +114,8 @@ function readFence(lines: readonly string[], from: number): { block: Block; next
   const body: string[] = []
   let at = from + 1
   for (; at < lines.length && !FENCE_END.test(lines[at]); at += 1) body.push(lines[at])
-  return { block: { type: 'code', text: body.join('\n'), lang }, next: at + 1 }
+  const block: Block = { type: 'code', text: body.join('\n'), lang, ...(at >= lines.length ? { unclosed: true as const } : {}) }
+  return { block, next: at + 1 }
 }
 
 /**

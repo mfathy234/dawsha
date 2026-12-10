@@ -2,7 +2,7 @@ export const SKILL_NAME = 'dawsha'
 
 export const DAWSHA_SKILL = `---
 name: dawsha
-description: Drive other agent panes in Dawsha (list, start, prompt, wait, read). Use only if the environment variable DAWSHA_ENV=1; otherwise do not use this skill.
+description: Drive other agent panes in Dawsha (list, start, prompt, wait, read) and draw diagrams in its Chat panel. Use only if the environment variable DAWSHA_ENV=1; otherwise do not use this skill.
 ---
 
 # Dawsha agent control
@@ -34,6 +34,10 @@ Dawsha is the app that shows you and other agents side by side, in panes. The \`
 Use \`dawsha http list\` for saved request paths and \`dawsha http envs\` for environment names (values are never exposed). Run a saved call with \`dawsha http run "Collection/Folder/Request" --env Development --var id=42\`, or send a one-off call with \`dawsha http send "GET https://example.test"\`. \`dawsha http last [n]\` reads your recent masked responses. Bodies are capped at 20 KB.
 
 Use \`dawsha http runner "Collection/Folder" --iterations 3 --data ./rows.csv\` for a collection run, and \`dawsha http mock list|start|stop [id]\` for local mocks. The same commands are available as the dawsha-http MCP tools. If those tools are not listed in your session (a restored session, or a tool that failed to connect), run the commands in your shell instead: \`dawsha http send "curl https://example.test/x"\` (or \`GET URL\` with \`--header "Name: value"\` and \`--data body\`). Each prints one JSON line, \`{ok:true,result}\` or \`{ok:false,error:{code,message}}\`; read it and carry on, and keep the whole request in one quoted argument. They need DAWSHA_PANE_ID, DAWSHA_PANE_TOKEN and DAWSHA_PIPE, which Dawsha sets in this terminal, so run them here and not from another process. A request to a host no saved request uses, or one that uses a secret or a file, waits for the person even when it is a GET. These require your live Dawsha pane identity. You cannot reveal secrets or change settings or the active environment. Writes may wait up to two minutes for the person; a denial or timeout means stop, without retrying the same request. HTTP agent access can be turned off in Settings > HTTP.
+
+## Diagrams
+
+When the person asks for a diagram ("draw me a diagram", a flow, a sequence, an architecture), reply with a fenced code block tagged exactly \`mermaid\`. Dawsha draws it in the Chat panel. Prefer Mermaid; use a block tagged \`plantuml\` only for UML that Mermaid cannot express. Keep the tag exact, put one diagram in each block and close the fence. Do not write the diagram to a file unless the person asks for one.
 
 ## A typical agent round
 
