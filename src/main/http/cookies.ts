@@ -1,5 +1,9 @@
 import type { CookieRow } from '../../shared/http/types'
 
+const MAX_COOKIES = 500
+const PUBLIC_SUFFIXES = new Set(['com', 'org', 'net', 'edu', 'gov', 'mil', 'int', 'io', 'dev', 'app', 'co', 'uk', 'co.uk', 'org.uk', 'ac.uk', 'gov.uk', 'me.uk', 'com.au', 'net.au', 'org.au', 'co.nz', 'co.jp', 'co.in', 'co.za', 'com.br', 'com.cn', 'com.mx', 'com.sa', 'com.eg', 'github.io', 'gitlab.io', 'herokuapp.com', 'netlify.app', 'vercel.app', 'pages.dev', 'workers.dev', 'azurewebsites.net', 'cloudfront.net', 'appspot.com', 'blogspot.com', 'amazonaws.com'])
+const rejectedDomain = (domain: string): boolean => !domain.includes('.') || PUBLIC_SUFFIXES.has(domain)
+
 export function cookiesFor(url: URL, jar: CookieRow[]): string {
   return jar.filter(cookie => {
     const domain = cookie.domain.replace(/^\./, '').toLowerCase()
@@ -24,7 +28,7 @@ export function mergeCookies(url: URL, headers: string[], jar: CookieRow[]): Coo
       if (name.toLowerCase() === 'domain') {
         const domain = value.replace(/^\./, '').toLowerCase()
         const host = cookie.domain
-        if (host !== domain && !host.endsWith(`.${domain}`)) invalidDomain = true
+        if (rejectedDomain(domain) || host !== domain && !host.endsWith(`.${domain}`)) invalidDomain = true
         else cookie.domain = `.${domain}`
       }
       if (name.toLowerCase() === 'path' && value.startsWith('/')) cookie.path = value
@@ -38,5 +42,5 @@ export function mergeCookies(url: URL, headers: string[], jar: CookieRow[]): Coo
     if (index >= 0) result.splice(index, 1)
     if (!cookie.expires || Date.parse(cookie.expires) > Date.now()) result.push(cookie)
   }
-  return result
+  return result.length > MAX_COOKIES ? result.slice(result.length - MAX_COOKIES) : result
 }
