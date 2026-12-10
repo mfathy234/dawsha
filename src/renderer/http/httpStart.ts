@@ -24,7 +24,7 @@ function announce(approvals: readonly { id: string; caller: { paneId: string; ag
     const showing = state.view === 'grid' && state.focusedId === approval.caller.paneId && state.settings.sidePanel.tab === 'http' && state.settings.sidePanel.open
     if (showing) continue
     const agent = approval.caller.agent.charAt(0).toUpperCase() + approval.caller.agent.slice(1)
-    toast(`${agent} wants to send an HTTP write.`, 'info', { label: 'Review', run: () => showHttpTab(approval.caller.paneId) })
+    toast(`${agent} wants to send an HTTP request.`, 'info', { label: 'Review', run: () => showHttpTab(approval.caller.paneId) })
   }
 }
 

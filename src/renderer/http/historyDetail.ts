@@ -8,6 +8,7 @@ import { allHistory } from './historyStore'
 import { compareInput, previousRun, whoLabel } from './historyModel'
 import { requestFromHistory } from './historyRequest'
 import { openDraft } from './httpWorkspace'
+import { http } from './httpClient'
 import { httpUi } from './httpState'
 import { readOnlyTable } from './kvTable'
 import { responseViewer } from './responseViewer'
@@ -35,6 +36,17 @@ export function runRow(entry: HistoryEntry, selected: boolean, onPick: () => voi
     h('span', { class: 'hx-mono hx-muted' }, formatMs(entry.totalMs)),
     h('span', { class: 'hx-mono hx-muted' }, entry.bodyBytes === null || entry.bodyBytes === undefined ? '' : formatBytes(entry.bodyBytes))
   )
+}
+
+async function copyAsCurl(entry: HistoryEntry, stored: StoredResponse | null | undefined): Promise<void> {
+  if (!stored?.sent) return
+  try {
+    const text = await http().snippet(httpUi.state.projectDir, requestFromHistory(entry, stored), null, 'curl', false)
+    await navigator.clipboard.writeText(text)
+    toast('Copied as cURL. Secrets are shown as dots.', 'info')
+  } catch {
+    toast('Could not copy that call as cURL.', 'error')
+  }
 }
 
 function requestView(stored: StoredResponse): HTMLElement {
@@ -78,16 +90,18 @@ export function historyDetail(entry: HistoryEntry, redraw: () => void): HTMLElem
   sideView = null
   loadStoredResponse(entry.id, redraw)
   const stored = cachedResponse(entry.id)
-  const open = h('button', { class: 'hx-btn small', type: 'button', id: 'hx-open-run', onClick: () => { openDraft(requestFromHistory(entry)); httpUi.set({ page: 'workspace' }, 'page', 'side', 'tabs', 'request', 'response', 'chrome'); toast('Opened as a new request.', 'info') } }, 'Open as new request')
+  const open = h('button', { class: 'hx-ghost small', type: 'button', id: 'hx-open-run', onClick: () => { openDraft(requestFromHistory(entry, stored)); httpUi.set({ page: 'workspace' }, 'page', 'side', 'tabs', 'request', 'response', 'chrome'); toast('Opened as a new request.', 'info') } }, 'Open as new request')
+  const copyCurl = h('button', { class: 'hx-ghost small', type: 'button', id: 'hx-copy-curl', disabled: !stored?.sent, title: stored?.sent ? 'Copy the request as sent, as a curl command' : 'The request as sent was not kept for this call', onClick: () => void copyAsCurl(entry, stored) }, 'Copy as cURL')
+  const copyResponse = h('button', { class: 'hx-ghost small', type: 'button', id: 'hx-copy-response', disabled: typeof stored?.bodyText !== 'string' || stored.bodyText === '', onClick: () => void navigator.clipboard.writeText(stored?.bodyText ?? '').then(() => toast('Response copied.', 'info')) }, 'Copy response')
   const hasPrevious = previousRun(allHistory(), entry) !== null
-  const compare = h('button', { class: 'hx-btn small', type: 'button', id: 'hx-compare-run', disabled: !hasPrevious || stored === null || stored === undefined, title: hasPrevious ? 'Side by side with the earlier run' : 'No earlier run of this request', 'aria-pressed': String(comparing === entry.id), onClick: () => { comparing = comparing === entry.id ? null : entry.id; redraw() } }, comparing === entry.id ? 'Back to the response' : 'Compare with previous run')
+  const compare = h('button', { class: 'hx-ghost small', type: 'button', id: 'hx-compare-run', disabled: !hasPrevious || stored === null || stored === undefined, title: hasPrevious ? 'Side by side with the earlier run' : 'No earlier run of this request', 'aria-pressed': String(comparing === entry.id), onClick: () => { comparing = comparing === entry.id ? null : entry.id; redraw() } }, comparing === entry.id ? 'Back to the response' : 'Compare with previous run')
   const head = h('div', { class: 'hx-res-meta', style: 'gap:12px' },
     h('span', { class: `hx-status ${statusTone(entry.status)}` }, entry.status === null ? 'Failed' : `${entry.status} ${stored?.statusText ?? ''}`.trim()),
     h('span', {}, formatMs(entry.totalMs)),
     h('span', {}, entry.bodyBytes === null || entry.bodyBytes === undefined ? '' : formatBytes(entry.bodyBytes)),
     stored ? h('span', { class: 'hx-ctype' }, contentLabel(stored.contentType)) : null,
     h('span', { class: 'hx-muted' }, `${new Date(entry.at).toLocaleString()} · ${callerName(entry.caller)}${entry.runId ? ' · runner' : ''}`),
-    h('span', { class: 'hx-grow' }), compare, open)
+    h('span', { class: 'hx-grow' }), compare, copyCurl, copyResponse, open)
   let content: HTMLElement
   if (stored === undefined) content = note('Loading the response…')
   else if (stored === null) content = note(entry.status === null ? 'This call failed before a response arrived, so there is nothing stored.' : 'The response was not kept for this call (the runner can skip saving responses).')

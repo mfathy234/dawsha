@@ -326,7 +326,7 @@ export interface HttpSettings {
 
 export const HTTP_HISTORY_LIMIT_MAX = 5000
 export const HTTP_BODY_CAP_MAX_BYTES = 100 * 1024 * 1024
-export const DEFAULT_HTTP_SETTINGS: HttpSettings = { agentAccess: 'ask-writes', trustedWriteEnvironments: [], historyLimit: 500, bodyCapBytes: 10 * 1024 * 1024 }
+export const DEFAULT_HTTP_SETTINGS: HttpSettings = { agentAccess: 'never-ask', trustedWriteEnvironments: [], historyLimit: 500, bodyCapBytes: 10 * 1024 * 1024 }
 
 /** An agent's request waiting for the person, shown as the approval card in the session's HTTP side panel. */
 export interface HttpApproval {

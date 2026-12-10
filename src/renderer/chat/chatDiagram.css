@@ -1,0 +1,8 @@
+.chat-diagram { display: flow-root; }
+.chat-diagram-stage { display: block; width: 100%; padding: var(--sp-3); border: 0; border-radius: var(--r-control); background: var(--surface); cursor: zoom-in; overflow: auto; }
+.chat-diagram-img { display: block; max-width: 100%; height: auto; margin-inline: auto; }
+.chat-diagram-large { background: var(--surface); padding: var(--sp-4); max-width: min(100%, 1400px); }
+.chat-diagram-note { margin: var(--sp-1) 0 0; }
+.chat-diagram-bar { display: flex; gap: var(--sp-3); justify-content: flex-end; margin-top: var(--sp-1); opacity: 0; transition: opacity 0.12s; }
+.chat-diagram:hover > .chat-diagram-bar, .chat-diagram:focus-within > .chat-diagram-bar { opacity: 1; }
+.chat-diagram-bar .chat-text-btn[hidden] { display: none; }

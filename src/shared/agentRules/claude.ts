@@ -23,7 +23,8 @@ export const claudeRules: readonly AgentRule[] = [
     { any: [regex('^[⏸⏵].*esc to interrupt(?:\\s|·|$)'), regex('^[*·✢✳✶✻✽]\\s+\\S.*…(?:\\s+\\(\\d+[smh](?:\\s|·)|\\s*$)')] }),
   rule('background_agents', 'working', 965, 'bottomLines(5)', regex('^[*·✢✶✻✽]\\s+Waiting for [1-9]\\d* background agents? to finish\\s*$')),
   rule('background_mcp', 'working', 965, 'bottomLines(12)',
-    regex('^[*·✢✶✻✽][ \\t]+\\S[^\\n]*?(?:\\n[ \\t]+[^\\n]*?){0,3}·\\s+[1-9]\\d*\\s+MCP\\s+tasks?\\s+still\\s+running[ \\t]*$'),
+    // Each row matches one way only (one leading blank, then the rest), and the count never crosses a line, so wide space-padded rows stay linear.
+    regex('^[*·✢✶✻✽][ \\t]+\\S[^\\n]*(?:\\n[ \\t][^\\n]*){0,3}·[ \\t]+[1-9]\\d*[ \\t]+MCP[ \\t]+tasks?[ \\t]+still[ \\t]+running[ \\t]*$'),
     { not: { any: [contains('esc to cancel'), contains('waiting for permission'), contains('do you want to proceed?')] } }),
   rule('permission_footer', 'blocked', 700, 'afterLastRule', { any: [contains('waiting for permission'), contains('do you want to allow this connection?'), contains('tab to amend'), contains('ctrl+e to explain'), contains('review your answers'), contains('skip interview and plan immediately')] },
     { not: regex('^❯\\s*$') }),

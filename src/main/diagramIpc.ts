@@ -1,6 +1,7 @@
 import { clipboard, dialog, ipcMain, type BrowserWindow } from 'electron'
-import { writeFile } from 'node:fs/promises'
-import { extname } from 'node:path'
+import { createHash } from 'node:crypto'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { extname, join } from 'node:path'
 import { IPC } from '../shared/ipc'
 import { DIAGRAM_EXPORT_MAX, diagramFileName, validDiagramPng } from '../shared/diagramExport'
 import { sanitizeDiagramSvg } from '../shared/diagrams'
@@ -27,6 +28,17 @@ export function registerDiagramIpc(options: {
     if (!target.ok) return failed(target.error)
     const block = typeof sourceLine === 'number' && Number.isInteger(sourceLine) && sourceLine > 0 && sourceLine <= 1_000_000 ? sourceLine : undefined
     return service.render(target.root, target.rel, text, block)
+  })
+  // Chat diagrams belong to no project. They draw in an empty folder of their own, so PlantUML can reach nothing else.
+  const chatFolder = join(options.userData, 'chat-diagrams')
+  ipcMain.handle(IPC.diagramRenderText, async (_event, text: unknown) => {
+    if (typeof text !== 'string') return failed('This diagram has no text.')
+    try {
+      await mkdir(chatFolder, { recursive: true })
+    } catch (error) {
+      return failed(`Could not prepare the diagram folder: ${(error as Error).message}`)
+    }
+    return service.render(chatFolder, `chat-${createHash('sha1').update(text).digest('hex').slice(0, 16)}.puml`, text)
   })
   const svgOf = (value: unknown): string | null => {
     if (typeof value !== 'string' || Buffer.byteLength(value) > DIAGRAM_EXPORT_MAX) return null

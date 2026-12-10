@@ -15,7 +15,7 @@ const request = (preRequest: string): HttpRequest => ({ id: 'r', name: 'Request'
 
 async function setup(answers: boolean[] = []) {
   const dir = await mkdtemp(join(tmpdir(), 'dawsha-http-trust-')); dirs.push(dir)
-  let settings: HttpSettings = structuredClone(DEFAULT_HTTP_SETTINGS)
+  let settings: HttpSettings = { ...structuredClone(DEFAULT_HTTP_SETTINGS), agentAccess: 'ask-writes' }
   const asked: string[] = []
   const service = new HttpService({ storage: new HttpStorage(join(dir, 'machine'), cipher), settings: () => settings, saveSettings: async s => { settings = s }, trustCollection: async collection => { asked.push(collection.name); return answers.shift() ?? false } })
   services.push(service)

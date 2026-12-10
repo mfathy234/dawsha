@@ -19,6 +19,8 @@ describe('the Dawsha skill text', () => {
   it('is gated on DAWSHA_ENV=1 and teaches the commands and the rules', () => {
     expect(DAWSHA_SKILL).toMatch(/^---\nname: dawsha\n/)
     expect(DAWSHA_SKILL).toContain('Only use this skill if the environment variable DAWSHA_ENV=1')
+    expect(DAWSHA_SKILL).toContain('## Diagrams')
+    expect(DAWSHA_SKILL).toContain('tagged exactly `mermaid`')
     for (const word of ['agent list', 'agent start', 'prompt <id> "text" --wait', 'agent wait', 'agent read', '--no-focus']) expect(DAWSHA_SKILL).toContain(word)
     expect(DAWSHA_SKILL).toContain('Never close a pane you did not open')
     expect(DAWSHA_SKILL).toContain('read the session with `dawsha agent read <id>` before you send anything again')

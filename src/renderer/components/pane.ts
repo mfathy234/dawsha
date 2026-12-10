@@ -348,7 +348,7 @@ export class PaneComponent {
     this.foot.hidden = this.info.hidden && (this.inHeader || this.branch.hidden) && this.pr.hidden && this.rule.hidden
     this.updateRecap(view)
     this.updateHint(view)
-    const asking = state === 'needs' || (this.chatShown && detectPermissionPrompt(permissionTail(this.paneId)))
+    const asking = state === 'needs' || (this.chatShown && detectPermissionPrompt(permissionTail(this.paneId), view.agent))
     this.updatePermission(view, asking ? 'needs' : state)
     this.updateChat(view, state, asking && !this.showsQuestionMenu())
     this.updateQuiet(view, state)
@@ -658,7 +658,7 @@ export class PaneComponent {
     const tail = permissionTail(this.paneId)
     const step = stepContextNudge(this.nudgeMemory, {
       percent: reading?.percent ?? null,
-      asking: detectPermissionPrompt(tail) || detectTerminalMenu(tail),
+      asking: detectPermissionPrompt(tail, view.agent) || detectTerminalMenu(tail),
       chatShown: this.chatShown
     })
     this.nudgeMemory = step.memory

@@ -4,6 +4,8 @@ import type { SpawnRequest } from '../../shared/types'
 
 export const HTTP_MCP_NAME = 'dawsha-http'
 export const GEMINI_SETTINGS_ENV = 'GEMINI_CLI_SYSTEM_SETTINGS_PATH'
+/** An approval can wait two minutes for the person, so a call must outlast it. */
+export const HTTP_TOOL_TIMEOUT_SEC = 150
 const PANE_ENV = ['DAWSHA_PANE_ID', 'DAWSHA_PANE_TOKEN', 'DAWSHA_PIPE']
 
 export interface HttpMcpEntrypoint { command: string; cliFile: string }
@@ -22,7 +24,9 @@ export function codexOverrides(entry: HttpMcpEntrypoint): string[] {
     '-c', `${key}.command=${JSON.stringify(entry.command)}`,
     '-c', `${key}.args=${list([entry.cliFile, '--http-mcp'])}`,
     '-c', `${key}.env={ELECTRON_RUN_AS_NODE="1"}`,
-    '-c', `${key}.env_vars=${list(PANE_ENV)}`
+    '-c', `${key}.env_vars=${list(PANE_ENV)}`,
+    '-c', `${key}.startup_timeout_sec=30`,
+    '-c', `${key}.tool_timeout_sec=${HTTP_TOOL_TIMEOUT_SEC}`
   ]
 }
 
@@ -30,7 +34,7 @@ export function geminiSettings(entry: HttpMcpEntrypoint, base: Record<string, un
   const servers = base.mcpServers && typeof base.mcpServers === 'object' && !Array.isArray(base.mcpServers) ? base.mcpServers as Record<string, unknown> : {}
   const env: Record<string, string> = { ELECTRON_RUN_AS_NODE: '1' }
   for (const name of PANE_ENV) env[name] = `$${name}`
-  return JSON.stringify({ ...base, mcpServers: { ...servers, [HTTP_MCP_NAME]: { command: entry.command, args: [entry.cliFile, '--http-mcp'], env } } }, null, 2)
+  return JSON.stringify({ ...base, mcpServers: { ...servers, [HTTP_MCP_NAME]: { command: entry.command, args: [entry.cliFile, '--http-mcp'], env, timeout: HTTP_TOOL_TIMEOUT_SEC * 1000 } } }, null, 2)
 }
 
 function readJsonObject(path: string | undefined): Record<string, unknown> {

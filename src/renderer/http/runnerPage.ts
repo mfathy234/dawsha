@@ -1,3 +1,4 @@
+import { dropdown } from './dropdown'
 import type { Collection, RunProgress, RunRecord } from '../../shared/http/types'
 import { h, icon } from '../dom'
 import { toast } from '../components/toast'
@@ -9,7 +10,8 @@ import { openMenu, type MenuEntry } from './menus'
 import { region } from './region'
 import { mergeProgress, progressTotals } from './runProgress'
 import { reorder, requestsUnder } from './treeModel'
-import { hxCheck } from './ui'
+import { empty, hxCheck } from './ui'
+import { newCollection } from './httpWorkspace'
 
 interface RunUi {
   collectionId: string | null
@@ -124,7 +126,7 @@ function orderList(collection: Collection): HTMLElement {
 
 function configCard(collection: Collection): HTMLElement {
   const { workspace } = httpUi.state
-  const env = h('select', { class: 'hx-select', 'aria-label': 'Environment', onChange: (event: Event) => void http().setActiveEnvironment(httpUi.state.projectDir, (event.target as HTMLSelectElement).value || null).then(() => httpUi.set((state) => ({ workspace: state.workspace && { ...state.workspace, activeEnvironmentId: (event.target as HTMLSelectElement).value || null } }), 'chrome')) }, h('option', { value: '' }, 'No environment'), ...(workspace?.environments ?? []).map((entry) => h('option', { value: entry.id, selected: entry.id === workspace?.activeEnvironmentId }, entry.name)))
+  const env = dropdown('Environment', 'hx-run-env', [{ id: '', label: 'No environment' }, ...(workspace?.environments ?? []).map((entry) => ({ id: entry.id, label: entry.name }))], workspace?.activeEnvironmentId ?? '', (value) => void http().setActiveEnvironment(httpUi.state.projectDir, value || null).then(() => httpUi.set((state) => ({ workspace: state.workspace && { ...state.workspace, activeEnvironmentId: value || null } }), 'chrome', 'page')), 240)
   const data = h('button', { class: 'hx-btn small', type: 'button', onClick: () => void http().pickFile('data').then((file) => { if (file) { ui.dataFile = file; httpUi.set({}, 'page') } }) }, ui.dataFile ? (ui.dataFile.split(/[\\/]/).pop() ?? ui.dataFile) : 'Choose file…')
   const row = (label: string, control: Node): HTMLElement => h('div', { class: 'hx-form-row' }, h('span', {}, label), control)
   const running = ui.progress !== null && !ui.progress.done
@@ -138,7 +140,7 @@ function configCard(collection: Collection): HTMLElement {
       row('Iterations', h('span', { class: 'hx-field' }, numberInput(ui.iterations, 'Iterations', (value) => { ui.iterations = value }))),
       row('Delay (ms)', h('span', { class: 'hx-field' }, numberInput(ui.delayMs, 'Delay', (value) => { ui.delayMs = value }))),
       row('Data file', h('span', { style: 'display:flex;gap:4px;align-items:center' }, data, ui.dataFile ? h('button', { class: 'hx-ghost small', type: 'button', 'aria-label': 'Remove the data file', onClick: () => { ui.dataFile = null; httpUi.set({}, 'page') } }, icon(HX.x)) : null)),
-      row('On failure', h('select', { class: 'hx-select', id: 'hx-on-failure', 'aria-label': 'On failure', onChange: (event: Event) => { ui.stopOnFailure = (event.target as HTMLSelectElement).value === 'stop' } }, h('option', { value: 'continue', selected: !ui.stopOnFailure }, 'Keep going'), h('option', { value: 'stop', selected: ui.stopOnFailure }, 'Stop the run'))),
+      row('On failure', dropdown<'continue' | 'stop'>('On failure', 'hx-on-failure', [{ id: 'continue', label: 'Keep going' }, { id: 'stop', label: 'Stop the run' }], ui.stopOnFailure ? 'stop' : 'continue', (value) => { ui.stopOnFailure = value === 'stop'; httpUi.set({}, 'page') }, 200)),
       h('div', { style: 'display:flex;gap:14px;padding:6px 12px 2px;color:var(--text-2);flex-wrap:wrap' },
         h('label', { style: 'display:flex;gap:6px;align-items:center' }, hxCheck(ui.saveResponses, 'Save responses', (value) => { ui.saveResponses = value; httpUi.set({}, 'page') }), 'Save responses'),
         h('label', { style: 'display:flex;gap:6px;align-items:center' }, hxCheck(ui.keepVariables, 'Keep variable values', (value) => { ui.keepVariables = value; httpUi.set({}, 'page') }), 'Keep variable values')),
@@ -184,7 +186,7 @@ export function runnerPage(): HTMLElement {
   }
   return region('div', 'hx-page', ['page'], (el) => {
     const collection = syncScope()
-    if (!collection) return el.replaceChildren(h('div', { class: 'hx-empty' }, h('div', {}, h('h3', {}, 'Nothing to run'), h('p', {}, 'Create or import a collection first.'))))
+    if (!collection) return el.replaceChildren(empty('Nothing to run', 'Make a collection and save requests into it, then run them in order here.', h('button', { class: 'hx-btn', type: 'button', onClick: () => void newCollection() }, icon(HX.plus), 'New collection')))
     const scope = h('button', { class: 'hx-ghost', type: 'button', id: 'hx-scope', 'aria-haspopup': 'menu', onClick: () => openMenu(scope, scopeEntries(), 260) }, ui.folderId ? `${collection.name} / ${collection.folders[ui.folderId]?.name ?? ''}` : collection.name, icon(HX.chev))
     const env = httpUi.state.workspace?.environments.find((entry) => entry.id === httpUi.state.workspace?.activeEnvironmentId)?.name
     el.replaceChildren(

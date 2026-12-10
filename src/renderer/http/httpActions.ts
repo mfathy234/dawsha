@@ -60,8 +60,9 @@ export async function saveActive(): Promise<void> {
     markActiveSaved(tab.id, tab.collectionId, tab.parentId, tab.draft)
     return void reloadWorkspace()
   }
-  const target = await openSaveDialog(tab.draft.name, workspace.collections)
-  if (!target) return
+  const picked = await openSaveDialog(tab.draft.name, workspace.collections)
+  if (!picked) return
+  const target = picked.newCollection ? { ...picked, collectionId: (await http().saveCollection(httpUi.state.projectDir, { id: newId('col'), name: picked.newCollection, auth: { type: 'none' }, scripts: { preRequest: '', postResponse: '' }, variables: [], order: [] })).id } : picked
   const request = { ...tab.draft, name: target.name }
   await http().saveRequest(httpUi.state.projectDir, target.collectionId, target.parentId, request)
   markActiveSaved(tab.id, target.collectionId, target.parentId, request)
@@ -102,7 +103,10 @@ export async function sendActive(): Promise<void> {
   const liveTab = (): RequestTab | undefined => httpUi.state.tabs.tabs.find((entry) => entry.draft.id === requestId)
   const setResponse = (value: (typeof httpUi.state.responses)[string]): void => {
     const live = liveTab()
-    if (live) httpUi.set((state) => ({ responses: { ...state.responses, [live.id]: value } }), 'response', 'request', 'chrome', 'side')
+    if (!live) return
+    const before = httpUi.state.responses[live.id]
+    const next = value.kind === 'sending' && before && before.kind !== 'sending' && before.kind !== 'empty' ? { ...value, previous: before } : value
+    httpUi.set((state) => ({ responses: { ...state.responses, [live.id]: next } }), 'response', 'request', 'chrome', 'side')
   }
   await settleSend(() => http().send({ projectDir: httpUi.state.projectDir, request: tab.draft, collectionId: tab.collectionId, environmentId: workspace.activeEnvironmentId, variables: undefined, caller: { kind: 'user' } }), tab.draft.method, startedAt, { open: () => liveTab() !== undefined, set: setResponse, log })
   void refreshHistory().catch(() => undefined)

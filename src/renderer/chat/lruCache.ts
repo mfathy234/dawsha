@@ -8,6 +8,10 @@ export class LruCache<V> {
     return this.map.size
   }
 
+  clear(): void {
+    this.map.clear()
+  }
+
   get(key: string): V | undefined {
     const value = this.map.get(key)
     if (value === undefined) return undefined

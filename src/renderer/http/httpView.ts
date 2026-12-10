@@ -18,14 +18,19 @@ import { sidebar } from './sidebar'
 import { tabsBar } from './tabsBar'
 import { empty } from './ui'
 import { ensureStarted } from './httpStart'
+import { enterHttp } from './httpReturn'
+import { applyRatio, splitGutter } from './splitGutter'
+import { focusUrl } from './httpWorkspace'
 import './http.css'
 
 function workspacePage(): HTMLElement {
-  const split = h('div', { class: 'hx-split stack' }, requestArea(), responsePane())
+  const split = h('div', { class: 'hx-split stack' })
+  split.append(requestArea(), splitGutter(split), responsePane())
   httpUi.subscribe(() => {
     const tab = currentTab()
     split.className = `hx-split ${httpUi.state.layout}${tab?.draft.kind === 'websocket' ? ' ws' : ''}`
     split.style.gridTemplateRows = tab?.draft.kind === 'websocket' ? '1fr' : ''
+    applyRatio(split, httpUi.state.split)
   })
   const pane = h('div', { class: 'hx-reqpane' }, crumbs(), urlLine(), split, consolePanel(), statusBar())
   return h('div', { class: 'hx-ws-page', style: 'display:flex;flex:1;min-width:0;min-height:0' }, sidebar(), h('div', { class: 'hx-work' }, tabsBar(), pane), codeDrawer())
@@ -65,11 +70,14 @@ export class HttpViewComponent {
 
   update(state: AppState): void {
     const visible = state.view === 'http'
+    const opening = visible && this.el.hidden
     this.el.hidden = !visible
     if (visible) {
       ensureStarted()
+      if (opening) enterHttp(state)
       setHttpVisible(true)
       this.showPage()
+      if (opening) focusUrl()
     } else setHttpVisible(false)
   }
 
@@ -79,7 +87,7 @@ export class HttpViewComponent {
     const ctrl = event.ctrlKey || event.metaKey
     const key = event.key.toLowerCase()
     const stop = (): void => { event.preventDefault(); event.stopPropagation() }
-    if (ctrl && !event.altKey && key === 't') { stop(); openBlankTab() }
+    if (ctrl && !event.altKey && key === 't') { stop(); openBlankTab(); focusUrl() }
     else if (ctrl && !event.altKey && key === 'w') { stop(); const tab = currentTab(); if (tab) void closeById(tab.id) }
     else if (ctrl && !event.altKey && key === 's') { stop(); void saveActive() }
     else if (ctrl && !event.altKey && key === 'e') { stop(); const button = document.getElementById('hx-env'); if (button) openEnvMenu(button) }

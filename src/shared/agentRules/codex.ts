@@ -22,7 +22,7 @@ export const codexRules: readonly AgentRule[] = [
   rule('weak_blocker', 'blocked', 600, 'afterLastRule', { any: [c('[y/n]'), c('yes (y)'),
     { all: [{ any: [c('do you want to'), c('would you like to')] }, { any: [c('yes'), c('❯')] }] }] }),
   rule('screen_working', 'working', 500, 'bottomLines(12)',
-    r('^(?:[•◦]\\s+)?[^\\s›•◦■✗✓─][^\\n]* \\((?:[0-9]+[hm] )*[0-9]+s(?: • [^\\n]+? to interrupt)?\\)(?: · [^\\n]*)?(?:\\n(?:[ \\t]*|›[^\\n]*|[ \\t]+[^\\n]*|•[ \\t]+(?:Queued follow-up inputs|Messages to be submitted)[^\\n]*))*\\s*(?![\\s\\S])'),
+    r('^(?:[•◦]\\s+)?[^\\s›•◦■✗✓─][^\\n]* \\((?:[0-9]+[hm] )*[0-9]+s(?: • [^\\n]+? to interrupt)?\\)(?: · [^\\n]*)?(?:\\n(?:[ \\t]+\\S[^\\n]*|›[^\\n]*|•[ \\t]+(?:Queued follow-up inputs|Messages to be submitted)[^\\n]*|[ \\t]*(?=\\n|(?![\\s\\S]))))*(?![\\s\\S])'),
     { not: c('Reconnect failed') }),
   rule('prompt_idle', 'idle', 100, 'bottomLines(3)', r('^›\\s*$'))
 ]

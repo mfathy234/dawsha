@@ -12,7 +12,7 @@ const dirs: string[] = []; const services: HttpService[] = []; const servers: Se
 const cipher = { encryptString: (s: string) => Buffer.from(s), decryptString: (b: Buffer) => b.toString() }
 async function setup() {
   const dir = await mkdtemp(join(tmpdir(), 'dawsha-http-service-')); dirs.push(dir)
-  let settings: HttpSettings = structuredClone(DEFAULT_HTTP_SETTINGS)
+  let settings: HttpSettings = { ...structuredClone(DEFAULT_HTTP_SETTINGS), agentAccess: 'ask-writes' }
   const service = new HttpService({ storage: new HttpStorage(join(dir, 'machine'), cipher), settings: () => settings, saveSettings: async s => { settings = s } })
   services.push(service); return { dir, service }
 }

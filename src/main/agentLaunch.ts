@@ -175,7 +175,7 @@ export function launchSpec(input: SpawnRequest, platform = process.platform, loo
     const extra = splitArgs(process.env.DAWSHA_CODEX_ARGS)
     const initial = promptFor(base, request)
     if (typeof initial === 'string') return initial
-    return { file: base.file, args: [...base.args, ...extra, ...agentArgs(request, overridden), ...(overridden ? [] : attached), ...crewExtra, ...initial] }
+    return { file: base.file, args: [...base.args, ...extra, ...(overridden ? [] : attached), ...agentArgs(request, overridden), ...crewExtra, ...initial] }
   }
   if (request.agent === 'gemini') {
     const base = resolveGemini(pathDirs, platform)

@@ -1,3 +1,4 @@
+import { dropdown } from './dropdown'
 import type { FormField, KeyValue } from '../../shared/http/types'
 import { h, icon } from '../dom'
 import { http } from './httpClient'
@@ -61,7 +62,7 @@ export function kvTable(initial: readonly Row[], onChange: (rows: Row[]) => void
     ]
     for (const column of columns) {
       if (column === 'type') {
-        cells.push(h('td', { class: 't' }, blank ? null : h('select', { class: 'hx-cell', 'aria-label': `${row.key || 'Row'} type`, onChange: (event: Event) => { patch(index, { type: (event.target as HTMLSelectElement).value as 'text' | 'file', value: '' }); draw() } }, h('option', { value: 'text', selected: (row as FormField).type !== 'file' }, 'Text'), h('option', { value: 'file', selected: (row as FormField).type === 'file' }, 'File'))))
+        cells.push(h('td', { class: 't' }, blank ? null : dropdown<'text' | 'file'>(`${row.key || 'Row'} type`, '', [{ id: 'text', label: 'Text' }, { id: 'file', label: 'File' }], (row as FormField).type === 'file' ? 'file' : 'text', (value) => { patch(index, { type: value, value: '' }); draw() }, 120)))
       } else cells.push(h('td', {}, column === 'value' ? valueCell(index, row, blank) : input(index, column, blank)))
     }
     cells.push(h('td', { class: 'x' }, blank || options.lockKeys ? null : h('button', { class: 'hx-del', type: 'button', 'aria-label': `Delete ${row.key || 'row'}`, onClick: () => { commit(rows.filter((_, at) => at !== index)); draw() } }, icon(HX.x))))

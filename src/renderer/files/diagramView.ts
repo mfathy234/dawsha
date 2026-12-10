@@ -26,7 +26,7 @@ interface DiagramHooks {
 let mermaidQueue: Promise<unknown> = Promise.resolve()
 let mermaidId = 0
 
-async function renderMermaid(text: string, dark: boolean, current: () => boolean): Promise<string> {
+export async function renderMermaid(text: string, dark: boolean, current: () => boolean): Promise<string> {
   const run = mermaidQueue.then(async () => {
     if (!current()) return ''
     // Image nodes and CSS can fetch before the resulting SVG reaches our sanitizer.

@@ -59,7 +59,11 @@ const SVG_ATTRIBUTES = new Set((
 ).split(' '))
 
 /** No CSS escapes, comments, at-rules, or resource functions; fragment paint/marker references are safe. */
-function safeDiagramCss(css: string): boolean {
+// Mermaid's theme CSS carries @keyframes for animated edges. A keyframes block only animates properties, so it is set aside before the check; every other at-rule still fails it.
+const KEYFRAMES = /@keyframes\s+[\w-]+\s*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/gi
+
+function safeDiagramCss(source: string): boolean {
+  const css = source.replace(KEYFRAMES, '')
   if (/[\\@<>\u0000-\u0008\u000b\u000e-\u001f]|\/\*|\*\/|\b(?:expression|image|image-set|-webkit-image-set|cross-fade|src|paint|element)\s*\(|(?:behavior|-moz-binding)\s*:/i.test(css)) return false
   const withoutFragments = css.replace(/\burl\(\s*(?:"#[\w:.-]+"|'#[\w:.-]+'|#[\w:.-]+)\s*\)/gi, '')
   return !/\burl\s*\(/i.test(withoutFragments)

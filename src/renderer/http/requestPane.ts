@@ -59,6 +59,9 @@ export function urlLine(): HTMLElement {
   return region('div', 'hx-reqline', ['request'], (el) => {
     const tab = currentTab()
     if (!tab) return el.replaceChildren()
+    const focused = el.contains(document.activeElement)
+    const previous = document.activeElement instanceof HTMLInputElement && document.activeElement.id === 'hx-url' ? document.activeElement : null
+    const caret = previous ? ([previous.selectionStart, previous.selectionEnd] as const) : null
     const request = tab.draft
     const sending = currentResponse().kind === 'sending'
     const method = h('button', { class: `hx-method ${methodClass(request.kind === 'graphql' ? 'GQL' : request.kind === 'websocket' ? 'WS' : request.method)}`, type: 'button', id: 'hx-method', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': `Method: ${methodLabel(request)}`, onClick: () => openMenu(method, methodEntries(httpUi.state.tabs.tabs.find((entry) => entry.id === tab.id)?.draft ?? request), 190) }, methodLabel(request), icon(HX.chev))
@@ -79,6 +82,10 @@ export function urlLine(): HTMLElement {
     })
     const send = request.kind === 'websocket' ? null : sending ? h('button', { class: 'hx-btn', type: 'button', style: 'height:32px', onClick: () => void cancelActive() }, 'Cancel') : h('button', { class: 'hx-primary', type: 'button', id: 'hx-send', 'aria-label': 'Send', onClick: () => void sendActive() }, 'Send ', kbd('Ctrl ⏎'))
     el.replaceChildren(...(send ? [method, h('div', { class: 'hx-url' }, input), send] : [method, h('div', { class: 'hx-url' }, input)]))
+    if (focused) {
+      input.focus()
+      if (caret?.[0] != null && caret[1] != null) input.setSelectionRange(caret[0], caret[1])
+    }
   })
 }
 
@@ -89,7 +96,7 @@ function tabCount(request: HttpRequest, id: ReqTab): Node | null {
     case 'headers':
       return count(hasContent(request.headers) + autoHeaders(request).length)
     case 'body':
-      return request.body.type !== 'none' ? h('span', { class: 'hx-n ok', 'aria-label': 'has a body' }, '●') : null
+      return null
     case 'scripts':
       return count([request.scripts.preRequest, request.scripts.postResponse].filter((text) => text.trim() !== '').length)
     default:
