@@ -19,15 +19,18 @@ import { tabsBar } from './tabsBar'
 import { empty } from './ui'
 import { ensureStarted } from './httpStart'
 import { enterHttp } from './httpReturn'
+import { applyRatio, splitGutter } from './splitGutter'
 import { focusUrl } from './httpWorkspace'
 import './http.css'
 
 function workspacePage(): HTMLElement {
-  const split = h('div', { class: 'hx-split stack' }, requestArea(), responsePane())
+  const split = h('div', { class: 'hx-split stack' })
+  split.append(requestArea(), splitGutter(split), responsePane())
   httpUi.subscribe(() => {
     const tab = currentTab()
     split.className = `hx-split ${httpUi.state.layout}${tab?.draft.kind === 'websocket' ? ' ws' : ''}`
     split.style.gridTemplateRows = tab?.draft.kind === 'websocket' ? '1fr' : ''
+    applyRatio(split, httpUi.state.split)
   })
   const pane = h('div', { class: 'hx-reqpane' }, crumbs(), urlLine(), split, consolePanel(), statusBar())
   return h('div', { class: 'hx-ws-page', style: 'display:flex;flex:1;min-width:0;min-height:0' }, sidebar(), h('div', { class: 'hx-work' }, tabsBar(), pane), codeDrawer())

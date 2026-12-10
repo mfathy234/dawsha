@@ -10,7 +10,8 @@ import { openMenu, type MenuEntry } from './menus'
 import { region } from './region'
 import { mergeProgress, progressTotals } from './runProgress'
 import { reorder, requestsUnder } from './treeModel'
-import { hxCheck } from './ui'
+import { empty, hxCheck } from './ui'
+import { newCollection } from './httpWorkspace'
 
 interface RunUi {
   collectionId: string | null
@@ -185,7 +186,7 @@ export function runnerPage(): HTMLElement {
   }
   return region('div', 'hx-page', ['page'], (el) => {
     const collection = syncScope()
-    if (!collection) return el.replaceChildren(h('div', { class: 'hx-empty' }, h('div', {}, h('h3', {}, 'Nothing to run'), h('p', {}, 'Create or import a collection first.'))))
+    if (!collection) return el.replaceChildren(empty('Nothing to run', 'Make a collection and save requests into it, then run them in order here.', h('button', { class: 'hx-btn', type: 'button', onClick: () => void newCollection() }, icon(HX.plus), 'New collection')))
     const scope = h('button', { class: 'hx-ghost', type: 'button', id: 'hx-scope', 'aria-haspopup': 'menu', onClick: () => openMenu(scope, scopeEntries(), 260) }, ui.folderId ? `${collection.name} / ${collection.folders[ui.folderId]?.name ?? ''}` : collection.name, icon(HX.chev))
     const env = httpUi.state.workspace?.environments.find((entry) => entry.id === httpUi.state.workspace?.activeEnvironmentId)?.name
     el.replaceChildren(

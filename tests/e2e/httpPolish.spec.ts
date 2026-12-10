@@ -100,3 +100,47 @@ test('the History screen filters with the shared dropdown, opens the newest call
     await closeApp(app)
   }
 })
+
+test('the split keeps its ratio, the previous response stays dimmed while sending, and Save can make a collection', async () => {
+  const sandbox = createSandbox()
+  const { app, page } = await launchApp(sandbox)
+  try {
+    await useFakeHttp(page)
+    await page.locator('#http-button').click()
+    await expect(page.locator('.hx-tree .hx-node').first()).toBeVisible()
+    await page.locator('[aria-label="Response beside"]').click()
+    const gutter = page.locator('.hx-gutter')
+    await expect(gutter).toHaveAttribute('aria-orientation', 'vertical')
+    const before = await page.locator('.hx-reqarea').evaluate((el) => el.getBoundingClientRect().width)
+    await gutter.focus()
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('ArrowRight')
+    await expect(gutter).toHaveAttribute('aria-valuenow', '56')
+    const after = await page.locator('.hx-reqarea').evaluate((el) => el.getBoundingClientRect().width)
+    expect(after).toBeGreaterThan(before)
+    await page.reload()
+    await page.waitForSelector('html[data-ready="true"]', { timeout: 30_000 })
+    await page.locator('#http-button').click()
+    await expect(page.locator('.hx-gutter')).toHaveAttribute('aria-valuenow', '56')
+
+    await page.locator('#hx-url').fill('https://example.test/ping')
+    await page.locator('#hx-url').press('Enter')
+    await expect(page.locator('.hx-status').first()).toHaveText('200 OK')
+    await page.locator('#hx-url').fill('https://example.test/slow')
+    await page.locator('#hx-url').press('Enter')
+    await expect(page.locator('.hx-previous')).toBeVisible()
+    await expect(page.locator('.hx-resarea > .hx-res-meta')).toContainText('Sending')
+    await page.keyboard.press('Escape')
+
+    await page.keyboard.press('Control+s')
+    const dialog = page.getByRole('dialog', { name: 'Save request' })
+    await dialog.locator('[id^="hx-save-where-"]').click()
+    await page.getByRole('menuitem', { name: /^New collection/ }).click()
+    await dialog.getByLabel('New collection name').fill('Scratch')
+    await dialog.getByRole('button', { name: 'Save request' }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect(page.locator('.hx-tree .hx-node', { hasText: 'Scratch' })).toBeVisible()
+  } finally {
+    await closeApp(app)
+  }
+})

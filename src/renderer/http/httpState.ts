@@ -11,7 +11,7 @@ export type Scope = 'tabs' | 'side' | 'request' | 'response' | 'chrome' | 'page'
 
 export type ResponseState =
   | { kind: 'empty' }
-  | { kind: 'sending'; startedAt: number }
+  | { kind: 'sending'; startedAt: number; previous?: Exclude<ResponseState, { kind: 'sending' }> }
   | { kind: 'done'; response: HttpResponse; at: number }
   | { kind: 'error'; code: SendFailureCode; message: string; ms: number }
 
@@ -38,6 +38,8 @@ export interface HttpUi {
   resMode: ResMode
   scriptPhase: 'pre' | 'post'
   layout: Layout
+  /** Share of the split given to the request, saved with the other layout choices. */
+  split: number
   drawer: 'code' | null
   consoleOpen: boolean
   consoleLines: readonly ConsoleLine[]
@@ -55,10 +57,14 @@ export interface HttpUi {
 }
 
 const PREFS_KEY = 'dawsha.http.ui'
+const WIDE_VIEW = 1400
+export const MIN_SPLIT = 0.25
+export const MAX_SPLIT = 0.75
 const PROJECT_KEY = 'dawsha.http.project'
 
 interface Prefs {
   layout: Layout
+  split?: number
   side: SideMode
   closed: string[]
   codeLanguage: HttpUi['codeLanguage']
@@ -104,7 +110,8 @@ export function initialUi(): HttpUi {
     resTab: 'body',
     resMode: 'pretty',
     scriptPhase: 'post',
-    layout: prefs.layout === 'side' ? 'side' : 'stack',
+    layout: prefs.layout ? (prefs.layout === 'side' ? 'side' : 'stack') : window.innerWidth > WIDE_VIEW ? 'side' : 'stack',
+    split: typeof prefs.split === 'number' ? Math.min(MAX_SPLIT, Math.max(MIN_SPLIT, prefs.split)) : 0.5,
     drawer: null,
     consoleOpen: false,
     consoleLines: [],
@@ -157,8 +164,8 @@ class HttpStore {
   }
 
   private persist(patch: Partial<HttpUi>): void {
-    if (!('layout' in patch || 'side' in patch || 'closed' in patch || 'codeLanguage' in patch)) return
-    const prefs: Prefs = { layout: this.current.layout, side: this.current.side, closed: [...this.current.closed], codeLanguage: this.current.codeLanguage }
+    if (!('layout' in patch || 'split' in patch || 'side' in patch || 'closed' in patch || 'codeLanguage' in patch)) return
+    const prefs: Prefs = { layout: this.current.layout, split: this.current.split, side: this.current.side, closed: [...this.current.closed], codeLanguage: this.current.codeLanguage }
     try {
       window.localStorage.setItem(PREFS_KEY, JSON.stringify(prefs))
     } catch {
