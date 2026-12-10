@@ -39,7 +39,9 @@ export function validateHttpCall(method: string, args: unknown[]): void {
     case 'send': valid = obj(a) && project(a.projectDir) && request(a.request) && nullableId(a.collectionId) && nullableId(a.environmentId) && (!a.variables || obj(a.variables) && Object.values(a.variables).every(text)) && (a.caller === undefined || obj(a.caller) && (a.caller.paneId === undefined || id(a.caller.paneId))); break
     case 'fetchOAuthToken': valid = project(a) && nullableId(b) && request(c) && nullableId(d); break
     case 'history': valid = project(a) && (b === undefined || obj(b) && (b.paneId === undefined || id(b.paneId)) && (b.text === undefined || text(b.text)) && (b.limit === undefined || Number.isInteger(b.limit) && Number(b.limit) >= 0)); break
-    case 'historyResponse': valid = project(a) && id(b); break
+    case 'historyResponse': case 'getRun': valid = project(a) && id(b); break
+    case 'listRuns': valid = project(a); break
+    case 'describeVariables': valid = project(a) && nullableId(b) && nullableId(c) && Array.isArray(d) && d.length <= 200 && d.every(id); break
     case 'saveFile': valid = saveFile(a); break
     case 'saveTabs': valid = project(a) && openTabs(b); break
     case 'parseCurl': valid = text(a); break

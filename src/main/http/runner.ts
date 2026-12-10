@@ -1,14 +1,15 @@
 import { readFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
-import type { Caller, Collection, RunConfig, RunProgress, SendRequest, SendResult, Workspace } from '../../shared/http/types'
+import type { Caller, Collection, RunConfig, RunProgress, RunRecord, SendRequest, SendResult, Workspace } from '../../shared/http/types'
 import { parseData } from '../../shared/http/data'
 
-export interface RunContext { keepVariables: boolean; saveResponses?: boolean; workspace?: Workspace }
+export interface RunContext { keepVariables: boolean; saveResponses?: boolean; workspace?: Workspace; runId?: string }
 
 export class HttpRunner {
   private runs = new Map<string, AbortController>()
   onDone?: () => void
+  onFinished?: (config: RunConfig, record: RunRecord) => void | Promise<void>
   constructor(
     private readonly collection: (project: string | null, id: string) => Promise<Collection>,
     private readonly send: (input: SendRequest, context: RunContext) => Promise<SendResult>,
@@ -26,9 +27,11 @@ export class HttpRunner {
 
   private async execute(runId: string, config: RunConfig, caller: Caller, controller: AbortController): Promise<void> {
     const state: RunProgress = { runId, done: false, total: config.iterations * config.requestIds.length, steps: [] }
-    const context: RunContext = { keepVariables: config.keepVariables, saveResponses: config.saveResponses !== false }
+    const context: RunContext = { keepVariables: config.keepVariables, saveResponses: config.saveResponses !== false, runId }
+    const startedAt = Date.now()
+    let collection: Collection | null = null
     try {
-      const collection = await this.collection(config.projectDir, config.collectionId)
+      collection = await this.collection(config.projectDir, config.collectionId)
       const rows = config.dataFile ? parseData(await readFile(config.dataFile, 'utf8'), config.dataFile.toLowerCase().endsWith('.json') ? 'json' : 'csv') : []
       const ids = config.requestIds.length ? config.requestIds : orderedRequests(collection, config.folderId)
       const allowed = new Set(orderedRequests(collection, config.folderId))
@@ -53,7 +56,9 @@ export class HttpRunner {
     } catch (error) {
       if (!controller.signal.aborted) state.steps.push({ iteration: 0, requestId: '', name: 'Runner', method: '', status: null, totalMs: null, tests: [], error: (error as Error).message })
     } finally {
-      state.done = true; this.progress(structuredClone(state))
+      state.done = true
+      if (collection) await Promise.resolve(this.onFinished?.(config, { runId, at: startedAt, collectionId: collection.id, collectionName: collection.name, folderName: config.folderId ? collection.folders[config.folderId]?.name ?? null : null, environmentName: null, caller, iterations: config.iterations, progress: structuredClone(state) })).catch(() => undefined)
+      this.progress(structuredClone(state))
     }
   }
 

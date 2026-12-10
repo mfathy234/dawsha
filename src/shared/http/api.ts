@@ -15,11 +15,13 @@ import type {
   MockServer,
   OpenTabs,
   RunConfig,
+  RunRecord,
   RunProgress,
   SaveFileRequest,
   SendRequest,
   SendResult,
   StoredResponse,
+  VariableInfo,
   Workspace,
 } from './types'
 
@@ -72,6 +74,8 @@ export interface HttpApi {
   clearHistory(projectDir: string | null): Promise<void>
   cookies(projectDir: string | null): Promise<CookieRow[]>
   clearCookies(projectDir: string | null): Promise<void>
+  /** What each `{{name}}` resolves to under the environment and collection. Secrets come back with `value: null`. */
+  describeVariables(projectDir: string | null, collectionId: string | null, environmentId: string | null, names: string[]): Promise<VariableInfo[]>
   /** Runs the auth's token request and stores the token in its variable. */
   fetchOAuthToken(projectDir: string | null, collectionId: string | null, request: HttpRequest, environmentId: string | null): Promise<{ ok: boolean; message: string; expiresInSec?: number }>
 
@@ -90,6 +94,9 @@ export interface HttpApi {
 
   startRun(config: RunConfig): Promise<string>
   stopRun(runId: string): Promise<void>
+  /** Past runner runs of this workspace, newest first, kept on this machine. */
+  listRuns(projectDir: string | null): Promise<RunRecord[]>
+  getRun(projectDir: string | null, runId: string): Promise<RunRecord | null>
   onRunProgress(listener: (progress: RunProgress) => void): Unsubscribe
 
   mocks(projectDir: string | null): Promise<MockServer[]>

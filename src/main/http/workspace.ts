@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events'
-import type { Collection, Environment, EnvVariable, Folder, HttpRequest, HttpSettings, OpenTabs, SaveFilePurpose, SavedTab, Workspace } from '../../shared/http/types'
+import type { Collection, Environment, EnvVariable, Folder, HttpRequest, HttpSettings, OpenTabs, SaveFilePurpose, SavedTab, VariableInfo, Workspace } from '../../shared/http/types'
+import { describeVariables } from './describeVariables'
 import { HttpStorage } from './storage'
 
 export interface HttpServiceDeps {
@@ -125,6 +126,9 @@ export class WorkspaceService {
     const workspace = await this.storage.load(project)
     const variables = id === 'globals' ? workspace.globals : workspace.environments.find(e => e.id === id)?.variables ?? []
     return variables.find(v => v.key === key)?.currentValue ?? ''
+  }
+  async describeVariables(project: string | null, collectionId: string | null, environmentId: string | null, names: string[]): Promise<VariableInfo[]> {
+    return describeVariables(await this.storage.load(project), collectionId, environmentId, names)
   }
   async loadTabs(project: string | null): Promise<OpenTabs> {
     const machine = await this.storage.machine(project)

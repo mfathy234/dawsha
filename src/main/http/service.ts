@@ -32,10 +32,10 @@ interface PreparedAttempt extends Attempt {
   allowed: boolean
   approvedFiles: string[]
 }
-const STORED_RESPONSES = 100
-const storedResponse = (response: HttpResponse): StoredResponse => ({
+const storedResponse = (response: HttpResponse, cap: number): StoredResponse => ({
   status: response.status, statusText: response.statusText, contentType: response.contentType, headers: response.headers, bodyBytes: response.bodyBytes,
-  bodyText: response.bodyText === null ? null : response.bodyText.slice(0, STORED_BODY_CAP), truncated: response.bodyText !== null && response.bodyText.length > STORED_BODY_CAP
+  bodyText: response.bodyText === null ? null : response.bodyText.slice(0, cap), truncated: response.bodyText !== null && response.bodyText.length > cap,
+  httpVersion: response.httpVersion, timing: response.timing, tests: response.tests, logs: response.logs, sent: response.sent
 })
 type TokenResult = { ok: boolean; message: string; expiresInSec?: number }
 
@@ -60,7 +60,7 @@ export class HttpService extends ToolsService implements HttpApi {
     return machine.history.filter(h => (!filter?.paneId || h.paneId === filter.paneId) && (!text || `${h.url} ${h.method}`.toLowerCase().includes(text))).slice(0, Math.max(0, filter?.limit ?? this.deps.settings().historyLimit))
   }
   async historyResponse(project: string | null, historyId: string): Promise<StoredResponse | null> {
-    return structuredClone((await this.storage.machine(project)).responses[historyId] ?? null)
+    return await this.storage.readResponse(project, historyId) ?? structuredClone((await this.storage.machine(project)).responses[historyId] ?? null)
   }
   async saveFile(request: SaveFileRequest): Promise<string | null> {
     const name = basename(request.suggestedName).replace(/[\\/:*?"<>|\0]/g, '_').slice(0, 120) || 'download'
@@ -72,7 +72,7 @@ export class HttpService extends ToolsService implements HttpApi {
     else await writeFile(target, (request.source as { text: string }).text, 'utf8')
     return basename(target)
   }
-  async clearHistory(project: string | null): Promise<void> { const machine = await this.storage.machine(project); machine.history = []; machine.responses = {}; await this.clearResponseFiles(project); await this.storage.saveMachine(project) }
+  async clearHistory(project: string | null): Promise<void> { const machine = await this.storage.machine(project); machine.history = []; machine.responses = {}; machine.runs = []; await this.storage.pruneResponses(project, new Set()); await this.clearResponseFiles(project); await this.storage.saveMachine(project) }
   async cookies(project: string | null): Promise<CookieRow[]> { return (await this.storage.machine(project)).cookies.map(cookie => ({ ...cookie, value: '••••' })) }
   async clearCookies(project: string | null): Promise<void> { (await this.storage.machine(project)).cookies = []; await this.storage.saveMachine(project) }
   async cancel(project: string | null, id: string): Promise<void> { this.active.get(`${this.storage.key(project)}:${id}`)?.abort() }
@@ -231,17 +231,17 @@ export class HttpService extends ToolsService implements HttpApi {
       this.bodyFiles.get(this.storage.key(attempt.input.projectDir))?.delete(attempt.bodyFile)
     }
     const masked = maskSecrets(result, attempt.secrets)
-    await this.record(maskSecrets(attempt.input, attempt.secrets), masked)
+    await this.record(maskSecrets(attempt.input, attempt.secrets), masked, attempt.run?.runId)
     return internal && result.ok ? result : masked
   }
-  private async record(input: SendRequest, result: SendResult): Promise<void> {
+  private async record(input: SendRequest, result: SendResult, runId?: string): Promise<void> {
     const workspace = await this.privateWorkspace(input.projectDir)
     const machine = await this.storage.machine(input.projectDir)
-    const entry: HistoryEntry = maskSecrets({ id: randomUUID(), at: Date.now(), method: input.request.method, url: result.ok ? result.response.sent.url : input.request.url, status: result.ok ? result.response.status : null, totalMs: result.ok ? result.response.timing.totalMs : null, caller: input.caller, paneId: input.caller.paneId ?? null, requestId: input.request.id, collectionId: input.collectionId }, workspaceSecrets(workspace))
+    const entry: HistoryEntry = maskSecrets({ id: randomUUID(), at: Date.now(), method: input.request.method, url: result.ok ? result.response.sent.url : input.request.url, status: result.ok ? result.response.status : null, totalMs: result.ok ? result.response.timing.totalMs : null, caller: input.caller, paneId: input.caller.paneId ?? null, requestId: input.request.id, collectionId: input.collectionId, ...(runId ? { runId } : {}) }, workspaceSecrets(workspace))
     machine.history.unshift(entry); machine.history.length = Math.min(machine.history.length, this.deps.settings().historyLimit)
-    if (result.ok && input.keepResponse !== false) machine.responses[entry.id] = storedResponse(result.response)
-    const kept = new Set(machine.history.slice(0, STORED_RESPONSES).map(h => h.id))
-    for (const key of Object.keys(machine.responses)) if (!kept.has(key)) delete machine.responses[key]
+    machine.responses = {}
+    if (result.ok && input.keepResponse !== false) await this.storage.saveResponse(input.projectDir, entry.id, storedResponse(result.response, Math.min(STORED_BODY_CAP, this.deps.settings().bodyCapBytes)))
+    await this.storage.pruneResponses(input.projectDir, new Set(machine.history.map(h => h.id)))
     await this.storage.saveMachine(input.projectDir); this.events.emit('history', entry)
   }
   fetchOAuthToken(project: string | null, collectionId: string | null, request: HttpRequest, environmentId: string | null): Promise<TokenResult> {

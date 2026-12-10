@@ -9,16 +9,19 @@ import {
   type HistoryEntry,
   type HttpApproval,
   type HttpRequest,
+  type HttpResponse,
   type HttpSettings,
   type MockHit,
   type MockServer,
   type OpenTabs,
   type RunConfig,
   type RunProgress,
+  type RunRecord,
   type SaveFileRequest,
   type SendRequest,
   type SendResult,
   type StoredResponse,
+  type VariableInfo,
   type Workspace
 } from '../../shared/http/types'
 import { parseCurlText, snippetFor } from './fakeCurl'
@@ -83,6 +86,7 @@ export function createFakeHttpApi(): FakeHttpApi {
   const onHistoryEvent = new Emitter<[HistoryEntry]>()
   const onChanged = new Emitter<[string | null]>()
   const runs = new Map<string, boolean>()
+  const pastRuns = new Map<string, RunRecord[]>()
 
   const storeFor = (projectDir: string | null): Store => {
     const key = projectDir ?? '::personal'
@@ -115,6 +119,14 @@ export function createFakeHttpApi(): FakeHttpApi {
     history.unshift(entry)
     if (kept) stored.set(entry.id, kept)
     onHistoryEvent.emit(entry)
+  }
+
+  const finishRun = (config: RunConfig, runId: string, collection: Collection, progress: RunProgress): void => {
+    const key = config.projectDir ?? '::personal'
+    const environment = storeFor(config.projectDir).environments.find((entry) => entry.id === config.environmentId)
+    const record: RunRecord = { runId, at: Date.now(), collectionId: collection.id, collectionName: collection.name, folderName: config.folderId ? collection.folders[config.folderId]?.name ?? null : null, environmentName: environment?.name ?? null, caller: { kind: 'user' }, iterations: config.iterations, progress }
+    pastRuns.set(key, [record, ...(pastRuns.get(key) ?? [])].slice(0, 50))
+    onRun.emit(progress)
   }
 
   const api: FakeHttpApi = {
@@ -215,10 +227,7 @@ export function createFakeHttpApi(): FakeHttpApi {
       const totalMs = Math.round(performance.now() - started)
       const bodyText = JSON.stringify(request.request.method === 'POST' ? { ok: true, received: request.request.body.type === 'raw' ? request.request.body.text.length : 0 } : SAMPLE_BODY)
       const tests = [...request.request.scripts.postResponse.matchAll(/pm\.test\((['"])(.+?)\1/g)].map((match) => ({ name: match[2], passed: true }))
-      record(request, url, 200, totalMs, { status: 200, statusText: 'OK', contentType: 'application/json', headers: [{ key: 'content-type', value: 'application/json; charset=utf-8', enabled: true }], bodyText, bodyBytes: bodyText.length, truncated: false })
-      return {
-        ok: true,
-        response: {
+      const response: HttpResponse = {
           status: 200,
           statusText: 'OK',
           httpVersion: 'HTTP/1.1',
@@ -232,8 +241,9 @@ export function createFakeHttpApi(): FakeHttpApi {
           tests,
           logs: [{ level: 'log', text: 'fake api: canned response', phase: 'post' }],
           sent: { method: request.request.method, url, headers: request.request.headers.filter((row) => row.enabled), bodyPreview: request.request.body.type === 'raw' ? request.request.body.text : '' }
-        }
       }
+      record(request, url, 200, totalMs, { status: 200, statusText: 'OK', contentType: 'application/json', headers: response.headers, bodyText, bodyBytes: bodyText.length, truncated: false, httpVersion: response.httpVersion, timing: response.timing, tests, logs: response.logs, sent: response.sent })
+      return { ok: true, response }
     },
     async cancel(_projectDir, requestId) {
       cancelled.add(requestId)
@@ -292,16 +302,34 @@ export function createFakeHttpApi(): FakeHttpApi {
         for (let iteration = 1; iteration <= config.iterations; iteration += 1) {
           for (const requestId of config.requestIds) {
             await wait(160)
-            if (!runs.get(runId)) return onRun.emit({ runId, done: true, total, steps })
+            if (!runs.get(runId)) return finishRun(config, runId, collection, { runId, done: true, total, steps })
             const request = collection.requests[requestId]
             const failing = iteration === 2 && request?.method === 'GET' && requestId.includes('get')
             steps.push({ iteration, requestId, name: request?.name ?? requestId, method: request?.method ?? 'GET', status: failing ? 404 : 200, totalMs: 60 + steps.length * 11, tests: [{ name: 'Status is 200', passed: !failing, error: failing ? 'expected 404 to equal 200' : undefined }] })
             onRun.emit({ runId, done: false, total, steps: [...steps] })
           }
         }
-        onRun.emit({ runId, done: true, total, steps: [...steps] })
+        finishRun(config, runId, collection, { runId, done: true, total, steps: [...steps] })
       })()
       return runId
+    },
+    async listRuns(projectDir) {
+      return structuredClone(pastRuns.get(projectDir ?? '::personal') ?? [])
+    },
+    async getRun(projectDir, runId) {
+      return structuredClone((pastRuns.get(projectDir ?? '::personal') ?? []).find((run) => run.runId === runId) ?? null)
+    },
+    async describeVariables(projectDir, collectionId, environmentId, names) {
+      const store = storeFor(projectDir)
+      const environment = store.environments.find((entry) => entry.id === environmentId)
+      const collection = store.collections.find((entry) => entry.id === collectionId)
+      return [...new Set(names)].map((name): VariableInfo => {
+        const found = environment?.variables.find((entry) => entry.key === name) ?? store.globals.find((entry) => entry.key === name)
+        if (found) return { name, value: found.type === 'secret' ? null : found.currentValue, secret: found.type === 'secret', source: environment?.variables.includes(found) ? 'environment' : 'globals' }
+        const own = collection?.variables.find((entry) => entry.key === name)
+        if (own) return { name, value: own.value, secret: false, source: 'collection' }
+        return { name, value: null, secret: false, source: name.startsWith('$') ? 'built-in' : 'unset' }
+      })
     },
     async stopRun(runId) {
       runs.set(runId, false)

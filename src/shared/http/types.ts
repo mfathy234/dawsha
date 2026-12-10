@@ -239,6 +239,8 @@ export interface HistoryEntry {
   paneId: string | null
   requestId: string | null
   collectionId: string | null
+  /** Set when the call was one step of a runner run. */
+  runId?: string | null
 }
 
 /** The response of a past call, kept with its history entry (masked and capped) so a list can show it later. */
@@ -251,9 +253,39 @@ export interface StoredResponse {
   bodyBytes: number
   /** True when `bodyText` was cut at the stored-body cap. */
   truncated: boolean
+  httpVersion?: string
+  timing?: Timing
+  tests?: TestResult[]
+  logs?: ScriptLog[]
+  /** The request as it went out (masked). */
+  sent?: HttpResponse['sent']
 }
 
-export const STORED_BODY_CAP = 32_000
+/** Characters of a body kept with a history entry, whatever the body cap setting allows. */
+export const STORED_BODY_CAP = 1_000_000
+
+export type VariableSource = 'environment' | 'collection' | 'globals' | 'built-in' | 'unset'
+
+/** What a `{{name}}` resolves to. A secret's value never leaves main: `value` is null and `secret` is true. */
+export interface VariableInfo {
+  name: string
+  value: string | null
+  secret: boolean
+  source: VariableSource
+}
+
+/** A finished (or stopped) runner run, kept on this machine with its result table. */
+export interface RunRecord {
+  runId: string
+  at: number
+  collectionId: string
+  collectionName: string
+  folderName: string | null
+  environmentName: string | null
+  caller: Caller
+  iterations: number
+  progress: RunProgress
+}
 
 /** One request tab as the window holds it, saved per workspace on this machine. */
 export interface SavedTab {

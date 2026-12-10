@@ -3,7 +3,7 @@ import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import WebSocket from 'ws'
 import type { ImportResult, WsEvent } from '../../shared/http/api'
-import type { Caller, CodeLanguage, HttpRequest, ImportFormat, MockHit, MockServer, RunConfig, RunProgress, SendRequest, SendResult } from '../../shared/http/types'
+import type { Caller, CodeLanguage, HttpRequest, ImportFormat, MockHit, MockServer, RunConfig, RunProgress, RunRecord, SendRequest, SendResult } from '../../shared/http/types'
 import { parseCurl as curl } from '../../shared/http/curl'
 import { exportPostman, importText } from '../../shared/http/import'
 import { generateSnippet } from '../../shared/http/snippets'
@@ -17,6 +17,8 @@ import { sanitizeRequest } from '../../shared/http/formatHelpers'
 import { applyAuth } from './auth'
 import { cookiesFor } from './cookies'
 
+const MAX_RUNS = 50
+
 export abstract class ToolsService extends WorkspaceService {
   protected readonly runner: HttpRunner
   protected readonly mockServers: MockServers
@@ -24,6 +26,7 @@ export abstract class ToolsService extends WorkspaceService {
   constructor(deps: HttpServiceDeps) {
     super(deps)
     this.runner = new HttpRunner((project, id) => this.getCollection(project, id), (input, context) => this.sendRun(input, context), event => this.events.emit('run', event), (project, id) => this.cancel(project, id))
+    this.runner.onFinished = (config, record) => this.keepRun(config, record)
     this.mockServers = new MockServers((project, id) => this.getCollection(project, id), (id, hit) => this.events.emit('mock', id, hit))
   }
   abstract send(input: SendRequest): Promise<SendResult>
@@ -119,6 +122,15 @@ export abstract class ToolsService extends WorkspaceService {
     const workspace = await this.storage.load(project)
     await atomicJson(file, exportPostman(maskSecrets(this.findCollection(workspace, collectionId), workspaceSecrets(workspace))))
   }
+  private async keepRun(config: RunConfig, record: RunRecord): Promise<void> {
+    const workspace = await this.storage.load(config.projectDir)
+    const machine = await this.storage.machine(config.projectDir)
+    const environmentName = workspace.environments.find(entry => entry.id === config.environmentId)?.name ?? null
+    machine.runs = [maskSecrets({ ...record, environmentName }, workspaceSecrets(workspace)), ...machine.runs].slice(0, MAX_RUNS)
+    await this.storage.saveMachine(config.projectDir)
+  }
+  async listRuns(project: string | null): Promise<RunRecord[]> { return structuredClone((await this.storage.machine(project)).runs) }
+  async getRun(project: string | null, runId: string): Promise<RunRecord | null> { return structuredClone((await this.storage.machine(project)).runs.find(run => run.runId === runId) ?? null) }
   async startRun(config: RunConfig): Promise<string> { return this.runner.start(config) }
   async startAgentRun(config: RunConfig, caller: Caller): Promise<string> { return this.runner.start(config, caller) }
   async stopRun(id: string): Promise<void> { this.runner.stop(id) }

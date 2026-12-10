@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { watch, type FSWatcher } from 'node:fs'
 import { mkdir, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { Collection, CookieRow, Environment, EnvVariable, HistoryEntry, HttpRequest, MockServer, StoredResponse, Workspace } from '../../shared/http/types'
+import type { Collection, CookieRow, Environment, EnvVariable, HistoryEntry, HttpRequest, MockServer, RunRecord, StoredResponse, Workspace } from '../../shared/http/types'
 import { assertSafePath, atomicJson, readJson, slug, within } from './files'
 import { protectWorkspace, sharedVariables } from './secrets'
 
@@ -18,8 +18,9 @@ export interface MachineState {
   trusted: string[]
   untrusted: string[]
   mocks: MockServer[]
+  runs: RunRecord[]
 }
-const emptyMachine = (): MachineState => ({ values: {}, activeEnvironmentId: null, cookies: [], history: [], tabs: [], activeTab: null, responses: {}, trusted: [], untrusted: [], mocks: [] })
+const emptyMachine = (): MachineState => ({ values: {}, activeEnvironmentId: null, cookies: [], history: [], tabs: [], activeTab: null, responses: {}, trusted: [], untrusted: [], mocks: [], runs: [] })
 
 export class HttpStorage {
   private machines = new Map<string, MachineState>()
@@ -40,6 +41,28 @@ export class HttpStorage {
       this.machines.set(key, { ...emptyMachine(), ...state })
     }
     return this.machines.get(key)!
+  }
+
+  private responseDir(projectDir: string | null): string { return join(this.appData, 'http', this.key(projectDir), 'responses') }
+  private responseFile(projectDir: string | null, id: string): string {
+    if (!/^[\w-]{1,80}$/.test(id)) throw new Error('Invalid history id')
+    return join(this.responseDir(projectDir), `${id}.json`)
+  }
+
+  async saveResponse(projectDir: string | null, id: string, response: StoredResponse): Promise<void> {
+    await atomicJson(this.responseFile(projectDir, id), { encrypted: this.cipher.encryptString(JSON.stringify(response)).toString('base64') })
+  }
+
+  async readResponse(projectDir: string | null, id: string): Promise<StoredResponse | null> {
+    const saved = await readJson<{ encrypted?: string }>(this.responseFile(projectDir, id), {})
+    return saved.encrypted ? JSON.parse(this.cipher.decryptString(Buffer.from(saved.encrypted, 'base64'))) as StoredResponse : null
+  }
+
+  async pruneResponses(projectDir: string | null, keep: ReadonlySet<string>): Promise<void> {
+    const dir = this.responseDir(projectDir)
+    let names: string[] = []
+    try { names = await readdir(dir) } catch { return }
+    for (const name of names) if (!name.endsWith('.json') || !keep.has(name.slice(0, -5))) await rm(join(dir, name), { force: true })
   }
 
   async saveMachine(projectDir: string | null): Promise<void> {
