@@ -60,10 +60,11 @@ describe('HTTP storage', () => {
   it('extracts secrets from directly saved JSON, query and form bodies', async () => {
     const { dir, store } = await setup(); const workspace = await store.load(dir)
     const c = collection(); c.auth = { type: 'none' }
-    c.requests.r = { id: 'r', name: 'Request', kind: 'http', method: 'POST', url: 'http://localhost?apiKey=query-private', params: [], pathVariables: [], headers: [], body: { type: 'raw', language: 'json', text: '{"password":"raw-private"}' }, auth: { type: 'none' }, scripts: { preRequest: '', postResponse: '' }, settings: {}, examples: [] }; c.order = ['r']; workspace.collections.push(c)
+    c.requests.r = { id: 'r', name: 'Request', kind: 'http', method: 'POST', url: 'http://localhost?apiKey=query-private', params: [], pathVariables: [], headers: [], body: { type: 'raw', language: 'json', text: '{"password":"raw-private"}' }, auth: { type: 'none' }, scripts: { preRequest: '', postResponse: '' }, settings: {}, examples: [{ id: 'ex', name: 'Example', status: 200, headers: [], body: '{"token":"example-private"}' }] }; c.order = ['r']; workspace.collections.push(c)
     await store.save(workspace)
     const written = (await files(join(dir, '.dawsha', 'http'))).join('\n')
     expect(written).not.toContain('query-private'); expect(written).not.toContain('raw-private')
+    expect(written).not.toContain('example-private')
   })
   it('does not substitute inside variable references when a credential is a short word', async () => {
     const { dir, store } = await setup(); const workspace = await store.load(dir)

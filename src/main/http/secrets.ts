@@ -39,6 +39,11 @@ class SecretProtector {
       for (const request of Object.values(collection.requests)) {
         const extracted: Record<string, string> = {}
         sanitizeRequest(request, extracted)
+        for (const example of request.examples) {
+          const preview = { ...request, headers: example.headers, body: { type: 'raw' as const, language: 'json' as const, text: example.body } }
+          sanitizeRequest(preview, extracted)
+          example.body = preview.body.text
+        }
         let serialized = JSON.stringify(request)
         for (const [key, value] of Object.entries(extracted)) {
           const unique = `credential_${randomUUID().replace(/-/g, '')}_${key}`
