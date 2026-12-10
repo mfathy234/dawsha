@@ -1,24 +1,45 @@
 import { randomUUID } from 'node:crypto'
+import { rm } from 'node:fs/promises'
 import type { HttpApi } from '../../shared/http/api'
-import type { ApprovalAnswer, CookieRow, HistoryEntry, HttpApproval, HttpRequest, HttpResponse, ScriptLog, SendRequest, SendResult, Workspace } from '../../shared/http/types'
+import type { ApprovalAnswer, CookieRow, HistoryEntry, HttpApproval, HttpRequest, HttpResponse, ScriptLog, Scripts, SendRequest, SendResult, Workspace } from '../../shared/http/types'
 import { maskSecrets, resolveRequest } from '../../shared/http/variables'
-import { newRequest } from '../../shared/http/formatHelpers'
-import { sanitizeRequest } from '../../shared/http/formatHelpers'
+import { newRequest, sanitizeRequest } from '../../shared/http/formatHelpers'
 import { HttpApprovalManager } from './approval'
-import { runScript } from './scripts'
+import { runScript, type ScriptInput } from './scripts'
 import { sendHttp } from './transport'
-import { secretName, workspaceSecrets } from './secrets'
-import { scriptChain, scriptInput, applyScriptOutput } from './exchange'
+import { workspaceSecrets } from './secrets'
+import { applyScriptOutput, hasScopeChanges, mergeScriptScopes, oauthFields, requestFiles, requestForScripts, saveOAuthToken, scriptChain, scriptInput, scriptSecrets, type OAuthToken } from './exchange'
 import { ToolsService } from './tools'
 import type { HttpServiceDeps } from './workspace'
 import type { RunContext } from './runner'
-import { rm } from 'node:fs/promises'
 import { redactResponseFile } from './responseFiles'
+
+interface Attempt {
+  input: SendRequest
+  controller: AbortController
+  logs: ScriptLog[]
+  secrets: string[]
+  depth: number
+  run?: RunContext
+  bodyFile?: string
+}
+interface PreparedAttempt extends Attempt {
+  workspace: Workspace
+  state: ScriptInput
+  baseline: ScriptInput
+  chain: Scripts[]
+  allowed: boolean
+  approvedFiles: string[]
+}
+type TokenResult = { ok: boolean; message: string; expiresInSec?: number }
 
 export class HttpService extends ToolsService implements HttpApi {
   readonly approvalManager: HttpApprovalManager
   private active = new Map<string, AbortController>()
   private bodyFiles = new Map<string, Set<string>>()
+  private inFlight = new Set<Promise<unknown>>()
+  private lifetime = new AbortController()
+  private closing?: Promise<void>
   constructor(deps: HttpServiceDeps) {
     super(deps)
     this.approvalManager = new HttpApprovalManager({ settings: deps.settings, saveSettings: settings => this.saveSettings(settings), mask: text => text })
@@ -33,22 +54,26 @@ export class HttpService extends ToolsService implements HttpApi {
     return machine.history.filter(h => (!filter?.paneId || h.paneId === filter.paneId) && (!text || `${h.url} ${h.method}`.toLowerCase().includes(text))).slice(0, Math.max(0, filter?.limit ?? this.deps.settings().historyLimit))
   }
   async clearHistory(project: string | null): Promise<void> { (await this.storage.machine(project)).history = []; await this.clearResponseFiles(project); await this.storage.saveMachine(project) }
-  async cookies(project: string | null): Promise<CookieRow[]> {
-    return (await this.storage.machine(project)).cookies.map(cookie => ({ ...cookie, value: '••••' }))
-  }
+  async cookies(project: string | null): Promise<CookieRow[]> { return (await this.storage.machine(project)).cookies.map(cookie => ({ ...cookie, value: '••••' })) }
   async clearCookies(project: string | null): Promise<void> { (await this.storage.machine(project)).cookies = []; await this.storage.saveMachine(project) }
   async cancel(project: string | null, id: string): Promise<void> { this.active.get(`${this.storage.key(project)}:${id}`)?.abort() }
   send(input: SendRequest): Promise<SendResult> { return this.exchange(input, 0, false) }
-  protected async sendRun(input: SendRequest, context: RunContext): Promise<SendResult> {
-    if (!context.keepVariables) context.workspace ??= await this.privateWorkspace(input.projectDir)
-    return this.exchange(input, 0, false, undefined, context)
+  protected sendRun(input: SendRequest, context: RunContext): Promise<SendResult> {
+    return this.track(async () => {
+      if (!context.keepVariables) context.workspace ??= await this.privateWorkspace(input.projectDir)
+      return this.exchange(input, 0, false, undefined, context)
+    })
   }
-
+  private track<T>(action: () => Promise<T>): Promise<T> {
+    const operation = action()
+    this.inFlight.add(operation)
+    void operation.then(() => this.inFlight.delete(operation), () => this.inFlight.delete(operation))
+    return operation
+  }
   private async privateWorkspace(project: string | null): Promise<Workspace> {
     const workspace = await this.storage.load(project)
     if (project !== null) {
       const personal = await this.storage.load(null)
-      // Curl secrets are deliberately machine-only; do not merge ordinary personal variables.
       workspace.globals.push(...personal.globals.filter(v => v.key.startsWith('curl_') && !workspace.globals.some(old => old.key === v.key)))
     }
     return workspace
@@ -63,110 +88,133 @@ export class HttpService extends ToolsService implements HttpApi {
     }
     return false
   }
-  private async exchange(input: SendRequest, depth: number, internal: boolean, parentSignal?: AbortSignal, run?: RunContext): Promise<SendResult> {
-    if (depth > 8) return { ok: false, code: 'script_error', message: 'pm.sendRequest nesting limit exceeded', logs: [] }
-    const logs: ScriptLog[] = []; let secrets: string[] = []
+  private exchange(input: SendRequest, depth: number, internal: boolean, parentSignal?: AbortSignal, run?: RunContext): Promise<SendResult> {
+    if (this.lifetime.signal.aborted) return Promise.resolve({ ok: false, code: 'cancelled', message: 'HTTP service is closing', logs: [] })
+    return this.track(() => this.performExchange(input, depth, internal, parentSignal, run))
+  }
+  private async performExchange(input: SendRequest, depth: number, internal: boolean, parentSignal?: AbortSignal, run?: RunContext): Promise<SendResult> {
     const key = `${this.storage.key(input.projectDir)}:${input.request.id}`
     const controller = new AbortController()
+    const signal = AbortSignal.any([this.lifetime.signal, ...(parentSignal ? [parentSignal] : [])])
     const abort = (): void => controller.abort()
-    parentSignal?.addEventListener('abort', abort, { once: true })
-    if (parentSignal?.aborted) controller.abort()
-    if (this.active.has(key)) return { ok: false, code: 'bad_request', message: 'This request is already being sent', logs }
-    this.active.set(key, controller)
+    signal.addEventListener('abort', abort, { once: true })
+    if (signal.aborted) controller.abort()
+    const attempt: Attempt = { input, controller, logs: [], secrets: [], depth, run }
+    let registered = false
+    let result: SendResult
     try {
-      const workspace = structuredClone(run?.workspace ?? await this.privateWorkspace(input.projectDir))
-      secrets = workspaceSecrets(workspace)
-      const detected: Record<string, string> = {}; sanitizeRequest(structuredClone(input.request), detected); secrets.push(...Object.values(detected))
-      const collection = workspace.collections.find(c => c.id === input.collectionId)
-      const chain = scriptChain(collection, input.request)
-      const allowed = await this.scriptsAllowed(input, workspace)
-      if (!allowed && chain.some(s => s.preRequest || s.postResponse)) logs.push({ level: 'warn', text: 'Collection scripts are not trusted on this machine; scripts skipped.', phase: 'pre' })
-      const initial = resolveRequest(input.request, workspace, input.collectionId, input.environmentId, input.variables)
-      secrets.push(...initial.secrets)
-      const filePaths = (request: HttpRequest): string[] => request.body.type === 'binary' ? [request.body.file] : request.body.type === 'form' ? request.body.fields.filter(f => f.enabled && f.type === 'file').map(f => f.value) : []
-      const approvedFiles = filePaths(initial.request)
-      const scriptRequest = structuredClone(input.request)
-      if (scriptRequest.body.type === 'binary' && initial.request.body.type === 'binary') scriptRequest.body.file = initial.request.body.file
-      if (scriptRequest.body.type === 'form' && initial.request.body.type === 'form') {
-        const initialFields = initial.request.body.fields
-        scriptRequest.body.fields = scriptRequest.body.fields.map((field, i) => field.type === 'file' ? { ...field, value: initialFields[i].value } : field)
+      const detected: Record<string, string> = {}; sanitizeRequest(structuredClone(input.request), detected); attempt.secrets.push(...Object.values(detected))
+      if (depth > 8) throw new Error('pm.sendRequest nesting limit exceeded')
+      if (this.active.has(key)) result = { ok: false, code: 'bad_request', message: 'This request is already being sent', logs: [] }
+      else {
+        this.active.set(key, controller); registered = true
+        result = await this.executeAttempt(await this.prepareAttempt(attempt))
       }
-      let state = scriptInput(workspace, scriptRequest, input.collectionId, input.environmentId, input.variables ?? {})
-      const scripts = async (phase: 'pre' | 'post', response?: HttpResponse): Promise<void> => {
-        if (!allowed) return
-        for (const script of phase === 'pre' ? chain : [...chain].reverse()) {
-          const source = phase === 'pre' ? script.preRequest : script.postResponse
-          if (!source || controller.signal.aborted) continue
-          state = { ...state, phase, response }
-          const scriptLifetime = new AbortController()
-          let output
-          try {
-            output = await runScript(source, state, request => this.exchange({ ...input, request, collectionId: null, variables: state.variables }, depth + 1, true, AbortSignal.any([controller.signal, scriptLifetime.signal]), run), controller.signal)
-          } finally { scriptLifetime.abort() }
-          logs.push(...output.logs)
-          if (response) response.tests.push(...output.tests)
-          applyScriptOutput(workspace, output, input.collectionId, input.environmentId)
-          state = { ...state, ...output }
-        }
-      }
-      await scripts('pre')
-      let resolved = resolveRequest(state.request, workspace, input.collectionId, input.environmentId, state.variables)
-      if (filePaths(resolved.request).some(path => !approvedFiles.includes(path))) throw new Error('Scripts cannot introduce filesystem file paths')
-      if (resolved.request.kind === 'graphql' || resolved.request.body.type === 'graphql') resolved.request.method = 'POST'
-      secrets = [...secrets, ...resolved.secrets, ...workspaceSecrets(workspace)]
-      const preview = maskSecrets({ ...input, request: resolved.request }, secrets)
-      const environmentName = workspace.environments.find(e => e.id === input.environmentId)?.name ?? 'No environment'
-      if (!await this.approvalManager.authorize(preview, environmentName, input.collectionId ? input.request.name : null, controller.signal)) return { ok: false, code: controller.signal.aborted ? 'cancelled' : 'denied', message: 'HTTP request denied or cancelled', logs: maskSecrets(logs, secrets) }
-      if (controller.signal.aborted) return { ok: false, code: 'cancelled', message: 'Request cancelled', logs: maskSecrets(logs, secrets) }
-      if (resolved.request.auth.type === 'oauth2') {
-        const token = resolved.request.auth.tokenVariable
-        const variables = [...(workspace.environments.find(e => e.id === input.environmentId)?.variables ?? []), ...workspace.globals]
-        const expiry = Number(variables.find(v => v.key === `${token}_expires_at`)?.currentValue ?? 0)
-        if (!variables.find(v => v.key === token)?.currentValue || expiry && expiry < Date.now()) {
-          const fetched = await this.oauthToken(input.projectDir, input.collectionId, input.request, input.environmentId, input.caller, controller.signal)
-          if (!fetched.ok) return maskSecrets({ ok: false, code: controller.signal.aborted ? 'cancelled' : 'bad_request', message: fetched.message, logs }, secrets)
-          const fresh = await this.privateWorkspace(input.projectDir)
-          workspace.environments = fresh.environments; workspace.globals = fresh.globals
-        }
-        const access = [...(workspace.environments.find(e => e.id === input.environmentId)?.variables ?? []), ...workspace.globals].find(v => v.key === token)?.currentValue ?? ''
-        resolved = { ...resolved, request: { ...resolved.request, auth: { type: 'bearer', token: access } } }; secrets.push(access)
-      }
-      const machine = await this.storage.machine(input.projectDir)
-      secrets.push(...machine.cookies.map(cookie => cookie.value))
-      const result = await sendHttp(resolved.request, { signal: controller.signal, projectDir: input.projectDir, cookies: machine.cookies, bodyCapBytes: this.deps.settings().bodyCapBytes })
-      if (result.ok) {
-        machine.cookies = result.response.cookies
-        secrets.push(...machine.cookies.map(cookie => cookie.value))
-        for (const header of result.response.headers) if (header.key.toLowerCase() === 'set-cookie') {
-          const value = /^[^=]+=([^;]*)/.exec(header.value)?.[1]; if (value) secrets.push(value)
-        }
-        await scripts('post', result.response)
-        secrets.push(...workspaceSecrets(workspace))
-        for (const values of [state.variables, state.collection, state.environment, state.globals]) for (const [name, value] of Object.entries(values)) if (secretName(name)) secrets.push(value)
-        if (result.response.bodyFile) {
-          const file = result.response.bodyFile
-          const key = this.storage.key(input.projectDir); const files = this.bodyFiles.get(key) ?? new Set<string>(); files.add(file); this.bodyFiles.set(key, files)
-          await redactResponseFile(file, secrets)
-        }
-        result.response.logs.push(...logs)
-      } else result.logs.push(...logs)
-      // Persist only the changed script scopes, preserving concurrent edits elsewhere.
-      if (run && !run.keepVariables) run.workspace = workspace
-      else if (allowed && chain.some(s => s.preRequest || s.postResponse)) await this.mutate(input.projectDir, current => {
-        current.globals = workspace.globals.filter(v => !v.key.startsWith('curl_'))
-        const env = workspace.environments.find(e => e.id === input.environmentId)
-        if (env) { const target = current.environments.find(e => e.id === env.id); if (target) target.variables = env.variables }
-        const c = current.collections.find(c => c.id === input.collectionId); if (c && collection) c.variables = collection.variables
-      })
-      const masked = maskSecrets(result, secrets)
-      await this.record(maskSecrets(input, secrets), masked)
-      return internal ? result : masked
     } catch (error) {
-      const result: SendResult = { ok: false, code: controller.signal.aborted ? 'cancelled' : 'script_error', message: (error as Error).message, logs }
-      const masked = maskSecrets(result, secrets); await this.record(maskSecrets(input, secrets), masked).catch(() => undefined); return masked
-    } finally { this.active.delete(key); parentSignal?.removeEventListener('abort', abort) }
+      result = { ok: false, code: controller.signal.aborted ? 'cancelled' : 'script_error', message: error instanceof Error ? error.message : String(error), logs: attempt.logs }
+    }
+    try { return await this.finishAttempt(attempt, result, internal) }
+    finally { if (registered) this.active.delete(key); signal.removeEventListener('abort', abort) }
   }
-
+  private async prepareAttempt(attempt: Attempt): Promise<PreparedAttempt> {
+    const { input } = attempt
+    const workspace = structuredClone(attempt.run?.workspace ?? await this.privateWorkspace(input.projectDir))
+    attempt.secrets.push(...workspaceSecrets(workspace))
+    const detected: Record<string, string> = {}; sanitizeRequest(structuredClone(input.request), detected); attempt.secrets.push(...Object.values(detected))
+    const chain = scriptChain(workspace.collections.find(c => c.id === input.collectionId), input.request)
+    const allowed = await this.scriptsAllowed(input, workspace)
+    if (!allowed && chain.some(script => script.preRequest || script.postResponse)) attempt.logs.push({ level: 'warn', text: 'Collection scripts are not trusted on this machine; scripts skipped.', phase: 'pre' })
+    const initial = resolveRequest(input.request, workspace, input.collectionId, input.environmentId, input.variables)
+    attempt.secrets.push(...initial.secrets)
+    const state = scriptInput(workspace, requestForScripts(input.request, initial.request), input.collectionId, input.environmentId, input.variables ?? {})
+    return Object.assign(attempt, { workspace, state, baseline: structuredClone(state), chain, allowed, approvedFiles: requestFiles(initial.request) })
+  }
+  private async executeAttempt(attempt: PreparedAttempt): Promise<SendResult> {
+    await this.runScripts(attempt, 'pre')
+    const resolved = resolveRequest(attempt.state.request, attempt.workspace, attempt.input.collectionId, attempt.input.environmentId, attempt.state.variables)
+    let request = resolved.request
+    if (requestFiles(request).some(path => !attempt.approvedFiles.includes(path))) throw new Error('Scripts cannot introduce filesystem file paths')
+    if (request.kind === 'graphql' || request.body.type === 'graphql') request = { ...request, method: 'POST' }
+    const detected: Record<string, string> = {}; sanitizeRequest(structuredClone(request), detected); attempt.secrets.push(...Object.values(detected))
+    attempt.secrets.push(...resolved.secrets, ...workspaceSecrets(attempt.workspace), ...scriptSecrets(attempt.state))
+    attempt.input = { ...attempt.input, request }
+    const environmentName = attempt.workspace.environments.find(e => e.id === attempt.input.environmentId)?.name ?? 'No environment'
+    const authorized = await this.approvalManager.authorize(maskSecrets(attempt.input, attempt.secrets), environmentName, attempt.input.collectionId ? request.name : null, attempt.controller.signal)
+    if (!authorized || attempt.controller.signal.aborted) return { ok: false, code: attempt.controller.signal.aborted ? 'cancelled' : 'denied', message: 'HTTP request denied or cancelled', logs: attempt.logs }
+    const authenticated = await this.authorizeOAuth(attempt, request)
+    if (!authenticated.ok) return { ok: false, code: attempt.controller.signal.aborted ? 'cancelled' : 'bad_request', message: authenticated.message, logs: attempt.logs }
+    return this.deliver(attempt, authenticated.request)
+  }
+  private async runScripts(attempt: PreparedAttempt, phase: 'pre' | 'post', response?: HttpResponse): Promise<void> {
+    if (!attempt.allowed) return
+    for (const script of phase === 'pre' ? attempt.chain : [...attempt.chain].reverse()) {
+      const source = phase === 'pre' ? script.preRequest : script.postResponse
+      if (!source || attempt.controller.signal.aborted) continue
+      attempt.state = { ...attempt.state, phase, response }
+      const scriptLifetime = new AbortController()
+      try {
+        const signal = AbortSignal.any([attempt.controller.signal, scriptLifetime.signal])
+        const output = await runScript(source, attempt.state, request => this.exchange({ ...attempt.input, request, collectionId: null, variables: attempt.state.variables }, attempt.depth + 1, true, signal, attempt.run), attempt.controller.signal)
+        attempt.logs.push(...output.logs)
+        if (response) response.tests.push(...output.tests)
+        applyScriptOutput(attempt.workspace, output, attempt.input.collectionId, attempt.input.environmentId)
+        attempt.state = { ...attempt.state, ...output }
+        attempt.secrets.push(...workspaceSecrets(attempt.workspace), ...scriptSecrets(attempt.state))
+      } finally { scriptLifetime.abort() }
+    }
+  }
+  private async authorizeOAuth(attempt: PreparedAttempt, request: HttpRequest): Promise<{ ok: true; request: HttpRequest } | { ok: false; message: string }> {
+    if (request.auth.type !== 'oauth2') return { ok: true, request }
+    const { input, workspace } = attempt
+    const token = request.auth.tokenVariable
+    let variables = [...(workspace.environments.find(e => e.id === input.environmentId)?.variables ?? []), ...workspace.globals]
+    const expiry = Number(variables.find(v => v.key === `${token}_expires_at`)?.currentValue ?? 0)
+    if (!variables.find(v => v.key === token)?.currentValue || expiry && expiry < Date.now()) {
+      const fetched = await this.oauthToken(input.projectDir, input.collectionId, input.request, input.environmentId, input.caller, attempt.controller.signal)
+      if (!fetched.ok) return { ok: false, message: fetched.message }
+      const fresh = await this.privateWorkspace(input.projectDir)
+      workspace.environments = fresh.environments; workspace.globals = fresh.globals
+      mergeScriptScopes(workspace, attempt.baseline, attempt.state, input.collectionId, input.environmentId)
+      const refreshed = scriptInput(workspace, attempt.state.request, input.collectionId, input.environmentId, attempt.state.variables)
+      attempt.state = { ...attempt.state, ...refreshed, iterationData: attempt.state.iterationData }
+      variables = [...(workspace.environments.find(e => e.id === input.environmentId)?.variables ?? []), ...workspace.globals]
+    }
+    const access = variables.find(v => v.key === token)?.currentValue ?? ''
+    attempt.secrets.push(access)
+    return { ok: true, request: { ...request, auth: { type: 'bearer', token: access } } }
+  }
+  private async deliver(attempt: PreparedAttempt, request: HttpRequest): Promise<SendResult> {
+    const machine = await this.storage.machine(attempt.input.projectDir)
+    attempt.secrets.push(...machine.cookies.map(cookie => cookie.value))
+    const result = await sendHttp(request, { signal: attempt.controller.signal, projectDir: attempt.input.projectDir, cookies: machine.cookies, bodyCapBytes: this.deps.settings().bodyCapBytes })
+    if (result.ok) {
+      if (result.response.bodyFile) { attempt.bodyFile = result.response.bodyFile; this.rememberResponseFile(attempt.input.projectDir, attempt.bodyFile) }
+      machine.cookies = result.response.cookies
+      attempt.secrets.push(...machine.cookies.map(cookie => cookie.value))
+      for (const header of result.response.headers) if (header.key.toLowerCase() === 'set-cookie') {
+        const value = /^[^=]+=([^;]*)/.exec(header.value)?.[1]; if (value) attempt.secrets.push(value)
+      }
+      await this.runScripts(attempt, 'post', result.response)
+      if (attempt.bodyFile) await redactResponseFile(attempt.bodyFile, attempt.secrets)
+      result.response.logs.push(...attempt.logs)
+    } else result.logs.push(...attempt.logs)
+    await this.persistScripts(attempt)
+    return result
+  }
+  private async persistScripts(attempt: PreparedAttempt): Promise<void> {
+    if (attempt.run && !attempt.run.keepVariables) { attempt.run.workspace = attempt.workspace; return }
+    if (!attempt.allowed || !hasScopeChanges(attempt.baseline, attempt.state)) return
+    await this.mutate(attempt.input.projectDir, current => mergeScriptScopes(current, attempt.baseline, attempt.state, attempt.input.collectionId, attempt.input.environmentId))
+  }
+  private async finishAttempt(attempt: Attempt, result: SendResult, internal: boolean): Promise<SendResult> {
+    if (!result.ok && attempt.bodyFile) {
+      await rm(attempt.bodyFile, { force: true })
+      this.bodyFiles.get(this.storage.key(attempt.input.projectDir))?.delete(attempt.bodyFile)
+    }
+    const masked = maskSecrets(result, attempt.secrets)
+    await this.record(maskSecrets(attempt.input, attempt.secrets), masked)
+    return internal && result.ok ? result : masked
+  }
   private async record(input: SendRequest, result: SendResult): Promise<void> {
     const workspace = await this.privateWorkspace(input.projectDir)
     const machine = await this.storage.machine(input.projectDir)
@@ -174,51 +222,50 @@ export class HttpService extends ToolsService implements HttpApi {
     machine.history.unshift(entry); machine.history.length = Math.min(machine.history.length, this.deps.settings().historyLimit)
     await this.storage.saveMachine(input.projectDir); this.events.emit('history', entry)
   }
-
-  async fetchOAuthToken(project: string | null, collectionId: string | null, request: HttpRequest, environmentId: string | null): Promise<{ ok: boolean; message: string; expiresInSec?: number }> {
-    return this.oauthToken(project, collectionId, request, environmentId, { kind: 'user' })
+  fetchOAuthToken(project: string | null, collectionId: string | null, request: HttpRequest, environmentId: string | null): Promise<TokenResult> {
+    if (this.lifetime.signal.aborted) return Promise.resolve({ ok: false, message: 'HTTP service is closing' })
+    return this.track(() => this.oauthToken(project, collectionId, request, environmentId, { kind: 'user' }, this.lifetime.signal))
   }
-  private async oauthToken(project: string | null, collectionId: string | null, request: HttpRequest, environmentId: string | null, caller: SendRequest['caller'], signal?: AbortSignal): Promise<{ ok: boolean; message: string; expiresInSec?: number }> {
+  private async oauthToken(project: string | null, collectionId: string | null, request: HttpRequest, environmentId: string | null, caller: SendRequest['caller'], signal?: AbortSignal): Promise<TokenResult> {
     const workspace = await this.privateWorkspace(project)
     const { request: resolved, secrets } = resolveRequest(request, workspace, collectionId, environmentId)
     if (resolved.auth.type !== 'oauth2') return { ok: false, message: 'Request does not use OAuth 2.0' }
     const auth = resolved.auth
-    const variables = [...(workspace.environments.find(e => e.id === environmentId)?.variables ?? []), ...workspace.globals]
-    const get = (key: string): string => variables.find(v => v.key === key)?.currentValue ?? ''
-    const refresh = get(`${auth.tokenVariable}_refresh_token`)
-    const fields: Record<string, string> = { grant_type: refresh ? 'refresh_token' : auth.grant, client_id: auth.clientId, client_secret: auth.clientSecret ?? '' }
-    if (refresh) fields.refresh_token = refresh
-    else if (auth.grant === 'password') { fields.username = auth.username ?? ''; fields.password = auth.password ?? '' }
-    else if (auth.grant === 'authorization_code') { fields.code = get('oauth_code'); fields.redirect_uri = get('oauth_redirect_uri'); if (!fields.code) return { ok: false, message: 'Set oauth_code and oauth_redirect_uri variables after authorizing at the provider auth URL' } }
-    else if (auth.grant === 'refresh_token') return { ok: false, message: `Set the secret variable ${auth.tokenVariable}_refresh_token first` }
-    if (auth.scope) fields.scope = auth.scope
-    const tokenRequest = newRequest('OAuth token', auth.tokenUrl)
-    tokenRequest.method = 'POST'; tokenRequest.auth = { type: 'none' }; tokenRequest.settings = request.settings
-    tokenRequest.body = { type: 'urlencoded', fields: Object.entries(fields).map(([key, value]) => ({ key, value, enabled: true })) }
-    const result = await this.exchange({ projectDir: project, request: tokenRequest, collectionId: null, environmentId, caller }, 1, true, signal)
-    if (!result.ok) return { ok: false, message: maskSecrets(result.message, [...secrets, ...Object.values(fields)]) }
     try {
-      const token = JSON.parse(result.response.bodyText ?? '{}') as { access_token?: string; refresh_token?: string; expires_in?: number; error_description?: string }
+      const variables = [...(workspace.environments.find(e => e.id === environmentId)?.variables ?? []), ...workspace.globals]
+      const fields = oauthFields(auth, variables)
+      secrets.push(...Object.values(fields))
+      const tokenRequest = newRequest('OAuth token', auth.tokenUrl)
+      tokenRequest.method = 'POST'; tokenRequest.settings = request.settings
+      tokenRequest.body = { type: 'urlencoded', fields: Object.entries(fields).map(([key, value]) => ({ key, value, enabled: true })) }
+      const result = await this.exchange({ projectDir: project, request: tokenRequest, collectionId: null, environmentId, caller }, 1, true, signal)
+      if (!result.ok) return { ok: false, message: maskSecrets(result.message, secrets) }
+      const token = JSON.parse(result.response.bodyText ?? '{}') as OAuthToken
       if (signal?.aborted) return { ok: false, message: 'OAuth token request cancelled' }
-      if (result.response.status >= 400 || !token.access_token) return { ok: false, message: 'OAuth provider did not return an access token' }
-      await this.mutate(project, current => {
-        const env = current.environments.find(e => e.id === environmentId)
-        const rows = env?.variables ?? current.globals
-        const save = (key: string, value: string, secret = true): void => {
-          const previous = rows.find(v => v.key === key)
-          if (previous) { previous.currentValue = value; previous.type = secret ? 'secret' : 'default'; previous.sharedValue = '' }
-          else rows.push({ key, type: secret ? 'secret' : 'default', sharedValue: '', currentValue: value, enabled: true })
-        }
-        save(auth.tokenVariable, token.access_token!)
-        if (token.refresh_token) save(`${auth.tokenVariable}_refresh_token`, token.refresh_token)
-        if (token.expires_in) save(`${auth.tokenVariable}_expires_at`, String(Date.now() + token.expires_in * 1000 - 30000), false)
-      })
+      if (result.response.status >= 400 || typeof token.access_token !== 'string' || !token.access_token) return { ok: false, message: 'OAuth provider did not return an access token' }
+      await this.mutate(project, current => saveOAuthToken(current, environmentId, auth, token))
       return { ok: true, message: 'Access token stored securely', expiresInSec: token.expires_in }
-    } catch { return { ok: false, message: 'OAuth provider returned invalid JSON' } }
+    } catch (error) { return { ok: false, message: maskSecrets(error instanceof SyntaxError ? 'OAuth provider returned invalid JSON' : (error as Error).message, secrets) } }
+  }
+  private rememberResponseFile(project: string | null, file: string): void {
+    const key = this.storage.key(project)
+    const files = this.bodyFiles.get(key) ?? new Set<string>()
+    files.add(file); this.bodyFiles.set(key, files)
   }
   private async clearResponseFiles(project?: string | null): Promise<void> {
     const keys = project === undefined ? [...this.bodyFiles.keys()] : [this.storage.key(project)]
     for (const key of keys) { await Promise.all([...(this.bodyFiles.get(key) ?? [])].map(file => rm(file, { force: true }))); this.bodyFiles.delete(key) }
   }
-  override async close(): Promise<void> { for (const controller of this.active.values()) controller.abort(); this.approvalManager.dispose(); await super.close(); await this.clearResponseFiles() }
+  override close(): Promise<void> {
+    this.closing ??= this.shutdown()
+    return this.closing
+  }
+  private async shutdown(): Promise<void> {
+    this.runner.close(); this.lifetime.abort()
+    for (const controller of this.active.values()) controller.abort()
+    this.approvalManager.dispose()
+    while (this.inFlight.size) await Promise.allSettled([...this.inFlight])
+    await super.close()
+    await this.clearResponseFiles()
+  }
 }

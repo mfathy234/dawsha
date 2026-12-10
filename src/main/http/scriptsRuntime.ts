@@ -56,10 +56,13 @@ export const SANDBOX_RUNTIME = String.raw`
     } catch (error) { state.tests.push({name,passed:false,error:String(error.message || error)}); }
   };
   const variables = store(input.variables);
+  const data = input.iterationData || {};
+  variables.unset = key => { if (Object.prototype.hasOwnProperty.call(data,key)) input.variables[key] = data[key]; else delete input.variables[key]; };
+  variables.clear = () => { for (const key of Object.keys(input.variables)) delete input.variables[key]; Object.assign(input.variables,data); };
   const get = variables.get;
   variables.get = key => get(key) ?? input.environment[key] ?? input.collection[key] ?? input.globals[key];
   variables.replaceIn = text => String(text).replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (all,key) => variables.get(key) ?? all);
-  globalThis.pm = { expect, test: runTest, request, response: input.response ? asResponse(input.response) : undefined, variables, environment: store(input.environment), collectionVariables: store(input.collection), globals: store(input.globals), iterationData: store(input.variables), info: { eventName: input.phase === 'pre' ? 'prerequest' : 'test', requestName: input.request.name, requestId: input.request.id, iteration: 0, iterationCount: 1 }, sendRequest: (value, callback) => {
+  globalThis.pm = { expect, test: runTest, request, response: input.response ? asResponse(input.response) : undefined, variables, environment: store(input.environment), collectionVariables: store(input.collection), globals: store(input.globals), iterationData: Object.freeze({get:key=>data[key],has:key=>key in data,toObject:()=>({...data})}), info: { eventName: input.phase === 'pre' ? 'prerequest' : 'test', requestName: input.request.name, requestId: input.request.id, iteration: 0, iterationCount: 1 }, sendRequest: (value, callback) => {
     if (state.next >= 100) fail('Script request limit exceeded');
     const id = ++state.next;
     state.pending++;

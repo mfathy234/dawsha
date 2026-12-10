@@ -7,6 +7,8 @@ export interface ScriptInput {
   response?: HttpResponse
   phase: 'pre' | 'post'
   variables: Record<string, string>
+  /** Runner data remains stable when pm.variables changes its local overlay. */
+  iterationData?: Record<string, string>
   environment: Record<string, string>
   collection: Record<string, string>
   globals: Record<string, string>
