@@ -1,4 +1,5 @@
 import { AGENTS, AGENT_NAMES, agentOf } from '../../shared/agents'
+import { newHttpRequest, openHttp, pasteCurlFromClipboard } from '../http/httpCommands'
 import { openHandDialog } from '../components/crewDialogs'
 import { bind, formatShortcut } from '../../shared/shortcuts'
 import { FILE_ASK_SHORTCUT, fileHistoryShortcut } from '../../shared/filesShortcuts'
@@ -406,6 +407,9 @@ export function installBuiltinCommands(): void {
     { id: 'view.crew', title: 'Open Agents', group: 'Actions', keywords: 'agents crew members run lead maya', ...withKeys('Ctrl+Shift+L'), run: () => showView('crew') },
     { id: 'crew.hand', title: 'Hand a job to an agent…', group: 'Actions', keywords: 'crew paste run member job', run: () => openHandDialog() },
     { id: 'view.skills', title: 'Open Skills', group: 'Actions', keywords: 'installed export copy agent', run: () => showView('skills') },
+    { id: 'http.open', title: 'Open HTTP', group: 'Actions', keywords: 'http requests postman api collections environments', run: () => openHttp() },
+    { id: 'http.new', title: 'New HTTP request', group: 'Actions', keywords: 'http request api send tab', run: () => newHttpRequest() },
+    { id: 'http.curl', title: 'Paste curl', group: 'Actions', keywords: 'http curl import clipboard request', run: () => void pasteCurlFromClipboard() },
     { id: 'view.usage', title: 'Open Usage', group: 'Actions', keywords: 'tokens cost limits history', run: () => showView('usage') },
     {
       id: 'view.settings',

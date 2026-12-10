@@ -1,5 +1,5 @@
-/** The Side panel layout: one session beside a panel of Session, Changes, Plan, Checks and In this chat. */
-export type SidePanelTab = 'session' | 'changes' | 'plan' | 'checks' | 'inventory'
+/** The Side panel layout: one session beside a panel of Session, Changes, Plan, Checks, In this chat and HTTP. */
+export type SidePanelTab = 'session' | 'changes' | 'plan' | 'checks' | 'inventory' | 'http'
 
 export interface SidePanelSettings {
   open: boolean
@@ -55,7 +55,8 @@ export const SIDE_PANEL_TABS: readonly { id: SidePanelTab; label: string; short:
   { id: 'changes', label: 'Changes', short: 'Changes' },
   { id: 'plan', label: 'Plan', short: 'Plan' },
   { id: 'checks', label: 'Checks', short: 'Checks' },
-  { id: 'inventory', label: 'In this chat', short: 'Chat' }
+  { id: 'inventory', label: 'In this chat', short: 'Chat' },
+  { id: 'http', label: 'HTTP', short: 'HTTP' }
 ]
 
 export const DEFAULT_SIDE_PANEL_WIDTH = 380

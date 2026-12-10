@@ -1,0 +1,162 @@
+import { expect, test, type Page } from '@playwright/test'
+import { closeApp, createSandbox, launchApp } from './helpers'
+
+const CURL = "curl -X POST 'https://example.test/api/items?page=2' -H 'Content-Type: application/json' -H 'Authorization: Bearer abc123' --data-raw '{\"name\":\"Ada\"}'"
+
+async function useFakeHttp(page: Page): Promise<void> {
+  await page.evaluate(() => window.localStorage.setItem('dawsha.http.fake', '1'))
+  await page.reload()
+  await page.waitForSelector('html[data-ready="true"]', { timeout: 30_000 })
+}
+
+async function openHttp(page: Page): Promise<void> {
+  await page.locator('#http-button').click()
+  await expect(page.locator('#http-view')).toBeVisible()
+  await expect(page.locator('.hx-tree .hx-node', { hasText: 'Service stock' }).first()).toBeVisible()
+}
+
+async function pasteInto(page: Page, selector: string, text: string): Promise<void> {
+  await page.locator(selector).focus()
+  await page.evaluate(([target, value]) => {
+    const data = new DataTransfer()
+    data.setData('text', value)
+    document.querySelector(target)!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+  }, [selector, text])
+}
+
+test('the HTTP tab opens a pasted curl, sends it, saves it to a collection and switches the environment', async () => {
+  const sandbox = createSandbox()
+  const { app, page } = await launchApp(sandbox)
+  try {
+    await useFakeHttp(page)
+    await openHttp(page)
+    await expect(page.locator('.hx-rtab')).toHaveCount(1)
+
+    await pasteInto(page, '#hx-url', CURL)
+    await expect(page.locator('.hx-rtab.on')).toContainText('Pasted curl')
+    await expect(page.locator('#hx-url')).toHaveValue('https://example.test/api/items')
+    await expect(page.locator('#hx-method')).toContainText('POST')
+    await expect(page.locator('.hx-rtab.on .hx-dirty')).toBeVisible()
+    await expect(page.locator('[data-req-tab="params"]')).toContainText('1')
+    await expect(page.locator('[data-req-tab="headers"]')).toBeVisible()
+
+    await page.locator('#hx-send').click()
+    await expect(page.locator('.hx-status').first()).toHaveText('200 OK')
+    await expect(page.locator('.hx-json')).toContainText('"ok"')
+
+    await page.keyboard.press('Control+s')
+    const dialog = page.getByRole('dialog', { name: 'Save request' })
+    await expect(dialog).toBeVisible()
+    await dialog.getByRole('button', { name: 'Save request' }).click()
+    await expect(dialog).toBeHidden()
+    await expect(page.locator('.hx-tree .hx-node', { hasText: 'Pasted curl' })).toBeVisible()
+    await expect(page.locator('.hx-rtab.on .hx-dirty')).toHaveCount(0)
+
+    await expect(page.locator('#hx-env')).toContainText('local')
+    await page.locator('#hx-env').click()
+    await page.getByRole('menuitem', { name: /^dev/ }).click()
+    await expect(page.locator('#hx-env')).toContainText('dev')
+
+    await page.locator('#hx-env').click()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('menu')).toHaveCount(0)
+
+    await page.keyboard.press('Control+t')
+    await expect(page.locator('.hx-rtab')).toHaveCount(3)
+    await page.keyboard.press('Control+w')
+    await expect(page.locator('.hx-rtab')).toHaveCount(2)
+  } finally {
+    await closeApp(app)
+  }
+})
+
+test('the environments screen hides secrets until they are shown, and the runner and mock screens render', async () => {
+  const sandbox = createSandbox()
+  const { app, page } = await launchApp(sandbox)
+  try {
+    await useFakeHttp(page)
+    await openHttp(page)
+    await page.locator('[data-rail="envs"]').click()
+    await page.locator('[data-env="env-local"]').click()
+    const token = page.getByLabel('Current value').nth(2)
+    await expect(token).toHaveAttribute('type', 'password')
+    await page.locator('#hx-reveal').click()
+    await expect(page.getByLabel('Current value').nth(2)).toHaveValue('eyJhbGciOiJSUzI1NiIs')
+    await expect(page.locator('#hx-make-active')).toBeDisabled()
+
+    await page.locator('[data-rail="runner"]').click()
+    await page.locator('#hx-run').click()
+    await expect(page.locator('.hx-runrow').first()).toBeVisible()
+    await expect(page.locator('.hx-summary')).toContainText('requests')
+
+    await page.locator('[data-rail="mocks"]').click()
+    await expect(page.getByRole('switch', { name: /Start Service stock mock/ })).toBeVisible()
+    await page.getByRole('switch', { name: /Start Service stock mock/ }).click()
+    await expect(page.locator('[data-hit-log] tr').first()).toBeVisible()
+  } finally {
+    await closeApp(app)
+  }
+})
+
+test('an agent approval appears in the session HTTP tab and Allow or Deny answers it', async () => {
+  const sandbox = createSandbox()
+  const { app, page } = await launchApp(sandbox)
+  try {
+    await useFakeHttp(page)
+    await page.getByRole('button', { name: 'New Claude session in Smoke', exact: true }).click()
+    await expect(page.locator('.pane')).toHaveCount(1)
+    const paneId = (await page.locator('.pane').first().getAttribute('data-pane-id'))!
+    await page.locator('#layout-panel').click()
+    const panel = page.locator('.side-panel')
+    await expect(panel.getByRole('tab', { name: /^HTTP/ })).toBeVisible()
+    await panel.getByRole('tab', { name: /^HTTP/ }).click()
+    await expect(panel.locator('.hx-panel')).toBeVisible()
+    await expect(panel.locator('#hx-quick-send')).toBeDisabled()
+
+    const emit = (url: string): Promise<void> => page.evaluate(([id, target]) => { (window as unknown as { __dawshaHttpFake: { emitApproval(p: object): void } }).__dawshaHttpFake.emitApproval({ url: target, caller: { kind: 'agent', paneId: id, agent: 'claude', title: 'Smoke' } }) }, [paneId, url])
+    await emit('https://localhost:2007/api/one')
+    const card = panel.locator('.hx-approval')
+    await expect(card).toContainText('POST')
+    await expect(card).toContainText('/api/one')
+    await expect(panel.getByRole('tab', { name: /^HTTP, 1/ })).toBeVisible()
+    await card.getByRole('button', { name: /^Allow/ }).click()
+    await expect(card).toHaveCount(0)
+
+    await emit('https://localhost:2007/api/two')
+    await expect(card).toContainText('/api/two')
+    await card.getByRole('button', { name: /^Deny/ }).click()
+    await expect(card).toHaveCount(0)
+
+    await panel.locator('#hx-quick-url').fill('GET {{baseUrl}}/api/v1/service-stock')
+    await panel.locator('#hx-quick-send').click()
+    await expect(panel.locator('.hx-call').first()).toContainText('/api/v1/service-stock')
+    await panel.locator('.hx-call').first().click()
+    await expect(panel.locator('.hx-call .hx-json')).toContainText('items')
+  } finally {
+    await closeApp(app)
+  }
+})
+
+test('Settings > HTTP sets agent access and confirms clearing history by name', async () => {
+  const sandbox = createSandbox()
+  const { app, page } = await launchApp(sandbox)
+  try {
+    await useFakeHttp(page)
+    await page.keyboard.press('Control+,')
+    await page.getByRole('tab', { name: 'HTTP', exact: true }).click()
+    const access = page.locator('#http-agent-access')
+    await expect(access).toHaveValue('ask-writes')
+    await access.selectOption('never-ask')
+    await expect(access).toHaveValue('never-ask')
+    await page.locator('#http-clear-history').click()
+    const dialog = page.getByRole('alertdialog', { name: 'Clear history?' })
+    await expect(dialog).toBeVisible()
+    await expect(dialog.getByRole('button', { name: /^Clear \d+ requests?$/ })).toBeVisible()
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await page.locator('#http-clear-cookies').click()
+    await expect(page.getByRole('alertdialog', { name: 'Clear cookies?' }).getByRole('button', { name: /^Delete \d+ cookies?$/ })).toBeVisible()
+    await page.keyboard.press('Escape')
+  } finally {
+    await closeApp(app)
+  }
+})
