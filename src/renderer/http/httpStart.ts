@@ -4,6 +4,7 @@ import { store } from '../state'
 import { http } from './httpClient'
 import { httpUi } from './httpState'
 import { defaultProjectDir, loadWorkspace, reloadWorkspace } from './httpWorkspace'
+import { startTabsPersistence } from './tabsPersist'
 
 let started = false
 const seen = new Set<string>()
@@ -43,5 +44,6 @@ export function ensureStarted(): void {
     httpUi.set({ approvals }, 'chrome', 'side')
     announce(approvals)
   })
+  startTabsPersistence()
   void loadWorkspace(defaultProjectDir())
 }

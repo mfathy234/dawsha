@@ -1,4 +1,4 @@
-import type { HistoryEntry, HttpApproval, HttpMethod, HttpResponse } from '../../shared/http/types'
+import type { HistoryEntry, HttpApproval, HttpMethod } from '../../shared/http/types'
 import { HTTP_METHODS } from '../../shared/http/types'
 import type { PaneView } from '../derive'
 import { h, icon } from '../dom'
@@ -10,21 +10,32 @@ import { requestFromHistory } from './historyRequest'
 import { httpUi } from './httpState'
 import { ensureStarted } from './httpStart'
 import { allRequests, openDraft, openSaved } from './httpWorkspace'
-import { jsonView } from './responseBody'
+import { cachedResponse, loadStoredResponse, storedResponseView } from './storedResponse'
 import { openMenu } from './menus'
 import { openEnvMenu } from './tabsBar'
 import { activeEnvironmentName } from './httpState'
 import { blankRequest, splitQuery } from './requestModel'
 import { showView } from '../actions'
+import { toast } from '../components/toast'
+import { usesKeychain } from './approvalInfo'
 import { refreshHistory } from './httpActions'
-
-const taggedTo = new Map<string, string>()
-const responses = new Map<string, HttpResponse>()
 
 const agentLetter = (agent: string): string => agent.charAt(0).toUpperCase()
 
 function mark(agent: string, small = false): HTMLElement {
   return h('span', { class: `hx-agent-mark ${agent.toLowerCase()}${small ? ' sm' : ''}`, 'aria-hidden': 'true' }, agentLetter(agent))
+}
+
+function editFirst(approval: HttpApproval): void {
+  const saved = approval.requestName ? allRequests().find((entry) => entry.name === approval.requestName) : undefined
+  showView('http')
+  if (saved) openSaved(saved.collectionId, saved.id)
+  else {
+    const split = splitQuery(approval.url)
+    const body = approval.bodyPreview.trim()
+    openDraft({ ...blankRequest(approval.requestName ?? split.url), method: approval.method as HttpMethod, url: split.url, params: split.params, body: body === '' ? { type: 'none' } : { type: 'raw', language: 'json', text: approval.bodyPreview } })
+  }
+  toast('Opened in the HTTP tab so you can edit it before sending. The approval stays pending.', 'info')
 }
 
 function approvalCard(approval: HttpApproval): HTMLElement {
@@ -37,8 +48,8 @@ function approvalCard(approval: HttpApproval): HTMLElement {
     'div',
     { class: 'hx-approval', role: 'group', tabindex: '0', 'aria-label': `${callerName(approval.caller)} wants to send a ${approval.method}`, 'data-approval': approval.id },
     h('div', { class: 'who' }, mark(approval.caller.agent), h('span', {}, `${callerName(approval.caller)} wants to send a write`), h('span', { class: 'hx-grow' }), h('b', {}, approval.environmentName)),
-    h('pre', {}, h('span', { class: methodClass(approval.method) }, approval.method), ` ${approval.url}\n${approval.bodyPreview}${approval.requestName ? `\nfrom: ${approval.requestName}` : ''}`),
-    h('div', { class: 'foot' }, h('button', { class: 'hx-allow', type: 'button', 'data-approval-allow': '', onClick: () => answer('allow') }, 'Allow ', h('span', { class: 'hx-kb' }, 'Enter')), h('button', { class: 'hx-ghost', type: 'button', 'data-approval-deny': '', onClick: () => answer('deny') }, 'Deny ', h('span', { class: 'hx-kb' }, 'Esc')), h('span', { class: 'hx-grow' }), check)
+    h('pre', {}, h('span', { class: methodClass(approval.method) }, approval.method), ` ${approval.url}\n${approval.bodyPreview}`, approval.requestName ? h('span', { class: 'hx-muted' }, `\nfrom: ${approval.requestName}${usesKeychain(approval) ? ' · auth from keychain' : ''}`) : null),
+    h('div', { class: 'foot' }, h('button', { class: 'hx-allow', type: 'button', 'data-approval-allow': '', onClick: () => answer('allow') }, 'Allow ', h('span', { class: 'hx-kb' }, 'Enter')), h('button', { class: 'hx-ghost', type: 'button', 'data-approval-deny': '', onClick: () => answer('deny') }, 'Deny ', h('span', { class: 'hx-kb' }, 'Esc')), h('button', { class: 'hx-ghost', type: 'button', 'data-approval-edit': '', onClick: () => editFirst(approval) }, 'Edit first'), h('span', { class: 'hx-grow' }), check)
   )
   card.addEventListener('keydown', (event) => {
     if (event.target !== card && (event.target as HTMLElement).tagName === 'BUTTON') return
@@ -138,25 +149,17 @@ export class HttpSessionPanel {
   }
 
   private async sendRequest(request: ReturnType<typeof blankRequest>, collectionId: string | null): Promise<void> {
-    const startedAt = Date.now()
-    const key = this.paneId()
     this.send.disabled = true
-    const result = await http().send({ projectDir: httpUi.state.projectDir, request, collectionId, environmentId: httpUi.state.workspace?.activeEnvironmentId ?? null, caller: { kind: 'user' } })
+    const result = await http().send({ projectDir: httpUi.state.projectDir, request, collectionId, environmentId: httpUi.state.workspace?.activeEnvironmentId ?? null, caller: { kind: 'user', paneId: this.paneId() } })
     this.send.disabled = false
     this.hint.textContent = result.ok ? `Sent. ${result.response.status} ${result.response.statusText} in ${formatMs(result.response.timing.totalMs)}` : result.message
     await refreshHistory()
-    const entry = httpUi.state.history.find((item) => item.caller.kind === 'user' && item.paneId === null && item.at >= startedAt - 50 && item.method === request.method && !taggedTo.has(item.id))
-    if (entry) {
-      taggedTo.set(entry.id, key)
-      if (result.ok) responses.set(entry.id, result.response)
-      this.render()
-    }
   }
 
   private callCard(entry: HistoryEntry): HTMLElement {
     const open = this.open.has(entry.id)
     const tone = statusTone(entry.status)
-    const response = responses.get(entry.id)
+    if (open) loadStoredResponse(entry.id, () => this.render())
     const by = entry.caller.kind === 'agent' ? [mark(entry.caller.agent, true), `${callerName(entry.caller)} · ${clockTime(entry.at)}`] : [`${callerName(entry.caller)} · ${clockTime(entry.at)}`]
     const card = h(
       'div',
@@ -165,7 +168,7 @@ export class HttpSessionPanel {
         onKeydown: (event: Event) => { const key = (event as KeyboardEvent).key; if (key === 'Enter' || key === ' ') { event.preventDefault(); (event.currentTarget as HTMLElement).click() } } },
       h('div', { class: 'top' }, h('span', { class: methodClass(entry.method) }, entry.method), h('span', { class: 'p', title: entry.url }, pathOf(entry.url)), h('span', { class: `hx-status ${tone}` }, entry.status === null ? 'err' : String(entry.status)), h('span', { class: 'hx-muted' }, formatMs(entry.totalMs))),
       h('div', { class: 'by' }, ...by),
-      open ? h('div', { class: 'more' }, h('div', { class: 'hx-mono hx-muted', style: 'font-size:11.5px;word-break:break-all;user-select:text' }, entry.url), response?.bodyText ? h('div', { style: 'max-height:210px;overflow:auto' }, jsonView(response.bodyText, '')) : h('div', { class: 'hx-muted', style: 'font-size:12px' }, 'The response body is not kept for this call.'), h('div', {}, h('button', { class: 'hx-ghost small', type: 'button', 'data-open-call': entry.id, onClick: (event: Event) => { event.stopPropagation(); entry.collectionId && entry.requestId && httpUi.state.workspace?.collections.some((c) => c.id === entry.collectionId && entry.requestId! in c.requests) ? (showView('http'), openSaved(entry.collectionId, entry.requestId)) : this.openWorkspace(entry) } }, icon(HX.ext), 'Open in HTTP'))) : null
+      open ? h('div', { class: 'more' }, h('div', { class: 'hx-mono hx-muted', style: 'font-size:11.5px;word-break:break-all;user-select:text' }, entry.url), storedResponseView(cachedResponse(entry.id)), h('div', {}, h('button', { class: 'hx-ghost small', type: 'button', 'data-open-call': entry.id, onClick: (event: Event) => { event.stopPropagation(); entry.collectionId && entry.requestId && httpUi.state.workspace?.collections.some((c) => c.id === entry.collectionId && entry.requestId! in c.requests) ? (showView('http'), openSaved(entry.collectionId, entry.requestId)) : this.openWorkspace(entry) } }, icon(HX.ext), 'Open in HTTP'))) : null
     )
     return card
   }
@@ -174,8 +177,8 @@ export class HttpSessionPanel {
     if (!this.view) return
     const paneId = this.paneId()
     const approvals = httpUi.state.approvals.filter((entry) => entry.caller.paneId === paneId)
-    const calls = httpUi.state.history.filter((entry) => entry.paneId === paneId || taggedTo.get(entry.id) === paneId)
-    const signature = JSON.stringify([paneId, approvals.map((entry) => entry.id), calls.map((entry) => [entry.id, entry.status]), [...this.open], activeEnvironmentName()])
+    const calls = httpUi.state.history.filter((entry) => entry.paneId === paneId)
+    const signature = JSON.stringify([paneId, approvals.map((entry) => entry.id), calls.map((entry) => [entry.id, entry.status, cachedResponse(entry.id) === undefined]), [...this.open], activeEnvironmentName()])
     if (signature === this.signature) return
     this.signature = signature
     this.envButton.replaceChildren(icon(HX.env), h('b', {}, activeEnvironmentName()), icon(HX.chev))

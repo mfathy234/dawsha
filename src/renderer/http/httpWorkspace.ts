@@ -1,4 +1,4 @@
-import type { Collection, Environment, Folder, HttpRequest } from '../../shared/http/types'
+import type { Collection, Environment, Folder, HttpRequest, MockServer, OpenTabs } from '../../shared/http/types'
 import { confirmDialog, promptDialog } from '../components/dialogs'
 import { toast } from '../components/toast'
 import { folderOfPane, paneById, store } from '../state'
@@ -6,6 +6,7 @@ import { http } from './httpClient'
 import { httpUi, rememberProject, savedProject } from './httpState'
 import { newId } from './requestModel'
 import { dropMissing, openTab, refreshBaselines, savedTabId, type RequestTab } from './tabsModel'
+import { fromOpenTabs, rememberSavedTabs } from './tabsPersist'
 import { applyMove, dropPlacement, type DropWhere } from './treeModel'
 import { blankRequest } from './requestModel'
 
@@ -24,9 +25,11 @@ export const projectName = (folder: string | null): string => projectChoices().f
 export async function loadWorkspace(projectDir: string | null): Promise<void> {
   httpUi.set({ loading: true, loadError: null, projectDir }, 'page', 'side', 'tabs')
   try {
-    const [workspace, history, settings] = await Promise.all([http().load(projectDir), http().history(projectDir, { limit: 200 }), http().settings()])
-    const tabs = refreshBaselines(dropMissing(httpUi.state.tabs, (tab) => workspace.collections.some((entry) => entry.id === tab.collectionId && tab.draft.id in entry.requests)), (tab) => workspace.collections.find((entry) => entry.id === tab.collectionId)?.requests[tab.draft.id] ?? null)
-    httpUi.set({ workspace, history, settings, tabs, loading: false }, 'page', 'side', 'tabs', 'request', 'response', 'chrome')
+    const [workspace, history, settings, mocks, stored] = await Promise.all([http().load(projectDir), http().history(projectDir, { limit: 200 }), http().settings(), http().mocks(projectDir).catch((): MockServer[] => []), http().loadTabs(projectDir).catch((): OpenTabs => ({ tabs: [], activeId: null }))])
+    rememberSavedTabs(stored)
+    const restored = httpUi.state.tabs.tabs.length > 0 ? httpUi.state.tabs : fromOpenTabs(stored)
+    const tabs = refreshBaselines(dropMissing(restored, (tab) => workspace.collections.some((entry) => entry.id === tab.collectionId && tab.draft.id in entry.requests)), (tab) => workspace.collections.find((entry) => entry.id === tab.collectionId)?.requests[tab.draft.id] ?? null)
+    httpUi.set({ workspace, history, settings, mocks, tabs, loading: false }, 'page', 'side', 'tabs', 'request', 'response', 'chrome')
     if (tabs.tabs.length === 0) openBlankTab()
   } catch (error) {
     httpUi.set({ loading: false, loadError: error instanceof Error ? error.message : 'The workspace could not be loaded.' }, 'page', 'side')

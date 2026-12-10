@@ -1,4 +1,4 @@
-import type { HistoryEntry, HttpApproval, HttpResponse, HttpSettings, SendFailureCode, Workspace } from '../../shared/http/types'
+import type { HistoryEntry, HttpApproval, HttpResponse, HttpSettings, MockServer, SendFailureCode, Workspace } from '../../shared/http/types'
 import { activeTab, emptyTabs, type RequestTab, type TabsState } from './tabsModel'
 
 export type HttpPage = 'workspace' | 'env' | 'runner' | 'mocks'
@@ -43,6 +43,7 @@ export interface HttpUi {
   consoleLines: readonly ConsoleLine[]
   history: readonly HistoryEntry[]
   approvals: readonly HttpApproval[]
+  mocks: readonly MockServer[]
   settings: HttpSettings | null
   closed: ReadonlySet<string>
   filter: string
@@ -109,6 +110,7 @@ export function initialUi(): HttpUi {
     consoleLines: [],
     history: [],
     approvals: [],
+    mocks: [],
     settings: null,
     closed: new Set(prefs.closed ?? []),
     filter: '',

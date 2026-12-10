@@ -8,6 +8,7 @@ import { openImportMenu, exportCollectionTo } from './importMenu'
 import { openMenu, type MenuEntry } from './menus'
 import { region } from './region'
 import { requestFromHistory } from './historyRequest'
+import { cachedResponse, loadStoredResponse, storedResponseView } from './storedResponse'
 import { flattenCollections, type DropWhere, type TreeRow } from './treeModel'
 import { hxGhost, hxIconButton } from './ui'
 import { blankRequest } from './requestModel'
@@ -109,16 +110,28 @@ function projectFoot(): HTMLElement {
   return h('div', { class: 'hx-side-foot' }, button, h('span', {}, projectDir === null ? 'personal · this machine' : '.dawsha/http · in git'))
 }
 
+const shownResponses = new Set<string>()
+
 function historyRow(entry: HistoryEntry): HTMLElement {
   const tone = statusTone(entry.status)
-  return h(
+  const shown = shownResponses.has(entry.id)
+  if (shown) loadStoredResponse(entry.id, () => httpUi.set({}, 'side'))
+  const toggle = (event: Event): void => {
+    event.stopPropagation()
+    if (shown) shownResponses.delete(entry.id)
+    else shownResponses.add(entry.id)
+    httpUi.set({}, 'side')
+  }
+  const view = entry.status === null ? null : h('span', { class: 'hx-hist-view', role: 'button', tabindex: '0', 'data-hist-response': entry.id, 'aria-expanded': String(shown), onClick: toggle, onKeydown: (event: Event) => { const key = (event as KeyboardEvent).key; if (key === 'Enter' || key === ' ') { event.preventDefault(); toggle(event) } } }, shown ? 'Hide response' : 'Show response')
+  const row = h(
     'button',
     { class: 'hx-hist', type: 'button', onClick: () => openDraft(requestFromHistory(entry)) },
     h('span', { class: `hx-mt ${methodClass(entry.method)}` }, methodShort(entry.method)),
     h('span', { class: 'hx-nm', dir: 'auto' }, pathOf(entry.url)),
     h('span', { class: `hx-status ${tone}` }, entry.status === null ? 'err' : String(entry.status)),
-    h('small', {}, `${clockTime(entry.at)} · ${formatMs(entry.totalMs)} · ${callerName(entry.caller)}`)
+    h('small', {}, `${clockTime(entry.at)} · ${formatMs(entry.totalMs)} · ${callerName(entry.caller)} · `, view)
   )
+  return shown ? h('div', { class: 'hx-hist-wrap' }, row, h('div', { class: 'hx-hist-body' }, storedResponseView(cachedResponse(entry.id)))) : row
 }
 
 function historyPane(): HTMLElement[] {

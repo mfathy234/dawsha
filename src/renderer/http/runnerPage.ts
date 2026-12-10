@@ -20,12 +20,13 @@ interface RunUi {
   dataFile: string | null
   stopOnFailure: boolean
   keepVariables: boolean
+  saveResponses: boolean
   runId: string | null
   progress: RunProgress | null
   scopeKey: string
 }
 
-const ui: RunUi = { collectionId: null, folderId: null, order: [], unticked: new Set(), iterations: 1, delayMs: 0, dataFile: null, stopOnFailure: false, keepVariables: false, runId: null, progress: null, scopeKey: '' }
+const ui: RunUi = { collectionId: null, folderId: null, order: [], unticked: new Set(), iterations: 1, delayMs: 0, dataFile: null, stopOnFailure: false, keepVariables: false, saveResponses: true, runId: null, progress: null, scopeKey: '' }
 let subscribed = false
 let dragFrom = -1
 let redrawResults: () => void = () => undefined
@@ -61,14 +62,17 @@ async function start(collection: Collection): Promise<void> {
   if (requestIds.length === 0) return void toast('Tick at least one request to run.', 'info')
   ui.progress = { runId: '', done: false, total: requestIds.length * ui.iterations, steps: [] }
   redrawResults()
-  ui.runId = await http().startRun({ projectDir: httpUi.state.projectDir, collectionId: collection.id, folderId: ui.folderId, requestIds, environmentId: httpUi.state.workspace?.activeEnvironmentId ?? null, iterations: ui.iterations, delayMs: ui.delayMs, dataFile: ui.dataFile, stopOnFailure: ui.stopOnFailure, keepVariables: ui.keepVariables })
+  ui.runId = await http().startRun({ projectDir: httpUi.state.projectDir, collectionId: collection.id, folderId: ui.folderId, requestIds, environmentId: httpUi.state.workspace?.activeEnvironmentId ?? null, iterations: ui.iterations, delayMs: ui.delayMs, dataFile: ui.dataFile, stopOnFailure: ui.stopOnFailure, keepVariables: ui.keepVariables, saveResponses: ui.saveResponses })
 }
 
-function exportResults(): void {
+async function exportResults(): Promise<void> {
   if (!ui.progress) return
-  const link = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(ui.progress, null, 2)], { type: 'application/json' })), download: 'run-results.json' })
-  link.click()
-  URL.revokeObjectURL(link.href)
+  try {
+    const saved = await http().saveFile({ purpose: 'run-results', suggestedName: 'run-results.json', source: { text: JSON.stringify(ui.progress, null, 2) } })
+    if (saved) toast(`Saved ${saved}.`, 'info')
+  } catch {
+    toast('The results could not be saved.', 'error')
+  }
 }
 
 const numberInput = (value: number, label: string, onChange: (value: number) => void): HTMLInputElement => {
@@ -119,8 +123,9 @@ function configCard(collection: Collection): HTMLElement {
       row('Iterations', h('span', { class: 'hx-field' }, numberInput(ui.iterations, 'Iterations', (value) => { ui.iterations = value }))),
       row('Delay (ms)', h('span', { class: 'hx-field' }, numberInput(ui.delayMs, 'Delay', (value) => { ui.delayMs = value }))),
       row('Data file', h('span', { style: 'display:flex;gap:4px;align-items:center' }, data, ui.dataFile ? h('button', { class: 'hx-ghost small', type: 'button', 'aria-label': 'Remove the data file', onClick: () => { ui.dataFile = null; httpUi.set({}, 'page') } }, icon(HX.x)) : null)),
+      row('On failure', h('select', { class: 'hx-select', id: 'hx-on-failure', 'aria-label': 'On failure', onChange: (event: Event) => { ui.stopOnFailure = (event.target as HTMLSelectElement).value === 'stop' } }, h('option', { value: 'continue', selected: !ui.stopOnFailure }, 'Keep going'), h('option', { value: 'stop', selected: ui.stopOnFailure }, 'Stop the run'))),
       h('div', { style: 'display:flex;gap:14px;padding:6px 12px 2px;color:var(--text-2);flex-wrap:wrap' },
-        h('label', { style: 'display:flex;gap:6px;align-items:center' }, hxCheck(ui.stopOnFailure, 'Stop on failure', (value) => { ui.stopOnFailure = value; httpUi.set({}, 'page') }), 'Stop on failure'),
+        h('label', { style: 'display:flex;gap:6px;align-items:center' }, hxCheck(ui.saveResponses, 'Save responses', (value) => { ui.saveResponses = value; httpUi.set({}, 'page') }), 'Save responses'),
         h('label', { style: 'display:flex;gap:6px;align-items:center' }, hxCheck(ui.keepVariables, 'Keep variable values', (value) => { ui.keepVariables = value; httpUi.set({}, 'page') }), 'Keep variable values')),
       h('div', { style: 'padding:10px 12px' }, running ? h('button', { class: 'hx-btn', type: 'button', style: 'width:100%', onClick: () => void (ui.runId ? http().stopRun(ui.runId) : Promise.resolve()) }, 'Stop the run') : h('button', { class: 'hx-primary', type: 'button', id: 'hx-run', style: 'width:100%;justify-content:center', onClick: () => void start(collection) }, `Run ${ui.folderId ? (collection.folders[ui.folderId]?.name ?? collection.name) : collection.name}`)))
   )
@@ -138,7 +143,7 @@ function resultsCard(): HTMLElement {
     const stat = (value: string, label: string, color = ''): HTMLElement => h('div', {}, h('b', { style: color ? `color:${color}` : '' }, value), h('span', {}, label))
     const iterations = [...new Set(steps.map((step) => step.iteration))]
     card.replaceChildren(
-      h('div', { class: 'hx-summary' }, stat(String(steps.length), 'requests'), stat(String(passed), 'tests passed', 'var(--hx-green)'), stat(String(failed), 'failed', failed > 0 ? 'var(--danger)' : ''), stat(formatMs(times.reduce((a, b) => a + b, 0)), 'total'), stat(formatMs(times.length ? times.reduce((a, b) => a + b, 0) / times.length : null), 'average'), h('span', { class: 'hx-grow' }), h('button', { class: 'hx-btn', type: 'button', onClick: exportResults }, 'Export results')),
+      h('div', { class: 'hx-summary' }, stat(String(steps.length), 'requests'), stat(String(passed), 'tests passed', 'var(--hx-green)'), stat(String(failed), 'failed', failed > 0 ? 'var(--danger)' : ''), stat(formatMs(times.reduce((a, b) => a + b, 0)), 'total'), stat(formatMs(times.length ? times.reduce((a, b) => a + b, 0) / times.length : null), 'average'), h('span', { class: 'hx-grow' }), h('button', { class: 'hx-btn', type: 'button', id: 'hx-export-results', onClick: () => void exportResults() }, 'Export results'), progress.done ? h('button', { class: 'hx-btn', type: 'button', id: 'hx-run-again', onClick: () => { const collection = collectionOf(); if (collection) void start(collection) } }, 'Run again') : null),
       h('div', { class: 'hx-progress', role: 'progressbar', 'aria-valuenow': String(steps.length), 'aria-valuemax': String(progress.total) }, h('i', { style: `width:${progress.total ? (steps.length / progress.total) * 100 : 0}%` })),
       h('div', { style: 'overflow:auto;flex:1;user-select:text' }, ...iterations.flatMap((iteration) => [h('div', { class: 'hx-iter' }, `Iteration ${iteration}`), ...steps.filter((step) => step.iteration === iteration).map((step) => {
         const ok = step.tests.filter((test) => test.passed).length

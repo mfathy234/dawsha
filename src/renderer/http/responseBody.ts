@@ -1,6 +1,7 @@
 import type { HttpResponse } from '../../shared/http/types'
 import { h, icon } from '../dom'
 import { toast } from '../components/toast'
+import { http } from './httpClient'
 import { HX } from './httpIcons'
 import { buildJson, countMatches, parseJson, queryPath, toggled, visibleRows, type JsonRow } from './jsonFold'
 import { httpUi } from './httpState'
@@ -62,11 +63,16 @@ function previewView(response: HttpResponse): HTMLElement {
   return h('iframe', { class: 'hx-preview', sandbox: '', srcdoc: response.bodyText ?? '', title: 'Response preview', referrerpolicy: 'no-referrer' })
 }
 
-function saveBody(response: HttpResponse): void {
-  const blob = new Blob([response.bodyText ?? ''], { type: response.contentType || 'text/plain' })
-  const link = h('a', { href: URL.createObjectURL(blob), download: response.contentType.includes('json') ? 'response.json' : 'response.txt' })
-  link.click()
-  URL.revokeObjectURL(link.href)
+async function saveBody(response: HttpResponse): Promise<void> {
+  const source = response.bodyText !== null ? { text: response.bodyText } : response.bodyFile ? { bodyFile: response.bodyFile } : null
+  if (!source) return
+  const suggestedName = response.contentType.includes('json') ? 'response.json' : response.contentType.includes('html') ? 'response.html' : response.contentType.includes('xml') ? 'response.xml' : 'response.txt'
+  try {
+    const saved = await http().saveFile({ purpose: 'response-body', suggestedName, source })
+    if (saved) toast(`Saved ${saved}.`, 'info')
+  } catch {
+    toast('The body could not be saved.', 'error')
+  }
 }
 
 export function bodyTab(response: HttpResponse): HTMLElement {
@@ -77,7 +83,7 @@ export function bodyTab(response: HttpResponse): HTMLElement {
   }
   const { resMode, search } = httpUi.state
   if (response.bodyText === null) {
-    return h('div', { class: 'hx-empty' }, h('div', {}, h('h3', {}, 'The body was saved to a file'), h('p', {}, 'It is larger than the body cap, so it was not loaded into the window.'), h('p', { class: 'hx-mono', style: 'user-select:text;word-break:break-all' }, response.bodyFile ?? ''), response.bodyFile ? h('button', { class: 'hx-btn', type: 'button', onClick: () => void navigator.clipboard.writeText(response.bodyFile ?? '').then(() => toast('Path copied.', 'info')) }, 'Copy path') : null))
+    return h('div', { class: 'hx-empty' }, h('div', {}, h('h3', {}, 'The body was saved to a file'), h('p', {}, 'It is larger than the body cap, so it was not loaded into the window.'), h('p', { class: 'hx-mono', style: 'user-select:text;word-break:break-all' }, response.bodyFile ?? ''), response.bodyFile ? h('div', { style: 'display:flex;gap:8px;justify-content:center' }, h('button', { class: 'hx-btn', type: 'button', onClick: () => void saveBody(response) }, 'Save a copy…'), h('button', { class: 'hx-btn', type: 'button', onClick: () => void navigator.clipboard.writeText(response.bodyFile ?? '').then(() => toast('Path copied.', 'info')) }, 'Copy path')) : null))
   }
   const text = response.bodyText
   const kind = response.contentType.includes('json') ? 'JSON' : response.contentType.includes('html') ? 'HTML' : response.contentType.includes('xml') ? 'XML' : 'Text'
@@ -100,7 +106,7 @@ export function bodyTab(response: HttpResponse): HTMLElement {
     h('span', { class: 'hx-field', style: 'display:flex;align-items:center;gap:4px;height:24px;padding:0 8px;width:170px' }, icon(HX.search), find),
     hits > 0 ? h('span', { class: 'hx-muted' }, `${hits}`) : null,
     h('button', { class: 'hx-icon', type: 'button', 'aria-label': 'Copy body', title: 'Copy body', onClick: () => void navigator.clipboard.writeText(text).then(() => toast('Body copied.', 'info')) }, icon(HX.copy)),
-    h('button', { class: 'hx-icon', type: 'button', 'aria-label': 'Save body to a file', title: 'Save body to a file', onClick: () => saveBody(response) }, icon(HX.import))
+    h('button', { class: 'hx-icon', type: 'button', 'aria-label': 'Save body to a file', title: 'Save body to a file', onClick: () => void saveBody(response) }, icon(HX.import))
   )
   fill()
   return h('div', { style: 'display:flex;flex-direction:column;flex:1;min-height:0' }, bar, body)
