@@ -1,18 +1,19 @@
 import { readFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
-import type { Caller, Collection, RunConfig, RunProgress, SendRequest, SendResult } from '../../shared/http/types'
+import type { Caller, Collection, RunConfig, RunProgress, SendRequest, SendResult, Workspace } from '../../shared/http/types'
 import { parseData } from '../../shared/http/data'
+
+export interface RunContext { keepVariables: boolean; workspace?: Workspace }
 
 export class HttpRunner {
   private runs = new Map<string, AbortController>()
   onDone?: () => void
   constructor(
     private readonly collection: (project: string | null, id: string) => Promise<Collection>,
-    private readonly send: (input: SendRequest) => Promise<SendResult>,
+    private readonly send: (input: SendRequest, context: RunContext) => Promise<SendResult>,
     private readonly progress: (event: RunProgress) => void,
-    private readonly cancel?: (project: string | null, id: string) => Promise<void>,
-    private readonly snapshot?: (project: string | null) => Promise<() => Promise<void>>
+    private readonly cancel?: (project: string | null, id: string) => Promise<void>
   ) {}
 
   start(config: RunConfig, caller: Caller = { kind: 'user' }): string {
@@ -25,9 +26,8 @@ export class HttpRunner {
 
   private async execute(runId: string, config: RunConfig, caller: Caller, controller: AbortController): Promise<void> {
     const state: RunProgress = { runId, done: false, total: config.iterations * config.requestIds.length, steps: [] }
-    let restore: (() => Promise<void>) | undefined
+    const context: RunContext = { keepVariables: config.keepVariables }
     try {
-      if (!config.keepVariables) restore = await this.snapshot?.(config.projectDir)
       const collection = await this.collection(config.projectDir, config.collectionId)
       const rows = config.dataFile ? parseData(await readFile(config.dataFile, 'utf8'), config.dataFile.toLowerCase().endsWith('.json') ? 'json' : 'csv') : []
       const ids = config.requestIds.length ? config.requestIds : orderedRequests(collection, config.folderId)
@@ -41,7 +41,7 @@ export class HttpRunner {
           const request = collection.requests[requestId]
           const cancel = (): void => { void this.cancel?.(config.projectDir, requestId) }
           controller.signal.addEventListener('abort', cancel, { once: true })
-          const result = await this.send({ projectDir: config.projectDir, request, collectionId: config.collectionId, environmentId: config.environmentId, variables: rows[iteration % (rows.length || 1)] ?? {}, caller })
+          const result = await this.send({ projectDir: config.projectDir, request, collectionId: config.collectionId, environmentId: config.environmentId, variables: rows[iteration % (rows.length || 1)] ?? {}, caller }, context)
           controller.signal.removeEventListener('abort', cancel)
           state.steps.push({ iteration: iteration + 1, requestId, name: request.name, method: request.method, status: result.ok ? result.response.status : null, totalMs: result.ok ? result.response.timing.totalMs : null, tests: result.ok ? result.response.tests : [], ...(!result.ok ? { error: result.message } : {}) })
           this.progress(structuredClone(state))
@@ -53,7 +53,6 @@ export class HttpRunner {
     } catch (error) {
       if (!controller.signal.aborted) state.steps.push({ iteration: 0, requestId: '', name: 'Runner', method: '', status: null, totalMs: null, tests: [], error: (error as Error).message })
     } finally {
-      try { await restore?.() } catch (error) { state.steps.push({ iteration: 0, requestId: '', name: 'Restore variables', method: '', status: null, totalMs: null, tests: [], error: (error as Error).message }) }
       state.done = true; this.progress(structuredClone(state))
     }
   }

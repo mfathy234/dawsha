@@ -6,7 +6,7 @@ import { HttpStorage } from '../../src/main/http/storage'
 import type { Collection, Workspace } from '../../src/shared/http/types'
 
 const dirs: string[] = []
-const cipher = { encryptString: (text: string) => Buffer.from(text).map(n => n ^ 42), decryptString: (data: Buffer) => Buffer.from(data).map(n => n ^ 42).toString() }
+const cipher = { encryptString: (text: string) => Buffer.from(Buffer.from(text).map(n => n ^ 42)), decryptString: (data: Buffer) => Buffer.from(data.map(n => n ^ 42)).toString() }
 async function setup() {
   const dir = await mkdtemp(join(tmpdir(), 'dawsha-http-storage-')); dirs.push(dir)
   return { dir, store: new HttpStorage(join(dir, 'machine'), cipher) }
@@ -54,5 +54,20 @@ describe('HTTP storage', () => {
     const event = new Promise<Workspace['projectDir']>(resolve => store.watch(dir, resolve))
     await writeFile(join(dir, '.dawsha', 'http', 'globals.json'), '[]')
     expect(await event).toBe(dir); store.close()
+  })
+  it('extracts secrets from directly saved JSON, query and form bodies', async () => {
+    const { dir, store } = await setup(); const workspace = await store.load(dir)
+    const c = collection(); c.auth = { type: 'none' }
+    c.requests.r = { id: 'r', name: 'Request', kind: 'http', method: 'POST', url: 'http://localhost?apiKey=query-private', params: [], pathVariables: [], headers: [], body: { type: 'raw', language: 'json', text: '{"password":"raw-private"}' }, auth: { type: 'none' }, scripts: { preRequest: '', postResponse: '' }, settings: {}, examples: [] }; c.order = ['r']; workspace.collections.push(c)
+    await store.save(workspace)
+    const written = (await files(join(dir, '.dawsha', 'http'))).join('\n')
+    expect(written).not.toContain('query-private'); expect(written).not.toContain('raw-private')
+  })
+  it('does not substitute inside variable references when a credential is a short word', async () => {
+    const { dir, store } = await setup(); const workspace = await store.load(dir)
+    const c = collection(); c.auth = { type: 'bearer', token: 'secret' }; workspace.collections.push(c)
+    await store.save(workspace)
+    const loaded = await store.load(dir)
+    expect(loaded.collections[0].auth).toEqual({ type: 'bearer', token: expect.stringMatching(/^\{\{[^{}]+\}\}$/) })
   })
 })

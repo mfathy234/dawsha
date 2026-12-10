@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { EnvVariable, Workspace } from '../../shared/http/types'
+import { sanitizeRequest } from '../../shared/http/formatHelpers'
 
 const sensitive = /(?:token|secret|password|api[-_]?key|authorization|cookie)/i
 export const secretName = (name: string): boolean => sensitive.test(name)
@@ -26,11 +27,26 @@ export function protectWorkspace(input: Workspace): Workspace {
       variable.sharedValue = ''
     }
   }
+  for (const collection of workspace.collections) {
+    for (const request of Object.values(collection.requests)) {
+      const extracted: Record<string, string> = {}
+      sanitizeRequest(request, extracted)
+      let serialized = JSON.stringify(request)
+      for (const [key, value] of Object.entries(extracted)) {
+        const unique = `credential_${randomUUID().replace(/-/g, '')}_${key}`
+        serialized = serialized.split(`{{${key}}}`).join(add(value, unique))
+      }
+      collection.requests[request.id] = JSON.parse(serialized) as typeof request
+    }
+  }
   const clean = (value: unknown): unknown => {
     if (typeof value === 'string') {
-      let result = value
-      for (const [secret, key] of secrets) result = result.split(secret).join(`{{${key}}}`)
-      return result
+      return value.split(/(\{\{[^{}]*\}\})/g).map(part => {
+        if (reference(part)) return part
+        let result = part
+        for (const [secret, key] of secrets) result = result.split(secret).join(`{{${key}}}`)
+        return result
+      }).join('')
     }
     if (Array.isArray(value)) return value.map(clean)
     if (!value || typeof value !== 'object') return value

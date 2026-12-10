@@ -36,7 +36,8 @@ export class HttpApprovalManager {
     for (const listener of this.listeners) listener(this.list())
   }
 
-  authorize(input: SendRequest, environmentName = '', requestName: string | null = null): Promise<boolean> {
+  authorize(input: SendRequest, environmentName = '', requestName: string | null = null, signal?: AbortSignal): Promise<boolean> {
+    if (signal?.aborted) return Promise.resolve(false)
     if (input.caller.kind === 'user') return Promise.resolve(true)
     const decision = approvalPolicy(this.deps.settings(), input.request.method, input.environmentId)
     if (decision !== 'ask') return Promise.resolve(decision === 'allow')
@@ -48,8 +49,10 @@ export class HttpApprovalManager {
       url: this.deps.mask(input.request.url), bodyPreview: this.deps.mask(bodyPreview).slice(0, 20_000), requestName
     }
     return new Promise(done => {
+      const abort = (): void => this.finish(id, false)
       const timer = setTimeout(() => this.finish(id, false), APPROVAL_TIMEOUT_MS)
-      this.pending.set(id, { approval, environmentId: input.environmentId, done, timer })
+      signal?.addEventListener('abort', abort, { once: true })
+      this.pending.set(id, { approval, environmentId: input.environmentId, done: allowed => { signal?.removeEventListener('abort', abort); done(allowed) }, timer })
       this.emit()
     })
   }
