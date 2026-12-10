@@ -3,7 +3,9 @@ import type { EnvVariable, Workspace } from '../../shared/http/types'
 import { sanitizeRequest } from '../../shared/http/formatHelpers'
 
 const sensitive = /(?:token|secret|password|api[-_]?key|authorization|cookie)/i
-export const secretName = (name: string): boolean => sensitive.test(name)
+const timing = /expires|token[-_]?type/i
+const MIN_SECRET_LENGTH = 6
+export const secretName = (name: string): boolean => sensitive.test(name) && !timing.test(name)
 const reference = (value: string): boolean => /^\{\{[^{}]+\}\}$/.test(value)
 
 const structural = new Set(['id', 'name', 'dir', 'kind', 'method', 'key', 'type', 'language', 'order', 'preRequest', 'postResponse'])
@@ -13,9 +15,13 @@ class SecretProtector {
   private readonly secrets = new Map<string, string>()
   constructor(input: Workspace) { this.workspace = structuredClone(input) }
 
+  private remember(value: string, key: string): void {
+    if (value.length >= MIN_SECRET_LENGTH) this.secrets.set(value, key)
+  }
+
   private add(value: string, key = `secret_${randomUUID().replace(/-/g, '')}`): string {
     if (!value || reference(value)) return value
-    this.secrets.set(value, key)
+    this.remember(value, key)
     const old = this.workspace.globals.find(v => v.key === key)
     if (old) { old.currentValue = value; old.sharedValue = ''; old.type = 'secret' }
     else this.workspace.globals.push({ key, currentValue: value, sharedValue: '', type: 'secret', enabled: true })
@@ -27,8 +33,8 @@ class SecretProtector {
       if (variable.type === 'secret' || secretName(variable.key)) {
         variable.type = 'secret'
         variable.currentValue ||= variable.sharedValue
-        if (variable.currentValue) this.secrets.set(variable.currentValue, variable.key)
-        if (variable.sharedValue) this.secrets.set(variable.sharedValue, variable.key)
+        if (variable.currentValue) this.remember(variable.currentValue, variable.key)
+        if (variable.sharedValue) this.remember(variable.sharedValue, variable.key)
         variable.sharedValue = ''
       }
     }
@@ -55,8 +61,8 @@ class SecretProtector {
   }
 
   private cleanText(value: string): string {
-    const pattern = [...this.secrets.keys()].sort((a, b) => b.length - a.length).map(secret => secret.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')
-    return value.split(/(\{\{[^{}]*\}\})/g).map(part => reference(part) || !pattern ? part : part.replace(new RegExp(pattern, 'g'), secret => `{{${this.secrets.get(secret)}}}`)).join('')
+    const key = this.secrets.get(value)
+    return key && !reference(value) ? `{{${key}}}` : value
   }
 
   private clean(value: unknown, field = ''): unknown {

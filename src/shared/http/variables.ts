@@ -100,8 +100,21 @@ export function secretVariants(secrets: string[]): string[] {
   }))].sort((a, b) => b.length - a.length)
 }
 
-/** Returns new values; neither the original response nor its nested arrays are mutated. */
+const MIN_MASK_LENGTH = 6
+const WORD = /[A-Za-z0-9]/
+
+function tokenPattern(variants: string[]): RegExp | null {
+  if (!variants.length) return null
+  const alternatives = variants.map(variant => {
+    const body = variant.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    return `${WORD.test(variant[0]) ? '(?<![A-Za-z0-9])' : ''}${body}${WORD.test(variant[variant.length - 1]) ? '(?![A-Za-z0-9])' : ''}`
+  })
+  return new RegExp(alternatives.join('|'), 'g')
+}
+
+/** Returns new values; neither the original response nor its nested arrays are mutated. Only whole tokens of at least six characters are masked. */
 export function maskSecrets<T>(value: T, secrets: string[]): T {
-  const variants = secretVariants(secrets)
-  return mapStrings(value, text => variants.reduce((masked, secret) => masked.split(secret).join('••••'), text))
+  const pattern = tokenPattern(secretVariants(secrets.filter(secret => secret.length >= MIN_MASK_LENGTH)))
+  if (!pattern) return value
+  return mapStrings(value, text => text.replace(pattern, '••••'))
 }
