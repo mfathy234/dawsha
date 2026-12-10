@@ -20,6 +20,7 @@ export interface HttpAgentBridgeDeps {
 
 function fail(code: string, message: string): never { throw Object.assign(new Error(message), { code }) }
 const BODY_LIMIT = 20 * 1024
+const capBody = (text: string): string => new TextDecoder().decode(Buffer.from(text).subarray(0, BODY_LIMIT), { stream: true })
 
 export class HttpAgentBridge {
   private readonly limiter = new RateLimiter()
@@ -98,7 +99,7 @@ export class HttpAgentBridge {
 
   private async send(input: SendRequest): Promise<unknown> {
     const result = await this.deps.api.send(input)
-    const capped = result.ok ? { ...result, response: { ...result.response, bodyText: result.response.bodyText?.slice(0, BODY_LIMIT) ?? null, bodyFile: null, sent: { ...result.response.sent, bodyPreview: result.response.sent.bodyPreview.slice(0, BODY_LIMIT) } } } : result
+    const capped = result.ok ? { ...result, response: { ...result.response, bodyText: result.response.bodyText === null ? null : capBody(result.response.bodyText), bodyFile: null, sent: { ...result.response.sent, bodyPreview: capBody(result.response.sent.bodyPreview) } } } : result
     if (input.caller.kind === 'agent') this.last.set(input.caller.paneId, [capped, ...(this.last.get(input.caller.paneId) ?? [])].slice(0, 100))
     if (!capped.ok) fail(capped.code, capped.message)
     return capped.response

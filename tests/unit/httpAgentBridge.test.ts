@@ -57,4 +57,14 @@ describe('HTTP agent commands', () => {
     for (let i = 0; i < 30; i += 1) await run(['run', 'API/Users/Read'])
     expect(await run(['run', 'API/Users/Read'])).toMatchObject({ ok: false, error: { code: 'rate_limited' } })
   })
+  it('caps response bodies by UTF-8 byte length and keeps body files private', async () => {
+    const panes = new PaneRegistry()
+    const identity = panes.register({ paneId: 'pane', ptyId: 'pty', agent: 'codex', cwd: '/project' })
+    const api = { load: async () => workspace, send: async () => ({ ok: true, response: { bodyText: 'é'.repeat(20_000), bodyFile: '/secret/body', sent: { bodyPreview: 'é'.repeat(20_000) } } }) } as unknown as HttpApi
+    const bridge = new HttpAgentBridge({ api, panes, settings: () => DEFAULT_HTTP_SETTINGS })
+    const reply = JSON.parse((await bridge.handle({ args: ['http', 'run', 'API/Users/Read'], cwd: '/', pane: { id: 'pane', token: identity.token } })).out)
+    expect(Buffer.byteLength(reply.result.bodyText)).toBeLessThanOrEqual(20 * 1024)
+    expect(Buffer.byteLength(reply.result.sent.bodyPreview)).toBeLessThanOrEqual(20 * 1024)
+    expect(reply.result.bodyFile).toBeNull()
+  })
 })
