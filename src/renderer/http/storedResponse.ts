@@ -10,20 +10,21 @@ const loading = new Set<string>()
 
 export const cachedResponse = (historyId: string): StoredResponse | null | undefined => cache.get(historyId)
 
-export function loadStoredResponse(historyId: string, done: () => void): void {
+/** Reads a call's stored response from the project it was saved under (a session's calls live under the session's folder, not the HTTP view's project). */
+export function loadStoredResponse(historyId: string, done: () => void, projectDir: string | null = httpUi.state.projectDir): void {
   if (cache.has(historyId) || loading.has(historyId)) return
   loading.add(historyId)
-  void http().historyResponse(httpUi.state.projectDir, historyId).catch(() => null).then((stored) => {
+  void http().historyResponse(projectDir, historyId).catch(() => null).then((stored) => {
     loading.delete(historyId)
     cache.set(historyId, stored)
     done()
   })
 }
 
-export function storedResponseView(stored: StoredResponse | null | undefined): HTMLElement {
+export function storedResponseView(stored: StoredResponse | null | undefined, status: number | null = 0): HTMLElement {
   const note = (text: string): HTMLElement => h('div', { class: 'hx-muted', style: 'font-size:12px' }, text)
   if (stored === undefined) return note('Loading the response…')
-  if (stored === null) return note('The response body is not kept for this call.')
+  if (stored === null) return note(status === null ? 'The call failed before a response arrived.' : 'The response body is not kept for this call.')
   if (stored.bodyText === null) return note(`The body is ${formatBytes(stored.bodyBytes)}, larger than the body cap, so it is not kept here.`)
   if (stored.bodyText === '') return note('The response had no body.')
   return h('div', { style: 'max-height:210px;overflow:auto;user-select:text' }, jsonView(stored.bodyText, ''), stored.truncated ? note(`Showing the first part of ${formatBytes(stored.bodyBytes)}.`) : null)

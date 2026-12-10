@@ -265,6 +265,37 @@ test('an agent http send of a POST waits for approval in the pane HTTP panel and
     expect(echo.seen[0].method).toBe('POST')
     expect(echo.seen[0].url).toBe('/agent-write')
     expect(echo.seen[0].body).toBe('{"marker":"agent-body-1"}')
+    // The call is stored under the session's folder; opening it in the panel shows its body.
+    const call = page.locator('.side-panel .hx-call').first()
+    await call.click()
+    await expect(call).toContainText('agent-body-1')
+    await expect(call).not.toContainText('not kept')
+  } finally {
+    await closeApp(app)
+    await echo.close()
+  }
+})
+
+test('a session call shows its body even when the HTTP view is on another project', async () => {
+  const echo = await startEcho()
+  const { app, page, id } = await agentPane(echo)
+  try {
+    // The HTTP view moves to Personal, while the session keeps working in the Smoke folder.
+    await page.locator('.side-panel').getByRole('button', { name: 'Open in HTTP' }).first().click()
+    await expect(page.locator('#http-view')).toBeVisible()
+    await page.locator('#hx-project').click()
+    await page.getByRole('menuitem', { name: /^Personal/ }).click()
+    await expect(page.locator('#hx-project')).toHaveAttribute('aria-label', 'Project: Personal')
+    await page.locator('#hx-back').click()
+    await expect(page.locator('#http-view')).toBeHidden()
+    await page.locator('.term-host.active').click()
+    await page.keyboard.type('P')
+    await page.locator('.side-panel .hx-approval').getByRole('button', { name: /^Allow/ }).click()
+    await expect.poll(() => bufferText(page, id)).toContain('AGENT:OK=200=true:END')
+    const call = page.locator('.side-panel .hx-call').first()
+    await call.click()
+    await expect(call).toContainText('agent-body-1')
+    await expect(call).not.toContainText('not kept')
   } finally {
     await closeApp(app)
     await echo.close()
