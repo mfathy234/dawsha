@@ -61,6 +61,16 @@ same pipe. Claude, Codex and Gemini entries are maintained using the existing at
 MCP writers while agent access is enabled. Offscreen test launches do not edit the
 person's MCP files. Portable settings exports omit HTTP permissions and trust.
 
+## Window-facing additions
+
+`loadTabs`/`saveTabs` keep each workspace's open request tabs in the encrypted machine
+state. `historyResponse` returns the masked response stored with a history entry (body
+capped at 32,000 characters, the latest 100 calls; a runner with `saveResponses: false`
+keeps none). `saveFile` shows the native save dialog in main and writes there, from text
+or from a response file main created; the window never names a path. A person's send may
+carry `caller.paneId`, so history filters by pane for people and agents. `deleteMock`
+stops and forgets a mock; creating one is `saveMock` with a new id.
+
 ## Deliberate limits
 
 - NTLM and system-proxy routing return explicit unsupported failures. No dependency
@@ -77,8 +87,6 @@ person's MCP files. Portable settings exports omit HTTP permissions and trust.
   effort. Bruno folder imports include every `.bru` request.
 - Snippets generate request setup; they do not reproduce OAuth refresh, AWS signing
   or digest negotiation in other programming languages.
-- Machine storage reserves open-tab state, but the supplied `HttpApi` has no tab
-  persistence methods. Renderer tab restoration needs a future additive contract.
 - A self-signed localhost TLS test is explicitly skipped because the repository has
   no certificate fixture/generator. The engine's local TLS policy is implemented.
 

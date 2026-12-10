@@ -5,6 +5,7 @@ import { HX } from './httpIcons'
 import { httpUi } from './httpState'
 import { deleteEnvironment, newEnvironment, setActiveEnvironment } from './httpWorkspace'
 import { openImportMenu } from './importMenu'
+import { openMenu } from './menus'
 import { region } from './region'
 import { hxCheck, hxGhost, hxIconButton } from './ui'
 
@@ -68,7 +69,7 @@ function row(entry: EnvVariable, index: number, redraw: () => void): HTMLElement
     h('td', {}, cell(entry.key, (value) => update(index, { key: value }), 'Variable name')),
     h('td', { class: 't' }, type),
     h('td', {}, secret ? h('span', { class: 'hx-muted', style: 'padding:5px 4px;display:block;font-family:var(--font-ui)' }, 'not shared') : cell(entry.sharedValue, (value) => update(index, { sharedValue: value, currentValue: entry.currentValue === entry.sharedValue ? value : entry.currentValue }), 'Shared value')),
-    h('td', {}, cell(current, (value) => update(index, { currentValue: value }), 'Current value', secret && !reveal ? { type: 'password', placeholder: entry.currentValue === '' ? '••••••••' : '' } : {})),
+    h('td', {}, secret && !reveal ? h('div', { style: 'display:flex;align-items:center;gap:8px' }, cell(current, (value) => update(index, { currentValue: value }), 'Current value', { type: 'password', placeholder: entry.currentValue === '' ? '••••••••' : '' }), h('span', { class: 'hx-muted hx-keychain', style: 'font-family:var(--font-ui)' }, 'keychain')) : cell(current, (value) => update(index, { currentValue: value }), 'Current value')),
     h('td', { class: 'x' }, h('button', { class: 'hx-del', type: 'button', 'aria-label': `Delete ${entry.key || 'variable'}`, onClick: () => { vars = vars.filter((_, at) => at !== index); persist(); redraw() } }, icon(HX.x)))
   )
 }
@@ -82,6 +83,21 @@ function table(): HTMLElement {
   return h('table', { class: 'hx-kv', 'aria-label': 'Variables' }, h('thead', {}, h('tr', {}, h('th', { class: 'c' }), h('th', {}, 'Variable'), h('th', { class: 't' }, 'Type'), h('th', {}, 'Shared value ', h('span', { class: 'hx-muted' }, '(in git)')), h('th', {}, 'Current value ', h('span', { class: 'hx-muted' }, '(this machine)')), h('th', { class: 'x' }))), body)
 }
 
+function envMenu(environment: Environment, anchor: Element, isActive: boolean): void {
+  openMenu(anchor, [
+    { label: isActive ? 'Active' : 'Make active', disabled: isActive, onSelect: () => void setActiveEnvironment(environment.id) },
+    { separator: true },
+    { label: `Delete ${environment.name}…`, tone: 'danger', id: 'hx-delete-env', onSelect: () => void deleteEnvironment(environment) }
+  ], 220)
+}
+
+function envNode(environment: Environment, on: boolean, isActive: boolean): HTMLElement {
+  const more = h('span', { class: 'hx-node-more', role: 'button', tabindex: '0', 'aria-label': `Actions for ${environment.name}`, title: 'Actions', onClick: (event: Event) => { event.stopPropagation(); envMenu(environment, event.currentTarget as Element, isActive) }, onKeydown: (event: Event) => { const key = (event as KeyboardEvent).key; if (key === 'Enter' || key === ' ') { event.preventDefault(); event.stopPropagation(); envMenu(environment, event.currentTarget as Element, isActive) } } }, icon(HX.more))
+  const node = h('div', { class: `hx-node${on ? ' on' : ''}`, role: 'button', tabindex: '0', 'data-env': environment.id, onClick: () => httpUi.set({ envEdit: environment.id }, 'page'), onKeydown: (event: Event) => { const key = (event as KeyboardEvent).key; if (event.target === node && (key === 'Enter' || key === ' ')) { event.preventDefault(); httpUi.set({ envEdit: environment.id }, 'page') } }, onContextmenu: (event: Event) => { event.preventDefault(); envMenu(environment, node, isActive) } },
+    h('span', { class: 'hx-nm', dir: 'auto' }, environment.name), more, isActive ? h('span', { class: 'hx-meta', style: 'color:var(--hx-green)' }, 'active') : null)
+  return node
+}
+
 export function envSide(): HTMLElement {
   return region('aside', 'hx-side', ['page'], (el) => {
     const { workspace, envEdit } = httpUi.state
@@ -91,7 +107,7 @@ export function envSide(): HTMLElement {
       h('div', { class: 'hx-tree' },
         h('button', { class: `hx-node${envEdit === 'globals' ? ' on' : ''}`, type: 'button', onClick: () => httpUi.set({ envEdit: 'globals' }, 'page') }, h('span', { class: 'hx-nm' }, 'Globals')),
         h('div', { class: 'hx-day' }, 'Environments'),
-        ...(workspace?.environments ?? []).map((environment) => h('button', { class: `hx-node${envEdit === environment.id ? ' on' : ''}`, type: 'button', 'data-env': environment.id, onClick: () => httpUi.set({ envEdit: environment.id }, 'page') }, h('span', { class: 'hx-nm', dir: 'auto' }, environment.name), environment.id === active ? h('span', { class: 'hx-meta', style: 'color:var(--hx-green)' }, 'active') : null))),
+        ...(workspace?.environments ?? []).map((environment) => envNode(environment, envEdit === environment.id, environment.id === active))),
       h('div', { class: 'hx-side-foot' }, 'Ctrl+E switches the active one')
     )
   })
@@ -111,8 +127,7 @@ export function envBody(): HTMLElement {
     el.replaceChildren(
       h('div', { class: 'hx-page-head' }, h('h2', {}, environment?.name ?? 'Globals'), h('span', { class: 'hx-muted' }, environment ? `.dawsha/http/environments/${environment.name}.json` : 'available in every environment'), h('span', { class: 'hx-grow' }),
         hxGhost([icon(HX.eye), reveal ? 'Hide secrets' : 'Show secrets'], () => void toggleReveal(), '', { id: 'hx-reveal' }),
-        environment ? h('button', { class: 'hx-btn', type: 'button', disabled: isActive, id: 'hx-make-active', onClick: () => void setActiveEnvironment(environment.id) }, isActive ? 'Active' : 'Make active') : null,
-        environment ? hxGhost('Delete…', () => void deleteEnvironment(environment), 'danger') : null),
+        environment ? h('button', { class: 'hx-btn', type: 'button', disabled: isActive, id: 'hx-make-active', onClick: () => void setActiveEnvironment(environment.id) }, isActive ? 'Active' : 'Make active') : null),
       h('div', { class: 'hx-page-body' }, h('div', { class: 'hx-card' }, table()), h('p', { class: 'hx-muted', style: 'max-width:720px' }, 'Variables resolve in this order: local (set by a script), data file (runner), environment, collection, globals. Agents can read names and shared values, and can use secrets only by sending a request through Dawsha; they never see the value.'))
     )
   })
