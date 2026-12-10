@@ -14,6 +14,7 @@ let revealed: Record<string, string> = {}
 let saveTimer = 0
 let editing = ''
 let vars: EnvVariable[] = []
+let dirty = false
 
 const selected = (): { id: string; environment: Environment | null } => {
   const { envEdit, workspace } = httpUi.state
@@ -23,17 +24,19 @@ const selected = (): { id: string; environment: Environment | null } => {
 
 function persist(): void {
   window.clearTimeout(saveTimer)
+  dirty = true
   saveTimer = window.setTimeout(() => {
     const { id, environment } = selected()
     const { projectDir } = httpUi.state
     const saved = vars
+    const settle = (): void => { if (vars === saved) dirty = false }
     if (id === 'globals') {
-      void http().saveGlobals(projectDir, saved)
+      void http().saveGlobals(projectDir, saved).finally(settle)
       httpUi.set((state) => ({ workspace: state.workspace && { ...state.workspace, globals: saved } }), 'chrome')
     } else if (environment) {
-      void http().saveEnvironment(projectDir, { ...environment, variables: saved })
+      void http().saveEnvironment(projectDir, { ...environment, variables: saved }).finally(settle)
       httpUi.set((state) => ({ workspace: state.workspace && { ...state.workspace, environments: state.workspace.environments.map((entry) => (entry.id === environment.id ? { ...entry, variables: saved } : entry)) } }), 'chrome')
-    }
+    } else dirty = false
   }, 350)
 }
 
@@ -121,8 +124,9 @@ export function envBody(): HTMLElement {
       editing = id
       reveal = false
       revealed = {}
+      dirty = false
     }
-    vars = [...((id === 'globals' ? workspace?.globals : environment?.variables) ?? [])]
+    if (!dirty) vars = [...((id === 'globals' ? workspace?.globals : environment?.variables) ?? [])]
     const isActive = environment !== null && environment.id === workspace?.activeEnvironmentId
     el.replaceChildren(
       h('div', { class: 'hx-page-head' }, h('h2', {}, environment?.name ?? 'Globals'), h('span', { class: 'hx-muted' }, environment ? `.dawsha/http/environments/${environment.name}.json` : 'available in every environment'), h('span', { class: 'hx-grow' }),

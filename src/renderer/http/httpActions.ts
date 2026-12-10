@@ -75,7 +75,8 @@ export async function pasteCurl(text: string): Promise<boolean> {
     toast(result.error, 'error')
     return true
   }
-  openDraft(result.request)
+  const split = splitQuery(result.request.url)
+  openDraft({ ...result.request, url: split.url, params: [...result.request.params, ...split.params], pathVariables: syncPathVariables(split.url, result.request.pathVariables) })
   toast(`Imported ${result.request.method} with ${result.request.headers.length} headers.${result.movedToken ? ' The Bearer token moved to Authorization as {{token}}.' : ''}`, 'info')
   return true
 }
