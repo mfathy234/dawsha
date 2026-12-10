@@ -24,7 +24,7 @@ import type { ThemeBundle } from './themeManager'
 import { TERMINAL_FONT } from './terminalFont'
 import { terminalShouldSleep } from '../shared/terminalSleep'
 import { PermissionPromptTracker } from '../shared/notificationAction'
-import { releaseRenderer, reserveRenderer } from './terminalGpu'
+import { recoverFromContextLoss, releaseRenderer, reserveRenderer } from './terminalGpu'
 import { registerTerminalOsc, type TerminalOscHost } from './terminalOsc'
 import { TerminalShell, type TerminalShellHost } from './terminalShell'
 import type { IDisposable } from '@xterm/xterm'
@@ -77,6 +77,7 @@ export class TerminalView {
   private readonly fileLinks: FileLinks
   private readonly arabic: TerminalArabic
   private webgl: WebglAddon | null = null
+  private disposed = false
   private opened = false
   private fitTimer: ReturnType<typeof setTimeout> | undefined
   private lastSize = ''
@@ -504,6 +505,7 @@ export class TerminalView {
 
   dispose(): void {
     // Leave the WebGL addon to term.dispose(): disposing it first would build and draw a DOM renderer for a closing pane.
+    this.disposed = true
     this.webgl = null
     releaseRenderer(this.id)
     clearTimeout(this.fitTimer)
@@ -537,8 +539,14 @@ export class TerminalView {
       this.webgl = webgl
       webgl.onContextLoss(() => {
         console.warn('[term] webgl context lost', this.id)
-        webgl.dispose()
-        if (this.webgl === webgl) { this.webgl = null; releaseRenderer(this.id) }
+        if (this.webgl !== webgl) { webgl.dispose(); return }
+        recoverFromContextLoss({
+          dispose: () => webgl.dispose(),
+          release: () => { this.webgl = null; releaseRenderer(this.id) },
+          guard: () => this.guardMeasure(),
+          visible: () => this.visible && !this.disposed,
+          reload: () => this.loadWebgl(),
+        })
       })
       this.term.loadAddon(webgl)
     } catch (error) {
