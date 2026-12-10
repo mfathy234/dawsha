@@ -5,6 +5,9 @@ import { http } from './httpClient'
 import { HX } from './httpIcons'
 import { buildJson, countMatches, parseJson, queryPath, toggled, visibleRows, type JsonRow } from './jsonFold'
 import { httpUi } from './httpState'
+import { contentLabel } from './bodyFormat'
+import type { CodeEditor } from './codeEditor'
+import { responseViewer } from './responseViewer'
 import { segment } from './ui'
 
 const ROW_LIMIT = 4000
@@ -86,22 +89,35 @@ export function bodyTab(response: HttpResponse): HTMLElement {
     return h('div', { class: 'hx-empty' }, h('div', {}, h('h3', {}, 'The body was saved to a file'), h('p', {}, 'It is larger than the body cap, so it was not loaded into the window.'), h('p', { class: 'hx-mono', style: 'user-select:text;word-break:break-all' }, response.bodyFile ?? ''), response.bodyFile ? h('div', { style: 'display:flex;gap:8px;justify-content:center' }, h('button', { class: 'hx-btn', type: 'button', onClick: () => void saveBody(response) }, 'Save a copy…'), h('button', { class: 'hx-btn', type: 'button', onClick: () => void navigator.clipboard.writeText(response.bodyFile ?? '').then(() => toast('Path copied.', 'info')) }, 'Copy path')) : null))
   }
   const text = response.bodyText
-  const kind = response.contentType.includes('json') ? 'JSON' : response.contentType.includes('html') ? 'HTML' : response.contentType.includes('xml') ? 'XML' : 'Text'
-  const body = h('div', { class: 'hx-scroll' })
+  const kind = contentLabel(response.contentType)
+  const body = h('div', { class: 'hx-pretty' })
+  let viewer: CodeEditor | null = null
+  const note = h('div', { class: 'hx-muted', style: 'padding:4px 12px;font-size:12px' })
   const fill = (): void => {
     const query = httpUi.state.search
-    if (resMode === 'pretty') body.replaceChildren(jsonView(response.bodyText ?? '', query))
-    else if (resMode === 'raw') body.replaceChildren(h('pre', { class: 'hx-code', style: 'white-space:pre-wrap;word-break:break-word', dir: 'auto' }, ...highlight(text, query)))
-    else body.replaceChildren(previewView(response))
+    if (resMode === 'preview') {
+      viewer = null
+      return body.replaceChildren(h('div', { class: 'hx-scroll' }, previewView(response)))
+    }
+    if (!viewer) {
+      viewer = responseViewer({ text, contentType: response.contentType }, resMode, resMode === 'pretty' ? 'Response body, formatted' : 'Response body, raw')
+      body.replaceChildren(note, viewer.el)
+    }
+    const path = resMode === 'pretty' && query.startsWith('$') ? parseJson(text) : null
+    const result = path && path.ok ? queryPath(path.value, query) : null
+    note.hidden = result === null
+    note.textContent = result ? (result.found ? `${query} → ${JSON.stringify(result.value)}` : `${query} matches nothing`) : ''
+    viewer.search(query.startsWith('$') ? '' : query)
   }
   const find = h('input', { type: 'text', value: search, placeholder: 'Search or $.items[1]', 'aria-label': 'Search the response', spellcheck: 'false', style: 'all:unset;font-size:12px;width:100%' })
   find.addEventListener('input', () => { httpUi.set({ search: find.value }, 'chrome'); fill() })
+  find.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); fill() } })
   const hits = search !== '' && !search.startsWith('$') ? countMatches(text, search) : 0
   const bar = h(
     'div',
     { class: 'hx-subbar' },
     segment([{ id: 'pretty', label: 'Pretty' }, { id: 'raw', label: 'Raw' }, { id: 'preview', label: 'Preview' }] as const, resMode, (id) => httpUi.set({ resMode: id }, 'response')),
-    h('span', { class: 'hx-muted' }, kind),
+    h('span', { class: 'hx-ctype', title: 'Content type' }, kind),
     h('span', { class: 'hx-grow' }),
     h('span', { class: 'hx-field', style: 'display:flex;align-items:center;gap:4px;height:24px;padding:0 8px;width:170px' }, icon(HX.search), find),
     hits > 0 ? h('span', { class: 'hx-muted' }, `${hits}`) : null,

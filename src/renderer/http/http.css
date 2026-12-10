@@ -308,3 +308,13 @@
   .hx-runner > .hx-card { min-height: 260px; }
   .hx-form { grid-template-columns: minmax(0, 1fr); }
 }
+
+.hx-area:focus-visible, .hx-cm :focus-visible, .hx-cm .cm-editor.cm-focused { outline: none; }
+.hx-cm { flex: 1; min-height: 140px; min-width: 0; display: flex; overflow: hidden; user-select: text; --editor-font-size: 12px; }
+.hx-cm .cm-editor { flex: 1; min-width: 0; height: 100%; }
+.hx-cm .cm-scroller { font-family: var(--font-mono); }
+.hx-pretty { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.hx-pretty .hx-cm { min-height: 0; }
+.hx-ctype { color: var(--text-3); font: 11px var(--font-mono); }
+.hx-problem { color: var(--danger); font-size: 12px; margin-inline-end: auto; padding: 0 4px; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hx-timing i { opacity: .9; }

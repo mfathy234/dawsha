@@ -42,7 +42,7 @@ test('the HTTP tab opens a pasted curl, sends it, saves it to a collection and s
 
     await page.locator('#hx-send').click()
     await expect(page.locator('.hx-status').first()).toHaveText('200 OK')
-    await expect(page.locator('.hx-json')).toContainText('"ok"')
+    await expect(page.locator('.hx-pretty')).toContainText('"ok"')
 
     await page.keyboard.press('Control+s')
     const dialog = page.getByRole('dialog', { name: 'Save request' })

@@ -2,6 +2,7 @@ import type { HttpRequest } from '../../shared/http/types'
 import { h, icon } from '../dom'
 import { editActive } from './httpActions'
 import { HX } from './httpIcons'
+import { codeEditor } from './codeEditor'
 import { httpUi } from './httpState'
 import { openMenu } from './menus'
 import { segment } from './ui'
@@ -18,13 +19,13 @@ const SNIPPETS: [string, string][] = [
 export function scriptsEditor(request: HttpRequest): HTMLElement {
   const phase = httpUi.state.scriptPhase
   const key = phase === 'pre' ? 'preRequest' : 'postResponse'
-  const area = h('textarea', { class: 'hx-area', spellcheck: 'false', dir: 'ltr', 'aria-label': phase === 'pre' ? 'Pre-request script' : 'Post-response script', placeholder: phase === 'pre' ? '// Runs before the request is sent' : '// Runs after the response arrives', onInput: (event: Event) => editActive((draft) => ({ ...draft, scripts: { ...draft.scripts, [key]: (event.target as HTMLTextAreaElement).value } })) }, request.scripts[key])
-  const snippets = h('button', { class: 'hx-ghost small', type: 'button', 'aria-haspopup': 'menu', onClick: () => openMenu(snippets, SNIPPETS.map(([label, code]) => ({ label, onSelect: () => { area.value = area.value === '' ? code : `${area.value}\n${code}`; area.dispatchEvent(new Event('input')); area.focus() } })), 300) }, 'Snippets', icon(HX.chev))
+  const editor = codeEditor({ text: request.scripts[key], kind: 'javascript', label: phase === 'pre' ? 'Pre-request script' : 'Post-response script', placeholder: phase === 'pre' ? '// Runs before the request is sent' : '// Runs after the response arrives', onChange: (value) => editActive((draft) => ({ ...draft, scripts: { ...draft.scripts, [key]: value } })) })
+  const snippets = h('button', { class: 'hx-ghost small', type: 'button', 'aria-haspopup': 'menu', onClick: () => openMenu(snippets, SNIPPETS.map(([label, code]) => ({ label, onSelect: () => { const current = editor.text(); editor.setText(current === '' ? code : `${current}\n${code}`); editor.focus() } })), 300) }, 'Snippets', icon(HX.chev))
   return h(
     'div',
-    { style: 'display:flex;flex-direction:column;min-height:100%' },
+    { style: 'display:flex;flex-direction:column;height:100%' },
     h('div', { class: 'hx-subbar' }, segment([{ id: 'post', label: 'Post-response' }, { id: 'pre', label: 'Pre-request' }] as const, phase, (id) => httpUi.set({ scriptPhase: id }, 'request')), h('span', { class: 'hx-grow' }), h('span', { class: 'hx-muted' }, "Postman's pm.* API runs as-is, in a sandbox"), snippets),
-    area
+    editor.el
   )
 }
 

@@ -3,7 +3,10 @@ import { h, icon } from '../dom'
 import { http } from './httpClient'
 import { editActive } from './httpActions'
 import { HX } from './httpIcons'
-import { prettyJson } from './jsonFold'
+import { jsonProblem, type BodyKind } from './bodyFormat'
+import { codeEditor, type CodeEditor } from './codeEditor'
+import { variableResolver } from './variableResolver'
+import { toast } from '../components/toast'
 import { kvTable } from './kvTable'
 import { openMenu } from './menus'
 import { withBodyType } from './requestModel'
@@ -16,20 +19,25 @@ const LANGUAGES: { id: RawLanguage; label: string }[] = [{ id: 'text', label: 'T
 
 const setBody = (body: RequestBody) => (draft: HttpRequest): HttpRequest => ({ ...draft, body })
 
-function area(label: string, value: string, onInput: (value: string) => void): HTMLTextAreaElement {
-  return h('textarea', { class: 'hx-area', spellcheck: 'false', dir: 'ltr', 'aria-label': label, onInput: (event: Event) => onInput((event.target as HTMLTextAreaElement).value) }, value)
+const editorFor = (label: string, text: string, kind: BodyKind, onChange: (value: string) => void, placeholder?: string): CodeEditor => codeEditor({ text, kind, label, onChange, placeholder, lintJson: true, resolveVariable: variableResolver() })
+
+function problemHint(): { el: HTMLElement; update: (text: string, kind: BodyKind) => void } {
+  const el = h('span', { class: 'hx-problem', role: 'status' })
+  let timer: number | undefined
+  const update = (text: string, kind: BodyKind): void => {
+    window.clearTimeout(timer)
+    timer = window.setTimeout(() => { el.textContent = kind === 'json' ? (jsonProblem(text)?.message ?? '') : '' }, 300)
+  }
+  return { el, update }
 }
 
 function rawEditor(body: Extract<RequestBody, { type: 'raw' }>): HTMLElement[] {
-  const text = area('Raw body', body.text, (value) => editActive(setBody({ ...body, text: value })))
+  const hint = problemHint()
+  const editor = editorFor('Raw body', body.text, body.language, (value) => { hint.update(value, body.language); editActive(setBody({ ...body, text: value })) })
+  hint.update(body.text, body.language)
   const language = h('button', { class: 'hx-ghost small', type: 'button', 'aria-haspopup': 'menu', onClick: () => openMenu(language, LANGUAGES.map((entry) => ({ label: entry.label, tick: body.language === entry.id, onSelect: () => editActive(setBody({ ...body, language: entry.id }), 'request') })), 160) }, LANGUAGES.find((entry) => entry.id === body.language)?.label ?? 'JSON', icon(HX.chev))
-  const beautify = hxGhost('Beautify', () => {
-    const pretty = prettyJson(text.value)
-    if (pretty === null) return
-    text.value = pretty
-    editActive(setBody({ ...body, text: pretty }))
-  }, 'small')
-  return [h('div', { class: 'hx-bodytools' }, language, beautify), text]
+  const beautify = hxGhost('Beautify', () => { if (!editor.format()) toast(body.language === 'json' ? 'The JSON is not valid, so it cannot be formatted.' : 'Nothing to format for this language.', 'info') }, 'small', { title: 'Beautify (Shift+Alt+F)' })
+  return [h('div', { class: 'hx-bodytools' }, hint.el, language, beautify), editor.el]
 }
 
 function graphqlEditor(body: Extract<RequestBody, { type: 'graphql' }>): HTMLElement {
@@ -38,7 +46,9 @@ function graphqlEditor(body: Extract<RequestBody, { type: 'graphql' }>): HTMLEle
     current = { ...current, ...change }
     editActive(setBody(current))
   }
-  return h('div', { class: 'hx-gql' }, h('div', {}, h('div', { class: 'hx-hint' }, 'Query'), area('GraphQL query', body.query, (query) => update({ query }))), h('div', {}, h('div', { class: 'hx-hint' }, 'Variables'), area('GraphQL variables', body.variables, (variables) => update({ variables }))))
+  const query = editorFor('GraphQL query', body.query, 'graphql', (value) => update({ query: value }))
+  const variables = editorFor('GraphQL variables', body.variables, 'json', (value) => update({ variables: value }), '{ }')
+  return h('div', { class: 'hx-gql' }, h('div', {}, h('div', { class: 'hx-hint' }, 'Query'), query.el), h('div', {}, h('div', { class: 'hx-hint' }, 'Variables'), variables.el))
 }
 
 function binaryEditor(body: Extract<RequestBody, { type: 'binary' }>): HTMLElement {
@@ -68,6 +78,7 @@ export function bodyEditor(request: HttpRequest): HTMLElement {
     default:
       content = [empty('No body', 'This request is sent without a body.')]
   }
-  return h('div', { style: 'display:flex;flex-direction:column;min-height:100%' }, radios, ...content)
+  const fill = body.type === 'raw' || body.type === 'graphql'
+  return h('div', { style: `display:flex;flex-direction:column;${fill ? 'height:100%' : 'min-height:100%'}` }, radios, ...content)
 }
 
