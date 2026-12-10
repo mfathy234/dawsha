@@ -39,13 +39,14 @@ export function protectWorkspace(input: Workspace): Workspace {
       collection.requests[request.id] = JSON.parse(serialized) as typeof request
     }
   }
-  const clean = (value: unknown): unknown => {
+  const structural = new Set(['id', 'name', 'dir', 'kind', 'method', 'key', 'type', 'language', 'order', 'preRequest', 'postResponse'])
+  const clean = (value: unknown, field = ''): unknown => {
+    if (structural.has(field)) return value
     if (typeof value === 'string') {
       return value.split(/(\{\{[^{}]*\}\})/g).map(part => {
         if (reference(part)) return part
-        let result = part
-        for (const [secret, key] of secrets) result = result.split(secret).join(`{{${key}}}`)
-        return result
+        const pattern = [...secrets.keys()].sort((a, b) => b.length - a.length).map(secret => secret.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')
+        return pattern ? part.replace(new RegExp(pattern, 'g'), secret => `{{${secrets.get(secret)}}}`) : part
       }).join('')
     }
     if (Array.isArray(value)) return value.map(clean)
@@ -60,12 +61,15 @@ export function protectWorkspace(input: Workspace): Workspace {
       if (typeof obj[key] === 'string') next[key] = add(obj[key] as string)
     }
     if (obj.type === 'apikey' && typeof obj.value === 'string') next.value = add(obj.value)
-    for (const key of Object.keys(next)) next[key] = clean(next[key])
+    for (const key of Object.keys(next)) next[key] = clean(next[key], key)
     return next
   }
   workspace.collections = clean(workspace.collections) as Workspace['collections']
   // A second pass masks occurrences in siblings visited before a credential was found.
   workspace.collections = clean(workspace.collections) as Workspace['collections']
+  for (const variable of [...workspace.globals, ...workspace.environments.flatMap(e => e.variables)]) {
+    if (variable.type === 'default') variable.sharedValue = clean(variable.sharedValue) as string
+  }
   return workspace
 }
 

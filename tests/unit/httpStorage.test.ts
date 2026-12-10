@@ -70,4 +70,11 @@ describe('HTTP storage', () => {
     const loaded = await store.load(dir)
     expect(loaded.collections[0].auth).toEqual({ type: 'bearer', token: expect.stringMatching(/^\{\{[^{}]+\}\}$/) })
   })
+  it('preserves structural identifiers when a secret equals a collection id', async () => {
+    const { dir, store } = await setup(); const workspace = await store.load(dir)
+    const c = collection(); c.auth = { type: 'none' }; workspace.collections.push(c)
+    workspace.globals.push({ key: 'token', type: 'secret', sharedValue: '', currentValue: 'c', enabled: true })
+    await store.save(workspace)
+    expect((await store.load(dir)).collections[0].id).toBe('c')
+  })
 })

@@ -13,6 +13,7 @@ import { MockServers } from './mocks'
 import { HttpRunner, type RunContext } from './runner'
 import { workspaceSecrets } from './secrets'
 import { WorkspaceService, type HttpServiceDeps } from './workspace'
+import { sanitizeRequest } from '../../shared/http/formatHelpers'
 
 export abstract class ToolsService extends WorkspaceService {
   protected readonly runner: HttpRunner
@@ -56,11 +57,20 @@ export abstract class ToolsService extends WorkspaceService {
     })
   }
   async snippet(project: string | null, request: HttpRequest, environmentId: string | null, language: CodeLanguage, includeSecrets: boolean): Promise<string> {
-    const workspace = await this.storage.load(project)
-    const collection = workspace.collections.find(c => !!c.requests[request.id])
-    const resolved = resolveRequest(request, workspace, collection?.id ?? null, environmentId)
+    const resolved = await this.resolveTool(project, request, environmentId)
     const result = generateSnippet(resolved.request, language)
     return includeSecrets ? result : maskSecrets(result, resolved.secrets)
+  }
+  private async resolveTool(project: string | null, request: HttpRequest, environmentId: string | null): Promise<{ request: HttpRequest; secrets: string[] }> {
+    const workspace = await this.storage.load(project)
+    if (project !== null) {
+      const personal = await this.storage.load(null)
+      workspace.globals.push(...personal.globals.filter(v => v.key.startsWith('curl_') && !workspace.globals.some(old => old.key === v.key)))
+    }
+    const collection = workspace.collections.find(c => !!c.requests[request.id])
+    const result = resolveRequest(request, workspace, collection?.id ?? null, environmentId)
+    const detected: Record<string, string> = {}; sanitizeRequest(structuredClone(result.request), detected)
+    result.secrets.push(...Object.values(detected)); return result
   }
   async importFrom(project: string | null, format: ImportFormat, source: { text: string } | { file: string }): Promise<ImportResult> {
     let text: string
@@ -129,8 +139,7 @@ export abstract class ToolsService extends WorkspaceService {
   async stopMock(_project: string | null, id: string): Promise<void> { await this.mockServers.stop(id) }
   onWsEvent(listener: (event: WsEvent) => void): () => void { return this.subscribe('ws', listener) }
   async wsConnect(project: string | null, request: HttpRequest, environmentId: string | null): Promise<string> {
-    const workspace = await this.storage.load(project); const collection = workspace.collections.find(c => !!c.requests[request.id])
-    const resolved = resolveRequest(request, workspace, collection?.id ?? null, environmentId)
+    const resolved = await this.resolveTool(project, request, environmentId)
     const url = new URL(resolved.request.url)
     if (!['ws:', 'wss:'].includes(url.protocol)) throw new Error('WebSocket URL must use ws or wss')
     const id = randomUUID()

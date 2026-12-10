@@ -3,6 +3,7 @@ import type { CodeLanguage, HttpRequest, KeyValue } from './types'
 
 const shell = (text: string): string => `'${text.replace(/'/g, `'\\''`)}'`
 const cs = (text: string): string => JSON.stringify(text)
+const effectiveMethod = (request: HttpRequest): string => request.kind === 'graphql' || request.body.type === 'graphql' ? 'POST' : request.method
 
 export function snippetUrl(request: HttpRequest): string {
   let url = request.url
@@ -36,7 +37,7 @@ function textBody(request: HttpRequest): string | undefined {
 }
 
 function curl(request: HttpRequest): string {
-  const parts = ['curl', '-X', request.kind === 'graphql' ? 'POST' : request.method, shell(snippetUrl(request))]
+  const parts = ['curl', '-X', effectiveMethod(request), shell(snippetUrl(request))]
   for (const header of snippetHeaders(request)) parts.push('-H', shell(`${header.key}: ${header.value}`))
   if (request.auth.type === 'basic' || request.auth.type === 'digest') {
     if (request.auth.type === 'digest') parts.push('--digest')
@@ -62,13 +63,13 @@ function fetchSnippet(request: HttpRequest): string {
     expression = 'form'
   }
   if (request.body.type === 'binary') expression = `await (await import('node:fs/promises')).readFile(${JSON.stringify(request.body.file)})`
-  const options = [`method: ${JSON.stringify(request.kind === 'graphql' ? 'POST' : request.method)}`, `headers: ${JSON.stringify(Object.fromEntries(snippetHeaders(request).map((row) => [row.key, row.value])), null, 2)}`]
+  const options = [`method: ${JSON.stringify(effectiveMethod(request))}`, `headers: ${JSON.stringify(Object.fromEntries(snippetHeaders(request).map((row) => [row.key, row.value])), null, 2)}`]
   if (expression) options.push(`body: ${expression}`)
   return [...setup, `const response = await fetch(${JSON.stringify(snippetUrl(request))}, {\n  ${options.join(',\n  ')}\n});`, 'console.log(response.status, await response.text());'].join('\n')
 }
 
 function pythonSnippet(request: HttpRequest): string {
-  const args = [`${JSON.stringify(request.kind === 'graphql' ? 'POST' : request.method)}, ${JSON.stringify(snippetUrl(request))}`, `headers=${JSON.stringify(Object.fromEntries(snippetHeaders(request).map((row) => [row.key, row.value])))}`]
+  const args = [`${JSON.stringify(effectiveMethod(request))}, ${JSON.stringify(snippetUrl(request))}`, `headers=${JSON.stringify(Object.fromEntries(snippetHeaders(request).map((row) => [row.key, row.value])))}`]
   const body = textBody(request)
   if (body !== undefined) args.push(`data=${JSON.stringify(body)}`)
   if (request.body.type === 'binary') args.push(`data=open(${JSON.stringify(request.body.file)}, "rb")`)
@@ -81,7 +82,7 @@ function pythonSnippet(request: HttpRequest): string {
 }
 
 function csharpSnippet(request: HttpRequest): string {
-  const lines = ['using System.Net.Http;', 'using System.Text;', '', 'using var client = new HttpClient();', `using var request = new HttpRequestMessage(new HttpMethod(${cs(request.kind === 'graphql' ? 'POST' : request.method)}), ${cs(snippetUrl(request))});`]
+  const lines = ['using System.Net.Http;', 'using System.Text;', '', 'using var client = new HttpClient();', `using var request = new HttpRequestMessage(new HttpMethod(${cs(effectiveMethod(request))}), ${cs(snippetUrl(request))});`]
   const body = textBody(request)
   if (body !== undefined) lines.push(`request.Content = new StringContent(${cs(body)}, Encoding.UTF8);`)
   if (request.body.type === 'binary') lines.push(`request.Content = new StreamContent(System.IO.File.OpenRead(${cs(request.body.file)}));`)
@@ -103,5 +104,5 @@ export function generateSnippet(request: HttpRequest, language: CodeLanguage): s
   const url = snippetUrl(request)
   let host = '', path = url
   try { const parsed = new URL(url); host = parsed.host; path = parsed.pathname + parsed.search } catch { /* Keep template URLs readable. */ }
-  return [`${request.kind === 'graphql' ? 'POST' : request.method} ${path} HTTP/1.1`, ...(host ? [`Host: ${host}`] : []), ...snippetHeaders(request).map((row) => `${row.key}: ${row.value}`), '', textBody(request) ?? ''].join('\n')
+  return [`${effectiveMethod(request)} ${path} HTTP/1.1`, ...(host ? [`Host: ${host}`] : []), ...snippetHeaders(request).map((row) => `${row.key}: ${row.value}`), '', textBody(request) ?? ''].join('\n')
 }

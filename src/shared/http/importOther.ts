@@ -90,6 +90,14 @@ export function importHar(input: Document): Collection {
 /** Bruno text format is intentionally best effort; scripting and advanced tags are retained as warnings upstream. */
 export function importBruno(text: string): Collection {
   const collection = newCollection('Bruno import')
+  const documents = text.split(/\r?\n###\r?\n/).filter(part => part.trim())
+  if (documents.length > 1) {
+    for (const document of documents) {
+      const imported = importBruno(document)
+      Object.assign(collection.requests, imported.requests); collection.order.push(...imported.order)
+    }
+    return collection
+  }
   const blocks = Object.fromEntries([...text.matchAll(/^([\w:-]+)\s*\{\s*\n([\s\S]*?)^\}/gm)].map((match) => [match[1], match[2].trim()]))
   const fields = (block: string): ReturnType<typeof pair>[] => (blocks[block] ?? '').split('\n').map((line) => parseHeader(line.trim())).filter((row): row is ReturnType<typeof pair> => Boolean(row))
   const meta = Object.fromEntries(fields('meta').map((row) => [row.key, row.value]))
