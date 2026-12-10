@@ -6,11 +6,11 @@ import { http } from './httpClient'
 import { HX } from './httpIcons'
 import { httpUi } from './httpState'
 import { newId } from './requestModel'
-import { reloadWorkspace } from './httpWorkspace'
+import { newCollection, reloadWorkspace } from './httpWorkspace'
 import { openMenu } from './menus'
 import { confirmDialog } from '../components/dialogs'
 import { region } from './region'
-import { hxToggle } from './ui'
+import { empty, hxToggle } from './ui'
 
 const hits = new Map<string, MockHit[]>()
 let subscribed = false
@@ -128,7 +128,7 @@ export function mocksPage(): HTMLElement {
     const add = h('button', { class: 'hx-btn', type: 'button', id: 'hx-new-mock', 'aria-haspopup': 'menu', onClick: () => openMenu(add, collections.map((collection) => ({ label: collection.name, onSelect: () => void http().saveMock(httpUi.state.projectDir, { id: newId('mock'), name: `${collection.name} mock`, collectionId: collection.id, port: nextPort(), delayMs: 0, running: false }).then(refresh) })), 240) }, icon(HX.plus), 'New mock server')
     el.replaceChildren(
       h('div', { class: 'hx-page-head' }, h('h2', {}, 'Mock servers'), h('span', { class: 'hx-muted' }, 'serve saved examples on a local port'), h('span', { class: 'hx-grow' }), add),
-      h('div', { class: 'hx-page-body hx-mocks' }, ...httpUi.state.mocks.map(mockCard), httpUi.state.mocks.length === 0 ? h('div', { class: 'hx-empty' }, h('div', {}, h('h3', {}, 'No mock servers'), h('p', {}, 'Create one from a collection that has saved examples.'))) : null)
+      h('div', { class: 'hx-page-body hx-mocks' }, ...httpUi.state.mocks.map(mockCard), httpUi.state.mocks.length === 0 ? empty('No mock servers', 'A mock server answers with the examples saved in a collection, so you can build against an API that does not exist yet.', ...((httpUi.state.workspace?.collections.length ?? 0) === 0 ? [h('button', { class: 'hx-btn', type: 'button', onClick: () => void newCollection() }, icon(HX.plus), 'New collection')] : [])) : null)
     )
   })
 }

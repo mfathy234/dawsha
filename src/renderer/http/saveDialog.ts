@@ -1,12 +1,17 @@
 import type { Collection } from '../../shared/http/types'
 import { present, nextDialogId } from '../components/dialogs'
 import { h } from '../dom'
+import { dropdown } from './dropdown'
 
 export interface SaveTarget {
   name: string
   collectionId: string
   parentId: string | null
+  /** Set when the request goes into a collection that does not exist yet. */
+  newCollection?: string
 }
+
+const NEW = 'new'
 
 function targets(collections: readonly Collection[]): { label: string; collectionId: string; parentId: string | null }[] {
   const out: { label: string; collectionId: string; parentId: string | null }[] = []
@@ -28,11 +33,19 @@ function targets(collections: readonly Collection[]): { label: string; collectio
 export function openSaveDialog(initialName: string, collections: readonly Collection[]): Promise<SaveTarget | null> {
   const id = nextDialogId()
   const options = targets(collections)
+  let chosen = options.length === 0 ? NEW : '0'
   const name = h('input', { class: 'text-input', id: `hx-save-name-${id}`, type: 'text', value: initialName, autocomplete: 'off', spellcheck: 'false', dir: 'auto' })
-  const where = h('select', { class: 'text-input', id: `hx-save-where-${id}`, 'aria-label': 'Save to' }, ...options.map((option, index) => h('option', { value: String(index) }, option.label)))
+  const collectionName = h('input', { class: 'text-input', id: `hx-save-collection-${id}`, type: 'text', value: '', placeholder: 'Collection name', 'aria-label': 'New collection name', autocomplete: 'off', spellcheck: 'false', dir: 'auto' })
+  const whereHost = h('div', { class: 'hx-save-where' })
+  const collectionRow = h('div', { class: 'hx-save-new' }, h('label', { for: `hx-save-collection-${id}`, class: 'dialog-label' }, 'New collection'), collectionName)
   const cancel = h('button', { class: 'btn ghost', type: 'button' }, 'Cancel')
-  const confirm = h('button', { class: 'btn primary', type: 'button', 'data-confirm': '', disabled: options.length === 0 }, 'Save request')
-  const empty = options.length === 0 ? h('p', { class: 'dialog-hint' }, 'Create a collection first, then save into it.') : null
+  const confirm = h('button', { class: 'btn primary', type: 'button', 'data-confirm': '' }, 'Save request')
+  const drawWhere = (): void => {
+    const choices = [...options.map((option, index) => ({ id: String(index), label: option.label })), { id: NEW, label: 'New collection…' }]
+    whereHost.replaceChildren(dropdown('Save to', `hx-save-where-${id}`, choices, chosen, (value) => { chosen = value; drawWhere(); if (value === NEW) collectionName.focus() }, 320))
+    collectionRow.hidden = chosen !== NEW
+  }
+  drawWhere()
   const dialog = h(
     'div',
     { class: 'dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Save request' },
@@ -40,18 +53,23 @@ export function openSaveDialog(initialName: string, collections: readonly Collec
     h('label', { for: `hx-save-name-${id}`, class: 'dialog-label' }, 'Request name'),
     name,
     h('label', { for: `hx-save-where-${id}`, class: 'dialog-label' }, 'Save to'),
-    where,
-    empty,
+    whereHost,
+    collectionRow,
     h('div', { class: 'dialog-actions' }, cancel, confirm)
   )
   const shown = present<SaveTarget | null>(dialog, null, name)
   name.select()
   const submit = (): void => {
-    const target = options[Number(where.value)]
-    if (!target || name.value.trim() === '') return
+    if (name.value.trim() === '') return
+    if (chosen === NEW) {
+      if (collectionName.value.trim() === '') return void collectionName.focus()
+      return shown.finish({ name: name.value.trim(), collectionId: '', parentId: null, newCollection: collectionName.value.trim() })
+    }
+    const target = options[Number(chosen)]
+    if (!target) return
     shown.finish({ name: name.value.trim(), collectionId: target.collectionId, parentId: target.parentId })
   }
-  name.addEventListener('keydown', (event) => {
+  for (const field of [name, collectionName]) field.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter') return
     event.preventDefault()
     event.stopPropagation()

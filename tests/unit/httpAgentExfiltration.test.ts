@@ -21,7 +21,7 @@ const draft = (patch: Partial<HttpRequest>): HttpRequest => ({ id: 'raw', name: 
 
 async function setup(patch: Partial<HttpSettings> = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'dawsha-http-exfil-')); dirs.push(dir)
-  let settings: HttpSettings = { ...structuredClone(DEFAULT_HTTP_SETTINGS), ...patch }
+  let settings: HttpSettings = { ...structuredClone(DEFAULT_HTTP_SETTINGS), agentAccess: 'ask-writes', ...patch }
   const service = new HttpService({ storage: new HttpStorage(join(dir, 'machine'), cipher), settings: () => settings, saveSettings: async s => { settings = s } })
   services.push(service)
   const server = createServer((_req, res) => res.end('ok')); servers.push(server)
@@ -103,7 +103,7 @@ describe('agent requests that could leak', () => {
 })
 
 describe('policy and parsing', () => {
-  const settings: HttpSettings = { ...DEFAULT_HTTP_SETTINGS, trustedWriteEnvironments: ['e'] }
+  const settings: HttpSettings = { ...DEFAULT_HTTP_SETTINGS, agentAccess: 'ask-writes', trustedWriteEnvironments: ['e'] }
   const clean = { saved: true, secret: false, file: false, newHost: false }
   it('asks on any risk, keeps trust for saved clean writes, and keeps never-ask and off as they are', () => {
     expect(approvalPolicy(settings, 'GET', null, clean)).toBe('allow')

@@ -1,3 +1,4 @@
+import { dropdown } from './dropdown'
 import type { EnvVariable, Environment } from '../../shared/http/types'
 import { h, icon } from '../dom'
 import { http } from './httpClient'
@@ -64,7 +65,7 @@ function cell(value: string, onInput: (value: string) => void, label: string, ex
 function row(entry: EnvVariable, index: number, redraw: () => void): HTMLElement {
   const secret = entry.type === 'secret'
   const current = secret && entry.currentValue === '' ? (revealed[entry.key] ?? '') : entry.currentValue
-  const type = h('select', { class: 'hx-cell', 'aria-label': `${entry.key || 'Variable'} type`, onChange: (event: Event) => { update(index, { type: (event.target as HTMLSelectElement).value as EnvVariable['type'], sharedValue: '' }); redraw() } }, h('option', { value: 'default', selected: !secret }, 'default'), h('option', { value: 'secret', selected: secret }, 'secret'))
+  const type = dropdown<EnvVariable['type']>(`${entry.key || 'Variable'} type`, '', [{ id: 'default', label: 'default' }, { id: 'secret', label: 'secret' }], secret ? 'secret' : 'default', (value) => { update(index, { type: value, sharedValue: '' }); redraw() }, 140)
   return h(
     'tr',
     { class: entry.enabled ? '' : 'off' },

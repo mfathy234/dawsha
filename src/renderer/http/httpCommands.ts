@@ -1,19 +1,19 @@
 import { toast } from '../components/toast'
-import { showView } from '../actions'
 import { looksLikeCurl } from './curlDetect'
 import { pasteCurl } from './httpActions'
 import { httpUi } from './httpState'
-import { openBlankTab } from './httpWorkspace'
+import { showHttp } from './httpReturn'
+import { focusUrl, openBlankTab } from './httpWorkspace'
 
 export const openHttp = (): void => {
-  showView('http')
+  showHttp()
   httpUi.set({ page: 'workspace' }, 'page', 'side')
 }
 
 export function newHttpRequest(): void {
   openHttp()
   openBlankTab()
-  requestAnimationFrame(() => document.getElementById('hx-url')?.focus())
+  focusUrl()
 }
 
 export async function pasteCurlFromClipboard(): Promise<void> {

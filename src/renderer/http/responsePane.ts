@@ -14,7 +14,7 @@ import { icon } from '../dom'
 import { empty } from './ui'
 import { openEnvMenu } from './tabsBar'
 
-function elapsed(startedAt: number): HTMLElement {
+export function elapsed(startedAt: number): HTMLElement {
   const label = h('span', { class: 'hx-mono' }, '0.0 s')
   const timer = window.setInterval(() => {
     if (!label.isConnected) return window.clearInterval(timer)
@@ -23,10 +23,10 @@ function elapsed(startedAt: number): HTMLElement {
   return label
 }
 
-function sendingView(startedAt: number): HTMLElement[] {
+function sendingView(startedAt: number, previous: HttpResponse | null): HTMLElement[] {
   return [
     h('div', { class: 'hx-res-meta' }, h('span', { style: 'color:var(--hx-blue)' }, 'Sending…'), elapsed(startedAt), h('span', { class: 'hx-grow' }), h('button', { class: 'hx-ghost', type: 'button', onClick: () => void cancelActive() }, 'Cancel ', h('span', { class: 'hx-kb' }, 'Esc'))),
-    h('div', { class: 'hx-loading', 'aria-busy': 'true' }, h('div', { class: 'hx-skel', style: 'width:40%' }), h('div', { class: 'hx-skel', style: 'width:72%' }), h('div', { class: 'hx-skel', style: 'width:58%' }))
+    previous ? h('div', { class: 'hx-previous', 'aria-hidden': 'true', inert: true }, ...doneView(previous)) : h('div', { class: 'hx-loading', 'aria-busy': 'true' }, h('div', { class: 'hx-skel', style: 'width:40%' }), h('div', { class: 'hx-skel', style: 'width:72%' }), h('div', { class: 'hx-skel', style: 'width:58%' }))
   ]
 }
 
@@ -78,7 +78,7 @@ export function responsePane(): HTMLElement {
     el.hidden = false
     const state = currentResponse()
     el.setAttribute('aria-label', 'Response')
-    if (state.kind === 'sending') el.replaceChildren(...sendingView(state.startedAt))
+    if (state.kind === 'sending') el.replaceChildren(...sendingView(state.startedAt, state.previous?.kind === 'done' ? state.previous.response : null))
     else if (state.kind === 'error') el.replaceChildren(...errorView(state.code, state.message, state.ms))
     else if (state.kind === 'done') el.replaceChildren(...doneView(state.response))
     else el.replaceChildren(empty('Send the request to see a response', 'Ctrl+Enter sends. Paste a curl into the URL bar to import it.', h('button', { class: 'hx-btn', type: 'button', onClick: () => void sendActive() }, 'Send'), h('button', { class: 'hx-btn', type: 'button', onClick: toggleConsole }, 'Open console')))

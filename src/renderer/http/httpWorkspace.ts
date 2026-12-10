@@ -52,6 +52,14 @@ export function switchProject(projectDir: string | null): void {
   void loadWorkspace(projectDir)
 }
 
+export function focusUrl(): void {
+  requestAnimationFrame(() => {
+    if (httpUi.state.page !== 'workspace') return
+    const input = document.getElementById('hx-url') as HTMLInputElement | null
+    if (input && input.offsetParent !== null) input.focus()
+  })
+}
+
 export function openBlankTab(): void {
   const draft = blankRequest()
   httpUi.set((state) => ({ tabs: openTab(state.tabs, { id: draft.id, draft, baseline: draft, collectionId: null, parentId: null }), reqTab: 'params' }), 'tabs', 'request', 'response', 'chrome')

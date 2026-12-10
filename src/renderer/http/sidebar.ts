@@ -96,7 +96,7 @@ function collectionsPane(): HTMLElement[] {
   return [
     h('div', { class: 'hx-side-head' }, h('b', {}, 'Collections'), hxIconButton('New collection', HX.plus, () => void newCollection()), hxGhost('Import', (event) => openImportMenu(event.currentTarget as Element))),
     h('div', { class: 'hx-search' }, icon(HX.search), search),
-    h('div', { class: 'hx-tree', role: 'tree', 'aria-label': 'Collections' }, ...rows.map((row) => treeNode(row, tabs.activeId)), rows.length === 0 ? h('p', { class: 'hx-hint' }, filter ? 'No request matches.' : 'No collections yet. Create one, import one, or paste a curl.') : null),
+    h('div', { class: 'hx-tree', role: 'tree', 'aria-label': 'Collections' }, ...rows.map((row) => treeNode(row, tabs.activeId)), rows.length === 0 ? (filter ? h('p', { class: 'hx-hint' }, 'No request matches.') : emptyTree()) : null),
     projectFoot()
   ]
 }
@@ -115,3 +115,8 @@ export function sidebar(): HTMLElement {
   })
 }
 
+
+function emptyTree(): HTMLElement {
+  const imports = h('button', { class: 'hx-btn small', type: 'button', onClick: () => openImportMenu(imports) }, 'Import…')
+  return h('div', { class: 'hx-tree-empty' }, h('p', { class: 'hx-hint' }, 'No collections yet. Make one to keep requests together, or paste a curl into the URL bar.'), h('div', { class: 'hx-row', style: 'justify-content:flex-start;padding:0 10px' }, h('button', { class: 'hx-btn small', type: 'button', id: 'hx-empty-new-collection', onClick: () => void newCollection() }, icon(HX.plus), 'New collection'), imports))
+}
