@@ -239,6 +239,8 @@ export interface HistoryEntry {
   paneId: string | null
   requestId: string | null
   collectionId: string | null
+  /** Size of the response body, when a response arrived. */
+  bodyBytes?: number | null
   /** Set when the call was one step of a runner run. */
   runId?: string | null
 }

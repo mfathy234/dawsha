@@ -3,6 +3,7 @@ import { h } from '../dom'
 import type { AppState } from '../state'
 import { codeDrawer, consolePanel, statusBar } from './drawers'
 import { envPage } from './envPage'
+import { historyPage } from './historyPage'
 import { cancelActive, cycle, closeById, saveActive, sendActive, toggleCode, toggleConsole } from './httpActions'
 import { currentResponse, currentTab, httpUi } from './httpState'
 import { loadWorkspace, openBlankTab } from './httpWorkspace'
@@ -42,14 +43,15 @@ function loadingOrError(): HTMLElement {
 
 export class HttpViewComponent {
   readonly el = h('section', { class: 'hx', id: 'http-view', hidden: true, 'aria-label': 'HTTP' })
-  private readonly pages: Record<'workspace' | 'env' | 'runner' | 'mocks', HTMLElement>
+  private readonly pages: Record<'workspace' | 'env' | 'runner' | 'mocks' | 'history', HTMLElement>
 
   constructor() {
     this.pages = {
       workspace: workspacePage(),
       env: envPage(),
       runner: h('div', { class: 'hx-runner-page', style: 'display:flex;flex:1;min-width:0;min-height:0' }, runnerPage()),
-      mocks: h('div', { class: 'hx-mocks-page', style: 'display:flex;flex:1;min-width:0;min-height:0' }, mocksPage())
+      mocks: h('div', { class: 'hx-mocks-page', style: 'display:flex;flex:1;min-width:0;min-height:0' }, mocksPage()),
+      history: h('div', { class: 'hx-history-page', style: 'display:flex;flex:1;min-width:0;min-height:0' }, historyPage())
     }
     this.el.append(railNav(), ...Object.values(this.pages), loadingOrError())
     httpUi.subscribe(() => this.showPage())

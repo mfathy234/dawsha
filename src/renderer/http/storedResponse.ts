@@ -1,4 +1,4 @@
-import type { StoredResponse } from '../../shared/http/types'
+import type { HttpResponse, StoredResponse } from '../../shared/http/types'
 import { h } from '../dom'
 import { formatBytes } from './format'
 import { http } from './httpClient'
@@ -28,3 +28,10 @@ export function storedResponseView(stored: StoredResponse | null | undefined): H
   if (stored.bodyText === '') return note('The response had no body.')
   return h('div', { style: 'max-height:210px;overflow:auto;user-select:text' }, jsonView(stored.bodyText, ''), stored.truncated ? note(`Showing the first part of ${formatBytes(stored.bodyBytes)}.`) : null)
 }
+
+const NO_TIMING = { socketMs: 0, dnsMs: 0, tcpMs: 0, tlsMs: 0, ttfbMs: 0, downloadMs: 0, totalMs: 0 }
+
+export const asResponse = (stored: StoredResponse): HttpResponse => ({
+  status: stored.status, statusText: stored.statusText, httpVersion: stored.httpVersion ?? '', headers: stored.headers, bodyText: stored.bodyText, bodyFile: null, bodyBytes: stored.bodyBytes, contentType: stored.contentType,
+  timing: stored.timing ?? NO_TIMING, cookies: [], tests: stored.tests ?? [], logs: stored.logs ?? [], sent: stored.sent ?? { method: '', url: '', headers: [], bodyPreview: '' }
+})

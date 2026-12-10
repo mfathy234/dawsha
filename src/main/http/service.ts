@@ -237,7 +237,7 @@ export class HttpService extends ToolsService implements HttpApi {
   private async record(input: SendRequest, result: SendResult, runId?: string): Promise<void> {
     const workspace = await this.privateWorkspace(input.projectDir)
     const machine = await this.storage.machine(input.projectDir)
-    const entry: HistoryEntry = maskSecrets({ id: randomUUID(), at: Date.now(), method: input.request.method, url: result.ok ? result.response.sent.url : input.request.url, status: result.ok ? result.response.status : null, totalMs: result.ok ? result.response.timing.totalMs : null, caller: input.caller, paneId: input.caller.paneId ?? null, requestId: input.request.id, collectionId: input.collectionId, ...(runId ? { runId } : {}) }, workspaceSecrets(workspace))
+    const entry: HistoryEntry = maskSecrets({ id: randomUUID(), at: Date.now(), method: input.request.method, url: result.ok ? result.response.sent.url : input.request.url, status: result.ok ? result.response.status : null, totalMs: result.ok ? result.response.timing.totalMs : null, bodyBytes: result.ok ? result.response.bodyBytes : null, caller: input.caller, paneId: input.caller.paneId ?? null, requestId: input.request.id, collectionId: input.collectionId, ...(runId ? { runId } : {}) }, workspaceSecrets(workspace))
     machine.history.unshift(entry); machine.history.length = Math.min(machine.history.length, this.deps.settings().historyLimit)
     machine.responses = {}
     if (result.ok && input.keepResponse !== false) await this.storage.saveResponse(input.projectDir, entry.id, storedResponse(result.response, Math.min(STORED_BODY_CAP, this.deps.settings().bodyCapBytes)))

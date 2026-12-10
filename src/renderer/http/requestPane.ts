@@ -11,6 +11,7 @@ import { autoHeaders, headersEditor, paramsEditor } from './paramsEditor'
 import { region } from './region'
 import { asKind, hasContent, withMethod } from './requestModel'
 import { scriptsEditor } from './scriptsEditor'
+import { historyEditor } from './historyTab'
 import { settingsEditor } from './settingsEditor'
 import { openMenu, type MenuEntry } from './menus'
 import { isDirty } from './tabsModel'
@@ -18,7 +19,7 @@ import { requestPath } from './treeModel'
 import { hxGhost, hxIconButton, kbd } from './ui'
 import { websocketPane } from './websocketPane'
 
-const TABS: { id: ReqTab; label: string }[] = [{ id: 'params', label: 'Params' }, { id: 'auth', label: 'Authorization' }, { id: 'headers', label: 'Headers' }, { id: 'body', label: 'Body' }, { id: 'scripts', label: 'Scripts' }, { id: 'settings', label: 'Settings' }]
+const TABS: { id: ReqTab; label: string }[] = [{ id: 'params', label: 'Params' }, { id: 'auth', label: 'Authorization' }, { id: 'headers', label: 'Headers' }, { id: 'body', label: 'Body' }, { id: 'scripts', label: 'Scripts' }, { id: 'settings', label: 'Settings' }, { id: 'history', label: 'History' }]
 
 function methodEntries(request: HttpRequest): MenuEntry[] {
   return [
@@ -113,7 +114,7 @@ export function requestContent(): HTMLElement {
     const tab = currentTab()
     if (!tab || tab.draft.kind === 'websocket') return el.replaceChildren()
     const { reqTab } = httpUi.state
-    const editor = { params: paramsEditor, auth: authEditor, headers: headersEditor, body: bodyEditor, scripts: scriptsEditor, settings: settingsEditor }[reqTab]
+    const editor = { params: paramsEditor, auth: authEditor, headers: headersEditor, body: bodyEditor, scripts: scriptsEditor, settings: settingsEditor, history: historyEditor }[reqTab]
     el.setAttribute('role', 'tabpanel')
     el.replaceChildren(editor(tab.draft))
   })

@@ -1,9 +1,9 @@
 import type { HistoryEntry, HttpApproval, HttpResponse, HttpSettings, MockServer, SendFailureCode, Workspace } from '../../shared/http/types'
 import { activeTab, emptyTabs, type RequestTab, type TabsState } from './tabsModel'
 
-export type HttpPage = 'workspace' | 'env' | 'runner' | 'mocks'
-export type SideMode = 'collections' | 'history'
-export type ReqTab = 'params' | 'auth' | 'headers' | 'body' | 'scripts' | 'settings'
+export type HttpPage = 'workspace' | 'env' | 'runner' | 'mocks' | 'history'
+export type SideMode = 'collections'
+export type ReqTab = 'params' | 'auth' | 'headers' | 'body' | 'scripts' | 'settings' | 'history'
 export type ResTab = 'body' | 'cookies' | 'headers' | 'tests' | 'timing'
 export type ResMode = 'pretty' | 'raw' | 'preview'
 export type Layout = 'stack' | 'side'
@@ -93,7 +93,7 @@ export function initialUi(): HttpUi {
   const prefs = readPrefs()
   return {
     page: 'workspace',
-    side: prefs.side === 'history' ? 'history' : 'collections',
+    side: 'collections',
     projectDir: null,
     workspace: null,
     loading: false,

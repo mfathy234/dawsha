@@ -6,7 +6,7 @@ import { region } from './region'
 const ITEMS: { id: string; label: string; svg: string; page: HttpPage; side?: SideMode }[] = [
   { id: 'collections', label: 'Collections', svg: HX.coll, page: 'workspace', side: 'collections' },
   { id: 'envs', label: 'Envs', svg: HX.env, page: 'env' },
-  { id: 'history', label: 'History', svg: HX.hist, page: 'workspace', side: 'history' },
+  { id: 'history', label: 'History', svg: HX.hist, page: 'history' },
   { id: 'runner', label: 'Runner', svg: HX.run, page: 'runner' },
   { id: 'mocks', label: 'Mocks', svg: HX.mock, page: 'mocks' }
 ]

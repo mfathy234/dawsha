@@ -115,7 +115,7 @@ export function createFakeHttpApi(): FakeHttpApi {
   }
 
   const record = (request: SendRequest, url: string, status: number | null, totalMs: number | null, kept?: StoredResponse): void => {
-    const entry: HistoryEntry = { id: newId('hist'), at: Date.now(), method: request.request.method, url, status, totalMs, caller: request.caller, paneId: request.caller.paneId ?? null, requestId: request.request.id, collectionId: request.collectionId }
+    const entry: HistoryEntry = { id: newId('hist'), at: Date.now(), method: request.request.method, url, status, totalMs, bodyBytes: kept?.bodyBytes ?? null, caller: request.caller, paneId: request.caller.paneId ?? null, requestId: request.request.id, collectionId: request.collectionId }
     history.unshift(entry)
     if (kept) stored.set(entry.id, kept)
     onHistoryEvent.emit(entry)

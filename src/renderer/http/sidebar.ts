@@ -1,14 +1,11 @@
-import type { HistoryEntry } from '../../shared/http/types'
 import { h, icon } from '../dom'
-import { callerName, clockTime, dayLabel, formatMs, methodClass, methodShort, pathOf, statusTone } from './format'
+import { methodClass, methodShort } from './format'
 import { HX } from './httpIcons'
 import { deleteItem, duplicateRequest, moveItem, newCollection, newFolder, openDraft, openSaved, projectChoices, projectName, renameItem, switchProject } from './httpWorkspace'
 import { httpUi, currentTab } from './httpState'
 import { openImportMenu, exportCollectionTo } from './importMenu'
 import { openMenu, type MenuEntry } from './menus'
 import { region } from './region'
-import { requestFromHistory } from './historyRequest'
-import { cachedResponse, loadStoredResponse, storedResponseView } from './storedResponse'
 import { flattenCollections, type DropWhere, type TreeRow } from './treeModel'
 import { hxGhost, hxIconButton } from './ui'
 import { blankRequest } from './requestModel'
@@ -110,52 +107,10 @@ function projectFoot(): HTMLElement {
   return h('div', { class: 'hx-side-foot' }, button, h('span', {}, projectDir === null ? 'personal · this machine' : '.dawsha/http · in git'))
 }
 
-const shownResponses = new Set<string>()
-
-function historyRow(entry: HistoryEntry): HTMLElement {
-  const tone = statusTone(entry.status)
-  const shown = shownResponses.has(entry.id)
-  if (shown) loadStoredResponse(entry.id, () => httpUi.set({}, 'side'))
-  const toggle = (event: Event): void => {
-    event.stopPropagation()
-    if (shown) shownResponses.delete(entry.id)
-    else shownResponses.add(entry.id)
-    httpUi.set({}, 'side')
-  }
-  const view = entry.status === null ? null : h('span', { class: 'hx-hist-view', role: 'button', tabindex: '0', 'data-hist-response': entry.id, 'aria-expanded': String(shown), onClick: toggle, onKeydown: (event: Event) => { const key = (event as KeyboardEvent).key; if (key === 'Enter' || key === ' ') { event.preventDefault(); toggle(event) } } }, shown ? 'Hide response' : 'Show response')
-  const row = h(
-    'button',
-    { class: 'hx-hist', type: 'button', onClick: () => openDraft(requestFromHistory(entry)) },
-    h('span', { class: `hx-mt ${methodClass(entry.method)}` }, methodShort(entry.method)),
-    h('span', { class: 'hx-nm', dir: 'auto' }, pathOf(entry.url)),
-    h('span', { class: `hx-status ${tone}` }, entry.status === null ? 'err' : String(entry.status)),
-    h('small', {}, `${clockTime(entry.at)} · ${formatMs(entry.totalMs)} · ${callerName(entry.caller)} · `, view)
-  )
-  return shown ? h('div', { class: 'hx-hist-wrap' }, row, h('div', { class: 'hx-hist-body' }, storedResponseView(cachedResponse(entry.id)))) : row
-}
-
-function historyPane(): HTMLElement[] {
-  const { history, filter } = httpUi.state
-  const query = filter.trim().toLowerCase()
-  const shown = history.filter((entry) => query === '' || entry.url.toLowerCase().includes(query) || String(entry.status ?? '').includes(query))
-  const days = new Map<string, HistoryEntry[]>()
-  for (const entry of shown) days.set(dayLabel(entry.at), [...(days.get(dayLabel(entry.at)) ?? []), entry])
-  const search = h('input', { type: 'text', value: filter, placeholder: 'Filter by URL or status', 'aria-label': 'Filter history', spellcheck: 'false', id: 'hx-find', onInput: (event: Event) => {
-    const value = (event.target as HTMLInputElement).value
-    httpUi.set({ filter: value }, 'side')
-    requestAnimationFrame(() => { const input = document.getElementById('hx-find') as HTMLInputElement | null; input?.focus(); input?.setSelectionRange(value.length, value.length) })
-  } })
-  return [
-    h('div', { class: 'hx-side-head' }, h('b', {}, 'History')),
-    h('div', { class: 'hx-search' }, icon(HX.search), search),
-    h('div', { class: 'hx-tree' }, ...[...days].flatMap(([day, entries]) => [h('div', { class: 'hx-day' }, day), ...entries.map(historyRow)]), shown.length === 0 ? h('p', { class: 'hx-hint' }, 'Nothing sent yet.') : null)
-  ]
-}
-
 export function sidebar(): HTMLElement {
   return region('aside', 'hx-side', ['side', 'tabs'], (el) => {
     const keep = document.activeElement?.id === 'hx-find'
-    el.replaceChildren(...(httpUi.state.side === 'history' ? historyPane() : collectionsPane()))
+    el.replaceChildren(...(collectionsPane()))
     if (keep) { const input = document.getElementById('hx-find') as HTMLInputElement | null; input?.focus(); input?.setSelectionRange(input.value.length, input.value.length) }
   })
 }

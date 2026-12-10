@@ -1,7 +1,7 @@
-import type { Collection, RunProgress } from '../../shared/http/types'
+import type { Collection, RunProgress, RunRecord } from '../../shared/http/types'
 import { h, icon } from '../dom'
 import { toast } from '../components/toast'
-import { formatMs, methodClass } from './format'
+import { clockTime, dayLabel, formatMs, methodClass } from './format'
 import { http } from './httpClient'
 import { HX } from './httpIcons'
 import { httpUi } from './httpState'
@@ -23,10 +23,11 @@ interface RunUi {
   saveResponses: boolean
   runId: string | null
   progress: RunProgress | null
+  viewing: RunRecord | null
   scopeKey: string
 }
 
-const ui: RunUi = { collectionId: null, folderId: null, order: [], unticked: new Set(), iterations: 1, delayMs: 0, dataFile: null, stopOnFailure: false, keepVariables: false, saveResponses: true, runId: null, progress: null, scopeKey: '' }
+const ui: RunUi = { collectionId: null, folderId: null, order: [], unticked: new Set(), iterations: 1, delayMs: 0, dataFile: null, stopOnFailure: false, keepVariables: false, saveResponses: true, runId: null, progress: null, viewing: null, scopeKey: '' }
 let subscribed = false
 let dragFrom = -1
 let redrawResults: () => void = () => undefined
@@ -46,6 +47,7 @@ function syncScope(): Collection | null {
     ui.order = requestsUnder(collection, ui.folderId)
     ui.unticked = new Set()
     ui.progress = null
+    ui.viewing = null
   }
   return collection
 }
@@ -60,9 +62,25 @@ function scopeEntries(): MenuEntry[] {
 async function start(collection: Collection): Promise<void> {
   const requestIds = ui.order.filter((id) => !ui.unticked.has(id))
   if (requestIds.length === 0) return void toast('Tick at least one request to run.', 'info')
+  ui.viewing = null
   ui.progress = { runId: '', done: false, total: requestIds.length * ui.iterations, steps: [] }
   redrawResults()
   ui.runId = await http().startRun({ projectDir: httpUi.state.projectDir, collectionId: collection.id, folderId: ui.folderId, requestIds, environmentId: httpUi.state.workspace?.activeEnvironmentId ?? null, iterations: ui.iterations, delayMs: ui.delayMs, dataFile: ui.dataFile, stopOnFailure: ui.stopOnFailure, keepVariables: ui.keepVariables, saveResponses: ui.saveResponses })
+}
+
+const runTotals = (record: RunRecord): { passed: number; failed: number } => {
+  const tests = record.progress.steps.flatMap((step) => step.tests)
+  const failedSteps = record.progress.steps.filter((step) => step.error).length
+  return { passed: tests.filter((test) => test.passed).length, failed: tests.filter((test) => !test.passed).length + failedSteps }
+}
+
+async function openPastRuns(anchor: Element): Promise<void> {
+  const runs = await http().listRuns(httpUi.state.projectDir).catch((): RunRecord[] => [])
+  if (runs.length === 0) return void toast('No past runs yet. Finished runs are kept here.', 'info')
+  openMenu(anchor, runs.map((record): MenuEntry => {
+    const totals = runTotals(record)
+    return { label: `${dayLabel(record.at)} ${clockTime(record.at)} · ${record.collectionName}${record.folderName ? ` / ${record.folderName}` : ''}`, hint: `${totals.passed} passed, ${totals.failed} failed`, tick: ui.viewing?.runId === record.runId, onSelect: () => void http().getRun(httpUi.state.projectDir, record.runId).then((full) => { if (!full) return toast('That run is no longer kept.', 'error'); ui.viewing = full; ui.progress = full.progress; httpUi.set({}, 'page') }) }
+  }), 380)
 }
 
 async function exportResults(): Promise<void> {
@@ -137,13 +155,15 @@ function resultsCard(): HTMLElement {
     const progress = ui.progress
     if (!progress) return card.replaceChildren(h('div', { class: 'hx-empty' }, h('div', {}, h('h3', {}, 'No run yet'), h('p', {}, 'Pick what to run on the left and press Run.'))))
     const steps = progress.steps
+    const viewing = ui.viewing
     const passed = steps.reduce((sum, step) => sum + step.tests.filter((test) => test.passed).length, 0)
     const failed = steps.reduce((sum, step) => sum + step.tests.filter((test) => !test.passed).length, 0) + steps.filter((step) => step.error || (step.status !== null && step.status >= 400 && step.tests.length === 0)).length
     const times = steps.flatMap((step) => (step.totalMs === null ? [] : [step.totalMs]))
     const stat = (value: string, label: string, color = ''): HTMLElement => h('div', {}, h('b', { style: color ? `color:${color}` : '' }, value), h('span', {}, label))
     const iterations = [...new Set(steps.map((step) => step.iteration))]
     card.replaceChildren(
-      h('div', { class: 'hx-summary' }, stat(String(steps.length), 'requests'), stat(String(passed), 'tests passed', 'var(--hx-green)'), stat(String(failed), 'failed', failed > 0 ? 'var(--danger)' : ''), stat(formatMs(times.reduce((a, b) => a + b, 0)), 'total'), stat(formatMs(times.length ? times.reduce((a, b) => a + b, 0) / times.length : null), 'average'), h('span', { class: 'hx-grow' }), h('button', { class: 'hx-btn', type: 'button', id: 'hx-export-results', onClick: () => void exportResults() }, 'Export results'), progress.done ? h('button', { class: 'hx-btn', type: 'button', id: 'hx-run-again', onClick: () => { const collection = collectionOf(); if (collection) void start(collection) } }, 'Run again') : null),
+      ...(viewing ? [h('div', { class: 'hx-runviewing', 'data-past-run': viewing.runId }, `Past run from ${dayLabel(viewing.at)} ${clockTime(viewing.at)}: ${viewing.collectionName}${viewing.folderName ? ` / ${viewing.folderName}` : ''}${viewing.environmentName ? `, ${viewing.environmentName}` : ''}, ${viewing.iterations} ${viewing.iterations === 1 ? 'iteration' : 'iterations'}`, h('span', { class: 'hx-grow' }), h('button', { class: 'hx-ghost small', type: 'button', onClick: () => { ui.viewing = null; ui.progress = null; httpUi.set({}, 'page') } }, 'Close'))] : []),
+      h('div', { class: 'hx-summary' }, stat(String(steps.length), 'requests'), stat(String(passed), 'tests passed', 'var(--hx-green)'), stat(String(failed), 'failed', failed > 0 ? 'var(--danger)' : ''), stat(formatMs(times.reduce((a, b) => a + b, 0)), 'total'), stat(formatMs(times.length ? times.reduce((a, b) => a + b, 0) / times.length : null), 'average'), h('span', { class: 'hx-grow' }), h('button', { class: 'hx-btn', type: 'button', id: 'hx-export-results', onClick: () => void exportResults() }, 'Export results'), progress.done && !viewing ? h('button', { class: 'hx-btn', type: 'button', id: 'hx-run-again', onClick: () => { const collection = collectionOf(); if (collection) void start(collection) } }, 'Run again') : null),
       h('div', { class: 'hx-progress', role: 'progressbar', 'aria-valuenow': String(steps.length), 'aria-valuemax': String(progress.total) }, h('i', { style: `width:${progress.total ? (steps.length / progress.total) * 100 : 0}%` })),
       h('div', { style: 'overflow:auto;flex:1;user-select:text' }, ...iterations.flatMap((iteration) => [h('div', { class: 'hx-iter' }, `Iteration ${iteration}`), ...steps.filter((step) => step.iteration === iteration).map((step) => {
         const ok = step.tests.filter((test) => test.passed).length
@@ -171,7 +191,7 @@ export function runnerPage(): HTMLElement {
     const scope = h('button', { class: 'hx-ghost', type: 'button', id: 'hx-scope', 'aria-haspopup': 'menu', onClick: () => openMenu(scope, scopeEntries(), 260) }, ui.folderId ? `${collection.name} / ${collection.folders[ui.folderId]?.name ?? ''}` : collection.name, icon(HX.chev))
     const env = httpUi.state.workspace?.environments.find((entry) => entry.id === httpUi.state.workspace?.activeEnvironmentId)?.name
     el.replaceChildren(
-      h('div', { class: 'hx-page-head' }, h('h2', {}, 'Runner'), scope, h('span', { class: 'hx-grow' }), h('span', { class: 'hx-muted hx-mono', style: 'font-size:12px' }, `dawsha http runner "${collection.name}${ui.folderId ? `/${collection.folders[ui.folderId]?.name}` : ''}"${env ? ` --env ${env}` : ''}`)),
+      h('div', { class: 'hx-page-head' }, h('h2', {}, 'Runner'), scope, h('button', { class: 'hx-ghost', type: 'button', id: 'hx-past-runs', 'aria-haspopup': 'menu', onClick: (event: Event) => void openPastRuns(event.currentTarget as Element) }, 'Past runs', icon(HX.chev)), h('span', { class: 'hx-grow' }), h('span', { class: 'hx-muted hx-mono', style: 'font-size:12px' }, `dawsha http runner "${collection.name}${ui.folderId ? `/${collection.folders[ui.folderId]?.name}` : ''}"${env ? ` --env ${env}` : ''}`)),
       h('div', { class: 'hx-runner' }, configCard(collection), resultsCard())
     )
   })
