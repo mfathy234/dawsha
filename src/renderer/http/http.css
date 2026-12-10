@@ -35,6 +35,8 @@
 .hx-node:hover { background: var(--hover); }
 .hx-node.on { background: var(--raised); }
 .hx-node.coll { font-weight: 500; }
+.hx-node.proj { font-weight: 600; }
+.hx-hint.hx-proj-note { margin: 0; padding: 0 8px 6px 28px; }
 .hx-node.drop-before::before, .hx-node.drop-after::after { content: ''; position: absolute; inset-inline: 8px; height: 2px; background: var(--accent); border-radius: 2px; }
 .hx-node.drop-before::before { top: 0; } .hx-node.drop-after::after { bottom: 0; }
 .hx-node.drop-into { background: color-mix(in srgb, var(--accent) 16%, transparent); }

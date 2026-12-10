@@ -65,6 +65,31 @@ export function flattenCollections(collections: readonly Collection[], closed: R
   return out
 }
 
+export interface ProjectTree {
+  name: string
+  folder: string | null
+  /** Null when the project could not be loaded. */
+  collections: readonly Collection[] | null
+}
+
+export type ProjectRow = { kind: 'project'; id: string; name: string; folder: string | null; open: boolean; note: string | null }
+export type AllRow = ProjectRow | (TreeRow & { folder: string | null })
+
+export const projectKey = (folder: string | null): string => `project:${folder ?? ''}`
+
+export function flattenProjects(projects: readonly ProjectTree[], closed: ReadonlySet<string>, filter = ''): AllRow[] {
+  const searching = filter.trim() !== ''
+  return projects.flatMap((project): AllRow[] => {
+    const id = projectKey(project.folder)
+    const open = searching || !closed.has(id)
+    const rows = project.collections ? flattenCollections(project.collections, closed, filter) : []
+    if (searching && rows.length === 0) return []
+    const note = project.collections === null ? 'Could not be loaded.' : project.collections.length === 0 ? 'No collections yet.' : null
+    const head: ProjectRow = { kind: 'project', id, name: project.name, folder: project.folder, open, note }
+    return [head, ...(open ? rows.map((row) => ({ ...row, depth: row.depth + 1, folder: project.folder })) : [])]
+  })
+}
+
 export function requestPath(collection: Collection, requestId: string): string[] {
   const names: string[] = []
   let current: string | null | undefined = parentOf(collection, requestId)
