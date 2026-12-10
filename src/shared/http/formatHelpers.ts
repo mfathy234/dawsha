@@ -84,7 +84,8 @@ export function envVariables(values: Document[], secrets: Record<string, string>
     const text = String(value.value ?? value.sharedValue ?? '')
     const secret = value.type === 'secret' || secretName(key)
     if (secret) moveSecret(key, text, secrets)
-    return { key, type: secret ? 'secret' : 'default', sharedValue: secret ? '' : text, currentValue: '', enabled: value.enabled !== false && value.disabled !== true }
+    // Internal import values go directly to encrypted machine storage, never to shared files or IPC.
+    return { key, type: secret ? 'secret' : 'default', sharedValue: secret ? '' : text, currentValue: secret ? text : '', enabled: value.enabled !== false && value.disabled !== true }
   })
 }
 

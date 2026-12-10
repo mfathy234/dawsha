@@ -71,8 +71,8 @@ export function importText(format: ImportFormat, text: string): ImportedWorkspac
   }
   for (const collection of result.collections) cleanCollection(collection, result.secrets)
   const existingGlobals = new Set(result.globals?.map((variable) => variable.key))
-  const environmentKeys = new Set(result.environments.flatMap((env) => env.variables.filter((variable) => variable.type === 'secret').map((variable) => variable.key)))
-  const extraSecrets = Object.keys(result.secrets).filter((key) => !existingGlobals.has(key) && !environmentKeys.has(key)).map((key): EnvVariable => ({ key, type: 'secret', sharedValue: '', currentValue: '', enabled: true }))
+  const references = new Set([...JSON.stringify(result.collections).matchAll(/\{\{([^{}]+)\}\}/g)].map((match) => match[1]))
+  const extraSecrets = Object.keys(result.secrets).filter((key) => !existingGlobals.has(key) && references.has(key)).map((key): EnvVariable => ({ key, type: 'secret', sharedValue: '', currentValue: result.secrets[key], enabled: true }))
   if (extraSecrets.length) result.globals = [...result.globals ?? [], ...extraSecrets]
   if (result.collections.some((collection) => collection.scripts.preRequest || collection.scripts.postResponse || Object.values(collection.requests).some((request) => request.scripts.preRequest || request.scripts.postResponse) || Object.values(collection.folders).some((folder) => folder.scripts.preRequest || folder.scripts.postResponse))) result.warnings.push('Imported scripts are skipped until this collection is trusted on this machine.')
   return result

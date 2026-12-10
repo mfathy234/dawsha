@@ -69,12 +69,39 @@ describe('HTTP imports', () => {
 
   it('extracts environment, auth and nested JSON body secrets from Postman dumps', () => {
     const result = importText('postman-dump', JSON.stringify({ collections: [{ info: { name: 'Private' }, item: [{ name: 'Login', request: { url: 'https://example.test?api_key=query-secret', method: 'POST', auth: { type: 'basic', basic: [{ key: 'username', value: 'me' }, { key: 'password', value: 'auth-secret' }] }, body: { mode: 'raw', raw: '{"password":"body-secret"}', options: { raw: { language: 'json' } } } } }] }], environments: [{ name: 'Dev', values: [{ key: 'apiToken', value: 'env-secret', type: 'secret' }] }] }))
-    const files = JSON.stringify({ collections: result.collections, environments: result.environments, globals: result.globals })
+    const sharedVariables = (variables: typeof result.environments[0]['variables']) => variables.map(({ currentValue: _currentValue, ...variable }) => variable)
+    const files = JSON.stringify({ collections: result.collections, environments: result.environments.map((env) => ({ ...env, variables: sharedVariables(env.variables) })), globals: sharedVariables(result.globals ?? []) })
     for (const value of ['query-secret', 'auth-secret', 'body-secret', 'env-secret']) {
       expect(files).not.toContain(value)
       expect(Object.values(result.secrets)).toContain(value)
     }
-    expect(result.environments[0].variables[0]).toMatchObject({ type: 'secret', sharedValue: '', currentValue: '' })
+    expect(result.environments[0].variables[0]).toMatchObject({ type: 'secret', sharedValue: '', currentValue: 'env-secret' })
+  })
+
+  it('preserves different same-named secrets in each imported environment', () => {
+    const result = importText('postman-dump', JSON.stringify({ environments: [
+      { name: 'A', values: [{ key: 'password', value: 'first' }] },
+      { name: 'B', values: [{ key: 'password', value: 'second' }] },
+    ] }))
+    expect(result.environments.map((env) => env.variables[0])).toEqual([
+      { key: 'password', type: 'secret', sharedValue: '', currentValue: 'first', enabled: true },
+      { key: 'password', type: 'secret', sharedValue: '', currentValue: 'second', enabled: true },
+    ])
+    expect(result.globals ?? []).toEqual([])
+  })
+
+  it('keeps request credentials distinct from same-named imported environment and global secrets', () => {
+    const result = importText('postman-dump', JSON.stringify({
+      collections: [{ info: { name: 'Requests' }, item: [{ name: 'Read', request: { url: 'https://api.test', auth: { type: 'bearer', bearer: [{ key: 'token', value: 'request-token' }] } } }] }],
+      environments: [{ name: 'A', values: [{ key: 'token', value: 'env-token' }] }],
+      globals: { values: [{ key: 'token', value: 'global-token' }] },
+    }))
+    const request = Object.values(result.collections[0].requests)[0]
+    expect(request.auth).toEqual({ type: 'bearer', token: '{{token_3}}' })
+    expect(result.globals).toEqual([
+      { key: 'token', type: 'secret', sharedValue: '', currentValue: 'global-token', enabled: true },
+      { key: 'token_3', type: 'secret', sharedValue: '', currentValue: 'request-token', enabled: true },
+    ])
   })
 
   it('removes credentials from GraphQL variables, AWS auth and JSON bodies without language metadata', () => {
