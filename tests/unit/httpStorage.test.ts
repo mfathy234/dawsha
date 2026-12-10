@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, readdir, rm, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { HttpStorage } from '../../src/main/http/storage'
@@ -79,5 +79,24 @@ describe('HTTP storage', () => {
     workspace.globals.push({ key: 'token', type: 'secret', sharedValue: '', currentValue: 'c', enabled: true })
     await store.save(workspace)
     expect((await store.load(dir)).collections[0].id).toBe('c')
+  })
+  it('evicts the oldest stored responses once the total passes the ceiling and drops unlisted ones', async () => {
+    const { dir, store } = await setup()
+    const folder = join(dir, 'machine', 'http', store.key(null), 'responses')
+    await store.saveResponse(null, 'old', { body: 'x'.repeat(100) } as never)
+    await store.saveResponse(null, 'mid', { body: 'y'.repeat(100) } as never)
+    await store.saveResponse(null, 'new', { body: 'z'.repeat(100) } as never)
+    await store.saveResponse(null, 'gone', { body: 'w' } as never)
+    const now = Date.now() / 1000
+    await Promise.all([['old', 300], ['mid', 200], ['new', 100], ['gone', 50]].map(([id, age]) => utimes(join(folder, `${id}.json`), now - Number(age), now - Number(age))))
+    const size = (await readFile(join(folder, 'new.json'))).length
+    await store.pruneResponses(null, new Set(['old', 'mid', 'new']), size * 3)
+    expect((await readdir(folder)).sort()).toEqual(['mid.json', 'new.json', 'old.json'])
+    await store.pruneResponses(null, new Set(['old', 'mid', 'new']), size * 4)
+    expect((await readdir(folder)).sort()).toEqual(['mid.json', 'new.json', 'old.json'])
+    await store.pruneResponses(null, new Set(['old', 'mid', 'new']), size * 2 + 10)
+    expect((await readdir(folder)).sort()).toEqual(['mid.json', 'new.json'])
+    await store.pruneResponses(null, new Set(['old', 'mid', 'new']), 0)
+    expect(await readdir(folder)).toEqual([])
   })
 })

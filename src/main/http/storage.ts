@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto'
 import { watch, type FSWatcher } from 'node:fs'
-import { mkdir, readdir, rm } from 'node:fs/promises'
+import { mkdir, readdir, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Collection, CookieRow, Environment, EnvVariable, HistoryEntry, HttpRequest, MockServer, RunRecord, StoredResponse, Workspace } from '../../shared/http/types'
 import { assertSafePath, atomicJson, readJson, slug, within } from './files'
 import { protectWorkspace, sharedVariables } from './secrets'
+
+export const MAX_STORED_RESPONSE_BYTES = 200 * 1024 * 1024
 
 export interface Cipher { encryptString(value: string): Buffer; decryptString(value: Buffer): string }
 export interface MachineState {
@@ -58,11 +60,22 @@ export class HttpStorage {
     return saved.encrypted ? JSON.parse(this.cipher.decryptString(Buffer.from(saved.encrypted, 'base64'))) as StoredResponse : null
   }
 
-  async pruneResponses(projectDir: string | null, keep: ReadonlySet<string>): Promise<void> {
+  async pruneResponses(projectDir: string | null, keep: ReadonlySet<string>, ceilingBytes = MAX_STORED_RESPONSE_BYTES): Promise<void> {
     const dir = this.responseDir(projectDir)
     let names: string[] = []
     try { names = await readdir(dir) } catch { return }
-    for (const name of names) if (!name.endsWith('.json') || !keep.has(name.slice(0, -5))) await rm(join(dir, name), { force: true })
+    const kept: Array<{ file: string; size: number; at: number }> = []
+    for (const name of names) {
+      const file = join(dir, name)
+      if (!name.endsWith('.json') || !keep.has(name.slice(0, -5))) { await rm(file, { force: true }); continue }
+      try { const info = await stat(file); kept.push({ file, size: info.size, at: info.mtimeMs }) } catch { /* Removed by someone else. */ }
+    }
+    let total = kept.reduce((sum, entry) => sum + entry.size, 0)
+    for (const entry of kept.sort((a, b) => a.at - b.at)) {
+      if (total <= ceilingBytes) break
+      await rm(entry.file, { force: true })
+      total -= entry.size
+    }
   }
 
   async saveMachine(projectDir: string | null): Promise<void> {
