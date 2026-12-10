@@ -9,6 +9,7 @@ export const HX = {
   run: svg(18, '<path d="M6 4l10 6-10 6z"/>'),
   mock: svg(18, '<rect x="3" y="4" width="14" height="5" rx="1.5"/><rect x="3" y="11" width="14" height="5" rx="1.5"/><path d="M6 6.5h.01M6 13.5h.01"/>'),
   search: svg(13, '<circle cx="7" cy="7" r="4"/><path d="M10 10l3 3"/>', 1.5, 16),
+  pencil: svg(13, '<path d="M10.5 3l2.5 2.5L6 12.5H3.5V10z"/><path d="M9 4.5l2.5 2.5"/>', 1.5, 16),
   plus: svg(14, '<path d="M8 3v10M3 8h10"/>', 1.6, 16),
   x: svg(12, '<path d="M4 4l8 8M12 4l-8 8"/>', 1.6, 16),
   code: svg(14, '<path d="M6 4L2 8l4 4M10 4l4 4-4 4"/>', 1.5, 16),

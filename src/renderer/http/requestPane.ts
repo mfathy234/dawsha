@@ -17,6 +17,7 @@ import { openMenu, type MenuEntry } from './menus'
 import { isDirty } from './tabsModel'
 import { requestPath } from './treeModel'
 import { hxGhost, hxIconButton, kbd } from './ui'
+import { variableField } from './variableField'
 import { websocketPane } from './websocketPane'
 
 const TABS: { id: ReqTab; label: string }[] = [{ id: 'params', label: 'Params' }, { id: 'auth', label: 'Authorization' }, { id: 'headers', label: 'Headers' }, { id: 'body', label: 'Body' }, { id: 'scripts', label: 'Scripts' }, { id: 'settings', label: 'Settings' }, { id: 'history', label: 'History' }]
@@ -81,7 +82,8 @@ export function urlLine(): HTMLElement {
       void sendActive()
     })
     const send = request.kind === 'websocket' ? null : sending ? h('button', { class: 'hx-btn', type: 'button', style: 'height:32px', onClick: () => void cancelActive() }, 'Cancel') : h('button', { class: 'hx-primary', type: 'button', id: 'hx-send', 'aria-label': 'Send', onClick: () => void sendActive() }, 'Send ', kbd('Ctrl ⏎'))
-    el.replaceChildren(...(send ? [method, h('div', { class: 'hx-url' }, input), send] : [method, h('div', { class: 'hx-url' }, input)]))
+    const field = h('div', { class: 'hx-url' }, variableField(input))
+    el.replaceChildren(...(send ? [method, field, send] : [method, field]))
     if (focused) {
       input.focus()
       if (caret?.[0] != null && caret[1] != null) input.setSelectionRange(caret[0], caret[1])

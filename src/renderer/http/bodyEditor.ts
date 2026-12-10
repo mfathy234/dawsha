@@ -5,7 +5,8 @@ import { editActive } from './httpActions'
 import { HX } from './httpIcons'
 import { jsonProblem, type BodyKind } from './bodyFormat'
 import { codeEditor, type CodeEditor } from './codeEditor'
-import { variableResolver } from './variableResolver'
+import { hoverVariable, leaveVariable } from './variableCard'
+import { isDefinedVariable } from './variableEdit'
 import { toast } from '../components/toast'
 import { kvTable } from './kvTable'
 import { openMenu } from './menus'
@@ -19,7 +20,7 @@ const LANGUAGES: { id: RawLanguage; label: string }[] = [{ id: 'text', label: 'T
 
 const setBody = (body: RequestBody) => (draft: HttpRequest): HttpRequest => ({ ...draft, body })
 
-const editorFor = (label: string, text: string, kind: BodyKind, onChange: (value: string) => void, placeholder?: string): CodeEditor => codeEditor({ text, kind, label, onChange, placeholder, lintJson: true, resolveVariable: variableResolver() })
+const editorFor = (label: string, text: string, kind: BodyKind, onChange: (value: string) => void, placeholder?: string): CodeEditor => codeEditor({ text, kind, label, onChange, placeholder, lintJson: true, variables: { defined: isDefinedVariable, hover: hoverVariable, leave: leaveVariable } })
 
 function problemHint(): { el: HTMLElement; update: (text: string, kind: BodyKind) => void } {
   const el = h('span', { class: 'hx-problem', role: 'status' })

@@ -161,3 +161,71 @@ test('Settings > HTTP sets agent access and confirms clearing history by name', 
     await closeApp(app)
   }
 })
+
+async function hoverVar(page: Page, scope: string, name: string): Promise<void> {
+  const box = await page.locator(`${scope} .hx-v[data-var="${name}"]`).first().boundingBox()
+  if (!box) throw new Error(`no ${name} variable in ${scope}`)
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.move(box.x + box.width / 2 + 1, box.y + box.height / 2)
+}
+
+test('variables in the URL are coloured, and the hover card edits a value or adds a missing one', async () => {
+  const sandbox = createSandbox()
+  const { app, page } = await launchApp(sandbox)
+  try {
+    await useFakeHttp(page)
+    await openHttp(page)
+    await page.locator('.hx-tree .hx-node', { hasText: 'List stock' }).click()
+    await expect(page.locator('#hx-url')).toHaveValue(/^\{\{baseUrl\}\}/)
+    await expect(page.locator('.hx-url .hx-v[data-var="baseUrl"]')).not.toHaveClass(/unset/)
+
+    await hoverVar(page, '.hx-url', 'baseUrl')
+    const card = page.locator('.hx-varcard')
+    await expect(card).toContainText('https://localhost:2007')
+    await expect(card).toContainText('From the local environment')
+    await card.locator('#hx-vc-edit').click()
+    await card.getByLabel('Value of baseUrl').fill('https://localhost:9999')
+    await page.keyboard.press('Enter')
+    await expect(card).toHaveCount(0)
+    await hoverVar(page, '.hx-url', 'baseUrl')
+    await expect(page.locator('.hx-varcard')).toContainText('https://localhost:9999')
+    await page.keyboard.press('Escape')
+
+    await page.locator('#hx-url').fill('{{newHost}}/ping')
+    await expect(page.locator('.hx-url .hx-v.unset[data-var="newHost"]')).toBeVisible()
+    await hoverVar(page, '.hx-url', 'newHost')
+    await expect(page.locator('.hx-varcard')).toContainText('Not defined')
+    await page.locator('#hx-vc-add').click()
+    await page.getByLabel('Value of newHost').fill('https://added.test')
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.hx-varcard')).toHaveCount(0)
+    await expect(page.locator('.hx-url .hx-v[data-var="newHost"]')).not.toHaveClass(/unset/)
+
+    await page.locator('#hx-url').fill('{{baseUrl}}/{{token}}')
+    await hoverVar(page, '.hx-url', 'token')
+    await expect(page.locator('.hx-varcard')).toContainText('••••••••')
+    await expect(page.locator('.hx-varcard')).not.toContainText('eyJhbGciOiJSUzI1NiIs')
+    await page.keyboard.press('Escape')
+
+    await page.locator('#hx-url').blur()
+    await page.locator('.hx-tree .hx-node', { hasText: 'Purchase SMS' }).click()
+    await expect(page.locator('.hx-rtab.on')).toContainText('Purchase SMS')
+    await page.locator('[data-req-tab="headers"]').click()
+    await hoverVar(page, '.hx-kv', 'tenant')
+    await expect(page.locator('.hx-varcard')).toContainText('demo')
+    await page.keyboard.press('Escape')
+    await page.locator('[data-req-tab="body"]').click()
+    await page.locator('.hx-cm .cm-content').first().fill('{"a":"{{tenant}}","b":"{{missing}}"}')
+    await expect(page.locator('.hx-cm .cm-hx-var')).toHaveCount(2)
+    await expect(page.locator('.hx-cm .cm-hx-var.unset')).toHaveText('{{missing}}')
+    await page.locator('.hx-cm .cm-hx-var.unset').hover()
+    await expect(page.locator('.hx-varcard')).toContainText('Not defined')
+    await page.keyboard.press('Escape')
+
+    await page.locator('[data-rail="envs"]').click()
+    await page.locator('[data-env="env-local"]').click()
+    await expect(page.locator('.hx-kv.env input[aria-label="Variable name"]').last()).toHaveValue('newHost')
+  } finally {
+    await closeApp(app)
+  }
+})

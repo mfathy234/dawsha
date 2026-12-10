@@ -1,10 +1,9 @@
 import { Compartment, EditorState, type Extension } from '@codemirror/state'
-import { Decoration, EditorView, MatchDecorator, ViewPlugin, drawSelection, highlightActiveLine, highlightActiveLineGutter, hoverTooltip, keymap, lineNumbers, placeholder, type DecorationSet, type Tooltip, type ViewUpdate } from '@codemirror/view'
+import { Decoration, EditorView, MatchDecorator, ViewPlugin, drawSelection, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, placeholder, type DecorationSet, type ViewUpdate } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { bracketMatching, codeFolding, foldGutter, foldKeymap, indentOnInput, indentUnit } from '@codemirror/language'
 import { SearchQuery, findNext, highlightSelectionMatches, searchKeymap, setSearchQuery } from '@codemirror/search'
 import { linter, type Diagnostic } from '@codemirror/lint'
-import type { VariableInfo } from '../../shared/http/types'
 import { h } from '../dom'
 import { extensionOf, formatBody, jsonProblem, type BodyKind } from './bodyFormat'
 import { graphqlLanguage } from './graphqlMode'
@@ -21,8 +20,14 @@ export interface CodeEditorOptions {
   onChange?: (text: string) => void
   /** Underline invalid JSON while the kind is json. */
   lintJson?: boolean
-  /** Turns on {{variable}} highlighting and the hover; resolves one name in main. */
-  resolveVariable?: (name: string) => Promise<VariableInfo | null>
+  /** Turns on {{variable}} highlighting (defined or not) and reports hovers over a variable. */
+  variables?: VariableHooks
+}
+
+export interface VariableHooks {
+  defined: (name: string) => boolean
+  hover: (name: string, anchor: () => DOMRect) => void
+  leave: () => void
 }
 
 export interface CodeEditor {
@@ -61,14 +66,14 @@ const quiet = EditorView.theme({
   '.cm-gutters': { backgroundColor: 'transparent' },
   '.cm-activeLine': { backgroundColor: 'color-mix(in srgb, var(--text) 5%, transparent)' },
   '.cm-hx-var': { color: 'var(--hx-green, var(--accent))', borderRadius: '2px', backgroundColor: 'color-mix(in srgb, var(--hx-green, var(--accent)) 12%, transparent)' },
-  '.cm-tooltip.hx-vartip': { border: 'none', borderRadius: '8px', backgroundColor: 'var(--surface)', color: 'var(--text)', boxShadow: '0 6px 24px rgb(0 0 0 / .28)', padding: '6px 10px', fontSize: '12px', maxWidth: '360px' },
-  '.hx-vartip .hx-vt-name': { fontFamily: 'var(--font-mono)', color: 'var(--hx-green, var(--accent))' },
-  '.hx-vartip .hx-vt-value': { fontFamily: 'var(--font-mono)', wordBreak: 'break-all', userSelect: 'text' },
-  '.hx-vartip .hx-vt-note': { color: 'var(--text-3)', marginTop: '2px' }
+  '.cm-hx-var.unset': { color: 'var(--hx-red, var(--danger))', backgroundColor: 'color-mix(in srgb, var(--hx-red, var(--danger)) 12%, transparent)' }
 })
 
-function variableHighlight(): Extension {
-  const matcher = new MatchDecorator({ regexp: /\{\{\s*[^{}\s][^{}\n]*?\s*\}\}/g, decoration: Decoration.mark({ class: 'cm-hx-var' }) })
+const definedMark = Decoration.mark({ class: 'cm-hx-var' })
+const unsetMark = Decoration.mark({ class: 'cm-hx-var unset' })
+
+function variableHighlight(defined: (name: string) => boolean): Extension {
+  const matcher = new MatchDecorator({ regexp: /\{\{\s*([^{}\s][^{}\n]*?)\s*\}\}/g, decorate: (add, from, to, match) => add(from, to, defined(match[1]) ? definedMark : unsetMark) })
   return ViewPlugin.fromClass(class {
     decorations: DecorationSet
     constructor(view: EditorView) { this.decorations = matcher.createDeco(view) }
@@ -76,26 +81,28 @@ function variableHighlight(): Extension {
   }, { decorations: (plugin) => plugin.decorations })
 }
 
-const SOURCE_LABEL: Record<VariableInfo['source'], string> = { environment: 'from the environment', collection: 'from the collection', globals: 'from globals', 'built-in': 'built in, a new value on every send', unset: 'not defined in this environment' }
-
-function variableHover(resolve: (name: string) => Promise<VariableInfo | null>): Extension {
-  return hoverTooltip(async (view, pos): Promise<Tooltip | null> => {
-    const line = view.state.doc.lineAt(pos)
-    const token = variableAt(line.text, pos - line.from)
-    if (!token) return null
-    const info = await resolve(token.name).catch(() => null)
-    return {
-      pos: line.from + token.from,
-      end: line.from + token.to,
-      above: true,
-      create: () => ({
-        dom: h('div', { class: 'hx-vartip', dir: 'ltr' },
-          h('div', { class: 'hx-vt-name' }, token.name),
-          info === null ? h('div', { class: 'hx-vt-note' }, 'Could not be resolved') : info.secret ? h('div', { class: 'hx-vt-value' }, '•••• (secret, hidden)') : info.value !== null ? h('div', { class: 'hx-vt-value' }, info.value === '' ? '(empty)' : info.value) : null,
-          info === null ? null : h('div', { class: 'hx-vt-note' }, SOURCE_LABEL[info.source]))
+function variableHover(hooks: VariableHooks): Extension {
+  return EditorView.domEventHandlers({
+    mousemove(event, view) {
+      const pos = view.posAtCoords({ x: event.clientX, y: event.clientY })
+      const line = pos === null ? null : view.state.doc.lineAt(pos)
+      const token = line && pos !== null ? variableAt(line.text, pos - line.from) : null
+      if (!line || !token) {
+        hooks.leave()
+        return false
+      }
+      hooks.hover(token.name, () => {
+        const start = view.coordsAtPos(line.from + token.from, 1)
+        const end = view.coordsAtPos(line.from + token.to, -1)
+        return start && end ? new DOMRect(start.left, start.top, Math.max(1, end.right - start.left), start.bottom - start.top) : view.dom.getBoundingClientRect()
       })
+      return false
+    },
+    mouseleave() {
+      hooks.leave()
+      return false
     }
-  }, { hideOnChange: true, hoverTime: 350 })
+  })
 }
 
 function jsonLint(kind: () => BodyKind): Extension {
@@ -149,7 +156,7 @@ export function codeEditor(options: CodeEditorOptions): CodeEditor {
       EditorState.readOnly.of(readOnly), EditorView.editable.of(true), EditorView.contentAttributes.of({ 'aria-label': options.label }),
       options.wrap ? EditorView.lineWrapping : [],
       options.placeholder ? placeholder(options.placeholder) : [],
-      options.resolveVariable ? [variableHighlight(), variableHover(options.resolveVariable)] : [],
+      options.variables ? [variableHighlight(options.variables.defined), variableHover(options.variables)] : [],
       options.lintJson ? jsonLint(() => kind) : [],
       EditorView.updateListener.of((update) => {
         if (!update.docChanged) return
