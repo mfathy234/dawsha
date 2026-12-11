@@ -3,6 +3,14 @@
 All notable changes to Dawsha are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.14.3] - 2026-12-11
+
+### Fixed
+
+- **The session HTTP tab keeps its calls after a restart.** Dawsha gave every pane a new id on startup, so the tab found none of its earlier calls. Panes now keep their id across restarts. Older calls come back too, where Dawsha can tell which pane they came from.
+- **The variable card fits its content.** A long source line, such as a long collection name, wraps inside the card instead of spilling out, and Edit sits on its own row. This applies to both the Classic and Desktop appearance.
+- **The Runner uses the width.** The run settings sit beside the run order, and results take the wide column once a run starts. The Run button is one line ("Run 24 requests"), with the collection name in its tooltip, and long request names are cut off with an ellipsis.
+
 ## [1.14.2] - 2026-12-11
 
 ### Added

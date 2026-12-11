@@ -1,4 +1,8 @@
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
+import { DEFAULT_APPEARANCE, DESKTOP_APP_STYLE } from '../../src/shared/appearance'
+import type { HttpApi } from '../../src/shared/http/api'
 import { closeApp, createSandbox, launchApp } from './helpers'
 
 const CURL = "curl -X POST 'https://example.test/api/items?page=2' -H 'Content-Type: application/json' -H 'Authorization: Bearer abc123' --data-raw '{\"name\":\"Ada\"}'"
@@ -167,6 +171,58 @@ async function hoverVar(page: Page, scope: string, name: string): Promise<void> 
   if (!box) throw new Error(`no ${name} variable in ${scope}`)
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
   await page.mouse.move(box.x + box.width / 2 + 1, box.y + box.height / 2)
+}
+
+for (const [name, appearance] of [['Classic', DEFAULT_APPEARANCE], ['Desktop', DESKTOP_APP_STYLE]] as const) {
+  test(`a long collection source and its Edit action fit in the variable card in ${name}`, async () => {
+    const sandbox = createSandbox()
+    const settingsFile = join(sandbox.userData, 'settings.json')
+    writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(readFileSync(settingsFile, 'utf8')), appearance }))
+    const { app, page } = await launchApp(sandbox)
+    try {
+      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setBounds({ x: 0, y: 0, width: 1024, height: 728 }))
+      const collectionName = 'Microtec BusinessOwners - email sign-in, sign-up and online provisioning'
+      await useFakeHttp(page)
+      await page.evaluate(async (name) => {
+        const http = (window as unknown as { __dawshaHttpFake: HttpApi }).__dawshaHttpFake
+        const { requests, ...collection } = (await http.load(null)).collections[0]
+        await http.saveCollection(null, {
+          ...collection,
+          name,
+          variables: [{ key: 'serviceHost', value: 'https://example.test', enabled: true }]
+        })
+        await http.saveRequest(null, collection.id, 'fld-stock', { ...requests['req-list'], url: '{{serviceHost}}/stock' })
+      }, collectionName)
+      await page.locator('#http-button').click()
+      await page.locator('.hx-tree .hx-node', { hasText: 'List stock' }).click()
+      await hoverVar(page, '.hx-url', 'serviceHost')
+      const card = page.locator('.hx-varcard')
+      await expect(card).toBeVisible()
+      const overflow = () => card.evaluate((el) => {
+        const cardBox = el.getBoundingClientRect()
+        return [...el.querySelectorAll('*')].filter((child) => {
+          const box = child.getBoundingClientRect()
+          return box.width > 0 && box.height > 0 && (
+            box.left < cardBox.left - 1 || box.right > cardBox.right + 1 ||
+            box.top < cardBox.top - 1 || box.bottom > cardBox.bottom + 1
+          )
+        }).map((child) => child.outerHTML.slice(0, 100))
+      })
+      await expect.poll(overflow).toEqual([])
+      expect((await card.boundingBox())!.width).toBeLessThanOrEqual(360)
+      const source = card.locator('.hx-vc-scope')
+      const edit = card.getByRole('button', { name: 'Edit serviceHost' })
+      await expect(source).toHaveAttribute('title', `From the ${collectionName} collection`)
+      const [sourceBox, editBox] = await Promise.all([source.boundingBox(), edit.boundingBox()])
+      expect(editBox!.y).toBeGreaterThanOrEqual(sourceBox!.y + sourceBox!.height)
+
+      await edit.click()
+      await expect(card.getByLabel('Value of serviceHost')).toHaveValue('https://example.test')
+      await expect.poll(overflow).toEqual([])
+    } finally {
+      await closeApp(app)
+    }
+  })
 }
 
 test('variables in the URL are coloured, and the hover card edits a value or adds a missing one', async () => {

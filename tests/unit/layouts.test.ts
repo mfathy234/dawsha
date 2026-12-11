@@ -56,6 +56,7 @@ describe('snapshotWorkspace', () => {
     expect(result.focusedIndex).toBe(1)
     expect(result.panes).toHaveLength(2)
     expect(result.panes[0]).toEqual({
+      paneId: 'p1',
       projectId: 'a',
       fontSize: 16,
       activeIndex: 1,

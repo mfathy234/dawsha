@@ -76,15 +76,17 @@ function render(card: OpenCard, rect: DOMRect): void {
     : h('span', { class: 'hx-vc-value hx-mono' }, secret ? '••••••••' : value === '' || value === null ? '(empty)' : value)
   const body = h('div', { class: 'hx-vc-body' }, shown)
   const target = newVariableTarget(context)
+  const source = scopeLabel(hit)
+  const addLabel = `Add to ${targetName(target)}`
   const action = hit.source === 'unset'
-    ? h('button', { class: 'hx-ghost small', type: 'button', id: 'hx-vc-add', onClick: (event: Event) => { body.replaceChildren(editor(card, name, false, '', (text) => addVariable(name, text, context), 'Add')); (event.currentTarget as HTMLElement).hidden = true; place(card.el, rect) } }, icon(HX.plus), `Add to ${targetName(target)}`)
+    ? h('button', { class: 'hx-ghost small', type: 'button', id: 'hx-vc-add', title: addLabel, onClick: (event: Event) => { body.replaceChildren(editor(card, name, false, '', (text) => addVariable(name, text, context), 'Add')); (event.currentTarget as HTMLElement).hidden = true; place(card.el, rect) } }, icon(HX.plus), h('span', { class: 'hx-vc-action-label' }, addLabel))
     : hit.source === 'built-in'
       ? null
       : h('button', { class: 'hx-ghost small', type: 'button', id: 'hx-vc-edit', 'aria-label': `Edit ${name}`, onClick: (event: Event) => { body.replaceChildren(editor(card, name, secret, secret ? '' : (value ?? ''), (text) => saveVariableValue(name, text, context), 'Save')); (event.currentTarget as HTMLElement).hidden = true; place(card.el, rect) } }, icon(HX.pencil), 'Edit')
   card.el.replaceChildren(
     h('div', { class: 'hx-vc-head' }, h('span', { class: 'hx-vc-name hx-mono' }, name), secret ? h('span', { class: 'hx-muted' }, 'secret') : null),
     body,
-    h('div', { class: 'hx-vc-foot' }, h('span', { class: `hx-vc-scope${hit.source === 'unset' ? ' unset' : ''}` }, scopeLabel(hit)), action)
+    h('div', { class: 'hx-vc-foot' }, h('span', { class: `hx-vc-scope${hit.source === 'unset' ? ' unset' : ''}`, title: source }, source), action)
   )
 }
 

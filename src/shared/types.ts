@@ -94,6 +94,8 @@ export interface SavedTab {
 }
 
 export interface SavedPane {
+  /** The live pane ID, kept in the startup workspace for pane-scoped history. */
+  paneId?: string
   projectId: string
   folder?: string
   compare?: CompareLink
