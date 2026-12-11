@@ -1,5 +1,9 @@
 {
   "data": { "repository": { "pullRequests": { "nodes": [
     { "id": "PR_42", "number": 42, "title": "Fix retry", "url": "https://github.com/team/app/pull/42", "author": { "login": "alex" }, "headRefName": "fix/retry", "baseRefName": "main", "headRefOid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "reviewRequests": { "nodes": [{ "requestedReviewer": { "login": "sam" } }] }, "latestReviews": { "nodes": [] }, "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "FAILURE" } } }] } }
-  ], "pageInfo": { "hasNextPage": false } } } }
+  ], "pageInfo": { "hasNextPage": false } } } },
+  "files": [{ "filename": "src/app.ts", "patch": "@@ -3,2 +3,2 @@\n export function run() {\n-  return randomId()\n+  return request.id" }],
+  "review": [{ "id": 9, "body": "Check the retry contract.", "submitted_at": "2026-12-10T09:00:00Z", "user": { "login": "alex" } }],
+  "thread": { "id": "PRRT_7", "path": "src/app.ts", "line": 4, "originalLine": 4, "diffSide": "RIGHT", "isResolved": false, "comments": { "nodes": [{ "databaseId": 11, "author": { "login": "alex" }, "body": "Cover retry", "createdAt": "2026-12-10T10:00:00Z" }] } },
+  "actions": { "workflow_runs": [{ "id": 27, "name": "Checks", "status": "completed", "conclusion": "failure" }] }
 }

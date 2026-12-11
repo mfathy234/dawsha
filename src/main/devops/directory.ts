@@ -23,10 +23,12 @@ export class DevopsDirectory {
 
   private async enterpriseHosts(folder: string): Promise<string[]> {
     const result = await runGh(folder, ['auth', 'status', '--json', 'hosts'])
+    const environmentHost = process.env.GH_HOST?.toLowerCase()
+    const explicit = environmentHost && safeHost(environmentHost) ? [environmentHost] : []
     try {
-      return Object.keys((JSON.parse(result.stdout) as { hosts?: object }).hosts ?? {}).filter(safeHost)
+      return [...explicit, ...Object.keys((JSON.parse(result.stdout) as { hosts?: object }).hosts ?? {}).filter(safeHost)]
     } catch {
-      return []
+      return explicit
     }
   }
 

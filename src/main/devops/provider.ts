@@ -10,7 +10,7 @@ export interface DevopsProvider {
   replyToThread(id: number, thread: string, text: string): Promise<void>
   createThread(id: number, anchor: LineAnchor, text: string): Promise<void>
   resolveThread(id: number, thread: string): Promise<void>
-  submitReview(id: number, vote: ReviewVote, text: string, comments: (LineAnchor & { text: string })[]): Promise<void>
+  submitReview(id: number, vote: ReviewVote, text: string, comments: (LineAnchor & { text: string })[], headSha?: string): Promise<void>
   listPipelinesForPr(id: number): Promise<Pipeline[]>
   rerunPipeline(id: number, pipeline: string): Promise<void>
   myWorkItems(): Promise<WorkItem[]>

@@ -30,4 +30,4 @@
 .delivery-attention { color: var(--needs-ink); }
 .delivery-failed { color: var(--danger); }
 .delivery-passed { color: var(--accent); }
-.delivery-running { color: var(--working); }
+.delivery-running { color: var(--state-working); }

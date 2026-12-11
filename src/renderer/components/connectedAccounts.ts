@@ -1,5 +1,6 @@
 import { DEVOPS_REFRESH_MINUTES, providerLabel, type AccountStatus, type DevopsProject, type DevopsSettings } from '../../shared/devops'
 import { saveSettings } from '../actions'
+import { api } from '../api'
 import { accountText, devops, unwrap } from '../devops/client'
 import { h } from '../dom'
 import { store } from '../state'
@@ -85,7 +86,7 @@ export class ConnectedAccountsPanel {
         this.checkedAt ? h('p', { class: 'hint' }, `Last checked at ${new Date(this.checkedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`) : null),
       h('div', { class: 'set-control connected-actions' },
         account.command ? h('button', { type: 'button', class: 'btn ghost small', onClick: () => {
-          void navigator.clipboard.writeText(account.command!).then(() => toast('Command copied.', 'info'), () => toast('Could not copy the command.'))
+          void api.writeClipboard(account.command!).then(() => toast('Command copied.', 'info'), () => toast('Could not copy the command.'))
         } }, 'Copy command') : null,
         h('button', { type: 'button', class: 'btn ghost small', disabled: this.loading, onClick: () => void this.check() }, 'Check again'),
         h('button', { type: 'button', class: 'btn ghost small', onClick: () => void this.token(account) }, 'Use a token instead')))

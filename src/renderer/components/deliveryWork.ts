@@ -2,6 +2,7 @@ import { providerLabel, voteLabel, type ProjectDelivery, type PullRequest } from
 import { openSettings } from '../actions'
 import { DeliveryFeed, deliveryButton, deliveryNotice, pipelineText } from '../devops/deliveryFeed'
 import { openPullRequest } from '../devops/navigation'
+import { unreadReviewComments } from '../devops/reviewedComments'
 import { startFromWorkItem } from '../devops/sessions'
 import { h } from '../dom'
 import type { AppState } from '../state'
@@ -14,6 +15,7 @@ export class DeliveryWork {
 
   update(state: AppState, active: boolean): void {
     this.feed.update(active, state.settings.devops.refreshMinutes, JSON.stringify(state.settings.projects.map(project => [project.id, project.folder])), true)
+    if (active) this.render()
   }
 
   private pr(project: ProjectDelivery, pr: PullRequest): HTMLElement {
@@ -21,12 +23,12 @@ export class DeliveryWork {
       h('strong', {}, pr.title), h('span', { class: 'delivery-source' }, `#${pr.id} / ${project.name} / ${project.provider ? providerLabel(project.provider) : ''}`))
     return h('tr', {}, h('th', { scope: 'row' }, action), h('td', {}, h('code', {}, pr.target)), h('td', {}, pipelineText(pr.pipeline)),
       h('td', {}, pr.reviewers.map(reviewer => `${reviewer.name} (${voteLabel[reviewer.vote].toLowerCase()})`).join(', ') || '—'),
-      h('td', {}, String(pr.newComments)))
+      h('td', {}, String(unreadReviewComments(pr))))
   }
 
   private render(): void {
     const snapshot = this.feed.snapshot
-    const key = JSON.stringify([snapshot, this.feed.loading, this.feed.error])
+    const key = JSON.stringify([snapshot, this.feed.loading, this.feed.error, snapshot?.projects.flatMap(project => project.prs.map(unreadReviewComments))])
     if (this.signature === key) return
     this.signature = key
     const projects = snapshot?.projects ?? []

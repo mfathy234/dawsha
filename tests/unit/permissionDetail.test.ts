@@ -60,6 +60,12 @@ const CODEX_EDIT = [
 ].join('\n')
 
 describe('parsePermissionDetail', () => {
+  it('keeps the exact command when Claude shows a compact run prompt without the tool header', () => {
+    const command = 'npm test -- ' + 'invoices '.repeat(24).trimEnd()
+    const detail = parsePermissionDetail(`${command}\nDo you want to run this command?\n❯ 1. Yes\n2. No`)
+    expect(detail).toMatchObject({ tool: 'Bash', target: command, options: [{ kind: 'once' }, { kind: 'deny' }] })
+  })
+
   it('reads the command, the tool and the three choices from a Claude Code Bash prompt', () => {
     const detail = parsePermissionDetail(CLAUDE_BASH)
     expect(detail.tool).toBe('Bash')

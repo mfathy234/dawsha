@@ -24,6 +24,7 @@ function action(value: unknown): value is DevopsAction {
     case 'rerun': return nonempty(value.pipelineId, 200)
     case 'review': return ['approve', 'requestChanges', 'comment'].some(vote => vote === value.vote)
       && string(value.text, 32_000) && Array.isArray(value.comments) && value.comments.length <= 100 && value.comments.every(anchor)
+      && (value.headSha === undefined || (typeof value.headSha === 'string' && /^[0-9a-f]{40,64}$/i.test(value.headSha)))
       && (value.vote !== 'comment' || !!value.text.trim() || value.comments.length > 0)
     default: return false
   }
@@ -32,7 +33,7 @@ function action(value: unknown): value is DevopsAction {
 async function applyAction(provider: DevopsProvider, prId: number, request: DevopsAction): Promise<void> {
   switch (request.type) {
     case 'review':
-      await provider.submitReview(prId, request.vote, request.text, request.comments)
+      await provider.submitReview(prId, request.vote, request.text, request.comments, request.headSha)
       break
     case 'reply':
     case 'resolve': {
@@ -55,13 +56,15 @@ async function applyAction(provider: DevopsProvider, prId: number, request: Devo
 export function installDevops(getWindow: () => BrowserWindow | null, store: SettingsStore, appData: string) {
   const directory = new DevopsDirectory(() => store.get().projects, new DevopsTokens(join(appData, 'devops-tokens'), secretCipher), appData)
   let last: DevopsSnapshot | undefined
+  let lastAt = 0
   let pending: Promise<DevopsSnapshot> | undefined
   let generation = 0
   let stopped = false
   const invalidate = (): void => { generation++; last = undefined; pending = undefined }
 
-  const refresh = (): Promise<DevopsSnapshot> => {
+  const refresh = (force = true): Promise<DevopsSnapshot> => {
     if (pending) return pending
+    if (!force && last && Date.now() - lastAt < interval * 60_000) return Promise.resolve(last)
     const request = generation
     pending = (async () => {
       const [accounts, detected] = await Promise.all([directory.accounts(), directory.list()])
@@ -69,7 +72,8 @@ export function installDevops(getWindow: () => BrowserWindow | null, store: Sett
         const project = directory.describe(entry)
         const base = { ...project, prs: [], items: [], environments: [], unavailable: false }
         if (!entry.remote) return base
-        if (!accounts.some(account => account.provider === entry.remote?.kind && account.host === entry.remote.host && account.state === 'connected')) return { ...base, unavailable: true }
+        if (accounts.some(account => account.provider === entry.remote?.kind && account.host === entry.remote.host
+          && (account.state === 'signedOut' || account.state === 'cliMissing'))) return { ...base, unavailable: true }
         try {
           const provider = await directory.provider(entry.remote, entry.project.folder)
           const [prs, items, environments] = await Promise.allSettled([provider.listMyPullRequests(), provider.myWorkItems(), provider.deployments()])
@@ -80,7 +84,7 @@ export function installDevops(getWindow: () => BrowserWindow | null, store: Sett
         }
       }))
       const snapshot = { accounts, projects }
-      if (request === generation) last = snapshot
+      if (request === generation) { last = snapshot; lastAt = Date.now() }
       return snapshot
     })().finally(() => { if (request === generation) pending = undefined })
     return pending
@@ -91,7 +95,7 @@ export function installDevops(getWindow: () => BrowserWindow | null, store: Sett
   let interval = store.get().devops.refreshMinutes
   let poll: NodeJS.Timeout
   const startPolling = (): void => {
-    poll = setInterval(() => { if (!stopped && process.env.DAWSHA_OFFSCREEN !== '1' && store.get().projects.length) void refresh().catch(() => {}) }, interval * 60_000)
+    poll = setInterval(() => { if (!stopped && process.env.DAWSHA_OFFSCREEN !== '1' && store.get().projects.length) void refresh(false).catch(() => {}) }, interval * 60_000)
     poll.unref()
   }
   startPolling()
@@ -124,7 +128,7 @@ export function installDevops(getWindow: () => BrowserWindow | null, store: Sett
       }
     })
   }
-  handle(DEVOPS_IPC.snapshot, async force => force === true || !last ? refresh() : last)
+  handle(DEVOPS_IPC.snapshot, async force => refresh(force === true))
   handle(DEVOPS_IPC.projects, async () => (await directory.list()).map(entry => directory.describe(entry)))
   handle(DEVOPS_IPC.accounts, async () => {
     invalidate()

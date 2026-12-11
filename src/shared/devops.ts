@@ -64,7 +64,7 @@ export interface PrRef { projectId: string; id: number }
 export type DevopsAction =
   | { type: 'reply'; threadId: string; text: string }
   | { type: 'resolve'; threadId: string }
-  | { type: 'review'; vote: ReviewVote; text: string; comments: (LineAnchor & { text: string })[] }
+  | { type: 'review'; vote: ReviewVote; text: string; comments: (LineAnchor & { text: string })[]; headSha?: string }
   | { type: 'rerun'; pipelineId: string }
 export type DevopsResult<T> = { ok: true; value: T } | { ok: false; error: string }
 export interface DevopsApi {

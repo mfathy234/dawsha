@@ -72,9 +72,10 @@ export class AzureProvider implements DevopsProvider {
   private get repo(): string { return `git/repositories/${encode(this.remote.repo)}` }
   private pr(id: number): string { return `${this.repo}/pullRequests/${id}` }
 
-  private async api<T>(path: string, method = 'GET', body?: unknown, organization = false, version = '7.1'): Promise<T> {
+  private async api<T>(path: string, method = 'GET', body?: unknown, organization = false, version = '7.1', team?: string): Promise<T> {
     const { org, project } = this.remote
-    const url = new URL(`https://dev.azure.com/${encode(org)}${organization ? '' : `/${encode(project)}`}/_apis/${path}`)
+    const scope = organization ? '' : `/${encode(project)}${team ? `/${encode(team)}` : ''}`
+    const url = new URL(`https://dev.azure.com/${encode(org)}${scope}/_apis/${path}`)
     url.searchParams.set('api-version', version)
     for (let attempt = 0; ; attempt++) {
       const authorization = this.token ? `Basic ${Buffer.from(`:${this.token}`).toString('base64')}` : `Bearer ${await this.credentials.get()}`
@@ -105,8 +106,13 @@ export class AzureProvider implements DevopsProvider {
     const base = { provider: 'azure' as const, host: this.remote.host }
     try {
       if (!this.remote.org) {
-        await this.credentials.get()
-        return { ...base, state: 'connected', via: 'cli' }
+        const token = await this.credentials.get()
+        let account: string | undefined
+        try {
+          const claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8')) as Record<string, unknown>
+          account = [claims.preferred_username, claims.upn, claims.name].find((value): value is string => typeof value === 'string')
+        } catch { /* Account names are available when Azure provides a readable identity claim. */ }
+        return { ...base, state: 'connected', via: 'cli', account }
       }
       const user = await this.user()
       await this.api(this.repo)
@@ -145,7 +151,7 @@ export class AzureProvider implements DevopsProvider {
     const prs = [...new Map([...authored, ...requested].map(pr => [pr.pullRequestId, pr])).values()]
     const results: PullRequest[] = []
     for (const pr of prs) {
-      const [pipelines, threads] = await Promise.all([this.listPipelinesForPr(pr.pullRequestId), this.threads(pr.pullRequestId)])
+      const [pipelines, threads] = await Promise.all([this.listPipelinesForPr(pr.pullRequestId), this.threads(pr.pullRequestId).catch(() => [])])
       results.push(this.normalize(pr, user, summaryStatus(pipelines.map(build => build.status)), threads.reduce((count, thread) => count + thread.comments.length, 0)))
     }
     return results
@@ -190,7 +196,7 @@ export class AzureProvider implements DevopsProvider {
     const source = pr.forkSource?.repository?.id ? `git/repositories/${encode(pr.forkSource.repository.id)}` : this.repo
     const content = async (repo: string, file: string, commit: string | undefined): Promise<string | null> => {
       if (!commit) return null
-      const blob = await this.api<{ content?: string; contentMetadata?: { isBinary?: boolean } }>(`${repo}/items?path=${encode(file)}&includeContent=true&versionDescriptor.versionType=commit&versionDescriptor.version=${encode(commit)}`).catch(() => null)
+      const blob = await this.api<{ content?: string; contentMetadata?: { isBinary?: boolean } }>(`${repo}/items?path=${encode(file)}&includeContent=true&includeContentMetadata=true&versionDescriptor.versionType=commit&versionDescriptor.version=${encode(commit)}`).catch(() => null)
       return blob?.contentMetadata?.isBinary || blob?.content === undefined ? null : blob.content
     }
     for (let skip = 0; ; ) {
@@ -237,7 +243,11 @@ export class AzureProvider implements DevopsProvider {
     await this.api(`${this.pr(id)}/threads/${encode(thread)}`, 'PATCH', { status: 'fixed' })
   }
 
-  async submitReview(id: number, vote: ReviewVote, text: string, comments: (LineAnchor & { text: string })[]): Promise<void> {
+  async submitReview(id: number, vote: ReviewVote, text: string, comments: (LineAnchor & { text: string })[], headSha?: string): Promise<void> {
+    if (comments.length && headSha) {
+      const pull = await this.api<AzurePr>(this.pr(id))
+      if (pull.lastMergeSourceCommit?.commitId !== headSha) throw new DevopsError('unavailable', 'The PR changed. Check the new diff before submitting line comments.')
+    }
     if (vote !== 'comment') {
       const user = await this.user()
       await this.api(`${this.pr(id)}/reviewers/${encode(user.id)}`, 'PUT', { vote: votes[vote] })
@@ -282,7 +292,9 @@ export class AzureProvider implements DevopsProvider {
 
   async myWorkItems(): Promise<WorkItem[]> {
     const base = "SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @Project AND [System.AssignedTo] = @Me AND [System.State] <> 'Closed'"
-    const query = (statement: string): Promise<{ workItems: { id: number }[] }> => this.api('wit/wiql?$top=100', 'POST', { query: statement })
+    const project = await this.api<{ defaultTeam?: { id: string } }>(`projects/${encode(this.remote.project)}`, 'GET', undefined, true).catch(() => null)
+    const team = project?.defaultTeam?.id
+    const query = (statement: string): Promise<{ workItems: { id: number }[] }> => this.api('wit/wiql?$top=100', 'POST', { query: statement }, false, '7.1', team)
     const result = await query(`${base} AND [System.IterationPath] = @CurrentIteration ORDER BY [System.ChangedDate] DESC`)
       .catch(error => {
         if (error instanceof DevopsError && error.state === 'unavailable') return query(`${base} ORDER BY [System.ChangedDate] DESC`)
@@ -310,7 +322,7 @@ export class AzureProvider implements DevopsProvider {
       for (const record of history?.value ?? []) {
         if (!record.owner?.id) continue
         const build = await this.api<Build>(`build/builds/${record.owner.id}`).catch(() => null)
-        if (build?.repository?.id !== repo.id) continue
+        if (build?.repository?.id !== repo.id || record.result !== 'succeeded') continue
         deployments.push({ environment: environment.name, branch: branchName(build.sourceBranch), status: record.result ?? 'Unknown' })
         break
       }

@@ -1,9 +1,11 @@
 import { parseUnifiedDiff, type DiffLine } from '../../shared/diffView'
 import { providerLabel, voteLabel, type DevopsAction, type LineAnchor, type Pipeline, type PrRef, type PullRequestDetail, type ReviewThread, type ReviewVote } from '../../shared/devops'
+import { isAzurePr } from '../../shared/prWatch'
 import { openSettings, showView } from '../actions'
 import { api } from '../api'
 import { devops, unwrap } from '../devops/client'
 import { deliveryButton, pipelineText } from '../devops/deliveryFeed'
+import { markCommentsReviewed } from '../devops/reviewedComments'
 import { startFromReviewThread } from '../devops/sessions'
 import { h } from '../dom'
 import { isOverlayOpen } from '../overlayOpen'
@@ -13,7 +15,7 @@ import './prReviewView.css'
 
 type Route = NonNullable<AppState['pullRequestReview']>
 type DraftTarget = { kind: 'overall' } | { kind: 'line'; anchor: LineAnchor } | { kind: 'reply'; thread: ReviewThread }
-type Draft = { target: DraftTarget; text: string }
+type Draft = { target: DraftTarget; text: string; headSha?: string }
 const overall: DraftTarget = { kind: 'overall' }
 const targetKey = (target: DraftTarget): string => target.kind === 'overall' ? 'overall' : target.kind === 'reply'
   ? `reply:${target.thread.id}` : JSON.stringify([target.anchor.path, target.anchor.side, target.anchor.line])
@@ -22,6 +24,7 @@ const position = (anchor: LineAnchor | null): string => anchor ? `${anchor.path}
 
 export class PrReviewViewComponent {
   readonly el = h('main', { class: 'delivery-view review-view', 'aria-label': 'Pull request review', hidden: true })
+  private readonly title = h('h1', { tabindex: '-1' }, 'Pull request review')
   private readonly content = h('div', { class: 'review-content' })
   private readonly back = deliveryButton('Back', () => showView(this.route?.returnView ?? 'work'))
   private route: Route | null = null
@@ -37,7 +40,7 @@ export class PrReviewViewComponent {
   private requestNumber = 0
 
   constructor() {
-    this.el.append(h('header', { class: 'delivery-header' }, h('h1', {}, 'Pull request review'), this.back), this.content)
+    this.el.append(h('header', { class: 'delivery-header' }, this.title, this.back), this.content)
     this.el.addEventListener('keydown', event => this.keys(event))
   }
 
@@ -56,6 +59,7 @@ export class PrReviewViewComponent {
     this.el.scrollTop = 0
     this.back.textContent = this.route.returnView === 'brief' ? 'Back to Brief' : this.route.returnView === 'grid' ? 'Back to Sessions' : 'Back to Work'
     this.render()
+    this.title.focus({ preventScroll: true })
     void this.load(this.route)
   }
 
@@ -66,6 +70,7 @@ export class PrReviewViewComponent {
       if (request !== this.requestNumber || this.route !== route) return
       if (!this.loaded) this.collapsed = new Set(pr.threads.filter(thread => thread.resolved).map(thread => thread.id))
       this.pr = pr
+      if (!this.el.hidden) markCommentsReviewed(pr)
       if (!pr.files.some(file => file.path === this.selected)) this.selected = pr.files[0]?.path ?? ''
     } catch (error) {
       if (request === this.requestNumber && this.route === route) this.error = (error as Error).message
@@ -112,7 +117,7 @@ export class PrReviewViewComponent {
   }
 
   private header(pr: PullRequestDetail): HTMLElement {
-    const name = /^https:\/\/(?:dev\.azure\.com|[^/]+\.visualstudio\.com)\//i.test(pr.url) ? providerLabel('azure') : providerLabel('github')
+    const name = providerLabel(isAzurePr(pr.url) ? 'azure' : 'github')
     return h('section', { class: 'review-head' },
       h('div', { class: 'delivery-meta' }, `PR #${pr.id}`, h('span', { class: 'delivery-source' }, name)),
       h('h2', {}, pr.title),
@@ -259,7 +264,8 @@ export class PrReviewViewComponent {
       return
     }
     this.error = ''
-    this.composer = { target, text: this.composer?.text || this.drafts().get(key)?.text || '' }
+    const text = this.composer?.text || this.drafts().get(key)?.text || ''
+    this.composer = { target, text, headSha: target.kind === 'line' ? this.pr?.headSha : undefined }
     if (target.kind === 'reply') this.collapsed.delete(target.thread.id)
     this.render()
     this.el.querySelector<HTMLTextAreaElement>('.review-form textarea')?.focus()
@@ -276,7 +282,7 @@ export class PrReviewViewComponent {
         this.button(target.kind === 'reply' ? 'Save reply draft' : 'Save draft', () => {
           const text = input.value.trim()
           if (!text) { input.setCustomValidity('Enter a comment before saving.'); input.reportValidity(); return }
-          this.drafts().set(targetKey(target), { target, text })
+          this.drafts().set(targetKey(target), { ...composer, text })
           this.composer = null
           this.render()
         }),
@@ -330,6 +336,11 @@ export class PrReviewViewComponent {
       return
     }
     const drafts = [...this.drafts().values()]
+    if (drafts.some(draft => draft.target.kind === 'line' && draft.headSha !== pr.headSha)) {
+      this.error = 'The PR changed. Edit or discard the affected line drafts before submitting.'
+      this.render()
+      return
+    }
     const label = vote === 'approve' ? 'Approve' : vote === 'requestChanges' ? 'Request changes' : 'Submit review'
     if (!drafts.length && vote === 'comment') return
     const details = drafts.map(draft => draft.target.kind === 'reply'
@@ -339,8 +350,17 @@ export class PrReviewViewComponent {
       const retained = this.drafts(route.ref)
       const lines = drafts.flatMap(draft => draft.target.kind === 'line' ? [{ ...draft.target.anchor, text: draft.text }] : [])
       const text = retained.get('overall')?.text ?? ''
-      if (lines.length || text || vote !== 'comment') {
-        const action: DevopsAction = { type: 'review', vote, text, comments: lines }
+      if (isAzurePr(pr.url)) {
+        for (const draft of drafts) {
+          if (draft.target.kind === 'reply') continue
+          const comments = draft.target.kind === 'line' ? [{ ...draft.target.anchor, text: draft.text }] : []
+          await unwrap(devops().act(route.ref, { type: 'review', vote: 'comment',
+            text: draft.target.kind === 'overall' ? draft.text : '', comments, headSha: pr.headSha || undefined }))
+          retained.delete(targetKey(draft.target))
+        }
+        if (vote !== 'comment') await unwrap(devops().act(route.ref, { type: 'review', vote, text: '', comments: [] }))
+      } else if (lines.length || text || vote !== 'comment') {
+        const action: DevopsAction = { type: 'review', vote, text, comments: lines, headSha: pr.headSha || undefined }
         await unwrap(devops().act(route.ref, action))
         for (const draft of drafts) if (draft.target.kind !== 'reply') retained.delete(targetKey(draft.target))
       }

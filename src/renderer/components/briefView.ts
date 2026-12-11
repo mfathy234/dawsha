@@ -45,6 +45,7 @@ export class BriefViewComponent {
   private queueKey = ''
   private detailKey = ''
   private contextKey = ''
+  private focusOnLoad = false
 
   constructor() {
     const header = h('header', { class: 'delivery-header' }, h('h1', {}, 'Morning brief'), deliveryButton('Refresh', () => void this.feed.refresh()))
@@ -55,6 +56,7 @@ export class BriefViewComponent {
   }
 
   update(state: AppState): void {
+    if (this.el.hidden && state.view === 'brief') this.focusOnLoad = true
     this.el.hidden = state.view !== 'brief'
     this.feed.update(!this.el.hidden, state.settings.devops.refreshMinutes,
       JSON.stringify(state.settings.projects.map(project => [project.id, project.folder])), true)
@@ -107,7 +109,9 @@ export class BriefViewComponent {
     const confirmed = await confirmDialog({ title: `Approve the request in ${title}?`, body: target, confirmLabel: 'Approve', danger: false })
     if (!confirmed) return
     const tail = permissionTail(paneId)
-    if (!detectPermissionPrompt(tail) || parsePermissionDetail(tail).target !== target || !answerInbox(paneId, number)) {
+    const permission = parsePermissionDetail(tail)
+    if (!detectPermissionPrompt(tail) || permission.target !== target || !permission.options.some(option => option.number === number && option.kind === 'once')
+      || !answerInbox(paneId, number)) {
       toast('The request changed. Open the session to review it.')
     }
   }
@@ -139,6 +143,10 @@ export class BriefViewComponent {
     this.items = [...this.sessionItems(state, projects), ...this.deliveryItems(projects)].sort((first, second) => first.rank - second.rank)
     if (!this.items.some(item => item.key === this.selected)) this.selected = this.items[0]?.key ?? null
     this.renderQueue()
+    if (this.focusOnLoad && this.items.length && !isOverlayOpen()) {
+      this.focusOnLoad = false
+      this.focusSelected()
+    }
     this.renderInspector()
     const contextKey = JSON.stringify([projects, this.feed.loading, this.feed.error, this.feed.snapshot?.accounts])
     if (this.contextKey !== contextKey) {
@@ -201,7 +209,8 @@ export class BriefViewComponent {
         environments.length ? h('div', {}, ...environments.map(({ project, environment }) => {
           const included = project.prs.filter(pr => pr.branch === environment.branch).map(pr => `#${pr.id}`)
           return h('div', { class: 'brief-context-row' }, h('span', {}, environment.environment, h('span', { class: 'delivery-source' }, project.provider ? providerLabel(project.provider) : '')),
-            h('span', { class: 'delivery-meta' }, h('code', {}, environment.branch), included.length ? `Includes ${included.join(', ')}` : environment.status))
+            h('span', { class: 'delivery-meta' }, environment.branch ? h('code', {}, environment.branch) : 'Deployed branch unavailable',
+              included.length ? `Includes ${included.join(', ')}` : environment.status))
         })) : h('p', { class: 'delivery-meta' }, 'No deployment records to show.')))
   }
 

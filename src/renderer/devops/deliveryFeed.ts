@@ -24,7 +24,7 @@ export class DeliveryFeed {
     this.key = key
     if (opened || this.minutes !== minutes) {
       window.clearInterval(this.interval)
-      this.interval = window.setInterval(() => void this.refresh(true), minutes * 60_000)
+      this.interval = window.setInterval(() => void this.refresh(false), minutes * 60_000)
       this.minutes = minutes
     }
     if (changed) this.snapshot = null

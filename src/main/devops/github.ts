@@ -12,7 +12,8 @@ type GithubPr = {
   reviewRequests?: Connection<{ requestedReviewer: { login?: string; name?: string } | null }>
   latestReviews?: Connection<{ author: { login: string } | null; state: string }>
   comments?: Connection<GithubComment> & { totalCount: number }
-  reviewThreads?: Connection<GithubThread> & { totalCount: number }
+  reviewThreads?: Connection<{ comments: { totalCount: number } }> & { totalCount: number }
+  reviews?: Connection<{ body: string; state: string }>
   commits?: Connection<{ commit: { statusCheckRollup: { state: string } | null } }>
 }
 type GithubIssue = { number: number; title: string; body: string | null; state: string; pull_request?: unknown }
@@ -21,7 +22,9 @@ const commentFields = 'databaseId author { login } body createdAt'
 const prFields = `number title url body author { login } headRefName baseRefName headRefOid
   reviewRequests(first: 50) { nodes { requestedReviewer { ... on User { login } ... on Team { name } } } }
   latestReviews(first: 50) { nodes { author { login } state } }
-  comments(first: 1) { totalCount } reviewThreads(first: 1) { totalCount }
+  comments(first: 1) { totalCount }
+  reviewThreads(first: 30) { totalCount nodes { comments(first:1) { totalCount } } }
+  reviews(last: 30) { nodes { body state } }
   commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }`
 const status = (value: string | undefined): PipelineStatus => {
   if (['FAILURE', 'ERROR', 'failure', 'timed_out', 'action_required', 'startup_failure'].includes(value ?? '')) return 'failed'
@@ -71,7 +74,7 @@ export class GithubProvider implements DevopsProvider {
     const base = { provider: 'github' as const, host: this.remote.host }
     try {
       const account = await this.login()
-      if (this.remote.owner) await this.api(this.repo)
+      if (this.remote.owner) await this.api(`${this.repo}/pulls?state=open&per_page=1`)
       return { ...base, state: 'connected', account, via: this.token ? 'token' : 'cli' }
     } catch (error) {
       const state = error instanceof DevopsError ? error.state : 'unavailable'
@@ -93,12 +96,15 @@ export class GithubProvider implements DevopsProvider {
       const name = requestedReviewer?.login ?? requestedReviewer?.name
       if (name) reviewers.set(name, 'waiting')
     }
+    const threads = pr.reviewThreads?.nodes ?? []
+    const replies = threads.reduce((count, thread) => count + Math.max(0, thread.comments.totalCount - 1), 0)
+    const reviews = pr.reviews?.nodes.filter(review => review.state !== 'PENDING' && review.body.trim()).length ?? 0
     return {
       id: pr.number, title: pr.title, url: pr.url, description: pr.body ?? '', author: pr.author?.login ?? '',
       branch: pr.headRefName, target: pr.baseRefName, headSha: pr.headRefOid,
       pipeline: status(pr.commits?.nodes[0]?.commit.statusCheckRollup?.state),
       reviewers: [...reviewers].map(([name, vote]) => ({ name, vote })), waitingOnMe: reviewers.get(user) === 'waiting',
-      newComments: (pr.comments?.totalCount ?? 0) + (pr.reviewThreads?.totalCount ?? 0)
+      newComments: (pr.comments?.totalCount ?? 0) + (pr.reviewThreads?.totalCount ?? 0) + replies + reviews
     }
   }
 
@@ -133,15 +139,19 @@ export class GithubProvider implements DevopsProvider {
 
   async getPullRequest(id: number): Promise<PullRequestDetail> {
     const prPath = `${this.repo}/pulls/${id}`
-    const [user, files, overall, first, pipelines] = await Promise.all([
+    const [user, files, overall, reviews, first, pipelines] = await Promise.all([
       this.login(), this.pages<{ filename: string; patch?: string }>(`${prPath}/files`),
       this.pages<{ id: number; user: { login: string } | null; body: string; created_at: string }>(`${this.repo}/issues/${id}/comments`),
+      this.pages<{ id: number; user: { login: string } | null; body: string; submitted_at: string; state?: string }>(`${prPath}/reviews`),
       this.repoGraph<{ pullRequest: GithubPr }>(`pullRequest(number:$id) { ${prFields} }`, ',$id:Int!', { id }),
       this.listPipelinesForPr(id).catch(() => [])
     ])
-    const threads: ReviewThread[] = overall.map(comment => ({
-      id: `issue-${comment.id}`, anchor: null, resolved: false,
-      comments: [{ id: String(comment.id), author: comment.user?.login ?? '', text: comment.body, date: comment.created_at }]
+    const threads: ReviewThread[] = [
+      ...overall.map(comment => ({ ...comment, key: `issue-${comment.id}`, date: comment.created_at })),
+      ...reviews.filter(review => review.state !== 'PENDING' && review.body?.trim()).map(review => ({ ...review, key: `review-${review.id}`, date: review.submitted_at }))
+    ].sort((a, b) => a.date.localeCompare(b.date)).map(comment => ({
+      id: comment.key, anchor: null, resolved: false,
+      comments: [{ id: String(comment.id), author: comment.user?.login ?? '', text: comment.body, date: comment.date }]
     }))
     let cursor: string | null = null
     do {
@@ -176,12 +186,13 @@ export class GithubProvider implements DevopsProvider {
     await this.graph('mutation($id:ID!) { resolveReviewThread(input:{threadId:$id}) { thread { id } } }', { id: thread })
   }
 
-  async submitReview(id: number, vote: ReviewVote, text: string, comments: (LineAnchor & { text: string })[]): Promise<void> {
+  async submitReview(id: number, vote: ReviewVote, text: string, comments: (LineAnchor & { text: string })[], headSha?: string): Promise<void> {
     if (!comments.length) {
       await this.api(`${this.repo}/pulls/${id}/reviews`, 'POST', { event: eventNames[vote], ...(text ? { body: text } : {}) })
       return
     }
     const { pullRequest } = await this.repoGraph<{ pullRequest: { id: string; headRefOid: string } }>('pullRequest(number:$id) { id headRefOid }', ',$id:Int!', { id })
+    if (headSha && pullRequest.headRefOid !== headSha) throw new DevopsError('unavailable', 'The PR changed. Check the new diff before submitting line comments.')
     await this.graph('mutation($input:AddPullRequestReviewInput!) { addPullRequestReview(input:$input) { pullRequestReview { id } } }', {
       input: { pullRequestId: pullRequest.id, commitOID: pullRequest.headRefOid, event: eventNames[vote], ...(text ? { body: text } : {}),
         threads: comments.map(comment => ({ path: comment.path, line: comment.line, side: comment.side, body: comment.text })) }
@@ -237,9 +248,12 @@ export class GithubProvider implements DevopsProvider {
     const records = await this.api<{ id: number; environment: string; ref: string }[]>(`${this.repo}/deployments?per_page=30`)
     const environments = new Map<string, Deployment>()
     for (const deployment of records) {
-      if (environments.has(deployment.environment)) continue
+      if (environments.get(deployment.environment)?.status === 'success') continue
       const states = await this.api<{ state: string }[]>(`${this.repo}/deployments/${deployment.id}/statuses?per_page=1`)
-      environments.set(deployment.environment, { environment: deployment.environment, branch: deployment.ref, status: states[0]?.state.replaceAll('_', ' ') ?? 'Unknown' })
+      const status = states[0]?.state
+      if (status === 'success' || !environments.has(deployment.environment)) {
+        environments.set(deployment.environment, { environment: deployment.environment, branch: status === 'success' ? deployment.ref : '', status: status?.replaceAll('_', ' ') ?? 'Unknown' })
+      }
     }
     return [...environments.values()]
   }
