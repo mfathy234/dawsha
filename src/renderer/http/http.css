@@ -400,13 +400,14 @@
 .hx-field .hx-vf { flex: 1 1 auto; align-self: stretch; }
 .hx-field .hx-vf-mirror { font: 12px var(--font-mono); padding: 0 4px; }
 .hx-field .hx-vf .hx-cell:focus { background: transparent; }
-.hx-varcard { position: fixed; width: 300px; max-width: calc(100vw - 16px); padding: 10px 12px; display: grid; gap: 6px; font-size: var(--fs-1); color: var(--text); }
+.hx-varcard { position: fixed; width: min(360px, calc(100vw - 16px)); min-width: 0; padding: 10px 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; font-size: var(--fs-1); color: var(--text); }
 .hx-vc-head { display: flex; align-items: baseline; gap: 8px; }
 .hx-vc-name { color: var(--hx-green); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hx-vc-value { display: block; font-size: 12px; word-break: break-all; user-select: text; max-height: 96px; overflow: auto; }
-.hx-vc-foot { display: flex; align-items: center; gap: 6px; color: var(--text-3); }
-.hx-vc-scope { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hx-vc-foot { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; color: var(--text-3); }
+.hx-vc-scope { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .hx-vc-scope.unset { color: var(--hx-red); }
-.hx-vc-foot .hx-ghost { margin-inline-end: -6px; }
+.hx-vc-foot .hx-ghost { justify-self: end; max-width: 100%; }
+.hx-vc-action-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .hx-vc-edit { display: flex; align-items: center; gap: 6px; }
-.hx-vc-edit .hx-cell { flex: 1; background: var(--well); box-shadow: var(--field-shadow); border-radius: var(--r-control); padding: 4px 6px; }
+.hx-vc-edit .hx-cell { flex: 1; min-width: 0; background: var(--well); box-shadow: var(--field-shadow); border-radius: var(--r-control); padding: 4px 6px; }
