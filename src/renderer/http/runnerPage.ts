@@ -107,7 +107,7 @@ function orderList(collection: Collection): HTMLElement {
   ui.order.forEach((id, index) => {
     const request = collection.requests[id]
     if (!request) return
-    const row = h('div', { class: 'hx-node', role: 'listitem', draggable: 'true', 'data-run-row': id }, hxCheck(!ui.unticked.has(id), `Run ${request.name}`, (value) => { ui.unticked = new Set(value ? [...ui.unticked].filter((entry) => entry !== id) : [...ui.unticked, id]); httpUi.set({}, 'page') }), h('span', { class: `hx-mt ${methodClass(request.method)}` }, request.method), h('span', { class: 'hx-nm', dir: 'auto' }, request.name), h('span', { class: 'hx-meta' }, icon(HX.grip)))
+    const row = h('div', { class: 'hx-node', role: 'listitem', draggable: 'true', 'data-run-row': id }, hxCheck(!ui.unticked.has(id), `Run ${request.name}`, (value) => { ui.unticked = new Set(value ? [...ui.unticked].filter((entry) => entry !== id) : [...ui.unticked, id]); httpUi.set({}, 'page') }), h('span', { class: `hx-mt ${methodClass(request.method)}` }, request.method), h('span', { class: 'hx-nm', dir: 'auto', title: request.name }, request.name), h('span', { class: 'hx-meta' }, icon(HX.grip)))
     row.addEventListener('dragstart', () => { dragFrom = index })
     row.addEventListener('dragover', (event) => { event.preventDefault(); row.classList.toggle('drop-before', event.clientY < row.getBoundingClientRect().top + row.offsetHeight / 2); row.classList.toggle('drop-after', !row.classList.contains('drop-before')) })
     row.addEventListener('dragleave', () => row.classList.remove('drop-before', 'drop-after'))
@@ -124,35 +124,38 @@ function orderList(collection: Collection): HTMLElement {
   return list
 }
 
-function configCard(collection: Collection): HTMLElement {
+function runSettings(collection: Collection, scopeLabel: string): HTMLElement {
   const { workspace } = httpUi.state
   const env = dropdown('Environment', 'hx-run-env', [{ id: '', label: 'No environment' }, ...(workspace?.environments ?? []).map((entry) => ({ id: entry.id, label: entry.name }))], workspace?.activeEnvironmentId ?? '', (value) => void http().setActiveEnvironment(httpUi.state.projectDir, value || null).then(() => httpUi.set((state) => ({ workspace: state.workspace && { ...state.workspace, activeEnvironmentId: value || null } }), 'chrome', 'page')), 240)
-  const data = h('button', { class: 'hx-btn small', type: 'button', onClick: () => void http().pickFile('data').then((file) => { if (file) { ui.dataFile = file; httpUi.set({}, 'page') } }) }, ui.dataFile ? (ui.dataFile.split(/[\\/]/).pop() ?? ui.dataFile) : 'Choose file…')
+  const fileName = ui.dataFile?.split(/[\\/]/).pop() || 'Choose file…'
+  const data = h('button', { class: 'hx-btn small', type: 'button', title: ui.dataFile ?? undefined, onClick: () => void http().pickFile('data').then((file) => { if (file) { ui.dataFile = file; httpUi.set({}, 'page') } }) }, h('span', { class: 'hx-nm' }, fileName))
   const row = (label: string, control: Node): HTMLElement => h('div', { class: 'hx-form-row' }, h('span', {}, label), control)
   const running = ui.progress !== null && !ui.progress.done
+  const count = ui.order.length - ui.unticked.size
   return h(
-    'div',
-    { class: 'hx-card' },
-    h('div', { style: 'padding:12px 12px 4px;font-weight:500' }, 'Run order'),
-    orderList(collection),
-    h('div', { style: 'border-top:1px solid var(--line);padding:6px 0' },
-      row('Environment', env),
-      row('Iterations', h('span', { class: 'hx-field' }, numberInput(ui.iterations, 'Iterations', (value) => { ui.iterations = value }))),
-      row('Delay (ms)', h('span', { class: 'hx-field' }, numberInput(ui.delayMs, 'Delay', (value) => { ui.delayMs = value }))),
-      row('Data file', h('span', { style: 'display:flex;gap:4px;align-items:center' }, data, ui.dataFile ? h('button', { class: 'hx-ghost small', type: 'button', 'aria-label': 'Remove the data file', onClick: () => { ui.dataFile = null; httpUi.set({}, 'page') } }, icon(HX.x)) : null)),
-      row('On failure', dropdown<'continue' | 'stop'>('On failure', 'hx-on-failure', [{ id: 'continue', label: 'Keep going' }, { id: 'stop', label: 'Stop the run' }], ui.stopOnFailure ? 'stop' : 'continue', (value) => { ui.stopOnFailure = value === 'stop'; httpUi.set({}, 'page') }, 200)),
-      h('div', { style: 'display:flex;gap:14px;padding:6px 12px 2px;color:var(--text-2);flex-wrap:wrap' },
-        h('label', { style: 'display:flex;gap:6px;align-items:center' }, hxCheck(ui.saveResponses, 'Save responses', (value) => { ui.saveResponses = value; httpUi.set({}, 'page') }), 'Save responses'),
-        h('label', { style: 'display:flex;gap:6px;align-items:center' }, hxCheck(ui.keepVariables, 'Keep variable values', (value) => { ui.keepVariables = value; httpUi.set({}, 'page') }), 'Keep variable values')),
-      h('div', { style: 'padding:10px 12px' }, running ? h('button', { class: 'hx-btn', type: 'button', style: 'width:100%', onClick: () => void (ui.runId ? http().stopRun(ui.runId) : Promise.resolve()) }, 'Stop the run') : h('button', { class: 'hx-primary', type: 'button', id: 'hx-run', style: 'width:100%;justify-content:center', onClick: () => void start(collection) }, `Run ${ui.folderId ? (collection.folders[ui.folderId]?.name ?? collection.name) : collection.name}`)))
+    'section',
+    { class: 'hx-run-settings' },
+    h('h3', {}, 'Run settings'),
+    row('Environment', env),
+    row('Iterations', h('span', { class: 'hx-field' }, numberInput(ui.iterations, 'Iterations', (value) => { ui.iterations = value }))),
+    row('Delay (ms)', h('span', { class: 'hx-field' }, numberInput(ui.delayMs, 'Delay', (value) => { ui.delayMs = value }))),
+    row('Data file', h('span', { class: 'hx-run-file' }, data, ui.dataFile ? h('button', { class: 'hx-ghost small', type: 'button', 'aria-label': 'Remove the data file', onClick: () => { ui.dataFile = null; httpUi.set({}, 'page') } }, icon(HX.x)) : null)),
+    row('On failure', dropdown<'continue' | 'stop'>('On failure', 'hx-on-failure', [{ id: 'continue', label: 'Keep going' }, { id: 'stop', label: 'Stop the run' }], ui.stopOnFailure ? 'stop' : 'continue', (value) => { ui.stopOnFailure = value === 'stop'; httpUi.set({}, 'page') }, 200)),
+    h('div', { class: 'hx-run-options' },
+      h('label', {}, hxCheck(ui.saveResponses, 'Save responses', (value) => { ui.saveResponses = value; httpUi.set({}, 'page') }), 'Save responses'),
+      h('label', {}, hxCheck(ui.keepVariables, 'Keep variable values', (value) => { ui.keepVariables = value; httpUi.set({}, 'page') }), 'Keep variable values')),
+    running
+      ? h('button', { class: 'hx-ghost hx-run-action', type: 'button', onClick: () => void (ui.runId ? http().stopRun(ui.runId) : Promise.resolve()) }, 'Stop the run')
+      : h('button', { class: 'hx-primary hx-run-action', type: 'button', id: 'hx-run', title: scopeLabel, onClick: () => void start(collection) }, `Run ${count} ${count === 1 ? 'request' : 'requests'}`)
   )
 }
 
-function resultsCard(): HTMLElement {
-  const card = h('div', { class: 'hx-card', role: 'region', 'aria-label': 'Run results' })
+function runResults(): HTMLElement {
+  const card = h('section', { class: 'hx-run-results', 'aria-label': 'Run results' })
   redrawResults = (): void => {
     const progress = ui.progress
-    if (!progress) return card.replaceChildren(h('div', { class: 'hx-empty' }, h('div', {}, h('h3', {}, 'No run yet'), h('p', {}, 'Pick what to run on the left and press Run.'))))
+    card.toggleAttribute('data-has-run', progress !== null)
+    if (!progress) return card.replaceChildren(h('p', { class: 'hx-muted hx-run-empty' }, 'Results appear here after a run.'))
     const steps = progress.steps
     const viewing = ui.viewing
     const { completed, passed, failed } = progressTotals(progress)
@@ -166,7 +169,7 @@ function resultsCard(): HTMLElement {
       ...(completed > steps.length ? [h('div', { class: 'hx-muted', style: 'padding:4px 12px;font-size:12px' }, `Showing the first ${steps.length} of ${completed} requests. The totals above count them all.`)] : []),
       h('div', { style: 'overflow:auto;flex:1;user-select:text' }, ...iterations.flatMap((iteration) => [h('div', { class: 'hx-iter' }, `Iteration ${iteration}`), ...steps.filter((step) => step.iteration === iteration).map((step) => {
         const ok = step.tests.filter((test) => test.passed).length
-        return h('div', { class: 'hx-runrow', 'data-step': step.requestId }, h('span', { class: `hx-mono ${methodClass(step.method)}` }, step.method), h('span', { dir: 'auto' }, step.name), h('span', { class: 'hx-mono', style: `color:${step.status !== null && step.status < 300 ? 'var(--hx-green)' : 'var(--danger)'}` }, step.status === null ? 'err' : String(step.status)), h('span', { class: 'hx-mono hx-muted' }, formatMs(step.totalMs)), h('span', { style: `color:${ok === step.tests.length ? 'var(--hx-green)' : 'var(--danger)'}` }, step.error ?? `${ok}/${step.tests.length} tests`))
+        return h('div', { class: 'hx-runrow', 'data-step': step.requestId }, h('span', { class: `hx-mono ${methodClass(step.method)}` }, step.method), h('span', { class: 'hx-nm', dir: 'auto', title: step.name }, step.name), h('span', { class: 'hx-mono', style: `color:${step.status !== null && step.status < 300 ? 'var(--hx-green)' : 'var(--danger)'}` }, step.status === null ? 'err' : String(step.status)), h('span', { class: 'hx-mono hx-muted' }, formatMs(step.totalMs)), h('span', { style: `color:${ok === step.tests.length ? 'var(--hx-green)' : 'var(--danger)'}` }, step.error ?? `${ok}/${step.tests.length} tests`))
       })]))
     )
   }
@@ -187,11 +190,14 @@ export function runnerPage(): HTMLElement {
   return region('div', 'hx-page', ['page'], (el) => {
     const collection = syncScope()
     if (!collection) return el.replaceChildren(empty('Nothing to run', 'Make a collection and save requests into it, then run them in order here.', h('button', { class: 'hx-btn', type: 'button', onClick: () => void newCollection() }, icon(HX.plus), 'New collection')))
-    const scope = h('button', { class: 'hx-ghost', type: 'button', id: 'hx-scope', 'aria-haspopup': 'menu', onClick: () => openMenu(scope, scopeEntries(), 260) }, ui.folderId ? `${collection.name} / ${collection.folders[ui.folderId]?.name ?? ''}` : collection.name, icon(HX.chev))
+    const folder = ui.folderId ? collection.folders[ui.folderId] : undefined
+    const scopeLabel = folder ? `${collection.name} / ${folder.name}` : collection.name
+    const scope = h('button', { class: 'hx-ghost hx-run-scope', type: 'button', id: 'hx-scope', title: scopeLabel, 'aria-haspopup': 'menu', onClick: () => openMenu(scope, scopeEntries(), 260) }, h('span', { class: 'hx-nm' }, scopeLabel), icon(HX.chev))
     const env = httpUi.state.workspace?.environments.find((entry) => entry.id === httpUi.state.workspace?.activeEnvironmentId)?.name
+    const command = `dawsha http runner "${collection.name}${folder ? `/${folder.name}` : ''}"${env ? ` --env ${env}` : ''}`
     el.replaceChildren(
-      h('div', { class: 'hx-page-head' }, h('h2', {}, 'Runner'), scope, h('button', { class: 'hx-ghost', type: 'button', id: 'hx-past-runs', 'aria-haspopup': 'menu', onClick: (event: Event) => void openPastRuns(event.currentTarget as Element) }, 'Past runs', icon(HX.chev)), h('span', { class: 'hx-grow' }), h('span', { class: 'hx-muted hx-mono', style: 'font-size:12px' }, `dawsha http runner "${collection.name}${ui.folderId ? `/${collection.folders[ui.folderId]?.name}` : ''}"${env ? ` --env ${env}` : ''}`)),
-      h('div', { class: 'hx-runner' }, configCard(collection), resultsCard())
+      h('div', { class: 'hx-page-head' }, h('h2', {}, 'Runner'), scope, h('button', { class: 'hx-ghost', type: 'button', id: 'hx-past-runs', 'aria-haspopup': 'menu', onClick: (event: Event) => void openPastRuns(event.currentTarget as Element) }, 'Past runs', icon(HX.chev)), h('span', { class: 'hx-run-command hx-muted hx-mono hx-nm', title: command }, command)),
+      h('div', { class: 'hx-runner' }, h('section', { class: 'hx-run-order' }, h('h3', {}, 'Run order'), orderList(collection)), runSettings(collection, scopeLabel), runResults())
     )
   })
 }

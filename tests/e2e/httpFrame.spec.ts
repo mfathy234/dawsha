@@ -1,6 +1,8 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
+import { DEFAULT_APPEARANCE, DESKTOP_APP_STYLE } from '../../src/shared/appearance'
+import type { HttpApi } from '../../src/shared/http/api'
 import { closeApp, createSandbox, launchApp } from './helpers'
 
 const readSettings = (userData: string): Record<string, unknown> => JSON.parse(readFileSync(join(userData, 'settings.json'), 'utf8'))
@@ -97,9 +99,8 @@ test('History, Runner and Mocks keep usable room at 1024x728 in the Sidebar fram
     expect((await box('.hx-hrun-url')).width).toBeGreaterThanOrEqual(200)
 
     await page.locator('[data-rail="runner"]').click()
-    const cards = page.locator('.hx-runner > .hx-card')
-    await expect(cards.first()).toBeVisible()
-    const config = await box('.hx-runner > .hx-card')
+    await expect(page.getByRole('list', { name: 'Run order' })).toBeVisible()
+    const config = await box('.hx-run-order')
     console.log('RUNNER', JSON.stringify(config))
     expect(config.width).toBeGreaterThanOrEqual(240)
     expect(config.right).toBeLessThanOrEqual(width)
@@ -112,3 +113,62 @@ test('History, Runner and Mocks keep usable room at 1024x728 in the Sidebar fram
     expect(mock.right).toBeLessThanOrEqual(width)
   } finally { await closeApp(app) }
 })
+
+for (const [name, appearance] of [['Classic', DEFAULT_APPEARANCE], ['Desktop', DESKTOP_APP_STYLE]] as const) {
+  test(`Runner fits long names and uses both columns at 1024x728 and wide in ${name}`, async () => {
+    const sandbox = createSandbox()
+    writeFileSync(join(sandbox.userData, 'settings.json'), JSON.stringify({ ...readSettings(sandbox.userData), appearance }))
+    const { app, page } = await launchApp(sandbox)
+    try {
+      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setBounds({ x: 0, y: 0, width: 1024, height: 728 }))
+      const collectionName = 'Microtec BusinessOwners - email sign-in, sign-up and online provisioning'
+      const requestName = 'Check that a business owner can sign in and then complete online provisioning '.repeat(10).trim()
+      await openFake(page)
+      await page.evaluate(async ({ collectionName, requestName }) => {
+        const http = (window as unknown as { __dawshaHttpFake: HttpApi }).__dawshaHttpFake
+        const { requests, ...collection } = (await http.load(null)).collections[0]
+        await http.saveCollection(null, { ...collection, name: collectionName })
+        await http.saveRequest(null, collection.id, 'fld-stock', { ...requests['req-list'], name: requestName })
+      }, { collectionName, requestName })
+      await page.locator('#http-button').click()
+      await page.locator('[data-rail="runner"]').click()
+
+      const order = page.getByRole('list', { name: 'Run order' })
+      const iterations = page.getByRole('spinbutton', { name: 'Iterations' })
+      const run = page.locator('#hx-run')
+      const checkLayout = async (): Promise<void> => {
+        await expect(order).toBeVisible()
+        const [orderBox, iterationsBox] = await Promise.all([order.boundingBox(), iterations.boundingBox()])
+        expect(iterationsBox!.x).toBeGreaterThanOrEqual(orderBox!.x + orderBox!.width)
+        expect(iterationsBox!.y).toBeLessThan(orderBox!.y + orderBox!.height)
+        await expect(run).toHaveText('Run 5 requests')
+        await expect(run).toHaveAttribute('title', collectionName)
+        expect(await run.evaluate((button) => {
+          const label = document.createRange()
+          label.selectNodeContents(button)
+          return label.getClientRects().length
+        })).toBe(1)
+
+        const request = order.getByText(requestName, { exact: true })
+        await expect(request).toHaveAttribute('title', requestName)
+        expect(await request.evaluate((label) => ({
+          clipped: label.scrollWidth > label.clientWidth,
+          ellipsis: getComputedStyle(label).textOverflow
+        }))).toEqual({ clipped: true, ellipsis: 'ellipsis' })
+      }
+      await checkLayout()
+      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setBounds({ x: 0, y: 0, width: 2400, height: 1350 }))
+      await expect.poll(() => page.evaluate(() => window.innerWidth)).toBeGreaterThan(1024)
+      await checkLayout()
+
+      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setBounds({ x: 0, y: 0, width: 1024, height: 728 }))
+      await run.click()
+      const results = page.getByRole('region', { name: 'Run results' })
+      await expect(results.locator('.hx-runrow')).toHaveCount(5)
+      const [resultsBox, orderBox] = await Promise.all([results.boundingBox(), order.boundingBox()])
+      expect(resultsBox!.x).toBeGreaterThanOrEqual(orderBox!.x + orderBox!.width)
+    } finally {
+      await closeApp(app)
+    }
+  })
+}
