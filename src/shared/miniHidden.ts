@@ -6,14 +6,14 @@ const SEP = '|'
 
 export const hiddenKey = (target: MiniTarget): string => target.sessionId ? `${target.paneId}${SEP}${target.sessionId}` : target.paneId
 
-const split = (key: string): MiniTarget => {
+export const parseMiniHiddenKey = (key: string): MiniTarget => {
   const at = key.indexOf(SEP)
   return at < 0 ? { paneId: key, sessionId: '' } : { paneId: key.slice(0, at), sessionId: key.slice(at + 1) }
 }
 
 /** An entry made before the session id was known hides the pane's session whatever its id turns out to be. */
 function matches(key: string, target: MiniTarget): boolean {
-  const entry = split(key)
+  const entry = parseMiniHiddenKey(key)
   return entry.paneId === target.paneId && (entry.sessionId === '' || entry.sessionId === target.sessionId)
 }
 
@@ -21,7 +21,7 @@ export const isMiniHidden = (hidden: readonly string[], target: MiniTarget): boo
 
 /** One entry per pane: hiding a pane's newer session replaces the entry of its older one. */
 export function hideMiniSession(hidden: readonly string[], target: MiniTarget): string[] {
-  const kept = hidden.filter(key => split(key).paneId !== target.paneId)
+  const kept = hidden.filter(key => parseMiniHiddenKey(key).paneId !== target.paneId)
   return [...kept, hiddenKey(target)].slice(-HIDDEN_MAX)
 }
 
@@ -33,7 +33,7 @@ export interface MiniListed extends MiniTarget { state: string }
  */
 export function reconcileMiniHidden(hidden: readonly string[], sessions: readonly MiniListed[]): string[] {
   const next = hidden.filter(key => {
-    const entry = split(key)
+    const entry = parseMiniHiddenKey(key)
     const pane = sessions.find(session => session.paneId === entry.paneId)
     return !!pane && !(pane.state === 'needs' && matches(key, pane))
   })

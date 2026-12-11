@@ -76,6 +76,7 @@ export function snapshotWorkspace(
         }))
       }
       if (options.portable !== true) {
+        saved.paneId = pane.id
         if (pane.folder) saved.folder = pane.folder
         if (pane.compare) saved.compare = pane.compare
         if (pane.worktree) saved.worktree = pane.worktree

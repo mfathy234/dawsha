@@ -276,6 +276,44 @@ test('an agent http send of a POST waits for approval in the pane HTTP panel and
   }
 })
 
+test('a restored session lists its quick requests and agent calls after restarting Dawsha', async () => {
+  const echo = await startEcho()
+  try {
+    const { sandbox, app, page, id, paneId } = await agentPane(echo)
+    try {
+      const panel = page.locator('.side-panel')
+      await panel.locator('#hx-quick-url').fill(`${echo.url}/quick-before-restart`)
+      await panel.locator('#hx-quick-send').click()
+      await expect(panel.locator('.hx-call')).toContainText('/quick-before-restart')
+
+      await page.locator('.term-host.active').click()
+      await page.keyboard.type('P')
+      await panel.locator('.hx-approval').getByRole('button', { name: /^Allow/ }).click()
+      await expect.poll(() => bufferText(page, id)).toContain('AGENT:OK=200=true:END')
+      await expect(panel.locator('.hx-call')).toHaveCount(2)
+    } finally {
+      await closeApp(app)
+    }
+
+    const restarted = await launchApp(sandbox)
+    try {
+      const { page: restoredPage } = restarted
+      const pane = restoredPage.locator('.pane')
+      await expect(pane).toHaveCount(1)
+      const panel = restoredPage.locator('.side-panel')
+      if (!(await panel.isVisible())) await restoredPage.locator('#layout-panel').click()
+      await panel.getByRole('tab', { name: /^HTTP/ }).click()
+      await expect(panel.locator('.hx-call')).toHaveText([/\/agent-write/, /\/quick-before-restart/])
+      await expect(pane).toHaveAttribute('data-pane-id', paneId)
+      expect(echo.seen).toHaveLength(2)
+    } finally {
+      await closeApp(restarted.app)
+    }
+  } finally {
+    await echo.close()
+  }
+})
+
 test('a session call shows its body even when the HTTP view is on another project', async () => {
   const echo = await startEcho()
   const { app, page, id } = await agentPane(echo)

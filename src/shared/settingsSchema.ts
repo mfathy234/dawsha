@@ -13,6 +13,7 @@ import { sanitizePresets } from './sessionPresets'
 import { DEFAULT_CHAT_VIEW, isChatView, sanitizeChatViews, sanitizeSessionViews } from './chatLog'
 import { isSessionsLayout } from './board'
 import { DEFAULT_APPEARANCE, DEFAULT_MINI_WINDOW, sanitizeAppearance, sanitizeMiniWindow } from './appearance'
+import { parseMiniHiddenKey } from './miniHidden'
 import { sanitizePrSettings } from './prSettings'
 import { DEFAULT_GRID_STYLE, isGridStyle } from './gridStyle'
 import { sanitizeSavedPrompts } from './savedPrompts'
@@ -318,6 +319,9 @@ function sanitizeWorktree(value: unknown): PaneWorktree | null {
   return repo && path && branch ? { repo, path, branch } : null
 }
 
+const isPaneId = (value: unknown): value is string =>
+  typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value)
+
 function sanitizePane(item: unknown): SavedPane | null {
   if (!isRecord(item)) return null
   const projectId = asString(item.projectId)
@@ -329,6 +333,7 @@ function sanitizePane(item: unknown): SavedPane | null {
   const activeIndex = clampNumber(item.activeIndex, 0, tabs.length - 1, 0)
   const fontSize = clampFontSize(typeof item.fontSize === 'number' ? item.fontSize : DEFAULT_FONT_SIZE)
   const pane: SavedPane = { projectId, tabs, activeIndex: Math.round(activeIndex), fontSize }
+  if (isPaneId(item.paneId)) pane.paneId = item.paneId
   const folder = asString(item.folder)
   if (folder) pane.folder = folder
   const compare = sanitizeCompare(item.compare)
@@ -360,9 +365,29 @@ function focusedIn(value: unknown, count: number): number {
   return Math.round(clampNumber(value, 0, Math.max(0, count - 1), 0))
 }
 
-function sanitizeWorkspace(value: unknown, projectIds: Set<string>): Workspace {
+function recoverWorkspacePaneIds(panes: SavedPane[], miniHidden: readonly string[]): SavedPane[] {
+  const used = new Set<string>()
+  const unique = panes.map((pane) => {
+    if (!pane.paneId) return pane
+    if (used.has(pane.paneId)) return { ...pane, paneId: undefined }
+    used.add(pane.paneId)
+    return pane
+  })
+  // Older workspaces omitted pane IDs. A Mini hide entry can still link one to its saved session.
+  const links = miniHidden.map(parseMiniHiddenKey).filter(({ paneId, sessionId }) => isPaneId(paneId) && sessionId && !used.has(paneId))
+  const matches = links.map(({ paneId, sessionId }) => ({ paneId, panes: unique.filter((pane) => pane.tabs.some((tab) => tab.sessionId === sessionId)) }))
+  return unique.map((pane) => {
+    if (pane.paneId) return pane
+    const candidates = matches.filter((match) => match.panes.includes(pane))
+    const [candidate] = candidates
+    if (candidates.length !== 1 || candidate.panes.length !== 1 || links.filter((link) => link.paneId === candidate.paneId).length !== 1) return pane
+    return { ...pane, paneId: candidate.paneId }
+  })
+}
+
+function sanitizeWorkspace(value: unknown, projectIds: Set<string>, miniHidden: readonly string[]): Workspace {
   if (!isRecord(value) || !Array.isArray(value.panes)) return { panes: [], focusedIndex: 0 }
-  const panes = singlePin(sanitizePanes(value.panes).filter((pane) => projectIds.has(pane.projectId)))
+  const panes = recoverWorkspacePaneIds(singlePin(sanitizePanes(value.panes).filter((pane) => projectIds.has(pane.projectId))), miniHidden)
   const workspace: Workspace = { panes, focusedIndex: focusedIn(value.focusedIndex, panes.length) }
   if (typeof value.largeIndex === 'number' && Number.isInteger(value.largeIndex) && value.largeIndex >= 0 && value.largeIndex < panes.length) workspace.largeIndex = value.largeIndex
   if (typeof value.maximizedIndex === 'number' && Number.isInteger(value.maximizedIndex) && value.maximizedIndex >= 0 && value.maximizedIndex < panes.length) workspace.maximizedIndex = value.maximizedIndex
@@ -534,6 +559,7 @@ export function migrateSettings(raw: unknown): Settings {
   const defaults = defaultSettings()
   if (!isRecord(raw)) return defaults
   const projects = sanitizeProjects(raw.projects)
+  const miniWindow = sanitizeMiniWindow(raw.miniWindow)
   const theme = isRecord(raw.theme) ? raw.theme : {}
   const info = isRecord(raw.sessionInfo) ? raw.sessionInfo : {}
   const spendLimits: Settings['spendLimits'] = {}
@@ -573,7 +599,7 @@ export function migrateSettings(raw: unknown): Settings {
     othersCollapsed: raw.othersCollapsed === true,
     sessionsLayout: isSessionsLayout(raw.sessionsLayout) ? raw.sessionsLayout : 'grid',
     appearance: sanitizeAppearance(raw.appearance),
-    miniWindow: sanitizeMiniWindow(raw.miniWindow),
+    miniWindow,
     pullRequests: sanitizePrSettings(raw.pullRequests, new Set(projects.map((p) => p.id))),
     desktop: sanitizeDesktopSettings(raw.desktop),
     plantumlJarPath: typeof raw.plantumlJarPath === 'string' && raw.plantumlJarPath.length <= 4096 && !/[\x00-\x1f]/.test(raw.plantumlJarPath) ? raw.plantumlJarPath.trim() : '',
@@ -594,7 +620,7 @@ export function migrateSettings(raw: unknown): Settings {
     // Settings saved before the tour existed belong to people who already know Dawsha: the tour is for new users,
     // and it would otherwise open on top of the What's new dialog right after the update.
     tourSeen: raw.tourSeen === true || (raw.tourSeen === undefined && typeof raw.lastSeenVersion === 'string'),
-    workspace: sanitizeWorkspace(raw.workspace, new Set(projects.map((p) => p.id))),
+    workspace: sanitizeWorkspace(raw.workspace, new Set(projects.map((p) => p.id)), miniWindow.hidden),
     pendingWorktreeSetups: sanitizePendingWorktrees(raw.pendingWorktreeSetups),
     layouts: sanitizeLayouts(raw.layouts),
     keptSessions: sanitizeKeptSessions(raw.keptSessions, new Set(projects.map((p) => p.id))),

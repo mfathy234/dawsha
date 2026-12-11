@@ -1479,13 +1479,13 @@ export async function removeProject(projectId: string): Promise<void> {
   void saveSettings({ projects, keptSessions, tasks, foldedProjects, foldedClosedSessions })
 }
 
-export function buildPane(saved: SavedPane, project: Project): PaneState {
+export function buildPane(saved: SavedPane, project: Project, paneId = newId()): PaneState {
   const tabs: TermState[] = []
   for (const tab of saved.tabs) {
     tabs.push({ ...makeTerm(tab.agent, tabs, tab.sessionId), label: tab.label, titleHint: tab.titleHint, from: tab.from, baseline: tab.baseline, name: tab.name, tag: tab.tag, crew: tab.crew, view: tab.view })
   }
   return {
-    id: newId(),
+    id: paneId,
     projectId: project.id,
     tabs,
     activeTabId: tabs[Math.min(saved.activeIndex, tabs.length - 1)].id,
@@ -1504,7 +1504,7 @@ export async function restoreWorkspace(): Promise<void> {
   const restored: PaneState[] = []
   for (const saved of settings.workspace.panes) {
     const project = projectById(store.state, saved.projectId)
-    if (project) restored.push(buildPane(saved, project))
+    if (project) restored.push(buildPane(saved, project, saved.paneId))
   }
   if (restored.length === 0) return
   const focused = restored[Math.min(settings.workspace.focusedIndex, restored.length - 1)]
@@ -1516,6 +1516,7 @@ export async function restoreWorkspace(): Promise<void> {
     maximizedId: settings.sessionsLayout === 'panel' ? focused.id : (restored[settings.workspace.maximizedIndex ?? -1]?.id ?? null),
     splits: settings.workspace.splits ?? {}
   })
+  if (settings.workspace.panes.some((pane) => !pane.paneId)) persistWorkspace()
   void refreshBranches()
   void refreshGitChanges()
   const launches = restored.flatMap((pane) => pane.tabs.map((tab) => ({ pane, tab })))
