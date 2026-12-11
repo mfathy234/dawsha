@@ -1,4 +1,4 @@
-import { diff } from '@codemirror/merge'
+import { lineDiff } from './lineDiff'
 
 /** Azure provides the two blobs, so construct numbered hunks without writing them to disk. */
 export function textPatch(before: string, after: string): string {
@@ -6,17 +6,9 @@ export function textPatch(before: string, after: string): string {
   const lines = (text: string): string[] => text ? text.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n') : []
   const left = lines(before)
   const right = lines(after)
-  const ids = new Map<string, string>()
-  const encode = (line: string): string => {
-    let id = ids.get(line)
-    if (id === undefined) {
-      id = String.fromCharCode(ids.size + 1)
-      ids.set(line, id)
-    }
-    return id
-  }
   if (left.length + right.length > 50_000) return ''
-  const changes = diff(left.map(encode).join(''), right.map(encode).join(''), { scanLimit: 1000, timeout: 200 })
+  const changes = lineDiff(left, right)
+  if (!changes) return ''
   const groups: (typeof changes[number])[][] = []
   for (const change of changes) {
     const group = groups.at(-1)

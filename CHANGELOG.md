@@ -3,6 +3,12 @@
 All notable changes to Dawsha are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.14.6] - 2026-12-12
+
+### Fixed
+
+- **1.14.5 did not start after updating.** It failed with "Cannot find module '@codemirror/merge'". The Azure DevOps file diff now uses its own line diff, and a new test makes sure the background process loads only packages the installer ships.
+
 ## [1.14.5] - 2026-12-11
 
 ### Added
