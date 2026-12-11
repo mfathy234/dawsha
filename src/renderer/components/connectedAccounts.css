@@ -1,0 +1,9 @@
+.connected-accounts { display: grid; gap: var(--sp-4); }
+.connected-account-row { align-items: start; }
+.connected-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--sp-1); }
+.connected-account-row .connected-state-connected { color: var(--accent); }
+.connected-account-row :is(.connected-state-signedOut, .connected-state-missingPermission) { color: var(--needs-ink); }
+.connected-projects h3 { margin: 0; font-size: var(--fs-3); }
+.connected-project-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(105px, .5fr) auto; align-items: center; gap: var(--sp-2); padding-block: var(--sp-2); }
+.connected-project-toggle { display: flex; align-items: center; gap: var(--sp-1); white-space: nowrap; cursor: pointer; }
+.connected-project-toggle input { accent-color: var(--accent); }

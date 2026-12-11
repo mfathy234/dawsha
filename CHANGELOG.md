@@ -3,6 +3,39 @@
 All notable changes to Dawsha are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.14.5] - 2026-12-11
+
+### Added
+
+- **Morning brief.** The new Brief view lists what needs you across every session and project, most urgent first:
+  - sessions waiting for your permission or answer, with Approve right there;
+  - sessions that failed;
+  - your pull requests with a failed pipeline or requested changes;
+  - reviews waiting on you;
+  - work that finished while you were away;
+  - your sprint items;
+  - which environments have your branch.
+
+  The list is on the left and the selected item's details are on the right. Use the arrow keys to move and Enter to open.
+- **GitHub and Azure DevOps.** Dawsha works out each project's service from its git remote. It signs in through the `gh` and `az` command-line tools you are already signed in to, so there is no new login and Dawsha stores no tokens. If you would rather use a personal access token, it goes to the system keychain.
+- **Settings > Connected accounts.** It shows:
+  - each service's sign-in state, with the exact command to run when a sign-in has expired;
+  - a Show in brief switch per project;
+  - how often Dawsha refreshes.
+
+  Dawsha only reads, and it asks before it comments, approves, reruns a pipeline or moves a work item.
+- **Pull request review inside Dawsha.**
+  - The Work tab lists your pull requests from both services.
+  - The review screen shows the changed files and the diff, with comment threads on the lines they belong to.
+  - You can reply to a thread or resolve it, and comment on any line.
+  - You can submit a review as Approve, Request changes or Comment. Comments are kept as drafts until you submit.
+  - Outdated threads and comments on the whole pull request can be answered too.
+- **Agents from pull requests and sprint items.**
+  - Ask an agent to fix this opens a session in a worktree of the pull request, with the comment and its file and line in the prompt.
+  - Start session on a sprint item opens a fresh worktree from the remote's main branch, with the item's text and acceptance criteria in the prompt.
+  - You see the prompt before the session starts, and text written by other people is marked as untrusted.
+- **Pull request status on sessions.** A session whose branch has a pull request shows its pipeline state in the header, for example "PR #1234 / Failed". Click it to open the review.
+
 ## [1.14.3] - 2026-12-11
 
 ### Fixed

@@ -17,6 +17,15 @@
 }
 
 :is(.dialog, .popover, .palette) :is(.text-input, .field-select) { border: 0; background: var(--field-bg); box-shadow: var(--field-shadow); }
+.dialog-prompt-preview {
+  max-height: 45vh;
+  margin: 0;
+  padding: var(--sp-2);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  background: var(--field-bg);
+}
 
 :root .dialog h2,
 :root .popup-head .popover-title,

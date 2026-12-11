@@ -17,6 +17,7 @@ export function detectPermissionPrompt(tail: string, agent?: TabAgent, enhanced 
 
 const QUESTION = /Do you want to/i
 const ASKS = /Do you want to|Would you like to/i
+const COMPACT_COMMAND_ASK = /^Do you want to run this command\?/i
 const BOX_EDGES = /^[\s│┃|╭╮╰╯─━]+|[\s│┃|╭╮╰╯─━]+$/g
 const MAX_PROMPT_CHARS = 160
 
@@ -130,5 +131,6 @@ export function parsePermissionDetail(tail: string): PermissionDetail {
   if (header) return { ...header, options }
   const inline = INLINE_CALL.exec(tail)
   if (inline) return { tool: inline[1], target: inline[2].trim(), options }
+  if (question > 0 && COMPACT_COMMAND_ASK.test(lines[question])) return { tool: 'Bash', target: lines[question - 1], options }
   return { tool: 'Requested action', target: '', options }
 }

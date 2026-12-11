@@ -22,6 +22,7 @@ export interface ChoiceOptions<T> {
   title: string
   body: string
   choices: ChoiceOption<T>[]
+  preview?: string
 }
 
 export interface PromptOptions {
@@ -30,6 +31,7 @@ export interface PromptOptions {
   initial?: string
   hint?: string
   confirmLabel: string
+  secret?: boolean
   validate?: (value: string) => string | null
 }
 
@@ -128,7 +130,8 @@ export function choiceDialog<T>(options: ChoiceOptions<T>): Promise<T | null> {
     'div',
     { class: 'dialog', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': titleId, 'aria-describedby': bodyId },
     h('h2', { id: titleId }, options.title),
-    h('p', { id: bodyId }, options.body)
+    h('p', { id: bodyId }, options.body),
+    options.preview ? h('pre', { class: 'dialog-prompt-preview' }, options.preview) : null
   )
   const actions = h('div', { class: 'dialog-actions' }, cancel)
   const shown = present<T | null>(dialog, null, cancel)
@@ -150,7 +153,7 @@ export function promptDialog(options: PromptOptions): Promise<string | null> {
   const input = h('input', {
     class: 'text-input',
     id: inputId,
-    type: 'text',
+    type: options.secret ? 'password' : 'text',
     value: options.initial ?? '',
     autocomplete: 'off',
     spellcheck: 'false',
@@ -186,5 +189,6 @@ export function promptDialog(options: PromptOptions): Promise<string | null> {
   })
   cancel.addEventListener('click', () => shown.finish(null))
   confirm.addEventListener('click', submit)
+  if (options.secret) void shown.result.then(() => { input.value = '' })
   return shown.result
 }

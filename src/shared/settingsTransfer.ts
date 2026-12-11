@@ -57,6 +57,8 @@ export const EXCLUDED_KEYS = [
   'version',
   // HTTP access and trusted environment ids belong to this PC; a shared file must never relax approvals.
   'http',
+  // Brief visibility refers to local project IDs.
+  'devops',
   'remoteAccess',
   'workspace',
   'pendingWorktreeSetups',

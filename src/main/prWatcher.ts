@@ -24,12 +24,15 @@ export interface WatcherDeps {
   visible(): boolean
   emit(update: PrWatchUpdate): void
   known(folder: string): Promise<string | null>
+  read?(target: PrWatchTarget): Promise<{ type: 'provider'; state: PrWatchState | null } | { type: 'gh'; run: GhRun } | undefined>
 }
 
 interface Entry extends WatchSchedule {
   key: string
   folder: string
   number: number | null
+  requested: number | null
+  branch: string | null
   failures: number
   lastPollAt: number
   shown: string
@@ -40,6 +43,7 @@ export class PrWatcher {
   private readonly entries = new Map<string, Entry>()
   private timer: ReturnType<typeof setInterval> | undefined
   private running = false
+  private syncVersion = 0
 
   constructor(private readonly deps: WatcherDeps) {}
 
@@ -55,19 +59,24 @@ export class PrWatcher {
   }
 
   async sync(targets: readonly PrWatchTarget[]): Promise<void> {
+    const version = ++this.syncVersion
     const wanted = new Map<string, { target: PrWatchTarget; folder: string }>()
     for (const target of targets.slice(0, MAX_TARGETS)) {
       const folder = await this.deps.known(target.folder)
       if (folder) wanted.set(target.key, { target, folder })
     }
+    if (version !== this.syncVersion) return
     for (const key of [...this.entries.keys()]) if (!wanted.has(key)) this.entries.delete(key)
     for (const { target, folder } of wanted.values()) {
       const earlier = this.entries.get(target.key)
-      if (earlier && earlier.folder === folder && (target.number === null || earlier.number === target.number)) continue
-      this.entries.set(target.key, {
-        key: target.key, folder, number: target.number, nextAt: 0, inFlight: false, done: false, failures: 0, lastPollAt: -Infinity,
-        shown: earlier && earlier.folder === folder ? earlier.shown : 'null'
-      })
+      const branch = target.branch ?? null
+      if (earlier && earlier.folder === folder && earlier.branch === branch && earlier.requested === target.number) continue
+      const entry = {
+        key: target.key, folder, number: target.number, requested: target.number, branch, nextAt: 0, inFlight: false, done: false, failures: 0, lastPollAt: -Infinity,
+        shown: earlier?.shown ?? 'null'
+      }
+      this.entries.set(target.key, entry)
+      if (earlier && (earlier.folder !== folder || earlier.branch !== branch)) this.show(entry, null)
     }
   }
 
@@ -92,7 +101,7 @@ export class PrWatcher {
       const claimed = new Set<string>()
       const work: Promise<void>[] = []
       for (const entry of due) {
-        const gate = `${entry.folder}#${entry.number ?? ''}`
+        const gate = `${entry.folder}#${entry.number ?? entry.branch ?? ''}`
         if (claimed.has(gate)) continue
         claimed.add(gate)
         work.push(this.poll(entry, visible))
@@ -104,6 +113,7 @@ export class PrWatcher {
   }
 
   private show(entry: Entry, state: PrWatchState | null): void {
+    if (this.entries.get(entry.key) !== entry) return
     const signature = JSON.stringify(state)
     if (signature === entry.shown) return
     entry.shown = signature
@@ -114,8 +124,16 @@ export class PrWatcher {
     entry.inFlight = true
     entry.lastPollAt = this.deps.now()
     try {
+      const result = await this.deps.read?.({ key: entry.key, folder: entry.folder, branch: entry.branch, number: entry.requested })
+      if (result?.type === 'provider') {
+        entry.failures = 0
+        entry.number = result.state?.number ?? entry.requested
+        entry.nextAt = this.deps.now() + (result.state ? pollDelayMs({ visible, failures: 0 }) : DISCOVER_MS)
+        this.show(entry, result.state)
+        return
+      }
       const args = ['pr', 'view', ...(entry.number === null ? [] : [String(entry.number)]), '--json', PR_FIELDS]
-      const run = await this.deps.runGh(entry.folder, args)
+      const run = result?.type === 'gh' ? result.run : await this.deps.runGh(entry.folder, args)
       this.settle(entry, run, visible)
     } catch {
       this.fail(entry, visible)
@@ -137,7 +155,7 @@ export class PrWatcher {
       return
     }
     const state = run.ok ? parseWatchedPr(run.stdout) : null
-    if (state && (entry.number !== null || worthLooking(state.headRef))) {
+    if (state && (entry.requested !== null || (worthLooking(state.headRef) && (!entry.branch || entry.branch === state.headRef)))) {
       entry.failures = 0
       entry.number = state.number
       entry.done = state.phase === 'merged' || state.phase === 'closed'

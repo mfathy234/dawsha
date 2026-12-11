@@ -137,6 +137,9 @@
   flex: none;
 }
 
+.pane-pr-header { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-1); color: var(--text-2); }
+.pane-pr-header[hidden] { display: none; }
+
 .pane-header .pane-actions,
 .pane-header .maximize,
 .pane-header .close-pane {

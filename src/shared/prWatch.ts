@@ -1,4 +1,6 @@
-/** Dawsha 1.9.0: watching the pull request a session opened. Pure shaping and decisions; gh runs in the main process. */
+import type { PipelineStatus, ProviderKind, PullRequest } from './devops'
+
+/** Status and decisions for the pull request associated with a session checkout. */
 
 export type PrPhase = 'running' | 'failed' | 'ready' | 'waiting' | 'conflicts' | 'draft' | 'merged' | 'closed' | 'link'
 
@@ -12,6 +14,8 @@ export interface PrWatchCheck {
 }
 
 export interface PrWatchState {
+  provider?: ProviderKind
+  pipeline?: PipelineStatus
   number: number
   title: string
   url: string
@@ -41,6 +45,7 @@ export interface PrWatchTarget {
   folder: string
   /** A pull request number already known for this session; absent while Dawsha is still looking. */
   number: number | null
+  branch?: string | null
 }
 
 export interface PrFixLog {
@@ -174,6 +179,7 @@ export function parseWatchedPr(raw: string): PrWatchState | null {
 /** "PR #34: checks running", as the session's status line shows it. */
 export function prLine(state: PrWatchState): string {
   const head = `PR #${state.number}`
+  if (state.provider === 'azure' && state.pipeline === 'passed' && state.state === 'OPEN') return `${head}: checks passed`
   switch (state.phase) {
     case 'running': return `${head}: checks running`
     case 'failed': return `${head}: checks failed (${state.failedCount})`
@@ -188,9 +194,9 @@ export function prLine(state: PrWatchState): string {
 }
 
 /** The quiet note under a PR link whose host Dawsha cannot read. */
-export const PR_LINK_ONLY_NOTE = 'Status is only read for GitHub pull requests.'
+export const PR_LINK_ONLY_NOTE = 'Status is available for connected GitHub and Azure DevOps projects.'
 
-/** A pull request that Dawsha can open but not read, for example on Azure DevOps. */
+/** A pull request that Dawsha can open in the browser when it cannot read its status. */
 export function linkOnlyPr(number: number, url: string): PrWatchState {
   return { number, title: '', url, state: 'OPEN', isDraft: false, headSha: '', headRef: '', baseRef: '', mergeState: '', reviewDecision: '', phase: 'link', failed: [], failedCount: 0, pending: 0, passed: 0 }
 }
@@ -207,7 +213,23 @@ export function findPrUrl(output: string): { number: number; url: string } | nul
   return found
 }
 
-export const isSupportedHost = (url: string): boolean => /^https:\/\/(?:[\w-]+\.)*github\.com\//i.test(url) || /\/pull\/\d+/.test(url)
+export const isAzurePr = (url: string): boolean => /^https:\/\/(?:dev\.azure\.com|[^/]+\.visualstudio\.com)\/[^\s]*\/pullrequest\/\d+/i.test(url)
+export const isSupportedHost = (url: string): boolean => /^https:\/\/(?:[\w-]+\.)*github\.com\//i.test(url) || /\/pull\/\d+/.test(url) || isAzurePr(url)
+
+export function prPipeline(state: PrWatchState): PipelineStatus {
+  return state.pipeline ?? (state.failedCount ? 'failed' : state.pending ? 'running' : state.passed ? 'passed' : 'unknown')
+}
+
+export function watchedDeliveryPr(provider: ProviderKind, pull: PullRequest): PrWatchState {
+  const { pipeline } = pull
+  const reviewDecision = pull.reviewers.some(reviewer => reviewer.vote === 'requestChanges') ? 'CHANGES_REQUESTED' : ''
+  return {
+    provider, pipeline, number: pull.id, title: pull.title, url: pull.url, state: 'OPEN', isDraft: false,
+    headSha: pull.headSha, headRef: pull.branch, baseRef: pull.target, mergeState: '', reviewDecision,
+    phase: pipeline === 'failed' ? 'failed' : pipeline === 'running' ? 'running' : 'waiting',
+    failed: [], failedCount: pipeline === 'failed' ? 1 : 0, pending: pipeline === 'running' ? 1 : 0, passed: pipeline === 'passed' ? 1 : 0
+  }
+}
 
 export function pollDelayMs(input: { visible: boolean; failures: number }): number {
   const base = input.visible ? POLL_VISIBLE_MS : POLL_HIDDEN_MS
@@ -341,5 +363,8 @@ export const worthLooking = (branch: string | null): boolean => !!branch && !DEF
 
 export function isPrWatchTarget(value: unknown): value is PrWatchTarget {
   const item = record(value)
-  return typeof item.key === 'string' && item.key !== '' && item.key.length < 200 && typeof item.folder === 'string' && item.folder !== '' && !item.folder.includes('\0') && (item.number === null || isNumber(item.number))
+  const branch = item.branch
+  return typeof item.key === 'string' && item.key !== '' && item.key.length < 200 && typeof item.folder === 'string' && item.folder !== '' && !item.folder.includes('\0')
+    && (item.number === null || isNumber(item.number))
+    && (branch === undefined || branch === null || (typeof branch === 'string' && branch.length <= 1024 && !/[\x00-\x1f]/.test(branch)))
 }

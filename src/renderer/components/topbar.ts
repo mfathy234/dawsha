@@ -114,6 +114,7 @@ export class TopBarComponent {
     h('span', { class: 'tool-icon', 'aria-hidden': 'true' }, icon(ICONS.palette)),
     h('span', { class: 'utility-label' }, 'Theme')
   )
+  private readonly brief = navButton('brief-button', 'Brief', ICONS.navBrief, null, () => showView(this.brief.getAttribute('aria-pressed') === 'true' ? 'grid' : 'brief'))
   private readonly sessions = navButton('sessions-button', 'Sessions', ICONS.terminal, SESSIONS_KEY_HINT, () => showView('grid'))
   private readonly background = navButton('background-button', 'Agents', ICONS.navAgents, AGENTS_KEY_HINT, () => showView(this.background.getAttribute('aria-pressed') === 'true' ? 'grid' : 'crew'))
   private readonly crewStrip = h('div', { class: 'crew-strip', id: 'crew-strip', role: 'group', 'aria-label': 'Who is on a job', hidden: true })
@@ -202,7 +203,7 @@ export class TopBarComponent {
       if (this.settings.getAttribute('aria-pressed') === 'true') showView('grid')
       else openSettings()
     })
-    this.nav.append(this.sessions, this.background, this.files, this.work, this.skills, this.http)
+    this.nav.append(this.brief, this.sessions, this.background, this.files, this.work, this.skills, this.http)
     this.tools.append(this.search, this.bell.el, this.settings)
     this.el = h('header', { class: 'topbar' })
     this.layOut()
@@ -249,7 +250,7 @@ export class TopBarComponent {
       bell: this.bell.el,
       newSession: this.newSession,
       search: this.search,
-      nav: [this.sessions, this.background, this.files, this.work, this.skills, this.http],
+      nav: [this.brief, this.sessions, this.background, this.files, this.work, this.skills, this.http],
       settings: this.settings,
       account: this.accountButton.el,
       limits: this.limits,
@@ -261,7 +262,7 @@ export class TopBarComponent {
 
   /** Puts every part back in the bar. The Sidebar frame calls this when it lets go of them. */
   layOut(): void {
-    this.nav.replaceChildren(this.sessions, this.background, this.files, this.work, this.skills, this.http)
+    this.nav.replaceChildren(this.brief, this.sessions, this.background, this.files, this.work, this.skills, this.http)
     this.tools.replaceChildren(this.search, this.bell.el, this.settings)
     this.el.replaceChildren(this.more, this.nav, this.viewMenu.el, this.needsChip, this.crewStrip, this.updatePill, h('span', { class: 'spacer' }), this.limits, this.accountButton.el, this.tools, this.newSession)
   }
@@ -279,13 +280,14 @@ export class TopBarComponent {
   update(state: AppState, views: PaneView[]): void {
     this.accountButton.update(state)
     this.updateLimits(state, views)
+    this.brief.setAttribute('aria-pressed', String(state.view === 'brief'))
     this.sessions.setAttribute('aria-pressed', String(state.view === 'grid'))
     this.background.setAttribute('aria-pressed', String(state.view === 'crew'))
     this.files.setAttribute('aria-pressed', String(state.view === 'files'))
     this.work.setAttribute('aria-pressed', String(state.view === 'work'))
     this.skills.setAttribute('aria-pressed', String(state.view === 'skills'))
     this.http.setAttribute('aria-pressed', String(state.view === 'http'))
-    for (const [button, active] of [[this.sessions, state.view === 'grid'], [this.background, state.view === 'crew'], [this.files, state.view === 'files'], [this.work, state.view === 'work'], [this.skills, state.view === 'skills'], [this.http, state.view === 'http']] as const) {
+    for (const [button, active] of [[this.brief, state.view === 'brief'], [this.sessions, state.view === 'grid'], [this.background, state.view === 'crew'], [this.files, state.view === 'files'], [this.work, state.view === 'work'], [this.skills, state.view === 'skills'], [this.http, state.view === 'http']] as const) {
       if (active) button.setAttribute('aria-current', 'page')
       else button.removeAttribute('aria-current')
     }

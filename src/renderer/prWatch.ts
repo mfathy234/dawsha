@@ -29,6 +29,7 @@ import { toast } from './components/toast'
 import { derivePanes, primaryTab, type PaneView } from './derive'
 import { folderOfPane, store } from './state'
 import { getTerminal } from './terminals'
+import { fakeWatchedPr, usingFakeDevops } from './devops/client'
 
 const TICK_MS = 2_000
 const TAIL_ROWS = 60
@@ -46,6 +47,7 @@ const phases = new Map<string, PrPhase>()
 const seenOpen = new Set<string>()
 const tidyTried = new Set<string>()
 const busyBefore = new Map<string, boolean>()
+const branches = new Map<string, string | null>()
 const working = new Set<string>()
 let syncKey = ''
 
@@ -81,7 +83,7 @@ export async function fixCi(paneId: string, quiet = false): Promise<boolean> {
   const state = prStateOf(paneId)
   const view = viewOf(paneId)
   const folder = view ? folderOfPane(store.state, view.pane) : null
-  if (!state || !folder || state.failedCount === 0) return false
+  if (!state || !folder || state.failedCount === 0 || state.provider === 'azure') return false
   const made = await api.prWatch.fixCi(folder, { number: state.number, failed: state.failed })
   if (!made.ok) {
     if (!quiet) toast(made.error)
@@ -109,7 +111,7 @@ export async function toggleMergeWhenGreen(paneId: string): Promise<void> {
   }
   const state = prStateOf(paneId)
   const view = viewOf(paneId)
-  if (!state || !view) return
+  if (!state || !view || state.provider === 'azure') return
   const settings = projectPrSettings(view.pane.projectId)
   const command = effectiveMergeCommand(settings)
   const parsed = parseMergeCommand(command, state.number, state.headSha)
@@ -218,6 +220,7 @@ async function mergeNow(paneId: string, state: PrWatchState, command: string): P
 }
 
 function reviewPane(view: PaneView, state: PrWatchState): void {
+  if (state.provider === 'azure') return
   const id = view.pane.id
   const project = projectPrSettings(view.pane.projectId)
   const mine = optionsOf(id)
@@ -297,10 +300,29 @@ function tick(): void {
       api.prWatch.refresh(id)
     }
     busyBefore.set(id, busy)
-    const known = state.prWatch[id]
+    const previous = branches.get(id)
+    branches.set(id, view.branch)
+    if (previous && view.branch && previous !== view.branch) {
+      linked.delete(id)
+      phases.delete(id)
+      options.delete(id)
+      seenOpen.delete(id)
+      tidyTried.delete(id)
+      const { [id]: _old, ...rest } = store.state.prWatch
+      store.patch({ prWatch: rest })
+    }
+    const known = store.state.prWatch[id]
+    const worktree = view.pane.worktree
+    const forWorktree = worktree && (!view.branch || worktree.branch === view.branch) ? worktree.pullRequestId : undefined
+    const number = linked.get(id) ?? forWorktree ?? null
+    if (usingFakeDevops()) {
+      const result = fakeWatchedPr(view.pane.projectId, view.branch, number)
+      if (JSON.stringify(known ?? null) !== JSON.stringify(result)) onUpdate(id, result)
+      continue
+    }
     if (known?.phase === 'link' && !linked.has(id)) continue
-    if (!folder || !(known || linked.has(id) || worthLooking(view.branch))) continue
-    targets.push({ key: id, folder, number: known?.number ?? linked.get(id) ?? null })
+    if (!folder || !(known || number !== null || worthLooking(view.branch))) continue
+    targets.push({ key: id, folder, number, branch: view.branch })
     if (known && known.phase !== 'link') reviewPane(view, known)
   }
   const signature = JSON.stringify(targets)
@@ -312,7 +334,7 @@ function tick(): void {
 }
 
 function forget(alive: ReadonlySet<string>): void {
-  for (const map of [options, linked, phases, busyBefore]) for (const key of [...map.keys()]) if (!alive.has(key)) map.delete(key)
+  for (const map of [options, linked, phases, busyBefore, branches]) for (const key of [...map.keys()]) if (!alive.has(key)) map.delete(key)
   for (const set of [seenOpen, tidyTried]) for (const key of [...set]) if (!alive.has(key)) set.delete(key)
   const stale = Object.keys(store.state.prWatch).filter((key) => !alive.has(key))
   if (stale.length === 0) return

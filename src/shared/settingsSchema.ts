@@ -35,6 +35,7 @@ import { defaultLead, sanitizeGoals, sanitizeLead } from './crewLead'
 import { cleanSessionName, isSessionTag, SESSION_NAME_MAX } from './sessionTags'
 import { sanitizeCare } from './sessionCare'
 import { DEFAULT_HTTP_SETTINGS, HTTP_BODY_CAP_MAX_BYTES, HTTP_HISTORY_LIMIT_MAX, type HttpSettings } from './http/types'
+import { DEVOPS_REFRESH_MINUTES, type DevopsSettings } from './devops'
 import {
   DEFAULT_FONT_SIZE,
   clampFontSize,
@@ -138,10 +139,19 @@ export function sanitizeHttpSettings(raw: unknown): HttpSettings {
   }
 }
 
+function sanitizeDevopsSettings(raw: unknown, projects: readonly Project[]): DevopsSettings {
+  const value = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {}
+  return {
+    refreshMinutes: DEVOPS_REFRESH_MINUTES.find(minutes => minutes === value.refreshMinutes) ?? 5,
+    hiddenProjectIds: sanitizeProjectIds(value.hiddenProjectIds, projects)
+  }
+}
+
 export const defaultSettings = (): Settings => ({
   version: 2,
   agentStatus: defaultAgentStatus(),
   http: sanitizeHttpSettings(undefined),
+  devops: sanitizeDevopsSettings(undefined, []),
   projects: [],
   recentProjectIds: [],
   spendLimits: {},
@@ -316,7 +326,9 @@ function sanitizeWorktree(value: unknown): PaneWorktree | null {
   const repo = asString(value.repo)
   const path = asString(value.path)
   const branch = asString(value.branch)
-  return repo && path && branch ? { repo, path, branch } : null
+  const id = value.pullRequestId
+  const pullRequestId = typeof id === 'number' && Number.isSafeInteger(id) && id > 0 && id < 1e9 ? id : null
+  return repo && path && branch ? { repo, path, branch, ...(pullRequestId ? { pullRequestId } : {}) } : null
 }
 
 const isPaneId = (value: unknown): value is string =>
@@ -570,6 +582,7 @@ export function migrateSettings(raw: unknown): Settings {
     version: 2,
     agentStatus: sanitizeAgentStatus(raw.agentStatus),
     http: sanitizeHttpSettings(raw.http),
+    devops: sanitizeDevopsSettings(raw.devops, projects),
     projects,
     recentProjectIds: sanitizeProjectIds(raw.recentProjectIds, projects).slice(0, 5),
     spendLimits,

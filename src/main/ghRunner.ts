@@ -28,13 +28,20 @@ function launch(): Launch | null {
 }
 
 /** Runs gh with an argument array and no shell. Every value in args must already be validated. */
-export function runGh(cwd: string, args: readonly string[], timeout = QUICK_MS): Promise<GhRun> {
+export function runGh(cwd: string, args: readonly string[], timeout = QUICK_MS, input?: { json?: unknown; credential?: { host: string; token: string } }): Promise<GhRun> {
   const target = launch()
   if (!target) return Promise.resolve({ ok: false, missing: true, stdout: '', message: 'gh is not installed.' })
   return new Promise((resolveRun) => {
-    execFile(target.file, [...target.prefix, ...args], { cwd, timeout, maxBuffer: MAX_BUFFER, windowsHide: true, shell: false, env: target.env }, (error, stdout, stderr) => {
+    const env = { ...target.env }
+    if (input?.credential) {
+      const { host, token } = input.credential
+      env[host === 'github.com' || host.endsWith('.ghe.com') ? 'GH_TOKEN' : 'GH_ENTERPRISE_TOKEN'] = token
+    }
+    const child = execFile(target.file, [...target.prefix, ...args], { cwd, timeout, maxBuffer: MAX_BUFFER, windowsHide: true, shell: false, env }, (error, stdout, stderr) => {
       const missing = (error as NodeJS.ErrnoException | null)?.code === 'ENOENT'
       resolveRun({ ok: !error, missing, stdout: `${stdout}`, message: `${stderr}`.trim() || `${stdout}`.trim() || (error ? error.message : '') })
     })
+    child.stdin?.on('error', () => {})
+    child.stdin?.end(input?.json === undefined ? undefined : JSON.stringify(input.json))
   })
 }

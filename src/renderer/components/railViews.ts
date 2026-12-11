@@ -18,6 +18,7 @@ interface RailView {
 }
 
 export const RAIL_VIEWS: readonly RailView[] = [
+  { view: 'brief', label: 'Brief', svg: ICONS.navBrief, keys: null },
   { view: 'grid', label: 'Sessions', svg: ICONS.terminal, keys: 'Ctrl+Shift+S' },
   { view: 'crew', label: 'Agents', svg: ICONS.navAgents, keys: 'Ctrl+Shift+L' },
   { view: 'files', label: 'Files', svg: ICONS.folder, keys: 'Ctrl+Shift+E' },
@@ -52,7 +53,7 @@ function viewItem(item: RailView, active: boolean, close: () => void): HTMLEleme
   )
 }
 
-/** The menu rows: the five views, then Notifications, which the hidden bell used to open. */
+/** The view destinations and Notifications, which the hidden bell used to open. */
 export function railViewsItems(view: AppState['view'], close: () => void): HTMLElement[] {
   const unread = unreadCount(notificationEntries())
   const bell = h(

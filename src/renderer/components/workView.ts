@@ -18,11 +18,12 @@ import { toast } from './toast'
 import { pageHeader } from './pageHeader'
 import { scheduledSection } from './scheduledSection'
 import { queueSection, queueViewKey } from './queueSection'
+import { DeliveryWork } from './deliveryWork'
 import './workView.css'
 import './automation.css'
 
-type WorkMode = 'sessions' | 'tickets' | 'scheduled'
-const MODES: { value: WorkMode; label: string }[] = [{ value: 'sessions', label: 'Sessions' }, { value: 'tickets', label: 'Tickets' }, { value: 'scheduled', label: 'Scheduled' }]
+type WorkMode = 'sessions' | 'tickets' | 'scheduled' | 'delivery'
+const MODES: { value: WorkMode; label: string }[] = [{ value: 'sessions', label: 'Sessions' }, { value: 'tickets', label: 'Tickets' }, { value: 'scheduled', label: 'Scheduled' }, { value: 'delivery', label: 'Pull requests' }]
 const UNIT: Record<WorkPeriod, string> = { today: 'day', week: 'week', month: 'month' }
 const PERIODS: { value: WorkPeriod; label: string }[] = [{ value: 'today', label: 'Today' }, { value: 'week', label: 'This week' }, { value: 'month', label: 'This month' }]
 const duration = (ms: number): string => {
@@ -49,6 +50,7 @@ export class WorkViewComponent {
   private notes: TicketNotes = {}
   private automationKey = ''
   private readonly tickets = new TicketsPanel()
+  private readonly delivery = new DeliveryWork()
 
   /** An item's active time inside the shown period, the same measure the per-project totals use. */
   private itemTime(item: WorkItem): number {
@@ -84,6 +86,7 @@ export class WorkViewComponent {
 
   update(state: AppState): void {
     const visible = state.view === 'work'
+    this.delivery.update(state, visible && this.mode === 'delivery')
     // A saved ticket name or link shows at once.
     if (state.settings.ticketNotes !== this.notes) {
       this.notes = state.settings.ticketNotes
@@ -176,6 +179,7 @@ export class WorkViewComponent {
 
   private bodyNodes(): Node[] {
     const nodes: Node[] = [this.toolbar()]
+    if (this.mode === 'delivery') return [...nodes, this.delivery.el]
     if (this.mode === 'scheduled') return [...nodes, scheduledSection(), queueSection()]
     nodes.unshift(todaySection(this.recap, this.loading))
     if (this.projectId) nodes.push(this.selectedProject())
@@ -212,10 +216,15 @@ export class WorkViewComponent {
     return h('div', { class: 'work-toolbar' },
       h('div', { class: 'rp-tabs', role: 'tablist', 'aria-label': 'Count by' }, ...MODES.map(m => h('button', {
         class: `rp-tab${this.mode === m.value ? ' selected' : ''}`, type: 'button', role: 'tab', 'aria-selected': String(this.mode === m.value), id: `work-mode-${m.value}`,
-        onClick: () => { this.mode = m.value; this.automationKey = ''; this.render() }
+        onClick: () => {
+          this.mode = m.value
+          this.automationKey = ''
+          this.delivery.update(store.state, this.mode === 'delivery')
+          this.render()
+        }
       }, m.label))),
       h('span', { class: 'spacer' }),
-      this.mode === 'scheduled' ? null : this.filters())
+      this.mode === 'scheduled' || this.mode === 'delivery' ? null : this.filters())
   }
 
   private stats(report: WorkReport): HTMLElement {
