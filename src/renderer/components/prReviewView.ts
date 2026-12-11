@@ -1,5 +1,5 @@
 import { parseUnifiedDiff, type DiffLine } from '../../shared/diffView'
-import { providerLabel, voteLabel, type DevopsAction, type LineAnchor, type Pipeline, type PrRef, type PullRequestDetail, type ReviewThread, type ReviewVote } from '../../shared/devops'
+import { actionableThread, providerLabel, REQUEST_CHANGES_TEXT, voteLabel, type DevopsAction, type LineAnchor, type Pipeline, type PrRef, type PullRequestDetail, type ReviewThread, type ReviewVote } from '../../shared/devops'
 import { isAzurePr } from '../../shared/prWatch'
 import { openSettings, showView } from '../actions'
 import { api } from '../api'
@@ -19,7 +19,7 @@ type Draft = { target: DraftTarget; text: string; headSha?: string }
 const overall: DraftTarget = { kind: 'overall' }
 const targetKey = (target: DraftTarget): string => target.kind === 'overall' ? 'overall' : target.kind === 'reply'
   ? `reply:${target.thread.id}` : JSON.stringify([target.anchor.path, target.anchor.side, target.anchor.line])
-const voteClass = { approve: 'delivery-passed', requestChanges: 'delivery-failed', waiting: 'delivery-attention', comment: '' }
+const voteClass = { approve: 'delivery-passed', requestChanges: 'delivery-failed', waiting: 'delivery-attention', waitingForAuthor: 'delivery-attention', comment: '' }
 const position = (anchor: LineAnchor | null): string => anchor ? `${anchor.path}:${anchor.line}` : 'Overall discussion'
 
 export class PrReviewViewComponent {
@@ -63,10 +63,21 @@ export class PrReviewViewComponent {
     void this.load(this.route)
   }
 
-  private async load(route: Route): Promise<void> {
+  private async load(route: Route, refresh?: 'threads' | 'review'): Promise<void> {
     const request = ++this.requestNumber
     try {
-      const pr = await unwrap(devops().pullRequest(route.ref))
+      const existing = this.pr
+      let pr: PullRequestDetail
+      if (refresh === 'threads' && existing) {
+        const threads = await unwrap(devops().reviewThreads(route.ref))
+        const count = (entries: ReviewThread[]): number => entries.reduce((total, thread) => total + thread.comments.length, 0)
+        pr = { ...existing, threads, newComments: Math.max(0, existing.newComments + count(threads) - count(existing.threads)) }
+      } else {
+        pr = await unwrap(devops().pullRequest(route.ref, refresh !== 'review'))
+        if (refresh === 'review' && existing) {
+          pr = pr.headSha === existing.headSha ? { ...pr, files: existing.files } : await unwrap(devops().pullRequest(route.ref))
+        }
+      }
       if (request !== this.requestNumber || this.route !== route) return
       if (!this.loaded) this.collapsed = new Set(pr.threads.filter(thread => thread.resolved).map(thread => thread.id))
       this.pr = pr
@@ -129,6 +140,7 @@ export class PrReviewViewComponent {
       h('div', { class: 'delivery-keys' }, ...[['n', 'Next thread'], ['p', 'Previous thread'], ['c', 'Comment'], ['a', 'Approve']]
         .map(([key, label]) => h('span', {}, h('kbd', {}, key), label))),
       this.error ? h('p', { class: 'field-error', role: 'alert' }, this.error) : null,
+      ...(pr.notices ?? []).map(notice => h('p', { class: 'delivery-meta', role: 'status' }, notice)),
       this.busy ? h('p', { class: 'delivery-meta', role: 'status' }, 'Updating the pull request…') : null)
   }
 
@@ -152,10 +164,11 @@ export class PrReviewViewComponent {
     const region = h('section', { class: 'review-diff', 'aria-label': 'Unified diff' },
       h('h3', { class: 'review-diff-title' }, file?.path ?? 'No changed files'))
     if (!file) return region
-    const threads = pr.threads.filter(thread => thread.anchor?.path === file.path)
+    const threads = pr.threads.filter(thread => !thread.outdated && thread.anchor?.path === file.path)
     const rendered = new Set<string>()
     const hunks = parseUnifiedDiff(file.patch)
-    if (!hunks.length) region.append(h('p', { class: 'review-placeholder delivery-meta' }, 'A text diff is unavailable for this file.'))
+    if (!hunks.length) region.append(h('p', { class: 'review-placeholder delivery-meta' },
+      file.tooLarge ? 'This file is too large to show.' : 'A text diff is unavailable for this file.'))
     for (const hunk of hunks) {
       region.append(h('div', { class: 'review-hunk' }, h('code', {}, `@@ -${hunk.oldStart},${hunk.oldCount} +${hunk.newStart},${hunk.newCount} @@`)))
       for (const line of hunk.lines) {
@@ -171,7 +184,8 @@ export class PrReviewViewComponent {
         if (!anchor) continue
         const target: DraftTarget = { kind: 'line', anchor }
         const key = targetKey(target)
-        const draft = this.drafts().get(key)
+        const saved = this.drafts().get(key)
+        const draft = saved?.headSha === pr.headSha ? saved : undefined
         if (draft || this.composer && targetKey(this.composer.target) === key) {
           region.append(h('div', { class: 'review-thread' },
             draft ? this.savedDraft(draft) : null, this.form(target, `Comment on line ${anchor.line}`)))
@@ -190,12 +204,12 @@ export class PrReviewViewComponent {
 
   private diffLine(line: DiffLine, anchor: LineAnchor | null): HTMLElement {
     return h('div', { class: `review-line ${line.kind}` },
-      h('span', { class: 'review-line-no' }, line.oldNo === null ? '' : String(line.oldNo)),
-      h('span', { class: 'review-line-no' }, line.newNo === null ? '' : String(line.newNo)),
       anchor ? h('button', { type: 'button', class: 'review-line-add', disabled: this.busy,
         'aria-label': `Add comment on ${anchor.side === 'LEFT' ? 'removed ' : ''}line ${anchor.line}`,
         onClick: () => this.compose({ kind: 'line', anchor }) }, '+') : h('span', {}),
-      h('span', { 'aria-hidden': 'true' }, line.kind === 'add' ? '+' : line.kind === 'del' ? '−' : ' '), h('code', {}, line.text))
+      h('span', { class: 'review-line-no' }, line.oldNo === null ? '' : String(line.oldNo)),
+      h('span', { class: 'review-line-no' }, line.newNo === null ? '' : String(line.newNo)),
+      h('span', { class: 'review-line-mark', 'aria-hidden': 'true' }, line.kind === 'add' ? '+' : line.kind === 'del' ? '−' : ''), h('code', {}, line.text))
   }
 
   private thread(thread: ReviewThread): HTMLElement {
@@ -204,6 +218,7 @@ export class PrReviewViewComponent {
     const first = thread.comments[0]
     const target: DraftTarget = { kind: 'reply', thread }
     const draft = this.drafts().get(targetKey(target))
+    const canAct = actionableThread(isAzurePr(this.pr?.url ?? '') ? 'azure' : 'github', thread.id)
     return h('article', { class: 'review-thread', 'data-review-thread': thread.id },
       h('button', { class: 'review-thread-toggle btn ghost small', type: 'button', 'aria-expanded': String(!collapsed), onClick: () => {
         if (collapsed) this.collapsed.delete(thread.id)
@@ -212,29 +227,53 @@ export class PrReviewViewComponent {
         this.render()
         this.focusThread()
       } }, h('strong', {}, first?.author || 'Discussion'), h('span', { class: thread.resolved ? 'delivery-passed' : 'delivery-meta' }, label),
-      thread.anchor ? h('span', { class: 'delivery-meta' }, `Line ${thread.anchor.line}`) : null),
+      thread.outdated ? h('span', { class: 'delivery-meta' }, `Outdated · ${position(thread.anchor)}`)
+        : thread.anchor ? h('span', { class: 'delivery-meta' }, `Line ${thread.anchor.line}`) : null),
       !collapsed ? h('div', { class: 'review-discussion' },
         ...thread.comments.map((comment, index) => h('div', { class: index ? 'review-reply' : 'review-first-comment' },
           index ? h('strong', {}, comment.author) : null, h('p', {}, comment.text))),
         draft ? this.savedDraft(draft) : null,
-        thread.anchor ? h('div', { class: 'delivery-actions' }, this.button('Reply', () => this.compose(target)),
+        canAct ? h('div', { class: 'delivery-actions' }, this.button('Reply', () => this.compose(target)),
           !thread.resolved ? this.button('Resolve', () => void this.resolve(thread)) : null,
           this.button('Ask an agent to fix this', () => { if (this.route && this.pr) void startFromReviewThread(this.route.ref, this.pr, thread) })) : null,
         this.form(target, `Reply to ${first?.author || 'thread'}`)) : null)
   }
 
+  private unplacedDrafts(pr: PullRequestDetail): Draft[] {
+    const files = new Map(pr.files.map(file => [file.path, file]))
+    const anchors = new Map<string, Set<string>>()
+    return [...this.drafts().values()].filter(draft => {
+      if (draft.target.kind !== 'line') return false
+      if (draft.headSha !== pr.headSha) return true
+      const { path } = draft.target.anchor
+      const file = files.get(path)
+      if (!file) return true
+      if (!anchors.has(path)) {
+        const keys = parseUnifiedDiff(file.patch).flatMap(hunk => hunk.lines.flatMap(line => {
+          const anchor = this.lineAnchor(path, line)
+          return anchor ? [targetKey({ kind: 'line', anchor })] : []
+        }))
+        anchors.set(path, new Set(keys))
+      }
+      return !anchors.get(path)?.has(targetKey(draft.target))
+    })
+  }
+
   private summary(pr: PullRequestDetail): HTMLElement {
     const drafts = this.drafts()
     const count = drafts.size
-    const general = pr.threads.filter(thread => !thread.anchor || !pr.files.some(file => file.path === thread.anchor?.path))
+    const general = pr.threads.filter(thread => thread.outdated || !thread.anchor || !pr.files.some(file => file.path === thread.anchor?.path))
+    const unplaced = this.unplacedDrafts(pr)
     const draft = drafts.get('overall')
     const submit = this.button('Submit review', () => void this.submit('comment'))
     submit.disabled = this.busy || count === 0
     return h('aside', { class: 'review-summary', 'aria-label': 'Review summary' },
       h('h3', {}, 'Review summary'),
-      h('div', { class: 'delivery-meta' }, 'Overall comments'),
+      h('div', { class: 'delivery-meta' }, 'Overall and outdated threads'),
       ...general.map(thread => this.thread(thread)),
       !general.length ? h('p', { class: 'delivery-meta' }, 'No overall comments yet.') : null,
+      unplaced.length ? h('section', { class: 'review-unplaced', 'aria-label': 'Unplaced line drafts', tabindex: '-1' },
+        h('h3', {}, 'Unplaced line drafts'), ...unplaced.map(draft => this.savedDraft(draft, true))) : null,
       draft ? this.savedDraft(draft) : null,
       this.form(overall, 'Overall comment'),
       h('div', { class: 'review-submit delivery-actions' }, h('span', { class: 'delivery-meta', role: 'status' }, `${count} pending ${count === 1 ? 'comment' : 'comments'}`), submit),
@@ -244,9 +283,10 @@ export class PrReviewViewComponent {
           pipeline.rerunnable ? this.button('Rerun pipeline', () => void this.rerun(pipeline)) : null))) : null)
   }
 
-  private savedDraft(draft: Draft): HTMLElement {
-    return h('div', { class: 'review-draft' }, h('span', { class: 'delivery-meta' }, 'Draft comment'), h('p', {}, draft.text),
-      h('div', { class: 'delivery-actions' }, this.button('Edit draft', () => this.compose(draft.target)),
+  private savedDraft(draft: Draft, unplaced = false): HTMLElement {
+    const label = unplaced && draft.target.kind === 'line' ? position(draft.target.anchor) : 'Draft comment'
+    return h('div', { class: 'review-draft' }, h('span', { class: 'delivery-meta' }, label), h('p', {}, draft.text),
+      h('div', { class: 'delivery-actions' }, unplaced ? null : this.button('Edit draft', () => this.compose(draft.target)),
         this.button('Discard draft', () => {
           this.drafts().delete(targetKey(draft.target))
           if (this.composer && targetKey(this.composer.target) === targetKey(draft.target)) this.composer = null
@@ -289,7 +329,7 @@ export class PrReviewViewComponent {
         this.button('Cancel', () => { this.composer = null; this.render() })))
   }
 
-  private async confirm(title: string, body: string, confirmLabel: string, run: (route: Route) => Promise<void>): Promise<void> {
+  private async confirm(title: string, body: string, confirmLabel: string, run: (route: Route) => Promise<void>, refresh: 'threads' | 'review' = 'review'): Promise<void> {
     if (!this.route || this.busy) return
     const route = this.route
     this.busy = true
@@ -307,7 +347,7 @@ export class PrReviewViewComponent {
     } finally {
       if (this.route === route) {
         this.busy = false
-        await this.load(route)
+        await this.load(route, refresh)
       }
     }
   }
@@ -317,7 +357,7 @@ export class PrReviewViewComponent {
     if (!pr) return
     await this.confirm(`Resolve thread on PR #${pr.id}?`,
       `${pr.title}\nThread ${thread.id} · ${position(thread.anchor)}\n${thread.comments[0]?.text ?? ''}`,
-      'Resolve thread', async route => { await unwrap(devops().act(route.ref, { type: 'resolve', threadId: thread.id })) })
+      'Resolve thread', async route => { await unwrap(devops().act(route.ref, { type: 'resolve', threadId: thread.id })) }, 'threads')
   }
 
   private async rerun(pipeline: Pipeline): Promise<void> {
@@ -336,16 +376,25 @@ export class PrReviewViewComponent {
       return
     }
     const drafts = [...this.drafts().values()]
-    if (drafts.some(draft => draft.target.kind === 'line' && draft.headSha !== pr.headSha)) {
-      this.error = 'The PR changed. Edit or discard the affected line drafts before submitting.'
+    if (this.unplacedDrafts(pr).length) {
+      this.error = 'Discard the unplaced line drafts in the review summary before submitting.'
+      this.render()
+      this.el.querySelector<HTMLElement>('.review-unplaced')?.focus()
+      return
+    }
+    const onlyReplies = drafts.length > 0 && drafts.every(draft => draft.target.kind === 'reply')
+    if (vote === 'requestChanges' && !isAzurePr(pr.url) && (!drafts.length || onlyReplies)) {
+      this.error = REQUEST_CHANGES_TEXT
       this.render()
       return
     }
     const label = vote === 'approve' ? 'Approve' : vote === 'requestChanges' ? 'Request changes' : 'Submit review'
     if (!drafts.length && vote === 'comment') return
-    const details = drafts.map(draft => draft.target.kind === 'reply'
-      ? `Reply to thread ${draft.target.thread.id} · ${position(draft.target.thread.anchor)}`
-      : draft.target.kind === 'line' ? position(draft.target.anchor) : 'Overall comment')
+    const details = drafts.map(draft => {
+      const location = draft.target.kind === 'reply' ? `Reply to thread ${draft.target.thread.id} · ${position(draft.target.thread.anchor)}`
+        : draft.target.kind === 'line' ? position(draft.target.anchor) : 'Overall comment'
+      return `${location}\n${draft.text.length > 240 ? draft.text.slice(0, 240) + '…' : draft.text}`
+    })
     await this.confirm(`${label} for PR #${pr.id}?`, [pr.title, ...details].join('\n'), label, async route => {
       const retained = this.drafts(route.ref)
       const lines = drafts.flatMap(draft => draft.target.kind === 'line' ? [{ ...draft.target.anchor, text: draft.text }] : [])
@@ -369,7 +418,7 @@ export class PrReviewViewComponent {
         await unwrap(devops().act(route.ref, { type: 'reply', threadId: draft.target.thread.id, text: draft.text }))
         retained.delete(targetKey(draft.target))
       }
-    })
+    }, vote === 'comment' && onlyReplies ? 'threads' : 'review')
   }
 
   private focusThread(): void {

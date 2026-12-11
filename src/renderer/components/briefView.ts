@@ -125,7 +125,7 @@ export class BriefViewComponent {
       const prs = project.prs.flatMap((pr): QueueItem[] => {
         const rank = pullRequestRank(pr)
         if (rank === null) return []
-        const label = pr.pipeline === 'failed' ? 'Pipeline failed' : rank === 3 ? 'Changes requested' : 'Review requested'
+        const label = rank === 4 ? 'Review requested' : pr.pipeline === 'failed' ? 'Pipeline failed' : 'Changes requested'
         return [{ key: `pr-${project.id}-${pr.id}`, rank, title: pr.title, status: pipelineText(rank === 3 ? 'failed' : 'unknown', label),
           source, meta: `PR #${pr.id} / ${project.name}`, detail: pr.description, pr,
           open: () => openPullRequest({ projectId: project.id, id: pr.id }, 'brief', pr.url) }]

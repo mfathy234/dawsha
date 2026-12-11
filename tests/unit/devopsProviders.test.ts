@@ -2,8 +2,11 @@ import { describe, expect, it, vi } from 'vitest'
 import { parseDevopsRemote } from '../../src/main/devops/remote'
 import { GithubProvider } from '../../src/main/devops/github'
 import { AzureProvider } from '../../src/main/devops/azure'
+import { applyAction } from '../../src/main/devops/runtime'
 import github from './fixtures/devops/github.json'
 import azure from './fixtures/devops/azure.json'
+
+vi.mock('electron', () => ({ ipcMain: {}, safeStorage: {} }))
 
 const gh = { kind: 'github', host: 'github.com', owner: 'team', repo: 'app' } as const
 const az = { kind: 'azure', host: 'dev.azure.com', org: 'team', project: 'Project One', repo: 'App' } as const
@@ -15,10 +18,14 @@ describe('DevOps remotes', () => {
     expect(parseDevopsRemote('https://user@dev.azure.com/team/Project%20One/_git/App')).toEqual(az)
     expect(parseDevopsRemote('git@ssh.dev.azure.com:v3/team/Project%20One/App')).toEqual(az)
     expect(parseDevopsRemote('https://team.visualstudio.com/DefaultCollection/Project%20One/_git/App')).toEqual(az)
+    expect(parseDevopsRemote('https://dev.azure.com/team/_git/App')).toEqual({ ...az, project: 'App' })
+    expect(parseDevopsRemote('https://team.visualstudio.com/_git/App')).toEqual({ ...az, project: 'App' })
   })
 
   it('ignores unknown and malformed remotes', () => {
-    for (const remote of ['C:/repo', 'https://github.com.example.com/team/app', 'https://github.com/team/%2fapp', 'https://dev.azure.com/team/project/App']) {
+    for (const remote of ['C:/repo', 'https://github.com.example.com/team/app', 'https://github.com/team/%2fapp', 'https://dev.azure.com/team/project/App',
+      'https://github.com/team/...git', 'https://github.com/-team/app', 'https://github.com/team/-app.git',
+      'https://github.com/ignored/../team/app', 'https://-team.visualstudio.com/_git/App']) {
       expect(parseDevopsRemote(remote)).toBeNull()
     }
   })
@@ -33,6 +40,7 @@ describe('DevOps providers', () => {
     const provider = new GithubProvider(gh, '.', run)
     expect(await provider.status()).toMatchObject({ state: 'connected', account: 'sam' })
     expect(await provider.listMyPullRequests()).toMatchObject([{ id: 42, title: 'Fix retry', pipeline: 'failed', waitingOnMe: true }])
+    await expect(provider.submitReview(42, 'requestChanges', '   ', [])).rejects.toThrow('Add an overall comment or a line draft before requesting changes.')
     await provider.submitReview(42, 'approve', '', [])
     expect(run.mock.calls.at(-1)?.[1]).toContain('repos/team/app/pulls/42/reviews')
   })
@@ -53,7 +61,7 @@ describe('DevOps providers', () => {
         bodies.push(options?.json)
         const query = (options?.json as { query: string }).query
         response = { data: { repository: { pullRequest: query.includes('reviewThreads(first:50')
-          ? { reviewThreads: { nodes: [github.thread] } } : github.data.repository.pullRequests.nodes[0] } } }
+          ? { reviewThreads: { nodes: [github.thread, { ...github.thread, id: 'PRRT_8', line: null, originalLine: 7 }] } } : github.data.repository.pullRequests.nodes[0] } } }
       }
       return { ok: true, missing: false, stdout: JSON.stringify(response), message: '' }
     })
@@ -62,7 +70,8 @@ describe('DevOps providers', () => {
     expect(pull.files).toEqual([{ path: 'src/app.ts', patch: github.files[0].patch }])
     expect(pull.pipelines).toMatchObject([{ id: '27', status: 'failed', rerunnable: true }])
     expect(pull.threads).toMatchObject([{ anchor: null, comments: [{ text: 'Check the retry contract.' }] },
-      { id: 'PRRT_7', anchor: { path: 'src/app.ts', line: 4, side: 'RIGHT' } }])
+      { id: 'PRRT_7', anchor: { path: 'src/app.ts', line: 4, side: 'RIGHT' } },
+      { id: 'PRRT_8', outdated: true, anchor: { path: 'src/app.ts', line: 7, side: 'RIGHT' } }])
     await provider.replyToThread(42, 'PRRT_7', 'Added coverage.')
     expect(bodies.at(-1)).toMatchObject({ variables: { id: 'PRRT_7', body: 'Added coverage.' } })
   })
@@ -73,13 +82,19 @@ describe('DevOps providers', () => {
     }))
     const request = vi.fn(async (url: URL, _init: RequestInit) => {
       const endpoint = url.pathname.split('/').at(-1)
-      const records = endpoint === 'connectionData' ? azure.connection : endpoint === 'pullRequests' ? azure.pulls
-        : endpoint === 'threads' ? azure.threads : endpoint === 'statuses' ? azure.statuses : { value: [] }
+      const records = endpoint === 'connectionData' ? azure.connection : endpoint === 'pullRequests' ? {
+        value: azure.pulls.value.map(pr => ({ ...pr, reviewers: [...pr.reviewers, { id: 'maya-id', displayName: 'Maya', vote: -5 }] }))
+      }
+        : endpoint === 'threads' ? azure.threads : endpoint === 'statuses' ? azure.statuses : endpoint === 'App' ? { id: 'repo-guid' } : { value: [] }
       return new Response(JSON.stringify(records))
     })
     const provider = new AzureProvider(az, run, request)
     expect(await provider.status()).toMatchObject({ state: 'connected', account: 'Sam' })
-    expect(await provider.listMyPullRequests()).toMatchObject([{ id: 42, title: 'Fix retry', waitingOnMe: true, pipeline: 'failed', newComments: 1 }])
+    expect(await provider.listMyPullRequests()).toMatchObject([{ id: 42, title: 'Fix retry', isMine: false, waitingOnMe: true, pipeline: 'failed', newComments: 1,
+      reviewers: [{ name: 'Sam', isMe: true, vote: 'waiting' }, { name: 'Maya', vote: 'waitingForAuthor' }] }])
+    const builds = request.mock.calls.find(([url]) => url.pathname.endsWith('/build/builds'))?.[0]
+    expect(builds?.searchParams.get('repositoryId')).toBe('repo-guid')
+    expect(builds?.searchParams.get('repositoryType')).toBe('TfsGit')
     await provider.submitReview(42, 'requestChanges', '', [])
     expect(request.mock.calls.at(-1)?.[0].pathname).toContain('/reviewers/sam-id')
     expect(request.mock.calls.at(-1)?.[1]).toMatchObject({ method: 'PUT', body: '{"vote":-10}' })
@@ -110,5 +125,102 @@ describe('DevOps providers', () => {
     expect(JSON.parse(request.mock.calls.at(-1)?.[1].body as string)).toMatchObject({
       threadContext: { filePath: '/src/app.ts', leftFileStart: { line: 4 } }, comments: [{ content: 'Why change the key?' }]
     })
+  })
+
+  it('targets Azure PR-level replies and resolutions without fetching any diff data', async () => {
+    const discussion = { ...azure.threads.value[0], threadContext: undefined }
+    const request = vi.fn(async (url: URL, init: RequestInit) => {
+      if (init.method !== 'GET') return new Response(null, { status: 204 })
+      if (url.pathname.endsWith('/threads')) return Response.json({ value: [discussion] })
+      if (url.pathname.endsWith('/threads/7')) return Response.json(discussion)
+      throw new Error(`Unexpected Azure endpoint ${url.pathname}`)
+    })
+    const provider = new AzureProvider(az, undefined, request, 'fixture-token')
+    await applyAction(provider, 42, { type: 'reply', threadId: '7', text: 'Thanks' })
+    await applyAction(provider, 42, { type: 'resolve', threadId: '7' })
+    expect(await provider.listThreads(42)).toMatchObject([{ id: '7', anchor: null }])
+    expect(request.mock.calls.map(([url, init]) => [url.pathname.split('/pullRequests/42/')[1], init.method])).toEqual([
+      ['threads/7', 'GET'], ['threads/7/comments', 'POST'], ['threads/7', 'GET'], ['threads/7', 'PATCH'], ['threads', 'GET']
+    ])
+  })
+
+  it('limits Azure diff content to 100 files and four concurrent requests', async () => {
+    let inFlight = 0
+    let peak = 0
+    const changes = Array.from({ length: 101 }, (_, index) => ({ item: { path: `/file-${index}` }, changeType: 'edit' }))
+    const request = vi.fn(async (url: URL) => {
+      switch (url.pathname.split('/').at(-1)) {
+        case 'connectionData': return Response.json(azure.connection)
+        case '42': return Response.json(azure.pulls.value[0])
+        case 'App': return Response.json({ id: 'repo-guid' })
+        case 'iterations': return Response.json(azure.iterations)
+        case 'changes': return url.searchParams.get('$skip') === '0'
+          ? Response.json({ changeEntries: changes.slice(0, 100), nextSkip: 100 })
+          : Response.json({ changeEntries: changes.slice(100) })
+        case 'items': {
+          peak = Math.max(peak, ++inFlight)
+          await new Promise(resolve => setTimeout(resolve, 1))
+          inFlight--
+          return Response.json({ content: url.searchParams.get('path') === '/file-0' ? 'a'.repeat(500_001) : 'a' })
+        }
+        default: return Response.json({ value: [] })
+      }
+    })
+    const provider = new AzureProvider(az, undefined, request, 'fixture-token')
+    const detail = await provider.getPullRequest(42)
+    expect(detail.files).toHaveLength(101)
+    expect(detail.files.filter(file => file.tooLarge).map(file => file.path)).toEqual(['file-0', 'file-100'])
+    expect(peak).toBe(4)
+    expect(request.mock.calls.filter(([url]) => url.pathname.endsWith('/items'))).toHaveLength(200)
+  })
+
+  it('uses project-level WIQL for active work and preserves the WIQL order', async () => {
+    const request = vi.fn(async (url: URL, _init: RequestInit) => {
+      if (url.pathname.endsWith('/wiql')) return Response.json({ workItems: [{ id: 21 }, { id: 19 }] })
+      if (url.pathname.endsWith('/workitemsbatch')) return Response.json({ value: [azure.item, { ...azure.item, id: 21 }] })
+      throw new Error(`Unexpected Azure endpoint ${url.pathname}`)
+    })
+    const provider = new AzureProvider(az, undefined, request, 'fixture-token')
+    expect((await provider.myWorkItems()).map(item => item.id)).toEqual([21, 19])
+    const [url, { body }] = request.mock.calls[0]
+    expect(url.pathname).toBe('/team/Project%20One/_apis/wit/wiql')
+    expect(JSON.parse(String(body)).query).toContain("[System.State] NOT IN ('Closed','Done','Removed')")
+    expect(JSON.parse(String(body)).query).toContain('@CurrentIteration ORDER BY [System.ChangedDate] DESC')
+  })
+
+  it('reports Azure permission failures and uses the documented deployment history endpoint', async () => {
+    const request = vi.fn(async (url: URL) => {
+      switch (url.pathname.split('/').at(-1)) {
+        case 'connectionData': return Response.json(azure.connection)
+        case '42': return Response.json(azure.pulls.value[0])
+        case 'App': return Response.json({ id: 'repo-guid' })
+        case 'environments': return Response.json({ value: [{ id: 12, name: 'Dev' }] })
+        default: return new Response(null, { status: 403 })
+      }
+    })
+    const provider = new AzureProvider(az, undefined, request, 'fixture-token')
+    const pr = await provider.getPullRequest(42, false)
+    expect(pr.notices).toEqual([
+      'Builds unavailable. Missing Build read permission.',
+      'PR statuses unavailable. Missing Code read permission.',
+      'Review threads unavailable. Missing Code read permission.'
+    ])
+    await expect(provider.deployments()).rejects.toMatchObject({ state: 'missingPermission' })
+    const history = request.mock.calls.at(-1)?.[0]
+    expect(history?.pathname).toContain('/_apis/distributedtask/environments/12/environmentdeploymentrecords')
+    expect(history?.searchParams.get('api-version')).toBe('7.1')
+  })
+
+  it('queues an Azure rerun for the current PR source commit and merge ref', async () => {
+    const request = vi.fn(async (url: URL, init: RequestInit) => {
+      if (init.method === 'POST') return new Response(null, { status: 204 })
+      if (url.pathname.endsWith('/App')) return Response.json({ id: 'repo-guid' })
+      if (url.pathname.endsWith('/42')) return Response.json(azure.pulls.value[0])
+      return Response.json({ value: [{ id: 13, definition: { id: 4 }, status: 'completed', sourceBranch: 'old-ref', sourceVersion: 'old-commit' }] })
+    })
+    const provider = new AzureProvider(az, undefined, request, 'fixture-token')
+    await provider.rerunPipeline(42, '13')
+    const init = request.mock.calls.at(-1)?.[1]
+    expect(JSON.parse(String(init?.body))).toMatchObject({ sourceBranch: 'refs/pull/42/merge', sourceVersion: azure.pulls.value[0].lastMergeSourceCommit.commitId })
   })
 })

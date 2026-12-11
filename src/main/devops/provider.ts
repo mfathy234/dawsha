@@ -1,4 +1,4 @@
-import type { AccountStatus, Deployment, LineAnchor, Pipeline, PipelineStatus, PullRequest, PullRequestDetail, ReviewVote, WorkItem } from '../../shared/devops'
+import type { AccountStatus, Deployment, LineAnchor, Pipeline, PipelineStatus, PullRequest, PullRequestDetail, ReviewThread, ReviewVote, WorkItem } from '../../shared/devops'
 import type { DevopsRemote } from './remote'
 
 export interface DevopsProvider {
@@ -6,8 +6,10 @@ export interface DevopsProvider {
   status(): Promise<AccountStatus>
   listMyPullRequests(): Promise<PullRequest[]>
   findBranch(branch: string): Promise<PullRequest | null>
-  getPullRequest(id: number): Promise<PullRequestDetail>
-  replyToThread(id: number, thread: string, text: string): Promise<void>
+  getPullRequest(id: number, includeFiles?: boolean): Promise<PullRequestDetail>
+  listThreads(id: number): Promise<ReviewThread[]>
+  getThread(id: number, thread: string): Promise<ReviewThread | undefined>
+  replyToThread(id: number, thread: string, text: string, validated?: ReviewThread): Promise<void>
   createThread(id: number, anchor: LineAnchor, text: string): Promise<void>
   resolveThread(id: number, thread: string): Promise<void>
   submitReview(id: number, vote: ReviewVote, text: string, comments: (LineAnchor & { text: string })[], headSha?: string): Promise<void>
@@ -20,6 +22,12 @@ export interface DevopsProvider {
 
 export class DevopsError extends Error {
   constructor(readonly state: AccountStatus['state'], message: string) { super(message) }
+}
+
+export function unavailableNote(error: unknown, section: string, permission: string): string {
+  return error instanceof DevopsError && error.state === 'missingPermission'
+    ? `${section} unavailable. Missing ${permission} permission.`
+    : `${section} unavailable. Check Connected accounts and try again.`
 }
 
 export const branchName = (ref: string): string => ref.replace(/^refs\/heads\//, '')

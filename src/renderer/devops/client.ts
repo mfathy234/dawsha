@@ -7,6 +7,7 @@ export const DEVOPS_FAKE_FLAG = 'dawsha.devops.fake'
 let fake: ReturnType<typeof createFakeDevops> | undefined
 
 export function usingFakeDevops(): boolean {
+  if (!api.devops?.testFakeEnabled) return false
   try { return localStorage.getItem(DEVOPS_FAKE_FLAG) === '1' } catch { return false }
 }
 
@@ -32,6 +33,7 @@ export async function unwrap<T>(request: Promise<DevopsResult<T>>): Promise<T> {
 }
 
 export function accountText(account: AccountStatus): string {
+  if (account.invalidToken) return 'The personal access token is invalid or expired.'
   switch (account.state) {
     case 'connected': return `Connected through ${account.via === 'token' ? 'a personal access token' : 'the CLI'}${account.account ? ` as ${account.account}` : ''}.`
     case 'signedOut': return 'Signed out. Run the command and check again.'

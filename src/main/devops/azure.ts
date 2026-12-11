@@ -1,6 +1,6 @@
 import type { AccountStatus, Deployment, LineAnchor, Pipeline, PipelineStatus, PullRequest, PullRequestDetail, ReviewerVote, ReviewThread, ReviewVote, WorkItem } from '../../shared/devops'
 import { runAzure, TOKEN_ARGS, type AzureRunner } from './azureCli'
-import { branchName, DevopsError, summaryStatus, type DevopsProvider } from './provider'
+import { branchName, DevopsError, summaryStatus, unavailableNote, type DevopsProvider } from './provider'
 import type { AzureRemote } from './remote'
 import { textPatch } from './textPatch'
 
@@ -24,8 +24,12 @@ type Build = {
 type AzureItem = { id: number; fields: Record<string, string> }
 interface Page<T> { value: T[] }
 const encode = encodeURIComponent
+const maxFileBytes = 500_000
+const maxDiffFiles = 100
+const tooLarge = Symbol('tooLarge')
+const mergeRef = (id: number): string => `refs/pull/${id}/merge`
 const votes: Record<ReviewVote, number> = { approve: 10, requestChanges: -10, comment: 0 }
-const normalizeVote = (vote: number): ReviewerVote => vote >= 5 ? 'approve' : vote < 0 ? 'requestChanges' : 'waiting'
+const normalizeVote = (vote: number): ReviewerVote => vote >= 5 ? 'approve' : vote === -5 ? 'waitingForAuthor' : vote < 0 ? 'requestChanges' : 'waiting'
 const buildStatus = (build: Build): PipelineStatus => {
   if (build.status !== 'completed') return build.status === 'cancelling' ? 'unknown' : 'running'
   return build.result === 'succeeded' ? 'passed' : ['failed', 'partiallySucceeded'].includes(build.result ?? '') ? 'failed' : 'unknown'
@@ -33,6 +37,24 @@ const buildStatus = (build: Build): PipelineStatus => {
 const plainText = (html: string): string => html.replace(/<(?:br\b[^>]*|\/(?:p|div|li))>/gi, '\n').replace(/<li\b[^>]*>/gi, '- ').replace(/<[^>]*>/g, '').replace(/&(?:nbsp|lt|gt|quot|apos|amp|#39);/g, value => ({
   '&nbsp;': ' ', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'", '&amp;': '&', '&#39;': "'"
 })[value] ?? value).trim()
+
+async function limitedText(response: Response, limit: number): Promise<string | undefined> {
+  if (!response.body) return ''
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let bytes = 0
+  let text = ''
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) return text + decoder.decode()
+    bytes += value.byteLength
+    if (bytes > limit) {
+      await reader.cancel()
+      return undefined
+    }
+    text += decoder.decode(value, { stream: true })
+  }
+}
 
 export class AzureCredentials {
   private cached?: { token: string; expires: number }
@@ -64,6 +86,7 @@ export class AzureCredentials {
 
 export class AzureProvider implements DevopsProvider {
   private identity?: Promise<Identity>
+  private repositoryId?: Promise<string>
   private readonly credentials: AzureCredentials
   constructor(readonly remote: AzureRemote, run: AzureRunner = runAzure, private readonly request: (url: URL, init: RequestInit) => Promise<Response> = fetch, private readonly token?: string, credentials?: AzureCredentials) {
     this.credentials = credentials ?? new AzureCredentials(run)
@@ -72,9 +95,9 @@ export class AzureProvider implements DevopsProvider {
   private get repo(): string { return `git/repositories/${encode(this.remote.repo)}` }
   private pr(id: number): string { return `${this.repo}/pullRequests/${id}` }
 
-  private async api<T>(path: string, method = 'GET', body?: unknown, organization = false, version = '7.1', team?: string): Promise<T> {
+  private async api<T>(path: string, method = 'GET', body?: unknown, organization = false, version = '7.1', maxBytes?: number): Promise<T> {
     const { org, project } = this.remote
-    const scope = organization ? '' : `/${encode(project)}${team ? `/${encode(team)}` : ''}`
+    const scope = organization ? '' : `/${encode(project)}`
     const url = new URL(`https://dev.azure.com/${encode(org)}${scope}/_apis/${path}`)
     url.searchParams.set('api-version', version)
     for (let attempt = 0; ; attempt++) {
@@ -85,13 +108,26 @@ export class AzureProvider implements DevopsProvider {
         this.credentials.invalidate()
         continue
       }
-      if ([203, 301, 302, 401].includes(response.status)) throw new DevopsError('signedOut', 'Sign in to Azure DevOps and check again.')
+      if ([203, 301, 302, 401].includes(response.status)) throw new DevopsError('signedOut',
+        this.token ? 'The saved token is invalid or expired.' : 'Sign in to Azure DevOps and check again.')
       if (response.status === 403 || response.status === 404) throw new DevopsError('missingPermission', 'Azure DevOps denied access to this resource.')
       if (!response.ok) throw new DevopsError('unavailable', 'Azure DevOps could not complete the request.')
       if (response.status === 204) return undefined as T
-      const text = await response.text()
+      const text = maxBytes === undefined ? await response.text() : await limitedText(response, maxBytes)
+      if (text === undefined) throw tooLarge
       return text ? JSON.parse(text) as T : undefined as T
     }
+  }
+
+  private repoId(): Promise<string> {
+    this.repositoryId ??= this.api<{ id: string }>(this.repo).then(repo => {
+      if (!repo?.id) throw new DevopsError('unavailable', 'The Azure repository ID is unavailable.')
+      return repo.id
+    }).catch(error => {
+      this.repositoryId = undefined
+      throw error
+    })
+    return this.repositoryId
   }
 
   private user(): Promise<Identity> {
@@ -103,7 +139,7 @@ export class AzureProvider implements DevopsProvider {
   }
 
   async status(): Promise<AccountStatus> {
-    const base = { provider: 'azure' as const, host: this.remote.host }
+    const base = { provider: 'azure' as const, host: this.remote.host, org: this.remote.org || undefined, hasToken: !!this.token }
     try {
       if (!this.remote.org) {
         const token = await this.credentials.get()
@@ -115,11 +151,11 @@ export class AzureProvider implements DevopsProvider {
         return { ...base, state: 'connected', via: 'cli', account }
       }
       const user = await this.user()
-      await this.api(this.repo)
+      await this.repoId()
       return { ...base, state: 'connected', account: user.providerDisplayName ?? user.displayName, via: this.token ? 'token' : 'cli' }
     } catch (error) {
       const state = error instanceof DevopsError ? error.state : 'unavailable'
-      return { ...base, state, ...(state === 'signedOut' ? { command: 'az login' } : {}) }
+      return { ...base, state, ...(state === 'signedOut' ? this.token ? { invalidToken: true } : { command: 'az login' } : {}) }
     }
   }
 
@@ -128,9 +164,9 @@ export class AzureProvider implements DevopsProvider {
     return {
       id: pr.pullRequestId, title: pr.title, description: pr.description ?? '',
       url: `https://dev.azure.com/${encode(org)}/${encode(project)}/_git/${encode(repo)}/pullrequest/${pr.pullRequestId}`,
-      author: pr.createdBy.displayName ?? '', branch: branchName(pr.sourceRefName), target: branchName(pr.targetRefName),
+      author: pr.createdBy.displayName ?? '', isMine: pr.createdBy.id === user.id, branch: branchName(pr.sourceRefName), target: branchName(pr.targetRefName),
       headSha: pr.lastMergeSourceCommit?.commitId ?? '', pipeline,
-      reviewers: (pr.reviewers ?? []).map(reviewer => ({ name: reviewer.displayName ?? '', vote: normalizeVote(reviewer.vote) })),
+      reviewers: (pr.reviewers ?? []).map(reviewer => ({ name: reviewer.displayName ?? '', vote: normalizeVote(reviewer.vote), isMe: reviewer.id === user.id })),
       waitingOnMe: (pr.reviewers ?? []).some(reviewer => reviewer.id === user.id && reviewer.vote === 0), newComments
     }
   }
@@ -151,8 +187,8 @@ export class AzureProvider implements DevopsProvider {
     const prs = [...new Map([...authored, ...requested].map(pr => [pr.pullRequestId, pr])).values()]
     const results: PullRequest[] = []
     for (const pr of prs) {
-      const [pipelines, threads] = await Promise.all([this.listPipelinesForPr(pr.pullRequestId), this.threads(pr.pullRequestId).catch(() => [])])
-      results.push(this.normalize(pr, user, summaryStatus(pipelines.map(build => build.status)), threads.reduce((count, thread) => count + thread.comments.length, 0)))
+      const { pipelines, threads, notices } = await this.reviewStatus(pr.pullRequestId)
+      results.push({ ...this.normalize(pr, user, summaryStatus(pipelines.map(build => build.status)), threads.reduce((count, thread) => count + thread.comments.length, 0)), notices })
     }
     return results
   }
@@ -160,29 +196,36 @@ export class AzureProvider implements DevopsProvider {
   async findBranch(branch: string): Promise<PullRequest | null> {
     const pr = (await this.pulls(`searchCriteria.sourceRefName=${encode(`refs/heads/${branch}`)}`))[0]
     if (!pr) return null
-    const [user, pipelines] = await Promise.all([this.user(), this.listPipelinesForPr(pr.pullRequestId)])
-    return this.normalize(pr, user, summaryStatus(pipelines.map(build => build.status)))
+    const [user, { pipelines, notices }] = await Promise.all([this.user(), this.pipelineStatus(pr.pullRequestId)])
+    return { ...this.normalize(pr, user, summaryStatus(pipelines.map(build => build.status))), notices }
   }
 
   async findActivePullRequest(id: number): Promise<PullRequest | null> {
     const pr = await this.api<AzurePr>(this.pr(id))
     if (pr.status !== 'active') return null
-    const [user, pipelines] = await Promise.all([this.user(), this.listPipelinesForPr(id)])
-    return this.normalize(pr, user, summaryStatus(pipelines.map(build => build.status)))
+    const [user, { pipelines, notices }] = await Promise.all([this.user(), this.pipelineStatus(id)])
+    return { ...this.normalize(pr, user, summaryStatus(pipelines.map(build => build.status))), notices }
   }
 
-  private async threads(id: number): Promise<ReviewThread[]> {
+  async listThreads(id: number): Promise<ReviewThread[]> {
     const response = await this.api<Page<AzureThread>>(`${this.pr(id)}/threads`)
-    return response.value.flatMap(thread => {
-      const comments = (thread.comments ?? []).filter(comment => !comment.isDeleted && comment.commentType !== 'system')
-      if (thread.isDeleted || !comments.length) return []
-      const context = thread.threadContext
-      const line = context?.rightFileStart?.line ?? context?.leftFileStart?.line
-      return [{ id: String(thread.id), resolved: ['fixed', 'closed', 'wontFix', 'byDesign'].includes(thread.status),
-        anchor: context && line ? { path: context.filePath.replace(/^\//, ''), line, side: context.rightFileStart ? 'RIGHT' : 'LEFT' } : null,
-        comments: comments.map(comment => ({ id: String(comment.id), text: comment.content ?? '', author: comment.author?.displayName ?? '', date: comment.publishedDate }))
-      }]
-    })
+    return response.value.map(thread => this.thread(thread)).filter(thread => thread !== undefined)
+  }
+
+  async getThread(id: number, threadId: string): Promise<ReviewThread | undefined> {
+    if (!/^\d+$/.test(threadId)) return undefined
+    return this.thread(await this.api<AzureThread>(`${this.pr(id)}/threads/${encode(threadId)}`))
+  }
+
+  private thread(thread: AzureThread): ReviewThread | undefined {
+    const comments = (thread.comments ?? []).filter(comment => !comment.isDeleted && comment.commentType !== 'system')
+    if (thread.isDeleted || !comments.length) return undefined
+    const context = thread.threadContext
+    const line = context?.rightFileStart?.line ?? context?.leftFileStart?.line
+    return { id: String(thread.id), resolved: ['fixed', 'closed', 'wontFix', 'byDesign'].includes(thread.status),
+      anchor: context?.filePath && line ? { path: context.filePath.replace(/^\//, ''), line, side: context.rightFileStart ? 'RIGHT' : 'LEFT' } : null,
+      comments: comments.map(comment => ({ id: String(comment.id), text: comment.content ?? '', author: comment.author?.displayName ?? '', date: comment.publishedDate }))
+    }
   }
 
   private async files(pr: AzurePr): Promise<PullRequestDetail['files']> {
@@ -194,40 +237,65 @@ export class AzureProvider implements DevopsProvider {
     const head = pr.lastMergeSourceCommit?.commitId
     const base = latest.commonRefCommit?.commitId ?? pr.lastMergeTargetCommit?.commitId
     const source = pr.forkSource?.repository?.id ? `git/repositories/${encode(pr.forkSource.repository.id)}` : this.repo
-    const content = async (repo: string, file: string, commit: string | undefined): Promise<string | null> => {
+    const content = async (repo: string, file: string, commit: string | undefined): Promise<string | typeof tooLarge | null> => {
       if (!commit) return null
-      const blob = await this.api<{ content?: string; contentMetadata?: { isBinary?: boolean } }>(`${repo}/items?path=${encode(file)}&includeContent=true&includeContentMetadata=true&versionDescriptor.versionType=commit&versionDescriptor.version=${encode(commit)}`).catch(() => null)
-      return blob?.contentMetadata?.isBinary || blob?.content === undefined ? null : blob.content
+      try {
+        // JSON escaping can use six bytes for a single content byte.
+        const blob = await this.api<{ content?: string; contentMetadata?: { isBinary?: boolean } }>(
+          `${repo}/items?path=${encode(file)}&includeContent=true&includeContentMetadata=true&versionDescriptor.versionType=commit&versionDescriptor.version=${encode(commit)}`,
+          'GET', undefined, false, '7.1', maxFileBytes * 6 + 8192)
+        if (blob?.contentMetadata?.isBinary || blob?.content === undefined) return null
+        return Buffer.byteLength(blob.content) > maxFileBytes ? tooLarge : blob.content
+      } catch (error) {
+        return error === tooLarge ? tooLarge : null
+      }
     }
     for (let skip = 0; ; ) {
       const changes = await this.api<{ changeEntries: { item: { path: string }; originalPath?: string; changeType: string }[]; nextSkip?: number }>(
         `${path}/iterations/${latest.id}/changes?$compareTo=0&$top=100&$skip=${skip}`)
-      for (const change of changes.changeEntries) {
-        const file = change.item.path
-        const types = change.changeType.toLowerCase().split(/,\s*/)
-        const [before, after] = await Promise.all([
-          types.includes('add') ? '' : content(this.repo, change.originalPath ?? file, base),
-          types.includes('delete') ? '' : content(source, file, head)
-        ])
-        files.push({ path: file.replace(/^\//, ''), patch: before === null || after === null ? '' : textPatch(before, after) })
+      // Two files at a time, with at most two content requests per file.
+      for (let start = 0; start < changes.changeEntries.length; start += 2) {
+        const offset = files.length
+        const batch = await Promise.all(changes.changeEntries.slice(start, start + 2).map(async (change, index) => {
+          const file = change.item.path
+          const path = file.replace(/^\//, '')
+          if (offset + index >= maxDiffFiles) return { path, patch: '', tooLarge: true }
+          const types = change.changeType.toLowerCase().split(/,\s*/)
+          const [before, after] = await Promise.all([
+            types.includes('add') ? '' : content(this.repo, change.originalPath ?? file, base),
+            types.includes('delete') ? '' : content(source, file, head)
+          ])
+          if (before === tooLarge || after === tooLarge) return { path, patch: '', tooLarge: true }
+          return { path, patch: before === null || after === null ? '' : textPatch(before, after) }
+        }))
+        files.push(...batch)
       }
       if (!changes.nextSkip || changes.nextSkip <= skip) return files
       skip = changes.nextSkip
     }
   }
 
-  async getPullRequest(id: number): Promise<PullRequestDetail> {
-    const [pr, user, threads, pipelines] = await Promise.all([
-      this.api<AzurePr>(this.pr(id)), this.user(), this.threads(id), this.listPipelinesForPr(id)
+  async getPullRequest(id: number, includeFiles = true): Promise<PullRequestDetail> {
+    const [pr, user, { threads, pipelines, notices }] = await Promise.all([
+      this.api<AzurePr>(this.pr(id)), this.user(), this.reviewStatus(id)
     ])
     return { ...this.normalize(pr, user, summaryStatus(pipelines.map(build => build.status)), threads.reduce((count, thread) => count + thread.comments.length, 0)),
-      threads, pipelines, files: await this.files(pr) }
+      threads, pipelines, notices, files: includeFiles ? await this.files(pr) : [] }
   }
 
-  async replyToThread(id: number, thread: string, text: string): Promise<void> {
+  private async reviewStatus(id: number) {
+    const [pipeline, threads] = await Promise.all([
+      this.pipelineStatus(id),
+      this.listThreads(id).then(threads => ({ threads, notices: [] as string[] }),
+        error => ({ threads: [], notices: [unavailableNote(error, 'Review threads', 'Code read')] }))
+    ])
+    return { pipelines: pipeline.pipelines, threads: threads.threads, notices: [...pipeline.notices, ...threads.notices] }
+  }
+
+  async replyToThread(id: number, thread: string, text: string, validated?: ReviewThread): Promise<void> {
     const path = `${this.pr(id)}/threads/${encode(thread)}`
-    const record = await this.api<AzureThread>(path)
-    const parent = record.comments.find(comment => !comment.isDeleted)?.id
+    const record = validated ?? await this.getThread(id, thread)
+    const parent = Number(record?.comments[0]?.id)
     if (!parent) throw new DevopsError('unavailable', 'This thread no longer has a reply target.')
     await this.api(`${path}/comments`, 'POST', { parentCommentId: parent, content: text, commentType: 1 })
   }
@@ -257,7 +325,7 @@ export class AzureProvider implements DevopsProvider {
   }
 
   private async prBuilds(id: number): Promise<Build[]> {
-    const result = await this.api<Page<Build>>(`build/builds?branchName=${encode(`refs/pull/${id}/merge`)}&queryOrder=queueTimeDescending&$top=50`)
+    const result = await this.api<Page<Build>>(`build/builds?branchName=${encode(mergeRef(id))}&repositoryId=${encode(await this.repoId())}&repositoryType=TfsGit&queryOrder=queueTimeDescending&$top=50`)
     const definitions = new Set<number>()
     return result.value.filter(build => {
       if (definitions.has(build.definition.id)) return false
@@ -266,35 +334,42 @@ export class AzureProvider implements DevopsProvider {
     })
   }
 
-  async listPipelinesForPr(id: number): Promise<Pipeline[]> {
+  private async pipelineStatus(id: number): Promise<{ pipelines: Pipeline[]; notices: string[] }> {
     const [builds, statuses] = await Promise.all([
-      this.prBuilds(id).catch(() => []),
-      this.api<Page<{ id: number; state: string; context: { name: string } }>>(`${this.pr(id)}/statuses`).then(response => response.value).catch(() => [])
+      this.prBuilds(id).then(value => ({ value, notices: [] as string[] }),
+        error => ({ value: [], notices: [unavailableNote(error, 'Builds', 'Build read')] })),
+      this.api<Page<{ id: number; state: string; context: { name: string } }>>(`${this.pr(id)}/statuses`).then(
+        response => ({ value: response.value, notices: [] as string[] }),
+        error => ({ value: [], notices: [unavailableNote(error, 'PR statuses', 'Code read')] }))
     ])
     const names = new Set<string>()
-    return [
-      ...builds.map(build => ({ id: String(build.id), name: `${build.definition.name} #${build.buildNumber}`, status: buildStatus(build), rerunnable: build.status === 'completed' })),
-      ...statuses.filter(entry => {
+    const pipelines = [
+      ...builds.value.map(build => ({ id: String(build.id), name: `${build.definition.name} #${build.buildNumber}`, status: buildStatus(build), rerunnable: build.status === 'completed' })),
+      ...statuses.value.filter(entry => {
         if (names.has(entry.context.name)) return false
         names.add(entry.context.name)
         return true
       }).map(entry => ({ id: `status-${entry.id}`, name: entry.context.name, rerunnable: false,
         status: ({ succeeded: 'passed', failed: 'failed', error: 'failed', pending: 'running' } as Record<string, PipelineStatus>)[entry.state] ?? 'unknown' }))
     ]
+    return { pipelines, notices: [...builds.notices, ...statuses.notices] }
   }
 
+  async listPipelinesForPr(id: number): Promise<Pipeline[]> { return (await this.pipelineStatus(id)).pipelines }
+
   async rerunPipeline(id: number, pipeline: string): Promise<void> {
-    const build = (await this.prBuilds(id)).find(candidate => String(candidate.id) === pipeline && candidate.status === 'completed')
+    const [builds, pr] = await Promise.all([this.prBuilds(id), this.api<AzurePr>(this.pr(id))])
+    const build = builds.find(candidate => String(candidate.id) === pipeline && candidate.status === 'completed')
     if (!build) throw new DevopsError('unavailable', 'This pipeline run is no longer available.')
-    await this.api('build/builds', 'POST', { definition: { id: build.definition.id }, sourceBranch: build.sourceBranch,
-      sourceVersion: build.sourceVersion, templateParameters: build.templateParameters, parameters: build.parameters })
+    const sourceVersion = pr.lastMergeSourceCommit?.commitId
+    if (!sourceVersion) throw new DevopsError('unavailable', 'The current pull request commit is unavailable.')
+    await this.api('build/builds', 'POST', { definition: { id: build.definition.id }, sourceBranch: mergeRef(id),
+      sourceVersion, templateParameters: build.templateParameters, parameters: build.parameters })
   }
 
   async myWorkItems(): Promise<WorkItem[]> {
-    const base = "SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @Project AND [System.AssignedTo] = @Me AND [System.State] <> 'Closed'"
-    const project = await this.api<{ defaultTeam?: { id: string } }>(`projects/${encode(this.remote.project)}`, 'GET', undefined, true).catch(() => null)
-    const team = project?.defaultTeam?.id
-    const query = (statement: string): Promise<{ workItems: { id: number }[] }> => this.api('wit/wiql?$top=100', 'POST', { query: statement }, false, '7.1', team)
+    const base = "SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @Project AND [System.AssignedTo] = @Me AND [System.State] NOT IN ('Closed','Done','Removed')"
+    const query = (statement: string): Promise<{ workItems: { id: number }[] }> => this.api('wit/wiql?$top=100', 'POST', { query: statement })
     const result = await query(`${base} AND [System.IterationPath] = @CurrentIteration ORDER BY [System.ChangedDate] DESC`)
       .catch(error => {
         if (error instanceof DevopsError && error.state === 'unavailable') return query(`${base} ORDER BY [System.ChangedDate] DESC`)
@@ -302,7 +377,8 @@ export class AzureProvider implements DevopsProvider {
       })
     if (!result.workItems.length) return []
     const batch = await this.api<Page<AzureItem>>('wit/workitemsbatch', 'POST', { ids: result.workItems.map(item => item.id) })
-    return batch.value.map(item => this.item(item))
+    const byId = new Map(batch.value.map(item => [item.id, this.item(item)]))
+    return result.workItems.flatMap(({ id }) => byId.get(id) ?? [])
   }
 
   private item(item: AzureItem): WorkItem {
@@ -313,16 +389,23 @@ export class AzureProvider implements DevopsProvider {
   async getWorkItem(id: number): Promise<WorkItem> { return this.item(await this.api<AzureItem>(`wit/workitems/${id}`)) }
 
   async deployments(): Promise<Deployment[]> {
-    const environments = await this.api<Page<{ id: number; name: string }>>('pipelines/environments?$top=30', 'GET', undefined, false, '7.2-preview.1')
-    const repo = await this.api<{ id: string }>(this.repo)
+    const withNotice = (section: string, permission: string) => (error: unknown): never => {
+      throw new DevopsError(error instanceof DevopsError ? error.state : 'unavailable', unavailableNote(error, section, permission))
+    }
+    const [environments, repoId] = await Promise.all([
+      this.api<Page<{ id: number; name: string }>>('distributedtask/environments?$top=30', 'GET', undefined, false, '7.1-preview.1')
+        .catch(withNotice('Environments', 'Environment read')),
+      this.repoId().catch(withNotice('Deployment repositories', 'Code read'))
+    ])
     const deployments: Deployment[] = []
     for (const environment of environments.value) {
-      const history = await this.api<Page<{ owner?: { id: number }; result?: string }>>(
-        `pipelines/environments/${environment.id}/environmentdeploymentrecords?$top=10`, 'GET', undefined, false, '7.2-preview.1').catch(() => null)
-      for (const record of history?.value ?? []) {
-        if (!record.owner?.id) continue
-        const build = await this.api<Build>(`build/builds/${record.owner.id}`).catch(() => null)
-        if (build?.repository?.id !== repo.id || record.result !== 'succeeded') continue
+      type Record = { owner?: { id: number }; result?: string }
+      const history = await this.api<Page<Record> | Record[]>(
+        `distributedtask/environments/${environment.id}/environmentdeploymentrecords?top=10`).catch(withNotice('Deployment history', 'Environment read'))
+      for (const record of Array.isArray(history) ? history : history.value) {
+        if (!record.owner?.id || record.result !== 'succeeded') continue
+        const build = await this.api<Build>(`build/builds/${record.owner.id}`).catch(withNotice('Deployment build details', 'Build read'))
+        if (build.repository?.id !== repoId) continue
         deployments.push({ environment: environment.name, branch: branchName(build.sourceBranch), status: record.result ?? 'Unknown' })
         break
       }

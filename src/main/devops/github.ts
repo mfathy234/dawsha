@@ -1,4 +1,4 @@
-import type { AccountStatus, Deployment, LineAnchor, Pipeline, PipelineStatus, PullRequest, PullRequestDetail, ReviewerVote, ReviewThread, ReviewVote, WorkItem } from '../../shared/devops'
+import { REQUEST_CHANGES_TEXT, type AccountStatus, type Deployment, type LineAnchor, type Pipeline, type PipelineStatus, type PullRequest, type PullRequestDetail, type ReviewerVote, type ReviewThread, type ReviewVote, type WorkItem } from '../../shared/devops'
 import { runGh } from '../ghRunner'
 import { criteriaFromBody, DevopsError, summaryStatus, type DevopsProvider } from './provider'
 import type { GithubRemote } from './remote'
@@ -38,7 +38,7 @@ export class GithubProvider implements DevopsProvider {
   private identity?: Promise<string>
   constructor(readonly remote: GithubRemote, private readonly cwd: string, private readonly run: typeof runGh = runGh, private readonly token?: string) {}
 
-  private get repo(): string { return `repos/${this.remote.owner}/${this.remote.repo}` }
+  private get repo(): string { return `repos/${encode(this.remote.owner)}/${encode(this.remote.repo)}` }
 
   private async api<T>(path: string, method = 'GET', json?: unknown): Promise<T> {
     const args = ['api', '--hostname', this.remote.host, '--method', method, path]
@@ -47,7 +47,9 @@ export class GithubProvider implements DevopsProvider {
     if (!result.ok) {
       if (result.missing) throw new DevopsError('cliMissing', 'Install the GitHub CLI to connect.')
       if (/HTTP 40[34]|not accessible|insufficient/i.test(result.message)) throw new DevopsError('missingPermission', 'GitHub denied access to this resource.')
-      if (/HTTP 401|auth login|authentication|GH_TOKEN/i.test(result.message)) throw new DevopsError('signedOut', 'Sign in to GitHub and check again.')
+      if (/HTTP 401|bad credentials|auth login|authentication|GH_TOKEN/i.test(result.message)) {
+        throw new DevopsError('signedOut', this.token ? 'The saved token is invalid or expired.' : 'Sign in to GitHub and check again.')
+      }
       throw new DevopsError('unavailable', 'GitHub could not complete the request.')
     }
     return result.stdout.trim() ? JSON.parse(result.stdout) as T : undefined as T
@@ -71,14 +73,14 @@ export class GithubProvider implements DevopsProvider {
   }
 
   async status(): Promise<AccountStatus> {
-    const base = { provider: 'github' as const, host: this.remote.host }
+    const base = { provider: 'github' as const, host: this.remote.host, hasToken: !!this.token }
     try {
       const account = await this.login()
       if (this.remote.owner) await this.api(`${this.repo}/pulls?state=open&per_page=1`)
       return { ...base, state: 'connected', account, via: this.token ? 'token' : 'cli' }
     } catch (error) {
       const state = error instanceof DevopsError ? error.state : 'unavailable'
-      return { ...base, state, ...(state === 'signedOut' ? { command: `gh auth login --hostname ${this.remote.host}` } : {}) }
+      return { ...base, state, ...(state === 'signedOut' ? this.token ? { invalidToken: true } : { command: `gh auth login --hostname ${this.remote.host}` } : {}) }
     }
   }
 
@@ -101,9 +103,9 @@ export class GithubProvider implements DevopsProvider {
     const reviews = pr.reviews?.nodes.filter(review => review.state !== 'PENDING' && review.body.trim()).length ?? 0
     return {
       id: pr.number, title: pr.title, url: pr.url, description: pr.body ?? '', author: pr.author?.login ?? '',
-      branch: pr.headRefName, target: pr.baseRefName, headSha: pr.headRefOid,
+      isMine: pr.author?.login === user, branch: pr.headRefName, target: pr.baseRefName, headSha: pr.headRefOid,
       pipeline: status(pr.commits?.nodes[0]?.commit.statusCheckRollup?.state),
-      reviewers: [...reviewers].map(([name, vote]) => ({ name, vote })), waitingOnMe: reviewers.get(user) === 'waiting',
+      reviewers: [...reviewers].map(([name, vote]) => ({ name, vote, isMe: name === user })), waitingOnMe: reviewers.get(user) === 'waiting',
       newComments: (pr.comments?.totalCount ?? 0) + (pr.reviewThreads?.totalCount ?? 0) + replies + reviews
     }
   }
@@ -118,7 +120,7 @@ export class GithubProvider implements DevopsProvider {
         ',$cursor:String,$branch:String', { cursor, branch })
       for (const pr of result.pullRequests.nodes) {
         const item = this.normalize(pr, user)
-        if (branch || item.author === user || item.reviewers.some(reviewer => reviewer.name === user)) pulls.push(item)
+        if (branch || item.isMine || item.waitingOnMe) pulls.push(item)
       }
       cursor = result.pullRequests.pageInfo?.hasNextPage ? result.pullRequests.pageInfo.endCursor : null
     } while (cursor)
@@ -137,14 +139,24 @@ export class GithubProvider implements DevopsProvider {
     }
   }
 
-  async getPullRequest(id: number): Promise<PullRequestDetail> {
+  async getPullRequest(id: number, includeFiles = true): Promise<PullRequestDetail> {
     const prPath = `${this.repo}/pulls/${id}`
-    const [user, files, overall, reviews, first, pipelines] = await Promise.all([
-      this.login(), this.pages<{ filename: string; patch?: string }>(`${prPath}/files`),
-      this.pages<{ id: number; user: { login: string } | null; body: string; created_at: string }>(`${this.repo}/issues/${id}/comments`),
-      this.pages<{ id: number; user: { login: string } | null; body: string; submitted_at: string; state?: string }>(`${prPath}/reviews`),
+    const [user, files, threads, first, pipelines] = await Promise.all([
+      this.login(), includeFiles ? this.pages<{ filename: string; patch?: string }>(`${prPath}/files`) : [],
+      this.listThreads(id),
       this.repoGraph<{ pullRequest: GithubPr }>(`pullRequest(number:$id) { ${prFields} }`, ',$id:Int!', { id }),
       this.listPipelinesForPr(id).catch(() => [])
+    ])
+    const pr = this.normalize(first.pullRequest, user)
+    return { ...pr, pipeline: pr.pipeline === 'unknown' ? summaryStatus(pipelines.map(pipeline => pipeline.status)) : pr.pipeline,
+      files: files.map(file => ({ path: file.filename, patch: file.patch ?? '' })), threads, pipelines }
+  }
+
+  async listThreads(id: number): Promise<ReviewThread[]> {
+    const [overall, reviews, inline] = await Promise.all([
+      this.pages<{ id: number; user: { login: string } | null; body: string; created_at: string }>(`${this.repo}/issues/${id}/comments`),
+      this.pages<{ id: number; user: { login: string } | null; body: string; submitted_at: string; state?: string }>(`${this.repo}/pulls/${id}/reviews`),
+      this.inlineThreads(id)
     ])
     const threads: ReviewThread[] = [
       ...overall.map(comment => ({ ...comment, key: `issue-${comment.id}`, date: comment.created_at })),
@@ -153,24 +165,36 @@ export class GithubProvider implements DevopsProvider {
       id: comment.key, anchor: null, resolved: false,
       comments: [{ id: String(comment.id), author: comment.user?.login ?? '', text: comment.body, date: comment.date }]
     }))
+    return [...threads, ...inline]
+  }
+
+  async getThread(id: number, threadId: string): Promise<ReviewThread | undefined> {
+    return (await this.inlineThreads(id, threadId))[0]
+  }
+
+  private async inlineThreads(id: number, threadId?: string): Promise<ReviewThread[]> {
+    const threads: ReviewThread[] = []
     let cursor: string | null = null
     do {
       const result: { pullRequest: { reviewThreads: Connection<GithubThread> } } = await this.repoGraph(
         `pullRequest(number:$id) { reviewThreads(first:50,after:$cursor) { ${page} nodes {
-          id path line originalLine diffSide isResolved comments(first:100) { nodes { ${commentFields} } }
+          id path line originalLine diffSide isResolved comments(first:${threadId ? 1 : 100}) { nodes { ${commentFields} } }
         } } }`, ',$id:Int!,$cursor:String', { id, cursor })
       const connection: Connection<GithubThread> = result.pullRequest.reviewThreads
-      for (const thread of connection.nodes) threads.push({
-        id: thread.id,
-        anchor: thread.line === null ? null : { path: thread.path, line: thread.line, side: thread.diffSide },
-        resolved: thread.isResolved,
-        comments: thread.comments.nodes.map(comment => ({ id: String(comment.databaseId), author: comment.author?.login ?? '', text: comment.body, date: comment.createdAt }))
-      })
+      for (const thread of connection.nodes) {
+        if (threadId && thread.id !== threadId) continue
+        const line = thread.line ?? thread.originalLine
+        threads.push({
+          id: thread.id, outdated: thread.line === null,
+          anchor: line === null ? null : { path: thread.path, line, side: thread.diffSide },
+          resolved: thread.isResolved,
+          comments: thread.comments.nodes.map(comment => ({ id: String(comment.databaseId), author: comment.author?.login ?? '', text: comment.body, date: comment.createdAt }))
+        })
+        if (threadId) return threads
+      }
       cursor = connection.pageInfo?.hasNextPage ? connection.pageInfo.endCursor : null
     } while (cursor)
-    const pr = this.normalize(first.pullRequest, user)
-    return { ...pr, pipeline: pr.pipeline === 'unknown' ? summaryStatus(pipelines.map(pipeline => pipeline.status)) : pr.pipeline,
-      files: files.map(file => ({ path: file.filename, patch: file.patch ?? '' })), threads, pipelines }
+    return threads
   }
 
   async replyToThread(_id: number, thread: string, text: string): Promise<void> {
@@ -187,6 +211,7 @@ export class GithubProvider implements DevopsProvider {
   }
 
   async submitReview(id: number, vote: ReviewVote, text: string, comments: (LineAnchor & { text: string })[], headSha?: string): Promise<void> {
+    if (vote === 'requestChanges' && !text.trim() && !comments.length) throw new DevopsError('unavailable', REQUEST_CHANGES_TEXT)
     if (!comments.length) {
       await this.api(`${this.repo}/pulls/${id}/reviews`, 'POST', { event: eventNames[vote], ...(text ? { body: text } : {}) })
       return
@@ -194,7 +219,8 @@ export class GithubProvider implements DevopsProvider {
     const { pullRequest } = await this.repoGraph<{ pullRequest: { id: string; headRefOid: string } }>('pullRequest(number:$id) { id headRefOid }', ',$id:Int!', { id })
     if (headSha && pullRequest.headRefOid !== headSha) throw new DevopsError('unavailable', 'The PR changed. Check the new diff before submitting line comments.')
     await this.graph('mutation($input:AddPullRequestReviewInput!) { addPullRequestReview(input:$input) { pullRequestReview { id } } }', {
-      input: { pullRequestId: pullRequest.id, commitOID: pullRequest.headRefOid, event: eventNames[vote], ...(text ? { body: text } : {}),
+      input: { pullRequestId: pullRequest.id, commitOID: pullRequest.headRefOid, event: eventNames[vote],
+        body: text.trim() || (vote === 'requestChanges' ? 'See the inline review comments.' : undefined),
         threads: comments.map(comment => ({ path: comment.path, line: comment.line, side: comment.side, body: comment.text })) }
     })
   }

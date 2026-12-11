@@ -36,9 +36,16 @@ export function registerPrWatchIpc(getWindow: () => BrowserWindow | null, store:
         return { type: 'provider', state: pr ? watchedDeliveryPr('azure', pr) : null }
       }
       const token = await directory.githubToken(remote.host)
+      const repo = `${remote.host}/${encodeURIComponent(remote.owner)}/${encodeURIComponent(remote.repo)}`
+      if (await directory.usesGithubDefault(target.folder, found, repo, token)) {
+        // Let gh select its configured default repository and head owner in forked checkouts.
+        if (!token) return undefined
+        const args = ['pr', 'view', ...(target.number === null ? [] : [String(target.number)]), '--json', PR_FIELDS]
+        return { type: 'gh', run: await runGh(target.folder, args, undefined, { credential: { host: remote.host, token } }) }
+      }
       const selected = target.number !== null ? String(target.number) : target.branch
       if (!selected) return undefined
-      const run = await runGh(target.folder, ['pr', 'view', '--repo', `${remote.host}/${remote.owner}/${remote.repo}`, '--json', PR_FIELDS, '--', selected],
+      const run = await runGh(target.folder, ['pr', 'view', '--repo', repo, '--json', PR_FIELDS, '--', selected],
         undefined, token ? { credential: { host: remote.host, token } } : undefined)
       return { type: 'gh', run }
     },

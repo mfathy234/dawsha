@@ -33,4 +33,8 @@ export class DevopsTokens {
       await rm(temp, { force: true })
     }
   }
+
+  async remove(kind: ProviderKind, host: string): Promise<void> {
+    await rm(this.path(kind, host), { force: true })
+  }
 }

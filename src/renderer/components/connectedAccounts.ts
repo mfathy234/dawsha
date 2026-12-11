@@ -4,7 +4,7 @@ import { api } from '../api'
 import { accountText, devops, unwrap } from '../devops/client'
 import { h } from '../dom'
 import { store } from '../state'
-import { promptDialog } from './dialogs'
+import { confirmDialog, promptDialog } from './dialogs'
 import { toast } from './toast'
 import './connectedAccounts.css'
 
@@ -56,19 +56,23 @@ export class ConnectedAccountsPanel {
   }
 
   private async token(account: AccountStatus): Promise<void> {
+    const scope = account.org ? `${account.host}/${account.org}` : account.host
     const token = await promptDialog({
-      title: `Use a token for ${providerLabel(account.provider)}`,
+      title: `Use a token for ${providerLabel(account.provider)}${account.org ? ` / ${account.org}` : ''}`,
       label: 'Personal access token',
       secret: true,
-      hint: `Dawsha encrypts this token with your system credential store for ${account.host}.`,
+      hint: `Dawsha encrypts this token with your system credential store for ${scope}.`,
       confirmLabel: 'Check and save token',
       validate: value => !value.trim() || /\s/.test(value.trim()) ? 'Enter a personal access token.' : null
     })
     if (!token) return
     try {
-      const next = await unwrap(devops().saveToken(account.provider, account.host, token))
+      const next = await unwrap(devops().saveToken(account.provider, account.host, token, account.org))
+      if (next.state !== 'connected') {
+        toast(accountText(next))
+        return
+      }
       this.accounts = this.accounts.map(entry => entry === account ? next : entry)
-      if (next.state !== 'connected') toast(accountText(next))
       this.checkedAt = Date.now()
       this.render()
     } catch (error) {
@@ -76,11 +80,24 @@ export class ConnectedAccountsPanel {
     }
   }
 
+  private async removeToken(account: AccountStatus): Promise<void> {
+    const scope = account.org ? `${account.host}/${account.org}` : account.host
+    if (!await confirmDialog({ title: `Remove saved token for ${scope}?`, body: 'Dawsha will use the CLI connection for this account after removal.',
+      confirmLabel: 'Remove saved token' })) return
+    try {
+      await unwrap(devops().removeToken(account.provider, account.host, account.org))
+      await this.check()
+    } catch (error) {
+      toast((error as Error).message)
+    }
+  }
+
   private accountRow(account: AccountStatus): HTMLElement {
     const name = providerLabel(account.provider)
+    const scope = account.org ?? (account.provider === 'github' && account.host !== 'github.com' ? account.host : '')
     return h('div', { class: 'set-row connected-account-row', 'data-provider': account.provider },
       h('div', { class: 'set-main' },
-        h('div', { class: 'set-name' }, name, account.provider === 'github' && account.host !== 'github.com' ? ` / ${account.host}` : ''),
+        h('div', { class: 'set-name' }, name, scope ? ` / ${scope}` : ''),
         h('p', { class: `hint connected-state-${account.state}` }, accountText(account)),
         account.command ? h('code', {}, account.command) : null,
         this.checkedAt ? h('p', { class: 'hint' }, `Last checked at ${new Date(this.checkedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`) : null),
@@ -89,7 +106,8 @@ export class ConnectedAccountsPanel {
           void api.writeClipboard(account.command!).then(() => toast('Command copied.', 'info'), () => toast('Could not copy the command.'))
         } }, 'Copy command') : null,
         h('button', { type: 'button', class: 'btn ghost small', disabled: this.loading, onClick: () => void this.check() }, 'Check again'),
-        h('button', { type: 'button', class: 'btn ghost small', onClick: () => void this.token(account) }, 'Use a token instead')))
+        account.hasToken ? h('button', { type: 'button', class: 'btn ghost small', onClick: () => void this.removeToken(account) }, 'Remove saved token') : null,
+        account.provider === 'github' || account.org ? h('button', { type: 'button', class: 'btn ghost small', onClick: () => void this.token(account) }, 'Use a token instead') : null))
   }
 
   private projectRow(project: DevopsProject): HTMLElement {

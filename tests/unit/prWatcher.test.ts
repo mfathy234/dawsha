@@ -30,7 +30,7 @@ describe('PrWatcher', () => {
       runGh: async () => { throw new Error('Azure does not use the GitHub CLI') },
       read: async target => ({ type: 'provider', state: target.branch === 'feature/x' ? watchedDeliveryPr('azure', {
         id: 42, title: 'Azure PR', url: 'https://dev.azure.com/team/project/_git/app/pullrequest/42', description: '', author: 'Sam',
-        branch: 'feature/x', target: 'main', headSha: SHA, pipeline: 'failed', reviewers: [], waitingOnMe: false, newComments: 0
+        isMine: true, branch: 'feature/x', target: 'main', headSha: SHA, pipeline: 'failed', reviewers: [], waitingOnMe: false, newComments: 0
       }) : null }),
       now: () => 1_000_000, visible: () => true, emit: update => updates.push(update), known: async folder => folder
     })

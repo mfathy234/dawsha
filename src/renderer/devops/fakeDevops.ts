@@ -8,14 +8,14 @@ const missing = (): DevopsResult<never> => ({ ok: false, error: 'This fixture do
 export function createFakeDevops() {
   let accounts: AccountStatus[] = [
     { provider: 'github', host: 'github.com', state: 'connected', account: 'sam', via: 'cli' },
-    { provider: 'azure', host: 'dev.azure.com', state: 'signedOut', command: 'az login' }
+    { provider: 'azure', host: 'dev.azure.com', org: 'fixture', state: 'signedOut', command: 'az login' }
   ]
   const branch = 'feature/retry'
   let pull: PullRequestDetail = {
     id: 42, title: 'Make retries safe', description: 'Reuse the key when a request retries.', author: 'Alex',
     branch, target: 'main', headSha: 'a'.repeat(40), url: 'https://github.com/team/app/pull/42',
     reviewers: [{ name: 'Sam', vote: 'waiting' }, { name: 'Maya', vote: 'requestChanges' }],
-    pipeline: 'failed', waitingOnMe: true, newComments: 1,
+    pipeline: 'failed', isMine: true, waitingOnMe: false, newComments: 1,
     files: [{ path: 'src/purchase.ts', patch: '@@ -1,3 +1,4 @@\n export function purchase() {\n-  const key = randomKey()\n+  const key = request.key\n+  return key\n }' },
       { path: 'tests/purchase.test.ts', patch: '@@ -1 +1,2 @@\n test("purchase", run)\n+test("retry", retry)' }],
     threads: [{ id: 'thread-7', anchor: { path: 'src/purchase.ts', side: 'RIGHT', line: 2 }, resolved: false,
@@ -25,24 +25,33 @@ export function createFakeDevops() {
   const item = { id: 19, title: 'Cover retry behavior', state: 'Open', description: 'Write a retry regression test.', criteria: 'Reuse the request key.', iteration: 'Sprint 42' }
   const projects = (): ProjectDelivery[] => store.state.settings.projects.map((project, index) => ({
     id: project.id, name: project.name, provider: index === 0 ? 'github' : 'azure', host: index === 0 ? 'github.com' : 'dev.azure.com',
-    prs: index === 0 ? [structuredClone(pull), { ...pull, id: 43, title: 'Review the receipt summary', pipeline: 'passed', reviewers: [], newComments: 0 }] : [],
+    org: index === 0 ? undefined : 'fixture',
+    prs: index === 0 ? [structuredClone(pull), { ...pull, id: 43, title: 'Review the receipt summary', isMine: false, waitingOnMe: true, reviewers: [], newComments: 0 }] : [],
     items: index === 0 ? [item] : [], environments: index === 0 ? [{ environment: 'Dev', branch, status: 'Succeeded' }] : [], unavailable: index > 0
   }))
   const actions: DevopsAction[] = []
+  let diffLoads = 0
   const comment = (text: string) => ({ id: String(actions.length), author: 'You', text, date: '' })
   const api: DevopsApi = {
     async accounts() { return ok(structuredClone(accounts)) },
     async projects() { return ok(projects()) },
-    async saveToken(provider, host) {
-      const account: AccountStatus = { provider, host, state: 'connected', via: 'token', account: 'sam' }
-      accounts = accounts.map(candidate => candidate.provider === provider && candidate.host === host ? account : candidate)
+    async saveToken(provider, host, _token, org) {
+      const account: AccountStatus = { provider, host, org, hasToken: true, state: 'connected', via: 'token', account: 'sam' }
+      accounts = accounts.map(candidate => candidate.provider === provider && candidate.host === host && candidate.org === org ? account : candidate)
+      return ok(account)
+    },
+    async removeToken(provider, host, org) {
+      const account: AccountStatus = { provider, host, org, state: 'signedOut' }
+      accounts = accounts.map(candidate => candidate.provider === provider && candidate.host === host && candidate.org === org ? account : candidate)
       return ok(account)
     },
     async snapshot() { return ok({ accounts: structuredClone(accounts), projects: projects() }) },
-    async pullRequest(ref) {
+    async pullRequest(ref, includeFiles = true) {
+      if (includeFiles) diffLoads++
       const pr = projects().find(project => project.id === ref.projectId)?.prs.find(pr => pr.id === ref.id)
-      return pr ? ok({ ...structuredClone(pull), ...pr }) : missing()
+      return pr ? ok({ ...structuredClone(pull), ...pr, files: includeFiles ? structuredClone(pull.files) : [] }) : missing()
     },
+    async reviewThreads() { return ok(structuredClone(pull.threads)) },
     async workItem(_projectId, id) { return id === item.id ? ok(item) : missing() },
     async worktree(projectId, _source, short) {
       const project = store.state.settings.projects.find(candidate => candidate.id === projectId)
@@ -67,6 +76,8 @@ export function createFakeDevops() {
   }
   return {
     api, actions,
+    getDiffLoads: () => diffLoads,
+    replaceReview: (patch: Partial<Pick<PullRequestDetail, 'headSha' | 'files' | 'threads' | 'url'>>) => { pull = { ...pull, ...patch } },
     setAccounts: (value: AccountStatus[]) => { accounts = value },
     setPipeline: (status: PullRequestDetail['pipeline']) => { pull = { ...pull, pipeline: status } },
     branchPr: (projectId: string, branch: string | null, id: number | null) => {

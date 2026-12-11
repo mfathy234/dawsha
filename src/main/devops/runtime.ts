@@ -1,10 +1,11 @@
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { join } from 'node:path'
-import { DEVOPS_IPC, type DevopsAction, type DevopsResult, type DevopsSnapshot, type LineAnchor, type ProjectDelivery, type PrRef } from '../../shared/devops'
+import { actionableThread, deliverySnapshotTtl, DEVOPS_IPC, REQUEST_CHANGES_TEXT, type DevopsAction, type DevopsResult, type DevopsSnapshot, type LineAnchor, type ProjectDelivery, type PrRef } from '../../shared/devops'
 import { secretCipher } from '../secretCipher'
 import type { SettingsStore } from '../settingsStore'
 import { DevopsDirectory } from './directory'
-import { DevopsError, type DevopsProvider } from './provider'
+import { DevopsError, unavailableNote, type DevopsProvider } from './provider'
+import { validAzureOrg } from './remote'
 import { DevopsTokens } from './tokens'
 import { deliveryWorktree } from './worktrees'
 
@@ -30,24 +31,28 @@ function action(value: unknown): value is DevopsAction {
   }
 }
 
-async function applyAction(provider: DevopsProvider, prId: number, request: DevopsAction): Promise<void> {
+export async function applyAction(provider: DevopsProvider, prId: number, request: DevopsAction): Promise<void> {
   switch (request.type) {
     case 'review':
+      if (provider.remote.kind === 'github' && request.vote === 'requestChanges' && !request.text.trim() && !request.comments.length) {
+        throw new DevopsError('unavailable', REQUEST_CHANGES_TEXT)
+      }
       await provider.submitReview(prId, request.vote, request.text, request.comments, request.headSha)
       break
     case 'reply':
     case 'resolve': {
-      const pr = await provider.getPullRequest(prId)
-      const thread = pr.threads.find(candidate => candidate.id === request.threadId)
-      if (!thread || !thread.anchor) throw new DevopsError('unavailable', 'This thread no longer exists in the pull request diff.')
-      if (request.type === 'reply') await provider.replyToThread(prId, thread.id, request.text)
+      const thread = actionableThread(provider.remote.kind, request.threadId) ? await provider.getThread(prId, request.threadId) : undefined
+      if (!thread) throw new DevopsError('unavailable', 'This thread is no longer available for review actions.')
+      if (request.type === 'reply') await provider.replyToThread(prId, thread.id, request.text, thread)
       else await provider.resolveThread(prId, thread.id)
       break
     }
     case 'rerun': {
-      const pipeline = (await provider.listPipelinesForPr(prId)).find(candidate => candidate.id === request.pipelineId && candidate.rerunnable)
-      if (!pipeline) throw new DevopsError('unavailable', 'This pipeline run is no longer available.')
-      await provider.rerunPipeline(prId, pipeline.id)
+      if (provider.remote.kind === 'github') {
+        const pipeline = (await provider.listPipelinesForPr(prId)).find(candidate => candidate.id === request.pipelineId && candidate.rerunnable)
+        if (!pipeline) throw new DevopsError('unavailable', 'This pipeline run is no longer available.')
+      }
+      await provider.rerunPipeline(prId, request.pipelineId)
       break
     }
   }
@@ -59,12 +64,12 @@ export function installDevops(getWindow: () => BrowserWindow | null, store: Sett
   let lastAt = 0
   let pending: Promise<DevopsSnapshot> | undefined
   let generation = 0
-  let stopped = false
   const invalidate = (): void => { generation++; last = undefined; pending = undefined }
 
-  const refresh = (force = true): Promise<DevopsSnapshot> => {
+  const refresh = (mode: unknown): Promise<DevopsSnapshot> => {
     if (pending) return pending
-    if (!force && last && Date.now() - lastAt < interval * 60_000) return Promise.resolve(last)
+    const ttl = deliverySnapshotTtl(mode, store.get().devops.refreshMinutes)
+    if (mode !== true && last && Date.now() - lastAt < ttl) return Promise.resolve(last)
     const request = generation
     pending = (async () => {
       const [accounts, detected] = await Promise.all([directory.accounts(), directory.list()])
@@ -73,12 +78,19 @@ export function installDevops(getWindow: () => BrowserWindow | null, store: Sett
         const base = { ...project, prs: [], items: [], environments: [], unavailable: false }
         if (!entry.remote) return base
         if (accounts.some(account => account.provider === entry.remote?.kind && account.host === entry.remote.host
+          && account.org?.toLowerCase() === project.org?.toLowerCase()
           && (account.state === 'signedOut' || account.state === 'cliMissing'))) return { ...base, unavailable: true }
         try {
           const provider = await directory.provider(entry.remote, entry.project.folder)
           const [prs, items, environments] = await Promise.allSettled([provider.listMyPullRequests(), provider.myWorkItems(), provider.deployments()])
-          return { ...base, prs: prs.status === 'fulfilled' ? prs.value : [], items: items.status === 'fulfilled' ? items.value : [],
-            environments: environments.status === 'fulfilled' ? environments.value : [], unavailable: prs.status !== 'fulfilled' || items.status !== 'fulfilled' }
+          const pulls = prs.status === 'fulfilled' ? prs.value : []
+          const notices = new Set(pulls.flatMap(pr => pr.notices ?? []))
+          if (prs.status === 'rejected') notices.add(unavailableNote(prs.reason, 'Pull requests', 'Code read'))
+          if (items.status === 'rejected') notices.add(unavailableNote(items.reason, 'Work items', 'Work Items read'))
+          if (environments.status === 'rejected') notices.add(provider.remote.kind === 'azure' && environments.reason instanceof DevopsError
+            ? environments.reason.message : unavailableNote(environments.reason, 'Environments', 'Deployments read'))
+          return { ...base, prs: pulls, items: items.status === 'fulfilled' ? items.value : [],
+            environments: environments.status === 'fulfilled' ? environments.value : [], unavailable: notices.size > 0, notices: [...notices] }
         } catch {
           return { ...base, unavailable: true }
         }
@@ -92,21 +104,9 @@ export function installDevops(getWindow: () => BrowserWindow | null, store: Sett
 
   const projectSignature = (): string => JSON.stringify(store.get().projects.map(project => [project.id, project.folder, project.name]))
   let signature = projectSignature()
-  let interval = store.get().devops.refreshMinutes
-  let poll: NodeJS.Timeout
-  const startPolling = (): void => {
-    poll = setInterval(() => { if (!stopped && process.env.DAWSHA_OFFSCREEN !== '1' && store.get().projects.length) void refresh(false).catch(() => {}) }, interval * 60_000)
-    poll.unref()
-  }
-  startPolling()
-  const unsubscribe = store.onChange(settings => {
+  const unsubscribe = store.onChange(() => {
     const next = projectSignature()
     if (next !== signature) { signature = next; invalidate() }
-    if (interval !== settings.devops.refreshMinutes) {
-      clearInterval(poll)
-      interval = settings.devops.refreshMinutes
-      startPolling()
-    }
   })
 
   const projectProvider = async (projectId: string): Promise<DevopsProvider> => {
@@ -128,21 +128,34 @@ export function installDevops(getWindow: () => BrowserWindow | null, store: Sett
       }
     })
   }
-  handle(DEVOPS_IPC.snapshot, async force => refresh(force === true))
+  handle(DEVOPS_IPC.snapshot, refresh)
   handle(DEVOPS_IPC.projects, async () => (await directory.list()).map(entry => directory.describe(entry)))
   handle(DEVOPS_IPC.accounts, async () => {
     invalidate()
     return directory.accounts(true)
   })
-  handle(DEVOPS_IPC.saveToken, async (kind, host, token) => {
-    if ((kind !== 'github' && kind !== 'azure') || !nonempty(host, 253) || !nonempty(token, 4000) || /\s/.test(token)) throw new DevopsError('unavailable', 'Enter a valid personal access token.')
-    const result = await directory.saveToken(kind, host, token)
+  function validOrg(org: unknown): org is string | undefined {
+    return org === undefined || (nonempty(org, 253) && validAzureOrg(org))
+  }
+  handle(DEVOPS_IPC.saveToken, async (kind, host, token, org) => {
+    if ((kind !== 'github' && kind !== 'azure') || !nonempty(host, 253) || !nonempty(token, 4000) || /\s/.test(token) || !validOrg(org)) throw new DevopsError('unavailable', 'Enter a valid personal access token.')
+    const result = await directory.saveToken(kind, host, token, org)
     invalidate()
     return result
   })
-  handle(DEVOPS_IPC.pullRequest, async value => {
+  handle(DEVOPS_IPC.removeToken, async (kind, host, org) => {
+    if ((kind !== 'github' && kind !== 'azure') || !nonempty(host, 253) || !validOrg(org)) throw new DevopsError('unavailable', 'Choose a connected account.')
+    const result = await directory.removeToken(kind, host, org)
+    invalidate()
+    return result
+  })
+  handle(DEVOPS_IPC.pullRequest, async (value, includeFiles) => {
     if (!ref(value)) throw new DevopsError('unavailable', 'Choose a pull request.')
-    return (await projectProvider(value.projectId)).getPullRequest(value.id)
+    return (await projectProvider(value.projectId)).getPullRequest(value.id, includeFiles !== false)
+  })
+  handle(DEVOPS_IPC.reviewThreads, async value => {
+    if (!ref(value)) throw new DevopsError('unavailable', 'Choose a pull request.')
+    return (await projectProvider(value.projectId)).listThreads(value.id)
   })
   handle(DEVOPS_IPC.workItem, async (projectId, itemId) => {
     if (!nonempty(projectId, 200) || !id(itemId)) throw new DevopsError('unavailable', 'Choose a work item.')
@@ -168,8 +181,6 @@ export function installDevops(getWindow: () => BrowserWindow | null, store: Sett
   return {
     directory,
     stop: (): void => {
-      stopped = true
-      clearInterval(poll)
       unsubscribe()
       for (const channel of Object.values(DEVOPS_IPC)) ipcMain.removeHandler(channel)
     }
