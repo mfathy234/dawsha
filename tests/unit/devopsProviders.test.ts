@@ -99,6 +99,25 @@ describe('DevOps providers', () => {
     expect(request.mock.calls.at(-1)?.[0].pathname).toContain('/reviewers/sam-id')
     expect(request.mock.calls.at(-1)?.[1]).toMatchObject({ method: 'PUT', body: '{"vote":-10}' })
     expect(run).toHaveBeenCalledTimes(1)
+    // connectionData is a preview resource on live organizations: plain 7.1 is refused with a 400.
+    const connection = request.mock.calls.find(([url]) => url.pathname.endsWith('/connectionData'))?.[0]
+    expect(connection?.searchParams.get('api-version')).toBe('7.1-preview')
+  })
+
+  it('reads deployments with one build request per environment and skips builds that are gone', async () => {
+    const request = vi.fn(async (url: URL, _init: RequestInit) => {
+      const path = url.pathname
+      const body = path.endsWith('/distributedtask/environments') ? { value: [{ id: 7, name: 'Dev' }] }
+        : path.endsWith('/environmentdeploymentrecords') ? { value: [{ owner: { id: 11 }, result: 'succeeded' }, { owner: { id: 12 }, result: 'succeeded' }, { owner: { id: 13 }, result: 'failed' }] }
+        : path.endsWith('/build/builds') ? { value: [{ id: 12, sourceBranch: 'refs/heads/develop', repository: { id: 'repo-guid' } }] }
+        : path.endsWith('/App') ? { id: 'repo-guid' } : { value: [] }
+      return new Response(JSON.stringify(body))
+    })
+    const provider = new AzureProvider(az, undefined, request, 'fixture-token')
+    expect(await provider.deployments()).toEqual([{ environment: 'Dev', branch: 'develop', status: 'succeeded' }])
+    const buildCalls = request.mock.calls.filter(([url]) => url.pathname.includes('/build/builds'))
+    expect(buildCalls).toHaveLength(1)
+    expect(buildCalls[0][0].searchParams.get('buildIds')).toBe('11,12')
   })
 
   it('shapes Azure file blobs into hunks, reads work item criteria and anchors new threads', async () => {

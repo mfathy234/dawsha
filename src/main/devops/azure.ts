@@ -132,7 +132,7 @@ export class AzureProvider implements DevopsProvider {
   }
 
   private user(): Promise<Identity> {
-    this.identity ??= this.api<{ authenticatedUser: Identity }>('connectionData', 'GET', undefined, true).then(data => data.authenticatedUser).catch(error => {
+    this.identity ??= this.api<{ authenticatedUser: Identity }>('connectionData', 'GET', undefined, true, '7.1-preview').then(data => data.authenticatedUser).catch(error => {
       this.identity = undefined
       throw error
     })
@@ -403,13 +403,14 @@ export class AzureProvider implements DevopsProvider {
       type Record = { owner?: { id: number }; result?: string }
       const history = await this.api<Page<Record> | Record[]>(
         `distributedtask/environments/${environment.id}/environmentdeploymentrecords?top=10`).catch(withNotice('Deployment history', 'Environment read'))
-      for (const record of Array.isArray(history) ? history : history.value) {
-        if (!record.owner?.id || record.result !== 'succeeded') continue
-        const build = await this.api<Build>(`build/builds/${record.owner.id}`).catch(withNotice('Deployment build details', 'Build read'))
-        if (build.repository?.id !== repoId) continue
-        deployments.push({ environment: environment.name, branch: branchName(build.sourceBranch), status: record.result ?? 'Unknown' })
-        break
-      }
+      const records = (Array.isArray(history) ? history : history.value).filter(record => record.owner?.id && record.result === 'succeeded')
+      if (records.length === 0) continue
+      // One request per environment; a build that is gone or in another project is simply absent from the answer.
+      const ids = [...new Set(records.map(record => record.owner!.id))].join(',')
+      const builds = await this.api<Page<Build>>(`build/builds?buildIds=${ids}`).catch(withNotice('Deployment build details', 'Build read'))
+      const byId = new Map(builds.value.map(build => [build.id, build]))
+      const latest = records.map(record => ({ record, build: byId.get(record.owner!.id) })).find(({ build }) => build?.repository?.id === repoId)
+      if (latest?.build) deployments.push({ environment: environment.name, branch: branchName(latest.build.sourceBranch), status: latest.record.result ?? 'Unknown' })
     }
     return deployments
   }
