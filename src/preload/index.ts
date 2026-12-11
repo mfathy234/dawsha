@@ -5,6 +5,7 @@ import { createPrWatchPreload } from './prWatch'
 import { createTurnPreload } from './turn'
 import { createMcpPreload } from './mcp'
 import { createHttpPreload } from './http'
+import { createDevopsPreload } from './devops'
 import { createAgentFeaturesPreload } from './agentFeatures'
 import { createAccountsPreload } from './accounts'
 import { createChatPreload } from './chat'
@@ -55,6 +56,7 @@ const api: GridApi = {
   turn: createTurnPreload(),
   mcp: createMcpPreload(),
   http: createHttpPreload(),
+  devops: createDevopsPreload(),
   agentFeatures: createAgentFeaturesPreload(),
   accounts: createAccountsPreload(),
   chat: createChatPreload(),

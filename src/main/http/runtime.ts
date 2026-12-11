@@ -1,4 +1,4 @@
-import { app, dialog, safeStorage, type BrowserWindow } from 'electron'
+import { app, dialog, type BrowserWindow } from 'electron'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { HttpStorage } from './storage'
@@ -7,15 +7,9 @@ import { registerHttpIpc } from './ipc'
 import { HttpMcpAttachments } from './mcpAttach'
 import { migrateLegacyHttpMcp } from './mcpMigration'
 import type { SettingsStore } from '../settingsStore'
+import { secretCipher } from '../secretCipher'
 
 export function installHttp(getWindow: () => BrowserWindow | null, settings: SettingsStore, appData: string): { service: HttpService; mcp: HttpMcpAttachments; stop(): Promise<void> } {
-  const cipher = {
-    encryptString(value: string): Buffer {
-      if (!safeStorage.isEncryptionAvailable() || process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text') throw new Error('Secure OS credential storage is unavailable; HTTP secrets cannot be saved')
-      return safeStorage.encryptString(value)
-    },
-    decryptString(value: Buffer): string { return safeStorage.decryptString(value) }
-  }
   const offscreen = process.env.DAWSHA_OFFSCREEN === '1'
   const mcp = new HttpMcpAttachments({
     dir: join(appData, 'http-mcp'),
@@ -28,7 +22,7 @@ export function installHttp(getWindow: () => BrowserWindow | null, settings: Set
   mcp.clear()
   const migration = offscreen ? Promise.resolve() : migrateLegacyHttpMcp(join(appData, 'http-mcp-migrated'))
   const service = new HttpService({
-    storage: new HttpStorage(appData, cipher),
+    storage: new HttpStorage(appData, secretCipher),
     settings: () => settings.get().http,
     saveSettings: async http => { settings.update({ http }) },
     trustCollection: async collection => {
