@@ -27,7 +27,7 @@ export interface MergeBackRequest {
 
 export type MergeOverviewResult = ({ ok: true } & MergeOverview) | { ok: false; error: string }
 
-export type SessionWorktreeResult = { ok: true; path: string; branch: string } | { ok: false; error: string }
+export type SessionWorktreeResult = { ok: true; path: string; branch: string; warning?: string } | { ok: false; error: string }
 
 export type MergeResult = { ok: true; message: string } | { ok: false; error: string; conflicts?: string[] }
 

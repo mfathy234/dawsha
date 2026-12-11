@@ -22,6 +22,7 @@ export interface ChoiceOptions<T> {
   title: string
   body: string
   choices: ChoiceOption<T>[]
+  preview?: string
 }
 
 export interface PromptOptions {
@@ -129,7 +130,8 @@ export function choiceDialog<T>(options: ChoiceOptions<T>): Promise<T | null> {
     'div',
     { class: 'dialog', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': titleId, 'aria-describedby': bodyId },
     h('h2', { id: titleId }, options.title),
-    h('p', { id: bodyId }, options.body)
+    h('p', { id: bodyId }, options.body),
+    options.preview ? h('pre', { class: 'dialog-prompt-preview' }, options.preview) : null
   )
   const actions = h('div', { class: 'dialog-actions' }, cancel)
   const shown = present<T | null>(dialog, null, cancel)
