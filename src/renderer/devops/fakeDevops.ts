@@ -65,5 +65,13 @@ export function createFakeDevops() {
       return ok(undefined)
     }
   }
-  return { api, actions, setAccounts: (value: AccountStatus[]) => { accounts = value } }
+  return {
+    api, actions,
+    setAccounts: (value: AccountStatus[]) => { accounts = value },
+    setPipeline: (status: PullRequestDetail['pipeline']) => { pull = { ...pull, pipeline: status } },
+    branchPr: (projectId: string, branch: string | null, id: number | null) => {
+      const project = projects().find(project => project.id === projectId)
+      return project?.prs.find(pr => id === null ? pr.branch === branch : pr.id === id) ?? null
+    }
+  }
 }

@@ -55,7 +55,9 @@ import { openPaneBranchMenu } from './gitMenu'
 import { buildDetails } from './opsDetails'
 import { paneInfoStrip } from './paneInfo'
 import { openPrMenu } from './prMenu'
-import { prLine } from '../../shared/prWatch'
+import { prLine, prPipeline } from '../../shared/prWatch'
+import { pipelineLabel, providerLabel } from '../../shared/devops'
+import { openPullRequest } from '../devops/navigation'
 import { prNoteFor, prStateOf } from '../prWatch'
 import { openPaneMeter } from './paneMeter'
 import { ContextRing } from './contextRing'
@@ -141,6 +143,10 @@ export class PaneComponent {
   })
   private readonly rule = h('span', { class: 'pane-rule', role: 'status', hidden: true })
   private readonly pr = h('button', { class: 'link-quiet pane-pr', type: 'button', hidden: true, 'aria-haspopup': 'menu', onClick: () => openPrMenu(this.paneId, this.pr) })
+  private readonly prHeader = h('button', { class: 'link-quiet pane-pr-header', type: 'button', hidden: true, onClick: () => {
+    const pr = prStateOf(this.paneId)
+    if (pr && this.current) openPullRequest({ projectId: this.current.pane.projectId, id: pr.number }, 'grid', pr.url)
+  } })
   private prSignature = ''
   private readonly branchName = h('span', { class: 'chip-text' })
   private readonly branchSync = h('span', { class: 'chip-sync', hidden: true })
@@ -213,6 +219,7 @@ export class PaneComponent {
       this.compareChip,
       this.fromChip,
       this.openedChip.el,
+      this.prHeader,
       this.stateHost,
       this.ring.el,
       this.viewSwitch.el,
@@ -602,13 +609,19 @@ export class PaneComponent {
   private updatePr(): void {
     const state = prStateOf(this.paneId)
     const line = state ? prLine(state) : ''
-    const signature = `${line}|${state?.phase ?? ''}`
+    const pipeline = state ? prPipeline(state) : 'unknown'
+    const signature = JSON.stringify([line, state?.phase, state?.state, state?.provider, state?.title, pipeline])
     if (signature !== this.prSignature) {
       this.prSignature = signature
       this.pr.textContent = line
       this.pr.dataset.phase = state?.phase ?? ''
       this.pr.title = state ? [state.title, prNoteFor(this.paneId)].filter(Boolean).join(' ') || `Pull request #${state.number}` : ''
       this.pr.setAttribute('aria-label', line === '' ? 'Pull request' : `${line}. Open the pull request menu`)
+      if (state && state.state === 'OPEN' && state.phase !== 'link') {
+        this.prHeader.replaceChildren(`PR #${state.number}`, ' / ', h('span', { class: `delivery-${pipeline}` }, pipelineLabel[pipeline]))
+        this.prHeader.title = `${providerLabel(state.provider ?? 'github')} · ${state.title || `PR #${state.number}`}`
+        this.prHeader.hidden = false
+      } else this.prHeader.hidden = true
     }
     this.pr.hidden = line === ''
   }

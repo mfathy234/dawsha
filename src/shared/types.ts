@@ -66,6 +66,7 @@ export interface PaneWorktree {
   repo: string
   path: string
   branch: string
+  pullRequestId?: number
 }
 
 /** A saved way to start a session: agent, project, an optional own worktree and an optional first prompt. */

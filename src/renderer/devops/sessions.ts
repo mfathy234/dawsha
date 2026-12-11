@@ -15,7 +15,8 @@ async function start(projectId: string, source: DevopsWorktreeSource, prompt: st
   if (!project) throw new Error('This project is no longer in Dawsha.')
   const made = await unwrap(devops().worktree(projectId, source, shortId()))
   if (!made.ok) throw new Error(made.error)
-  const pane = await startPresetSession({ projectId, agent, prompt, worktree: { repo: project.folder, path: made.path, branch: made.branch } })
+  const pane = await startPresetSession({ projectId, agent, prompt, worktree: { repo: project.folder, path: made.path, branch: made.branch,
+    ...('pr' in source ? { pullRequestId: source.pr } : {}) } })
   if (!pane) throw new Error('The worktree was created, but Dawsha could not open the session.')
 }
 

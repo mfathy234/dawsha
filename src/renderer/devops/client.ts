@@ -1,6 +1,7 @@
 import type { AccountStatus, DevopsApi, DevopsResult } from '../../shared/devops'
 import { api } from '../api'
 import { createFakeDevops } from './fakeDevops'
+import { watchedDeliveryPr, isAzurePr, type PrWatchState } from '../../shared/prWatch'
 
 export const DEVOPS_FAKE_FLAG = 'dawsha.devops.fake'
 let fake: ReturnType<typeof createFakeDevops> | undefined
@@ -16,6 +17,12 @@ export function devops(): DevopsApi {
     ;(window as Window & { __dawshaDevopsFake?: typeof fake }).__dawshaDevopsFake = fake
   }
   return fake.api
+}
+
+export function fakeWatchedPr(projectId: string, branch: string | null, id: number | null): PrWatchState | null {
+  devops()
+  const pr = fake?.branchPr(projectId, branch, id)
+  return pr ? watchedDeliveryPr(isAzurePr(pr.url) ? 'azure' : 'github', pr) : null
 }
 
 export async function unwrap<T>(request: Promise<DevopsResult<T>>): Promise<T> {

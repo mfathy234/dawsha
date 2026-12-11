@@ -82,6 +82,8 @@ export class DevopsDirectory {
     return provider
   }
 
+  githubToken(host: string): Promise<string | undefined> { return this.tokens.get('github', host) }
+
   private async accountTargets(): Promise<{ remote: DevopsRemote; cwd: string }[]> {
     const configured = (await this.list()).flatMap(({ remote, project }) => remote ? [{ remote, cwd: project.folder }] : [])
     const accounts = new Map<string, { remote: DevopsRemote; cwd: string }>()

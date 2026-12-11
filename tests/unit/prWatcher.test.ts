@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { PrWatcher } from '../../src/main/prWatcher'
 import { buildFixMessage, mergeWatched } from '../../src/main/prWatchTasks'
 import type { GhRun } from '../../src/main/ghRunner'
-import type { PrWatchUpdate } from '../../src/shared/prWatch'
+import { watchedDeliveryPr, prPipeline, type PrWatchUpdate } from '../../src/shared/prWatch'
 
 const SHA = 'c'.repeat(40)
 const view = (over: Record<string, unknown> = {}): string => JSON.stringify({ number: 34, title: 'T', url: 'https://github.com/o/r/pull/34', state: 'OPEN', isDraft: false, mergeStateStatus: 'CLEAN', headRefOid: SHA, headRefName: 'feature/x', baseRefName: 'main', statusCheckRollup: [], ...over })
@@ -24,6 +24,25 @@ function setup(reply: (args: readonly string[]) => GhRun | Promise<GhRun>, visib
 }
 
 describe('PrWatcher', () => {
+  it('polls an Azure checkout through the provider and clears the PR after a branch change', async () => {
+    const updates: PrWatchUpdate[] = []
+    const watcher = new PrWatcher({
+      runGh: async () => { throw new Error('Azure does not use the GitHub CLI') },
+      read: async target => ({ type: 'provider', state: target.branch === 'feature/x' ? watchedDeliveryPr('azure', {
+        id: 42, title: 'Azure PR', url: 'https://dev.azure.com/team/project/_git/app/pullrequest/42', description: '', author: 'Sam',
+        branch: 'feature/x', target: 'main', headSha: SHA, pipeline: 'failed', reviewers: [], waitingOnMe: false, newComments: 0
+      }) : null }),
+      now: () => 1_000_000, visible: () => true, emit: update => updates.push(update), known: async folder => folder
+    })
+    await watcher.sync([{ key: 'p1', folder: '/r', branch: 'feature/x', number: null }])
+    await watcher.tick()
+    expect(updates[0]?.state).toMatchObject({ provider: 'azure', number: 42 })
+    expect(prPipeline(updates[0].state!)).toBe('failed')
+    await watcher.sync([{ key: 'p1', folder: '/r', branch: 'future', number: null }])
+    await watcher.tick()
+    expect(updates.at(-1)).toEqual({ key: 'p1', state: null })
+  })
+
   it('polls a known pull request by number every 60 s while visible', async () => {
     const { clock, calls, updates, watcher } = setup(() => ok(view()))
     await watcher.sync([{ key: 'p1', folder: '/r', number: 34 }])

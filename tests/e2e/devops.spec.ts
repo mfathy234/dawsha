@@ -163,3 +163,21 @@ test('starts an agent in a worktree with the review thread and work item prompts
     await closeApp(app)
   }
 })
+
+test('a session branch shows its PR, pipeline status and source in the header', async () => {
+  const sandbox = createSandbox()
+  seedRepo(sandbox)
+  const { app, page } = await launchApp(sandbox)
+  try {
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setBounds({ x: 0, y: 0, width: 1024, height: 728 }))
+    await useFakeDevops(page)
+    await page.getByRole('button', { name: 'New Codex session in Smoke' }).first().click()
+    const chip = page.locator('.pane-header').getByRole('button', { name: 'PR #42 / Failed' })
+    await expect(chip).toBeVisible()
+    await expect(chip).toHaveAttribute('title', /GitHub/)
+    await chip.click()
+    await expect(page.getByRole('heading', { name: 'Make retries safe' })).toBeVisible()
+  } finally {
+    await closeApp(app)
+  }
+})

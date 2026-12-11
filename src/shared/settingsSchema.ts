@@ -326,7 +326,9 @@ function sanitizeWorktree(value: unknown): PaneWorktree | null {
   const repo = asString(value.repo)
   const path = asString(value.path)
   const branch = asString(value.branch)
-  return repo && path && branch ? { repo, path, branch } : null
+  const id = value.pullRequestId
+  const pullRequestId = typeof id === 'number' && Number.isSafeInteger(id) && id > 0 && id < 1e9 ? id : null
+  return repo && path && branch ? { repo, path, branch, ...(pullRequestId ? { pullRequestId } : {}) } : null
 }
 
 const isPaneId = (value: unknown): value is string =>

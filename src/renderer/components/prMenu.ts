@@ -11,6 +11,7 @@ export function prMenuEntries(paneId: string): ContextEntry[] {
   if (!state || !pane) return []
   const open: ContextEntry = { label: `Open PR #${state.number}`, run: () => openPullRequest(paneId) }
   if (state.phase === 'link') return [open, { label: 'Status is not shown', disabled: true, detail: PR_LINK_ONLY_NOTE, run: () => undefined }]
+  if (state.provider === 'azure') return [open]
   const project = projectPrSettings(pane.projectId)
   const failing = state.failedCount > 0
   return [

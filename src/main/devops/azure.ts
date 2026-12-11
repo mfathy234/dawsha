@@ -10,6 +10,7 @@ type AzurePr = {
   createdBy: Identity; reviewers: (Identity & { vote: number })[]
   lastMergeSourceCommit?: { commitId: string }; lastMergeTargetCommit?: { commitId: string }
   repository?: { id: string }; forkSource?: { repository?: { id: string } }
+  status?: string
 }
 type AzureComment = { id: number; author?: Identity; content?: string; publishedDate: string; isDeleted?: boolean; commentType?: string }
 type AzureThread = {
@@ -154,6 +155,13 @@ export class AzureProvider implements DevopsProvider {
     const pr = (await this.pulls(`searchCriteria.sourceRefName=${encode(`refs/heads/${branch}`)}`))[0]
     if (!pr) return null
     const [user, pipelines] = await Promise.all([this.user(), this.listPipelinesForPr(pr.pullRequestId)])
+    return this.normalize(pr, user, summaryStatus(pipelines.map(build => build.status)))
+  }
+
+  async findActivePullRequest(id: number): Promise<PullRequest | null> {
+    const pr = await this.api<AzurePr>(this.pr(id))
+    if (pr.status !== 'active') return null
+    const [user, pipelines] = await Promise.all([this.user(), this.listPipelinesForPr(id)])
     return this.normalize(pr, user, summaryStatus(pipelines.map(build => build.status)))
   }
 
