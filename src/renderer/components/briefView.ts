@@ -95,10 +95,12 @@ export class BriefViewComponent {
     })
     for (const view of derivePanes(state)) {
       const tab = primaryTab(view.pane)
-      if (view.snoozed || hidden.includes(view.pane.projectId) || view.agent === 'shell' || tab.status !== 'exited' || !tab.exitCode) continue
+      if (view.snoozed || hidden.includes(view.pane.projectId) || view.agent === 'shell' || tab.status !== 'exited' || tab.exitCode === 0) continue
       items.push({
         key: `crash-${view.pane.id}`, rank: 2, title: view.title, status: pipelineText('failed', 'Session failed'),
-        source: sourceFor(view.pane.projectId), meta: view.project?.name ?? '', detail: `The agent exited with code ${tab.exitCode}. Open the session to see its output.`,
+        source: sourceFor(view.pane.projectId), meta: view.project?.name ?? '',
+        detail: tab.exitCode === undefined ? 'The agent could not start. Open the session for details.'
+          : `The agent exited with code ${tab.exitCode}. Open the session to see its output.`,
         open: () => open(view.pane.id)
       })
     }

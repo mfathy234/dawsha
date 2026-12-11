@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
-import { closeApp, createSandbox, feedTerminal, launchApp, type Sandbox } from './helpers'
+import { bufferText, closeApp, createSandbox, feedTerminal, launchApp, type Sandbox } from './helpers'
 
 function seedRepo(sandbox: Sandbox): void {
   const git = (...args: string[]): void => {
@@ -63,28 +63,42 @@ test('Connected accounts shows sign-in states and saves brief preferences', asyn
 })
 
 test('Brief ranks delivery work and opens the selected item with Enter', async () => {
-  const { app, page } = await launchApp(createSandbox())
+  const sandbox = createSandbox()
+  const settings = join(sandbox.userData, 'settings.json')
+  const config = JSON.parse(readFileSync(settings, 'utf8'))
+  config.projects.push({ id: 'broken', name: 'Broken agent', folder: sandbox.root, defaultAgent: 'codex' })
+  writeFileSync(settings, JSON.stringify(config))
+  const { app, page } = await launchApp(sandbox, {
+    DAWSHA_CLAUDE_COMMAND: process.execPath,
+    DAWSHA_CLAUDE_ARGS: JSON.stringify([resolve(__dirname, '../support/fakeAgent.cjs'), 'claude']),
+    DAWSHA_CODEX_COMMAND: join(sandbox.root, 'missing-codex.exe')
+  })
   try {
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setBounds({ x: 0, y: 0, width: 1024, height: 728 }))
     await useFakeDevops(page)
+    await page.getByRole('button', { name: 'New Codex session in Broken agent' }).first().click()
+    await expect(page.getByText(/Could not find .*missing-codex/).first()).toBeVisible()
     await page.getByRole('button', { name: 'New Claude session in Smoke' }).first().click()
-    const terminal = page.locator('.pane .term-host').first()
+    const terminal = page.locator('.pane .term-host').last()
     const termId = (await terminal.getAttribute('data-term-id'))!
-    await feedTerminal(page, termId, ['Bash command', 'npm test -- invoices', 'Do you want to run this command?', ' ❯ 1. Yes',
+    await expect.poll(() => bufferText(page, termId)).toContain('READY claude')
+    await feedTerminal(page, termId, ['\x1b[2J\x1b[H', 'npm test -- invoices', 'Do you want to run this command?', ' ❯ 1. Yes',
       '   2. No, and tell Claude what to do differently', ''].join('\r\n'))
     await page.locator('#brief-button').click()
     const brief = page.getByRole('main', { name: 'Morning brief' })
     const queue = brief.getByRole('listbox', { name: 'Triage queue' })
-    await expect(brief.getByRole('heading', { name: '4 things need you' })).toBeVisible()
+    await expect(brief.getByRole('heading', { name: '5 things need you' })).toBeVisible()
     await expect(queue.getByRole('option').first()).toContainText('Permission needed')
-    await expect(queue.getByRole('option').nth(1)).toContainText('Pipeline failed')
-    await expect(queue.getByRole('option').nth(1)).toContainText('GitHub')
+    await expect(queue.getByRole('option').nth(1)).toContainText('Session failed')
+    await expect(queue.getByRole('option').nth(2)).toContainText('Pipeline failed')
+    await expect(queue.getByRole('option').nth(2)).toContainText('GitHub')
     await expect(brief.locator('pre')).toHaveText('npm test -- invoices')
     await brief.getByRole('button', { name: 'Approve', exact: true }).click()
     const permission = page.getByRole('alertdialog', { name: /Approve the request/ })
     await expect(permission).toContainText('npm test -- invoices')
     await permission.getByRole('button', { name: 'Cancel' }).click()
     await queue.getByRole('option').first().focus()
+    await page.keyboard.press('ArrowDown')
     await page.keyboard.press('ArrowDown')
     await page.keyboard.press('ArrowDown')
     await expect(queue.getByRole('option', { selected: true })).toContainText('Review the receipt summary')
