@@ -87,12 +87,22 @@ export function installDevops(getWindow: () => BrowserWindow | null, store: Sett
 
   const projectSignature = (): string => JSON.stringify(store.get().projects.map(project => [project.id, project.folder, project.name]))
   let signature = projectSignature()
-  const unsubscribe = store.onChange(() => {
+  let interval = store.get().devops.refreshMinutes
+  let poll: NodeJS.Timeout
+  const startPolling = (): void => {
+    poll = setInterval(() => { if (!stopped && process.env.DAWSHA_OFFSCREEN !== '1' && store.get().projects.length) void refresh().catch(() => {}) }, interval * 60_000)
+    poll.unref()
+  }
+  startPolling()
+  const unsubscribe = store.onChange(settings => {
     const next = projectSignature()
     if (next !== signature) { signature = next; invalidate() }
+    if (interval !== settings.devops.refreshMinutes) {
+      clearInterval(poll)
+      interval = settings.devops.refreshMinutes
+      startPolling()
+    }
   })
-  const poll = setInterval(() => { if (!stopped && process.env.DAWSHA_OFFSCREEN !== '1') void refresh().catch(() => {}) }, 5 * 60_000)
-  poll.unref()
 
   const projectProvider = async (projectId: string): Promise<DevopsProvider> => {
     const entry = await directory.project(projectId)

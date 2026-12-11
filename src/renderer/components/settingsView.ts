@@ -84,6 +84,7 @@ import { agentMark } from './agentMark'
 import { savedPromptsRow } from './savedPromptsSettings'
 import { presetsSettings } from './presetsSettings'
 import { AccountsSettingsPanel } from './accountsSettings'
+import { ConnectedAccountsPanel } from './connectedAccounts'
 import { DesktopSettingsControls } from './desktopSettingsControls'
 import { agentStatusSettings } from './agentStatusSettings'
 import { HttpSettingsPanel } from '../http/httpSettings'
@@ -98,6 +99,7 @@ const SECTIONS: { id: SettingsSection; label: string; lede: string }[] = [
   { id: 'agent-status', label: 'Agent status', lede: 'Recognise activity and approvals, protect sends and recover layouts.' },
   { id: 'http', label: 'HTTP', lede: 'Agent access, history and cookies for the HTTP workspace.' },
   { id: 'accounts', label: 'Accounts', lede: 'Claude logins Dawsha can switch between. Stored encrypted on this computer.' },
+  { id: 'connected-accounts', label: 'Connected accounts', lede: 'Connect GitHub and Azure DevOps and choose which projects feed the brief.' },
   { id: 'mcp', label: 'MCP', lede: 'The MCP servers each agent is set up with.' },
   { id: 'features', label: 'Claude Code features', lede: AGENT_FEATURES_TEXT.lede },
   { id: 'import', label: 'Import', lede: 'Bring settings from another Dawsha installation.' },
@@ -168,6 +170,7 @@ export class SettingsViewComponent {
   private readonly mcp = new McpServersPanel()
   private readonly features = new AgentFeaturesPanel()
   private readonly accountsPanel = new AccountsSettingsPanel()
+  private readonly connectedAccounts = new ConnectedAccountsPanel()
   private readonly desktopControls = new DesktopSettingsControls(() => this.refresh())
   private navSection: string | null = null
   private shortcutDraft: string | null = null
@@ -236,6 +239,7 @@ export class SettingsViewComponent {
       state.settings.sessionInfo,
       state.settings.warnUsageLimits,
       state.settings.accounts,
+      state.settingsSection === 'connected-accounts' ? [state.settings.devops, state.settings.projects] : null,
       state.settings.catchUp,
       state.settings.watchPullRequests,
       state.settings.miniWindow.showOnMinimize,
@@ -347,7 +351,7 @@ export class SettingsViewComponent {
 
   /** While searching, only the blocks of the open section that match are kept, and they are marked. */
   private applyQuery(section: (typeof SECTIONS)[number], query: string): void {
-    if (query === '' || section.id === 'mcp' || section.id === 'features' || section.id === 'accounts') return
+    if (query === '' || section.id === 'mcp' || section.id === 'features' || section.id === 'accounts' || section.id === 'connected-accounts') return
     const everything = sectionTitleMatches(section, query)
     for (const block of Array.from(this.panel.children) as HTMLElement[]) {
       const hit = matchesQuery(query, block.textContent ?? '')
@@ -414,6 +418,9 @@ export class SettingsViewComponent {
       case 'accounts':
         this.accountsPanel.activate(state.settings.accounts)
         return [this.accountsPanel.el]
+      case 'connected-accounts':
+        this.connectedAccounts.activate(state.settings.devops)
+        return [this.connectedAccounts.el]
       case 'mcp':
         this.mcp.activate()
         return [this.mcp.el]

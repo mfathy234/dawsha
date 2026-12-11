@@ -30,6 +30,7 @@ export interface PromptOptions {
   initial?: string
   hint?: string
   confirmLabel: string
+  secret?: boolean
   validate?: (value: string) => string | null
 }
 
@@ -150,7 +151,7 @@ export function promptDialog(options: PromptOptions): Promise<string | null> {
   const input = h('input', {
     class: 'text-input',
     id: inputId,
-    type: 'text',
+    type: options.secret ? 'password' : 'text',
     value: options.initial ?? '',
     autocomplete: 'off',
     spellcheck: 'false',
@@ -186,5 +187,6 @@ export function promptDialog(options: PromptOptions): Promise<string | null> {
   })
   cancel.addEventListener('click', () => shown.finish(null))
   confirm.addEventListener('click', submit)
+  if (options.secret) void shown.result.then(() => { input.value = '' })
   return shown.result
 }

@@ -206,6 +206,7 @@ export interface Settings {
   version: 2
   agentStatus: import('./settingsSchema').AgentStatusSettings
   http: import('./http/types').HttpSettings
+  devops: import('./devops').DevopsSettings
   projects: Project[]
   /** Most recently used projects for desktop launch actions, local to this PC. */
   recentProjectIds: string[]

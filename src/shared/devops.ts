@@ -1,4 +1,9 @@
 export type ProviderKind = 'github' | 'azure'
+export const DEVOPS_REFRESH_MINUTES = [1, 5, 10, 15] as const
+export interface DevopsSettings {
+  refreshMinutes: typeof DEVOPS_REFRESH_MINUTES[number]
+  hiddenProjectIds: string[]
+}
 export const providerLabel = (kind: ProviderKind): string => kind === 'github' ? 'GitHub' : 'Azure DevOps'
 export type PipelineStatus = 'failed' | 'passed' | 'running' | 'unknown'
 export const pipelineLabel: Record<PipelineStatus, string> = { failed: 'Failed', passed: 'Passed', running: 'Running', unknown: 'No status' }

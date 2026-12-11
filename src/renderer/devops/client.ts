@@ -1,0 +1,35 @@
+import type { AccountStatus, DevopsApi, DevopsResult } from '../../shared/devops'
+import { api } from '../api'
+import { createFakeDevops } from './fakeDevops'
+
+export const DEVOPS_FAKE_FLAG = 'dawsha.devops.fake'
+let fake: ReturnType<typeof createFakeDevops> | undefined
+
+export function usingFakeDevops(): boolean {
+  try { return localStorage.getItem(DEVOPS_FAKE_FLAG) === '1' } catch { return false }
+}
+
+export function devops(): DevopsApi {
+  if (!usingFakeDevops()) return api.devops
+  if (!fake) {
+    fake = createFakeDevops()
+    ;(window as Window & { __dawshaDevopsFake?: typeof fake }).__dawshaDevopsFake = fake
+  }
+  return fake.api
+}
+
+export async function unwrap<T>(request: Promise<DevopsResult<T>>): Promise<T> {
+  const response = await request
+  if (!response.ok) throw new Error(response.error)
+  return response.value
+}
+
+export function accountText(account: AccountStatus): string {
+  switch (account.state) {
+    case 'connected': return `Connected through ${account.via === 'token' ? 'a personal access token' : 'the CLI'}${account.account ? ` as ${account.account}` : ''}.`
+    case 'signedOut': return 'Signed out. Run the command and check again.'
+    case 'cliMissing': return `CLI missing. Install the ${account.provider === 'github' ? 'GitHub' : 'Azure'} CLI.`
+    case 'missingPermission': return 'Missing permission to read the project.'
+    case 'unavailable': return 'Connection unavailable. Check again.'
+  }
+}
