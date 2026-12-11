@@ -31,6 +31,8 @@ import { TopBarComponent } from './topbar'
 import { UsageViewComponent } from './usageView'
 import { WorkViewComponent } from './workView'
 import { InboxViewComponent } from './inboxView'
+import { BriefViewComponent } from './briefView'
+import { PrReviewViewComponent } from './prReviewView'
 import { HttpViewComponent } from '../http/httpView'
 import { isSidebarCollapsed } from './sidebar'
 import { startTour } from './tour'
@@ -61,6 +63,8 @@ export class AppShell {
   private readonly usage = new UsageViewComponent()
   private readonly work = new WorkViewComponent()
   private readonly inbox = new InboxViewComponent()
+  private readonly brief = new BriefViewComponent()
+  private readonly prReview = new PrReviewViewComponent()
   private readonly http = new HttpViewComponent()
   private readonly settings = new SettingsViewComponent()
   private readonly replay = new ReplayViewComponent()
@@ -81,7 +85,7 @@ export class AppShell {
   private autoTourStarted = false
 
   constructor() {
-    const main = h('div', { class: 'main' }, this.frame.bar, this.grid.el, this.board.el, this.projects.el, this.files.el, this.agents.el, this.crew.el, this.skills.el, this.usage.el, this.work.el, this.inbox.el, this.http.el, this.settings.el, this.replay.el)
+    const main = h('div', { class: 'main' }, this.frame.bar, this.grid.el, this.board.el, this.projects.el, this.files.el, this.agents.el, this.crew.el, this.skills.el, this.usage.el, this.work.el, this.inbox.el, this.brief.el, this.prReview.el, this.http.el, this.settings.el, this.replay.el)
     this.sidebarResize.addEventListener('pointerdown', this.onResizeStart)
     this.sidebarResize.addEventListener('pointermove', this.onResizeMove)
     this.sidebarResize.addEventListener('pointerup', this.onResizeEnd)
@@ -201,6 +205,8 @@ export class AppShell {
     this.work.el.hidden = state.view !== 'work'
     this.work.update(state)
     this.inbox.update(state)
+    this.brief.update(state)
+    this.prReview.update(state)
     this.http.update(state)
     this.settings.el.hidden = state.view !== 'settings'
     if (state.view === 'settings' && this.lastView !== 'settings') this.settings.show()

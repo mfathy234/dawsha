@@ -67,6 +67,7 @@ export const ICONS = {
   navViews: svg(16, '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>'),
   navAgents: svg(16, '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8 M18 14.3a6.5 6.5 0 0 1 3.5 5.7"/>'),
   navWork: svg(16, '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2 M3 13h18"/>'),
+  navBrief: svg(16, '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8m-8 4h8m-8 4h5"/>'),
   navHttp: svg(16, '<path d="M4 8h13l-3-3 M20 16H7l3 3"/>'),
   navSkills: svg(16, '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 16v4 M17 18h4"/>'),
   toolAgent: svg(14, '<rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 8V5 M9.5 13v1.5 M14.5 13v1.5"/><circle cx="12" cy="4" r="1"/>'),

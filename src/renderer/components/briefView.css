@@ -1,0 +1,33 @@
+.delivery-view { flex: 1; min-width: 0; min-height: 0; background: var(--bg); overflow: auto; }
+.delivery-view[hidden], .delivery-keys[hidden] { display: none; }
+.delivery-header { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-3); min-height: 54px; padding: var(--sp-2) var(--sp-6); border-block-end: 1px solid var(--line); }
+.delivery-header h1 { margin: 0; font-size: var(--fs-3); font-weight: var(--w-medium); }
+.brief-layout { display: grid; grid-template-columns: minmax(190px, 34%) minmax(0, 1fr); min-height: calc(100% - 54px); }
+.brief-side { min-width: 0; padding: var(--sp-6) var(--sp-4); background: var(--chrome); border-inline-end: 1px solid var(--line); }
+.brief-count { margin: 0 var(--sp-2) var(--sp-4); font-size: var(--fs-5); line-height: 1.2; letter-spacing: -.025em; }
+.brief-queue { display: grid; gap: var(--sp-1); }
+.brief-row { display: grid; grid-template-columns: 16px minmax(0, 1fr); align-items: start; gap: var(--sp-2); border-radius: var(--r-control); }
+.brief-row[aria-selected="true"] { background: var(--hover); }
+.brief-row :is(strong, .delivery-status, .delivery-source) { display: block; overflow-wrap: anywhere; }
+.brief-row :is(svg, .delivery-source) { color: var(--text-3); }
+.brief-row .delivery-status { margin-top: var(--sp-1); }
+.brief-main { min-width: 0; padding: var(--sp-7) var(--sp-6); }
+.brief-inspector h2 { margin: var(--sp-1) 0; font-size: var(--fs-4); line-height: 1.35; }
+.brief-inspector p, .brief-inspector pre { margin: var(--sp-3) 0; }
+.brief-inspector pre { font-family: var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.brief-description { color: var(--text-2); max-width: 60ch; white-space: pre-wrap; overflow-wrap: anywhere; }
+.brief-context { display: grid; gap: var(--sp-4); margin-top: var(--sp-6); padding-top: var(--sp-4); border-block-start: 1px solid var(--line); }
+.brief-context > span:empty { display: none; }
+.brief-context h3 { margin: 0 0 var(--sp-2); font-size: var(--fs-2); }
+.brief-context-row, .delivery-meta, .delivery-actions, .delivery-keys { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--sp-2); }
+.brief-context-row { justify-content: space-between; padding-block: var(--sp-1); }
+.brief-context-row .delivery-source { margin-inline-start: var(--sp-2); }
+.delivery-keys { margin-top: var(--sp-5); color: var(--text-3); font-size: var(--fs-1); }
+.delivery-keys kbd { margin-inline-end: var(--sp-1); }
+.delivery-meta, .delivery-source, .delivery-notice { color: var(--text-3); font-size: var(--fs-1); overflow-wrap: anywhere; }
+.delivery-notice p { margin: 0; }
+.delivery-status { font-size: var(--fs-1); color: var(--text-2); }
+.delivery-attention { color: var(--needs-ink); }
+.delivery-failed { color: var(--danger); }
+.delivery-passed { color: var(--accent); }
+.delivery-running { color: var(--working); }

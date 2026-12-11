@@ -43,3 +43,26 @@ test('Connected accounts shows sign-in states and saves brief preferences', asyn
     await closeApp(app)
   }
 })
+
+test('Brief ranks delivery work and opens the selected item with Enter', async () => {
+  const { app, page } = await launchApp(createSandbox())
+  try {
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setBounds({ x: 0, y: 0, width: 1024, height: 728 }))
+    await useFakeDevops(page)
+    await page.locator('#brief-button').click()
+    const brief = page.getByRole('main', { name: 'Morning brief' })
+    const queue = brief.getByRole('listbox', { name: 'Triage queue' })
+    await expect(brief.getByRole('heading', { name: '3 things need you' })).toBeVisible()
+    await expect(queue.getByRole('option').first()).toContainText('Pipeline failed')
+    await expect(queue.getByRole('option').first()).toContainText('GitHub')
+    await queue.getByRole('option').first().focus()
+    await page.keyboard.press('ArrowDown')
+    await expect(queue.getByRole('option', { selected: true })).toContainText('Review the receipt summary')
+    await expect(brief.getByRole('heading', { name: 'Review the receipt summary' })).toBeVisible()
+    await page.keyboard.press('ArrowUp')
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('main', { name: 'Pull request review' })).toBeVisible()
+  } finally {
+    await closeApp(app)
+  }
+})

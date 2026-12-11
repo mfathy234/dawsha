@@ -85,7 +85,7 @@ export interface PaneState {
 
 export type QuickPickMode = 'new' | 'resume'
 
-export type View = 'grid' | 'projects' | 'agents' | 'skills' | 'usage' | 'work' | 'settings' | 'replay' | 'files' | 'crew' | 'inbox' | 'http'
+export type View = 'grid' | 'projects' | 'agents' | 'skills' | 'usage' | 'work' | 'settings' | 'replay' | 'files' | 'crew' | 'inbox' | 'http' | 'brief' | 'pr-review'
 
 export interface ReplayRef {
   id: string
@@ -127,6 +127,7 @@ export interface AppState {
   maximizedId: string | null
   splits: GridSplits
   view: View
+  pullRequestReview: { ref: import('../shared/devops').PrRef; returnView: View; externalUrl?: string } | null
   replay: ReplayRef | null
   replayPickerOpen: boolean
   settingsSection: SettingsSection
@@ -189,6 +190,7 @@ export const initialState = (): AppState => ({
   maximizedId: null,
   splits: {},
   view: 'grid',
+  pullRequestReview: null,
   replay: null,
   replayPickerOpen: false,
   settingsSection: 'general',
