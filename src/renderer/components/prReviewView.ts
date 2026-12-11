@@ -386,6 +386,7 @@ export class PrReviewViewComponent {
     if (vote === 'requestChanges' && !isAzurePr(pr.url) && (!drafts.length || onlyReplies)) {
       this.error = REQUEST_CHANGES_TEXT
       this.render()
+      this.title.focus({ preventScroll: true })
       return
     }
     const label = vote === 'approve' ? 'Approve' : vote === 'requestChanges' ? 'Request changes' : 'Submit review'

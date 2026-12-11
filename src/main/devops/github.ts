@@ -120,7 +120,7 @@ export class GithubProvider implements DevopsProvider {
         ',$cursor:String,$branch:String', { cursor, branch })
       for (const pr of result.pullRequests.nodes) {
         const item = this.normalize(pr, user)
-        if (branch || item.isMine || item.waitingOnMe) pulls.push(item)
+        if (branch || item.isMine || item.reviewers.some(reviewer => reviewer.isMe)) pulls.push(item)
       }
       cursor = result.pullRequests.pageInfo?.hasNextPage ? result.pullRequests.pageInfo.endCursor : null
     } while (cursor)

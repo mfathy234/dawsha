@@ -36,7 +36,7 @@ export async function deliveryWorktree(folder: string, remoteName: string, provi
   const item = await provider.getWorkItem(source.item)
   const trackingHead = `refs/remotes/${remoteName}/HEAD`
   const discovered = await git(folder, [...networkOptions, 'ls-remote', '--symref', '--', remoteName, 'HEAD'], 30_000)
-  const remoteHead = discovered.ok ? /^ref: (refs\/heads\/[^\r\n\t]+)\tHEAD$/m.exec(discovered.stdout)?.[1] : undefined
+  const remoteHead = discovered.ok ? /^ref: (refs\/heads\/[^\r\n\t]+)\tHEAD\r?$/m.exec(discovered.stdout)?.[1] : undefined
   let baseRef = trackingHead
   let warning: string | undefined = `Could not fetch the default branch for ${remoteName}. The session uses the local copy of the remote default branch.`
   if (remoteHead && (await git(folder, ['check-ref-format', remoteHead])).ok) {

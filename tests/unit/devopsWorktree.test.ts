@@ -17,7 +17,7 @@ it('gives item branches a readable label while preserving worktree ownership', (
   expect(isOwnWorktree(names.path)).toBe(true)
 })
 
-const provider = { getWorkItem: async () => ({ id: 19, title: 'Retry behavior' }) } as DevopsProvider
+const provider = { getWorkItem: async () => ({ id: 19, title: 'Retry behavior', state: 'Active', description: '', criteria: '' }) } as unknown as DevopsProvider
 const ok = (stdout = '') => ({ ok: true, stdout, message: '' })
 const fail = { ok: false, stdout: '', message: 'offline' }
 const commit = 'a'.repeat(40)

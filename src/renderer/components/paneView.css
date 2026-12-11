@@ -1,9 +1,8 @@
 /* The tab view's one-row header: the branch sits by the name, the recap fills the middle, and the state word is left to the tab strip. */
 .pane.maximized .pane-header .pane-titles { flex: 0 1 auto; }
 .pane.maximized .pane-header > .chip-branch {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 24%;
+  flex: 0 0 auto;
+  max-width: 34%;
   padding-inline: var(--sp-1);
   border-color: transparent;
   background: transparent;
@@ -12,7 +11,7 @@
   font-size: var(--fs-12);
 }
 .pane.maximized .pane-header > .chip-branch:hover { background: var(--hover); color: var(--text); }
-.pane.maximized .pane-header > .chip-branch .chip-text { direction: rtl; text-align: left; white-space: nowrap; font-family: var(--font-mono); font-size: var(--fs-12); color: inherit; }
+.pane.maximized .pane-header > .chip-branch .chip-text { min-width: 0; direction: rtl; text-align: left; white-space: nowrap; font-family: var(--font-mono); font-size: var(--fs-12); color: inherit; }
 .pane.maximized .pane-header > .chip-branch .chip-text bdi { unicode-bidi: isolate; direction: ltr; }
 
 .pane.maximized .pane-header > .pane-recap {

@@ -24,7 +24,7 @@ describe('DevOps remotes', () => {
 
   it('ignores unknown and malformed remotes', () => {
     for (const remote of ['C:/repo', 'https://github.com.example.com/team/app', 'https://github.com/team/%2fapp', 'https://dev.azure.com/team/project/App',
-      'https://github.com/team/...git', 'https://github.com/-team/app', 'https://github.com/team/-app.git',
+      'https://github.com/team/...git', 'https://github.com/...git/app', 'https://github.com/-team/app', 'https://github.com/team/-app.git',
       'https://github.com/ignored/../team/app', 'https://-team.visualstudio.com/_git/App']) {
       expect(parseDevopsRemote(remote)).toBeNull()
     }

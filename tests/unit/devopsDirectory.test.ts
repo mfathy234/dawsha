@@ -13,7 +13,7 @@ vi.mock('../../src/main/devops/azureCli', () => ({
 }))
 
 const ok = (stdout: string) => ({ ok: true, missing: false, stdout, message: '' })
-const project = (id: string): Project => ({ id, name: id, folder: id })
+const project = (id: string): Project => ({ id, name: id, folder: id, defaultAgent: 'codex' })
 const tokenStore = () => ({ get: vi.fn(), set: vi.fn(), remove: vi.fn() })
 
 beforeEach(() => {

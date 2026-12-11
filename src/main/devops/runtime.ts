@@ -71,6 +71,7 @@ export function installDevops(getWindow: () => BrowserWindow | null, store: Sett
     const ttl = deliverySnapshotTtl(mode, store.get().devops.refreshMinutes)
     if (mode !== true && last && Date.now() - lastAt < ttl) return Promise.resolve(last)
     const request = generation
+    const startedAt = Date.now()
     pending = (async () => {
       const [accounts, detected] = await Promise.all([directory.accounts(), directory.list()])
       const projects = await Promise.all(detected.map(async (entry): Promise<ProjectDelivery> => {
@@ -96,7 +97,7 @@ export function installDevops(getWindow: () => BrowserWindow | null, store: Sett
         }
       }))
       const snapshot = { accounts, projects }
-      if (request === generation) { last = snapshot; lastAt = Date.now() }
+      if (request === generation) { last = snapshot; lastAt = startedAt }
       return snapshot
     })().finally(() => { if (request === generation) pending = undefined })
     return pending

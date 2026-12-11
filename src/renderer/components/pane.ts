@@ -344,7 +344,8 @@ export class PaneComponent {
     const sync = formatSync(view.sync)
     this.branchSync.hidden = sync === ''
     this.branchSync.textContent = sync
-    this.branch.title = view.sync ? `Switch branch or run a git action. ${describeSync(view.sync)} of ${view.branch ?? 'the upstream'}` : 'Switch branch or run a git action'
+    this.branch.title = view.sync ? `${view.branch ?? 'Branch'} · ${describeSync(view.sync)} · Switch branch or run a git action`
+      : view.branch ? `${view.branch} · Switch branch or run a git action` : 'Switch branch or run a git action'
     const state = sessionState({ status: view.status, attention: view.attention })
     this.updateState(view, state)
     this.updateInfo(view, maximized)

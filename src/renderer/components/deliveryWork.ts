@@ -5,7 +5,7 @@ import { openPullRequest } from '../devops/navigation'
 import { unreadReviewComments } from '../devops/reviewedComments'
 import { startFromWorkItem } from '../devops/sessions'
 import { h } from '../dom'
-import type { AppState } from '../state'
+import { store, type AppState } from '../state'
 import './deliveryWork.css'
 
 export class DeliveryWork {
@@ -14,7 +14,7 @@ export class DeliveryWork {
   private signature = ''
 
   update(state: AppState, active: boolean): void {
-    this.feed.update(active, state.settings.devops.refreshMinutes, JSON.stringify(state.settings.projects.map(project => [project.id, project.folder])), true)
+    this.feed.update(active, state.settings.devops.refreshMinutes, JSON.stringify(state.settings.projects.map(project => [project.id, project.folder])), false)
     if (active) this.render()
   }
 
@@ -28,10 +28,11 @@ export class DeliveryWork {
 
   private render(): void {
     const snapshot = this.feed.snapshot
-    const key = JSON.stringify([snapshot, this.feed.loading, this.feed.error, snapshot?.projects.flatMap(project => project.prs.map(unreadReviewComments))])
+    const hidden = store.state.settings.devops.hiddenProjectIds
+    const key = JSON.stringify([snapshot, hidden, this.feed.loading, this.feed.error, snapshot?.projects.flatMap(project => project.prs.map(unreadReviewComments))])
     if (this.signature === key) return
     this.signature = key
-    const projects = snapshot?.projects ?? []
+    const projects = (snapshot?.projects ?? []).filter(project => !hidden.includes(project.id))
     const rows = projects.flatMap(project => project.prs.map(pr => this.pr(project, pr)))
     const items = projects.flatMap(project => project.items.map(item => h('div', { class: 'brief-context-row' },
       h('div', {}, h('strong', {}, item.title), h('div', { class: 'delivery-source' }, `#${item.id} / ${project.name}${project.provider ? ` / ${providerLabel(project.provider)}` : ''}`)),

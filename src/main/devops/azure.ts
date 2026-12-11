@@ -25,6 +25,7 @@ type AzureItem = { id: number; fields: Record<string, string> }
 interface Page<T> { value: T[] }
 const encode = encodeURIComponent
 const maxFileBytes = 500_000
+const maxItemResponseBytes = maxFileBytes + 64 * 1024
 const maxDiffFiles = 100
 const tooLarge = Symbol('tooLarge')
 const mergeRef = (id: number): string => `refs/pull/${id}/merge`
@@ -240,10 +241,10 @@ export class AzureProvider implements DevopsProvider {
     const content = async (repo: string, file: string, commit: string | undefined): Promise<string | typeof tooLarge | null> => {
       if (!commit) return null
       try {
-        // JSON escaping can use six bytes for a single content byte.
+        // Allow room for JSON metadata and escapes without buffering arbitrarily large files.
         const blob = await this.api<{ content?: string; contentMetadata?: { isBinary?: boolean } }>(
           `${repo}/items?path=${encode(file)}&includeContent=true&includeContentMetadata=true&versionDescriptor.versionType=commit&versionDescriptor.version=${encode(commit)}`,
-          'GET', undefined, false, '7.1', maxFileBytes * 6 + 8192)
+          'GET', undefined, false, '7.1', maxItemResponseBytes)
         if (blob?.contentMetadata?.isBinary || blob?.content === undefined) return null
         return Buffer.byteLength(blob.content) > maxFileBytes ? tooLarge : blob.content
       } catch (error) {
