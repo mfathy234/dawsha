@@ -6,6 +6,7 @@ import type { SettingsStore } from '../settingsStore'
 import { DevopsDirectory } from './directory'
 import { DevopsError, type DevopsProvider } from './provider'
 import { DevopsTokens } from './tokens'
+import { deliveryWorktree } from './worktrees'
 
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object'
 const id = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0
@@ -150,6 +151,15 @@ export function installDevops(getWindow: () => BrowserWindow | null, store: Sett
     } finally {
       invalidate()
     }
+  })
+  handle(DEVOPS_IPC.worktree, async (projectId, source, short) => {
+    if (!nonempty(projectId, 200) || !object(source) || !nonempty(short, 12) || !(id(source.pr) !== id(source.item))) {
+      throw new DevopsError('unavailable', 'Choose a pull request or work item for the session.')
+    }
+    const entry = await directory.project(projectId)
+    if (!entry?.remote || !entry.remoteName) throw new DevopsError('unavailable', 'This project has no supported Git remote.')
+    const provider = await directory.provider(entry.remote, entry.project.folder)
+    return deliveryWorktree(entry.project.folder, entry.remoteName, provider, id(source.pr) ? { pr: source.pr } : { item: source.item as number }, short)
   })
   return {
     directory,

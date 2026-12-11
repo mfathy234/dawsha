@@ -12,6 +12,7 @@ import { isOverlayOpen } from '../overlayOpen'
 import { store, type AppState } from '../state'
 import { DeliveryFeed, deliveryButton, deliveryNotice, pipelineText } from '../devops/deliveryFeed'
 import { openPullRequest } from '../devops/navigation'
+import { startFromWorkItem } from '../devops/sessions'
 import { confirmDialog } from './dialogs'
 import { toast } from './toast'
 import './briefView.css'
@@ -126,7 +127,7 @@ export class BriefViewComponent {
       const sprint = project.items.map((item): QueueItem => ({
         key: `item-${project.id}-${item.id}`, rank: 6, title: item.title, status: pipelineText('unknown', item.iteration || item.state),
         source, meta: `#${item.id} / ${project.name}`, detail: item.description, workItem: item,
-        open: () => showView('work')
+        open: () => void startFromWorkItem(project.id, item.id)
       }))
       return [...prs, ...sprint]
     })
@@ -182,7 +183,8 @@ export class BriefViewComponent {
       item.detail && item.detail !== item.command ? h('p', { class: 'brief-description' }, item.detail) : h('span', {}),
       item.command ? h('pre', {}, item.command) : h('span', {}),
       pr ? h('p', { class: 'delivery-meta' }, h('code', {}, pr.target), pipelineText(pr.pipeline), pr.reviewers.map(reviewer => `${reviewer.name} / ${voteLabel[reviewer.vote]}`).join(' · ')) : h('span', {}),
-      h('div', { class: 'delivery-actions' }, item.approve ? deliveryButton('Approve', item.approve, true) : null, deliveryButton(pr ? 'Open review' : 'Open', item.open)))
+      h('div', { class: 'delivery-actions' }, item.approve ? deliveryButton('Approve', item.approve, true) : null,
+        deliveryButton(pr ? 'Open review' : item.workItem ? 'Start session' : 'Open', item.open)))
   }
 
   private renderContext(projects: ProjectDelivery[]): void {
@@ -193,7 +195,8 @@ export class BriefViewComponent {
       h('section', { 'aria-label': 'Assigned work items' }, h('h3', {}, 'Sprint and assigned items'),
         items.length ? h('div', {}, ...items.map(({ project, item }) => h('div', { class: 'brief-context-row' },
           h('span', {}, item.title, h('span', { class: 'delivery-source' }, project.provider ? providerLabel(project.provider) : '')),
-          h('span', { class: 'delivery-meta' }, item.state)))) : h('p', { class: 'delivery-meta' }, 'No assigned work items to show.')),
+          h('div', { class: 'delivery-meta' }, item.state, deliveryButton('Start session', () => void startFromWorkItem(project.id, item.id))))))
+          : h('p', { class: 'delivery-meta' }, 'No assigned work items to show.')),
       h('section', { 'aria-label': 'Environment comparison' }, h('h3', {}, 'Environments'),
         environments.length ? h('div', {}, ...environments.map(({ project, environment }) => {
           const included = project.prs.filter(pr => pr.branch === environment.branch).map(pr => `#${pr.id}`)

@@ -75,9 +75,17 @@ export interface DevopsApi {
   pullRequest(ref: PrRef): Promise<DevopsResult<PullRequestDetail>>
   workItem(projectId: string, id: number): Promise<DevopsResult<WorkItem>>
   act(ref: PrRef, action: DevopsAction): Promise<DevopsResult<void>>
+  worktree(projectId: string, source: DevopsWorktreeSource, short: string): Promise<DevopsResult<import('./mergeBack').SessionWorktreeResult>>
+}
+
+export type DevopsWorktreeSource = { pr: number } | { item: number }
+
+export function workItemBranchLabel(id: number, title: string): string {
+  const slug = title.normalize('NFKD').replace(/\p{Mark}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48).replace(/-$/, '')
+  return `item-${id}${slug ? `-${slug}` : ''}`
 }
 
 export const DEVOPS_IPC = {
   snapshot: 'devops:snapshot', projects: 'devops:projects', accounts: 'devops:accounts',
-  saveToken: 'devops:save-token', pullRequest: 'devops:pull-request', workItem: 'devops:work-item', act: 'devops:act'
+  saveToken: 'devops:save-token', pullRequest: 'devops:pull-request', workItem: 'devops:work-item', act: 'devops:act', worktree: 'devops:worktree'
 } as const

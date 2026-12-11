@@ -41,7 +41,8 @@ export interface WorktreeCommitRequest extends MergeBackRequest {
 }
 
 const SHORT = '[a-z0-9]{4,12}'
-const PRESET_BRANCH = new RegExp(`^preset/${SHORT}$`)
+const PRESET_LABEL = /^(?:item|pr)-[0-9]+(?:-[a-z0-9]+)*$/
+const PRESET_BRANCH = new RegExp(`^preset/(?:(?:item|pr)-[0-9]+(?:-[a-z0-9]+)*-)?${SHORT}$`)
 const PRESET_WORKTREE = new RegExp(`-preset-${SHORT}$`)
 
 export const isPresetBranch = (value: string): boolean => PRESET_BRANCH.test(value)
@@ -49,9 +50,10 @@ export const isPresetWorktree = (value: string): boolean => PRESET_WORKTREE.test
 export const isOwnBranch = (value: string): boolean => isPresetBranch(value) || isCompareBranch(value)
 export const isOwnWorktree = (value: string): boolean => isPresetWorktree(value) || isCompareWorktree(value)
 
-export function presetWorktreeNames(folder: string, short: string): { path: string; branch: string } {
+export function presetWorktreeNames(folder: string, short: string, label?: string): { path: string; branch: string } {
   const trimmed = folder.replace(/[\\/]+$/, '')
-  return { path: `${trimmed}-preset-${short}`, branch: `preset/${short}` }
+  const prefix = label && label.length <= 80 && PRESET_LABEL.test(label) ? `${label}-` : ''
+  return { path: `${trimmed}-preset-${short}`, branch: `preset/${prefix}${short}` }
 }
 
 type WorktreeSource = { worktree?: PaneWorktree; compare?: CompareLink }

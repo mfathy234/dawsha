@@ -1,5 +1,6 @@
 import type { AccountStatus, DevopsAction, DevopsApi, DevopsResult, ProjectDelivery, PullRequestDetail, ReviewThread } from '../../shared/devops'
 import { store } from '../state'
+import { api as grid } from '../api'
 
 const ok = <T>(value: T): DevopsResult<T> => ({ ok: true, value })
 const missing = (): DevopsResult<never> => ({ ok: false, error: 'This fixture does not exist.' })
@@ -43,6 +44,10 @@ export function createFakeDevops() {
       return pr ? ok({ ...structuredClone(pull), ...pr }) : missing()
     },
     async workItem(_projectId, id) { return id === item.id ? ok(item) : missing() },
+    async worktree(projectId, _source, short) {
+      const project = store.state.settings.projects.find(candidate => candidate.id === projectId)
+      return project ? ok(await grid.worktreeCreate(project.folder, short)) : missing()
+    },
     async act(_ref, request) {
       actions.push(request)
       if (request.type === 'resolve' || request.type === 'reply') {

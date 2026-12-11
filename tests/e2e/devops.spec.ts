@@ -1,5 +1,23 @@
+import { execFileSync } from 'node:child_process'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
-import { closeApp, createSandbox, launchApp } from './helpers'
+import { closeApp, createSandbox, launchApp, type Sandbox } from './helpers'
+
+function seedRepo(sandbox: Sandbox): void {
+  const git = (...args: string[]): void => {
+    execFileSync('git', ['-c', 'user.name=Test User', '-c', 'user.email=test@example.invalid', ...args], { cwd: sandbox.projectFolder })
+  }
+  git('init', '-q', '-b', 'feature/retry')
+  writeFileSync(join(sandbox.projectFolder, 'README.md'), 'Fixture repository\n')
+  git('add', 'README.md')
+  git('commit', '-q', '-m', 'Initial fixture')
+  const settings = join(sandbox.userData, 'settings.json')
+  const config = JSON.parse(readFileSync(settings, 'utf8'))
+  config.projects[0].defaultAgent = 'codex'
+  config.projects[0].worktreeSetup = { prompted: true }
+  writeFileSync(settings, JSON.stringify(config))
+}
 
 async function useFakeDevops(page: Page): Promise<void> {
   await page.evaluate(() => localStorage.setItem('dawsha.devops.fake', '1'))
@@ -62,6 +80,85 @@ test('Brief ranks delivery work and opens the selected item with Enter', async (
     await page.keyboard.press('ArrowUp')
     await page.keyboard.press('Enter')
     await expect(page.getByRole('main', { name: 'Pull request review' })).toBeVisible()
+  } finally {
+    await closeApp(app)
+  }
+})
+
+test('reviews a PR from Work with inline drafts, confirmations and a side-by-side summary', async () => {
+  const { app, page } = await launchApp(createSandbox())
+  try {
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setBounds({ x: 0, y: 0, width: 1024, height: 728 }))
+    await useFakeDevops(page)
+    await page.locator('#work-button').click()
+    await page.getByRole('tab', { name: 'Pull requests' }).click()
+    await page.getByRole('button', { name: /Make retries safe/ }).click()
+    const review = page.getByRole('main', { name: 'Pull request review' })
+    await expect(review.getByRole('heading', { name: 'Make retries safe' })).toBeVisible()
+    const diff = review.getByRole('region', { name: 'Unified diff' })
+    const summary = review.getByRole('complementary', { name: 'Review summary' })
+    await expect(summary).toBeVisible()
+    expect((await summary.boundingBox())!.x).toBeGreaterThan((await diff.boundingBox())!.x)
+    await expect(diff.locator('.review-line.context button')).toHaveCount(0)
+    await review.getByRole('button', { name: 'Reply', exact: true }).click()
+    await review.getByRole('textbox', { name: 'Reply to Maya' }).fill('I will cover that.')
+    await review.getByRole('button', { name: 'Save reply draft' }).click()
+    await diff.getByRole('button', { name: 'Add comment on line 3', exact: true }).click()
+    await diff.getByRole('textbox', { name: 'Comment on line 3' }).fill('Could we return the receipt too?')
+    await diff.getByRole('button', { name: 'Save draft', exact: true }).click()
+    await expect(summary).toContainText('2 pending comments')
+    await summary.getByRole('button', { name: 'Submit review' }).click()
+    const submit = page.getByRole('alertdialog', { name: 'Submit review for PR #42?' })
+    await expect(submit).toContainText('Make retries safe')
+    await submit.getByRole('button', { name: 'Cancel' }).click()
+    await expect(summary).toContainText('2 pending comments')
+    await summary.getByRole('button', { name: 'Submit review' }).click()
+    await submit.getByRole('button', { name: 'Submit review' }).click()
+    await expect(summary).toContainText('0 pending comments')
+    await expect(diff).toContainText('I will cover that.')
+    await expect(diff).toContainText('Could we return the receipt too?')
+    await diff.getByRole('button', { name: 'Resolve', exact: true }).first().click()
+    const resolve = page.getByRole('alertdialog', { name: 'Resolve thread on PR #42?' })
+    await expect(resolve).toContainText('src/purchase.ts:2')
+    await resolve.getByRole('button', { name: 'Resolve thread' }).click()
+    await expect(diff).toContainText('Resolved thread')
+  } finally {
+    await closeApp(app)
+  }
+})
+
+test('starts an agent in a worktree with the review thread and work item prompts', async () => {
+  const sandbox = createSandbox()
+  seedRepo(sandbox)
+  const logFile = join(sandbox.root, 'codex.json')
+  const { app, page } = await launchApp(sandbox, {
+    DAWSHA_CODEX_COMMAND: process.execPath,
+    DAWSHA_CODEX_ARGS: JSON.stringify([resolve(__dirname, '../support/fakeAgent.cjs'), 'codex']),
+    FAKE_AGENT_LOG: sandbox.root
+  })
+  const loggedAgent = (): { cwd: string; args: string[] } => {
+    try { return JSON.parse(readFileSync(logFile, 'utf8')) } catch { return { cwd: '', args: [] } }
+  }
+  try {
+    await useFakeDevops(page)
+    await page.locator('#brief-button').click()
+    await page.getByRole('button', { name: 'Open review' }).click()
+    await page.getByRole('button', { name: 'Ask an agent to fix this' }).click()
+    await expect(page.locator('.pane')).toHaveCount(1)
+    await expect.poll(() => loggedAgent().args.join('\n')).toContain('Please cover retry behavior.')
+    expect(loggedAgent().args.join('\n')).toContain('src/purchase.ts:2')
+    expect(loggedAgent().args.join('\n')).toContain('https://github.com/team/app/pull/42')
+    const first = loggedAgent().cwd
+    expect(first).toContain('-preset-')
+    await page.locator('#brief-button').click()
+    await page.getByRole('region', { name: 'Assigned work items' }).getByRole('button', { name: 'Start session' }).click()
+    const start = page.getByRole('alertdialog', { name: 'Start a session for #19 Cover retry behavior' })
+    await start.getByRole('button', { name: 'Codex', exact: true }).click()
+    await expect(page.locator('.pane')).toHaveCount(2)
+    await expect.poll(() => loggedAgent().args.join('\n')).toContain('Acceptance criteria\nReuse the request key.')
+    expect(loggedAgent().args.join('\n')).toContain('Write a retry regression test.')
+    expect(loggedAgent().cwd).toContain('-preset-')
+    expect(loggedAgent().cwd).not.toEqual(first)
   } finally {
     await closeApp(app)
   }

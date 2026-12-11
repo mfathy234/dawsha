@@ -9,7 +9,7 @@ import type { DevopsProvider } from './provider'
 import { parseDevopsRemote, type DevopsRemote } from './remote'
 import type { DevopsTokens } from './tokens'
 
-interface Detected { project: Project; remote: DevopsRemote | null }
+interface Detected { project: Project; remote: DevopsRemote | null; remoteName?: string }
 const defaultGithub = { kind: 'github', host: 'github.com', owner: '', repo: '' } as const
 const defaultAzure = { kind: 'azure', host: 'dev.azure.com', org: '', project: '', repo: '' } as const
 const safeHost = (host: string): boolean => /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/.test(host) && host.length <= 253
@@ -30,7 +30,7 @@ export class DevopsDirectory {
     }
   }
 
-  async detectFolder(folder: string): Promise<DevopsRemote | null> {
+  async detectFolder(folder: string): Promise<{ remote: DevopsRemote; remoteName: string } | null> {
     const remotes = await git(folder, ['remote', '-v'])
     if (!remotes.ok) return null
     const ordered = remotes.stdout.split(/\r?\n/).flatMap(line => {
@@ -38,17 +38,21 @@ export class DevopsDirectory {
       return match ? [{ name: match[1], url: match[2] }] : []
     }).sort((first, second) => Number(second.name === 'origin') - Number(first.name === 'origin'))
     if (!ordered.length) return null
-    const known = ordered.map(remote => parseDevopsRemote(remote.url)).find(Boolean)
-    if (known && parseDevopsRemote(ordered[0].url)) return known
+    const first = parseDevopsRemote(ordered[0].url)
+    if (first) return { remote: first, remoteName: ordered[0].name }
     const hosts = await this.enterpriseHosts(folder)
-    return ordered.map(remote => parseDevopsRemote(remote.url, hosts)).find(Boolean) ?? null
+    for (const candidate of ordered) {
+      const remote = parseDevopsRemote(candidate.url, hosts)
+      if (remote) return { remote, remoteName: candidate.name }
+    }
+    return null
   }
 
   private detect(project: Project): Promise<Detected> {
     const cached = this.byProject.get(project.id)
     const key = `${project.folder}\n${project.name}`
     if (cached?.key === key && Date.now() - cached.at < 60_000) return cached.detected
-    const detected = this.detectFolder(project.folder).then(remote => ({ project, remote }))
+    const detected = this.detectFolder(project.folder).then(match => ({ project, remote: null, ...match }))
     this.byProject.set(project.id, { key, at: Date.now(), detected })
     return detected
   }
