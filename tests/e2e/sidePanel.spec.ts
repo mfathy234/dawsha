@@ -226,3 +226,42 @@ test('the Changes tab lists the files the last reply changed and the Plan tab sh
     await closeApp(app)
   }
 })
+
+test('the Plan tab shows a TaskCreate list while the pane stays in Terminal view', async () => {
+  const sandbox = createSandbox()
+  makeRepo(sandbox)
+  mkdirSync(join(logPath(sandbox), '..'), { recursive: true })
+  const created = (call: string, subject: string, id: string) => [
+    { type: 'assistant', uuid: `a-${call}`, timestamp: iso(), message: { role: 'assistant', content: [{ type: 'tool_use', id: call, name: 'TaskCreate', input: { subject, description: subject } }] } },
+    { type: 'user', uuid: `r-${call}`, timestamp: iso(), toolUseResult: { task: { id } }, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: call, content: `Task #${id} created` }] } }
+  ]
+  writeFileSync(
+    logPath(sandbox),
+    [
+      { type: 'user', uuid: 'u1', timestamp: iso(), message: { role: 'user', content: 'Plan the release' } },
+      ...created('c1', 'Measure the baseline', '1'),
+      ...created('c2', 'Lower terminal memory', '2'),
+      ...created('c3', 'Declutter settings', '3'),
+      { type: 'assistant', uuid: 'up', timestamp: iso(), message: { role: 'assistant', content: [{ type: 'tool_use', id: 'u2', name: 'TaskUpdate', input: { taskId: '2', status: 'in_progress' } }] } }
+    ].map(line).join('')
+  )
+  const env = { CHAT_LOG: logPath(sandbox), DAWSHA_CLAUDE_COMMAND: process.execPath, DAWSHA_CLAUDE_ARGS: JSON.stringify([AGENT, 'claude']) }
+  const { app, page } = await launchApp(sandbox, env)
+  try {
+    await page.getByRole('button', { name: 'New Claude session in Smoke', exact: true }).click()
+    await expect(page.locator('.pane')).toHaveCount(1, { timeout: 20_000 })
+    const now = Date.now()
+    writeFileSync(join(sandbox.sessionsDir, `${SESSION}.json`), JSON.stringify({ pid: process.pid, sessionId: SESSION, cwd: sandbox.projectFolder, name: 'Plan the release', nameSource: 'user', status: 'busy', startedAt: now + 1000, updatedAt: now + 1000 }), 'utf8')
+
+    await page.locator('#layout-panel').click()
+    const panel = page.locator('.side-panel')
+    await expect(page.locator('.pane-strip .strip-tab.selected .strip-plan')).toHaveText('0/3', { timeout: 20_000 })
+    await panel.getByRole('tab', { name: /^Plan/ }).click()
+    await expect(panel.locator('.chat-todos .todo')).toHaveCount(3, { timeout: 20_000 })
+    await expect(panel.locator('.chat-todos .todo.in_progress')).toContainText('Lower terminal memory')
+    await expect(panel.getByRole('tab', { name: /^Plan/ })).toContainText('0/3')
+    await expect(panel.getByText('No plan yet.')).toHaveCount(0)
+  } finally {
+    await closeApp(app)
+  }
+})

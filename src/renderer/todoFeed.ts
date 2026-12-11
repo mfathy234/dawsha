@@ -34,6 +34,9 @@ export function paneTodo(paneId: string): TodoDisplay | null {
   return plan ? { ...plan, current: note.planNow, complete: false } : null
 }
 
+/** The feed's latest read of a session's list, steps included, or null before the first answer. */
+export const paneTodoProgress = (paneId: string): TodoProgress | null => held.get(paneId) ?? null
+
 const watchable = (view: PaneView): boolean => view.agent === 'claude' || view.agent === 'codex'
 
 function requestFor(state: AppState, view: PaneView): TodoFeedRequest | null {
@@ -86,7 +89,11 @@ function check(): void {
 
 /** A quiet log timestamp moving is no reason to redraw: only what a tab, row or card shows is. */
 const looksDifferent = (before: TodoProgress | undefined, after: TodoProgress | null): boolean =>
-  !before || !after ? (before ?? null) !== after : before.done !== after.done || before.total !== after.total || before.current !== after.current
+  !before || !after
+    ? (before ?? null) !== after
+    : before.done !== after.done || before.total !== after.total || before.current !== after.current || stepsKey(before) !== stepsKey(after)
+
+const stepsKey = (progress: TodoProgress): string => JSON.stringify(progress.steps ?? [])
 
 function receive(changes: TodoChange[]): void {
   const redraw = changes.some((change) => looksDifferent(held.get(change.paneId), change.progress))

@@ -11,6 +11,8 @@ import { planProgress } from '../../shared/planProgress'
 import { fitSidePanelWidth, MAX_SIDE_PANEL_WIDTH, MIN_SIDE_PANEL_WIDTH, SIDE_PANEL_TABS, type SidePanelSettings, type SidePanelTab } from '../../shared/sidePanel'
 import { setSessionsLayout } from '../sessionsLayout'
 import { panelSource } from '../sidePanelSources'
+import { paneTodoProgress } from '../todoFeed'
+import { planTodos } from '../../shared/todoFeed'
 import { folderOfPane, store, type AppState } from '../state'
 import { InventoryPanel } from '../inventory/inventoryPanel'
 import { SessionPanel } from './sessionPanel'
@@ -108,7 +110,7 @@ export class SidePanelComponent {
       return
     }
     const source = panelSource(view.pane.id)
-    const todos = source?.todos() ?? []
+    const todos = planTodos(source?.todos() ?? [], paneTodoProgress(view.pane.id))
     const plan = planProgress(todos)
     const reply = source?.card() ?? null
     const files = reply?.files ?? view.info.changes?.files ?? 0

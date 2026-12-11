@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { InventoryPlan } from '../../src/shared/chatInventory'
-import { applyTodoChanges, diffTodoFeed, isAllDone, sameProgress, todoChipText, todoDisplay, todoProgress, todoTooltip, type TodoProgress } from '../../src/shared/todoFeed'
+import { applyTodoChanges, diffTodoFeed, isAllDone, planTodos, sameProgress, todoChipText, todoDisplay, todoProgress, todoTooltip, type TodoProgress } from '../../src/shared/todoFeed'
 
 const plan = (...steps: InventoryPlan['steps']): InventoryPlan => ({ title: '', steps, updatedAt: 0 })
 const step = (text: string, status: InventoryPlan['steps'][number]['status'], active?: string) => ({ text, status, ...(active ? { active } : {}) })
@@ -90,5 +90,34 @@ describe('to-do notification settings', () => {
     expect(defaultSettings()).toMatchObject({ notifyTodoDone: true, notifyTodoStuck: true })
     expect(migrateSettings({}).notifyTodoDone).toBe(true)
     expect(migrateSettings({ notifyTodoDone: false, notifyTodoStuck: false })).toMatchObject({ notifyTodoDone: false, notifyTodoStuck: false })
+  })
+})
+
+describe('plan steps in the feed', () => {
+  it('carries each step with its status, so the Plan tab can list a TaskCreate list', () => {
+    const value = todoProgress(plan(step('Find it', 'completed'), step('Run tests', 'in_progress', 'Running tests')), 0) as TodoProgress
+    expect(value.steps).toEqual([
+      { text: 'Find it', status: 'completed' },
+      { text: 'Run tests', status: 'in_progress' }
+    ])
+  })
+
+  it('names a step by its active form only when it has no text', () => {
+    const value = todoProgress(plan(step('', 'pending', 'Shipping')), 0) as TodoProgress
+    expect(value.steps).toEqual([{ text: 'Shipping', status: 'pending' }])
+  })
+
+  it('sees a renamed step as a change even when the counts stay the same', () => {
+    const before = todoProgress(plan(step('A', 'pending'), step('B', 'pending')), 1) as TodoProgress
+    const after = todoProgress(plan(step('A', 'pending'), step('C', 'pending')), 1) as TodoProgress
+    expect(sameProgress(before, after)).toBe(false)
+  })
+
+  it('prefers the chat list and falls back to the feed', () => {
+    const feed = todoProgress(plan(step('From feed', 'pending')), 0)
+    const chat = [{ text: 'From chat', status: 'pending' as const }]
+    expect(planTodos(chat, feed)).toEqual(chat)
+    expect(planTodos([], feed)).toEqual([{ text: 'From feed', status: 'pending' }])
+    expect(planTodos([], null)).toEqual([])
   })
 })

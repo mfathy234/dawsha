@@ -2,6 +2,7 @@
  * The to-do progress of every open Claude and Codex session, read in the main process from each session's log and
  * pushed to the page, so tabs, sidebar rows, Board cards and notifications all show the same numbers.
  */
+import type { TodoEntry } from './chatCards'
 import type { InventoryPlan } from './chatInventory'
 import { currentStepText, planCountText } from './miniDetail'
 
@@ -33,6 +34,8 @@ export interface TodoProgress {
   running: RunningStep | null
   /** When the session's log last changed, in ms since the epoch; 0 when unknown. */
   logAt: number
+  /** Every step in order, for the Plan tab when the session's chat isn't open. */
+  steps: readonly TodoEntry[]
 }
 
 export interface TodoChange {
@@ -63,7 +66,8 @@ export function todoProgress(plan: InventoryPlan, logAt: number): TodoProgress |
   const index = plan.steps.findIndex((step) => step.status === 'in_progress')
   const step = plan.steps[index]
   const running = step ? { key: `${index}:${step.text}`, label: step.active || step.text } : null
-  return { done, total, current: currentStepText(plan.steps), running, logAt }
+  const steps = plan.steps.map((entry): TodoEntry => ({ text: entry.text || entry.active || '', status: entry.status }))
+  return { done, total, current: currentStepText(plan.steps), running, logAt, steps }
 }
 
 export const isAllDone = (progress: TodoProgress | null): boolean => progress !== null && progress.total > 0 && progress.done === progress.total
@@ -87,10 +91,19 @@ export const todoDoneTitle = (total: number): string => `All ${todoStepsWord(tot
 
 export const todoStuckTitle = (label: string): string => `${label} looks stuck`
 
+const sameSteps = (a: readonly TodoEntry[], b: readonly TodoEntry[]): boolean =>
+  a.length === b.length && a.every((entry, index) => entry.text === b[index].text && entry.status === b[index].status)
+
 const sameRunning = (a: RunningStep | null, b: RunningStep | null): boolean => a === b || (a !== null && b !== null && a.key === b.key && a.label === b.label)
 
 export const sameProgress = (a: TodoProgress | null, b: TodoProgress | null): boolean =>
-  a === b || (a !== null && b !== null && a.done === b.done && a.total === b.total && a.current === b.current && a.logAt === b.logAt && sameRunning(a.running, b.running))
+  a === b || (a !== null && b !== null && a.done === b.done && a.total === b.total && a.current === b.current && a.logAt === b.logAt && sameRunning(a.running, b.running) && sameSteps(a.steps, b.steps))
+
+/**
+ * The list the Plan tab shows: the open chat's, else the feed's. The chat only knows TodoWrite, while the feed also
+ * follows TaskCreate and TaskUpdate, so a session using tasks still shows its plan.
+ */
+export const planTodos = (chat: readonly TodoEntry[], feed: TodoProgress | null): readonly TodoEntry[] => (chat.length > 0 ? chat : (feed?.steps ?? []))
 
 /** What changed between two reads, by pane. A pane that is gone, or has no list now, is reported with a null progress. */
 export function diffTodoFeed(previous: ReadonlyMap<string, TodoProgress | null>, next: ReadonlyMap<string, TodoProgress | null>): TodoChange[] {
