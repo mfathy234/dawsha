@@ -2,6 +2,7 @@ import { muteHiddenSelectionRedraw } from './terminalHiddenGuard'
 import { timed } from './slowPhases'
 import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
+import { linkOnce } from '../shared/linkOnce'
 import { WebglAddon } from '@xterm/addon-webgl'
 import { guardHiddenMeasure } from './terminalMeasureGuard'
 import { Terminal } from '@xterm/xterm'
@@ -575,8 +576,10 @@ export class TerminalView {
     guardHiddenMeasure(this.term, () => this.visible)
   }
 
+  private readonly openLinkOnce = linkOnce((uri) => this.callbacks.openLink(uri))
+
   private handleLink(event: MouseEvent, uri: string): void {
-    if ((event.ctrlKey || event.metaKey) && /^https?:\/\//i.test(uri)) this.callbacks.openLink(uri)
+    if ((event.ctrlKey || event.metaKey) && /^https?:\/\//i.test(uri)) this.openLinkOnce(uri)
   }
 
   private handleWheel(event: WheelEvent): void {

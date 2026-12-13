@@ -225,6 +225,20 @@ describe('DevOps providers', () => {
     expect(await provider.boardWorkItems('sprint')).toMatchObject([{ id: 19, description: '', pullRequests: [{ id: 42 }] }])
   })
 
+  it('gives every pull request the same notice when linked work items could not be read', async () => {
+    const request = vi.fn(async (url: URL) => {
+      const endpoint = url.pathname.split('/').at(-1)
+      if (endpoint === 'connectionData') return Response.json(azure.connection)
+      if (endpoint === 'pullRequests') return Response.json(azure.pulls)
+      if (endpoint === 'workitems') return new Response(null, { status: 403 })
+      return Response.json({ value: [] })
+    })
+    const provider = new AzureProvider(az, undefined, request, 'fixture-token')
+    const prs = await provider.listMyPullRequests()
+    expect(prs[0]).toMatchObject({ id: 42, workItems: [] })
+    expect(prs[0].notices).toContain('Linked work items unavailable. Missing Work Items read permission.')
+  })
+
   it('links GitHub pull requests to the issues they close', async () => {
     const node = { ...github.data.repository.pullRequests.nodes[0], body: 'Fixes #7 and closes #8', closingIssuesReferences: { nodes: [{ number: 8 }, { number: 9 }] } }
     const run = vi.fn(async (_cwd: string, args: readonly string[]) => ({

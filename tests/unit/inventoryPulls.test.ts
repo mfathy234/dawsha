@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { azurePullFromJson, isPullUrl, pullCommand, pullRefs } from '../../src/shared/inventoryPulls'
+import { azurePullFromJson, isPullUrl, mergePullLists, pullCommand, pullRefs } from '../../src/shared/inventoryPulls'
 import { createInventoryParser, parseInventory } from '../../src/shared/inventoryParse'
 
 const lines = (...records: unknown[]): string => records.map((r) => JSON.stringify(r)).join('\n') + '\n'
@@ -193,6 +193,44 @@ describe('pull requests in the inventory', () => {
     ].join('\n')
     const pulls = parseInventory('claude', lines(bash(1, 'a', command), out(2, 'a', '14617\r\n14618'))).pulls
     expect(pulls.map(p => [p.number, p.repo, p.state, p.title]).sort()).toEqual([[14617, 'Proj/Infra', 'opened', 'style: infra'], [14618, 'Proj/Microtec HR', 'opened', 'style: hr']])
+  })
+
+  describe('mergePullLists', () => {
+    const entry = (state: 'seen' | 'opened' | 'closed' | 'merged', lastAt: number, title = '') => ({ key: 'k', url: 'u', host: 'github' as const, repo: 'a/b', number: 1, title, state, lastAt })
+    it('takes the newer state, so a reopened PR is not stuck as closed', () => {
+      expect(mergePullLists([[entry('closed', 1, 'Old')], [entry('opened', 2, 'New')]])[0]).toMatchObject({ state: 'opened', title: 'New', lastAt: 2 })
+    })
+    it('keeps the older state when the newer one only looked at it', () => {
+      expect(mergePullLists([[entry('merged', 1, 'Fix')], [entry('seen', 2)]])[0]).toMatchObject({ state: 'merged', title: 'Fix', lastAt: 2 })
+    })
+  })
+
+  describe('shell variables that change before a PR command', () => {
+    const merged = (command: string, output = 'ok') => parseInventory('claude', lines(bash(1, 'a', command), out(2, 'a', output))).pulls
+    it('drops a name reassigned to a value that cannot be read', () => {
+      expect(merged('REPO=a/x; REPO=$(cat repo.txt); gh pr merge 5 --repo $REPO --squash')).toEqual([])
+      expect(merged('export REPO=a/x; export REPO=`cat repo.txt`; gh pr merge 5 --repo $REPO --squash')).toEqual([])
+      expect(merged('REPO=a/x; REPO=$OTHER; gh pr merge 5 --repo $REPO --squash')).toEqual([])
+    })
+    it('drops a name that was unset', () => {
+      expect(merged('REPO=a/x; unset REPO; gh pr merge 5 --repo $REPO --squash')).toEqual([])
+    })
+    it('still reads a name that was set to a plain value last', () => {
+      expect(merged('REPO=a/x; REPO=b/y; gh pr merge 5 --repo $REPO --squash').map(p => p.repo)).toEqual(['b/y'])
+    })
+    it('does not attribute a PR in a loop to the value set before the loop', () => {
+      expect(merged('REPO=a/x; for r in b/y c/z; do REPO=$r; gh pr create --repo $REPO --title t; gh pr merge 5 --repo $REPO; done')).toEqual([])
+      expect(merged('REPO=a/x; while read r; do REPO=$r; gh pr merge 5 --repo $REPO; done < repos.txt')).toEqual([])
+    })
+    it('does not trust a name assigned inside a loop after the loop ends', () => {
+      expect(merged('for r in b/y; do REPO=$r; done; gh pr merge 5 --repo $REPO --squash')).toEqual([])
+    })
+  })
+
+  it('does not let a batched merge in another repository claim the link another command printed', () => {
+    const command = 'cd ~/a && gh pr create --repo acme/a --title A; cd ~/b && gh pr merge --squash'
+    const pulls = parseInventory('claude', lines(bash(1, 'a', command), out(2, 'a', 'https://github.com/acme/a/pull/7'))).pulls
+    expect(pulls.map(p => [p.url, p.state])).toEqual([['https://github.com/acme/a/pull/7', 'seen']])
   })
 
   it('does not guess which of two creates printed an id when the count does not match', () => {

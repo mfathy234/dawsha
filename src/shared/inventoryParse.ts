@@ -30,7 +30,7 @@ import { connectorKey, humanTool } from './connectorName'
 import { addCommand, addConnectorCall, applyPlanCall, callSummary, failCommand, failConnectorCall, failedServersOf, isMcpPlanTool, nextTaskId, stillFailed, touchFile, useSkill, type Touch } from './inventoryReduce'
 import { artifactCall, deleteArtifact, deletedUrl, failArtifact, isArtifactServer, mcpArtifactCall, mcpPublished, publishArtifact, publishedTitle, publishedUrl, type ArtifactCall, type PublishedPage } from './inventoryArtifacts'
 import { parseTaskNotifications, resultNote } from './inventoryHelpers'
-import { expandShellVariables, INVENTORY_MAX_PULLS, outputPullRefs, pullBatchText, pullCommand, pullConnectorCall, pullObservations, pullOutputFailed, pullOutputSession, pullText, shellAssignment, touchPull, type PullCall, type PullRef, type PullResolution } from './inventoryPulls'
+import { INVENTORY_MAX_PULLS, outputPullRefs, pullBatchText, pullCommand, pullConnectorCall, pullObservations, pullOutputFailed, pullOutputSession, pullText, ShellVariables, touchPull, type PullCall, type PullRef, type PullResolution } from './inventoryPulls'
 import { shellSegments, shellTouches, type ShellDialect } from './shellTouches'
 import { classifyTool, parsePatch, patchBody } from './timelineParse'
 import { asTime, blockText, codexTool, flat, isRecord, parseJson, records, type Json } from './transcript'
@@ -387,13 +387,12 @@ class InventoryBuilder {
   }
 
   shellPull(id: string, text: string, at: number, output?: { failed: boolean; text: string }, cwd = this.cwd, dialect: ShellDialect = 'bash'): void {
-    const vars = new Map<string, string>()
+    const vars = new ShellVariables()
     const calls: PullCall[] = []
     for (const segment of shellSegments(text, dialect, cwd)) {
-      const assignment = dialect === 'bash' ? shellAssignment(segment.words) : null
-      if (assignment) vars.set(assignment[0], assignment[1])
+      if (dialect === 'bash') vars.step(segment.words)
       if (!/^(?:gh pr|az repos pr)\b/.test(segment.words.join(' '))) continue
-      const command = segment.words.map(word => expandShellVariables(word, vars)).map(word => /[\s"']/.test(word) ? JSON.stringify(word) : word).join(' ')
+      const command = segment.words.map(word => vars.expand(word)).map(word => /[\s"']/.test(word) ? JSON.stringify(word) : word).join(' ')
       const call = pullCommand(command, at)
       if (call) calls.push({ ...call, cwd: segment.cwd || cwd })
     }
@@ -409,15 +408,17 @@ class InventoryBuilder {
     for (const ref of outputPullRefs(text)) this.pull(ref, 'seen', '', at, false)
   }
 
-  private pullResult(call: PullCall, failed: boolean, text: string): void {
+  private pullResult(call: PullCall, failed: boolean, text: string, strict = false): void {
     if (call.batch) {
-      call.batch.forEach((one, index, all) => this.pullResult({ ...one, cwd: one.cwd ?? call.cwd }, failed, pullBatchText(text, index, all.length)))
+      const cwds = new Set(call.batch.map(one => one.cwd ?? call.cwd))
+      const shared = cwds.size > 1 || call.batch.some(one => !one.base)
+      call.batch.forEach((one, index, all) => this.pullResult({ ...one, cwd: one.cwd ?? call.cwd }, failed, pullBatchText(text, index, all.length), shared))
       return
     }
-    const steps = pullObservations(call, text, [...this.pulls.values()])
+    const steps = pullObservations(call, text, [...this.pulls.values()], strict)
     for (const step of steps) this.pull(step.ref, step.action, step.title, call.at, failed)
     if (call.host && !steps.some(step => step.target)) {
-      this.unresolvedPulls.push({ call, text, failed, cwd: call.cwd ?? this.cwd })
+      this.unresolvedPulls.push({ call, text, failed, cwd: call.cwd ?? this.cwd, ...(strict ? { strict } : {}) })
       if (this.unresolvedPulls.length > 500) this.unresolvedPulls.shift()
     }
   }
@@ -468,7 +469,7 @@ class InventoryBuilder {
 
   snapshot(): ChatInventory {
     this.unresolvedPulls = this.unresolvedPulls.filter(item => {
-      const steps = pullObservations(item.call, item.text, [...this.pulls.values()])
+      const steps = pullObservations(item.call, item.text, [...this.pulls.values()], item.strict)
       for (const step of steps) if (step.target) this.pull(step.ref, step.action, step.title, item.call.at, item.failed)
       return !steps.some(step => step.target)
     })

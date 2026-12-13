@@ -12,12 +12,12 @@ export const DEFAULT_ITEM_FILTER: ItemFilter = { query: '', person: 'me', type: 
 
 const fold = (text: string): string => text.normalize('NFKD').replace(/\p{Mark}/gu, '').toLowerCase()
 
-/** True when every word of the query appears in one of the fields; `#12` and `12` match the id. */
-export function matchesQuery(query: string, id: number, fields: readonly (string | undefined)[]): boolean {
+/** True when every word of the query appears in one of the fields; `#12` and `12` match the id, and a number also matches a linked id exactly. */
+export function matchesQuery(query: string, id: number, fields: readonly (string | undefined)[], linkedIds: readonly number[] = []): boolean {
   const words = fold(query).split(/\s+/).filter(Boolean)
   if (!words.length) return true
   const haystack = fold([`#${id}`, ...fields].filter(Boolean).join(' '))
-  return words.every(word => haystack.includes(word))
+  return words.every(word => haystack.includes(word) || /^#?\d+$/.test(word) && linkedIds.includes(Number(word.replace('#', ''))))
 }
 
 export function filterPullRequests<T extends PullRequest>(prs: readonly T[], filter: PrFilter, projectName: (pr: T) => string = () => '', projectId: (pr: T) => string = () => ''): T[] {
@@ -26,7 +26,7 @@ export function filterPullRequests<T extends PullRequest>(prs: readonly T[], fil
     if (filter.show === 'mine' && !pr.isMine) return false
     if (filter.show === 'review' && !pr.reviewers.some(reviewer => reviewer.isMe) && !pr.waitingOnMe) return false
     if (filter.author && pr.author !== filter.author) return false
-    return matchesQuery(filter.query, pr.id, [pr.title, pr.author, pr.branch, projectName(pr), ...(pr.workItems ?? []).map(link => `#${link.id}`)])
+    return matchesQuery(filter.query, pr.id, [pr.title, pr.author, pr.branch, projectName(pr)], (pr.workItems ?? []).map(link => link.id))
   })
 }
 
@@ -37,7 +37,7 @@ export function filterWorkItems<T extends WorkItem>(items: readonly T[], filter:
     if (filter.person === 'unassigned' && item.assignedTo) return false
     if (!['me', 'everyone', 'unassigned'].includes(filter.person) && item.assignedTo !== filter.person) return false
     if (filter.type && (item.type ?? '') !== filter.type) return false
-    return matchesQuery(filter.query, item.id, [item.title, item.assignedTo, item.type, item.state, ...(item.pullRequests ?? []).map(link => `#${link.id}`)])
+    return matchesQuery(filter.query, item.id, [item.title, item.assignedTo, item.type, item.state], (item.pullRequests ?? []).map(link => link.id))
   })
 }
 

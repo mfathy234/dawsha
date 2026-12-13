@@ -19,6 +19,17 @@ describe('matchesQuery', () => {
   })
 })
 
+describe('linked ids in a search', () => {
+  it('match exactly, so 5 does not find a story linked to #15', () => {
+    const items = [item({ id: 100, pullRequests: [{ id: 15 }] }), item({ id: 101, pullRequests: [{ id: 5 }] })]
+    const all = { person: 'everyone', type: '', project: '' }
+    expect(filterWorkItems(items, { ...all, query: '5' }).map(i => i.id)).toEqual([101])
+    expect(filterWorkItems(items, { ...all, query: '#15' }).map(i => i.id)).toEqual([100])
+    const prs = [pr({ id: 7, workItems: [{ id: 12 }] }), pr({ id: 8, workItems: [{ id: 1 }] })]
+    expect(filterPullRequests(prs, { query: '1', show: 'all', author: '', project: '' }).map(p => p.id)).toEqual([8])
+  })
+})
+
 describe('filterPullRequests', () => {
   const prs = [pr({ id: 1, isMine: true, author: 'Me' }), pr({ id: 2, waitingOnMe: true }), pr({ id: 3, author: 'Maya', reviewers: [{ name: 'Me', vote: 'approve', isMe: true }] }), pr({ id: 4, author: 'Maya' })]
   it('keeps mine, review requests, or one author', () => {

@@ -54,4 +54,17 @@ describe('pulls opened by sub-agents', () => {
     const pulls = await resolveInventoryPulls(main, Date.now(), subs)
     expect(pulls.map((p) => [p.number, p.state])).toEqual([[3, 'opened'], [9, 'opened']])
   })
+
+  it('reuses the helper list readHelpers already made instead of listing the folder again', async () => {
+    const dir = join(root, 'sess2', 'subagents')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(root, 'sess2.jsonl'), '')
+    writeFileSync(join(dir, 'agent-bb.meta.json'), '{}')
+    writeFileSync(join(dir, 'agent-bb.jsonl'), gh(Date.UTC(2026, 11, 1), 'c1', root, 'gh pr create --title T', 'https://github.com/acme/app/pull/9'))
+    const { readHelperPulls, readHelpers } = await import('../../src/main/helperInventory')
+    const first = await readHelpers('sess2', root, [])
+    expect(first.agents).toHaveLength(1)
+    expect(await readHelperPulls('sess2', root, Date.now(), [])).toEqual([])
+    expect(await readHelperPulls('sess2', root, Date.now(), first.agents)).toHaveLength(1)
+  })
 })

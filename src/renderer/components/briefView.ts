@@ -110,6 +110,7 @@ export class BriefViewComponent {
     const prs: PrRow[] = projects.flatMap(project => project.prs.map(pr => ({ kind: 'pr' as const, key: `pr-${project.id}-${pr.id}`, project, pr })))
     const set = this.tab === 'items' ? this.itemSet(projects) : undefined
     this.indexLinks(prs)
+    this.dropVanishedProject(projects)
     this.renderTabs(prs, set)
     this.renderBack(state)
     this.refresh.disabled = this.feed.loading
@@ -118,7 +119,6 @@ export class BriefViewComponent {
     this.body.setAttribute('aria-busy', String(loading))
     this.search.placeholder = this.tab === 'prs' ? 'Search by title, number, person or branch' : 'Search by title, number or person'
     if (document.activeElement !== this.search) this.search.value = this.tab === 'prs' ? this.filters.pr.query : this.filters.item.query
-    this.dropVanishedProject(projects)
     const project = this.projectControl(projects)
     this.controls.replaceChildren(...(this.tab === 'prs' ? this.prControls(prs) : this.itemControls(set)), ...(project ? [project] : []))
     const notices = [deliveryNotice(this.feed, projects), ...(set?.notices.length ? [h('div', { class: 'delivery-notice', role: 'status' }, h('p', {}, set.notices.join(' ')))] : [])]
@@ -319,7 +319,7 @@ export class BriefViewComponent {
     const url = full?.url ?? item.url
     const linked = (item.pullRequests ?? []).flatMap(link => {
       const pr = this.prIndex.get(`${project.id}-${link.id}`)
-      return [deliveryButton(`PR #${link.id}${pr ? ` ${pr.title}` : ''}`, () => openPullRequest({ projectId: project.id, id: link.id }, 'brief', pr?.url))]
+      return [pr ? deliveryButton(`PR #${link.id} ${pr.title}`, () => openPullRequest({ projectId: project.id, id: link.id }, 'brief', pr.url)) : h('span', { class: 'wb-dim' }, `PR #${link.id}`)]
     })
     const body = detail instanceof Error ? [h('p', { class: 'wb-dim' }, `The details didn't load: ${detail.message}`)]
       : !full ? [h('span', { class: 'pr-skel-bar wide' }), h('span', { class: 'pr-skel-bar' })]

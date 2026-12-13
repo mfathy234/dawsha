@@ -13,6 +13,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **Ctrl+click on a link in a terminal opens it once, not twice.**
 - **Pull requests opened by a session's sub-agents now show on its Pull requests card too.** They are merged with the session's own, newest first.
 - **The Pull requests card in a session now counts every pull request the session opened.** Two cases were missed:
   - A shell call that opened several pull requests at once (one per repository) was read as one, so only the first counted. Each create now gets its own id from the output, in order. When the number of ids doesn't match, Dawsha doesn't guess.

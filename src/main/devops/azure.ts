@@ -202,15 +202,19 @@ export class AzureProvider implements DevopsProvider {
     const [authored, requested] = await Promise.all([this.pulls(`searchCriteria.creatorId=${id}`), this.pulls(`searchCriteria.reviewerId=${id}`)])
     const prs = [...new Map([...authored, ...requested].map(pr => [pr.pullRequestId, pr])).values()]
     return mapLimit(prs, PR_CONCURRENCY, async pr => {
-      const [{ pipelines, threads, notices }, workItems] = await Promise.all([this.reviewStatus(pr.pullRequestId), this.linkedWorkItems(pr.pullRequestId)])
-      return { ...this.normalize(pr, user, summaryStatus(pipelines.map(build => build.status)), threads.reduce((count, thread) => count + thread.comments.length, 0), threads), notices, workItems }
+      const [{ pipelines, threads, notices }, linked] = await Promise.all([this.reviewStatus(pr.pullRequestId), this.linkedWorkItems(pr.pullRequestId)])
+      return { ...this.normalize(pr, user, summaryStatus(pipelines.map(build => build.status)), threads.reduce((count, thread) => count + thread.comments.length, 0), threads), notices: [...notices, ...linked.notices], workItems: linked.items }
     })
   }
 
-  /** The stories a pull request links to; a failed lookup only hides the links, never the pull request. */
-  private async linkedWorkItems(id: number): Promise<{ id: number }[]> {
-    const linked = await this.api<Page<{ id: string }>>(`${this.pr(id)}/workitems`).catch(() => ({ value: [] as { id: string }[] }))
-    return linked.value.map(item => ({ id: Number(item.id) })).filter(item => item.id > 0)
+  /** The stories a pull request links to; a failed lookup hides the links and adds a notice (the same words for every pull request, so a refresh shows it once). */
+  private async linkedWorkItems(id: number): Promise<{ items: { id: number }[]; notices: string[] }> {
+    try {
+      const linked = await this.api<Page<{ id: string }>>(`${this.pr(id)}/workitems`)
+      return { items: linked.value.map(item => ({ id: Number(item.id) })).filter(item => item.id > 0), notices: [] }
+    } catch (error) {
+      return { items: [], notices: [unavailableNote(error, 'Linked work items', 'Work Items read')] }
+    }
   }
 
   async findBranch(branch: string): Promise<PullRequest | null> {
@@ -401,11 +405,12 @@ export class AzureProvider implements DevopsProvider {
     return result.workItems.flatMap(({ id }) => byId.get(id) ?? [])
   }
 
-  private item(item: AzureItem): WorkItem {
+  private item(item: AzureItem, withText = true): WorkItem {
     const { org, project } = this.remote
+    const text = (field: string): string => withText ? plainText(item.fields[field] ?? '') : ''
     return { id: item.id, title: item.fields['System.Title'] ?? '', state: item.fields['System.State'] ?? '', iteration: item.fields['System.IterationPath'],
       type: item.fields['System.WorkItemType'], url: `https://dev.azure.com/${encode(org)}/${encode(project)}/_workitems/edit/${item.id}`,
-      description: plainText(item.fields['System.Description'] ?? ''), criteria: plainText(item.fields['Microsoft.VSTS.Common.AcceptanceCriteria'] ?? '') }
+      description: text('System.Description'), criteria: text('Microsoft.VSTS.Common.AcceptanceCriteria') }
   }
 
   async boardWorkItems(scope: BoardScope): Promise<WorkItem[]> {
@@ -421,7 +426,7 @@ export class AzureProvider implements DevopsProvider {
       const assigned = item.fields['System.AssignedTo'] as Identity | string | undefined
       const person = typeof assigned === 'object' && assigned ? assigned : undefined
       const pullRequests = pullRequestIdsFromRelations(item.relations).map(id => ({ id }))
-      return { ...this.item(item), description: '', criteria: '', pullRequests, assignedTo: person?.displayName ?? (typeof assigned === 'string' ? assigned.replace(/\s*<[^>]*>$/, '') : ''), mine: !!person && person.id === user.id }
+      return { ...this.item(item, false), pullRequests, assignedTo: person?.displayName ?? (typeof assigned === 'string' ? assigned.replace(/\s*<[^>]*>$/, '') : ''), mine: !!person && person.id === user.id }
     })
   }
 

@@ -51,10 +51,10 @@ export async function sessionInventory(raw: unknown, options: InventoryOptions =
   // The helpers' transcripts grow without the session's log changing, so the version covers both and the log is always read (it is cached).
   const result = await inventoryTail({ agent: request.agent, sessionId: request.sessionId, folder: request.folder }, options.background ? { missTtlMs: BACKGROUND_MISS_MS } : undefined)
   if (result.status !== 'ok') return result
-  const helpers = options.helpers && request.agent === 'claude' ? await readHelpers(request.sessionId, request.folder, result.value.helperNotes) : { helpers: [], version: '' }
+  const helpers = options.helpers && request.agent === 'claude' ? await readHelpers(request.sessionId, request.folder, result.value.helperNotes) : { helpers: [], version: '', agents: [] }
   // Files a script or a generator changed never show in the log; git sees them. Only the tab asks, never the background feeds.
   const git = options.helpers ? await gitChanges(result.value.activity, result.value.files) : { changes: [], signature: '' }
-  const helperPulls = options.helpers && request.agent === 'claude' ? await readHelperPulls(request.sessionId, request.folder) : []
+  const helperPulls = options.helpers && request.agent === 'claude' ? await readHelperPulls(request.sessionId, request.folder, Date.now(), helpers.agents) : []
   const pulls = await resolveInventoryPulls(result.value, Date.now(), helperPulls)
   const version = `${result.version}|${helpers.version}|${helpers.helpers.map((helper) => helper.status).join('')}|${git.signature}|${JSON.stringify(pulls)}`
   if (request.version !== undefined && request.version === version) return { status: 'unchanged' }
