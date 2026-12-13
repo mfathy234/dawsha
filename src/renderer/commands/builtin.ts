@@ -460,7 +460,7 @@ export function installBuiltinCommands(): void {
     { id: 'view.gridTiles', title: 'Sessions grid: mission control', group: 'Actions', keywords: 'grid layout tiles equal mission control sessions', run: () => setGridStyle('tiles') },
     { id: 'view.grid', title: 'Open Sessions', group: 'Actions', keywords: 'back to the grid terminals', ...withKeys('Ctrl+Shift+S'), run: () => showView('grid') },
     { id: 'view.work', title: 'Open Work', group: 'Actions', keywords: 'tickets today summary tasks', ...withKeys('Ctrl+Shift+W'), run: () => showView('work') },
-    { id: 'view.brief', title: 'Open pull requests', group: 'Actions', keywords: 'pull requests review board', run: () => showView('brief') },
+    { id: 'view.brief', title: 'Open Reviews', group: 'Actions', keywords: 'reviews pull requests review board', run: () => showView('brief') },
     {
       id: 'app.shortcuts',
       title: 'Keyboard shortcuts',

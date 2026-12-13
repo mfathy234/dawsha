@@ -1,5 +1,6 @@
 import { groupPullRequests, type PrLane } from '../../shared/prBoard'
-import { pipelineLabel, providerLabel, voteLabel, type PullRequest, type ProjectDelivery } from '../../shared/devops'
+import { pipelineLabel, providerLabel, type PullRequest, type ProjectDelivery } from '../../shared/devops'
+import { reviewerSentence } from '../../shared/reviewText'
 import { h } from '../dom'
 import { isOverlayOpen } from '../overlayOpen'
 import { store, type AppState } from '../state'
@@ -8,21 +9,23 @@ import { openPullRequest } from '../devops/navigation'
 import './briefView.css'
 
 const laneNames: PrLane[] = ['Inbox', 'Replied', 'Ready']
+const EMPTY_LANE: Record<PrLane, string> = { Inbox: 'Nothing needs you right now.', Replied: 'Nobody owes you an answer.', Ready: 'Nothing is ready to merge yet.' }
 type BoardCard = { project: ProjectDelivery; pr: PullRequest; key: string }
 
 export class BriefViewComponent {
-  readonly el = h('main', { class: 'delivery-view pr-board-view', 'aria-label': 'Pull requests', hidden: true })
+  readonly el = h('main', { class: 'delivery-view pr-board-view', 'aria-label': 'Reviews', hidden: true })
   private readonly lanes = new Map<PrLane, HTMLElement>()
   private readonly board = h('div', { class: 'pr-board' })
   private readonly notice = h('div', { class: 'delivery-notice-slot' })
   private readonly feed = new DeliveryFeed(() => this.render(store.state))
+  private readonly refresh = deliveryButton('Refresh', () => void this.feed.refresh())
   private cards: BoardCard[] = []
   private laneCards: Record<PrLane, BoardCard[]> = { Inbox: [], Replied: [], Ready: [] }
   private selected = ''
   private focusOnLoad = false
 
   constructor() {
-    const header = h('header', { class: 'delivery-header' }, h('h1', {}, 'Pull requests'), deliveryButton('Refresh', () => void this.feed.refresh()))
+    const header = h('header', { class: 'delivery-header' }, h('h1', {}, 'Reviews'), this.refresh)
     for (const name of laneNames) {
       const lane = h('section', { class: 'pr-lane', 'aria-label': name }, h('h2', {}, name, h('span', { class: 'pr-lane-count' }, '0')), h('div', { class: 'pr-lane-cards' }))
       this.lanes.set(name, lane)
@@ -49,12 +52,21 @@ export class BriefViewComponent {
     for (const name of laneNames) this.laneCards[name] = grouped[name].map(pr => cards.find(card => card.key === pr.__boardKey)!)
     this.cards = laneNames.flatMap(name => this.laneCards[name])
     if (!this.cards.some(card => card.key === this.selected)) this.selected = this.cards[0]?.key ?? ''
+    const firstLoad = this.feed.loading && !this.feed.snapshot
+    this.refresh.disabled = this.feed.loading
+    this.refresh.textContent = this.feed.loading ? 'Refreshing…' : 'Refresh'
+    this.board.setAttribute('aria-busy', String(this.feed.loading))
+    if (firstLoad) {
+      this.renderSkeleton()
+      this.notice.replaceChildren()
+      return
+    }
     for (const name of laneNames) {
       const lane = this.lanes.get(name)!
       const rows = this.laneCards[name]
       lane.querySelector('.pr-lane-count')!.textContent = String(rows.length)
       const container = lane.querySelector('.pr-lane-cards')!
-      container.replaceChildren(...(rows.length ? rows.map(card => this.card(card)) : [h('p', { class: 'pr-empty' }, 'No pull requests')]))
+      container.replaceChildren(...(rows.length ? rows.map(card => this.card(card)) : [h('p', { class: 'pr-empty' }, EMPTY_LANE[name])]))
     }
     const notice = deliveryNotice(this.feed, projects)
     this.notice.replaceChildren(...(notice ? [notice] : []))
@@ -64,10 +76,22 @@ export class BriefViewComponent {
     }
   }
 
+  /** First load: grey cards in the shape of the real ones, so the page does not jump when data arrives. */
+  private renderSkeleton(): void {
+    laneNames.forEach((name, index) => {
+      const lane = this.lanes.get(name)!
+      lane.querySelector('.pr-lane-count')!.textContent = ''
+      lane.querySelector('.pr-lane-cards')!.replaceChildren(...Array.from({ length: 3 - index }, () =>
+        h('div', { class: 'pr-card pr-skeleton', 'aria-hidden': 'true' },
+          h('span', { class: 'pr-skel-bar wide' }), h('span', { class: 'pr-skel-bar' }), h('span', { class: 'pr-skel-bar short' }))))
+    })
+    this.lanes.get('Inbox')!.querySelector('.pr-lane-cards')!.prepend(h('span', { class: 'sr-only', role: 'status' }, 'Loading pull requests…'))
+  }
+
   private card(card: BoardCard): HTMLElement {
     const { project, pr, key } = card
     const unread = pr.unreadSinceMine ?? 0
-    const votes = pr.reviewers.filter(reviewer => !reviewer.isMe && reviewer.vote !== 'waiting').map(reviewer => `${reviewer.name}: ${voteLabel[reviewer.vote]}`)
+    const votes = pr.reviewers.length ? [reviewerSentence(pr.reviewers)] : []
     const meta = [project.name, pr.author, providerLabel(project.provider!)].filter(Boolean).join(' · ')
     return h('button', { type: 'button', class: `pr-card${key === this.selected ? ' selected' : ''}`, 'data-pr-key': key,
       'aria-label': `${providerLabel(project.provider!)} ${project.name}, #${pr.id} ${pr.title}`, tabindex: key === this.selected ? '0' : '-1',

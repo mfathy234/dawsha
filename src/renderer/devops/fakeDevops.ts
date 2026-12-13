@@ -4,6 +4,8 @@ import { api as grid } from '../api'
 
 const ok = <T>(value: T): DevopsResult<T> => ({ ok: true, value })
 const missing = (): DevopsResult<never> => ({ ok: false, error: 'This fixture does not exist.' })
+/** Screenshot tests set this to catch the loading state. */
+const fixtureDelay = (): Promise<void> => new Promise(resolve => setTimeout(resolve, Number(localStorage.getItem('dawsha.devops.fake.delay')) || 0))
 
 export function createFakeDevops() {
   let accounts: AccountStatus[] = [
@@ -36,7 +38,7 @@ export function createFakeDevops() {
   const comment = (text: string) => ({ id: String(actions.length), author: 'You', text, date: '' })
   const api: DevopsApi = {
     async accounts() { return ok(structuredClone(accounts)) },
-    async projects() { return ok(projects()) },
+    async projects() { await fixtureDelay(); return ok(projects()) },
     async saveToken(provider, host, _token, org) {
       const account: AccountStatus = { provider, host, org, hasToken: true, state: 'connected', via: 'token', account: 'sam' }
       accounts = accounts.map(candidate => candidate.provider === provider && candidate.host === host && candidate.org === org ? account : candidate)
@@ -49,6 +51,7 @@ export function createFakeDevops() {
     },
     async snapshot() { return ok({ accounts: structuredClone(accounts), projects: projects() }) },
     async pullRequest(ref, includeFiles = true) {
+      await fixtureDelay()
       if (includeFiles) diffLoads++
       const pr = projects().find(project => project.id === ref.projectId)?.prs.find(pr => pr.id === ref.id)
       return pr ? ok({ ...structuredClone(pull), ...pr, files: includeFiles ? structuredClone(pull.files) : [] }) : missing()

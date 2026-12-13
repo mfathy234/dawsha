@@ -22,3 +22,9 @@
 .pr-card-unread { flex: none; color: var(--accent-ink, var(--accent)); font-size: var(--fs-1); }
 .pr-empty { margin: 0; padding: var(--sp-2) 0; color: var(--text-3); font-size: var(--fs-1); }
 @media (max-width: 760px) { .pr-board { grid-template-columns: 1fr; } }
+.pr-skeleton { cursor: default; gap: 6px; padding-block: var(--sp-3); }
+.pr-skel-bar { display: block; height: 10px; width: 55%; border-radius: 4px; background: var(--hover); animation: pr-skel-pulse 1.4s ease-in-out infinite; }
+.pr-skel-bar.wide { width: 85%; height: 12px; }
+.pr-skel-bar.short { width: 35%; }
+@keyframes pr-skel-pulse { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .pr-skel-bar { animation: none; } }

@@ -42,7 +42,7 @@ test('the collapsed rail lists projects without sessions last, with no dots tile
     await views.click()
     const menu = page.getByRole('menu', { name: 'Views' })
     await expect(menu.getByRole('menuitem')).toHaveCount(8)
-    await expect(menu.getByRole('menuitem').first()).toHaveAccessibleName('Pull requests')
+    await expect(menu.getByRole('menuitem').first()).toHaveAccessibleName('Reviews')
     for (const name of ['Sessions', 'Agents', 'Files', 'Work', 'Skills', 'HTTP', 'Notifications']) await expect(menu.getByRole('menuitem', { name: new RegExp(`^${name}`) })).toBeVisible()
     await expect(menu.getByRole('menuitem', { name: /^Work/ })).toContainText('Ctrl+Shift+W')
     await menu.getByRole('menuitem', { name: /^Files/ }).click()

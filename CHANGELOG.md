@@ -7,12 +7,18 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- **The Morning brief is now a pull request board.** The Pull requests view shows only pull requests, in three lanes:
+- **The Morning brief is now Reviews.** It shows your pull requests from GitHub and Azure DevOps in three lanes:
   - **Inbox:** reviews waiting on you, your pull requests with a failed pipeline or requested changes, and new comments since your last reply.
   - **Replied:** you had the last word, and you are waiting on someone else. A pull request moves back to Inbox when someone answers.
   - **Ready:** your pull requests that are approved and passing.
 
-  Sessions that are waiting for you are still in the inbox, and sprint items are still in Work.
+  While it loads, grey placeholder cards hold the layout so nothing jumps. Sessions that are waiting for you are still in the inbox, and sprint items are still in Work.
+- **A calmer pull request review screen.**
+  - The header is two compact lines with a back button to Reviews.
+  - The file list is one line per file, with added and removed line counts.
+  - The diff fills the window.
+  - Comments on the whole pull request sit above the diff.
+  - While it loads, a placeholder in the shape of the screen shows instead of a line of text.
 - **The HTTP workspace matches the rest of Dawsha.**
   - It uses the same buttons and tabs as other pages.
   - **Back to session** is a proper button beside the environment picker, the same one Files uses, instead of sitting in the request tabs.

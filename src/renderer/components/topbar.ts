@@ -114,7 +114,7 @@ export class TopBarComponent {
     h('span', { class: 'tool-icon', 'aria-hidden': 'true' }, icon(ICONS.palette)),
     h('span', { class: 'utility-label' }, 'Theme')
   )
-  private readonly brief = navButton('brief-button', 'Pull requests', ICONS.navBrief, null, () => showView(this.brief.getAttribute('aria-pressed') === 'true' ? 'grid' : 'brief'))
+  private readonly brief = navButton('brief-button', 'Reviews', ICONS.navBrief, null, () => showView(this.brief.getAttribute('aria-pressed') === 'true' ? 'grid' : 'brief'))
   private readonly sessions = navButton('sessions-button', 'Sessions', ICONS.terminal, SESSIONS_KEY_HINT, () => showView('grid'))
   private readonly background = navButton('background-button', 'Agents', ICONS.navAgents, AGENTS_KEY_HINT, () => showView(this.background.getAttribute('aria-pressed') === 'true' ? 'grid' : 'crew'))
   private readonly crewStrip = h('div', { class: 'crew-strip', id: 'crew-strip', role: 'group', 'aria-label': 'Who is on a job', hidden: true })
