@@ -3,6 +3,22 @@
 All notable changes to Dawsha are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.14.9] - 2026-12-13
+
+### Added
+
+- **Filter the Board by project.** Both tabs, Pull requests and Stories and tasks, have a Project picker when more than one project is connected. Each tab remembers its own choice; a project you remove or hide falls back to All projects.
+- **Stories and pull requests show each other.** A pull request row names the story or issue it belongs to, and a story row names its pull requests with their pipeline status. Open a story to jump straight to its pull requests. Azure DevOps uses the links on the work item and pull request; GitHub uses the issues a pull request closes ("Closes #12"). Search finds a pull request by its story number, and a story by its pull request number.
+- **The tab counts follow your filters.** Pull requests shows how many rows your search, Show, Author and Project choices leave, and Stories and tasks now has a count too. Each tab counts with its own filters.
+
+### Fixed
+
+- **Ctrl+click on a link in a terminal opens it once, not twice.**
+- **Pull requests opened by a session's sub-agents now show on its Pull requests card too.** They are merged with the session's own, newest first.
+- **The Pull requests card in a session now counts every pull request the session opened.** Two cases were missed:
+  - A shell call that opened several pull requests at once (one per repository) was read as one, so only the first counted. Each create now gets its own id from the output, in order. When the number of ids doesn't match, Dawsha doesn't guess.
+  - A repository given through a variable set earlier in the same call (`ORG=https://dev.azure.com/acme` then `--org $ORG`) was ignored, so the pull request had no link and didn't show as open.
+
 ## [1.14.7] - 2026-12-13
 
 ### Changed

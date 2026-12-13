@@ -34,6 +34,92 @@ export interface PullCall {
   command?: string
   targets?: PullRef[]
   cwd?: string
+  /** Several PR commands in one shell call (one create per repository): each settles against its own share of the output. */
+  batch?: PullCall[]
+}
+
+const BARE_ID = /^\s*(\d+)\s*$/
+
+/**
+ * The output one command of a batch may read. Bare ids (`--query pullRequestId -o tsv`) are handed out in order
+ * when there is exactly one per command; otherwise none are, since pairing them would be a guess. Links and JSON
+ * name their own repository, so they stay for every command.
+ */
+export function pullBatchText(text: string, index: number, size: number): string {
+  const lines = text.split(/\r?\n/)
+  const ids = [...new Set(lines.flatMap(line => BARE_ID.exec(line)?.[1] ?? []))]
+  const rest = lines.filter(line => !BARE_ID.test(line)).join('\n')
+  return ids.length === size ? `${ids[index]}\n${rest}` : rest
+}
+
+/** `NAME=value` and `export NAME=value`; a value that cannot be read (`$x`, backticks, `$(...)`) comes back as null. */
+export function shellAssignment(words: readonly string[]): readonly [string, string | null] | null {
+  const word = words.length === 1 ? words[0] : words.length === 2 && words[0] === 'export' ? words[1] : ''
+  const match = /^([A-Za-z_]\w*)=(.*)$/s.exec(word)
+  if (!match) return null
+  return [match[1], /[$\x60]/.test(match[2]) ? null : match[2]]
+}
+
+/** Replaces `$NAME` and `${NAME}` with values set earlier in the same command; unknown names stay as they are. */
+export function expandShellVariables(word: string, vars: ReadonlyMap<string, string>): string {
+  return word.replace(/\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)/g, (whole, braced?: string, bare?: string) => vars.get(braced ?? bare ?? '') ?? whole)
+}
+
+const LOOP_START = new Set(['for', 'while', 'until', 'select'])
+const BLOCK_LEAD = new Set(['do', 'then', 'else', '{', '('])
+
+/**
+ * The plain variables a shell command line has set so far. A name set to something unreadable or unset is
+ * forgotten, and inside a loop or subshell nothing is expanded, since the name may change on every pass.
+ */
+export class ShellVariables {
+  private readonly vars = new Map<string, string>()
+  private readonly changed = new Set<string>()
+  private depth = 0
+
+  /** Reads one command segment; call it for every segment, in order. */
+  step(words: readonly string[]): void {
+    let rest = words
+    if (rest[0] && LOOP_START.has(rest[0])) {
+      this.depth += 1
+      if (rest[0] === 'for' && rest[1]) this.forget(rest[1])
+      return
+    }
+    while (rest[0] && BLOCK_LEAD.has(rest[0])) rest = rest.slice(1)
+    if (rest[0]?.startsWith('(') && !rest[0].startsWith('$(')) this.depth += 1
+    if (rest[0] === 'done' || rest[0] === ')') {
+      this.depth = Math.max(0, this.depth - 1)
+      if (this.depth === 0) this.settle()
+      return
+    }
+    const last = rest[rest.length - 1]
+    const closes = this.depth > 0 && !!last && /\)$/.test(last) && !/\$\(/.test(rest.join(' '))
+    if (rest[0] === 'unset') for (const name of rest.slice(1)) this.forget(name)
+    const assignment = shellAssignment(rest)
+    if (assignment && assignment[1] !== null && this.depth === 0) this.vars.set(assignment[0], assignment[1])
+    else {
+      const name = /^([A-Za-z_]\w*)=/.exec(rest[0] === 'export' ? rest[1] ?? '' : rest[0] ?? '')?.[1]
+      if (name) this.forget(name)
+    }
+    if (closes) {
+      this.depth -= 1
+      if (this.depth === 0) this.settle()
+    }
+  }
+
+  expand(word: string): string {
+    return this.depth > 0 ? word : expandShellVariables(word, this.vars)
+  }
+
+  private forget(name: string): void {
+    this.vars.delete(name)
+    if (this.depth > 0) this.changed.add(name)
+  }
+
+  private settle(): void {
+    for (const name of this.changed) this.vars.delete(name)
+    this.changed.clear()
+  }
 }
 
 const GITHUB = /https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/gi
@@ -278,29 +364,30 @@ function matchesContext(ref: PullRef, call: PullCall): boolean {
 }
 
 /** Command targets may change state; body links and other result references are only seen. */
-export function pullObservations(call: PullCall, text: string, known: readonly PullRef[]): PullObservation[] {
-  const output = outputPullRefs(text, call)
+export function pullObservations(call: PullCall, text: string, known: readonly PullRef[], strict = false): PullObservation[] {
   const structured = structuredPullRefs(text, call)
+  const output = strict ? [...structured, ...outputNumbers(text, call).flatMap(number => refAt(call.base, number))] : outputPullRefs(text, call)
   const numbers = [...new Set([...call.numbers, ...outputNumbers(text, call)])]
   const targets = [...(call.targets || []), ...structured.filter(ref => matchesContext(ref, call) && (call.numbers.length === 0 || call.numbers.includes(ref.number)))]
   for (const number of numbers) {
     const needsRemote = call.cwd && !call.base && (call.host === 'github' || call.host === 'azure' && !literal(flag(call.command || '', '--organization|--org')))
-    const scoped = needsRemote ? [] : known
+    const scoped = needsRemote || strict && !call.base ? [] : known
     const matches = [...output, ...scoped].filter(ref => ref.number === number && matchesContext(ref, call))
     const unique = [...new Map(matches.map(ref => [ref.url.toLowerCase(), ref])).values()]
     if (unique.length === 1) targets.push(unique[0])
   }
-  if (targets.length === 0 && numbers.length === 0 && structured.length === 0) {
+  if (!strict && targets.length === 0 && numbers.length === 0 && structured.length === 0) {
     const success = pullRefs(text.split('\n').filter(line => /\b(?:Squashed and merged|Merged|Closed) pull request\b/i.test(line)).join('\n'))
     const own = (success.length ? success : output).filter(ref => matchesContext(ref, call))
     if (own.length === 1) targets.push(own[0])
   }
   const own = new Set(targets.map(ref => ref.url.toLowerCase()))
-  const refs = [...new Map([...call.refs, ...output, ...targets].map(ref => [ref.url.toLowerCase(), ref])).values()]
+  const refs = [...new Map([...call.refs, ...outputPullRefs(text, call), ...targets].map(ref => [ref.url.toLowerCase(), ref])).values()]
   return refs.map(ref => ({ ref, action: own.has(ref.url.toLowerCase()) ? call.action : 'seen', title: own.has(ref.url.toLowerCase()) ? call.title : '', target: own.has(ref.url.toLowerCase()) }))
 }
 
-export interface PullResolution { call: PullCall; text: string; failed: boolean; cwd: string }
+/** `strict`: the call shared its output with commands in other folders, so links in it were not taken as its own until a remote names its repository. */
+export interface PullResolution { call: PullCall; text: string; failed: boolean; cwd: string; strict?: boolean }
 
 /** Codex's textual shell envelope carries the exit status even when output is not JSON. */
 export function pullOutputFailed(output: unknown): boolean {
@@ -369,3 +456,16 @@ export function touchPull(entry: PullEntry | undefined, ref: PullRef, action: Pu
 
 /** Only links to a pull request on GitHub or Azure DevOps are opened from the tab. */
 export const isPullUrl = (url: string): boolean => pullRefs(url).length === 1 && pullRefs(url)[0].url === url
+
+function mergeEntry(old: PullEntry | undefined, next: PullEntry): PullEntry {
+  if (!old) return next
+  const newer = next.lastAt > old.lastAt ? next : old
+  return { ...newer, title: newer.title || old.title || next.title, state: newer.state === 'seen' ? (newer === next ? old : next).state : newer.state, lastAt: Math.max(old.lastAt, next.lastAt) }
+}
+
+/** The pull requests of several transcripts as one list: the same link merges, the newest state wins unless it only looked, newest first. */
+export function mergePullLists(lists: readonly (readonly PullEntry[])[], max = INVENTORY_MAX_PULLS): PullEntry[] {
+  const byKey = new Map<string, PullEntry>()
+  for (const entry of lists.flat()) byKey.set(entry.key, mergeEntry(byKey.get(entry.key), entry))
+  return [...byKey.values()].sort((a, b) => b.lastAt - a.lastAt).slice(0, max)
+}

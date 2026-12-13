@@ -1,10 +1,12 @@
 /** Reads the sub-agents (helpers) a Claude session started, from <session>/subagents next to its log, tailing each transcript as it grows. */
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import type { HelperEntry, HelperNote } from '../shared/chatInventory'
+import { EMPTY_INVENTORY, type ChatInventory, type HelperEntry, type HelperNote } from '../shared/chatInventory'
 import { buildHelper, createHelperParser, EMPTY_TRANSCRIPT, parseHelperMeta, sortHelpers, type HelperMeta } from '../shared/inventoryHelpers'
+import { createInventoryParser } from '../shared/inventoryParse'
 import { createSessionLogTail } from './sessionLogTail'
 import { mapLimited } from './worktreeInspect'
+import type { SubPulls } from './inventoryGit'
 import { locateSession } from './transcriptExport'
 
 /** The newest helpers kept per session. */
@@ -23,6 +25,16 @@ const transcriptTail = createSessionLogTail({
   lines: () => createHelperParser(),
   empty: EMPTY_TRANSCRIPT,
   cacheLimit: HELPER_CACHE_LIMIT,
+  chunkBytes: TRANSCRIPT_CHUNK_BYTES,
+  missTtlMs: 3000,
+  locate: async (request) => ({ path: request.folder })
+})
+
+/** The same transcripts read as a session log, for the pull requests a helper opened. Kept apart from the helper parser so each stays small. */
+const pullTail = createSessionLogTail<ChatInventory>({
+  lines: createInventoryParser,
+  empty: EMPTY_INVENTORY,
+  cacheLimit: HELPERS_MAX,
   chunkBytes: TRANSCRIPT_CHUNK_BYTES,
   missTtlMs: 3000,
   locate: async (request) => ({ path: request.folder })
@@ -52,7 +64,9 @@ async function readMeta(path: string): Promise<HelperMeta | null> {
   }
 }
 
-async function newestAgents(dir: string): Promise<{ id: string; meta: string; log: string; at: number }[]> {
+export interface HelperAgent { id: string; meta: string; log: string; at: number }
+
+async function newestAgents(dir: string): Promise<HelperAgent[]> {
   let names: string[]
   try {
     names = await readdir(dir)
@@ -74,12 +88,14 @@ export interface HelpersRead {
   helpers: HelperEntry[]
   /** Moves whenever any helper's transcript or meta changed. */
   version: string
+  /** The newest helper transcripts found, for reading their pull requests without listing the folder again. */
+  agents: HelperAgent[]
 }
 
 /** The helpers of a Claude session, or none when it started none. `notes` is what the session's own log says about how they ended. */
 export async function readHelpers(sessionId: string, folder: string, notes: readonly HelperNote[], now = Date.now()): Promise<HelpersRead> {
   const logPath = await sessionLogPath(sessionId, folder, now)
-  if (!logPath) return { helpers: [], version: '' }
+  if (!logPath) return { helpers: [], version: '', agents: [] }
   const agents = await newestAgents(join(dirname(logPath), sessionId, 'subagents'))
   const byId = new Map(notes.map((note) => [note.id, note]))
 const read = await mapLimited(agents, HELPER_READ_AT_ONCE, async (agent) => {
@@ -88,5 +104,17 @@ const read = await mapLimited(agents, HELPER_READ_AT_ONCE, async (agent) => {
       return { helper: buildHelper(agent.id, meta, transcript.value, byId.get(agent.id), now), version: `${agent.id}:${transcript.version}:${meta.finished}` }
   })
   const ok = read.flatMap((entry) => (entry ? [entry] : []))
-  return { helpers: sortHelpers(ok.map((entry) => entry.helper)), version: ok.map((entry) => entry.version).join('|') }
+  return { helpers: sortHelpers(ok.map((entry) => entry.helper)), version: ok.map((entry) => entry.version).join('|'), agents }
+}
+
+async function listAgents(sessionId: string, folder: string, now: number): Promise<HelperAgent[]> {
+  const logPath = await sessionLogPath(sessionId, folder, now)
+  return logPath ? newestAgents(join(dirname(logPath), sessionId, 'subagents')) : []
+}
+
+/** The pull requests the session's helpers opened or touched, from their transcripts (the newest HELPERS_MAX, tailed like the helpers list). */
+export async function readHelperPulls(sessionId: string, folder: string, now = Date.now(), known?: readonly HelperAgent[]): Promise<SubPulls[]> {
+  const agents = known ?? await listAgents(sessionId, folder, now)
+  const read = await mapLimited(agents, HELPER_READ_AT_ONCE, (agent) => pullTail({ agent: 'claude', sessionId: `${sessionId}/${agent.id}`, folder: agent.log }))
+  return read.flatMap((result) => (result.status === 'ok' ? [{ pulls: result.value.pulls, unresolvedPulls: result.value.unresolvedPulls }] : []))
 }

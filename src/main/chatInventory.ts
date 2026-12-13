@@ -4,7 +4,7 @@ import { EMPTY_INVENTORY, INVENTORY_IPC, inventoryAgent, type ChatInventory, typ
 import { createInventoryParser } from '../shared/inventoryParse'
 import { mergeGitChanges } from '../shared/inventoryReduce'
 import { TODO_FEED_MAX } from '../shared/todoFeed'
-import { readHelpers } from './helperInventory'
+import { readHelperPulls, readHelpers } from './helperInventory'
 import { gitChanges, resolveInventoryPulls } from './inventoryGit'
 import { createSessionLogTail } from './sessionLogTail'
 import { locateSession } from './transcriptExport'
@@ -51,10 +51,11 @@ export async function sessionInventory(raw: unknown, options: InventoryOptions =
   // The helpers' transcripts grow without the session's log changing, so the version covers both and the log is always read (it is cached).
   const result = await inventoryTail({ agent: request.agent, sessionId: request.sessionId, folder: request.folder }, options.background ? { missTtlMs: BACKGROUND_MISS_MS } : undefined)
   if (result.status !== 'ok') return result
-  const helpers = options.helpers && request.agent === 'claude' ? await readHelpers(request.sessionId, request.folder, result.value.helperNotes) : { helpers: [], version: '' }
+  const helpers = options.helpers && request.agent === 'claude' ? await readHelpers(request.sessionId, request.folder, result.value.helperNotes) : { helpers: [], version: '', agents: [] }
   // Files a script or a generator changed never show in the log; git sees them. Only the tab asks, never the background feeds.
   const git = options.helpers ? await gitChanges(result.value.activity, result.value.files) : { changes: [], signature: '' }
-  const pulls = await resolveInventoryPulls(result.value)
+  const helperPulls = options.helpers && request.agent === 'claude' ? await readHelperPulls(request.sessionId, request.folder, Date.now(), helpers.agents) : []
+  const pulls = await resolveInventoryPulls(result.value, Date.now(), helperPulls)
   const version = `${result.version}|${helpers.version}|${helpers.helpers.map((helper) => helper.status).join('')}|${git.signature}|${JSON.stringify(pulls)}`
   if (request.version !== undefined && request.version === version) return { status: 'unchanged' }
   const files = mergeGitChanges(result.value.files, git.changes, result.modifiedAt)

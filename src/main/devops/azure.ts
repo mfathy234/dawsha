@@ -3,6 +3,7 @@ import { runAzure, TOKEN_ARGS, type AzureRunner } from './azureCli'
 import { branchName, DevopsError, summaryStatus, unavailableNote, type DevopsProvider } from './provider'
 import type { AzureRemote } from './remote'
 import { textPatch } from './textPatch'
+import { pullRequestIdsFromRelations } from '../../shared/boardLinks'
 
 type Identity = { id: string; displayName?: string; providerDisplayName?: string }
 type AzurePr = {
@@ -21,8 +22,7 @@ type Build = {
   id: number; definition: { id: number; name: string }; buildNumber: string; status: string; result?: string
   sourceBranch: string; sourceVersion: string; repository?: { id: string }; templateParameters?: unknown; parameters?: string
 }
-type AzureItem = { id: number; fields: Record<string, string> & { 'System.AssignedTo'?: unknown } }
-const BOARD_FIELDS = ['System.Id', 'System.Title', 'System.State', 'System.IterationPath', 'System.WorkItemType', 'System.AssignedTo']
+type AzureItem = { id: number; fields: Record<string, string> & { 'System.AssignedTo'?: unknown }; relations?: { rel?: string; url?: string }[] }
 const BOARD_LIMIT = 200
 /** At most this many pull requests are read at once, so the board fills quickly without flooding the server. */
 const PR_CONCURRENCY = 6
@@ -202,9 +202,19 @@ export class AzureProvider implements DevopsProvider {
     const [authored, requested] = await Promise.all([this.pulls(`searchCriteria.creatorId=${id}`), this.pulls(`searchCriteria.reviewerId=${id}`)])
     const prs = [...new Map([...authored, ...requested].map(pr => [pr.pullRequestId, pr])).values()]
     return mapLimit(prs, PR_CONCURRENCY, async pr => {
-      const { pipelines, threads, notices } = await this.reviewStatus(pr.pullRequestId)
-      return { ...this.normalize(pr, user, summaryStatus(pipelines.map(build => build.status)), threads.reduce((count, thread) => count + thread.comments.length, 0), threads), notices }
+      const [{ pipelines, threads, notices }, linked] = await Promise.all([this.reviewStatus(pr.pullRequestId), this.linkedWorkItems(pr.pullRequestId)])
+      return { ...this.normalize(pr, user, summaryStatus(pipelines.map(build => build.status)), threads.reduce((count, thread) => count + thread.comments.length, 0), threads), notices: [...notices, ...linked.notices], workItems: linked.items }
     })
+  }
+
+  /** The stories a pull request links to; a failed lookup hides the links and adds a notice (the same words for every pull request, so a refresh shows it once). */
+  private async linkedWorkItems(id: number): Promise<{ items: { id: number }[]; notices: string[] }> {
+    try {
+      const linked = await this.api<Page<{ id: string }>>(`${this.pr(id)}/workitems`)
+      return { items: linked.value.map(item => ({ id: Number(item.id) })).filter(item => item.id > 0), notices: [] }
+    } catch (error) {
+      return { items: [], notices: [unavailableNote(error, 'Linked work items', 'Work Items read')] }
+    }
   }
 
   async findBranch(branch: string): Promise<PullRequest | null> {
@@ -395,11 +405,12 @@ export class AzureProvider implements DevopsProvider {
     return result.workItems.flatMap(({ id }) => byId.get(id) ?? [])
   }
 
-  private item(item: AzureItem): WorkItem {
+  private item(item: AzureItem, withText = true): WorkItem {
     const { org, project } = this.remote
+    const text = (field: string): string => withText ? plainText(item.fields[field] ?? '') : ''
     return { id: item.id, title: item.fields['System.Title'] ?? '', state: item.fields['System.State'] ?? '', iteration: item.fields['System.IterationPath'],
       type: item.fields['System.WorkItemType'], url: `https://dev.azure.com/${encode(org)}/${encode(project)}/_workitems/edit/${item.id}`,
-      description: plainText(item.fields['System.Description'] ?? ''), criteria: plainText(item.fields['Microsoft.VSTS.Common.AcceptanceCriteria'] ?? '') }
+      description: text('System.Description'), criteria: text('Microsoft.VSTS.Common.AcceptanceCriteria') }
   }
 
   async boardWorkItems(scope: BoardScope): Promise<WorkItem[]> {
@@ -409,11 +420,13 @@ export class AzureProvider implements DevopsProvider {
     const [user, result] = await Promise.all([this.user(),
       this.api<{ workItems: { id: number }[] }>(`wit/wiql?$top=${BOARD_LIMIT}`, 'POST', { query: `${base}${sprint} ORDER BY [System.ChangedDate] DESC` })])
     if (!result.workItems.length) return []
-    const batch = await this.api<Page<AzureItem>>('wit/workitemsbatch', 'POST', { ids: result.workItems.map(item => item.id), fields: BOARD_FIELDS })
+    // workitemsbatch refuses `fields` together with `$expand`, so the board asks for relations and every field, then drops the long text.
+    const batch = await this.api<Page<AzureItem>>('wit/workitemsbatch', 'POST', { ids: result.workItems.map(item => item.id), $expand: 'relations' })
     return batch.value.map(item => {
       const assigned = item.fields['System.AssignedTo'] as Identity | string | undefined
       const person = typeof assigned === 'object' && assigned ? assigned : undefined
-      return { ...this.item(item), assignedTo: person?.displayName ?? (typeof assigned === 'string' ? assigned.replace(/\s*<[^>]*>$/, '') : ''), mine: !!person && person.id === user.id }
+      const pullRequests = pullRequestIdsFromRelations(item.relations).map(id => ({ id }))
+      return { ...this.item(item, false), pullRequests, assignedTo: person?.displayName ?? (typeof assigned === 'string' ? assigned.replace(/\s*<[^>]*>$/, '') : ''), mine: !!person && person.id === user.id }
     })
   }
 

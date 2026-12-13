@@ -30,7 +30,7 @@ import { connectorKey, humanTool } from './connectorName'
 import { addCommand, addConnectorCall, applyPlanCall, callSummary, failCommand, failConnectorCall, failedServersOf, isMcpPlanTool, nextTaskId, stillFailed, touchFile, useSkill, type Touch } from './inventoryReduce'
 import { artifactCall, deleteArtifact, deletedUrl, failArtifact, isArtifactServer, mcpArtifactCall, mcpPublished, publishArtifact, publishedTitle, publishedUrl, type ArtifactCall, type PublishedPage } from './inventoryArtifacts'
 import { parseTaskNotifications, resultNote } from './inventoryHelpers'
-import { INVENTORY_MAX_PULLS, outputPullRefs, pullCommand, pullConnectorCall, pullObservations, pullOutputFailed, pullOutputSession, pullText, touchPull, type PullCall, type PullRef, type PullResolution } from './inventoryPulls'
+import { INVENTORY_MAX_PULLS, outputPullRefs, pullBatchText, pullCommand, pullConnectorCall, pullObservations, pullOutputFailed, pullOutputSession, pullText, ShellVariables, touchPull, type PullCall, type PullRef, type PullResolution } from './inventoryPulls'
 import { shellSegments, shellTouches, type ShellDialect } from './shellTouches'
 import { classifyTool, parsePatch, patchBody } from './timelineParse'
 import { asTime, blockText, codexTool, flat, isRecord, parseJson, records, type Json } from './transcript'
@@ -387,14 +387,20 @@ class InventoryBuilder {
   }
 
   shellPull(id: string, text: string, at: number, output?: { failed: boolean; text: string }, cwd = this.cwd, dialect: ShellDialect = 'bash'): void {
-    const segment = shellSegments(text, dialect, cwd).find(part => /^(?:gh pr|az repos pr)\b/.test(part.words.join(' ')))
-    const command = segment?.words.map(word => /[\s"']/.test(word) ? JSON.stringify(word) : word).join(' ') || ''
-    const call = command ? pullCommand(command, at) : null
-    if (!call || !segment) {
+    const vars = new ShellVariables()
+    const calls: PullCall[] = []
+    for (const segment of shellSegments(text, dialect, cwd)) {
+      if (dialect === 'bash') vars.step(segment.words)
+      if (!/^(?:gh pr|az repos pr)\b/.test(segment.words.join(' '))) continue
+      const command = segment.words.map(word => vars.expand(word)).map(word => /[\s"']/.test(word) ? JSON.stringify(word) : word).join(' ')
+      const call = pullCommand(command, at)
+      if (call) calls.push({ ...call, cwd: segment.cwd || cwd })
+    }
+    if (calls.length === 0) {
       if (output) this.pullsMentioned(output.text, at)
       return
     }
-    this.notePullCall(id, { ...call, cwd: segment.cwd || cwd }, output)
+    this.notePullCall(id, calls.length === 1 ? calls[0] : { ...calls[0], batch: calls }, output)
   }
 
   /** Pull requests a person pasted into a prompt: the session was asked to work on them. */
@@ -402,11 +408,17 @@ class InventoryBuilder {
     for (const ref of outputPullRefs(text)) this.pull(ref, 'seen', '', at, false)
   }
 
-  private pullResult(call: PullCall, failed: boolean, text: string): void {
-    const steps = pullObservations(call, text, [...this.pulls.values()])
+  private pullResult(call: PullCall, failed: boolean, text: string, strict = false): void {
+    if (call.batch) {
+      const cwds = new Set(call.batch.map(one => one.cwd ?? call.cwd))
+      const shared = cwds.size > 1 || call.batch.some(one => !one.base)
+      call.batch.forEach((one, index, all) => this.pullResult({ ...one, cwd: one.cwd ?? call.cwd }, failed, pullBatchText(text, index, all.length), shared))
+      return
+    }
+    const steps = pullObservations(call, text, [...this.pulls.values()], strict)
     for (const step of steps) this.pull(step.ref, step.action, step.title, call.at, failed)
     if (call.host && !steps.some(step => step.target)) {
-      this.unresolvedPulls.push({ call, text, failed, cwd: call.cwd ?? this.cwd })
+      this.unresolvedPulls.push({ call, text, failed, cwd: call.cwd ?? this.cwd, ...(strict ? { strict } : {}) })
       if (this.unresolvedPulls.length > 500) this.unresolvedPulls.shift()
     }
   }
@@ -457,7 +469,7 @@ class InventoryBuilder {
 
   snapshot(): ChatInventory {
     this.unresolvedPulls = this.unresolvedPulls.filter(item => {
-      const steps = pullObservations(item.call, item.text, [...this.pulls.values()])
+      const steps = pullObservations(item.call, item.text, [...this.pulls.values()], item.strict)
       for (const step of steps) if (step.target) this.pull(step.ref, step.action, step.title, item.call.at, item.failed)
       return !steps.some(step => step.target)
     })
