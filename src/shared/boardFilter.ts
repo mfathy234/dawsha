@@ -2,12 +2,13 @@ import type { PullRequest, WorkItem } from './devops'
 
 /** Which pull requests the Board shows. */
 export type PrShow = 'all' | 'mine' | 'review'
-export interface PrFilter { query: string; show: PrShow; author: string }
+/** `project` is a project id; empty means every project. */
+export interface PrFilter { query: string; show: PrShow; author: string; project: string }
 /** `me`, `everyone`, `unassigned`, or one person's display name. */
-export interface ItemFilter { query: string; person: string; type: string }
+export interface ItemFilter { query: string; person: string; type: string; project: string }
 
-export const DEFAULT_PR_FILTER: PrFilter = { query: '', show: 'all', author: '' }
-export const DEFAULT_ITEM_FILTER: ItemFilter = { query: '', person: 'me', type: '' }
+export const DEFAULT_PR_FILTER: PrFilter = { query: '', show: 'all', author: '', project: '' }
+export const DEFAULT_ITEM_FILTER: ItemFilter = { query: '', person: 'me', type: '', project: '' }
 
 const fold = (text: string): string => text.normalize('NFKD').replace(/\p{Mark}/gu, '').toLowerCase()
 
@@ -19,8 +20,9 @@ export function matchesQuery(query: string, id: number, fields: readonly (string
   return words.every(word => haystack.includes(word))
 }
 
-export function filterPullRequests<T extends PullRequest>(prs: readonly T[], filter: PrFilter, projectName: (pr: T) => string = () => ''): T[] {
+export function filterPullRequests<T extends PullRequest>(prs: readonly T[], filter: PrFilter, projectName: (pr: T) => string = () => '', projectId: (pr: T) => string = () => ''): T[] {
   return prs.filter(pr => {
+    if (filter.project && projectId(pr) !== filter.project) return false
     if (filter.show === 'mine' && !pr.isMine) return false
     if (filter.show === 'review' && !pr.reviewers.some(reviewer => reviewer.isMe) && !pr.waitingOnMe) return false
     if (filter.author && pr.author !== filter.author) return false
@@ -28,8 +30,9 @@ export function filterPullRequests<T extends PullRequest>(prs: readonly T[], fil
   })
 }
 
-export function filterWorkItems<T extends WorkItem>(items: readonly T[], filter: ItemFilter): T[] {
+export function filterWorkItems<T extends WorkItem>(items: readonly T[], filter: ItemFilter, projectId: (item: T) => string = () => ''): T[] {
   return items.filter(item => {
+    if (filter.project && projectId(item) !== filter.project) return false
     if (filter.person === 'me' && !item.mine) return false
     if (filter.person === 'unassigned' && item.assignedTo) return false
     if (!['me', 'everyone', 'unassigned'].includes(filter.person) && item.assignedTo !== filter.person) return false

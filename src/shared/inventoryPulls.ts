@@ -34,6 +34,34 @@ export interface PullCall {
   command?: string
   targets?: PullRef[]
   cwd?: string
+  /** Several PR commands in one shell call (one create per repository): each settles against its own share of the output. */
+  batch?: PullCall[]
+}
+
+const BARE_ID = /^\s*(\d+)\s*$/
+
+/**
+ * The output one command of a batch may read. Bare ids (`--query pullRequestId -o tsv`) are handed out in order
+ * when there is exactly one per command; otherwise none are, since pairing them would be a guess. Links and JSON
+ * name their own repository, so they stay for every command.
+ */
+export function pullBatchText(text: string, index: number, size: number): string {
+  const lines = text.split(/\r?\n/)
+  const ids = [...new Set(lines.flatMap(line => BARE_ID.exec(line)?.[1] ?? []))]
+  const rest = lines.filter(line => !BARE_ID.test(line)).join('\n')
+  return ids.length === size ? `${ids[index]}\n${rest}` : rest
+}
+
+/** `NAME=value` and `export NAME=value` with a plain value, so a later `$NAME` or `${NAME}` can be read. */
+export function shellAssignment(words: readonly string[]): readonly [string, string] | null {
+  const word = words.length === 1 ? words[0] : words.length === 2 && words[0] === 'export' ? words[1] : ''
+  const match = /^([A-Za-z_]\w*)=([^$\x60]*)$/.exec(word)
+  return match ? [match[1], match[2]] : null
+}
+
+/** Replaces `$NAME` and `${NAME}` with values set earlier in the same command; unknown names stay as they are. */
+export function expandShellVariables(word: string, vars: ReadonlyMap<string, string>): string {
+  return word.replace(/\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)/g, (whole, braced?: string, bare?: string) => vars.get(braced ?? bare ?? '') ?? whole)
 }
 
 const GITHUB = /https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)/gi

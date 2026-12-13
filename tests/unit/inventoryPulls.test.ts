@@ -184,6 +184,22 @@ describe('pull requests in the inventory', () => {
     expect(parseInventory('claude', lines(bash(1, 'a', 'az repos pr create -r Platforms --query pullRequestId -o tsv'), out(2, 'a', '77'))).pulls).toEqual([])
   })
 
+  it('reads two Azure creates in one command, each with its own id and an $ORG set earlier', () => {
+    const command = [
+      'ORG=https://dev.azure.com/Acme',
+      'cd ~/Work/Infra && git push -q -u origin chore/x',
+      'az repos pr create --org $ORG --project Proj --repository Infra --source-branch chore/x --target-branch develop --title "style: infra" --query pullRequestId -o tsv',
+      'cd ~/Work/HR && az repos pr create --org ${ORG} --project Proj --repository "Microtec HR" --title "style: hr" --query pullRequestId -o tsv'
+    ].join('\n')
+    const pulls = parseInventory('claude', lines(bash(1, 'a', command), out(2, 'a', '14617\r\n14618'))).pulls
+    expect(pulls.map(p => [p.number, p.repo, p.state, p.title]).sort()).toEqual([[14617, 'Proj/Infra', 'opened', 'style: infra'], [14618, 'Proj/Microtec HR', 'opened', 'style: hr']])
+  })
+
+  it('does not guess which of two creates printed an id when the count does not match', () => {
+    const command = 'az repos pr create --org https://dev.azure.com/Acme --project Proj -r One --query pullRequestId -o tsv; az repos pr create --org https://dev.azure.com/Acme --project Proj -r Two --query pullRequestId -o tsv'
+    expect(parseInventory('claude', lines(bash(1, 'a', command), out(2, 'a', '77'))).pulls).toEqual([])
+  })
+
   it('reads every Azure table/list JSON row rather than joining the first id to another repository', () => {
     const command = 'az repos pr list --org https://dev.azure.com/Acme --project Proj -r Platforms --query "[].{id:pullRequestId,title:title}" -o table'
     const table = 'Id    Title\r\n----  -----\r\n77    First\r\n78    Second'

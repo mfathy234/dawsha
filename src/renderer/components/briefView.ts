@@ -114,7 +114,9 @@ export class BriefViewComponent {
     this.body.setAttribute('aria-busy', String(loading))
     this.search.placeholder = this.tab === 'prs' ? 'Search by title, number, person or branch' : 'Search by title, number or person'
     if (document.activeElement !== this.search) this.search.value = this.tab === 'prs' ? this.filters.pr.query : this.filters.item.query
-    this.controls.replaceChildren(...(this.tab === 'prs' ? this.prControls(prs) : this.itemControls(set)))
+    this.dropVanishedProject(projects)
+    const project = this.projectControl(projects)
+    this.controls.replaceChildren(...(this.tab === 'prs' ? this.prControls(prs) : this.itemControls(set)), ...(project ? [project] : []))
     const notices = [deliveryNotice(this.feed, projects), ...(set?.notices.length ? [h('div', { class: 'delivery-notice', role: 'status' }, h('p', {}, set.notices.join(' ')))] : [])]
     this.notice.replaceChildren(...notices.filter((notice): notice is HTMLElement => !!notice))
     if (loading) {
@@ -163,6 +165,30 @@ export class BriefViewComponent {
     this.tabs.replaceChildren(tab('prs', 'Pull requests', this.feed.snapshot ? String(prCount) : ''), tab('items', 'Stories and tasks', ''))
   }
 
+  /** A saved project that was removed or hidden would hide everything, so it falls back to every project. */
+  private dropVanishedProject(projects: readonly ProjectDelivery[]): void {
+    const known = (id: string): boolean => !id || projects.some(project => project.id === id)
+    if (!this.feed.snapshot || (known(this.filters.pr.project) && known(this.filters.item.project))) return
+    this.filters = {
+      ...this.filters,
+      pr: { ...this.filters.pr, project: known(this.filters.pr.project) ? this.filters.pr.project : '' },
+      item: { ...this.filters.item, project: known(this.filters.item.project) ? this.filters.item.project : '' }
+    }
+    localStorage.setItem(FILTER_KEY, JSON.stringify(this.filters))
+  }
+
+  /** Narrows either tab to one project; only offered when more than one project is connected. */
+  private projectControl(projects: readonly ProjectDelivery[]): HTMLElement | null {
+    if (projects.length < 2) return null
+    const value = this.tab === 'prs' ? this.filters.pr.project : this.filters.item.project
+    const options = [['', 'All projects'] as const, ...[...projects].sort((a, b) => a.name.localeCompare(b.name)).map(project => [project.id, project.name] as const)]
+    return picker('Project', options, [], value, project => {
+      this.filters = this.tab === 'prs' ? { ...this.filters, pr: { ...this.filters.pr, project } } : { ...this.filters, item: { ...this.filters.item, project } }
+      this.expanded = ''
+      this.save()
+    })
+  }
+
   private prControls(rows: PrRow[]): HTMLElement[] {
     const pr = this.filters.pr
     return [
@@ -196,7 +222,8 @@ export class BriefViewComponent {
 
   private prSections(all: PrRow[]): HTMLElement[] {
     const byKey = new Map(all.map(row => [row.key, row]))
-    const visible = filterPullRequests(all.map(row => ({ ...row.pr, boardKey: row.key, projectName: row.project.name })), this.filters.pr, pr => pr.projectName)
+    const visible = filterPullRequests(all.map(row => ({ ...row.pr, boardKey: row.key, projectName: row.project.name, projectId: row.project.id })), this.filters.pr,
+      pr => pr.projectName, pr => pr.projectId)
     const grouped = groupPullRequests(visible)
     const lanes = LANES.map(({ lane, title, empty }) => ({ id: lane, title, empty, rows: grouped[lane].map(pr => byKey.get(pr.boardKey)!) }))
     this.rows = lanes.flatMap(lane => this.collapsed.has(lane.id) ? [] : lane.rows)
@@ -207,7 +234,7 @@ export class BriefViewComponent {
   private itemSections(all: ItemSet['items']): HTMLElement[] {
     const rows: ItemRow[] = all.map(({ project, item }) => ({ kind: 'item', key: `item-${project.id}-${item.id}`, project, item }))
     const byKey = new Map(rows.map(row => [row.key, row]))
-    const grouped = groupWorkItems(filterWorkItems(rows.map(row => ({ ...row.item, boardKey: row.key })), this.filters.item))
+    const grouped = groupWorkItems(filterWorkItems(rows.map(row => ({ ...row.item, boardKey: row.key, projectId: row.project.id })), this.filters.item, item => item.projectId))
     const stages = STAGE_ORDER.map(stage => ({ id: stage, title: STAGE_TITLE[stage], rows: grouped[stage].map(item => byKey.get(item.boardKey)!) }))
     this.rows = stages.flatMap(stage => this.collapsed.has(stage.id) ? [] : stage.rows)
     const shown = stages.filter(stage => stage.rows.length)
