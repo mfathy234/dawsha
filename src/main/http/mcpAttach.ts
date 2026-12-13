@@ -1,9 +1,8 @@
-import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { SpawnRequest } from '../../shared/types'
 
 export const HTTP_MCP_NAME = 'dawsha-http'
-export const GEMINI_SETTINGS_ENV = 'GEMINI_CLI_SYSTEM_SETTINGS_PATH'
 /** An approval can wait two minutes for the person, so a call must outlast it. */
 export const HTTP_TOOL_TIMEOUT_SEC = 150
 const PANE_ENV = ['DAWSHA_PANE_ID', 'DAWSHA_PANE_TOKEN', 'DAWSHA_PIPE']
@@ -30,21 +29,6 @@ export function codexOverrides(entry: HttpMcpEntrypoint): string[] {
   ]
 }
 
-export function geminiSettings(entry: HttpMcpEntrypoint, base: Record<string, unknown> = {}): string {
-  const servers = base.mcpServers && typeof base.mcpServers === 'object' && !Array.isArray(base.mcpServers) ? base.mcpServers as Record<string, unknown> : {}
-  const env: Record<string, string> = { ELECTRON_RUN_AS_NODE: '1' }
-  for (const name of PANE_ENV) env[name] = `$${name}`
-  return JSON.stringify({ ...base, mcpServers: { ...servers, [HTTP_MCP_NAME]: { command: entry.command, args: [entry.cliFile, '--http-mcp'], env, timeout: HTTP_TOOL_TIMEOUT_SEC * 1000 } } }, null, 2)
-}
-
-function readJsonObject(path: string | undefined): Record<string, unknown> {
-  if (!path) return {}
-  try {
-    const value = JSON.parse(readFileSync(path, 'utf8')) as unknown
-    return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
-  } catch { return {} }
-}
-
 function writeAtomic(path: string, text: string): void {
   const temp = `${path}.${process.pid}.tmp`
   writeFileSync(temp, text, 'utf8')
@@ -68,15 +52,10 @@ export class HttpMcpAttachments {
     const file = join(this.options.dir, `${(request.paneId ?? request.id).replace(/[^A-Za-z0-9_.-]/g, '_')}-${request.agent}.json`)
     try {
       if (request.agent === 'codex') return { args: codexOverrides(entry), env: {} }
-      if (request.agent === 'claude') {
-        if (request.crew && request.crew.startup !== 'usual') return NO_HTTP_MCP
-        mkdirSync(this.options.dir, { recursive: true })
-        writeAtomic(file, claudeMcpConfig(entry))
-        return { args: [`--mcp-config=${file}`], env: {} }
-      }
+      if (request.crew && request.crew.startup !== 'usual') return NO_HTTP_MCP
       mkdirSync(this.options.dir, { recursive: true })
-      writeAtomic(file, geminiSettings(entry, readJsonObject((this.options.env ?? process.env)[GEMINI_SETTINGS_ENV])))
-      return { args: [], env: { [GEMINI_SETTINGS_ENV]: file } }
+      writeAtomic(file, claudeMcpConfig(entry))
+      return { args: [`--mcp-config=${file}`], env: {} }
     } catch (error) {
       console.warn('HTTP MCP could not be attached to a terminal:', (error as Error).message)
       return NO_HTTP_MCP

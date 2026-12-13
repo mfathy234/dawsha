@@ -9,14 +9,14 @@ const readSettings = (userData: string): any => JSON.parse(readFileSync(join(use
 const writeSettings = (sandbox: Sandbox, patch: Record<string, unknown>): void =>
   writeFileSync(join(sandbox.userData, 'settings.json'), JSON.stringify({ ...readSettings(sandbox.userData), ...patch }), 'utf8')
 
-async function startGemini(page: Page): Promise<void> {
+async function startCodex(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Project actions for Smoke' }).click()
-  await page.getByRole('menuitem', { name: 'Gemini session' }).click()
+  await page.getByRole('menuitem', { name: 'Codex session' }).click()
 }
 const openRow = (page: Page) => page.locator('.kept-session-row:not(.closed)').first()
 const focusedNav = (page: Page): Promise<string | undefined> => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.nav)
 
-// A Gemini pane counts as working while it prints, so closing it may ask first.
+// A Codex pane counts as working while it prints, so closing it may ask first.
 async function closeFirstPane(page: Page): Promise<void> {
   await closePaneViaActions(page.locator('.pane').first())
   const confirm = page.getByRole('alertdialog').locator('[data-confirm]')
@@ -34,7 +34,7 @@ test('a session tag follows the session: sidebar tooltip, pane header, board car
   let session = await launchApp(sandbox)
   try {
     const { page } = session
-    await startGemini(page)
+    await startCodex(page)
     await expect(page.locator('.pane')).toHaveCount(1)
     await expect(page.locator('.pane-tag')).toBeHidden()
 
@@ -88,7 +88,7 @@ test('a session takes its tag from the branch, a manual tag wins, and the settin
   const { app, page } = await launchApp(sandbox)
   try {
     await openQuietProject(page)
-    await startGemini(page)
+    await startCodex(page)
     await expect(page.locator('.pane')).toHaveCount(1)
     await expect(page.locator('.pane-tag .tag-word')).toHaveText('feature')
     await expect(page.locator('.pane-tag .tag-word')).toHaveAttribute('title', 'Tag: Feature (from the branch)')
@@ -147,7 +147,7 @@ for (const [theme, name] of [['dawsha-night', 'dark'], ['dawsha-daylight', 'ligh
         await page.keyboard.press('Escape')
         await page.locator('#settings-button').click()
       }
-      await startGemini(page)
+      await startCodex(page)
       await pickTag(page, 'Actions for Smoke in Smoke', 'Tag as Feature')
       await expect(page.locator('.closed-line')).toHaveText('6 closed')
       mkdirSync(SCREENS, { recursive: true })

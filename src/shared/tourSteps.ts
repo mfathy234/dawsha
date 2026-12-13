@@ -2,7 +2,7 @@ export interface TourStep { target: string; title: string; body: string }
 
 /** The guided tour, in order. A step whose target is not on screen is skipped. */
 export const TOUR_STEPS: readonly TourStep[] = [
-  { target: '#new-session', title: 'Start a session', body: 'Start Claude, Codex, Gemini or a shell in your project.' },
+  { target: '#new-session', title: 'Start a session', body: 'Start Claude, Codex or a shell in your project.' },
   { target: '.pane', title: 'Your sessions', body: 'Each agent runs in its own pane. Keep sessions side by side as you work.' },
   { target: '.pane-view [data-view="chat"]', title: 'Read as chat', body: 'Switch a session between its terminal and a readable chat.' },
   { target: '.chat-input', title: 'Message your agent', body: 'Use / for commands, @ for files, and Up to revisit earlier messages.' },

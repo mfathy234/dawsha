@@ -40,10 +40,9 @@ function goalCard(group: typeof AGENT_STATUS_GROUPS[number], settings: Settings)
 
 const skillBlock = new AgentSkillBlock()
 
-const AGENT_CHOICES: readonly { key: AgentStatusKey; label: string; kind: 'claude' | 'codex' | 'gemini' }[] = [
+const AGENT_CHOICES: readonly { key: AgentStatusKey; label: string; kind: 'claude' | 'codex' }[] = [
   { key: 'agentControlClaude', label: 'Claude', kind: 'claude' },
   { key: 'agentControlCodex', label: 'Codex', kind: 'codex' },
-  { key: 'agentControlGemini', label: 'Gemini', kind: 'gemini' }
 ]
 
 function agentChips(settings: Settings): HTMLElement {

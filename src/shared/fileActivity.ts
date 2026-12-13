@@ -16,7 +16,7 @@ export interface EditRecord {
 export interface BlameSource {
   key: string
   label: string
-  /** The agent kind (claude, codex, gemini) when known, for its mark in the gutter. */
+  /** The agent kind (claude or codex) when known, for its mark in the gutter. */
   agent?: string
   edits: readonly EditRecord[]
 }

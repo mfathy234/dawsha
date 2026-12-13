@@ -21,7 +21,7 @@ import { agentMark } from './agentMark'
 import { selectMenu } from './selectMenu'
 
 const PERMISSION_HINTS: Record<CrewPermissions, string> = {
-  read: 'Claude uses plan mode. Codex and Gemini are told in words.',
+  read: 'Claude uses plan mode. Codex is told in words.',
   ask: 'Asks before it edits or runs anything.',
   full: 'Edits and runs without asking.'
 }
@@ -118,8 +118,8 @@ export function fieldChips(prompt: string): HTMLElement {
 
 function runnerCards(member: CrewMember, disabled: boolean, handlers: SetupHandlers): HTMLElement {
   const wrap = h('div', { class: 'crew-models', role: 'radiogroup', 'aria-label': 'Runs on' })
-  const blurbs: Record<AgentKind, string> = { claude: 'fable, opus, sonnet, haiku', codex: 'default, gpt-5.6, gpt-5.6-sol', gemini: 'default, 2.5 pro, 2.5 flash' }
-  for (const runner of ['claude', 'codex', 'gemini'] as AgentKind[]) {
+  const blurbs: Record<AgentKind, string> = { claude: 'fable, opus, sonnet, haiku', codex: 'default, gpt-5.6, gpt-5.6-sol' }
+  for (const runner of ['claude', 'codex'] as AgentKind[]) {
     const button = h(
       'button',
       { class: 'crew-model', type: 'button', role: 'radio', 'aria-checked': String(member.runner === runner), 'data-runner': runner, disabled },
@@ -130,7 +130,7 @@ function runnerCards(member: CrewMember, disabled: boolean, handlers: SetupHandl
     button.addEventListener('click', () => {
       const now = handlers.current()
       if (now.runner === runner) return
-      handlers.change({ runner, model: runner === 'claude' ? 'sonnet' : '', effort: runner === 'gemini' ? '' : now.effort })
+      handlers.change({ runner, model: runner === 'claude' ? 'sonnet' : '', effort: now.effort })
       handlers.rebuild()
     })
     wrap.append(button)
@@ -223,9 +223,8 @@ export function buildSetup(member: CrewMember, handlers: SetupHandlers): HTMLEle
         'div',
         { class: 'crew-idrow' },
         selectMenu(selectOf('Model', modelChoices(member.runner).map((value) => ({ value, label: modelLabel(member.runner, value) })), member.model, locked, (value) => { handlers.change({ model: value }); handlers.rebuild() })),
-        selectMenu(selectOf('Effort', EFFORTS.filter((e) => member.runner !== 'gemini' || e.value === '').map((e) => ({ value: e.value, label: e.label })), member.runner === 'gemini' ? '' : member.effort, locked || member.runner === 'gemini', (value) => { handlers.change({ effort: value as CrewEffort }); handlers.rebuild() }))
+        selectMenu(selectOf('Effort', EFFORTS.map((e) => ({ value: e.value, label: e.label })), member.effort, locked, (value) => { handlers.change({ effort: value as CrewEffort }); handlers.rebuild() }))
       ),
-      member.runner === 'gemini' ? 'Gemini has no effort setting.' : undefined
     ),
     ...row(
       'Permissions',

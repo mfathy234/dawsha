@@ -24,7 +24,7 @@ test('focus view strip keeps long session names on one line and closes a session
   const { app, page } = await launchApp(sandbox)
   try {
     for (const name of NAMES) {
-      await page.getByRole('button', { name: new RegExp(`^New (Claude|Codex|Gemini) session in ${name}$`) }).click()
+      await page.getByRole('button', { name: new RegExp(`^New (Claude|Codex) session in ${name}$`) }).click()
     }
     await expect(page.locator('.pane')).toHaveCount(NAMES.length)
     await page.keyboard.press('Control+Enter')

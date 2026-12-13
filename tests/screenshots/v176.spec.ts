@@ -180,7 +180,7 @@ test('generates the sidebar zones screenshot', async () => {
     { id: 'acme-web', name: 'acme-web', defaultAgent: 'claude' },
     { id: 'billing-api', name: 'billing-api', defaultAgent: 'claude' },
     { id: 'mobile-shell', name: 'mobile-shell', defaultAgent: 'codex' },
-    { id: 'docs-site', name: 'docs-site', defaultAgent: 'gemini' },
+    { id: 'docs-site', name: 'docs-site', defaultAgent: 'codex' },
     ...quiet.map((name) => ({ id: name, name, defaultAgent: 'claude', ...(name === 'design-system' ? { pinned: true } : {}) }))
   ].map((project) => ({ ...project, folder: folder(project.name) }))
   const { app, page } = await launchDemo({ projects })
@@ -272,7 +272,7 @@ const MEMBERS = [
   { id: 'omar', name: 'Omar', role: 'Builder', initials: 'OM', colour: 'green', fields: ['task'], models: ['default', 'opus', 'sonnet'], projects: [], state: 'needs' },
   { id: 'hana', name: 'Hana', role: 'Tester', initials: 'HA', colour: 'yellow', fields: ['scope'], models: ['default', 'sonnet', 'haiku'], projects: [], state: 'done' },
   { id: 'lina', name: 'Lina', role: 'UI polisher', initials: 'LI', colour: 'pink', fields: ['screen'], models: ['default', 'sonnet'], projects: [], state: 'idle' },
-  { id: 'nour', name: 'Nour', role: 'Docs and releases', initials: 'NO', colour: 'cyan', fields: ['version'], models: ['default', 'gemini'], projects: [], state: 'idle' },
+  { id: 'nour', name: 'Nour', role: 'Docs and releases', initials: 'NO', colour: 'cyan', fields: ['version'], models: ['default'], projects: [], state: 'idle' },
   { id: 'yara', name: 'Yara', role: 'Explainer', initials: 'YA', colour: 'orange', fields: ['topic'], models: ['default', 'sonnet'], projects: [], state: 'idle' },
   { id: 'zed', name: 'Zed', role: 'Release checker', initials: 'ZE', colour: 'cyan', fields: ['version', 'env'], models: ['default'], projects: [], state: 'idle' }
 ]

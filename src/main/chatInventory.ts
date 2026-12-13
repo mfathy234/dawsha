@@ -30,7 +30,7 @@ function validRequest(raw: unknown): InventoryRequest | null {
   if (typeof raw !== 'object' || raw === null) return null
   const request = raw as Record<string, unknown>
   const { agent, sessionId, folder, version } = request
-  if (agent !== 'claude' && agent !== 'codex' && agent !== 'gemini' && agent !== 'shell') return null
+  if (agent !== 'claude' && agent !== 'codex' && agent !== 'shell') return null
   if (typeof sessionId !== 'string' || !SESSION_ID.test(sessionId)) return null
   if (typeof folder !== 'string' || folder.length > FOLDER_MAX || folder.includes('\0')) return null
   if (version !== undefined && typeof version !== 'string') return null

@@ -18,7 +18,7 @@ import { IPC } from '../shared/ipc'
 import { isRemoteControlBuild } from '../shared/remoteBuild'
 import type { OpsSnapshot } from '../shared/opsFeed'
 import type { UpdateState } from '../shared/updates'
-import type { RemoteAccessState, CodexSession, GeminiSession, SessionFile, StatusInfo, RemoteSessionStarted } from '../shared/types'
+import type { RemoteAccessState, CodexSession, SessionFile, StatusInfo, RemoteSessionStarted } from '../shared/types'
 
 function subscribe<T extends unknown[]>(channel: string, listener: (...args: T) => void): () => void {
   const handler = (_event: Electron.IpcRendererEvent, ...args: unknown[]): void => listener(...(args as T))
@@ -107,8 +107,6 @@ const api: GridApi = {
   onSessions: (listener) => subscribe<[SessionFile[]]>(IPC.sessionsUpdate, listener),
   listCodexSessions: () => ipcRenderer.invoke(IPC.codexList),
   onCodexSessions: (listener) => subscribe<[CodexSession[]]>(IPC.codexUpdate, listener),
-  listGeminiSessions: () => ipcRenderer.invoke(IPC.geminiList),
-  onGeminiSessions: (listener) => subscribe<[GeminiSession[]]>(IPC.geminiUpdate, listener),
   listStatus: () => ipcRenderer.invoke(IPC.statusList),
   onStatus: (listener) => subscribe<[StatusInfo[]]>(IPC.statusUpdate, listener),
   listOps: () => ipcRenderer.invoke(IPC.opsList),

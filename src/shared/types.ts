@@ -10,7 +10,7 @@ import type { CrewIdentity, CrewLaunch, CrewRun, CrewSettings } from './crew'
 import type { CrewGoal, LeadSettings } from './crewLead'
 import type { ChatView, SessionViews } from './chatLog'
 import type { SessionCare } from './sessionCare'
-export type AgentKind = 'claude' | 'codex' | 'gemini'
+export type AgentKind = 'claude' | 'codex'
 export type TabAgent = AgentKind | 'shell'
 export type SessionStatus = 'busy' | 'idle'
 
@@ -392,18 +392,7 @@ export interface CodexSession {
   contextPercent?: number
 }
 
-export interface GeminiSession {
-  firstPrompt?: string
-  nameSource?: string
-  sessionId: string
-  name?: string
-  startedAt: number
-  updatedAt: number
-  model?: string
-  recentTools?: { name: string; at: number }[]
-}
-
-export type ModelFamily = 'opus' | 'sonnet' | 'haiku' | 'fable' | 'codex' | 'gemini' | 'other'
+export type ModelFamily = 'opus' | 'sonnet' | 'haiku' | 'fable' | 'codex' | 'other'
 
 export interface RateLimitWindow {
   key: string
@@ -552,7 +541,6 @@ export interface FolderCheck {
 export interface AppInfo {
   claudeCommand: string
   codexCommand: string
-  geminiCommand: string
   shellCommand: string
   home: string
   userData: string

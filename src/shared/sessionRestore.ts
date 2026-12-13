@@ -7,13 +7,12 @@ type MatchMap = ReadonlyMap<string, { sessionId: string }> | undefined
 export interface AgentMatches {
   claude?: MatchMap
   codex?: MatchMap
-  gemini?: MatchMap
 }
 
 /**
  * The conversation to save for each tab. Claude tabs rarely carry an id of their own (only ones picked from
  * Resume do), so the session file matched to the running process is the truth, and it also follows /clear.
- * Codex and Gemini tabs keep the id they were started or resumed with.
+ * Codex tabs keep the id they were started or resumed with.
  */
 export function workspaceSessionFor(matches: AgentMatches): (tab: SnapshotTab) => string | undefined {
   return (tab) => {

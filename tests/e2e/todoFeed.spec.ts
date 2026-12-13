@@ -61,7 +61,7 @@ test('a session without a to-do list shows no chip', async () => {
   const sandbox = createSandbox()
   const { app, page } = await launchApp(sandbox)
   try {
-    await page.getByRole('button', { name: /^New (Claude|Codex|Gemini) session in Smoke$/ }).click()
+    await page.getByRole('button', { name: /^New (Claude|Codex) session in Smoke$/ }).click()
     await expect(page.locator('.pane')).toHaveCount(1, { timeout: 20_000 })
     await page.waitForTimeout(6000)
     await expect(page.locator('.strip-plan')).toHaveCount(0)

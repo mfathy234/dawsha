@@ -1,7 +1,7 @@
 /**
  * Follows agent session logs for any reader of them (the timeline, the chat inventory). Claude and Codex logs
  * only grow, so each call parses just the bytes added since the last one; a log that shrank or was replaced is
- * read again from the start. Gemini keeps one JSON file it rewrites, so it is read whole. Calls for one session
+ * read again from the start. Calls for one session
  * run one at a time, and a caller that already holds the current version gets 'unchanged'.
  */
 import { open, stat } from 'node:fs/promises'
@@ -10,7 +10,7 @@ export const LOG_MAX_BYTES = 8 * 1024 * 1024
 /** How long a log that was not found stays not found before looking again. */
 const MISS_TTL_MS = 15_000
 
-export type LogAgent = 'claude' | 'codex' | 'gemini'
+export type LogAgent = 'claude' | 'codex'
 
 /** Reads log text fed in whole lines and keeps its state between pieces. */
 export interface LogParser<S> {
@@ -33,8 +33,6 @@ export type LogResult<S> =
 export interface LogTailOptions<S> {
   /** A fresh parser for an append-only line log. */
   lines(agent: 'claude' | 'codex'): LogParser<S>
-  /** Reads a Gemini log whole; without it Gemini sessions answer 'no-session'. */
-  whole?(text: string): S
   /** What a log too big to read whole gives. */
   empty: S
   /** Finds a session's log file. */
@@ -108,16 +106,6 @@ export async function startOffset(path: string, size: number): Promise<{ offset:
   }
 }
 
-export async function readWhole(path: string, size: number): Promise<string> {
-  const handle = await open(path, 'r')
-  try {
-    const buffer = Buffer.alloc(size)
-    const { bytesRead } = await handle.read(buffer, 0, size, 0)
-    return buffer.subarray(0, bytesRead).toString('utf8')
-  } finally {
-    await handle.close()
-  }
-}
 
 function remember<V>(map: Map<string, V>, key: string, value: V, limit: number): void {
   map.delete(key)
@@ -162,12 +150,6 @@ export function createSessionLogTail<S>(options: LogTailOptions<S>): (request: L
   }
 
   async function refresh(agent: LogAgent, path: string, cached: Cached<S> | undefined, size: number, mtime: number): Promise<Cached<S>> {
-    if (agent === 'gemini') {
-      const tooBig = size > LOG_MAX_BYTES
-      counter += 1
-      const value = tooBig || !options.whole ? options.empty : options.whole(await readWhole(path, size))
-      return { path, parser: null, offset: size, size, mtime, truncated: tooBig, version: `${counter}`, value }
-    }
     const reuse = cached !== undefined && cached.path === path && cached.parser !== null && size >= cached.offset
     const parser = reuse ? (cached.parser as LogParser<S>) : options.lines(agent)
     const start = reuse ? { offset: cached.offset, truncated: cached.truncated } : await startOffset(path, size)
@@ -188,7 +170,6 @@ export function createSessionLogTail<S>(options: LogTailOptions<S>): (request: L
 
   async function load(request: LogRequest, call: LogReadOptions | undefined): Promise<LogResult<S>> {
     try {
-      if (request.agent === 'gemini' && !options.whole) return { status: 'no-session' }
       const path = await pathFor(request, Date.now(), call?.missTtlMs ?? missTtl)
       if (!path) return { status: 'no-session' }
       const info = await stat(path)

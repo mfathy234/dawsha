@@ -95,7 +95,7 @@ test('the reply box is disabled with a reason while the session waits for an ans
   const sandbox = createSandbox()
   const { app, page } = await launchApp(sandbox)
   try {
-    await page.getByRole('button', { name: /^New (Claude|Codex|Gemini) session in Smoke$/ }).click()
+    await page.getByRole('button', { name: /^New (Claude|Codex) session in Smoke$/ }).click()
     const id = await activeTermId(page)
     await expect.poll(async () => (await bufferText(page, id)).replace(/\n/g, '').trimEnd(), { timeout: 30_000 }).toMatch(/[>$#%]$/)
     const mini = await openMini(app, page)

@@ -6,7 +6,7 @@ product
 
 ## Users
 
-Software developers who run Claude Code, Codex CLI, and Gemini CLI in parallel across local projects. They need to see each agent's session and status, switch tasks quickly, and resume work without losing context.
+Software developers who run Claude Code and Codex CLI in parallel across local projects. They need to see each agent's session and status, switch tasks quickly, and resume work without losing context.
 
 ## Product Purpose
 

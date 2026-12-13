@@ -130,8 +130,8 @@ test('an Arabic session title reads right to left without jumbling the number or
   )
   const { app, page } = await launchApp(sandbox)
   try {
-    await page.getByRole('button', { name: new RegExp(`^New (Claude|Codex|Gemini) session in ${title}$`) }).click()
-    await page.getByRole('button', { name: new RegExp(`^New (Claude|Codex|Gemini) session in ${title}$`) }).click()
+    await page.getByRole('button', { name: new RegExp(`^New (Claude|Codex) session in ${title}$`) }).click()
+    await page.getByRole('button', { name: new RegExp(`^New (Claude|Codex) session in ${title}$`) }).click()
     await expect(page.locator('.pane')).toHaveCount(2)
     const bidi = (selector: string): Promise<string> =>
       page.locator(selector).first().evaluate((el) => `${getComputedStyle(el).unicodeBidi}`)

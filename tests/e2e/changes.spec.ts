@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { closeApp, createSandbox, launchApp, QUIT_BUDGET_MS } from './helpers'
 
-const NEW_IN_SMOKE = /^New (Claude|Codex|Gemini) session in Smoke$/
+const NEW_IN_SMOKE = /^New (Claude|Codex) session in Smoke$/
 const SLOW = 20_000
 
 function git(cwd: string, ...args: string[]): string {

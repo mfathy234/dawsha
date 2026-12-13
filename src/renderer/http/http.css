@@ -306,7 +306,6 @@
 .hx-always { color: var(--text-2); display: inline-flex; gap: 6px; align-items: center; font-size: var(--fs-1); }
 .hx-agent-mark { width: 20px; height: 20px; border-radius: 6px; display: inline-grid; place-items: center; font: 600 11px var(--font-mono); flex: none; background: var(--ag-claude-bg); color: var(--ag-claude-fg); }
 .hx-agent-mark.codex { background: var(--ag-codex-bg); color: var(--ag-codex-fg); }
-.hx-agent-mark.gemini { background: var(--ag-gemini-bg); color: var(--ag-gemini-fg); }
 .hx-agent-mark.sm { width: 14px; height: 14px; font-size: 9px; border-radius: 4px; }
 
 .hx-set .hx-wide { width: 180px; }

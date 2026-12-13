@@ -14,7 +14,7 @@ export const PROJECTS = [
   { id: 'acme-web', name: 'acme-web', defaultAgent: 'claude' },
   { id: 'billing-api', name: 'billing-api', defaultAgent: 'claude' },
   { id: 'mobile-shell', name: 'mobile-shell', defaultAgent: 'codex' },
-  { id: 'docs-site', name: 'docs-site', defaultAgent: 'gemini' }
+  { id: 'docs-site', name: 'docs-site', defaultAgent: 'codex' }
 ] as const
 
 export const folder = (name: string): string => join(DEMO_ROOT, name)
@@ -32,8 +32,6 @@ export function demoEnv(): Record<string, string> {
     DAWSHA_CLAUDE_ARGS: JSON.stringify([SCRIPT, 'claude']),
     DAWSHA_CODEX_COMMAND: node,
     DAWSHA_CODEX_ARGS: JSON.stringify([SCRIPT, 'codex']),
-    DAWSHA_GEMINI_COMMAND: node,
-    DAWSHA_GEMINI_ARGS: JSON.stringify([SCRIPT, 'gemini'])
   }
 }
 
@@ -126,34 +124,6 @@ export function writeCodex(sandbox: Sandbox): void {
     JSON.stringify({ id, thread_name: 'Fix flaky login test', updated_at: new Date().toISOString() }) + '\n',
     'utf8'
   )
-}
-
-export async function writeGemini(sandbox: Sandbox, page: Page): Promise<void> {
-  const settingsPath = join(sandbox.userData, 'settings.json')
-  const sessionId = await expect
-    .poll(() => {
-      const panes = JSON.parse(readFileSync(settingsPath, 'utf8')).workspace?.panes ?? []
-      return panes.find((p: { projectId: string }) => p.projectId === 'docs-site')?.tabs?.[0]?.sessionId ?? ''
-    })
-    .toMatch(/^[0-9a-f-]{36}$/)
-    .then(() => {
-      const panes = JSON.parse(readFileSync(settingsPath, 'utf8')).workspace.panes
-      return panes.find((p: { projectId: string }) => p.projectId === 'docs-site').tabs[0].sessionId as string
-    })
-  const project = join(sandbox.geminiHome, 'tmp', 'docs-site')
-  mkdirSync(join(project, 'chats'), { recursive: true })
-  writeFileSync(join(project, '.project_root'), folder('docs-site'), 'utf8')
-  const lines = [
-    { sessionId, projectHash: 'h', startTime: new Date().toISOString(), lastUpdated: new Date().toISOString(), kind: 'main' },
-    { id: 'm1', type: 'user', content: [{ text: 'Rewrite the getting started guide' }] },
-    { id: 'm2', type: 'gemini', content: 'Done.', model: 'gemini-2.5-pro' }
-  ]
-  writeFileSync(
-    join(project, 'chats', `session-2026-10-08T12-00-${sessionId.slice(0, 8)}.jsonl`),
-    lines.map((l) => JSON.stringify(l)).join('\n') + '\n',
-    'utf8'
-  )
-  await page.waitForTimeout(0)
 }
 
 export async function settle(page: Page, ms = 1500): Promise<void> {

@@ -50,7 +50,6 @@ import type {
   BridgeResult,
   BridgeStatus,
   CodexSession,
-  GeminiSession,
   FolderCheck,
   GitChanges,
   GitResult,
@@ -137,8 +136,6 @@ export interface GridApi {
   onSessions(listener: (sessions: SessionFile[]) => void): () => void
   listCodexSessions(): Promise<CodexSession[]>
   onCodexSessions(listener: (sessions: CodexSession[]) => void): () => void
-  listGeminiSessions(): Promise<GeminiSession[]>
-  onGeminiSessions(listener: (sessions: GeminiSession[]) => void): () => void
   listStatus(): Promise<StatusInfo[]>
   onStatus(listener: (infos: StatusInfo[]) => void): () => void
   listOps(): Promise<OpsSnapshot[]>

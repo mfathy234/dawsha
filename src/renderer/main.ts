@@ -22,12 +22,11 @@ import {
   setClaudeSessions,
   saveSettings,
   setCodexSessions,
-  setGeminiSessions,
   setStatusInfos,
   setUpdateState,
   zoomPane
 } from './actions'
-import { CODEX_MARK, GEMINI_MARK } from '../shared/agents'
+import { CODEX_MARK } from '../shared/agents'
 import { api } from './api'
 import { installAttention } from './attention'
 import { installSlowReport } from './slowReport'
@@ -96,22 +95,19 @@ async function clearLegacyModelCache(alreadyCleared: boolean): Promise<void> {
 
 async function boot(): Promise<void> {
   installInputMode()
-  const [loaded, info, sessions, codexSessions, geminiSessions, statusInfos, update] = await Promise.all([
+  const [loaded, info, sessions, codexSessions, statusInfos, update] = await Promise.all([
     api.getSettings(),
     api.appInfo(),
     api.listSessions(),
     api.listCodexSessions(),
-    api.listGeminiSessions(),
     api.listStatus(),
     api.getUpdateState()
   ])
-  store.patch({ settings: loaded.settings, info, sessions, codexSessions, geminiSessions, update, ready: true })
+  store.patch({ settings: loaded.settings, info, sessions, codexSessions, update, ready: true })
   installAgentDetection(loaded.agentRules)
   const markStyle = document.documentElement.style
   markStyle.setProperty('--codex-bg', CODEX_MARK.background)
   markStyle.setProperty('--codex-fg', CODEX_MARK.color)
-  markStyle.setProperty('--gemini-bg', GEMINI_MARK.background)
-  markStyle.setProperty('--gemini-fg', GEMINI_MARK.color)
   setTone(loaded.settings.appearance.tone)
   applyTheme(loaded.settings.theme, true)
   onThemeChange(applyBundleToAll)
@@ -152,7 +148,6 @@ async function boot(): Promise<void> {
   void refreshAgentTools(false)
   api.onStatus(setStatusInfos)
   api.onCodexSessions(setCodexSessions)
-  api.onGeminiSessions(setGeminiSessions)
   setInterval(pollBranches, BRANCH_POLL_MS)
   setInterval(() => void refreshGitChanges(), GIT_CHANGES_POLL_MS)
   document.addEventListener('visibilitychange', () => {

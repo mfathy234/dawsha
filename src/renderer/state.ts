@@ -14,7 +14,6 @@ import type {
   CompareLink,
   PaneWorktree,
   CodexSession,
-  GeminiSession,
   GitChanges,
   GridSplits,
   Project,
@@ -135,7 +134,7 @@ export interface AppState {
   instructionsProject: string | null
   sessions: SessionFile[]
   codexSessions: CodexSession[]
-  geminiSessions: GeminiSession[]
+  
   branches: Record<string, string | null>
   /** Ids of projects whose folder no longer exists on disk. */
   missingProjects: string[]
@@ -198,7 +197,6 @@ export const initialState = (): AppState => ({
   instructionsProject: null,
   sessions: [],
   codexSessions: [],
-  geminiSessions: [],
   branches: {},
   missingProjects: [],
   gitSync: {},
@@ -234,7 +232,7 @@ export const initialState = (): AppState => ({
   update: initialUpdateState(),
   updatePopoverOpen: false,
   whatsNew: null,
-  info: { claudeCommand: 'claude.exe', codexCommand: 'codex', geminiCommand: 'gemini', shellCommand: 'powershell.exe', home: '', userData: '', version: '' }
+  info: { claudeCommand: 'claude.exe', codexCommand: 'codex', shellCommand: 'powershell.exe', home: '', userData: '', version: '' }
 })
 
 type Listener = (state: AppState) => void

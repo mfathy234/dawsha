@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test'
 import { QUIT_BUDGET_MS, activeTermId, bufferText, closeApp, closeBounded, createSandbox, fontSize, lastInput, launchApp, openMore, openTerminalPicker } from './helpers'
 
 const SCREENS = 'test-results/screens'
-const NEW_IN_SMOKE = /^New (Claude|Codex|Gemini) session in Smoke$/
+const NEW_IN_SMOKE = /^New (Claude|Codex) session in Smoke$/
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 const readSettings = (userData: string): any => JSON.parse(readFileSync(join(userData, 'settings.json'), 'utf8'))
@@ -351,9 +351,8 @@ test('starts Codex from the quick-pick with Tab, shows the OpenAI mark and adds 
   }
 })
 
-test('cycles Claude, Codex, Gemini with Tab, shows the Gemini mark and stores a session id per tab', async () => {
-  const sandbox = createSandbox()
-  const { app, page } = await launchApp(sandbox)
+test('cycles Claude and Codex with Tab in the quick-pick', async () => {
+  const { app, page } = await launchApp(createSandbox())
   try {
     await page.keyboard.press('Control+n')
     await page.keyboard.type('smo')
@@ -362,34 +361,9 @@ test('cycles Claude, Codex, Gemini with Tab, shows the Gemini mark and stores a 
     await page.keyboard.press('Tab')
     await expect(agent).toHaveText(/Codex$/)
     await page.keyboard.press('Tab')
-    await expect(agent).toHaveText(/Gemini$/)
-    await page.keyboard.press('Tab')
     await expect(agent).toHaveText(/Claude$/)
-    await page.keyboard.press('Tab')
-    await page.keyboard.press('Tab')
-    await page.keyboard.press('Enter')
-
-    await expect(page.locator('.pane')).toHaveCount(1)
-    await expect(page.locator('.pane-header .agent-mark.gemini')).toHaveText('G')
-    await expect(page.locator('.tabs [role="tab"]')).toHaveText(['gemini'])
-    const first = await activeTermId(page)
-    await expect.poll(() => bufferText(page, first), { timeout: 20_000 }).toContain('Smoke Project')
-
-    await openTerminalPicker(page.locator('.pane').first())
-    await page.getByRole('menuitem', { name: 'Gemini session' }).click()
-    await expect(page.locator('.tabs [role="tab"]')).toHaveText(['gemini', 'gemini 2'])
-    await expect(page.locator('.tabs .agent-mark.gemini')).toHaveCount(2)
-    await page.screenshot({ path: join(SCREENS, '12-gemini-tabs.png') })
-
-    await expect
-      .poll(() => (readSettings(sandbox.userData).workspace?.panes?.[0]?.tabs ?? []).map((t: { sessionId?: string }) => t.sessionId))
-      .toEqual([expect.stringMatching(UUID), expect.stringMatching(UUID)])
-    const ids = readSettings(sandbox.userData).workspace.panes[0].tabs.map((t: { sessionId: string }) => t.sessionId)
-    expect(new Set(ids).size).toBe(2)
-
-    await page.keyboard.press('Control+Shift+N')
-    await expect(page.locator('.quickpick .option.selected .option-agent')).toHaveText(/Codex$/)
     await page.keyboard.press('Escape')
+    await expect(page.locator('.quickpick')).toHaveCount(0)
   } finally {
     await closeBounded(app)
   }
@@ -404,7 +378,7 @@ test('project default agent is set in the Projects view and used by the sidebar'
     await more.click()
     const menu = first.page.getByRole('menu', { name: 'More for Smoke' })
     await expect(menu.getByRole('menuitemradio', { name: 'Claude' })).toHaveAttribute('aria-checked', 'true')
-    await expect(menu.getByRole('menuitemradio')).toHaveText([/Claude$/, /Codex$/, /Gemini$/])
+    await expect(menu.getByRole('menuitemradio')).toHaveText([/Claude$/, /Codex$/])
     await menu.getByRole('menuitemradio', { name: 'Codex' }).click()
     await expect.poll(() => readSettings(sandbox.userData).projects[0].defaultAgent).toBe('codex')
     await more.click()

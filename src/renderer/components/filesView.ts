@@ -1109,7 +1109,7 @@ export class FilesViewComponent {
       const files = result?.ok ? result.status.files.map((file) => ({ path: file.path, letter: statusLetter(file), added: file.added, removed: file.removed })) : []
       const sessions = views
         .filter((view) => normalizeFolder(folderOfPane(state, view.pane) ?? '') === normalizeFolder(checkout.folder))
-        .map((view) => ({ paneId: view.pane.id, title: view.title, agent: view.agent as 'claude' | 'codex' | 'gemini' }))
+        .map((view) => ({ paneId: view.pane.id, title: view.title, agent: view.agent as 'claude' | 'codex' }))
       return { folder: checkout.folder, main: checkout.main, branch: checkout.branch || null, files, sessions }
     }))
     if (!ticket.current() || this.set !== set) return

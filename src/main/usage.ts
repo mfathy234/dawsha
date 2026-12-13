@@ -24,8 +24,7 @@ import {
 import type { AgentLimitEntry } from '../shared/agentLimits'
 import { buildUsageSnapshot, type UsageSnapshot } from '../shared/sessionCost'
 import { spendProjects, spendTotals, type SpendLimit } from '../shared/spendLimits'
-import { codexHome, geminiHome } from './agentLaunch'
-import { listGeminiChatFiles } from './geminiWatcher'
+import { codexHome } from './agentLaunch'
 import { claudeProjectsDir } from './paths'
 import { listRolloutFiles } from './projectSessions'
 
@@ -130,22 +129,6 @@ async function projectFolder(home: string, slug: string): Promise<string | null>
   return folder
 }
 
-async function geminiCandidates(home: string, since: number): Promise<{ found: boolean; list: Candidate[] }> {
-  if ((await names(join(home, 'tmp'))) === null) return { found: false, list: [] }
-  const list: Candidate[] = []
-  for (const file of await listGeminiChatFiles(home)) {
-    if (file.modifiedAt < since) continue
-    list.push({
-      agent: 'gemini',
-      path: file.path,
-      mtimeMs: file.modifiedAt,
-      size: file.size,
-      cwd: await projectFolder(home, file.slug)
-    })
-  }
-  return { found: true, list }
-}
-
 export interface UsageScan {
   files: UsageFile[]
   sources: UsageSource[]
@@ -153,24 +136,23 @@ export interface UsageScan {
 
 /** Every agent history file changed since a time, for readers that parse the files themselves (the CSV export). */
 export async function usageCandidates(since: number): Promise<Candidate[]> {
-  const [claude, codex, gemini] = await Promise.all([claudeCandidates(claudeProjectsDir(), since), codexCandidates(codexHome(), since), geminiCandidates(geminiHome(), since)])
-  return [...claude.list, ...codex.list, ...gemini.list]
+  const [claude, codex] = await Promise.all([claudeCandidates(claudeProjectsDir(), since), codexCandidates(codexHome(), since)])
+  return [...claude.list, ...codex.list]
 }
 
 export async function scanUsage(since: number): Promise<UsageScan> {
   const found = {
     claude: await claudeCandidates(claudeProjectsDir(), since),
-    codex: await codexCandidates(codexHome(), since),
-    gemini: await geminiCandidates(geminiHome(), since)
+    codex: await codexCandidates(codexHome(), since)
   }
   const files: UsageFile[] = []
-  for (const agent of ['claude', 'codex', 'gemini'] as const) {
+  for (const agent of ['claude', 'codex'] as const) {
     for (const candidate of found[agent].list) {
       const file = await usageOf(candidate)
       if (file) files.push(file)
     }
   }
-  const sources = (['claude', 'codex', 'gemini'] as const).map(
+  const sources = (['claude', 'codex'] as const).map(
     (agent): UsageSource => ({ agent, found: found[agent].found, files: found[agent].list.length })
   )
   return { files, sources }

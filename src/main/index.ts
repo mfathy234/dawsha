@@ -7,7 +7,6 @@ import { AgentControl } from './agentControl'
 import { cliLauncherPath } from './cliLauncher'
 import { PaneRegistry } from './paneRegistry'
 import { CodexWatcher } from './codexWatcher'
-import { GeminiWatcher } from './geminiWatcher'
 import { registerIpc } from './ipc'
 import { stopCodeNavigation } from './codeNav'
 import { closeAgentFiles, refreshAgentFiles } from './agentFiles'
@@ -277,7 +276,6 @@ app.whenReady().then(async () => {
   }, paneRegistry)
   const watcher = new SessionsWatcher((sessions) => { send(IPC.sessionsUpdate, sessions); refreshAgentFiles() })
   const codexWatcher = new CodexWatcher((sessions) => { send(IPC.codexUpdate, sessions); refreshAgentFiles() })
-  const geminiWatcher = new GeminiWatcher((sessions) => { send(IPC.geminiUpdate, sessions); refreshAgentFiles() })
   const usage = new UsageService(join(userData, 'usage-history.json'))
   usage.load()
   const statusWatcher = new StatusWatcher(bridgeDirs(app.getPath('userData')).statusDir, (infos) => {
@@ -361,7 +359,6 @@ app.whenReady().then(async () => {
   mainWindow.webContents.once('did-finish-load', () => {
     watcher.start()
     codexWatcher.start()
-    geminiWatcher.start()
     statusWatcher.start()
     opsWatcher.start()
   })
@@ -373,7 +370,7 @@ app.whenReady().then(async () => {
       ['HTTP workspace', () => http.stop()],
       ['code navigation', stopCodeNavigation], ['browser pane', closeBrowserPane], ['pull request watch', stopPrWatch], ['devops', devops.stop],
       ['sessions watcher', () => watcher.stop()], ['agent files', closeAgentFiles],
-      ['Codex watcher', () => codexWatcher.stop()], ['Gemini watcher', () => geminiWatcher.stop()],
+      ['Codex watcher', () => codexWatcher.stop()],
       ['status watcher', () => statusWatcher.stop()], ['ops watcher', () => opsWatcher.stop()],
       ['updates', () => updates?.stop()], ['usage', () => usage.flush()],
       ['recording schedule', () => recordings.stopSchedule()],

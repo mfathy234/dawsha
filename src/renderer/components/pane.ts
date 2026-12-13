@@ -1059,7 +1059,7 @@ export class PaneComponent {
     const item = (text: string, agent: TabAgent): HTMLElement =>
       h('button', { class: 'menu-item', type: 'button', role: 'menuitem', onClick: () => choose(agent) }, agentMark(agent), text)
     const first = item('Claude session', 'claude')
-    this.menu = h('div', { class: 'popover menu', role: 'menu' }, first, item('Codex session', 'codex'), item('Gemini session', 'gemini'), item('Shell', 'shell'))
+    this.menu = h('div', { class: 'popover menu', role: 'menu' }, first, item('Codex session', 'codex'), item('Shell', 'shell'))
     const view = this.current
     const folder = view && terminalDirectory(view.pane.activeTabId)
     if (view && folder) this.menu.append(h('button', { class: 'menu-item', type: 'button', role: 'menuitem', onClick: () => {

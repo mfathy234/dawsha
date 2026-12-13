@@ -64,7 +64,7 @@ const CODEX_TOOLS: [RegExp, string][] = [
   [/would you like to make the following edits/i, 'Edit']
 ]
 const ALWAYS_LABEL = /don'?t ask again|do not ask again|this session|from now on|always|for these files|for commands that start/i
-const DENY_LABEL = /^No\b|tell (?:Claude|Codex|Gemini)/i
+const DENY_LABEL = /^No\b|tell (?:Claude|Codex)/i
 const FILE_LINE = /^(.+?)\s*\(\+\d+\s+-\d+\)$/
 
 function cleanTail(tail: string): string[] {

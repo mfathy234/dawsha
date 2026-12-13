@@ -1,7 +1,6 @@
 export const INSTRUCTION_FILES = [
   { name: 'CLAUDE.md', agent: 'Claude Code' },
   { name: 'AGENTS.md', agent: 'Codex CLI' },
-  { name: 'GEMINI.md', agent: 'Gemini CLI' }
 ] as const
 
 export type InstructionFileName = (typeof INSTRUCTION_FILES)[number]['name']

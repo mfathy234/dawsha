@@ -83,7 +83,7 @@ export async function openRunDialog(member: CrewMember, preset: RunPreset = {}):
   let choice: RunChoice = 'default'
   let where: RunWhere = 'pane'
   const chips = h('div', { class: 'crew-chips', role: 'radiogroup', 'aria-label': 'Model for this run' })
-  const memberDefault = `${member.runner === 'claude' ? 'Claude' : member.runner === 'codex' ? 'Codex' : 'Gemini'} · ${modelLabel(member.runner, member.model)}`
+  const memberDefault = `${member.runner === 'claude' ? 'Claude' : 'Codex'} · ${modelLabel(member.runner, member.model)}`
   for (const value of RUN_CHOICES) {
     const chip = choiceChip(value === 'default' ? `Member default · ${memberDefault}` : RUN_CHOICE_LABELS[value], value, value === choice)
     chip.addEventListener('click', () => {
@@ -105,7 +105,6 @@ export async function openRunDialog(member: CrewMember, preset: RunPreset = {}):
   grid.append(h('label', {}, 'Where'), whereGroup)
   const preview = h('div', { class: 'crew-cmd', 'data-crew-run-preview': '' })
   const note = h('p', { class: 'crew-note', hidden: true })
-  const geminiWarn = h('div', { class: 'crew-warn', role: 'alert', hidden: true, 'data-gemini-warning': '' })
   const error = h('p', { class: 'field-error', role: 'alert', hidden: true })
   const cancel = h('button', { class: 'btn ghost', type: 'button' }, 'Cancel')
   const go = h('button', { class: 'btn primary', type: 'button', 'data-confirm': '', id: 'crew-run-go' }, `Run ${member.name}`)
@@ -116,12 +115,12 @@ export async function openRunDialog(member: CrewMember, preset: RunPreset = {}):
     grid,
     preview,
     note,
-    geminiWarn,
     error,
     h('div', { class: 'dialog-actions crew-dlg-actions' }, h('span', { class: 'crew-hint-line' }, where === 'pane' ? 'Runs in a pane in the project above · Ctrl+Enter' : ''), cancel, go)
   )
+  const first = [...inputs.values()][0] ?? project
+  const shown = present<boolean>(dialog, false, first)
   const hint = dialog.querySelector('.crew-hint-line') as HTMLElement
-  let geminiOut = false
   const update = (): void => {
     for (const chip of chips.querySelectorAll('button')) chip.setAttribute('aria-checked', String(chip.getAttribute('data-value') === choice))
     for (const button of whereGroup.querySelectorAll('button')) button.setAttribute('aria-checked', String(button.getAttribute('data-where') === where))
@@ -130,20 +129,7 @@ export async function openRunDialog(member: CrewMember, preset: RunPreset = {}):
     note.hidden = runner !== 'codex'
     note.textContent = runner === 'codex' ? CODEX_SANDBOX_NOTE : ''
     hint.textContent = where === 'pane' ? 'Runs in a pane in the project above · Ctrl+Enter' : 'Starts without taking focus · Ctrl+Enter'
-    const blocked = runner === 'gemini' && geminiOut
-    geminiWarn.hidden = !blocked
-    go.disabled = blocked
   }
-  geminiWarn.append(
-    h('span', {}, 'Gemini is not signed in on this PC. '),
-    h('button', { class: 'link-quiet', type: 'button', id: 'crew-gemini-signin' }, 'Open a Gemini session to sign in')
-  )
-  const first = [...inputs.values()][0] ?? project
-  const shown = present<boolean>(dialog, false, first)
-  geminiWarn.querySelector('button')!.addEventListener('click', () => {
-    shown.finish(false)
-    if (project.value) void startSession(project.value, 'gemini')
-  })
   cancel.addEventListener('click', () => shown.finish(false))
   const submit = async (): Promise<void> => {
     error.hidden = true
@@ -167,13 +153,6 @@ export async function openRunDialog(member: CrewMember, preset: RunPreset = {}):
     }
   })
   update()
-  void api.agentAccounts().then(
-    (accounts) => {
-      geminiOut = accounts.gemini.kind === 'none'
-      update()
-    },
-    () => undefined
-  )
   await shown.result
 }
 
@@ -407,7 +386,6 @@ const MODEL_CHOICES: { value: string; label: string }[] = [
   { value: 'fable', label: 'Claude · Fable' },
   { value: 'haiku', label: 'Claude · Haiku' },
   { value: 'codex', label: 'Codex' },
-  { value: 'gemini', label: 'Gemini' }
 ]
 
 function why(text: string): HTMLElement {
@@ -482,7 +460,7 @@ function convertForm(draft: MemberDraft): { el: HTMLElement; member: () => CrewM
   })
   const modelKey = (): string => (member.runner === 'claude' ? member.model : member.runner)
   const models = radioGroup<string>('Model', MODEL_CHOICES.map((c) => [c.value, c.label]), modelKey, (value) => {
-    member = value === 'codex' || value === 'gemini' ? { ...member, runner: value, model: '', effort: '' } : { ...member, runner: 'claude', model: value }
+    member = value === 'codex' ? { ...member, runner: value, model: '', effort: '' } : { ...member, runner: 'claude', model: value }
   })
   const startup = radioGroup<CrewStartup>('Start-up', (Object.keys(STARTUP_LABELS) as CrewStartup[]).map((v) => [v, STARTUP_LABELS[v]]), () => member.startup, (value) => {
     member = { ...member, startup: value }

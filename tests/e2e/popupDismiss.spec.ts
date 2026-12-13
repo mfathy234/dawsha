@@ -95,7 +95,7 @@ test('the branch picker closes with its Dismiss button', async () => {
   git('commit', '-q', '-m', 'first')
   const { app, page } = await launchApp(sandbox)
   try {
-    await page.getByRole('button', { name: /^New (Claude|Codex|Gemini) session in Smoke$/ }).click()
+    await page.getByRole('button', { name: /^New (Claude|Codex) session in Smoke$/ }).click()
     await expect(page.locator('.chip-branch')).toBeVisible({ timeout: SLOW })
     await page.locator('.term-host.active').click()
     await page.keyboard.press('Control+k')

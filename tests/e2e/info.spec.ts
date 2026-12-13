@@ -5,7 +5,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { activeTermId, bufferText, closeApp, closeBounded, createSandbox, feedTerminal, launchApp, openSettings, closeSettings, QUIT_BUDGET_MS, type Sandbox, openMore } from './helpers'
 
 const SCREENS = 'test-results/screens'
-const NEW_IN_SMOKE = /^New (Claude|Codex|Gemini) session in Smoke$/
+const NEW_IN_SMOKE = /^New (Claude|Codex) session in Smoke$/
 const fixture = readFileSync(join(__dirname, '../unit/fixtures/statusline-payload.json'), 'utf8')
 
 test('quits within budget when the renderer cannot acknowledge the close check', async () => {
@@ -401,41 +401,6 @@ test('Codex panes show the model and context from the rollout and no cost', asyn
     await expect(page.locator('.pane-info .info-gauge .charge')).toHaveAttribute('data-filled', '5')
     await expect(page.locator('.pane-info .info-cost')).toHaveCount(0)
     await page.screenshot({ path: join(SCREENS, '17-codex-info.png') })
-  } finally {
-    await closeBounded(app)
-  }
-})
-
-test('Gemini panes take title and model from the chat file of their own session id and list in resume', async () => {
-  const sandbox = createSandbox()
-  const { app, page } = await launchApp(sandbox)
-  try {
-    await page.getByRole('button', { name: 'Project actions for Smoke' }).click()
-    await page.getByRole('menuitem', { name: 'Gemini session' }).click()
-    await expect(page.locator('.pane-header .agent-mark.gemini')).toHaveCount(1)
-    await expect(page.locator('.pane-title')).toHaveText('1 · Smoke')
-    const settingsPath = join(sandbox.userData, 'settings.json')
-    await expect.poll(() => readJson(settingsPath).workspace?.panes?.[0]?.tabs?.[0]?.sessionId).toMatch(/^[0-9a-f-]{36}$/)
-    const id: string = readJson(settingsPath).workspace.panes[0].tabs[0].sessionId
-
-    const project = join(sandbox.geminiHome, 'tmp', 'smoke')
-    mkdirSync(join(project, 'chats'), { recursive: true })
-    writeFileSync(join(project, '.project_root'), sandbox.projectFolder, 'utf8')
-    const lines = [
-      { sessionId: id, projectHash: 'h', startTime: new Date().toISOString(), lastUpdated: new Date().toISOString(), kind: 'main' },
-      { id: 'm1', type: 'user', content: [{ text: 'Plan the release notes' }] },
-      { id: 'm2', type: 'gemini', content: 'Sure.', model: 'gemini-2.5-pro' }
-    ]
-    writeFileSync(join(project, 'chats', `session-2026-10-08T12-00-${id.slice(0, 8)}.jsonl`), lines.map((l) => JSON.stringify(l)).join('\n') + '\n', 'utf8')
-    await expect(page.locator('.pane-title')).toHaveText('1 · Plan the release notes', { timeout: 15_000 })
-    await expect(page.locator('.pane-info .info-model')).toHaveText('gemini-2.5-pro')
-    await expect(page.locator('.pane-info .info-model')).toHaveClass(/fam-gemini/)
-    await page.screenshot({ path: join(SCREENS, '18-gemini-info.png') })
-
-    await page.getByRole('button', { name: 'Project actions for Smoke' }).click()
-    await page.getByRole('menuitem', { name: 'Resume in Smoke…' }).click()
-    const row = page.locator('.rp-row', { hasText: 'Plan the release notes' })
-    await expect(row.locator('.agent-mark.gemini')).toHaveCount(1)
   } finally {
     await closeBounded(app)
   }

@@ -754,7 +754,6 @@ export class SidebarComponent {
     this.popup.open(key, [
       agentItem('claude'),
       agentItem('codex'),
-      agentItem('gemini'),
       item(`Resume in ${project.name}…`, () => openResumePicker(projectId)),
       item('Open in Files', () => openFolderInFiles({ projectId, folder: project.folder })),
       item('Open terminal here', () => void startSession(projectId, 'shell')),

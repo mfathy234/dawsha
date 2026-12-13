@@ -30,7 +30,7 @@ function matcher(value: unknown, path: string, depth = 0): Matcher {
 
 function rule(value: unknown, index: number): AgentRule {
   const path = `rules[${index}]`
-  if (!record(value) || !isAgent(value.agent)) return fail(path, 'agent must be claude, codex or gemini')
+  if (!record(value) || !isAgent(value.agent)) return fail(path, 'agent must be claude or codex')
   if (typeof value.id !== 'string' || !/^[a-zA-Z0-9_.-]{1,100}$/.test(value.id)) fail(path, 'id must be 1–100 letters, numbers, dots, dashes or underscores')
   if (!['blocked', 'working', 'idle'].includes(String(value.state))) fail(path, 'state must be blocked, working or idle')
   if (typeof value.priority !== 'number' || !Number.isSafeInteger(value.priority)) fail(path, 'priority must be an integer')

@@ -20,7 +20,7 @@ export interface MiniStartRequest {
   text: string
 }
 
-const AGENTS: readonly AgentKind[] = ['claude', 'codex', 'gemini']
+const AGENTS: readonly AgentKind[] = ['claude', 'codex']
 
 export const isAgentKind = (value: unknown): value is AgentKind => typeof value === 'string' && (AGENTS as readonly string[]).includes(value)
 

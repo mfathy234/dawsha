@@ -319,7 +319,7 @@ export class CrewViewComponent {
         { class: 'crew-runrow', type: 'button', role: 'listitem', 'data-run': run.id, title: live ? 'Go to its pane' : 'Open its sessions' },
         h('span', { class: `crew-outcome out-${run.outcome}` }, word),
         h('span', { class: 'crew-run-title' }, run.title),
-        h('span', { class: 'crew-run-cell' }, `${run.runner === 'claude' ? 'Claude' : run.runner === 'codex' ? 'Codex' : 'Gemini'} · ${modelLabel(run.runner, run.model)}`),
+        h('span', { class: 'crew-run-cell' }, `${run.runner === 'claude' ? 'Claude' : 'Codex'} · ${modelLabel(run.runner, run.model)}`),
         h('span', { class: 'crew-run-cell' }, run.projectName),
         h('span', { class: 'crew-run-cell' }, `${formatAge(Math.max(0, state.now - run.startedAt))} ago`),
         h('span', { class: 'crew-run-cell' }, span),

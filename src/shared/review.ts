@@ -19,7 +19,7 @@ export interface DraftInput {
 /** A first draft of the commit message: the session's name, else the title of a plan being committed, else a count. The user edits it. */
 export function draftCommitMessage(input: DraftInput): string {
   const title = oneLine(input.sessionTitle ?? '')
-  if (title !== '' && !/^(session|claude|codex|gemini|shell)(\s+\d+)?$/i.test(title)) return title
+  if (title !== '' && !/^(session|claude|codex|shell)(\s+\d+)?$/i.test(title)) return title
   const plan = input.paths.find((path) => /^docs\/plans\/[^/]+\.md$/i.test(path))
   if (plan) return humanise(plan.slice(plan.lastIndexOf('/') + 1))
   if (input.paths.length === 1) return `Update ${input.paths[0].slice(input.paths[0].lastIndexOf('/') + 1)}`

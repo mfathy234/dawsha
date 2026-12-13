@@ -1,14 +1,13 @@
 import { changeFromEdit, changeFromPatch, type EditChange } from './editChange'
 import { isTestCommand, parseTestCounts, testSummary } from './testRun'
 import { readText, type TimelineEvent, type TimelineKind } from './timeline'
-import { codexOutput, geminiResult, type Outcome } from './timelineOutcome'
+import { codexOutput, type Outcome } from './timelineOutcome'
 import {
   asTime,
   blockText,
   cleanText,
   codexTool,
   flat,
-  geminiMessages,
   isPrompt,
   isRecord,
   records,
@@ -335,27 +334,6 @@ function codexRecord(builder: Builder, record: Json, hasEvents: boolean): void {
   }
 }
 
-export function parseGeminiTimeline(text: string): TimelineEvent[] {
-  const builder = new Builder()
-  const { messages } = geminiMessages(text)
-  messages.forEach((message, messageIndex) => {
-    const at = asTime(message.timestamp)
-    const body = blockText(message.content, ['text']).trim()
-    if (message.type === 'user' && body && !body.startsWith('/') && !body.startsWith('?')) builder.note(at, 'prompt', flat(body, PROMPT_MAX))
-    if (message.type !== 'gemini') return
-    if (body) builder.note(at, 'reply', flat(body, REPLY_MAX))
-    if (!Array.isArray(message.toolCalls)) return
-    message.toolCalls.forEach((call, callIndex) => {
-      if (!isRecord(call)) return
-      const when = asTime(call.timestamp) ?? at
-      const id = `g${messageIndex}-${callIndex}`
-      builder.call(when, id, call.name ?? call.displayName, call.args)
-      if (['success', 'error', 'cancelled'].includes(str(call.status))) builder.result(when, id, geminiResult(call))
-    })
-  })
-  return finish(builder)
-}
-
 /** Reads an append-only log in pieces. Tool results can arrive in a later piece than their call, so the parser keeps its state between pieces. */
 export interface TimelineParser {
   /** Adds whole lines of log text. */
@@ -392,7 +370,7 @@ export function parseCodexTimeline(text: string): TimelineEvent[] {
   return parser.events()
 }
 
-export function parseTimeline(agent: 'claude' | 'codex' | 'gemini', text: string): TimelineEvent[] {
+export function parseTimeline(agent: 'claude' | 'codex', text: string): TimelineEvent[] {
   if (agent === 'claude') return parseClaudeTimeline(text)
-  return agent === 'codex' ? parseCodexTimeline(text) : parseGeminiTimeline(text)
+  return parseCodexTimeline(text)
 }

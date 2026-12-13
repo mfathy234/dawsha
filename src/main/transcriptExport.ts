@@ -8,7 +8,6 @@ import {
   formatFromPath,
   parseClaudeSession,
   parseCodexSession,
-  parseGeminiSession,
   renderTranscript,
   transcriptFileName,
   type ParsedSession,
@@ -17,9 +16,8 @@ import {
   type TranscriptRequest,
   type TranscriptResult
 } from '../shared/transcript'
-import { codexHome, geminiHome } from './agentLaunch'
+import { codexHome } from './agentLaunch'
 import { diffStat } from './git'
-import { listGeminiChatFiles, projectSlugs, readGeminiChat } from './geminiWatcher'
 import { claudeProjectsDir } from './paths'
 import { listRolloutFilesShared } from './projectSessions'
 
@@ -62,18 +60,6 @@ async function findCodex(id: string): Promise<Found | null> {
   return path ? statFound(path) : null
 }
 
-async function findGemini(id: string, folder: string): Promise<Found | null> {
-  const home = geminiHome()
-  const files = await listGeminiChatFiles(home)
-  const slugs = new Set(await projectSlugs(folder, home))
-  const ordered = [...files].sort((a, b) => Number(slugs.has(b.slug)) - Number(slugs.has(a.slug)) || b.modifiedAt - a.modifiedAt)
-  for (const file of ordered) {
-    const chat = await readGeminiChat(file)
-    if (chat?.sessionId === id) return { path: file.path, modifiedAt: file.modifiedAt }
-  }
-  return null
-}
-
 async function codexTitle(id: string): Promise<string | undefined> {
   try {
     return parseSessionIndex(await readFile(join(codexHome(), 'session_index.jsonl'), 'utf8')).get(id)
@@ -85,7 +71,7 @@ async function codexTitle(id: string): Promise<string | undefined> {
 export async function locateSession(request: Pick<TranscriptRequest, 'agent' | 'sessionId' | 'folder'>): Promise<Found | null> {
   const { agent, sessionId, folder } = request
   if (!sessionId || agent === 'shell' || !/^[\w-]+$/.test(sessionId)) return null
-  return agent === 'claude' ? findClaude(sessionId, folder) : agent === 'codex' ? findCodex(sessionId) : findGemini(sessionId, folder)
+  return agent === 'claude' ? findClaude(sessionId, folder) : findCodex(sessionId)
 }
 
 async function loadSession(request: TranscriptRequest): Promise<{ parsed: ParsedSession; found: Found } | null> {
@@ -96,7 +82,7 @@ async function loadSession(request: TranscriptRequest): Promise<{ parsed: Parsed
     if ((await stat(found.path)).size > TRANSCRIPT_MAX_BYTES) return null
     const text = await readFile(found.path, 'utf8')
     const parsed =
-      agent === 'claude' ? parseClaudeSession(text) : agent === 'codex' ? parseCodexSession(text) : parseGeminiSession(text)
+      agent === 'claude' ? parseClaudeSession(text) : parseCodexSession(text)
     if (agent === 'codex' && !parsed.title) parsed.title = await codexTitle(sessionId)
     return { parsed, found }
   } catch {

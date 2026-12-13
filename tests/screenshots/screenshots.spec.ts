@@ -16,7 +16,6 @@ import {
   writeClaudeSession,
   writeOps,
   writeCodex,
-  writeGemini,
   settle
 } from './harness'
 
@@ -29,7 +28,7 @@ test('generates the README screenshots from fake projects only', async () => {
   for (const [project, agent, name] of [
     ['acme-web', 'claude', 'Review'],
     ['billing-api', 'codex', 'Plan'],
-    ['docs-site', 'gemini', 'Docs']
+    ['docs-site', 'codex', 'Docs']
   ]) {
     const demoSkill = join(folder(project), `.${agent}`, 'skills', name)
     mkdirSync(demoSkill, { recursive: true })
@@ -38,7 +37,7 @@ test('generates the README screenshots from fake projects only', async () => {
   for (const [project, agent, file] of [
     ['acme-web', 'claude', 'reviewer.md'],
     ['billing-api', 'codex', 'architect.toml'],
-    ['docs-site', 'gemini', 'writer.md']
+    ['docs-site', 'codex', 'writer.md']
   ]) {
     const demoAgent = join(folder(project), `.${agent}`, 'agents', file)
     mkdirSync(join(demoAgent, '..'), { recursive: true })
@@ -58,8 +57,7 @@ test('generates the README screenshots from fake projects only', async () => {
     writeClaudeSession(sandbox, 'billing-api', 'Refactor invoice export', 'idle')
     writeOps(sandbox)
     writeCodex(sandbox)
-    await writeGemini(sandbox, page)
-    for (const title of ['Add dark mode toggle', 'Refactor invoice export', 'Fix flaky login test', 'Rewrite the getting started guide']) {
+    for (const title of ['Add dark mode toggle', 'Refactor invoice export', 'Fix flaky login test']) {
       await expect(page.locator('.pane-title', { hasText: title })).toHaveCount(1, { timeout: 20_000 })
     }
     await expect(page.locator('.info-plan')).toHaveText('▸ 3/6', { timeout: 20_000 })
@@ -70,7 +68,7 @@ test('generates the README screenshots from fake projects only', async () => {
     await expect(page.locator('.new-dialog')).toBeVisible()
     // The demo agents are Node scripts, so their --version is Node's. Show agent-like versions instead.
     await page.locator('.nd-agent-version').evaluateAll((nodes) => {
-      const versions = ['v2.4.1', 'v0.61.0', 'v0.19.2']
+      const versions = ['v2.4.1', 'v0.61.0']
       nodes.forEach((node, index) => (node.textContent = versions[index] ?? node.textContent))
     })
     await settle(page, 600)
@@ -149,8 +147,8 @@ test('generates the README screenshots from fake projects only', async () => {
 
   const tools = createFakeTools(
     mkdtempSync(join(tmpdir(), 'dawsha-shots-tools-')),
-    { claude: '2.1.294', codex: '0.156.1', gemini: null },
-    { claude: '2.1.301', codex: '0.156.1', gemini: '0.9.1' }
+    { claude: '2.1.294', codex: null },
+    { claude: '2.1.301', codex: '0.156.1' }
   )
   const second = createSandbox()
   seed(second, false)
@@ -158,13 +156,12 @@ test('generates the README screenshots from fake projects only', async () => {
     PATH: `${tools.pathEntry}${delimiter}${process.env.PATH ?? ''}`,
     DAWSHA_CLAUDE_COMMAND: tools.commands.claude,
     DAWSHA_CODEX_COMMAND: tools.commands.codex,
-    DAWSHA_GEMINI_COMMAND: tools.commands.gemini
   })
   try {
     await resize(launched.app)
     await openMore(launched.page, 'agents')
     await expect(launched.page.locator('.tool-flag.update')).toBeVisible()
-    await launched.page.locator('.tool-block[data-agent="gemini"]').getByRole('button', { name: 'Show command' }).click()
+    await launched.page.locator('.tool-block[data-agent="codex"]').getByRole('button', { name: 'Show command' }).click()
     await settle(launched.page, 800)
     await launched.page.screenshot({ path: join(OUT, 'agents.png') })
   } finally {
@@ -176,7 +173,6 @@ test('generates the README screenshots from fake projects only', async () => {
     PATH: `${tools.pathEntry}${delimiter}${process.env.PATH ?? ''}`,
     DAWSHA_CLAUDE_COMMAND: tools.commands.claude,
     DAWSHA_CODEX_COMMAND: tools.commands.codex,
-    DAWSHA_GEMINI_COMMAND: tools.commands.gemini
   })
   try {
     await resize(first.app)

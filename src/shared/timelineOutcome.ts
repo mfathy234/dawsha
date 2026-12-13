@@ -18,12 +18,3 @@ export function codexOutput(raw: unknown): Outcome {
   return { output, failed: (exitCode !== undefined && exitCode !== 0) || failureText(output), exitCode }
 }
 
-export function geminiResult(call: Json): Outcome {
-  const results = Array.isArray(call.result) ? call.result : []
-  const outputs = results.map((entry) => {
-    const response = isRecord(entry) && isRecord(entry.functionResponse) && isRecord(entry.functionResponse.response) ? entry.functionResponse.response : {}
-    return str(response.output) || str(response.error)
-  })
-  const failed = call.status === 'error' || call.status === 'cancelled'
-  return { output: outputs.join('\n') || str(call.resultDisplay), failed }
-}

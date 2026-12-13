@@ -20,48 +20,16 @@ async function streamSpans(): Promise<void> {
     const row = value as Record<string, unknown>
     time(row.timestamp)
     if (agent === 'codex' && row.type === 'session_meta') time((row.payload as Record<string, unknown> | undefined)?.timestamp)
-    if (agent === 'gemini') {
-      const meta = (row.$set ?? row) as Record<string, unknown>
-      time(meta.startTime)
-      time(meta.lastUpdated)
-      if (Array.isArray(row.messages)) for (const message of row.messages) {
-        if (message && typeof message === 'object') time((message as Record<string, unknown>).timestamp)
-      }
-    }
   }
   const input = createReadStream(path, { encoding: 'utf8' })
-  if (agent === 'gemini' && path.endsWith('.json')) {
-    // Legacy Gemini is one JSON document, sometimes on one enormous line.
-    // Tokenize strings incrementally, retaining only short keys/date values.
-    let quoted = false, escaped = false, token = '', previous = '', key = '', isKey = false
-    for await (const chunk of input) {
-      for (const char of chunk as string) {
-        if (quoted) {
-          if (escaped) { if (token.length < 128) token += `\\${char}`; escaped = false }
-          else if (char === '\\') escaped = true
-          else if (char === '"') {
-            quoted = false
-            let value = ''
-            try { value = JSON.parse(`"${token}"`) as string } catch { /* Not a date/key. */ }
-            if (isKey) key = value
-            else if (previous === ':' && ['timestamp', 'startTime', 'lastUpdated'].includes(key)) time(value)
-            previous = '"'
-          } else if (token.length < 128) token += char
-        } else if (char === '"') {
-          quoted = true; token = ''; isKey = previous === '{' || previous === ','
-        } else if (!/\s/.test(char)) previous = char
-      }
+  const lines = createInterface({ input, crlfDelay: Infinity })
+  // readline does not forward input errors to its async iterator.
+  input.on('error', error => lines.emit('error', error))
+  try {
+    for await (const line of lines) {
+      try { record(JSON.parse(line)) } catch { /* Partial or malformed JSONL record. */ }
     }
-  } else {
-    const lines = createInterface({ input, crlfDelay: Infinity })
-    // readline does not forward input errors to its async iterator.
-    input.on('error', error => lines.emit('error', error))
-    try {
-      for await (const line of lines) {
-        try { record(JSON.parse(line)) } catch { /* Partial or malformed JSONL record. */ }
-      }
-    } finally { lines.close(); input.destroy() }
-  }
+  } finally { lines.close(); input.destroy() }
   times.sort((a, b) => a - b)
   const spans: [number, number][] = []
   for (const at of times) {

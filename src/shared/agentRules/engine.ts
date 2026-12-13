@@ -1,11 +1,10 @@
 import { claudeRules } from './claude'
 import { codexRules } from './codex'
-import { geminiRules } from './gemini'
 import type { AgentRule, Detection, DetectionEvidence, DetectionOptions, DetectionScreen, Matcher } from './types'
 import type { TabAgent } from '../types'
 export { validateRuleOverrides } from './validation'
 
-const RULES = [...claudeRules, ...codexRules, ...geminiRules]
+const RULES = [...claudeRules, ...codexRules]
 const ANSI = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g
 
 const MAX_LINE_CHARS = 500

@@ -8,7 +8,7 @@ export interface TouchText {
   guess: boolean
 }
 
-const AGENT_NAME = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini' } as const
+const AGENT_NAME = { claude: 'Claude', codex: 'Codex' } as const
 
 /** What one line's marker says, in the words of the API's precision: a recorded edit to the file, or a match by time. */
 export function touchText(touch: AgentFileTouch): TouchText {

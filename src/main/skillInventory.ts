@@ -7,7 +7,6 @@ import type { BulkSkillExport, SkillEntry } from '../shared/skills'
 export interface SkillLocations {
   claude: string
   codex: string
-  gemini: string
   shared: string
   projects: string[]
 }
@@ -45,11 +44,10 @@ function roots(locations: SkillLocations): Root[] {
   const user: Root[] = [
     { path: join(locations.shared, 'skills'), agent: 'shared', kind: 'skill', scope: 'user', followLinks: true },
     { path: join(locations.claude, 'skills'), agent: 'claude', kind: 'skill', scope: 'user', followLinks: true },
-    { path: join(locations.codex, 'skills'), agent: 'codex', kind: 'skill', scope: 'user', followLinks: true },
-    { path: join(locations.gemini, 'skills'), agent: 'gemini', kind: 'skill', scope: 'user', followLinks: true }
+    { path: join(locations.codex, 'skills'), agent: 'codex', kind: 'skill', scope: 'user', followLinks: true }
   ]
   const projects = locations.projects.slice(0, 100).flatMap((project): Root[] =>
-    ([['.agents', 'shared'], ['.claude', 'claude'], ['.codex', 'codex'], ['.gemini', 'gemini']] as const).map(([folder, agent]) => ({
+    ([['.agents', 'shared'], ['.claude', 'claude'], ['.codex', 'codex']] as const).map(([folder, agent]) => ({
       path: join(project, folder, 'skills'), agent, kind: 'skill', scope: 'project', project, followLinks: true
     }))
   )
@@ -57,9 +55,8 @@ function roots(locations: SkillLocations): Root[] {
     { path: join(locations.shared, 'agents'), agent: 'shared', kind: 'agent', scope: 'user' },
     { path: join(locations.claude, 'agents'), agent: 'claude', kind: 'agent', scope: 'user' },
     { path: join(locations.codex, 'agents'), agent: 'codex', kind: 'agent', scope: 'user' },
-    { path: join(locations.gemini, 'agents'), agent: 'gemini', kind: 'agent', scope: 'user' },
     ...locations.projects.slice(0, 100).flatMap((project): Root[] =>
-      ([['.agents', 'shared'], ['.claude', 'claude'], ['.codex', 'codex'], ['.gemini', 'gemini']] as const).map(([folder, agent]) => ({
+      ([['.agents', 'shared'], ['.claude', 'claude'], ['.codex', 'codex']] as const).map(([folder, agent]) => ({
         path: join(project, folder, 'agents'), agent, kind: 'agent', scope: 'project', project
       }))
     )

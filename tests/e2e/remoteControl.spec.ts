@@ -132,13 +132,13 @@ async function installApiMocks(page: Page, controls: MockControls): Promise<void
         await route.fulfill({ status: 401, contentType: 'application/json', body: '{"error":"Pair this browser"}' })
         return
       }
-      const createdAgent = (controls.sessions.at(-1) as { agent?: 'claude' | 'codex' | 'gemini' } | undefined)?.agent
+      const createdAgent = (controls.sessions.at(-1) as { agent?: 'claude' | 'codex' } | undefined)?.agent
       const createdTerminalId = `terminal-${controls.sessions.length + 1}`
       const state = {
         device: { id: 'device-1', name: 'Test phone' },
         projects: [{ id: 'project-1', name: 'Sample project', defaultAgent: 'codex', sessions: [
           { id: 'session-1', title: 'Existing session', modifiedAt: 2, agent: 'codex' },
-          { id: 'session-gemini', title: 'Gemini exploration', modifiedAt: 1, agent: 'gemini' }
+          { id: 'session-claude', title: 'Claude exploration', modifiedAt: 1, agent: 'claude' }
         ] }],
         terminals: [
           { id: 'terminal-1', projectId: 'project-1', agent: 'codex', startedAt: 1, output: 'Remote session ready\r\n' },
@@ -355,10 +355,10 @@ test('pairs a browser, respects permissions, and adapts to a phone screen', asyn
     await expect.poll(() => controls.stoppedSessionIds.has('terminal-2')).toBe(true)
 
     await page.locator('#remote-nav-sessions').click()
-    await page.locator('[data-resume-session="session-gemini"]').click()
+    await page.locator('[data-resume-session="session-claude"]').click()
     await expect.poll(() => controls.sessions).toHaveLength(2)
-    expect(controls.sessions[1]).toMatchObject({ projectId: 'project-1', agent: 'gemini', sessionId: 'session-gemini', cols: expect.any(Number), rows: expect.any(Number) })
-    await expect(page.locator('#terminal-title')).toContainText('Gemini')
+    expect(controls.sessions[1]).toMatchObject({ projectId: 'project-1', agent: 'claude', sessionId: 'session-claude', cols: expect.any(Number), rows: expect.any(Number) })
+    await expect(page.locator('#terminal-title')).toContainText('Claude')
     controls.terminalEnded = true
     await expect(page.locator('#terminal-empty')).toContainText('This session is no longer active', { timeout: 7000 })
     await expect(page.getByRole('button', { name: 'Back to sessions' })).toBeVisible()

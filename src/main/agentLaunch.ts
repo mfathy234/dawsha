@@ -20,8 +20,6 @@ export const claudeCommand = (platform = process.platform): string => process.en
 
 export const codexCommand = (): string => process.env.DAWSHA_CODEX_COMMAND || 'codex'
 
-export const geminiCommand = (): string => process.env.DAWSHA_GEMINI_COMMAND || 'gemini'
-
 export function shellCommand(platform = process.platform, env: NodeJS.ProcessEnv = process.env): string {
   if (env.DAWSHA_SHELL) return env.DAWSHA_SHELL
   if (platform === 'darwin') return env.SHELL || '/bin/zsh'
@@ -30,7 +28,7 @@ export function shellCommand(platform = process.platform, env: NodeJS.ProcessEnv
 }
 
 export function agentCommand(agent: AgentKind, platform = process.platform): string {
-  return agent === 'claude' ? claudeCommand(platform) : agent === 'codex' ? codexCommand() : geminiCommand()
+  return agent === 'claude' ? claudeCommand(platform) : codexCommand()
 }
 
 export function locateCodexBinary(pathDirs: string[]): string | null {
@@ -62,42 +60,7 @@ function resolveCodex(pathDirs: string[], platform = process.platform): LaunchSp
   return null
 }
 
-const GEMINI_BUNDLE = join('node_modules', '@google', 'gemini-cli', 'bundle', 'gemini.js')
-
-export function locateGeminiEntry(pathDirs: string[]): LaunchSpec | null {
-  for (const dir of pathDirs) {
-    if (!dir || !existsSync(join(dir, 'gemini.cmd'))) continue
-    const bundle = join(dir, GEMINI_BUNDLE)
-    if (!existsSync(bundle)) continue
-    const bundled = join(dir, 'node.exe')
-    const node = existsSync(bundled) ? bundled : resolveExecutable('node.exe')
-    if (node) return { file: node, args: [bundle] }
-  }
-  return null
-}
-
-function resolveGemini(pathDirs: string[], platform = process.platform): LaunchSpec | null {
-  if (process.env.DAWSHA_GEMINI_COMMAND) {
-    const file = resolveExecutable(geminiCommand(), [], platform)
-    return file ? { file, args: [] } : null
-  }
-  if (platform !== 'win32') {
-    const file = resolveExecutable(geminiCommand(), [...pathDirs, ...platformExecutableDirs(platform)], platform)
-    return file ? { file, args: [] } : null
-  }
-  const entry = locateGeminiEntry(pathDirs)
-  if (entry) return entry
-  if (resolveExecutable('gemini.cmd')) return { file: process.env.ComSpec || 'cmd.exe', args: ['/d', '/s', '/c', 'gemini'] }
-  return null
-}
-
-function geminiArgs(request: Pick<SpawnRequest, 'resume' | 'sessionId'>): string[] {
-  if (!request.sessionId) return []
-  return request.resume ? ['--resume', request.sessionId] : ['--session-id', request.sessionId]
-}
-
 function sessionArgs(request: Pick<SpawnRequest, 'agent' | 'resume' | 'sessionId'>): string[] {
-  if (request.agent === 'gemini') return geminiArgs(request)
   if (!request.resume) return []
   if (request.agent === 'claude') return request.sessionId ? ['-r', request.sessionId] : ['--continue']
   return request.sessionId ? ['resume', request.sessionId] : []
@@ -177,15 +140,6 @@ export function launchSpec(input: SpawnRequest, platform = process.platform, loo
     if (typeof initial === 'string') return initial
     return { file: base.file, args: [...base.args, ...extra, ...(overridden ? [] : attached), ...agentArgs(request, overridden), ...crewExtra, ...initial] }
   }
-  if (request.agent === 'gemini') {
-    const base = resolveGemini(pathDirs, platform)
-    if (!base) return `Could not find ${geminiCommand()}. Install Gemini CLI (npm i -g @google/gemini-cli) or set DAWSHA_GEMINI_COMMAND.`
-    const overridden = Boolean(process.env.DAWSHA_GEMINI_COMMAND)
-    const extra = splitArgs(process.env.DAWSHA_GEMINI_ARGS)
-    const initial = promptFor(base, request)
-    if (typeof initial === 'string') return initial
-    return { file: base.file, args: [...base.args, ...extra, ...agentArgs(request, overridden), ...crewExtra, ...initial] }
-  }
   const command = claudeCommand(platform)
   const found =
     lookup.resolve(command, [...claudeFallbackDirs(), ...platformExecutableDirs(platform)], platform) ??
@@ -258,6 +212,3 @@ function promptFor(base: LaunchSpec, request: Pick<SpawnRequest, 'agent' | 'prom
 }
 
 export const codexHome = (): string => process.env.DAWSHA_CODEX_HOME ?? join(process.env.USERPROFILE ?? homedir(), '.codex')
-
-
-export const geminiHome = (): string => process.env.DAWSHA_GEMINI_HOME ?? join(process.env.USERPROFILE ?? homedir(), '.gemini')

@@ -7,7 +7,6 @@
   --accent: #34d399;
   --on-accent: #06281c;
   --codex: #7e57e0;
-  --gemini: #2f6fe4;
   --radius: 10px;
   --lift: 0 6px 24px rgb(4 8 14 / 0.4);
   --radius-sm: 6px;
@@ -93,12 +92,10 @@ section { padding: 88px 0; }
 .mark { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: var(--radius-sm); font: 700 12px var(--font-mono); color: #fff; }
 .mark.claude { color: var(--accent); border: 1px solid var(--accent); }
 .mark.codex { background: var(--codex); }
-.mark.gemini { background: var(--gemini); }
 .mark.brand { background: transparent; border: none; }
 .mark.brand svg { fill: currentColor; }
 .mark.brand.claude { color: #d97757; }
 .mark.brand.codex { color: var(--text); }
-.mark.brand.gemini { color: #8e75b2; }
 
 .showcase { display: grid; grid-template-columns: repeat(2, 1fr); gap: 40px 28px; margin-top: 48px; }
 .showcase figcaption, .feature-shot figcaption { margin-top: 14px; color: var(--muted); font-size: 0.95rem; }

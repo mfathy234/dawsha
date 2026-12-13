@@ -120,10 +120,6 @@ export async function runMember(input: RunInput): Promise<RunOutcome> {
   const missing = missingFields(input.member, input.fields)
   if (missing.length > 0) return { ok: false, error: `Fill in ${missing.join(', ')} first.` }
   const { runner, model } = resolveRun(input.member, input.choice)
-  if (runner === 'gemini') {
-    const accounts = await api.agentAccounts().catch(() => null)
-    if (accounts && accounts.gemini.kind === 'none') return { ok: false, error: 'Gemini is not signed in. Open a Gemini session and sign in first.' }
-  }
   const member = await refreshLinked(input.member)
   const runId = shortId()
   const instructions = composeInstructions(member, runner)

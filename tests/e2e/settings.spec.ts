@@ -10,14 +10,13 @@ const readSettings = (userData: string): any => JSON.parse(readFileSync(join(use
 function fakeEnv(): Record<string, string> {
   const tools = createFakeTools(
     mkdtempSync(join(tmpdir(), 'dawsha-settings-')),
-    { claude: '2.1.301', codex: '0.156.1', gemini: '0.9.1' },
-    { claude: '2.1.301', codex: '0.156.1', gemini: '0.9.1' }
+    { claude: '2.1.301', codex: '0.156.1' },
+    { claude: '2.1.301', codex: '0.156.1' }
   )
   return {
     PATH: `${tools.pathEntry}${delimiter}${process.env.PATH ?? ''}`,
     DAWSHA_CLAUDE_COMMAND: tools.commands.claude,
     DAWSHA_CODEX_COMMAND: tools.commands.codex,
-    DAWSHA_GEMINI_COMMAND: tools.commands.gemini
   }
 }
 
@@ -194,16 +193,13 @@ test('full access toggles in Settings and the Agent tools view stay in sync', as
   try {
     await openSettings(page, 'agents')
     await expect(page.locator('#settings-full-access-claude')).toBeChecked()
-    await expect(page.locator('#settings-full-access-gemini')).not.toBeChecked()
     await page.locator('#settings-full-access-claude').click()
-    await page.locator('#settings-full-access-gemini').click()
-    await expect.poll(() => readSettings(sandbox.userData).fullAccess, { timeout: 30_000 }).toEqual({ claude: false, codex: true, gemini: true })
+    await expect.poll(() => readSettings(sandbox.userData).fullAccess, { timeout: 30_000 }).toEqual({ claude: false, codex: true })
 
     await page.locator('#settings-manage-agents').click()
     await expect(page.locator('.agents-view')).toBeVisible()
     const block = (agent: string) => page.locator(`.tool-block[data-agent="${agent}"]`)
     await expect(block('claude').getByLabel('Start with full access')).not.toBeChecked({ timeout: 20_000 })
-    await expect(block('gemini').getByLabel('Start with full access')).toBeChecked()
 
     await block('codex').getByLabel('Start with full access').uncheck()
     await expect.poll(() => readSettings(sandbox.userData).fullAccess.codex, { timeout: 30_000 }).toBe(false)

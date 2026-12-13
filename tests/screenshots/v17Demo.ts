@@ -2,7 +2,7 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { expect, type Page } from '@playwright/test'
 import { createSandbox, feedTerminal, launchApp } from '../e2e/helpers'
-import { PROJECTS, demoEnv, folder, resize, seed, writeClaudeSession, writeCodex, writeGemini, writeOps } from './harness'
+import { PROJECTS, demoEnv, folder, resize, seed, writeClaudeSession, writeCodex, writeOps } from './harness'
 import { writeActiveTranscript } from './v1Fixtures'
 import { makeAcmeWeb, makeRepo } from './v17Fixtures'
 
@@ -60,7 +60,6 @@ export async function launchDemo(settingsPatch: Record<string, unknown>, options
   writeClaudeSession(sandbox, 'billing-api', 'Refactor invoice export', 'idle')
   writeOps(sandbox)
   writeCodex(sandbox)
-  await writeGemini(sandbox, page)
   for (const title of ['Add dark mode toggle', 'Refactor invoice export', 'Fix flaky login test', 'Rewrite the getting started guide']) {
     await expect(page.locator('.pane-title', { hasText: title })).toHaveCount(1, { timeout: 20_000 })
   }
