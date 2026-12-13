@@ -2,7 +2,7 @@ import { AGENTS, AGENT_NAMES } from '../../shared/agents'
 import { shortId } from '../../shared/compare'
 import type { DevopsWorktreeSource, PrRef, PullRequestDetail, ReviewThread } from '../../shared/devops'
 import type { AgentKind } from '../../shared/types'
-import { startPresetSession } from '../actions'
+import { focusPane, startPresetSession } from '../actions'
 import { choiceDialog } from '../components/dialogs'
 import { toast } from '../components/toast'
 import { store } from '../state'
@@ -64,6 +64,28 @@ export async function startFromWorkItem(projectId: string, id: number): Promise<
     const prompt = `Work on item #${id}.\n\n${quotedData(body)}`
     const agent = await preview(projectId, `Start a session for #${id} ${item.title}`, prompt)
     if (agent) await start(projectId, { item: id }, prompt, agent)
+  })
+}
+
+/** The open session already working on this pull request in its own worktree, if there is one. */
+export function sessionForPullRequest(ref: PrRef): string | null {
+  return store.state.panes.find(pane => pane.projectId === ref.projectId && pane.worktree?.pullRequestId === ref.id)?.id ?? null
+}
+
+/** Goes to the session working on this pull request, or starts one in a fresh worktree of its branch. */
+export async function startFromPullRequest(ref: PrRef, pr: Pick<PullRequestDetail, 'id' | 'title' | 'url' | 'branch' | 'target' | 'description'>): Promise<void> {
+  const existing = sessionForPullRequest(ref)
+  if (existing) {
+    focusPane(existing)
+    return
+  }
+  await launchOnce(`pr:${ref.projectId}:${ref.id}`, async () => {
+    const prompt = [
+      `Work on pull request #${pr.id} (${pr.branch} into ${pr.target}). Read the change first, then wait for my instructions.`,
+      quotedData([pr.title, `Pull request: ${pr.url}`, pr.description].filter(Boolean).join('\n\n'))
+    ].join('\n\n')
+    const agent = await preview(ref.projectId, `Start a session on PR #${pr.id} ${pr.title}`, prompt)
+    if (agent) await start(ref.projectId, { pr: ref.id }, prompt, agent)
   })
 }
 

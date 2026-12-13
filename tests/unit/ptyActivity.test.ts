@@ -30,8 +30,8 @@ describe('title activity', () => {
     expect(activityDetection('term', 'claude')).toBeNull()
   })
   it('feeds live screen state and keeps approval attention above working', () => {
-    noteScreen('term', '│ Apply this change')
-    expect(activityDetection('term', 'gemini')?.state).toBe('blocked')
+    noteScreen('term', '› fix the tests\nAllow command?\npress enter to confirm or esc to cancel')
+    expect(activityDetection('term', 'codex')?.state).toBe('blocked')
     expect(sessionState({ status: 'busy', attention: 'needs' })).toBe('needs')
     expect(sessionActivityStatus('exited', 'working')).toBe('exited')
   })

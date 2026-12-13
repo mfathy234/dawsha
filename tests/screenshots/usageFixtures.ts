@@ -35,7 +35,6 @@ const CLAUDE_DAYS: [number, number][] = [
 ]
 
 const CODEX_DAYS = [140_000, 60_000, 210_000, 80_000, 330_000, 120_000, 250_000]
-const GEMINI_DAYS = [60_000, 20_000, 90_000, 30_000, 70_000, 40_000, 55_000]
 
 function claudeRecords(now: number, project: string, cwd: string): unknown[] {
   const records: unknown[] = []
@@ -93,20 +92,6 @@ function codexRecords(now: number, folder: string): unknown[] {
   return records
 }
 
-function geminiRecords(now: number): unknown[] {
-  const records: unknown[] = [{ sessionId: 'c0de1234-0000-4000-8000-000000000000', startTime: new Date(now - 6 * DAY).toISOString() }]
-  GEMINI_DAYS.forEach((total, index) => {
-    records.push({
-      id: `g-${index}`,
-      type: 'gemini',
-      timestamp: new Date(when(now, 6 - index, 13, 0)).toISOString(),
-      content: 'Done.',
-      tokens: { input: Math.round(total * 0.6), output: Math.round(total * 0.4), cached: Math.round(total * 0.2), thoughts: 0, tool: 0, total }
-    })
-  })
-  return records
-}
-
 function historyRecords(now: number, folders: Record<string, string>): unknown {
   const costs: Record<string, unknown> = {}
   const usd = [4.1, 9.35, 6.2, 1.8, 11.4, 5.55, 8.25]
@@ -138,9 +123,5 @@ export function writeUsageDemo(sandbox: Sandbox, folders: Record<string, string>
   const codexDir = join(sandbox.codexHome, 'sessions', '2026', '10', '03')
   mkdirSync(codexDir, { recursive: true })
   writeFileSync(join(codexDir, `rollout-2026-10-03T10-00-00-${CODEX_USAGE_ID}.jsonl`), jsonl(codexRecords(now, folders['mobile-shell'])), 'utf8')
-  const geminiDir = join(sandbox.geminiHome, 'tmp', 'docs-site')
-  mkdirSync(join(geminiDir, 'chats'), { recursive: true })
-  writeFileSync(join(geminiDir, '.project_root'), folders['docs-site'], 'utf8')
-  writeFileSync(join(geminiDir, 'chats', 'session-2026-10-03T13-00-c0de1234.jsonl'), jsonl(geminiRecords(now)), 'utf8')
   writeFileSync(join(sandbox.userData, 'usage-history.json'), JSON.stringify(historyRecords(now, folders)), 'utf8')
 }

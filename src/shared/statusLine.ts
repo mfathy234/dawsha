@@ -22,7 +22,6 @@ export function modelFamily(text: string | null | undefined): ModelFamily {
   if (value.includes('haiku')) return 'haiku'
   if (value.includes('fable')) return 'fable'
   if (/\bgpt\b|codex|\bo[1-9]\b/.test(value)) return 'codex'
-  if (value.includes('gemini')) return 'gemini'
   return 'other'
 }
 

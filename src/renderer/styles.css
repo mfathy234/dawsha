@@ -157,9 +157,7 @@
   --t-surface: var(--dur-3);
   --ag-claude-bg: #d97757; --ag-claude-fg: #1d0f09;
   --ag-codex-bg: #cfd5e1; --ag-codex-fg: #11151c;
-  --ag-gemini-bg: #a78bfa; --ag-gemini-fg: #180f33;
   --codex-bg: var(--ag-codex-bg); --codex-fg: var(--ag-codex-fg);
-  --gemini-bg: var(--ag-gemini-bg); --gemini-fg: var(--ag-gemini-fg);
   --qr-bg: #ffffff;
   --hover: color-mix(in srgb, var(--text) 7%, transparent);
   --press: color-mix(in srgb, var(--text) 12%, transparent);
@@ -172,7 +170,6 @@
   color-scheme: light;
   --ag-claude-bg: #b94b25; --ag-claude-fg: #ffffff;
   --ag-codex-bg: #2b3340; --ag-codex-fg: #f1f3f7;
-  --ag-gemini-bg: #6544d4; --ag-gemini-fg: #ffffff;
   --text-2: #414c5c;
   --text-3: #52607a;
   --line: rgb(21 27 35 / .12);
@@ -721,12 +718,6 @@ button {
 
 .tasks-panel {
   min-width: 0;
-}
-
-.info-gemini-tool {
-  color: var(--muted);
-  font-family: var(--font-mono);
-  white-space: nowrap;
 }
 
 .tasks-head,
@@ -1565,7 +1556,6 @@ input[type='checkbox'] {
   display: none;
 }
 
-/* Agent marks are letter tiles, as in the 1.8.0 mockup: C for Claude, X for Codex, G for Gemini. */
 .agent-mark {
   --bg-m: var(--text-2); --fg-m: var(--bg);
   flex: none;
@@ -1583,7 +1573,6 @@ input[type='checkbox'] {
 }
 .agent-mark.claude { --bg-m: var(--ag-claude-bg); --fg-m: var(--ag-claude-fg); }
 .agent-mark.codex { --bg-m: var(--ag-codex-bg); --fg-m: var(--ag-codex-fg); }
-.agent-mark.gemini { --bg-m: var(--ag-gemini-bg); --fg-m: var(--ag-gemini-fg); }
 
 .slot:empty {
   display: none;
@@ -1919,11 +1908,6 @@ input[type='checkbox'] {
 .tool-badge.codex {
   background: color-mix(in srgb, var(--codex-bg) 18%, transparent);
   color: var(--codex-bg);
-}
-
-.tool-badge.gemini {
-  background: color-mix(in srgb, var(--gemini-bg) 18%, transparent);
-  color: var(--gemini-bg);
 }
 
 .tool-badge.brand svg {
@@ -3138,10 +3122,6 @@ input[type='checkbox'] {
 
 .seg-codex {
   background: var(--codex-bg);
-}
-
-.seg-gemini {
-  background: var(--gemini-bg);
 }
 
 .usage-bars {
@@ -5723,8 +5703,7 @@ button.info-review { height: 20px; padding: 0 var(--sp-1); font-size: var(--fs-1
 
 @container pane-foot (max-width: 780px) {
   .pane-foot .info-elapsed,
-  .pane-foot .info-files,
-  .pane-foot .info-gemini-tool {
+  .pane-foot .info-files {
     display: none;
   }
 

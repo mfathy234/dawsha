@@ -4,8 +4,7 @@ import { normalizePath } from '../shared/sessionMatch'
 import { parseRolloutMeta, parseSessionIndex, rolloutIdFromName } from '../shared/codexSession'
 import { claudeProjectSlug, sessionIdFromFile, sessionTitle } from '../shared/projectSessions'
 import type { ResumeEntry } from '../shared/types'
-import { codexHome, geminiHome } from './agentLaunch'
-import { listGeminiChatFiles, projectSlugs, readGeminiChat } from './geminiWatcher'
+import { codexHome } from './agentLaunch'
 import { claudeProjectsDir } from './paths'
 
 const MAX_ENTRIES = 15
@@ -129,20 +128,4 @@ export async function listCodexSessions(folder: string, home: string = codexHome
     }
   }
   return entries
-}
-
-export async function listGeminiSessions(folder: string, home: string = geminiHome()): Promise<ResumeEntry[]> {
-  const slugs = new Set(await projectSlugs(folder, home))
-  if (slugs.size === 0) return []
-  const files = (await listGeminiChatFiles(home))
-    .filter((f) => slugs.has(f.slug))
-    .sort((a, b) => b.modifiedAt - a.modifiedAt)
-    .slice(0, MAX_SCANNED)
-  const byId = new Map<string, ResumeEntry>()
-  for (const file of files) {
-    const chat = await readGeminiChat(file)
-    if (!chat || !chat.hasConversation || byId.has(chat.sessionId)) continue
-    byId.set(chat.sessionId, { id: chat.sessionId, title: chat.name ?? 'Gemini session', modifiedAt: file.modifiedAt })
-  }
-  return [...byId.values()].slice(0, MAX_ENTRIES)
 }

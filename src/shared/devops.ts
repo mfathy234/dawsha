@@ -40,6 +40,8 @@ export interface PullRequest {
   reviewers: { name: string; vote: ReviewerVote; isMe?: boolean }[]
   waitingOnMe: boolean
   newComments: number
+  lastCommentByMe?: boolean
+  unreadSinceMine?: number
   notices?: string[]
 }
 
@@ -60,7 +62,14 @@ export interface PullRequestDetail extends PullRequest {
   threads: ReviewThread[]
   pipelines: Pipeline[]
 }
-export interface WorkItem { id: number; title: string; state: string; description: string; criteria: string; iteration?: string }
+export interface WorkItem {
+  id: number; title: string; state: string; description: string; criteria: string; iteration?: string; type?: string; url?: string
+  /** Who it is assigned to, by display name; empty when nobody is. Only the Board's team-wide list fills these. */
+  assignedTo?: string
+  mine?: boolean
+}
+/** Which stories and tasks the Board asks for: the team's current sprint, or everything still open. */
+export type BoardScope = 'sprint' | 'open'
 export interface Deployment { environment: string; branch: string; status: string }
 export interface DevopsProject { id: string; name: string; provider: ProviderKind | null; host?: string; org?: string }
 export interface ProjectDelivery extends DevopsProject {
@@ -88,6 +97,7 @@ export interface DevopsApi {
   pullRequest(ref: PrRef, includeFiles?: boolean): Promise<DevopsResult<PullRequestDetail>>
   reviewThreads(ref: PrRef): Promise<DevopsResult<ReviewThread[]>>
   workItem(projectId: string, id: number): Promise<DevopsResult<WorkItem>>
+  boardItems(projectId: string, scope: BoardScope): Promise<DevopsResult<WorkItem[]>>
   act(ref: PrRef, action: DevopsAction): Promise<DevopsResult<void>>
   worktree(projectId: string, source: DevopsWorktreeSource, short: string): Promise<DevopsResult<import('./mergeBack').SessionWorktreeResult>>
 }
@@ -102,5 +112,5 @@ export function workItemBranchLabel(id: number, title: string): string {
 export const DEVOPS_IPC = {
   snapshot: 'devops:snapshot', projects: 'devops:projects', accounts: 'devops:accounts',
   saveToken: 'devops:save-token', removeToken: 'devops:remove-token', pullRequest: 'devops:pull-request', reviewThreads: 'devops:review-threads',
-  workItem: 'devops:work-item', act: 'devops:act', worktree: 'devops:worktree'
+  workItem: 'devops:work-item', boardItems: 'devops:board-items', act: 'devops:act', worktree: 'devops:worktree'
 } as const

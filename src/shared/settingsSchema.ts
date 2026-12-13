@@ -78,7 +78,7 @@ const makeId = (): string => {
 
 export const DEFAULT_PALETTE_SHORTCUT = 'Ctrl+K'
 
-export const defaultFullAccess = (): FullAccess => ({ claude: true, codex: true, gemini: false })
+export const defaultFullAccess = (): FullAccess => ({ claude: true, codex: true })
 export const defaultRemoteAccess = (): RemoteAccessSettings => ({
   allowedEmail: '',
   capabilities: defaultCapabilities(),
@@ -104,21 +104,20 @@ export const AGENT_STATUS_SETTINGS = [
   { key: 'agentControl', label: 'Let agents control Dawsha', description: 'Agents running in Dawsha panes can open panes, send prompts to other agents and wait for them, through the dawsha agent command. Off unless you turn it on.' },
   { key: 'agentControlClaude', label: 'Claude may control Dawsha', description: 'Claude sessions can use the dawsha agent command.' },
   { key: 'agentControlCodex', label: 'Codex may control Dawsha', description: 'Codex sessions can use the dawsha agent command.' },
-  { key: 'agentControlGemini', label: 'Gemini may control Dawsha', description: 'Gemini sessions can use the dawsha agent command.' },
   { key: 'agentControlAskOpen', label: 'Ask me before an agent opens a pane', description: 'Shows the agent, folder and command first.' },
   { key: 'agentControlAskPrompt', label: 'Ask me before an agent types into another agent', description: 'Shows both sessions and the exact text. Allow once, Always or Deny.' }
 ] as const
 
 export type AgentStatusKey = typeof AGENT_STATUS_SETTINGS[number]['key']
 export type AgentStatusSettings = Record<AgentStatusKey, boolean>
-export const AGENT_STATUS_DEFAULT_OFF: readonly AgentStatusKey[] = ['agentControl', 'agentControlGemini']
+export const AGENT_STATUS_DEFAULT_OFF: readonly AgentStatusKey[] = ['agentControl']
 /** The options under the agent control switch; they have their own card, not a goal card. */
-export const AGENT_CONTROL_OPTION_KEYS: readonly AgentStatusKey[] = ['agentControlClaude', 'agentControlCodex', 'agentControlGemini', 'agentControlAskOpen', 'agentControlAskPrompt']
+export const AGENT_CONTROL_OPTION_KEYS: readonly AgentStatusKey[] = ['agentControlClaude', 'agentControlCodex', 'agentControlAskOpen', 'agentControlAskPrompt']
 export const defaultAgentStatus = (): AgentStatusSettings => ({
   titleSpinner: true, enhancedDetection: true, guardApproval: true,
   promptStartNotice: true, keepMissingFolders: true, layoutSnapshots: true,
   peekAgents: true, explainState: true, agentControl: false,
-  agentControlClaude: true, agentControlCodex: true, agentControlGemini: false, agentControlAskOpen: true, agentControlAskPrompt: true
+  agentControlClaude: true, agentControlCodex: true, agentControlAskOpen: true, agentControlAskPrompt: true
 })
 
 function sanitizeAgentStatus(raw: unknown): AgentStatusSettings {
@@ -279,11 +278,14 @@ function sanitizeTab(value: unknown): SavedTab | null {
   if (!isRecord(value)) return null
   const raw = value.agent ?? value.kind
   const agent: TabAgent = raw === 'shell' ? 'shell' : isAgent(raw) ? raw : 'claude'
-  const tab: SavedTab = { agent, label: asString(value.label) ?? agent }
+  // A tab of a retired agent (Gemini) becomes a fresh Claude tab: its old session id means nothing to Claude.
+  const retired = raw !== agent
+  const label = asString(value.label)
+  const tab: SavedTab = { agent, label: label && !(retired && label === raw) ? label : agent }
   const titleHint = asString(value.titleHint)
   if (titleHint && agent !== 'shell') tab.titleHint = titleHint
   const sessionId = asString(value.sessionId)
-  if (sessionId && agent !== 'shell') tab.sessionId = sessionId
+  if (sessionId && agent !== 'shell' && !retired) tab.sessionId = sessionId
   if (isAgent(value.from) && agent !== 'shell') tab.from = value.from
   const baseline = sanitizeBaseline(value.baseline)
   if (baseline) tab.baseline = baseline
@@ -436,7 +438,7 @@ function sanitizeFullAccess(value: unknown): FullAccess {
   const defaults = defaultFullAccess()
   if (!isRecord(value)) return defaults
   const pick = (agent: keyof FullAccess): boolean => (typeof value[agent] === 'boolean' ? (value[agent] as boolean) : defaults[agent])
-  return { claude: pick('claude'), codex: pick('codex'), gemini: pick('gemini') }
+  return { claude: pick('claude'), codex: pick('codex') }
 }
 
 export function clampAwayMinutes(value: unknown, fallback: number): number {
@@ -501,7 +503,7 @@ function sanitizeTasks(value: unknown, projectIds: Set<string>): ProjectTask[] {
       const text = asString(event.text)
       return eventId && text ? [{ id: eventId, kind: event.kind as 'note' | 'commit', text: text.slice(0, 500), at: clampNumber(event.at, 0, Date.now() + 86_400_000, Date.now()) }] : []
     }).slice(-300)
-    tasks.push({ id, projectId: String(item.projectId), title: title.slice(0, 160), note: typeof item.note === 'string' ? item.note.slice(0, 4000) : '', createdAt: clampNumber(item.createdAt, 0, Date.now() + 86_400_000, Date.now()), sessionKeys: Array.isArray(item.sessionKeys) ? [...new Set(item.sessionKeys.filter((key): key is string => typeof key === 'string' && /^(claude|codex|gemini):[^:]+$/.test(key)))].slice(0, 100) : [], events })
+    tasks.push({ id, projectId: String(item.projectId), title: title.slice(0, 160), note: typeof item.note === 'string' ? item.note.slice(0, 4000) : '', createdAt: clampNumber(item.createdAt, 0, Date.now() + 86_400_000, Date.now()), sessionKeys: Array.isArray(item.sessionKeys) ? [...new Set(item.sessionKeys.filter((key): key is string => typeof key === 'string' && /^(claude|codex):[^:]+$/.test(key)))].slice(0, 100) : [], events })
   }
   return tasks.slice(0, 300)
 }

@@ -14,7 +14,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-it('polls only while Brief is active and debounces reopening', async () => {
+it('polls only while the pull request board is active and debounces reopening', async () => {
   vi.useFakeTimers()
   vi.stubGlobal('window', { clearInterval, setInterval })
   snapshot.mockReset().mockResolvedValue({ ok: true, value: { accounts: [], projects: [] } })

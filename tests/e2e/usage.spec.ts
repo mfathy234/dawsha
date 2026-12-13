@@ -49,16 +49,6 @@ function seedHomes(sandbox: Sandbox): void {
       }
     )
   )
-  const geminiSlug = join(sandbox.geminiHome, 'tmp', 'smoke')
-  mkdirSync(join(geminiSlug, 'chats'), { recursive: true })
-  writeFileSync(join(geminiSlug, '.project_root'), sandbox.projectFolder, 'utf8')
-  writeFileSync(
-    join(geminiSlug, 'chats', 'session-2026-10-08T12-00-abcd1234.jsonl'),
-    lines(
-      { sessionId: 'abcd1234-0000-4000-8000-000000000000', startTime: now.toISOString() },
-      { id: 'g1', type: 'gemini', timestamp: now.toISOString(), content: 'x', tokens: { input: 800, output: 100, cached: 300, thoughts: 0, tool: 0, total: 900 } }
-    )
-  )
   writeFileSync(
     join(sandbox.userData, 'usage-history.json'),
     JSON.stringify({
@@ -86,31 +76,30 @@ test('the usage view totals tokens and cost per day, project and agent from loca
 
     const today = localDay(new Date())
     const twoDaysAgo = localDay(new Date(Date.now() - 2 * 24 * 3_600_000))
-    await expect(page.locator(`.usage-col[data-bucket="${today}"]`)).toHaveAttribute('data-total', '2900')
+    await expect(page.locator(`.usage-col[data-bucket="${today}"]`)).toHaveAttribute('data-total', '2300')
     await expect(page.locator(`.usage-col[data-bucket="${twoDaysAgo}"]`)).toHaveAttribute('data-total', '100')
-    await expect(page.locator(`.usage-col[data-bucket="${today}"] .usage-seg`)).toHaveCount(3)
-    await expect(page.locator(`.usage-col[data-bucket="${today}"]`)).toHaveAttribute('title', /Claude Code 1\.0K, Codex 1\.3K, Gemini 600/)
+    await expect(page.locator(`.usage-col[data-bucket="${today}"] .usage-seg`)).toHaveCount(2)
+    await expect(page.locator(`.usage-col[data-bucket="${today}"]`)).toHaveAttribute('title', /Claude Code 1\.0K, Codex 1\.3K/)
 
     const projects = page.locator('#usage-by-project tbody tr')
     await expect(projects).toHaveCount(1)
-    await expect(projects.first().locator('td')).toHaveText(['Smoke', '3', '3.0K', '$4.25', /Codex/])
+    await expect(projects.first().locator('td')).toHaveText(['Smoke', '2', '2.4K', '$4.25', /Codex/])
 
     const agentRow = (agent: string) => page.locator(`#usage-by-agent tbody tr[data-agent="${agent}"] td`)
     await expect(page.locator('#usage-by-agent th[aria-sort="descending"]')).toContainText('Tokens')
     await expect(agentRow('claude')).toHaveText([/Claude Code/, '1', '1.1K', '9.0K', '$4.25'])
     await expect(agentRow('codex')).toHaveText([/Codex/, '1', '1.3K', '4.0K', '–'])
-    await expect(agentRow('gemini')).toHaveText([/Gemini/, '1', '600', '300', '–'])
     await expect(page.locator('#usage-by-agent tbody tr').first()).toHaveAttribute('data-agent', 'codex')
     await page.locator('#usage-by-agent [data-sort="agent:agent"]').click()
     await expect(page.locator('#usage-by-agent th[aria-sort="ascending"]')).toContainText('Agent')
     await expect(page.locator('#usage-by-agent tbody tr').first()).toHaveAttribute('data-agent', 'claude')
 
-    await expect(page.locator('#usage-tile-tokens')).toContainText('3.0K')
+    await expect(page.locator('#usage-tile-tokens')).toContainText('2.4K')
     await expect(page.locator('#usage-tile-spend')).toContainText('$4.25')
     await expect(page.locator('.usage-meter[data-limit="five_hour"]')).toContainText('62% used')
     await expect(page.locator('.usage-meter[data-limit="seven_day"]')).toContainText('18% used')
     await expect(page.locator('.usage-meter-track, .usage-meter-fill')).toHaveCount(0)
-    await expect(page.locator('.usage-notes')).toContainText('Codex and Gemini report tokens only')
+    await expect(page.locator('.usage-notes')).toContainText('Codex reports tokens only')
     await page.screenshot({ path: join(SCREENS, '60-usage.png') })
 
     await page.locator('#sessions-button').click()
@@ -153,7 +142,7 @@ test('explains empty and partial data instead of showing blank charts', async ()
     await expect(page.locator('.usage-notes')).toContainText('No Codex history found')
     await expect(page.locator('.usage-notes')).toContainText('Cost appears for Claude Code sessions')
     await expect(page.locator('#usage-by-project')).toHaveCount(0)
-    await expect(page.locator('#usage-by-agent tbody tr')).toHaveCount(3)
+    await expect(page.locator('#usage-by-agent tbody tr')).toHaveCount(2)
     await page.getByRole('radio', { name: 'Cost' }).click()
     await expect(page.locator('#usage-chart-empty')).toContainText('No cost was reported in this range')
     await page.screenshot({ path: join(SCREENS, '61-usage-empty.png') })

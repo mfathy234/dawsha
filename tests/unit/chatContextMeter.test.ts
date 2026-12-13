@@ -10,8 +10,7 @@ describe('contextReading', () => {
     expect(contextReading({ agent: 'claude', percent: null, tokens: 50_000, window: 200_000 })?.percent).toBe(25)
   })
 
-  it('shows no meter for Gemini or an uncounted session', () => {
-    expect(contextReading({ agent: 'gemini', percent: 40, tokens: null, window: null })).toBeNull()
+  it('shows no meter for an uncounted session', () => {
     expect(contextReading({ agent: 'codex', percent: null, tokens: null, window: null })).toBeNull()
   })
 

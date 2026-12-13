@@ -19,7 +19,7 @@ export interface ContextInput {
   window: number | null
 }
 
-/** What the meter shows, or null when the agent reports no context (Gemini, or a session not yet counted). */
+/** What the meter shows, or null when the agent reports no context or a session is not yet counted. */
 export function contextReading(input: ContextInput): ContextReading | null {
   if (input.agent !== 'claude' && input.agent !== 'codex') return null
   const derived = input.percent ?? (input.tokens !== null && input.window ? (input.tokens / input.window) * 100 : null)

@@ -10,8 +10,7 @@ describe('recordLimits', () => {
     const store = recordLimits({}, [
       { agent: 'claude', windows: [win(62)], at: NOW - 1000 },
       { agent: 'codex', windows: [win(1)], at: NOW - 2000 },
-      { agent: 'shell', windows: [win(99)], at: NOW },
-      { agent: 'gemini', windows: [], at: NOW }
+      { agent: 'shell', windows: [win(99)], at: NOW }
     ])
     expect(Object.keys(store).sort()).toEqual(['claude', 'codex'])
     expect(store.claude?.windows[0].percent).toBe(62)
@@ -43,8 +42,7 @@ describe('focusedLimits', () => {
     expect(result?.windows[0].percent).toBe(1)
   })
 
-  it('never borrows another agent numbers for Gemini, or for a pane that has not reported', () => {
-    expect(focusedLimits(store, 'gemini', NOW)).toEqual({ agent: 'gemini', state: 'none', windows: [], at: null })
+  it('never borrows another agent numbers for a pane that has not reported', () => {
     expect(focusedLimits({}, 'claude', NOW)).toEqual({ agent: 'claude', state: 'none', windows: [], at: null })
   })
 
@@ -64,7 +62,7 @@ describe('staleness', () => {
 
   it('lists every agent in a fixed order with its state', () => {
     const store = recordLimits({}, [{ agent: 'claude', windows: [win(40)], at: NOW - 40 * 60_000 }])
-    expect(allAgentLimits(store, NOW).map((entry) => [entry.agent, entry.state])).toEqual([['claude', 'stale'], ['codex', 'none'], ['gemini', 'none']])
+    expect(allAgentLimits(store, NOW).map((entry) => [entry.agent, entry.state])).toEqual([['claude', 'stale'], ['codex', 'none']])
   })
 
   it('words the age of a reading', () => {

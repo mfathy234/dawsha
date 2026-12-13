@@ -33,7 +33,7 @@ const emptyTotals = (): UsageTotals => ({ tokens: 0, costUsd: null })
 const addCost = (current: number | null, usd: number): number => (current ?? 0) + usd
 
 function emptyProject(): ProjectToday {
-  return { tokens: 0, costUsd: null, perAgent: { claude: emptyTotals(), codex: emptyTotals(), gemini: emptyTotals() } }
+  return { tokens: 0, costUsd: null, perAgent: { claude: emptyTotals(), codex: emptyTotals() } }
 }
 
 export function buildUsageSnapshot(input: SnapshotInput): UsageSnapshot {

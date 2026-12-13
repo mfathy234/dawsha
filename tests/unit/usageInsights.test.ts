@@ -81,8 +81,7 @@ const bucket = (key: string, tokens: number, cost: number | null = null): UsageB
   key,
   perAgent: {
     claude: { tokens, costUsd: cost },
-    codex: { tokens: 0, costUsd: null },
-    gemini: { tokens: 0, costUsd: null }
+    codex: { tokens: 0, costUsd: null }
   }
 })
 
@@ -96,8 +95,7 @@ const report = (range: UsageReport['range'], buckets: UsageBucket[]): UsageRepor
   byProject: [],
   byAgent: [
     { agent: 'claude', sessions: 2, tokens: buckets.reduce((sum, b) => sum + b.perAgent.claude.tokens, 0), cacheRead: 50, costUsd: null },
-    { agent: 'codex', sessions: 1, tokens: 0, cacheRead: 5, costUsd: null },
-    { agent: 'gemini', sessions: 0, tokens: 0, cacheRead: 0, costUsd: null }
+    { agent: 'codex', sessions: 1, tokens: 0, cacheRead: 5, costUsd: null }
   ],
   limits: [],
   hasCost: true,

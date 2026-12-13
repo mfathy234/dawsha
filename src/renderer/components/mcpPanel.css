@@ -40,7 +40,6 @@
 .mcp-wm { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; font-size: var(--fs-1); font-weight: var(--w-medium); background: var(--bg-m); color: var(--fg-m); transition: background var(--dur-2) var(--ease-out), color var(--dur-2) var(--ease-out); }
 .mcp-wm.claude { --bg-m: var(--ag-claude-bg); --fg-m: var(--ag-claude-fg); }
 .mcp-wm.codex { --bg-m: var(--ag-codex-bg); --fg-m: var(--ag-codex-fg); }
-.mcp-wm.gemini { --bg-m: var(--ag-gemini-bg); --fg-m: var(--ag-gemini-fg); }
 .mcp-wm.off { background: none; color: var(--text-3); box-shadow: inset 0 0 0 1.5px var(--line-strong); }
 .mcp-wm.none { background: none; color: var(--text-3); opacity: .45; box-shadow: inset 0 0 0 1.5px var(--line); border-style: dashed; }
 

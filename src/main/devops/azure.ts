@@ -1,4 +1,4 @@
-import type { AccountStatus, Deployment, LineAnchor, Pipeline, PipelineStatus, PullRequest, PullRequestDetail, ReviewerVote, ReviewThread, ReviewVote, WorkItem } from '../../shared/devops'
+import type { AccountStatus, Deployment, LineAnchor, Pipeline, PipelineStatus, PullRequest, PullRequestDetail, ReviewerVote, ReviewThread, ReviewVote, BoardScope, WorkItem } from '../../shared/devops'
 import { runAzure, TOKEN_ARGS, type AzureRunner } from './azureCli'
 import { branchName, DevopsError, summaryStatus, unavailableNote, type DevopsProvider } from './provider'
 import type { AzureRemote } from './remote'
@@ -21,7 +21,11 @@ type Build = {
   id: number; definition: { id: number; name: string }; buildNumber: string; status: string; result?: string
   sourceBranch: string; sourceVersion: string; repository?: { id: string }; templateParameters?: unknown; parameters?: string
 }
-type AzureItem = { id: number; fields: Record<string, string> }
+type AzureItem = { id: number; fields: Record<string, string> & { 'System.AssignedTo'?: unknown } }
+const BOARD_FIELDS = ['System.Id', 'System.Title', 'System.State', 'System.IterationPath', 'System.WorkItemType', 'System.AssignedTo']
+const BOARD_LIMIT = 200
+/** At most this many pull requests are read at once, so the board fills quickly without flooding the server. */
+const PR_CONCURRENCY = 6
 interface Page<T> { value: T[] }
 const encode = encodeURIComponent
 const maxFileBytes = 500_000
@@ -35,9 +39,13 @@ const buildStatus = (build: Build): PipelineStatus => {
   if (build.status !== 'completed') return build.status === 'cancelling' ? 'unknown' : 'running'
   return build.result === 'succeeded' ? 'passed' : ['failed', 'partiallySucceeded'].includes(build.result ?? '') ? 'failed' : 'unknown'
 }
-const plainText = (html: string): string => html.replace(/<(?:br\b[^>]*|\/(?:p|div|li))>/gi, '\n').replace(/<li\b[^>]*>/gi, '- ').replace(/<[^>]*>/g, '').replace(/&(?:nbsp|lt|gt|quot|apos|amp|#39);/g, value => ({
-  '&nbsp;': ' ', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'", '&amp;': '&', '&#39;': "'"
-})[value] ?? value).trim()
+const plainText = (html: string): string => html
+  .replace(/<(?:br\b[^>]*|\/(?:p|div|li|tr|h[1-6]))>/gi, '\n').replace(/<\/t[dh]>/gi, '  ').replace(/<li\b[^>]*>/gi, '- ').replace(/<[^>]*>/g, '')
+  .replace(/&(?:nbsp|lt|gt|quot|apos|amp|#39);/g, value => ({
+    '&nbsp;': ' ', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'", '&amp;': '&', '&#39;': "'"
+  })[value] ?? value)
+  // Azure wraps every word of pasted text in its own block: keep one blank line between paragraphs at most.
+  .split('\n').map(line => line.replace(/\s+/g, ' ').trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim()
 
 async function limitedText(response: Response, limit: number): Promise<string | undefined> {
   if (!response.body) return ''
@@ -160,15 +168,22 @@ export class AzureProvider implements DevopsProvider {
     }
   }
 
-  private normalize(pr: AzurePr, user: Identity, pipeline: PipelineStatus, newComments = 0): PullRequest {
+  private normalize(pr: AzurePr, user: Identity, pipeline: PipelineStatus, newComments = 0, threads: ReviewThread[] = []): PullRequest {
     const { org, project, repo } = this.remote
     return {
       id: pr.pullRequestId, title: pr.title, description: pr.description ?? '',
       url: `https://dev.azure.com/${encode(org)}/${encode(project)}/_git/${encode(repo)}/pullrequest/${pr.pullRequestId}`,
-      author: pr.createdBy.displayName ?? '', isMine: pr.createdBy.id === user.id, branch: branchName(pr.sourceRefName), target: branchName(pr.targetRefName),
+      author: pr.createdBy.displayName ?? pr.createdBy.providerDisplayName ?? '', isMine: pr.createdBy.id === user.id, branch: branchName(pr.sourceRefName), target: branchName(pr.targetRefName),
       headSha: pr.lastMergeSourceCommit?.commitId ?? '', pipeline,
       reviewers: (pr.reviewers ?? []).map(reviewer => ({ name: reviewer.displayName ?? '', vote: normalizeVote(reviewer.vote), isMe: reviewer.id === user.id })),
-      waitingOnMe: (pr.reviewers ?? []).some(reviewer => reviewer.id === user.id && reviewer.vote === 0), newComments
+      // Azure lists the author as a reviewer on some policies: your own pull request never waits on your review.
+      waitingOnMe: pr.createdBy.id !== user.id && (pr.reviewers ?? []).some(reviewer => reviewer.id === user.id && reviewer.vote === 0), newComments,
+      lastCommentByMe: lastWordIsMine(threads, user.displayName ?? user.providerDisplayName ?? ''),
+      unreadSinceMine: threads.filter(thread => !thread.resolved).reduce((count, thread) => {
+        const userName = user.displayName ?? user.providerDisplayName
+        const own = thread.comments.map((comment, index) => comment.author === userName ? index : -1).reduce((last, index) => Math.max(last, index), -1)
+        return count + thread.comments.slice(own + 1).filter(comment => comment.author !== userName).length
+      }, 0)
     }
   }
 
@@ -186,12 +201,10 @@ export class AzureProvider implements DevopsProvider {
     const id = encode(user.id)
     const [authored, requested] = await Promise.all([this.pulls(`searchCriteria.creatorId=${id}`), this.pulls(`searchCriteria.reviewerId=${id}`)])
     const prs = [...new Map([...authored, ...requested].map(pr => [pr.pullRequestId, pr])).values()]
-    const results: PullRequest[] = []
-    for (const pr of prs) {
+    return mapLimit(prs, PR_CONCURRENCY, async pr => {
       const { pipelines, threads, notices } = await this.reviewStatus(pr.pullRequestId)
-      results.push({ ...this.normalize(pr, user, summaryStatus(pipelines.map(build => build.status)), threads.reduce((count, thread) => count + thread.comments.length, 0)), notices })
-    }
-    return results
+      return { ...this.normalize(pr, user, summaryStatus(pipelines.map(build => build.status)), threads.reduce((count, thread) => count + thread.comments.length, 0), threads), notices }
+    })
   }
 
   async findBranch(branch: string): Promise<PullRequest | null> {
@@ -225,7 +238,7 @@ export class AzureProvider implements DevopsProvider {
     const line = context?.rightFileStart?.line ?? context?.leftFileStart?.line
     return { id: String(thread.id), resolved: ['fixed', 'closed', 'wontFix', 'byDesign'].includes(thread.status),
       anchor: context?.filePath && line ? { path: context.filePath.replace(/^\//, ''), line, side: context.rightFileStart ? 'RIGHT' : 'LEFT' } : null,
-      comments: comments.map(comment => ({ id: String(comment.id), text: comment.content ?? '', author: comment.author?.displayName ?? '', date: comment.publishedDate }))
+      comments: comments.map(comment => ({ id: String(comment.id), text: comment.content ?? '', author: comment.author?.displayName ?? comment.author?.providerDisplayName ?? '', date: comment.publishedDate }))
     }
   }
 
@@ -280,7 +293,7 @@ export class AzureProvider implements DevopsProvider {
     const [pr, user, { threads, pipelines, notices }] = await Promise.all([
       this.api<AzurePr>(this.pr(id)), this.user(), this.reviewStatus(id)
     ])
-    return { ...this.normalize(pr, user, summaryStatus(pipelines.map(build => build.status)), threads.reduce((count, thread) => count + thread.comments.length, 0)),
+    return { ...this.normalize(pr, user, summaryStatus(pipelines.map(build => build.status)), threads.reduce((count, thread) => count + thread.comments.length, 0), threads),
       threads, pipelines, notices, files: includeFiles ? await this.files(pr) : [] }
   }
 
@@ -383,8 +396,25 @@ export class AzureProvider implements DevopsProvider {
   }
 
   private item(item: AzureItem): WorkItem {
+    const { org, project } = this.remote
     return { id: item.id, title: item.fields['System.Title'] ?? '', state: item.fields['System.State'] ?? '', iteration: item.fields['System.IterationPath'],
+      type: item.fields['System.WorkItemType'], url: `https://dev.azure.com/${encode(org)}/${encode(project)}/_workitems/edit/${item.id}`,
       description: plainText(item.fields['System.Description'] ?? ''), criteria: plainText(item.fields['Microsoft.VSTS.Common.AcceptanceCriteria'] ?? '') }
+  }
+
+  async boardWorkItems(scope: BoardScope): Promise<WorkItem[]> {
+    const base = "SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @Project AND [System.State] NOT IN ('Closed','Done','Removed')"
+      + " AND [System.WorkItemType] NOT IN ('Epic','Feature','Test Case','Test Plan','Test Suite','Shared Steps')"
+    const sprint = scope === 'sprint' ? ' AND [System.IterationPath] = @CurrentIteration' : ''
+    const [user, result] = await Promise.all([this.user(),
+      this.api<{ workItems: { id: number }[] }>(`wit/wiql?$top=${BOARD_LIMIT}`, 'POST', { query: `${base}${sprint} ORDER BY [System.ChangedDate] DESC` })])
+    if (!result.workItems.length) return []
+    const batch = await this.api<Page<AzureItem>>('wit/workitemsbatch', 'POST', { ids: result.workItems.map(item => item.id), fields: BOARD_FIELDS })
+    return batch.value.map(item => {
+      const assigned = item.fields['System.AssignedTo'] as Identity | string | undefined
+      const person = typeof assigned === 'object' && assigned ? assigned : undefined
+      return { ...this.item(item), assignedTo: person?.displayName ?? (typeof assigned === 'string' ? assigned.replace(/\s*<[^>]*>$/, '') : ''), mine: !!person && person.id === user.id }
+    })
   }
 
   async getWorkItem(id: number): Promise<WorkItem> { return this.item(await this.api<AzureItem>(`wit/workitems/${id}`)) }
@@ -414,4 +444,24 @@ export class AzureProvider implements DevopsProvider {
     }
     return deployments
   }
+}
+
+/** True when I commented somewhere and every thread I took part in ends with my comment. */
+/** Runs `run` over `items` with at most `limit` in flight, keeping their order. */
+async function mapLimit<T, R>(items: readonly T[], limit: number, run: (item: T) => Promise<R>): Promise<R[]> {
+  const results: R[] = new Array(items.length)
+  let next = 0
+  const worker = async (): Promise<void> => {
+    while (next < items.length) {
+      const index = next++
+      results[index] = await run(items[index])
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
+  return results
+}
+
+function lastWordIsMine(threads: ReviewThread[], me: string): boolean {
+  const mine = threads.filter(thread => !!me && thread.comments.some(comment => comment.author === me))
+  return mine.length > 0 && mine.every(thread => thread.comments.at(-1)?.author === me)
 }

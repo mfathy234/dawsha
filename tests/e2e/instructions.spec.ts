@@ -34,7 +34,6 @@ test('project instructions are listed, edited with their line endings kept and g
     await expect(page.locator('.instr-row[data-file="CLAUDE.md"]')).toContainText('Claude Code')
     await expect(page.locator('.instr-row[data-file="CLAUDE.md"]')).toContainText('modified')
     await expect(page.locator('.instr-row[data-file="AGENTS.md"]')).toHaveAttribute('data-status', 'missing')
-    await expect(page.locator('.instr-row[data-file="GEMINI.md"]')).toHaveAttribute('data-status', 'missing')
     await expect(page.locator('[data-open-file="AGENTS.md"]')).toHaveCount(0)
 
     await page.locator('[data-edit="CLAUDE.md"]').click()
@@ -87,7 +86,6 @@ test('shared instructions are written between markers, create only ticked files 
   const sandbox = createSandbox()
   const claude = join(sandbox.projectFolder, 'CLAUDE.md')
   const agents = join(sandbox.projectFolder, 'AGENTS.md')
-  const gemini = join(sandbox.projectFolder, 'GEMINI.md')
   writeFileSync(claude, ORIGINAL, 'utf8')
   const { app, page } = await launchApp(sandbox)
   try {
@@ -96,7 +94,6 @@ test('shared instructions are written between markers, create only ticked files 
     await page.locator('#instr-shared-text').fill('Always run lint.\nNo default exports.')
     await expect(page.locator('[data-preview="CLAUDE.md"]')).toContainText('will be updated')
     await expect(page.locator('[data-preview="AGENTS.md"]')).toContainText('will not be created')
-    await expect(page.locator('[data-preview="GEMINI.md"]')).toContainText('will not be created')
     await page.locator('#instr-create-AGENTS\\.md').check()
     await expect(page.locator('[data-preview="AGENTS.md"]')).toContainText('will be created')
     await page.locator('#instr-apply').click()
@@ -105,7 +102,6 @@ test('shared instructions are written between markers, create only ticked files 
     const first = readFileSync(claude, 'utf8')
     expect(first).toBe(`${ORIGINAL}\r\n${START}\r\nAlways run lint.\r\nNo default exports.\r\n${END}\r\n`)
     expect(readFileSync(agents, 'utf8')).toBe(`${START}\nAlways run lint.\nNo default exports.\n${END}\n`)
-    expect(existsSync(gemini)).toBe(false)
 
     await page.locator('#instr-shared-text').fill('Prefer small commits.')
     await expect(page.locator('[data-preview="CLAUDE.md"]')).toContainText('will be updated')

@@ -4,6 +4,8 @@ import { api as grid } from '../api'
 
 const ok = <T>(value: T): DevopsResult<T> => ({ ok: true, value })
 const missing = (): DevopsResult<never> => ({ ok: false, error: 'This fixture does not exist.' })
+/** Screenshot tests set this to catch the loading state. */
+const fixtureDelay = (): Promise<void> => new Promise(resolve => setTimeout(resolve, Number(localStorage.getItem('dawsha.devops.fake.delay')) || 0))
 
 export function createFakeDevops() {
   let accounts: AccountStatus[] = [
@@ -22,11 +24,13 @@ export function createFakeDevops() {
       comments: [{ id: '7', author: 'Maya', text: 'Please cover retry behavior.', date: '' }] }],
     pipelines: [{ id: '29', name: 'Desktop checks #29', status: 'failed', rerunnable: true }]
   }
-  const item = { id: 19, title: 'Cover retry behavior', state: 'Open', description: 'Write a retry regression test.', criteria: 'Reuse the request key.', iteration: 'Sprint 42' }
+  const item = { id: 19, title: 'Cover retry behavior', state: 'New', type: 'User Story', url: 'https://github.com/team/app/issues/19', description: 'Write a retry regression test.', criteria: 'Reuse the request key.', iteration: 'Sprint 42' }
   const projects = (): ProjectDelivery[] => store.state.settings.projects.map((project, index) => ({
     id: project.id, name: project.name, provider: index === 0 ? 'github' : 'azure', host: index === 0 ? 'github.com' : 'dev.azure.com',
     org: index === 0 ? undefined : 'fixture',
-    prs: index === 0 ? [structuredClone(pull), { ...pull, id: 43, title: 'Review the receipt summary', isMine: false, waitingOnMe: true, reviewers: [], newComments: 0 }] : [],
+    prs: index === 0 ? [structuredClone(pull), { ...pull, id: 43, title: 'Review the receipt summary', isMine: false, waitingOnMe: true, reviewers: [], newComments: 0 },
+      { ...pull, id: 44, title: 'Document retry behavior', isMine: true, pipeline: 'running', waitingOnMe: false, reviewers: [{ name: 'Sam', vote: 'approve', isMe: true }], lastCommentByMe: true, unreadSinceMine: 0 },
+      { ...pull, id: 45, title: 'Add request tracing', isMine: true, pipeline: 'passed', waitingOnMe: false, reviewers: [{ name: 'Maya', vote: 'approve' }], lastCommentByMe: false, unreadSinceMine: 0 }] : [],
     items: index === 0 ? [item] : [], environments: index === 0 ? [{ environment: 'Dev', branch, status: 'Succeeded' }] : [], unavailable: index > 0
   }))
   const actions: DevopsAction[] = []
@@ -34,7 +38,7 @@ export function createFakeDevops() {
   const comment = (text: string) => ({ id: String(actions.length), author: 'You', text, date: '' })
   const api: DevopsApi = {
     async accounts() { return ok(structuredClone(accounts)) },
-    async projects() { return ok(projects()) },
+    async projects() { await fixtureDelay(); return ok(projects()) },
     async saveToken(provider, host, _token, org) {
       const account: AccountStatus = { provider, host, org, hasToken: true, state: 'connected', via: 'token', account: 'sam' }
       accounts = accounts.map(candidate => candidate.provider === provider && candidate.host === host && candidate.org === org ? account : candidate)
@@ -47,12 +51,25 @@ export function createFakeDevops() {
     },
     async snapshot() { return ok({ accounts: structuredClone(accounts), projects: projects() }) },
     async pullRequest(ref, includeFiles = true) {
+      await fixtureDelay()
       if (includeFiles) diffLoads++
       const pr = projects().find(project => project.id === ref.projectId)?.prs.find(pr => pr.id === ref.id)
       return pr ? ok({ ...structuredClone(pull), ...pr, files: includeFiles ? structuredClone(pull.files) : [] }) : missing()
     },
     async reviewThreads() { return ok(structuredClone(pull.threads)) },
     async workItem(_projectId, id) { return id === item.id ? ok(item) : missing() },
+    async boardItems(projectId, scope) {
+      await fixtureDelay()
+      if (projects()[0]?.id !== projectId) return ok([])
+      const team = [
+        { ...item, description: '', criteria: '', assignedTo: 'Sam', mine: true },
+        { id: 21, title: 'Show receipts in Arabic', state: 'Active', type: 'Task', description: '', criteria: '', iteration: 'Sprint 42', assignedTo: 'Maya', mine: false },
+        { id: 22, title: 'Retry button on failed payments', state: 'Resolved', type: 'Bug', description: '', criteria: '', iteration: 'Sprint 42', assignedTo: 'Alex', mine: false },
+        { id: 23, title: 'Unassigned clean-up', state: 'New', type: 'Task', description: '', criteria: '', iteration: 'Sprint 42', assignedTo: '', mine: false }
+      ]
+      const later = [{ id: 30, title: 'Plan the refunds work', state: 'New', type: 'User Story', description: '', criteria: '', iteration: 'Sprint 43', assignedTo: 'Sam', mine: true }]
+      return ok(scope === 'sprint' ? team : [...team, ...later])
+    },
     async worktree(projectId, _source, short) {
       const project = store.state.settings.projects.find(candidate => candidate.id === projectId)
       return project ? ok(await grid.worktreeCreate(project.folder, short)) : missing()

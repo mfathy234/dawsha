@@ -42,7 +42,7 @@ export function crumbs(): HTMLElement {
     const { workspace, layout, drawer } = httpUi.state
     const collection = workspace?.collections.find((entry) => entry.id === tab.collectionId)
     const trail = collection && tab.draft.id in collection.requests ? requestPath(collection, tab.draft.id) : collection ? [collection.name] : ['Not saved yet']
-    const name = h('button', { class: 'hx-ghost small', type: 'button', id: 'hx-name', title: 'Rename', onClick: () => void promptDialog({ title: 'Rename request', label: 'Name', initial: tab.draft.name, confirmLabel: 'Rename' }).then((value) => { if (value) editActive((draft) => ({ ...draft, name: value })) }) }, h('b', { dir: 'auto' }, tab.draft.name))
+    const name = h('button', { class: 'btn ghost small', type: 'button', id: 'hx-name', title: 'Rename', onClick: () => void promptDialog({ title: 'Rename request', label: 'Name', initial: tab.draft.name, confirmLabel: 'Rename' }).then((value) => { if (value) editActive((draft) => ({ ...draft, name: value })) }) }, h('b', { dir: 'auto' }, tab.draft.name))
     el.replaceChildren(
       ...trail.flatMap((part) => [h('span', { dir: 'auto' }, part), h('span', {}, '/')]),
       name,
@@ -82,7 +82,7 @@ export function urlLine(): HTMLElement {
       commitUrl(input.value)
       void sendActive()
     })
-    const send = request.kind === 'websocket' ? null : sending ? h('button', { class: 'hx-btn', type: 'button', style: 'height:32px', onClick: () => void cancelActive() }, 'Cancel') : h('button', { class: 'hx-primary', type: 'button', id: 'hx-send', 'aria-label': 'Send', onClick: () => void sendActive() }, 'Send ', kbd('Ctrl ⏎'))
+    const send = request.kind === 'websocket' ? null : sending ? h('button', { class: 'btn', type: 'button', style: 'height:32px', onClick: () => void cancelActive() }, 'Cancel') : h('button', { class: 'hx-primary', type: 'button', id: 'hx-send', 'aria-label': 'Send', onClick: () => void sendActive() }, 'Send ', kbd('Ctrl ⏎'))
     const field = h('div', { class: 'hx-url' }, variableField(input))
     el.replaceChildren(...(send ? [method, field, send] : [method, field]))
     if (focused) {

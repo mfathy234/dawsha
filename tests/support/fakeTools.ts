@@ -4,19 +4,17 @@ import { join } from 'node:path'
 export interface FakeVersions {
   claude?: string | null
   codex?: string | null
-  gemini?: string | null
 }
 
 export interface FakeLatest {
   claude: string
   codex: string
-  gemini: string
 }
 
 export interface FakeTools {
   dir: string
   pathEntry: string
-  commands: { claude: string; codex: string; gemini: string }
+  commands: { claude: string; codex: string }
   failInstalls(): void
 }
 
@@ -24,14 +22,12 @@ const crlf = (lines: string[]): string => `${lines.join('\r\n')}\r\n`
 
 const OUTPUT: Record<keyof FakeLatest, (version: string) => string> = {
   claude: (v) => `${v} (Claude Code)`,
-  codex: (v) => `codex-cli ${v}`,
-  gemini: (v) => v
+  codex: (v) => `codex-cli ${v}`
 }
 
 const PACKAGES: Record<keyof FakeLatest, string> = {
   claude: '@anthropic-ai/claude-code',
-  codex: '@openai/codex',
-  gemini: '@google/gemini-cli'
+  codex: '@openai/codex'
 }
 
 function cliScript(dir: string, name: keyof FakeLatest): string {
@@ -84,8 +80,7 @@ function npmScript(dir: string): string {
 
 const POSIX_OUTPUT: Record<keyof FakeLatest, (version: string) => string> = {
   claude: (v) => `${v} (Claude Code)`,
-  codex: (v) => `codex-cli ${v}`,
-  gemini: (v) => v
+  codex: (v) => `codex-cli ${v}`
 }
 
 function posixCliScript(dir: string, name: keyof FakeLatest): string {
@@ -95,7 +90,7 @@ function posixCliScript(dir: string, name: keyof FakeLatest): string {
 }
 
 function posixNpmScript(dir: string): string {
-  return `#!/bin/sh\nif [ "$1" = "--version" ]; then echo '10.2.0'; exit 0; fi\nif [ "$1" = "view" ]; then case "$2" in '@anthropic-ai/claude-code') cat '${join(dir, 'latest', 'claude.txt')}' ;; '@openai/codex') cat '${join(dir, 'latest', 'codex.txt')}' ;; '@google/gemini-cli') cat '${join(dir, 'latest', 'gemini.txt')}' ;; esac; exit 0; fi\nexit 1\n`
+  return `#!/bin/sh\nif [ "$1" = "--version" ]; then echo '10.2.0'; exit 0; fi\nif [ "$1" = "view" ]; then case "$2" in '@anthropic-ai/claude-code') cat '${join(dir, 'latest', 'claude.txt')}' ;; '@openai/codex') cat '${join(dir, 'latest', 'codex.txt')}' ;; esac; exit 0; fi\nexit 1\n`
 }
 
 function writeExecutable(path: string, contents: string): void {
@@ -108,8 +103,7 @@ export function createFakeTools(dir: string, installed: FakeVersions, latest: Fa
   const extension = process.platform === 'win32' ? '.cmd' : ''
   const commands = {
     claude: process.platform === 'win32' ? join(bin, `claude${extension}`) : join(dir, 'node_modules', PACKAGES.claude, 'bin', 'claude'),
-    codex: join(bin, `codex${extension}`),
-    gemini: join(bin, `gemini${extension}`)
+    codex: join(bin, `codex${extension}`)
   }
   for (const sub of ['bin', 'state', 'latest', 'templates']) mkdirSync(join(dir, sub), { recursive: true })
   const names = Object.keys(PACKAGES) as (keyof FakeLatest)[]

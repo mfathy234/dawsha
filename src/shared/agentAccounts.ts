@@ -9,7 +9,6 @@ export interface AgentAccount {
 export interface AgentAccounts {
   claude: AgentAccount
   codex: AgentAccount
-  gemini: AgentAccount
 }
 
 export const NO_ACCOUNT: AgentAccount = { email: null, plan: null, kind: 'none' }
@@ -74,7 +73,3 @@ export function codexAccount(auth: unknown): AgentAccount {
   return apiKey ? { email: null, plan: null, kind: 'apiKey' } : NO_ACCOUNT
 }
 
-export function geminiAccount(accounts: unknown): AgentAccount {
-  const email = text(asRecord(accounts)?.active)
-  return email ? { email, plan: null, kind: 'account' } : NO_ACCOUNT
-}

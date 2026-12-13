@@ -130,7 +130,7 @@ export function buildHandoff(input: HandoffInput): string {
 }
 
 export const HANDOFF_KEEP_FILES = 50
-const HANDOFF_AGENTS: readonly string[] = ['claude', 'codex', 'gemini']
+const HANDOFF_AGENTS: readonly string[] = ['claude', 'codex']
 const SESSION_ID = /^[\w-]{1,128}$/
 
 export interface HandoffTranscriptRequest {

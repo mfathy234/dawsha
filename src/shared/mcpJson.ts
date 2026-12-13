@@ -115,14 +115,6 @@ export function claudeServers(input: { file: string; userText: string | null; pr
   return [...serversOf(userSource, top.mcpServers, new Set()), ...input.projects.flatMap((project) => projectServers(input.file, project, known))]
 }
 
-/** Gemini CLI's servers from ~/.gemini/settings.json. Gemini has its own allow and exclude lists, so Dawsha only shows them. */
-export function geminiServers(file: string, text: string | null): McpServerFull[] {
-  const root = parseJsonLoose(text)
-  const note = 'Gemini CLI controls servers with its own settings. Edit the file to change one.'
-  const source: Source = { agent: 'gemini', key: 'user', scope: 'user', scopeLabel: 'User', file, toggle: 'readonly', note }
-  return serversOf(source, isObject(root) ? root.mcpServers : undefined, new Set())
-}
-
 function indentOf(text: string): string | number {
   const match = /\n([ \t]+)"/.exec(text)
   return match ? match[1] : text.includes('\n') ? 2 : 0

@@ -1,4 +1,3 @@
-import { GEMINI_BUSY_MS } from '../shared/geminiSession'
 import { store } from './state'
 import { explainDetection } from '../shared/agentRules/engine'
 import type { Detection } from '../shared/agentRules/types'
@@ -38,7 +37,7 @@ export function noteOutput(id: string): void {
     store.patch({ now })
   }
   window.clearTimeout(settleTimer)
-  settleTimer = window.setTimeout(() => store.patch({ now: Date.now() }), GEMINI_BUSY_MS + 100)
+  settleTimer = window.setTimeout(() => store.patch({ now: Date.now() }), 500)
 }
 
 export function forgetOutput(id: string): void {

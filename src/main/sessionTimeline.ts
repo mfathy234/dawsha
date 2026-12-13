@@ -9,8 +9,8 @@ import {
   type TimelineRequest,
   type TimelineResult
 } from '../shared/timeline'
-import { createLineParser, parseGeminiTimeline } from '../shared/timelineParse'
-import { LOG_MAX_BYTES, createSessionLogTail, readLines, readWhole, startOffset, type LogParser } from './sessionLogTail'
+import { createLineParser } from '../shared/timelineParse'
+import { LOG_MAX_BYTES, createSessionLogTail, readLines, startOffset, type LogParser } from './sessionLogTail'
 import { locateSession } from './transcriptExport'
 
 export const TIMELINE_MAX_BYTES = LOG_MAX_BYTES
@@ -22,7 +22,6 @@ function timelineParser(agent: 'claude' | 'codex'): LogParser<TimelineEvent[]> {
 
 const timelineTail = createSessionLogTail<TimelineEvent[]>({
   lines: timelineParser,
-  whole: parseGeminiTimeline,
   empty: [],
   locate: (request) => locateSession({ agent: request.agent, sessionId: request.sessionId, folder: request.folder })
 })
@@ -65,8 +64,7 @@ export async function exportTimeline(window: BrowserWindow | null, request: Time
 }
 
 /** Parses a whole log file in one go (the last TIMELINE_MAX_BYTES of a big one), for searching past sessions. */
-export async function parseLogFile(agent: 'claude' | 'codex' | 'gemini', path: string, size: number): Promise<TimelineEvent[]> {
-  if (agent === 'gemini') return size > TIMELINE_MAX_BYTES ? [] : parseGeminiTimeline(await readWhole(path, size))
+export async function parseLogFile(agent: 'claude' | 'codex', path: string, size: number): Promise<TimelineEvent[]> {
   const parser = createLineParser(agent)
   const { offset } = await startOffset(path, size)
   const { text } = await readLines(path, offset, size)

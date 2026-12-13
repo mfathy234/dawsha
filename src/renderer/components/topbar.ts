@@ -114,7 +114,7 @@ export class TopBarComponent {
     h('span', { class: 'tool-icon', 'aria-hidden': 'true' }, icon(ICONS.palette)),
     h('span', { class: 'utility-label' }, 'Theme')
   )
-  private readonly brief = navButton('brief-button', 'Brief', ICONS.navBrief, null, () => showView(this.brief.getAttribute('aria-pressed') === 'true' ? 'grid' : 'brief'))
+  private readonly brief = navButton('brief-button', 'Board', ICONS.navBrief, null, () => showView(this.brief.getAttribute('aria-pressed') === 'true' ? 'grid' : 'brief'))
   private readonly sessions = navButton('sessions-button', 'Sessions', ICONS.terminal, SESSIONS_KEY_HINT, () => showView('grid'))
   private readonly background = navButton('background-button', 'Agents', ICONS.navAgents, AGENTS_KEY_HINT, () => showView(this.background.getAttribute('aria-pressed') === 'true' ? 'grid' : 'crew'))
   private readonly crewStrip = h('div', { class: 'crew-strip', id: 'crew-strip', role: 'group', 'aria-label': 'Who is on a job', hidden: true })
@@ -738,7 +738,7 @@ function limitsSection(entry: AgentLimits, focused: boolean, now: number, accoun
       h('span', { class: 'limits-agent-age' }, status)
     ),
     // With saved accounts the switcher lists who is signed in, so the plain account line would repeat it.
-    switcher?.querySelector('.acct-list') ? null : entry.agent === 'claude' || entry.agent === 'codex' || entry.agent === 'gemini' ? accountLine(accounts?.[entry.agent] ?? null) : null,
+    switcher?.querySelector('.acct-list') ? null : entry.agent === 'claude' || entry.agent === 'codex' ? accountLine(accounts?.[entry.agent] ?? null) : null,
     ...windows,
     switcher
   )

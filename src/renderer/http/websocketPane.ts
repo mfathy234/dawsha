@@ -81,7 +81,7 @@ export function websocketPane(request: HttpRequest): HTMLElement {
   return h(
     'div',
     { style: 'display:flex;flex-direction:column;flex:1;min-height:0' },
-    h('div', { class: 'hx-tabs', style: 'padding-bottom:6px' }, h('span', { class: 'hx-tab on' }, 'Messages'), h('span', { class: 'hx-grow' }), h('span', { style: `color:${socket.open ? 'var(--hx-green)' : 'var(--text-3)'};font-size:12px` }, socket.open ? 'Connected' : 'Disconnected'), h('button', { class: 'hx-btn small', type: 'button', style: 'margin-inline-start:8px', onClick: () => void toggle(request) }, socket.open ? 'Disconnect' : 'Connect')),
+    h('div', { class: 'hx-tabs', style: 'padding-bottom:6px' }, h('span', { class: 'hx-tab on' }, 'Messages'), h('span', { class: 'hx-grow' }), h('span', { style: `color:${socket.open ? 'var(--hx-green)' : 'var(--text-3)'};font-size:12px` }, socket.open ? 'Connected' : 'Disconnected'), h('button', { class: 'btn small', type: 'button', style: 'margin-inline-start:8px', onClick: () => void toggle(request) }, socket.open ? 'Disconnect' : 'Connect')),
     logEl,
     h('div', { class: 'hx-ws-send' }, h('div', { class: 'hx-url' }, input), hxPrimary(['Send'], send, { disabled: !socket.open }))
   )

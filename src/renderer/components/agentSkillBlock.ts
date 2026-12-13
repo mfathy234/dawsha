@@ -5,7 +5,7 @@ import { h } from '../dom'
 import { confirmDialog } from './dialogs'
 import { toast } from './toast'
 
-const NAMES = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini' } as const
+const NAMES = { claude: 'Claude', codex: 'Codex' } as const
 
 /** The settings row that teaches agents the dawsha agent commands: install, reinstall and remove the skill, with what is installed where. */
 export class AgentSkillBlock {

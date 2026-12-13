@@ -32,7 +32,7 @@ function readMeta(text: string, id: string): RecordingMeta | null {
       terminalId: raw.terminalId,
       projectId: typeof raw.projectId === 'string' ? raw.projectId : null,
       projectName: typeof raw.projectName === 'string' ? raw.projectName : '',
-      agent: raw.agent === 'claude' || raw.agent === 'codex' || raw.agent === 'gemini' ? raw.agent : 'shell',
+      agent: raw.agent === 'claude' || raw.agent === 'codex' ? raw.agent : 'shell',
       title: typeof raw.title === 'string' ? raw.title : '',
       cwd: typeof raw.cwd === 'string' ? raw.cwd : '',
       startedAt: raw.startedAt,

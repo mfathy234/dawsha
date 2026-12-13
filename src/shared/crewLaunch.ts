@@ -16,7 +16,7 @@ export function composeInstructions(member: Pick<CrewMember, 'instructions' | 's
   return parts.filter((part) => part !== '').join('\n\n').slice(0, INSTRUCTIONS_MAX)
 }
 
-/** Codex's sandbox fails on this PC, so its members always run with full access; Gemini follows the member. */
+/** Codex's sandbox fails on this PC, so its members always run with full access. */
 export function crewFullAccess(runner: AgentKind, permissions: CrewPermissions): boolean {
   if (runner === 'codex') return true
   return permissions === 'full'
@@ -55,7 +55,7 @@ export function crewArgs(runner: AgentKind, launch: CrewLaunch, options: CrewArg
   return args
 }
 
-/** Codex and Gemini have no system-prompt flag, so the instructions travel in front of the first message. */
+/** Codex has no system-prompt flag, so the instructions travel in front of the first message. */
 export function crewPrompt(runner: AgentKind, launch: CrewLaunch, prompt: string): string {
   if (runner === 'claude' || launch.instructions === '') return prompt
   const block = `<instructions>\n${launch.instructions}\n</instructions>`

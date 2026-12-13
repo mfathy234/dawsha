@@ -1,4 +1,4 @@
-import type { AccountStatus, Deployment, LineAnchor, Pipeline, PipelineStatus, PullRequest, PullRequestDetail, ReviewThread, ReviewVote, WorkItem } from '../../shared/devops'
+import type { AccountStatus, Deployment, LineAnchor, Pipeline, PipelineStatus, PullRequest, PullRequestDetail, ReviewThread, ReviewVote, BoardScope, WorkItem } from '../../shared/devops'
 import type { DevopsRemote } from './remote'
 
 export interface DevopsProvider {
@@ -16,6 +16,8 @@ export interface DevopsProvider {
   listPipelinesForPr(id: number): Promise<Pipeline[]>
   rerunPipeline(id: number, pipeline: string): Promise<void>
   myWorkItems(): Promise<WorkItem[]>
+  /** Everyone's open stories and tasks, without descriptions, for the Board to filter. */
+  boardWorkItems(scope: BoardScope): Promise<WorkItem[]>
   getWorkItem(id: number): Promise<WorkItem>
   deployments(): Promise<Deployment[]>
 }

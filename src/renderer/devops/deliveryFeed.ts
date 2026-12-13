@@ -70,7 +70,7 @@ export function deliveryNotice(feed: DeliveryFeed, projects: readonly ProjectDel
     && selected.some(project => project.provider === account.provider && project.host === account.host
       && project.org?.toLowerCase() === account.org?.toLowerCase())) ?? []
   const problems = disabled.map(account => `${providerLabel(account.provider)}: ${accountText(account)}`)
-  const message = feed.loading && !feed.snapshot ? 'Loading pull requests, sprint items and environments…'
+  const message = feed.loading && !feed.snapshot ? 'Loading pull requests…'
     : [feed.error, ...problems, ...selected.flatMap(project => (project.notices ?? []).map(notice => `${project.name}: ${notice}`)),
       selected.some(project => project.unavailable && !project.notices?.length) ? 'Some projects could not be read.' : ''].filter(Boolean).join(' ')
   return message ? h('div', { class: 'delivery-notice', role: 'status' },

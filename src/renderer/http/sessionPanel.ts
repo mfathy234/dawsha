@@ -50,7 +50,7 @@ function approvalCard(approval: HttpApproval): HTMLElement {
     { class: 'hx-approval', role: 'group', tabindex: '0', 'aria-label': `${callerName(approval.caller)} wants to send a ${approval.method}`, 'data-approval': approval.id },
     h('div', { class: 'who' }, mark(approval.caller.agent), h('span', {}, `${callerName(approval.caller)} wants to send a request`), h('span', { class: 'hx-grow' }), h('b', {}, approval.environmentName)),
     h('pre', {}, h('span', { class: methodClass(approval.method) }, approval.method), ` ${approval.url}\n${approval.bodyPreview}`, approval.requestName ? h('span', { class: 'hx-muted' }, `\nfrom: ${approval.requestName}${usesKeychain(approval) ? ' · auth from keychain' : ''}`) : null),
-    h('div', { class: 'foot' }, h('button', { class: 'hx-allow', type: 'button', 'data-approval-allow': '', onClick: () => answer('allow') }, 'Allow ', h('span', { class: 'hx-kb' }, 'Enter')), h('button', { class: 'hx-ghost', type: 'button', 'data-approval-deny': '', onClick: () => answer('deny') }, 'Deny ', h('span', { class: 'hx-kb' }, 'Esc')), h('button', { class: 'hx-ghost', type: 'button', 'data-approval-edit': '', onClick: () => editFirst(approval) }, 'Edit first'), h('span', { class: 'hx-grow' }), check)
+    h('div', { class: 'foot' }, h('button', { class: 'hx-allow', type: 'button', 'data-approval-allow': '', onClick: () => answer('allow') }, 'Allow ', h('span', { class: 'hx-kb' }, 'Enter')), h('button', { class: 'btn ghost', type: 'button', 'data-approval-deny': '', onClick: () => answer('deny') }, 'Deny ', h('span', { class: 'hx-kb' }, 'Esc')), h('button', { class: 'btn ghost', type: 'button', 'data-approval-edit': '', onClick: () => editFirst(approval) }, 'Edit first'), h('span', { class: 'hx-grow' }), check)
   )
   card.addEventListener('keydown', (event) => {
     if (event.target !== card && (event.target as HTMLElement).tagName === 'BUTTON') return
@@ -73,7 +73,7 @@ export class HttpSessionPanel {
   private readonly send = h('button', { class: 'hx-primary', type: 'button', id: 'hx-quick-send', disabled: true, onClick: () => void this.run() }, 'Send')
   private readonly suggest = h('div', { class: 'hx-suggest' })
   private readonly detail = h('div', { class: 'hx-quick-detail', id: 'hx-quick-detail' })
-  private readonly detailToggle = h('button', { class: 'hx-ghost small', type: 'button', id: 'hx-quick-more', 'aria-expanded': 'false', onClick: () => { this.expanded = !this.expanded; this.renderDetail() } })
+  private readonly detailToggle = h('button', { class: 'btn ghost small', type: 'button', id: 'hx-quick-more', 'aria-expanded': 'false', onClick: () => { this.expanded = !this.expanded; this.renderDetail() } })
   private readonly feed = h('div', { class: 'hx-feed', role: 'list', 'aria-label': 'HTTP calls from this session' })
   private readonly envButton = h('button', { class: 'hx-env-btn', type: 'button', 'aria-haspopup': 'menu', onClick: () => openEnvMenu(this.envButton) })
   private method: HttpMethod = 'GET'
@@ -89,7 +89,7 @@ export class HttpSessionPanel {
 
   constructor() {
     this.el.append(
-      h('div', { class: 'hx-panel-head' }, h('b', {}, 'HTTP'), this.envButton, h('button', { class: 'hx-ghost', type: 'button', id: 'hx-open-in-http', onClick: () => this.openWorkspace() }, icon(HX.ext), 'Open in HTTP')),
+      h('div', { class: 'hx-panel-head' }, h('b', {}, 'HTTP'), this.envButton, h('button', { class: 'btn ghost', type: 'button', id: 'hx-open-in-http', onClick: () => this.openWorkspace() }, icon(HX.ext), 'Open in HTTP')),
       h('div', { class: 'hx-quick' }, h('div', { class: 'hx-reqline' }, this.methodButton, h('div', { class: 'hx-url' }, this.input), this.send), this.suggest, this.detailToggle, this.detail, this.hint),
       this.feed
     )
@@ -155,7 +155,7 @@ export class HttpSessionPanel {
   }
 
   private renderSuggestions(items: { id: string; collectionId: string; name: string }[]): void {
-    this.suggest.replaceChildren(...items.map((item) => h('button', { class: 'hx-ghost small', type: 'button', onClick: () => { this.input.value = item.name; this.suggest.replaceChildren(); this.input.focus() } }, item.name)))
+    this.suggest.replaceChildren(...items.map((item) => h('button', { class: 'btn ghost small', type: 'button', onClick: () => { this.input.value = item.name; this.suggest.replaceChildren(); this.input.focus() } }, item.name)))
   }
 
   private setMethod(method: HttpMethod): void {
@@ -213,7 +213,7 @@ export class HttpSessionPanel {
     area?.addEventListener('input', () => { this.draft = { ...this.draft, body: area.value === '' ? { type: 'none' } : { type: 'raw', language: this.draft.body.type === 'raw' ? this.draft.body.language : 'text', text: area.value } } })
     this.detail.replaceChildren(
       ...rows,
-      h('button', { class: 'hx-ghost small', type: 'button', onClick: () => { this.setHeaders([...this.draft.headers, { key: '', value: '', enabled: true }]); this.renderDetail(); this.detail.querySelectorAll<HTMLInputElement>('.hx-quick-row:last-of-type input')[0]?.focus() } }, icon(HX.plus), 'Add header'),
+      h('button', { class: 'btn ghost small', type: 'button', onClick: () => { this.setHeaders([...this.draft.headers, { key: '', value: '', enabled: true }]); this.renderDetail(); this.detail.querySelectorAll<HTMLInputElement>('.hx-quick-row:last-of-type input')[0]?.focus() } }, icon(HX.plus), 'Add header'),
       area ?? h('div', { class: 'hx-muted', style: 'font-size:12px' }, `This body is a ${body.type} body and stays as it was.`)
     )
   }
@@ -248,7 +248,7 @@ export class HttpSessionPanel {
   }
 
   private sendingRow(startedAt: number, cancel: () => void): HTMLElement {
-    return h('div', { class: 'hx-quick-sending', role: 'status' }, h('span', { style: 'color:var(--hx-blue)' }, 'Sending…'), elapsed(startedAt), h('span', { class: 'hx-grow' }), h('button', { class: 'hx-ghost small', type: 'button', id: 'hx-quick-cancel', onClick: cancel }, 'Cancel'))
+    return h('div', { class: 'hx-quick-sending', role: 'status' }, h('span', { style: 'color:var(--hx-blue)' }, 'Sending…'), elapsed(startedAt), h('span', { class: 'hx-grow' }), h('button', { class: 'btn ghost small', type: 'button', id: 'hx-quick-cancel', onClick: cancel }, 'Cancel'))
   }
 
   private async sendRequest(request: HttpRequest, collectionId: string | null, projectDir: string | null): Promise<void> {
@@ -282,7 +282,7 @@ export class HttpSessionPanel {
         onKeydown: (event: Event) => { const key = (event as KeyboardEvent).key; if (key === 'Enter' || key === ' ') { event.preventDefault(); (event.currentTarget as HTMLElement).click() } } },
       h('div', { class: 'top' }, h('span', { class: methodClass(entry.method) }, entry.method), h('span', { class: 'p', title: entry.url }, pathOf(entry.url)), h('span', { class: `hx-status ${tone}` }, entry.status === null ? 'err' : String(entry.status)), h('span', { class: 'hx-muted' }, formatMs(entry.totalMs))),
       h('div', { class: 'by' }, ...by),
-      open ? h('div', { class: 'more' }, h('div', { class: 'hx-mono hx-muted', style: 'font-size:11.5px;word-break:break-all;user-select:text' }, entry.url), storedResponseView(cachedResponse(entry.id), entry.status), h('div', {}, h('button', { class: 'hx-ghost small', type: 'button', 'data-open-call': entry.id, onClick: (event: Event) => { event.stopPropagation(); entry.collectionId && entry.requestId && httpUi.state.workspace?.collections.some((c) => c.id === entry.collectionId && entry.requestId! in c.requests) ? (showHttp(returnFor(this.paneId())), openSaved(entry.collectionId, entry.requestId)) : this.openWorkspace(entry) } }, icon(HX.ext), 'Open in HTTP'))) : null
+      open ? h('div', { class: 'more' }, h('div', { class: 'hx-mono hx-muted', style: 'font-size:11.5px;word-break:break-all;user-select:text' }, entry.url), storedResponseView(cachedResponse(entry.id), entry.status), h('div', {}, h('button', { class: 'btn ghost small', type: 'button', 'data-open-call': entry.id, onClick: (event: Event) => { event.stopPropagation(); entry.collectionId && entry.requestId && httpUi.state.workspace?.collections.some((c) => c.id === entry.collectionId && entry.requestId! in c.requests) ? (showHttp(returnFor(this.paneId())), openSaved(entry.collectionId, entry.requestId)) : this.openWorkspace(entry) } }, icon(HX.ext), 'Open in HTTP'))) : null
     )
     return card
   }

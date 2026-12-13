@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test'
 import { closeApp, closePaneViaActions, createSandbox, launchApp, type Sandbox } from './helpers'
 
 const SCREENS = 'test-results/screens'
-const NEW_IN_SMOKE = /^New (Claude|Codex|Gemini) session in Smoke$/
+const NEW_IN_SMOKE = /^New (Claude|Codex) session in Smoke$/
 const SESSION = 'sess-close-1'
 const LONG_NAME =
   'Refactor the invoice export so that query, format and write are separate steps and add tests for every edge case we found last week'

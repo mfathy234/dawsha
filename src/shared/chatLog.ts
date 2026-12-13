@@ -21,7 +21,7 @@ const CHAT_AGENTS: readonly TabAgent[] = ['claude', 'codex']
 
 export const isChatView = (value: unknown): value is ChatView => value === 'terminal' || value === 'chat'
 
-/** Only Claude and Codex have a reader for their session log; Gemini and shells stay terminals. */
+/** Only Claude and Codex have a reader for their session log; shells stay terminals. */
 export const chatCapable = (agent: TabAgent | null | undefined): boolean => agent !== null && agent !== undefined && CHAT_AGENTS.includes(agent)
 
 export const chatViewKey = (agent: TabAgent, sessionId: string): string => `${agent}:${sessionId}`
@@ -42,7 +42,7 @@ export function resolveChatView(choice: ChatViewChoice): ChatView {
 export type ChatAgent = 'claude' | 'codex'
 export type SessionViews = Record<ChatAgent, ChatView>
 
-/** The view new sessions of an agent open in; Gemini and shells have no chat to open in. */
+/** The view new sessions of an agent open in; shells have no chat to open in. */
 export const defaultViewFor = (views: SessionViews, agent: TabAgent): ChatView => (agent === 'claude' || agent === 'codex' ? views[agent] : DEFAULT_CHAT_VIEW)
 
 /** Each agent's default view; an older single default fills any agent that has none of its own. */

@@ -8,6 +8,19 @@ import { SettingsStore } from '../../src/main/settingsStore'
 const tempFile = (): string => join(mkdtempSync(join(tmpdir(), 'cg-settings-')), 'settings.json')
 
 describe('migrateSettings', () => {
+  it('quietly drops retired agent values while loading saved settings', () => {
+    const migrated = migrateSettings({
+      sessionViews: { claude: 'chat', codex: 'terminal', gemini: 'chat' },
+      chatViews: { 'claude:a': 'chat', 'gemini:b': 'chat' },
+      fullAccess: { claude: true, codex: false, gemini: true },
+      projects: [{ id: 'p', name: 'Project', folder: 'C:/p' }],
+      tasks: [{ id: 't', projectId: 'p', title: 'Task', sessionKeys: ['claude:a', 'gemini:b'], events: [] }]
+    })
+    expect(migrated.sessionViews).toEqual({ claude: 'chat', codex: 'terminal' })
+    expect(migrated.chatViews).toEqual({ 'claude:a': 'chat' })
+    expect(migrated.fullAccess).toEqual({ claude: true, codex: false })
+    expect(migrated.tasks[0].sessionKeys).toEqual(['claude:a'])
+  })
   it('loads older settings while discarding the retired dictation field', () => {
     for (const dictation of [{ language: 'ar', model: 'turbo', microphone: 'old-device' }, 'invalid', null]) {
       const file = tempFile()
@@ -139,13 +152,12 @@ describe('migrateSettings', () => {
 
   it('keeps a valid palette shortcut in a normal form and falls back to Ctrl+K otherwise', () => {
     expect(migrateSettings({}).paletteShortcut).toBe('Ctrl+K')
-    expect(migrateSettings({}).fullAccess).toEqual({ claude: true, codex: true, gemini: false })
-    expect(migrateSettings({ fullAccess: { codex: false, gemini: true, claude: 'yes' } }).fullAccess).toEqual({
+    expect(migrateSettings({}).fullAccess).toEqual({ claude: true, codex: true })
+    expect(migrateSettings({ fullAccess: { codex: false, claude: 'yes' } }).fullAccess).toEqual({
       claude: true,
-      codex: false,
-      gemini: true
+      codex: false
     })
-    expect(migrateSettings({ fullAccess: [] }).fullAccess).toEqual({ claude: true, codex: true, gemini: false })
+    expect(migrateSettings({ fullAccess: [] }).fullAccess).toEqual({ claude: true, codex: true })
     const primaryModifier = navigator.platform.toLowerCase().includes('mac') ? 'Cmd' : 'Ctrl'
     expect(migrateSettings({ paletteShortcut: 'ctrl+alt+p' }).paletteShortcut).toBe(`${primaryModifier}+Alt+P`)
     expect(migrateSettings({ paletteShortcut: 'P' }).paletteShortcut).toBe('Ctrl+K')
@@ -255,7 +267,7 @@ describe('guided tour on upgrade', () => {
 })
 
 describe('agent settings migration', () => {
-  it('defaults a missing or invalid defaultAgent to claude and keeps codex and gemini', () => {
+  it('defaults a missing or invalid defaultAgent to claude and keeps codex, and drops a retired Gemini default', () => {
     const result = migrateSettings({
       projects: [
         { id: 'a', name: 'A', folder: 'C:\\a' },
@@ -264,10 +276,10 @@ describe('agent settings migration', () => {
         { id: 'd', name: 'D', folder: 'C:\\d', defaultAgent: 'bard' }
       ]
     })
-    expect(result.projects.map((p) => p.defaultAgent)).toEqual(['claude', 'codex', 'gemini', 'claude'])
+    expect(result.projects.map((p) => p.defaultAgent)).toEqual(['claude', 'codex', 'claude', 'claude'])
   })
 
-  it('reads legacy tab kind as agent and keeps a session id only for codex tabs', () => {
+  it('reads legacy tab kind as agent, keeps a session id only for codex tabs and turns a retired Gemini tab into a fresh Claude tab', () => {
     const result = migrateSettings({
       projects: [{ id: 'p', name: 'P', folder: 'C:\\p' }],
       workspace: {
@@ -292,7 +304,7 @@ describe('agent settings migration', () => {
       { agent: 'claude', label: 'claude', sessionId: 'abc-resumed' },
       { agent: 'codex', label: 'codex', sessionId: '019aaaaa-0000-7000-8000-000000000001' },
       { agent: 'codex', label: 'codex 2' },
-      { agent: 'gemini', label: 'gemini', sessionId: '11111111-2222-4333-8444-555555555555' },
+      { agent: 'claude', label: 'claude' },
       { agent: 'shell', label: 'shell' }
     ])
   })

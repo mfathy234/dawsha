@@ -3,10 +3,10 @@ import { h, icon } from '../dom'
 type Kids = (Node | string | null | undefined | false)[]
 
 export const hxButton = (label: string | Node, onClick: (event: MouseEvent) => void, extra = '', attrs: Record<string, string | boolean> = {}): HTMLButtonElement =>
-  h('button', { class: `hx-btn ${extra}`.trim(), type: 'button', onClick: onClick as EventListener, ...attrs }, label)
+  h('button', { class: `btn ${extra}`.trim(), type: 'button', onClick: onClick as EventListener, ...attrs }, label)
 
 export const hxGhost = (label: string | Node | Kids, onClick: (event: MouseEvent) => void, extra = '', attrs: Record<string, string | boolean> = {}): HTMLButtonElement =>
-  h('button', { class: `hx-ghost ${extra}`.trim(), type: 'button', onClick: onClick as EventListener, ...attrs }, ...(Array.isArray(label) ? label : [label]))
+  h('button', { class: `btn ghost ${extra}`.trim(), type: 'button', onClick: onClick as EventListener, ...attrs }, ...(Array.isArray(label) ? label : [label]))
 
 export const hxIconButton = (label: string, svg: string, onClick: (event: MouseEvent) => void, on = false, attrs: Record<string, string | boolean> = {}): HTMLButtonElement =>
   h('button', { class: `hx-icon${on ? ' on' : ''}`, type: 'button', 'aria-label': label, title: label, 'aria-pressed': on ? 'true' : undefined, onClick: onClick as EventListener, ...attrs }, icon(svg))

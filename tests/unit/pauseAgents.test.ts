@@ -5,8 +5,8 @@ const views = [
   { tabId: 'a', projectId: 'p1', agent: 'claude', status: 'busy' },
   { tabId: 'b', projectId: 'p1', agent: 'shell', status: 'busy' },
   { tabId: 'c', projectId: 'p2', agent: 'codex', status: 'busy' },
-  { tabId: 'd', projectId: 'p1', agent: 'gemini', status: 'idle' },
-  { tabId: 'e', projectId: 'p1', agent: 'gemini', status: 'busy' }
+  { tabId: 'd', projectId: 'p1', agent: 'codex', status: 'idle' },
+  { tabId: 'e', projectId: 'p1', agent: 'codex', status: 'busy' }
 ] as const
 
 describe('pauseTargets', () => {

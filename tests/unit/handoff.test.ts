@@ -183,7 +183,7 @@ describe('transcript handoff', () => {
     const when = new Date(2026, 9, 20, 9, 5, 7)
     expect(handoffFileName('billing-api', 'claude', when)).toBe('billing-api-claude-20261020-090507.md')
     expect(handoffFileName('..\My: Project/x', 'codex', when)).toBe('My-Project-x-codex-20261020-090507.md')
-    expect(handoffFileName('***', 'gemini', when)).toBe('project-gemini-20261020-090507.md')
+    expect(handoffFileName('***', 'codex', when)).toBe('project-codex-20261020-090507.md')
   })
 
   it('keeps the newest 50 files and only ever names markdown files for deletion', async () => {

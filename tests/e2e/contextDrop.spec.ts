@@ -126,18 +126,3 @@ test('dropping files types their paths into the terminal under the drop', async 
   }
 })
 
-test('dropping files on a Gemini pane types @ references', async () => {
-  const { app, page } = await launchApp(createSandbox())
-  try {
-    await page.getByRole('button', { name: 'New Claude session in Smoke', exact: true }).click()
-    await openTerminalPicker(page.locator('.pane').first())
-    await page.getByRole('menuitem', { name: 'Gemini session' }).click()
-    await expect(page.locator('.tabs .tab')).toHaveCount(2, { timeout: 20_000 })
-    await expect(page.locator('.tabs .tab.active')).toContainText(/gemini/i, { timeout: 20_000 })
-    const id = (await page.locator('.term-host.active').getAttribute('data-term-id'))!
-    await dropOn(page, `.term-host[data-term-id="${id}"]`, ['b.txt'], ['file:///C:/acme-web/docs'])
-    await expect.poll(() => lastInput(page, id)).toBe('@C:\\acme-web\\docs ')
-  } finally {
-    expect(await closeApp(app)).toBeLessThan(QUIT_BUDGET_MS)
-  }
-})

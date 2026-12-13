@@ -168,47 +168,8 @@ export function codexParser(): UsageParser {
   }
 }
 
-interface GeminiEntry {
-  at: number
-  tokens: number
-  cacheRead: number
-}
-
-export function geminiParser(): UsageParser {
-  const entries = new Map<string, GeminiEntry>()
-  let sessionId: string | null = null
-  let anonymous = 0
-  const take = (message: Raw): void => {
-    if (message.type !== 'gemini' || !isRecord(message.tokens)) return
-    const at = parseTime(message.timestamp)
-    if (at === null) return
-    const tokens = message.tokens
-    const cached = count(tokens.cached)
-    const input = Math.max(0, count(tokens.input) - cached)
-    const used = input + count(tokens.output) + count(tokens.thoughts) + count(tokens.tool)
-    entries.set(asString(message.id) ?? `line-${anonymous++}`, { at, tokens: used, cacheRead: cached })
-  }
-  const takeRecord = (record: Raw): void => {
-    if (typeof record.sessionId === 'string') sessionId ??= record.sessionId
-    if (Array.isArray(record.messages)) for (const message of record.messages) if (isRecord(message)) take(message)
-    take(record)
-  }
-  return {
-    push(line) {
-      if (!line.includes('"tokens"') && !line.includes('"sessionId"')) return
-      const record = parseJson(line)
-      if (record) takeRecord(record)
-    },
-    finish() {
-      const hours: Record<string, HourUsage> = {}
-      for (const entry of entries.values()) addHour(hours, entry.at, entry.tokens, entry.cacheRead)
-      return { agent: 'gemini', sessionId, cwd: null, hours }
-    }
-  }
-}
-
 export function parserFor(agent: AgentKind): UsageParser {
-  return agent === 'claude' ? claudeParser() : agent === 'codex' ? codexParser() : geminiParser()
+  return agent === 'claude' ? claudeParser() : codexParser()
 }
 
 export function parseUsageText(agent: AgentKind, text: string): UsageFile {
@@ -312,7 +273,6 @@ export interface UsageReport {
 const emptyAmounts = (): Record<AgentKind, AgentAmount> => ({
   claude: { tokens: 0, costUsd: null },
   codex: { tokens: 0, costUsd: null },
-  gemini: { tokens: 0, costUsd: null }
 })
 
 const OTHER = 'Other'
@@ -366,7 +326,7 @@ export function buildUsageReport(input: UsageInput): UsageReport {
     const key = projectId ?? OTHER
     const existing = projects.get(key)
     if (existing) return existing
-    const created: ProjectTally = { sessions: 0, tokens: 0, costUsd: null, perAgent: { claude: 0, codex: 0, gemini: 0 } }
+    const created: ProjectTally = { sessions: 0, tokens: 0, costUsd: null, perAgent: { claude: 0, codex: 0 } }
     projects.set(key, created)
     return created
   }

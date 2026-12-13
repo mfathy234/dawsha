@@ -13,7 +13,7 @@ export interface CrewHost {
 
 export const CREW_OFF_MESSAGE = 'Running agents from the phone is off. Turn it on in Remote Access on your PC.'
 const POLL_MS = 4000
-const CHOICE_LABELS: Record<RunChoice, string> = { default: 'Default', fable: 'Fable', opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku', codex: 'Codex', gemini: 'Gemini' }
+const CHOICE_LABELS: Record<RunChoice, string> = { default: 'Default', fable: 'Fable', opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku', codex: 'Codex' }
 const EMPTY: RemoteCrewPayload = { members: [], jobs: [], goal: null }
 
 interface Draft { fields: Record<string, string>; project: string; model: RunChoice }

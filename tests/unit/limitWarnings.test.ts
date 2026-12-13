@@ -69,7 +69,7 @@ describe('limit warnings', () => {
   })
 
   it('does not notify for malformed percentages or unsupported agents and windows', () => {
-    expect(detectLimitWarnings({}, [read(NaN), read(Infinity), { ...read(90), agent: 'gemini' }, read(90, null, false, 'seven_day_opus')]).fire).toEqual([])
+    expect(detectLimitWarnings({}, [read(NaN), read(Infinity), { ...read(90), agent: 'shell' as never }, read(90, null, false, 'seven_day_opus')]).fire).toEqual([])
   })
 
   it('never fires or changes anything for stale data', () => {

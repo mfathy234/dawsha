@@ -131,7 +131,7 @@ function projectFoot(): HTMLElement {
     { separator: true },
     { label: 'All projects', tick: allProjects, id: 'hx-all-projects', onSelect: () => void showAllProjects() }
   ]
-  const button = h('button', { class: 'hx-ghost small', type: 'button', id: 'hx-project', 'aria-haspopup': 'menu', 'aria-label': `Project: ${label}`, onClick: () => openMenu(button, entries(), 240) }, label, icon(HX.chev))
+  const button = h('button', { class: 'btn ghost small', type: 'button', id: 'hx-project', 'aria-haspopup': 'menu', 'aria-label': `Project: ${label}`, onClick: () => openMenu(button, entries(), 240) }, label, icon(HX.chev))
   const note = allProjects ? 'opens in its own project' : projectDir === null ? 'personal · this machine' : '.dawsha/http · in git'
   return h('div', { class: 'hx-side-foot' }, button, h('span', {}, note))
 }
@@ -147,6 +147,6 @@ export function sidebar(): HTMLElement {
 
 
 function emptyTree(): HTMLElement {
-  const imports = h('button', { class: 'hx-btn small', type: 'button', onClick: () => openImportMenu(imports) }, 'Import…')
-  return h('div', { class: 'hx-tree-empty' }, h('p', { class: 'hx-hint' }, 'No collections yet. Make one to keep requests together, or paste a curl into the URL bar.'), h('div', { class: 'hx-row', style: 'justify-content:flex-start;padding:0 10px' }, h('button', { class: 'hx-btn small', type: 'button', id: 'hx-empty-new-collection', onClick: () => void newCollection() }, icon(HX.plus), 'New collection'), imports))
+  const imports = h('button', { class: 'btn small', type: 'button', onClick: () => openImportMenu(imports) }, 'Import…')
+  return h('div', { class: 'hx-tree-empty' }, h('p', { class: 'hx-hint' }, 'No collections yet. Make one to keep requests together, or paste a curl into the URL bar.'), h('div', { class: 'hx-row', style: 'justify-content:flex-start;padding:0 10px' }, h('button', { class: 'btn small', type: 'button', id: 'hx-empty-new-collection', onClick: () => void newCollection() }, icon(HX.plus), 'New collection'), imports))
 }

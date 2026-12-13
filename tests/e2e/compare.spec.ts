@@ -36,8 +36,6 @@ function fakeEnv(logDir: string): Record<string, string> {
     DAWSHA_CLAUDE_ARGS: JSON.stringify([FAKE, 'claude']),
     DAWSHA_CODEX_COMMAND: node,
     DAWSHA_CODEX_ARGS: JSON.stringify([FAKE, 'codex']),
-    DAWSHA_GEMINI_COMMAND: node,
-    DAWSHA_GEMINI_ARGS: JSON.stringify([FAKE, 'gemini'])
   }
 }
 
@@ -173,7 +171,7 @@ test('asks two agents in separate worktrees, links the panes and compares or kee
   }
 })
 
-test('keeps both sides, removes a clean worktree after a named confirmation and passes a Gemini prompt', async () => {
+test('keeps both sides, removes a clean worktree after a named confirmation and passes a prompt that starts with a dash', async () => {
   const sandbox = createSandbox()
   const repo = makeRepo(sandbox.root, 'billing-api')
   seedProjects(sandbox, [{ id: 'billing', name: 'billing-api', folder: repo }])
@@ -183,14 +181,13 @@ test('keeps both sides, removes a clean worktree after a named confirmation and 
     await page.keyboard.press('Control+Shift+a')
     const dialog = page.getByRole('dialog', { name: 'Ask two agents' })
     await expect(dialog).toBeVisible()
-    await dialog.getByLabel('Agent A').selectOption('gemini')
+    await dialog.getByLabel('Agent A').selectOption('codex')
     await dialog.getByLabel('Agent B').selectOption('claude')
     await dialog.getByLabel('Prompt').fill('-v is not a flag')
     await dialog.getByRole('button', { name: 'Ask both' }).click()
     await expect(dialog).toHaveCount(0)
-    expect((await readAgent(logDir, 'gemini')).args).toEqual(['--prompt-interactive=-v is not a flag'])
     expect((await readAgent(logDir, 'claude')).args).toEqual(['--', '-v is not a flag'])
-    const sideA = (await readAgent(logDir, 'gemini')).cwd
+    const sideA = (await readAgent(logDir, 'codex')).cwd
 
     await page.getByRole('button', { name: 'Keep both' }).click()
     await expect(page.locator('.compare-group')).toHaveCount(0)

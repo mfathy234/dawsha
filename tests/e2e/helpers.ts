@@ -15,7 +15,6 @@ export interface Sandbox {
   projectFolder: string
   sessionsDir: string
   codexHome: string
-  geminiHome: string
   claudeHome: string
   openLog: string
   opsDir: string
@@ -65,9 +64,8 @@ export function createSandbox(options: { empty?: boolean } = {}): Sandbox {
   const projectFolder = join(root, 'Smoke Project')
   const sessionsDir = join(root, 'sessions')
   const codexHome = join(root, 'codex-home')
-  const geminiHome = join(root, 'gemini-home')
   const claudeHome = join(root, 'claude-home')
-  for (const dir of [userData, projectFolder, sessionsDir, codexHome, geminiHome, claudeHome]) mkdirSync(dir, { recursive: true })
+  for (const dir of [userData, projectFolder, sessionsDir, codexHome, claudeHome]) mkdirSync(dir, { recursive: true })
   const settings = {
     version: 2,
     lastSeenVersion: APP_VERSION,
@@ -85,7 +83,6 @@ export function createSandbox(options: { empty?: boolean } = {}): Sandbox {
     projectFolder,
     sessionsDir,
     codexHome,
-    geminiHome,
     claudeHome,
     openLog: join(root, 'open.log'),
     opsDir: join(root, 'ops'),
@@ -117,8 +114,6 @@ export async function launchApp(
       DAWSHA_CLAUDE_COMMAND: 'cmd.exe',
       DAWSHA_CODEX_COMMAND: 'cmd.exe',
       DAWSHA_CODEX_HOME: sandbox.codexHome,
-      DAWSHA_GEMINI_COMMAND: 'cmd.exe',
-      DAWSHA_GEMINI_HOME: sandbox.geminiHome,
       DAWSHA_SHELL: 'cmd.exe',
       DAWSHA_SESSIONS_DIR: sandbox.sessionsDir,
       DAWSHA_CLAUDE_HOME: sandbox.claudeHome,

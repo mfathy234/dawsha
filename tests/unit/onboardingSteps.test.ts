@@ -20,11 +20,11 @@ describe('pickStartAgent', () => {
   it('keeps the preferred agent when installed or unknown', () => {
     expect(pickStartAgent('claude', ['claude', 'codex'])).toBe('claude')
     expect(pickStartAgent('codex', null)).toBe('codex')
-    expect(pickStartAgent('gemini', [])).toBe('gemini')
+    expect(pickStartAgent('codex', [])).toBe('codex')
   })
 
   it('falls back to the first installed agent', () => {
-    expect(pickStartAgent('claude', ['codex', 'gemini'])).toBe('codex')
+    expect(pickStartAgent('claude', ['codex'])).toBe('codex')
   })
 })
 

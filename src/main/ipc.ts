@@ -17,7 +17,6 @@ import type {
   WorktreeRemoval
 } from '../shared/types'
 import { readCodexSessions } from './codexWatcher'
-import { readGeminiSessions } from './geminiWatcher'
 import { applyAttentionBadge, findSolution, notifyUser, openInVsCode, quickOpen, revealInFolder } from './desktop'
 import { migrateLegacyLimitWarnings } from './limitNotifications'
 import { readLoginItem, reconcileLoginItem, setLoginItem } from './loginItems'
@@ -70,7 +69,7 @@ import { createCodexLimitsReader } from './codexLimits'
 import { readLinked, scanSources } from './crewSources'
 import { exportSkill, exportSkills, listSkills, resolveSkill, type SkillLocations } from './skillInventory'
 import { listAllSessions } from './sessionIndex'
-import { listClaudeSessions, listCodexSessions, listGeminiSessions } from './projectSessions'
+import { listClaudeSessions, listCodexSessions } from './projectSessions'
 import { validCommandsRequest } from '../shared/chatComplete'
 import { chatCommands } from './chatCommands'
 import { bridgePreview, bridgeStatus, installBridge, uninstallBridge, type BridgeLocations } from './statusBridge'
@@ -151,11 +150,10 @@ export function registerIpc(
   const skillLocations = (): SkillLocations => ({
     claude: claudeHome(),
     codex: process.env.DAWSHA_CODEX_HOME ?? join(homedir(), '.codex'),
-    gemini: process.env.DAWSHA_GEMINI_HOME ?? join(homedir(), '.gemini'),
     shared: process.env.DAWSHA_SHARED_HOME ?? join(homedir(), '.agents'),
     projects: settings.get().projects.map((project) => project.folder)
   })
-  registerAgentRules(settings, () => ({ claude: skillLocations().claude, codex: skillLocations().codex, gemini: skillLocations().gemini }))
+  registerAgentRules(settings, () => ({ claude: skillLocations().claude, codex: skillLocations().codex }))
   let warning = initialWarning
   configurePermissionDetection({ enhanced: settings.get().agentStatus.enhancedDetection, overrides: agentRuleOverrides(app.getPath('userData')) })
   ipcMain.handle(IPC.settingsGet, () => {
@@ -204,7 +202,6 @@ export function registerIpc(
   ipcMain.handle(IPC.projectGroups, async () => Object.fromEntries(await projectWorktreeGroups(settings.get().projects)))
   ipcMain.handle(IPC.sessionsList, () => readSessions())
   ipcMain.handle(IPC.codexList, () => readCodexSessions())
-  ipcMain.handle(IPC.geminiList, () => readGeminiSessions())
   ipcMain.handle(IPC.statusList, () => status.current())
   ipcMain.handle(IPC.opsList, () => ops.current())
   ipcMain.handle(IPC.processActivityList, (_event, ids: unknown) => {
@@ -340,7 +337,7 @@ export function registerIpc(
   ipcMain.handle(IPC.gitUntrackedFolders, (_event, folder: unknown) => gated(folder, untrackedFolders))
   ipcMain.handle(IPC.gitIgnoreAdd, (_event, request: IgnoreAddRequest) => gated(request?.folder, () => addGitIgnore(request)))
   ipcMain.handle(IPC.resumeList, (_event, agent: AgentKind, folder: string) =>
-    agent === 'codex' ? listCodexSessions(folder) : agent === 'gemini' ? listGeminiSessions(folder) : listClaudeSessions(folder)
+    agent === 'codex' ? listCodexSessions(folder) : listClaudeSessions(folder)
   )
   ipcMain.handle(IPC.resumeAll, (_event, query: ResumeQuery) => listAllSessions(settings.get().projects, query ?? {}))
   ipcMain.handle(IPC.quickOpen, (_event, kind: QuickOpenKind, folder: string) => quickOpen(kind, folder))

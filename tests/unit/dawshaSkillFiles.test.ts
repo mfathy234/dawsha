@@ -11,7 +11,7 @@ let homes: SkillHomes
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'dwrun-skill-'))
-  homes = { claude: join(root, '.claude'), codex: join(root, '.codex'), gemini: join(root, '.gemini') }
+  homes = { claude: join(root, '.claude'), codex: join(root, '.codex') }
 })
 afterEach(() => rmSync(root, { recursive: true, force: true }))
 
@@ -32,7 +32,7 @@ describe('the Dawsha skill text', () => {
 describe('skill files', () => {
   it('starts with nothing installed', () => {
     const status = skillStatus(homes)
-    expect(status).toEqual({ claude: 'missing', codex: 'missing', gemini: 'missing' })
+    expect(status).toEqual({ claude: 'missing', codex: 'missing' })
     expect(skillInstalled(status)).toBe(false)
   })
 
@@ -43,12 +43,12 @@ describe('skill files', () => {
     expect(skillFile(homes.claude)).toBe(join(root, '.claude', 'skills', 'dawsha', 'SKILL.md'))
     const status = skillStatus(homes)
     expect(skillCurrent(status)).toBe(true)
-    expect(skillSummary(status)).toBe('Claude: installed. Codex: installed. Gemini: installed.')
+    expect(skillSummary(status)).toBe('Claude: installed. Codex: installed.')
   })
 
   it('installs for the agents asked for only', () => {
     installSkill(homes, ['claude'])
-    expect(skillStatus(homes)).toEqual({ claude: 'installed', codex: 'missing', gemini: 'missing' })
+    expect(skillStatus(homes)).toEqual({ claude: 'installed', codex: 'missing' })
     expect(existsSync(join(root, '.codex'))).toBe(false)
   })
 
@@ -71,7 +71,7 @@ describe('skill files', () => {
     expect(existsSync(join(homes.codex, 'skills', 'dawsha', 'notes.md'))).toBe(true)
     expect(existsSync(skillFile(homes.codex))).toBe(false)
     expect(readFileSync(join(homes.claude, 'skills', 'other', 'SKILL.md'), 'utf8')).toBe('keep')
-    expect(skillStatus(homes)).toEqual({ claude: 'missing', codex: 'missing', gemini: 'missing' })
+    expect(skillStatus(homes)).toEqual({ claude: 'missing', codex: 'missing' })
   })
 
   it('removing when nothing is installed is not an error', () => {

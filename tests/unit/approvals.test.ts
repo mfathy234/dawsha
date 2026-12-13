@@ -108,13 +108,11 @@ describe('extractPermissionPrompt', () => {
 })
 
 describe('classifyPrompt', () => {
-  it('reads Claude, Codex and Gemini wording', () => {
+  it('reads Claude and Codex wording', () => {
     expect(classifyPrompt('Bash command\n npm test\nDo you want to proceed?')).toBe('command')
     expect(classifyPrompt('Would you like to run the following command?\n  npm test')).toBe('command')
-    expect(classifyPrompt('Allow execution of: npm test?')).toBe('command')
     expect(classifyPrompt('Edit file\n a.ts')).toBe('edit')
     expect(classifyPrompt('Would you like to make the following edits?')).toBe('edit')
-    expect(classifyPrompt('Apply this change?')).toBe('edit')
     expect(classifyPrompt('Do you want to allow this fetch?')).toBe('other')
   })
 

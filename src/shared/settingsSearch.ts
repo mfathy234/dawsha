@@ -71,7 +71,7 @@ export const SETTINGS_INDEX: Readonly<Record<string, readonly string[]>> = {
     'Highlight lines matching rules regex colour error warning notify me when a line matches watch for words'
   ],
   agents: [
-    'Claude Codex Gemini full access runs without approval prompts',
+    'Claude Codex full access runs without approval prompts',
     'Installs manage the command-line agents',
     'Session presets saved from New session'
   ],

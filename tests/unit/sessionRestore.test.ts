@@ -1,14 +1,24 @@
 import { describe, expect, it } from 'vitest'
 import { matchSignature, restoreResumeFlags, workspaceSessionFor } from '../../src/shared/sessionRestore'
 import { snapshotWorkspace, type SnapshotPane } from '../../src/shared/layouts'
+import { migrateSettings } from '../../src/shared/settingsSchema'
 
-const tab = (id: string, agent: 'claude' | 'codex' | 'gemini' | 'shell', sessionId?: string) => ({ id, agent, label: agent, sessionId })
+const tab = (id: string, agent: 'claude' | 'codex' | 'shell', sessionId?: string) => ({ id, agent, label: agent, sessionId })
 
 describe('workspaceSessionFor', () => {
+  it('restores a saved layout containing a retired agent without resetting the layout', () => {
+    // Older saved workspaces can contain a Gemini tab; it becomes a fresh Claude tab and keeps its pane.
+    const settings = migrateSettings({
+      projects: [{ id: 'p', name: 'Project', folder: 'C:/p' }],
+      workspace: { panes: [{ projectId: 'p', tabs: [{ agent: 'gemini', label: 'Old tab', sessionId: 'legacy-id' }], activeIndex: 0, fontSize: 14 }], focusedIndex: 0 }
+    })
+    expect(settings.workspace.panes).toHaveLength(1)
+    expect(settings.workspace.panes[0].tabs[0]).toMatchObject({ agent: 'claude', label: 'Old tab' })
+    expect(settings.workspace.panes[0].tabs[0].sessionId).toBeUndefined()
+  })
   const matches = {
     claude: new Map([['t1', { sessionId: 'live-1' }], ['t2', { sessionId: 'live-2' }]]),
     codex: new Map([['t3', { sessionId: 'codex-live' }]]),
-    gemini: undefined
   }
   const resolve = workspaceSessionFor(matches)
 
@@ -25,10 +35,9 @@ describe('workspaceSessionFor', () => {
     expect(resolve(tab('t9', 'claude', 'resumed-old'))).toBe('resumed-old')
   })
 
-  it('keeps Codex and Gemini ids the tab already has, and falls back to the match', () => {
+  it('keeps Codex ids the tab already has, and falls back to the match', () => {
     expect(resolve(tab('t3', 'codex', 'own'))).toBe('own')
     expect(resolve(tab('t3', 'codex'))).toBe('codex-live')
-    expect(resolve(tab('t4', 'gemini', 'gem'))).toBe('gem')
   })
 
   it('gives every Claude pane its own id in the saved workspace', () => {
@@ -64,12 +73,11 @@ describe('restoreResumeFlags', () => {
     ])).toEqual([false, true, true])
   })
 
-  it('does not resume Codex, Gemini or shells without an id', () => {
+  it('does not resume Codex or shells without an id', () => {
     expect(restoreResumeFlags([
       { agent: 'codex', folder: 'C:/w' },
-      { agent: 'gemini', folder: 'C:/w' },
       { agent: 'shell', folder: 'C:/w' }
-    ])).toEqual([false, false, false])
+    ])).toEqual([false, false])
   })
 })
 

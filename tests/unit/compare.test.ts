@@ -82,11 +82,6 @@ describe('promptArgs', () => {
     expect(promptArgs('codex', 'line one\nline two')).toEqual(['line one\nline two'])
   })
 
-  it('uses the attached form of --prompt-interactive for Gemini so a leading dash is safe', () => {
-    expect(promptArgs('gemini', 'Fix it')).toEqual(['--prompt-interactive=Fix it'])
-    expect(promptArgs('gemini', '-v is not a flag')).toEqual(['--prompt-interactive=-v is not a flag'])
-  })
-
   it('ends option parsing before a prompt that starts with a dash', () => {
     expect(promptArgs('claude', '--help me')).toEqual(['--', '--help me'])
   })

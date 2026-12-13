@@ -21,6 +21,7 @@ import { derivePanes } from '../derive'
 import { primaryTab, sendChatMessage } from '../chat/chatActions'
 import { addDraft, changeDraft, draftsOf, isEditing, onDraftsChange, reanchor, removeDrafts, sendDrafts, startEditing, stopEditing } from '../reviewDrafts'
 import { h, icon } from '../dom'
+import { backToSessionButton } from './backToSession'
 import { ICONS } from '../icons'
 import { currentBundle, onThemeChange } from '../themeManager'
 import { folderOfPane, paneById, projectById, store, type AppState } from '../state'
@@ -167,7 +168,7 @@ export class FilesViewComponent {
   private readonly fits = window.matchMedia(`(min-width: ${INSPECTOR_MIN_WIDTH}px)`)
   // The session Files was opened from: the header offers the way back to it.
   private returnTo: FilesReturn | null = null
-  private readonly backButton = h('button', { class: 'btn small files-return', id: 'files-return', type: 'button', hidden: true, onClick: () => this.goBack() }) as HTMLButtonElement
+  private readonly backButton = backToSessionButton('', () => this.goBack(), 'files-return')
   // The subtitle names the project and checkout shown, like the other pages' headers.
   private readonly header = pageHeader({ title: 'Files', subtitle: '', actions: this.backButton })
   private readonly worktreeNote = h('div', { class: 'files-worktree', id: 'files-live-note', role: 'status', hidden: true }, 'Live updates are off for this folder')
@@ -364,7 +365,7 @@ export class FilesViewComponent {
     this.returnTo = returnTo && paneById(store.state, returnTo.paneId) ? returnTo : null
     this.backButton.hidden = this.returnTo === null
     if (!this.returnTo) return
-    this.backButton.replaceChildren(icon(ICONS.chevronLeft), h('span', { dir: 'auto' }, `Back to ${this.returnTo.label}`))
+    this.backButton.querySelector('span[dir="auto"]')!.textContent = `Back to ${this.returnTo.label}`
     this.backButton.title = `Back to the ${this.returnTo.label} session`
   }
 
@@ -1109,7 +1110,7 @@ export class FilesViewComponent {
       const files = result?.ok ? result.status.files.map((file) => ({ path: file.path, letter: statusLetter(file), added: file.added, removed: file.removed })) : []
       const sessions = views
         .filter((view) => normalizeFolder(folderOfPane(state, view.pane) ?? '') === normalizeFolder(checkout.folder))
-        .map((view) => ({ paneId: view.pane.id, title: view.title, agent: view.agent as 'claude' | 'codex' | 'gemini' }))
+        .map((view) => ({ paneId: view.pane.id, title: view.title, agent: view.agent as 'claude' | 'codex' }))
       return { folder: checkout.folder, main: checkout.main, branch: checkout.branch || null, files, sessions }
     }))
     if (!ticket.current() || this.set !== set) return

@@ -14,10 +14,9 @@ export function paramsEditor(request: HttpRequest): HTMLElement {
   return h(
     'div',
     {},
-    hint('Query params'),
+    h('div', { class: 'hx-kv-head' }, hint('Query params'), hxGhost(bulkEdit ? 'Key-value edit' : 'Bulk edit', () => httpUi.set({ bulkEdit: !bulkEdit }, 'request'), 'small')),
     query,
-    request.pathVariables.length > 0 ? h('div', {}, hint('Path variables'), kvTable(request.pathVariables, (rows) => editActive((draft) => ({ ...draft, pathVariables: rows })), { label: 'Path variables', lockKeys: true, columns: ['key', 'value'] })) : null,
-    h('div', { style: 'padding:8px 10px' }, hxGhost(bulkEdit ? 'Key-value edit' : 'Bulk edit', () => httpUi.set({ bulkEdit: !bulkEdit }, 'request'), 'small'))
+    request.pathVariables.length > 0 ? h('div', {}, hint('Path variables'), kvTable(request.pathVariables, (rows) => editActive((draft) => ({ ...draft, pathVariables: rows })), { label: 'Path variables', lockKeys: true, columns: ['key', 'value'] })) : null
   )
 }
 

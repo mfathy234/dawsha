@@ -54,7 +54,7 @@ export function jsonView(text: string, query: string): HTMLElement {
     root.replaceChildren(
       ...(result ? [h('div', { class: 'hx-muted', style: 'padding-bottom:6px' }, result.found ? `${query} → ${JSON.stringify(result.value)}` : `${query} matches nothing`)] : []),
       ...shown.map((row) => jsonRow(row, result ? '' : query, draw)),
-      ...(rows.length > shown.length ? [h('button', { class: 'hx-ghost small', type: 'button', onClick: () => { showAll = true; draw() } }, `Show all ${rows.length} lines`)] : [])
+      ...(rows.length > shown.length ? [h('button', { class: 'btn ghost small', type: 'button', onClick: () => { showAll = true; draw() } }, `Show all ${rows.length} lines`)] : [])
     )
   }
   draw()
@@ -86,7 +86,7 @@ export function bodyTab(response: HttpResponse): HTMLElement {
   }
   const { resMode, search } = httpUi.state
   if (response.bodyText === null) {
-    return h('div', { class: 'hx-empty' }, h('div', {}, h('h3', {}, 'The body was saved to a file'), h('p', {}, 'It is larger than the body cap, so it was not loaded into the window.'), h('p', { class: 'hx-mono', style: 'user-select:text;word-break:break-all' }, response.bodyFile ?? ''), response.bodyFile ? h('div', { style: 'display:flex;gap:8px;justify-content:center' }, h('button', { class: 'hx-btn', type: 'button', onClick: () => void saveBody(response) }, 'Save a copy…'), h('button', { class: 'hx-btn', type: 'button', onClick: () => void navigator.clipboard.writeText(response.bodyFile ?? '').then(() => toast('Path copied.', 'info')) }, 'Copy path')) : null))
+    return h('div', { class: 'hx-empty' }, h('div', {}, h('h3', {}, 'The body was saved to a file'), h('p', {}, 'It is larger than the body cap, so it was not loaded into the window.'), h('p', { class: 'hx-mono', style: 'user-select:text;word-break:break-all' }, response.bodyFile ?? ''), response.bodyFile ? h('div', { style: 'display:flex;gap:8px;justify-content:center' }, h('button', { class: 'btn', type: 'button', onClick: () => void saveBody(response) }, 'Save a copy…'), h('button', { class: 'btn', type: 'button', onClick: () => void navigator.clipboard.writeText(response.bodyFile ?? '').then(() => toast('Path copied.', 'info')) }, 'Copy path')) : null))
   }
   const text = response.bodyText
   const kind = contentLabel(response.contentType)

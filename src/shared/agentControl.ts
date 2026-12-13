@@ -119,8 +119,8 @@ function allowOnly(flags: Flags, values: readonly string[], switches: readonly s
 
 function parseStart(flags: Flags): ParsedAgentArgs {
   const [kind, extra] = flags.positional
-  if (kind === undefined) return bad('start needs an agent: claude, codex or gemini.')
-  if (!isAgent(kind)) return bad(`Unknown agent '${kind.slice(0, 40)}'. Use claude, codex or gemini.`)
+  if (kind === undefined) return bad('start needs an agent: claude or codex.')
+  if (!isAgent(kind)) return bad(`Unknown agent '${kind.slice(0, 40)}'. Use claude or codex.`)
   if (extra !== undefined) return bad(`Unexpected argument '${extra.slice(0, 40)}'.`)
   const stray = allowOnly(flags, ['--cwd', '--name', '--prompt'], ['--no-focus'], 'start')
   if (stray) return bad(stray)

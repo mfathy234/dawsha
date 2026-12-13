@@ -131,7 +131,7 @@ describe('recording search', () => {
     bytes: 1,
     live: false
   })
-  const list = [make('1', 1000, 'Add retry', 'billing', 'codex'), make('2', 3000, 'Fix login', 'web', 'claude'), make('3', 2000, 'Docs', 'web', 'gemini')]
+  const list = [make('1', 1000, 'Add retry', 'billing', 'codex'), make('2', 3000, 'Fix login', 'web', 'claude'), make('3', 2000, 'Docs', 'web', 'codex')]
 
   it('lists newest first with no query', () => {
     expect(filterRecordings(list, '').map((r) => r.id)).toEqual(['2', '3', '1'])

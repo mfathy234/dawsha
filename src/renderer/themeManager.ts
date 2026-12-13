@@ -117,8 +117,6 @@ function applyCss(bundle: ThemeBundle, settings: ThemeSettings): void {
     '--ag-claude-fg': light ? '#ffffff' : '#1d0f09',
     '--ag-codex-bg': light ? '#2b3340' : '#cfd5e1',
     '--ag-codex-fg': light ? '#f1f3f7' : '#11151c',
-    '--ag-gemini-bg': light ? '#6544d4' : '#a78bfa',
-    '--ag-gemini-fg': light ? '#ffffff' : '#180f33',
     '--accent-ink': light ? `color-mix(in srgb, ${app.accent} 86%, black)` : `color-mix(in srgb, ${app.accent} 84%, white)`,
     '--danger-fill': app.danger,
     '--on-danger-fill': app.onDanger,

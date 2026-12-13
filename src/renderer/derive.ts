@@ -6,7 +6,6 @@ import { resolveSessionTitle, uniqueSessionTitles } from '../shared/sessionTitle
 import { opsModelLabel, runningFamilies, type OpsSnapshot } from '../shared/opsFeed'
 import type { ProcessActivity } from '../shared/processActivity'
 import { sumProcessMemory } from '../shared/paneMemory'
-import { matchGeminiSessions, ptyStatus } from '../shared/geminiSession'
 import { formatDuration, sessionUsage } from '../shared/sessionCost'
 import { autoTag, autoTagSource, type SessionTag } from '../shared/sessionTags'
 import { pickWorkFolder } from '../shared/workFolder'
@@ -14,7 +13,7 @@ import type { CrewIdentity } from '../shared/crew'
 import type { AvatarState } from '../shared/crewLive'
 import { activityDetection, lastOutputAt } from './ptyActivity'
 import { sessionActivityStatus } from '../shared/sessionState'
-import type { CodexSession, GeminiSession, GitChanges, ModelFamily, Project, RateLimitWindow, SessionFile, StatusInfo, TabAgent } from '../shared/types'
+import type { CodexSession, GitChanges, ModelFamily, Project, RateLimitWindow, SessionFile, StatusInfo, TabAgent } from '../shared/types'
 import { folderOfPane, projectById, type AppState, type PaneState, type TermState } from './state'
 
 export type PaneStatus = 'busy' | 'idle' | 'exited'
@@ -43,7 +42,6 @@ export interface PaneInfo {
   ageMs: number | null
   changes: GitChanges | null
   ops: PaneOpsInfo | null
-  geminiTools: { name: string; at: number }[]
   memoryBytes: number | null
 }
 
@@ -103,7 +101,6 @@ export interface PaneView {
 interface Matches {
   claude: Map<string, SessionFile>
   codex: Map<string, CodexSession>
-  gemini: Map<string, GeminiSession>
 }
 
 function liveTabs(state: AppState, agent: TabAgent) {
@@ -141,11 +138,9 @@ function computeMatches(state: AppState): Matches {
     startedAt: tab.startedAt,
     sessionId: tab.sessionId
   }))
-  const geminiRefs = liveTabs(state, 'gemini').map(({ tab }) => ({ id: tab.id, sessionId: tab.sessionId }))
   return {
     claude: matchSessions(claudeRefs, state.sessions),
     codex: matchCodexSessions(codexRefs, state.codexSessions),
-    gemini: matchGeminiSessions(geminiRefs, state.geminiSessions)
   }
 }
 
@@ -172,7 +167,6 @@ export function workFolderOfPane(state: AppState, pane: PaneState, matches: Matc
 function nameOf(tab: TermState, matches: Matches): string | null {
   if (tab.agent === 'claude') return sessionDisplayName(matches.claude.get(tab.id))
   if (tab.agent === 'codex') return matches.codex.get(tab.id)?.name?.trim() || null
-  if (tab.agent === 'gemini') return matches.gemini.get(tab.id)?.name?.trim() || null
   return null
 }
 
@@ -181,12 +175,11 @@ function statusOf(tab: TermState, matches: Matches, now: number): PaneStatus {
   if (sessionActivityStatus('idle', activityDetection(tab.id, tab.agent)?.state) === 'busy') return 'busy'
   if (tab.agent === 'claude') return sessionStatus(matches.claude.get(tab.id)) ?? 'idle'
   if (tab.agent === 'codex') return matches.codex.get(tab.id)?.status ?? 'idle'
-  if (tab.agent === 'gemini') return ptyStatus(lastOutputAt(tab.id), now)
   return 'idle'
 }
 
 function tabTitle(tab: TermState, matches: Matches, index: number, fallback?: string) {
-  const session = tab.agent === 'claude' ? matches.claude.get(tab.id) : tab.agent === 'codex' ? matches.codex.get(tab.id) : tab.agent === 'gemini' ? matches.gemini.get(tab.id) : undefined
+  const session = tab.agent === 'claude' ? matches.claude.get(tab.id) : tab.agent === 'codex' ? matches.codex.get(tab.id) : undefined
   return resolveSessionTitle({ name: session?.name ?? nameOf(tab, matches) ?? tab.titleHint, nameSource: session?.nameSource,
     firstPrompt: session?.firstPrompt, renamed: tab.name, agent: tab.agent, fallback, index })
 }
@@ -276,9 +269,7 @@ export function sessionIdOf(tab: TermState, matches: Matches): string | null {
       ? matches.claude.get(tab.id)?.sessionId
       : tab.agent === 'codex'
         ? matches.codex.get(tab.id)?.sessionId
-        : tab.agent === 'gemini'
-          ? matches.gemini.get(tab.id)?.sessionId
-          : undefined
+        : undefined
   return matched ?? tab.sessionId ?? null
 }
 
@@ -304,7 +295,7 @@ function baseInfoFor(
 ): PaneInfo {
   const changes = folder ? (state.gitChanges[folder] ?? null) : null
   const memoryBytes = sumProcessMemory((state.processActivity[tab.id] ?? []).filter((process) => process.alive).map((process) => ({ tabId: tab.id, bytes: process.memoryBytes })))[tab.id] ?? null
-  const empty: PaneInfo = { agent: tab.agent, model: null, contextPercent: null, contextTokens: null, contextWindow: null, limits: [], limitsAt: null, costUsd: null, elapsed: null, tokens: null, ageMs: null, changes, ops: null, geminiTools: [], memoryBytes }
+  const empty: PaneInfo = { agent: tab.agent, model: null, contextPercent: null, contextTokens: null, contextWindow: null, limits: [], limitsAt: null, costUsd: null, elapsed: null, tokens: null, ageMs: null, changes, ops: null, memoryBytes }
   if (tab.agent === 'claude') return claudeInfo(state, tab, matches, empty, snapshot, opsLive)
   if (tab.agent === 'codex') {
     const session = matches.codex.get(tab.id)
@@ -313,15 +304,6 @@ function baseInfoFor(
       model: session?.model ? { label: session.model, family: 'codex' } : null,
       contextPercent: session?.contextPercent ?? null,
       ageMs: session ? ageSince(state.now, session.updatedAt) : null
-    }
-  }
-  if (tab.agent === 'gemini') {
-    const session = matches.gemini.get(tab.id)
-    return {
-      ...empty,
-      model: session?.model ? { label: session.model, family: 'gemini' } : null,
-      ageMs: session ? ageSince(state.now, session.updatedAt) : null,
-      geminiTools: session?.recentTools ?? []
     }
   }
   return empty

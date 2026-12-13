@@ -14,7 +14,6 @@ import {
   settle,
   writeClaudeSession,
   writeCodex,
-  writeGemini,
   writeOps
 } from './harness'
 import { writeUsageDemo } from './usageFixtures'
@@ -54,7 +53,7 @@ function seedFeatures(sandbox: Sandbox): void {
       focusedIndex: 0,
       panes: [pane('acme-web', 'claude'), pane('billing-api', 'claude'), pane('mobile-shell', 'codex')]
     },
-    { id: 'l-docs', name: 'Docs day', createdAt: 2, focusedIndex: 0, panes: [pane('docs-site', 'claude'), pane('docs-site', 'gemini')] }
+    { id: 'l-docs', name: 'Docs day', createdAt: 2, focusedIndex: 0, panes: [pane('docs-site', 'claude'), pane('docs-site', 'codex')] }
   ]
   writeFileSync(path, JSON.stringify({ ...stored, layouts }), 'utf8')
 }
@@ -80,7 +79,6 @@ test('generates the palette, layouts, handoff and usage screenshots from fake pr
     writeClaudeSession(sandbox, 'billing-api', 'Refactor invoice export', 'idle')
     writeOps(sandbox, true)
     writeCodex(sandbox)
-    await writeGemini(sandbox, page)
     for (const title of ['Add dark mode toggle', 'Refactor invoice export', 'Fix flaky login test', 'Rewrite the getting started guide']) {
       await expect(page.locator('.pane-title', { hasText: title })).toHaveCount(1, { timeout: 20_000 })
     }

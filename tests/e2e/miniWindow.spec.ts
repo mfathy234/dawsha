@@ -17,7 +17,7 @@ test('Mini lists sessions, answers through the host, opens the selected pane and
   const sandbox = createSandbox()
   const { app, page } = await launchApp(sandbox)
   try {
-    const add = page.getByRole('button', { name: /^New (Claude|Codex|Gemini) session in Smoke$/ })
+    const add = page.getByRole('button', { name: /^New (Claude|Codex) session in Smoke$/ })
     await add.click()
     await add.click()
     await expect(page.locator('.pane')).toHaveCount(2)
@@ -155,7 +155,7 @@ test('fold and sound persist across restart, detail and empty state work', async
     await mini.getByRole('button', { name: 'New session', exact: true }).click()
     await expect(session.page.getByRole('dialog', { name: 'New session', exact: true })).toBeVisible()
     await session.page.keyboard.press('Escape')
-    await session.page.getByRole('button', { name: /^New (Claude|Codex|Gemini) session in Smoke$/ }).click()
+    await session.page.getByRole('button', { name: /^New (Claude|Codex) session in Smoke$/ }).click()
     await expect(mini.locator('.mini-card')).toHaveCount(1)
     await mini.locator('.mini-card .mini-select').click()
     await expect(mini.getByText('Terminal', { exact: true })).toBeVisible()
@@ -197,7 +197,7 @@ test('minimize preference opens Mini and restoring leaves it open, with live the
     await expect.poll(() => mini.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--pane').trim())).toBe('rgb(32, 30, 28)')
     await mini.getByRole('button', { name: 'New session', exact: true }).click()
     await page.keyboard.press('Escape')
-    const add = page.getByRole('button', { name: /^New (Claude|Codex|Gemini) session in Smoke$/ })
+    const add = page.getByRole('button', { name: /^New (Claude|Codex) session in Smoke$/ })
     for (let n = 0; n < 12; n += 1) await add.click()
     await expect(mini.locator('.mini-card')).toHaveCount(12)
     await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(w => w.getTitle() === 'Dawsha Mini')!.getBounds().height)).toBe(640)
@@ -223,7 +223,6 @@ test('starting a session from the Mini adds a pane with the chosen project and a
     FAKE_AGENT_LOG: logDir,
     DAWSHA_CLAUDE_COMMAND: node, DAWSHA_CLAUDE_ARGS: JSON.stringify([fake, 'claude']),
     DAWSHA_CODEX_COMMAND: node, DAWSHA_CODEX_ARGS: JSON.stringify([fake, 'codex']),
-    DAWSHA_GEMINI_COMMAND: node, DAWSHA_GEMINI_ARGS: JSON.stringify([fake, 'gemini'])
   })
   try {
     await page.getByRole('button', { name: 'New Claude session in Smoke', exact: true }).click()

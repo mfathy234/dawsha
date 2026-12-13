@@ -40,7 +40,7 @@ function loadingOrError(): HTMLElement {
   return region('div', 'hx-status-host', ['page'], (el) => {
     const { loading, loadError } = httpUi.state
     el.hidden = !loadError
-    if (loadError) el.replaceChildren(empty('The HTTP workspace did not load', loadError, h('button', { class: 'hx-btn', type: 'button', onClick: () => void loadWorkspace(httpUi.state.projectDir) }, 'Try again')))
+    if (loadError) el.replaceChildren(empty('The HTTP workspace did not load', loadError, h('button', { class: 'btn', type: 'button', onClick: () => void loadWorkspace(httpUi.state.projectDir) }, 'Try again')))
     else el.replaceChildren()
     void loading
   })

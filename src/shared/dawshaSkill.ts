@@ -14,7 +14,7 @@ Dawsha is the app that shows you and other agents side by side, in panes. The \`
 ## Commands
 
 - \`dawsha agent list\`: every session with its id, name, agent, state (working, needs, done, idle, exited), folder and who opened it. Your own session is marked.
-- \`dawsha agent start <claude|codex|gemini> --no-focus [--cwd DIR] [--name NAME] [--prompt TEXT]\`: opens a pane beside yours, waits until the agent is ready (30 s) and returns its id. Always pass --no-focus so the person's screen does not jump.
+- \`dawsha agent start <claude|codex> --no-focus [--cwd DIR] [--name NAME] [--prompt TEXT]\`: opens a pane beside yours, waits until the agent is ready (30 s) and returns its id. Always pass --no-focus so the person's screen does not jump.
 - \`dawsha agent prompt <id> "text" --wait\`: sends text to another session and, with --wait, returns when it is idle, done or blocked. The text goes in one pair of quotes (up to 16 KB).
 - \`dawsha agent wait <id> --until idle|blocked|done [--timeout ms]\`: waits for a state. Idle and done both mean the agent finished its turn.
 - \`dawsha agent read <id> [--lines N]\`: the recent screen text of a session (40 lines by default).

@@ -454,7 +454,7 @@ describe('private remote HTTP API', () => {
     const listSessions: RemoteServerOptions['listSessions'] = async (_project, agent) => Array.from({ length: 10 }, (_, index) => ({
       id: `${agent}-session-${index}`,
       title: `${agent} session ${index}`,
-      modifiedAt: (agent === 'gemini' ? 100 : agent === 'codex' ? 50 : 0) + index
+      modifiedAt: (agent === 'codex' ? 100 : 0) + index
     }))
     const context = await setup(undefined, undefined, undefined, Date.now, undefined, listSessions)
     try {
@@ -462,10 +462,10 @@ describe('private remote HTTP API', () => {
       const data = await bodyJson(response) as { projects: Array<{ folder?: string; sessions: Array<{ id: string; title: string; modifiedAt: number; agent: string }> }> }
       const sessions = data.projects[0].sessions
       expect(sessions).toHaveLength(15)
-      expect(sessions[0]).toMatchObject({ id: 'gemini-session-9', agent: 'gemini', modifiedAt: 109 })
-      expect(sessions.at(-1)).toMatchObject({ id: 'codex-session-5', agent: 'codex', modifiedAt: 55 })
+      expect(sessions[0]).toMatchObject({ id: 'codex-session-9', agent: 'codex', modifiedAt: 109 })
+      expect(sessions.at(-1)).toMatchObject({ id: 'claude-session-5', agent: 'claude', modifiedAt: 5 })
       expect(sessions.map((session) => session.modifiedAt)).toEqual([...sessions.map((session) => session.modifiedAt)].sort((a, b) => b - a))
-      expect(sessions.every((session) => ['claude', 'codex', 'gemini'].includes(session.agent))).toBe(true)
+      expect(sessions.every((session) => ['claude', 'codex'].includes(session.agent))).toBe(true)
       expect(data.projects[0]).not.toHaveProperty('folder')
       expect(JSON.stringify(data)).not.toContain('C:/private/sample')
     } finally { await context.server.stop() }

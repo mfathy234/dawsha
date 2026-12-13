@@ -38,7 +38,7 @@ export function historyPage(): HTMLElement {
     el.replaceChildren(
       h('div', { class: 'hx-page-head' }, h('h2', {}, 'History'), h('span', { class: 'hx-muted' }, `${shown.length} of ${all.length} calls · kept on this computer`)),
       h('div', { class: 'hx-hfilters' }, h('div', { class: 'hx-search', style: 'margin:0;min-width:220px;flex:1' }, icon(HX.search), search), dropdown('Status', 'hx-hist-status', STATUSES, query.status, (status) => set({ status }), 220), dropdown('Method', 'hx-hist-method', methods, query.method, (method) => set({ method }), 160), dropdown('Who', 'hx-hist-who', WHO, query.who, (who) => set({ who }), 160)),
-      h('div', { class: 'hx-history' }, list(shown, selected?.id ?? null), selected ? historyDetail(selected, () => httpUi.set({}, 'page')) : empty('No call to show', 'Calls you or an agent send are kept here, with the full response and the request as sent.', h('button', { class: 'hx-btn', type: 'button', onClick: () => httpUi.set({ page: 'workspace' }, 'page', 'side', 'tabs', 'request', 'response', 'chrome') }, 'Go to requests')))
+      h('div', { class: 'hx-history' }, list(shown, selected?.id ?? null), selected ? historyDetail(selected, () => httpUi.set({}, 'page')) : empty('No call to show', 'Calls you or an agent send are kept here, with the full response and the request as sent.', h('button', { class: 'btn', type: 'button', onClick: () => httpUi.set({ page: 'workspace' }, 'page', 'side', 'tabs', 'request', 'response', 'chrome') }, 'Go to requests')))
     )
     if (focusedSearch) { const input = document.getElementById('hx-hist-find') as HTMLInputElement | null; input?.focus(); input?.setSelectionRange(input.value.length, input.value.length) }
   })

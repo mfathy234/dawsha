@@ -44,13 +44,11 @@ export const NODE_NOTE = `Needs Node.js ${MIN_NODE_MAJOR}+ - install from nodejs
 export const NPM_PACKAGES: Record<AgentKind, string> = {
   claude: '@anthropic-ai/claude-code',
   codex: '@openai/codex',
-  gemini: '@google/gemini-cli'
 }
 
 export const TOOL_NAMES: Record<AgentKind, string> = {
   claude: 'Claude Code',
   codex: 'Codex CLI',
-  gemini: 'Gemini CLI'
 }
 
 export const CLAUDE_NATIVE_INSTALL = 'irm https://claude.ai/install.ps1 | iex'
@@ -60,7 +58,6 @@ const SEMVER = /(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/
 const PREFERRED: Record<AgentKind, RegExp> = {
   claude: /^\s*(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\s*\(Claude Code\)/m,
   codex: /codex(?:-cli)?\s+v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/i,
-  gemini: /^\s*v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\s*$/m
 }
 
 export function parseVersion(agent: AgentKind, output: string): string | null {

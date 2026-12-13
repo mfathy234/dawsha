@@ -78,31 +78,6 @@ function codexSession(
   touch(path, minutesAgo)
 }
 
-function geminiSession(
-  sandbox: Sandbox,
-  slug: string,
-  folder: string,
-  id: string,
-  minutesAgo: number,
-  count: number,
-  prompt: string,
-  reply: string
-): void {
-  const root = join(sandbox.geminiHome, 'tmp', slug)
-  mkdirSync(join(root, 'chats'), { recursive: true })
-  writeFileSync(join(root, '.project_root'), folder)
-  const { user, assistant } = turns(count, prompt, reply)
-  const started = new Date(Date.now() - minutesAgo * MINUTE - 3_600_000).toISOString()
-  const records: unknown[] = [{ sessionId: id, projectHash: 'h', startTime: started, lastUpdated: started, kind: 'main' }]
-  user.forEach((text, i) => {
-    records.push({ id: `u${i}`, type: 'user', content: [{ text }] })
-    records.push({ id: `g${i}`, type: 'gemini', content: assistant[i], model: 'gemini-2.5-pro' })
-  })
-  const path = join(root, 'chats', `session-2026-10-06T09-00-${id.slice(0, 8)}.jsonl`)
-  writeFileSync(path, jsonl(records))
-  touch(path, minutesAgo)
-}
-
 export function writeHistory(sandbox: Sandbox, folder: (name: string) => string): void {
   claudeSession(sandbox, folder('acme-web'), CLAUDE_IDS['acme-web'], 'Add dark mode toggle', 12, 34,
     'Add a dark mode toggle to the settings page and remember the choice between visits.',
@@ -115,8 +90,6 @@ export function writeHistory(sandbox: Sandbox, folder: (name: string) => string)
     'Move the tab screens to the new router and keep deep links working.', 'Moved six screens to typed route params; two profile tests still fail.')
   codexSession(sandbox, folder('mobile-shell'), '019aaaaa-0000-7000-8000-00000000e002', 'Update dependencies', 5 * 1440, 8,
     'Update the dependencies and fix what breaks.', 'Updated twelve packages; the build is green.')
-  geminiSession(sandbox, 'billing-api', folder('billing-api'), 'a90b6d44-1f2e-4c3b-8d5a-7e9f01b2c304', 4 * 1440, 14,
-    'Add a CSV export for invoices.', 'The export streams rows and sets the right content type.')
 }
 
 const escape = (text: string): string => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')

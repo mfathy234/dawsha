@@ -123,7 +123,6 @@ export const leadMembers = (members: readonly CrewMember[], lead: LeadSettings, 
 /** Rough cost of one typical job, in USD. Measured: a lean Sonnet reviewer on a small commit costs about $0.12. */
 export function estimateRun(runner: AgentKind, model: string): number {
   if (runner === 'codex') return 0.4
-  if (runner === 'gemini') return 0.15
   const name = model.toLowerCase()
   if (name.includes('haiku')) return 0.08
   if (name.includes('fable')) return 2
@@ -391,7 +390,7 @@ export function buildLeadMessage(input: LeadMessage): string {
     'How to work:',
     ...planStep,
     '2. Start each job and note its run id:',
-    cmd(`run <member> --project "${input.projectName}" --goal ${goalId} --field name=value [--model sonnet|opus|haiku|fable|codex|gemini]`),
+    cmd(`run <member> --project "${input.projectName}" --goal ${goalId} --field name=value [--model sonnet|opus|haiku|fable|codex]`),
     '3. Wait for a job by polling, then read what it said:',
     cmd('status <run>   (working, needs, done, failed, idle or closed)'),
     cmd('result <run>'),

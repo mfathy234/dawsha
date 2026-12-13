@@ -203,71 +203,6 @@ export function parseCodexSession(text: string): ParsedSession {
   return session
 }
 
-export function geminiMessages(text: string): { messages: Json[]; summary?: string; startedAt?: number; updatedAt?: number } {
-  const order: string[] = []
-  const byId = new Map<string, Json>()
-  const anonymous: Json[] = []
-  const out: { summary?: string; startedAt?: number; updatedAt?: number } = {}
-  const take = (message: Json): void => {
-    if (typeof message.id === 'string') {
-      if (!byId.has(message.id)) order.push(message.id)
-      byId.set(message.id, message)
-    } else {
-      anonymous.push(message)
-    }
-  }
-  const meta = (record: Json): void => {
-    if (typeof record.summary === 'string' && record.summary.trim()) out.summary = record.summary
-    out.startedAt ??= asTime(record.startTime)
-    const updated = asTime(record.lastUpdated)
-    if (updated !== undefined) out.updatedAt = Math.max(out.updatedAt ?? 0, updated)
-  }
-  const single = text.trim().startsWith('{') && !text.trim().includes('\n')
-  const lines = single ? [text.trim()] : text.split('\n')
-  for (const line of lines) {
-    if (!line.trim()) continue
-    let record: unknown
-    try {
-      record = JSON.parse(line)
-    } catch {
-      continue
-    }
-    if (!isRecord(record)) continue
-    if (isRecord(record.$set)) meta(record.$set)
-    else if (typeof record.id === 'string' && typeof record.type === 'string') take(record)
-    else if (typeof record.sessionId === 'string') {
-      meta(record)
-      if (Array.isArray(record.messages)) for (const m of record.messages) if (isRecord(m)) take(m)
-    }
-  }
-  const messages = [...order.map((id) => byId.get(id) as Json), ...anonymous]
-  return { messages, ...out }
-}
-
-export function parseGeminiSession(text: string): ParsedSession {
-  const { messages, summary, startedAt, updatedAt } = geminiMessages(text)
-  const entries: TranscriptEntry[] = []
-  const span = new Span()
-  const session: ParsedSession = { entries }
-  span.note(startedAt)
-  span.note(updatedAt)
-  for (const message of messages) {
-    span.note(asTime(message.timestamp))
-    const body = blockText(message.content, ['text']).trim()
-    if (message.type === 'user' && body && !body.startsWith('/') && !body.startsWith('?')) push(entries, 'user', body)
-    if (message.type !== 'gemini') continue
-    if (typeof message.model === 'string' && message.model) session.model = message.model
-    if (body) push(entries, 'assistant', body)
-    if (Array.isArray(message.toolCalls)) {
-      for (const call of message.toolCalls) if (isRecord(call)) pushTool(entries, call.displayName ?? call.name, call.args)
-    }
-  }
-  if (summary) session.title = flat(summary, 120)
-  session.startedAt = span.startedAt
-  session.endedAt = span.endedAt
-  return session
-}
-
 export interface Turn {
   role: 'user' | 'assistant'
   items: TranscriptEntry[]
@@ -486,7 +421,7 @@ export function transcriptFileName(input: {
 export const formatFromPath = (path: string): TranscriptFormat => (/\.html?$/i.test(path) ? 'html' : 'md')
 
 export interface TranscriptRequest {
-  agent: 'claude' | 'codex' | 'gemini' | 'shell'
+  agent: 'claude' | 'codex' | 'shell'
   agentLabel: string
   sessionId?: string
   folder: string

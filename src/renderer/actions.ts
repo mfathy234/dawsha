@@ -9,7 +9,6 @@ import {
   type BackgroundImage,
   type AgentKind,
   type CodexSession,
-  type GeminiSession,
   type Project,
   type RemoteSessionStarted,
   type QuickOpenKind,
@@ -173,11 +172,6 @@ export async function launch(paneId: string, termId: string, resume: boolean): P
   const view = getTerminal(termId)
   view?.fitNow()
   const startedAt = Date.now()
-  const sessionId = term.agent === 'gemini' && !term.sessionId ? crypto.randomUUID() : term.sessionId
-  if (sessionId !== term.sessionId) {
-    store.set((s) => mapTerm(s, termId, (t) => ({ ...t, sessionId })))
-    persistWorkspace()
-  }
   const cwd = pane.folder ?? project.folder
   if (!term.baseline) void recordBaseline(termId, cwd)
   const result = await api.spawn({
@@ -187,7 +181,7 @@ export async function launch(paneId: string, termId: string, resume: boolean): P
     agent: term.agent,
     cwd,
     resume,
-    sessionId,
+    sessionId: term.sessionId,
     command: term.command,
     prompt: term.prompt,
     title: term.titleHint,
@@ -376,7 +370,7 @@ export async function startCrewSession(projectId: string, start: CrewStart): Pro
 }
 
 export function attachRemoteSession(session: RemoteSessionStarted): void {
-  if (!session || typeof session.id !== 'string' || typeof session.projectId !== 'string' || !['claude', 'codex', 'gemini'].includes(session.agent)) return
+  if (!session || typeof session.id !== 'string' || typeof session.projectId !== 'string' || !['claude', 'codex'].includes(session.agent)) return
   const existingPane = store.state.panes.find((pane) => pane.tabs.some((tab) => tab.id === session.id))
   if (existingPane) return
   const project = projectById(store.state, session.projectId)
@@ -477,7 +471,7 @@ export async function restartTab(paneId: string, termId: string): Promise<void> 
 }
 
 export function canResume(tab: TermState): boolean {
-  return tab.agent === 'claude' || ((tab.agent === 'codex' || tab.agent === 'gemini') && Boolean(tab.sessionId))
+  return tab.agent === 'claude' || (tab.agent === 'codex' && Boolean(tab.sessionId))
 }
 
 async function stopTerminal(termId: string): Promise<void> {
@@ -494,11 +488,11 @@ function keepClosedTabs(pane: PaneState, tabs: TermState[]): KeptSession[] {
     if (tab.agent === 'shell' || !state.settings.projects.some((project) => project.id === pane.projectId)) return []
     const sessionId = tab.sessionId || (tab.agent === 'claude' ? matches.claude.get(tab.id)?.sessionId
       : tab.agent === 'codex' ? matches.codex.get(tab.id)?.sessionId
-      : matches.gemini.get(tab.id)?.sessionId)
+      : undefined)
     if (!sessionId) return []
     const observed = tab.agent === 'claude' ? sessionDisplayName(matches.claude.get(tab.id))
       : tab.agent === 'codex' ? matches.codex.get(tab.id)?.name
-      : matches.gemini.get(tab.id)?.name
+      : undefined
     const kind = tab.agent
     const earlier = state.settings.keptSessions.find((item) => sameKept(item, { agent: kind, sessionId }))
     const own = tab.name ?? (earlier?.renamed ? earlier.title : undefined)
@@ -1545,10 +1539,6 @@ export function setClaudeSessions(sessions: AppState['sessions']): void {
     }))
   }))
   persistWorkspace()
-}
-
-export function setGeminiSessions(geminiSessions: GeminiSession[]): void {
-  store.patch({ geminiSessions })
 }
 
 export function setCodexSessions(codexSessions: CodexSession[]): void {

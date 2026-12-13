@@ -15,10 +15,10 @@ import {
 const block = (body: string, eol = '\n') => [SHARED_START, body, SHARED_END].join(eol)
 
 describe('instruction file names', () => {
-  it('accepts only the three agent files', () => {
+  it('accepts only the agent files', () => {
     expect(isInstructionName('CLAUDE.md')).toBe(true)
     expect(isInstructionName('AGENTS.md')).toBe(true)
-    expect(isInstructionName('GEMINI.md')).toBe(true)
+    expect(isInstructionName('GEMINI.md')).toBe(false)
     expect(isInstructionName('claude.md')).toBe(false)
     expect(isInstructionName('..\\CLAUDE.md')).toBe(false)
     expect(isInstructionName('sub/CLAUDE.md')).toBe(false)

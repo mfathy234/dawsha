@@ -162,6 +162,10 @@ export function installDevops(getWindow: () => BrowserWindow | null, store: Sett
     if (!nonempty(projectId, 200) || !id(itemId)) throw new DevopsError('unavailable', 'Choose a work item.')
     return (await projectProvider(projectId)).getWorkItem(itemId)
   })
+  handle(DEVOPS_IPC.boardItems, async (projectId, scope) => {
+    if (!nonempty(projectId, 200) || (scope !== 'sprint' && scope !== 'open')) throw new DevopsError('unavailable', 'Choose a project.')
+    return (await projectProvider(projectId)).boardWorkItems(scope)
+  })
   handle(DEVOPS_IPC.act, async (value, request) => {
     if (!ref(value) || !action(request)) throw new DevopsError('unavailable', 'This review action is invalid.')
     try {

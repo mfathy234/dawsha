@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { closeApp, createSandbox, launchApp } from './helpers'
 
-const NEW_IN_SMOKE = /^New (Claude|Codex|Gemini) session in Smoke$/
+const NEW_IN_SMOKE = /^New (Claude|Codex) session in Smoke$/
 
 test('Copy session name is in the pane menu and the sidebar session menu', async () => {
   const sandbox = createSandbox()

@@ -6,7 +6,7 @@ import { APP_VERSION, closeApp, closeSettings, createSandbox, feedTerminal, laun
 
 const SCREENS = 'test-results/screens'
 const SHOTS = process.env.DAWSHA_SHOTS ?? ''
-const NEW_IN_SMOKE = /^New (Claude|Codex|Gemini) session in Smoke$/
+const NEW_IN_SMOKE = /^New (Claude|Codex) session in Smoke$/
 const PROMPT = ['  npm run migrate -- --env dev', 'Do you want to run this command?', ' ❯ 1. Yes', '   2. No, and tell Claude what to do differently', ''].join('\r\n')
 const fixture = readFileSync(join(__dirname, '../unit/fixtures/statusline-payload.json'), 'utf8')
 const THEMES = [
@@ -76,13 +76,13 @@ test('the surface ladder: dark tokens and the plane colours that paint', async (
   }
 })
 
-test('nav: Brief and other primary destinations, secondary pages in the brand menu', async () => {
+test('nav: Board and other primary destinations, secondary pages in the brand menu', async () => {
   const sandbox = createSandbox()
   withTheme(sandbox)
   const { app, page } = await launchApp(sandbox)
   try {
     const labels = await page.locator('.topbar-nav .btn').allTextContents()
-    expect(labels.map((text) => text.replace(/\s+/g, ' ').trim())).toEqual(['Brief', 'Sessions', 'Agents', 'Files', 'Work', 'Skills', 'HTTP'])
+    expect(labels.map((text) => text.replace(/\s+/g, ' ').trim())).toEqual(['Board', 'Sessions', 'Agents', 'Files', 'Work', 'Skills', 'HTTP'])
     await page.locator('#more-button').click()
     const items = await page.locator('.more-item').allTextContents()
     expect(items.map((text) => text.replace(/\s+/g, ' ').trim())).toEqual(expect.arrayContaining(['Projects', 'Usage', 'Agent tools']))

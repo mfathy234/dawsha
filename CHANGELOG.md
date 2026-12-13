@@ -3,6 +3,45 @@
 All notable changes to Dawsha are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.14.7] - 2026-12-13
+
+### Changed
+
+- **The Morning brief is now the Board.** It has two tabs.
+  - **Pull requests** lists your GitHub and Azure DevOps pull requests in full-width rows, grouped by what they need:
+    - **Needs you:** reviews waiting on you, your pull requests with a failed pipeline or requested changes, and new comments since your last reply.
+    - **Waiting on others:** you had the last word. A pull request moves back to Needs you when someone answers.
+    - **Ready to merge:** your pull requests that are approved and passing.
+  - **Stories and tasks** lists the user stories, tasks, bugs and issues assigned to you in the current sprint, grouped as In progress, To do and Resolved. Open one to read its description and acceptance criteria, start a session on it, or open it in the browser.
+  - Search the Board by title, number, person or branch (press `/` to jump to it).
+    - Pull requests can be narrowed to the ones you're asked to review, your own, or one author.
+    - Stories can be narrowed to the current sprint or everything open, to you, everyone, nobody yet or one person, and to one type.
+    - Dawsha remembers your filters.
+  - Story descriptions load when you open one and read as paragraphs, without the large gaps Azure DevOps leaves in pasted text.
+  - Pull requests load several at a time, so the Board fills faster. Your own pull request no longer shows as waiting on your review.
+  - **Back to …** returns to the session you were in, as in Files and HTTP.
+  - Each group folds away. While the Board loads, grey placeholder rows hold the layout. Sessions that are waiting for you are still in the inbox.
+- **A calmer pull request review screen.**
+  - The header is two compact lines with a back button to the Board.
+  - **Start a session on this** opens an agent on the pull request's branch in its own worktree. Once that session exists, the button becomes **Go to session**.
+  - **Side by side** shows the old and new file next to each other, with the changed words marked. Dawsha remembers your choice.
+  - The file list is one line per file, with added and removed line counts.
+  - The diff fills the window.
+  - Comments on the whole pull request sit above the diff.
+  - While it loads, a placeholder in the shape of the screen shows instead of a line of text.
+- **The HTTP workspace matches the rest of Dawsha.**
+  - It uses the same buttons and tabs as other pages.
+  - **Back to session** is a proper button beside the environment picker, the same one Files uses, instead of sitting in the request tabs.
+  - Descriptions in the parameter tables use the normal font.
+  - **Bulk edit** sits in the table heading.
+  - The timing strip is gone from the response bar.
+  - The Environments table no longer scrolls sideways.
+  - The Runner command can be copied.
+
+### Removed
+
+- **Gemini CLI.** Google has moved Gemini CLI users to Antigravity CLI, so Dawsha now works with Claude Code and Codex. Saved settings, crews and sessions that mention Gemini still load: the Gemini parts are dropped and everything else is kept.
+
 ## [1.14.6] - 2026-12-12
 
 ### Fixed

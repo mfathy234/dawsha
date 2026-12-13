@@ -294,7 +294,7 @@ export function installBuiltinCommands(): void {
       ...withKeys('Ctrl+Alt+P')
     },
     focusedAction('terminal.clear-scrollback', 'Clear the terminal scrollback', clearScrollback, 'history wipe screen output'),
-    focusedAction('pane.instructions', 'Edit project instructions', openInstructionsForPane, 'claude agents gemini md rules'),
+    focusedAction('pane.instructions', 'Edit project instructions', openInstructionsForPane, 'claude agents md rules'),
     {
       id: 'agents.pause-all',
       title: 'Pause all working agents…',
@@ -460,7 +460,7 @@ export function installBuiltinCommands(): void {
     { id: 'view.gridTiles', title: 'Sessions grid: mission control', group: 'Actions', keywords: 'grid layout tiles equal mission control sessions', run: () => setGridStyle('tiles') },
     { id: 'view.grid', title: 'Open Sessions', group: 'Actions', keywords: 'back to the grid terminals', ...withKeys('Ctrl+Shift+S'), run: () => showView('grid') },
     { id: 'view.work', title: 'Open Work', group: 'Actions', keywords: 'tickets today summary tasks', ...withKeys('Ctrl+Shift+W'), run: () => showView('work') },
-    { id: 'view.brief', title: 'Open Brief', group: 'Actions', keywords: 'morning brief triage pull requests sprint', run: () => showView('brief') },
+    { id: 'view.brief', title: 'Open the Board', group: 'Actions', keywords: 'board reviews pull requests stories tasks work items sprint', run: () => showView('brief') },
     {
       id: 'app.shortcuts',
       title: 'Keyboard shortcuts',

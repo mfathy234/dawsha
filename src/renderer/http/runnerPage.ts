@@ -128,7 +128,7 @@ function runSettings(collection: Collection, scopeLabel: string): HTMLElement {
   const { workspace } = httpUi.state
   const env = dropdown('Environment', 'hx-run-env', [{ id: '', label: 'No environment' }, ...(workspace?.environments ?? []).map((entry) => ({ id: entry.id, label: entry.name }))], workspace?.activeEnvironmentId ?? '', (value) => void http().setActiveEnvironment(httpUi.state.projectDir, value || null).then(() => httpUi.set((state) => ({ workspace: state.workspace && { ...state.workspace, activeEnvironmentId: value || null } }), 'chrome', 'page')), 240)
   const fileName = ui.dataFile?.split(/[\\/]/).pop() || 'Choose file…'
-  const data = h('button', { class: 'hx-btn small', type: 'button', title: ui.dataFile ?? undefined, onClick: () => void http().pickFile('data').then((file) => { if (file) { ui.dataFile = file; httpUi.set({}, 'page') } }) }, h('span', { class: 'hx-nm' }, fileName))
+  const data = h('button', { class: 'btn small', type: 'button', title: ui.dataFile ?? undefined, onClick: () => void http().pickFile('data').then((file) => { if (file) { ui.dataFile = file; httpUi.set({}, 'page') } }) }, h('span', { class: 'hx-nm' }, fileName))
   const row = (label: string, control: Node): HTMLElement => h('div', { class: 'hx-form-row' }, h('span', {}, label), control)
   const running = ui.progress !== null && !ui.progress.done
   const count = ui.order.length - ui.unticked.size
@@ -139,13 +139,13 @@ function runSettings(collection: Collection, scopeLabel: string): HTMLElement {
     row('Environment', env),
     row('Iterations', h('span', { class: 'hx-field' }, numberInput(ui.iterations, 'Iterations', (value) => { ui.iterations = value }))),
     row('Delay (ms)', h('span', { class: 'hx-field' }, numberInput(ui.delayMs, 'Delay', (value) => { ui.delayMs = value }))),
-    row('Data file', h('span', { class: 'hx-run-file' }, data, ui.dataFile ? h('button', { class: 'hx-ghost small', type: 'button', 'aria-label': 'Remove the data file', onClick: () => { ui.dataFile = null; httpUi.set({}, 'page') } }, icon(HX.x)) : null)),
+    row('Data file', h('span', { class: 'hx-run-file' }, data, ui.dataFile ? h('button', { class: 'btn ghost small', type: 'button', 'aria-label': 'Remove the data file', onClick: () => { ui.dataFile = null; httpUi.set({}, 'page') } }, icon(HX.x)) : null)),
     row('On failure', dropdown<'continue' | 'stop'>('On failure', 'hx-on-failure', [{ id: 'continue', label: 'Keep going' }, { id: 'stop', label: 'Stop the run' }], ui.stopOnFailure ? 'stop' : 'continue', (value) => { ui.stopOnFailure = value === 'stop'; httpUi.set({}, 'page') }, 200)),
     h('div', { class: 'hx-run-options' },
       h('label', {}, hxCheck(ui.saveResponses, 'Save responses', (value) => { ui.saveResponses = value; httpUi.set({}, 'page') }), 'Save responses'),
       h('label', {}, hxCheck(ui.keepVariables, 'Keep variable values', (value) => { ui.keepVariables = value; httpUi.set({}, 'page') }), 'Keep variable values')),
     running
-      ? h('button', { class: 'hx-ghost hx-run-action', type: 'button', onClick: () => void (ui.runId ? http().stopRun(ui.runId) : Promise.resolve()) }, 'Stop the run')
+      ? h('button', { class: 'btn ghost hx-run-action', type: 'button', onClick: () => void (ui.runId ? http().stopRun(ui.runId) : Promise.resolve()) }, 'Stop the run')
       : h('button', { class: 'hx-primary hx-run-action', type: 'button', id: 'hx-run', title: scopeLabel, onClick: () => void start(collection) }, `Run ${count} ${count === 1 ? 'request' : 'requests'}`)
   )
 }
@@ -163,8 +163,8 @@ function runResults(): HTMLElement {
     const stat = (value: string, label: string, color = ''): HTMLElement => h('div', {}, h('b', { style: color ? `color:${color}` : '' }, value), h('span', {}, label))
     const iterations = [...new Set(steps.map((step) => step.iteration))]
     card.replaceChildren(
-      ...(viewing ? [h('div', { class: 'hx-runviewing', 'data-past-run': viewing.runId }, `Past run from ${dayLabel(viewing.at)} ${clockTime(viewing.at)}: ${viewing.collectionName}${viewing.folderName ? ` / ${viewing.folderName}` : ''}${viewing.environmentName ? `, ${viewing.environmentName}` : ''}, ${viewing.iterations} ${viewing.iterations === 1 ? 'iteration' : 'iterations'}`, h('span', { class: 'hx-grow' }), h('button', { class: 'hx-ghost small', type: 'button', onClick: () => { ui.viewing = null; ui.progress = null; httpUi.set({}, 'page') } }, 'Close'))] : []),
-      h('div', { class: 'hx-summary' }, stat(String(completed), 'requests'), stat(String(passed), 'tests passed', 'var(--hx-green)'), stat(String(failed), 'failed', failed > 0 ? 'var(--danger)' : ''), stat(formatMs(times.reduce((a, b) => a + b, 0)), 'total'), stat(formatMs(times.length ? times.reduce((a, b) => a + b, 0) / times.length : null), 'average'), h('span', { class: 'hx-grow' }), h('button', { class: 'hx-btn', type: 'button', id: 'hx-export-results', onClick: () => void exportResults() }, 'Export results'), progress.done && !viewing ? h('button', { class: 'hx-btn', type: 'button', id: 'hx-run-again', onClick: () => { const collection = collectionOf(); if (collection) void start(collection) } }, 'Run again') : null),
+      ...(viewing ? [h('div', { class: 'hx-runviewing', 'data-past-run': viewing.runId }, `Past run from ${dayLabel(viewing.at)} ${clockTime(viewing.at)}: ${viewing.collectionName}${viewing.folderName ? ` / ${viewing.folderName}` : ''}${viewing.environmentName ? `, ${viewing.environmentName}` : ''}, ${viewing.iterations} ${viewing.iterations === 1 ? 'iteration' : 'iterations'}`, h('span', { class: 'hx-grow' }), h('button', { class: 'btn ghost small', type: 'button', onClick: () => { ui.viewing = null; ui.progress = null; httpUi.set({}, 'page') } }, 'Close'))] : []),
+      h('div', { class: 'hx-summary' }, stat(String(completed), 'requests'), stat(String(passed), 'tests passed', 'var(--hx-green)'), stat(String(failed), 'failed', failed > 0 ? 'var(--danger)' : ''), stat(formatMs(times.reduce((a, b) => a + b, 0)), 'total'), stat(formatMs(times.length ? times.reduce((a, b) => a + b, 0) / times.length : null), 'average'), h('span', { class: 'hx-grow' }), h('button', { class: 'btn', type: 'button', id: 'hx-export-results', onClick: () => void exportResults() }, 'Export results'), progress.done && !viewing ? h('button', { class: 'btn', type: 'button', id: 'hx-run-again', onClick: () => { const collection = collectionOf(); if (collection) void start(collection) } }, 'Run again') : null),
       h('div', { class: 'hx-progress', role: 'progressbar', 'aria-valuenow': String(completed), 'aria-valuemax': String(progress.total) }, h('i', { style: `width:${progress.total ? (completed / progress.total) * 100 : 0}%` })),
       ...(completed > steps.length ? [h('div', { class: 'hx-muted', style: 'padding:4px 12px;font-size:12px' }, `Showing the first ${steps.length} of ${completed} requests. The totals above count them all.`)] : []),
       h('div', { style: 'overflow:auto;flex:1;user-select:text' }, ...iterations.flatMap((iteration) => [h('div', { class: 'hx-iter' }, `Iteration ${iteration}`), ...steps.filter((step) => step.iteration === iteration).map((step) => {
@@ -189,14 +189,14 @@ export function runnerPage(): HTMLElement {
   }
   return region('div', 'hx-page', ['page'], (el) => {
     const collection = syncScope()
-    if (!collection) return el.replaceChildren(empty('Nothing to run', 'Make a collection and save requests into it, then run them in order here.', h('button', { class: 'hx-btn', type: 'button', onClick: () => void newCollection() }, icon(HX.plus), 'New collection')))
+    if (!collection) return el.replaceChildren(empty('Nothing to run', 'Make a collection and save requests into it, then run them in order here.', h('button', { class: 'btn', type: 'button', onClick: () => void newCollection() }, icon(HX.plus), 'New collection')))
     const folder = ui.folderId ? collection.folders[ui.folderId] : undefined
     const scopeLabel = folder ? `${collection.name} / ${folder.name}` : collection.name
-    const scope = h('button', { class: 'hx-ghost hx-run-scope', type: 'button', id: 'hx-scope', title: scopeLabel, 'aria-haspopup': 'menu', onClick: () => openMenu(scope, scopeEntries(), 260) }, h('span', { class: 'hx-nm' }, scopeLabel), icon(HX.chev))
+    const scope = h('button', { class: 'btn ghost hx-run-scope', type: 'button', id: 'hx-scope', title: scopeLabel, 'aria-haspopup': 'menu', onClick: () => openMenu(scope, scopeEntries(), 260) }, h('span', { class: 'hx-nm' }, scopeLabel), icon(HX.chev))
     const env = httpUi.state.workspace?.environments.find((entry) => entry.id === httpUi.state.workspace?.activeEnvironmentId)?.name
     const command = `dawsha http runner "${collection.name}${folder ? `/${folder.name}` : ''}"${env ? ` --env ${env}` : ''}`
     el.replaceChildren(
-      h('div', { class: 'hx-page-head' }, h('h2', {}, 'Runner'), scope, h('button', { class: 'hx-ghost', type: 'button', id: 'hx-past-runs', 'aria-haspopup': 'menu', onClick: (event: Event) => void openPastRuns(event.currentTarget as Element) }, 'Past runs', icon(HX.chev)), h('span', { class: 'hx-run-command hx-muted hx-mono hx-nm', title: command }, command)),
+      h('div', { class: 'hx-page-head' }, h('h2', {}, 'Runner'), scope, h('button', { class: 'btn ghost', type: 'button', id: 'hx-past-runs', 'aria-haspopup': 'menu', onClick: (event: Event) => void openPastRuns(event.currentTarget as Element) }, 'Past runs', icon(HX.chev)), h('button', { class: 'btn ghost small hx-run-command', type: 'button', title: `Copy command: ${command}`, 'aria-label': 'Copy runner command', onClick: () => { void navigator.clipboard.writeText(command).then(() => toast('Command copied.', 'info')) } }, command, icon(HX.copy))),
       h('div', { class: 'hx-runner' }, h('section', { class: 'hx-run-order' }, h('h3', {}, 'Run order'), orderList(collection)), runSettings(collection, scopeLabel), runResults())
     )
   })

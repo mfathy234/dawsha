@@ -28,7 +28,7 @@ export function codeDrawer(): HTMLElement {
     window.clearTimeout(timer)
     timer = window.setTimeout(() => void http().snippet(projectDir, tab.draft, workspace?.activeEnvironmentId ?? null, codeLanguage, includeSecrets).then((text) => { pre.textContent = text }), 120)
   }
-  const lang = h('button', { class: 'hx-btn', type: 'button', style: 'flex:1;justify-content:space-between', 'aria-haspopup': 'menu', onClick: () => openMenu(lang, LANGS.map((entry) => ({ label: entry.label, tick: httpUi.state.codeLanguage === entry.id, onSelect: () => httpUi.set({ codeLanguage: entry.id }, 'chrome') })), 210) })
+  const lang = h('button', { class: 'btn', type: 'button', style: 'flex:1;justify-content:space-between', 'aria-haspopup': 'menu', onClick: () => openMenu(lang, LANGS.map((entry) => ({ label: entry.label, tick: httpUi.state.codeLanguage === entry.id, onSelect: () => httpUi.set({ codeLanguage: entry.id }, 'chrome') })), 210) })
   const secrets = h('label', { class: 'hx-always', style: 'padding:0 14px 12px;font-size:var(--fs-2)' })
   const draw = (): void => {
     const { codeLanguage, includeSecrets } = httpUi.state
@@ -38,7 +38,7 @@ export function codeDrawer(): HTMLElement {
   }
   el.append(
     h('div', { class: 'hx-drawer-head' }, h('b', {}, 'Code snippet'), hxIconButton('Close code snippet', HX.x, toggleCode)),
-    h('div', { style: 'padding:0 14px 8px;display:flex;gap:6px' }, lang, h('button', { class: 'hx-btn', type: 'button', onClick: () => void navigator.clipboard.writeText(pre.textContent ?? '').then(() => toast(httpUi.state.includeSecrets ? 'Copied, with secrets.' : "Copied. Secrets are shown as dots; tick 'Include secrets' to copy the real ones.", 'info')) }, icon(HX.copy), 'Copy')),
+    h('div', { style: 'padding:0 14px 8px;display:flex;gap:6px' }, lang, h('button', { class: 'btn', type: 'button', onClick: () => void navigator.clipboard.writeText(pre.textContent ?? '').then(() => toast(httpUi.state.includeSecrets ? 'Copied, with secrets.' : "Copied. Secrets are shown as dots; tick 'Include secrets' to copy the real ones.", 'info')) }, icon(HX.copy), 'Copy')),
     pre,
     secrets
   )
@@ -58,7 +58,7 @@ export function consolePanel(): HTMLElement {
       const tone = line.status === undefined || line.status === null ? 'var(--danger)' : line.status < 400 ? 'var(--hx-green)' : 'var(--danger)'
       return h('div', {}, h('span', { class: 'hx-muted' }, time), h('span', { class: line.method ? methodClass(line.method) : 'hx-muted', style: 'width:44px;flex:none' }, line.method ?? (line.kind === 'request' ? '' : line.kind)), h('span', { style: `flex:1;overflow:hidden;text-overflow:ellipsis;${line.kind === 'error' ? 'color:var(--danger)' : ''}` }, line.text), line.status !== undefined ? h('span', { style: `color:${tone}` }, line.status === null ? 'err' : String(line.status)) : null, line.ms ? h('span', { class: 'hx-muted' }, formatMs(line.ms)) : null)
     })
-    el.replaceChildren(h('div', { class: 'hx-console', role: 'region', 'aria-label': 'Console' }, h('div', { class: 'hx-drawer-head' }, h('b', {}, 'Console'), h('span', { class: 'hx-muted' }, 'every request, with script logs'), h('span', { class: 'hx-grow' }), h('button', { class: 'hx-ghost small', type: 'button', onClick: () => httpUi.set({ consoleLines: [] }, 'chrome') }, 'Clear'), hxIconButton('Close console', HX.x, toggleConsole)), h('div', { class: 'hx-lines' }, ...lines, lines.length === 0 ? h('div', { class: 'hx-muted' }, 'Nothing yet. Send a request.') : null)))
+    el.replaceChildren(h('div', { class: 'hx-console', role: 'region', 'aria-label': 'Console' }, h('div', { class: 'hx-drawer-head' }, h('b', {}, 'Console'), h('span', { class: 'hx-muted' }, 'every request, with script logs'), h('span', { class: 'hx-grow' }), h('button', { class: 'btn ghost small', type: 'button', onClick: () => httpUi.set({ consoleLines: [] }, 'chrome') }, 'Clear'), hxIconButton('Close console', HX.x, toggleConsole)), h('div', { class: 'hx-lines' }, ...lines, lines.length === 0 ? h('div', { class: 'hx-muted' }, 'Nothing yet. Send a request.') : null)))
   })
 }
 

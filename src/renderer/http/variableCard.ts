@@ -63,7 +63,7 @@ function editor(card: OpenCard, name: string, secret: boolean, initial: string, 
   })
   card.editing = true
   requestAnimationFrame(() => { input.focus(); input.select() })
-  return h('div', { class: 'hx-vc-edit' }, input, h('button', { class: 'hx-btn small', type: 'button', id: 'hx-vc-save', onClick: () => void save() }, label))
+  return h('div', { class: 'hx-vc-edit' }, input, h('button', { class: 'btn small', type: 'button', id: 'hx-vc-save', onClick: () => void save() }, label))
 }
 
 function render(card: OpenCard, rect: DOMRect): void {
@@ -79,10 +79,10 @@ function render(card: OpenCard, rect: DOMRect): void {
   const source = scopeLabel(hit)
   const addLabel = `Add to ${targetName(target)}`
   const action = hit.source === 'unset'
-    ? h('button', { class: 'hx-ghost small', type: 'button', id: 'hx-vc-add', title: addLabel, onClick: (event: Event) => { body.replaceChildren(editor(card, name, false, '', (text) => addVariable(name, text, context), 'Add')); (event.currentTarget as HTMLElement).hidden = true; place(card.el, rect) } }, icon(HX.plus), h('span', { class: 'hx-vc-action-label' }, addLabel))
+    ? h('button', { class: 'btn ghost small', type: 'button', id: 'hx-vc-add', title: addLabel, onClick: (event: Event) => { body.replaceChildren(editor(card, name, false, '', (text) => addVariable(name, text, context), 'Add')); (event.currentTarget as HTMLElement).hidden = true; place(card.el, rect) } }, icon(HX.plus), h('span', { class: 'hx-vc-action-label' }, addLabel))
     : hit.source === 'built-in'
       ? null
-      : h('button', { class: 'hx-ghost small', type: 'button', id: 'hx-vc-edit', 'aria-label': `Edit ${name}`, onClick: (event: Event) => { body.replaceChildren(editor(card, name, secret, secret ? '' : (value ?? ''), (text) => saveVariableValue(name, text, context), 'Save')); (event.currentTarget as HTMLElement).hidden = true; place(card.el, rect) } }, icon(HX.pencil), 'Edit')
+      : h('button', { class: 'btn ghost small', type: 'button', id: 'hx-vc-edit', 'aria-label': `Edit ${name}`, onClick: (event: Event) => { body.replaceChildren(editor(card, name, secret, secret ? '' : (value ?? ''), (text) => saveVariableValue(name, text, context), 'Save')); (event.currentTarget as HTMLElement).hidden = true; place(card.el, rect) } }, icon(HX.pencil), 'Edit')
   card.el.replaceChildren(
     h('div', { class: 'hx-vc-head' }, h('span', { class: 'hx-vc-name hx-mono' }, name), secret ? h('span', { class: 'hx-muted' }, 'secret') : null),
     body,

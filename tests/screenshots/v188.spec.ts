@@ -228,7 +228,7 @@ test('Short names: three long first messages show their short titles in the side
       writeSession(sandbox, id, sandbox.projectFolder, 'New session', 'idle', 'derived')
     }
     for (const count of [1, 2, 3]) {
-      await page.getByRole('button', { name: /^New (Claude|Codex|Gemini) session in Smoke$/ }).first().click()
+      await page.getByRole('button', { name: /^New (Claude|Codex) session in Smoke$/ }).first().click()
       await expect(page.locator('.pane')).toHaveCount(count, { timeout: 20_000 })
     }
     await page.locator('.pane:visible').first().waitFor()

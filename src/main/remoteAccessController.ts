@@ -12,7 +12,7 @@ import { isCapabilityPatch } from '../shared/remoteCapabilities'
 import { createTunnelHealthMonitor, probeTunnel, type HealthReason } from './tunnelHealth'
 import { startRemoteServer, type RemoteServerHandle, type RemoteServerOptions } from './remoteServer'
 import { startRemoteSession } from './remoteSessions'
-import { listClaudeSessions, listCodexSessions, listGeminiSessions } from './projectSessions'
+import { listClaudeSessions, listCodexSessions } from './projectSessions'
 import { createRemoteCrewHost, type RemoteCrewBridge, type RemoteCrewHost } from './remoteCrew'
 import { createRemoteChatHost } from './remoteChat'
 import { createRemotePromptGuard } from './promptGuard'
@@ -192,8 +192,7 @@ export function createRemoteAccessController(options: RemoteAccessControllerOpti
 
   async function sessions(project: Project, agent: AgentKind) {
     if (agent === 'claude') return listClaudeSessions(project.folder)
-    if (agent === 'codex') return listCodexSessions(project.folder)
-    return listGeminiSessions(project.folder)
+    return listCodexSessions(project.folder)
   }
 
   function sessionExists(project: Project, agent: AgentKind, id: string): Promise<boolean> {

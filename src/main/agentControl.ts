@@ -35,10 +35,9 @@ export interface AgentControlDeps {
   limiter?: RateLimiter
 }
 
-const ALLOWED_KEY: Record<AgentKind, 'agentControlClaude' | 'agentControlCodex' | 'agentControlGemini'> = {
+const ALLOWED_KEY: Record<AgentKind, 'agentControlClaude' | 'agentControlCodex'> = {
   claude: 'agentControlClaude',
-  codex: 'agentControlCodex',
-  gemini: 'agentControlGemini'
+  codex: 'agentControlCodex'
 }
 
 /** The longest a command can honestly take: the person's answer, then the agent's start or the wait itself. */

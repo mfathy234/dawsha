@@ -148,8 +148,8 @@ describe('crew commands', () => {
   })
 
   it('passes on a failure from the app', async () => {
-    const h = host({ crewRun: vi.fn(async () => ({ ok: false as const, error: 'Gemini is not signed in.' })) })
-    expect(await run(runCmd(), h)).toEqual({ ok: false, exit: 1, out: 'Gemini is not signed in.' })
+    const h = host({ crewRun: vi.fn(async () => ({ ok: false as const, error: 'Codex is not signed in.' })) })
+    expect(await run(runCmd(), h)).toEqual({ ok: false, exit: 1, out: 'Codex is not signed in.' })
   })
 
   it('prints a state word for one run and a table for all', async () => {

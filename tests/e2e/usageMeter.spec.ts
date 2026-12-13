@@ -74,8 +74,7 @@ test('the usage meter names the focused agent, never borrows another agent numbe
     const popover = page.getByRole('dialog', { name: 'Limits by agent' })
     await expect(popover).toBeVisible()
     await expect(popover.locator('.limits-agent-block[data-agent="claude"] .limits-account')).toHaveText('you@example.com · Max')
-    await expect(popover.locator('.limits-agent-block[data-agent="gemini"] .limits-account')).toHaveText('Not signed in')
-    await expect(popover.locator('.limits-agent-block')).toHaveCount(3)
+    await expect(popover.locator('.limits-agent-block')).toHaveCount(2)
     const claude = popover.locator('.limits-agent-block[data-agent="claude"]')
     const codex = popover.locator('.limits-agent-block[data-agent="codex"]')
     await expect(claude.locator('[data-limit="five_hour"]')).toContainText('62%')
@@ -83,7 +82,6 @@ test('the usage meter names the focused agent, never borrows another agent numbe
     await expect(claude.locator('.limits-row-reset').first()).toContainText('resets in')
     await expect(codex.locator('.limits-focused')).toHaveText('focused')
     await expect(codex.locator('.limits-agent-age')).toHaveText('no limits reported')
-    await expect(popover.locator('.limits-agent-block[data-agent="gemini"] .limits-agent-age')).toHaveText('no limits reported')
     await page.screenshot({ path: join(SCREENS, 'usage-meter-popover.png') })
     await page.keyboard.press('Escape')
     await expect(popover).toHaveCount(0)
@@ -187,7 +185,6 @@ test('with no session open the meter and popover use the last known readings and
     await expect(claude.locator('[data-limit="seven_day"]')).toContainText('18%')
     await expect(claude.locator('.limits-agent-age')).toContainText('updated 2h ago')
     await expect(popover.locator('.limits-agent-block[data-agent="codex"] [data-limit="five_hour"]')).toContainText('99%')
-    await expect(popover.locator('.limits-agent-block[data-agent="gemini"] .limits-agent-age')).toHaveText('no limits reported')
   } finally {
     await closeApp(app)
   }

@@ -9,7 +9,7 @@ function setup() {
   const focusHost = vi.fn()
   const isKnownSession = vi.fn(async () => true)
   const authorizeStart = vi.fn(() => true)
-  return { spawn, focusHost, isKnownSession, authorizeStart, deps: { projects: [project], fullAccess: { claude: false, codex: true, gemini: false }, ptys: { spawn }, isKnownSession, focusHost, authorizeStart } }
+  return { spawn, focusHost, isKnownSession, authorizeStart, deps: { projects: [project], fullAccess: { claude: false, codex: true }, ptys: { spawn }, isKnownSession, focusHost, authorizeStart } }
 }
 
 describe('remote session start/resume', () => {
@@ -31,9 +31,9 @@ describe('remote session start/resume', () => {
 
   it('validates a resumed session against the explicitly selected agent', async () => {
     const context = setup()
-    await startRemoteSession({ projectId: 'p1', agent: 'gemini', sessionId: 'gemini-session', cols: 100, rows: 30 }, context.deps)
-    expect(context.isKnownSession).toHaveBeenCalledWith(project, 'gemini', 'gemini-session')
-    expect(context.spawn).toHaveBeenCalledWith(expect.objectContaining({ agent: 'gemini', sessionId: 'gemini-session', resume: true }))
+    await startRemoteSession({ projectId: 'p1', agent: 'codex', sessionId: 'codex-session', cols: 100, rows: 30 }, context.deps)
+    expect(context.isKnownSession).toHaveBeenCalledWith(project, 'codex', 'codex-session')
+    expect(context.spawn).toHaveBeenCalledWith(expect.objectContaining({ agent: 'codex', sessionId: 'codex-session', resume: true }))
   })
 
   it('does not resume a session that is unknown to the selected project and agent', async () => {

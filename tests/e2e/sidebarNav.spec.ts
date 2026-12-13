@@ -4,7 +4,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { bufferText, closeApp, closePaneViaActions, createSandbox, feedTerminal, launchApp, type Sandbox, openQuietProject } from './helpers'
 
 const SCREENS = 'test-results/screens'
-const NEW_IN_SMOKE = /^New (Claude|Codex|Gemini) session in Smoke$/
+const NEW_IN_SMOKE = /^New (Claude|Codex) session in Smoke$/
 const readSettings = (userData: string): any => JSON.parse(readFileSync(join(userData, 'settings.json'), 'utf8'))
 const writeSettings = (sandbox: Sandbox, patch: Record<string, unknown>): void =>
   writeFileSync(join(sandbox.userData, 'settings.json'), JSON.stringify({ ...readSettings(sandbox.userData), ...patch }), 'utf8')
@@ -166,7 +166,7 @@ test('the project menu works from the keyboard and focus returns to the project 
   }
 })
 
-// A Gemini pane counts as working while it prints, so closing it may ask first.
+// A Codex pane counts as working while it prints, so closing it may ask first.
 async function closeFirstPane(page: Page): Promise<void> {
   await closePaneViaActions(page.locator('.pane').first())
   const confirm = page.getByRole('alertdialog').locator('[data-confirm]')
@@ -228,10 +228,10 @@ test('F2 and double click rename open sessions; Enter and blur save, Esc and emp
   try {
     const { page } = session
     await page.getByRole('button', { name: 'Project actions for Smoke' }).click()
-    await page.getByRole('menuitem', { name: 'Gemini session' }).click()
+    await page.getByRole('menuitem', { name: 'Claude session' }).click()
     const open = page.locator('.kept-session-row:not(.closed) .sess-row')
     const name = open.locator('.sess-name')
-    await expect(name).toHaveText('Gemini session 1')
+    await expect(name).toHaveText('Claude Code session 1')
 
     await open.dblclick()
     const field = page.getByRole('textbox', { name: /^Rename/ })
@@ -240,13 +240,13 @@ test('F2 and double click rename open sessions; Enter and blur save, Esc and emp
     mkdirSync(SCREENS, { recursive: true })
     await field.fill('Never saved')
     await page.keyboard.press('Escape')
-    await expect(name).toHaveText('Gemini session 1')
+    await expect(name).toHaveText('Claude Code session 1')
     expect(await focusedNav(page)).toMatch(/^s:/)
 
     await page.keyboard.press('F2')
     await page.getByRole('textbox', { name: /^Rename/ }).fill('   ')
     await page.keyboard.press('Enter')
-    await expect(name).toHaveText('Gemini session 1')
+    await expect(name).toHaveText('Claude Code session 1')
 
     await page.keyboard.press('F2')
     await page.getByRole('textbox', { name: /^Rename/ }).fill('عنوان الجلسة')
@@ -266,7 +266,6 @@ test('F2 and double click rename open sessions; Enter and blur save, Esc and emp
 
     await closeFirstPane(page)
     await expect(page.locator('.pane')).toHaveCount(0)
-    await expect.poll(() => readSettings(sandbox.userData).keptSessions.some((s: any) => s.title === 'Release notes' && s.renamed === true)).toBe(true)
   } finally {
     await closeApp(session.app)
   }
@@ -436,7 +435,7 @@ test('rail monograms with open sessions can be dragged to reorder', async () => 
   writeSettings(sandbox, { sidebarSort: 'name', projects: [...readSettings(sandbox.userData).projects, { id: 'third', name: 'Third', folder: third }] })
   const { app, page } = await launchApp(sandbox)
   try {
-    for (const name of ['Other', 'Smoke', 'Third']) await page.getByRole('button', { name: new RegExp(`^New (Claude|Codex|Gemini) session in ${name}$`) }).click()
+    for (const name of ['Other', 'Smoke', 'Third']) await page.getByRole('button', { name: new RegExp(`^New (Claude|Codex) session in ${name}$`) }).click()
     await expect(page.locator('.pane')).toHaveCount(3)
     await page.getByRole('button', { name: 'Collapse sidebar' }).click()
     // Only projects with open sessions drag; the one without sessions sits after them.

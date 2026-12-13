@@ -9,7 +9,7 @@ export type CrewStartup = 'lean' | 'some' | 'usual'
 export type CrewEffort = '' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 export type CrewSourceKind = 'dawsha' | 'agent' | 'skill' | 'prompt'
 export type PasteKind = 'guid' | 'pr' | 'build' | 'url'
-export type RunChoice = 'default' | 'fable' | 'opus' | 'sonnet' | 'haiku' | 'codex' | 'gemini'
+export type RunChoice = 'default' | 'fable' | 'opus' | 'sonnet' | 'haiku' | 'codex'
 export type RunWhere = 'pane' | 'background'
 
 export interface CrewSource {
@@ -105,7 +105,7 @@ export const FIELD_VALUE_MAX = 4000
 export const PERMISSION_LABELS: Record<CrewPermissions, string> = { read: 'Read only', ask: 'Ask before changes', full: 'Full access' }
 export const STARTUP_LABELS: Record<CrewStartup, string> = { lean: 'Lean', some: 'Some MCP servers', usual: 'Usual' }
 
-export const RUN_CHOICES: readonly RunChoice[] = ['default', 'fable', 'opus', 'sonnet', 'haiku', 'codex', 'gemini']
+export const RUN_CHOICES: readonly RunChoice[] = ['default', 'fable', 'opus', 'sonnet', 'haiku', 'codex']
 
 export const RUN_CHOICE_LABELS: Record<RunChoice, string> = {
   default: 'Member default',
@@ -114,15 +114,13 @@ export const RUN_CHOICE_LABELS: Record<RunChoice, string> = {
   sonnet: 'Claude · Sonnet',
   haiku: 'Claude · Haiku',
   codex: 'Codex',
-  gemini: 'Gemini'
 }
 
 export const CLAUDE_MODELS = ['fable', 'opus', 'sonnet', 'haiku'] as const
 export const CODEX_MODELS = ['', 'gpt-5.6', 'gpt-5.6-sol'] as const
-export const GEMINI_MODELS = ['', 'gemini-2.5-pro', 'gemini-2.5-flash'] as const
 
 export const modelChoices = (runner: AgentKind): readonly string[] =>
-  runner === 'claude' ? CLAUDE_MODELS : runner === 'codex' ? CODEX_MODELS : GEMINI_MODELS
+  runner === 'claude' ? CLAUDE_MODELS : CODEX_MODELS
 
 export const modelLabel = (runner: AgentKind, model: string): string =>
   model === '' ? 'default' : runner === 'claude' ? model[0].toUpperCase() + model.slice(1) : model
@@ -343,7 +341,6 @@ export function runTitle(member: Pick<CrewMember, 'name' | 'prompt'>, values: Re
 export function resolveRun(member: Pick<CrewMember, 'runner' | 'model'>, choice: RunChoice): { runner: AgentKind; model: string } {
   if (choice === 'default') return { runner: member.runner, model: member.model }
   if (choice === 'codex') return { runner: 'codex', model: member.runner === 'codex' ? member.model : '' }
-  if (choice === 'gemini') return { runner: 'gemini', model: member.runner === 'gemini' ? member.model : '' }
   return { runner: 'claude', model: choice }
 }
 

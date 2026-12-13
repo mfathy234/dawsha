@@ -8,7 +8,7 @@ export function installCompareCommands(): void {
     id: 'compare.open',
     title: 'Ask two agents',
     group: 'Actions',
-    keywords: 'compare worktree prompt claude codex gemini',
+    keywords: 'compare worktree prompt claude codex',
     keys: [keys],
     shortcut: formatShortcut(keys),
     enabled: (state) => state.settings.projects.length > 0,

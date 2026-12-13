@@ -16,11 +16,6 @@ export const TIMING_PARTS: { label: string; pick: (response: HttpResponse) => nu
   { label: 'Download', pick: (r) => r.timing.downloadMs, color: shade(54) }
 ]
 
-export function timingBar(response: HttpResponse): HTMLElement {
-  const total = TIMING_PARTS.reduce((sum, part) => sum + part.pick(response), 0) || 1
-  return h('span', { class: 'hx-timing', title: TIMING_PARTS.map((part) => `${part.label} ${Math.round(part.pick(response) * 10) / 10} ms`).join(' · '), role: 'img', 'aria-label': `Timing, ${Math.round(response.timing.totalMs)} ms in total` }, ...TIMING_PARTS.map((part) => h('i', { style: `width:${(part.pick(response) / total) * 100}%;background:${part.color}` })))
-}
-
 export function timingTab(response: HttpResponse): HTMLElement {
   const total = TIMING_PARTS.reduce((sum, part) => sum + part.pick(response), 0) || 1
   let at = 0
@@ -43,7 +38,7 @@ export function cookiesTab(response: HttpResponse): HTMLElement {
     { class: 'hx-scroll', style: 'user-select:text' },
     h('table', { class: 'hx-kv', 'aria-label': 'Cookies' }, h('thead', {}, h('tr', {}, ...['Name', 'Value', 'Domain', 'Path', 'Expires', 'Flags'].map((text) => h('th', {}, text)))), h('tbody', {}, ...response.cookies.map((c) => h('tr', {}, ...[c.name, c.value, c.domain, c.path, c.expires ?? 'Session', [c.httpOnly ? 'HttpOnly' : '', c.secure ? 'Secure' : ''].filter(Boolean).join(', ')].map((text) => h('td', { class: 'ro' }, text)))))),
     response.cookies.length === 0 ? h('p', { class: 'hx-hint' }, 'This response set no cookies.') : null,
-    h('div', { style: 'padding:8px 10px' }, h('button', { class: 'hx-ghost small', type: 'button', onClick: () => void clearCookiesFlow() }, 'Clear cookie jar…'))
+    h('div', { style: 'padding:8px 10px' }, h('button', { class: 'btn ghost small', type: 'button', onClick: () => void clearCookiesFlow() }, 'Clear cookie jar…'))
   )
 }
 

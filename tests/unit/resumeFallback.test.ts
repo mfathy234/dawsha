@@ -52,22 +52,6 @@ describe('shouldRelaunchPlain', () => {
     expect(shouldRelaunchPlain({ ...codex, runtimeMs: 9000 })).toBe(false)
   })
 
-  it('relaunches a resumed gemini tab on its no-session messages', () => {
-    const gemini: ResumeExit = {
-      ...base,
-      agent: 'gemini',
-      exitCode: 0,
-      output: 'No previous sessions found for this project.'
-    }
-    expect(shouldRelaunchPlain(gemini)).toBe(true)
-    expect(shouldRelaunchPlain({ ...gemini, output: 'Invalid session identifier "u-1".' })).toBe(true)
-    expect(shouldRelaunchPlain({ ...gemini, output: 'Error resuming session: x' })).toBe(true)
-    expect(shouldRelaunchPlain({ ...gemini, exitCode: 1, output: '' })).toBe(true)
-    expect(shouldRelaunchPlain({ ...gemini, output: 'bye' })).toBe(false)
-    expect(shouldRelaunchPlain({ ...gemini, runtimeMs: 9000 })).toBe(false)
-    expect(shouldRelaunchPlain({ ...base, exitCode: 0, output: 'No previous sessions found' })).toBe(false)
-  })
-
   it('does not apply the claude message to codex or the codex message to claude', () => {
     expect(shouldRelaunchPlain({ ...base, agent: 'codex', exitCode: 0 })).toBe(false)
     expect(shouldRelaunchPlain({ ...base, exitCode: 0, output: 'No saved session found with ID x' })).toBe(false)

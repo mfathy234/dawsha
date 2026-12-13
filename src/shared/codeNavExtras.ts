@@ -38,8 +38,8 @@ export interface HunkRequest {
 }
 export type HunkResult = { ok: true } | { ok: false; error: string; conflict?: boolean }
 
-export interface AgentFileTouch { sessionId: string; agent: 'claude' | 'codex' | 'gemini'; at: number; precision: 'file' | 'time' }
+export interface AgentFileTouch { sessionId: string; agent: 'claude' | 'codex'; at: number; precision: 'file' | 'time' }
 export interface LineSession { line: number; /** Absent when no session evidence exists. */ session?: AgentFileTouch }
 export type LineSessionsResult = { ok: true; precision: 'file' | 'time' | 'unknown'; lines: LineSession[]; note: string } | ExtrasError
 /** A recorded edit event from a session log, not an inference from filesystem activity. */
-export interface AgentEditEvent { folder: string; path: string; sessionId: string; agent: 'claude' | 'codex' | 'gemini'; at: number; precision: 'file' }
+export interface AgentEditEvent { folder: string; path: string; sessionId: string; agent: 'claude' | 'codex'; at: number; precision: 'file' }
