@@ -26,7 +26,9 @@ export function createFakeDevops() {
   const projects = (): ProjectDelivery[] => store.state.settings.projects.map((project, index) => ({
     id: project.id, name: project.name, provider: index === 0 ? 'github' : 'azure', host: index === 0 ? 'github.com' : 'dev.azure.com',
     org: index === 0 ? undefined : 'fixture',
-    prs: index === 0 ? [structuredClone(pull), { ...pull, id: 43, title: 'Review the receipt summary', isMine: false, waitingOnMe: true, reviewers: [], newComments: 0 }] : [],
+    prs: index === 0 ? [structuredClone(pull), { ...pull, id: 43, title: 'Review the receipt summary', isMine: false, waitingOnMe: true, reviewers: [], newComments: 0 },
+      { ...pull, id: 44, title: 'Document retry behavior', isMine: true, pipeline: 'running', waitingOnMe: false, reviewers: [{ name: 'Sam', vote: 'approve', isMe: true }], lastCommentByMe: true, unreadSinceMine: 0 },
+      { ...pull, id: 45, title: 'Add request tracing', isMine: true, pipeline: 'passed', waitingOnMe: false, reviewers: [{ name: 'Maya', vote: 'approve' }], lastCommentByMe: false, unreadSinceMine: 0 }] : [],
     items: index === 0 ? [item] : [], environments: index === 0 ? [{ environment: 'Dev', branch, status: 'Succeeded' }] : [], unavailable: index > 0
   }))
   const actions: DevopsAction[] = []

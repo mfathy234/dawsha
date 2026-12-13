@@ -160,15 +160,21 @@ export class AzureProvider implements DevopsProvider {
     }
   }
 
-  private normalize(pr: AzurePr, user: Identity, pipeline: PipelineStatus, newComments = 0): PullRequest {
+  private normalize(pr: AzurePr, user: Identity, pipeline: PipelineStatus, newComments = 0, threads: ReviewThread[] = []): PullRequest {
     const { org, project, repo } = this.remote
     return {
       id: pr.pullRequestId, title: pr.title, description: pr.description ?? '',
       url: `https://dev.azure.com/${encode(org)}/${encode(project)}/_git/${encode(repo)}/pullrequest/${pr.pullRequestId}`,
-      author: pr.createdBy.displayName ?? '', isMine: pr.createdBy.id === user.id, branch: branchName(pr.sourceRefName), target: branchName(pr.targetRefName),
+      author: pr.createdBy.displayName ?? pr.createdBy.providerDisplayName ?? '', isMine: pr.createdBy.id === user.id, branch: branchName(pr.sourceRefName), target: branchName(pr.targetRefName),
       headSha: pr.lastMergeSourceCommit?.commitId ?? '', pipeline,
       reviewers: (pr.reviewers ?? []).map(reviewer => ({ name: reviewer.displayName ?? '', vote: normalizeVote(reviewer.vote), isMe: reviewer.id === user.id })),
-      waitingOnMe: (pr.reviewers ?? []).some(reviewer => reviewer.id === user.id && reviewer.vote === 0), newComments
+      waitingOnMe: (pr.reviewers ?? []).some(reviewer => reviewer.id === user.id && reviewer.vote === 0), newComments,
+      lastCommentByMe: lastWordIsMine(threads, user.displayName ?? user.providerDisplayName ?? ''),
+      unreadSinceMine: threads.reduce((count, thread) => {
+        const userName = user.displayName ?? user.providerDisplayName
+        const own = thread.comments.map((comment, index) => comment.author === userName ? index : -1).reduce((last, index) => Math.max(last, index), -1)
+        return count + thread.comments.slice(own + 1).filter(comment => comment.author !== userName).length
+      }, 0)
     }
   }
 
@@ -189,7 +195,7 @@ export class AzureProvider implements DevopsProvider {
     const results: PullRequest[] = []
     for (const pr of prs) {
       const { pipelines, threads, notices } = await this.reviewStatus(pr.pullRequestId)
-      results.push({ ...this.normalize(pr, user, summaryStatus(pipelines.map(build => build.status)), threads.reduce((count, thread) => count + thread.comments.length, 0)), notices })
+      results.push({ ...this.normalize(pr, user, summaryStatus(pipelines.map(build => build.status)), threads.reduce((count, thread) => count + thread.comments.length, 0), threads), notices })
     }
     return results
   }
@@ -225,7 +231,7 @@ export class AzureProvider implements DevopsProvider {
     const line = context?.rightFileStart?.line ?? context?.leftFileStart?.line
     return { id: String(thread.id), resolved: ['fixed', 'closed', 'wontFix', 'byDesign'].includes(thread.status),
       anchor: context?.filePath && line ? { path: context.filePath.replace(/^\//, ''), line, side: context.rightFileStart ? 'RIGHT' : 'LEFT' } : null,
-      comments: comments.map(comment => ({ id: String(comment.id), text: comment.content ?? '', author: comment.author?.displayName ?? '', date: comment.publishedDate }))
+      comments: comments.map(comment => ({ id: String(comment.id), text: comment.content ?? '', author: comment.author?.displayName ?? comment.author?.providerDisplayName ?? '', date: comment.publishedDate }))
     }
   }
 
@@ -280,7 +286,7 @@ export class AzureProvider implements DevopsProvider {
     const [pr, user, { threads, pipelines, notices }] = await Promise.all([
       this.api<AzurePr>(this.pr(id)), this.user(), this.reviewStatus(id)
     ])
-    return { ...this.normalize(pr, user, summaryStatus(pipelines.map(build => build.status)), threads.reduce((count, thread) => count + thread.comments.length, 0)),
+    return { ...this.normalize(pr, user, summaryStatus(pipelines.map(build => build.status)), threads.reduce((count, thread) => count + thread.comments.length, 0), threads),
       threads, pipelines, notices, files: includeFiles ? await this.files(pr) : [] }
   }
 
@@ -414,4 +420,10 @@ export class AzureProvider implements DevopsProvider {
     }
     return deployments
   }
+}
+
+/** True when I commented somewhere and every thread I took part in ends with my comment. */
+function lastWordIsMine(threads: ReviewThread[], me: string): boolean {
+  const mine = threads.filter(thread => !!me && thread.comments.some(comment => comment.author === me))
+  return mine.length > 0 && mine.every(thread => thread.comments.at(-1)?.author === me)
 }

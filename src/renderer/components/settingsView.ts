@@ -99,7 +99,7 @@ const SECTIONS: { id: SettingsSection; label: string; lede: string }[] = [
   { id: 'agent-status', label: 'Agent status', lede: 'Recognise activity and approvals, protect sends and recover layouts.' },
   { id: 'http', label: 'HTTP', lede: 'Agent access, history and cookies for the HTTP workspace.' },
   { id: 'accounts', label: 'Accounts', lede: 'Claude logins Dawsha can switch between. Stored encrypted on this computer.' },
-  { id: 'connected-accounts', label: 'Connected accounts', lede: 'Connect GitHub and Azure DevOps and choose which projects feed the brief.' },
+  { id: 'connected-accounts', label: 'Connected accounts', lede: 'Connect GitHub and Azure DevOps and choose which projects appear on the pull request board.' },
   { id: 'mcp', label: 'MCP', lede: 'The MCP servers each agent is set up with.' },
   { id: 'features', label: 'Claude Code features', lede: AGENT_FEATURES_TEXT.lede },
   { id: 'import', label: 'Import', lede: 'Bring settings from another Dawsha installation.' },

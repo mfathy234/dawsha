@@ -18,7 +18,7 @@ interface RailView {
 }
 
 export const RAIL_VIEWS: readonly RailView[] = [
-  { view: 'brief', label: 'Brief', svg: ICONS.navBrief, keys: null },
+  { view: 'brief', label: 'Pull requests', svg: ICONS.navBrief, keys: null },
   { view: 'grid', label: 'Sessions', svg: ICONS.terminal, keys: 'Ctrl+Shift+S' },
   { view: 'crew', label: 'Agents', svg: ICONS.navAgents, keys: 'Ctrl+Shift+L' },
   { view: 'files', label: 'Files', svg: ICONS.folder, keys: 'Ctrl+Shift+E' },

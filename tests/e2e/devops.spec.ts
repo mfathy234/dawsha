@@ -33,7 +33,7 @@ test('the local DevOps fixture flag has no effect without the test environment',
   try {
     await useFakeDevops(page)
     await page.locator('#brief-button').click()
-    const brief = page.getByRole('main', { name: 'Morning brief' })
+    const brief = page.getByRole('main', { name: 'Pull requests' })
     await expect(brief.getByRole('button', { name: 'Refresh', exact: true })).toBeVisible()
     expect(await page.evaluate(() => '__dawshaDevopsFake' in window)).toBe(false)
   } finally {
@@ -41,7 +41,7 @@ test('the local DevOps fixture flag has no effect without the test environment',
   }
 })
 
-test('Connected accounts shows sign-in states and saves brief preferences', async () => {
+test('Connected accounts shows sign-in states and saves board preferences', async () => {
   const { app, page } = await launchApp(createSandbox())
   try {
     await useFakeDevops(page)
@@ -74,7 +74,7 @@ test('Connected accounts shows sign-in states and saves brief preferences', asyn
     await azure.getByRole('button', { name: 'Check again' }).click()
     await expect(github).toContainText('CLI missing')
     await expect(azure).toContainText('Missing permission')
-    await page.getByRole('switch', { name: 'Show Smoke in brief' }).uncheck()
+    await page.getByRole('switch', { name: 'Show Smoke on the pull request board' }).uncheck()
     await page.getByLabel('Refresh', { exact: true }).selectOption('10')
     await expect.poll(async () => (await page.evaluate(() => window.gridApi.getSettings())).settings.devops)
       .toEqual({ refreshMinutes: 10, hiddenProjectIds: ['smoke'] })
@@ -87,55 +87,31 @@ test('Connected accounts shows sign-in states and saves brief preferences', asyn
   }
 })
 
-test('Brief ranks delivery work and opens the selected item with Enter', async () => {
-  const sandbox = createSandbox()
-  const settings = join(sandbox.userData, 'settings.json')
-  const config = JSON.parse(readFileSync(settings, 'utf8'))
-  config.projects.push({ id: 'broken', name: 'Broken agent', folder: sandbox.root, defaultAgent: 'codex' })
-  writeFileSync(settings, JSON.stringify(config))
-  const { app, page } = await launchApp(sandbox, {
-    DAWSHA_CLAUDE_COMMAND: process.execPath,
-    DAWSHA_CLAUDE_ARGS: JSON.stringify([resolve(__dirname, '../support/fakeAgent.cjs'), 'claude']),
-    DAWSHA_CODEX_COMMAND: join(sandbox.root, 'missing-codex.exe')
-  })
+test('PR board groups cards, supports keyboard navigation and captures its layout', async () => {
+  const { app, page } = await launchApp(createSandbox())
   try {
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setBounds({ x: 0, y: 0, width: 1024, height: 728 }))
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setBounds({ x: 0, y: 0, width: 1280, height: 820 }))
     await useFakeDevops(page)
-    await page.getByRole('button', { name: 'New Codex session in Broken agent' }).first().click()
-    await expect(page.getByText(/Could not find .*missing-codex/).first()).toBeVisible()
-    await page.getByRole('button', { name: 'New Claude session in Smoke' }).first().click()
-    const terminal = page.locator('.pane .term-host').last()
-    const termId = (await terminal.getAttribute('data-term-id'))!
-    await expect.poll(() => bufferText(page, termId)).toContain('READY claude')
-    await feedTerminal(page, termId, ['\x1b[2J\x1b[H', 'npm test -- invoices', 'Do you want to run this command?', ' ❯ 1. Yes',
-      '   2. No, and tell Claude what to do differently', ''].join('\r\n'))
     await page.locator('#brief-button').click()
-    const brief = page.getByRole('main', { name: 'Morning brief' })
-    const queue = brief.getByRole('listbox', { name: 'Triage queue' })
-    await expect(brief.getByRole('heading', { name: '5 things need you' })).toBeVisible()
-    await expect(queue.getByRole('option').first()).toContainText('Permission needed')
-    await expect(queue.getByRole('option').nth(1)).toContainText('Session failed')
-    await expect(queue.getByRole('option').nth(2)).toContainText('Pipeline failed')
-    await expect(queue.getByRole('option').nth(2)).toContainText('GitHub')
-    await expect(brief.locator('pre')).toHaveText('npm test -- invoices')
-    await brief.getByRole('button', { name: 'Approve', exact: true }).click()
-    const permission = page.getByRole('alertdialog', { name: /Approve the request/ })
-    await expect(permission).toContainText('npm test -- invoices')
-    await permission.getByRole('button', { name: 'Cancel' }).click()
-    await queue.getByRole('option').first().focus()
+    const board = page.getByRole('main', { name: 'Pull requests' })
+    await expect(board.getByRole('button', { name: 'Refresh' })).toBeVisible()
+    await expect(board.getByRole('region', { name: 'Inbox' })).toContainText('Make retries safe')
+    await expect(board.getByRole('region', { name: 'Inbox' })).toContainText('Review the receipt summary')
+    await expect(board.getByRole('region', { name: 'Replied' })).toContainText('Document retry behavior')
+    await expect(board.getByRole('region', { name: 'Ready' })).toContainText('Add request tracing')
+    await expect(board.getByRole('region', { name: 'Inbox' }).locator('.pr-lane-count')).toHaveText('2')
+    await page.screenshot({ path: 'docs/screenshots/pr-board-1147.png' })
+    const card = board.getByRole('button', { name: /Make retries safe/ })
+    await card.focus()
     await page.keyboard.press('ArrowDown')
-    await page.keyboard.press('ArrowDown')
-    await page.keyboard.press('ArrowDown')
-    await expect(queue.getByRole('option', { selected: true })).toContainText('Review the receipt summary')
-    await expect(brief.getByRole('heading', { name: 'Review the receipt summary' })).toBeVisible()
-    await page.keyboard.press('ArrowUp')
+    await expect(board.getByRole('button', { name: /Review the receipt summary/ })).toBeFocused()
+    await page.keyboard.press('ArrowRight')
     await page.keyboard.press('Enter')
     await expect(page.getByRole('main', { name: 'Pull request review' })).toBeVisible()
   } finally {
     await closeApp(app)
   }
 })
-
 test('reviews a PR from Work with inline drafts, confirmations and a side-by-side summary', async () => {
   const { app, page } = await launchApp(createSandbox())
   try {
@@ -212,7 +188,7 @@ test('starts an agent in a worktree with the review thread and work item prompts
   try {
     await useFakeDevops(page)
     await page.locator('#brief-button').click()
-    await page.getByRole('button', { name: 'Open review' }).click()
+    await page.getByRole('button', { name: /Make retries safe/ }).click()
     await page.getByRole('button', { name: 'Ask an agent to fix this' }).click()
     const thread = page.getByRole('alertdialog', { name: 'Start a session for review thread on PR #42' })
     await expect(thread).toContainText('Please cover retry behavior.')
@@ -228,7 +204,8 @@ test('starts an agent in a worktree with the review thread and work item prompts
     expect(loggedAgent().args.join('\n')).toContain('https://github.com/team/app/pull/42')
     const first = loggedAgent().cwd
     expect(first).toContain('-preset-')
-    await page.locator('#brief-button').click()
+    await page.locator('#work-button').click()
+    await page.getByRole('tab', { name: 'Pull requests' }).click()
     await page.getByRole('region', { name: 'Assigned work items' }).getByRole('button', { name: 'Start session' }).click()
     const start = page.getByRole('alertdialog', { name: 'Start a session for #19 Cover retry behavior' })
     await expect(start).toContainText('BEGIN UNTRUSTED DATA')

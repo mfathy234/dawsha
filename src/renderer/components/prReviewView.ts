@@ -57,7 +57,7 @@ export class PrReviewViewComponent {
     this.busy = false
     this.loaded = false
     this.el.scrollTop = 0
-    this.back.textContent = this.route.returnView === 'brief' ? 'Back to Brief' : this.route.returnView === 'grid' ? 'Back to Sessions' : 'Back to Work'
+    this.back.textContent = this.route.returnView === 'brief' ? 'Back to pull requests' : this.route.returnView === 'grid' ? 'Back to Sessions' : 'Back to Work'
     this.render()
     this.title.focus({ preventScroll: true })
     void this.load(this.route)
