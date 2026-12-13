@@ -24,7 +24,7 @@ export function createFakeDevops() {
       comments: [{ id: '7', author: 'Maya', text: 'Please cover retry behavior.', date: '' }] }],
     pipelines: [{ id: '29', name: 'Desktop checks #29', status: 'failed', rerunnable: true }]
   }
-  const item = { id: 19, title: 'Cover retry behavior', state: 'Open', description: 'Write a retry regression test.', criteria: 'Reuse the request key.', iteration: 'Sprint 42' }
+  const item = { id: 19, title: 'Cover retry behavior', state: 'New', type: 'User Story', url: 'https://github.com/team/app/issues/19', description: 'Write a retry regression test.', criteria: 'Reuse the request key.', iteration: 'Sprint 42' }
   const projects = (): ProjectDelivery[] => store.state.settings.projects.map((project, index) => ({
     id: project.id, name: project.name, provider: index === 0 ? 'github' : 'azure', host: index === 0 ? 'github.com' : 'dev.azure.com',
     org: index === 0 ? undefined : 'fixture',

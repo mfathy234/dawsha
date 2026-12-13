@@ -35,12 +35,17 @@
 
 /* Conversation */
 .review-conversation { display: grid; gap: var(--sp-2); padding: var(--sp-4) var(--sp-6); border-block-end: 1px solid var(--line); }
-.review-conversation > h3, .review-diff-title { margin: 0; font-size: var(--fs-1); font-weight: var(--w-medium); color: var(--text-3); }
+.review-conversation > h3 { margin: 0; font-size: var(--fs-1); font-weight: var(--w-medium); color: var(--text-3); }
 .review-pipeline { display: flex; align-items: center; gap: var(--sp-3); }
 
 /* Diff */
 .review-diff { flex: 1; min-width: 0; padding-block-end: var(--sp-6); }
-.review-columns .review-diff-title { position: sticky; top: 0; z-index: 1; padding: var(--sp-2) var(--sp-4); background: var(--bg); border-block-end: 1px solid var(--line); font-family: var(--font-mono); color: var(--text-2); overflow-wrap: anywhere; }
+.review-diff-title { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: var(--sp-3); padding: 6px var(--sp-4); background: var(--bg); border-block-end: 1px solid var(--line); }
+.review-diff-title h3 { flex: 1; min-width: 0; margin: 0; font: var(--w-medium) var(--fs-1)/20px var(--font-mono); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+.review-layouts { flex: none; display: flex; gap: 2px; }
+.review-layout { height: 24px; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-control); background: transparent; color: var(--text-3); font-size: var(--fs-1); cursor: pointer; }
+.review-layout:hover { color: var(--text); }
+.review-layout.on { background: var(--hover); color: var(--text); }
 .review-hunk { padding: var(--sp-3) var(--sp-4) var(--sp-1); color: var(--text-3); font-size: var(--fs-1); }
 .review-hunk code { font-family: var(--font-ui); }
 .review-placeholder { margin: 0; padding: var(--sp-5) var(--sp-4); color: var(--text-3); }
@@ -55,6 +60,20 @@
 .review-line-add { justify-self: center; width: 18px; height: 18px; margin-top: 1px; border: 0; border-radius: var(--r-control); background: transparent; color: var(--text-2); opacity: 0; cursor: pointer; }
 .review-line:hover .review-line-add, .review-line:focus-within .review-line-add { opacity: 1; }
 .review-line-add:hover { background: var(--hover); color: var(--text); }
+
+/* Side by side: old on the left, new on the right, changed words marked */
+.review-srow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); font: var(--w-regular) 12.5px/20px var(--font-mono); }
+.review-sside { display: grid; grid-template-columns: 22px 5ch minmax(0, 1fr); column-gap: 6px; min-width: 0; padding-inline-end: var(--sp-3); }
+.review-sside + .review-sside { border-inline-start: 1px solid var(--line); }
+.review-sside.add { background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.review-sside.del { background: color-mix(in srgb, var(--danger) 9%, transparent); }
+.review-sside.empty { background: color-mix(in srgb, var(--text) 2%, transparent); }
+.review-sside code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.review-sside mark { color: inherit; border-radius: 2px; }
+.review-sside.add mark { background: color-mix(in srgb, var(--accent) 28%, transparent); }
+.review-sside.del mark { background: color-mix(in srgb, var(--danger) 28%, transparent); }
+.review-srow:hover .review-line-add, .review-sside:focus-within .review-line-add { opacity: 1; }
+.review-diff.review-split .review-thread { margin-inline-start: var(--sp-4); }
 
 /* Threads and comments read like a chat */
 .review-diff .review-thread { margin: var(--sp-2) var(--sp-4) var(--sp-2) calc(22px + 10ch + 2ch + var(--sp-3)); }

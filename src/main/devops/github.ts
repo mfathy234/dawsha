@@ -16,7 +16,7 @@ type GithubPr = {
   reviews?: Connection<{ body: string; state: string; author: { login: string } | null; submittedAt: string }>
   commits?: Connection<{ commit: { statusCheckRollup: { state: string } | null } }>
 }
-type GithubIssue = { number: number; title: string; body: string | null; state: string; pull_request?: unknown }
+type GithubIssue = { number: number; title: string; body: string | null; state: string; html_url?: string; pull_request?: unknown }
 const page = 'pageInfo { hasNextPage endCursor }'
 const commentFields = 'databaseId author { login } body createdAt'
 const prFields = `number title url body author { login } headRefName baseRefName headRefOid
@@ -258,7 +258,7 @@ export class GithubProvider implements DevopsProvider {
   }
 
   private issue(item: GithubIssue): WorkItem {
-    return { id: item.number, title: item.title, state: item.state === 'open' ? 'Open' : 'Closed', description: item.body ?? '', criteria: criteriaFromBody(item.body ?? '') }
+    return { id: item.number, title: item.title, state: item.state === 'open' ? 'Open' : 'Closed', description: item.body ?? '', criteria: criteriaFromBody(item.body ?? ''), type: 'Issue', url: item.html_url }
   }
 
   async myWorkItems(): Promise<WorkItem[]> {

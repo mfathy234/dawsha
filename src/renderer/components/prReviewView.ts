@@ -1,4 +1,4 @@
-import { parseUnifiedDiff, type DiffLine } from '../../shared/diffView'
+import { parseUnifiedDiff, splitRows, type DiffLine, type SplitRow } from '../../shared/diffView'
 import { actionableThread, providerLabel, REQUEST_CHANGES_TEXT, voteLabel, type DevopsAction, type LineAnchor, type Pipeline, type PrRef, type PullRequestDetail, type ReviewThread, type ReviewVote } from '../../shared/devops'
 import { isAzurePr } from '../../shared/prWatch'
 import { openSettings, showView } from '../actions'
@@ -23,7 +23,8 @@ const overall: DraftTarget = { kind: 'overall' }
 const targetKey = (target: DraftTarget): string => target.kind === 'overall' ? 'overall' : target.kind === 'reply'
   ? `reply:${target.thread.id}` : JSON.stringify([target.anchor.path, target.anchor.side, target.anchor.line])
 const position = (anchor: LineAnchor | null): string => anchor ? `${anchor.path}:${anchor.line}` : 'the whole pull request'
-const BACK_LABEL = { brief: 'Reviews', grid: 'Sessions', work: 'Work' } as const
+const SPLIT_KEY = 'dawsha.review.split'
+const BACK_LABEL = { brief: 'Board', grid: 'Sessions', work: 'Work' } as const
 
 export class PrReviewViewComponent {
   readonly el = h('main', { class: 'delivery-view review-view', 'aria-label': 'Pull request review', hidden: true })
@@ -33,6 +34,7 @@ export class PrReviewViewComponent {
   private route: Route | null = null
   private pr: PullRequestDetail | null = null
   private selected = ''
+  private split = localStorage.getItem(SPLIT_KEY) === '1'
   private threadId = ''
   private collapsed = new Set<string>()
   private readonly draftSets = new Map<string, Map<string, Draft>>()
@@ -190,39 +192,80 @@ export class PrReviewViewComponent {
 
   private diff(pr: PullRequestDetail): HTMLElement {
     const file = pr.files.find(file => file.path === this.selected)
-    const region = h('section', { class: 'review-diff', 'aria-label': 'Unified diff' },
-      h('h3', { class: 'review-diff-title', dir: 'auto' }, file?.path ?? 'Pick a file to see its changes'))
+    const region = h('section', { class: `review-diff${this.split ? ' review-split' : ''}`, 'aria-label': this.split ? 'Side-by-side diff' : 'Unified diff' },
+      h('div', { class: 'review-diff-title' },
+        h('h3', { dir: 'auto' }, file?.path ?? 'Pick a file to see its changes'),
+        file ? this.layoutToggle() : null))
     if (!file) return region
     const threads = pr.threads.filter(thread => !thread.outdated && thread.anchor?.path === file.path)
     const rendered = new Set<string>()
     const hunks = parseUnifiedDiff(file.patch)
     if (!hunks.length) region.append(h('p', { class: 'review-placeholder' },
       file.tooLarge ? 'This file is too big to show here. Open it in the browser to see it.' : "There's no text diff for this file, so it is probably binary or only renamed."))
-    for (const hunk of hunks) {
-      region.append(h('div', { class: 'review-hunk' }, h('code', {}, `Lines ${hunk.newStart}–${hunk.newStart + Math.max(0, hunk.newCount - 1)}`)))
-      for (const line of hunk.lines) {
-        const anchor = this.lineAnchor(file.path, line)
-        region.append(this.diffLine(line, anchor))
-        for (const thread of threads) {
-          if (!thread.anchor || rendered.has(thread.id)) continue
-          const number = thread.anchor.side === 'LEFT' ? line.oldNo : line.newNo
-          if (thread.anchor.line !== number) continue
-          region.append(this.thread(thread))
-          rendered.add(thread.id)
-        }
+    /** Threads, drafts and the comment box that belong under a row, for the line numbers it shows on each side. */
+    const extras = (oldNo: number | null, newNo: number | null, anchors: (LineAnchor | null)[]): HTMLElement[] => {
+      const out: HTMLElement[] = []
+      for (const thread of threads) {
+        if (!thread.anchor || rendered.has(thread.id)) continue
+        if (thread.anchor.line !== (thread.anchor.side === 'LEFT' ? oldNo : newNo)) continue
+        out.push(this.thread(thread))
+        rendered.add(thread.id)
+      }
+      for (const anchor of anchors) {
         if (!anchor) continue
         const target: DraftTarget = { kind: 'line', anchor }
         const key = targetKey(target)
         const saved = this.drafts().get(key)
         const draft = saved?.headSha === pr.headSha ? saved : undefined
         if (draft || this.composer && targetKey(this.composer.target) === key) {
-          region.append(h('div', { class: 'review-thread' },
-            draft ? this.savedDraft(draft) : null, this.form(target, `Comment on line ${anchor.line}`)))
+          out.push(h('div', { class: 'review-thread' }, draft ? this.savedDraft(draft) : null, this.form(target, `Comment on line ${anchor.line}`)))
         }
+      }
+      return out
+    }
+    for (const hunk of hunks) {
+      region.append(h('div', { class: 'review-hunk' }, h('code', {}, `Lines ${hunk.newStart}–${hunk.newStart + Math.max(0, hunk.newCount - 1)}`)))
+      if (this.split) {
+        for (const row of splitRows(hunk)) {
+          const left = row.left && row.left.kind === 'del' ? { path: file.path, side: 'LEFT' as const, line: row.left.no } : null
+          const right = row.right && row.right.kind === 'add' ? { path: file.path, side: 'RIGHT' as const, line: row.right.no } : null
+          region.append(h('div', { class: 'review-srow' }, this.splitSide(row.left, left), this.splitSide(row.right, right)),
+            ...extras(row.left?.no ?? null, row.right?.no ?? null, [left, right]))
+        }
+        continue
+      }
+      for (const line of hunk.lines) {
+        const anchor = this.lineAnchor(file.path, line)
+        region.append(this.diffLine(line, anchor), ...extras(line.oldNo, line.newNo, [anchor]))
       }
     }
     for (const thread of threads) if (!rendered.has(thread.id)) region.append(this.thread(thread))
     return region
+  }
+
+  private layoutToggle(): HTMLElement {
+    const option = (split: boolean, label: string): HTMLElement => h('button', {
+      type: 'button', class: `review-layout${this.split === split ? ' on' : ''}`, 'aria-pressed': String(this.split === split),
+      onClick: () => { this.split = split; localStorage.setItem(SPLIT_KEY, split ? '1' : '0'); this.render() }
+    }, label)
+    return h('div', { class: 'review-layouts', role: 'group', 'aria-label': 'Diff layout' }, option(false, 'Unified'), option(true, 'Side by side'))
+  }
+
+  private splitSide(side: SplitRow['left'], anchor: LineAnchor | null): HTMLElement {
+    if (!side) return h('div', { class: 'review-sside empty' })
+    const code = h('code', {})
+    let at = 0
+    for (const [from, to] of side.marks) {
+      if (from > at) code.append(side.text.slice(at, from))
+      code.append(h('mark', {}, side.text.slice(from, to)))
+      at = to
+    }
+    code.append(side.text.slice(at))
+    return h('div', { class: `review-sside ${side.kind}` },
+      anchor ? h('button', { type: 'button', class: 'review-line-add', disabled: this.busy,
+        'aria-label': `Add comment on ${anchor.side === 'LEFT' ? 'removed ' : ''}line ${anchor.line}`,
+        onClick: () => this.compose({ kind: 'line', anchor }) }, '+') : h('span', {}),
+      h('span', { class: 'review-line-no' }, String(side.no)), code)
   }
 
   private lineAnchor(path: string, line: DiffLine): LineAnchor | null {

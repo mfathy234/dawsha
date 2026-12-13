@@ -62,7 +62,7 @@ export interface PullRequestDetail extends PullRequest {
   threads: ReviewThread[]
   pipelines: Pipeline[]
 }
-export interface WorkItem { id: number; title: string; state: string; description: string; criteria: string; iteration?: string }
+export interface WorkItem { id: number; title: string; state: string; description: string; criteria: string; iteration?: string; type?: string; url?: string }
 export interface Deployment { environment: string; branch: string; status: string }
 export interface DevopsProject { id: string; name: string; provider: ProviderKind | null; host?: string; org?: string }
 export interface ProjectDelivery extends DevopsProject {

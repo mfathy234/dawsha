@@ -389,7 +389,9 @@ export class AzureProvider implements DevopsProvider {
   }
 
   private item(item: AzureItem): WorkItem {
+    const { org, project } = this.remote
     return { id: item.id, title: item.fields['System.Title'] ?? '', state: item.fields['System.State'] ?? '', iteration: item.fields['System.IterationPath'],
+      type: item.fields['System.WorkItemType'], url: `https://dev.azure.com/${encode(org)}/${encode(project)}/_workitems/edit/${item.id}`,
       description: plainText(item.fields['System.Description'] ?? ''), criteria: plainText(item.fields['Microsoft.VSTS.Common.AcceptanceCriteria'] ?? '') }
   }
 

@@ -116,12 +116,12 @@ export class ConnectedAccountsPanel {
       h('strong', {}, project.name),
       h('span', { class: 'hint', title: project.host ?? '' }, project.provider ? providerLabel(project.provider) : 'No supported remote'),
       h('label', { class: 'hint connected-project-toggle' },
-        h('input', { type: 'checkbox', role: 'switch', 'aria-label': `Show ${project.name} in Reviews`, checked: visible,
+        h('input', { type: 'checkbox', role: 'switch', 'aria-label': `Show ${project.name} on the Board`, checked: visible,
           onChange: (event: Event) => {
             const checked = (event.target as HTMLInputElement).checked
             this.update(old => ({ ...old, hiddenProjectIds: checked ? old.hiddenProjectIds.filter(id => id !== project.id) : [...old.hiddenProjectIds, project.id] }))
           } }),
-        'Show in Reviews'))
+        'Show on the Board'))
   }
 
   private render(): void {

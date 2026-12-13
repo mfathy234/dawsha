@@ -76,13 +76,13 @@ test('the surface ladder: dark tokens and the plane colours that paint', async (
   }
 })
 
-test('nav: Reviews and other primary destinations, secondary pages in the brand menu', async () => {
+test('nav: Board and other primary destinations, secondary pages in the brand menu', async () => {
   const sandbox = createSandbox()
   withTheme(sandbox)
   const { app, page } = await launchApp(sandbox)
   try {
     const labels = await page.locator('.topbar-nav .btn').allTextContents()
-    expect(labels.map((text) => text.replace(/\s+/g, ' ').trim())).toEqual(['Reviews', 'Sessions', 'Agents', 'Files', 'Work', 'Skills', 'HTTP'])
+    expect(labels.map((text) => text.replace(/\s+/g, ' ').trim())).toEqual(['Board', 'Sessions', 'Agents', 'Files', 'Work', 'Skills', 'HTTP'])
     await page.locator('#more-button').click()
     const items = await page.locator('.more-item').allTextContents()
     expect(items.map((text) => text.replace(/\s+/g, ' ').trim())).toEqual(expect.arrayContaining(['Projects', 'Usage', 'Agent tools']))

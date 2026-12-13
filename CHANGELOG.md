@@ -7,14 +7,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- **The Morning brief is now Reviews.** It shows your pull requests from GitHub and Azure DevOps in three lanes:
-  - **Inbox:** reviews waiting on you, your pull requests with a failed pipeline or requested changes, and new comments since your last reply.
-  - **Replied:** you had the last word, and you are waiting on someone else. A pull request moves back to Inbox when someone answers.
-  - **Ready:** your pull requests that are approved and passing.
-
-  While it loads, grey placeholder cards hold the layout so nothing jumps. Sessions that are waiting for you are still in the inbox, and sprint items are still in Work.
+- **The Morning brief is now the Board.** It has two tabs.
+  - **Pull requests** lists your GitHub and Azure DevOps pull requests in full-width rows, grouped by what they need:
+    - **Needs you:** reviews waiting on you, your pull requests with a failed pipeline or requested changes, and new comments since your last reply.
+    - **Waiting on others:** you had the last word. A pull request moves back to Needs you when someone answers.
+    - **Ready to merge:** your pull requests that are approved and passing.
+  - **Stories and tasks** lists the user stories, tasks, bugs and issues assigned to you in the current sprint, grouped as In progress, To do and Resolved. Open one to read its description and acceptance criteria, start a session on it, or open it in the browser.
+  - Each group folds away. While the Board loads, grey placeholder rows hold the layout. Sessions that are waiting for you are still in the inbox.
 - **A calmer pull request review screen.**
-  - The header is two compact lines with a back button to Reviews.
+  - The header is two compact lines with a back button to the Board.
+  - **Side by side** shows the old and new file next to each other, with the changed words marked. Dawsha remembers your choice.
   - The file list is one line per file, with added and removed line counts.
   - The diff fills the window.
   - Comments on the whole pull request sit above the diff.
