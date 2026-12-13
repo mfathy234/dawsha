@@ -36,7 +36,7 @@ const HEADER_KEY = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/
 const RESERVED = new Set(['__proto__', 'constructor', 'prototype'])
 const LINE_BREAK = /[\r\n\0]/
 
-export const AGENT_LABEL: Record<AgentKind, string> = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini' }
+export const AGENT_LABEL: Record<AgentKind, string> = { claude: 'Claude Code', codex: 'Codex' }
 
 function nameError(name: string, agents: readonly AgentKind[]): string | null {
   if (name.trim() === '') return 'Enter a name for the server.'
@@ -111,7 +111,7 @@ function pairsOf(value: unknown): McpDraftPair[] | null {
   return pairs
 }
 
-const AGENTS: readonly string[] = ['claude', 'codex', 'gemini']
+const AGENTS: readonly string[] = ['claude', 'codex']
 
 /** The IPC boundary: the draft with every field checked for type and length, or null when the request is malformed. */
 export function parseDraft(raw: unknown): McpDraft | null {

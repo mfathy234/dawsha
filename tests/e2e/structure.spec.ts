@@ -6,7 +6,7 @@ import { APP_VERSION, closeApp, closeSettings, createSandbox, feedTerminal, laun
 
 const SCREENS = 'test-results/screens'
 const SHOTS = process.env.DAWSHA_SHOTS ?? ''
-const NEW_IN_SMOKE = /^New (Claude|Codex|Gemini) session in Smoke$/
+const NEW_IN_SMOKE = /^New (Claude|Codex) session in Smoke$/
 const PROMPT = ['  npm run migrate -- --env dev', 'Do you want to run this command?', ' ❯ 1. Yes', '   2. No, and tell Claude what to do differently', ''].join('\r\n')
 const fixture = readFileSync(join(__dirname, '../unit/fixtures/statusline-payload.json'), 'utf8')
 const THEMES = [

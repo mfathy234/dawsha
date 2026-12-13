@@ -48,7 +48,7 @@ function initialState(options: FormOptions): State {
   const first = report.projects[0]?.id ?? null
   if (!server) return { name: '', agents: new Set([options.agent ?? 'claude']), scope: 'user', projectId: first, transport: 'stdio', command: '', args: '', url: '', env: [], headers: [] }
   const t = server.transport
-  const sse = t.kind === 'url' && (t.type === 'sse' || (server.agent === 'gemini' && t.type === null))
+  const sse = t.kind === 'url' && (t.type === 'sse')
   const project = report.projects.find((item) => server.scopeLabel.startsWith(item.name))
   return {
     name: server.name, agents: new Set([server.agent]), scope: scopeOf(server), projectId: project?.id ?? first, transport: t.kind === 'stdio' ? 'stdio' : sse ? 'sse' : 'http',
@@ -145,7 +145,7 @@ function scopeField(state: State, options: FormOptions, errors: McpDraftErrors, 
   const project = projects.find((item) => item.id === state.projectId)
   const pick = (value: string): void => ((state.scope = value as McpDraftScope), redraw())
   const items = [{ value: 'user', text: 'User' }, { value: 'project', text: `This project${project ? `: ${project.name}` : ''}`, disabled: others || projects.length === 0 }, { value: 'shared', text: 'Shared .mcp.json', disabled: others || projects.length === 0 }]
-  const help = others ? 'Codex and Gemini keep servers in one user file, so the project choices are off while they are ticked.' : state.scope === 'user' ? 'Available in every project you open with Claude Code.' : state.scope === 'project' ? 'Stored in your local Claude config for this project only.' : "Stored in the project's .mcp.json, shared with everyone who uses the repo."
+  const help = others ? 'Codex keeps servers in one user file, so the project choices are off while they are ticked.' : state.scope === 'user' ? 'Available in every project you open with Claude Code.' : state.scope === 'project' ? 'Stored in your local Claude config for this project only.' : "Stored in the project's .mcp.json, shared with everyone who uses the repo."
   const control = options.mode === 'edit' ? h('span', { class: 'mcp-mono' }, options.server?.scopeLabel ?? '') : segment('Scope', items, state.scope, pick)
   const chooser = state.scope !== 'user' && projects.length > 1 && options.mode === 'add' ? projectSelect(state, projects, redraw) : null
   return h('div', { class: 'mcp-fld' }, h('span', { class: 'mcp-lab' }, 'Scope'), control, chooser, options.mode === 'add' ? h('p', { class: 'mcp-help' }, help) : null, errors.scope ? errorLine('e-scope', errors.scope) : null)

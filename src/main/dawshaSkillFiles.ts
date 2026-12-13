@@ -4,7 +4,7 @@ import { SKILL_AGENTS, type SkillChange, type SkillInstallState, type SkillStatu
 import { DAWSHA_SKILL, SKILL_NAME } from '../shared/dawshaSkill'
 import type { AgentKind } from '../shared/types'
 
-/** Each agent's home folder: ~/.claude, ~/.codex and ~/.gemini, the same skill roots the skills page reads. */
+/** Each agent's home folder: ~/.claude and ~/.codex, the same skill roots the skills page reads. */
 export type SkillHomes = Record<AgentKind, string>
 
 export const skillFolder = (home: string): string => join(home, 'skills', SKILL_NAME)
@@ -19,7 +19,7 @@ function stateOf(home: string): SkillInstallState {
 }
 
 export function skillStatus(homes: SkillHomes): SkillStatus {
-  return { claude: stateOf(homes.claude), codex: stateOf(homes.codex), gemini: stateOf(homes.gemini) }
+  return { claude: stateOf(homes.claude), codex: stateOf(homes.codex) }
 }
 
 const isLink = (path: string): boolean => {

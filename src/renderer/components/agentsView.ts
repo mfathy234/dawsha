@@ -23,7 +23,6 @@ type NodeInfo = NonNullable<AppState['agents']['report']>['node']
 const DESCRIPTIONS: Record<AgentKind, string> = {
   claude: "Anthropic's coding agent for your terminal.",
   codex: "OpenAI's coding agent for your terminal.",
-  gemini: "Google's coding agent for your terminal."
 }
 
 export class AgentsViewComponent {

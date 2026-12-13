@@ -17,8 +17,6 @@ function fakeEnv(sandbox: Sandbox): Record<string, string> {
     DAWSHA_CLAUDE_ARGS: JSON.stringify([FAKE, 'claude']),
     DAWSHA_CODEX_COMMAND: node,
     DAWSHA_CODEX_ARGS: JSON.stringify([FAKE, 'codex']),
-    DAWSHA_GEMINI_COMMAND: node,
-    DAWSHA_GEMINI_ARGS: JSON.stringify([FAKE, 'gemini']),
     DAWSHA_SHARED_HOME: join(sandbox.root, 'shared-home')
   }
 }
@@ -131,11 +129,7 @@ test('runs a member in a pane titled with its name, the avatar follows the sessi
     await page.locator('.crew-item[data-member="sami"] .crew-runbtn').click({ force: true })
     const dialog = page.getByRole('dialog', { name: 'Run Sami' })
     await expect(dialog).toBeVisible()
-    await dialog.getByRole('radio', { name: 'Gemini', exact: true }).click()
-    await expect(dialog.locator('[data-gemini-warning]')).toBeVisible()
-    await expect(dialog.locator('#crew-run-go')).toBeDisabled()
     await dialog.getByRole('radio', { name: /Member default/ }).click()
-    await expect(dialog.locator('[data-gemini-warning]')).toBeHidden()
     await expect(dialog.locator('[data-crew-run-preview]')).toContainText('claude --model sonnet --permission-mode plan --strict-mcp-config')
     await page.screenshot({ path: join(sandbox.root, 'crew-run-dialog.png') })
     await dialog.getByLabel('Target').fill('PR 8841')
@@ -345,9 +339,6 @@ test('the dawsha crew commands list, run and report on members', async () => {
     }).toPass({ timeout: 30_000 })
     expect((await runCli(sandbox, ['crew', 'result', 'zzzzzz'])).code).toBe(1)
     expect((await runCli(sandbox, ['crew', 'run', 'maya', '--project', 'Smoke', '--field', 'goal=x'])).err).toContain('is the Lead and takes goals from the Agents page')
-    const gemini = await runCli(sandbox, ['crew', 'run', 'nour', '--project', 'Smoke', '--field', 'version=1.7.6'])
-    expect(gemini.code).toBe(1)
-    expect(gemini.err).toContain('Gemini is not signed in')
   } finally {
     await closeApp(app)
   }

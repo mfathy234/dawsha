@@ -1,14 +1,13 @@
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { listCodexServers, setCodexEnabled } from '../shared/mcpCodex'
-import { claudeServers, geminiServers, normalPath, setClaudeLocalEnabled } from '../shared/mcpJson'
+import { claudeServers, normalPath, setClaudeLocalEnabled } from '../shared/mcpJson'
 import type { McpServerFull } from '../shared/mcp'
 import { readSnapshot, readText, saveAtomically } from './mcpFiles'
 
 export interface McpPaths {
   claudeJson: string
   codexToml: string
-  geminiJson: string
 }
 
 export interface McpProject {
@@ -19,23 +18,21 @@ export interface McpProject {
 
 type Outcome = { ok: true } | { ok: false; error: string }
 
-/** The three user-level files Dawsha reads. Nothing else is ever written. */
+/** The user-level files Dawsha reads. Nothing else is ever written. */
 export function mcpPaths(env: NodeJS.ProcessEnv = process.env, home: string = env.USERPROFILE ?? homedir()): McpPaths {
   return {
     claudeJson: join(env.DAWSHA_CLAUDE_HOME ?? env.CLAUDE_CONFIG_DIR ?? home, '.claude.json'),
-    codexToml: join(env.DAWSHA_CODEX_HOME ?? join(home, '.codex'), 'config.toml'),
-    geminiJson: join(env.DAWSHA_GEMINI_HOME ?? join(home, '.gemini'), 'settings.json')
+    codexToml: join(env.DAWSHA_CODEX_HOME ?? join(home, '.codex'), 'config.toml')
   }
 }
 
 /** Every server of every agent, with real values. Keep this in the main process. */
 export async function listMcpServers(paths: McpPaths, projects: readonly McpProject[]): Promise<McpServerFull[]> {
-  const [claudeText, codexText, geminiText] = await Promise.all([readText(paths.claudeJson), readText(paths.codexToml), readText(paths.geminiJson)])
+  const [claudeText, codexText] = await Promise.all([readText(paths.claudeJson), readText(paths.codexToml)])
   const withFiles = await Promise.all(projects.map(async (project) => ({ ...project, mcpJsonText: await readText(join(project.folder, '.mcp.json')) })))
   return [
     ...claudeServers({ file: paths.claudeJson, userText: claudeText, projects: withFiles }),
-    ...(codexText === null ? [] : listCodexServers(codexText, paths.codexToml)),
-    ...geminiServers(paths.geminiJson, geminiText)
+    ...(codexText === null ? [] : listCodexServers(codexText, paths.codexToml))
   ]
 }
 

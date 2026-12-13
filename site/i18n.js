@@ -166,7 +166,7 @@
     "Command": "سطر الأوامر",
     "Download": "التحميل",
     "Every AI coding agent, one readable window.": "كل وكلاء البرمجة بالذكاء الاصطناعي في نافذة واحدة واضحة.",
-    "Run Claude Code, Codex and Gemini side by side in large, readable terminals, one session per task.": "شغّل Claude Code وCodex وGemini جنبًا إلى جنب في طرفيات واسعة وواضحة، مع مساحة مستقلة لكل مهمة.",
+    "Run Claude Code and Codex side by side in large, readable terminals, one session per task.": "شغّل Claude Code وCodex و جنبًا إلى جنب في طرفيات واسعة وواضحة، مع مساحة مستقلة لكل مهمة.",
     "Download for Windows": "حمّل لويندوز",
     "Windows 10/11 · 64-bit installer": "ويندوز 10/11 · مثبّت 64 بت",
     "Other platforms": "أنظمة أخرى",
@@ -176,7 +176,7 @@
     "Agents you keep": "وكلاء تحتفظ بهم",
     "The Agents tab is now your crew. Each agent has a name, a role, its own instructions, prompt fields, a model, permissions and the projects it may work in.": "تبويب الوكلاء هو الآن طاقمك. لكل وكيل اسم ودور وتعليمات خاصة به وحقول للطلب ونموذج وصلاحيات والمشاريع التي يعمل فيها.",
     "Eight built-in agents ship with Dawsha: Maya the Lead, Sami, Tarek, Omar, Hana, Lina, Nour and Yara. Duplicate one to change it, or make your own.": "يأتي مع دوشة ثمانية وكلاء مدمجين: Maya القائدة وSami وTarek وOmar وHana وLina وNour وYara. كرّر أيًّا منهم لتعدّله، أو أنشئ وكيلك الخاص.",
-    "Run an agent in any project and pick the model for that run: Claude Fable, Opus, Sonnet or Haiku, Codex or Gemini. Each run opens as a normal session titled with the agent's name, like \"Sami · PR 8841\".": "شغّل وكيلًا في أي مشروع واختر النموذج لتلك المرة: Claude Fable أو Opus أو Sonnet أو Haiku، أو Codex أو Gemini. تُفتح كل مرة جلسة عادية بعنوان يحمل اسم الوكيل، مثل «Sami · PR 8841».",
+    "Run an agent in any project and pick the model for that run: Claude Fable, Opus, Sonnet or Haiku, or Codex. Each run opens as a normal session titled with the agent's name, like \"Sami · PR 8841\".": "شغّل وكيلًا في أي مشروع واختر النموذج لتلك المرة: Claude Fable أو Opus أو Sonnet أو Haiku، أو Codex أو . تُفتح كل مرة جلسة عادية بعنوان يحمل اسم الوكيل، مثل «Sami · PR 8841».",
     "Runs start lean, without your MCP servers. That was about 40% cheaper in our tests than running the same instructions as a skill.": "تبدأ التشغيلات خفيفة، بلا خوادم MCP الخاصة بك. وكان ذلك أرخص بنحو 40% في اختباراتنا من تشغيل التعليمات نفسها كمهارة.",
     "In Skills, Make an agent turns a skill into an agent and says why for every choice. You can also import your Claude agents and Codex prompts.": "في المهارات، يحوّل «إنشاء وكيل» المهارة إلى وكيل ويذكر السبب لكل خيار. ويمكنك أيضًا استيراد وكلاء Claude وطلبات Codex.",
     "Paste a correlation id with \"on dev\", a pull request link or a build link into New session, and Dawsha suggests the agent with its fields filled in.": "الصق معرّف تتبّع مع «on dev»، أو رابط طلب سحب، أو رابط بناء في «جلسة جديدة»، فتقترح دوشة الوكيل وقد ملأت حقوله.",
@@ -263,7 +263,7 @@
     "Commit and push": "احفظ التغييرات وارفعها",
     "Review the changed files, commit the ones you pick or commit and push. Pull, switch branch and stash in a click.": "راجع الملفات المتغيرة واختر ما تريد حفظه أو رفعه. اسحب التحديثات وبدّل الفروع واحفظ العمل مؤقتًا بنقرة.",
     "Layouts and instructions": "التخطيطات والتعليمات",
-    "Restore a setup by name, and keep CLAUDE.md, AGENTS.md and GEMINI.md in sync.": "استعد ترتيبك المحفوظ بالاسم، وأبقِ ملفات CLAUDE.md وAGENTS.md وGEMINI.md متناسقة.",
+    "Restore a setup by name, and keep CLAUDE.md and AGENTS.md in sync.": "استعد ترتيبك المحفوظ بالاسم، وأبقِ ملفات CLAUDE.md وAGENTS.md ومتناسقة.",
     "Arabic support": "دعم العربية",
     "Joined, right-to-left Arabic in every session, with copy and find in reading order.": "عربية متصلة الحروف ومن اليمين إلى اليسار في كل جلسة، مع نسخ وبحث بترتيب القراءة.",
     "Import existing settings": "استيراد إعدادات سابقة",
@@ -304,8 +304,7 @@
     "Claude sessions show the 5-hour and weekly reset countdowns when Claude reports them.": "تعرض مساحات Claude الوقت المتبقي لتجديد حدود الخمس ساعات والأسبوع عندما يوفّر Claude وقت التجديد.",
     "Cost and usage": "التكلفة والاستخدام",
     "Time, tokens and cost for every session, plus a full usage view.": "الوقت والرموز والتكلفة لكل مساحة، مع صفحة كاملة للاستخدام.",
-    "Gemini tool activity": "نشاط أدوات Gemini",
-    "See Gemini's recent tools beside its session.": "اطّلع على أحدث أدوات Gemini بجوار مساحته.",
+    "See 's recent tools beside its session.": "اطّلع على أحدث أدوات  بجوار مساحته.",
     "In-app updates": "التحديث داخل التطبيق",
     "The installed build updates itself while sessions keep running.": "تتحدث النسخة المثبتة دون إيقاف جلساتك الجارية.",
     "Local by default": "محلي بشكل افتراضي",
@@ -347,7 +346,7 @@
     "Run anyway": "تشغيل على أي حال",
     ".": ".",
     "Requirements.": "المتطلبات.",
-    "Windows 10 or 11 (x64), an Apple Silicon Mac with macOS 13 or later, or Linux (x64). Install the agent CLIs you want to use: Claude Code, Codex CLI, Gemini CLI. Node.js 20+ is only needed to install Codex and Gemini from inside Dawsha.": "ويندوز 10 أو 11 بمعمارية x64، أو ماك بمعالج Apple Silicon وmacOS 13 أو أحدث، أو لينكس بمعمارية x64. ثبّت أدوات الوكلاء التي تريدها: Claude Code وCodex CLI وGemini CLI. تحتاج Node.js 20+ فقط لتثبيت Codex وGemini من داخل دوشة.",
+    "Windows 10 or 11 (x64), an Apple Silicon Mac with macOS 13 or later, or Linux (x64). Install the agent CLIs you want to use: Claude Code, Codex CLI. Node.js 20+ is only needed to install Codex from inside Dawsha.": "ويندوز 10 أو 11 بمعمارية x64، أو ماك بمعالج Apple Silicon وmacOS 13 أو أحدث، أو لينكس بمعمارية x64. ثبّت أدوات الوكلاء التي تريدها: Claude Code وCodex CLI و CLI. تحتاج Node.js 20+ فقط لتثبيت Codex و من داخل دوشة.",
     "Stop hunting for the right window.": "لا تبحث عن النافذة المناسبة بعد الآن.",
     "Put every agent where you can read it.": "ضع كل وكيل أمام عينيك.",
     "View on GitHub": "اعرضه على GitHub",
@@ -362,7 +361,7 @@
     "The sidebar with a session saying 3 of 6 and Working, and a chat with the plan pinned above it, a to do list and a context meter at 62 percent beside the model name": "الشريط الجانبي وجلسة تقول 3 من 6 وتعمل، ومحادثة تعلوها الخطة المثبتة وقائمة مهام وعداد للسياق عند 62 بالمئة بجوار اسم النموذج",
     "Chat view with the message box suggesting slash commands, a project command and a built in one, above a finished reply": "عرض المحادثة وصندوق الرسالة يقترح أوامر تبدأ بشرطة مائلة، أمرًا للمشروع وآخر مدمجًا، فوق رد مكتمل",
     "A finished Claude reply in chat with a card listing three changed files, their line counts, Review changes and how long it worked": "رد مكتمل من Claude في المحادثة مع بطاقة تعرض ثلاثة ملفات تغيّرت وعدد أسطرها وزر مراجعة التغييرات ومدة العمل",
-    "The New session menu with Claude, Codex and Gemini sessions above Resume a session, Ask two agents and Hand a job to an agent": "قائمة جلسة جديدة بجلسات Claude وCodex وGemini فوق استئناف جلسة وسؤال وكيلين وتسليم مهمة لوكيل",
+    "The New session menu with Claude, Codex sessions above Resume a session, Ask two agents and Hand a job to an agent": "قائمة جلسة جديدة بجلسات Claude وCodex و فوق استئناف جلسة وسؤال وكيلين وتسليم مهمة لوكيل",
     "Primary": "التنقل الرئيسي",
     "Dawsha with the Projects sidebar on the left and a Claude Code session on the right, working on a dark mode toggle in a sample project": "دوشة: شريط المشاريع على اليسار وجلسة Claude Code على اليمين تعمل على مفتاح الوضع الداكن في مشروع تجريبي",
     "A 20 second tour: four agent windows become one Dawsha grid, an amber border marks the session that needs you, Ctrl+K opens the palette, and Remote Control answers from a phone": "جولة في 20 ثانية: أربع نوافذ للوكلاء تصبح شبكة واحدة في دوشة، وإطار كهرماني يميز الجلسة التي تحتاجك، وCtrl+K يفتح لوحة الأوامر، والتحكم عن بُعد يرد من الهاتف",
@@ -377,13 +376,13 @@
     "The Remote Access page on the PC, reporting that your phone can reach this PC, with a pairing code, the connection details and your phones": "صفحة الوصول عن بُعد على الحاسوب تفيد بأن هاتفك يصل إليه، مع رمز الاقتران وتفاصيل الاتصال وهواتفك",
     "The Projects sidebar in zones: an Active section of project cards, a pinned project, and a quiet list headed No sessions with the number of projects": "شريط المشاريع الجانبي في مناطق: قسم نشط ببطاقات المشاريع، ومشروع مثبّت، وقائمة هادئة بعنوان «بلا جلسات» مع عدد المشاريع",
     "Files with the Problems tab open under the editor, listing two TypeScript errors and a warning grouped by file": "عرض الملفات وتبويب المشكلات مفتوح تحت المحرر، يسرد خطأين من TypeScript وتحذيرًا مجمّعة بحسب الملف",
-    "The New session dialog with project cards on the left and Claude, Codex and Gemini cards with versions and limit bars on the right": "نافذة الجلسة الجديدة: المشاريع على اليسار وبطاقات Claude وCodex وGemini بالإصدارات وأشرطة الحدود على اليمين",
+    "The New session dialog with project cards on the left and Claude, Codex cards with versions and limit bars on the right": "نافذة الجلسة الجديدة: المشاريع على اليسار وبطاقات Claude وCodex و بالإصدارات وأشرطة الحدود على اليمين",
     "A maximized session with the Other sessions panel on the right showing live previews of three more sessions": "جلسة مكبرة ولوحة الجلسات الأخرى على اليمين بمعاينة مباشرة لثلاث جلسات أخرى",
     "The resume picker listing earlier sessions of all three agents with a preview of the selected one": "قائمة استئناف جلسات الوكلاء الثلاثة مع معاينة الجلسة المحددة",
     "The command palette filtered by a short query, listing sessions, actions and projects": "لوحة الأوامر تعرض الجلسات والإجراءات والمشاريع",
     "Two agents answering the same prompt side by side, each in its own worktree, with Keep A, Keep B and Diff buttons": "وكيلان يجيبان على السؤال نفسه جنبًا إلى جنب في مساحتي عمل منفصلتين",
     "The Usage view with tokens per day by agent, limit history and tables by project and by agent": "صفحة الاستخدام تعرض الرموز اليومية وسجل الحدود حسب المشروع والوكيل",
-    "Dawsha Skills tab showing installed Claude, Codex, Gemini and shared skills with their locations": "تبويب المهارات في دوشة يعرض مهارات Claude وCodex وGemini والمهارات المشتركة ومواقعها",
+    "Dawsha Skills tab showing installed Claude, Codex,  and shared skills with their locations": "تبويب المهارات في دوشة يعرض مهارات Claude وCodex و والمهارات المشتركة ومواقعها",
     "Dawsha Skills tab showing installed agent definitions with their locations": "تبويب المهارات في دوشة يعرض تعريفات الوكلاء المثبتة ومواقعها",
     "Dawsha Remote on a phone showing the Approvals tab with three agents waiting, each with Allow once and Deny buttons, and a file edit that can only be denied": "دوشة عن بُعد على الهاتف تعرض تبويب الموافقات وثلاثة وكلاء ينتظرون، لكل منها زرا السماح مرة واحدة والرفض، مع تعديل ملف لا يمكن إلا رفضه",
     "Dawsha Remote on a phone showing a Claude Code reply with numbered steps and a code block, above a message box": "دوشة عن بُعد على الهاتف تعرض رد Claude Code بخطوات مرقمة ومقطع كود، فوق مربع الرسالة",
@@ -391,7 +390,7 @@
     "dawsha command examples": "أمثلة لأوامر دوشة"
   };
 
-  const NAMES = /(Claude Code|Codex CLI|Gemini CLI|Claude|Codex|Gemini)/g;
+  const NAMES = /(Claude Code|Codex CLI|Claude|Codex)/g;
   const isolate = (text) => text.replace(NAMES, '\u2068$1\u2069');
   for (const table of [translations, attributeTranslations]) {
     for (const key of Object.keys(table)) table[key] = isolate(table[key]);
@@ -417,7 +416,7 @@
   const description = document.querySelector('meta[name="description"]');
   const englishDescription = description?.content;
   const arabicTitle = 'دوشة: كل وكلاء البرمجة في نافذة واحدة';
-  const arabicDescription = 'دوشة يجمع Claude Code وCodex وGemini في نافذة واحدة على ويندوز وأجهزة Mac بمعالج Apple Silicon ولينكس. مجاني، محلي، وبدون حساب.';
+  const arabicDescription = 'دوشة يجمع Claude Code وCodex و في نافذة واحدة على ويندوز وأجهزة Mac بمعالج Apple Silicon ولينكس. مجاني، محلي، وبدون حساب.';
   const metadata = [
     ['meta[property="og:title"]', arabicTitle],
     ['meta[name="twitter:title"]', arabicTitle],

@@ -6,8 +6,8 @@ import { h, icon } from '../dom'
 import { ICONS } from '../icons'
 import { toast } from './toast'
 
-export const AGENT_FILES = { claude: '~/.claude.json', codex: '~/.codex/config.toml', gemini: '~/.gemini/settings.json' } as const
-const SWITCH_REASON = { claude: 'Claude Code has no off switch for this kind of server. Edit or remove it instead.', codex: '', gemini: 'Gemini CLI has no off switch Dawsha can use. Edit or remove it instead.' } as const
+export const AGENT_FILES = { claude: '~/.claude.json', codex: '~/.codex/config.toml' } as const
+const SWITCH_REASON = { claude: 'Claude Code has no off switch for this kind of server. Edit or remove it instead.', codex: '' } as const
 const LOCKED_REASON = 'This file cannot be written right now.'
 const REVEAL_MS = 10_000
 

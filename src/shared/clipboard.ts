@@ -25,7 +25,7 @@ function quotePath(path: string, agent: TabAgent | undefined, shell: ShellKind):
 
 export function imagePasteText(agent: TabAgent | undefined, path: string, shell: ShellKind = 'powershell'): string {
   const quoted = quotePath(path, agent, shell)
-  return agent === 'gemini' ? `@${quoted} ` : `${quoted} `
+  return `${quoted} `
 }
 
 export function pasteText(content: ClipboardContent, agent: TabAgent | undefined, shell: ShellKind = 'powershell'): string {

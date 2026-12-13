@@ -156,41 +156,6 @@ function codexDetailParser(): DetailParser {
   }
 }
 
-function geminiDetailParser(): DetailParser {
-  const entries = new Map<string, Entry>()
-  let sessionId: string | null = null
-  let anonymous = 0
-  const take = (message: Raw): void => {
-    if (message.type !== 'gemini' || !isRecord(message.tokens)) return
-    const at = parseTime(message.timestamp)
-    if (at === null) return
-    const tokens = message.tokens
-    const cached = count(tokens.cached)
-    const amounts: Amounts = {
-      input: Math.max(0, count(tokens.input) - cached),
-      output: count(tokens.output) + count(tokens.thoughts) + count(tokens.tool),
-      cacheRead: cached,
-      cacheWrite: 0
-    }
-    entries.set(asString(message.id) ?? `line-${anonymous++}`, { at, model: asString(message.model) ?? '', amounts })
-  }
-  const takeRecord = (record: Raw): void => {
-    if (typeof record.sessionId === 'string') sessionId ??= record.sessionId
-    if (Array.isArray(record.messages)) for (const message of record.messages) if (isRecord(message)) take(message)
-    take(record)
-  }
-  return {
-    push(line) {
-      if (!line.includes('"tokens"') && !line.includes('"sessionId"')) return
-      const record = parseJson(line)
-      if (record) takeRecord(record)
-    },
-    finish() {
-      return { agent: 'gemini', sessionId, cwd: null, rows: foldDetail([...entries.values()]) }
-    }
-  }
-}
-
 export function detailParserFor(agent: AgentKind): DetailParser {
-  return agent === 'claude' ? claudeDetailParser() : agent === 'codex' ? codexDetailParser() : geminiDetailParser()
+  return agent === 'claude' ? claudeDetailParser() : codexDetailParser()
 }

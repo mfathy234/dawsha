@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { delimiter } from 'node:path'
 import * as pty from 'node-pty'
 import { cleanSessionEnv } from './sessionEnv'
-import { claudeCommand, codexCommand, geminiCommand, launchSpec, shellCommand, type LaunchSpec } from './agentLaunch'
+import { claudeCommand, codexCommand, launchSpec, shellCommand, type LaunchSpec } from './agentLaunch'
 import { ptyArguments } from './commandLine'
 import { platformExecutableDirs } from './executables'
 import type { QuitLog } from './quitLog'
@@ -93,7 +93,7 @@ export class PtyManager {
   }
 
   info(userData: string): Omit<AppInfo, 'version'> {
-    return { claudeCommand: claudeCommand(), codexCommand: codexCommand(), geminiCommand: geminiCommand(), shellCommand: shellCommand(), home: homedir(), userData }
+    return { claudeCommand: claudeCommand(), codexCommand: codexCommand(), shellCommand: shellCommand(), home: homedir(), userData }
   }
 
   activityRoots(): ProcessRoot[] {

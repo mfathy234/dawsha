@@ -20,7 +20,7 @@ assignees: ''
 
 - Dawsha version (installer name or `package.json`):
 - Windows version:
-- Agent involved (Claude Code / Codex CLI / Gemini CLI / none) and its version:
+- Agent involved (Claude Code / Codex CLI / none) and its version:
 - Installed build or built from source:
 
 **Anything else**

@@ -17,8 +17,6 @@ function agentEnv(sandbox: Sandbox): Record<string, string> {
     DAWSHA_CLAUDE_ARGS: JSON.stringify([AGENT, 'claude']),
     DAWSHA_CODEX_COMMAND: node,
     DAWSHA_CODEX_ARGS: JSON.stringify([AGENT, 'codex']),
-    DAWSHA_GEMINI_COMMAND: node,
-    DAWSHA_GEMINI_ARGS: JSON.stringify([AGENT, 'gemini'])
   }
 }
 

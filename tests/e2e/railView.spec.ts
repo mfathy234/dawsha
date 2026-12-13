@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test'
 import { colorOfProject } from '../../src/shared/projectColor'
 import { APP_VERSION, closeApp, createSandbox, launchApp } from './helpers'
 
-const NEW_IN_SMOKE = /^New (Claude|Codex|Gemini) session in Smoke$/
+const NEW_IN_SMOKE = /^New (Claude|Codex) session in Smoke$/
 const DESKTOP = { panes: 'quiet', frame: 'sidebar', tone: 'warm' }
 const readSettings = (userData: string): any => JSON.parse(readFileSync(join(userData, 'settings.json'), 'utf8'))
 
@@ -120,7 +120,7 @@ test('tabs that do not fit collapse into a +N menu, and the open tab shows its h
   writeFileSync(join(sandbox.userData, 'settings.json'), JSON.stringify({ version: 2, lastSeenVersion: APP_VERSION, tourSeen: true, projects, appearance: DESKTOP }), 'utf8')
   const { app, page } = await launchApp(sandbox)
   try {
-    for (const name of names) await page.getByRole('button', { name: new RegExp(`^New (Claude|Codex|Gemini) session in ${name}$`) }).click()
+    for (const name of names) await page.getByRole('button', { name: new RegExp(`^New (Claude|Codex) session in ${name}$`) }).click()
     await expect(page.locator('.pane')).toHaveCount(names.length)
     await page.keyboard.press('Control+Enter')
     await expect(page.locator('.pane.maximized')).toHaveCount(1)

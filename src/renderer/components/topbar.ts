@@ -738,7 +738,7 @@ function limitsSection(entry: AgentLimits, focused: boolean, now: number, accoun
       h('span', { class: 'limits-agent-age' }, status)
     ),
     // With saved accounts the switcher lists who is signed in, so the plain account line would repeat it.
-    switcher?.querySelector('.acct-list') ? null : entry.agent === 'claude' || entry.agent === 'codex' || entry.agent === 'gemini' ? accountLine(accounts?.[entry.agent] ?? null) : null,
+    switcher?.querySelector('.acct-list') ? null : entry.agent === 'claude' || entry.agent === 'codex' ? accountLine(accounts?.[entry.agent] ?? null) : null,
     ...windows,
     switcher
   )

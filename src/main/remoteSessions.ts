@@ -37,7 +37,7 @@ export async function startRemoteSession(input: unknown, dependencies: RemoteSes
   }
 
   const project = dependencies.projects.find((candidate) => candidate.id === request.projectId)
-  if (!project || typeof project.folder !== 'string' || !project.folder || !['claude', 'codex', 'gemini'].includes(project.defaultAgent)) {
+  if (!project || typeof project.folder !== 'string' || !project.folder || !['claude', 'codex'].includes(project.defaultAgent)) {
     return invalid('That project is not configured for remote sessions.')
   }
 

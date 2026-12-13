@@ -50,7 +50,7 @@ function laneState(state: AppState, run: CrewRun | null): { avatar: AvatarState;
 function laneLine(state: AppState, lane: Lane, word: string): string {
   const { run, step } = lane
   if (!run) return step ? `Starts when Maya runs it · ${formatEstimate(step.estimate)}` : ''
-  const model = `${run.runner === 'claude' ? 'Claude' : run.runner === 'codex' ? 'Codex' : 'Gemini'} · ${modelLabel(run.runner, run.model)}`
+  const model = `${run.runner === 'claude' ? 'Claude' : 'Codex'} · ${modelLabel(run.runner, run.model)}`
   const span = formatSpan((run.endedAt ?? state.now) - run.startedAt)
   const cost = formatCost(run.costUsd)
   if (word === 'Needs you') return 'Waiting on you. Open its pane to answer.'
@@ -198,7 +198,7 @@ export class CrewGoalsPage {
         h('span', { class: 'crew-step-n' }, String(index + 1)),
         crewAvatar(member ?? identityOfName(step.memberName), 'idle', 28),
         h('span', { class: 'crew-step-job' }, h('b', {}, step.memberName), h('span', { class: 'crew-muted' }, ` · ${step.job}`)),
-        h('span', { class: 'crew-step-model' }, `${step.runner === 'claude' ? 'Claude' : step.runner === 'codex' ? 'Codex' : 'Gemini'} · ${modelLabel(step.runner, step.model)} · ${formatEstimate(step.estimate)}`),
+        h('span', { class: 'crew-step-model' }, `${step.runner === 'claude' ? 'Claude' : 'Codex'} · ${modelLabel(step.runner, step.model)} · ${formatEstimate(step.estimate)}`),
         fields ? h('small', { class: 'crew-muted' }, fields) : null
       )
     })

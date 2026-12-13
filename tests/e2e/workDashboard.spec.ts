@@ -25,12 +25,6 @@ function seed(s: Sandbox): void {
     { type: 'session_meta', payload: { id: id(4), cwd: s.projectFolder, timestamp: start, git: { branch: 'feat/123-chart' } } },
     { type: 'event_msg', timestamp: end, payload: { type: 'user_message', message: 'Build chart' } }
   ))
-  const geminiDir = join(s.geminiHome, 'tmp', 'work')
-  mkdirSync(join(geminiDir, 'chats'), { recursive: true })
-  writeFileSync(join(geminiDir, '.project_root'), s.projectFolder)
-  writeFileSync(join(geminiDir, 'chats', 'session-2026-10-16-work.jsonl'), lines(
-    { sessionId: id(5), startTime: start, lastUpdated: end }, { id: 'm', type: 'user', content: 'Explore options', timestamp: end }
-  ))
   const settings = JSON.parse(readFileSync(join(s.userData, 'settings.json'), 'utf8'))
   const other = join(s.root, 'Other')
   mkdirSync(other, { recursive: true })
@@ -58,17 +52,16 @@ test('work dashboard counts agent sessions, filters projects, resumes and suppor
     await openMore(page, 'work')
     const view = page.getByRole('main', { name: 'Work dashboard' })
     await expect(view).toBeVisible()
-    await expect(page.locator('#work-total .count-value')).toHaveText('6')
+    await expect(page.locator('#work-total .count-value')).toHaveText('5')
     await expect(page.locator('#work-feature .count-value')).toHaveText('2')
     await expect(page.locator('#work-bug .count-value')).toHaveText('1')
-    await expect(page.locator('#work-other .count-value')).toHaveText('2')
+    await expect(page.locator('#work-other .count-value')).toHaveText('1')
     await expect(page.locator('#work-conversation .count-value')).toHaveText('1')
-    await expect(page.locator('.work-item')).toHaveCount(6)
-    await expect(page.locator('#work-by-project tbody tr').first().locator('td')).toHaveText(['Smoke', '2', '1', '2', '0', '5', /5m/])
+    await expect(page.locator('.work-item')).toHaveCount(5)
+    await expect(page.locator('#work-by-project tbody tr').first().locator('td')).toHaveText(['Smoke', '2', '1', '1', '0', '4', /4m/])
     await expect(view).toContainText('#26412')
     await expect(view).toContainText('#18550')
     await expect(view).toContainText('Codex')
-    await expect(view).toContainText('Gemini')
     mkdirSync(SHOTS, { recursive: true })
     for (const theme of ['dark', 'light']) {
       if (theme === 'light') {
@@ -84,7 +77,7 @@ test('work dashboard counts agent sessions, filters projects, resumes and suppor
       for (const period of ['Today', 'This week']) {
         await view.getByRole('tab', { name: period, exact: true }).click()
         await expect(view).toHaveAttribute('aria-busy', 'false')
-        await expect(page.locator('#work-total .count-value')).toHaveText('6')
+        await expect(page.locator('#work-total .count-value')).toHaveText('5')
         await page.screenshot({ path: join(SHOTS, `${theme}-${period === 'Today' ? 'today' : 'week'}.png`), animations: 'disabled' })
       }
     }
@@ -94,7 +87,7 @@ test('work dashboard counts agent sessions, filters projects, resumes and suppor
     await view.getByRole('button', { name: 'Filter by Other', exact: true }).click()
     await expect(view.locator('.work-item')).toHaveCount(1)
     await view.getByRole('button', { name: 'All projects', exact: true }).click()
-    await expect(view.locator('.work-item')).toHaveCount(6)
+    await expect(view.locator('.work-item')).toHaveCount(5)
     await view.getByRole('button', { name: /Build stock service/ }).click()
     await expect(view).toBeHidden()
     await expect(page.locator('.pane')).toHaveCount(1)
@@ -197,7 +190,7 @@ test('copies the shown summary with ticket notes, search, project and period fil
     const copy = view.getByRole('button', { name: 'Copy summary', exact: true })
     await expect(view).toHaveAttribute('aria-busy', 'false')
     await copy.click()
-    await expect.poll(clipboard).toContain('Total: 3 tickets, 3 conversations · 6m')
+    await expect.poll(clipboard).toContain('Total: 3 tickets, 2 conversations · 5m')
     await expect(page.locator('.toast')).toHaveText('Copied')
     expect(await clipboard()).not.toContain('Discuss architecture')
     await view.getByRole('tab', { name: 'Tickets', exact: true }).click()
@@ -233,7 +226,7 @@ test('searches work, synchronizes project filters, preserves them across tabs an
     const search = view.getByRole('searchbox', { name: 'Search work' })
     const project = page.locator('#work-project-filter-trigger')
     const selected = view.locator('.work-selected-project')
-    await expect(view.locator('.work-item > .work-item-main .work-project-chip')).toHaveCount(6)
+    await expect(view.locator('.work-item > .work-item-main .work-project-chip')).toHaveCount(5)
     await search.pressSequentially('LoGiN 18550')
     await expect(search).toBeFocused()
     await expect(search).toHaveValue('LoGiN 18550')
@@ -241,9 +234,9 @@ test('searches work, synchronizes project filters, preserves them across tabs an
     await expect(view.locator('#work-by-project tbody tr')).toHaveCount(1)
     await expect(view.locator('.work-item')).toHaveCount(1)
     await project.click()
-    await expect(page.getByRole('option', { name: 'Smoke (5)', exact: true })).toBeVisible()
+    await expect(page.getByRole('option', { name: 'Smoke (4)', exact: true })).toBeVisible()
     await expect(page.getByRole('option', { name: 'Other (1)', exact: true })).toBeVisible()
-    await page.getByRole('option', { name: 'Smoke (5)', exact: true }).click()
+    await page.getByRole('option', { name: 'Smoke (4)', exact: true }).click()
     await expect(selected).toContainText('Smoke')
     await expect(view.getByRole('button', { name: 'Filter by Smoke', exact: true })).toHaveAttribute('aria-pressed', 'true')
     await expect(view.locator('.work-project-chip')).toHaveCount(0)

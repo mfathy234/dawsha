@@ -336,7 +336,7 @@ export function timelineFileName(project: string, now: Date): string {
 }
 
 export interface TimelineRequest {
-  agent: 'claude' | 'codex' | 'gemini' | 'shell'
+  agent: 'claude' | 'codex' | 'shell'
   sessionId?: string
   folder: string
   /** The version of the events the caller already holds; an unchanged log answers 'unchanged'. */

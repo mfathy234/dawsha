@@ -21,8 +21,6 @@ function agentEnv(sandbox: Sandbox): Record<string, string> {
     DAWSHA_CLAUDE_ARGS: JSON.stringify([AGENT, 'claude']),
     DAWSHA_CODEX_COMMAND: node,
     DAWSHA_CODEX_ARGS: JSON.stringify([AGENT, 'codex']),
-    DAWSHA_GEMINI_COMMAND: node,
-    DAWSHA_GEMINI_ARGS: JSON.stringify([AGENT, 'gemini'])
   }
 }
 
@@ -233,40 +231,6 @@ test('a log chat cannot read says why, offers the terminal and leaves the sessio
     await page.keyboard.type('still alive')
     await page.keyboard.press('Enter')
     await expect.poll(() => bufferText(page, termId)).toContain('GOT "still alive"')
-  } finally {
-    await closeApp(app)
-  }
-})
-
-test('Gemini and shells never get the option, in the pane, in New session or by the default', async () => {
-  const sandbox = createSandbox()
-  const { app, page } = await launchApp(sandbox, agentEnv(sandbox))
-  try {
-    await openSettings(page)
-    await expect(page.locator('#default-view-gemini')).toHaveCount(0)
-    await page.locator('#default-view-codex').getByRole('button', { name: 'Chat' }).click()
-    await expect(page.locator('#default-view-codex').getByRole('button', { name: 'Chat' })).toHaveAttribute('aria-pressed', 'true')
-    await page.locator('#sessions-button').click()
-
-    await page.locator('#new-session').click()
-    const dialog = page.getByRole('dialog', { name: 'New session' })
-    await dialog.getByRole('radio', { name: /Gemini/ }).click()
-    await expect(dialog.locator('.nd-view')).toHaveCount(0)
-    await dialog.getByRole('radio', { name: /Codex/ }).click()
-    await expect(dialog.locator('.nd-view')).toHaveCount(1)
-    await expect(dialog.locator('.nd-view').getByRole('button', { name: 'Chat' })).toHaveAttribute('aria-pressed', 'true')
-    await dialog.locator('.nd-view').getByRole('button', { name: 'Terminal' }).click()
-    await dialog.getByRole('radio', { name: /Claude/ }).click()
-    await expect(dialog.locator('.nd-view').getByRole('button', { name: 'Terminal' })).toHaveAttribute('aria-pressed', 'true')
-    await dialog.getByRole('radio', { name: /Codex/ }).click()
-    await expect(dialog.locator('.nd-view').getByRole('button', { name: 'Chat' })).toHaveAttribute('aria-pressed', 'true')
-    await dialog.getByRole('radio', { name: /Gemini/ }).click()
-    await dialog.getByRole('button', { name: /^Start Gemini/ }).click()
-    const pane = page.locator('.pane').first()
-    await expect(pane).toBeVisible({ timeout: 20_000 })
-    await expect(pane.locator('.chat-seg')).toBeHidden()
-    await expect(pane.locator('.chat')).toBeHidden()
-    await expect(pane.locator('.term-host.active')).toBeVisible()
   } finally {
     await closeApp(app)
   }

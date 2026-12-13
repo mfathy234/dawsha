@@ -82,7 +82,7 @@ test('generates the full mode screenshot with long session names', async () => {
   const projects = LONG_NAMES.map((name, index) => {
     const dir = join(DEMO_ROOT, `long-${index}`)
     mkdirSync(dir, { recursive: true })
-    return { id: `p${index}`, name, folder: dir, defaultAgent: index % 3 === 1 ? 'codex' : index % 3 === 2 ? 'gemini' : 'claude' }
+    return { id: `p${index}`, name, folder: dir, defaultAgent: index % 2 === 1 ? 'codex' : 'claude' }
   })
   writeFileSync(join(sandbox.userData, 'settings.json'), JSON.stringify({ version: 2, lastSeenVersion: APP_VERSION, onboardingDismissed: true, projects }), 'utf8')
   const { app, page } = await launchApp(sandbox, demoEnv())
@@ -90,7 +90,7 @@ test('generates the full mode screenshot with long session names', async () => {
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await resize(app)
     for (const name of LONG_NAMES) {
-      await page.getByRole('button', { name: new RegExp(`^New (Claude|Codex|Gemini) session in ${name}$`) }).click()
+      await page.getByRole('button', { name: new RegExp(`^New (Claude|Codex) session in ${name}$`) }).click()
     }
     await expect(page.locator('.pane')).toHaveCount(LONG_NAMES.length)
     await page.keyboard.press('Control+Enter')

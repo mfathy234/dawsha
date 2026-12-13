@@ -58,7 +58,7 @@ function notesFor(report: UsageReport, shown: readonly AgentKind[]): string[] {
     if (!source.found && shown.includes(source.agent)) notes.push(`No ${agentLabel(source.agent)} history found, so it is not counted.`)
   }
   if (report.sources.some((s) => s.found && s.agent !== 'claude')) {
-    notes.push('Codex and Gemini report tokens only, so they have no cost.')
+    notes.push('Codex reports tokens only, so it has no cost.')
   }
   if (!report.hasCost) {
     notes.push('Cost appears for Claude Code sessions once Show live session info is on (Theme popover).')

@@ -5,7 +5,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { bufferText, closeApp, createSandbox, feedTerminal, launchApp, type Sandbox } from './helpers'
 
 const SCREENS = 'test-results/screens'
-const NEW_IN_SMOKE = /^New (Claude|Codex|Gemini) session in Smoke$/
+const NEW_IN_SMOKE = /^New (Claude|Codex) session in Smoke$/
 const readSettings = (userData: string): any => JSON.parse(readFileSync(join(userData, 'settings.json'), 'utf8'))
 const writeSettings = (sandbox: Sandbox, patch: Record<string, unknown>): void =>
   writeFileSync(join(sandbox.userData, 'settings.json'), JSON.stringify({ ...readSettings(sandbox.userData), ...patch }), 'utf8')
@@ -222,7 +222,7 @@ test('the rail shows monograms and opens a flyout with the full session names', 
     const flyout = page.getByRole('menu', { name: 'Sessions in Smoke' })
     await expect(flyout).toBeVisible()
     await expect(flyout.locator('.fly-title').first()).toHaveText(title)
-    await expect(flyout.getByRole('menuitem', { name: /New (Claude|Codex|Gemini) session/ })).toBeVisible()
+    await expect(flyout.getByRole('menuitem', { name: /New (Claude|Codex) session/ })).toBeVisible()
     await rail.screenshot({ path: join(SCREENS, 'sidebar-rail-flyout.png') })
     await page.keyboard.press('Escape')
     await expect(flyout).toHaveCount(0)

@@ -267,7 +267,7 @@ export type InventoryAgent = 'claude' | 'codex'
 export const inventoryAgent = (agent: unknown): agent is InventoryAgent => agent === 'claude' || agent === 'codex'
 
 export interface InventoryRequest {
-  agent: 'claude' | 'codex' | 'gemini' | 'shell'
+  agent: 'claude' | 'codex' | 'shell'
   sessionId: string
   folder: string
   /** The version the caller already holds; an unchanged log answers 'unchanged'. */

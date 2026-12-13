@@ -13,7 +13,6 @@ import {
   settle,
   writeClaudeSession,
   writeCodex,
-  writeGemini,
   writeOps
 } from './harness'
 import { shrinkTo, writeActiveTranscript, writeClosedSessions, writeReplay } from './v1Fixtures'
@@ -54,7 +53,6 @@ test('generates the board, timeline, search and replay screenshots from fake pro
     writeClaudeSession(sandbox, 'billing-api', 'Refactor invoice export', 'busy')
     writeOps(sandbox)
     writeCodex(sandbox)
-    await writeGemini(sandbox, page)
     for (const title of ['Add dark mode toggle', 'Refactor invoice export', 'Fix flaky login test', 'Rewrite the getting started guide']) {
       await expect(page.locator('.pane-title', { hasText: title })).toHaveCount(1, { timeout: 20_000 })
     }

@@ -125,7 +125,7 @@ async function inBatches<T, R>(items: readonly T[], work: (item: T) => Promise<R
   return out
 }
 
-/** Live status of Claude Code's servers. Cached for a minute per set of folders; `force` skips the cache. Codex and Gemini have no health check. */
+/** Live status of Claude Code's servers. Cached for a minute per set of folders; `force` skips the cache. Codex has no health check. */
 export async function claudeStatus(servers: readonly McpServerFull[], projects: readonly McpProject[], options: { force?: boolean; run?: ListRunner; now?: number; home?: string; trusted?: (folder: string) => boolean } = {}): Promise<McpStatusReport> {
   const claude = servers.filter((server) => server.agent === 'claude')
   const now = options.now ?? Date.now()

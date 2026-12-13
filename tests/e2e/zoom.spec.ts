@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { closeApp, createSandbox, fontSize, launchApp } from './helpers'
 
-const NEW_IN_SMOKE = /^New (Claude|Codex|Gemini) session in Smoke$/
+const NEW_IN_SMOKE = /^New (Claude|Codex) session in Smoke$/
 
 test('top bar text size buttons resize every pane, and the label follows the focused pane', async () => {
   const sandbox = createSandbox()

@@ -19,8 +19,6 @@ function fakeEnv(sandbox: Sandbox): Record<string, string> {
     DAWSHA_CLAUDE_ARGS: JSON.stringify([FAKE, 'claude']),
     DAWSHA_CODEX_COMMAND: node,
     DAWSHA_CODEX_ARGS: JSON.stringify([FAKE, 'codex']),
-    DAWSHA_GEMINI_COMMAND: node,
-    DAWSHA_GEMINI_ARGS: JSON.stringify([FAKE, 'gemini']),
     DAWSHA_SHARED_HOME: join(sandbox.root, 'shared-home')
   }
 }

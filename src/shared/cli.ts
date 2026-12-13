@@ -89,14 +89,14 @@ export const HELP_TEXT = [
   '  open <layout> [--replace|--alongside]  Open a saved layout',
   '  layouts                                List saved layouts',
   '  . | start <project|path>               Start a session in a project',
-  '      [--agent claude|codex|gemini] [--here]',
+  '      [--agent claude|codex] [--here]',
   '  resume [project] [--last] [--agent]    Resume an earlier session',
   '  ls                                     List projects',
   '  sessions [project]                     List earlier sessions',
   '  add <path> [--name]                    Add a project',
   '  update-agents                          Update installed agents',
   '  crew list                              List crew members and the fields they ask for',
-  '  crew run <member> --project <name|path> [--model fable|opus|sonnet|haiku|codex|gemini]',
+  '  crew run <member> --project <name|path> [--model fable|opus|sonnet|haiku|codex]',
   '      [--field key=value ...] [--background] [--goal <id>]   Run a member and print the run id',
   "  crew status [run]                      Print a run's state: working, needs, done, failed, idle or closed",
   '  crew result <run>                      Print what a run last said',
@@ -168,7 +168,7 @@ function readFlags(args: string[], crew = false): Flags {
       if (value === undefined || value.startsWith('--')) flags.error = `${key} needs a value.`
       else if (key === '--name') flags.name = value
       else if (isAgent(value)) flags.agent = value
-      else flags.error = `Unknown agent '${value}'. Use claude, codex or gemini.`
+      else flags.error = `Unknown agent '${value}'. Use claude or codex.`
     } else if (arg.startsWith('--')) flags.error = `Unknown option '${arg}'.`
     else flags.positional.push(arg)
   }

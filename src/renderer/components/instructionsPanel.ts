@@ -87,7 +87,7 @@ export class InstructionsPanelComponent {
       this.area
     )
     this.el.append(
-      h('p', { class: 'lede' }, 'The instruction files your agents read from the project folder: CLAUDE.md, AGENTS.md and GEMINI.md.'),
+      h('p', { class: 'lede' }, 'The instruction files your agents read from the project folder: CLAUDE.md and AGENTS.md.'),
       h('div', { class: 'instr-bar' }, h('label', { for: 'instr-project' }, 'Project'), selectMenu(this.select)),
       this.rows,
       this.editor,

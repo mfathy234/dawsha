@@ -16,7 +16,7 @@ export function filterSkills(entries: readonly SkillEntry[], { kind, agent, quer
   })
 }
 
-const AGENT_NAMES: Record<SkillEntry['agent'], string> = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini', shared: 'shared' }
+const AGENT_NAMES: Record<SkillEntry['agent'], string> = { claude: 'Claude', codex: 'Codex', shared: 'shared' }
 
 export function skillExportLabel(count: number, kind: SkillEntry['kind'], agent: SkillQuery['agent']): string {
   if (count === 0) return `Export ${kind === 'skill' ? 'skills' : 'agents'}`

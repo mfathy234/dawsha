@@ -391,7 +391,7 @@ test('the Arabic page translates the 1.8 sections, the earlier releases and the 
   const english = await page.locator('#new, #earlier, #remote').evaluateAll((nodes) => nodes.map((node) => node.textContent ?? '').join(' '))
   expect(english).not.toMatch(/Sessions board|Approve from your phone|Session timeline|Work dashboard|Earlier releases|beta feature/)
   const names = await page.locator('.works .badges bdi').allTextContents()
-  expect(names).toEqual(['Claude Code', 'Codex CLI', 'Gemini CLI'])
+  expect(names).toEqual(['Claude Code', 'Codex CLI'])
   expect(await page.locator('.hero .lead').textContent()).toMatch(/⁨Claude Code⁩/)
   for (const address of [url, arabicUrl]) {
     await page.setViewportSize({ width: 375, height: 800 })

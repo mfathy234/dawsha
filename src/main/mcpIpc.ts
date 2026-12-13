@@ -25,10 +25,10 @@ export function registerMcpIpc(getWindow: () => BrowserWindow | null, store: Mcp
   const projects = (): McpProject[] => store.get().projects.map(({ id, name, folder }) => ({ id, name, folder }))
   const report = async (): Promise<McpReport> => {
     const paths = mcpPaths()
-    const [servers, claude, codex, gemini] = await Promise.all([listMcpServers(paths, projects()), canWrite(paths.claudeJson), canWrite(paths.codexToml), canWrite(paths.geminiJson)])
-    return { servers: servers.map(publicServer), projects: projects().map(({ id, name }) => ({ id: id as string, name })), writable: { claude, codex, gemini } }
+    const [servers, claude, codex] = await Promise.all([listMcpServers(paths, projects()), canWrite(paths.claudeJson), canWrite(paths.codexToml)])
+    return { servers: servers.map(publicServer), projects: projects().map(({ id, name }) => ({ id: id as string, name })), writable: { claude, codex } }
   }
-  const empty = (): McpReport => ({ servers: [], projects: [], writable: { claude: true, codex: true, gemini: true } })
+  const empty = (): McpReport => ({ servers: [], projects: [], writable: { claude: true, codex: true } })
   const handle = <R>(channel: string, refusal: R, run: (request: Record<string, unknown>) => Promise<R>): void => {
     ipcMain.handle(channel, (event, request: unknown) => (fromAppWindow(getWindow(), event) ? run(record(request)) : refusal))
   }

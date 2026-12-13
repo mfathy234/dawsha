@@ -11,14 +11,13 @@ const readSettings = (userData: string): any => JSON.parse(readFileSync(join(use
 function toolsEnv(): Record<string, string> {
   const tools = createFakeTools(
     mkdtempSync(join(tmpdir(), 'dawsha-onboarding-')),
-    { claude: '2.1.301', codex: null, gemini: null },
-    { claude: '2.1.301', codex: '0.156.1', gemini: '0.9.1' }
+    { claude: '2.1.301', codex: null },
+    { claude: '2.1.301', codex: '0.156.1' }
   )
   return {
     PATH: `${tools.pathEntry}${delimiter}${process.env.PATH ?? ''}`,
     DAWSHA_CLAUDE_COMMAND: tools.commands.claude,
     DAWSHA_CODEX_COMMAND: tools.commands.codex,
-    DAWSHA_GEMINI_COMMAND: tools.commands.gemini
   }
 }
 
@@ -33,7 +32,6 @@ test('first run shows the setup steps, marks them done and remembers the dismiss
     await expect(dialog.locator('#ob-progress-label')).toHaveText('1 of 3')
     await expect(dialog.locator('.ob-agent[data-agent="claude"]')).toContainText('Ready 2.1.301')
     await expect(dialog.locator('.ob-agent[data-agent="codex"]').getByRole('button', { name: 'Install Codex CLI' })).toBeVisible()
-    await expect(dialog.locator('.ob-agent[data-agent="gemini"]').getByRole('button', { name: 'Install Gemini CLI' })).toBeVisible()
     await expect(dialog.locator('.ob-step[data-step="2"]')).toHaveClass(/done/)
     await expect(dialog.locator('.ob-step[data-step="3"]')).toHaveClass(/locked/)
     await expect(dialog.locator('#ob-start')).toBeDisabled()

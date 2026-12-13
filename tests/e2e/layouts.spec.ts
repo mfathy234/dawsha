@@ -20,7 +20,7 @@ function seedLayouts(userData: string): void {
       focusedIndex: 1,
       panes: [savedPane([tab('claude', { sessionId: 'abc-session' })]), savedPane([tab('codex'), tab('shell')])]
     },
-    { id: 'l-docs', name: 'Docs day', createdAt: 2, focusedIndex: 0, panes: [savedPane([tab('gemini')])] },
+    { id: 'l-docs', name: 'Docs day', createdAt: 2, focusedIndex: 0, panes: [savedPane([tab('codex')])] },
     { id: 'l-lost', name: 'Lost', createdAt: 3, focusedIndex: 0, panes: [{ ...savedPane([tab('claude')]), projectId: 'removed' }] }
   ]
   writeFileSync(path, JSON.stringify({ ...stored, lastSeenVersion: APP_VERSION, layouts }), 'utf8')
@@ -156,7 +156,7 @@ test('opens a layout into an empty grid, asks before touching open panes and res
     await page.getByRole('button', { name: 'Open layout Docs day' }).click()
     await page.getByRole('alertdialog').getByRole('button', { name: 'Add alongside' }).click()
     await expect(page.locator('.pane')).toHaveCount(3, { timeout: 20_000 })
-    await expect(page.locator('.pane-header .agent-mark.gemini')).toHaveCount(1)
+    await expect(page.locator('.pane-header .agent-mark.codex')).toHaveCount(2)
 
     await page.locator('#view-button').click()
 
@@ -164,7 +164,7 @@ test('opens a layout into an empty grid, asks before touching open panes and res
     await page.getByRole('button', { name: 'Open layout Morning' }).click()
     await page.getByRole('alertdialog').getByRole('button', { name: 'Replace with Morning' }).click()
     await expect(page.locator('.pane')).toHaveCount(2, { timeout: 20_000 })
-    await expect(page.locator('.pane-header .agent-mark.gemini')).toHaveCount(0)
+    await expect(page.locator('.pane-header .agent-mark.codex')).toHaveCount(1)
     await expect.poll(() => readSettings(sandbox.userData).workspace?.panes?.length).toBe(2)
 
     await page.locator('#view-button').click()
@@ -205,7 +205,7 @@ test('the dawsha command lists and opens layouts', async () => {
     await choice.getByRole('button', { name: 'Replace with Docs day' }).click()
     expect(await pending).toMatchObject({ code: 0, out: "Opened layout 'Docs day' (1 pane)" })
     await expect(page.locator('.pane')).toHaveCount(1, { timeout: 20_000 })
-    await expect(page.locator('.pane-header .agent-mark.gemini')).toHaveCount(1)
+    await expect(page.locator('.pane-header .agent-mark.codex')).toHaveCount(1)
 
     const alongside = await runCli(sandbox, ['open', 'morning', '--alongside'])
     expect(alongside.out).toBe("Opened layout 'Morning' (2 panes)")

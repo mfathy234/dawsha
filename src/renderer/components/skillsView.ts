@@ -53,7 +53,7 @@ export class SkillsViewComponent {
         onClick: () => { this.kind = kind; this.render() }
       }, label))
     }
-    for (const filter of ['all', 'claude', 'codex', 'gemini', 'shared'] as Filter[]) {
+    for (const filter of ['all', 'claude', 'codex', 'shared'] as Filter[]) {
       this.filters.append(h('button', {
         class: 'btn ghost small', type: 'button',
         'data-skill-filter': filter,

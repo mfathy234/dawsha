@@ -10,7 +10,7 @@ const SESSION = 'sess-handoff-1'
 
 const readSettings = (userData: string): any => JSON.parse(readFileSync(join(userData, 'settings.json'), 'utf8'))
 
-async function chooseHandoff(page: Page, agent: 'Claude' | 'Codex' | 'Gemini'): Promise<void> {
+async function chooseHandoff(page: Page, agent: 'Claude' | 'Codex'): Promise<void> {
   await page.keyboard.press('Control+k')
   await expect(page.locator('#palette-input')).toBeFocused()
   await page.locator('#palette-input').fill(`Continue in ${agent}`)
@@ -106,8 +106,6 @@ test('continues a session in another agent with an editable summary and a from c
     DAWSHA_CLAUDE_ARGS: JSON.stringify([FAKE, 'claude']),
     DAWSHA_CODEX_COMMAND: node,
     DAWSHA_CODEX_ARGS: JSON.stringify([FAKE, 'codex']),
-    DAWSHA_GEMINI_COMMAND: node,
-    DAWSHA_GEMINI_ARGS: JSON.stringify([FAKE, 'gemini'])
   })
   try {
     await page.getByRole('button', { name: 'New Claude session in Smoke', exact: true }).click()
@@ -120,7 +118,7 @@ test('continues a session in another agent with an editable summary and a from c
 
     await page.keyboard.press('Control+k')
     await page.locator('#palette-input').fill('Continue in')
-    await expect(page.locator('.palette-row')).toHaveText([/Continue in Codex$/, /Continue in Gemini$/])
+    await expect(page.locator('.palette-row')).toHaveText([/Continue in Codex$/])
     await page.locator('.palette-row', { hasText: 'Continue in Codex' }).click()
     const dialog = page.getByRole('dialog', { name: 'Continue in Codex' })
     await expect(dialog).toBeVisible()
@@ -184,13 +182,13 @@ test('continues a session in another agent with an editable summary and a from c
     await page.keyboard.press('Control+k')
     await expect(page.locator('#palette-input')).toBeFocused()
     await page.locator('#palette-input').fill('Continue in')
-    await expect(page.locator('.palette-row')).toHaveText([/Continue in Claude$/, /Continue in Gemini$/])
-    await page.locator('#palette-input').fill('continue in gem')
-    await expect(page.locator('.palette-row')).toHaveText([/Continue in Gemini$/])
+    await expect(page.locator('.palette-row')).toHaveText([/Continue in Claude$/])
+    await page.locator('#palette-input').fill('continue in cla')
+    await expect(page.locator('.palette-row')).toHaveText([/Continue in Claude$/])
     await page.keyboard.press('Enter')
-    await expect(page.getByRole('dialog', { name: 'Continue in Gemini' })).toBeVisible()
+    await expect(page.getByRole('dialog', { name: 'Continue in Claude' })).toBeVisible()
     await page.keyboard.press('Escape')
-    await expect(page.getByRole('dialog', { name: 'Continue in Gemini' })).toHaveCount(0)
+    await expect(page.getByRole('dialog', { name: 'Continue in Claude' })).toHaveCount(0)
     await expect(page.locator('.pane')).toHaveCount(2)
   } finally {
     expect(await closeApp(app)).toBeLessThan(QUIT_BUDGET_MS)
@@ -202,9 +200,9 @@ test('summarises an unnamed session outside a git repository and says what it do
   const { app, page } = await launchApp(sandbox)
   try {
     await page.getByRole('button', { name: 'New Claude session in Smoke', exact: true }).click()
-    await chooseHandoff(page, 'Gemini')
-    const summary = page.getByRole('dialog', { name: 'Continue in Gemini' }).getByLabel('Handoff summary')
-    const dialog = page.getByRole('dialog', { name: 'Continue in Gemini' })
+    await chooseHandoff(page, 'Codex')
+    const summary = page.getByRole('dialog', { name: 'Continue in Codex' }).getByLabel('Handoff summary')
+    const dialog = page.getByRole('dialog', { name: 'Continue in Codex' })
     await expect(dialog.locator('.handoff-note')).toContainText('No saved conversation was found')
     await expect(dialog.locator('.handoff-file')).toHaveCount(0)
     await expect(summary).toHaveValue(/^Continue this task\. Handoff from Claude Code in Smoke\./)

@@ -69,7 +69,7 @@ class BlameMarker extends GutterMarker {
     const mark = document.createElement('span')
     mark.className = 'cm-blame-mark'
     const agent = this.blame.agent
-    const logo = agent === 'claude' || agent === 'codex' || agent === 'gemini' ? agentMark(agent) : null
+    const logo = agent === 'claude' || agent === 'codex' ? agentMark(agent) : null
     if (logo) mark.append(logo)
     else mark.textContent = this.blame.label.trim().slice(0, 1).toUpperCase() || '?'
     const when = this.blame.at > 0 ? ` at ${formatClock(this.blame.at)}` : ''

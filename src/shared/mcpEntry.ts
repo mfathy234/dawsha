@@ -11,7 +11,7 @@ const MANAGED_TOML_KEYS: readonly string[] = ['command', 'args', 'env', 'url', '
 const toObject = (pairs: readonly McpDraftPair[]): Record<string, string> => Object.fromEntries(pairs.map((pair) => [pair.key, pair.value]))
 
 /** The fields of a server entry as the agent's own JSON file spells them. */
-export function jsonEntry(agent: 'claude' | 'gemini', draft: McpDraft): Json {
+export function jsonEntry(agent: 'claude', draft: McpDraft): Json {
   const headers = draft.headers.length > 0 ? { headers: toObject(draft.headers) } : {}
   if (draft.transport === 'stdio') {
     const base = { command: draft.command.trim(), args: draft.args, env: toObject(draft.env) }
@@ -75,4 +75,4 @@ export function restoreSecrets(draft: McpDraft, original: McpServerFull): McpDra
   return { ...draft, env, headers, args, url }
 }
 
-export const jsonAgent = (agent: AgentKind): 'claude' | 'gemini' | null => (agent === 'codex' ? null : agent)
+export const jsonAgent = (agent: AgentKind): 'claude' | null => (agent === 'codex' ? null : agent)

@@ -19,7 +19,7 @@ export class ChatComplete {
   private token: CompletionToken | null = null
   private generation = 0
 
-  constructor(private readonly box: HTMLTextAreaElement, private readonly folder: () => string, private readonly agent: () => 'claude' | 'codex' | 'gemini', private readonly prompts: () => readonly SavedPrompt[] = () => []) {
+  constructor(private readonly box: HTMLTextAreaElement, private readonly folder: () => string, private readonly agent: () => 'claude' | 'codex', private readonly prompts: () => readonly SavedPrompt[] = () => []) {
     box.addEventListener('blur', () => window.setTimeout(() => this.close(), 0))
   }
 
@@ -28,7 +28,7 @@ export class ChatComplete {
   async refresh(): Promise<void> {
     const token = completionToken(this.box.value, this.box.selectionStart)
     this.token = token
-    if (!token || (token.kind === 'command' && this.agent() === 'gemini')) return this.close()
+    if (!token) return this.close()
     const generation = ++this.generation
     this.selected = 0
     if (token.kind === 'command') {

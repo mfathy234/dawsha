@@ -24,7 +24,6 @@ interface Target {
 
 function targetFor(agent: AgentKind, scope: McpDraftScope, project: McpProject | null, paths: McpPaths): Target | null {
   if (agent === 'codex') return { agent, file: paths.codexToml, place: { kind: 'root' }, prefix: 'codex:user:', scopeLabel: 'User' }
-  if (agent === 'gemini') return { agent, file: paths.geminiJson, place: { kind: 'root' }, prefix: 'gemini:user:', scopeLabel: 'User' }
   if (scope === 'user') return { agent, file: paths.claudeJson, place: { kind: 'root' }, prefix: 'claude:user:', scopeLabel: 'User' }
   if (!project) return null
   const id = normalPath(project.folder)
@@ -38,7 +37,7 @@ function applyOp(target: Target, text: string | null, op: Op): Edited {
     if (text === null) return { ok: false, error: 'That server is no longer in the file.' }
     return op.type === 'replace' ? replaceCodexServer(text, op.from, op.draft.name, op.draft) : removeCodexServer(text, op.name)
   }
-  const agent = target.agent === 'gemini' ? 'gemini' : 'claude'
+  const agent = 'claude'
   const edit: JsonEdit =
     op.type === 'remove' ? { type: 'remove', name: op.name } : op.type === 'add' ? { type: 'add', name: op.draft.name, entry: jsonEntry(agent, op.draft) } : { type: 'replace', from: op.from, name: op.draft.name, entry: jsonEntry(agent, op.draft) }
   return editJsonServers(text, target.place, edit)

@@ -34,16 +34,10 @@ export function activeSpans(times: readonly number[], gap = ACTIVE_GAP_MS): [num
   return spans.map(([start, end]) => [start, Math.max(end, start + MIN_SPAN_MS)])
 }
 
-/** Metadata from the same bounded sample used by the session index. Gemini stores no git branch. */
+/** Metadata from the same bounded sample used by the session index. */
 export function sessionEvidence(agent: AgentKind, text: string): SessionEvidence {
   const evidence: SessionEvidence = { branch: null }
-  let entries = records(text)
-  if (agent === 'gemini') {
-    try {
-      const whole: unknown = JSON.parse(text)
-      if (isRecord(whole)) entries = [whole]
-    } catch { /* JSONL is handled by records. */ }
-  }
+  const entries = records(text)
   const times: number[] = []
   const takeTime = (value: unknown): void => {
     const at = asTime(value)
@@ -60,12 +54,6 @@ export function sessionEvidence(agent: AgentKind, text: string): SessionEvidence
       takeTime(payload.timestamp)
       const git = isRecord(payload.git) ? payload.git : {}
       if (typeof git.branch === 'string') evidence.branch = git.branch || null
-    }
-    if (agent === 'gemini') {
-      const meta = isRecord(record.$set) ? record.$set : record
-      takeTime(meta.startTime)
-      takeTime(meta.lastUpdated)
-      if (Array.isArray(record.messages)) for (const m of record.messages) if (isRecord(m)) takeTime(m.timestamp)
     }
   }
   if (times.length > 0) evidence.spans = activeSpans(times)
@@ -180,30 +168,6 @@ export function codexDetail(text: string, scale = 1, fullPrompt = false): Sessio
   return detail
 }
 
-export function geminiDetail(text: string, scale = 1): SessionDetail {
-  const detail: SessionDetail = { messages: 0 }
-  let messages = 0
-  const take = (message: Json): void => {
-    const body = blockText(message.content, ['text']).trim()
-    if (message.type === 'user' && body && !body.startsWith('/') && !body.startsWith('?')) {
-      messages += 1
-      if (detail.firstPrompt === undefined) detail.firstPrompt = realPrompt(body) ?? undefined
-    } else if (message.type === 'gemini' && body) {
-      messages += 1
-      const reply = realReply(body)
-      if (reply !== null) detail.lastAssistant = reply
-      if (typeof message.model === 'string' && message.model) detail.model = message.model
-    }
-  }
-  for (const record of records(text)) {
-    if (typeof record.startTime === 'string' && detail.startedAt === undefined) detail.startedAt = asTime(record.startTime)
-    if (typeof record.id === 'string' && typeof record.type === 'string') take(record)
-    if (Array.isArray(record.messages)) for (const m of record.messages) if (isRecord(m)) take(m)
-  }
-  detail.messages = Math.round(messages * scale)
-  return detail
-}
-
 export function contentMatch(agent: AgentKind, text: string, query: string): string | null {
   const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean)
   if (words.length === 0) return null
@@ -222,11 +186,9 @@ export function contentMatch(agent: AgentKind, text: string, query: string): str
       if (record.type === 'event_msg' && (payload.type === 'user_message' || payload.type === 'agent_message')) take(payload.message)
       else if (record.type === 'response_item' && payload.type === 'message') take(payload.content)
     } else {
-      if (Array.isArray(record.messages)) {
-        for (const message of record.messages) {
-          if (isRecord(message) && (message.type === 'user' || message.type === 'gemini')) take(message.content)
-        }
-      } else if (record.type === 'user' || record.type === 'gemini') take(record.content)
+      const payload = isRecord(record.payload) ? record.payload : {}
+      if (record.type === 'event_msg' && (payload.type === 'user_message' || payload.type === 'agent_message')) take(payload.message)
+      else if (record.type === 'response_item' && payload.type === 'message') take(payload.content)
     }
   }
   for (const piece of pieces) {

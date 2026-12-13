@@ -22,7 +22,7 @@ test('top bar shows the brand and the split New session button picks the agent',
     await expect(newSession).toHaveAttribute('aria-expanded', 'false')
     await chevron.click()
     await expect(newSession).toHaveAttribute('aria-expanded', 'true')
-    await expect(page.getByRole('menuitem')).toHaveText([/Claude session$/, /Codex session$/, /Gemini session$/, 'Resume a session…Ctrl+Shift+R', 'Ask two agents…Ctrl+Shift+A', 'Hand a job to an agent…'])
+    await expect(page.getByRole('menuitem')).toHaveText([/Claude session$/, /Codex session$/, 'Resume a session…Ctrl+Shift+R', 'Ask two agents…Ctrl+Shift+A', 'Hand a job to an agent…'])
     await expect(page.getByRole('menuitem', { name: /Claude session/ })).toBeFocused()
 
     await page.keyboard.press('ArrowDown')
@@ -32,12 +32,12 @@ test('top bar shows the brand and the split New session button picks the agent',
     await expect(newSession).toHaveAttribute('aria-expanded', 'false')
 
     await chevron.click()
-    await page.getByRole('menuitem', { name: /Gemini session/ }).click()
+    await page.getByRole('menuitem', { name: /Codex session/ }).click()
     await expect(page.locator('.quickpick')).toBeVisible()
-    await expect(page.locator('.quickpick .option').first()).toContainText('Gemini')
+    await expect(page.locator('.quickpick .option').first()).toContainText('Codex')
     await page.keyboard.press('Enter')
     await expect(page.locator('.pane')).toHaveCount(1)
-    await expect(page.locator('.tabs [role="tab"]')).toHaveText(['gemini'])
+    await expect(page.locator('.tabs [role="tab"]')).toHaveText(['codex'])
 
     await page.locator('#new-session').click()
     await expect(page.locator('.quickpick .option').first()).toContainText('Claude')
@@ -83,7 +83,7 @@ test('the top bar never pushes out its icons with the usage limits shown', async
   writeFileSync(join(dir, `${SESSION_ID}.jsonl`), JSON.stringify({ type: 'user', timestamp: iso(30), cwd: sandbox.projectFolder, message: { content: 'Polish the release' } }) + '\n')
   const { app, page } = await launchApp(sandbox)
   try {
-    await page.getByRole('button', { name: /^New (Claude|Codex|Gemini) session in Smoke$/ }).click()
+    await page.getByRole('button', { name: /^New (Claude|Codex) session in Smoke$/ }).click()
     await expect(page.locator('.pane')).toHaveCount(1)
     writeFileSync(join(sandbox.sessionsDir, 'smoke.json'), JSON.stringify({ pid: process.pid, sessionId: SESSION_ID, cwd: sandbox.projectFolder, name: 'Polish the release', nameSource: 'user', status: 'busy', startedAt: now + 1000, updatedAt: now + 1000 }), 'utf8')
     writeOps(sandbox)

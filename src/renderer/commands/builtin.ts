@@ -294,7 +294,7 @@ export function installBuiltinCommands(): void {
       ...withKeys('Ctrl+Alt+P')
     },
     focusedAction('terminal.clear-scrollback', 'Clear the terminal scrollback', clearScrollback, 'history wipe screen output'),
-    focusedAction('pane.instructions', 'Edit project instructions', openInstructionsForPane, 'claude agents gemini md rules'),
+    focusedAction('pane.instructions', 'Edit project instructions', openInstructionsForPane, 'claude agents md rules'),
     {
       id: 'agents.pause-all',
       title: 'Pause all working agents…',

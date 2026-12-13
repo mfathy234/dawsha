@@ -1,21 +1,18 @@
 import { readFile, readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { parseRolloutMeta, parseSessionIndex } from '../shared/codexSession'
-import { parseGeminiChat, parseLegacyGeminiChat } from '../shared/geminiSession'
 import { claudeProjectSlug, sessionIdFromFile, sessionTitle, sessionTitleInfo } from '../shared/projectSessions'
 import { RESUME_LIMIT, matchesQuery } from '../shared/resumeIndex'
-import { claudeDetail, codexDetail, contentMatch, geminiDetail, modelLabel, type SessionDetail } from '../shared/sessionDetail'
+import { claudeDetail, codexDetail, contentMatch, modelLabel, type SessionDetail } from '../shared/sessionDetail'
 import { normalizePath } from '../shared/sessionMatch'
 import { sessionEvidence } from '../shared/sessionDetail'
 import type { AgentKind, Project, ResumeQuery, ResumeSession } from '../shared/types'
-import { codexHome, geminiHome } from './agentLaunch'
-import { listGeminiChatFiles, projectSlugs } from './geminiWatcher'
+import { codexHome } from './agentLaunch'
 import { claudeProjectsDir } from './paths'
 import { listRolloutFiles, readRange } from './projectSessions'
 
 const MAX_SCANNED = 400
 const MAX_CODEX_FILES = 300
-const MAX_GEMINI_FILES = 200
 const WHOLE_BYTES = 6 * 1024 * 1024
 const EDGE_BYTES = 256 * 1024
 const CODEX_META_BYTES = 64 * 1024
@@ -40,10 +37,9 @@ const codexCwdCache = new Map<string, string | null>()
 export interface SessionHomes {
   claudeProjects: string
   codex: string
-  gemini: string
 }
 
-const defaultHomes = (): SessionHomes => ({ claudeProjects: claudeProjectsDir(), codex: codexHome(), gemini: geminiHome() })
+const defaultHomes = (): SessionHomes => ({ claudeProjects: claudeProjectsDir(), codex: codexHome() })
 
 async function sample(path: string, size: number): Promise<Sample> {
   if (size <= WHOLE_BYTES) return { text: await readFile(path, 'utf8'), scale: 1 }
@@ -111,19 +107,6 @@ async function codexCandidates(projects: Project[], home: string, since?: number
   return out
 }
 
-async function geminiCandidates(projects: Project[], home: string, since?: number): Promise<Candidate[]> {
-  const files = await listGeminiChatFiles(home)
-  const out: Candidate[] = []
-  for (const project of projects) {
-    const slugs = new Set(await projectSlugs(project.folder, home))
-    for (const file of files) {
-      if (slugs.has(file.slug)) out.push({ agent: 'gemini', path: file.path, projectId: project.id, modifiedAt: file.modifiedAt, size: file.size })
-    }
-  }
-  const sorted = out.filter(f => since === undefined || f.modifiedAt >= since).sort((a, b) => b.modifiedAt - a.modifiedAt)
-  return since === undefined ? sorted.slice(0, MAX_GEMINI_FILES) : sorted
-}
-
 function build(candidate: Candidate, id: string, title: string, detail: SessionDetail, text: string): ResumeSession {
   const evidence = sessionEvidence(candidate.agent, text)
   return {
@@ -161,15 +144,6 @@ async function enrichCodex(candidate: Candidate, names: Map<string, string>): Pr
   return build(candidate, meta.sessionId, title, { ...detail, startedAt: meta.startedAt }, text)
 }
 
-async function enrichGemini(candidate: Candidate): Promise<ResumeSession | null> {
-  const { text, scale } = await sample(candidate.path, candidate.size)
-  const chat = candidate.path.endsWith('.json') ? parseLegacyGeminiChat(text) : parseGeminiChat(text)
-  if (!chat || !chat.hasConversation) return null
-  const detail = geminiDetail(text, scale)
-  const title = chat.name ?? 'Gemini session'
-  return { ...build(candidate, chat.sessionId, title, { ...detail, firstPrompt: chat.firstPrompt ?? detail.firstPrompt, startedAt: chat.startedAt || detail.startedAt }, text), nameSource: chat.nameSource }
-}
-
 async function enrich(candidate: Candidate, names: Map<string, string>): Promise<ResumeSession | null> {
   const key = `${candidate.projectId}:${candidate.modifiedAt}:${candidate.size}`
   const known = detailCache.get(candidate.path)
@@ -178,7 +152,6 @@ async function enrich(candidate: Candidate, names: Map<string, string>): Promise
   try {
     if (candidate.agent === 'claude') session = await enrichClaude(candidate)
     else if (candidate.agent === 'codex') session = await enrichCodex(candidate, names)
-    else session = await enrichGemini(candidate)
   } catch {
     session = null
   }
@@ -189,13 +162,12 @@ async function enrich(candidate: Candidate, names: Map<string, string>): Promise
 async function gather(projects: Project[], query: ResumeQuery, homes: SessionHomes, since?: number) {
   const scope = projects.filter((p) => !query.projectId || p.id === query.projectId)
   const wanted = (agent: AgentKind): boolean => !query.agent || query.agent === agent
-  const [claude, codex, gemini, names] = await Promise.all([
+  const [claude, codex, names] = await Promise.all([
     wanted('claude') ? claudeCandidates(scope, homes.claudeProjects) : [],
     wanted('codex') ? codexCandidates(scope, homes.codex, since) : [],
-    wanted('gemini') ? geminiCandidates(scope, homes.gemini, since) : [],
     readFile(join(homes.codex, 'session_index.jsonl'), 'utf8').then(parseSessionIndex, () => new Map<string, string>())
   ])
-  const sorted = [...claude, ...codex, ...gemini].filter(f => since === undefined || f.modifiedAt >= since).sort((a, b) => b.modifiedAt - a.modifiedAt)
+  const sorted = [...claude, ...codex].filter(f => since === undefined || f.modifiedAt >= since).sort((a, b) => b.modifiedAt - a.modifiedAt)
   const candidates = since === undefined ? sorted.slice(0, MAX_SCANNED) : sorted
   return { scope, names, candidates }
 }

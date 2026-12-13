@@ -212,7 +212,7 @@ export function draftFromSkill(input: SkillInput, taken: { names: readonly strin
       who: 'Role from the skill’s description',
       fields: found.fields.length > 0 ? found.fields.map((hint) => hint.why).join('. ') : 'No obvious fields, so a run asks for a task',
       prompt: 'Built from the skill name and the fields',
-      instructions: 'On Codex and Gemini, the member reads the skill file itself',
+      instructions: 'On Codex, the member reads the skill file itself',
       permissions: found.permissionsWhy,
       projects: found.projectsWhy,
       paste: found.paste.length > 0 ? 'Pasting a match offers this member first' : 'Nothing to recognise, so paste to run skips it',
