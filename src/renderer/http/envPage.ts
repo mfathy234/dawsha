@@ -88,7 +88,7 @@ function row(entry: EnvVariable, index: number, redraw: () => void): HTMLElement
 function table(): HTMLElement {
   const body = h('tbody')
   const draw = (): void => {
-    body.replaceChildren(...vars.map((entry, index) => row(entry, index, draw)), h('tr', { class: 'add' }, h('td', { class: 'c' }), h('td', { colspan: '5' }, h('button', { class: 'hx-ghost small', type: 'button', id: 'hx-add-var', onClick: () => { vars = [...vars, { key: '', type: 'default', sharedValue: '', currentValue: '', enabled: true }]; persist(); draw(); body.querySelector<HTMLInputElement>('tr:nth-last-child(2) input')?.focus() } }, icon(HX.plus), 'Add variable'))))
+    body.replaceChildren(...vars.map((entry, index) => row(entry, index, draw)), h('tr', { class: 'add' }, h('td', { class: 'c' }), h('td', { colspan: '5' }, h('button', { class: 'btn ghost small', type: 'button', id: 'hx-add-var', onClick: () => { vars = [...vars, { key: '', type: 'default', sharedValue: '', currentValue: '', enabled: true }]; persist(); draw(); body.querySelector<HTMLInputElement>('tr:nth-last-child(2) input')?.focus() } }, icon(HX.plus), 'Add variable'))))
   }
   draw()
   return h('table', { class: 'hx-kv env', 'aria-label': 'Variables' }, h('thead', {}, h('tr', {}, h('th', { class: 'c' }), h('th', {}, 'Variable'), h('th', { class: 't' }, 'Type'), h('th', {}, 'Shared value ', h('span', { class: 'hx-muted' }, '(in git)')), h('th', {}, 'Current value ', h('span', { class: 'hx-muted' }, '(this machine)')), h('th', { class: 'x' }))), body)
@@ -105,7 +105,7 @@ function envMenu(environment: Environment, anchor: Element, isActive: boolean): 
 function envNode(environment: Environment, on: boolean, isActive: boolean): HTMLElement {
   const more = h('span', { class: 'hx-node-more', role: 'button', tabindex: '0', 'aria-label': `Actions for ${environment.name}`, title: 'Actions', onClick: (event: Event) => { event.stopPropagation(); envMenu(environment, event.currentTarget as Element, isActive) }, onKeydown: (event: Event) => { const key = (event as KeyboardEvent).key; if (key === 'Enter' || key === ' ') { event.preventDefault(); event.stopPropagation(); envMenu(environment, event.currentTarget as Element, isActive) } } }, icon(HX.more))
   const node = h('div', { class: `hx-node${on ? ' on' : ''}`, role: 'button', tabindex: '0', 'data-env': environment.id, onClick: () => httpUi.set({ envEdit: environment.id }, 'page'), onKeydown: (event: Event) => { const key = (event as KeyboardEvent).key; if (event.target === node && (key === 'Enter' || key === ' ')) { event.preventDefault(); httpUi.set({ envEdit: environment.id }, 'page') } }, onContextmenu: (event: Event) => { event.preventDefault(); envMenu(environment, node, isActive) } },
-    h('span', { class: 'hx-nm', dir: 'auto' }, environment.name), more, isActive ? h('span', { class: 'hx-meta', style: 'color:var(--hx-green)' }, 'active') : null)
+    h('span', { class: 'hx-nm', dir: 'auto' }, environment.name), more, isActive ? h('span', { class: 'hx-meta' }, 'active') : null)
   return node
 }
 
@@ -139,7 +139,7 @@ export function envBody(): HTMLElement {
     el.replaceChildren(
       h('div', { class: 'hx-page-head' }, h('h2', {}, environment?.name ?? 'Globals'), h('span', { class: 'hx-muted' }, environment ? `.dawsha/http/environments/${environment.name}.json` : 'available in every environment'), h('span', { class: 'hx-grow' }),
         hxGhost([icon(HX.eye), reveal ? 'Hide secrets' : 'Show secrets'], () => void toggleReveal(), '', { id: 'hx-reveal' }),
-        environment ? h('button', { class: 'hx-btn', type: 'button', disabled: isActive, id: 'hx-make-active', onClick: () => void setActiveEnvironment(environment.id) }, isActive ? 'Active' : 'Make active') : null),
+        environment ? h('button', { class: 'btn', type: 'button', disabled: isActive, id: 'hx-make-active', onClick: () => void setActiveEnvironment(environment.id) }, isActive ? 'Active' : 'Make active') : null),
       h('div', { class: 'hx-page-body' }, h('div', { class: 'hx-card hx-table-card' }, table()), h('p', { class: 'hx-muted hx-env-note' }, 'Variables resolve in this order: local (set by a script), data file (runner), environment, collection, globals. Agents can read names and shared values, and can use secrets only by sending a request through Dawsha; they never see the value.'))
     )
   })

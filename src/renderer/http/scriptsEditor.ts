@@ -20,7 +20,7 @@ export function scriptsEditor(request: HttpRequest): HTMLElement {
   const phase = httpUi.state.scriptPhase
   const key = phase === 'pre' ? 'preRequest' : 'postResponse'
   const editor = codeEditor({ text: request.scripts[key], kind: 'javascript', label: phase === 'pre' ? 'Pre-request script' : 'Post-response script', placeholder: phase === 'pre' ? '// Runs before the request is sent' : '// Runs after the response arrives', onChange: (value) => editActive((draft) => ({ ...draft, scripts: { ...draft.scripts, [key]: value } })) })
-  const snippets = h('button', { class: 'hx-ghost small', type: 'button', 'aria-haspopup': 'menu', onClick: () => openMenu(snippets, SNIPPETS.map(([label, code]) => ({ label, onSelect: () => { const current = editor.text(); editor.setText(current === '' ? code : `${current}\n${code}`); editor.focus() } })), 300) }, 'Snippets', icon(HX.chev))
+  const snippets = h('button', { class: 'btn ghost small', type: 'button', 'aria-haspopup': 'menu', onClick: () => openMenu(snippets, SNIPPETS.map(([label, code]) => ({ label, onSelect: () => { const current = editor.text(); editor.setText(current === '' ? code : `${current}\n${code}`); editor.focus() } })), 300) }, 'Snippets', icon(HX.chev))
   return h(
     'div',
     { style: 'display:flex;flex-direction:column;height:100%' },

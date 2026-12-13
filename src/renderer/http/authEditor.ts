@@ -41,13 +41,13 @@ async function getToken(request: HttpRequest): Promise<void> {
 }
 
 function oauthExtras(request: HttpRequest, auth: Extract<Auth, { type: 'oauth2' }>): HTMLElement[] {
-  const grant = h('button', { class: 'hx-btn', type: 'button', 'aria-haspopup': 'menu', onClick: () => openMenu(grant, GRANTS.map(([id, label]) => ({ label, tick: auth.grant === id, onSelect: () => { editActive(setAuth({ ...auth, grant: id }), 'request') } })), 240) }, GRANTS.find(([id]) => id === auth.grant)?.[1] ?? auth.grant, icon(HX.chev))
+  const grant = h('button', { class: 'btn', type: 'button', 'aria-haspopup': 'menu', onClick: () => openMenu(grant, GRANTS.map(([id, label]) => ({ label, tick: auth.grant === id, onSelect: () => { editActive(setAuth({ ...auth, grant: id }), 'request') } })), 240) }, GRANTS.find(([id]) => id === auth.grant)?.[1] ?? auth.grant, icon(HX.chev))
   return [h('div', { class: 'hx-form-row' }, h('label', {}, 'Grant type'), grant), ...(FIELDS.oauth2 ?? []).map((field) => fieldRow(auth, field)), h('div', { class: 'hx-setrow' }, hxBtnPlain('Get new access token', () => void getToken(request)), h('span', { class: 'hx-muted' }, 'The token is stored in a secret variable and refreshed automatically.'))]
 }
 
 export function authEditor(request: HttpRequest): HTMLElement {
   const auth = request.auth
-  const type = h('button', { class: 'hx-btn', type: 'button', style: 'width:100%;justify-content:space-between', 'aria-haspopup': 'menu', 'aria-label': `Auth type: ${AUTH_LABELS[auth.type]}`, onClick: () => openMenu(type, (Object.keys(AUTH_LABELS) as Auth['type'][]).map((id) => ({ label: AUTH_LABELS[id], tick: auth.type === id, onSelect: () => { editActive(setAuth(blankAuth(id)), 'request') } })), 240) }, AUTH_LABELS[auth.type], icon(HX.chev))
+  const type = h('button', { class: 'btn', type: 'button', style: 'width:100%;justify-content:space-between', 'aria-haspopup': 'menu', 'aria-label': `Auth type: ${AUTH_LABELS[auth.type]}`, onClick: () => openMenu(type, (Object.keys(AUTH_LABELS) as Auth['type'][]).map((id) => ({ label: AUTH_LABELS[id], tick: auth.type === id, onSelect: () => { editActive(setAuth(blankAuth(id)), 'request') } })), 240) }, AUTH_LABELS[auth.type], icon(HX.chev))
   const collection = httpUi.state.workspace?.collections.find((entry) => entry.id === currentTab()?.collectionId)
   let detail: Node[]
   if (auth.type === 'inherit') detail = [h('p', { style: 'margin:0 0 8px;color:var(--text-2)' }, collection ? `This request uses the auth of ${collection.name}: ${AUTH_LABELS[collection.auth.type]}.` : 'This request has no collection yet, so no auth is inherited.')]

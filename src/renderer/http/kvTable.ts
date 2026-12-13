@@ -52,7 +52,7 @@ export function kvTable(initial: readonly Row[], onChange: (rows: Row[]) => void
   }
 
   const fileButton = (index: number, row: Row): HTMLElement =>
-    h('button', { class: 'hx-btn small', type: 'button', onClick: () => void http().pickFile('body').then((file) => { if (file) { patch(index, { value: file }); draw() } }) }, (row as FormField).value === '' ? 'Choose file…' : (row.value.split(/[\\/]/).pop() ?? row.value))
+    h('button', { class: 'btn small', type: 'button', onClick: () => void http().pickFile('body').then((file) => { if (file) { patch(index, { value: file }); draw() } }) }, (row as FormField).value === '' ? 'Choose file…' : (row.value.split(/[\\/]/).pop() ?? row.value))
 
   const valueCell = (index: number, row: Row, blank: boolean): HTMLElement => (typed && !blank && (row as FormField).type === 'file' ? fileButton(index, row) : variableField(input(index, 'value', blank)))
 

@@ -101,9 +101,9 @@ function mockCard(mock: MockServer): HTMLElement {
       h('span', { class: 'hx-muted' }, 'Port'), numberField(mock.port, 'Port', mock.running, (value) => void change(mock, { port: value }).then(refresh)),
       h('span', { class: 'hx-muted' }, 'Delay'), numberField(mock.delayMs, 'Delay in ms', false, (value) => void change(mock, { delayMs: value })),
       h('span', { class: 'hx-muted' }, 'Unmatched'), h('span', { class: 'hx-field', style: 'padding:3px 8px' }, '404 with a hint'),
-      h('button', { class: 'hx-btn', type: 'button', onClick: () => void navigator.clipboard.writeText(url).then(() => toast(`Copied ${url}`, 'info')) }, icon(HX.copy), 'Copy URL'),
-      h('button', { class: 'hx-btn', type: 'button', onClick: () => void useAsEnvironment(mock) }, 'Use as environment'),
-      h('button', { class: 'hx-ghost danger', type: 'button', 'data-delete-mock': mock.id, onClick: () => void remove(mock) }, 'Delete…')),
+      h('button', { class: 'btn', type: 'button', onClick: () => void navigator.clipboard.writeText(url).then(() => toast(`Copied ${url}`, 'info')) }, icon(HX.copy), 'Copy URL'),
+      h('button', { class: 'btn', type: 'button', onClick: () => void useAsEnvironment(mock) }, 'Use as environment'),
+      h('button', { class: 'btn ghost danger', type: 'button', 'data-delete-mock': mock.id, onClick: () => void remove(mock) }, 'Delete…')),
     h('div', { class: 'hx-card hx-mock-card' }, h('div', { class: 'hx-card-title' }, 'Routes'), h('table', { class: 'hx-kv auto', 'aria-label': 'Routes' }, h('thead', {}, h('tr', {}, ...['Method', 'Path', 'Example', 'Match rule'].map((text) => h('th', {}, text)))), h('tbody', {}, ...routes.map((route) => h('tr', {}, h('td', { class: `ro ${methodClass(route.method)}` }, route.method), h('td', { class: 'ro hx-mono', title: route.path }, route.path), h('td', { class: 'ro', style: 'font-family:var(--font-ui)' }, route.example), h('td', { class: 'ro hx-muted', style: 'font-family:var(--font-ui)' }, route.rule))))), routes.length === 0 ? h('p', { class: 'hx-hint' }, 'This collection has no saved examples. Use "Save as example" on a response.') : null),
     h('div', { class: 'hx-card hx-mock-card' }, h('div', { class: 'hx-card-title' }, 'Calls ', h('span', { class: 'hx-muted' }, 'live')), h('table', { class: 'hx-kv auto', 'aria-label': 'Calls' }, h('thead', {}, h('tr', {}, ...['Time', 'Request', 'Status', 'Served'].map((text) => h('th', {}, text)))), h('tbody', { 'data-hit-log': mock.id }, ...log.map(hitRow))), log.length === 0 ? h('p', { class: 'hx-hint' }, mock.running ? 'Waiting for the first call.' : 'Start the server to see calls.') : null)
   )
@@ -125,10 +125,10 @@ export function mocksPage(): HTMLElement {
       void refresh()
     }
     const collections = httpUi.state.workspace?.collections ?? []
-    const add = h('button', { class: 'hx-btn', type: 'button', id: 'hx-new-mock', 'aria-haspopup': 'menu', onClick: () => openMenu(add, collections.map((collection) => ({ label: collection.name, onSelect: () => void http().saveMock(httpUi.state.projectDir, { id: newId('mock'), name: `${collection.name} mock`, collectionId: collection.id, port: nextPort(), delayMs: 0, running: false }).then(refresh) })), 240) }, icon(HX.plus), 'New mock server')
+    const add = h('button', { class: 'btn', type: 'button', id: 'hx-new-mock', 'aria-haspopup': 'menu', onClick: () => openMenu(add, collections.map((collection) => ({ label: collection.name, onSelect: () => void http().saveMock(httpUi.state.projectDir, { id: newId('mock'), name: `${collection.name} mock`, collectionId: collection.id, port: nextPort(), delayMs: 0, running: false }).then(refresh) })), 240) }, icon(HX.plus), 'New mock server')
     el.replaceChildren(
       h('div', { class: 'hx-page-head' }, h('h2', {}, 'Mock servers'), h('span', { class: 'hx-muted' }, 'serve saved examples on a local port'), h('span', { class: 'hx-grow' }), add),
-      h('div', { class: 'hx-page-body hx-mocks' }, ...httpUi.state.mocks.map(mockCard), httpUi.state.mocks.length === 0 ? empty('No mock servers', 'A mock server answers with the examples saved in a collection, so you can build against an API that does not exist yet.', ...((httpUi.state.workspace?.collections.length ?? 0) === 0 ? [h('button', { class: 'hx-btn', type: 'button', onClick: () => void newCollection() }, icon(HX.plus), 'New collection')] : [])) : null)
+      h('div', { class: 'hx-page-body hx-mocks' }, ...httpUi.state.mocks.map(mockCard), httpUi.state.mocks.length === 0 ? empty('No mock servers', 'A mock server answers with the examples saved in a collection, so you can build against an API that does not exist yet.', ...((httpUi.state.workspace?.collections.length ?? 0) === 0 ? [h('button', { class: 'btn', type: 'button', onClick: () => void newCollection() }, icon(HX.plus), 'New collection')] : [])) : null)
     )
   })
 }

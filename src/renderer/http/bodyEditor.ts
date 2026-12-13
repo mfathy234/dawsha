@@ -36,7 +36,7 @@ function rawEditor(body: Extract<RequestBody, { type: 'raw' }>): HTMLElement[] {
   const hint = problemHint()
   const editor = editorFor('Raw body', body.text, body.language, (value) => { hint.update(value, body.language); editActive(setBody({ ...body, text: value })) })
   hint.update(body.text, body.language)
-  const language = h('button', { class: 'hx-ghost small', type: 'button', 'aria-haspopup': 'menu', onClick: () => openMenu(language, LANGUAGES.map((entry) => ({ label: entry.label, tick: body.language === entry.id, onSelect: () => editActive(setBody({ ...body, language: entry.id }), 'request') })), 160) }, LANGUAGES.find((entry) => entry.id === body.language)?.label ?? 'JSON', icon(HX.chev))
+  const language = h('button', { class: 'btn ghost small', type: 'button', 'aria-haspopup': 'menu', onClick: () => openMenu(language, LANGUAGES.map((entry) => ({ label: entry.label, tick: body.language === entry.id, onSelect: () => editActive(setBody({ ...body, language: entry.id }), 'request') })), 160) }, LANGUAGES.find((entry) => entry.id === body.language)?.label ?? 'JSON', icon(HX.chev))
   const beautify = hxGhost('Beautify', () => { if (!editor.format()) toast(body.language === 'json' ? 'The JSON is not valid, so it cannot be formatted.' : 'Nothing to format for this language.', 'info') }, 'small', { title: 'Beautify (Shift+Alt+F)' })
   return [h('div', { class: 'hx-bodytools' }, hint.el, language, beautify), editor.el]
 }
@@ -53,7 +53,7 @@ function graphqlEditor(body: Extract<RequestBody, { type: 'graphql' }>): HTMLEle
 }
 
 function binaryEditor(body: Extract<RequestBody, { type: 'binary' }>): HTMLElement {
-  return h('div', { style: 'padding:14px;display:flex;gap:10px;align-items:center' }, h('button', { class: 'hx-btn', type: 'button', onClick: () => void http().pickFile('body').then((file) => { if (file) editActive(setBody({ type: 'binary', file }), 'request') }) }, body.file === '' ? 'Choose file…' : 'Change file…'), h('span', { class: 'hx-muted' }, body.file === '' ? 'sent as the raw body' : body.file))
+  return h('div', { style: 'padding:14px;display:flex;gap:10px;align-items:center' }, h('button', { class: 'btn', type: 'button', onClick: () => void http().pickFile('body').then((file) => { if (file) editActive(setBody({ type: 'binary', file }), 'request') }) }, body.file === '' ? 'Choose file…' : 'Change file…'), h('span', { class: 'hx-muted' }, body.file === '' ? 'sent as the raw body' : body.file))
 }
 
 export function bodyEditor(request: HttpRequest): HTMLElement {
