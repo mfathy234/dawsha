@@ -1,57 +1,34 @@
-import { AGENT_NAMES } from '../../shared/agents'
-import { pullRequestRank } from '../../shared/briefQueue'
-import { providerLabel, voteLabel, type ProjectDelivery, type PullRequest, type WorkItem } from '../../shared/devops'
-import { moveSelection } from '../../shared/inbox'
-import { detectPermissionPrompt, parsePermissionDetail } from '../../shared/permissionPrompt'
-import { focusPane, openSettings, permissionTail, showView } from '../actions'
-import { derivePanes, primaryTab } from '../derive'
-import { h, icon } from '../dom'
-import { answerInbox, inboxItems } from '../inbox'
-import { ICONS } from '../icons'
+import { groupPullRequests, type PrLane } from '../../shared/prBoard'
+import { pipelineLabel, providerLabel, voteLabel, type PullRequest, type ProjectDelivery } from '../../shared/devops'
+import { h } from '../dom'
 import { isOverlayOpen } from '../overlayOpen'
 import { store, type AppState } from '../state'
-import { DeliveryFeed, deliveryButton, deliveryNotice, pipelineText } from '../devops/deliveryFeed'
+import { DeliveryFeed, deliveryButton, deliveryNotice } from '../devops/deliveryFeed'
 import { openPullRequest } from '../devops/navigation'
-import { startFromWorkItem } from '../devops/sessions'
-import { confirmDialog } from './dialogs'
-import { toast } from './toast'
 import './briefView.css'
 
-interface QueueItem {
-  key: string
-  rank: number
-  title: string
-  status: HTMLElement
-  source: string
-  meta: string
-  detail: string
-  command?: string
-  open(): void
-  approve?: () => void
-  pr?: PullRequest
-  workItem?: WorkItem
-}
+const laneNames: PrLane[] = ['Inbox', 'Replied', 'Ready']
+type BoardCard = { project: ProjectDelivery; pr: PullRequest; key: string }
 
 export class BriefViewComponent {
-  readonly el = h('main', { class: 'brief-view delivery-view', 'aria-label': 'Morning brief', hidden: true })
-  private readonly count = h('h2', { class: 'brief-count' })
-  private readonly queue = h('div', { class: 'brief-queue', role: 'listbox', 'aria-label': 'Triage queue' })
-  private readonly inspector = h('div', { class: 'brief-inspector' })
-  private readonly context = h('div', { class: 'brief-context' })
-  private readonly focusKeys = h('div', { class: 'delivery-keys' }, h('span', {}, h('kbd', {}, '↑ ↓'), 'Move'), h('span', {}, h('kbd', {}, 'Enter'), 'Open'))
+  readonly el = h('main', { class: 'delivery-view pr-board-view', 'aria-label': 'Pull requests', hidden: true })
+  private readonly lanes = new Map<PrLane, HTMLElement>()
+  private readonly board = h('div', { class: 'pr-board' })
+  private readonly notice = h('div', { class: 'delivery-notice-slot' })
   private readonly feed = new DeliveryFeed(() => this.render(store.state))
-  private selected: string | null = null
-  private items: QueueItem[] = []
-  private queueKey = ''
-  private detailKey = ''
-  private contextKey = ''
+  private cards: BoardCard[] = []
+  private laneCards: Record<PrLane, BoardCard[]> = { Inbox: [], Replied: [], Ready: [] }
+  private selected = ''
   private focusOnLoad = false
 
   constructor() {
-    const header = h('header', { class: 'delivery-header' }, h('h1', {}, 'Morning brief'), deliveryButton('Refresh', () => void this.feed.refresh()))
-    this.el.append(header, h('div', { class: 'brief-layout' },
-      h('section', { class: 'brief-side' }, this.count, this.queue, this.focusKeys),
-      h('div', { class: 'brief-main' }, this.inspector, this.context)))
+    const header = h('header', { class: 'delivery-header' }, h('h1', {}, 'Pull requests'), deliveryButton('Refresh', () => void this.feed.refresh()))
+    for (const name of laneNames) {
+      const lane = h('section', { class: 'pr-lane', 'aria-label': name }, h('h2', {}, name, h('span', { class: 'pr-lane-count' }, '0')), h('div', { class: 'pr-lane-cards' }))
+      this.lanes.set(name, lane)
+      this.board.append(lane)
+    }
+    this.el.append(header, this.notice, this.board)
     this.el.addEventListener('keydown', event => this.keys(event))
   }
 
@@ -63,179 +40,72 @@ export class BriefViewComponent {
     if (!this.el.hidden) this.render(state)
   }
 
-  private projects(state: AppState): ProjectDelivery[] {
-    return (this.feed.snapshot?.projects ?? []).filter(project => !state.settings.devops.hiddenProjectIds.includes(project.id))
-  }
-
-  private sessionItems(state: AppState, projects: ProjectDelivery[]): QueueItem[] {
-    const hidden = state.settings.devops.hiddenProjectIds
-    const projectMap = new Map(projects.map(project => [project.id, project]))
-    const sourceFor = (projectId: string): string => {
-      const kind = projectMap.get(projectId)?.provider
-      return kind ? providerLabel(kind) : ''
-    }
-    const open = (paneId: string): void => { showView('grid'); focusPane(paneId) }
-    const items = inboxItems(state).flatMap((item): QueueItem[] => {
-      const { view, paneId } = item
-      if (hidden.includes(view.pane.projectId)) return []
-      const blocked = item.state === 'needs'
-      const tail = blocked ? permissionTail(paneId) : ''
-      const permission = blocked && detectPermissionPrompt(tail, view.agent) ? parsePermissionDetail(tail) : null
-      const option = permission?.options.find(option => option.kind === 'once')
-      const files = view.info.changes?.files
-      return [{
-        key: `session-${paneId}`, rank: blocked ? 1 : 5, title: view.title,
-        status: h('span', { class: `delivery-status ${blocked ? 'delivery-attention' : ''}` }, blocked ? permission ? 'Permission needed' : 'Question waiting'
-          : files == null ? 'Finished since you left' : `Finished · ${files} ${files === 1 ? 'file' : 'files'} changed`),
-        source: sourceFor(view.pane.projectId), meta: [view.agent === 'shell' ? 'Shell' : AGENT_NAMES[view.agent], view.project?.name].filter(Boolean).join(' / '),
-        detail: item.question || item.line, command: permission?.target,
-        open: () => open(paneId),
-        approve: permission?.target && option ? () => void this.approve(paneId, view.title, permission.target, option.number) : undefined
-      }]
-    })
-    for (const view of derivePanes(state)) {
-      const tab = primaryTab(view.pane)
-      if (view.snoozed || hidden.includes(view.pane.projectId) || view.agent === 'shell' || tab.status !== 'exited' || tab.exitCode === 0) continue
-      items.push({
-        key: `crash-${view.pane.id}`, rank: 2, title: view.title, status: pipelineText('failed', 'Session failed'),
-        source: sourceFor(view.pane.projectId), meta: view.project?.name ?? '',
-        detail: tab.exitCode === undefined ? 'The agent could not start. Open the session for details.'
-          : `The agent exited with code ${tab.exitCode}. Open the session to see its output.`,
-        open: () => open(view.pane.id)
-      })
-    }
-    return items
-  }
-
-  private async approve(paneId: string, title: string, target: string, number: number): Promise<void> {
-    const confirmed = await confirmDialog({ title: `Approve the request in ${title}?`, body: target, confirmLabel: 'Approve', danger: false })
-    if (!confirmed) return
-    const tail = permissionTail(paneId)
-    const permission = parsePermissionDetail(tail)
-    if (!detectPermissionPrompt(tail) || permission.target !== target || !permission.options.some(option => option.number === number && option.kind === 'once')
-      || !answerInbox(paneId, number)) {
-      toast('The request changed. Open the session to review it.')
-    }
-  }
-
-  private deliveryItems(projects: ProjectDelivery[]): QueueItem[] {
-    return projects.flatMap(project => {
-      if (!project.provider) return []
-      const source = providerLabel(project.provider)
-      const prs = project.prs.flatMap((pr): QueueItem[] => {
-        const rank = pullRequestRank(pr)
-        if (rank === null) return []
-        const label = rank === 4 ? 'Review requested' : pr.pipeline === 'failed' ? 'Pipeline failed' : 'Changes requested'
-        return [{ key: `pr-${project.id}-${pr.id}`, rank, title: pr.title, status: pipelineText(rank === 3 ? 'failed' : 'unknown', label),
-          source, meta: `PR #${pr.id} / ${project.name}`, detail: pr.description, pr,
-          open: () => openPullRequest({ projectId: project.id, id: pr.id }, 'brief', pr.url) }]
-      })
-      const sprint = project.items.map((item): QueueItem => ({
-        key: `item-${project.id}-${item.id}`, rank: 6, title: item.title, status: pipelineText('unknown', item.iteration || item.state),
-        source, meta: `#${item.id} / ${project.name}`, detail: item.description, workItem: item,
-        open: () => void startFromWorkItem(project.id, item.id)
-      }))
-      return [...prs, ...sprint]
-    })
-  }
-
   private render(state: AppState): void {
     if (state.view !== 'brief') return
-    const projects = this.projects(state)
-    this.items = [...this.sessionItems(state, projects), ...this.deliveryItems(projects)].sort((first, second) => first.rank - second.rank)
-    if (!this.items.some(item => item.key === this.selected)) this.selected = this.items[0]?.key ?? null
-    this.renderQueue()
-    if (this.focusOnLoad && this.items.length && !isOverlayOpen()) {
+    const projects = (this.feed.snapshot?.projects ?? []).filter(project => !state.settings.devops.hiddenProjectIds.includes(project.id))
+    const cards = projects.flatMap(project => project.provider ? project.prs.map(pr => ({ project, pr, key: `${project.id}-${pr.id}` })) : [])
+    const grouped = groupPullRequests(cards.map(card => ({ ...card.pr, __boardKey: card.key })))
+    this.laneCards = { Inbox: [], Replied: [], Ready: [] }
+    for (const name of laneNames) this.laneCards[name] = grouped[name].map(pr => cards.find(card => card.key === pr.__boardKey)!)
+    this.cards = laneNames.flatMap(name => this.laneCards[name])
+    if (!this.cards.some(card => card.key === this.selected)) this.selected = this.cards[0]?.key ?? ''
+    for (const name of laneNames) {
+      const lane = this.lanes.get(name)!
+      const rows = this.laneCards[name]
+      lane.querySelector('.pr-lane-count')!.textContent = String(rows.length)
+      const container = lane.querySelector('.pr-lane-cards')!
+      container.replaceChildren(...(rows.length ? rows.map(card => this.card(card)) : [h('p', { class: 'pr-empty' }, 'No pull requests')]))
+    }
+    const notice = deliveryNotice(this.feed, projects)
+    this.notice.replaceChildren(...(notice ? [notice] : []))
+    if (this.focusOnLoad && this.cards.length && !isOverlayOpen()) {
       this.focusOnLoad = false
       this.focusSelected()
     }
-    this.renderInspector()
-    const contextKey = JSON.stringify([projects, this.feed.loading, this.feed.error, this.feed.snapshot?.accounts])
-    if (this.contextKey !== contextKey) {
-      this.contextKey = contextKey
-      this.renderContext(projects)
-    }
   }
 
-  private renderQueue(): void {
-    const count = this.items.length
-    this.count.textContent = `${count} ${count === 1 ? 'thing needs' : 'things need'} you`
-    this.focusKeys.hidden = !count
-    const key = JSON.stringify([this.selected, this.items.map(item => [item.key, item.title, item.status.textContent, item.source])])
-    if (this.queueKey === key) return
-    this.queueKey = key
-    const hadFocus = this.queue.contains(document.activeElement)
-    this.queue.replaceChildren(...this.items.map(item => h('button', {
-      type: 'button', role: 'option', class: 'inbox-row brief-row', 'aria-selected': String(item.key === this.selected),
-      tabindex: item.key === this.selected ? '0' : '-1',
-      onClick: () => this.select(item.key)
-    },
-    icon(item.pr ? ICONS.navWork : item.workItem ? ICONS.navBrief : ICONS.terminal),
-    h('div', {}, h('strong', {}, item.title), item.status, item.source ? h('span', { class: 'delivery-source' }, item.source) : null))))
-    if (hadFocus) this.focusSelected()
+  private card(card: BoardCard): HTMLElement {
+    const { project, pr, key } = card
+    const unread = pr.unreadSinceMine ?? 0
+    const votes = pr.reviewers.filter(reviewer => !reviewer.isMe && reviewer.vote !== 'waiting').map(reviewer => `${reviewer.name}: ${voteLabel[reviewer.vote]}`)
+    const meta = [project.name, pr.author, providerLabel(project.provider!)].filter(Boolean).join(' · ')
+    return h('button', { type: 'button', class: `pr-card${key === this.selected ? ' selected' : ''}`, 'data-pr-key': key,
+      'aria-label': `${providerLabel(project.provider!)} ${project.name}, #${pr.id} ${pr.title}`, tabindex: key === this.selected ? '0' : '-1',
+      onClick: () => this.open(card) },
+    h('span', { class: 'pr-card-head' },
+      h('strong', { class: 'pr-card-title', dir: 'auto' }, `#${pr.id} ${pr.title}`),
+      unread > 0 ? h('span', { class: 'pr-card-unread' }, `${unread} new`) : null),
+    h('span', { class: 'pr-card-meta', dir: 'auto' }, meta),
+    h('span', { class: 'pr-card-status' },
+      h('span', { class: `pr-card-pipeline delivery-${pr.pipeline}` }, pipelineLabel[pr.pipeline]),
+      ...(votes.length ? [h('span', { dir: 'auto' }, votes.join(' · '))] : [])))
   }
 
-  private renderInspector(): void {
-    const item = this.items.find(row => row.key === this.selected)
-    const key = JSON.stringify([item?.key, item?.title, item?.detail, item?.command, item?.source, item?.approve !== undefined, item?.pr, this.feed.loading])
-    if (this.detailKey === key) return
-    this.detailKey = key
-    if (!item) {
-      this.inspector.replaceChildren(h('h2', {}, this.feed.loading ? 'Checking what needs you' : 'You’re caught up'),
-        h('p', {}, this.feed.loading ? 'Session activity is checked alongside connected projects.' : 'No sessions, pull requests or sprint items need your attention.'),
-        deliveryButton('Connected accounts', () => openSettings('connected-accounts')))
-      return
-    }
-    const pr = item.pr
-    this.inspector.replaceChildren(
-      h('div', { class: 'delivery-meta' }, item.meta, item.source ? h('span', { class: 'delivery-source' }, item.source) : null),
-      h('h2', {}, item.title),
-      item.detail && item.detail !== item.command ? h('p', { class: 'brief-description' }, item.detail) : h('span', {}),
-      item.command ? h('pre', {}, item.command) : h('span', {}),
-      pr ? h('p', { class: 'delivery-meta' }, h('code', {}, pr.target), pipelineText(pr.pipeline), pr.reviewers.map(reviewer => `${reviewer.name} / ${voteLabel[reviewer.vote]}`).join(' · ')) : h('span', {}),
-      h('div', { class: 'delivery-actions' }, item.approve ? deliveryButton('Approve', item.approve, true) : null,
-        deliveryButton(pr ? 'Open review' : item.workItem ? 'Start session' : 'Open', item.open)))
-  }
-
-  private renderContext(projects: ProjectDelivery[]): void {
-    const items = projects.flatMap(project => project.items.map(item => ({ project, item })))
-    const environments = projects.flatMap(project => project.environments.map(environment => ({ project, environment })))
-    this.context.replaceChildren(
-      deliveryNotice(this.feed, projects) ?? h('span', {}),
-      h('section', { 'aria-label': 'Assigned work items' }, h('h3', {}, 'Sprint and assigned items'),
-        items.length ? h('div', {}, ...items.map(({ project, item }) => h('div', { class: 'brief-context-row' },
-          h('span', {}, item.title, h('span', { class: 'delivery-source' }, project.provider ? providerLabel(project.provider) : '')),
-          h('div', { class: 'delivery-meta' }, item.state, deliveryButton('Start session', () => void startFromWorkItem(project.id, item.id))))))
-          : h('p', { class: 'delivery-meta' }, 'No assigned work items to show.')),
-      h('section', { 'aria-label': 'Environment comparison' }, h('h3', {}, 'Environments'),
-        environments.length ? h('div', {}, ...environments.map(({ project, environment }) => {
-          const included = project.prs.filter(pr => pr.branch === environment.branch).map(pr => `#${pr.id}`)
-          return h('div', { class: 'brief-context-row' }, h('span', {}, environment.environment, h('span', { class: 'delivery-source' }, project.provider ? providerLabel(project.provider) : '')),
-            h('span', { class: 'delivery-meta' }, environment.branch ? h('code', {}, environment.branch) : 'Deployed branch unavailable',
-              included.length ? `Includes ${included.join(', ')}` : environment.status))
-        })) : h('p', { class: 'delivery-meta' }, 'No deployment records to show.')))
-  }
-
-  private select(key: string): void {
-    this.selected = key
-    this.renderQueue()
-    this.renderInspector()
-    this.focusSelected()
-  }
-
-  private focusSelected(): void {
-    this.queue.querySelector<HTMLElement>('[aria-selected="true"]')?.focus()
-  }
+  private select(key: string): void { this.selected = key; this.render(store.state); this.focusSelected() }
+  private focusSelected(): void { this.el.querySelector<HTMLElement>(`[data-pr-key="${CSS.escape(this.selected)}"]`)?.focus() }
+  private open(card: BoardCard): void { openPullRequest({ projectId: card.project.id, id: card.pr.id }, 'brief', card.pr.url) }
 
   private keys(event: KeyboardEvent): void {
-    if (event.altKey || event.ctrlKey || event.metaKey || isOverlayOpen() || !this.queue.contains(event.target as Node)) return
+    if (event.altKey || event.ctrlKey || event.metaKey || isOverlayOpen() || !(event.target as Element).closest('.pr-card')) return
+    const current = this.cards.findIndex(card => card.key === this.selected)
     if (event.key === 'Enter') {
       event.preventDefault()
-      this.items.find(item => item.key === this.selected)?.open()
-    } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      const card = this.cards[current]
+      if (card) this.open(card)
+    } else if (event.key.startsWith('Arrow')) {
       event.preventDefault()
-      const next = moveSelection(this.items.map(item => item.key), this.selected, event.key === 'ArrowUp' ? -1 : 1)
-      if (next) this.select(next)
+      const card = this.cards[current]
+      if (!card) return
+      const lane = laneNames.find(name => this.laneCards[name].some(item => item.key === card.key))!
+      const laneIndex = laneNames.indexOf(lane)
+      const itemIndex = this.laneCards[lane].findIndex(item => item.key === card.key)
+      if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+        const next = this.laneCards[lane][itemIndex + (event.key === 'ArrowDown' ? 1 : -1)]
+        if (next) this.select(next.key)
+      } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        const nextLane = this.laneCards[laneNames[laneIndex + (event.key === 'ArrowRight' ? 1 : -1)]]
+        if (nextLane?.length) this.select(nextLane[Math.min(itemIndex, nextLane.length - 1)].key)
+      }
     }
   }
 }

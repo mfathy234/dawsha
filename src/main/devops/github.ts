@@ -12,8 +12,8 @@ type GithubPr = {
   reviewRequests?: Connection<{ requestedReviewer: { login?: string; name?: string } | null }>
   latestReviews?: Connection<{ author: { login: string } | null; state: string }>
   comments?: Connection<GithubComment> & { totalCount: number }
-  reviewThreads?: Connection<{ comments: { totalCount: number } }> & { totalCount: number }
-  reviews?: Connection<{ body: string; state: string }>
+  reviewThreads?: Connection<{ comments: { totalCount: number; nodes: Pick<GithubComment, 'author' | 'createdAt'>[] } }> & { totalCount: number }
+  reviews?: Connection<{ body: string; state: string; author: { login: string } | null; submittedAt: string }>
   commits?: Connection<{ commit: { statusCheckRollup: { state: string } | null } }>
 }
 type GithubIssue = { number: number; title: string; body: string | null; state: string; pull_request?: unknown }
@@ -22,9 +22,9 @@ const commentFields = 'databaseId author { login } body createdAt'
 const prFields = `number title url body author { login } headRefName baseRefName headRefOid
   reviewRequests(first: 50) { nodes { requestedReviewer { ... on User { login } ... on Team { name } } } }
   latestReviews(first: 50) { nodes { author { login } state } }
-  comments(first: 1) { totalCount }
-  reviewThreads(first: 30) { totalCount nodes { comments(first:1) { totalCount } } }
-  reviews(last: 30) { nodes { body state } }
+  comments(last: 1) { totalCount nodes { author { login } createdAt } }
+  reviewThreads(first: 30) { totalCount nodes { comments(last:20) { totalCount nodes { author { login } createdAt } } } }
+  reviews(last: 30) { nodes { body state author { login } submittedAt } }
   commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }`
 const status = (value: string | undefined): PipelineStatus => {
   if (['FAILURE', 'ERROR', 'failure', 'timed_out', 'action_required', 'startup_failure'].includes(value ?? '')) return 'failed'
@@ -101,12 +101,24 @@ export class GithubProvider implements DevopsProvider {
     const threads = pr.reviewThreads?.nodes ?? []
     const replies = threads.reduce((count, thread) => count + Math.max(0, thread.comments.totalCount - 1), 0)
     const reviews = pr.reviews?.nodes.filter(review => review.state !== 'PENDING' && review.body.trim()).length ?? 0
+    const activities = [
+      ...(pr.comments?.nodes ?? []).map(comment => ({ date: comment.createdAt, mine: comment.author?.login === user })),
+      ...(pr.reviewThreads?.nodes ?? []).flatMap(thread => thread.comments.nodes.map(comment => ({ date: comment.createdAt, mine: comment.author?.login === user }))),
+      ...(pr.reviews?.nodes ?? []).map(review => ({ date: review.submittedAt, mine: review.author?.login === user }))
+    ].sort((a, b) => a.date.localeCompare(b.date))
+    const lastMine = activities.reduce((date, activity) => activity.mine ? activity.date : date, '')
+    const unreadSinceMine = activities.filter(activity => !activity.mine && activity.date > lastMine).length
+    const latestInParticipatedThreadsIsMine = threads.every(thread => {
+      const comments = thread.comments.nodes
+      return !comments.some(comment => comment.author?.login === user) || comments.at(-1)?.author?.login === user
+    })
     return {
       id: pr.number, title: pr.title, url: pr.url, description: pr.body ?? '', author: pr.author?.login ?? '',
       isMine: pr.author?.login === user, branch: pr.headRefName, target: pr.baseRefName, headSha: pr.headRefOid,
       pipeline: status(pr.commits?.nodes[0]?.commit.statusCheckRollup?.state),
       reviewers: [...reviewers].map(([name, vote]) => ({ name, vote, isMe: name === user })), waitingOnMe: reviewers.get(user) === 'waiting',
-      newComments: (pr.comments?.totalCount ?? 0) + (pr.reviewThreads?.totalCount ?? 0) + replies + reviews
+      newComments: (pr.comments?.totalCount ?? 0) + (pr.reviewThreads?.totalCount ?? 0) + replies + reviews,
+      lastCommentByMe: (activities.at(-1)?.mine ?? false) && latestInParticipatedThreadsIsMine, unreadSinceMine
     }
   }
 

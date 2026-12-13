@@ -40,6 +40,8 @@ export interface PullRequest {
   reviewers: { name: string; vote: ReviewerVote; isMe?: boolean }[]
   waitingOnMe: boolean
   newComments: number
+  lastCommentByMe?: boolean
+  unreadSinceMine?: number
   notices?: string[]
 }
 
