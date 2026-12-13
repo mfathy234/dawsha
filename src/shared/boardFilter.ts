@@ -1,0 +1,44 @@
+import type { PullRequest, WorkItem } from './devops'
+
+/** Which pull requests the Board shows. */
+export type PrShow = 'all' | 'mine' | 'review'
+export interface PrFilter { query: string; show: PrShow; author: string }
+/** `me`, `everyone`, `unassigned`, or one person's display name. */
+export interface ItemFilter { query: string; person: string; type: string }
+
+export const DEFAULT_PR_FILTER: PrFilter = { query: '', show: 'all', author: '' }
+export const DEFAULT_ITEM_FILTER: ItemFilter = { query: '', person: 'me', type: '' }
+
+const fold = (text: string): string => text.normalize('NFKD').replace(/\p{Mark}/gu, '').toLowerCase()
+
+/** True when every word of the query appears in one of the fields; `#12` and `12` match the id. */
+export function matchesQuery(query: string, id: number, fields: readonly (string | undefined)[]): boolean {
+  const words = fold(query).split(/\s+/).filter(Boolean)
+  if (!words.length) return true
+  const haystack = fold([`#${id}`, ...fields].filter(Boolean).join(' '))
+  return words.every(word => haystack.includes(word))
+}
+
+export function filterPullRequests<T extends PullRequest>(prs: readonly T[], filter: PrFilter, projectName: (pr: T) => string = () => ''): T[] {
+  return prs.filter(pr => {
+    if (filter.show === 'mine' && !pr.isMine) return false
+    if (filter.show === 'review' && !pr.reviewers.some(reviewer => reviewer.isMe) && !pr.waitingOnMe) return false
+    if (filter.author && pr.author !== filter.author) return false
+    return matchesQuery(filter.query, pr.id, [pr.title, pr.author, pr.branch, projectName(pr)])
+  })
+}
+
+export function filterWorkItems<T extends WorkItem>(items: readonly T[], filter: ItemFilter): T[] {
+  return items.filter(item => {
+    if (filter.person === 'me' && !item.mine) return false
+    if (filter.person === 'unassigned' && item.assignedTo) return false
+    if (!['me', 'everyone', 'unassigned'].includes(filter.person) && item.assignedTo !== filter.person) return false
+    if (filter.type && (item.type ?? '') !== filter.type) return false
+    return matchesQuery(filter.query, item.id, [item.title, item.assignedTo, item.type, item.state])
+  })
+}
+
+/** Distinct non-empty values, sorted for a picker. */
+export function choices(values: readonly (string | undefined)[]): string[] {
+  return [...new Set(values.filter((value): value is string => !!value))].sort((a, b) => a.localeCompare(b))
+}

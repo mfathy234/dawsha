@@ -12,6 +12,7 @@ export function createDevopsPreload(): DevopsApi {
     pullRequest: (ref, includeFiles) => ipcRenderer.invoke(DEVOPS_IPC.pullRequest, ref, includeFiles),
     reviewThreads: ref => ipcRenderer.invoke(DEVOPS_IPC.reviewThreads, ref),
     workItem: (projectId, id) => ipcRenderer.invoke(DEVOPS_IPC.workItem, projectId, id),
+    boardItems: (projectId, scope) => ipcRenderer.invoke(DEVOPS_IPC.boardItems, projectId, scope),
     act: (ref, action) => ipcRenderer.invoke(DEVOPS_IPC.act, ref, action),
     worktree: (projectId, source, short) => ipcRenderer.invoke(DEVOPS_IPC.worktree, projectId, source, short)
   }

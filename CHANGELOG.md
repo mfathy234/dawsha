@@ -13,6 +13,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
     - **Waiting on others:** you had the last word. A pull request moves back to Needs you when someone answers.
     - **Ready to merge:** your pull requests that are approved and passing.
   - **Stories and tasks** lists the user stories, tasks, bugs and issues assigned to you in the current sprint, grouped as In progress, To do and Resolved. Open one to read its description and acceptance criteria, start a session on it, or open it in the browser.
+  - Search the Board by title, number, person or branch (press `/` to jump to it).
+    - Pull requests can be narrowed to the ones you're asked to review, your own, or one author.
+    - Stories can be narrowed to the current sprint or everything open, to you, everyone, nobody yet or one person, and to one type.
+    - Dawsha remembers your filters.
+  - Story descriptions load when you open one and read as paragraphs, without the large gaps Azure DevOps leaves in pasted text.
+  - Pull requests load several at a time, so the Board fills faster. Your own pull request no longer shows as waiting on your review.
   - Each group folds away. While the Board loads, grey placeholder rows hold the layout. Sessions that are waiting for you are still in the inbox.
 - **A calmer pull request review screen.**
   - The header is two compact lines with a back button to the Board.

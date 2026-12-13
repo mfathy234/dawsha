@@ -1,4 +1,4 @@
-import { REQUEST_CHANGES_TEXT, type AccountStatus, type Deployment, type LineAnchor, type Pipeline, type PipelineStatus, type PullRequest, type PullRequestDetail, type ReviewerVote, type ReviewThread, type ReviewVote, type WorkItem } from '../../shared/devops'
+import { REQUEST_CHANGES_TEXT, type AccountStatus, type Deployment, type LineAnchor, type Pipeline, type PipelineStatus, type PullRequest, type PullRequestDetail, type ReviewerVote, type ReviewThread, type ReviewVote, type BoardScope, type WorkItem } from '../../shared/devops'
 import { runGh } from '../ghRunner'
 import { criteriaFromBody, DevopsError, summaryStatus, type DevopsProvider } from './provider'
 import type { GithubRemote } from './remote'
@@ -16,7 +16,7 @@ type GithubPr = {
   reviews?: Connection<{ body: string; state: string; author: { login: string } | null; submittedAt: string }>
   commits?: Connection<{ commit: { statusCheckRollup: { state: string } | null } }>
 }
-type GithubIssue = { number: number; title: string; body: string | null; state: string; html_url?: string; pull_request?: unknown }
+type GithubIssue = { number: number; title: string; body: string | null; state: string; html_url?: string; pull_request?: unknown; assignees?: { login: string }[] }
 const page = 'pageInfo { hasNextPage endCursor }'
 const commentFields = 'databaseId author { login } body createdAt'
 const prFields = `number title url body author { login } headRefName baseRefName headRefOid
@@ -265,6 +265,15 @@ export class GithubProvider implements DevopsProvider {
     const user = await this.login()
     const items = await this.pages<GithubIssue>(`${this.repo}/issues?state=open&assignee=${encode(user)}`)
     return Promise.all(items.filter(item => !item.pull_request).map(item => this.withIteration(this.issue(item))))
+  }
+
+  /** GitHub has no sprints here, so both scopes list the repository's open issues, newest activity first. */
+  async boardWorkItems(_scope: BoardScope): Promise<WorkItem[]> {
+    const [user, items] = await Promise.all([this.login(), this.api<GithubIssue[]>(`${this.repo}/issues?state=open&sort=updated&per_page=100`)])
+    return items.filter(item => !item.pull_request).map(item => {
+      const people = (item.assignees ?? []).map(person => person.login)
+      return { ...this.issue(item), description: '', criteria: '', assignedTo: people.join(', '), mine: people.includes(user) }
+    })
   }
 
   private async withIteration(item: WorkItem): Promise<WorkItem> {

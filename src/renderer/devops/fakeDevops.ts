@@ -58,6 +58,18 @@ export function createFakeDevops() {
     },
     async reviewThreads() { return ok(structuredClone(pull.threads)) },
     async workItem(_projectId, id) { return id === item.id ? ok(item) : missing() },
+    async boardItems(projectId, scope) {
+      await fixtureDelay()
+      if (projects()[0]?.id !== projectId) return ok([])
+      const team = [
+        { ...item, description: '', criteria: '', assignedTo: 'Sam', mine: true },
+        { id: 21, title: 'Show receipts in Arabic', state: 'Active', type: 'Task', description: '', criteria: '', iteration: 'Sprint 42', assignedTo: 'Maya', mine: false },
+        { id: 22, title: 'Retry button on failed payments', state: 'Resolved', type: 'Bug', description: '', criteria: '', iteration: 'Sprint 42', assignedTo: 'Alex', mine: false },
+        { id: 23, title: 'Unassigned clean-up', state: 'New', type: 'Task', description: '', criteria: '', iteration: 'Sprint 42', assignedTo: '', mine: false }
+      ]
+      const later = [{ id: 30, title: 'Plan the refunds work', state: 'New', type: 'User Story', description: '', criteria: '', iteration: 'Sprint 43', assignedTo: 'Sam', mine: true }]
+      return ok(scope === 'sprint' ? team : [...team, ...later])
+    },
     async worktree(projectId, _source, short) {
       const project = store.state.settings.projects.find(candidate => candidate.id === projectId)
       return project ? ok(await grid.worktreeCreate(project.folder, short)) : missing()
