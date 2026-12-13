@@ -20,6 +20,6 @@ describe('miniSendRefusal', () => {
   it('allows a quiet agent session', () => {
     expect(miniSendRefusal({ agent: 'claude', status: 'running', tail: '> ' })).toBeNull()
     expect(miniSendRefusal({ agent: 'codex', status: 'running', tail: '› ' })).toBeNull()
-    expect(miniSendRefusal({ agent: 'gemini', status: 'running', tail: '> ' })).toBeNull()
+    expect(miniSendRefusal({ agent: 'codex', status: 'running', tail: '> ' })).toBeNull()
   })
 })

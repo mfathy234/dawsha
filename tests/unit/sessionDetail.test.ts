@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { claudeDetail, codexDetail, geminiDetail, modelLabel } from '../../src/shared/sessionDetail'
+import { claudeDetail, codexDetail, modelLabel } from '../../src/shared/sessionDetail'
 
 const lines = (...records: unknown[]): string => records.map((r) => JSON.stringify(r)).join('\n')
 
@@ -69,30 +69,11 @@ describe('codexDetail', () => {
   })
 })
 
-describe('geminiDetail', () => {
-  it('counts real prompts and replies', () => {
-    const text = lines(
-      { sessionId: 's', startTime: '2026-10-08T12:00:00.000Z' },
-      { id: 'm1', type: 'user', content: [{ text: '/help' }] },
-      { id: 'm2', type: 'user', content: [{ text: 'Rewrite the guide' }] },
-      { id: 'm3', type: 'gemini', content: 'Done.', model: 'gemini-2.5-pro' },
-      { $set: { lastUpdated: '2026-10-08T12:01:00.000Z' } }
-    )
-    expect(geminiDetail(text)).toEqual({
-      startedAt: Date.parse('2026-10-08T12:00:00.000Z'),
-      firstPrompt: 'Rewrite the guide',
-      lastAssistant: 'Done.',
-      model: 'gemini-2.5-pro',
-      messages: 2
-    })
-  })
-})
-
 describe('modelLabel', () => {
   it('shortens Claude families and leaves other models alone', () => {
     expect(modelLabel('claude', 'claude-opus-5-5')).toBe('Opus')
     expect(modelLabel('claude', 'something-else')).toBe('something-else')
     expect(modelLabel('codex', 'gpt-5.6-sol')).toBe('gpt-5.6-sol')
-    expect(modelLabel('gemini', undefined)).toBeUndefined()
+    expect(modelLabel('codex', undefined)).toBeUndefined()
   })
 })

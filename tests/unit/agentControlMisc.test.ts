@@ -68,14 +68,13 @@ describe('where a new pane goes', () => {
 describe('agent control settings', () => {
   it('defaults: control off, Claude and Codex allowed, both questions on', () => {
     const status = defaultSettings().agentStatus
-    expect(status).toMatchObject({ agentControl: false, agentControlClaude: true, agentControlCodex: true, agentControlGemini: false, agentControlAskOpen: true, agentControlAskPrompt: true })
-    expect(AGENT_CONTROL_OPTION_KEYS).toHaveLength(5)
+    expect(status).toMatchObject({ agentControl: false, agentControlClaude: true, agentControlCodex: true, agentControlAskOpen: true, agentControlAskPrompt: true })
+    expect(AGENT_CONTROL_OPTION_KEYS).toHaveLength(4)
   })
 
-  it('keeps Gemini off unless explicitly true and the questions on unless explicitly false', () => {
-    const migrated = migrateSettings({ agentStatus: { agentControlGemini: 'yes', agentControlAskOpen: 'no', agentControlAskPrompt: false, agentControlClaude: false } }).agentStatus
-    expect(migrated).toMatchObject({ agentControlGemini: false, agentControlAskOpen: true, agentControlAskPrompt: false, agentControlClaude: false })
-    expect(migrateSettings({ agentStatus: { agentControlGemini: true } }).agentStatus.agentControlGemini).toBe(true)
+  it('keeps the questions on unless explicitly false', () => {
+    const migrated = migrateSettings({ agentStatus: { agentControlAskOpen: 'no', agentControlAskPrompt: false, agentControlClaude: false } }).agentStatus
+    expect(migrated).toMatchObject({ agentControlAskOpen: true, agentControlAskPrompt: false, agentControlClaude: false })
   })
 })
 

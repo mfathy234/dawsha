@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { createLineParser, parseGeminiTimeline } from '../../src/shared/timelineParse'
+import { createLineParser } from '../../src/shared/timelineParse'
 
 const timestamp = '2026-11-01T10:00:00Z'
 const call = (id: string) => JSON.stringify({ type: 'assistant', timestamp, message: { content: [{ type: 'tool_use', id, name: 'Edit', input: { file_path: 'a.ts', old_string: 'old', new_string: 'new' } }] } }) + '\n'
@@ -12,10 +12,6 @@ it('distinguishes attempted, failed and confirmed edits across incremental trans
   expect(parser.events().find(event => event.kind === 'edit')).toMatchObject({ editStatus: 'failed' })
   parser.feed(call('second') + result('second', false))
   expect(parser.events().filter(event => event.kind === 'edit').map(event => event.editStatus)).toEqual(['failed', 'succeeded'])
-})
-it('does not mark an incomplete Gemini call as a completed edit', () => {
-  const log = JSON.stringify({ sessionId: 's1', messages: [{ type: 'gemini', timestamp, toolCalls: [{ name: 'write_file', args: { file_path: 'a.ts', content: 'new' }, status: 'executing' }] }] })
-  expect(parseGeminiTimeline(log).find(event => event.kind === 'edit')).toMatchObject({ editStatus: 'pending' })
 })
 it('does not treat a Codex apply_patch error response as a successful edit', () => {
   const parser = createLineParser('codex')

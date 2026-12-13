@@ -9,7 +9,6 @@ import {
   emptyHistory,
   formatTokens,
   formatUsd,
-  geminiParser,
   hourKey,
   parseUsageText,
   projectKeyFor,
@@ -126,42 +125,6 @@ describe('codexParser', () => {
   })
 })
 
-describe('geminiParser', () => {
-  const message = (id: string, when: string, tokens: Record<string, number>) => ({ id, type: 'gemini', timestamp: when, content: 'x', tokens })
-
-  it('adds output, thoughts and tool tokens to the uncached input and keeps cached tokens apart', () => {
-    const file = parseUsageText(
-      'gemini',
-      lines(
-        { sessionId: 'chat-1', startTime: iso(8, 9) },
-        { id: 'u1', type: 'user', timestamp: iso(8, 9), content: 'hello' },
-        message('g1', iso(8, 9, 5), { input: 1000, output: 200, cached: 400, thoughts: 50, tool: 10, total: 1260 })
-      )
-    )
-    expect(file.sessionId).toBe('chat-1')
-    expect(file.hours[hourKey(at(8, 9))]).toEqual({ tokens: 600 + 200 + 50 + 10, cacheRead: 400 })
-  })
-
-  it('counts a rewritten message once and reads messages inside a single document', () => {
-    const rewritten = parseUsageText(
-      'gemini',
-      lines(message('g1', iso(8, 9), { input: 10, output: 1 }), message('g1', iso(8, 9), { input: 10, output: 90 }))
-    )
-    expect(rewritten.hours[hourKey(at(8, 9))]).toEqual({ tokens: 100, cacheRead: 0 })
-    const document = parseUsageText(
-      'gemini',
-      JSON.stringify({ sessionId: 'chat-2', messages: [message('a', iso(8, 10), { input: 5, output: 5 }), { type: 'user' }] })
-    )
-    expect(document.hours[hourKey(at(8, 10))]).toEqual({ tokens: 10, cacheRead: 0 })
-  })
-
-  it('ignores replies without token figures', () => {
-    const parser = geminiParser()
-    parser.push(JSON.stringify({ id: 'g1', type: 'gemini', timestamp: iso(8, 9), content: 'x' }))
-    expect(parser.finish().hours).toEqual({})
-  })
-})
-
 describe('projectKeyFor', () => {
   const projects = [
     { id: 'acme', folder: 'C:\\work\\acme-web' },
@@ -206,8 +169,7 @@ const PROJECTS = [
 
 const SOURCES: UsageSource[] = [
   { agent: 'claude', found: true, files: 1 },
-  { agent: 'codex', found: true, files: 1 },
-  { agent: 'gemini', found: false, files: 0 }
+  { agent: 'codex', found: true, files: 1 }
 ]
 
 describe('buildUsageReport', () => {
@@ -238,7 +200,6 @@ describe('buildUsageReport', () => {
     const today = week.buckets.find((bucket) => bucket.key === '2026-10-08')
     expect(today?.perAgent.claude).toEqual({ tokens: 1040, costUsd: 4.25 })
     expect(today?.perAgent.codex).toEqual({ tokens: 300, costUsd: null })
-    expect(today?.perAgent.gemini).toEqual({ tokens: 0, costUsd: null })
     expect(week.buckets.find((b) => b.key === '2026-10-07')?.perAgent.claude).toEqual({ tokens: 500, costUsd: 1.5 })
     expect(week.buckets.find((b) => b.key === '2026-10-05')?.perAgent.codex.tokens).toBe(700)
     expect(week.hasCost).toBe(true)
@@ -265,10 +226,9 @@ describe('buildUsageReport', () => {
 
   it('totals each agent including cache reads and counts the files that had any use', () => {
     const rows = report('7d').byAgent
-    expect(rows.map((row) => row.agent)).toEqual(['claude', 'codex', 'gemini'])
+    expect(rows.map((row) => row.agent)).toEqual(['claude', 'codex'])
     expect(rows[0]).toMatchObject({ tokens: 1540, cacheRead: 9000, sessions: 2, costUsd: 5.75 })
     expect(rows[1]).toMatchObject({ tokens: 1000, cacheRead: 50, sessions: 2, costUsd: null })
-    expect(rows[2]).toMatchObject({ tokens: 0, sessions: 0, costUsd: null })
   })
 
   it('widens with the range', () => {

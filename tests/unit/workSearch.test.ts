@@ -11,7 +11,7 @@ const items = Object.freeze([
   Object.freeze(item('one')),
   Object.freeze(item('two', { title: 'Expired token', agent: 'codex' })),
   Object.freeze(item('three', { projectId: 'b', project: 'Beta', title: 'Stock service', branch: 'feat/26412-stock', ticket: '#26412', type: 'feature' })),
-  Object.freeze(item('four', { title: 'Explore ideas', branch: null, ticket: null, type: 'conversation', agent: 'gemini' }))
+  Object.freeze(item('four', { title: 'Explore ideas', branch: null, ticket: null, type: 'conversation', agent: 'codex' }))
 ])
 
 describe('Work search', () => {
@@ -20,7 +20,7 @@ describe('Work search', () => {
   })
   it('handles whitespace, missing fields, no matches and project intersections without mutating input', () => {
     expect(filterWorkItems(items, ' \t\n ')).toEqual(items)
-    expect(filterWorkItems(items, 'gemini explore').map(i => i.id)).toEqual(['four'])
+    expect(filterWorkItems(items, 'codex explore').map(i => i.id)).toEqual(['four'])
     expect(filterWorkItems(items, 'login stock')).toEqual([])
     expect(filterWorkItems(items, 'login', 'b')).toEqual([])
     expect(filterWorkItems(items, '', 'b').map(i => i.id)).toEqual(['three'])

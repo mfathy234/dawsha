@@ -194,7 +194,7 @@ describe('parseTransfer', () => {
   it('drops unknown keys and never carries remote access even when the file has it', () => {
     const data = parsed({
       remoteAccess: { allowedEmail: 'x@y.z', terminalInput: true },
-      fullAccess: { claude: true, codex: true, gemini: true },
+      fullAccess: { claude: true, codex: true },
       workspace: { panes: [] },
       keptSessions: [],
       whatever: 1,

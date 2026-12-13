@@ -19,7 +19,7 @@ function locationsWithPrompt(): { locations: SkillLocations; file: string } {
   const file = join(codex, 'prompts', 'review.md')
   writeFileSync(file, 'first', 'utf8')
   const empty = join(root, 'none')
-  return { locations: { claude: empty, codex, gemini: empty, shared: empty, projects: [] }, file }
+  return { locations: { claude: empty, codex, shared: empty, projects: [] }, file }
 }
 
 describe('readLinked', () => {

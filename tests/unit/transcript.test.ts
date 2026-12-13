@@ -5,7 +5,6 @@ import {
   groupTurns,
   parseClaudeSession,
   parseCodexSession,
-  parseGeminiSession,
   renderHtml,
   renderMarkdown,
   sanitizeNamePart,
@@ -157,35 +156,6 @@ describe('parseCodexSession', () => {
       { kind: 'assistant', text: 'Hi' },
       { kind: 'tool', name: 'shell', arg: 'not json' }
     ])
-  })
-})
-
-describe('parseGeminiSession', () => {
-  const chat = lines(
-    { sessionId: 's1', startTime: '2026-10-08T10:00:00.000Z', lastUpdated: '2026-10-08T10:05:00.000Z' },
-    { id: 'm1', timestamp: '2026-10-08T10:00:01.000Z', type: 'user', content: [{ text: 'Rename the helper' }] },
-    { id: 'm2', type: 'user', content: '/clear' },
-    { id: 'm3', timestamp: '2026-10-08T10:00:09.000Z', type: 'gemini', model: 'gemini-3-pro', content: 'partial', toolCalls: [{ name: 'read_file', args: { path: 'util.ts' } }] },
-    { id: 'm3', timestamp: '2026-10-08T10:00:10.000Z', type: 'gemini', model: 'gemini-3-pro', content: 'Renamed it.', toolCalls: [{ name: 'read_file', args: { path: 'util.ts' } }] },
-    { $set: { summary: 'Rename helper' } }
-  )
-
-  it('reads jsonl chats, dedupes updated messages by id and lists tool calls', () => {
-    const parsed = parseGeminiSession(chat)
-    expect(parsed.entries).toEqual([
-      { kind: 'user', text: 'Rename the helper' },
-      { kind: 'assistant', text: 'Renamed it.' },
-      { kind: 'tool', name: 'read_file', arg: 'util.ts' }
-    ])
-    expect(parsed.title).toBe('Rename helper')
-    expect(parsed.model).toBe('gemini-3-pro')
-    expect(parsed.startedAt).toBe(Date.parse('2026-10-08T10:00:00.000Z'))
-    expect(parsed.endedAt).toBe(Date.parse('2026-10-08T10:05:00.000Z'))
-  })
-
-  it('reads a single-object chat with embedded messages', () => {
-    const text = JSON.stringify({ sessionId: 's2', messages: [{ id: 'a', type: 'user', content: 'Hi' }, { id: 'b', type: 'gemini', content: 'Hello' }] })
-    expect(parseGeminiSession(text).entries.map((e) => e.kind)).toEqual(['user', 'assistant'])
   })
 })
 

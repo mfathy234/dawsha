@@ -162,7 +162,7 @@ describe('layoutProjectNames and paneAgent', () => {
       'billing-api',
       'removed project'
     ])
-    expect(paneAgent({ projectId: 'a', activeIndex: 0, fontSize: 15, tabs: [{ agent: 'shell', label: 's' }, { agent: 'gemini', label: 'g' }] })).toBe('gemini')
+    expect(paneAgent({ projectId: 'a', activeIndex: 0, fontSize: 15, tabs: [{ agent: 'shell', label: 's' }, { agent: 'codex', label: 'g' }] })).toBe('codex')
     expect(paneAgent({ projectId: 'a', activeIndex: 0, fontSize: 15, tabs: [{ agent: 'shell', label: 's' }] })).toBe('shell')
   })
 })

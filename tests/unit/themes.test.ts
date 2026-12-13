@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { contrastRatio, luminance } from '../../src/shared/contrast'
-import { CODEX_MARK, GEMINI_MARK } from '../../src/shared/agents'
+import { CODEX_MARK } from '../../src/shared/agents'
 import { DEFAULT_THEME_ID, THEMES, findTheme, hasLightTerminal, resolveThemeId } from '../../src/shared/themes'
 
 const MIN = 4.5
@@ -31,9 +31,8 @@ describe.each(THEMES)('theme $name', (theme) => {
     expect(contrastRatio(app.onDanger, app.danger)).toBeGreaterThanOrEqual(MIN)
   })
 
-  it('the Claude mark (accent) and the fixed Codex and Gemini marks are legible on every surface', () => {
+  it('the Claude mark (accent) and the fixed Codex mark is legible on every surface', () => {
     expect(contrastRatio(CODEX_MARK.color, CODEX_MARK.background)).toBeGreaterThanOrEqual(MIN)
-    expect(contrastRatio(GEMINI_MARK.color, GEMINI_MARK.background)).toBeGreaterThanOrEqual(MIN)
     for (const bg of [app.background, app.surface, app.sidebar, app.raised]) {
       expect(contrastRatio(app.accent, bg)).toBeGreaterThanOrEqual(MIN)
     }

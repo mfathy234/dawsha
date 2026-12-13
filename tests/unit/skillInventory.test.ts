@@ -13,7 +13,7 @@ describe('skill inventory', () => {
       mkdirSync(folder, { recursive: true })
       writeFileSync(join(folder, 'SKILL.md'), `# ${name}`)
     }
-    const skills = listSkills({ claude: join(root, '.claude'), codex: join(root, '.codex'), gemini: join(root, '.gemini'), shared: join(root, '.agents'), projects: [] })
+    const skills = listSkills({ claude: join(root, '.claude'), codex: join(root, '.codex'), shared: join(root, '.agents'), projects: [] })
     expect(skills).toHaveLength(2)
     expect(new Set(skills.map(skill => skill.id)).size).toBe(2)
   })
@@ -28,7 +28,7 @@ describe('skill inventory', () => {
     writeFileSync(join(source, 'SKILL.md'), '# Linked project')
     symlinkSync(source, join(skillRoot, 'Linked'), 'junction')
     symlinkSync(skillRoot, join(skillRoot, 'Loop'), 'junction')
-    const locations = { claude: join(root, '.claude'), codex: join(root, '.codex'), gemini: join(root, '.gemini'), shared: join(root, '.agents'), projects: [project] }
+    const locations = { claude: join(root, '.claude'), codex: join(root, '.codex'), shared: join(root, '.agents'), projects: [project] }
     const skills = listSkills(locations)
     expect(skills).toHaveLength(1)
     expect(skills[0]).toMatchObject({ linked: true, scope: 'project', linkTarget: realpathSync.native(source) })
@@ -45,7 +45,7 @@ describe('skill inventory', () => {
     const project = join(root, 'project')
     for (const dir of [join(claude, 'skills', 'Review'), join(shared, 'skills', 'Plan'), join(project, '.codex', 'skills', 'Build')]) mkdirSync(dir, { recursive: true })
     for (const path of [join(claude, 'skills', 'Review'), join(shared, 'skills', 'Plan'), join(project, '.codex', 'skills', 'Build')]) writeFileSync(join(path, 'SKILL.md'), '# skill')
-    const skills = listSkills({ claude, codex: join(root, '.codex'), gemini: join(root, '.gemini'), shared, projects: [project, project] })
+    const skills = listSkills({ claude, codex: join(root, '.codex'), shared, projects: [project, project] })
     expect(skills.map(({ name, agent, scope }) => [name, agent, scope])).toEqual([
       ['Plan', 'shared', 'user'], ['Review', 'claude', 'user'], ['Build', 'codex', 'project']
     ])
@@ -63,7 +63,7 @@ describe('skill inventory', () => {
     symlinkSync(outside, join(claude, 'skills', 'Escape'), 'junction')
     symlinkSync(notASkill, join(claude, 'skills', 'Plain'), 'junction')
     symlinkSync(join(claude, 'skills'), join(claude, 'skills', 'Loop'), 'junction')
-    const locations = { claude, codex: join(root, '.codex'), gemini: join(root, '.gemini'), shared: join(root, '.agents'), projects: [] }
+    const locations = { claude, codex: join(root, '.codex'), shared: join(root, '.agents'), projects: [] }
     expect(listSkills(locations).map(({ name, linked }) => [name, linked])).toEqual([['Escape', true]])
     expect(resolveSkill(locations, 'arbitrary path')).toBeNull()
   })
@@ -76,7 +76,7 @@ describe('skill inventory', () => {
     mkdirSync(sync, { recursive: true })
     writeFileSync(join(sync, 'SKILL.md'), '# Review')
     symlinkSync(sync, join(claude, 'skills', 'Review'), 'junction')
-    const locations = { claude, codex: join(root, '.codex'), gemini: join(root, '.gemini'), shared: join(root, '.agents'), projects: [] }
+    const locations = { claude, codex: join(root, '.codex'), shared: join(root, '.agents'), projects: [] }
     const [skill] = listSkills(locations)
     expect(skill).toMatchObject({ name: 'Review', agent: 'claude', scope: 'user', linked: true, linkTarget: realpathSync.native(sync) })
     expect(skill.path).toBe(join(claude, 'skills', 'Review'))
@@ -97,7 +97,7 @@ describe('skill inventory', () => {
     symlinkSync(nestedTarget, join(claude, 'skills', 'Outer', 'Inner'), 'junction')
     symlinkSync(linkedTarget, join(claude, 'skills', 'Linked'), 'junction')
     symlinkSync(nestedTarget, join(linkedTarget, 'Deeper'), 'junction')
-    const locations = { claude, codex: join(root, '.codex'), gemini: join(root, '.gemini'), shared: join(root, '.agents'), projects: [] }
+    const locations = { claude, codex: join(root, '.codex'), shared: join(root, '.agents'), projects: [] }
     expect(listSkills(locations).map(({ name }) => name).sort()).toEqual(['Linked', 'Outer'])
   })
 
@@ -110,7 +110,7 @@ describe('skill inventory', () => {
     writeFileSync(join(target, 'SKILL.md'), '# Shared')
     symlinkSync(target, join(claude, 'skills', 'Alpha'), 'junction')
     symlinkSync(target, join(claude, 'skills', 'Beta'), 'junction')
-    const locations = { claude, codex: join(root, '.codex'), gemini: join(root, '.gemini'), shared: join(root, '.agents'), projects: [] }
+    const locations = { claude, codex: join(root, '.codex'), shared: join(root, '.agents'), projects: [] }
     expect(listSkills(locations)).toHaveLength(1)
   })
 
@@ -121,17 +121,14 @@ describe('skill inventory', () => {
     const project = join(root, 'project')
     mkdirSync(join(claude, 'agents'), { recursive: true })
     mkdirSync(join(codex, 'agents'), { recursive: true })
-    mkdirSync(join(project, '.gemini', 'agents'), { recursive: true })
     writeFileSync(join(claude, 'agents', 'reviewer.md'), '# Reviewer')
     writeFileSync(join(codex, 'agents', 'architect.md'), '# Architect')
     writeFileSync(join(codex, 'agents', 'architect.toml'), 'name = "architect"')
-    writeFileSync(join(project, '.gemini', 'agents', 'writer.md'), '# Writer')
     writeFileSync(join(claude, 'agents', 'notes.txt'), 'not an agent')
-    const entries = listSkills({ claude, codex, gemini: join(root, '.gemini'), shared: join(root, '.agents'), projects: [project] })
+    const entries = listSkills({ claude, codex, shared: join(root, '.agents'), projects: [project] })
     expect(entries.map(({ name, agent, kind, scope }) => [name, agent, kind, scope])).toEqual([
       ['reviewer', 'claude', 'agent', 'user'],
-      ['architect', 'codex', 'agent', 'user'],
-      ['writer', 'gemini', 'agent', 'project']
+      ['architect', 'codex', 'agent', 'user']
     ])
     expect(entries[1].path).toBe(join(codex, 'agents', 'architect.toml'))
   })
@@ -141,7 +138,7 @@ describe('skill inventory', () => {
     const claude = join(root, '.claude')
     mkdirSync(join(claude, 'agents'), { recursive: true })
     writeFileSync(join(claude, 'agents', 'reviewer.md'), '# Reviewer')
-    const locations = { claude, codex: join(root, '.codex'), gemini: join(root, '.gemini'), shared: join(root, '.agents'), projects: [] }
+    const locations = { claude, codex: join(root, '.codex'), shared: join(root, '.agents'), projects: [] }
     const agent = listSkills(locations)[0]
     const destination = join(root, 'exports')
     mkdirSync(destination)
@@ -159,7 +156,7 @@ describe('skill inventory', () => {
     mkdirSync(skillHelper, { recursive: true })
     writeFileSync(join(pluginAgent, 'reviewer.md'), '# Reviewer')
     writeFileSync(join(skillHelper, 'example.md'), '# Example')
-    const entries = listSkills({ claude: join(root, '.claude'), codex, gemini: join(root, '.gemini'), shared: join(root, '.agents'), projects: [] })
+    const entries = listSkills({ claude: join(root, '.claude'), codex, shared: join(root, '.agents'), projects: [] })
     expect(entries.filter((entry) => entry.kind === 'agent').map((entry) => entry.name)).toEqual(['reviewer'])
   })
 
@@ -169,7 +166,7 @@ describe('skill inventory', () => {
     const source = join(claude, 'skills', 'Review')
     mkdirSync(source, { recursive: true })
     writeFileSync(join(source, 'SKILL.md'), '# Review')
-    const locations = { claude, codex: join(root, '.codex'), gemini: join(root, '.gemini'), shared: join(root, '.agents'), projects: [] }
+    const locations = { claude, codex: join(root, '.codex'), shared: join(root, '.agents'), projects: [] }
     const skill = listSkills(locations)[0]
     const destination = join(root, 'exports')
     mkdirSync(destination)
@@ -186,7 +183,7 @@ describe('skill inventory', () => {
     writeFileSync(join(skillDir, 'SKILL.md'), '# plugin')
     mkdirSync(outside)
     symlinkSync(outside, join(skillDir, 'linked'), 'junction')
-    const locations = { claude: join(root, '.claude'), codex, gemini: join(root, '.gemini'), shared: join(root, '.agents'), projects: [] }
+    const locations = { claude: join(root, '.claude'), codex, shared: join(root, '.agents'), projects: [] }
     const skill = listSkills(locations).find((entry) => entry.name === 'PluginSkill')
     expect(skill?.agent).toBe('codex')
     const destination = join(root, 'export')
@@ -202,7 +199,7 @@ describe('skill inventory', () => {
     const child = join(source, 'assets')
     mkdirSync(child, { recursive: true })
     writeFileSync(join(source, 'SKILL.md'), '# Review')
-    const locations = { claude, codex: join(root, '.codex'), gemini: join(root, '.gemini'), shared: join(root, '.agents'), projects: [] }
+    const locations = { claude, codex: join(root, '.codex'), shared: join(root, '.agents'), projects: [] }
     const id = listSkills(locations)[0].id
     expect(isSafeExportDestination(source, source)).toBe(false)
     expect(isSafeExportDestination(source, child)).toBe(false)
@@ -221,7 +218,7 @@ describe('exportSkills', () => {
     writeFileSync(join(claude, 'skills', 'Review', 'SKILL.md'), '# Review')
     mkdirSync(join(codex, 'agents'), { recursive: true })
     writeFileSync(join(codex, 'agents', 'architect.toml'), 'name = "architect"')
-    const locations = { claude, codex, gemini: join(root, '.gemini'), shared: join(root, '.agents'), projects: [] }
+    const locations = { claude, codex, shared: join(root, '.agents'), projects: [] }
     const ids = listSkills(locations).map((entry) => entry.id)
     const destination = join(root, 'out')
     mkdirSync(destination)
@@ -238,7 +235,7 @@ describe('exportSkills', () => {
 
   it('rejects an empty selection', () => {
     const root = mkdtempSync(join(tmpdir(), 'dawsha-bulk-'))
-    const locations = { claude: join(root, '.claude'), codex: join(root, '.codex'), gemini: join(root, '.gemini'), shared: join(root, '.agents'), projects: [] }
+    const locations = { claude: join(root, '.claude'), codex: join(root, '.codex'), shared: join(root, '.agents'), projects: [] }
     expect(() => exportSkills(locations, [], root)).toThrow(/nothing/i)
   })
 })

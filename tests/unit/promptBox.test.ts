@@ -36,7 +36,7 @@ describe('extractPrompt', () => {
     expect(extractPrompt(claudeBox(row('>')))).toBeNull()
   })
 
-  it('reads a Gemini box with the shell and yolo markers', () => {
+  it('reads a box with the shell and yolo markers', () => {
     expect(extractPrompt(claudeBox(row('! git status')))).toBe('git status')
     expect(extractPrompt(claudeBox(row('*   explain this stack trace')))).toBe('explain this stack trace')
   })

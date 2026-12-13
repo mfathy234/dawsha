@@ -138,7 +138,7 @@ const shape = (segments: readonly Segment[]): { rtl: boolean; text: string }[] =
 describe('textOrderFor', () => {
   it('treats Claude Code rows as visual order and everything else as logical', () => {
     expect(textOrderFor('claude')).toBe('visual')
-    for (const agent of ['codex', 'gemini', 'shell', undefined]) expect(textOrderFor(agent)).toBe('logical')
+    for (const agent of ['codex', 'shell', undefined]) expect(textOrderFor(agent)).toBe('logical')
   })
 })
 

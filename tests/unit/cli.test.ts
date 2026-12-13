@@ -31,7 +31,7 @@ const LAYOUTS: SavedLayout[] = [
     name: 'Docs day',
     createdAt: 2,
     focusedIndex: 0,
-    panes: [{ projectId: 'gone', activeIndex: 0, fontSize: 15, tabs: [{ agent: 'gemini', label: 'gemini' }] }]
+    panes: [{ projectId: 'gone', activeIndex: 0, fontSize: 15, tabs: [{ agent: 'codex', label: 'codex' }] }]
   }
 ]
 
@@ -99,9 +99,9 @@ describe('parseCli', () => {
       ok: true,
       command: { kind: 'start', target: 'billing-api', path: null, agent: 'codex', here: false }
     })
-    expect(parse('start', 'C:\\work\\docs-site', '--agent=gemini')).toMatchObject({
+    expect(parse('start', 'C:\\work\\docs-site', '--agent=codex')).toMatchObject({
       ok: true,
-      command: { kind: 'start', target: null, path: 'C:\\work\\docs-site', agent: 'gemini' }
+      command: { kind: 'start', target: null, path: 'C:\\work\\docs-site', agent: 'codex', here: false }
     })
   })
 
@@ -147,7 +147,7 @@ describe('parseCli', () => {
     expect(parse('ls', '--wide')).toEqual({ ok: false, error: "Unknown option '--wide'." })
     expect(parse('start', 'x', '--agent', 'cursor')).toEqual({
       ok: false,
-      error: "Unknown agent 'cursor'. Use claude, codex or gemini."
+      error: "Unknown agent 'cursor'. Use claude or codex."
     })
     expect(parse('start', 'x', '--agent')).toEqual({ ok: false, error: '--agent needs a value.' })
     expect(parse('start')).toEqual({ ok: false, error: 'start needs a project name or a folder.' })

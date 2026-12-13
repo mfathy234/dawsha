@@ -101,7 +101,6 @@ describe('cost estimate', () => {
     expect(estimateRun('claude', 'opus')).toBeLessThan(estimateRun('claude', 'fable'))
     expect(estimateRun('claude', 'claude-opus-4-1')).toBe(estimateRun('claude', 'opus'))
     expect(estimateRun('codex', '')).toBe(0.4)
-    expect(estimateRun('gemini', 'gemini-2.5-flash')).toBe(0.15)
     expect(estimateRun('claude', '')).toBe(estimateRun('claude', 'sonnet'))
   })
 

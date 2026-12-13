@@ -80,17 +80,9 @@ describe('createSessionLogTail', () => {
     expect(result.value.every((entry) => entry.length === 1023)).toBe(true)
   })
 
-  it('answers no-session for a missing log or a Gemini log without a whole-file reader', async () => {
+  it('answers no-session for a missing log', async () => {
     const tail = tailFor()
     expect(await tail(request())).toEqual({ status: 'no-session' })
-    await writeFile(path, '{}')
-    expect(await tail({ agent: 'gemini', sessionId: 's1', folder })).toEqual({ status: 'no-session' })
-  })
-
-  it('reads a Gemini log whole', async () => {
-    const tail = tailFor((text) => [text.trim()])
-    await writeFile(path, '{"messages":[]}')
-    expect(await tail({ agent: 'gemini', sessionId: 's1', folder })).toMatchObject({ status: 'ok', value: ['{"messages":[]}'] })
   })
 
   it('runs calls for one session one at a time, so none is parsed twice', async () => {

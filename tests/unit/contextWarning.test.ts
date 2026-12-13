@@ -15,7 +15,6 @@ describe('canCompact', () => {
   it('is offered for Claude and Codex only', () => {
     expect(canCompact('claude')).toBe(true)
     expect(canCompact('codex')).toBe(true)
-    expect(canCompact('gemini')).toBe(false)
     expect(canCompact('shell')).toBe(false)
   })
 })

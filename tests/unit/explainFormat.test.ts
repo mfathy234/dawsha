@@ -36,10 +36,10 @@ describe('describeState', () => {
   })
 
   it('falls back to process activity when no rule matched', () => {
-    const note = describeState({ state: 'idle', agent: 'gemini', detection: null, screen: 'ready', since: 0, now: 94_000 })
+    const note = describeState({ state: 'idle', agent: 'codex', detection: null, screen: 'ready', since: 0, now: 94_000 })
     expect(note.title).toBe('Why Idle?')
     expect(note.signals).toEqual(['Process activity'])
-    expect(note.rule).toBe('Gemini · no rule matched')
+    expect(note.rule).toBe('Codex · no rule matched')
     expect(note.when).toBe('Since 1 min ago')
   })
 

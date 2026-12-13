@@ -2,10 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { canPickModel, choiceLabel, currentChoice, effortCommand, effortLevels, modelChoices, modelCommand, modelLine, modelSetText } from '../../src/shared/chatModels'
 
 describe('chat model picker logic', () => {
-  it('offers Claude models and efforts, and nothing for Gemini', () => {
+  it('offers Claude models and efforts', () => {
     expect(modelChoices('claude').map((choice) => choice.id)).toEqual(['opus', 'sonnet', 'haiku'])
     expect(effortLevels('claude')).toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
-    expect(canPickModel('gemini')).toBe(false)
     expect(canPickModel('codex')).toBe(true)
   })
 

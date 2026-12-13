@@ -28,7 +28,7 @@ describe('skill export copy', () => {
   it('names what the button exports', () => {
     expect(skillExportLabel(12, 'skill', 'all')).toBe('Export all 12 skills')
     expect(skillExportLabel(1, 'agent', 'codex')).toBe('Export 1 Codex agent')
-    expect(skillExportLabel(0, 'skill', 'gemini')).toBe('Export skills')
+    expect(skillExportLabel(0, 'skill', 'codex')).toBe('Export skills')
   })
 
   it('summarizes skipped items', () => {

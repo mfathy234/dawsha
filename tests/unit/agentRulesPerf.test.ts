@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import { explainDetection } from '../../src/shared/agentRules/engine'
 import { claudeRules } from '../../src/shared/agentRules/claude'
 import { codexRules } from '../../src/shared/agentRules/codex'
-import { geminiRules } from '../../src/shared/agentRules/gemini'
 import type { AgentRule, Matcher } from '../../src/shared/agentRules/types'
 
 const BUDGET_MS = 50
@@ -43,10 +42,10 @@ const regexLeaves = (rules: readonly AgentRule[]): number => rules.flatMap(rule 
 
 describe('agent rule regex cost', () => {
   it('has regex leaves for every built-in agent', () => {
-    for (const rules of [claudeRules, codexRules, geminiRules]) expect(regexLeaves(rules)).toBeGreaterThan(0)
+    for (const rules of [claudeRules, codexRules]) expect(regexLeaves(rules)).toBeGreaterThan(0)
   })
 
-  for (const agent of ['claude', 'codex', 'gemini'] as const) {
+  for (const agent of ['claude', 'codex'] as const) {
     for (const [name, text] of Object.entries(inputs)) {
       it(`${agent} detection stays under ${BUDGET_MS} ms on ${name}`, () => {
         const started = performance.now()
