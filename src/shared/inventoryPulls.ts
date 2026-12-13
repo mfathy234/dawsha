@@ -397,3 +397,18 @@ export function touchPull(entry: PullEntry | undefined, ref: PullRef, action: Pu
 
 /** Only links to a pull request on GitHub or Azure DevOps are opened from the tab. */
 export const isPullUrl = (url: string): boolean => pullRefs(url).length === 1 && pullRefs(url)[0].url === url
+
+const STATE_RANK: Record<PullState, number> = { seen: 0, opened: 1, closed: 2, merged: 3 }
+
+function mergeEntry(old: PullEntry | undefined, next: PullEntry): PullEntry {
+  if (!old) return next
+  const newer = next.lastAt > old.lastAt ? next : old
+  return { ...newer, title: newer.title || old.title || next.title, state: STATE_RANK[next.state] > STATE_RANK[old.state] ? next.state : old.state, lastAt: Math.max(old.lastAt, next.lastAt) }
+}
+
+/** The pull requests of several transcripts as one list: the same link merges, the furthest state wins, newest first. */
+export function mergePullLists(lists: readonly (readonly PullEntry[])[], max = INVENTORY_MAX_PULLS): PullEntry[] {
+  const byKey = new Map<string, PullEntry>()
+  for (const entry of lists.flat()) byKey.set(entry.key, mergeEntry(byKey.get(entry.key), entry))
+  return [...byKey.values()].sort((a, b) => b.lastAt - a.lastAt).slice(0, max)
+}
