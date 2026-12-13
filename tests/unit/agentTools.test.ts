@@ -32,16 +32,12 @@ describe('parseVersion', () => {
   it('reads the Codex output, ignoring warnings before it', () => {
     expect(parseVersion('codex', 'WARNING: proceeding, node 22.1.0\ncodex-cli 0.156.1\n')).toBe('0.156.1')
   })
-  it('reads the Gemini output, a bare version', () => {
-    expect(parseVersion('gemini', '0.9.1\n')).toBe('0.9.1')
-    expect(parseVersion('gemini', '(node:123) ExperimentalWarning: x\n0.9.1\n')).toBe('0.9.1')
-  })
   it('keeps prerelease tags and falls back to the first semver', () => {
     expect(parseVersion('codex', 'codex-cli 0.157.0-alpha.2')).toBe('0.157.0-alpha.2')
     expect(parseVersion('claude', 'Claude 3.0.1')).toBe('3.0.1')
   })
   it('returns null when there is no version', () => {
-    expect(parseVersion('gemini', 'command not found')).toBeNull()
+    expect(parseVersion('codex', 'command not found')).toBeNull()
     expect(parseVersion('claude', '')).toBeNull()
   })
   it('parses node versions', () => {
@@ -102,15 +98,15 @@ describe('claudeInstallKind and toolCommand', () => {
     })
   })
 
-  it('uses npm for Codex and Gemini, install and update alike', () => {
+  it('uses npm for Codex, install and update alike', () => {
     expect(toolCommand(tool({ agent: 'codex', present: false }))).toEqual({
       action: 'install',
       text: 'npm install -g @openai/codex@latest',
       needsNode: true
     })
-    expect(toolCommand(tool({ agent: 'gemini' }))).toEqual({
+    expect(toolCommand(tool({ agent: 'codex' }))).toEqual({
       action: 'update',
-      text: 'npm install -g @google/gemini-cli@latest',
+      text: 'npm install -g @openai/codex@latest',
       needsNode: true
     })
   })
@@ -118,7 +114,7 @@ describe('claudeInstallKind and toolCommand', () => {
   it('describes the source of each tool', () => {
     expect(sourceLine(tool({ agent: 'claude' }))).toBe('native installer · claude update')
     expect(sourceLine(tool({ agent: 'claude', installKind: 'npm' }))).toBe('npm @anthropic-ai/claude-code')
-    expect(sourceLine(tool({ agent: 'gemini' }))).toBe('npm @google/gemini-cli')
+    expect(sourceLine(tool({ agent: 'codex' }))).toBe('npm @openai/codex')
   })
 })
 
@@ -137,22 +133,21 @@ describe('nodeProblem', () => {
 describe('planFor and joinCommands', () => {
   const tools = [
     tool({ agent: 'claude', installed: '2.1.294', latest: '2.1.301' }),
-    tool({ agent: 'codex', installed: '0.156.1', latest: '0.156.1' }),
-    tool({ agent: 'gemini', present: false, installed: null, latest: '0.9.1' })
+    tool({ agent: 'codex', present: false, installed: null, latest: '0.156.1' })
   ]
 
   it('plans one tool with an install or update label', () => {
-    expect(planFor(tools, ['gemini'])).toEqual({
-      label: 'install gemini',
-      agents: ['gemini'],
-      commands: ['npm install -g @google/gemini-cli@latest']
+    expect(planFor(tools, ['codex'])).toEqual({
+      label: 'install codex',
+      agents: ['codex'],
+      commands: ['npm install -g @openai/codex@latest']
     })
     expect(planFor(tools, ['claude'])?.label).toBe('update claude')
   })
 
   it('plans only the tools with an update for Update all', () => {
     expect(planFor(tools, 'updates')).toEqual({ label: 'update claude', agents: ['claude'], commands: ['claude update'] })
-    const two = [tools[0], tool({ agent: 'codex', installed: '0.1.0', latest: '0.2.0' }), tools[2]]
+    const two = [tools[0], tool({ agent: 'codex', installed: '0.1.0', latest: '0.2.0' })]
     expect(planFor(two, 'updates')).toEqual({
       label: 'update all',
       agents: ['claude', 'codex'],
@@ -161,7 +156,7 @@ describe('planFor and joinCommands', () => {
   })
 
   it('returns null when nothing is selected', () => {
-    expect(planFor([tools[1]], 'updates')).toBeNull()
+    expect(planFor([tool({ agent: 'codex', installed: '0.156.1', latest: '0.156.1' })], 'updates')).toBeNull()
   })
 
   it('joins commands for the shell in use', () => {
@@ -177,16 +172,16 @@ describe('taskOutcome', () => {
       ok: true,
       text: 'Codex CLI updated to 0.2.0.'
     })
-    const missing = tool({ agent: 'gemini', present: false, installed: null })
-    expect(taskOutcome(missing, tool({ agent: 'gemini', installed: '0.9.1' }), 0)).toEqual({
+    const missing = tool({ agent: 'codex', present: false, installed: null })
+    expect(taskOutcome(missing, tool({ agent: 'codex', installed: '0.9.1' }), 0)).toEqual({
       ok: true,
-      text: 'Gemini CLI 0.9.1 installed.'
+      text: 'Codex CLI 0.9.1 installed.'
     })
   })
   it('reports a failure with the exit code', () => {
     const result = taskOutcome(before, tool({ agent: 'codex', installed: '0.1.0' }), 1)
     expect(result.ok).toBe(false)
     expect(result.text).toContain('exit code 1')
-    expect(taskOutcome(tool({ agent: 'gemini', present: false, installed: null }), undefined, 1).text).toContain('not installed')
+    expect(taskOutcome(tool({ agent: 'codex', present: false, installed: null }), undefined, 1).text).toContain('not installed')
   })
 })

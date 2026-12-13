@@ -27,13 +27,6 @@ it('reads Codex metadata timestamps and ignores malformed records and invalid ti
   expect(await new WorkSpanReader().read(path, 'codex')).toEqual([[base, base + 4 * 60_000]])
 })
 
-it.each([false, true])('streams Gemini messages and metadata (legacy JSON: %s) without treating text as activity', async legacy => {
-  const messages = [0, 4, 8].map(m => ({ id: String(m), type: 'user', timestamp: at(m), content: 'quoted "timestamp": "2020-01-01" and \\ escapes' }))
-  const text = legacy ? JSON.stringify({ startTime: at(0), lastUpdated: at(8), messages }, null, 2)
-    : lines({ sessionId: 's', startTime: at(0) }, ...messages, { $set: { lastUpdated: at(8) } })
-  expect(await new WorkSpanReader().read(await file(text, legacy ? 'json' : 'jsonl'), 'gemini')).toEqual([[base, base + 8 * 60_000]])
-})
-
 it('reuses unchanged spans, coalesces reads, and invalidates on size or modified time changes', async () => {
   const path = await file(lines({ timestamp: at(0) }, { timestamp: at(4) }))
   const reader = new WorkSpanReader()

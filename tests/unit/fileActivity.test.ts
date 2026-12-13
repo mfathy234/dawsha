@@ -41,9 +41,9 @@ describe('blameLines', () => {
   })
   it('carries the agent kind so the gutter can show its mark', () => {
     expect(blameLines([3], [{ ...a, agent: 'codex' }]).get(3)?.agent).toBe('codex')
-    const map = blameLines([7, 1, 2], [{ ...b, agent: 'gemini' }, { ...a, agent: 'claude' }])
+    const map = blameLines([7, 1, 2], [{ ...b, agent: 'codex' }, { ...a, agent: 'claude' }])
     expect(map.get(1)?.agent).toBe('claude')
-    expect(map.get(7)?.agent).toBe('gemini')
+    expect(map.get(7)?.agent).toBe('codex')
   })
   it('leaves lines nothing accounts for unmarked', () => {
     const map = blameLines([1, 2, 3, 4], [a, b])

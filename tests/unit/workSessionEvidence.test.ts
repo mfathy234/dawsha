@@ -15,9 +15,6 @@ it('reads Codex rollout git metadata and activity timestamps', () => {
     { type: 'event_msg', timestamp: '2026-10-16T11:00:00Z', payload: { type: 'agent_message' } }
   ))).toMatchObject({ branch: 'feat/123', startedAt: Date.parse('2026-10-16T10:00:00Z'), endedAt: Date.parse('2026-10-16T11:00:00Z') })
 })
-it('reads Gemini JSON and JSONL without inventing a branch when absent', () => {
-  expect(sessionEvidence('gemini', JSON.stringify({ startTime: '2026-10-16T10:00:00Z', lastUpdated: '2026-10-16T11:00:00Z', messages: [] }, null, 2)))
-    .toMatchObject({ branch: null, startedAt: Date.parse('2026-10-16T10:00:00Z'), endedAt: Date.parse('2026-10-16T11:00:00Z') })
-  expect(sessionEvidence('gemini', lines({ startTime: '2026-10-16T10:00:00Z' }, { id: 'x', timestamp: '2026-10-16T11:00:00Z' }))).toMatchObject({ branch: null, endedAt: Date.parse('2026-10-16T11:00:00Z') })
+it('ignores unparseable records without inventing a branch', () => {
   expect(sessionEvidence('claude', 'garbage\n{}')).toEqual({ branch: null })
 })

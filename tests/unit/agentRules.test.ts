@@ -7,10 +7,9 @@ afterEach(() => configurePermissionDetection({ enhanced: false }))
 describe('declarative agent detection', () => {
   it('uses configured rules for generic approval callers without an agent', () => {
     configurePermissionDetection({ enhanced: true })
-    expect(detectPermissionPrompt('│ Allow execution')).toBe(true)
     expect(detectPermissionPrompt('Folder access\nTrust this folder?\nCodex can read, edit, and run files here\nTrust and continue')).toBe(true)
     configurePermissionDetection({ enhanced: false })
-    expect(detectPermissionPrompt('│ Allow execution')).toBe(false)
+    expect(detectPermissionPrompt('Folder access\nTrust this folder?\nCodex can read, edit, and run files here\nTrust and continue')).toBe(false)
   })
   it.each(['⠋ Working', '⣷ Testing', '◐ Thinking', '◑ Thinking', '◒ Thinking', '◓ Thinking'])('detects a busy title %s', title => {
     for (const agent of ['claude', 'codex'] as const) {
@@ -29,9 +28,7 @@ describe('declarative agent detection', () => {
     ['codex', 'Folder access\nTrust this folder?\nCodex can read, edit, and run files here\nTrust and continue', 'trust_directory'],
     ['codex', 'Update available!\n1. Update now\n2. Skip until next version\nPress enter to continue', 'startup_update'],
     ['codex', 'Update available · 0.159\n1. Update now\nenter continue · esc skip', 'startup_update'],
-    ['codex', '› fix the tests\nAllow command?\npress enter to confirm or esc to cancel', 'live_blocker'],
-    ['gemini', '╭──────────────────╮\n│ Apply this change\n│ ❯ Yes\n│   No\n╰──────────────────╯', 'apply_or_allow'],
-    ['gemini', '│ Allow execution\n│ npm test\n│ ❯ Allow once', 'apply_or_allow']
+    ['codex', '› fix the tests\nAllow command?\npress enter to confirm or esc to cancel', 'live_blocker']
   ] as const)('explains %s %s', (agent, screen, id) => {
     const detection = explainDetection(agent, screen)
     expect(detection?.state).toBe('blocked')
@@ -70,13 +67,12 @@ describe('declarative agent detection', () => {
     const legacy = 'Bash command\nnpm test\nDo you want to proceed?\n❯ 1. Yes\n  2. No'
     expect(detectPermissionPrompt(legacy, 'claude', false)).toBe(true)
     expect(parsePermissionDetail(legacy)).toMatchObject({ tool: 'Bash', target: 'npm test', options: [{ number: 1, kind: 'once' }, { number: 2, kind: 'deny' }] })
-    expect(detectPermissionPrompt('│ Allow execution', 'gemini', false)).toBe(false)
   })
 
   it('resolves user rules by id ahead of built-ins and respects priorities', () => {
-    const overrides = validateRuleOverrides({ rules: [{ agent: 'gemini', id: 'apply_or_allow', state: 'idle', priority: 999, region: 'recent', matchers: [{ contains: 'Apply this change' }] }] })
-    expect(explainDetection('gemini', '│ Apply this change', { overrides })?.state).toBe('idle')
-    expect(explainDetection('gemini', '│ Allow execution', { overrides })).toBeNull()
+    const overrides = validateRuleOverrides({ rules: [{ agent: 'codex', id: 'live_blocker', state: 'idle', priority: 999, region: 'recent', matchers: [{ contains: 'Apply this change' }] }] })
+    expect(explainDetection('codex', '│ Apply this change', { overrides })?.state).toBe('idle')
+    expect(explainDetection('codex', '› fix the tests\nAllow command?\npress enter to confirm or esc to cancel', { overrides })?.ruleId).not.toBe('codex.live_blocker')
   })
 
   it.each([

@@ -19,7 +19,7 @@ beforeEach(async () => {
   app = join(home, 'app')
   await mkdir(app)
   await mkdir(join(home, '.codex'))
-  paths = mcpPaths({ DAWSHA_CODEX_HOME: join(home, '.codex'), DAWSHA_GEMINI_HOME: join(home, '.gemini') } as NodeJS.ProcessEnv, home)
+  paths = mcpPaths({ DAWSHA_CODEX_HOME: join(home, '.codex') } as NodeJS.ProcessEnv, home)
   await writeFile(paths.claudeJson, JSON.stringify({ numStartups: 3, mcpServers: { mem: { type: 'stdio', command: 'mem', args: [], env: { K: 'v' }, extra: 1 } }, projects: { [app.replace(/\\/g, '/')]: { allowedTools: ['x'], mcpServers: { api: { command: 'api' } } } } }, null, 2) + '\n')
   await writeFile(paths.codexToml, CODEX)
 })
@@ -53,31 +53,22 @@ describe('add', () => {
     const listed = (await listMcpServers(paths, projects())).find((s) => s.id === 'codex:user:ctx')
     expect(listed?.entries[0].value).toBe('v "q"')
   })
-  it('writes Gemini http as httpUrl and creates the file', async () => {
-    await addMcpServer(paths, projects(), draft({ agents: ['gemini'], transport: 'http', url: 'https://g.test/mcp' }))
-    expect(JSON.parse(await read(paths.geminiJson)).mcpServers.docs).toEqual({ httpUrl: 'https://g.test/mcp' })
-  })
   it('writes one entry to every ticked agent', async () => {
-    await addMcpServer(paths, projects(), draft({ agents: ['claude', 'codex', 'gemini'], name: 'multi' }))
+    await addMcpServer(paths, projects(), draft({ agents: ['claude', 'codex'], name: 'multi' }))
     const names = (await listMcpServers(paths, projects())).filter((s) => s.name === 'multi').map((s) => s.agent)
-    expect(names.sort()).toEqual(['claude', 'codex', 'gemini'])
+    expect(names.sort()).toEqual(['claude', 'codex'])
   })
   it('refuses a name that is taken in that agent and scope, and writes nothing', async () => {
     const before = await read(paths.claudeJson)
-    const result = await addMcpServer(paths, projects(), draft({ name: 'mem', agents: ['claude', 'gemini'] }))
+    const result = await addMcpServer(paths, projects(), draft({ name: 'mem', agents: ['claude'] }))
     expect(result).toMatchObject({ ok: false, errors: { name: 'Claude Code already has a server called mem (User). Pick another name, or edit that one.' } })
     expect(await read(paths.claudeJson)).toBe(before)
-    await expect(read(paths.geminiJson)).rejects.toThrow()
   })
   it('allows the same name in another scope', async () => {
     expect(await addMcpServer(paths, projects(), draft({ name: 'mem', scope: 'project', projectId: 'p1' }))).toEqual({ ok: true })
   })
-  it('refuses an invalid draft and a file with comments it cannot keep', async () => {
+  it('refuses an invalid draft', async () => {
     expect(await addMcpServer(paths, projects(), draft({ command: '' }))).toMatchObject({ ok: false, errors: { command: expect.any(String) } })
-    await mkdir(join(home, '.gemini'))
-    await writeFile(paths.geminiJson, '{ // note\n "mcpServers": {} }')
-    expect(await addMcpServer(paths, projects(), draft({ agents: ['gemini'] }))).toMatchObject({ ok: false })
-    expect(await read(paths.geminiJson)).toBe('{ // note\n "mcpServers": {} }')
   })
   it('leaves a backup of the file it replaced', async () => {
     const before = await read(paths.claudeJson)

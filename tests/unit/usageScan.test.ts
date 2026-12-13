@@ -12,7 +12,7 @@ const WORK = join(tmpdir(), 'dawsha-usage-work')
 
 const PROJECTS: Project[] = [
   { id: 'acme', name: 'acme-web', folder: join(WORK, 'acme-web'), defaultAgent: 'claude' },
-  { id: 'docs', name: 'docs-site', folder: join(WORK, 'docs-site'), defaultAgent: 'gemini' }
+  { id: 'docs', name: 'docs-site', folder: join(WORK, 'docs-site'), defaultAgent: 'claude' }
 ]
 
 const lines = (...records: unknown[]): string => `${records.map((record) => JSON.stringify(record)).join('\n')}\n`
@@ -21,12 +21,11 @@ interface Homes {
   root: string
   claude: string
   codex: string
-  gemini: string
 }
 
 function makeHomes(): Homes {
   const root = mkdtempSync(join(tmpdir(), 'dawsha-usage-'))
-  return { root, claude: join(root, 'claude'), codex: join(root, 'codex'), gemini: join(root, 'gemini') }
+  return { root, claude: join(root, 'claude'), codex: join(root, 'codex') }
 }
 
 function writeClaude(homes: Homes, usage: Record<string, number>, when = new Date()): string {
@@ -69,19 +68,6 @@ function writeCodex(homes: Homes, when = new Date()): void {
   )
 }
 
-function writeGemini(homes: Homes, when = new Date()): void {
-  const slug = join(homes.gemini, 'tmp', 'docs-site')
-  mkdirSync(join(slug, 'chats'), { recursive: true })
-  writeFileSync(join(slug, '.project_root'), PROJECTS[1].folder, 'utf8')
-  writeFileSync(
-    join(slug, 'chats', 'session-2026-10-08T12-00-abcd1234.jsonl'),
-    lines(
-      { sessionId: 'abcd1234-0000-4000-8000-000000000000', startTime: when.toISOString() },
-      { id: 'g1', type: 'gemini', timestamp: when.toISOString(), content: 'x', tokens: { input: 800, output: 100, cached: 300, thoughts: 0, tool: 0, total: 900 } }
-    )
-  )
-}
-
 const saved = { ...process.env }
 
 beforeEach(() => {
@@ -95,32 +81,27 @@ afterEach(() => {
 function use(homes: Homes): void {
   process.env.DAWSHA_CLAUDE_HOME = homes.claude
   process.env.DAWSHA_CODEX_HOME = homes.codex
-  process.env.DAWSHA_GEMINI_HOME = homes.gemini
 }
 
 describe('UsageService.report', () => {
-  it('reads all three agents from their own folders and groups by project', async () => {
+  it('reads both agents from their own folders and groups by project', async () => {
     const homes = makeHomes()
     use(homes)
     writeClaude(homes, { input_tokens: 100, output_tokens: 400, cache_creation_input_tokens: 500, cache_read_input_tokens: 9000 })
     writeCodex(homes)
-    writeGemini(homes)
     const service = new UsageService(join(homes.root, 'usage-history.json'))
     const report = await service.report('7d', PROJECTS)
     expect(report.hasTokens).toBe(true)
     expect(report.sources).toEqual([
       { agent: 'claude', found: true, files: 1 },
-      { agent: 'codex', found: true, files: 1 },
-      { agent: 'gemini', found: true, files: 1 }
+      { agent: 'codex', found: true, files: 1 }
     ])
     expect(report.byAgent.map((row) => [row.agent, row.tokens, row.cacheRead])).toEqual([
       ['claude', 1000, 9000],
-      ['codex', 1300, 4000],
-      ['gemini', 600, 300]
+      ['codex', 1300, 4000]
     ])
     expect(report.byProject.map((row) => [row.project, row.tokens, row.sessions])).toEqual([
-      ['acme-web', 2300, 2],
-      ['docs-site', 600, 1]
+      ['acme-web', 2300, 2]
     ])
     expect(report.byProject[0].topAgent).toBe('codex')
     const key = hourKey(Date.now())
@@ -139,8 +120,7 @@ describe('UsageService.report', () => {
     const week = await service.report('7d', PROJECTS)
     expect(week.sources).toEqual([
       { agent: 'claude', found: true, files: 0 },
-      { agent: 'codex', found: false, files: 0 },
-      { agent: 'gemini', found: false, files: 0 }
+      { agent: 'codex', found: false, files: 0 }
     ])
     expect(week.hasTokens).toBe(false)
     const month = await service.report('30d', PROJECTS)

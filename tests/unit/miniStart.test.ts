@@ -5,7 +5,7 @@ import { MINI_START_MAX, miniStartRefusal, orderMiniProjects, startAgents } from
 const projects = [
   { id: 'a', name: 'Alpha', defaultAgent: 'claude' as const },
   { id: 'b', name: 'Beta', defaultAgent: 'codex' as const },
-  { id: 'c', name: 'Gamma', defaultAgent: 'gemini' as const }
+  { id: 'c', name: 'Gamma', defaultAgent: 'claude' as const }
 ]
 
 describe('orderMiniProjects', () => {
@@ -15,14 +15,14 @@ describe('orderMiniProjects', () => {
 
   it('ignores recent ids that no longer exist and carries the default agent', () => {
     expect(orderMiniProjects(projects, ['gone', 'b'])).toEqual([
-      { id: 'b', name: 'Beta', agent: 'codex' }, { id: 'a', name: 'Alpha', agent: 'claude' }, { id: 'c', name: 'Gamma', agent: 'gemini' }
+      { id: 'b', name: 'Beta', agent: 'codex' }, { id: 'a', name: 'Alpha', agent: 'claude' }, { id: 'c', name: 'Gamma', agent: 'claude' }
     ])
   })
 })
 
 describe('startAgents', () => {
-  it('offers all three before the install check ran', () => {
-    expect(startAgents(null)).toEqual(['claude', 'codex', 'gemini'])
+  it('offers both before the install check ran', () => {
+    expect(startAgents(null)).toEqual(['claude', 'codex'])
   })
 
   it('offers only the agents the check found', () => {
@@ -40,7 +40,7 @@ describe('miniStartRefusal', () => {
 
   it('refuses a missing project, an agent that is not installed and a message that is too long', () => {
     expect(miniStartRefusal({ projectId: 'zzz', agent: 'claude', text: '' }, options)).toBe('That project is gone.')
-    expect(miniStartRefusal({ projectId: 'a', agent: 'gemini', text: '' }, options)).toBe('That agent is not installed.')
+    expect(miniStartRefusal({ projectId: 'a', agent: 'codex', text: '' }, { ...options, agents: ['claude' as const] })).toBe('That agent is not installed.')
     expect(miniStartRefusal({ projectId: 'a', agent: 'claude', text: 'x'.repeat(MINI_START_MAX + 1) }, options)).toBe('That first message is too long.')
   })
 })

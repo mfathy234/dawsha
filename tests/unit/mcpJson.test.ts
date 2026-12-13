@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { claudeServers, geminiServers, setClaudeLocalEnabled } from '../../src/shared/mcpJson'
+import { claudeServers, setClaudeLocalEnabled } from '../../src/shared/mcpJson'
 import { MASK, publicServer } from '../../src/shared/mcp'
 
 const CLAUDE =
@@ -88,19 +88,6 @@ describe('publicServer masking', () => {
     const b = publicServer(s[1])
     expect(JSON.stringify(b)).not.toMatch(/pw@|zzz999/)
     expect(b.transport).toMatchObject({ kind: 'url' })
-  })
-})
-
-describe('geminiServers', () => {
-  it('reads mcpServers, supports comments and trailing commas, and is read-only', () => {
-    const text =
-      '{\n // keep\n "theme": "x",\n "mcpServers": { "fs": { "command": "fs-mcp", "args": ["/"], }, "web": { "httpUrl": "https://w.example.com/mcp", "headers": {"X-Api-Key": "abcdefghijklmnop"} } }\n}'
-    const servers = geminiServers('~/.gemini/settings.json', text)
-    expect(servers.map((s) => [s.name, s.scope, s.toggle, s.agent])).toEqual([
-      ['fs', 'user', 'readonly', 'gemini'],
-      ['web', 'user', 'readonly', 'gemini']
-    ])
-    expect(servers[1].transport).toEqual({ kind: 'url', url: 'https://w.example.com/mcp', type: 'http' })
   })
 })
 

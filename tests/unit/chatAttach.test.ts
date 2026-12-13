@@ -34,9 +34,6 @@ describe('messageWithAttachments', () => {
     expect(messageWithAttachments('claude', list, 'what is this')).toBe('"C:\\My Pics\\a.png" C:\\b.png what is this')
   })
 
-  it('uses @ for Gemini', () => {
-    expect(messageWithAttachments('gemini', list, 'hi')).toBe('@"C:\\My Pics\\a.png" @C:\\b.png hi')
-  })
 
   it('is just the text with no attachments, and just the paths with no text', () => {
     expect(messageWithAttachments('claude', [], 'hello')).toBe('hello')

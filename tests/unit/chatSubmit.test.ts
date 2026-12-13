@@ -11,6 +11,6 @@ describe('submitDelayFor', () => {
   })
 
   it('has a delay for every agent kind', () => {
-    for (const agent of ['claude', 'codex', 'gemini', 'shell'] as const) expect(submitDelayFor(agent)).toBeGreaterThan(0)
+    for (const agent of ['claude', 'codex', 'shell'] as const) expect(submitDelayFor(agent)).toBeGreaterThan(0)
   })
 })

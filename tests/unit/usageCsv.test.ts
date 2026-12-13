@@ -103,7 +103,7 @@ describe('exportFileName', () => {
 
 describe('detail parsers', () => {
   const lines = (...records: unknown[]): string[] => records.map((record) => JSON.stringify(record))
-  const run = (agent: 'claude' | 'codex' | 'gemini', input: string[]) => {
+  const run = (agent: 'claude' | 'codex', input: string[]) => {
     const parser = detailParserFor(agent)
     for (const line of input) parser.push(line)
     return parser.finish()
@@ -124,8 +124,4 @@ describe('detail parsers', () => {
     expect(done.rows).toEqual([{ day: '2026-11-10', model: 'gpt-5', input: 90, output: 25, cacheRead: 60, cacheWrite: 0 }])
   })
 
-  it('reads Gemini tokens', () => {
-    const done = run('gemini', lines({ id: 'g1', type: 'gemini', timestamp: when, model: 'gemini-pro', tokens: { input: 800, output: 100, cached: 300, thoughts: 5, tool: 5 } }))
-    expect(done.rows).toEqual([{ day: '2026-11-10', model: 'gemini-pro', input: 500, output: 110, cacheRead: 300, cacheWrite: 0 }])
-  })
 })

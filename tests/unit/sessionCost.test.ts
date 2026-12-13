@@ -44,8 +44,7 @@ describe('buildUsageSnapshot', () => {
       history: emptyHistory(),
       files: [
         file('claude', 's1', 'C:/work/acme-web/src', { [hourKey(at(9, 9))]: 1000, [hourKey(at(7, 9))]: 500 }),
-        file('codex', 's2', 'C:/work/acme-web', { [hourKey(at(9, 10))]: 300 }),
-        file('gemini', 's3', 'C:/elsewhere', { [hourKey(at(9, 10))]: 50 })
+        file('codex', 's2', 'C:/work/acme-web', { [hourKey(at(9, 10))]: 300 })
       ]
     })
     expect(snapshot.sessions.s1).toEqual({ tokens: 1500, costUsd: null })
@@ -100,8 +99,7 @@ describe('project labels', () => {
     costUsd: 1.84,
     perAgent: {
       claude: { tokens: 200_000, costUsd: 1.84 },
-      codex: { tokens: 112_000, costUsd: null },
-      gemini: { tokens: 0, costUsd: null }
+      codex: { tokens: 112_000, costUsd: null }
     }
   }
 

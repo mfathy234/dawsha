@@ -19,17 +19,16 @@ it('shares short titles across pane views and terminal tabs while keeping manual
   expect(views[0]).toHaveProperty('fullTitle', prompt)
 })
 
-it('uses the original prompt for Codex and Gemini too', () => {
+it('uses the original prompt for Codex too', () => {
   const base = initialState()
   const prompt = 'Please fix login and add regression coverage for every case'
-  const agents = ['codex', 'gemini'] as const
+  const agents = ['codex'] as const
   const views = derivePanes({ ...base,
     settings: { ...base.settings, projects: [{ id: 'p', name: 'P', folder: 'C:\\work', defaultAgent: 'claude' }] },
     panes: agents.map(agent => ({ id: agent, projectId: 'p', activeTabId: agent, fontSize: 15,
       tabs: [{ id: agent, agent, label: agent, sessionId: agent, startedAt: 1, status: 'running' }] })),
-    codexSessions: [{ sessionId: 'codex', cwd: 'C:\\work', startedAt: 1, updatedAt: 2, status: 'idle', firstPrompt: prompt }],
-    geminiSessions: [{ sessionId: 'gemini', startedAt: 1, updatedAt: 2, firstPrompt: prompt, name: 'Please fix login', nameSource: 'prompt' }]
+    codexSessions: [{ sessionId: 'codex', cwd: 'C:\\work', startedAt: 1, updatedAt: 2, status: 'idle', firstPrompt: prompt }]
   })
-  expect(views.map(view => view.fullTitle)).toEqual([prompt, prompt])
-  expect(views.map(view => view.title)).toEqual(['Fix login and add regression coverage', 'Fix login and add regression 2'])
+  expect(views.map(view => view.fullTitle)).toEqual([prompt])
+  expect(views.map(view => view.title)).toEqual(['Fix login and add regression coverage'])
 })

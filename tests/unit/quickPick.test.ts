@@ -48,14 +48,14 @@ describe('quick-pick agent choice', () => {
 
   it('the other-agent preset moves every project to the next agent', () => {
     expect(pickedAgent(claudeProject, {}, 'other')).toBe('codex')
-    expect(pickedAgent(codexProject, {}, 'other')).toBe('gemini')
+    expect(pickedAgent(codexProject, {}, 'other')).toBe('claude')
   })
 
   it('an agent preset starts every project on that agent, Tab still toggles from it', () => {
-    expect(pickedAgent(claudeProject, {}, 'gemini')).toBe('gemini')
+    expect(pickedAgent(claudeProject, {}, 'codex')).toBe('codex')
     expect(pickedAgent(codexProject, {}, 'claude')).toBe('claude')
-    const toggled = toggleAgent(claudeProject, {}, 'gemini')
-    expect(pickedAgent(claudeProject, toggled, 'gemini')).toBe('claude')
+    const toggled = toggleAgent(claudeProject, {}, 'codex')
+    expect(pickedAgent(claudeProject, toggled, 'codex')).toBe('claude')
   })
 
   it('Tab toggles only the highlighted project and toggles back', () => {
@@ -63,14 +63,14 @@ describe('quick-pick agent choice', () => {
     expect(pickedAgent(claudeProject, once, 'default')).toBe('codex')
     expect(pickedAgent(codexProject, once, 'default')).toBe('codex')
     const twice = toggleAgent(claudeProject, once, 'default')
-    expect(pickedAgent(claudeProject, twice, 'default')).toBe('gemini')
+    expect(pickedAgent(claudeProject, twice, 'default')).toBe('claude')
     const thrice = toggleAgent(claudeProject, twice, 'default')
-    expect(pickedAgent(claudeProject, thrice, 'default')).toBe('claude')
+    expect(pickedAgent(claudeProject, thrice, 'default')).toBe('codex')
   })
 
   it('a toggle on top of the other preset starts from the preset agent', () => {
     const toggled = toggleAgent(claudeProject, {}, 'other')
-    expect(pickedAgent(claudeProject, toggled, 'other')).toBe('gemini')
+    expect(pickedAgent(claudeProject, toggled, 'other')).toBe('claude')
   })
 
   it('does not mutate the previous overrides', () => {

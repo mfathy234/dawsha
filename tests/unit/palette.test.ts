@@ -78,7 +78,7 @@ describe('buildGroups', () => {
   })
 
   it('needs a keyword to contain each word of the query instead of matching scattered letters', () => {
-    const items = [item('h', 'Continue in Gemini', 'Actions', { keywords: 'handoff switch agent summary' })]
+    const items = [item('h', 'Continue in Codex', 'Actions', { keywords: 'handoff switch agent summary' })]
     expect(buildGroups(items, 'docs day', [])).toEqual([])
     expect(buildGroups(items, 'switch agent', [])).toHaveLength(1)
     expect(buildGroups(items, 'SUMMARY', [])).toHaveLength(1)

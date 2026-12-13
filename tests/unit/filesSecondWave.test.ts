@@ -42,7 +42,7 @@ describe('line sessions', () => {
   })
 
   it('keeps lines that have a session and explains an unknown result', () => {
-    const touch = { sessionId: 's', agent: 'gemini' as const, at: 1, precision: 'time' as const }
+    const touch = { sessionId: 's', agent: 'codex' as const, at: 1, precision: 'time' as const }
     const result = { ok: true as const, precision: 'time' as const, lines: [{ line: 2, session: touch }, { line: 3 }], note: 'Matched by time.' }
     expect([...touchedLines(result).keys()]).toEqual([2])
     expect(touchNote(result)).toBe('Matched by time.')

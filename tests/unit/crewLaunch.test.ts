@@ -45,39 +45,33 @@ describe('claude launch arguments', () => {
   })
 })
 
-describe('codex and gemini launch', () => {
+describe('codex launch', () => {
   it('passes the model and reasoning effort to codex', () => {
     expect(crewArgs('codex', launch({ model: 'gpt-5.6', effort: 'high' }), MCP)).toEqual(['-m', 'gpt-5.6', '-c', 'model_reasoning_effort=high'])
     expect(crewArgs('codex', launch({ model: '', effort: 'max' }), MCP)).toEqual(['-c', 'model_reasoning_effort=xhigh'])
     expect(crewArgs('codex', launch({ model: '' }), MCP)).toEqual([])
   })
 
-  it('passes only the model to gemini, never the effort or Claude flags', () => {
-    expect(crewArgs('gemini', launch({ model: 'gemini-2.5-pro', effort: 'high', permissions: 'read' }), MCP)).toEqual(['-m', 'gemini-2.5-pro'])
-  })
-
   it('puts the instructions in front of the first message', () => {
     expect(crewPrompt('codex', launch(), 'Review PR 7')).toBe('<instructions>\nBe careful.\n</instructions>\n\nReview PR 7')
-    expect(crewPrompt('gemini', launch(), '')).toBe('<instructions>\nBe careful.\n</instructions>')
+    expect(crewPrompt('codex', launch(), '')).toBe('<instructions>\nBe careful.\n</instructions>')
     expect(crewPrompt('claude', launch(), 'Review PR 7')).toBe('Review PR 7')
     expect(crewPrompt('codex', launch({ instructions: '' }), 'x')).toBe('x')
   })
 
-  it('turns read only into a sentence for codex and gemini, but not claude', () => {
+  it('turns read only into a sentence for codex, but not claude', () => {
     const sami = BUILTIN_MEMBERS.find((m) => m.id === 'sami')!
     expect(composeInstructions(sami, 'codex')).toContain(READ_ONLY_NOTE)
-    expect(composeInstructions(sami, 'gemini')).toContain(READ_ONLY_NOTE)
     expect(composeInstructions(sami, 'claude')).not.toContain(READ_ONLY_NOTE)
     const omar = BUILTIN_MEMBERS.find((m) => m.id === 'omar')!
     expect(composeInstructions(omar, 'codex')).not.toContain(READ_ONLY_NOTE)
   })
 
-  it('tells a skill member on codex or gemini to read the skill file first', () => {
+  it('tells a skill member on codex to read the skill file first', () => {
     const skill = draftFromSkill({ name: 'x', description: 'Do x', body: '', path: 'C:/s/x', agent: 'claude' }, { names: [], colours: [] }, []).member
     const bare = { ...skill, instructions: 'Follow it.' }
     expect(composeInstructions(bare, 'codex')).toContain('read the skill file at C:/s/x')
     expect(composeInstructions(bare, 'claude')).toBe('Follow it.')
-    expect(composeInstructions(skill, 'gemini')).toBe(skill.instructions)
   })
 
   it('caps the instructions', () => {
@@ -89,8 +83,6 @@ describe('codex and gemini launch', () => {
     expect(crewFullAccess('claude', 'read')).toBe(false)
     expect(crewFullAccess('claude', 'ask')).toBe(false)
     expect(crewFullAccess('claude', 'full')).toBe(true)
-    expect(crewFullAccess('gemini', 'ask')).toBe(false)
-    expect(crewFullAccess('gemini', 'full')).toBe(true)
   })
 
   it('previews a command without printing the instructions', () => {
@@ -230,15 +222,11 @@ describe('launchSpec for a crew run', () => {
     expect(JSON.parse(readFileSync(config, 'utf8'))).toEqual({ mcpServers: {} })
   })
 
-  it('sends codex and gemini the instructions inside the first message', () => {
+  it('sends codex the instructions inside the first message', () => {
     process.env.DAWSHA_CODEX_COMMAND = process.execPath
-    process.env.DAWSHA_GEMINI_COMMAND = process.execPath
     const codex = launchSpec({ ...base, agent: 'codex', prompt: 'Go', crew: launch({ model: 'gpt-5.6', effort: 'high' }) })
     if (typeof codex === 'string') throw new Error(codex)
     expect(codex.args).toEqual(['-m', 'gpt-5.6', '-c', 'model_reasoning_effort=high', '<instructions>\nBe careful.\n</instructions>\n\nGo'])
-    const gemini = launchSpec({ ...base, agent: 'gemini', prompt: 'Go', crew: launch({ model: 'gemini-2.5-pro' }) })
-    if (typeof gemini === 'string') throw new Error(gemini)
-    expect(gemini.args).toEqual(['-m', 'gemini-2.5-pro', '--prompt-interactive=<instructions>\nBe careful.\n</instructions>\n\nGo'])
   })
 
   it('refuses a crew model that is not a model name, and still starts a crew member with no model', () => {

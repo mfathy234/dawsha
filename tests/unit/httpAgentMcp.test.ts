@@ -18,14 +18,14 @@ import type { HttpApi } from '../../src/shared/http/api'
 describe('HTTP MCP registration and stdio', () => {
   it('removes only the earlier dawsha-http entry that starts --http-mcp from the user-level configs', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'dawsha-http-mcp-'))
-    const paths = { claudeJson: join(directory, 'claude.json'), codexToml: join(directory, 'codex.toml'), geminiJson: join(directory, 'gemini.json') }
-    const draft = (name: string, agent: 'claude' | 'codex' | 'gemini', args: string[]): McpDraft => ({ name, agents: [agent], scope: 'user', projectId: null, transport: 'stdio', command: 'electron', args, env: [], url: '', headers: [] })
+    const paths = { claudeJson: join(directory, 'claude.json'), codexToml: join(directory, 'codex.toml') }
+    const draft = (name: string, agent: 'claude' | 'codex', args: string[]): McpDraft => ({ name, agents: [agent], scope: 'user', projectId: null, transport: 'stdio', command: 'electron', args, env: [], url: '', headers: [] })
     try {
-      for (const agent of ['claude', 'codex', 'gemini'] as const) {
+      for (const agent of ['claude', 'codex'] as const) {
         expect(await addMcpServer(paths, [], draft('dawsha-http', agent, ['C:/x/dawsha-cli.cjs', '--http-mcp']))).toEqual({ ok: true })
         expect(await addMcpServer(paths, [], draft('other', agent, ['serve']))).toEqual({ ok: true })
       }
-      expect(await removeLegacyHttpMcp(paths)).toEqual({ removed: 3, failed: [] })
+      expect(await removeLegacyHttpMcp(paths)).toEqual({ removed: 2, failed: [] })
       for (const path of Object.values(paths)) {
         const text = await readFile(path, 'utf8')
         expect(text).not.toContain('dawsha-http')
@@ -36,7 +36,7 @@ describe('HTTP MCP registration and stdio', () => {
   })
   it('leaves a dawsha-http entry that the person wrote themselves', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'dawsha-http-mcp-'))
-    const paths = { claudeJson: join(directory, 'claude.json'), codexToml: join(directory, 'codex.toml'), geminiJson: join(directory, 'gemini.json') }
+    const paths = { claudeJson: join(directory, 'claude.json'), codexToml: join(directory, 'codex.toml') }
     try {
       await addMcpServer(paths, [], { name: 'dawsha-http', agents: ['claude'], scope: 'user', projectId: null, transport: 'stdio', command: 'mine', args: ['serve'], env: [], url: '', headers: [] })
       const before = await readFile(paths.claudeJson, 'utf8')
@@ -47,14 +47,14 @@ describe('HTTP MCP registration and stdio', () => {
   it('migrates once and records a marker', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'dawsha-http-mcp-'))
     const home = join(directory, 'home')
-    const saved = { claude: process.env.DAWSHA_CLAUDE_HOME, codex: process.env.DAWSHA_CODEX_HOME, gemini: process.env.DAWSHA_GEMINI_HOME }
-    process.env.DAWSHA_CLAUDE_HOME = join(home, 'c'); process.env.DAWSHA_CODEX_HOME = join(home, 'x'); process.env.DAWSHA_GEMINI_HOME = join(home, 'g')
+    const saved = { claude: process.env.DAWSHA_CLAUDE_HOME, codex: process.env.DAWSHA_CODEX_HOME }
+    process.env.DAWSHA_CLAUDE_HOME = join(home, 'c'); process.env.DAWSHA_CODEX_HOME = join(home, 'x')
     const marker = join(directory, 'marker')
     try {
       await migrateLegacyHttpMcp(marker)
       expect(existsSync(marker)).toBe(true)
     } finally {
-      for (const [key, value] of [['DAWSHA_CLAUDE_HOME', saved.claude], ['DAWSHA_CODEX_HOME', saved.codex], ['DAWSHA_GEMINI_HOME', saved.gemini]] as const) { if (value === undefined) delete process.env[key]; else process.env[key] = value }
+      for (const [key, value] of [['DAWSHA_CLAUDE_HOME', saved.claude], ['DAWSHA_CODEX_HOME', saved.codex]] as const) { if (value === undefined) delete process.env[key]; else process.env[key] = value }
       await rm(directory, { recursive: true, force: true })
     }
   })
@@ -71,28 +71,12 @@ describe('HTTP MCP registration and stdio', () => {
       const codex = attachments.prepare({ agent: 'codex', id: 'p2' })
       expect(codex.args.filter(arg => arg === '-c')).toHaveLength(6)
       expect(codex.args).toContain('mcp_servers.dawsha-http.args=["C:\\\\app\\\\resources\\\\dawsha-cli.cjs","--http-mcp"]')
-      const gemini = attachments.prepare({ agent: 'gemini', id: 'p3' })
-      const settingsPath = gemini.env.GEMINI_CLI_SYSTEM_SETTINGS_PATH
-      expect(JSON.parse(await readFile(settingsPath, 'utf8')).mcpServers['dawsha-http'].env.DAWSHA_PANE_TOKEN).toBe('$DAWSHA_PANE_TOKEN')
       expect(attachments.prepare({ agent: 'shell', id: 'p4' })).toEqual({ args: [], env: {} })
       expect(attachments.prepare({ agent: 'claude', id: 'p5', crew: { instructions: '', model: '', effort: '', permissions: 'full', startup: 'none' } as never }).args).toEqual([])
       enabled = false
       expect(attachments.prepare({ agent: 'claude', id: 'p6' })).toEqual({ args: [], env: {} })
       attachments.clear()
-      expect(existsSync(settingsPath)).toBe(false)
-    } finally { await rm(directory, { recursive: true, force: true }) }
-  })
-  it('keeps a Gemini system settings file the person already points at', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'dawsha-http-attach-'))
-    const mine = join(directory, 'mine.json')
-    await writeFile(mine, JSON.stringify({ theme: 'dark', mcpServers: { keep: { command: 'k' } } }))
-    const attachments = new HttpMcpAttachments({ dir: join(directory, 'out'), enabled: () => true, entrypoint: () => ({ command: 'e', cliFile: 'c' }), env: { GEMINI_CLI_SYSTEM_SETTINGS_PATH: mine } })
-    try {
-      const result = attachments.prepare({ agent: 'gemini', id: 'g' })
-      const written = JSON.parse(await readFile(result.env.GEMINI_CLI_SYSTEM_SETTINGS_PATH, 'utf8'))
-      expect(written.theme).toBe('dark')
-      expect(Object.keys(written.mcpServers)).toEqual(['keep', 'dawsha-http'])
-      expect(JSON.parse(await readFile(mine, 'utf8')).mcpServers['dawsha-http']).toBeUndefined()
+      expect(existsSync(join(directory, 'http-mcp', 'p1-claude.json'))).toBe(false)
     } finally { await rm(directory, { recursive: true, force: true }) }
   })
   it('offers all seven HTTP tools over MCP stdio without starting the app', async () => {
@@ -137,12 +121,11 @@ describe('HTTP MCP registration and stdio', () => {
 
 describe('HTTP MCP on every agent', () => {
   const entry = { command: 'C:\\app\\dawsha.exe', cliFile: 'C:\\app\\resources\\dawsha-cli.cjs' }
-  it('gives Codex and Gemini a tool timeout longer than the two-minute approval wait', async () => {
-    const { codexOverrides, geminiSettings, HTTP_TOOL_TIMEOUT_SEC } = await import('../../src/main/http/mcpAttach')
+  it('gives Codex a tool timeout longer than the two-minute approval wait', async () => {
+    const { codexOverrides, HTTP_TOOL_TIMEOUT_SEC } = await import('../../src/main/http/mcpAttach')
     expect(HTTP_TOOL_TIMEOUT_SEC).toBeGreaterThan(120)
     expect(codexOverrides(entry)).toContain(`mcp_servers.dawsha-http.tool_timeout_sec=${HTTP_TOOL_TIMEOUT_SEC}`)
     expect(codexOverrides(entry)).toContain('mcp_servers.dawsha-http.startup_timeout_sec=30')
-    expect(JSON.parse(geminiSettings(entry)).mcpServers['dawsha-http'].timeout).toBe(HTTP_TOOL_TIMEOUT_SEC * 1000)
   })
   it('puts the Codex overrides before the resume subcommand', async () => {
     const { launchSpec } = await import('../../src/main/agentLaunch')

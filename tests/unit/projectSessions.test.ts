@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { claudeProjectSlug, sessionIdFromFile, sessionTitle, sessionTitleInfo } from '../../src/shared/projectSessions'
-import { listClaudeSessions, listCodexSessions, listGeminiSessions } from '../../src/main/projectSessions'
+import { listClaudeSessions, listCodexSessions } from '../../src/main/projectSessions'
 
 const line = (value: unknown): string => JSON.stringify(value)
 const userLine = (content: unknown, extra: object = {}): string =>
@@ -118,39 +118,6 @@ describe('listCodexSessions', () => {
       [b, 'Codex session'],
       [a, 'Older thread']
     ])
-  })
-})
-
-describe('listGeminiSessions', () => {
-  it('lists chats of the project whose marker matches the folder, newest first, skipping empty ones', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'cg-gemini-home-'))
-    const mine = join(home, 'tmp', 'example-app')
-    const other = join(home, 'tmp', 'else')
-    for (const dir of [join(mine, 'chats'), join(other, 'chats')]) mkdirSync(dir, { recursive: true })
-    writeFileSync(join(mine, '.project_root'), 'C:\\Work\\Example App', 'utf8')
-    writeFileSync(join(other, '.project_root'), 'C:\\Work\\Else', 'utf8')
-    const head = (id: string): string => line({ sessionId: id, projectHash: 'h', startTime: '2026-10-08T12:00:00.000Z' })
-    const make = (dir: string, name: string, id: string, prompt: string | null, minute: number): void => {
-      const body = prompt ? `${head(id)}\n${line({ id: 'm', type: 'user', content: prompt })}\n` : `${head(id)}\n`
-      const path = join(dir, 'chats', name)
-      writeFileSync(path, body, 'utf8')
-      const time = new Date(Date.UTC(2026, 9, 8, 12, minute))
-      utimesSync(path, time, time)
-    }
-    make(mine, 'session-2026-10-08T12-00-aaaaaaaa.jsonl', 'aaaaaaaa-0000-4000-8000-000000000001', 'older prompt', 1)
-    make(mine, 'session-2026-10-08T12-05-bbbbbbbb.jsonl', 'bbbbbbbb-0000-4000-8000-000000000002', 'newer prompt', 5)
-    make(mine, 'session-2026-10-08T12-09-cccccccc.jsonl', 'cccccccc-0000-4000-8000-000000000003', null, 9)
-    make(other, 'session-2026-10-08T12-07-dddddddd.jsonl', 'dddddddd-0000-4000-8000-000000000004', 'elsewhere', 7)
-    const entries = await listGeminiSessions('c:/work/example app', home)
-    expect(entries.map((e) => [e.id, e.title])).toEqual([
-      ['bbbbbbbb-0000-4000-8000-000000000002', 'newer prompt'],
-      ['aaaaaaaa-0000-4000-8000-000000000001', 'older prompt']
-    ])
-  })
-
-  it('returns nothing when the folder has no Gemini project directory', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'cg-gemini-empty-'))
-    expect(await listGeminiSessions('C:\\Work\\None', home)).toEqual([])
   })
 })
 

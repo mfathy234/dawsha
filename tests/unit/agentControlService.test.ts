@@ -94,15 +94,6 @@ describe('agent control requests', () => {
     expect((await shell.run(['list'], { pane: { id: 'sh', token: token.DAWSHA_PANE_TOKEN } })).body.error?.code).toBe('agent_not_allowed')
   })
 
-  it('checks Gemini against its own switch, off by default', async () => {
-    const h = harness()
-    const env = h.panes.environment({ paneId: 'g', ptyId: 'g-tab', agent: 'gemini', cwd: work })
-    expect((await h.run(['list'], { pane: { id: 'g', token: env.DAWSHA_PANE_TOKEN } })).body.error?.code).toBe('agent_not_allowed')
-    const on = harness({ ...defaultAgentStatus(), agentControl: true, agentControlGemini: true })
-    const e2 = on.panes.environment({ paneId: 'g', ptyId: 'g-tab', agent: 'gemini', cwd: work })
-    expect((await on.run(['list'], { pane: { id: 'g', token: e2.DAWSHA_PANE_TOKEN } })).body.ok).toBe(true)
-  })
-
   it('refuses bad arguments without sending anything to a pane', async () => {
     const { run, forwarded } = harness()
     expect((await run(['prompt', '../x', 'hi'])).body.error?.code).toBe('bad_args')

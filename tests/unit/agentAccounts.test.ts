@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { claudeAccount, claudePlan, codexAccount, decodeJwtPayload, geminiAccount, planName } from '../../src/shared/agentAccounts'
+import { claudeAccount, claudePlan, codexAccount, decodeJwtPayload, planName } from '../../src/shared/agentAccounts'
 
 const jwt = (payload: unknown): string => `h.${Buffer.from(JSON.stringify(payload)).toString('base64url')}.s`
 
@@ -84,12 +84,3 @@ describe('codexAccount', () => {
   })
 })
 
-describe('geminiAccount', () => {
-  it('reads the active account', () => {
-    expect(geminiAccount({ active: 'g@example.com' })).toEqual({ email: 'g@example.com', plan: null, kind: 'account' })
-  })
-  it('is none when missing or blank', () => {
-    expect(geminiAccount({ active: '' }).kind).toBe('none')
-    expect(geminiAccount(null).kind).toBe('none')
-  })
-})

@@ -21,13 +21,11 @@ describe('which agents have a chat view', () => {
   it('offers it for Claude and Codex only', () => {
     expect(chatCapable('claude')).toBe(true)
     expect(chatCapable('codex')).toBe(true)
-    expect(chatCapable('gemini')).toBe(false)
     expect(chatCapable('shell')).toBe(false)
     expect(chatCapable(null)).toBe(false)
   })
 
-  it('never resolves to Chat for Gemini or a shell, whatever was stored or chosen', () => {
-    expect(resolveChatView({ agent: 'gemini', tabView: 'chat', remembered: 'chat', fallback: 'chat' })).toBe('terminal')
+  it('never resolves to Chat for a shell, whatever was stored or chosen', () => {
     expect(resolveChatView({ agent: 'shell', fallback: 'chat' })).toBe('terminal')
   })
 
@@ -41,7 +39,7 @@ describe('which agents have a chat view', () => {
 
 describe('remembered views', () => {
   it('keeps only well formed entries', () => {
-    expect(sanitizeChatViews({ 'claude:abc-1': 'chat', 'gemini:x': 'chat', 'codex:y': 'maybe', 'claude:': 'chat' })).toEqual({ 'claude:abc-1': 'chat' })
+    expect(sanitizeChatViews({ 'claude:abc-1': 'chat', 'codex:y': 'maybe', 'claude:': 'chat' })).toEqual({ 'claude:abc-1': 'chat' })
     expect(sanitizeChatViews('nope')).toEqual({})
     expect(sanitizeChatViews([])).toEqual({})
   })
@@ -74,10 +72,9 @@ describe('default view per agent', () => {
     expect(sanitizeSessionViews([], null)).toEqual({ claude: 'terminal', codex: 'terminal' })
   })
 
-  it('has no default for Gemini or a shell', () => {
+  it('has no default for a shell', () => {
     const views = { claude: 'chat' as const, codex: 'chat' as const }
     expect(defaultViewFor(views, 'codex')).toBe('chat')
-    expect(defaultViewFor(views, 'gemini')).toBe('terminal')
     expect(defaultViewFor(views, 'shell')).toBe('terminal')
   })
 })

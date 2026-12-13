@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { agentLabel, agentOf, nextAgent, sessionLabel } from '../../src/shared/agents'
-import { agentArgs, claudeCommand, launchSpec, locateCodexBinary, locateGeminiEntry, npmShimProgram, shellArgs, shellCommand, type ClaudeLookup, type LaunchSpec } from '../../src/main/agentLaunch'
+import { agentArgs, claudeCommand, launchSpec, locateCodexBinary, npmShimProgram, shellArgs, shellCommand, type ClaudeLookup, type LaunchSpec } from '../../src/main/agentLaunch'
 import type { SpawnRequest } from '../../src/shared/types'
 
 const request = (patch: Partial<SpawnRequest>): SpawnRequest => ({
@@ -21,17 +21,13 @@ describe('agent helpers', () => {
     expect(agentOf({ defaultAgent: 'codex' })).toBe('codex')
     expect(agentOf({ defaultAgent: 'claude' })).toBe('claude')
     expect(agentOf(undefined)).toBe('claude')
-    expect(agentOf({ defaultAgent: 'gemini' })).toBe('gemini')
     expect(nextAgent('claude')).toBe('codex')
-    expect(nextAgent('codex')).toBe('gemini')
-    expect(nextAgent('gemini')).toBe('claude')
+    expect(nextAgent('codex')).toBe('claude')
   })
 
   it('labels agents', () => {
     expect(agentLabel('claude')).toBe('Claude Code')
     expect(sessionLabel('codex')).toBe('Codex session')
-    expect(sessionLabel('gemini')).toBe('Gemini session')
-    expect(agentLabel('gemini')).toBe('Gemini')
     expect(sessionLabel('shell')).toBe('Shell')
   })
 })
@@ -60,21 +56,9 @@ describe('agentArgs', () => {
       'abc',
       '--dangerously-bypass-approvals-and-sandbox'
     ])
-    expect(agentArgs({ agent: 'gemini', resume: false, sessionId: 'u-1', fullAccess: true }, false)).toEqual([
-      '--yolo',
-      '--session-id',
-      'u-1'
-    ])
     expect(agentArgs({ agent: 'codex', resume: false, fullAccess: false }, false)).toEqual([])
     expect(agentArgs({ agent: 'shell', resume: false, fullAccess: true }, false)).toEqual([])
     expect(agentArgs({ agent: 'claude', resume: false, fullAccess: true }, true)).toEqual([])
-  })
-
-  it('gemini starts with a chosen session id and resumes exactly that id, never latest', () => {
-    expect(agentArgs({ agent: 'gemini', resume: false, sessionId: 'u-1' }, false)).toEqual(['--session-id', 'u-1'])
-    expect(agentArgs({ agent: 'gemini', resume: true, sessionId: 'u-1' }, false)).toEqual(['--resume', 'u-1'])
-    expect(agentArgs({ agent: 'gemini', resume: true }, false)).toEqual([])
-    expect(agentArgs({ agent: 'gemini', resume: false, sessionId: 'u-1' }, true)).toEqual([])
   })
 
   it('adds nothing when the command is overridden', () => {
@@ -107,24 +91,6 @@ describe('locateCodexBinary', () => {
   })
 })
 
-describe('locateGeminiEntry', () => {
-  const root = mkdtempSync(join(tmpdir(), 'cg-gemini-'))
-
-  it('runs the bundled entry with node.exe next to gemini.cmd, else node from PATH', () => {
-    const dir = join(root, 'npm')
-    const bundle = join(dir, 'node_modules', '@google', 'gemini-cli', 'bundle')
-    mkdirSync(bundle, { recursive: true })
-    writeFileSync(join(dir, 'gemini.cmd'), '', 'utf8')
-    writeFileSync(join(bundle, 'gemini.js'), '', 'utf8')
-    writeFileSync(join(dir, 'node.exe'), '', 'utf8')
-    expect(locateGeminiEntry(['C:\\nowhere', dir])).toEqual({
-      file: join(dir, 'node.exe'),
-      args: [join(bundle, 'gemini.js')]
-    })
-    expect(locateGeminiEntry([join(root, 'empty')])).toBeNull()
-  })
-})
-
 describe('launchSpec', () => {
   const saved = { ...process.env }
   afterEach(() => {
@@ -153,40 +119,16 @@ describe('launchSpec', () => {
     expect(spec).toEqual({ file: process.execPath, args: ['--mcp-config=f.json', '-r', 's1', 'hi'] })
   })
 
-  it('uses DAWSHA_GEMINI_COMMAND for gemini without session args and reports a missing one', () => {
-    process.env.DAWSHA_GEMINI_COMMAND = process.execPath
-    expect(launchSpec(request({ agent: 'gemini', sessionId: 'u-1' }))).toEqual({ file: process.execPath, args: [] })
-    process.env.DAWSHA_GEMINI_COMMAND = 'C:\\definitely\\missing\\gemini.exe'
-    expect(launchSpec(request({ agent: 'gemini' }))).toContain('Could not find')
-  })
-
   it('appends the initial prompt after the agent arguments, even for overridden commands', () => {
     process.env.DAWSHA_CLAUDE_COMMAND = process.execPath
     process.env.DAWSHA_CODEX_COMMAND = process.execPath
-    process.env.DAWSHA_GEMINI_COMMAND = process.execPath
     process.env.DAWSHA_CODEX_ARGS = '["--flag"]'
     const prompt = 'Why does the "login" test fail?\nSecond line'
     expect(launchSpec(request({ agent: 'claude', prompt }))).toEqual({ file: process.execPath, args: [prompt] })
     expect(launchSpec(request({ agent: 'codex', prompt }))).toEqual({ file: process.execPath, args: ['--flag', prompt] })
-    expect(launchSpec(request({ agent: 'gemini', sessionId: 'u-1', prompt }))).toEqual({
-      file: process.execPath,
-      args: [`--prompt-interactive=${prompt}`]
-    })
   })
 
-  it('adds the prompt after the session id Gemini gets by default and never to a shell tab', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'cg-gemini-prompt-'))
-    const bundle = join(dir, 'node_modules', '@google', 'gemini-cli', 'bundle')
-    mkdirSync(bundle, { recursive: true })
-    writeFileSync(join(dir, 'gemini.cmd'), '', 'utf8')
-    writeFileSync(join(bundle, 'gemini.js'), '', 'utf8')
-    writeFileSync(join(dir, 'node.exe'), '', 'utf8')
-    delete process.env.DAWSHA_GEMINI_COMMAND
-    process.env.PATH = dir
-    expect(launchSpec(request({ agent: 'gemini', sessionId: 'u-1', prompt: 'hi there' }), 'win32')).toEqual({
-      file: join(dir, 'node.exe'),
-      args: [join(bundle, 'gemini.js'), '--session-id', 'u-1', '--prompt-interactive=hi there']
-    })
+  it('never adds a prompt to a shell tab', () => {
     process.env.DAWSHA_SHELL = process.execPath
     expect(launchSpec(request({ agent: 'shell', prompt: 'ignored' }), 'win32')).toEqual({ file: process.execPath, args: [] })
   })
@@ -207,17 +149,14 @@ describe('launchSpec', () => {
     expect(launchSpec(request({}))).toEqual({ file: process.execPath, args: ['--flag', 'two words'] })
   })
 
-  it('uses macOS executable names and finds extensionless Codex and Gemini commands', () => {
+  it('uses macOS executable names and finds extensionless Codex commands', () => {
     const dir = mkdtempSync(join(tmpdir(), 'dawsha-macos-tools-'))
     writeFileSync(join(dir, 'codex'), '', 'utf8')
-    writeFileSync(join(dir, 'gemini'), '', 'utf8')
     delete process.env.DAWSHA_CODEX_COMMAND
-    delete process.env.DAWSHA_GEMINI_COMMAND
     process.env.PATH = dir
 
     expect(claudeCommand('darwin')).toBe('claude')
     expect(launchSpec(request({ agent: 'codex' }), 'darwin')).toEqual({ file: join(dir, 'codex'), args: [] })
-    expect(launchSpec(request({ agent: 'gemini' }), 'darwin')).toEqual({ file: join(dir, 'gemini'), args: [] })
   })
 })
 

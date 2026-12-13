@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { classifyTool, createLineParser, lineCount, parseClaudeTimeline, parseCodexTimeline, parseGeminiTimeline, parsePatch } from '../../src/shared/timelineParse'
+import { classifyTool, createLineParser, lineCount, parseClaudeTimeline, parseCodexTimeline, parsePatch } from '../../src/shared/timelineParse'
 
 const lines = (...records: unknown[]): string => records.map((r) => JSON.stringify(r)).join('\n') + '\n'
 const T = (second: number): string => new Date(Date.UTC(2026, 9, 8, 9, 0, second)).toISOString()
@@ -136,41 +136,6 @@ describe('parseCodexTimeline', () => {
     expect(events[2]).toMatchObject({ path: 'tests/a.py', added: 1, removed: 1 })
     expect(events[3]).toMatchObject({ passed: 5, ok: true, text: '5 passed' })
     expect(events[5]).toMatchObject({ text: 'stream disconnected' })
-  })
-})
-
-describe('parseGeminiTimeline', () => {
-  const chat = JSON.stringify({
-    sessionId: 's1',
-    startTime: T(0),
-    messages: [
-      { id: 'm1', type: 'user', timestamp: T(0), content: 'Rename the helper' },
-      {
-        id: 'm2',
-        type: 'gemini',
-        timestamp: T(10),
-        content: 'Renaming now.',
-        toolCalls: [
-          { name: 'replace', args: { file_path: 'src/h.ts', old_string: 'a', new_string: 'b' }, status: 'success', timestamp: T(11) },
-          {
-            name: 'run_shell_command',
-            args: { command: 'go test ./...' },
-            status: 'success',
-            timestamp: T(12),
-            result: [{ functionResponse: { response: { output: 'ok  \tpkg/a\t0.2s\nFAIL\tpkg/b\t0.1s' } } }]
-          },
-          { name: 'read_file', args: { absolute_path: 'src/x.ts' }, status: 'error', timestamp: T(13), result: [{ functionResponse: { response: { error: 'not found' } } }] }
-        ]
-      }
-    ]
-  })
-
-  it('extracts prompts, replies, edits, tests and tool errors', () => {
-    const events = parseGeminiTimeline(chat)
-    expect(events.map((e) => e.kind)).toEqual(['prompt', 'reply', 'edit', 'test', 'read', 'error'])
-    expect(events[2]).toMatchObject({ at: at(11), path: 'src/h.ts', added: 1, removed: 1 })
-    expect(events[3]).toMatchObject({ passed: 1, failed: 1, ok: false })
-    expect(events[5]).toMatchObject({ text: 'not found' })
   })
 })
 

@@ -23,15 +23,19 @@ import { BUILTIN_IDS, BUILTIN_MEMBERS, crewMembers, visibleMembers } from '../..
 import { defaultSettings, migrateSettings } from '../../src/shared/settingsSchema'
 
 describe('model names', () => {
+  it('drops retired Gemini runners and run records from saved crews', () => {
+    const crew = sanitizeCrew({ members: [{ id: 'legacy', name: 'Legacy', runner: 'gemini', model: 'gemini-2.5-pro' }], hidden: [] }, [])
+    expect(crew.members[0].runner).toBe('claude')
+    expect(sanitizeCrewRuns([{ id: 'old', runner: 'gemini' }])).toEqual([])
+  })
   it('accepts the model names each CLI takes', () => {
     expect(modelFits('codex', 'gpt-5.6-sol')).toBe(true)
     expect(modelFits('claude', 'opus')).toBe(true)
     expect(modelFits('claude', 'claude-sonnet-5-5')).toBe(true)
-    expect(modelFits('gemini', 'gemini-2.5-pro')).toBe(true)
   })
 
   it('rejects a flag passed as a model, and any other shape', () => {
-    for (const runner of ['claude', 'codex', 'gemini'] as const) {
+    for (const runner of ['claude', 'codex'] as const) {
       expect(modelFits(runner, '--yolo')).toBe(false)
       expect(modelFits(runner, '-m')).toBe(false)
       expect(modelFits(runner, 'a'.repeat(61))).toBe(false)
@@ -77,7 +81,6 @@ describe('crew members', () => {
     const bad = sanitizeMember({ id: 'b', name: 'Bad', colour: 'teal', runner: 'vim', model: 'rm -rf; x', permissions: 'root', startup: 'x', effort: 'nuclear', builtin: true })!
     expect(bad).toMatchObject({ colour: 'blue', runner: 'claude', model: 'sonnet', permissions: 'ask', startup: 'lean', effort: '', builtin: false })
     expect(sanitizeMember({ id: 'c', name: 'C', runner: 'claude', model: '' })?.model).toBe('sonnet')
-    expect(sanitizeMember({ id: 'c', name: 'C', runner: 'gemini', model: '' })?.model).toBe('')
   })
 
   it('drops duplicate ids, built-in ids, unknown hidden ids and keeps source links safe', () => {
@@ -169,6 +172,5 @@ describe('run choices', () => {
     expect(resolveRun(tarek, 'fable')).toEqual({ runner: 'claude', model: 'fable' })
     expect(resolveRun({ runner: 'claude', model: 'haiku' }, 'codex')).toEqual({ runner: 'codex', model: '' })
     expect(resolveRun(tarek, 'codex')).toEqual({ runner: 'codex', model: 'gpt-5.6' })
-    expect(resolveRun(tarek, 'gemini')).toEqual({ runner: 'gemini', model: '' })
   })
 })
