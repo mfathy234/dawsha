@@ -9,6 +9,7 @@
 .work-delivery-link:hover strong { text-decoration: underline; text-underline-offset: 3px; }
 .work-delivery-link .delivery-source { display: block; margin-top: var(--sp-1); }
 .work-delivery-items { padding-block-start: var(--sp-4); border-block-start: 1px solid var(--line); }
+.delivery-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); }
 .brief-context-row, .delivery-meta { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--sp-2); }
 .brief-context-row { justify-content: space-between; padding-block: var(--sp-1); }
 .brief-context-row .delivery-source { margin-inline-start: var(--sp-2); }

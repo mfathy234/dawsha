@@ -95,6 +95,8 @@
 .inv-stat-icon svg, .inv-card-icon svg { width: 14px; height: 14px; }
 
 /* Density: comfortable rows by default; compact is a setting (Side panel > In this chat density). */
+/* Merged pull requests use the purple GitHub and Azure DevOps use for merged. */
+.inv-panel { --inv-rh: 32px; --inv-lead: 20px; --inv-merged: #8957e5; }
 .inv-panel.inv-compact { --inv-rh: 26px; --inv-lead: 18px; gap: 6px; }
 
 /* Cards. The header: icon, title, an amber mark when folded and something needs a look, count, chevron. */

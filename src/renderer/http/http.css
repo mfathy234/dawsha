@@ -445,9 +445,7 @@
 .hx-kv th.t, .hx-kv td.t { width: 72px; }
 .hx-kv .hx-cell { font-family: var(--font-mono); }
 .hx-kv .ro { font-family: var(--font-ui) !important; }
-.hx-kv.env { min-width: 0; table-layout: fixed; }
 .hx-kv.env th.t, .hx-kv.env td.t { width: 76px; }
-.hx-env-page .hx-table-card { overflow-x: hidden; }
 .hx-env-page .hx-kv.env .hx-drop { height: auto; padding: 0; border-radius: 0; background: transparent; box-shadow: none; color: var(--text-2); }
 .hx-env-page .hx-kv.env .hx-drop:hover, .hx-env-page .hx-kv.env .hx-drop[aria-expanded='true'] { color: var(--text); background: transparent; }
 .hx-kv-head { display: flex; align-items: center; justify-content: space-between; padding-inline: 10px; }

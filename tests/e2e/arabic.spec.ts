@@ -153,7 +153,7 @@ test('an Arabic session title reads right to left without jumbling the number or
     await expect(page.locator('.others-title bdi').first()).toHaveAttribute('dir', 'auto')
 
     await page.keyboard.press('Control+Enter')
-    await page.getByRole('button', { name: 'Board' }).click()
+    await page.locator('#layout-board').click()
     const cardTitle = page.locator('.board-card-title').first()
     await expect(cardTitle).toHaveAttribute('dir', 'auto')
     await expect(cardTitle).toHaveText(title)
