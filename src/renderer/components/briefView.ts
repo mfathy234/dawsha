@@ -1,6 +1,7 @@
 import { groupPullRequests, type PrLane } from '../../shared/prBoard'
 import { pipelineLabel, providerLabel, type BoardScope, type PullRequest, type ProjectDelivery, type WorkItem } from '../../shared/devops'
-import { choices, DEFAULT_ITEM_FILTER, DEFAULT_PR_FILTER, filterPullRequests, filterWorkItems, type ItemFilter, type PrFilter, type PrShow } from '../../shared/boardFilter'
+import { choices, countPullRequests, countWorkItems, DEFAULT_ITEM_FILTER, DEFAULT_PR_FILTER, filterPullRequests, filterWorkItems, type ItemFilter, type PrFilter, type PrShow } from '../../shared/boardFilter'
+import { linkedItemLabel, linkedPullRequestText, mergePullRequestLinks } from '../../shared/boardLinks'
 import { reviewerSentence } from '../../shared/reviewText'
 import { groupWorkItems, STAGE_ORDER, STAGE_TITLE, workTypeLabel } from '../../shared/workBoard'
 import { focusPane } from '../actions'
@@ -61,6 +62,8 @@ export class BriefViewComponent {
   private readonly itemSets = new Map<BoardScope, ItemSet>()
   private readonly details = new Map<string, Detail>()
   private rows: Row[] = []
+  private prIndex = new Map<string, PullRequest>()
+  private itemIndex = new Map<string, WorkItem>()
   private selected = ''
   private expanded = ''
   private collapsed = new Set<string>()
@@ -106,7 +109,8 @@ export class BriefViewComponent {
     const projects = this.projects(state)
     const prs: PrRow[] = projects.flatMap(project => project.prs.map(pr => ({ kind: 'pr' as const, key: `pr-${project.id}-${pr.id}`, project, pr })))
     const set = this.tab === 'items' ? this.itemSet(projects) : undefined
-    this.renderTabs(prs.length)
+    this.indexLinks(prs)
+    this.renderTabs(prs, set)
     this.renderBack(state)
     this.refresh.disabled = this.feed.loading
     this.refresh.textContent = this.feed.loading ? 'Refreshing…' : 'Refresh'
@@ -124,7 +128,7 @@ export class BriefViewComponent {
       this.body.replaceChildren(skeleton())
       return
     }
-    this.body.replaceChildren(...(this.tab === 'prs' ? this.prSections(prs) : this.itemSections(set?.items ?? [])))
+    this.body.replaceChildren(...(this.tab === 'prs' ? this.prSections(prs) : this.itemSections(this.itemRows(set?.items ?? [], prs))))
     if (!this.rows.some(row => row.key === this.selected)) this.selected = this.rows[0]?.key ?? ''
     this.markSelected()
     if (this.focusOnLoad && this.rows.length && !isOverlayOpen() && document.activeElement !== this.search) {
@@ -157,12 +161,31 @@ export class BriefViewComponent {
     return pending
   }
 
-  private renderTabs(prCount: number): void {
+  /** Lets a row name what it links to: the pull requests on the board and every story or task read so far. */
+  private indexLinks(prs: readonly PrRow[]): void {
+    this.prIndex = new Map(prs.map(row => [`${row.project.id}-${row.pr.id}`, row.pr]))
+    this.itemIndex = new Map([...this.itemSets.values()].flatMap(set => set.items.map(({ project, item }) => [`${project.id}-${item.id}`, item] as const)))
+  }
+
+  private itemRows(items: ItemSet['items'], prs: readonly PrRow[]): ItemRow[] {
+    return items.map(({ project, item }) => ({ kind: 'item', key: `item-${project.id}-${item.id}`, project,
+      item: mergePullRequestLinks(item, prs.filter(row => row.project.id === project.id).map(row => row.pr)) }))
+  }
+
+  private prFilterRows(rows: readonly PrRow[]) {
+    return rows.map(row => ({ ...row.pr, boardKey: row.key, projectName: row.project.name, projectId: row.project.id }))
+  }
+
+  private renderTabs(prs: readonly PrRow[], set: ItemSet | undefined): void {
+    const itemSet = set ?? this.itemSets.get(this.filters.scope)
+    const prCount = countPullRequests(this.prFilterRows(prs), this.filters.pr, pr => pr.projectName, pr => pr.projectId)
+    const itemCount = itemSet && !itemSet.loading
+      ? countWorkItems(this.itemRows(itemSet.items, prs).map(row => ({ ...row.item, projectId: row.project.id })), this.filters.item, item => item.projectId) : undefined
     const tab = (id: Tab, label: string, count: string): HTMLElement => h('button', {
       type: 'button', role: 'tab', id: `wb-tab-${id}`, class: `rp-tab${this.tab === id ? ' selected' : ''}`, 'aria-selected': String(this.tab === id),
       onClick: () => { this.tab = id; localStorage.setItem(TAB_KEY, id); this.expanded = ''; this.search.value = ''; this.setQuery(''); this.focusOnLoad = true }
     }, label, h('span', { class: 'wb-tab-count' }, count))
-    this.tabs.replaceChildren(tab('prs', 'Pull requests', this.feed.snapshot ? String(prCount) : ''), tab('items', 'Stories and tasks', ''))
+    this.tabs.replaceChildren(tab('prs', 'Pull requests', this.feed.snapshot ? String(prCount) : ''), tab('items', 'Stories and tasks', itemCount === undefined ? '' : String(itemCount)))
   }
 
   /** A saved project that was removed or hidden would hide everything, so it falls back to every project. */
@@ -222,7 +245,7 @@ export class BriefViewComponent {
 
   private prSections(all: PrRow[]): HTMLElement[] {
     const byKey = new Map(all.map(row => [row.key, row]))
-    const visible = filterPullRequests(all.map(row => ({ ...row.pr, boardKey: row.key, projectName: row.project.name, projectId: row.project.id })), this.filters.pr,
+    const visible = filterPullRequests(this.prFilterRows(all), this.filters.pr,
       pr => pr.projectName, pr => pr.projectId)
     const grouped = groupPullRequests(visible)
     const lanes = LANES.map(({ lane, title, empty }) => ({ id: lane, title, empty, rows: grouped[lane].map(pr => byKey.get(pr.boardKey)!) }))
@@ -231,8 +254,7 @@ export class BriefViewComponent {
     return lanes.map(lane => this.section(lane.id, lane.title, lane.rows.length, lane.empty, lane.rows.map(row => this.prRow(row))))
   }
 
-  private itemSections(all: ItemSet['items']): HTMLElement[] {
-    const rows: ItemRow[] = all.map(({ project, item }) => ({ kind: 'item', key: `item-${project.id}-${item.id}`, project, item }))
+  private itemSections(rows: ItemRow[]): HTMLElement[] {
     const byKey = new Map(rows.map(row => [row.key, row]))
     const grouped = groupWorkItems(filterWorkItems(rows.map(row => ({ ...row.item, boardKey: row.key, projectId: row.project.id })), this.filters.item, item => item.projectId))
     const stages = STAGE_ORDER.map(stage => ({ id: stage, title: STAGE_TITLE[stage], rows: grouped[stage].map(item => byKey.get(item.boardKey)!) }))
@@ -265,7 +287,8 @@ export class BriefViewComponent {
         unread > 0 ? h('span', { class: 'wb-new' }, `${unread} new`) : null,
         h('span', { class: `wb-side delivery-${pr.pipeline}` }, pipelineLabel[pr.pipeline])),
       h('span', { class: 'wb-row-meta', dir: 'auto' },
-        [`#${pr.id}`, pr.isMine ? 'You' : pr.author, project.name, providerLabel(project.provider!), pr.reviewers.length ? reviewerSentence(pr.reviewers) : ''].filter(Boolean).join(' · '))))
+        [`#${pr.id}`, pr.isMine ? 'You' : pr.author, project.name, providerLabel(project.provider!), pr.reviewers.length ? reviewerSentence(pr.reviewers) : '',
+          (pr.workItems ?? []).map(link => linkedItemLabel(link, this.itemIndex.get(`${project.id}-${link.id}`))).join(', ')].filter(Boolean).join(' · '))))
   }
 
   private itemRow(row: ItemRow): HTMLElement {
@@ -279,7 +302,8 @@ export class BriefViewComponent {
       h('span', { class: 'wb-row-line' },
         h('strong', { class: 'wb-title', dir: 'auto' }, item.title),
         h('span', { class: 'wb-side' }, item.state)),
-      h('span', { class: 'wb-row-meta', dir: 'auto' }, [`${workTypeLabel(item.type)} #${item.id}`, who, project.name, item.iteration?.split('\\').at(-1)].filter(Boolean).join(' · '))))
+      h('span', { class: 'wb-row-meta', dir: 'auto' }, [`${workTypeLabel(item.type)} #${item.id}`, who, project.name, item.iteration?.split('\\').at(-1),
+        (item.pullRequests ?? []).map(link => linkedPullRequestText(link, this.prIndex.get(`${project.id}-${link.id}`))).join(', ')].filter(Boolean).join(' · '))))
     return h('div', { role: 'listitem', class: `wb-item${open ? ' open' : ''}` }, head, open ? this.itemDetail(row) : null)
   }
 
@@ -293,11 +317,16 @@ export class BriefViewComponent {
     }
     const full = detail && detail !== 'loading' && !(detail instanceof Error) ? detail : null
     const url = full?.url ?? item.url
+    const linked = (item.pullRequests ?? []).flatMap(link => {
+      const pr = this.prIndex.get(`${project.id}-${link.id}`)
+      return [deliveryButton(`PR #${link.id}${pr ? ` ${pr.title}` : ''}`, () => openPullRequest({ projectId: project.id, id: link.id }, 'brief', pr?.url))]
+    })
     const body = detail instanceof Error ? [h('p', { class: 'wb-dim' }, `The details didn't load: ${detail.message}`)]
       : !full ? [h('span', { class: 'pr-skel-bar wide' }), h('span', { class: 'pr-skel-bar' })]
       : [
         ...(full.description ? paragraphs(full.description) : [h('p', { class: 'wb-dim' }, 'No description.')]),
-        full.criteria ? h('div', { class: 'wb-criteria' }, h('h3', {}, 'Acceptance criteria'), ...paragraphs(full.criteria)) : null
+        full.criteria ? h('div', { class: 'wb-criteria' }, h('h3', {}, 'Acceptance criteria'), ...paragraphs(full.criteria)) : null,
+        linked.length ? h('div', { class: 'wb-linked' }, h('h3', {}, 'Pull requests'), h('div', { class: 'delivery-actions' }, ...linked)) : null
       ]
     return h('div', { class: 'wb-detail', 'aria-busy': String(!full && !(detail instanceof Error)) }, ...body,
       h('div', { class: 'delivery-actions' },

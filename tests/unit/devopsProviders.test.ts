@@ -207,6 +207,34 @@ describe('DevOps providers', () => {
     expect(JSON.parse(String(body)).query).toContain('@CurrentIteration ORDER BY [System.ChangedDate] DESC')
   })
 
+  it('links Azure pull requests and board items to each other', async () => {
+    const request = vi.fn(async (url: URL, init: RequestInit) => {
+      const endpoint = url.pathname.split('/').at(-1)
+      if (endpoint === 'connectionData') return Response.json(azure.connection)
+      if (endpoint === 'pullRequests') return Response.json(azure.pulls)
+      if (endpoint === 'workitems') return Response.json({ value: [{ id: '19', url: 'x' }] })
+      if (endpoint === 'wiql') return Response.json({ workItems: [{ id: 19 }] })
+      if (endpoint === 'workitemsbatch') {
+        expect(JSON.parse(String(init.body))).toMatchObject({ $expand: 'relations' })
+        return Response.json({ value: [{ ...azure.item, relations: [{ rel: 'ArtifactLink', url: 'vstfs:///Git/PullRequestId/p1%2Fr1%2F42' }, { rel: 'Hyperlink', url: 'https://x' }] }] })
+      }
+      return Response.json({ value: [] })
+    })
+    const provider = new AzureProvider(az, undefined, request, 'fixture-token')
+    expect(await provider.listMyPullRequests()).toMatchObject([{ id: 42, workItems: [{ id: 19 }] }])
+    expect(await provider.boardWorkItems('sprint')).toMatchObject([{ id: 19, description: '', pullRequests: [{ id: 42 }] }])
+  })
+
+  it('links GitHub pull requests to the issues they close', async () => {
+    const node = { ...github.data.repository.pullRequests.nodes[0], body: 'Fixes #7 and closes #8', closingIssuesReferences: { nodes: [{ number: 8 }, { number: 9 }] } }
+    const run = vi.fn(async (_cwd: string, args: readonly string[]) => ({
+      ok: true, missing: false, message: '',
+      stdout: JSON.stringify(args.includes('user') ? { login: 'sam' } : { data: { repository: { pullRequests: { nodes: [node] } } } })
+    }))
+    const provider = new GithubProvider(gh, '.', run)
+    expect((await provider.listMyPullRequests())[0]?.workItems).toEqual([{ id: 8 }, { id: 9 }, { id: 7 }])
+  })
+
   it('reports Azure permission failures and uses the documented deployment history endpoint', async () => {
     const request = vi.fn(async (url: URL) => {
       switch (url.pathname.split('/').at(-1)) {

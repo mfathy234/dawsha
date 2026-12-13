@@ -1,4 +1,5 @@
 import { REQUEST_CHANGES_TEXT, type AccountStatus, type Deployment, type LineAnchor, type Pipeline, type PipelineStatus, type PullRequest, type PullRequestDetail, type ReviewerVote, type ReviewThread, type ReviewVote, type BoardScope, type WorkItem } from '../../shared/devops'
+import { closingIssueNumbers } from '../../shared/boardLinks'
 import { runGh } from '../ghRunner'
 import { criteriaFromBody, DevopsError, summaryStatus, type DevopsProvider } from './provider'
 import type { GithubRemote } from './remote'
@@ -15,6 +16,7 @@ type GithubPr = {
   reviewThreads?: Connection<{ comments: { totalCount: number; nodes: Pick<GithubComment, 'author' | 'createdAt'>[] } }> & { totalCount: number }
   reviews?: Connection<{ body: string; state: string; author: { login: string } | null; submittedAt: string }>
   commits?: Connection<{ commit: { statusCheckRollup: { state: string } | null } }>
+  closingIssuesReferences?: Connection<{ number: number }>
 }
 type GithubIssue = { number: number; title: string; body: string | null; state: string; html_url?: string; pull_request?: unknown; assignees?: { login: string }[] }
 const page = 'pageInfo { hasNextPage endCursor }'
@@ -25,7 +27,8 @@ const prFields = `number title url body author { login } headRefName baseRefName
   comments(last: 1) { totalCount nodes { author { login } createdAt } }
   reviewThreads(first: 30) { totalCount nodes { comments(last:20) { totalCount nodes { author { login } createdAt } } } }
   reviews(last: 30) { nodes { body state author { login } submittedAt } }
-  commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }`
+  commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+  closingIssuesReferences(first: 10) { nodes { number } }`
 const status = (value: string | undefined): PipelineStatus => {
   if (['FAILURE', 'ERROR', 'failure', 'timed_out', 'action_required', 'startup_failure'].includes(value ?? '')) return 'failed'
   if (value === 'SUCCESS' || value === 'success') return 'passed'
@@ -118,7 +121,8 @@ export class GithubProvider implements DevopsProvider {
       pipeline: status(pr.commits?.nodes[0]?.commit.statusCheckRollup?.state),
       reviewers: [...reviewers].map(([name, vote]) => ({ name, vote, isMe: name === user })), waitingOnMe: reviewers.get(user) === 'waiting',
       newComments: (pr.comments?.totalCount ?? 0) + (pr.reviewThreads?.totalCount ?? 0) + replies + reviews,
-      lastCommentByMe: (activities.at(-1)?.mine ?? false) && latestInParticipatedThreadsIsMine, unreadSinceMine
+      lastCommentByMe: (activities.at(-1)?.mine ?? false) && latestInParticipatedThreadsIsMine, unreadSinceMine,
+      workItems: [...new Set([...(pr.closingIssuesReferences?.nodes ?? []).map(issue => issue.number), ...closingIssueNumbers(pr.body ?? '')])].map(id => ({ id }))
     }
   }
 

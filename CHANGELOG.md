@@ -8,6 +8,8 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ### Added
 
 - **Filter the Board by project.** Both tabs, Pull requests and Stories and tasks, have a Project picker when more than one project is connected. Each tab remembers its own choice; a project you remove or hide falls back to All projects.
+- **Stories and pull requests show each other.** A pull request row names the story or issue it belongs to, and a story row names its pull requests with their pipeline status. Open a story to jump straight to its pull requests. Azure DevOps uses the links on the work item and pull request; GitHub uses the issues a pull request closes ("Closes #12"). Search finds a pull request by its story number, and a story by its pull request number.
+- **The tab counts follow your filters.** Pull requests shows how many rows your search, Show, Author and Project choices leave, and Stories and tasks now has a count too. Each tab counts with its own filters.
 
 ### Fixed
 

@@ -3,6 +3,7 @@ import { runAzure, TOKEN_ARGS, type AzureRunner } from './azureCli'
 import { branchName, DevopsError, summaryStatus, unavailableNote, type DevopsProvider } from './provider'
 import type { AzureRemote } from './remote'
 import { textPatch } from './textPatch'
+import { pullRequestIdsFromRelations } from '../../shared/boardLinks'
 
 type Identity = { id: string; displayName?: string; providerDisplayName?: string }
 type AzurePr = {
@@ -21,8 +22,7 @@ type Build = {
   id: number; definition: { id: number; name: string }; buildNumber: string; status: string; result?: string
   sourceBranch: string; sourceVersion: string; repository?: { id: string }; templateParameters?: unknown; parameters?: string
 }
-type AzureItem = { id: number; fields: Record<string, string> & { 'System.AssignedTo'?: unknown } }
-const BOARD_FIELDS = ['System.Id', 'System.Title', 'System.State', 'System.IterationPath', 'System.WorkItemType', 'System.AssignedTo']
+type AzureItem = { id: number; fields: Record<string, string> & { 'System.AssignedTo'?: unknown }; relations?: { rel?: string; url?: string }[] }
 const BOARD_LIMIT = 200
 /** At most this many pull requests are read at once, so the board fills quickly without flooding the server. */
 const PR_CONCURRENCY = 6
@@ -202,9 +202,15 @@ export class AzureProvider implements DevopsProvider {
     const [authored, requested] = await Promise.all([this.pulls(`searchCriteria.creatorId=${id}`), this.pulls(`searchCriteria.reviewerId=${id}`)])
     const prs = [...new Map([...authored, ...requested].map(pr => [pr.pullRequestId, pr])).values()]
     return mapLimit(prs, PR_CONCURRENCY, async pr => {
-      const { pipelines, threads, notices } = await this.reviewStatus(pr.pullRequestId)
-      return { ...this.normalize(pr, user, summaryStatus(pipelines.map(build => build.status)), threads.reduce((count, thread) => count + thread.comments.length, 0), threads), notices }
+      const [{ pipelines, threads, notices }, workItems] = await Promise.all([this.reviewStatus(pr.pullRequestId), this.linkedWorkItems(pr.pullRequestId)])
+      return { ...this.normalize(pr, user, summaryStatus(pipelines.map(build => build.status)), threads.reduce((count, thread) => count + thread.comments.length, 0), threads), notices, workItems }
     })
+  }
+
+  /** The stories a pull request links to; a failed lookup only hides the links, never the pull request. */
+  private async linkedWorkItems(id: number): Promise<{ id: number }[]> {
+    const linked = await this.api<Page<{ id: string }>>(`${this.pr(id)}/workitems`).catch(() => ({ value: [] as { id: string }[] }))
+    return linked.value.map(item => ({ id: Number(item.id) })).filter(item => item.id > 0)
   }
 
   async findBranch(branch: string): Promise<PullRequest | null> {
@@ -409,11 +415,13 @@ export class AzureProvider implements DevopsProvider {
     const [user, result] = await Promise.all([this.user(),
       this.api<{ workItems: { id: number }[] }>(`wit/wiql?$top=${BOARD_LIMIT}`, 'POST', { query: `${base}${sprint} ORDER BY [System.ChangedDate] DESC` })])
     if (!result.workItems.length) return []
-    const batch = await this.api<Page<AzureItem>>('wit/workitemsbatch', 'POST', { ids: result.workItems.map(item => item.id), fields: BOARD_FIELDS })
+    // workitemsbatch refuses `fields` together with `$expand`, so the board asks for relations and every field, then drops the long text.
+    const batch = await this.api<Page<AzureItem>>('wit/workitemsbatch', 'POST', { ids: result.workItems.map(item => item.id), $expand: 'relations' })
     return batch.value.map(item => {
       const assigned = item.fields['System.AssignedTo'] as Identity | string | undefined
       const person = typeof assigned === 'object' && assigned ? assigned : undefined
-      return { ...this.item(item), assignedTo: person?.displayName ?? (typeof assigned === 'string' ? assigned.replace(/\s*<[^>]*>$/, '') : ''), mine: !!person && person.id === user.id }
+      const pullRequests = pullRequestIdsFromRelations(item.relations).map(id => ({ id }))
+      return { ...this.item(item), description: '', criteria: '', pullRequests, assignedTo: person?.displayName ?? (typeof assigned === 'string' ? assigned.replace(/\s*<[^>]*>$/, '') : ''), mine: !!person && person.id === user.id }
     })
   }
 

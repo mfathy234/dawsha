@@ -26,7 +26,7 @@ export function filterPullRequests<T extends PullRequest>(prs: readonly T[], fil
     if (filter.show === 'mine' && !pr.isMine) return false
     if (filter.show === 'review' && !pr.reviewers.some(reviewer => reviewer.isMe) && !pr.waitingOnMe) return false
     if (filter.author && pr.author !== filter.author) return false
-    return matchesQuery(filter.query, pr.id, [pr.title, pr.author, pr.branch, projectName(pr)])
+    return matchesQuery(filter.query, pr.id, [pr.title, pr.author, pr.branch, projectName(pr), ...(pr.workItems ?? []).map(link => `#${link.id}`)])
   })
 }
 
@@ -37,7 +37,7 @@ export function filterWorkItems<T extends WorkItem>(items: readonly T[], filter:
     if (filter.person === 'unassigned' && item.assignedTo) return false
     if (!['me', 'everyone', 'unassigned'].includes(filter.person) && item.assignedTo !== filter.person) return false
     if (filter.type && (item.type ?? '') !== filter.type) return false
-    return matchesQuery(filter.query, item.id, [item.title, item.assignedTo, item.type, item.state])
+    return matchesQuery(filter.query, item.id, [item.title, item.assignedTo, item.type, item.state, ...(item.pullRequests ?? []).map(link => `#${link.id}`)])
   })
 }
 
@@ -45,3 +45,9 @@ export function filterWorkItems<T extends WorkItem>(items: readonly T[], filter:
 export function choices(values: readonly (string | undefined)[]): string[] {
   return [...new Set(values.filter((value): value is string => !!value))].sort((a, b) => a.localeCompare(b))
 }
+
+export const countPullRequests = <T extends PullRequest>(prs: readonly T[], filter: PrFilter, projectName?: (pr: T) => string, projectId?: (pr: T) => string): number =>
+  filterPullRequests(prs, filter, projectName, projectId).length
+
+export const countWorkItems = <T extends WorkItem>(items: readonly T[], filter: ItemFilter, projectId?: (item: T) => string): number =>
+  filterWorkItems(items, filter, projectId).length

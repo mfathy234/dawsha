@@ -43,6 +43,8 @@ export interface PullRequest {
   lastCommentByMe?: boolean
   unreadSinceMine?: number
   notices?: string[]
+  /** The stories and issues this pull request is linked to. */
+  workItems?: { id: number; title?: string }[]
 }
 
 export interface ReviewComment { id: string; author: string; text: string; date: string }
@@ -67,6 +69,8 @@ export interface WorkItem {
   /** Who it is assigned to, by display name; empty when nobody is. Only the Board's team-wide list fills these. */
   assignedTo?: string
   mine?: boolean
+  /** The pull requests the service links to this item. */
+  pullRequests?: { id: number }[]
 }
 /** Which stories and tasks the Board asks for: the team's current sprint, or everything still open. */
 export type BoardScope = 'sprint' | 'open'
