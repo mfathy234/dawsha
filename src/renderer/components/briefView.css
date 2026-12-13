@@ -8,7 +8,8 @@
 
 /* Board: a reading column, wide enough for long titles, with sections you can fold */
 .wb-header { justify-content: flex-start; gap: var(--sp-5); }
-.wb-header > .btn { margin-inline-start: auto; }
+.wb-header > #wb-back { margin-inline-start: auto; }
+.wb-header > #wb-back[hidden] + .btn { margin-inline-start: auto; }
 .wb-tabs { align-self: stretch; align-items: stretch; }
 .wb-tab-count { margin-inline-start: 6px; color: var(--text-3); font-size: var(--fs-1); }
 .wb-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); max-width: 1080px; padding: var(--sp-3) var(--sp-6) 0; }

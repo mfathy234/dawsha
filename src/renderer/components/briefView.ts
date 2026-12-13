@@ -3,7 +3,9 @@ import { pipelineLabel, providerLabel, type BoardScope, type PullRequest, type P
 import { choices, DEFAULT_ITEM_FILTER, DEFAULT_PR_FILTER, filterPullRequests, filterWorkItems, type ItemFilter, type PrFilter, type PrShow } from '../../shared/boardFilter'
 import { reviewerSentence } from '../../shared/reviewText'
 import { groupWorkItems, STAGE_ORDER, STAGE_TITLE, workTypeLabel } from '../../shared/workBoard'
+import { focusPane } from '../actions'
 import { api } from '../api'
+import { derivePanes } from '../derive'
 import { h } from '../dom'
 import { isOverlayOpen } from '../overlayOpen'
 import { store, type AppState } from '../state'
@@ -12,6 +14,7 @@ import { DeliveryFeed, deliveryButton, deliveryNotice } from '../devops/delivery
 import { openPullRequest } from '../devops/navigation'
 import { startFromWorkItem } from '../devops/sessions'
 import { loadBoardItems, paragraphs, picker, segmented, type ItemSet } from './boardParts'
+import { backToSessionButton } from './backToSession'
 import { avatar } from './prReviewParts'
 import './briefView.css'
 
@@ -45,6 +48,8 @@ export class BriefViewComponent {
   readonly el = h('main', { class: 'delivery-view wb-view', 'aria-label': 'Board', hidden: true })
   private readonly feed = new DeliveryFeed(() => this.render(store.state))
   private readonly refresh = deliveryButton('Refresh', () => this.reload())
+  private backPane = ''
+  private readonly back = backToSessionButton('', () => { if (this.backPane) focusPane(this.backPane) }, 'wb-back')
   private readonly tabs = h('div', { class: 'rp-tabs wb-tabs', role: 'tablist', 'aria-label': 'Board' })
   private readonly search = h('input', { type: 'search', class: 'wb-search', placeholder: 'Search', 'aria-label': 'Search the board',
     onInput: () => this.setQuery(this.search.value) }) as HTMLInputElement
@@ -62,7 +67,7 @@ export class BriefViewComponent {
   private focusOnLoad = false
 
   constructor() {
-    this.el.append(h('header', { class: 'delivery-header wb-header' }, h('h1', {}, 'Board'), this.tabs, this.refresh),
+    this.el.append(h('header', { class: 'delivery-header wb-header' }, h('h1', {}, 'Board'), this.tabs, this.back, this.refresh),
       h('div', { class: 'wb-toolbar' }, this.search, this.controls), this.notice, this.body)
     this.el.addEventListener('keydown', event => this.keys(event))
   }
@@ -102,6 +107,7 @@ export class BriefViewComponent {
     const prs: PrRow[] = projects.flatMap(project => project.prs.map(pr => ({ kind: 'pr' as const, key: `pr-${project.id}-${pr.id}`, project, pr })))
     const set = this.tab === 'items' ? this.itemSet(projects) : undefined
     this.renderTabs(prs.length)
+    this.renderBack(state)
     this.refresh.disabled = this.feed.loading
     this.refresh.textContent = this.feed.loading ? 'Refreshing…' : 'Refresh'
     const loading = (this.feed.loading && !this.feed.snapshot) || !!set?.loading
@@ -123,6 +129,16 @@ export class BriefViewComponent {
       this.focusOnLoad = false
       this.focusSelected()
     }
+  }
+
+  /** Offers the way back to the session you came from, like Files and HTTP do. */
+  private renderBack(state: AppState): void {
+    const view = derivePanes(state).find(candidate => candidate.pane.id === (state.focusedId ?? state.panes[0]?.id))
+    this.backPane = view?.pane.id ?? ''
+    this.back.hidden = !view
+    if (!view) return
+    this.back.querySelector('span[dir="auto"]')!.textContent = `Back to ${view.title}`
+    this.back.title = `Back to the ${view.title} session`
   }
 
   private itemSet(projects: ProjectDelivery[]): ItemSet | undefined {

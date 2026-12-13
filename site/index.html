@@ -42,7 +42,7 @@
       <span>Dawsha</span>
     </a>
     <nav aria-label="Primary">
-      <a href="#new">New in 1.12</a>
+      <a href="#new">New in 1.14</a>
       <a href="#showcase">Screens</a>
       <a href="#remote">Remote</a>
       <a href="#features">Features</a>
@@ -96,8 +96,28 @@
 
   <section id="new" aria-labelledby="new-h">
     <div class="wrap">
-      <h2 id="new-h">New in 1.12</h2>
-      <p class="section-lead">1.12 shows what a chat changed in a file: click it in In this chat to see only that chat's lines, then go straight back to the chat. Below it are 1.11 and earlier releases.</p>
+      <h2 id="new-h">New in 1.14</h2>
+      <p class="section-lead">1.14 brings your pull requests and your sprint into Dawsha, next to the sessions doing the work. Below it are 1.12 and earlier releases.</p>
+      <div class="feat-row" id="board">
+        <div class="feat-copy">
+          <h3>The Board: what needs you, in one list</h3>
+          <p>Your GitHub and Azure DevOps pull requests, grouped by what they need: Needs you, Waiting on others, and Ready to merge.</p>
+          <ul><li>Stories and tasks for the current sprint or everything open, for you, a teammate or the whole team.</li><li>Search by title, number, person or branch.</li><li>Start an agent on a story or a pull request in its own worktree.</li></ul>
+        </div>
+        <figure class="shot framed">
+          <img loading="lazy" src="assets/board.png" width="1400" height="820" alt="The Board listing pull requests under Needs you, Waiting on others and Ready to merge">
+        </figure>
+      </div>
+      <div class="feat-row flip" id="pr-review">
+        <div class="feat-copy">
+          <h3>Review pull requests without leaving</h3>
+          <p>Read the change unified or side by side, with the changed words marked, and comment on any line.</p>
+          <ul><li>Collect comments as a draft and send them as one review.</li><li>Rerun a failed pipeline, or ask an agent to fix a thread.</li><li>Approve or request changes from the same screen.</li></ul>
+        </div>
+        <figure class="shot framed">
+          <img loading="lazy" src="assets/pr-review.png" width="1400" height="820" alt="A pull request open in a side-by-side diff, with a review comment under a changed line">
+        </figure>
+      </div>
       <div class="feat-row" id="reading-view">
         <div class="feat-copy">
           <h3>Read a long session like a page</h3>

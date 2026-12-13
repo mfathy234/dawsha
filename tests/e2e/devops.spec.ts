@@ -130,6 +130,7 @@ test('the Board lists pull requests by what they need and stories by state', asy
     await board.getByRole('listitem', { name: /Review the receipt summary/ }).click()
     await expect(page.getByRole('main', { name: 'Pull request review' })).toBeVisible()
     await expect(page.locator('#review-back')).toHaveAccessibleName('Back to Board')
+    await expect(page.getByRole('button', { name: 'Start a session on this' })).toBeVisible()
     await page.getByRole('button', { name: 'Side by side' }).click()
     await expect(page.getByRole('region', { name: 'Side-by-side diff' })).toContainText('request.key')
     await page.getByRole('button', { name: 'Unified', exact: true }).click()

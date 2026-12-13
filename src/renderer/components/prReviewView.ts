@@ -6,7 +6,7 @@ import { api } from '../api'
 import { devops, unwrap } from '../devops/client'
 import { deliveryButton } from '../devops/deliveryFeed'
 import { markCommentsReviewed } from '../devops/reviewedComments'
-import { startFromReviewThread } from '../devops/sessions'
+import { sessionForPullRequest, startFromPullRequest, startFromReviewThread } from '../devops/sessions'
 import { h, icon } from '../dom'
 import { ICONS } from '../icons'
 import { diffStats, PIPELINE_SENTENCE, plural, reviewerSentence, splitPath } from '../../shared/reviewText'
@@ -134,6 +134,12 @@ export class PrReviewViewComponent {
           this.route?.externalUrl ? this.browser(this.route.externalUrl) : null)))
   }
 
+  private sessionButton(pr: PullRequestDetail): HTMLElement | null {
+    const ref = this.route?.ref
+    if (!ref) return null
+    return deliveryButton(sessionForPullRequest(ref) ? 'Go to session' : 'Start a session on this', () => void startFromPullRequest(ref, pr))
+  }
+
   private browser(url: string): HTMLElement | null {
     return /^https:\/\//i.test(url) ? deliveryButton('Open in browser', () => void api.openExternal(url)) : null
   }
@@ -151,7 +157,7 @@ export class PrReviewViewComponent {
     this.title.textContent = pr.title
     return h('section', { class: 'review-head' },
       h('div', { class: 'review-topline' }, this.back,
-        h('div', { class: 'review-actions' }, this.browser(pr.url),
+        h('div', { class: 'review-actions' }, this.sessionButton(pr), this.browser(pr.url),
           this.button('Comment', () => this.compose(overall), false, 'Comment on the whole pull request (C)'),
           this.button('Request changes', () => void this.submit('requestChanges')),
           drafts ? null : this.button('Approve', () => void this.submit('approve'), true, 'Approve (A)'))),

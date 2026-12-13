@@ -19,9 +19,11 @@ and the project uses [Semantic Versioning](https://semver.org/).
     - Dawsha remembers your filters.
   - Story descriptions load when you open one and read as paragraphs, without the large gaps Azure DevOps leaves in pasted text.
   - Pull requests load several at a time, so the Board fills faster. Your own pull request no longer shows as waiting on your review.
+  - **Back to …** returns to the session you were in, as in Files and HTTP.
   - Each group folds away. While the Board loads, grey placeholder rows hold the layout. Sessions that are waiting for you are still in the inbox.
 - **A calmer pull request review screen.**
   - The header is two compact lines with a back button to the Board.
+  - **Start a session on this** opens an agent on the pull request's branch in its own worktree. Once that session exists, the button becomes **Go to session**.
   - **Side by side** shows the old and new file next to each other, with the changed words marked. Dawsha remembers your choice.
   - The file list is one line per file, with added and removed line counts.
   - The diff fills the window.
