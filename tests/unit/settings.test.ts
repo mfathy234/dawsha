@@ -279,7 +279,7 @@ describe('agent settings migration', () => {
     expect(result.projects.map((p) => p.defaultAgent)).toEqual(['claude', 'codex', 'claude', 'claude'])
   })
 
-  it('reads legacy tab kind as agent, keeps a session id only for codex tabs and turns a retired Gemini tab into Claude', () => {
+  it('reads legacy tab kind as agent, keeps a session id only for codex tabs and turns a retired Gemini tab into a fresh Claude tab', () => {
     const result = migrateSettings({
       projects: [{ id: 'p', name: 'P', folder: 'C:\\p' }],
       workspace: {
@@ -304,7 +304,7 @@ describe('agent settings migration', () => {
       { agent: 'claude', label: 'claude', sessionId: 'abc-resumed' },
       { agent: 'codex', label: 'codex', sessionId: '019aaaaa-0000-7000-8000-000000000001' },
       { agent: 'codex', label: 'codex 2' },
-      { agent: 'claude', label: 'gemini', sessionId: '11111111-2222-4333-8444-555555555555' },
+      { agent: 'claude', label: 'claude' },
       { agent: 'shell', label: 'shell' }
     ])
   })

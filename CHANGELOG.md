@@ -3,6 +3,29 @@
 All notable changes to Dawsha are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.14.7] - 2026-12-13
+
+### Changed
+
+- **The Morning brief is now a pull request board.** The Pull requests view shows only pull requests, in three lanes:
+  - **Inbox:** reviews waiting on you, your pull requests with a failed pipeline or requested changes, and new comments since your last reply.
+  - **Replied:** you had the last word, and you are waiting on someone else. A pull request moves back to Inbox when someone answers.
+  - **Ready:** your pull requests that are approved and passing.
+
+  Sessions that are waiting for you are still in the inbox, and sprint items are still in Work.
+- **The HTTP workspace matches the rest of Dawsha.**
+  - It uses the same buttons and tabs as other pages.
+  - **Back to session** is a proper button beside the environment picker, the same one Files uses, instead of sitting in the request tabs.
+  - Descriptions in the parameter tables use the normal font.
+  - **Bulk edit** sits in the table heading.
+  - The timing strip is gone from the response bar.
+  - The Environments table no longer scrolls sideways.
+  - The Runner command can be copied.
+
+### Removed
+
+- **Gemini CLI.** Google has moved Gemini CLI users to Antigravity CLI, so Dawsha now works with Claude Code and Codex. Saved settings, crews and sessions that mention Gemini still load: the Gemini parts are dropped and everything else is kept.
+
 ## [1.14.6] - 2026-12-12
 
 ### Fixed

@@ -7,14 +7,14 @@ const tab = (id: string, agent: 'claude' | 'codex' | 'shell', sessionId?: string
 
 describe('workspaceSessionFor', () => {
   it('restores a saved layout containing a retired agent without resetting the layout', () => {
-    // Older saved workspaces can contain a Gemini tab; sanitize it to the default agent and keep its pane.
+    // Older saved workspaces can contain a Gemini tab; it becomes a fresh Claude tab and keeps its pane.
     const settings = migrateSettings({
       projects: [{ id: 'p', name: 'Project', folder: 'C:/p' }],
       workspace: { panes: [{ projectId: 'p', tabs: [{ agent: 'gemini', label: 'Old tab', sessionId: 'legacy-id' }], activeIndex: 0, fontSize: 14 }], focusedIndex: 0 }
     })
     expect(settings.workspace.panes).toHaveLength(1)
-    expect(settings.workspace.panes[0].tabs[0]).toMatchObject({ agent: 'claude', sessionId: 'legacy-id' })
-    expect(restoreResumeFlags([{ agent: settings.workspace.panes[0].tabs[0].agent, folder: 'C:/p', sessionId: 'legacy-id' }])).toEqual([true])
+    expect(settings.workspace.panes[0].tabs[0]).toMatchObject({ agent: 'claude', label: 'Old tab' })
+    expect(settings.workspace.panes[0].tabs[0].sessionId).toBeUndefined()
   })
   const matches = {
     claude: new Map([['t1', { sessionId: 'live-1' }], ['t2', { sessionId: 'live-2' }]]),

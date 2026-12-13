@@ -278,11 +278,14 @@ function sanitizeTab(value: unknown): SavedTab | null {
   if (!isRecord(value)) return null
   const raw = value.agent ?? value.kind
   const agent: TabAgent = raw === 'shell' ? 'shell' : isAgent(raw) ? raw : 'claude'
-  const tab: SavedTab = { agent, label: asString(value.label) ?? agent }
+  // A tab of a retired agent (Gemini) becomes a fresh Claude tab: its old session id means nothing to Claude.
+  const retired = raw !== agent
+  const label = asString(value.label)
+  const tab: SavedTab = { agent, label: label && !(retired && label === raw) ? label : agent }
   const titleHint = asString(value.titleHint)
   if (titleHint && agent !== 'shell') tab.titleHint = titleHint
   const sessionId = asString(value.sessionId)
-  if (sessionId && agent !== 'shell') tab.sessionId = sessionId
+  if (sessionId && agent !== 'shell' && !retired) tab.sessionId = sessionId
   if (isAgent(value.from) && agent !== 'shell') tab.from = value.from
   const baseline = sanitizeBaseline(value.baseline)
   if (baseline) tab.baseline = baseline
