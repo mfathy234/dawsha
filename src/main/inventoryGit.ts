@@ -15,7 +15,7 @@ import { execFile } from 'node:child_process'
 import { stat } from 'node:fs/promises'
 import { dirname, isAbsolute, join } from 'node:path'
 import type { ChatInventory, CommandWindow, FileTouch, GitChange, PullEntry, SessionActivity, SessionCommit } from '../shared/chatInventory'
-import { INVENTORY_MAX_PULLS, pullCommand, pullObservations, touchPull } from '../shared/inventoryPulls'
+import { INVENTORY_MAX_PULLS, mergePullLists, pullCommand, pullObservations, touchPull } from '../shared/inventoryPulls'
 
 const GIT_TTL_MS = 10_000
 const GIT_TIMEOUT_MS = 8_000
@@ -245,16 +245,21 @@ function signatureOf(changes: readonly GitChange[]): string {
   return `${changes.length}:${hash >>> 0}`
 }
 
+/** The pull requests one sub-agent transcript showed, before they are resolved. */
+export type SubPulls = Pick<ChatInventory, 'pulls' | 'unresolvedPulls'>
+
 /** Resolve only explicit PR commands against the remote of the folder where they ran. No network calls. */
-export async function resolveInventoryPulls(inventory: ChatInventory, now = Date.now()): Promise<PullEntry[]> {
-  const pending = inventory.unresolvedPulls || []
-  if (pending.length === 0) return inventory.pulls
+export async function resolveInventoryPulls(inventory: ChatInventory, now = Date.now(), others: readonly SubPulls[] = []): Promise<PullEntry[]> {
+  const all = [inventory, ...others]
+  const pending = all.flatMap(source => source.unresolvedPulls || [])
+  const known = others.length === 0 ? inventory.pulls : mergePullLists(all.map(source => source.pulls))
+  if (pending.length === 0) return known
   const folders = [...new Set(pending.map(item => item.cwd).filter(folder => isAbsolute(folder)))].slice(0, MAX_REPOS)
   const remotes = new Map(await Promise.all(folders.map(async folder => {
     const remote = await cached('pull-remote:' + folder, now, () => git(folder, ['remote', 'get-url', 'origin']))
     return [folder, remote?.trim() || ''] as const
   })))
-  const pulls = new Map(inventory.pulls.map(pull => [pull.key, pull]))
+  const pulls = new Map(known.map(pull => [pull.key, pull]))
   for (const item of pending) {
     const remote = remotes.get(item.cwd)
     if (!remote || !item.call.command) continue
