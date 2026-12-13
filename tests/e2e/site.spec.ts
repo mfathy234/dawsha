@@ -237,7 +237,7 @@ test('with reduced motion the demo shows its poster and never starts', async ({ 
   for (const toggle of await page.locator('.demo-toggle').all()) await expect(toggle).toBeHidden()
 })
 
-const releaseRows = ['reading-view', 'inbox', 'shell-drawer', 'review-loop', 'worktree-setup', 'pr-watch', 'tray-mini', 'pins-today', 'mini-detail', 'short-names', 'context-window', 'desktop-style', 'mini-window', 'side-panel', 'rewind-retry', 'reply-checks', 'calmer-sidebar', 'chat-composer', 'undo-reply', 'work-budget', 'redesign', 'grid-styles', 'settings-sections', 'agent-roster', 'agents-crew', 'agent-states', 'lead-maya', 'phone-agents', 'from-1-7-5']
+const releaseRows = ['board', 'pr-review', 'reading-view', 'inbox', 'shell-drawer', 'review-loop', 'worktree-setup', 'pr-watch', 'tray-mini', 'pins-today', 'mini-detail', 'short-names', 'context-window', 'desktop-style', 'mini-window', 'side-panel', 'rewind-retry', 'reply-checks', 'calmer-sidebar', 'chat-composer', 'undo-reply', 'work-budget', 'redesign', 'grid-styles', 'settings-sections', 'agent-roster', 'agents-crew', 'agent-states', 'lead-maya', 'phone-agents', 'from-1-7-5']
 
 test('the hero is three text elements with a readable crop of the app and no pill or platform row', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -265,11 +265,13 @@ test('the page has no em or en dashes, no uppercase labels and no decorative bad
   }
 })
 
-test('New in 1.12 leads the page with sized lazy screenshots and no run of three splits', async ({ page }) => {
+test('New in 1.14 leads the page with sized lazy screenshots and no run of three splits', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto(url)
-  await expect(page.locator('nav[aria-label="Primary"] a').first()).toHaveText('New in 1.12')
-  await expect(page.locator('#new-h')).toHaveText('New in 1.12')
+  await expect(page.locator('nav[aria-label="Primary"] a').first()).toHaveText('New in 1.14')
+  await expect(page.locator('#new-h')).toHaveText('New in 1.14')
+  await expect(page.locator('#new #board h3')).toHaveText('The Board: what needs you, in one list')
+  await expect(page.locator('#new #pr-review')).toContainText('side by side')
   await expect(page.locator('#new #desktop-style h3')).toHaveText('A desktop app style, when you want it')
   await expect(page.locator('#new #desktop-style')).toContainText('Quiet panes sum up the last reply')
   await expect(page.locator('#new #mini-window h3')).toHaveText('A Mini window that stays on top')
