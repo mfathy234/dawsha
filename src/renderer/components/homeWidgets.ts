@@ -27,6 +27,7 @@ import { sessionNote } from '../sessionNotes'
 import { store, type AppState } from '../state'
 import { paneTodo } from '../todoFeed'
 import { agentMark } from './agentMark'
+import { selectMenu, syncSelectMenu } from './selectMenu'
 import { toast } from './toast'
 import { todayRecap } from './workToday'
 
@@ -95,6 +96,10 @@ const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' 
 const toolButton = (label: string, run: () => void, svg?: string): HTMLButtonElement =>
   h('button', { type: 'button', class: 'btn ghost small hw-tool', onClick: run }, svg ? icon(svg) : null, label)
 const empty = (text: string): HTMLElement => h('p', { class: 'hw-empty', role: 'status' }, text)
+/** Placeholder rows the size of a short list while a poll answers, so the card does not jump when the data lands. */
+const loading = (label: string): HTMLElement => h('div', { class: 'hw-skeleton', role: 'status', 'aria-label': label }, h('span', {}), h('span', {}), h('span', {}))
+/** A line of what went wrong, with a way to try again. */
+const failed = (text: string, retry: () => void): HTMLElement[] => [empty(text), h('button', { type: 'button', class: 'btn small', onClick: retry }, 'Try again')]
 const stateDot = (state: SessionState): HTMLElement => h('span', { class: `hw-dot st-${state}`, title: SESSION_STATE_LABELS[state], 'aria-hidden': 'true' })
 const projectName = (id: string): string => store.state.settings.projects.find(project => project.id === id)?.name ?? ''
 const paneState = (view: PaneView): SessionState => sessionState({ status: view.status, attention: view.attention })
@@ -266,10 +271,12 @@ function saveTodos(todos: HomeTodo[]): void {
 class TodoWidget extends Painted {
   override tools = [toolButton('Clear done', () => saveTodos(clearDoneHomeTodos(store.state.settings.homeTodos)))]
   private readonly input = h('input', { type: 'text', class: 'text-input hw-todo-input', placeholder: 'Add a to-do and press Enter', 'aria-label': 'New to-do', maxlength: '300' }) as HTMLInputElement
-  private readonly project = h('select', { class: 'hw-todo-project', 'aria-label': 'Project for the new to-do' }) as HTMLSelectElement
-  private readonly form = h('form', { class: 'hw-todo-form' }, this.input, this.project)
+  private readonly project = h('select', { 'aria-label': 'Project for the new to-do' }) as HTMLSelectElement
+  private readonly projectMenu = selectMenu(this.project)
+  private readonly form = h('form', { class: 'hw-todo-form' }, this.input, this.projectMenu)
   constructor() {
     super()
+    this.projectMenu.classList.add('hw-todo-project')
     this.form.addEventListener('submit', event => {
       event.preventDefault()
       const id = `todo-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
@@ -287,6 +294,7 @@ class TodoWidget extends Painted {
     const chosen = this.project.value
     this.project.replaceChildren(h('option', { value: '' }, 'No project'), ...state.settings.projects.map(p => h('option', { value: p.id }, p.name)))
     this.project.value = state.settings.projects.some(p => p.id === chosen) ? chosen : ''
+    syncSelectMenu(this.project)
     const todos = state.settings.homeTodos
     const list = h('ul', { class: 'hw-list hw-todos', 'aria-label': 'Your to-dos' }, ...todos.map((todo, index) => this.row(todo, index)))
     const plans = derivePanes(state).flatMap(view => {
@@ -309,7 +317,7 @@ class TodoWidget extends Painted {
     const project = todo.projectId ? projectName(todo.projectId) : ''
     const row = h('li', { class: `hw-todo${todo.done ? ' done' : ''}`, 'data-todo': todo.id, title: 'Drag to reorder, or Alt+Up and Alt+Down' },
       h('label', { class: 'hw-todo-label' }, check, h('span', {}, todo.text)),
-      project ? h('span', { class: 'hw-chip' }, project) : null,
+      project ? h('span', { class: 'hw-meta hw-todo-project-name' }, project) : null,
       h('button', { type: 'button', class: 'icon-btn hw-todo-remove', title: 'Remove', 'aria-label': `Remove ${todo.text}`, onClick: () => saveTodos(removeHomeTodo(store.state.settings.homeTodos, todo.id)) }, icon(ICONS.close)))
     row.addEventListener('keydown', event => {
       if (!event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return
@@ -342,7 +350,7 @@ class RecapWidget extends Polled<WorkRecapData> {
   protected key(state: AppState): string { return JSON.stringify([this.poll.data, this.poll.loading && !this.poll.data, state.usage.generatedAt]) }
   protected paint(): Node[] {
     const recap = todayRecap(this.poll.data)
-    if (recap.rows.length === 0) return [empty(this.poll.data ? 'Nothing yet today.' : this.poll.failed ? 'Could not read today’s work.' : 'Reading today’s work…')]
+    if (recap.rows.length === 0) return this.poll.data ? [empty('Nothing yet today.')] : this.poll.failed ? failed('Could not read today’s work.', () => void recapPoll.refresh()) : [loading('Reading today’s work')]
     const changes = (row: { files: number; added: number; removed: number }): string => row.files === 0 ? 'Nothing committed' : `${plural(row.files, 'file')} +${row.added} −${row.removed}`
     return [h('ul', { class: 'hw-list' }, ...recap.rows.slice(0, 8).map(row => h('li', { class: 'hw-row' },
       h('div', { class: 'hw-row-main static' }, agentMark(row.agent),
@@ -374,14 +382,14 @@ class PrsWidget extends Painted {
     const lanes = groupPullRequests<LanePr>(projects.flatMap(project => project.prs.map(pr => ({ ...pr, project }))))
     const notice = deliveryNotice(this.feed, projects)
     const total = lanes.Inbox.length + lanes.Replied.length + lanes.Ready.length
-    if (total === 0) return [notice ?? empty(this.feed.loading ? 'Loading pull requests…' : 'No open pull requests.')]
+    if (total === 0) return [notice ?? (this.feed.loading ? loading('Loading pull requests') : empty('No open pull requests.'))]
     const order: PrLane[] = ['Inbox', 'Ready', 'Replied']
     return [notice ?? h('span', { hidden: true }),
       h('div', { class: 'hw-lanes' }, ...order.map(lane => h('span', { class: `hw-lane lane-${lane.toLowerCase()}` }, h('strong', {}, String(lanes[lane].length)), ` ${LANE_TITLE[lane]}`))),
       h('ul', { class: 'hw-list' }, ...order.flatMap(lane => lanes[lane]).slice(0, 6).map(pr => h('li', {}, h('button', {
         type: 'button', class: 'hw-row-main', onClick: () => openPullRequest({ projectId: pr.project.id, id: pr.id }, 'home', pr.url)
       }, h('span', { class: 'hw-row-text' }, h('strong', {}, pr.title), h('span', { class: 'hw-sub' }, `#${pr.id} · ${pr.project.name} · ${pr.branch} → ${pr.target}`)),
-      pr.newComments ? h('span', { class: 'hw-badge', title: 'New comments' }, String(pr.newComments)) : null))))]
+      pr.newComments ? h('span', { class: 'hw-badge', title: 'New comments' }, `${pr.newComments} new`) : null))))]
   }
 }
 
@@ -391,7 +399,7 @@ class UsageWidget extends Polled<UsageReport> {
   protected key(): string { return JSON.stringify([this.poll.data?.generatedAt, this.poll.failed]) }
   protected paint(): Node[] {
     const report = this.poll.data
-    if (!report) return [empty(this.poll.failed ? 'Could not read usage.' : 'Reading usage…')]
+    if (!report) return this.poll.failed ? failed('Could not read usage.', () => void usagePoll.refresh()) : [loading('Reading usage')]
     const cost = report.hasCost
     const amount = (bucket: UsageReport['buckets'][number]): number => Object.values(bucket.perAgent).reduce((sum, part) => sum + (cost ? part.costUsd ?? 0 : part.tokens), 0)
     const format = (value: number): string => cost ? formatUsd(value) : formatTokens(value)
@@ -431,7 +439,7 @@ class ResumeWidget extends Polled<ResumeSession[]> {
   protected key(state: AppState): string { return JSON.stringify([this.poll.data?.map(s => [s.id, s.title, s.modifiedAt]), this.poll.failed, Math.floor(state.now / 60_000)]) }
   protected paint(state: AppState): Node[] {
     const sessions = this.poll.data
-    if (!sessions) return [empty(this.poll.failed ? 'Could not read past conversations.' : 'Reading past conversations…')]
+    if (!sessions) return this.poll.failed ? failed('Could not read past conversations.', () => void resumePoll.refresh()) : [loading('Reading past conversations')]
     if (sessions.length === 0) return [empty('No past conversations yet.')]
     return [h('ul', { class: 'hw-list' }, ...sessions.slice(0, 6).map(session => h('li', {}, h('button', {
       type: 'button', class: 'hw-row-main', title: session.firstPrompt ?? session.title,
@@ -441,7 +449,7 @@ class ResumeWidget extends Polled<ResumeSession[]> {
   }
 }
 
-const SHARE_COLORS = ['var(--accent)', 'var(--st-working)', '#c084fc', 'var(--st-needs)', 'var(--text-3)']
+const SHARE_COLORS = ['var(--accent)', 'var(--st-working)', 'var(--st-needs)', 'var(--text-2)', 'var(--text-3)']
 
 function saveNotes(notes: Record<string, string>): void {
   store.set(state => ({ ...state, settings: { ...state.settings, homeNotes: notes } }))
@@ -506,7 +514,7 @@ class SummaryWidget extends Polled<WorkRecapData> {
       this.noteDay = day
       this.notes.value = state.settings.homeNotes[day] ?? ''
     }
-    if (!this.poll.data) return [empty(this.poll.failed ? 'Could not read today’s work.' : 'Reading today’s work…')]
+    if (!this.poll.data) return this.poll.failed ? failed('Could not read today’s work.', () => void recapPoll.refresh()) : [loading('Reading today’s work')]
     const recap = todayRecap(this.poll.data)
     const start = todayStart(state.now)
     const hour = new Date(state.now).getHours()
@@ -516,9 +524,9 @@ class SummaryWidget extends Polled<WorkRecapData> {
     const busiest = minutes.indexOf(Math.max(...minutes))
     const longest = recap.rows[0]
     const chips = [
-      longest ? h('span', { class: 'hw-pill', title: longest.title }, icon(ICONS.bolt), `Longest: ${longest.title.length > 32 ? `${longest.title.slice(0, 31)}…` : longest.title} · ${formatSpan(longest.activeMs)}`) : null,
-      minutes[busiest] > 0 ? h('span', { class: 'hw-pill' }, icon(ICONS.chart), `Busiest hour: ${String(busiest).padStart(2, '0')}:00`) : null,
-      recap.totalFiles > 0 ? h('span', { class: 'hw-pill' }, icon(ICONS.commit), `${plural(recap.totalFiles, 'file')} committed`) : null
+      longest ? h('span', { class: 'hw-fact', title: longest.title }, icon(ICONS.bolt), `Longest: ${longest.title.length > 32 ? `${longest.title.slice(0, 31)}…` : longest.title} · ${formatSpan(longest.activeMs)}`) : null,
+      minutes[busiest] > 0 ? h('span', { class: 'hw-fact' }, icon(ICONS.chart), `Busiest hour: ${String(busiest).padStart(2, '0')}:00`) : null,
+      recap.totalFiles > 0 ? h('span', { class: 'hw-fact' }, icon(ICONS.commit), `${plural(recap.totalFiles, 'file')} committed`) : null
     ]
     const hours = columnChart(minutes.map((value, index) => ({ value, label: index % 3 === 0 ? String(index).padStart(2, '0') : '', title: `${String(index).padStart(2, '0')}:00 · ${value} min active` })),
       { highlight: hour, height: 96, ariaLabel: `Active minutes per hour today; busiest ${String(busiest).padStart(2, '0')}:00` })
@@ -534,7 +542,7 @@ class SummaryWidget extends Polled<WorkRecapData> {
     return [h('div', { class: 'hw-summary-grid' },
       h('div', { class: 'hw-summary-main' },
         h('p', { class: 'hw-lead' }, lead), rest.length ? h('p', { class: 'hw-prose' }, rest.join(' ')) : null,
-        chips.some(Boolean) ? h('div', { class: 'hw-pills' }, ...chips) : null,
+        chips.some(Boolean) ? h('div', { class: 'hw-facts' }, ...chips) : null,
         h('h3', { class: 'hw-subhead' }, 'Your day, hour by hour'), hours),
       chart ? h('div', { class: 'hw-summary-side' }, h('h3', { class: 'hw-subhead' }, 'Time by project'), chart) : null)]
   }
@@ -548,7 +556,7 @@ class WeekWidget extends Polled<WorkReport> {
   protected key(state: AppState): string { return JSON.stringify([this.poll.data?.items.map(item => [item.id, item.endedAt]), lastWeekPoll.data?.items.length, this.poll.failed, Math.floor(state.now / 300_000)]) }
   protected paint(state: AppState): Node[] {
     const report = this.poll.data
-    if (!report) return [empty(this.poll.failed ? 'Could not read this week.' : 'Reading this week…')]
+    if (!report) return this.poll.failed ? failed('Could not read this week.', () => void weekPoll.refresh()) : [loading('Reading this week')]
     const daily = dailyActiveMs(report.items, report.start, 7, state.now)
     const today = Math.min(6, Math.floor((todayStart(state.now) - report.start) / 86_400_000 + 0.5))
     const total = daily.reduce((sum, ms) => sum + ms, 0)
