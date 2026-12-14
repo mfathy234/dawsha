@@ -23,6 +23,19 @@ export function selectMenuIndex(options: readonly MenuOption[], current: number,
   return current
 }
 
+/** The tallest a list may grow: the room it has, capped, never so short that nothing shows. */
+export function selectMenuMaxHeight(room: number): number {
+  return Math.max(32, Math.min(300, room))
+}
+
+/** Menu corner from the trigger's layout box and the menu's own offset size, so the scale-in animation cannot skew it. */
+export function selectMenuPosition(anchor: { left: number; top: number; bottom: number }, menu: { width: number; height: number }, view: { width: number }, below: boolean): { left: number; top: number } {
+  return {
+    left: Math.max(8, Math.min(anchor.left, view.width - menu.width - 8)),
+    top: below ? anchor.bottom + 6 : Math.max(8, anchor.top - menu.height - 6)
+  }
+}
+
 const menus = new WeakMap<HTMLSelectElement, SelectMenu>()
 let nextId = 0
 
@@ -114,13 +127,12 @@ class SelectMenu {
     document.body.append(this.menu)
     const anchor = this.trigger.getBoundingClientRect()
     this.menu.style.minWidth = `${anchor.width}px`
-    const belowRoom = window.innerHeight - anchor.bottom - 14
-    const aboveRoom = anchor.top - 14
-    const below = this.menu.scrollHeight <= belowRoom || belowRoom >= aboveRoom
-    this.menu.style.maxHeight = `${Math.max(32, Math.min(300, below ? belowRoom : aboveRoom))}px`
-    const box = this.menu.getBoundingClientRect()
-    this.menu.style.left = `${Math.max(8, Math.min(anchor.left, window.innerWidth - box.width - 8))}px`
-    this.menu.style.top = `${below ? anchor.bottom + 6 : Math.max(8, anchor.top - box.height - 6)}px`
+    const room = { below: window.innerHeight - anchor.bottom - 14, above: anchor.top - 14 }
+    const below = this.menu.scrollHeight <= room.below || room.below >= room.above
+    this.menu.style.maxHeight = `${selectMenuMaxHeight(below ? room.below : room.above)}px`
+    const place = selectMenuPosition(anchor, { width: this.menu.offsetWidth, height: this.menu.offsetHeight }, { width: window.innerWidth }, below)
+    this.menu.style.left = `${place.left}px`
+    this.menu.style.top = `${place.top}px`
     this.menu.style.transformOrigin = below ? 'top left' : 'bottom left'
     this.trigger.setAttribute('aria-controls', listId)
     this.trigger.setAttribute('aria-expanded', 'true')
