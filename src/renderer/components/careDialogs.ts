@@ -4,6 +4,7 @@ import type { RunCommand } from '../../shared/runCommands'
 import { api } from '../api'
 import { derivePanes } from '../derive'
 import { h } from '../dom'
+import { selectMenu } from './selectMenu'
 import { prStateOf } from '../prWatch'
 import { careOf, setNote, setRule, snoozePane } from '../sessionCare'
 import { folderOfPane, paneById, projectById, store } from '../state'
@@ -92,7 +93,7 @@ export async function editRule(paneId: string): Promise<void> {
     h('p', {}, "Run these in the session's folder after each finished turn."),
     rows.length > 0 ? h('div', { class: 'turn-pick-list', role: 'group', 'aria-label': 'Run commands' }, ...rows) : h('p', { class: 'chat-quiet' }, 'This project has no run commands yet. Add some from the Run panel in Files.'),
     h('label', { class: 'care-field' }, h('span', {}, 'If they fail, send the output back up to'), tries, h('span', {}, 'times')),
-    h('label', { class: 'care-field' }, h('span', {}, 'If they pass'), pass),
+    h('label', { class: 'care-field' }, h('span', {}, 'If they pass'), selectMenu(pass)),
     h('p', { class: 'dialog-hint' }, 'Typing in the session stops this until its next finished turn.'),
     h('div', { class: 'dialog-actions' }, off, cancel, save))
   const shown = present<'save' | 'off' | null>(dialog, null, rows.length > 0 ? cancel : cancel)

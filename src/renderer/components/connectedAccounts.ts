@@ -3,6 +3,7 @@ import { saveSettings } from '../actions'
 import { api } from '../api'
 import { accountText, devops, unwrap } from '../devops/client'
 import { h } from '../dom'
+import { selectMenu } from './selectMenu'
 import { store } from '../state'
 import { confirmDialog, promptDialog } from './dialogs'
 import { toast } from './toast'
@@ -143,6 +144,6 @@ export class ConnectedAccountsPanel {
       h('div', { class: 'set-row' }, h('div', { class: 'set-main' },
         h('label', { class: 'set-name', for: 'devops-refresh' }, 'Refresh'),
         h('p', { class: 'hint' }, 'Background refresh is read-only. Dawsha asks before posting a review, commenting, resolving a thread or rerunning a pipeline.')),
-      h('div', { class: 'set-control' }, select)))
+      h('div', { class: 'set-control' }, selectMenu(select))))
   }
 }
