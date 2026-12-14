@@ -259,6 +259,8 @@ export interface Settings {
   desktop: import('./desktopSettings').DesktopSettings
   trayNoticeShown: boolean
   warnUsageLimits: boolean
+  /** Dev ports lists system, Dawsha's own and non-local listeners too. */
+  showAllPorts: boolean
   /** Settings > Accounts: how Dawsha switches between saved Claude logins. */
   accounts: import('./accounts').AccountSettings
   /** Show a short card about what happened when the owner comes back after 20 minutes or more. */

@@ -622,6 +622,10 @@ export class SettingsViewComponent {
         this.shortcutError ? h('p', { class: 'field-error', id: 'palette-shortcut-error', role: 'alert' }, this.shortcutError) : null
       ),
       row('Sessions', checkbox('dim-other-panes', "Dim sessions you're not working in", state.settings.dimOtherPanes, false, setDimOtherPanes), h('p', { class: 'hint' }, 'Keep the focused session clear while the others stay visible.')),
+      row('Dev ports', checkbox('show-all-ports', 'Show system and background ports', state.settings.showAllPorts, false, (on: boolean) => {
+        store.set(s => ({ ...s, settings: { ...s.settings, showAllPorts: on } }))
+        void saveSettings({ showAllPorts: on })
+      }), h('p', { class: 'hint' }, 'Dev ports hides well-known ports below 1024, Windows and macOS services, Dawsha\'s own listeners and servers that only listen on a network address. Turn this on to list them all.')),
       row('Live activity', checkbox('live-activity-motion', 'Animate what the agent touches in In this chat', state.settings.liveActivityMotion, false, setLiveActivityMotion), h('p', { class: 'hint' }, 'New files, connectors and skills slide in, rows the agent reads or edits again glow, and counts tick up. Off keeps the tab still; reduced motion in Windows also turns it off.')),
       row('In this chat density', checkbox('inventory-compact', 'Compact rows in In this chat', state.settings.sidePanel.inventoryDensity === 'compact', false, (on: boolean) => setInventoryDensity(on ? 'compact' : 'comfortable')), h('p', { class: 'hint' }, 'Shorter rows fit more on small windows. The card menu switches it too.')),
       row('Open sessions as', null, this.sessionViewRows(state.settings.sessionViews), h('p', { class: 'hint' }, 'Shells always open as terminals. New session can override it, and each session remembers its own choice.')),

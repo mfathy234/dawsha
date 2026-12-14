@@ -503,7 +503,7 @@ test('In this chat cards move with Alt and the arrow keys, the order is saved an
   const sandbox = createSandbox()
   seedSession(sandbox)
   seedSettings(sandbox, { appearance: DESKTOP })
-  const DEFAULT = ['todo', 'connectors', 'files', 'commands', 'skills', 'artifacts', 'pulls', 'helpers']
+  const DEFAULT = ['todo', 'connectors', 'files', 'commands', 'skills', 'artifacts', 'pulls', 'helpers', 'ports']
   const cardOrder = (panel: ReturnType<Page['locator']>): Promise<string[]> => panel.locator('.inv-panel > .inv-card').evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.invCard ?? ''))
   const tileOrder = (panel: ReturnType<Page['locator']>): Promise<string[]> => panel.locator('.inv-summary > .inv-stat').evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.invStat ?? ''))
 
@@ -517,14 +517,14 @@ test('In this chat cards move with Alt and the arrow keys, the order is saved an
 
     await panel.locator('[data-inv-grip="helpers"]').focus()
     await first.page.keyboard.press('Alt+ArrowUp')
-    await expect(panel.locator('.inv-panel .sr-only[role="status"]')).toHaveText('Helpers moved to position 7 of 8')
+    await expect(panel.locator('.inv-panel .sr-only[role="status"]')).toHaveText('Helpers moved to position 7 of 9')
     await expect(panel.locator('[data-inv-grip="helpers"]')).toBeFocused()
     for (let i = 0; i < 6; i += 1) await first.page.keyboard.press('Alt+ArrowUp')
-    const moved = ['helpers', 'todo', 'connectors', 'files', 'commands', 'skills', 'artifacts', 'pulls']
+    const moved = ['helpers', 'todo', 'connectors', 'files', 'commands', 'skills', 'artifacts', 'pulls', 'ports']
     await expect.poll(() => cardOrder(panel)).toEqual(moved)
     expect(await tileOrder(panel)).toEqual(moved)
     await expect.poll(() => settingsOf(sandbox).sidePanel?.inventoryOrder).toEqual(moved)
-    await expect(panel.locator('.inv-panel .sr-only[role="status"]')).toHaveText('Helpers moved to position 1 of 8')
+    await expect(panel.locator('.inv-panel .sr-only[role="status"]')).toHaveText('Helpers moved to position 1 of 9')
   } finally {
     await closeApp(first.app)
   }
@@ -535,7 +535,7 @@ test('In this chat cards move with Alt and the arrow keys, the order is saved an
     await next.page.keyboard.press('Control+Alt+i')
     const panel = next.page.locator('.side-panel')
     await expect(panel.locator('[data-inv-card="todo"] .inv-card-count')).toHaveText('1 of 3', { timeout: 35_000 })
-    const moved = ['helpers', 'todo', 'connectors', 'files', 'commands', 'skills', 'artifacts', 'pulls']
+    const moved = ['helpers', 'todo', 'connectors', 'files', 'commands', 'skills', 'artifacts', 'pulls', 'ports']
     expect(await cardOrder(panel)).toEqual(moved)
     expect(await tileOrder(panel)).toEqual(moved)
 
