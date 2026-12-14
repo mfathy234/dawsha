@@ -84,7 +84,7 @@ export interface PaneState {
 
 export type QuickPickMode = 'new' | 'resume'
 
-export type View = 'grid' | 'projects' | 'agents' | 'skills' | 'usage' | 'work' | 'settings' | 'replay' | 'files' | 'crew' | 'inbox' | 'http' | 'brief' | 'pr-review'
+export type View = 'home' | 'grid' | 'projects' | 'agents' | 'skills' | 'usage' | 'work' | 'settings' | 'replay' | 'files' | 'crew' | 'inbox' | 'http' | 'brief' | 'pr-review'
 
 export interface ReplayRef {
   id: string

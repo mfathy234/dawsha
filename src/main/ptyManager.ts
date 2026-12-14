@@ -93,7 +93,7 @@ export class PtyManager {
   }
 
   info(userData: string): Omit<AppInfo, 'version'> {
-    return { claudeCommand: claudeCommand(), codexCommand: codexCommand(), shellCommand: shellCommand(), home: homedir(), userData }
+    return { claudeCommand: claudeCommand(), codexCommand: codexCommand(), shellCommand: shellCommand(), home: homedir(), userData, ...(process.env.DAWSHA_HOME_ON_START === '0' ? { homeOnStart: false } : {}) }
   }
 
   activityRoots(): ProcessRoot[] {

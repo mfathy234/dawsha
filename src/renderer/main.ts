@@ -24,6 +24,7 @@ import {
   setCodexSessions,
   setStatusInfos,
   setUpdateState,
+  showView,
   zoomPane
 } from './actions'
 import { CODEX_MARK } from '../shared/agents'
@@ -195,6 +196,8 @@ async function boot(): Promise<void> {
   if (!loaded.settings.onboardingDismissed && loaded.settings.projects.length === 0) openOnboarding()
   void clearLegacyModelCache(loaded.settings.legacyModelCacheCleared)
   await restoreWorkspace()
+  const { homeLayout, projects } = store.state.settings
+  if (homeLayout.openOnStart && projects.length > 0 && info.homeOnStart !== false) showView('home')
   installScheduler()
   installQueueRunner()
   installWorktreeNudge()
