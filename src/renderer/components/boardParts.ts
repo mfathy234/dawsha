@@ -1,6 +1,7 @@
 import type { BoardScope, ProjectDelivery, WorkItem } from '../../shared/devops'
 import { h } from '../dom'
 import { devops, unwrap } from '../devops/client'
+import { selectMenu } from './selectMenu'
 
 /** A row of plain toggle buttons; the pressed one is filled, the rest are text. */
 export function segmented<T extends string>(label: string, options: readonly (readonly [T, string])[], value: T, pick: (value: T) => void): HTMLElement {
@@ -9,13 +10,13 @@ export function segmented<T extends string>(label: string, options: readonly (re
   }, text)))
 }
 
-/** A native select; `fixed` options come first, then the names, then the current value if it vanished from the list. */
-export function picker(label: string, fixed: readonly (readonly [string, string])[], names: readonly string[], value: string, pick: (value: string) => void): HTMLSelectElement {
+/** Dawsha's own dropdown over a native select; `fixed` options come first, then the names, then the current value if it vanished from the list. */
+export function picker(label: string, fixed: readonly (readonly [string, string])[], names: readonly string[], value: string, pick: (value: string) => void): HTMLElement {
   const all: (readonly [string, string])[] = [...fixed, ...names.map(name => [name, name] as const)]
   if (value && !all.some(([id]) => id === value)) all.push([value, value])
-  const select = h('select', { class: 'wb-select', 'aria-label': label, onChange: () => pick(select.value) },
+  const select = h('select', { 'aria-label': label, onChange: () => pick(select.value) },
     ...all.map(([id, text]) => h('option', { value: id, selected: id === value }, text))) as HTMLSelectElement
-  return select
+  return selectMenu(select)
 }
 
 /** Splits a plain-text description into paragraphs, each with its own direction so Arabic and English both read right. */

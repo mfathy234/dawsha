@@ -7493,3 +7493,8 @@ button.tl-event:hover { background: var(--raised); }
 .pane-foot .pane-pr[data-phase='failed'] { color: var(--danger); }
 .pane-foot .pane-pr[data-phase='ready'], .pane-foot .pane-pr[data-phase='merged'] { color: var(--done); }
 @container pane-foot (max-width: 380px) { .pane-foot .pane-pr { max-width: 60%; } }
+
+/* Back to <session>: one line; a long session name is cut with an ellipsis instead of wrapping. */
+.btn.back-to-session { max-width: 260px; min-width: 0; white-space: nowrap; flex-shrink: 1; }
+.btn.back-to-session svg { flex-shrink: 0; }
+.btn.back-to-session > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

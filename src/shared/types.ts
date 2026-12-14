@@ -294,6 +294,12 @@ export interface Settings {
   runCommands: import('./runCommands').RunOverrides
   /** The user's own names and links for tickets on the Work dashboard, by ticket key. */
   ticketNotes: import('./ticketNotes').TicketNotes
+  /** Home dashboard widgets, order and sizes. */
+  homeLayout: import('./homeLayout').HomeLayout
+  /** The owner's own to-dos on Home, keyed to this PC's projects. */
+  homeTodos: import('./homeTodos').HomeTodo[]
+  /** The owner's notes for each day on Home, by local day key (YYYY-MM-DD). */
+  homeNotes: Record<string, string>
   tasks: ProjectTask[]
   scheduledRuns: ScheduledRun[]
   queuedPrompts: QueuedPrompt[]
@@ -545,6 +551,8 @@ export interface AppInfo {
   home: string
   userData: string
   version: string
+  /** False when the environment turns off opening Home at start (the e2e runs, which expect Sessions). */
+  homeOnStart?: boolean
 }
 
 export const DEFAULT_FONT_SIZE = 15

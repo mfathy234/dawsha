@@ -3,6 +3,25 @@
 All notable changes to Dawsha are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.15.0] - 2026-12-14
+
+### Added
+
+- **Home: your day on one page.** Home opens when Dawsha starts and brings together what needs you, what you worked on today, and how the day and week are going. To start on Sessions instead, open Customize and turn off "Open Home at start".
+  - **Brief:** counts of sessions that need you, are working or are done, time today against yesterday, spend today and lines committed. Each tile opens its view.
+  - **Day summary:** the day in plain sentences, an hour by hour chart, time per project, your daily notes, and **Copy summary** and **Copy standup** (Yesterday, Today, Blockers).
+  - **This week:** hours per day, the week total, your day streak, and a trend against last week.
+  - **Needs you** with answers right on the card, **Live sessions**, **Projects**, **What I worked on**, **Pull requests**, **Usage**, **Pick up**, **Scheduled** and **Quick actions**.
+  - **To-do:** your own to-dos, with an optional project, above the plans your agents are working through. Drag to reorder, or use Alt+Up and Alt+Down.
+  - **Focus timer:** 25 minute focus blocks with 5 minute breaks.
+- **Arrange Home your way.** Drag a card to move it and drag its corner to resize it; the other cards make room as you go, and Escape puts everything back. From the keyboard, arrows move a card and Shift+arrows resize it. Pick a preset (Overview, Focus, Review, Planning), Comfortable or Compact density, remove cards and add them back from the gallery, or reset with undo.
+
+### Fixed
+
+- **The Board no longer redraws while sessions are working.** It used to rebuild its lists on every bit of session output, which closed menus and lost your hover. Now it redraws only when its own data or filters change.
+- **The Board's filters use Dawsha's own dropdown** instead of the system one, like the rest of the app.
+- **"Back to" a session stays on one line.** A long session name is cut off with an ellipsis instead of wrapping onto a second line in the HTTP, Files and Board headers.
+
 ## [1.14.9] - 2026-12-13
 
 ### Added

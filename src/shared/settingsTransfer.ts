@@ -49,6 +49,8 @@ export const INCLUDED_KEYS = [
   'sidebarWidth',
   'othersCollapsed',
   'sidePanel',
+  // Which Home widgets show and how wide: names no project, so it travels.
+  'homeLayout',
   // Personal and portable: a prompt carries no ids from this PC.
   'savedPrompts'
 ] as const satisfies readonly (keyof Settings)[]
@@ -88,6 +90,9 @@ export const EXCLUDED_KEYS = [
   'lead',
   // Keyed by this PC's project ids and branches, like closed sessions.
   'ticketNotes',
+  'homeTodos',
+  // A work journal stays on the PC it was written on.
+  'homeNotes',
   'tasks',
   // Presets name this PC's projects, like run commands.
   'presets',
@@ -176,7 +181,7 @@ export type ParseResult = { ok: true; transfer: ParsedTransfer } | { ok: false; 
 const fail = (error: string): ParseResult => ({ ok: false, error })
 
 const LIST_KEYS = ['projects', 'layouts'] as const
-const OBJECT_KEYS = ['highlights', 'theme', 'recordings', 'sessionInfo', 'crew', 'appearance', 'accounts', 'agentStatus'] as const
+const OBJECT_KEYS = ['highlights', 'theme', 'recordings', 'sessionInfo', 'crew', 'appearance', 'accounts', 'agentStatus', 'homeLayout'] as const
 const BOOLEAN_KEYS = ['autoUpdateCheck', 'sidebarCollapsed', 'sidebarHideEmpty', 'railShowEmpty', 'dimOtherPanes', 'liveActivityMotion', 'showRecap', 'sleepHiddenTerminals', 'limitLineLength', 'notifyLongCommands', 'notifyTodoDone', 'notifyTodoStuck', 'showTerminalImages', 'fontLigatures', 'readingOnScroll', 'colorSessionsByTag', 'othersCollapsed', 'focusMovesSelected', 'warnUsageLimits', 'catchUp'] as const
 
 function checkShapes(data: Raw): string | null {

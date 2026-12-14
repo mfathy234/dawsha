@@ -34,7 +34,8 @@ test('the local DevOps fixture flag has no effect without the test environment',
     await useFakeDevops(page)
     await page.locator('#brief-button').click()
     const brief = page.getByRole('main', { name: 'Board' })
-    await expect(brief.getByRole('button', { name: 'Refresh', exact: true })).toBeVisible()
+    // Without the fixture the Board asks the real providers, which can take a while on a CI runner.
+    await expect(brief.getByRole('button', { name: 'Refresh', exact: true })).toBeVisible({ timeout: 30_000 })
     expect(await page.evaluate(() => '__dawshaDevopsFake' in window)).toBe(false)
   } finally {
     await closeApp(app)
@@ -118,7 +119,7 @@ test('the Board lists pull requests by what they need and stories by state', asy
     await expect(todo.getByRole('button', { name: 'Start a session on this' })).toBeVisible()
     await expect(todo.getByRole('button', { name: /PR #42 Make retries safe/ })).toBeVisible()
     await expect(board).not.toContainText('Show receipts in Arabic')
-    await board.getByRole('combobox', { name: 'Assigned to' }).selectOption('everyone')
+    await board.getByLabel('Assigned to', { exact: true }).selectOption('everyone')
     await expect(board.getByRole('region', { name: 'In progress' })).toContainText('Show receipts in Arabic')
     await expect(board).not.toContainText('Plan the refunds work')
     await board.getByRole('button', { name: 'All open' }).click()
@@ -136,7 +137,7 @@ test('the Board lists pull requests by what they need and stories by state', asy
     await expect(board).toContainText('Nothing matches these filters.')
     await board.getByRole('button', { name: 'Clear filters' }).click()
     await expect(board.getByRole('listitem', { name: /Make retries safe/ })).toBeVisible()
-    const project = board.getByRole('combobox', { name: 'Project' })
+    const project = board.getByLabel('Project', { exact: true })
     await project.selectOption({ label: 'Missing' })
     await expect(board).toContainText('Nothing matches these filters.')
     await project.selectOption({ label: 'Smoke' })

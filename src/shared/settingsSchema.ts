@@ -1,6 +1,9 @@
 import { isProjectColor } from './projectColor'
 import { sanitizePendingWorktrees } from './terminalSetup'
 import { sanitizeTicketNotes } from './ticketNotes'
+import { defaultHomeLayout, sanitizeHomeLayout } from './homeLayout'
+import { sanitizeHomeTodos } from './homeTodos'
+import { sanitizeHomeNotes } from './homeStats'
 import { checkoutTabsKey } from './filesWorkspace'
 import { defaultLayout, parseLayout } from './filesLayout'
 import { sanitizeRunOverrides } from './runCommands'
@@ -206,6 +209,9 @@ export const defaultSettings = (): Settings => ({
   filesTabs: {},
   runCommands: [],
   ticketNotes: {},
+  homeLayout: defaultHomeLayout(),
+  homeTodos: [],
+  homeNotes: {},
   tasks: [],
   scheduledRuns: [],
   queuedPrompts: [],
@@ -645,6 +651,9 @@ export function migrateSettings(raw: unknown): Settings {
     filesTabs: sanitizeFilesTabs(raw.filesTabs, projects),
     runCommands: sanitizeRunOverrides(raw.runCommands).filter((entry) => projects.some((project) => project.id === entry.projectId)),
     ticketNotes: sanitizeTicketNotes(raw.ticketNotes),
+    homeLayout: sanitizeHomeLayout(raw.homeLayout),
+    homeTodos: sanitizeHomeTodos(raw.homeTodos, new Set(projects.map((p) => p.id))),
+    homeNotes: sanitizeHomeNotes(raw.homeNotes),
     tasks: sanitizeTasks(raw.tasks, new Set(projects.map((p) => p.id))),
     scheduledRuns: sanitizeScheduledRuns(raw.scheduledRuns, projects),
     queuedPrompts: sanitizeQueuedPrompts(raw.queuedPrompts, projects),

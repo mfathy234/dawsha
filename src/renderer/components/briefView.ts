@@ -76,12 +76,22 @@ export class BriefViewComponent {
   }
 
   update(state: AppState): void {
-    if (this.el.hidden && state.view === 'brief') this.focusOnLoad = true
+    const shown = this.el.hidden && state.view === 'brief'
+    if (shown) this.focusOnLoad = true
     this.el.hidden = state.view !== 'brief'
-    this.feed.update(!this.el.hidden, state.settings.devops.refreshMinutes,
-      JSON.stringify(state.settings.projects.map(project => [project.id, project.folder])), true)
-    if (!this.el.hidden) this.render(state)
+    const projectKey = JSON.stringify(state.settings.projects.map(project => [project.id, project.folder]))
+    this.feed.update(!this.el.hidden, state.settings.devops.refreshMinutes, projectKey, true)
+    if (this.el.hidden) return
+    // The store changes on every bit of session output. Rebuilding the lists each time reset hover, open menus and
+    // the scroll position, so only the back button follows sessions; the lists rebuild when the Board's own inputs change.
+    const inputs = `${projectKey}|${JSON.stringify(state.settings.devops)}`
+    if (shown || inputs !== this.lastInputs) {
+      this.lastInputs = inputs
+      this.render(state)
+    } else this.renderBack(state)
   }
+
+  private lastInputs = ''
 
   private projects(state: AppState): ProjectDelivery[] {
     return (this.feed.snapshot?.projects ?? []).filter(project => project.provider && !state.settings.devops.hiddenProjectIds.includes(project.id))
