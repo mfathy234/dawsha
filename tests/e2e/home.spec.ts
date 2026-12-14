@@ -15,7 +15,7 @@ test('Home opens at start, keeps to-dos, and can be rearranged, resized and trim
     const home = page.locator('.home-view')
     await expect(home).toBeVisible()
     await expect(home.locator('.page-title')).toHaveText(/Good (morning|afternoon|evening)|Working late/)
-    await expect(home.locator('.home-card')).toHaveCount(14)
+    await expect(home.locator('.home-card')).toHaveCount(15)
     await page.screenshot({ path: test.info().outputPath('home.png') })
 
     // A to-do is added from the keyboard, ticked and saved.

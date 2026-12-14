@@ -1,6 +1,6 @@
 /** Home dashboard: which widgets show, in what order and at what size. Pure, so the settings schema and the view share it. */
 
-export const WIDGET_IDS = ['brief', 'summary', 'week', 'focus', 'needs', 'sessions', 'projects', 'todo', 'recap', 'prs', 'usage', 'scheduled', 'resume', 'actions'] as const
+export const WIDGET_IDS = ['brief', 'summary', 'week', 'focus', 'needs', 'sessions', 'projects', 'todo', 'recap', 'prs', 'usage', 'scheduled', 'resume', 'actions', 'ports'] as const
 export type WidgetId = (typeof WIDGET_IDS)[number]
 
 /** The grid is 12 columns wide; heights count rows of a fixed height that the density sets. */
@@ -30,7 +30,8 @@ export const WIDGETS: Record<WidgetId, WidgetInfo> = {
   usage: { title: 'Usage', description: 'Spend and tokens over the last 7 days.', w: 6, h: 5, minW: 3, minH: 3 },
   resume: { title: 'Pick up', description: 'Recent conversations to resume.', w: 6, h: 5, minW: 3, minH: 3 },
   scheduled: { title: 'Scheduled', description: 'Upcoming scheduled runs and the prompt queue.', w: 3, h: 5, minW: 2, minH: 3 },
-  actions: { title: 'Quick actions', description: 'Start a session, resume, open the Board and more.', w: 3, h: 5, minW: 2, minH: 3 }
+  actions: { title: 'Quick actions', description: 'Start a session, resume, open the Board and more.', w: 3, h: 5, minW: 2, minH: 3 },
+  ports: { title: 'Dev ports', description: 'The dev servers listening on this computer, with their address, the session that started them and a way to stop them.', w: 4, h: 5, minW: 2, minH: 3 }
 }
 
 export interface HomeWidget {
@@ -54,7 +55,7 @@ const widget = (id: WidgetId, w = WIDGETS[id].w, h = WIDGETS[id].h): HomeWidget 
 
 /** Ready-made layouts the owner can start from; each fills its rows without holes on the 12-column grid. */
 export const HOME_PRESETS: { id: string; title: string; description: string; widgets: () => HomeWidget[] }[] = [
-  { id: 'overview', title: 'Overview', description: 'Everything, the day first.', widgets: () => (['brief', 'summary', 'needs', 'sessions', 'todo', 'week', 'focus', 'projects', 'recap', 'prs', 'usage', 'resume', 'scheduled', 'actions'] as const).map(id => widget(id)) },
+  { id: 'overview', title: 'Overview', description: 'Everything, the day first.', widgets: () => (['brief', 'summary', 'needs', 'sessions', 'todo', 'week', 'focus', 'projects', 'recap', 'prs', 'usage', 'resume', 'scheduled', 'actions'] as const).map(id => widget(id)).concat(widget('ports', 12, 4)) },
   { id: 'focus', title: 'Focus', description: 'What needs you, your list and a timer.', widgets: () => [widget('brief'), widget('needs', 4, 4), widget('sessions', 5, 4), widget('focus', 3, 4), widget('todo', 8, 5), widget('actions', 4, 5)] },
   { id: 'review', title: 'Review', description: 'Pull requests and what changed today.', widgets: () => [widget('brief'), widget('prs', 7, 6), widget('needs', 5, 6), widget('recap', 7, 6), widget('resume', 5, 6)] },
   { id: 'planning', title: 'Planning', description: 'Your day, your week and what comes next.', widgets: () => [widget('summary', 8, 7), widget('week', 4, 7), widget('todo', 6, 6), widget('projects', 6, 6), widget('scheduled', 4, 4), widget('usage', 8, 4)] }

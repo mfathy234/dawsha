@@ -19,8 +19,8 @@ export type InventoryDensity = 'comfortable' | 'compact'
 export const INVENTORY_DENSITIES: readonly InventoryDensity[] = ['comfortable', 'compact']
 export const isInventoryDensity = (value: unknown): value is InventoryDensity => INVENTORY_DENSITIES.includes(value as InventoryDensity)
 
-export type InventorySection = 'todo' | 'connectors' | 'files' | 'commands' | 'skills' | 'artifacts' | 'pulls' | 'helpers'
-export const INVENTORY_SECTIONS: readonly InventorySection[] = ['todo', 'connectors', 'files', 'commands', 'skills', 'artifacts', 'pulls', 'helpers']
+export type InventorySection = 'todo' | 'connectors' | 'files' | 'commands' | 'skills' | 'artifacts' | 'pulls' | 'helpers' | 'ports'
+export const INVENTORY_SECTIONS: readonly InventorySection[] = ['todo', 'connectors', 'files', 'commands', 'skills', 'artifacts', 'pulls', 'helpers', 'ports']
 const isInventorySection = (value: unknown): value is InventorySection => INVENTORY_SECTIONS.includes(value as InventorySection)
 
 /** Sections added after people had saved an order, and the card each one joins right after. */

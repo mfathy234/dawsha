@@ -29,6 +29,7 @@ import { paneTodo } from '../todoFeed'
 import { agentMark } from './agentMark'
 import { toast } from './toast'
 import { todayRecap } from './workToday'
+import { PortsWidget } from './homePortsWidget'
 
 /** One widget's live body: header tools plus a body it repaints only when what it shows changes. */
 export interface HomeWidgetView {
@@ -666,5 +667,6 @@ export const WIDGET_FACTORY: Record<WidgetId, () => HomeWidgetView> = {
   usage: () => new UsageWidget(),
   scheduled: () => new ScheduledWidget(),
   resume: () => new ResumeWidget(),
-  actions: () => new ActionsWidget()
+  actions: () => new ActionsWidget(),
+  ports: () => new PortsWidget()
 }

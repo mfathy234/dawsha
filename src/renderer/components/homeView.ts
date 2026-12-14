@@ -14,7 +14,7 @@ const ROW_PX = { comfortable: 64, compact: 52 } as const
 const GAP_PX = { comfortable: 16, compact: 10 } as const
 const WIDGET_ICON: Record<WidgetId, string> = {
   brief: ICONS.layout, summary: ICONS.navBrief, week: ICONS.chart, focus: ICONS.timer, needs: ICONS.bell, sessions: ICONS.terminal, projects: ICONS.folder,
-  todo: ICONS.circleCheck, recap: ICONS.history, prs: ICONS.prOpen, usage: ICONS.bolt, resume: ICONS.replay, scheduled: ICONS.calendar, actions: ICONS.navViews
+  todo: ICONS.circleCheck, recap: ICONS.history, prs: ICONS.prOpen, usage: ICONS.bolt, resume: ICONS.replay, scheduled: ICONS.calendar, actions: ICONS.navViews, ports: ICONS.plug
 }
 
 interface Card {
