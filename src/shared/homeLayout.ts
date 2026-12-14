@@ -31,7 +31,7 @@ export const WIDGETS: Record<WidgetId, WidgetInfo> = {
   resume: { title: 'Pick up', description: 'Recent conversations to resume.', w: 6, h: 5, minW: 3, minH: 3 },
   scheduled: { title: 'Scheduled', description: 'Upcoming scheduled runs and the prompt queue.', w: 3, h: 5, minW: 2, minH: 3 },
   actions: { title: 'Quick actions', description: 'Start a session, resume, open the Board and more.', w: 3, h: 5, minW: 2, minH: 3 },
-  ports: { title: 'Dev ports', description: 'The dev servers listening on this computer, with their address, the session that started them and a way to stop them.', w: 4, h: 5, minW: 2, minH: 3 }
+  ports: { title: 'Dev ports', description: 'The dev servers listening on this computer, with their address, the session that started them and a way to stop them.', w: 4, h: 5, minW: 3, minH: 3 }
 }
 
 export interface HomeWidget {

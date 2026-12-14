@@ -105,7 +105,7 @@ test('Dev ports lists servers on Home and in the session, and Stop asks first', 
     await page.getByRole('button', { name: 'Customize' }).click()
     const handle = widget.locator('.home-handle')
     for (let step = 0; step < 12; step++) await handle.press('Shift+ArrowLeft')
-    await expect(widget).toHaveAttribute('data-w', '2')
+    await expect(widget).toHaveAttribute('data-w', '3')
     await expectRowsFit(widget.locator('.dp-row'))
     for (const row of await widget.locator('.dp-row').all()) {
       const fit = await row.locator('.dp-url').evaluate(el => ({ text: el.textContent ?? '', wide: el.scrollWidth > el.clientWidth + 1, label: el.getAttribute('aria-label') ?? '' }))
