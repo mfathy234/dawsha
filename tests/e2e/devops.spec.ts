@@ -34,7 +34,8 @@ test('the local DevOps fixture flag has no effect without the test environment',
     await useFakeDevops(page)
     await page.locator('#brief-button').click()
     const brief = page.getByRole('main', { name: 'Board' })
-    await expect(brief.getByRole('button', { name: 'Refresh', exact: true })).toBeVisible()
+    // Without the fixture the Board asks the real providers, which can take a while on a CI runner.
+    await expect(brief.getByRole('button', { name: 'Refresh', exact: true })).toBeVisible({ timeout: 30_000 })
     expect(await page.evaluate(() => '__dawshaDevopsFake' in window)).toBe(false)
   } finally {
     await closeApp(app)
