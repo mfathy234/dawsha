@@ -21,9 +21,6 @@
 .wb-seg-option { height: 28px; padding: 0 var(--sp-3); border: 0; border-radius: var(--r-control); background: transparent; color: var(--text-3); font: inherit; font-size: var(--fs-2); cursor: pointer; }
 .wb-seg-option:hover { color: var(--text); }
 .wb-seg-option.on { background: var(--hover); color: var(--text); }
-.wb-select { height: 28px; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-control); background: transparent; color: var(--text-2); font: inherit; font-size: var(--fs-2); cursor: pointer; }
-.wb-select:hover, .wb-select:focus-visible { background: var(--hover); color: var(--text); outline: none; }
-.wb-select option { background: var(--surface); color: var(--text); }
 .wb-body { max-width: 1080px; padding: var(--sp-4) var(--sp-6) 48px; }
 .wb-section + .wb-section { margin-top: var(--sp-5); }
 .wb-section-head { display: flex; align-items: center; gap: var(--sp-2); width: 100%; padding: var(--sp-1) 0; border: 0; background: transparent; color: var(--text); cursor: pointer; text-align: start; }

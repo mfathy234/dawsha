@@ -167,7 +167,22 @@ test('Settings > HTTP sets agent access and confirms clearing history by name', 
 })
 
 async function hoverVar(page: Page, scope: string, name: string): Promise<void> {
-  const box = await page.locator(`${scope} .hx-v[data-var="${name}"]`).first().boundingBox()
+  const span = page.locator(`${scope} .hx-v[data-var="${name}"]`).first()
+  // The coloured mirror follows the input's scroll one animation frame after a key; on a slow runner the
+  // box is read before that frame. Wait until the span sits inside its field and stops moving.
+  let last = ''
+  await expect.poll(async () => {
+    const state = await span.evaluate((el) => {
+      const box = el.getBoundingClientRect()
+      const field = (el.closest('.hx-vf') ?? el.parentElement ?? el).getBoundingClientRect()
+      const inside = box.left >= field.left - 1 && box.right <= field.right + 1
+      return `${inside}:${Math.round(box.left)}`
+    })
+    const settled = state.startsWith('true') && state === last
+    last = state
+    return settled
+  }, { message: `${name} variable visible in ${scope}` }).toBe(true)
+  const box = await span.boundingBox()
   if (!box) throw new Error(`no ${name} variable in ${scope}`)
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
   await page.mouse.move(box.x + box.width / 2 + 1, box.y + box.height / 2)
