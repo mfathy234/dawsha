@@ -1,4 +1,4 @@
-import { formatUptime, portUrl, visiblePorts, type DevPort, type DevPortsResult, type PortConflict } from '../../shared/devPorts'
+import { canOfferStop, formatUptime, portUrl, visiblePorts, type DevPort, type DevPortsResult, type PortConflict } from '../../shared/devPorts'
 import { saveSettings, focusPane } from '../actions'
 import { openContextMenu } from '../components/contextMenu'
 import { derivePanes } from '../derive'
@@ -43,8 +43,7 @@ function menu(port: DevPort, owner: string | null, anchor: HTMLElement): void {
       { label: 'Open in browser', run: () => openPort(port.port) },
       { label: "Open in Dawsha's browser", run: () => openPortInDawsha(port.port) },
       { label: 'Copy address', run: () => copyPortUrl(port.port) },
-      'separator',
-      { label: `Stop ${port.name}…`, run: () => void stopPort(port, owner) }
+      ...(canOfferStop(port) ? ['separator' as const, { label: `Stop ${port.name}…`, run: () => void stopPort(port, owner) }] : [])
     ]
   })
 }
@@ -66,7 +65,7 @@ function portRow(port: DevPort, owner: string | null, showOwner: boolean): HTMLE
       textButton('Open', () => openPort(port.port), 'Open in the default browser'),
       textButton('Browser', () => openPortInDawsha(port.port), "Open in Dawsha's browser"),
       textButton('Copy', () => copyPortUrl(port.port), 'Copy the address'),
-      textButton('Stop…', () => void stopPort(port, owner), `Stop ${port.name} on port ${port.port}`)),
+      canOfferStop(port) ? textButton('Stop…', () => void stopPort(port, owner), `Stop ${port.name} on port ${port.port}`) : null),
     more)
 }
 
@@ -81,7 +80,7 @@ function conflictCard(conflict: PortConflict, ports: readonly DevPort[], state: 
     h('b', {}, `Port ${conflict.port} is taken.`),
     ` ${wanted?.title ?? 'A session'} tried to use it, but ${held} holds it (PID ${holder.pid}${up ? `, up ${up}` : ''}).`,
     h('div', { class: 'dp-choices' },
-      textButton(`Stop ${holder.name}…`, () => void stopPort(holder, holderOwner?.title ?? null)),
+      canOfferStop(holder) ? textButton(`Stop ${holder.name}…`, () => void stopPort(holder, holderOwner?.title ?? null)) : null,
       wanted ? textButton('Show terminal', () => focusPane(wanted.paneId)) : null))
 }
 

@@ -241,7 +241,7 @@ export interface GridApi {
   /** The listening TCP ports with their processes and owning sessions; read on demand, so ask only while they are on screen. */
   listDevPorts(): Promise<import('./devPorts').DevPortsResult>
   /** Stops the process holding a port after a fresh scan still lists it; main refuses anything else. */
-  stopDevPort(pid: number, port: number): Promise<import('./devPorts').StopPortResult>
+  stopDevPort(pid: number, port: number, startedAt: number | null): Promise<import('./devPorts').StopPortResult>
   listSkills(): Promise<SkillEntry[]>
   openSkill(id: string): Promise<void>
   exportSkill(id: string): Promise<string | null>

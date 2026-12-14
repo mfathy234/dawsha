@@ -30,7 +30,7 @@ export async function stopPort(port: DevPort, owner: string | null): Promise<voi
     : `Dawsha did not start this process. Stopping it ends ${port.name} (PID ${port.pid}) and anything it started, for everything that uses port ${port.port}.`
   const confirmed = await confirmDialog({ title: `Stop ${port.name} on port ${port.port}?`, body, confirmLabel: `Stop ${port.name} on :${port.port}` })
   if (!confirmed) return
-  const result = await api.stopDevPort(port.pid, port.port).catch(() => ({ ok: false as const, error: `Could not stop ${port.name}.` }))
+  const result = await api.stopDevPort(port.pid, port.port, port.startedAt).catch(() => ({ ok: false as const, error: `Could not stop ${port.name}.` }))
   toast(result.ok ? `Stopped ${port.name} on :${port.port}.` : result.error, result.ok ? 'info' : 'error')
   void devPortsStore.refresh()
 }

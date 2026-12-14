@@ -86,11 +86,11 @@ export function mergeListeners(rows: readonly Listener[]): Listener[] {
   return [...merged.values()].sort((a, b) => a.port - b.port || a.pid - b.pid)
 }
 
-/** `netstat -ano`: the LISTENING TCP rows, IPv4 and IPv6. Rows of other protocols or states are skipped. */
+/** `netstat -ano`: TCP rows that listen, found by their wildcard foreign address so a localised state word ("ABHÖREN", "À l'écoute") does not matter. */
 export function parseNetstat(text: string): Listener[] {
   const rows: Listener[] = []
   for (const line of text.split(/\r?\n/)) {
-    const match = /^\s*TCP\s+(\S+)\s+\S+\s+LISTENING\s+(\d+)\s*$/i.exec(line)
+    const match = /^\s*TCP\s+(\S+)\s+(?:0\.0\.0\.0:0|\[::\]:0|\*:\*)\s+(?:\S.*?\s+)?(\d+)\s*$/i.exec(line)
     if (!match) continue
     const local = splitAddress(match[1])
     const pid = Number(match[2])
@@ -210,6 +210,13 @@ export function ownerTab(pid: number, byPid: ReadonlyMap<number, ProcInfo>, root
   return ancestorWhere(pid, byPid, ancestor => tabs.get(ancestor) ?? null)
 }
 
+/** `pid` and every ancestor above it in the table, nearest first. */
+export function lineageOf(pid: number, byPid: ReadonlyMap<number, ProcInfo>): number[] {
+  const chain: number[] = []
+  ancestorWhere(pid, byPid, ancestor => { chain.push(ancestor); return null })
+  return chain
+}
+
 /** True when `pid` is Dawsha itself or runs under it. */
 export function underPid(pid: number, root: number, byPid: ReadonlyMap<number, ProcInfo>): boolean {
   return ancestorWhere(pid, byPid, ancestor => ancestor === root ? true : null) === true
@@ -244,15 +251,19 @@ export function buildDevPorts({ listeners, processes, roots, selfPid }: BuildInp
   })
 }
 
-/** The pids under `pid` in the process table, children before parents, for stopping a server and what it started. */
+/** The pids under `pid` in the process table, children before parents, for stopping a server and what it started. A row that started before its parent is a reused pid, not a child. */
 export function descendantsOf(pid: number, processes: readonly ProcInfo[]): number[] {
-  const children = new Map<number, number[]>()
-  for (const proc of processes) children.set(proc.ppid, [...(children.get(proc.ppid) ?? []), proc.pid])
+  const byPid = new Map(processes.map(proc => [proc.pid, proc]))
+  const children = new Map<number, ProcInfo[]>()
+  for (const proc of processes) children.set(proc.ppid, [...(children.get(proc.ppid) ?? []), proc])
   const found: number[] = []
   const walk = (parent: number, depth: number): void => {
     if (depth > MAX_CHAIN) return
-    for (const child of children.get(parent) ?? []) {
+    const parentStart = byPid.get(parent)?.startedAt ?? null
+    for (const proc of children.get(parent) ?? []) {
+      const child = proc.pid
       if (child === parent || found.includes(child)) continue
+      if (parentStart !== null && proc.startedAt !== null && proc.startedAt < parentStart - 1000) continue
       walk(child, depth + 1)
       found.push(child)
     }
@@ -263,13 +274,17 @@ export function descendantsOf(pid: number, processes: readonly ProcInfo[]): numb
 
 const ESCAPE = /\u001b\[[0-9;?]*[ -/]*[@-~]|\u001b\][^\u0007]*(?:\u0007|\u001b\\)/g
 
-/** The port a program says is already taken ("EADDRINUSE ...:5173", "Port 5173 is already in use", "address already in use :::8080"), or null. */
+const CLOCK = /\b\d{1,2}:\d{2}:\d{2}(?:[.,]\d+)?\b/g
+
+/** The port a program says is already taken ("EADDRINUSE ...:5173", "Port 5173 is already in use", "address already in use :::8080"), or null. Clock times are ignored. */
 export function portInUse(output: string): number | null {
-  const text = output.replace(ESCAPE, '')
-  const named = /port\s+(\d{2,5})\s+is\s+(?:already\s+)?(?:in use|taken|busy)/i.exec(text)
-  const lines = text.split(/\r?\n/).filter(line => /EADDRINUSE|address already in use|(?:listen|bind)\b.*\balready/i.test(line))
-  const last = lines.length > 0 ? [...lines[0].matchAll(/:(\d{2,5})(?!\d)/g)].pop() : undefined
-  const port = Number(named?.[1] ?? last?.[1])
+  const text = output.replace(ESCAPE, '').replace(CLOCK, ' ')
+  let found: string | undefined = /port\s+(\d{2,5})\s+is\s+(?:already\s+)?(?:in use|taken|busy)/i.exec(text)?.[1]
+  if (found === undefined) {
+    const line = text.split(/\r?\n/).find(item => /EADDRINUSE|address already in use|(?:listen|bind)\b.*\balready/i.test(item))
+    if (line) found = /(?:EADDRINUSE|address already in use|\bin use)\b[^\n]*?:(\d{2,5})(?!\d)/i.exec(line)?.[1] ?? [...line.matchAll(/:(\d{2,5})(?!\d)/g)].pop()?.[1]
+  }
+  const port = Number(found)
   return Number.isInteger(port) && port >= 1 && port <= 65535 ? port : null
 }
 
@@ -311,7 +326,10 @@ export const portUrl = (port: number): string => `http://localhost:${port}`
 /** Ports the owner sees: everything, or without the noise unless they chose to see it. */
 export const visiblePorts = (ports: readonly DevPort[], showAll: boolean): DevPort[] => showAll ? [...ports] : ports.filter(port => port.noise === null)
 
-/** Processes Dawsha never offers to stop: itself, the system, and the processes Dawsha runs from. */
-export function stoppable(port: DevPort, selfPid: number, selfParentPid: number): boolean {
-  return port.noise !== 'dawsha' && port.pid > 4 && port.pid !== selfPid && port.pid !== selfParentPid
+/** True when the views may offer Stop: not a system service and not Dawsha's own process. */
+export const canOfferStop = (port: Pick<DevPort, 'pid' | 'noise'>): boolean => port.noise !== 'dawsha' && port.noise !== 'system' && port.pid > 4
+
+/** Processes Dawsha never stops: itself and everything above it (protectedPids), the system, and noise rows. */
+export function stoppable(port: DevPort, selfPid: number, protectedPids: readonly number[]): boolean {
+  return canOfferStop(port) && port.pid !== selfPid && !protectedPids.includes(port.pid)
 }

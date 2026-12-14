@@ -211,7 +211,7 @@ export function registerIpc(
     return collectProcessActivity(ptys.activityRoots().filter((root) => selected.has(root.tabId)))
   })
   ipcMain.handle(IPC.devPortsList, () => devPorts.read())
-  ipcMain.handle(IPC.devPortsStop, (_event, pid: unknown, port: unknown) => devPorts.stop(pid, port))
+  ipcMain.handle(IPC.devPortsStop, (_event, pid: unknown, port: unknown, startedAt: unknown) => devPorts.stop(pid, port, startedAt))
   ipcMain.handle(IPC.skillsList, () => listSkills(skillLocations()))
   ipcMain.handle(IPC.chatCommands, (_event, request: unknown) => {
     if (!validCommandsRequest(request) || !checkFolder(request.folder).ok) throw new Error('Invalid chat command request.')
