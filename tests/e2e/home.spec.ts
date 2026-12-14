@@ -18,6 +18,17 @@ test('Home opens at start, keeps to-dos, and can be rearranged, resized and trim
     await expect(home.locator('.home-card')).toHaveCount(15)
     await page.screenshot({ path: test.info().outputPath('home.png') })
 
+    // Brief: every tile keeps its label, fully visible, at whatever width the card gets.
+    const tiles = await home.locator('.hw-card-brief .hw-stat').evaluateAll(items => items.map(item => {
+      const label = item.querySelector<HTMLElement>('.hw-stat-label')
+      const box = item.getBoundingClientRect()
+      const at = label?.getBoundingClientRect()
+      return { text: label?.textContent ?? '', visible: !!at && at.height > 0 && at.bottom <= box.bottom + 1 && at.right <= box.right + 1, top: Math.round(box.top) }
+    }))
+    expect(tiles).toHaveLength(6)
+    expect(tiles.filter(tile => !tile.text || !tile.visible)).toEqual([])
+    expect([1, 3, 6]).toContain(new Set(tiles.map(tile => tile.top)).size === 1 ? 6 : tiles.filter(tile => tile.top === tiles[0].top).length)
+
     // A to-do is added from the keyboard, ticked and saved.
     await home.locator('.hw-todo-input').fill('Review the release notes')
     await home.locator('.hw-todo-input').press('Enter')

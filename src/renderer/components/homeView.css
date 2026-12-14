@@ -71,6 +71,11 @@
 .home-card-head .spacer { flex: 1; }
 .home-card-head .hw-tool { color: var(--text-2); }
 .home-card-head .hw-tool svg { margin-inline-end: 2px; }
+.home-card { container-type: inline-size; container-name: hcard; }
+@container hcard (max-width: 300px) {
+  .hw-tool-collapse .hw-tool-label { display: none; }
+  .hw-tool-collapse svg { margin-inline-end: 0; }
+}
 
 /* Entrance: cards rise in one after another when Home opens. */
 @media (prefers-reduced-motion: no-preference) {
@@ -332,3 +337,14 @@ button.hw-row-main:focus-visible { outline: 2px solid var(--focus-ring); outline
 .hw-card-brief .hw-stat, .hw-card-brief .hw-stat-wrap .hw-stat { min-height: 0; padding: var(--sp-2) var(--sp-3); }
 .hw-card-brief .hw-stat-value { font-size: 24px; line-height: 30px; }
 .hw-stat-wrap > .hc-spark { inset-inline: auto var(--sp-3); top: var(--sp-3); bottom: auto; width: 38%; height: 26px; }
+
+/* Brief tiles: one row of six while the card is wide, then three by two with the label beside the number, so a label is never clipped. */
+.hw-card-brief .hw-stats { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.hw-card-brief .hw-stat-label { min-width: 0; line-height: 14px; overflow-wrap: anywhere; }
+@container hcard (max-width: 759px) {
+  .hw-card-brief .hw-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .hw-card-brief .hw-stat { flex-direction: row; align-items: center; justify-content: flex-start; gap: var(--sp-2); padding: 2px var(--sp-3); }
+  .hw-card-brief .hw-stat-value { font-size: 20px; line-height: 24px; }
+  .hw-card-brief .hw-stat-wrap > .hc-spark { display: none; }
+  .hw-card-brief .hw-stat-wrap .hw-stat { padding-bottom: 2px; }
+}

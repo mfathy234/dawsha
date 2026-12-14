@@ -1,13 +1,14 @@
 import { devPortsStore } from '../devPorts/devPortsStore'
 import { portsBody, portsKey } from '../devPorts/portsView'
-import { h } from '../dom'
+import { h, icon } from '../dom'
+import { ICONS } from '../icons'
 import type { AppState } from '../state'
 import type { HomeWidgetView } from './homeWidgets'
 
 /** Home's Dev ports widget: every dev server listening on this computer, grouped by the session that started it. Reads ports only while it is on screen. */
 export class PortsWidget implements HomeWidgetView {
   readonly body = h('div', { class: 'hw-body dp-widget' })
-  readonly tools = [h('button', { type: 'button', class: 'btn ghost small hw-tool', onClick: () => void devPortsStore.refresh() }, 'Refresh')]
+  readonly tools = [h('button', { type: 'button', class: 'btn ghost small hw-tool hw-tool-collapse', title: 'Refresh', 'aria-label': 'Refresh', onClick: () => void devPortsStore.refresh() }, icon(ICONS.refresh), h('span', { class: 'hw-tool-label' }, 'Refresh'))]
   private held = false
   private signature = ''
   private stopListening: (() => void) | null = null

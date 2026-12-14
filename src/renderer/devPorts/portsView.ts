@@ -57,7 +57,7 @@ function portRow(port: DevPort, owner: string | null, showOwner: boolean): HTMLE
   const more = h('button', { type: 'button', class: 'icon-btn dp-more', 'aria-label': `Actions for port ${port.port}`, 'aria-haspopup': 'menu', title: 'Actions', onClick: () => menu(port, owner, more) }, icon(ICONS.more))
   return h('li', { class: 'dp-row', 'data-port': String(port.port), title: up ? `${meta} · up ${up}` : meta },
     h('span', { class: 'dp-num' }, String(port.port)),
-    h('button', { type: 'button', class: 'dp-url', title: `Open ${portUrl(port.port)}`, onClick: () => openPort(port.port) }, h('span', { class: 'dp-host' }, 'localhost'), h('span', { class: 'dp-colon' }, `:${port.port}`)),
+    h('button', { type: 'button', class: 'dp-url', title: `Open ${portUrl(port.port)}`, 'aria-label': `Open ${portUrl(port.port)}`, onClick: () => openPort(port.port) }, h('span', { class: 'dp-host' }, 'localhost'), h('span', { class: 'dp-colon' }, `:${port.port}`)),
     h('span', { class: 'dp-meta' }, meta),
     port.command ? h('span', { class: 'dp-cmd', title: port.command }, port.command) : h('span', { class: 'dp-cmd' }),
     h('span', { class: 'dp-up' }, up),

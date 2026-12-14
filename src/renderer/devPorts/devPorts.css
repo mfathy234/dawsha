@@ -11,7 +11,8 @@
 .dp-url { grid-area: url; display: flex; min-width: 0; max-width: 100%; padding: 0; border: 0; background: none; color: var(--accent-ink); font: inherit; font-weight: var(--w-medium); text-align: start; cursor: pointer; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px; }
 .dp-url:hover { text-decoration-color: currentColor; }
 .dp-url:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 4px; }
-.dp-host { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dp-host { flex: none; white-space: nowrap; }
+@container dp (max-width: 300px) { .dp-host { display: none; } }
 .dp-colon { flex: none; white-space: nowrap; }
 .dp-meta, .dp-cmd { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dp-meta { grid-area: meta; color: var(--text-2); font-size: var(--fs-1); line-height: var(--lh-1); margin-top: 2px; }
