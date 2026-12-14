@@ -2,6 +2,7 @@ import { api } from '../api'
 import { CLOSED_BROWSER, errorsMessage, parseBrowserAddress, screenshotMessage, type BrowserBounds, type BrowserState } from '../../shared/browserPane'
 import { toast } from '../components/toast'
 import { h, icon } from '../dom'
+import { selectMenu } from '../components/selectMenu'
 import { ICONS } from '../icons'
 import type { PanelExtra } from './bottomPanel'
 import './filesTools.css'
@@ -43,7 +44,7 @@ export class BrowserTab implements PanelExtra {
   private readonly composer = h('div', { class: 'files-browser-pick-composer', id: 'files-browser-pick-composer', hidden: true, role: 'group', 'aria-label': 'Send picked element' },
     this.preview,
     h('div', { class: 'files-browser-pick-body' }, this.picked, this.note, this.message,
-      h('div', { class: 'files-browser-pick-actions' }, this.session, this.sendPick, h('button', { class: 'btn ghost small', type: 'button', onClick: () => this.dismissPick() }, 'Cancel'))))
+      h('div', { class: 'files-browser-pick-actions' }, selectMenu(this.session), this.sendPick, h('button', { class: 'btn ghost small', type: 'button', onClick: () => this.dismissPick() }, 'Cancel'))))
   private readonly stage = h('div', { class: 'files-browser-stage', id: 'files-browser-stage' },
     h('p', { class: 'files-browser-hint', id: 'files-browser-hint' }, 'Type an address above, for example localhost:5173, to preview your running app here.'))
   private readonly address = h('input', { class: 'files-tool-input files-browser-address', id: 'files-browser-address', type: 'text', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Address', placeholder: 'localhost:5173' })

@@ -5,6 +5,7 @@ import { isSecretConfig } from '../../shared/configSecrets'
 import type { AgentKind } from '../../shared/types'
 import { api } from '../api'
 import { h, icon } from '../dom'
+import { selectMenu } from './selectMenu'
 import { ICONS } from '../icons'
 import { agentMark } from './agentMark'
 import { AGENT_FILES } from './mcpRows'
@@ -154,7 +155,7 @@ function scopeField(state: State, options: FormOptions, errors: McpDraftErrors, 
 function projectSelect(state: State, projects: McpReport['projects'], redraw: () => void): HTMLElement {
   const select = h('select', { class: 'text-input', 'aria-label': 'Project' }, ...projects.map((item) => h('option', { value: item.id, selected: item.id === state.projectId }, item.name)))
   select.addEventListener('change', () => ((state.projectId = select.value), redraw()))
-  return select
+  return selectMenu(select)
 }
 
 export function buildForm(state: State, options: FormOptions, errors: McpDraftErrors, redraw: () => void): HTMLElement {

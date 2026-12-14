@@ -3,6 +3,7 @@ import { MINI_START_MAX } from '../../shared/miniStart'
 import type { MiniStartOptions } from '../../shared/miniStart'
 import type { AgentKind } from '../../shared/types'
 import { h } from '../dom'
+import { selectMenu, syncSelectMenu } from '../components/selectMenu'
 
 export interface StartHost {
   start(projectId: string, agent: AgentKind, text: string): void
@@ -22,8 +23,8 @@ export class StartForm {
     const start = h('button', { type: 'submit', class: 'mini-start-go' }, 'Start')
     if (options.projects.length === 0 || options.agents.length === 0) start.setAttribute('disabled', '')
     this.el = h('form', { class: 'mini-start', 'aria-label': 'New session' },
-      h('label', { for: 'mini-start-project' }, 'Project'), this.project,
-      h('label', { for: 'mini-start-agent' }, 'Agent'), this.agent,
+      h('label', { for: 'mini-start-project' }, 'Project'), selectMenu(this.project),
+      h('label', { for: 'mini-start-agent' }, 'Agent'), selectMenu(this.agent),
       this.message,
       h('p', { class: 'mini-start-note', role: 'status' }, options.projects.length === 0 ? 'Add a project in Dawsha first.' : options.agents.length === 0 ? 'No agent is installed.' : ''),
       h('div', { class: 'mini-start-actions' }, h('button', { type: 'button', class: 'mini-start-cancel', onClick: () => host.cancel() }, 'Cancel'), start)) as HTMLFormElement
@@ -41,7 +42,7 @@ export class StartForm {
 
   private pickDefaultAgent(): void {
     const preferred = this.options.projects.find(p => p.id === this.project.value)?.agent
-    if (preferred && this.options.agents.includes(preferred)) this.agent.value = preferred
+    if (preferred && this.options.agents.includes(preferred)) { this.agent.value = preferred; syncSelectMenu(this.agent) }
   }
 
   private submit(): void {
