@@ -1,21 +1,39 @@
 import { describe, expect, it } from 'vitest'
-import { addWidget, defaultHomeLayout, hiddenWidgets, moveWidget, removeWidget, resizeWidget, sanitizeHomeLayout, WIDGET_IDS } from '../../src/shared/homeLayout'
+import { addWidget, applyPreset, defaultHomeLayout, GRID_COLUMNS, hiddenWidgets, HOME_PRESETS, MAX_ROWS, moveWidget, removeWidget, resizeWidget, sanitizeHomeLayout, spanFor, WIDGET_IDS, WIDGETS } from '../../src/shared/homeLayout'
 import { addHomeTodo, clearDoneHomeTodos, moveHomeTodo, removeHomeTodo, sanitizeHomeTodos, toggleHomeTodo } from '../../src/shared/homeTodos'
 import { defaultSettings, migrateSettings } from '../../src/shared/settingsSchema'
 
 const ids = (layout: { widgets: { id: string }[] }): string[] => layout.widgets.map(widget => widget.id)
 
 describe('home layout', () => {
-  it('starts with every widget, opening on start', () => {
+  it('starts with every widget, opening on start, comfortable', () => {
     const layout = defaultHomeLayout()
     expect(new Set(ids(layout))).toEqual(new Set(WIDGET_IDS))
     expect(layout.openOnStart).toBe(true)
+    expect(layout.density).toBe('comfortable')
     expect(hiddenWidgets(layout)).toEqual([])
   })
 
-  it('drops unknown and repeated widgets, fixes bad sizes, keeps an emptied dashboard empty', () => {
-    const layout = sanitizeHomeLayout({ widgets: [{ id: 'todo', size: 'l' }, { id: 'todo', size: 's' }, { id: 'nope' }, { id: 'prs', size: 'huge' }, 'x'], openOnStart: false })
-    expect(layout).toEqual({ widgets: [{ id: 'todo', size: 'l' }, { id: 'prs', size: 'm' }], openOnStart: false })
+  it('every preset fills whole rows of the 12-column grid', () => {
+    // Placed with CSS dense auto-flow: simulate it on an occupancy grid and check no row is left part-filled.
+    for (const preset of HOME_PRESETS) {
+      const filled: boolean[][] = []
+      const free = (r: number, c: number, w: number, h: number): boolean => { for (let y = r; y < r + h; y++) for (let x = c; x < c + w; x++) if (filled[y]?.[x]) return false; return true }
+      for (const { w, h } of preset.widgets()) {
+        let placed = false
+        for (let r = 0; !placed; r++) for (let c = 0; c + w <= GRID_COLUMNS && !placed; c++) {
+          if (!free(r, c, w, h)) continue
+          for (let y = r; y < r + h; y++) { filled[y] ??= []; for (let x = c; x < c + w; x++) filled[y][x] = true }
+          placed = true
+        }
+      }
+      for (const [row, cells] of filled.entries()) expect(Array.from({ length: GRID_COLUMNS }, (_, x) => Boolean(cells?.[x])), `${preset.id} row ${row}`).not.toContain(false)
+    }
+  })
+
+  it('drops unknown and repeated widgets, clamps sizes, reads old named widths, keeps an emptied dashboard empty', () => {
+    const layout = sanitizeHomeLayout({ widgets: [{ id: 'todo', w: 7, h: 99 }, { id: 'todo', w: 2 }, { id: 'nope' }, { id: 'prs', size: 'l' }, { id: 'focus', w: 0, h: 0 }, 'x'], openOnStart: false, density: 'compact' })
+    expect(layout).toEqual({ widgets: [{ id: 'todo', w: 7, h: MAX_ROWS }, { id: 'prs', w: 9, h: WIDGETS.prs.h }, { id: 'focus', w: WIDGETS.focus.minW, h: WIDGETS.focus.minH }], openOnStart: false, density: 'compact' })
     expect(sanitizeHomeLayout({ widgets: [] }).widgets).toEqual([])
     expect(sanitizeHomeLayout(null)).toEqual(defaultHomeLayout())
     // Only the start choice saved: default widgets, the choice kept.
@@ -30,21 +48,30 @@ describe('home layout', () => {
     expect(moveWidget(layout, 'usage', 0)).toBe(layout)
   })
 
-  it('resizes, removes and adds back', () => {
-    const layout = sanitizeHomeLayout({ widgets: [{ id: 'brief', size: 'w' }, { id: 'todo', size: 'm' }] })
-    expect(resizeWidget(layout, 'todo', 's').widgets[1]).toEqual({ id: 'todo', size: 's' })
+  it('resizes within limits, removes, and puts a widget back where it was', () => {
+    const layout = sanitizeHomeLayout({ widgets: [{ id: 'brief', w: 12, h: 2 }, { id: 'todo', w: 6, h: 5 }, { id: 'week', w: 6, h: 5 }] })
+    expect(resizeWidget(layout, 'todo', 4, 3).widgets[1]).toEqual({ id: 'todo', w: 4, h: 3 })
+    expect(resizeWidget(layout, 'todo', 1, 1).widgets[1]).toEqual({ id: 'todo', w: WIDGETS.todo.minW, h: WIDGETS.todo.minH })
+    expect(resizeWidget(layout, 'todo', 40, 40).widgets[1]).toEqual({ id: 'todo', w: GRID_COLUMNS, h: MAX_ROWS })
     const removed = removeWidget(layout, 'todo')
-    expect(ids(removed)).toEqual(['brief'])
+    expect(ids(removed)).toEqual(['brief', 'week'])
     expect(hiddenWidgets(removed)).toContain('todo')
-    expect(addWidget(removed, 'todo').widgets.at(-1)).toEqual({ id: 'todo', size: 'm' })
+    expect(addWidget(removed, 'todo', 1, { w: 6, h: 5 }).widgets[1]).toEqual({ id: 'todo', w: 6, h: 5 })
+    expect(addWidget(removed, 'todo').widgets.at(-1)).toEqual({ id: 'todo', w: WIDGETS.todo.w, h: WIDGETS.todo.h })
     expect(addWidget(layout, 'todo')).toBe(layout)
+  })
+
+  it('applies presets and scales widths on narrower grids', () => {
+    expect(ids(applyPreset(defaultHomeLayout(), 'review'))).toEqual(['brief', 'prs', 'needs', 'recap', 'resume'])
+    expect(applyPreset(defaultHomeLayout(), 'nope')).toEqual(defaultHomeLayout())
+    expect([spanFor(8, 12), spanFor(8, 6), spanFor(3, 6), spanFor(1, 6), spanFor(12, 1)]).toEqual([8, 4, 2, 1, 1])
   })
 
   it('is part of the settings, sanitized on load', () => {
     expect(defaultSettings().homeLayout).toEqual(defaultHomeLayout())
     const settings = migrateSettings({ version: 2, projects: [{ id: 'p', name: 'P', folder: 'C:/p' }], homeLayout: { widgets: [{ id: 'todo' }], openOnStart: false },
       homeTodos: [{ id: 'a', text: 'Ship', projectId: 'p' }, { id: 'b', text: 'Other', projectId: 'gone' }] })
-    expect(settings.homeLayout).toEqual({ widgets: [{ id: 'todo', size: 'm' }], openOnStart: false })
+    expect(settings.homeLayout).toEqual({ widgets: [{ id: 'todo', w: WIDGETS.todo.w, h: WIDGETS.todo.h }], openOnStart: false, density: 'comfortable' })
     expect(settings.homeTodos.map(todo => [todo.id, todo.projectId])).toEqual([['a', 'p'], ['b', null]])
   })
 })

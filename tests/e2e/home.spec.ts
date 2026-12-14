@@ -26,23 +26,29 @@ test('Home opens at start, keeps to-dos, and can be rearranged, resized and trim
     await expect(home.locator('.hw-todo.done')).toHaveCount(1)
     await expect.poll(() => readSettings(sandbox.userData).homeTodos?.[0]).toMatchObject({ text: 'Review the release notes', done: true })
 
-    // Customize: move with the keyboard, resize, remove and add back.
+    // Customize: move with the keyboard, resize, remove (and undo), add back.
     await home.getByRole('button', { name: 'Customize' }).click()
     await expect(home.locator('.home-editbar')).toBeVisible()
     const first = (await order(page))[0]
     await home.locator('.home-card').first().locator('.home-handle').press('ArrowRight')
     await expect.poll(async () => (await order(page))[1]).toBe(first)
-    await home.locator('.home-card[data-widget="todo"]').getByRole('button', { name: 'Full width' }).click()
-    await expect(home.locator('.home-card[data-widget="todo"]')).toHaveAttribute('data-size', 'w')
+    const todo = home.locator('.home-card[data-widget="todo"]')
+    const width = Number(await todo.getAttribute('data-w'))
+    await todo.locator('.home-handle').press('Shift+ArrowRight')
+    await expect(todo).toHaveAttribute('data-w', String(width + 1))
+    await todo.locator('.home-handle').press('Shift+ArrowDown')
     await home.getByRole('button', { name: 'Remove Usage' }).click()
     await expect(home.locator('.home-card[data-widget="usage"]')).toHaveCount(0)
     await page.screenshot({ path: test.info().outputPath('home-edit.png') })
     await home.locator('.home-gallery-item', { hasText: 'Usage' }).click()
     await expect(home.locator('.home-card[data-widget="usage"]')).toHaveCount(1)
+    await home.getByRole('button', { name: 'Compact' }).click()
+    await expect(home.locator('.home-grid')).toHaveAttribute('data-density', 'compact')
     await home.getByRole('button', { name: 'Done', exact: true }).click()
     await expect(home.locator('.home-editbar')).toBeHidden()
 
-    await expect.poll(() => readSettings(sandbox.userData).homeLayout?.widgets?.find((w: { id: string }) => w.id === 'todo')?.size).toBe('w')
+    await expect.poll(() => readSettings(sandbox.userData).homeLayout?.widgets?.find((w: { id: string }) => w.id === 'todo')?.w).toBe(width + 1)
+    await expect.poll(() => readSettings(sandbox.userData).homeLayout?.density).toBe('compact')
   } finally {
     await closeApp(app)
   }
