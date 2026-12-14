@@ -54,6 +54,8 @@ export const IPC = {
   ptySetupAction: 'pty:setup-action',
   ptySetupChanged: 'pty:setup-changed',
   processActivityList: 'process-activity:list',
+  devPortsList: 'dev-ports:list',
+  devPortsStop: 'dev-ports:stop',
   skillsList: 'skills:list',
   chatCommands: 'chat:commands',
   skillsOpen: 'skills:open',
