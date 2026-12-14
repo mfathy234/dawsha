@@ -3,6 +3,28 @@
 All notable changes to Dawsha are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.15.1] - 2026-12-14
+
+### Added
+
+- **Dev ports: see which dev servers are running and who started them.** A new **Dev ports** card on Home and a **Ports** card in a session's In this chat panel list the ports in use for development.
+  - Each row shows the port, its `localhost` address, the process and its PID, its command, how long it has been running, and the session and project that started it, or "Outside Dawsha".
+  - **Open** in your browser or in Dawsha's browser, **Copy** the address, or **Stop** the process. Stop always asks first and names the process and port ("Stop vite on :5173"). Dawsha only stops a process its latest scan found holding that port, refuses system processes and its own, and checks the process hasn't changed since you saw it.
+  - When a session's server fails because its port is taken, the card names who wanted the port and who holds it.
+  - System and background ports are hidden behind "N hidden · Show". To always list them, turn on **Show system and background ports** in Settings.
+  - Ports are only checked, every 5 seconds, while one of these cards is on screen. This works on Windows in any language, and on macOS and Linux.
+  - The rows fit any card width. On a narrow card the actions move into a "…" menu and the address shows as `:5173`, so the port is never cut off.
+
+### Changed
+
+- **Home cards are quieter.** Each card is one flat surface with only its title in the header, and every card has the same spacing. Pills, badges and capital-letter labels are plain text now, and the charts are solid bars without glow. Your layout and animations are unchanged.
+- **Cards keep their height while they load,** and a card that fails to load shows **Try again**.
+- **The Brief card keeps its labels on narrow windows,** with its six tiles in two even rows.
+
+### Fixed
+
+- **Every dropdown uses Dawsha's own menu instead of the system one**, including the Home to-do project, the Mini window's start form, the Files Browser, Config and PR panes, the MCP form, the care checks and the DevOps refresh setting. Menus are placed more precisely near the edges of the window.
+
 ## [1.15.0] - 2026-12-14
 
 ### Added

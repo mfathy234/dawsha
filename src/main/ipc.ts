@@ -109,6 +109,7 @@ async function remoteResult(action: () => Promise<RemoteAccessState>): Promise<{
   }
 }
 import type { RecordingService } from './recordings'
+import { devPorts } from './devPortsService'
 
 function checkFolder(path: string): FolderCheck {
   if (typeof path !== 'string' || path.trim() === '') return { ok: false, error: 'Enter a folder.' }
@@ -209,6 +210,8 @@ export function registerIpc(
     const selected = new Set(ids as string[])
     return collectProcessActivity(ptys.activityRoots().filter((root) => selected.has(root.tabId)))
   })
+  ipcMain.handle(IPC.devPortsList, () => devPorts.read())
+  ipcMain.handle(IPC.devPortsStop, (_event, pid: unknown, port: unknown, startedAt: unknown) => devPorts.stop(pid, port, startedAt))
   ipcMain.handle(IPC.skillsList, () => listSkills(skillLocations()))
   ipcMain.handle(IPC.chatCommands, (_event, request: unknown) => {
     if (!validCommandsRequest(request) || !checkFolder(request.folder).ok) throw new Error('Invalid chat command request.')

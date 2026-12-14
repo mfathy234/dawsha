@@ -17,6 +17,7 @@ import { confirmDialog } from '../components/dialogs'
 import { toast } from '../components/toast'
 import { linkFolderPullRequest } from '../prWatch'
 import { h } from '../dom'
+import { selectMenu } from '../components/selectMenu'
 import type { PanelExtra } from './bottomPanel'
 import './filesTools.css'
 
@@ -151,7 +152,7 @@ export class PrPanel implements PanelExtra {
       ...(Object.keys(MERGE_LABEL) as MergeMethod[]).map((method) => h('option', { value: method }, MERGE_LABEL[method])))
     select.value = this.method
     const merge = h('button', { class: 'btn small', type: 'button', id: 'files-pr-merge', disabled: note !== null, title: note ?? '', onClick: () => void this.merge(pr) }, 'Merge...')
-    return [select, merge]
+    return [selectMenu(select), merge]
   }
 
   private async merge(pr: PrInfo): Promise<void> {

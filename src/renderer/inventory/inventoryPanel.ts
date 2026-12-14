@@ -29,6 +29,9 @@ import { folderOfPane, store } from '../state'
 import { timelineRequest } from '../timelineActions'
 import { artifactName, artifactsBody } from './artifactsSection'
 import { pullName, pullsBody } from './pullsSection'
+import { visiblePorts } from '../../shared/devPorts'
+import { devPortsStore } from '../devPorts/devPortsStore'
+import { portsBody, portsKey } from '../devPorts/portsView'
 import { commandsBody, commandsCount } from './commandsSection'
 import { continueDialog } from './continueDialog'
 import { connectorsBody } from './connectorsSection'
@@ -47,7 +50,7 @@ const REFRESH_MS = 2000
 
 type Status = 'loading' | 'ok' | 'waiting' | 'no-session' | 'unsupported'
 
-const GLYPHS: Record<InventorySection, string> = { todo: ICONS.toolTodo, connectors: ICONS.toolMcp, files: ICONS.file, commands: ICONS.toolShell, skills: ICONS.navSkills, artifacts: ICONS.layout, pulls: ICONS.branch, helpers: ICONS.toolAgent }
+const GLYPHS: Record<InventorySection, string> = { todo: ICONS.toolTodo, connectors: ICONS.toolMcp, files: ICONS.file, commands: ICONS.toolShell, skills: ICONS.navSkills, artifacts: ICONS.layout, pulls: ICONS.branch, helpers: ICONS.toolAgent, ports: ICONS.plug }
 
 export interface InventoryHost {
   /** Sections the person folded, kept in settings. */
@@ -94,6 +97,8 @@ export class InventoryPanel {
   private closedFolders = new Set<string>()
   private allCommands = false
   private earlierPulls = false
+  private portsHeld = false
+  private stopPorts: (() => void) | null = null
   /** What moved since the last draw, for the live activity motion. */
   private readonly activity = new ActivityTracker()
 
@@ -144,6 +149,7 @@ export class InventoryPanel {
   }
 
   hide(): void {
+    this.holdPorts(false)
     if (this.timer) clearInterval(this.timer)
     this.timer = null
     if (this.tick) clearInterval(this.tick)
@@ -221,6 +227,7 @@ export class InventoryPanel {
     this.summary.hidden = !ready
     this.footer.hidden = !ready || !this.agentIsKnown()
     for (const card of this.cards.values()) card.el.hidden = !ready
+    this.holdPorts(ready)
     if (!ready) return
     this.applyOrder(this.drawn)
     this.drawn = true
@@ -412,7 +419,8 @@ export class InventoryPanel {
       skills: String(skills.length),
       artifacts: String(artifacts.length),
       pulls: String(pulls.length),
-      helpers: String(helpers.filter((helper) => helper.status === 'running').length)
+      helpers: String(helpers.filter((helper) => helper.status === 'running').length),
+      ports: String(this.portCount())
     }
     for (const [id, stat] of this.stats) {
       if (stat.value.textContent !== values[id]) stat.value.textContent = values[id]
@@ -459,6 +467,34 @@ export class InventoryPanel {
       artifactsBody(artifacts, { open: (artifact) => this.openArtifact(artifact), menu: (artifact, anchor) => this.artifactMenu(artifact, anchor) })
     )
     this.drawPulls(card('pulls'), pulls)
+    this.drawPorts(card('ports'))
+  }
+
+  private portScope(): { tabIds: ReadonlySet<string> } {
+    return { tabIds: new Set(this.view?.pane.tabs.map((tab) => tab.id) ?? []) }
+  }
+
+  /** Ports this session's terminals hold, counting only the ones the noise setting shows. */
+  private portCount(): number {
+    const result = devPortsStore.result
+    const scope = this.portScope()
+    return result?.ok ? visiblePorts(result.ports, store.state.settings.showAllPorts).filter((port) => port.tabId !== null && scope.tabIds.has(port.tabId)).length : 0
+  }
+
+  private drawPorts(card: InventoryCard): void {
+    const count = this.portCount()
+    card.setCount(count > 0 ? String(count) : '')
+    const scope = this.portScope()
+    card.setBody(portsKey(store.state, scope), () => portsBody(store.state, scope, { empty: INVENTORY_TEXT.noPorts, emptyHint: INVENTORY_TEXT.noPortsHint }))
+  }
+
+  /** Reads ports only while the cards are on screen. */
+  private holdPorts(on: boolean): void {
+    if (on === this.portsHeld) return
+    this.portsHeld = on
+    this.stopPorts?.()
+    this.stopPorts = on ? devPortsStore.listen(() => this.draw()) : null
+    devPortsStore.hold(on)
   }
 
   private drawConnectors(card: InventoryCard, connectors: ChatInventory['connectors'], failed: ChatInventory['failedServers']): void {

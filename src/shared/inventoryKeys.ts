@@ -4,6 +4,7 @@
  */
 import type { ChatInventory } from './chatInventory'
 
+/** Dev ports is not read from the chat log, so it has no key here. */
 export type InventorySectionKeys = Record<'todo' | 'connectors' | 'files' | 'commands' | 'skills' | 'artifacts' | 'pulls' | 'helpers', string>
 
 export function inventorySectionKeys(inventory: ChatInventory): InventorySectionKeys {

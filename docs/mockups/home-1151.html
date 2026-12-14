@@ -1,0 +1,635 @@
+<!doctype html>
+<html lang="en" data-kind="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dawsha 1.15.1 - Home polish and Dev ports (mockups)</title>
+<style>
+@font-face { font-family: 'Geist'; font-weight: 100 900; src: url('../../src/renderer/assets/fonts/geist-variable.woff2') format('woff2'); }
+@font-face { font-family: 'JetBrains Mono'; font-weight: 100 900; src: url('../../src/renderer/assets/fonts/jetbrains-mono-variable.woff2') format('woff2'); }
+
+/* Dawsha tokens, copied from src/renderer/styles.css (dark) and src/shared/themes.ts (light). */
+:root {
+  --font-ui: 'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif; --font-mono: 'JetBrains Mono', ui-monospace, Consolas, monospace;
+  --fs-0: 11px; --fs-1: 12px; --lh-1: 16px; --fs-2: 13px; --lh-2: 20px; --fs-3: 14px; --lh-3: 20px; --fs-4: 20px; --lh-4: 28px; --fs-5: 28px; --lh-5: 32px;
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px; --sp-6: 24px; --sp-7: 32px; --sp-8: 48px;
+  --r-control: 8px; --r-card: 12px; --r-pop: 14px; --r-full: 999px; --r-micro: 4px;
+  --w-medium: 500; --w-semi: 600;
+  --ease-out: cubic-bezier(.23, 1, .32, 1);
+  --bg: #121419; --sidebar: #16191f; --surface: #1b1f26; --raised: #20252d; --surface-pop: #272d37; --well: #0f1115;
+  --text: #e8ebf1; --text-2: #aab3c3; --text-3: #8c96a8;
+  --accent: #34d399; --on-accent: #04261b; --accent-ink: #4ade9f; --focus-ring: #6ee7b7;
+  --st-working: #72b4ff; --st-needs: #ffa54f; --st-done: #4ade9f; --st-idle: #8c96a8; --danger: #ff8080; --danger-fill: #d6393f;
+  --line: rgb(255 255 255 / .08); --line-strong: rgb(255 255 255 / .18);
+  --hover: color-mix(in srgb, var(--text) 7%, transparent); --press: color-mix(in srgb, var(--text) 12%, transparent);
+  --shadow-rgb: 4 6 10; --shadow-card: 0 1px 2px rgb(var(--shadow-rgb) / .24); --shadow-pop: 0 0 0 1px rgb(255 255 255 / .08), 0 16px 40px rgb(0 0 0 / .5);
+  color-scheme: dark;
+}
+:root[data-kind='light'] {
+  --bg: #e2e6e4; --sidebar: #edf0ee; --surface: #ffffff; --raised: #ffffff; --surface-pop: #ffffff; --well: #f1f4f2;
+  --text: #16201b; --text-2: #414c5c; --text-3: #52607a;
+  --accent: #087049; --on-accent: #ffffff; --accent-ink: #087049; --focus-ring: #087049;
+  --st-working: #1f5fae; --st-needs: #9a4a00; --st-done: #087049; --st-idle: #52607a; --danger: #b3261e; --danger-fill: #c62f2a;
+  --line: rgb(21 27 35 / .12); --line-strong: rgb(21 27 35 / .30);
+  --shadow-rgb: 24 28 40; --shadow-card: 0 1px 2px rgb(24 28 40 / .1); --shadow-pop: 0 0 0 1px rgb(24 28 40 / .10), 0 14px 36px rgb(24 28 40 / .22);
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 13px/20px var(--font-ui); -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; cursor: pointer; }
+h1, h2, h3, p { margin: 0; }
+:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* ===== Review page chrome (not part of Dawsha) ===== */
+.rv { max-width: 1320px; margin: 0 auto; padding: 0 var(--sp-6) 96px; }
+.rv-top { position: sticky; top: 0; z-index: 30; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3) var(--sp-5); padding: var(--sp-3) var(--sp-6); background: color-mix(in srgb, var(--bg) 94%, transparent); border-bottom: 1px solid var(--line); }
+.rv-top strong { font-size: var(--fs-3); }
+.rv-top .grow { flex: 1; }
+.seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--r-control); background: var(--well); }
+.seg button { height: 28px; padding: 0 var(--sp-3); border: 0; border-radius: 6px; background: transparent; color: var(--text-3); font-size: var(--fs-1); }
+.seg button:hover { color: var(--text); }
+.seg button[aria-pressed='true'] { background: var(--raised); color: var(--text); box-shadow: 0 1px 2px rgb(var(--shadow-rgb) / .2); }
+.rv h2.sec { margin: var(--sp-8) 0 var(--sp-1); font-size: var(--fs-4); line-height: var(--lh-4); font-weight: var(--w-semi); }
+.rv .lede { max-width: 78ch; color: var(--text-2); }
+.rv h3.dir { margin: var(--sp-7) 0 var(--sp-1); font-size: var(--fs-3); font-weight: var(--w-semi); }
+.rv .why { max-width: 90ch; margin-bottom: var(--sp-3); color: var(--text-2); }
+.rv-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-6); }
+.rv ul.tight { margin: var(--sp-2) 0 0; padding-left: 18px; color: var(--text-2); }
+.rv ul.tight li + li { margin-top: 4px; }
+.pick { margin-top: var(--sp-3); }
+.pick label { display: flex; align-items: flex-start; gap: var(--sp-2); padding: 6px 0; border-top: 1px solid var(--line); cursor: pointer; }
+.pick input { margin-top: 3px; accent-color: var(--accent); }
+.pick small { display: block; color: var(--text-3); font-size: var(--fs-1); line-height: var(--lh-1); }
+.tag { color: var(--accent-ink); font-weight: var(--w-medium); font-size: var(--fs-1); }
+.flag { margin-left: var(--sp-2); color: var(--accent-ink); font-size: var(--fs-1); font-weight: var(--w-medium); }
+code, .mono { font-family: var(--font-mono); font-size: 12px; }
+pre { margin: var(--sp-2) 0 0; padding: var(--sp-3); border-radius: var(--r-control); background: var(--well); color: var(--text-2); font: 12px/18px var(--font-mono); overflow: auto; }
+
+/* The window the mock sits in: Home's content area only, at the width under test. */
+.win { --w-px: 1224px; width: var(--w-px); max-width: none; margin-top: var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-card); overflow: hidden; background: var(--bg); container-type: inline-size; position: relative; }
+body[data-win='1024'] .win { --w-px: 968px; }
+.win-scroll { overflow-x: auto; padding-bottom: var(--sp-2); }
+
+/* ===== Home (shared by all directions) ===== */
+.hm { --gutter: var(--sp-6); position: relative; background: var(--bg); min-height: 600px; }
+.hm-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-3); padding: var(--sp-5) var(--gutter) var(--sp-4); }
+.hm-head .copy { flex: 1; min-width: 0; }
+.hm-head h1 { font-size: var(--fs-4); line-height: var(--lh-4); font-weight: var(--w-semi); }
+.hm-date { color: var(--text-3); }
+.hm-state { margin-top: var(--sp-1); color: var(--text-2); }
+.hm-state button { padding: 0; border: 0; background: none; text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px; color: var(--text-2); }
+.hm-state button:hover { color: var(--text); text-decoration-color: currentColor; }
+.hm-state .needs { color: var(--st-needs); font-weight: var(--w-medium); }
+.hm-state .sep { margin: 0 var(--sp-2); color: var(--text-3); }
+.hm-head .tools { display: flex; align-items: center; gap: var(--sp-2); }
+.clock { color: var(--text-3); font-variant-numeric: tabular-nums; margin-right: var(--sp-2); }
+.btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 var(--sp-3); border: 0; border-radius: var(--r-control); background: transparent; color: var(--text-2); font-size: var(--fs-2); font-weight: var(--w-medium); }
+.btn:hover { background: var(--hover); color: var(--text); }
+.btn.sm { height: 24px; padding: 0 var(--sp-2); font-size: var(--fs-1); }
+.btn.fill { background: var(--raised); color: var(--text); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.btn.primary { background: var(--accent); color: var(--on-accent); }
+.btn.primary:hover { background: color-mix(in srgb, var(--accent) 88%, #fff); color: var(--on-accent); }
+.btn.danger { background: var(--danger-fill); color: #fff; }
+.btn[aria-pressed='true'] { background: var(--hover); color: var(--text); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.ico { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+.hm-edit { display: none; margin: 0 var(--gutter) var(--sp-4); padding: var(--sp-4); border: 1px solid var(--line); border-radius: var(--r-card); background: var(--surface); }
+.hm.editing .hm-edit { display: block; }
+.hm-edit .row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3) var(--sp-5); }
+.hm-edit .lbl { color: var(--text-3); font-size: var(--fs-1); font-weight: var(--w-medium); margin-right: var(--sp-2); }
+.hm-edit .hint { margin-top: var(--sp-3); color: var(--text-3); font-size: var(--fs-1); }
+.preset { display: inline-flex; align-items: center; gap: var(--sp-2); height: 36px; padding: 0 var(--sp-3) 0 var(--sp-2); border: 0; border-radius: var(--r-control); background: var(--well); color: var(--text-2); }
+.preset:hover { background: var(--hover); }
+.preset[aria-pressed='true'] { background: color-mix(in srgb, var(--accent) 12%, var(--well)); color: var(--text); box-shadow: inset 0 0 0 1px var(--accent); }
+.preset i { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; width: 34px; height: 24px; padding: 2px; border-radius: 4px; background: var(--surface); }
+.preset i b { border-radius: 1px; background: color-mix(in srgb, var(--text) 28%, transparent); }
+.preset[aria-pressed='true'] i b { background: var(--accent); }
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: var(--sp-2); margin-top: var(--sp-2); }
+.gallery button { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2) var(--sp-3); border: 0; border-radius: var(--r-control); background: var(--well); text-align: start; }
+.gallery button:hover { background: var(--hover); }
+.gallery b { display: block; font-weight: var(--w-medium); font-size: var(--fs-2); }
+.gallery span span { display: block; color: var(--text-3); font-size: var(--fs-1); line-height: var(--lh-1); }
+.gallery .ico { color: var(--text-3); }
+.gallery .plus { margin-left: auto; }
+
+.grid { --row: 64px; --gap: 16px; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-auto-rows: var(--row); grid-auto-flow: row dense; gap: var(--gap); padding: 0 var(--gutter) var(--sp-7); }
+.hm[data-density='compact'] .grid { --row: 52px; --gap: 10px; }
+.w { grid-column: span var(--w); grid-row: span var(--h); position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; container-type: inline-size; }
+@container (max-width: 999px) { .grid .w { grid-column: span calc(round(up, calc(var(--w) / 2), 1) * 2); } }
+.w-head { display: flex; align-items: center; gap: var(--sp-1); min-height: 44px; padding: var(--sp-2) var(--sp-2) var(--sp-1) var(--sp-3); }
+.w-head h2 { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-2); line-height: var(--lh-2); font-weight: var(--w-semi); }
+.w-head .btn { color: var(--text-2); }
+.more { width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: var(--r-control); background: transparent; color: var(--text-3); }
+.more:hover, .more[aria-expanded='true'] { background: var(--hover); color: var(--text); }
+.w-body { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--sp-3) var(--sp-3); }
+.list { list-style: none; margin: 0 -8px; padding: 0; }
+.list > li + li { border-top: 1px solid var(--line); }
+.row { display: flex; align-items: center; gap: var(--sp-2); width: 100%; padding: var(--sp-2); border: 0; border-radius: var(--r-control); background: transparent; text-align: start; }
+button.row:hover { background: var(--hover); }
+.row .t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.row strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--w-medium); }
+.sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font-size: var(--fs-1); line-height: var(--lh-1); }
+.meta { flex: none; color: var(--text-3); font-size: var(--fs-1); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.state { flex: none; width: 56px; font-size: var(--fs-1); }
+.state.needs { color: var(--st-needs); font-weight: var(--w-medium); }
+.state.working { color: var(--st-working); }
+.state.done { color: var(--st-done); }
+.mark { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 5px; background: var(--well); color: var(--text-2); font-size: var(--fs-0); font-weight: var(--w-semi); }
+.empty { padding: var(--sp-2) 0; color: var(--text-3); }
+.skel { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-2) 0; }
+.skel span { display: block; height: 12px; border-radius: 4px; background: var(--well); animation: pulse 1.6s ease-in-out infinite; }
+.skel span:nth-child(2) { width: 82%; } .skel span:nth-child(3) { width: 64%; }
+@keyframes pulse { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .skel span { animation: none; } * { transition: none !important; } }
+.foot { margin-top: var(--sp-2); color: var(--text-3); font-size: var(--fs-1); }
+.sub-h { margin: var(--sp-4) 0 var(--sp-2); color: var(--text-2); font-size: var(--fs-1); font-weight: var(--w-semi); }
+.trend { font-size: var(--fs-1); font-weight: var(--w-medium); }
+.trend.up { color: var(--st-done); } .trend.down { color: var(--st-needs); }
+.acc { color: var(--accent-ink); font-weight: var(--w-medium); font-size: var(--fs-1); }
+
+/* brief */
+.stats { display: grid; height: 100%; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--sp-2); }
+.stat { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; min-width: 0; padding: var(--sp-2) var(--sp-3); border: 0; border-radius: var(--r-control); background: var(--well); text-align: start; }
+.stat:hover { background: color-mix(in srgb, var(--text) 6%, var(--well)); }
+.stat .v { font-size: var(--fs-4); line-height: var(--lh-4); font-weight: var(--w-semi); font-variant-numeric: tabular-nums; }
+.stat .l { color: var(--text-3); font-size: var(--fs-1); line-height: var(--lh-1); }
+.stat.needs .v, .stat.needs .l { color: var(--st-needs); }
+
+/* charts: solid bars, baseline, peak label, today in the accent */
+.chart { display: flex; flex-direction: column; gap: var(--sp-1); height: 100%; min-height: 0; }
+.chart .peak { color: var(--text-3); font-size: var(--fs-0); line-height: var(--lh-1); font-variant-numeric: tabular-nums; }
+.cols { display: flex; align-items: stretch; gap: 3px; flex: 1; min-height: 80px; }
+.col { display: flex; flex: 1; flex-direction: column; align-items: center; gap: 4px; min-width: 0; padding: 0; border: 0; background: none; border-radius: 4px; }
+.col .tr { display: flex; align-items: flex-end; flex: 1; width: 100%; min-height: 0; border-bottom: 1px solid var(--line-strong); border-radius: 4px 4px 0 0; }
+.col:hover .tr { background: var(--hover); }
+.col .bar { width: 100%; border-radius: 4px 4px 0 0; background: color-mix(in srgb, var(--accent) 50%, var(--surface)); }
+.col.on .bar { background: var(--accent); }
+.usage .col .bar { background: color-mix(in srgb, var(--st-working) 50%, var(--surface)); } .usage .col.on .bar { background: var(--st-working); }
+.col .lb { height: 14px; color: var(--text-3); font-size: var(--fs-0); line-height: 14px; }
+.col.on .lb { color: var(--text); font-weight: var(--w-semi); }
+.big { font-size: var(--fs-5); line-height: var(--lh-5); font-weight: var(--w-semi); font-variant-numeric: tabular-nums; }
+.wk { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--sp-1) var(--sp-4); padding-bottom: var(--sp-3); }
+.wk .facts { color: var(--text-3); font-size: var(--fs-1); } .wk .facts b { color: var(--text); font-weight: var(--w-medium); }
+.w-body.col-flex { display: flex; flex-direction: column; }
+
+.todo-form { display: flex; gap: var(--sp-2); padding-bottom: var(--sp-2); }
+.field { flex: 1; min-width: 0; height: 32px; padding: 0 var(--sp-3); border: 0; border-radius: var(--r-control); background: var(--well); color: var(--text); font: inherit; box-shadow: inset 0 0 0 1px var(--line); }
+.field::placeholder { color: var(--text-3); }
+.dd { flex: 0 1 132px; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); height: 32px; padding: 0 var(--sp-3); border: 0; border-radius: var(--r-control); background: var(--well); box-shadow: inset 0 0 0 1px var(--line); color: var(--text-2); }
+.todo { display: flex; align-items: center; gap: var(--sp-2); padding: 3px var(--sp-2); border-radius: var(--r-control); }
+.todo:hover { background: var(--hover); }
+.todo input { width: 16px; height: 16px; accent-color: var(--accent); }
+.todo.done span { color: var(--text-3); text-decoration: line-through; }
+.todo .meta { margin-left: auto; }
+.lanes { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); padding-bottom: var(--sp-2); color: var(--text-3); font-size: var(--fs-1); }
+.lanes b { color: var(--text); } .lanes .n b { color: var(--st-needs); }
+.actions { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 4px; margin: 0 -4px; }
+.action { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-2); min-height: 72px; border: 0; border-radius: var(--r-control); background: transparent; color: var(--text-2); font-size: var(--fs-1); }
+.action:hover { background: var(--hover); color: var(--text); } .action .ico { color: var(--text-3); } .action:hover .ico { color: var(--accent-ink); }
+.focus { display: flex; flex-direction: column; align-items: center; gap: var(--sp-3); }
+.ring { position: relative; width: 120px; height: 120px; } .ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.ring .c { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.ring .c b { font-size: var(--fs-5); line-height: var(--lh-5); font-weight: var(--w-semi); font-variant-numeric: tabular-nums; } .ring .c span { color: var(--text-3); font-size: var(--fs-1); }
+.share { height: 3px; margin-top: 4px; border-radius: 99px; background: var(--well); overflow: hidden; } .share i { display: block; height: 100%; }
+.av { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; font-size: var(--fs-0); font-weight: var(--w-semi); }
+
+/* per-widget menu */
+.menu { position: absolute; z-index: 20; min-width: 200px; padding: var(--sp-1); border-radius: var(--r-pop); background: var(--surface-pop); box-shadow: var(--shadow-pop); }
+.menu button { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); width: 100%; min-height: 32px; padding: 0 var(--sp-3); border: 0; border-radius: var(--r-control); background: transparent; text-align: start; }
+.menu button:hover { background: var(--hover); }
+.menu .sep { height: 1px; margin: var(--sp-1) var(--sp-2); background: var(--line); }
+.menu .hd { padding: var(--sp-2) var(--sp-3) 2px; color: var(--text-3); font-size: var(--fs-1); }
+.menu .danger { color: var(--danger); }
+.menu kbd { color: var(--text-3); font: 11px var(--font-mono); }
+.toast { position: absolute; left: 50%; bottom: var(--sp-5); z-index: 25; transform: translateX(-50%); display: none; align-items: center; gap: var(--sp-4); padding: var(--sp-2) var(--sp-3) var(--sp-2) var(--sp-4); border-radius: var(--r-pop); background: var(--surface-pop); box-shadow: var(--shadow-pop); }
+.toast.on { display: flex; }
+
+/* edit mode on cards */
+.w .edit { display: none; }
+.hm.editing .w { cursor: grab; }
+.hm.editing .w .w-body { opacity: .4; pointer-events: none; }
+.hm.editing .w .live-tools { display: none; }
+.hm.editing .w .edit { display: inline-flex; }
+.hm.editing .w .more { display: none; }
+.hm.editing .grid { background-image: linear-gradient(to right, color-mix(in srgb, var(--text) 4%, transparent) 0 calc(100% - var(--gap)), transparent 0); background-size: calc((100% + var(--gap)) / 12) 100%; background-origin: content-box; background-clip: content-box; }
+.edit.handle, .edit.rm { width: 28px; height: 28px; align-items: center; justify-content: center; border: 0; border-radius: var(--r-control); background: transparent; color: var(--text-3); }
+.edit.rm:hover { color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); }
+.size { position: absolute; right: var(--sp-7); bottom: var(--sp-2); font-size: var(--fs-0); color: var(--text-3); }
+.corner { position: absolute; right: 0; bottom: 0; width: 28px; height: 28px; cursor: nwse-resize; }
+.corner::after { content: ''; position: absolute; right: 7px; bottom: 7px; width: 9px; height: 9px; border-right: 2px solid var(--text-3); border-bottom: 2px solid var(--text-3); border-bottom-right-radius: 3px; }
+.hm.editing .w:hover { box-shadow: 0 0 0 1px var(--accent); }
+
+/* ===== Direction 1: Quiet cards ===== */
+.d1 .w { border-radius: var(--r-card); background: var(--surface); box-shadow: var(--shadow-card), inset 0 0 0 1px var(--line); }
+.d1 .hm-head { border-bottom: 0; }
+
+/* ===== Direction 2: Open sheet (no cards, ruled sections) ===== */
+.d2 .hm { background: var(--surface); }
+.d2 .grid { --gap: 0px; column-gap: 40px; row-gap: 0; padding-bottom: var(--sp-8); }
+.d2 .w { border-radius: 0; background: transparent; border-top: 1px solid var(--line); padding-top: var(--sp-2); }
+.d2 .w-head { padding-left: 0; padding-right: 0; min-height: 40px; }
+.d2 .w-head h2 { font-size: var(--fs-3); }
+.d2 .w-body { padding-left: 0; padding-right: 0; }
+.d2 .hm-head { padding-bottom: var(--sp-5); }
+.d2 .stat { background: transparent; border-radius: 0; padding: 0 var(--sp-4) 0 0; }
+.d2 .stat:hover { background: transparent; }
+.d2 .stat .v { font-size: var(--fs-5); line-height: var(--lh-5); }
+.d2 .stats { gap: var(--sp-5); }
+.d2 .list { margin: 0 -8px; }
+.d2 .w .size { right: 0; }
+.d2 .hm.editing .w:hover { box-shadow: none; border-top-color: var(--accent); }
+
+/* ===== Direction 3: Now first (a band for what needs you, flat tinted cards) ===== */
+.d3 .hm-head { padding-bottom: var(--sp-3); }
+.d3 .w { border-radius: var(--r-card); background: color-mix(in srgb, var(--surface) 55%, var(--bg)); }
+:root[data-kind='light'] .d3 .w { background: color-mix(in srgb, var(--surface) 70%, var(--bg)); }
+.d3 .w-head { min-height: 40px; }
+.d3 .w-head h2 { color: var(--text-2); font-weight: var(--w-medium); }
+.d3 .stat { background: transparent; padding-inline: 0; }
+.d3 .stats { gap: var(--sp-5); }
+.d3 .band { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: var(--sp-6); margin: 0 var(--gutter) var(--sp-5); padding: var(--sp-5); border-radius: var(--r-card); background: var(--surface); box-shadow: var(--shadow-card), inset 0 0 0 1px var(--line); }
+.band .q { padding: var(--sp-3) 0; } .band .q + .q { border-top: 1px solid var(--line); }
+.band .q .ask { color: var(--text); font-weight: var(--w-medium); }
+.choices { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-top: var(--sp-2); }
+.choices .btn { background: var(--well); height: 28px; }
+.band h2 { font-size: var(--fs-3); font-weight: var(--w-semi); margin-bottom: var(--sp-1); }
+.d3 .band .focus { flex-direction: row; justify-content: flex-start; gap: var(--sp-5); }
+.not-d3 .band { display: none; }
+.dirwrap { display: none; } .dirwrap.on { display: block; }
+
+/* ===== Dev ports ===== */
+.port { display: flex; align-items: flex-start; gap: var(--sp-3); padding: var(--sp-2); border-radius: var(--r-control); }
+.port + .port { border-top: 1px solid var(--line); border-radius: 0; }
+.port:hover { background: var(--hover); }
+.port .num { flex: none; width: 52px; font: var(--fs-3)/20px var(--font-mono); font-weight: var(--w-semi); font-variant-numeric: tabular-nums; }
+.port .main { flex: 1; min-width: 0; }
+.port .url { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--accent-ink); font-weight: var(--w-medium); text-decoration: underline; text-decoration-color: transparent; text-underline-offset: 3px; background: none; border: 0; padding: 0; }
+.port .url:hover { text-decoration-color: currentColor; }
+.port .who { color: var(--text-2); font-size: var(--fs-1); line-height: var(--lh-1); margin-top: 2px; }
+.port .cmd { color: var(--text-3); font: 11px/16px var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.port .acts { display: flex; flex: none; gap: 2px; opacity: 0; }
+.port:hover .acts, .port:focus-within .acts, .port.show .acts { opacity: 1; }
+.port .up { flex: none; color: var(--text-3); font-size: var(--fs-1); font-variant-numeric: tabular-nums; }
+.port .why-line { color: var(--st-needs); font-size: var(--fs-1); line-height: var(--lh-1); margin-top: 2px; }
+.group-h { margin: var(--sp-3) 0 var(--sp-1); color: var(--text-2); font-size: var(--fs-1); font-weight: var(--w-semi); }
+.conflict { margin-bottom: var(--sp-2); padding: var(--sp-3); border-radius: var(--r-control); background: color-mix(in srgb, var(--st-needs) 10%, var(--well)); }
+.conflict b { font-weight: var(--w-semi); } .conflict .choices .btn { background: var(--surface); }
+.hidden-note { margin-top: var(--sp-2); color: var(--text-3); font-size: var(--fs-1); }
+.hidden-note button { padding: 0; border: 0; background: none; color: var(--text-2); text-decoration: underline; text-underline-offset: 3px; }
+.statebox { padding: var(--sp-4); border-radius: var(--r-card); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+.statebox > h4 { margin: 0 0 var(--sp-2); font-size: var(--fs-1); font-weight: var(--w-semi); color: var(--text-2); }
+.states { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: var(--sp-4); margin-top: var(--sp-3); }
+
+/* side panel mock: In this chat */
+.panel { width: 360px; border-radius: var(--r-card); background: var(--sidebar); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+.panel-h { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--line); font-weight: var(--w-semi); }
+.panel-h span { color: var(--text-3); font-weight: 400; font-size: var(--fs-1); margin-left: auto; }
+.pc { margin: var(--sp-2); border-radius: var(--r-control); background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); }
+.pc-h { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: 40px; padding: 0 var(--sp-3); border: 0; background: transparent; text-align: start; }
+.pc-h .ico { color: var(--text-3); } .pc-h b { flex: 1; font-weight: var(--w-semi); } .pc-h .cnt { color: var(--text-3); font-size: var(--fs-1); }
+.pc-b { padding: 0 var(--sp-3) var(--sp-3); }
+.pc .port { padding: var(--sp-2) 0; }
+.pc .port .acts { opacity: 1; }
+.plain-row { display: flex; align-items: center; gap: var(--sp-2); padding: 6px 0; color: var(--text-2); }
+.plain-row .meta { margin-left: auto; }
+
+/* dialog */
+.scrim { position: fixed; inset: 0; z-index: 60; display: none; place-items: center; background: rgb(5 7 10 / .55); }
+.scrim.on { display: grid; }
+.dlg { width: 440px; max-width: calc(100vw - 32px); padding: var(--sp-5); border-radius: var(--r-pop); background: var(--surface-pop); box-shadow: var(--shadow-pop); }
+.dlg h3 { font-size: var(--fs-3); font-weight: var(--w-semi); margin-bottom: var(--sp-2); }
+.dlg p { color: var(--text-2); }
+.dlg .acts { display: flex; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-5); }
+.dlg dl { display: grid; grid-template-columns: 90px 1fr; gap: 2px var(--sp-3); margin: var(--sp-3) 0 0; padding: var(--sp-3); border-radius: var(--r-control); background: var(--well); font-size: var(--fs-1); }
+.dlg dt { color: var(--text-3); } .dlg dd { margin: 0; color: var(--text); font-family: var(--font-mono); }
+</style>
+</head>
+<body data-win="1280">
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-more" viewBox="0 0 16 16"><circle cx="3.5" cy="8" r="1" fill="currentColor"/><circle cx="8" cy="8" r="1" fill="currentColor"/><circle cx="12.5" cy="8" r="1" fill="currentColor"/></symbol>
+    <symbol id="i-grip" viewBox="0 0 16 16"><circle cx="6" cy="4" r="1" fill="currentColor"/><circle cx="10" cy="4" r="1" fill="currentColor"/><circle cx="6" cy="8" r="1" fill="currentColor"/><circle cx="10" cy="8" r="1" fill="currentColor"/><circle cx="6" cy="12" r="1" fill="currentColor"/><circle cx="10" cy="12" r="1" fill="currentColor"/></symbol>
+    <symbol id="i-x" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
+    <symbol id="i-check" viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7"/></symbol>
+    <symbol id="i-layout" viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M2 6.5h12M7 6.5v7"/></symbol>
+    <symbol id="i-plug" viewBox="0 0 16 16"><path d="M6 2v3M10 2v3M4.5 5h7v2.5a3.5 3.5 0 01-7 0V5zM8 11v3"/></symbol>
+    <symbol id="i-ext" viewBox="0 0 16 16"><path d="M9 3h4v4M13 3L7.5 8.5M11 9v3.5a.5.5 0 01-.5.5h-7a.5.5 0 01-.5-.5v-7a.5.5 0 01.5-.5H7"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5v-2a1 1 0 00-1-1h-6a1 1 0 00-1 1v6a1 1 0 001 1h2"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 16 16"><path d="M6 4l4 4-4 4"/></symbol>
+    <symbol id="i-term" viewBox="0 0 16 16"><path d="M3 4.5l3.5 3.5L3 11.5M8 12h5"/></symbol>
+  </defs>
+</svg>
+
+<div class="rv-top">
+  <strong>Dawsha 1.15.1 mockups</strong>
+  <span class="seg" role="group" aria-label="Theme"><button data-theme="dark" aria-pressed="true">Dark</button><button data-theme="light" aria-pressed="false">Light</button></span>
+  <span class="seg" role="group" aria-label="Window width"><button data-win="1280" aria-pressed="true">1280 wide</button><button data-win="1024" aria-pressed="false">1024 window (6 columns)</button></span>
+  <span class="seg" role="group" aria-label="Density"><button data-density="comfortable" aria-pressed="true">Comfortable</button><button data-density="compact" aria-pressed="false">Compact</button></span>
+  <span class="grow"></span>
+  <a href="#devports" style="color:var(--text-2)">Jump to Dev ports</a>
+</div>
+
+<div class="rv">
+
+<h2 class="sec" style="margin-top:var(--sp-7)">A. Home polish</h2>
+<p class="lede">Nothing here is built. The 1.15.0 Home works, but it breaks the owner's rules in many places. The three directions below fix the same list, then differ in how much chrome a widget gets. Pick one (or mix: "D2 sheet, D3 band"), tick the features to keep at the end of this section, and I implement exactly that. Everything is live: switch theme and width above, press Customize, open a widget's "..." menu, remove a widget and use Undo.</p>
+
+<div class="rv-two" style="margin-top:var(--sp-5)">
+  <div>
+    <h3 class="dir" style="margin-top:0">What the audit found in 1.15.0 (fixed in every direction)</h3>
+    <ul class="tight">
+      <li>Coloured pills and dots everywhere: the header status pills, <code>hw-pill</code> chips on the summary, <code>hw-chip</code> project tags, <code>hw-lane</code> and <code>hw-trend</code> capsules, the "new comments" <code>hw-badge</code>, a dot before every stat label. They become plain text (status is a word, not a colour dot; the one state dot that stays is the live-session row indicator, with its ring/label).</li>
+      <li>Boxes inside boxes: stat tiles with borders and gradients inside a bordered card, dashed gallery items, bordered Quick-action buttons. They become flat tinted wells or plain hover rows.</li>
+      <li>Caps labels with tracking ("LAYOUT", "DENSITY", "ADD WIDGETS", sub-heads, focus caption) become sentence case.</li>
+      <li>Decoration: radial glow behind the header, gradient card tops, gradient bars with a glow on today, per-widget rainbow icon tiles (one hard-coded purple), edit-mode wiggle, hover lift on tiles. All removed; one accent for today, one muted tone for the rest.</li>
+      <li>Alignment: the header used a 32px gutter while the grid used 24px; row text sat at a different inset than the card title. One gutter everywhere, lists reach out 8px so row text lines up with the title.</li>
+      <li>Type: hard-coded 10/11/18/24/26px replaced by the <code>--fs-*</code> scale (title 13, body 13/12, figure 20, hero 28).</li>
+      <li>States: "Reading ..." was a bare line that made cards jump. Now a fixed-height skeleton while loading, a one-line note when empty, and "Try again" when a read failed.</li>
+      <li>Charts: bars now have a baseline, the tallest value is named, every column has a hover title and (new) opens the view behind it; keyboard focus works.</li>
+      <li>Wide windows: grid and header stop growing at 1680px and stay centred. At the 1024 window the grid is 6 columns; the mock above shows it (toggle at the top).</li>
+      <li>Accessibility: gallery items had <code>role=listitem</code> on buttons (wrong); focus rings on every control; motion sits behind <code>prefers-reduced-motion</code> (smooth scroll too); the edit-mode drag has the keyboard path (arrows move, Shift+arrows resize) already, kept.</li>
+      <li>Todo project field was a native select (OS popup). It becomes Dawsha's own dropdown (<code>selectMenu</code>) in whichever direction wins. No other native popups on Home.</li>
+    </ul>
+  </div>
+  <div>
+    <h3 class="dir" style="margin-top:0">The directions in one line</h3>
+    <ul class="tight">
+      <li><b>D1 Quiet cards.</b> Closest to today: one flat surface per widget, hairline ring, title only in the header. Safest, least change.</li>
+      <li><b>D2 Open sheet.</b> No cards at all. Widgets sit on one sheet separated by thin rules; figures become large plain numbers. Calmest, most document-like, densest.</li>
+      <li><b>D3 Now first.</b> A band at the top answers "what needs me now" (questions with their quick replies, plus the focus timer); everything else is quiet tinted cards below. Puts agents at the centre, as the product principles say.</li>
+    </ul>
+    <h3 class="dir">Proposed features (tick what to keep)</h3>
+    <div class="pick" id="picks-a"></div>
+  </div>
+</div>
+
+<div id="dirs"></div>
+
+<div class="rv-two" style="margin-top:var(--sp-6)">
+  <div>
+    <h3 class="dir" style="margin-top:0">Loading, empty and failed states, per widget</h3>
+    <p class="why">Same in every direction. A card never goes blank and never changes height when the answer lands.</p>
+    <div class="states" id="states-a"></div>
+  </div>
+</div>
+
+<!-- ============ B. Dev ports ============ -->
+<h2 class="sec" id="devports" style="margin-top:96px">B. New: Dev ports</h2>
+<p class="lede">A live list of the TCP ports your dev servers hold, so you stop guessing "what is on 5173" and stop opening Task Manager. It answers four things per port: the URL, the process, which Dawsha session started it (or "outside Dawsha"), and how long it has been up. Shown two ways: a Home widget, and a card in a session's "In this chat" panel that lists only that session's ports.</p>
+
+<div class="rv-two" style="margin-top:var(--sp-5)">
+  <div>
+    <h3 class="dir" style="margin-top:0">1. Home widget, in each direction</h3>
+    <p class="why">It is in the grids above (card titled "Dev ports"). The standalone states below show the widget at 4 columns wide, the default size.</p>
+    <div class="states" id="states-b"></div>
+  </div>
+  <div>
+    <h3 class="dir" style="margin-top:0">2. "In this chat" side panel card</h3>
+    <p class="why">A new card beside Todo, Files, Artifacts, Helpers, Commands. Only ports whose process descends from this session's terminal; header count; folds like the others; the panel keeps its drag handle and "..." menu per card.</p>
+    <div class="panel" id="panel">
+      <div class="panel-h"><svg class="ico"><use href="#i-term"/></svg>In this chat<span>Refactor billing hooks</span></div>
+      <div class="pc"><button class="pc-h"><svg class="ico"><use href="#i-check"/></svg><b>To-do</b><span class="cnt">3 of 5</span><svg class="ico"><use href="#i-chev"/></svg></button></div>
+      <div class="pc"><button class="pc-h"><svg class="ico"><use href="#i-layout"/></svg><b>Files</b><span class="cnt">12</span><svg class="ico"><use href="#i-chev"/></svg></button></div>
+      <div class="pc" id="pc-ports"></div>
+      <div class="pc"><button class="pc-h"><svg class="ico"><use href="#i-term"/></svg><b>Commands</b><span class="cnt">8</span><svg class="ico"><use href="#i-chev"/></svg></button></div>
+    </div>
+    <div class="seg" style="margin-top:var(--sp-3)" role="group" aria-label="Panel state"><button data-pstate="live" aria-pressed="true">Running</button><button data-pstate="empty" aria-pressed="false">Empty</button><button data-pstate="conflict" aria-pressed="false">Conflict</button></div>
+  </div>
+</div>
+
+<div class="rv-two" style="margin-top:var(--sp-7)">
+  <div>
+    <h3 class="dir" style="margin-top:0">What each row shows and does</h3>
+    <ul class="tight">
+      <li><b>Port</b> in mono, large enough to scan; <b>URL</b> as a link (<code>localhost:5173</code>); the first press opens it.</li>
+      <li><b>Process</b>: name and PID, with the shortened command line in mono under it (full text in the title tooltip).</li>
+      <li><b>Owner</b>: "Refactor billing hooks · web-app" when the process is a descendant of that session's terminal, otherwise "Outside Dawsha". Click the owner to focus that session.</li>
+      <li><b>Uptime</b> at the right (1h 12m).</li>
+      <li><b>Actions</b> (on hover or focus, always visible in the side panel): Open (Dawsha's browser pane, or the system browser by setting), Copy URL, and Stop... in the menu. <b>Stop always confirms</b>, naming the process and the port, and the button reads "Stop vite on :5173". Cancel does nothing. Outside-Dawsha processes get one extra line: "Dawsha did not start this".</li>
+      <li><b>Conflict</b>: when a session's terminal prints an address-in-use error (EADDRINUSE, "port 5173 is already in use", Kestrel "address already in use"), the card says who wanted the port and who holds it, and offers "Use next free port" (types the framework's port flag when known) or "Stop vite". Two sessions wanting one port, and a session wanting a port an outside process holds, are the same card.</li>
+      <li><b>Noise filtered</b>: system and well-known ports (below 1024, Windows 135/445/5040/7680, mDNS, RPC, ports above 49151), Dawsha's own listeners (bridge, HTTP workspace mock, remote control), and anything bound to a non-loopback address only. "6 hidden" with a Show link; the choice is a setting, not a per-view toggle.</li>
+      <li><b>Dev server pinned</b>: a port can be starred so it stays listed (as "Not running") for projects with a fixed port, which also makes conflicts obvious before you start.</li>
+    </ul>
+  </div>
+  <div>
+    <h3 class="dir" style="margin-top:0">Features to keep</h3>
+    <div class="pick" id="picks-b"></div>
+    <h3 class="dir">How the data is gathered</h3>
+    <ul class="tight">
+      <li><b>Windows</b>: <code>netstat -ano -p tcp</code> filtered to <code>LISTENING</code> gives port and PID. Process name, command line and start time from one <code>Get-CimInstance Win32_Process</code> call for just those PIDs (ParentProcessId, CommandLine, CreationDate). Build the parent chain from that same table.</li>
+      <li><b>macOS and Linux</b>: <code>lsof -nP -iTCP -sTCP:LISTEN -F pcn</code> for port, PID and name; <code>ps -o pid,ppid,etimes,command -p ...</code> for the rest. Linux can skip lsof with <code>ss -ltnp</code>.</li>
+      <li><b>Which session</b>: Dawsha already knows each pane's shell PID. A port belongs to the pane whose shell PID appears in the listener's parent chain. If no pane matches, it is "outside Dawsha". Processes that detach (Docker, a Windows service) fall in that bucket by design.</li>
+      <li><b>Cost</b>: one netstat or lsof is about 20 to 60 ms, the process lookup is skipped for PIDs already seen. Poll every 5 s while Home or the panel card is visible and the window is focused, every 30 s otherwise, and not at all when neither is shown (same hold/release rule as the other Home polls). Runs in the main process, results diffed so the renderer only repaints when the list changes.</li>
+      <li><b>Stop</b>: SIGTERM then SIGKILL after 3 s on Unix; <code>taskkill /PID n /T</code> on Windows (whole tree, so a dev server's children go too), then re-scan.</li>
+      <li><b>Safety</b>: never offer Stop for Dawsha itself, a process owned by another user, or a PID below the first dev-port heuristics; no network access, local only.</li>
+    </ul>
+  </div>
+</div>
+
+</div>
+
+<div class="scrim" id="scrim" role="dialog" aria-modal="true" aria-labelledby="dlg-title">
+  <div class="dlg">
+    <h3 id="dlg-title">Stop vite on port 5173?</h3>
+    <p id="dlg-text">This ends the process started by Refactor billing hooks. Anything it has not saved is lost.</p>
+    <dl><dt>Process</dt><dd id="dlg-proc">vite (PID 18420)</dd><dt>Port</dt><dd id="dlg-port">5173</dd><dt>Started by</dt><dd id="dlg-owner">Refactor billing hooks</dd></dl>
+    <div class="acts"><button class="btn fill" data-close>Cancel</button><button class="btn danger" id="dlg-ok" data-close>Stop vite on :5173</button></div>
+  </div>
+</div>
+
+<script>
+const $ = (s, r = document) => r.querySelector(s)
+const $$ = (s, r = document) => [...r.querySelectorAll(s)]
+const ic = n => `<svg class="ico" aria-hidden="true"><use href="#i-${n}"/></svg>`
+const root = document.documentElement
+
+/* ---------- toolbar ---------- */
+$$('[data-theme]').forEach(b => b.onclick = () => { root.dataset.kind = b.dataset.theme; $$('[data-theme]').forEach(x => x.setAttribute('aria-pressed', String(x === b))) })
+$$('[data-win]').forEach(b => b.onclick = () => { document.body.dataset.win = b.dataset.win; $$('[data-win]').forEach(x => x.setAttribute('aria-pressed', String(x === b))) })
+$$('[data-density]').forEach(b => b.onclick = () => { $$('.hm').forEach(h => h.dataset.density = b.dataset.density); $$('[data-density]').forEach(x => x.setAttribute('aria-pressed', String(x === b))) })
+
+/* ---------- data ---------- */
+const sessions = [
+  { t: 'Fix flaky payments test', a: 'C', p: 'api-gateway', b: 'fix/payments-flake', s: 'needs', n: 'Waiting on you: retry with a longer timeout?', w: '4m' },
+  { t: 'Refactor billing hooks', a: 'X', p: 'web-app', b: 'refactor/billing', s: 'working', n: 'Editing useInvoice.ts', w: '' },
+  { t: 'Release notes 1.15', a: 'C', p: 'dawsha', b: 'release/1.15.1', s: 'done', n: 'Finished, not seen yet', w: '12m' },
+  { t: 'Migrate users table', a: 'C', p: 'api-gateway', b: 'db/users-split', s: 'working', n: 'Step 3 of 5: backfill', w: '' }
+]
+const row = s => `<li><button class="row"><span class="mark">${s.a}</span><span class="t"><strong>${s.t}</strong><span class="sub">${s.p} · ${s.b} · ${s.n}</span></span><span class="state ${s.s}">${{ needs: 'Needs you', working: 'Working', done: 'Done' }[s.s]}</span></button></li>`
+const ports = [
+  { n: 5173, proc: 'vite', pid: 18420, cmd: 'node vite/bin/vite.js --port 5173', owner: 'Refactor billing hooks', proj: 'web-app', up: '1h 12m' },
+  { n: 3000, proc: 'next-server', pid: 20112, cmd: 'next dev -p 3000', owner: 'Release notes 1.15', proj: 'dawsha-site', up: '2h 05m' },
+  { n: 8080, proc: 'java', pid: 9344, cmd: 'java -jar gateway.jar --server.port=8080', owner: null, up: '3d 4h' },
+  { n: 9090, proc: 'dotnet', pid: 12760, cmd: 'dotnet run --project Admin.Client', owner: null, up: '41m' },
+  { n: 5432, proc: 'postgres', pid: 4410, cmd: 'postgres -D /var/lib/postgresql/data', owner: null, up: '6d 2h' }
+]
+const portRow = (p, o = {}) => `<div class="port${o.show ? ' show' : ''}">
+  <span class="num">${p.n}</span>
+  <div class="main"><button class="url" title="Open http://localhost:${p.n}">localhost:${p.n}</button>
+    <div class="who">${p.proc} · PID ${p.pid} · ${p.owner ? `<a href="#" onclick="return false" style="color:var(--text-2)">${p.owner}</a> · ${p.proj}` : 'Outside Dawsha'}</div>
+    <div class="cmd" title="${p.cmd}">${p.cmd}</div>
+    ${o.conflict ? `<div class="why-line">${o.conflict}</div>` : ''}</div>
+  <span class="up">${p.up}</span>
+  <span class="acts"><button class="btn sm" title="Open in Dawsha's browser">Open</button><button class="btn sm" title="Copy URL">Copy</button><button class="btn sm" data-stop="${p.n}" title="Stop ${p.proc} on port ${p.n}">Stop…</button></span></div>`
+const portsLive = (o = {}) => {
+  const mine = ports.filter(p => p.owner), out = ports.filter(p => !p.owner)
+  const body = o.only ? o.only.map(p => portRow(p, { show: o.alwaysActs })).join('') :
+    `<div class="group-h">From your sessions</div>${mine.map((p, i) => portRow(p, { show: i === 0 })).join('')}<div class="group-h">Outside Dawsha</div>${out.map(p => portRow(p)).join('')}`
+  return body + `<p class="hidden-note">6 system and Dawsha ports hidden · <button>Show</button></p>`
+}
+const portsEmpty = () => `<p class="empty">No dev servers running.</p><p class="sub">Servers you start in a session show up here with their URL.</p>`
+const portsConflict = () => `<div class="conflict"><b>Port 5173 is taken.</b> Refactor billing hooks tried to start vite on it, but vite from Release notes 1.15 holds it (PID 18420, up 1h 12m).<div class="choices"><button class="btn sm">Use 5174</button><button class="btn sm" data-stop="5173">Stop vite…</button><button class="btn sm">Show terminal</button></div></div>
+  <div class="conflict"><b>Port 8080 is taken by something outside Dawsha.</b> api-gateway wants it; java (PID 9344) has held it for 3d 4h.<div class="choices"><button class="btn sm">Use 8081</button><button class="btn sm" data-stop="8080">Stop java…</button></div></div>` + portRow(ports[0], { conflict: 'Wanted by Refactor billing hooks too' })
+const portsFail = () => `<p class="empty">Could not read ports. Windows blocked netstat for this app.</p><button class="btn sm fill">Try again</button>`
+
+/* ---------- widget builders ---------- */
+const chart = (vals, labels, on, peak, cls = '', unit = '') => `<div class="chart ${cls}"><span class="peak">${peak}</span><div class="cols" role="group" aria-label="Chart, each column opens the view behind it">${vals.map((v, i) => { const m = Math.max(...vals) || 1; return `<button class="col${i === on ? ' on' : ''}" title="${labels[i]}: ${v ? v + unit : 'nothing recorded'}" aria-label="${labels[i]}: ${v ? v + unit : 'nothing recorded'}"><span class="tr"><span class="bar" style="height:${v ? Math.max(4, v / m * 100) : 0}%"></span></span><span class="lb">${labels[i]}</span></button>` }).join('')}</div></div>`
+const wk = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+const B = {
+  brief: () => `<div class="stats">
+    <button class="stat needs"><span class="v">1</span><span class="l">Need you</span></button>
+    <button class="stat"><span class="v">2</span><span class="l">Working</span></button>
+    <button class="stat"><span class="v">1</span><span class="l">Done, unseen</span></button>
+    <button class="stat"><span class="v">3h 42m <span class="trend up">▲ 18%</span></span><span class="l">Time today</span></button>
+    <button class="stat"><span class="v">$8.40</span><span class="l">Spend today</span></button>
+    <button class="stat"><span class="v">412 <span class="meta">+388 −24</span></span><span class="l">Lines committed</span></button></div>`,
+  needs: () => `<ul class="list"><li><button class="row"><span class="mark">C</span><span class="t"><strong>Fix flaky payments test</strong><span class="sub">Retry with a longer timeout?</span></span><span class="meta">4m</span></button><div class="choices" style="padding:0 8px 8px 36px"><button class="btn sm fill">1. Yes, 30s</button><button class="btn sm fill">2. Skip the test</button></div></li></ul>`,
+  sessions: () => `<ul class="list">${sessions.map(row).join('')}</ul>`,
+  todo: () => `<div class="todo-form"><input class="field" placeholder="Add a to-do and press Enter" aria-label="New to-do"><button class="dd" aria-label="Project for the new to-do"><span>No project</span>${ic('chev').replace('class="ico"', 'class="ico" style="transform:rotate(90deg);width:12px;height:12px"')}</button></div>
+    <ul class="list"><li><label class="todo"><input type="checkbox"><span>Reply to the invoice review</span><span class="meta">web-app</span></label></li><li><label class="todo done"><input type="checkbox" checked><span>Bump the payments SDK</span><span class="meta">api-gateway</span></label></li><li><label class="todo"><input type="checkbox"><span>Write the 1.15.1 notes</span></label></li></ul><p class="foot">2 open · 1 done</p>
+    <div class="sub-h">Your agents are working on</div><ul class="list"><li><button class="row"><span class="mark">C</span><span class="t"><strong>Migrate users table</strong><span class="sub">Backfill emails</span></span><span class="meta">3/5</span></button></li></ul>`,
+  week: () => `<div class="wk"><div><span class="big">17h 20m</span> <span class="sub">this week</span> <span class="trend up">▲ 9%</span></div><div class="facts"><b>4h 20m</b> avg/day · <b>4</b>-day streak</div></div>${chart([3.2, 4.1, 2.5, 7.5, 0, 0, 0], wk, 3, '7h 30m', '', 'h')}`,
+  usage: () => `<div class="wk"><div><span class="big">$31.20</span> <span class="sub">spent in 7 days</span></div><div class="facts"><b>$24.10</b> Claude · <b>$7.10</b> Codex</div></div>${chart([4.2, 6.8, 3.1, 9.4, 2.2, 0.9, 5.6], wk, 6, '$9.40', 'usage', '')}`,
+  projects: () => `<ul class="list">${[['web-app', 'WA', '#6aa9ff', 'Open 2 · 1h 40m today · $3.10', 80], ['api-gateway', 'AG', '#4ade9f', '2 open · 1 needs you · 1h 05m today', 52], ['dawsha', 'DA', '#ffa54f', 'Nothing open', 0]].map(p => `<li><button class="row"><span class="av" style="background:color-mix(in srgb,${p[2]} 18%,transparent);color:${p[2]}">${p[1]}</span><span class="t"><strong>${p[0]}</strong><span class="sub">${p[3]}</span>${p[4] ? `<span class="share"><i style="width:${p[4]}%;background:${p[2]}"></i></span>` : ''}</span></button></li>`).join('')}</ul>`,
+  prs: () => `<div class="lanes"><span class="n"><b>2</b> Needs you</span><span><b>1</b> Ready to merge</span><span><b>3</b> Waiting on others</span></div><ul class="list"><li><button class="row"><span class="t"><strong>Make invoice retries safe</strong><span class="sub">#412 · api-gateway · fix/retries → main</span></span><span class="acc">3 new</span></button></li><li><button class="row"><span class="t"><strong>Split the users table</strong><span class="sub">#409 · api-gateway · db/users-split → main</span></span></button></li></ul>`,
+  recap: () => `<ul class="list"><li><button class="row"><span class="mark">C</span><span class="t"><strong>Release notes 1.15</strong><span class="sub">dawsha · 3 files +88 −12</span></span><span class="meta">1h 02m · $2.10</span></button></li><li><button class="row"><span class="mark">X</span><span class="t"><strong>Refactor billing hooks</strong><span class="sub">web-app · Nothing committed</span></span><span class="meta">48m · $1.40</span></button></li></ul><p class="foot">2 sessions · 1h 50m · 3 files committed · $3.50</p>`,
+  scheduled: () => `<ul class="list"><li><button class="row"><span class="t"><strong>Nightly dependency check</strong><span class="sub">api-gateway · Every day at 02:00</span></span><span class="meta">Fri 02:00</span></button></li></ul><p class="foot">Queue: 1 running · 2 waiting</p>`,
+  actions: () => `<div class="actions">${[['plus', 'New session'], ['term', 'Resume'], ['layout', 'Board'], ['check', 'Work'], ['ext', 'Files'], ['more', 'Commands']].map(a => `<button class="action">${ic(a[0])}<span>${a[1]}</span></button>`).join('')}</div>`,
+  focus: () => `<div class="focus"><div class="ring"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44" fill="none" stroke="var(--well)" stroke-width="7"/><circle cx="50" cy="50" r="44" fill="none" stroke="var(--accent)" stroke-width="7" stroke-linecap="round" stroke-dasharray="276.5" stroke-dashoffset="90"/></svg><div class="c"><b>16:42</b><span>Focus</span></div></div><div><button class="btn sm fill">Pause</button> <button class="btn sm">Reset</button> <button class="btn sm">Skip</button></div><p class="foot" style="margin:0">2 focus blocks done this session</p></div>`,
+  ports: () => portsLive()
+}
+const TITLE = { brief: 'Brief', needs: 'Needs you', sessions: 'Live sessions', todo: 'To-do', week: 'This week', usage: 'Usage', projects: 'Projects', prs: 'Pull requests', recap: 'What I worked on', scheduled: 'Scheduled', actions: 'Quick actions', focus: 'Focus timer', ports: 'Dev ports' }
+const TOOLS = { brief: [], needs: ['Inbox'], sessions: ['New'], todo: ['Clear done'], week: ['Work'], usage: ['Usage'], projects: ['All'], prs: ['Refresh', 'Board'], recap: ['Copy standup'], scheduled: ['Manage'], actions: [], focus: [], ports: ['Refresh'] }
+
+/* ---------- layouts per direction ---------- */
+const L = {
+  d1: [['brief', 12, 2], ['sessions', 5, 5], ['needs', 4, 3], ['focus', 3, 5], ['todo', 4, 6], ['week', 4, 5], ['ports', 4, 6], ['prs', 6, 5], ['usage', 6, 5], ['projects', 6, 4], ['actions', 3, 4], ['scheduled', 3, 4]],
+  d2: [['brief', 12, 2], ['sessions', 7, 5], ['needs', 5, 5], ['todo', 5, 6], ['ports', 7, 6], ['week', 6, 5], ['usage', 6, 5], ['prs', 6, 5], ['projects', 6, 5]],
+  d3: [['sessions', 5, 5], ['todo', 4, 6], ['ports', 3, 6], ['brief', 12, 2], ['week', 4, 5], ['usage', 4, 5], ['prs', 4, 5], ['projects', 6, 4], ['actions', 3, 4], ['scheduled', 3, 4]]
+}
+const DIRS = [
+  { id: 'd1', name: 'D1 Quiet cards', why: 'One flat surface per widget, a hairline ring instead of borders and shadows, the title alone in the header. Figures sit on quiet wells. Closest to 1.15.0, so the least relearning.' },
+  { id: 'd2', name: 'D2 Open sheet', why: 'No cards: widgets are sections of one sheet, divided by a thin rule. The Brief becomes large plain figures. Highest information density and the least chrome; edit mode shows the section outline.' },
+  { id: 'd3', name: 'D3 Now first', why: 'A band at the top for what needs you right now (the question with its quick replies) plus the focus timer. Below it, tinted cards with muted titles. Agents stay at the centre.' }
+]
+
+const menuHtml = id => `<div class="menu" role="menu" hidden><div class="hd">Size</div><button role="menuitem">Small<kbd>4 × 4</kbd></button><button role="menuitem">Medium<kbd>6 × 5</kbd></button><button role="menuitem">Large<kbd>8 × 6</kbd></button><button role="menuitem">Full width<kbd>12 × 5</kbd></button><div class="sep"></div><button role="menuitem">Move to top</button><button role="menuitem">Refresh now</button><div class="sep"></div><button role="menuitem" class="danger" data-remove="${id}">Remove ${TITLE[id]}</button></div>`
+const widget = (id, w, h) => `<section class="w" data-id="${id}" style="--w:${w};--h:${h}" aria-label="${TITLE[id]}" data-sz="${w} × ${h}">
+  <header class="w-head"><button class="edit handle" aria-label="${TITLE[id]}: drag, or arrows to move">${ic('grip')}</button><h2>${TITLE[id]}</h2><span class="live-tools" style="display:contents">${TOOLS[id].map(t => `<button class="btn sm">${t}</button>`).join('')}</span><button class="more" aria-haspopup="menu" aria-expanded="false" aria-label="${TITLE[id]} options">${ic('more')}</button><button class="edit rm" data-remove="${id}" aria-label="Remove ${TITLE[id]}" title="Remove ${TITLE[id]}">${ic('x')}</button></header>
+  <div class="w-body${id === 'week' || id === 'usage' ? ' col-flex' : ''}">${B[id]()}</div><span class="edit size" aria-hidden="true">${w} × ${h}</span><span class="edit corner" aria-hidden="true"></span>${menuHtml(id)}</section>`
+
+const editBar = () => `<section class="hm-edit" aria-label="Customize Home">
+  <div class="row"><span><span class="lbl">Layout</span> ${['Overview', 'Focus', 'Review', 'Planning'].map((p, i) => `<button class="preset" aria-pressed="${i === 0}"><i>${'<b></b>'.repeat(i === 0 ? 8 : 6)}</i>${p}</button>`).join(' ')}</span>
+  <span><span class="lbl">Density</span><span class="seg"><button aria-pressed="true">Comfortable</button><button aria-pressed="false">Compact</button></span></span>
+  <label style="display:inline-flex;gap:8px;align-items:center;color:var(--text-2)"><input type="checkbox" checked style="accent-color:var(--accent)"> Open Home at start</label><span style="flex:1"></span><button class="btn sm">Reset</button><button class="btn primary sm" data-done>Done</button></div>
+  <p class="hint">Drag a card to move it and its corner to resize. With the keyboard, focus a card's handle: arrows move it, Shift+arrows resize it.</p>
+  <div class="lbl" style="margin-top:12px">Add widgets</div>
+  <div class="gallery">${[['Pick up', 'Recent conversations to resume.', 'term'], ['Scheduled', 'Upcoming scheduled runs and the prompt queue.', 'layout'], ['Focus timer', 'A 25-minute timer with short breaks.', 'check']].map(g => `<button>${ic(g[2])}<span><b>${g[0]}</b><span>${g[1]}</span></span>${ic('plus').replace('class="ico"', 'class="ico plus"')}</button>`).join('')}</div></section>`
+
+const stateLine = `<p class="hm-state" data-feat="f1"><button class="needs">1 session needs you</button><span class="sep">·</span><button>2 working</button><span class="sep">·</span><button>1 done, unseen</button></p>`
+const band = () => `<section class="band" aria-label="Now"><div><h2>Needs you now</h2><div class="q"><div class="ask">Fix flaky payments test <span class="meta">4m</span></div><div class="sub">Retry with a longer timeout?</div><div class="choices"><button class="btn sm">1. Yes, 30s</button><button class="btn sm">2. Skip the test</button><button class="btn sm">Open session</button></div></div><div class="q"><div class="ask">Release notes 1.15 <span class="meta">12m</span></div><div class="sub">Finished, not seen yet</div></div></div>
+  <div><h2>Focus</h2><div class="focus" style="align-items:flex-start;flex-direction:row;gap:20px"><div class="ring" style="width:92px;height:92px"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44" fill="none" stroke="var(--well)" stroke-width="7"/><circle cx="50" cy="50" r="44" fill="none" stroke="var(--accent)" stroke-width="7" stroke-linecap="round" stroke-dasharray="276.5" stroke-dashoffset="90"/></svg><div class="c"><b style="font-size:20px;line-height:28px">16:42</b></div></div><div><p class="sub" style="margin-bottom:8px">2 focus blocks done today</p><button class="btn sm fill">Pause</button> <button class="btn sm">Reset</button></div></div></div></section>`
+
+function home(d) {
+  const lay = L[d.id].filter(x => !(d.id === 'd3' && x[0] === 'focus'))
+  return `<div class="win-scroll"><div class="win"><div class="hm" data-density="comfortable">
+    <header class="hm-head"><div class="copy"><h1>Good afternoon</h1><p class="hm-date">Thursday, December 17</p>${stateLine}</div><div class="tools"><span class="clock">14:32</span><button class="btn" data-edit aria-pressed="false">${ic('layout')} Customize</button></div></header>
+    ${editBar()}${d.id === 'd3' ? band() : ''}
+    <div class="grid">${lay.map(x => widget(...x)).join('')}</div><div class="toast" role="status"><span></span><button class="btn sm fill" data-undo>Undo</button></div></div></div></div>`
+}
+$('#dirs').innerHTML = DIRS.map(d => `<h3 class="dir">${d.name}</h3><p class="why">${d.why}</p><div class="${d.id} ${d.id === 'd3' ? '' : 'not-d3'}">${home(d)}</div>`).join('')
+
+/* ---------- interactions ---------- */
+document.addEventListener('click', e => {
+  const t = e.target.closest('button, a'); if (!t) return
+  const hm = t.closest('.hm')
+  if (t.matches('[data-edit]')) { const on = !hm.classList.contains('editing'); hm.classList.toggle('editing', on); t.setAttribute('aria-pressed', String(on)); return }
+  if (t.matches('[data-done]')) { hm.classList.remove('editing'); $('[data-edit]', hm).setAttribute('aria-pressed', 'false'); return }
+  if (t.matches('.more')) {
+    const m = $('.menu', t.closest('.w')); const open = m.hidden
+    $$('.menu').forEach(x => { x.hidden = true; x.parentElement.querySelector('.more').setAttribute('aria-expanded', 'false') })
+    m.hidden = !open; t.setAttribute('aria-expanded', String(open)); m.style.top = '42px'; m.style.right = '8px'; return
+  }
+  if (t.matches('[data-remove]')) {
+    const w = t.closest('.w'); w.style.display = 'none'; w._rm = true
+    const toast = $('.toast', hm); $('span', toast).textContent = `${TITLE[t.dataset.remove]} removed`; toast.classList.add('on'); toast._w = w
+    clearTimeout(toast._t); toast._t = setTimeout(() => toast.classList.remove('on'), 6000); return
+  }
+  if (t.matches('[data-undo]')) { const toast = t.closest('.toast'); if (toast._w) toast._w.style.display = ''; toast.classList.remove('on'); return }
+  if (t.matches('[data-stop]')) { openStop(+t.dataset.stop); return }
+  if (t.matches('[data-close]')) { $('#scrim').classList.remove('on'); return }
+  if (t.closest('.preset')) { $$('.preset', hm).forEach(p => p.setAttribute('aria-pressed', String(p === t.closest('.preset')))); return }
+  const sg = t.closest('.hm-edit .seg'); if (sg) { $$('button', sg).forEach(b => b.setAttribute('aria-pressed', String(b === t))); hm.dataset.density = t.textContent.trim().toLowerCase(); return }
+  if (!t.closest('.menu')) $$('.menu').forEach(x => { x.hidden = true })
+})
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { $('#scrim').classList.remove('on'); $$('.menu').forEach(x => x.hidden = true) } })
+function openStop(n) {
+  const p = ports.find(x => x.n === n) || ports[0]
+  $('#dlg-title').textContent = `Stop ${p.proc} on port ${p.n}?`
+  $('#dlg-text').textContent = p.owner ? `This ends the process started by ${p.owner}. Anything it has not saved is lost.` : `Dawsha did not start this process. Stopping it ends ${p.proc} for everything that uses port ${p.n}.`
+  $('#dlg-proc').textContent = `${p.proc} (PID ${p.pid})`; $('#dlg-port').textContent = String(p.n); $('#dlg-owner').textContent = p.owner || 'Outside Dawsha'
+  $('#dlg-ok').textContent = `Stop ${p.proc} on :${p.n}`; $('#scrim').classList.add('on'); $('#dlg-ok').previousElementSibling.focus()
+}
+
+/* ---------- state galleries ---------- */
+const card = (title, body, tools = '') => `<div class="statebox"><h4>${title}</h4><section class="w" style="--w:4;--h:5;display:block;overflow:visible;background:var(--surface);border-radius:12px;box-shadow:inset 0 0 0 1px var(--line)"><header class="w-head"><h2>${title}</h2>${tools}</header><div class="w-body" style="overflow:visible">${body}</div></section></div>`
+$('#states-a').innerHTML = [
+  card('Live sessions · empty', `<p class="empty">No sessions open.</p><button class="btn sm fill">Start a session</button>`),
+  card('Needs you · empty', `<p class="empty">Nothing needs you right now.</p>`),
+  card('Pull requests · loading', `<div class="skel" role="status" aria-label="Loading pull requests"><span></span><span></span><span></span></div>`),
+  card('Usage · failed', `<p class="empty">Could not read usage.</p><button class="btn sm fill">Try again</button>`),
+  card('To-do · empty', `<div class="todo-form"><input class="field" placeholder="Add a to-do and press Enter"><button class="dd"><span>No project</span></button></div><p class="empty">Nothing on your list.</p>`),
+  card('This week · loading', `<div class="skel" role="status" aria-label="Reading this week"><span></span><span></span><span></span></div>`)
+].join('')
+$('#states-b').innerHTML = [
+  card('Dev ports · running', portsLive()), card('Dev ports · empty', portsEmpty()), card('Dev ports · conflict', portsConflict()), card('Dev ports · could not read', portsFail())
+].join('')
+
+/* ---------- side panel ---------- */
+const mineHere = ports.filter(p => p.owner === 'Refactor billing hooks')
+function panel(state) {
+  const cnt = state === 'empty' ? '' : state === 'conflict' ? '1 conflict' : String(mineHere.length)
+  const body = state === 'empty' ? portsEmpty() : state === 'conflict' ? `<div class="conflict"><b>Port 5173 is taken.</b> vite from Release notes 1.15 holds it.<div class="choices"><button class="btn sm">Use 5174</button><button class="btn sm" data-stop="5173">Stop vite…</button></div></div>` : portRow(mineHere[0], { show: true }) + `<p class="hidden-note">Ports from other sessions are on Home.</p>`
+  $('#pc-ports').innerHTML = `<button class="pc-h" aria-expanded="true">${ic('plug')}<b>Dev ports</b><span class="cnt">${cnt}</span>${ic('chev').replace('class="ico"', 'class="ico" style="transform:rotate(90deg)"')}</button><div class="pc-b">${body}</div>`
+}
+panel('live')
+$$('[data-pstate]').forEach(b => b.onclick = () => { panel(b.dataset.pstate); $$('[data-pstate]').forEach(x => x.setAttribute('aria-pressed', String(x === b))) })
+
+/* ---------- feature pick lists ---------- */
+const pickList = (el, items) => { $(el).innerHTML = items.map(([id, t, s, on]) => `<label><input type="checkbox" ${on ? 'checked' : ''}><span><b>${t}</b>${s}</span></label>`).join('') }
+const sm = x => `<small>${x}</small>`
+pickList('#picks-a', [
+  ['f1', 'F1 · Day state line', sm('Under the date: "1 session needs you · 2 working · 1 done, unseen", each part opens the Inbox or Sessions. Says "All quiet" when nothing is going on. Replaces the pill row.'), 1],
+  ['f2', 'F2 · Open Home with Ctrl+Alt+H', sm('Command palette already has "Open Home"; adds the shortcut and shows it in the rail and top bar tooltip. (Ctrl+Shift+H is Replace in Files.)'), 1],
+  ['f3', 'F3 · Charts open their view', sm('Click or Enter on a bar in This week, Usage or the hour chart opens Work or Usage. Bars become buttons with hover titles.'), 1],
+  ['f4', 'F4 · Widget "..." menu', sm('Size presets (small, medium, large, full width), Move to top, Refresh now, Remove. A faster path than dragging; the keyboard path stays.'), 1],
+  ['f5', 'F5 · Try again and skeletons', sm('Failed reads show "Try again"; loading shows a fixed-height skeleton so nothing jumps.'), 1],
+  ['f6', 'F6 · One-line empty widgets', sm('A widget with nothing to show collapses its body to one note instead of a tall blank card, and the Add picker can then reclaim the rows (opt-in).'), 0],
+  ['f7', 'F7 · Undo after remove / preset / reset', sm('Already in 1.15.0 for remove, presets and reset; shown here so you can see it. Nothing to decide.'), 1],
+  ['f8', 'F8 · Content cap at 1680px', sm('On very wide windows the header and grid stop growing and stay centred.'), 1]
+])
+pickList('#picks-b', [
+  ['b1', 'B1 · Dev ports Home widget', sm('Default size 4 × 6, in the Overview preset after To-do; also in the Add widgets picker.'), 1],
+  ['b2', 'B2 · Dev ports card in "In this chat"', sm('Only this session\'s ports. Hidden when the session has none and the card setting is "hide empty".'), 1],
+  ['b3', 'B3 · Conflict detection', sm('From the terminal output (address already in use) plus the port table; offers next free port or stop.'), 1],
+  ['b4', 'B4 · Noise filter as a setting', sm('System, well-known, ephemeral and Dawsha\'s own ports hidden; "Show" reveals them.'), 1],
+  ['b5', 'B5 · Stop with confirmation', sm('Always confirms, names the process and port on the dialog and the button. Never offered for Dawsha itself.'), 1],
+  ['b6', 'B6 · Pinned ports', sm('Star a port so it stays listed as "Not running" for projects with a fixed port. Extra; can wait.'), 0],
+  ['b7', 'B7 · Open in Dawsha\'s browser', sm('Open uses the in-app browser pane when there is one, else the system browser; a setting picks the default.'), 1]
+])
+</script>
+</body>
+</html>

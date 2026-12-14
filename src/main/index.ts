@@ -8,6 +8,7 @@ import { cliLauncherPath } from './cliLauncher'
 import { PaneRegistry } from './paneRegistry'
 import { CodexWatcher } from './codexWatcher'
 import { registerIpc } from './ipc'
+import { devPorts, useDevPortRoots } from './devPortsService'
 import { stopCodeNavigation } from './codeNav'
 import { closeAgentFiles, refreshAgentFiles } from './agentFiles'
 import { notifyUser, handleNotificationActivation } from './desktop'
@@ -259,7 +260,7 @@ app.whenReady().then(async () => {
   })
   const paneRegistry = new PaneRegistry(cliLauncherPath())
   const ptys = new PtyManager({
-    onData: (id, data) => send(IPC.ptyData, id, data),
+    onData: (id, data) => { devPorts.noteOutput(id, data); send(IPC.ptyData, id, data) },
     onExit: (id, code) => send(IPC.ptyExit, id, code),
     onSetup: (id, state, pid) => send(IPC.ptySetupChanged, id, state, pid)
   }, remoteTerminals, {
@@ -301,6 +302,7 @@ app.whenReady().then(async () => {
     powerMonitor.on('unlock-screen', () => remoteAccess.onSystemResume())
   }
   registerImageProtocol(store)
+  useDevPortRoots(() => ptys.activityRoots())
   registerIpc(() => mainWindow, routeNotificationClick, store, ptys, statusWatcher, opsWatcher, usage, warning, remoteAccess, recordings)
   const stopRunCommands = registerRunIpc(() => mainWindow, store)
   const closeBrowserPane = registerToolsIpc(() => mainWindow, store)

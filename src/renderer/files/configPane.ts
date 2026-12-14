@@ -2,6 +2,7 @@ import { api } from '../api'
 import { buildScopes, resolveRow, type ConfigFile, type ConfigRow, type ConfigScope, type ConfigSource } from '../../shared/configFiles'
 import { toast } from '../components/toast'
 import { h } from '../dom'
+import { selectMenu } from '../components/selectMenu'
 import type { PanelExtra } from './bottomPanel'
 import './filesTools.css'
 
@@ -103,7 +104,7 @@ export class ConfigPane implements PanelExtra {
       this.filter = filter.value
       this.renderList()
     } })
-    return h('div', { class: 'files-tool-controls' }, filter, names.length > 0 ? select : null)
+    return h('div', { class: 'files-tool-controls' }, filter, names.length > 0 ? selectMenu(select) : null)
   }
 
   private renderList(): void {

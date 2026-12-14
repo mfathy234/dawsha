@@ -238,6 +238,10 @@ export interface GridApi {
   onTerminalSetup(listener: (id: string, state: import('./terminalSetup').TerminalSetupState | null, pid?: number) => void): () => void
   onRemoteSessionStarted(listener: (session: RemoteSessionStarted) => void): () => void
   listProcessActivity(visibleTabIds?: string[]): Promise<ProcessActivity[]>
+  /** The listening TCP ports with their processes and owning sessions; read on demand, so ask only while they are on screen. */
+  listDevPorts(): Promise<import('./devPorts').DevPortsResult>
+  /** Stops the process holding a port after a fresh scan still lists it; main refuses anything else. */
+  stopDevPort(pid: number, port: number, startedAt: number | null): Promise<import('./devPorts').StopPortResult>
   listSkills(): Promise<SkillEntry[]>
   openSkill(id: string): Promise<void>
   exportSkill(id: string): Promise<string | null>

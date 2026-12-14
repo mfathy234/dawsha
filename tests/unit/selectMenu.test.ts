@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { selectMenuIndex } from '../../src/renderer/components/selectMenu'
+import { selectMenuIndex, selectMenuMaxHeight, selectMenuPosition } from '../../src/renderer/components/selectMenu'
 
 const options = [
   { label: 'Alpha' }, { label: 'Blocked', disabled: true },
@@ -29,5 +29,23 @@ describe('dropdown keyboard navigation', () => {
   it('handles empty and entirely disabled menus', () => {
     expect(selectMenuIndex([], -1, 'ArrowDown')).toBe(-1)
     expect(selectMenuIndex([{ label: 'Alpha', disabled: true }], -1, 'Home')).toBe(-1)
+  })
+})
+
+describe('dropdown placement', () => {
+  const anchor = { left: 100, top: 600, bottom: 628 }
+  it('opens below the trigger and stays inside the window', () => {
+    expect(selectMenuPosition(anchor, { width: 200, height: 120 }, { width: 800 }, true)).toEqual({ left: 100, top: 634 })
+    expect(selectMenuPosition({ ...anchor, left: 700 }, { width: 200, height: 120 }, { width: 800 }, true).left).toBe(592)
+    expect(selectMenuPosition({ ...anchor, left: -20 }, { width: 200, height: 120 }, { width: 800 }, true).left).toBe(8)
+  })
+  it('flips above the trigger by the menu height and never leaves the top edge', () => {
+    expect(selectMenuPosition(anchor, { width: 200, height: 120 }, { width: 800 }, false).top).toBe(474)
+    expect(selectMenuPosition(anchor, { width: 200, height: 900 }, { width: 800 }, false).top).toBe(8)
+  })
+  it('caps the list height and keeps a usable minimum', () => {
+    expect(selectMenuMaxHeight(900)).toBe(300)
+    expect(selectMenuMaxHeight(150)).toBe(150)
+    expect(selectMenuMaxHeight(-5)).toBe(32)
   })
 })
