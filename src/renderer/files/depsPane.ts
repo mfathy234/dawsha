@@ -1,6 +1,6 @@
 import { api } from '../api'
 import type { DepsCheck, DepsOutput } from '../../shared/depsApi'
-import { MANAGER_LABEL, countByChange, displayCommand, updateCommands, type BumpKind, type DepsProject, type OutdatedPackage } from '../../shared/depsOutdated'
+import { MANAGER_LABEL, agoText, countByChange, namesOf, displayCommand, updateCommands, type BumpKind, type DepsProject, type OutdatedPackage } from '../../shared/depsOutdated'
 import { confirmDialog } from '../components/dialogs'
 import { selectMenu } from '../components/selectMenu'
 import { toast } from '../components/toast'
@@ -17,16 +17,6 @@ const FILTERS: ReadonlyArray<{ id: Filter; label: string }> = [{ id: 'all', labe
 const CHANGE_LABEL: Record<BumpKind, string> = { major: 'Major', minor: 'Minor', patch: 'Patch', other: 'Other' }
 const ROW_LIMIT = 200
 const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? '' : 's'}`
-
-export const agoText = (at: number, now: number = Date.now()): string => {
-  const minutes = Math.floor((now - at) / 60_000)
-  return minutes < 1 ? 'just now' : `${minutes} min ago`
-}
-
-export function namesOf(names: readonly string[]): string {
-  if (names.length <= 2) return names.join(' and ')
-  return `${names.slice(0, 2).join(', ')} and ${names.length - 2} more`
-}
 
 /** The Dependencies tab: outdated packages of the project, checked only when Check is pressed, updated only after a confirm that names them. */
 export class DepsPane implements PanelExtra {

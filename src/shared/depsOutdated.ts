@@ -227,3 +227,14 @@ export function npmOutdatedError(output: string): string | null {
   }
   return null
 }
+
+export const agoText = (at: number, now: number = Date.now()): string => {
+  const minutes = Math.floor((now - at) / 60_000)
+  return minutes < 1 ? 'just now' : `${minutes} min ago`
+}
+
+/** Package names for a button or a sentence: all of them up to two, then "and N more". */
+export function namesOf(names: readonly string[]): string {
+  if (names.length <= 2) return names.join(' and ')
+  return `${names.slice(0, 2).join(', ')} and ${names.length - 2} more`
+}

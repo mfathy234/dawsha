@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { bumpKind, checkCommand, detectProjects, displayCommand, parseDotnetOutdated, parseNpmOutdated, parseOutdated, parsePipOutdated, parseYarnOutdated, requirementNames, safePackage, updateCommands } from '../../src/shared/depsOutdated'
+import { agoText, bumpKind, checkCommand, detectProjects, displayCommand, namesOf, parseDotnetOutdated, parseNpmOutdated, parseOutdated, parsePipOutdated, parseYarnOutdated, requirementNames, safePackage, updateCommands } from '../../src/shared/depsOutdated'
 
 const fixture = (name: string): string => readFileSync(join(__dirname, 'fixtures', 'deps', name), 'utf8')
 
@@ -105,5 +105,15 @@ describe('detectProjects', () => {
 
   it('caps the number of projects', () => {
     expect(detectProjects(Array.from({ length: 30 }, (_, i) => `p${i}/package.json`), 5)).toHaveLength(5)
+  })
+})
+
+describe('wording', () => {
+  it('names packages and says how long ago a check ran', () => {
+    expect(namesOf(['rxjs'])).toBe('rxjs')
+    expect(namesOf(['rxjs', 'zod'])).toBe('rxjs and zod')
+    expect(namesOf(['a', 'b', 'c', 'd'])).toBe('a, b and 2 more')
+    expect(agoText(1000, 1000 + 30_000)).toBe('just now')
+    expect(agoText(0, 5 * 60_000 + 10)).toBe('5 min ago')
   })
 })
