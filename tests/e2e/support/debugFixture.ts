@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createServer, type Server } from 'node:net'
+import type { Page } from '@playwright/test'
 
 export function put(root: string, rel: string, text: string): void {
   const full = join(root, ...rel.split('/'))
@@ -37,4 +38,11 @@ export function occupy(port: number): Promise<Server> {
     server.once('error', reject)
     server.listen(port, '127.0.0.1', () => resolve(server))
   })
+}
+
+/** Presses Run and trusts the configuration when the project's run.json asks first. */
+export async function runGo(page: Page): Promise<void> {
+  await page.locator('#run-go').click()
+  const trust = page.locator('#run-trust')
+  if (await trust.waitFor({ state: 'visible', timeout: 1500 }).then(() => true, () => false)) await page.locator('.dialog [data-confirm]').last().click()
 }

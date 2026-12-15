@@ -15,6 +15,7 @@ import type {
 import { DEFAULT_EXCEPTION_FILTERS } from '../../../shared/debug'
 import { api } from '../../api'
 import { chosenConfig, liveApps } from './model'
+import { reportBuildProblems } from './problemsBridge'
 
 export type RunFailure =
   | { kind: 'port'; configId: string; mode: RunMode; port: number; owner: PortOwner | null }
@@ -183,6 +184,7 @@ class DebugStore {
         break
       case 'build':
         this.problems.set(event.appId, event.problems)
+        reportBuildProblems(this.apps.find((app) => app.id === event.appId)?.configId ?? event.appId, event.problems)
         this.notify()
         break
       case 'hot':

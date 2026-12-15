@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { closeApp, createSandbox, launchApp } from './helpers'
-import { put, writeDebuggable } from './support/debugFixture'
+import { put, runGo, writeDebuggable } from './support/debugFixture'
 import { editorOf } from './support/editorPage'
 
 const FAKE = { DAWSHA_FAKE_DAP: '1' }
@@ -168,7 +168,7 @@ test('a failed build lists its errors on the run bar and in the app output, and 
     await page.setViewportSize({ width: 1024, height: 728 })
     await page.locator('#files-button').click()
     await expect(page.locator('#run-config')).toContainText('Shop.Api')
-    await page.locator('#run-go').click()
+    await runGo(page)
     await expect(page.locator('#run-failure')).toContainText('Build failed', { timeout: 120_000 })
     await page.locator('#run-failure .run-link').click()
     const problem = page.locator('#files-debug-run-0 .dbg-problem').first()

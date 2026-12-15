@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { closeApp, createSandbox, launchApp } from './helpers'
-import { occupy, writeRunConfigs } from './support/debugFixture'
+import { occupy, put, runGo, writeRunConfigs } from './support/debugFixture'
 
 async function openFiles(page: Page): Promise<void> {
   await page.setViewportSize({ width: 1024, height: 728 })
@@ -27,7 +27,7 @@ test('the run bar lists configurations by group, runs one, shows its address and
     await page.keyboard.press('Escape')
     await expect(page.locator('#run-debug')).toBeDisabled()
     await expect(page.locator('#run-hot')).toBeDisabled()
-    await page.locator('#run-go').click()
+    await runGo(page)
     await expect(page.locator('#run-app')).toContainText('web server')
     await expect(page.locator('#run-app .run-url')).toHaveText('http://localhost:4391')
     await expect(page.locator('#run-app .run-time')).toHaveText(/^\d\d:\d\d$/)
@@ -58,10 +58,10 @@ test('two apps run together: the N running menu stops one or all and opens an ap
   try {
     await openFiles(page)
     await pick(page, 'api')
-    await page.locator('#run-go').click()
+    await runGo(page)
     await expect(page.locator('#run-app')).toContainText('api')
     await pick(page, 'web')
-    await page.locator('#run-go').click()
+    await runGo(page)
     await expect(page.locator('#run-app')).toContainText('web')
     await expect(page.locator('#run-multi')).toHaveText(/2 running/)
     await expect(page.locator('#files-ptab-debug-run-0')).toHaveText('Run: api')
@@ -78,7 +78,7 @@ test('two apps run together: the N running menu stops one or all and opens an ap
     await expect(page.locator('#run-app')).toContainText('web')
 
     await pick(page, 'api')
-    await page.locator('#run-go').click()
+    await runGo(page)
     await expect(page.locator('#run-multi')).toHaveText(/2 running/)
     await page.locator('#run-multi').click()
     await page.getByRole('menuitem', { name: 'Stop all' }).click()
@@ -97,7 +97,7 @@ test('a port that is already in use is reported with the owner, and Use port N+1
   const { app, page } = await launchApp(sandbox)
   try {
     await openFiles(page)
-    await page.locator('#run-go').click()
+    await runGo(page)
     await expect(page.locator('#run-failure')).toContainText(`Port ${port} is in use`)
     await expect(page.locator('#run-free-port')).toBeVisible()
     await page.screenshot({ path: 'test-results/screens/run-bar-port.png' })
@@ -119,7 +119,7 @@ test('Stop that process names the program in its confirmation and does nothing w
   const { app, page } = await launchApp(sandbox)
   try {
     await openFiles(page)
-    await page.locator('#run-go').click()
+    await runGo(page)
     await expect(page.locator('#run-failure')).toContainText(`Port ${port} is in use`)
     await page.locator('#run-free-port').click()
     const confirm = page.getByRole('alertdialog')
@@ -149,7 +149,7 @@ test('Add configuration saves a custom command to .dawsha/run.json and the Run b
     await dialog.getByLabel('Address it listens on').fill('http://localhost:4432')
     await dialog.locator('#cfg-save').click()
     await expect(page.locator('#run-config')).toContainText('second')
-    await page.locator('#run-go').click()
+    await runGo(page)
     await expect(page.locator('#run-app .run-url')).toHaveText('http://localhost:4432')
     await page.getByRole('button', { name: 'Stop (Shift+F5)' }).click()
 
@@ -160,6 +160,80 @@ test('Add configuration saves a custom command to .dawsha/run.json and the Run b
     await expect(confirm.locator('[data-confirm]')).toHaveText('Delete second')
     await confirm.locator('[data-confirm]').click()
     await expect(page.locator('#run-config')).not.toContainText('second')
+  } finally {
+    await closeApp(app)
+  }
+})
+
+test('a configuration saved in .dawsha/run.json asks before it runs: first time, and again when the file changes it', async () => {
+  test.setTimeout(120_000)
+  const sandbox = createSandbox()
+  writeRunConfigs(sandbox.projectFolder, [{ name: 'seed', port: 4441 }])
+  const { app, page } = await launchApp(sandbox)
+  try {
+    await openFiles(page)
+    await page.locator('#run-go').click()
+    const trust = page.locator('#run-trust')
+    await expect(trust).toContainText('node server.cjs 4441')
+    await expect(trust).toContainText('Working folder')
+    await expect(page.locator('.dialog [data-confirm]')).toHaveText('Trust and run seed')
+    await page.getByRole('button', { name: 'Cancel' }).click()
+    await expect(page.locator('#run-trust')).toHaveCount(0)
+    await expect(page.locator('#run-app')).toHaveCount(0)
+    expect(await page.evaluate(async () => (await (window as unknown as { gridApi: { debug: { apps(): Promise<unknown[]> } } }).gridApi.debug.apps()).length)).toBe(0)
+
+    await runGo(page)
+    await expect(page.locator('#run-app .run-url')).toHaveText('http://localhost:4441')
+    await page.getByRole('button', { name: 'Stop (Shift+F5)' }).click()
+    await expect(page.locator('#run-app')).toHaveCount(0, { timeout: 20_000 })
+
+    await page.locator('#run-go').click()
+    await expect(page.locator('#run-app')).toBeVisible({ timeout: 20_000 })
+    await expect(page.locator('#run-trust')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Stop (Shift+F5)' }).click()
+    await expect(page.locator('#run-app')).toHaveCount(0, { timeout: 20_000 })
+
+    writeRunConfigs(sandbox.projectFolder, [{ name: 'seed', port: 4442 }])
+    await page.locator('#run-go').click()
+    await expect(page.locator('#run-trust')).toContainText('node server.cjs 4442')
+    await expect(page.locator('.dialog')).toContainText('changed since you last trusted')
+    await page.getByRole('button', { name: 'Cancel' }).click()
+    await expect(page.locator('#run-app')).toHaveCount(0)
+  } finally {
+    await closeApp(app)
+  }
+})
+
+test('editing a configuration in the app does not ask again, and a detected package.json script never asks', async () => {
+  test.setTimeout(120_000)
+  const sandbox = createSandbox()
+  writeRunConfigs(sandbox.projectFolder, [{ name: 'seed', port: 4443 }])
+  put(sandbox.projectFolder, 'package.json', JSON.stringify({ name: 'orders', private: true, scripts: { start: 'node server.cjs 4445' } }, null, 2))
+  const { app, page } = await launchApp(sandbox)
+  try {
+    await openFiles(page)
+    await pick(page, 'seed')
+    await runGo(page)
+    await expect(page.locator('#run-app')).toBeVisible({ timeout: 20_000 })
+    await page.getByRole('button', { name: 'Stop (Shift+F5)' }).click()
+    await expect(page.locator('#run-app')).toHaveCount(0, { timeout: 20_000 })
+
+    await page.locator('#run-config').click()
+    await page.getByRole('menuitem', { name: 'Edit configurations...' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Edit configuration' })
+    await dialog.getByLabel('Arguments').fill('server.cjs 4444')
+    await dialog.getByLabel('Address it listens on').fill('http://localhost:4444')
+    await dialog.locator('#cfg-save').click()
+    await page.locator('#run-go').click()
+    await expect(page.locator('#run-app .run-url')).toHaveText('http://localhost:4444', { timeout: 20_000 })
+    await expect(page.locator('#run-trust')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Stop (Shift+F5)' }).click()
+    await expect(page.locator('#run-app')).toHaveCount(0, { timeout: 20_000 })
+
+    await pick(page, 'orders: start')
+    await page.locator('#run-go').click()
+    await expect(page.locator('#run-app')).toBeVisible({ timeout: 20_000 })
+    await expect(page.locator('#run-trust')).toHaveCount(0)
   } finally {
     await closeApp(app)
   }

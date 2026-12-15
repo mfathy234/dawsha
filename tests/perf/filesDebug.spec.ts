@@ -1,6 +1,6 @@
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { closeApp, createSandbox, launchApp } from '../e2e/helpers'
-import { writeRunConfigs } from '../e2e/support/debugFixture'
+import { runGo, writeRunConfigs } from '../e2e/support/debugFixture'
 
 const WATCH_MS = 6000
 
@@ -51,7 +51,7 @@ test('Files with nothing running forks no debug process; hidden Files with an ap
     const idleVisible = await takeTimers(page)
     expect(Object.keys(idleVisible).filter((key) => /formatElapsed|data-t|dataset\.t/.test(key))).toEqual([])
 
-    await page.locator('#run-go').click()
+    await runGo(page)
     await expect(page.locator('#run-app')).toBeVisible()
     await page.locator('#files-button').click()
     await expect(page.locator('#files-view')).toBeHidden()

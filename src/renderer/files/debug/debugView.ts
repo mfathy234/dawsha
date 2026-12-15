@@ -5,7 +5,7 @@ import { h, icon } from '../../dom'
 import type { SideViewHost } from '../sideViewRegistry'
 import { DEBUG_ICONS } from './icons'
 import { patchBreakpointsAll } from './breakpointOps'
-import { controlSession, restartApp, runConfiguration, runSelected, stopLatest } from './runApi'
+import { restartApp, runConfiguration, runSelected, stopLatest } from './runApi'
 import { relativeToFolder, repoPath, runtime } from './runtime'
 import { debugStore } from './store'
 import { VariablesTree } from './variablesTree'
@@ -27,11 +27,6 @@ interface StopData {
 
 function surface(title: string, ...body: Array<Node | string | null>): HTMLElement {
   return h('div', { class: 'dbg-surface' }, h('h2', {}, title), ...body)
-}
-
-function tool(label: string, svg: string, onClick: () => void, className = '', disabled = false): HTMLButtonElement {
-  const id = label.toLowerCase().replace(/[^a-z]+/g, '-')
-  return h('button', { class: className, id: `dbg-${id}`, type: 'button', title: label, 'aria-label': label, disabled, onClick }, icon(svg))
 }
 
 /** The left-column Run & Debug view: start, the debug toolbar, call stack, variables, watch and breakpoints. */
@@ -153,7 +148,9 @@ class DebugView {
     else if (app.mode === 'hot') parts.push(this.hot(app.id, app.name, app.url))
     else if (app.status === 'building' || app.status === 'starting' || !session || session.state === 'starting') parts.push(this.starting(app.status, app.name, app.url))
     else {
-      parts.push(h('div', { class: 'dbg-toolbar', role: 'toolbar', 'aria-label': 'Debug' }, ...this.toolbar(session)))
+      parts.push(h('div', { class: 'dbg-row' },
+        h('button', { class: 'btn', id: 'dbg-side-restart', type: 'button', onClick: () => void restartApp(app) }, icon(DEBUG_ICONS.restart), 'Restart'),
+        h('button', { class: 'btn', id: 'dbg-side-stop', type: 'button', onClick: () => void stopLatest() }, icon(DEBUG_ICONS.stop), 'Stop')))
       if (session.state === 'paused' && this.stop) parts.push(...this.stopped(this.stop))
       else parts.push(surface('Running', h('p', {}, `${app.name} is running${app.url ? ` on ${app.url}` : ''}. Variables and the call stack appear when it pauses.`)))
     }
@@ -216,18 +213,6 @@ class DebugView {
     return h('div', { id: 'dbg-hot' }, surface('Hot Reload', h('p', {}, `${name} runs with dotnet watch and no debugger, so breakpoints are off. Saved edits apply to the running app${url ? ` on ${url}` : ''}. It is a separate mode from debugging.`),
       last ? h('p', { class: 'dbg-hot-last' }, last) : null),
       h('p', { class: 'dbg-hint' }, 'To debug instead, choose Debug on the run bar. Attaching to a watched app runs it with Hot Reload off.'))
-  }
-
-  private toolbar(session: SessionSnapshot): HTMLElement[] {
-    const paused = session.state === 'paused'
-    return [
-      paused ? tool('Continue', DEBUG_ICONS.play, () => void controlSession('continue'), 'go') : tool('Pause', DEBUG_ICONS.pause, () => void controlSession('pause')),
-      tool('Step over', DEBUG_ICONS.over, () => void controlSession('stepOver'), '', !paused),
-      tool('Step into', DEBUG_ICONS.into, () => void controlSession('stepInto'), '', !paused),
-      tool('Step out', DEBUG_ICONS.out, () => void controlSession('stepOut'), '', !paused),
-      tool('Restart', DEBUG_ICONS.restart, () => { const app = debugStore.live[debugStore.live.length - 1]; if (app) void restartApp(app) }),
-      tool('Stop', DEBUG_ICONS.stop, () => void stopLatest(), 'stop')
-    ]
   }
 
   private stopped(stop: StopData): HTMLElement[] {

@@ -158,6 +158,7 @@ export class FilesViewComponent {
     ctx.stage.mount()
     ctx.inspector.mount()
     ctx.main.append(ctx.tabs.el, ctx.bar.el, ctx.stage.conflict, ctx.stage.el, ctx.panel.el, ctx.status.el)
+    ctx.stage.el.append(this.debug.floating)
     this.el.append(this.header, this.debug.bar, ctx.explorer.el, ctx.main, ctx.inspector.view.el)
     this.el.addEventListener('keydown', (event) => this.onKey(event))
     ctx.tabs.el.addEventListener('keydown', (event) => ctx.tabs.onTabKey(event))

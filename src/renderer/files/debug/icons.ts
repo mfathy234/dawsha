@@ -11,6 +11,7 @@ export const DEBUG_ICONS = {
   over: svg(15, '<path d="M3 15a9 9 0 0 1 18 0"/><path d="M17 12l4 3-4 3"/><circle cx="12" cy="19" r="1.4" fill="currentColor"/>'),
   into: svg(15, '<path d="M12 3v11 M8 10l4 4 4-4"/><circle cx="12" cy="19" r="1.4" fill="currentColor"/>'),
   out: svg(15, '<path d="M12 15V4 M8 8l4-4 4 4"/><circle cx="12" cy="19" r="1.4" fill="currentColor"/>'),
+  cont: svg(15, '<path d="M5 4v16"/><polygon points="10 4 20 12 10 20 10 4"/>', 'currentColor'),
   chevron: svg(14, '<polyline points="6 9 12 15 18 9"/>'),
   gear: svg(15, '<circle cx="12" cy="12" r="3"/><path d="M12 3v3 M12 18v3 M3 12h3 M18 12h3 M5.6 5.6l2.1 2.1 M16.3 16.3l2.1 2.1 M5.6 18.4l2.1-2.1 M16.3 7.7l2.1-2.1"/>'),
   cube: svg(14, '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5 M12 12v9 M12 12L4 7.5"/>'),

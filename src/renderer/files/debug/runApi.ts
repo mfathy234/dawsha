@@ -3,18 +3,29 @@ import { api } from '../../api'
 import { confirmDialog } from '../../components/dialogs'
 import { toast } from '../../components/toast'
 import { nextPort } from './model'
+import { reportBuildProblems } from './problemsBridge'
 import { debugStore } from './store'
+import { askTrust } from './trustPrompt'
 
 const available = (): boolean => typeof api.debug?.run === 'function'
 
-function handle(outcome: RunOutcome, configId: string, mode: RunMode): RunApp | null {
+async function handle(outcome: RunOutcome, configId: string, mode: RunMode, options?: RunOptions): Promise<RunApp | null> {
   if (outcome.ok) {
     debugStore.fail(null)
+    reportBuildProblems(configId, [])
     return outcome.app
+  }
+  if (outcome.kind === 'needs-trust') {
+    const folder = debugStore.folder
+    if (!folder) return null
+    const answer = await askTrust(folder, outcome)
+    if (answer === 'cancelled') return null
+    return runConfiguration(configId, mode, options)
   }
   if (outcome.kind === 'port-in-use') debugStore.fail({ kind: 'port', configId, mode, port: outcome.port, owner: outcome.owner })
   else if (outcome.kind === 'build-failed') {
     debugStore.problems.set(outcome.appId, outcome.problems)
+    reportBuildProblems(configId, outcome.problems)
     debugStore.fail({ kind: 'build', appId: outcome.appId, problems: outcome.problems })
   } else if (outcome.kind === 'debugger-missing') {
     debugStore.missing = outcome.toolchain
@@ -34,7 +45,7 @@ export async function runConfiguration(configId: string, mode: RunMode, options?
   if (!folder || !available()) return null
   debugStore.fail(null)
   const outcome = await api.debug.run(folder, configId, mode, options).catch((error: Error): RunOutcome => ({ ok: false, kind: 'error', message: error.message }))
-  return handle(outcome, configId, mode)
+  return handle(outcome, configId, mode, options)
 }
 
 /** Configurations that start from a file of the checkout (a project, a package.json, a script), for the Explorer's right-click menu. */
@@ -63,7 +74,7 @@ export async function stopAll(): Promise<void> {
 
 export async function restartApp(app: RunApp): Promise<void> {
   const outcome = await api.debug.restart(app.id).catch((error: Error): RunOutcome => ({ ok: false, kind: 'error', message: error.message }))
-  handle(outcome, app.configId, app.mode)
+  await handle(outcome, app.configId, app.mode)
 }
 
 export async function restartLatest(): Promise<void> {

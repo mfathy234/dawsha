@@ -60,12 +60,6 @@
 .dbg-banner.warn svg { color: var(--accent-ink); }
 .dbg-banner-text { flex: 1 1 160px; display: flex; flex-direction: column; }
 .dbg-banner-text small { color: var(--muted); }
-.dbg-toolbar { display: flex; gap: var(--s-1); padding: var(--s-1); border-radius: var(--r-control); background: var(--hover); width: max-content; max-width: 100%; }
-.dbg-toolbar button { display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: var(--r-control); background: none; color: var(--text); cursor: pointer; }
-.dbg-toolbar button:hover:not(:disabled) { background: var(--press); }
-.dbg-toolbar button:disabled { opacity: 0.35; cursor: default; }
-.dbg-toolbar .go { color: var(--accent); }
-.dbg-toolbar .stop { color: var(--danger); }
 .dbg-step { display: flex; align-items: center; gap: var(--s-2); min-height: 26px; color: var(--muted); }
 .dbg-step.on { color: var(--text); }
 .dbg-step.done { color: var(--text); }
@@ -105,3 +99,16 @@
 .run-field.full { grid-column: 1 / -1; }
 .run-env { font-family: var(--font-mono); resize: vertical; }
 @media (max-width: 700px) { .run-form { grid-template-columns: 1fr; } }
+
+.dbar { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 6; display: flex; gap: 1px; padding: 3px; border-radius: 11px; background: color-mix(in srgb, var(--chrome) 86%, transparent); backdrop-filter: blur(14px) saturate(1.5); box-shadow: var(--shadow-pop, 0 10px 32px #0006), inset 0 0 0 1px var(--line, var(--press)); max-width: calc(100% - 16px); overflow: auto; }
+.dbar[hidden] { display: none; }
+.dbar button { display: grid; place-items: center; width: 34px; min-height: 32px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--text); cursor: pointer; flex: none; }
+.dbar button:hover:not(:disabled) { background: var(--press); }
+.dbar button:disabled { opacity: 0.35; cursor: default; }
+.dbar .go { color: var(--accent); }
+.dbar .st { color: var(--danger); }
+.dbar .hot { background: var(--hover); color: var(--accent); }
+.dbar .lbl { display: flex; align-items: center; padding: 0 10px; font-size: 12px; color: var(--muted); white-space: nowrap; gap: 6px; }
+.run-trust { display: grid; grid-template-columns: max-content 1fr; gap: var(--s-1) var(--s-3); margin: var(--s-3) 0 0; }
+.run-trust dt { color: var(--muted); font-size: var(--fs-status); }
+.run-trust dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
