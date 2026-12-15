@@ -4,7 +4,7 @@ import { LSP_IDLE_MS, LSP_MAX_HEAVY_SERVERS, type LspDiagnostic, type LspServerS
 import { CLIENT_CAPABILITIES } from './capabilities'
 import { capReply } from './limits'
 import type { HostEvent, HostMessage, HostReply, HostRequest, ServerSpec } from './protocol'
-import { applyContentChanges } from './text'
+import { applyContentChanges, normalizeUri } from './text'
 
 export interface ServerTransport {
   input: Readable
@@ -28,7 +28,7 @@ export interface HostOptions {
   stopMs?: number
 }
 
-interface Doc { languageId: string; version: number; text: string; open: boolean; refs: number }
+interface Doc { uri: string; languageId: string; version: number; text: string; open: boolean; refs: number }
 
 interface Entry {
   spec: ServerSpec
@@ -134,8 +134,9 @@ export function createLspHost(options: HostOptions) {
 
   function wire(entry: Entry, conn: MessageConnection): void {
     conn.onNotification('textDocument/publishDiagnostics', (params: { uri: string; diagnostics: LspDiagnostic[] }) => {
-      if (!entry.docs.has(params.uri)) return
-      emit({ event: 'diagnostics', key: entry.spec.id, uri: params.uri, diagnostics: params.diagnostics.slice(0, MAX_DIAGNOSTICS) })
+      const doc = entry.docs.get(normalizeUri(params.uri))
+      if (!doc) return
+      emit({ event: 'diagnostics', key: entry.spec.id, uri: doc.uri, diagnostics: params.diagnostics.slice(0, MAX_DIAGNOSTICS) })
     })
     conn.onNotification('$/progress', (params: { token: string | number; value?: { kind?: string; title?: string; message?: string } }) => {
       const token = String(params.token)
@@ -190,7 +191,7 @@ export function createLspHost(options: HostOptions) {
       entry.sync = (typeof sync === 'number' ? sync : sync?.change ?? 2) as 0 | 1 | 2
       conn.sendNotification('initialized', {})
       for (const note of entry.spec.afterInitialize ?? []) conn.sendNotification(note.method, note.params)
-      for (const [uri, doc] of entry.docs) sendOpen(entry, uri, doc)
+      for (const doc of entry.docs.values()) sendOpen(entry, doc.uri, doc)
       if (entry.spec.reportsLoad) awaitLoad(entry, generation)
       else setState(entry, 'ready')
       updateLoading(entry)
@@ -243,7 +244,7 @@ export function createLspHost(options: HostOptions) {
   }
 
   function openDoc(entry: Entry, uri: string, languageId: string, version: number, text: string, permanent: boolean): void {
-    const existing = entry.docs.get(uri)
+    const existing = entry.docs.get(normalizeUri(uri))
     if (existing) {
       if (permanent) {
         const changed = existing.text !== text
@@ -254,18 +255,18 @@ export function createLspHost(options: HostOptions) {
       } else existing.refs++
       return
     }
-    const doc: Doc = { languageId, version, text, open: permanent, refs: permanent ? 0 : 1 }
-    entry.docs.set(uri, doc)
+    const doc: Doc = { uri, languageId, version, text, open: permanent, refs: permanent ? 0 : 1 }
+    entry.docs.set(normalizeUri(uri), doc)
     if (entry.conn && (entry.state === 'ready' || entry.state === 'loading')) sendOpen(entry, uri, doc)
   }
 
   function closeDoc(entry: Entry, uri: string): void {
-    const doc = entry.docs.get(uri)
+    const doc = entry.docs.get(normalizeUri(uri))
     if (!doc) return
     if (doc.refs > 0) { doc.open = false; return }
-    entry.docs.delete(uri)
-    entry.conn?.sendNotification('textDocument/didClose', { textDocument: { uri } })
-    emit({ event: 'diagnostics', key: entry.spec.id, uri, diagnostics: [] })
+    entry.docs.delete(normalizeUri(uri))
+    entry.conn?.sendNotification('textDocument/didClose', { textDocument: { uri: doc.uri } })
+    emit({ event: 'diagnostics', key: entry.spec.id, uri: doc.uri, diagnostics: [] })
   }
 
   async function request(message: Extract<HostRequest, { op: 'request' }>): Promise<HostReply> {
@@ -285,7 +286,7 @@ export function createLspHost(options: HostOptions) {
         entry.tempLocks.set(message.temp.uri, previous.then(() => mine))
         await previous
       }
-      if (message.temp && !entry.docs.get(message.temp.uri)?.open) {
+      if (message.temp && !entry.docs.get(normalizeUri(message.temp.uri))?.open) {
         openDoc(entry, message.temp.uri, message.temp.languageId, 1, message.temp.text, false)
         borrowed = true
       }
@@ -304,7 +305,7 @@ export function createLspHost(options: HostOptions) {
       requestOwners.delete(message.id)
       release()
       if (borrowed && message.temp) {
-        const doc = entry.docs.get(message.temp.uri)
+        const doc = entry.docs.get(normalizeUri(message.temp.uri))
         if (doc) { doc.refs = Math.max(0, doc.refs - 1); if (!doc.open && doc.refs === 0) closeDoc(entry, message.temp.uri) }
       }
     }
@@ -327,7 +328,7 @@ export function createLspHost(options: HostOptions) {
       }
       case 'change': {
         const entry = entries.get(message.key)
-        const doc = entry?.docs.get(message.uri)
+        const doc = entry?.docs.get(normalizeUri(message.uri))
         if (!entry || !doc) return { id: message.id, ok: false, error: 'The document is not open.' }
         doc.text = applyContentChanges(doc.text, message.changes)
         doc.version = message.version

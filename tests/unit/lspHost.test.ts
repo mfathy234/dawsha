@@ -130,6 +130,20 @@ describe('language host', () => {
     void fake
   })
 
+  it('matches diagnostics to a document when the server writes its URI another way', async () => {
+    const opened = 'file:///C:/work/app/src/a.ts'
+    const { send, events } = setup({
+      onStart(server) {
+        server.conn.onNotification('textDocument/didOpen', () => {
+          void server.conn.sendNotification('textDocument/publishDiagnostics', { uri: 'file:///c%3A/work/app/src/a.ts', diagnostics: [{ range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } }, message: 'bad' }] })
+        })
+      }
+    })
+    await send({ op: 'open', spec: spec(), uri: opened, languageId: 'typescript', version: 1, text: 'x' })
+    await until(() => events.some((event) => 'event' in event && event.event === 'diagnostics'))
+    expect(events.find((event) => 'event' in event && event.event === 'diagnostics')).toMatchObject({ uri: opened })
+  })
+
   it('answers server requests for configuration', async () => {
     let answer: unknown
     const { send } = setup({ onStart(server) { server.conn.onNotification('initialized', () => { void server.conn.sendRequest('workspace/configuration', { items: [{}, {}] }).then((value) => { answer = value }) }) } })

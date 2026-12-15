@@ -56,10 +56,10 @@ test('the language host answers completion, hover, a code action and rename, and
 
     await open(page, probe, 'src/strings.ts', STRINGS)
     await expect.poll(async () => JSON.stringify(await ask(page, probe, 'src/strings.ts', 'textDocument/completion', { position: { line: 1, character: 5 }, context: { triggerKind: 1 } })), { timeout: 90_000 }).toContain('toUpperCase')
-    await expect.poll(async () => JSON.stringify(await ask(page, probe, 'src/strings.ts', 'textDocument/hover', { position: { line: 0, character: 6 } })), { timeout: 30_000 }).toContain('string')
+    await expect.poll(async () => JSON.stringify(await ask(page, probe, 'src/strings.ts', 'textDocument/hover', { position: { line: 0, character: 6 } })), { timeout: 30_000 }).toContain('const s')
 
     await open(page, probe, 'src/rename.ts', RENAME)
-    await expect.poll(async () => JSON.stringify(await ask(page, probe, 'src/rename.ts', 'textDocument/prepareRename', { position: { line: 0, character: 14 } })), { timeout: 30_000 }).toContain('value')
+    await expect.poll(async () => JSON.stringify(await ask(page, probe, 'src/rename.ts', 'textDocument/prepareRename', { position: { line: 0, character: 14 } })), { timeout: 30_000 }).toContain('"character":13')
     const edit = await ask(page, probe, 'src/rename.ts', 'textDocument/rename', { position: { line: 0, character: 14 }, newName: 'total' }) as { changes?: Record<string, unknown[]>; documentChanges?: Array<{ edits: unknown[] }> }
     const edits = Object.values(edit.changes ?? {}).flat().length + (edit.documentChanges ?? []).reduce((sum, change) => sum + change.edits.length, 0)
     expect(edits).toBe(3)

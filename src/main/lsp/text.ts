@@ -31,3 +31,6 @@ export function applyContentChanges(text: string, changes: readonly LspContentCh
   }
   return current
 }
+
+/** Servers write the same file URI in different ways (`c:` or `C:`, `%3A` or `:`); documents are looked up by this form. */
+export const normalizeUri = (uri: string): string => uri.replace(/^file:\/\/\/([A-Za-z])(?::|%3A)/i, (_match, drive: string) => `file:///${drive.toLowerCase()}:`)
