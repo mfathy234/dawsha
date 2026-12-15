@@ -54,7 +54,8 @@ export class FileDoc {
   mtimeMs = 0
   savedText = ''
   dirty = false
-  editing = false
+  /** The file cannot be written (its permissions say so): it opens read-only and stays that way. */
+  readOnlyFile = false
   changes = false
   conflict = false
   deleted = false
@@ -74,6 +75,7 @@ export class FileDoc {
   private module: EditorModule | null = null
   private statTimer: number | undefined
   private outlineTimer: number | undefined
+  private symbols: OutlineItem[] = []
 
   constructor(readonly folder: string, readonly path: string, private readonly hooks: DocHooks) {
     this.previewing = previewByDefault(path)
@@ -150,7 +152,8 @@ export class FileDoc {
     }
     this.mtimeMs = result.mtimeMs
     this.savedText = result.text
-    this.mount(module, result.text, true)
+    this.readOnlyFile = result.readOnly === true
+    this.mount(module, result.text, this.readOnlyFile)
     this.status = 'ready'
     void this.refreshStat()
   }
@@ -184,7 +187,7 @@ export class FileDoc {
     })
     editor.onChanges(() => this.hooks.changed(this))
     editor.onCursor((info) => this.hooks.cursor(this, info))
-    editor.onLanguage(() => this.hooks.outlineChanged(this))
+    editor.onLanguage(() => this.notifyOutline())
     editor.onGoto((pos) => this.hooks.goto(this, pos))
     editor.setHover((pos) => this.hooks.hover(this, pos))
     this.editor = editor
@@ -203,30 +206,21 @@ export class FileDoc {
 
   private scheduleOutline(): void {
     window.clearTimeout(this.outlineTimer)
-    this.outlineTimer = window.setTimeout(() => this.hooks.outlineChanged(this), 400)
+    this.outlineTimer = window.setTimeout(() => this.notifyOutline(), 400)
   }
 
+  /** The symbols as of the last debounced refresh: reading them never scans the file, so a caret move or a keystroke stays constant time. */
   outline(): OutlineItem[] {
-    return this.editor?.outline() ?? []
+    return this.symbols
+  }
+
+  private notifyOutline(): void {
+    this.symbols = this.editor?.outline() ?? []
+    this.hooks.outlineChanged(this)
   }
 
   get canEdit(): boolean {
-    return this.status === 'ready' && !this.deleted
-  }
-
-  startEdit(): void {
-    if (!this.canEdit || !this.editor) return
-    this.editing = true
-    this.editor.setReadOnly(false)
-    this.editor.focus()
-    this.hooks.changed(this)
-  }
-
-  stopEdit(): void {
-    if (!this.editor) return
-    this.editing = false
-    this.editor.setReadOnly(true)
-    this.hooks.changed(this)
+    return this.status === 'ready' && !this.deleted && !this.readOnlyFile
   }
 
   /** The Changes toggle: shows the diff against main over the same editor buffer, or returns to the file. Edits are kept either way. */
@@ -388,7 +382,7 @@ export class FileDoc {
     this.dirty = false
     this.conflict = false
     this.hooks.changed(this)
-    this.hooks.outlineChanged(this)
+    this.notifyOutline()
     void this.refreshStat()
   }
 
@@ -426,7 +420,7 @@ export class FileDoc {
     this.editor.markSaved()
     this.mtimeMs = result.mtimeMs
     this.savedText = result.text
-    this.hooks.outlineChanged(this)
+    this.notifyOutline()
     void this.refreshStat()
     this.hooks.changed(this)
   }

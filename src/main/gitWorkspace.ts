@@ -1,4 +1,5 @@
-import { open, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
+import { constants } from 'node:fs'
+import { access, open, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, relative } from 'node:path'
 import {
   MAX_BASELINE_UNTRACKED,
@@ -140,7 +141,9 @@ async function readResolved(target: Extract<Resolved, { ok: true }>): Promise<Pr
     return { ok: false, error: `${target.rel} no longer exists.` }
   }
   const decoded = decodeText(bytes)
-  return decoded.ok ? { ok: true, text: decoded.text, size, mtimeMs } : { ok: true, text: null, size, reason: decoded.reason, mtimeMs }
+  if (!decoded.ok) return { ok: true, text: null, size, reason: decoded.reason, mtimeMs }
+  const writable = await access(target.full, constants.W_OK).then(() => true, () => false)
+  return { ok: true, text: decoded.text, size, mtimeMs, ...(writable ? {} : { readOnly: true }) }
 }
 
 // One project file as text, refusing paths outside the project, binary files and very large files.

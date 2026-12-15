@@ -231,8 +231,6 @@ test('Files opens, opens a file, and keeps caret moves and keystrokes short', as
     const caret = await takeLongTasks(page)
     const caretKeys = await takeKeyLatency(page)
 
-    await page.keyboard.press('e')
-    await expect(page.locator('#files-status')).toContainText('Editing')
     await takeLongTasks(page)
     await takeKeyLatency(page)
     await page.keyboard.type('const typed = 1\n'.repeat(12), { delay: 0 })

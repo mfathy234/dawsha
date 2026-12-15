@@ -121,7 +121,6 @@ export class FilesViewComponent {
       showFile: () => void this.showFileMode(),
       showChanges: () => void this.toggleChanges(),
       setPreview: (on) => this.setPreview(on),
-      done: () => this.toggleEdit(),
       send: (anchor) => this.ctx.menus.openSendMenu(anchor),
       more: (anchor) => this.ctx.menus.openMoreMenu(anchor),
       toggleInspector: () => this.ctx.inspector.toggleInspector(),
@@ -129,7 +128,8 @@ export class FilesViewComponent {
       back: () => void this.ctx.nav.back(),
       forward: () => void this.ctx.nav.forward(),
       symbol: () => this.ctx.nav.openSymbolPicker(),
-      setSideBySide: (on) => void this.m.active()?.setSideBySide(on)
+      setSideBySide: (on) => void this.m.active()?.setSideBySide(on),
+      revealFolder: (path) => this.revealFolder(path)
     })
     ctx.preview = new PreviewPane({
       openBrowser: () => void this.ctx.actions.openActiveInBrowser(),
@@ -406,18 +406,6 @@ export class FilesViewComponent {
     if (!on) doc.editor?.focus()
   }
 
-  async toggleEdit(): Promise<void> {
-    const doc = this.m.active()
-    if (!doc) return
-    if (doc.editing) {
-      doc.stopEdit()
-      return
-    }
-    if (doc.previewing && doc.previewKind !== null) doc.setPreview(false)
-    if (doc.changes) await doc.toggleChanges()
-    doc.startEdit()
-  }
-
   async save(): Promise<void> {
     const doc = this.m.active()
     if (!doc || !doc.dirty) return
@@ -453,6 +441,13 @@ export class FilesViewComponent {
       if (command === 'switch-branch') void this.ctx.menus.showBranchMenu(this.ctx.explorer.branchesAnchor())
       else this.ctx.menus.openLocationMenu(this.ctx.explorer.branchAnchor(), true)
     }
+  }
+
+  revealFolder(path: string): void {
+    if (!filesLayout().explorer.open) this.ctx.inspector.toggleExplorer()
+    this.ctx.explorer.setMode('files')
+    this.ctx.explorer.tree.reveal(path)
+    this.ctx.explorer.tree.focus()
   }
 
   stepProblem(direction: 1 | -1): void {
@@ -505,13 +500,13 @@ export class FilesViewComponent {
       void this.ctx.tabs.closeFile(doc.path)
       return
     }
-    if (plain && this.ctx.explorer.currentMode() === 'review' && (event.key.toLowerCase() === 'n' || event.key.toLowerCase() === 'p') && !typing && !this.m.active()?.editing) {
+    if (plain && this.ctx.explorer.currentMode() === 'review' && (event.key.toLowerCase() === 'n' || event.key.toLowerCase() === 'p') && !typing) {
       event.preventDefault()
       event.stopPropagation()
       void this.ctx.review.reviewStep(event.key.toLowerCase() === 'n' ? 1 : -1)
       return
     }
-    if (plain && this.ctx.explorer.currentMode() === 'review' && event.key.toLowerCase() === 'v' && !typing && !this.m.active()?.editing) {
+    if (plain && this.ctx.explorer.currentMode() === 'review' && event.key.toLowerCase() === 'v' && !typing) {
       event.preventDefault()
       event.stopPropagation()
       const path = this.m.set?.review.current ?? this.m.set?.active
@@ -519,18 +514,11 @@ export class FilesViewComponent {
       this.ctx.explorer.review.focus()
       return
     }
-    if (plain && event.key.toLowerCase() === 'e' && !target.closest('input, textarea, select')) {
-      const doc = this.m.active()
-      if (!doc || doc.editing || !doc.canEdit) return
-      event.preventDefault()
-      event.stopPropagation()
-      void this.toggleEdit()
-    }
   }
 
   // Typing reports a change per keystroke; the view only redraws when something it shows differs.
   docChanged(doc: FileDoc): void {
-    const signature = `${doc.path}|${doc.status}|${doc.mtimeMs}|${doc.dirty}|${doc.editing}|${doc.changes}|${doc.conflict}|${doc.gone}|${doc.noRepo}|${doc.deleted}|${doc.stat?.added}|${doc.stat?.removed}|${doc.newFile}|${doc.previewing}|${doc.sideBySide}`
+    const signature = `${doc.path}|${doc.status}|${doc.mtimeMs}|${doc.dirty}|${doc.readOnlyFile}|${doc.changes}|${doc.conflict}|${doc.gone}|${doc.noRepo}|${doc.deleted}|${doc.stat?.added}|${doc.stat?.removed}|${doc.newFile}|${doc.previewing}|${doc.sideBySide}`
     if (this.lastSignature.get(doc) === signature) return
     this.lastSignature.set(doc, signature)
     if (doc !== this.m.active()) this.ctx.tabs.renderTabs()
@@ -540,8 +528,8 @@ export class FilesViewComponent {
   cursorMoved(doc: FileDoc): void {
     if (doc !== this.m.active()) return
     this.ctx.nav.cursorMoved(doc)
-    this.ctx.status.renderStatus()
-    this.ctx.stage.renderBar()
+    this.ctx.status.updateCursor()
+    this.ctx.stage.renderSymbols()
   }
 
   renderAll(): void {

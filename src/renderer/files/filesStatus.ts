@@ -42,6 +42,16 @@ export class FilesStatus {
     if (subtitle.textContent !== text) subtitle.textContent = text
   }
 
+  /** The caret moved: only the line and column change, so only that button's text is written. */
+  updateCursor(): void {
+    const doc = this.m.active()
+    const cursor = doc?.editor && doc.status === 'ready' ? doc.editor.cursor() : null
+    const button = this.el.querySelector('#files-status-pos')
+    if (!cursor || !button) return this.renderStatus()
+    const text = `Ln ${cursor.line}, Col ${cursor.col}`
+    if (button.textContent !== text) button.textContent = text
+  }
+
   renderStatus(): void {
     const doc = this.m.active()
     const checkout = this.m.currentCheckout()
@@ -62,12 +72,12 @@ export class FilesStatus {
     const engineEl = engine.text
       ? h('span', { class: 'files-status-engine', id: 'files-status-engine' }, engine.text, ...(engine.action ? [' ', h('button', { class: 'files-status-link', type: 'button', onClick: () => void this.ctx.nav.runEngineAction() }, engine.actionLabel)] : []))
       : null
-    let mode = 'Read only · press E to edit'
+    let mode = doc.readOnlyFile ? 'Read only · this file cannot be written' : ''
     if (doc.deleted) mode = 'Deleted since main'
     else if (doc.changes) mode = 'Showing changes since main'
     else if (this.ctx.stage.previewing(doc)) mode = 'Preview'
-    else if (doc.editing) mode = doc.dirty ? 'Editing · unsaved · Ctrl+S to save' : 'Editing · Ctrl+S to save'
     else if (doc.status !== 'ready') mode = ''
+    else if (doc.dirty && !doc.readOnlyFile) mode = 'Unsaved · Ctrl+S to save'
     const stat = doc.stat
     const statEl = stat
       ? h('span', { class: 'files-stat' }, h('span', { class: 'plus' }, `+${stat.added}`), ' ', h('span', { class: 'minus' }, `−${stat.removed}`), doc.newFile ? ' new file' : ' since main')

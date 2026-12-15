@@ -107,6 +107,12 @@ export class FilesStage {
     return doc.status === 'ready' || doc.previewKind === 'image'
   }
 
+  /** The caret moved: redraws the symbol crumbs only. */
+  renderSymbols(): void {
+    const doc = this.m.active()
+    this.ctx.bar.setSymbols(doc?.path ?? null, doc?.status === 'ready' ? this.ctx.nav.breadcrumb().map((item) => item.name) : [])
+  }
+
   renderBar(): void {
     const doc = this.m.active()
     const ready = doc?.status === 'ready'
@@ -116,7 +122,6 @@ export class FilesStage {
       changes: doc?.changes ?? false,
       added: doc?.stat?.added ?? null,
       removed: doc?.stat?.removed ?? null,
-      editing: doc?.editing ?? false,
       canPreview: !!doc && doc.canPreview,
       previewing: (doc?.previewing ?? false) && !doc?.changes,
       diagram: doc?.previewKind === 'plantuml' || doc?.previewKind === 'mermaid',

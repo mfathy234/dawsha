@@ -103,7 +103,6 @@ test('Quit from a hidden window reveals unsaved-file confirmation and Cancel kee
     await page.locator('.files-row[data-path="tray-note.txt"]').click()
     const editor = editorOf(page).content
     await editor.click()
-    await page.keyboard.press('e')
     await page.keyboard.type('unsaved tray edit')
     await expect(page.locator('.files-tab.active')).toHaveClass(/dirty/)
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())

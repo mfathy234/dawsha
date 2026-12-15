@@ -154,8 +154,6 @@ test('saved source edits and external file changes re-render the diagram', async
     await page.locator('#files-view-source').click()
     await expect(editor(page)).toContainText('Changed on disk')
     await editor(page).click()
-    await page.keyboard.press('e')
-    await expect(page.locator('#files-status')).toContainText('Editing')
     await page.keyboard.press('Control+a')
     await page.keyboard.insertText(SIMPLE.replace('Local diagram', 'Saved from Source'))
     await page.keyboard.press('Control+s')

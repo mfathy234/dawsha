@@ -141,7 +141,6 @@ export class FilesMenus {
     const set = this.m.set
     if (!doc || !set) return
     const entries: ContextEntry[] = [
-      { label: 'Edit', keys: 'E', disabled: !doc.canEdit || doc.editing, run: () => void this.ctx.shell.toggleEdit() },
       { label: 'Ask an agent about this…', run: () => void this.ctx.tools.ask() },
       { label: 'Follow the agent', current: this.ctx.tools.follows, run: () => this.ctx.tools.toggleFollow() },
       { label: 'Open in VS Code', run: () => this.ctx.actions.openActiveInCode() },

@@ -8,4 +8,4 @@ export function followTarget(event: AgentEditEvent, folder: string | null, enabl
 }
 
 /** Whether the view may switch files without throwing away what the user is doing. */
-export const mayFollow = (active: { dirty: boolean; editing: boolean } | null): boolean => !active || (!active.dirty && !active.editing)
+export const mayFollow = (active: { dirty: boolean } | null): boolean => !active || !active.dirty

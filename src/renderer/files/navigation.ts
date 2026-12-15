@@ -74,8 +74,8 @@ export class CodeNavigator {
 
   /** The class and method the caret is in, for the breadcrumbs. */
   breadcrumb(): OutlineItem[] {
-    const editor = this.host.active()?.editor
-    return editor ? enclosingSymbols(editor.outline(), editor.cursor().line) : []
+    const doc = this.host.active()
+    return doc?.editor ? enclosingSymbols(doc.outline(), doc.editor.cursor().line) : []
   }
 
   // Go to Definition, Implementation, References

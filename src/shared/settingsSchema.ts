@@ -209,7 +209,7 @@ export const defaultSettings = (): Settings => ({
   keptSessions: [],
   foldedProjects: [],
   foldedClosedSessions: [],
-  filesEditor: 'codemirror',
+  filesEditor: 'monaco',
   filesLayout: defaultLayout(),
   filesTabs: {},
   runCommands: [],

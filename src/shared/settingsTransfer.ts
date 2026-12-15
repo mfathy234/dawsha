@@ -21,6 +21,7 @@ export const INCLUDED_KEYS = [
   'paletteShortcut',
   'sessionsLayout',
   'gridStyle',
+  'filesEditor',
   'appearance',
   'focusMovesSelected',
   'recordings',

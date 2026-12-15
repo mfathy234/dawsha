@@ -120,9 +120,8 @@ describe('follow the agent', () => {
 
   it('does not switch away from unsaved work', () => {
     expect(mayFollow(null)).toBe(true)
-    expect(mayFollow({ dirty: false, editing: false })).toBe(true)
-    expect(mayFollow({ dirty: true, editing: true })).toBe(false)
-    expect(mayFollow({ dirty: false, editing: true })).toBe(false)
+    expect(mayFollow({ dirty: false })).toBe(true)
+    expect(mayFollow({ dirty: true })).toBe(false)
   })
 })
 

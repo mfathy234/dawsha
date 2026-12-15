@@ -75,8 +75,6 @@ test('F12, Back and Forward, the peek, Ctrl+click and the messages work from the
     await expect(editorIn(page, peek.locator('.nav-peek-code')).content).toContainText('ThemeStore')
     await page.screenshot({ path: 'test-results/screens/183-peek.png' })
 
-    await page.keyboard.press('e')
-    await expect(page.locator('#files-edit')).toBeHidden()
     await page.keyboard.press('ArrowDown')
     await expect(peek.locator('.nav-peek-row.sel')).toHaveAttribute('data-index', '1')
     await page.keyboard.press('Enter')
