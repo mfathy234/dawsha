@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildTree } from '../../src/shared/fileTree'
-import { ancestorsOf, closeTab, flattenTree, openTab, pinTab, treeKey, type TabRef } from '../../src/renderer/files/filesState'
+import { ancestorsOf, closeTab, FILES_TABS_MAX, flattenTree, moveTab, openTab, pinTab, treeKey, type TabRef } from '../../src/renderer/files/filesState'
 
 const none = new Set<string>()
 const tab = (path: string, pinned = true): TabRef => ({ path, pinned })
@@ -8,7 +8,7 @@ const tab = (path: string, pinned = true): TabRef => ({ path, pinned })
 describe('openTab', () => {
   it('replaces the preview tab with the next preview and keeps pinned tabs', () => {
     const first = openTab([], 'a.ts', false, null, none)
-    expect(first).toEqual({ tabs: [tab('a.ts', false)], active: 'a.ts', evicted: null })
+    expect(first).toEqual({ tabs: [tab('a.ts', false)], active: 'a.ts' })
     const second = openTab(first!.tabs, 'b.ts', false, 'a.ts', none)
     expect(second!.tabs).toEqual([tab('b.ts', false)])
     const pinned = openTab(second!.tabs, 'b.ts', true, 'b.ts', none)
@@ -21,12 +21,19 @@ describe('openTab', () => {
     expect(result!.tabs.map((t) => t.path)).toEqual(['a.ts', 'b.ts'])
   })
 
-  it('closes the oldest idle pinned tab past 12, and refuses when all are unsaved', () => {
-    const twelve = Array.from({ length: 12 }, (_, i) => tab(`f${i}.ts`))
-    const result = openTab(twelve, 'new.ts', true, 'f11.ts', none)!
-    expect(result.evicted).toBe('f0.ts')
-    expect(result.tabs).toHaveLength(12)
-    expect(openTab(twelve, 'new.ts', true, 'f11.ts', new Set(twelve.map((t) => t.path)))).toBeNull()
+  it('never closes a tab by itself: past the cap it refuses and keeps every tab', () => {
+    const full = Array.from({ length: FILES_TABS_MAX }, (_, i) => tab(`f${i}.ts`))
+    expect(openTab(full, 'new.ts', true, 'f1.ts', none)).toBeNull()
+    expect(openTab(full, 'f0.ts', true, 'f1.ts', none)!.tabs).toHaveLength(FILES_TABS_MAX)
+    expect(openTab(full.slice(0, 20), 'new.ts', true, 'f1.ts', none)!.tabs).toHaveLength(21)
+  })
+
+  it('moves a tab to a new place and keeps the rest in order', () => {
+    const tabs = [tab('a'), tab('b'), tab('c'), tab('d')]
+    expect(moveTab(tabs, 'd', 1).map((t) => t.path)).toEqual(['a', 'd', 'b', 'c'])
+    expect(moveTab(tabs, 'a', 3).map((t) => t.path)).toEqual(['b', 'c', 'd', 'a'])
+    expect(moveTab(tabs, 'b', 99).map((t) => t.path)).toEqual(['a', 'c', 'd', 'b'])
+    expect(moveTab(tabs, 'zzz', 0)).toEqual(tabs)
   })
 
   it('pins a tab', () => {

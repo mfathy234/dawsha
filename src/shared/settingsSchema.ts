@@ -562,7 +562,7 @@ function sanitizeProjectIds(value: unknown, projects: readonly Project[]): strin
   return [...new Set(value.filter((id): id is string => typeof id === 'string' && known.has(id)))]
 }
 
-export const FILES_TABS_MAX = 12
+export const FILES_TABS_MAX = 100
 
 function sanitizeFilesTabs(value: unknown, projects: readonly Project[]): Record<string, string[]> {
   if (!isRecord(value)) return {}

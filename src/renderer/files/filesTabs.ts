@@ -6,7 +6,9 @@ import { store } from '../state'
 import { FileDoc } from './fileDoc'
 import { marksForFile } from './problemMarks'
 import { noteOpened } from './fileIndex'
-import { closeTab, openTab, pinTab } from './filesState'
+import { closeTab, moveTab, openTab, pinTab } from './filesState'
+import { ICONS } from '../icons'
+import { openContextMenu } from '../components/contextMenu'
 import { fileIcon } from './fileIcon'
 import { confirmDialog } from '../components/dialogs'
 import { toast } from '../components/toast'
@@ -18,8 +20,86 @@ import type { DocSet } from './filesModel'
 export class FilesTabs {
   readonly el = h('div', { class: 'files-tabs', role: 'tablist', 'aria-label': 'Open files' })
   private readonly problemSignature = new WeakMap<FileDoc, string>()
+  private dragging: string | null = null
+  private readonly overflowButton = h('button', {
+    class: 'files-tabs-overflow icon-btn', type: 'button', id: 'files-tabs-overflow', 'aria-haspopup': 'menu', 'aria-label': 'All open files', title: 'All open files', hidden: true,
+    onClick: () => this.openOverflow()
+  }, icon(ICONS.chevronDown))
 
-  constructor(private readonly ctx: FilesContext) {}
+  constructor(private readonly ctx: FilesContext) {
+    new ResizeObserver(() => this.syncOverflow()).observe(this.el)
+    this.el.addEventListener('dragover', (event) => this.onDragOver(event))
+    this.el.addEventListener('drop', (event) => this.onDrop(event))
+  }
+
+  /** The overflow button shows only while the strip is wider than its box. */
+  private syncOverflow(): void {
+    const tabs = this.m.set?.tabs.length ?? 0
+    const over = tabs > 1 && this.el.scrollWidth > this.el.clientWidth + 1
+    if (this.overflowButton.hidden === !over) return
+    this.overflowButton.hidden = !over
+  }
+
+  private openOverflow(): void {
+    const set = this.m.set
+    if (!set) return
+    const box = this.overflowButton.getBoundingClientRect()
+    openContextMenu({
+      x: box.left, y: box.bottom, anchor: box, label: 'All open files', returnFocus: this.overflowButton,
+      entries: [
+        { heading: `${set.tabs.length} open files` },
+        ...set.tabs.map((tab) => ({
+          label: baseName(tab.path), detail: tab.path.includes('/') ? tab.path.slice(0, tab.path.lastIndexOf('/')) : undefined,
+          current: tab.path === set.active, run: () => {
+            this.activate(tab.path)
+            this.el.querySelector<HTMLElement>(`.files-tab[data-path="${CSS.escape(tab.path)}"]`)?.scrollIntoView({ inline: 'nearest' })
+          }
+        }))
+      ]
+    })
+  }
+
+  private slotAt(event: DragEvent): number {
+    const tabs = [...this.el.querySelectorAll<HTMLElement>('.files-tab')]
+    for (let i = 0; i < tabs.length; i += 1) {
+      const box = tabs[i].getBoundingClientRect()
+      if (event.clientX < box.left + box.width / 2) return i
+    }
+    return tabs.length
+  }
+
+  private onDragOver(event: DragEvent): void {
+    if (this.dragging === null) return
+    event.preventDefault()
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
+    const slot = this.slotAt(event)
+    this.el.querySelectorAll('.drop-before').forEach((node) => node.classList.remove('drop-before'))
+    this.el.classList.remove('drop-end')
+    const tabs = this.el.querySelectorAll<HTMLElement>('.files-tab')
+    if (slot >= tabs.length) this.el.classList.add('drop-end')
+    else tabs[slot].classList.add('drop-before')
+  }
+
+  private onDrop(event: DragEvent): void {
+    const path = this.dragging
+    this.endDrag()
+    const set = this.m.set
+    if (path === null || !set) return
+    event.preventDefault()
+    const from = set.tabs.findIndex((tab) => tab.path === path)
+    const slot = this.slotAt(event)
+    const to = slot > from ? slot - 1 : slot
+    if (from < 0 || to === from) return
+    set.tabs = moveTab(set.tabs, path, to)
+    this.persistTabs()
+    this.renderTabs()
+  }
+
+  private endDrag(): void {
+    this.dragging = null
+    this.el.classList.remove('drop-end')
+    this.el.querySelectorAll('.drop-before, .dragging').forEach((node) => node.classList.remove('drop-before', 'dragging'))
+  }
 
   private get m(): FilesModel {
     return this.ctx.m
@@ -55,7 +135,7 @@ export class FilesTabs {
     if (!set) return null
     const result = openTab(set.tabs, path, options.pin === true, set.active, this.protectedPaths(set))
     if (!result) {
-      toast('Close a tab first: every open file has unsaved changes.', 'info')
+      toast('Close a tab first: too many files are open.', 'info')
       return null
     }
     const kept = new Set(result.tabs.map((tab) => tab.path))
@@ -203,7 +283,16 @@ export class FilesTabs {
       if (doc?.dirty) classes.push('dirty')
       const name = baseName(tab.path)
       return h('div', {
-        class: classes.join(' '), role: 'tab', 'data-path': tab.path, 'aria-selected': String(tab.path === set.active), title: tab.path,
+        class: classes.join(' '), role: 'tab', 'data-path': tab.path, draggable: 'true',
+        onDragstart: (event: Event) => {
+          this.dragging = tab.path
+          const drag = event as DragEvent
+          drag.dataTransfer?.setData('text/plain', tab.path)
+          if (drag.dataTransfer) drag.dataTransfer.effectAllowed = 'move'
+          ;(event.currentTarget as HTMLElement).classList.add('dragging')
+        },
+        onDragend: () => this.endDrag(),
+        'aria-selected': String(tab.path === set.active), title: tab.path,
         tabindex: tab.path === set.active ? '0' : '-1',
         onClick: () => this.activate(tab.path), onDblclick: () => this.pin(tab.path),
         onContextmenu: (event: Event) => {
@@ -222,6 +311,7 @@ export class FilesTabs {
         event.stopPropagation()
         void this.closeFile(tab.path)
       } }, icon('<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>')))
-    }))
+    }), this.overflowButton)
+    this.syncOverflow()
   }
 }

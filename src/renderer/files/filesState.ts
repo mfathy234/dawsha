@@ -11,29 +11,35 @@ export interface TabRef {
 export interface OpenResult {
   tabs: TabRef[]
   active: string
-  /** Set when an old tab had to be closed to stay within the cap. */
-  evicted: string | null
 }
 
 /**
  * Opens a file in the tab strip. A single click opens a preview tab that the next preview replaces; pinning (double
- * click, or an edit) keeps it. Past the cap the oldest pinned tab that is not active and not protected closes;
- * returns null when every tab is protected (unsaved) so nothing is lost.
+ * click, or an edit) keeps it. A tab never closes by itself: past the cap this returns null and the caller asks the
+ * person to close one. The strip scrolls and its overflow menu lists every tab, so the cap is far above what fits.
  */
 export function openTab(tabs: readonly TabRef[], path: string, pin: boolean, active: string | null, protectedPaths: ReadonlySet<string>): OpenResult | null {
   const known = tabs.find((tab) => tab.path === path)
-  if (known) return { tabs: tabs.map((tab) => (tab.path === path && pin ? { ...tab, pinned: true } : tab)), active: path, evicted: null }
+  if (known) return { tabs: tabs.map((tab) => (tab.path === path && pin ? { ...tab, pinned: true } : tab)), active: path }
   let next: TabRef[] = [...tabs]
   const preview = next.findIndex((tab) => !tab.pinned && !protectedPaths.has(tab.path))
   if (!pin && preview >= 0) {
     next[preview] = { path, pinned: false }
-    return { tabs: next, active: path, evicted: null }
+    return { tabs: next, active: path }
   }
   next = [...next, { path, pinned: pin }]
-  if (next.length <= FILES_TABS_MAX) return { tabs: next, active: path, evicted: null }
-  const victim = next.find((tab) => tab.path !== path && tab.path !== active && !protectedPaths.has(tab.path))
-  if (!victim) return null
-  return { tabs: next.filter((tab) => tab.path !== victim.path), active: path, evicted: victim.path }
+  return next.length <= FILES_TABS_MAX ? { tabs: next, active: path } : null
+}
+
+/** Moves a tab to a new place in the strip; the other tabs keep their order. */
+export function moveTab(tabs: readonly TabRef[], path: string, to: number): TabRef[] {
+  const from = tabs.findIndex((tab) => tab.path === path)
+  if (from < 0) return [...tabs]
+  const target = Math.min(Math.max(to, 0), tabs.length - 1)
+  if (target === from) return [...tabs]
+  const next = tabs.filter((tab) => tab.path !== path)
+  next.splice(target, 0, tabs[from])
+  return next
 }
 
 export function pinTab(tabs: readonly TabRef[], path: string): TabRef[] {

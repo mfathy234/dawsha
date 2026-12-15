@@ -1,6 +1,6 @@
 import { normalizeFolder } from '../../shared/folderKey'
 import { branchName, checkoutTabsKey } from '../../shared/filesWorkspace'
-import { type EditorPrefs } from '../../shared/filesLayout'
+import { EXPLORER_WIDTH, INSPECTOR_WIDTH, type EditorPrefs } from '../../shared/filesLayout'
 import type { LinkedRepo } from '../../shared/linkedRepos'
 import { api } from '../api'
 import { focusPane, showView } from '../actions'
@@ -21,10 +21,11 @@ import { LatestGate } from '../files/asyncGuard'
 import { BottomPanel } from '../files/bottomPanel'
 import { PreviewPane } from '../files/previewPane'
 import { diagramHasIncludes } from '../../shared/diagramDependencies'
-import { editorPrefs, filesLayout } from '../files/filesPrefs'
+import { editorPrefs, filesLayout, updateLayout } from '../files/filesPrefs'
+import { ActivityRail, RAIL_ICONS } from '../files/activityRail'
+import { createSplitter } from '../files/splitter'
 import { toast } from './toast'
 import { RunCommandsPanel } from './runCommandsPanel'
-import { pageHeader } from './pageHeader'
 import './filesView.css'
 import './filesTools.css'
 import { FilesModel } from '../files/filesModel'
@@ -57,8 +58,9 @@ export class FilesViewComponent {
   // The session Files was opened from: the header offers the way back to it.
   private returnTo: FilesReturn | null = null
   private readonly backButton = backToSessionButton('', () => this.goBack(), 'files-return')
-  // The subtitle names the project and checkout shown, like the other pages' headers.
-  private readonly header = pageHeader({ title: 'Files', subtitle: '', actions: this.backButton })
+  private readonly header = h('div', { class: 'files-return-bar', hidden: true }, this.backButton)
+  private readonly rail = new ActivityRail((id) => this.pickRail(id))
+  private sideViewIcons = new Map<string, string>()
 
   constructor() {
     const ctx = this.ctx
@@ -100,7 +102,15 @@ export class FilesViewComponent {
       open: (path, line, column) => this.openChecked(path, line, column),
       send: (text, anchor) => ctx.menus.sendProblems(text, anchor)
     }, createPanels(panelHost))
-    ctx.explorer = createExplorer(ctx, createSideViews(sideHost))
+    const sideViews = createSideViews(sideHost)
+    this.sideViewIcons = new Map(sideViews.map((view) => [view.id, view.icon ?? RAIL_ICONS.fallback]))
+    ctx.explorer = createExplorer(ctx, sideViews)
+    this.rail.setItems([
+      { id: 'files', label: 'Explorer', icon: RAIL_ICONS.files },
+      { id: 'search', label: 'Search', icon: RAIL_ICONS.search },
+      { id: 'review', label: 'Source control', icon: RAIL_ICONS.review },
+      ...sideViews.map((view) => ({ id: view.id, label: view.label, icon: this.sideViewIcons.get(view.id) ?? RAIL_ICONS.fallback }))
+    ])
     ctx.nav = new CodeNavigator({
       folder: () => this.m.target?.folder ?? null,
       prefix: () => this.m.set?.prefix ?? '',
@@ -142,8 +152,20 @@ export class FilesViewComponent {
     })
     ctx.stage.mount()
     ctx.inspector.mount()
-    ctx.main.append(ctx.tabs.el, ctx.bar.el, ctx.stage.conflict, ctx.stage.el, ctx.panel.el, ctx.status.el)
-    this.el.append(this.header, ctx.explorer.el, ctx.main, ctx.inspector.view.el)
+    ctx.main.append(this.header, ctx.tabs.el, ctx.bar.el, ctx.stage.conflict, ctx.stage.el, ctx.panel.el, ctx.status.el)
+    this.explorerSplitter = createSplitter({
+      label: 'Resize the explorer', name: 'explorer', min: EXPLORER_WIDTH.min, max: EXPLORER_WIDTH.max, fallback: EXPLORER_WIDTH.fallback, grows: 'right',
+      get: () => filesLayout().widths.explorer, apply: (width) => this.el.style.setProperty('--explorer-width', `${width}px`),
+      commit: (width) => updateLayout((layout) => ({ ...layout, widths: { ...layout.widths, explorer: width } }))
+    })
+    this.inspectorSplitter = createSplitter({
+      label: 'Resize the outline', name: 'inspector', min: INSPECTOR_WIDTH.min, max: INSPECTOR_WIDTH.max, fallback: INSPECTOR_WIDTH.fallback, grows: 'left',
+      get: () => filesLayout().widths.inspector, apply: (width) => this.el.style.setProperty('--inspector-width', `${width}px`),
+      commit: (width) => updateLayout((layout) => ({ ...layout, widths: { ...layout.widths, inspector: width } }))
+    })
+    this.applyWidths()
+    this.el.append(this.rail.el, ctx.explorer.el, this.explorerSplitter, ctx.main, this.inspectorSplitter, ctx.inspector.view.el)
+    this.syncRail()
     this.el.addEventListener('keydown', (event) => this.onKey(event))
     ctx.tabs.el.addEventListener('keydown', (event) => ctx.tabs.onTabKey(event))
     api.onFilesChanged((key, paths) => this.onDiskChange(key, paths))
@@ -158,10 +180,40 @@ export class FilesViewComponent {
     onFilesRequest(() => this.takeRequest())
     onDraftsChange(() => { if (this.m.visible) ctx.review.renderReview() })
     onFilesSearchRequest(() => {
-      if (this.m.visible) ctx.explorer.setMode('search')
+      if (!this.m.visible) return
+      if (!filesLayout().explorer.open) ctx.inspector.toggleExplorer()
+      ctx.explorer.setMode('search')
+      this.syncRail()
     })
     onFilesCommand((command) => this.runCommand(command))
     setDirtyProvider(() => [...this.m.sets.values()].flatMap((set) => [...set.docs.values()].filter((doc) => doc.dirty).map((doc) => doc.path)))
+  }
+
+  private explorerSplitter!: HTMLElement
+  private inspectorSplitter!: HTMLElement
+
+  private applyWidths(): void {
+    const { widths } = filesLayout()
+    this.el.style.setProperty('--explorer-width', `${widths.explorer}px`)
+    this.el.style.setProperty('--inspector-width', `${widths.inspector}px`)
+  }
+
+  /** A rail button: show that view in the left column, opening the column if it was closed; the open view's button closes the column. */
+  private pickRail(id: string): void {
+    const open = filesLayout().explorer.open
+    if (open && this.ctx.explorer.currentMode() === id) {
+      this.ctx.inspector.toggleExplorer()
+      this.syncRail()
+      return
+    }
+    if (!open) this.ctx.inspector.toggleExplorer()
+    this.ctx.explorer.setMode(id)
+    this.syncRail()
+  }
+
+  /** Marks the rail button of the view in the left column. */
+  syncRail(): void {
+    this.rail.setActive(this.ctx.explorer.currentMode(), filesLayout().explorer.open)
   }
 
   openFile(path: string, options: { pin?: boolean; focus?: boolean; line?: number; column?: number } = {}): Promise<FileDoc | null> {
@@ -237,6 +289,7 @@ export class FilesViewComponent {
   setReturn(returnTo: FilesReturn | null): void {
     this.returnTo = returnTo && paneById(store.state, returnTo.paneId) ? returnTo : null
     this.backButton.hidden = this.returnTo === null
+    this.header.hidden = this.returnTo === null
     if (!this.returnTo) return
     this.backButton.querySelector('span[dir="auto"]')!.textContent = `Back to ${this.returnTo.label}`
     this.backButton.title = `Back to the ${this.returnTo.label} session`

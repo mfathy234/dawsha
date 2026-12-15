@@ -13,6 +13,8 @@ export interface SideViewHost {
 export interface SideView {
   id: string
   label: string
+  /** The activity rail's icon for it, an SVG string from icons. */
+  icon?: string
   el: HTMLElement
   activate(active: boolean): void
 }

@@ -34,14 +34,6 @@ export class FilesStatus {
     this.worktreeNote.hidden = !this.m.watchFailed
   }
 
-  renderHeaderWhere(checkout: FilesCheckout | undefined): void {
-    const subtitle = this.ctx.header.querySelector('.page-subtitle')
-    if (!subtitle) return
-    const project = this.m.target ? projectById(store.state, this.m.target.projectId) : null
-    const text = project ? [project.name, checkout ? checkoutLabel(checkout) : null].filter(Boolean).join(' · ') : 'Pick a project to browse its files.'
-    if (subtitle.textContent !== text) subtitle.textContent = text
-  }
-
   /** The caret moved: only the line and column change, so only that button's text is written. */
   updateCursor(): void {
     const doc = this.m.active()
@@ -55,7 +47,6 @@ export class FilesStatus {
   renderStatus(): void {
     const doc = this.m.active()
     const checkout = this.m.currentCheckout()
-    this.renderHeaderWhere(checkout)
     const running = runningSummary(this.ctx.runPanel.runList, this.m.target?.folder ?? null)
     const runEl = running ? h('span', { class: 'files-status-run', id: 'files-status-run', title: 'A run command is running in this checkout' }, runningText(running)) : null
     this.el.hidden = !doc && !checkout && !running

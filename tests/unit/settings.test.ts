@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { defaultSettings, migrateSettings } from '../../src/shared/settingsSchema'
+import { FILES_TABS_MAX, defaultSettings, migrateSettings } from '../../src/shared/settingsSchema'
 import { SettingsStore } from '../../src/main/settingsStore'
 
 const tempFile = (): string => join(mkdtempSync(join(tmpdir(), 'cg-settings-')), 'settings.json')
@@ -43,7 +43,7 @@ describe('migrateSettings', () => {
   it('persists the Files layout through a settings reload and repairs a bad one', () => {
     const file = tempFile()
     const store = new SettingsStore(file)
-    const layout = { sections: { changes: false, open: true, tree: true }, inspector: { open: false, tab: 'activity' as const }, explorer: { open: false }, panel: { minimised: false, height: 260 }, editor: { fontSize: 15, wrap: true } }
+    const layout = { sections: { changes: false, open: true, tree: true }, inspector: { open: false, tab: 'activity' as const }, explorer: { open: false }, panel: { minimised: false, height: 260 }, editor: { fontSize: 15, wrap: true }, widths: { explorer: 320, inspector: 240 }, rail: 'search', split: true }
     store.update({ filesLayout: layout })
     store.flushSync()
     expect(new SettingsStore(file).load().settings.filesLayout).toEqual(layout)
@@ -130,13 +130,13 @@ describe('migrateSettings', () => {
     expect(migrateSettings({ foldedProjects: ['api'] }).foldedProjects).toEqual([])
     expect(migrateSettings(JSON.parse(JSON.stringify(migrated))).foldedProjects).toEqual(['web'])
   })
-  it('keeps open Files tabs for known projects, de-duplicated and capped at 12', () => {
+  it('keeps open Files tabs for known projects, de-duplicated and capped at FILES_TABS_MAX', () => {
     const projects = [{ id: 'api', name: 'API', folder: 'C:\\work\\api' }]
-    const many = Array.from({ length: 20 }, (_, index) => `src/f${index}.ts`)
+    const many = Array.from({ length: FILES_TABS_MAX + 20 }, (_, index) => `src/f${index}.ts`)
     expect(defaultSettings().filesTabs).toEqual({})
     const migrated = migrateSettings({ projects, filesTabs: { api: ['a.ts', 'a.ts', 5, '', 'b.ts'], gone: ['x.ts'], web: 'no' } })
     expect(migrated.filesTabs).toEqual({ 'api|c:/work/api': ['a.ts', 'b.ts'] })
-    expect(migrateSettings({ projects, filesTabs: { api: many } }).filesTabs['api|c:/work/api']).toHaveLength(12)
+    expect(migrateSettings({ projects, filesTabs: { api: many } }).filesTabs['api|c:/work/api']).toHaveLength(FILES_TABS_MAX)
     expect(migrateSettings({ projects, filesTabs: 'x' }).filesTabs).toEqual({})
   })
   it('keeps the onboarding dismissal only when it is exactly true', () => {
