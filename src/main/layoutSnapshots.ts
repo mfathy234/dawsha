@@ -12,6 +12,8 @@ function validSnapshot(value: unknown): value is LayoutSnapshot {
 }
 
 export class LayoutSnapshotStore {
+  private lastAt: number | null = null
+
   constructor(private readonly file: string) {}
 
   list(settings: Settings): LayoutSnapshot[] {
@@ -29,8 +31,10 @@ export class LayoutSnapshotStore {
 
   capture(settings: Settings): void {
     if (!settings.agentStatus.layoutSnapshots || settings.workspace.panes.length === 0) return
-    const snapshots = this.list(settings)
     const at = Date.now()
+    if (this.lastAt !== null && at - this.lastAt < LAYOUT_SNAPSHOT_INTERVAL) return
+    const snapshots = this.list(settings)
+    this.lastAt = snapshots[0]?.at ?? Number.NEGATIVE_INFINITY
     if (snapshots[0] && at - snapshots[0].at < LAYOUT_SNAPSHOT_INTERVAL) return
     const updated = [{ at, workspace: settings.workspace }, ...snapshots].slice(0, LAYOUT_SNAPSHOT_LIMIT)
     mkdirSync(dirname(this.file), { recursive: true })
@@ -38,6 +42,7 @@ export class LayoutSnapshotStore {
     try {
       writeFileSync(temporary, JSON.stringify(updated), 'utf8')
       renameSync(temporary, this.file)
+      this.lastAt = at
     } catch (error) {
       rmSync(temporary, { force: true })
       throw error

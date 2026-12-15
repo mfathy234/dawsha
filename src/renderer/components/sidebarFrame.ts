@@ -24,7 +24,7 @@ export class SidebarFrame {
   mount(parts: FrameParts): void {
     parts.newSession.classList.add('frame-new')
     this.top.replaceChildren(
-      h('div', { class: 'frame-head' }, parts.brand, h('span', { class: 'frame-spacer' }), parts.bell, this.collapse),
+      h('div', { class: 'frame-head' }, parts.brand, h('span', { class: 'frame-spacer' }), parts.clipboard, parts.bell, this.collapse),
       parts.newSession,
       parts.search,
       h('nav', { class: 'frame-nav', 'aria-label': 'Main views' }, ...parts.nav)

@@ -1,3 +1,4 @@
+import { recordPaneNotice } from './notificationHistory'
 import { api } from './api'
 import { paneVisible } from './attention'
 import { derivePanes, primaryTab, type PaneView } from './derive'
@@ -56,6 +57,7 @@ function announce(view: PaneView, event: TodoEvent, state: AppState): void {
   if (!settings.sessionInfo.notifications) return
   if (event.kind === 'done' && (!settings.notifyTodoDone || (state.windowFocused && paneVisible(state, view)))) return
   if (event.kind === 'stuck' && !settings.notifyTodoStuck) return
+  recordPaneNotice(view.pane.id, `${event.title}. ${view.title}`, 'done', view.project?.name)
   api.notify({ paneId: view.pane.id, title: event.title, body: view.title, attribution: notifyAttribution(view.project?.name, view.agent), sound: settings.sessionInfo.sound })
 }
 

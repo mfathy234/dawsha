@@ -87,6 +87,7 @@ export interface GridApi {
   runs: import('./runCommands').RunApi
   tools: import('./filesTools').FilesToolsApi
   prWatch: import('./prWatch').PrWatchApi
+  appTools: import('./appTools').AppToolsApi
   turn: import('./turnApi').TurnApi
   mcp: import('./mcp').McpApi
   agentFeatures: import('./agentFeatures').AgentFeaturesApi

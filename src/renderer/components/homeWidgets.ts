@@ -57,9 +57,15 @@ class Poll<T> {
     this.users = Math.max(0, this.users + (on ? 1 : -1))
     if (before === 0 && this.users > 0) {
       void this.refresh()
-      this.timer = window.setInterval(() => void this.refresh(), this.everyMs)
-    } else if (this.users === 0) window.clearInterval(this.timer)
+      this.timer = window.setInterval(() => { if (!document.hidden) void this.refresh() }, this.everyMs)
+      document.addEventListener('visibilitychange', this.onVisible)
+    } else if (this.users === 0) {
+      window.clearInterval(this.timer)
+      document.removeEventListener('visibilitychange', this.onVisible)
+    }
   }
+
+  private readonly onVisible = (): void => { if (!document.hidden) void this.refresh() }
 
   async refresh(): Promise<void> {
     if (this.loading) return

@@ -23,3 +23,14 @@ describe('slow log', () => {
     expect(readFileSync(path, 'utf8')).toMatch(/page task 700 ms\n$/)
   })
 })
+
+describe('freeze gap', () => {
+  it('ignores a gap that is a sleep, not a freeze', async () => {
+    const { isFreezeGap } = await import('../../src/main/slowLogFile')
+    expect(isFreezeGap(499, 500)).toBe(false)
+    expect(isFreezeGap(500, 500)).toBe(true)
+    expect(isFreezeGap(59_999, 500)).toBe(true)
+    expect(isFreezeGap(60_000, 500)).toBe(false)
+    expect(isFreezeGap(3_600_000, 500)).toBe(false)
+  })
+})

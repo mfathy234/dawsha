@@ -1,5 +1,6 @@
 import { effectiveMergeCommand, prProjectSettings, MERGE_COMMAND_MAX, type PrProjectSettings } from '../shared/prSettings'
 import { notifyAttribution } from '../shared/notifyContent'
+import { recordPaneNotice } from './notificationHistory'
 import { worktreeOfPane } from '../shared/mergeBack'
 import {
   PR_LINK_ONLY_NOTE,
@@ -256,7 +257,9 @@ function onUpdate(key: string, state: PrWatchState | null): void {
   const notice = before ? prNotice(phases.get(key) ?? null, state) : null
   phases.set(key, state.phase)
   store.patch({ prWatch: { ...known, [key]: state } })
-  if (!notice || !store.state.settings.sessionInfo.notifications) return
+  if (!notice) return
+  recordPaneNotice(key, notice.body ? `${notice.title}. ${notice.body}` : notice.title, 'pr', viewOf(key)?.project?.name)
+  if (!store.state.settings.sessionInfo.notifications) return
   const view = viewOf(key)
   api.notify({ paneId: key, ...notice, attribution: notifyAttribution(view?.project?.name, view?.agent ?? 'shell'), sound: store.state.settings.sessionInfo.sound })
 }

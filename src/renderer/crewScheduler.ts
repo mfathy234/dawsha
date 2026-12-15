@@ -1,30 +1,38 @@
 import { claimSchedule, readSchedules, scheduledAgent, type Schedule } from '../shared/crewSchedules'
 import { runMember } from './crewActions'
+import { saveSettings } from './actions'
 import { store } from './state'
-import { toast } from './components/toast'
 
 const key = 'dawsha.crew.schedules.v1'
 
 export class CrewScheduler {
-  jobs: Schedule[] = []
+  private migrated = false
 
   constructor(private readonly changed: () => void) {
-    try {
-      this.jobs = readSchedules(localStorage.getItem(key))
-    } catch {
-      toast('Local schedules could not be loaded.', 'error')
-    }
+    this.migrate()
     window.setInterval(() => this.tick(new Date()), 15_000)
   }
 
-  save(next: Schedule[]): boolean {
-    try {
-      localStorage.setItem(key, JSON.stringify(next))
-    } catch {
-      toast('Could not save schedules on this device.', 'error')
-      return false
+  get jobs(): Schedule[] {
+    return store.state.settings.crewSchedules
+  }
+
+  private migrate(): void {
+    if (this.migrated || !store.state.ready) return
+    this.migrated = true
+    let legacy: string | null = null
+    try { legacy = localStorage.getItem(key) } catch { return }
+    if (legacy === null) return
+    if (this.jobs.length === 0) {
+      const found = readSchedules(legacy)
+      if (found.length > 0) this.save(found)
     }
-    this.jobs = next
+    try { localStorage.removeItem(key) } catch { /* the key stays and is ignored next time */ }
+  }
+
+  save(next: Schedule[]): boolean {
+    store.set((state) => ({ ...state, settings: { ...state.settings, crewSchedules: next } }))
+    void saveSettings({ crewSchedules: next })
     this.changed()
     return true
   }
@@ -35,6 +43,7 @@ export class CrewScheduler {
 
   private tick(now: Date): void {
     if (!store.state.ready) return
+    this.migrate()
     for (const job of this.jobs) {
       const due = claimSchedule(job, now)
       if (!due) continue

@@ -17,7 +17,9 @@ describe('reading view setting', () => {
 
   it('persists and transfers the preference', () => {
     const file = join(mkdtempSync(join(tmpdir(), 'dawsha-reading-')), 'settings.json')
-    new SettingsStore(file).update({ readingOnScroll: true })
+    const writer = new SettingsStore(file)
+    writer.update({ readingOnScroll: true })
+    writer.flushSync()
     const loaded = new SettingsStore(file).load().settings
     expect(loaded.readingOnScroll).toBe(true)
     const envelope = buildEnvelope(loaded, '1.10.0', new Date())

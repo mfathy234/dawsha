@@ -16,6 +16,11 @@ export function writeSlowLine(path: string, line: string, now: Date = new Date()
   }
 }
 
+export const SLEEP_GAP_MS = 60_000
+
+/** A gap this long means the computer slept, not that main froze. */
+export const isFreezeGap = (lateMs: number, slowMs: number): boolean => lateMs >= slowMs && lateMs < SLEEP_GAP_MS
+
 /** Says whether a slow moment may be logged now: one line per QUIET_MS across main and the page together. */
 export function slowLogGate(quietMs = QUIET_MS): (now: number) => boolean {
   let last = -Infinity

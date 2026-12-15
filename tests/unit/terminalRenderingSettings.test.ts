@@ -17,7 +17,9 @@ describe('terminal image settings', () => {
 
   it('persists the preference across a settings reload', () => {
     const file = join(mkdtempSync(join(tmpdir(), 'dawsha-rendering-')), 'settings.json')
-    new SettingsStore(file).update({ showTerminalImages: false })
+    const writer = new SettingsStore(file)
+    writer.update({ showTerminalImages: false })
+    writer.flushSync()
     expect(new SettingsStore(file).load().settings.showTerminalImages).toBe(false)
   })
 

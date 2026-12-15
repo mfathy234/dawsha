@@ -34,7 +34,9 @@ describe('limit line length setting', () => {
 
   it('persists, transfers and is found by search', () => {
     const file = join(mkdtempSync(join(tmpdir(), 'dawsha-measure-')), 'settings.json')
-    new SettingsStore(file).update({ limitLineLength: true })
+    const writer = new SettingsStore(file)
+    writer.update({ limitLineLength: true })
+    writer.flushSync()
     const loaded = new SettingsStore(file).load().settings
     expect(loaded.limitLineLength).toBe(true)
     const envelope = buildEnvelope(loaded, '1.10.0', new Date())

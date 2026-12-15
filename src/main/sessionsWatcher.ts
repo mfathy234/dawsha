@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import type { SessionFile } from '../shared/types'
 import { claudeProjectSlug, sessionTitleInfo } from '../shared/projectSessions'
 import { claudeProjectsDir } from './paths'
+import { startPollLoop, type PollLoop } from './watchBackoff'
 
 const POLL_MS = 3000
 
@@ -133,19 +134,19 @@ export async function readSessions(dir: string = sessionsDir()): Promise<Session
 }
 
 export class SessionsWatcher {
-  private timer: NodeJS.Timeout | null = null
+  private loop: PollLoop | null = null
   private last = ''
 
   constructor(private readonly onChange: (sessions: SessionFile[]) => void) {}
 
   start(): void {
-    void this.tick()
-    this.timer = setInterval(() => void this.tick(), POLL_MS)
+    this.loop?.stop()
+    this.loop = startPollLoop(() => this.tick(), POLL_MS)
   }
 
   stop(): void {
-    if (this.timer) clearInterval(this.timer)
-    this.timer = null
+    this.loop?.stop()
+    this.loop = null
   }
 
   private async tick(): Promise<void> {

@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { createRunPreload } from './runCommands'
 import { createFilesToolsPreload } from './filesTools'
 import { createPrWatchPreload } from './prWatch'
+import { createAppToolsPreload } from './appTools'
 import { createTurnPreload } from './turn'
 import { createMcpPreload } from './mcp'
 import { createHttpPreload } from './http'
@@ -53,6 +54,7 @@ const api: GridApi = {
   runs: createRunPreload(),
   tools: createFilesToolsPreload(),
   prWatch: createPrWatchPreload(),
+  appTools: createAppToolsPreload(),
   turn: createTurnPreload(),
   mcp: createMcpPreload(),
   http: createHttpPreload(),

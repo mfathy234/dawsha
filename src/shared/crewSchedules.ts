@@ -27,12 +27,15 @@ function valid(value: unknown): value is Schedule {
     && typeof entry.lastDay === 'string' && typeof entry.issue === 'string'
 }
 
+export function sanitizeSchedules(rows: unknown): Schedule[] {
+  if (!Array.isArray(rows)) return []
+  const ids = new Set<string>()
+  return rows.filter(valid).filter(({ id }) => !ids.has(id) && ids.add(id))
+}
+
 export function readSchedules(raw: string | null): Schedule[] {
   try {
-    const rows: unknown = JSON.parse(raw ?? '[]')
-    if (!Array.isArray(rows)) return []
-    const ids = new Set<string>()
-    return rows.filter(valid).filter(({ id }) => !ids.has(id) && ids.add(id))
+    return sanitizeSchedules(JSON.parse(raw ?? '[]'))
   } catch {
     return []
   }

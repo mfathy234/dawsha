@@ -1,0 +1,12 @@
+.shortcut-tools { display: flex; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-3); }
+.shortcut-search { flex: 1; min-width: 0; }
+.shortcut-list { display: flex; flex-direction: column; border-radius: var(--r-card, 10px); background: var(--raised); box-shadow: var(--ring); }
+.shortcut-row { padding: var(--sp-2) var(--sp-4); }
+.shortcut-row + .shortcut-row { border-top: 1px solid var(--line); }
+.shortcut-line { display: flex; align-items: center; gap: var(--sp-3); }
+.shortcut-line .set-main { flex: 1; min-width: 0; }
+.shortcut-line .hint { margin: 2px 0 0; }
+.shortcut-key { min-width: 112px; justify-content: center; }
+.shortcut-key.on { background: var(--accent); color: var(--on-accent); }
+.shortcut-conflict { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: var(--sp-2) 0 var(--sp-1); }
+.shortcut-conflict .field-error, .shortcut-note { margin: 0; flex-basis: 100%; }
