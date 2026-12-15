@@ -40,6 +40,40 @@ async function tail(handle: FileHandle, size: number): Promise<string> {
   return bytes.toString(wide ? 'utf16le' : 'utf8', offset, bytesRead).replace(/^\uFEFF/, '')
 }
 
+/** Cuts a freshly appended chunk after its last complete line, so a half-written line is delivered whole next time. */
+export function completeLines(bytes: Buffer, wide: boolean): number {
+  for (let i = bytes.length - (wide ? 2 : 1); i >= 0; i -= wide ? 2 : 1) {
+    if (bytes[i] === 0x0a && (!wide || bytes[i + 1] === 0)) return i + (wide ? 2 : 1)
+  }
+  return 0
+}
+
+export interface LogChunk { output: string; offset: number; reset: boolean }
+
+/** Reads only what was appended since `offset`; a first read, a truncation or a long gap starts again from the tail. */
+async function readFrom(path: string, offset: number | null): Promise<LogChunk> {
+  const before = await regularFile(path)
+  if (await realpath(path) !== path) throw new Error('Log path changed')
+  const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
+  try {
+    const info = await handle.stat({ bigint: true })
+    if (!info.isFile() || info.nlink !== 1n || info.dev !== before.dev || info.ino !== before.ino) throw new Error('Log changed during open')
+    const size = Number(info.size)
+    if (offset === null || offset > size || size - offset > TAIL_BYTES) return { output: await tail(handle, size), offset: size, reset: true }
+    if (size === offset) return { output: '', offset, reset: false }
+    const sample = Buffer.alloc(Math.min(size, 128))
+    const header = await handle.read(sample, 0, sample.length, 0)
+    const wide = utf16le(sample.subarray(0, header.bytesRead))
+    const bytes = Buffer.alloc(size - offset)
+    const { bytesRead } = await handle.read(bytes, 0, bytes.length, offset)
+    const chunk = bytes.subarray(0, wide ? bytesRead - bytesRead % 2 : bytesRead)
+    const keep = completeLines(chunk, wide) || (chunk.length > 8192 ? chunk.length : 0)
+    return { output: chunk.toString(wide ? 'utf16le' : 'utf8', 0, keep), offset: offset + keep, reset: false }
+  } finally {
+    await handle.close()
+  }
+}
+
 // Reopen on each refresh to follow rotation. A replacement must still be a regular file at the selected location.
 async function readTail(path: string): Promise<string> {
   const before = await regularFile(path)
@@ -113,8 +147,18 @@ export function createServiceLogFiles() {
     }
   }
 
+  async function readNew(owner: number, id: unknown, offset: unknown): Promise<LogChunk & { error?: string }> {
+    const file = typeof id === 'string' ? selected.get(id) : undefined
+    if (!file || file.owner !== owner) return { output: '', offset: 0, reset: true, error: 'Choose the log file again.' }
+    try {
+      return await readFrom(file.path, typeof offset === 'number' && Number.isSafeInteger(offset) && offset >= 0 ? offset : null)
+    } catch {
+      return { output: '', offset: 0, reset: true, error: 'Could not read the selected log file.' }
+    }
+  }
+
   function release(owner: number, id: unknown) {
     if (typeof id === 'string' && selected.get(id)?.owner === owner) selected.delete(id)
   }
-  return { select, read, release }
+  return { select, read, readNew, release }
 }

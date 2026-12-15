@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { closeApp, createSandbox, launchApp } from './helpers'
+import { closeApp, createSandbox, launchApp, openServicesPage } from './helpers'
 
 test('follow local Docker output and switch containers', async () => {
   test.skip(!process.env.DAWSHA_TEST_LOCAL_DOCKER, 'Requires a local Docker engine with active containers')
@@ -7,7 +7,7 @@ test('follow local Docker output and switch containers', async () => {
   try {
     await page.locator('#services-button').click()
     const view = page.locator('.services-view')
-    await view.locator('.svc-tabs').getByText('Containers').click()
+    await openServicesPage(page, 'Containers')
     const rows = view.locator('.svc-container')
     await rows.first().waitFor()
     for (const row of await rows.all()) {

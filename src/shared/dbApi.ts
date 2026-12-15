@@ -1,0 +1,19 @@
+import type { DbCandidate, DbColumn, DbConnectionInfo, DbOutcome, DbQueryResult, DbTableList } from './dbConnections'
+
+export interface DbHistoryEntry { connectionId: string; sql: string; at: number; ms: number; rows: number; error?: string }
+
+/** The renderer's door to the database views. Input is validated again in main. */
+export interface DbApi {
+  list(): Promise<DbConnectionInfo[]>
+  save(input: unknown): Promise<DbOutcome<{ info: DbConnectionInfo }>>
+  test(input: unknown): Promise<DbOutcome<{ message: string }>>
+  remove(id: string): Promise<boolean>
+  discover(): Promise<DbCandidate[]>
+  schemas(id: string): Promise<DbOutcome<{ schemas: string[] }>>
+  tables(id: string, schema: string, filter: string): Promise<DbOutcome<{ list: DbTableList }>>
+  columns(id: string, schema: string, table: string): Promise<DbOutcome<{ columns: DbColumn[] }>>
+  preview(id: string, schema: string, table: string): Promise<DbOutcome<{ result: DbQueryResult }>>
+  query(id: string, sql: string, allowWrite: boolean): Promise<DbOutcome<{ result: DbQueryResult }>>
+  cancel(): Promise<void>
+  history(id: string): Promise<DbHistoryEntry[]>
+}

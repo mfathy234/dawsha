@@ -1,5 +1,5 @@
 import { canOfferStop, formatUptime, portUrl, visiblePorts, type DevPort } from '../../shared/devPorts'
-import { serviceLines } from '../../shared/serviceLogs'
+import { planRowUpdate, serviceLines, type LogRow } from '../../shared/serviceLogs'
 import type { ServiceResources } from '../../shared/serviceResources'
 import type { RunSnapshot } from '../../shared/runCommands'
 import { addProject, focusPane } from '../actions'
@@ -12,11 +12,18 @@ import { portsBody, sessionOfTab } from '../devPorts/portsView'
 import { h, icon } from '../dom'
 import { ICONS } from '../icons'
 import { store, type AppState } from '../state'
+import { DatabasesTab } from './databasesTab'
+import { PerformanceTab } from './performanceTab'
 import { ServiceFeed } from './serviceFeed'
+import { moreMenu } from './moreMenu'
+import { SERVICE_ICONS } from './serviceIcons'
+import { SqlTab } from './sqlTab'
 import './services.css'
 
-const pages = ['Overview', 'Logs', 'Containers', 'Environments', 'Ports'] as const
+const pages = ['Overview', 'Logs', 'Containers', 'Environments', 'Ports', 'Performance', 'Databases', 'SQL'] as const
 type Page = typeof pages[number]
+const mainTabs = [['Performance', ICONS.chart], ['Databases', SERVICE_ICONS.database], ['SQL', ICONS.terminal]] as const
+const overflowPages = pages.filter(name => !mainTabs.some(([tab]) => tab === name))
 const button = (text: string, action: () => void, svg?: string) =>
   h('button', { type: 'button', class: 'btn small', onClick: action }, svg ? icon(svg) : null, text)
 const note = (text: string) => h('p', { class: 'svc-note', role: 'status' }, text)
@@ -39,12 +46,18 @@ export class ServicesView {
   })
   private logRuns: RunSnapshot[] = []
   private runner?: RunCommandsPanel
+  private performance?: PerformanceTab
+  private databases?: DatabasesTab
+  private sql?: SqlTab
   private readonly project = h('select', { 'aria-label': 'Project for commands and environment files', onChange: () => this.changeProject() })
-  private readonly search = h('input', { type: 'search', placeholder: 'Search logs', 'aria-label': 'Search logs', onInput: () => this.paintLogs() })
+  private readonly search = h('input', { type: 'search', placeholder: 'Search logs', 'aria-label': 'Search logs', onInput: () => this.searchLogs() })
   private readonly level = h('select', { id: 'service-level', 'aria-label': 'Log level', onChange: () => this.paintLogs() },
     ...['All levels','Info','Warnings','Errors'].map((label,i) => h('option', { value: ['', 'info', 'warn', 'error'][i] }, label)))
   private readonly source = h('select', { 'aria-label': 'Run', onChange: () => this.projectOutput() })
-  private readonly tabs = h('div', { class: 'svc-tabs layout-switch' }, ...pages.map(name => button(name, () => this.show(name))))
+  private readonly more = moreMenu(overflowPages, name => this.show(name as Page))
+  private readonly tabs = h('div', { class: 'svc-tabs layout-switch' },
+    ...mainTabs.map(([name, svg]) => h('button', { type: 'button', class: 'btn small', 'data-page': name, onClick: () => this.show(name) }, icon(svg), name)), this.more.el)
+  private readonly toolSlot = h('div', { class: 'svc-slot' })
   private readonly body = h('div', { class: 'svc-body' })
   private readonly lines = h('div', { class: 'svc-lines', tabindex: 0, 'aria-label': 'Run command output' })
   private readonly logs = h('section', { class: 'svc-logs' },
@@ -58,8 +71,8 @@ export class ServicesView {
       })), this.lines)
   private readonly runButton = button('Run commands', () => this.toggleRuns(), ICONS.play)
   readonly el = h('section', { class: 'services-view', hidden: true, 'aria-label': 'Services' },
-    h('div', { class: 'svc-tools svc-head' }, h('h2', {}, 'Services'), this.tabs,
-      selectMenu(this.project), button('Add project', () => void this.add(), ICONS.plus), button('Refresh', () => this.refresh(), ICONS.refresh), this.runButton),
+    h('div', { class: 'svc-tools svc-head' }, h('h2', {}, 'Services'), this.tabs, this.toolSlot,
+      h('div', { class: 'svc-project-tools' }, selectMenu(this.project), button('Add project', () => void this.add(), ICONS.plus), button('Refresh', () => this.refresh(), ICONS.refresh), this.runButton)),
     this.body, this.logs)
 
   constructor() {
@@ -80,10 +93,11 @@ export class ServicesView {
         this.timer = undefined
         this.runner?.dispose()
         this.runner = undefined
+        this.showTools(undefined)
         this.logRuns = []
         this.feed.show(false)
         this.feed.select()
-        this.lines.replaceChildren()
+        this.clearLogs()
         return
       }
     }
@@ -151,7 +165,7 @@ export class ServicesView {
     syncSelectMenu(this.level)
     this.sourceKey = ''
     this.source.value = port.run?.id ?? ''
-    this.lines.replaceChildren()
+    this.clearLogs()
     this.feed.select(port)
     this.queueLogs()
     this.paint()
@@ -188,7 +202,7 @@ export class ServicesView {
     this.el.insertBefore(runner.el, this.body)
     this.toggleRuns(false)
     this.runButton.disabled = !project
-    this.lines.replaceChildren()
+    this.clearLogs()
     this.sourceKey = ''
     this.source.replaceChildren()
     syncSelectMenu(this.source)
@@ -215,7 +229,9 @@ export class ServicesView {
 
   private show(page: Page): void {
     this.page = page
-    for (const tab of this.tabs.children) tab.setAttribute('aria-pressed', String(tab.textContent === page))
+    for (const tab of this.tabs.querySelectorAll('[data-page]')) tab.setAttribute('aria-pressed', String(tab.getAttribute('data-page') === page))
+    this.more.mark(overflowPages.includes(page) ? page : undefined)
+    this.paintHead(page)
     this.body.hidden = page === 'Logs'
     if (page === 'Overview' && this.feed.container) this.feed.select()
     if (page === 'Containers' && this.feed.port) {
@@ -223,9 +239,38 @@ export class ServicesView {
       this.feed.select()
     }
     this.logs.hidden = page !== 'Overview' && page !== 'Logs' && page !== 'Containers'
+    this.showTools(page)
     this.feed.show(!this.logs.hidden)
     this.paint()
     this.queueLogs()
+  }
+
+  private paintHead(page: Page): void {
+    const tool = this.tool(page)
+    this.el.classList.toggle('svc-tool-page', !!tool)
+    this.toolSlot.replaceChildren(...(tool ? [tool.toolbar] : []))
+  }
+
+  /** Performance, Databases and SQL own their body; they sample or connect only while their tab is the one on screen. */
+  private tool(page: Page): { el: HTMLElement; toolbar: HTMLElement; show(visible: boolean, containers?: ServiceResources['containers']): void } | undefined {
+    if (page === 'Performance') return this.performance ??= new PerformanceTab(() => this.show('Databases'))
+    if (page === 'Databases') return this.databases ??= new DatabasesTab(() => { this.sql ??= new SqlTab(); this.sql.prefill(); this.show('SQL') })
+    if (page === 'SQL') return this.sql ??= new SqlTab()
+    return undefined
+  }
+
+  private showTools(page: Page | undefined): void {
+    for (const name of ['Performance', 'Databases', 'SQL'] as const) {
+      const instance = name === 'Performance' ? this.performance : name === 'Databases' ? this.databases : this.sql
+      if (name !== page) instance?.show(false)
+    }
+  }
+
+  private mountTool(): void {
+    const tool = this.tool(this.page)
+    if (!tool) return
+    if (this.body.firstElementChild !== tool.el || this.body.children.length !== 1) this.body.replaceChildren(tool.el)
+    tool.show(true, this.resources?.containers)
   }
 
   private queueLogs(): void {
@@ -247,33 +292,74 @@ export class ServicesView {
     }, 100)
   }
 
+  private searchTimer?: number
+  private shownRows: LogRow[] = []
+  private shownKey = ''
+
+  private clearLogs(): void {
+    this.shownRows = []
+    this.shownKey = ''
+    this.lines.replaceChildren()
+  }
+
+  private searchLogs(): void {
+    window.clearTimeout(this.searchTimer)
+    this.searchTimer = window.setTimeout(() => this.paintLogs(), 150)
+  }
+
+  private logRow(row: LogRow): HTMLElement {
+    return h('div', { class: 'svc-line', 'data-level': row.level }, h('span', {}, row.level), h('b', { title: row.name }, row.name), h('span', {}, row.message))
+  }
+
+  /** New rows are appended and old ones trimmed from the front; only a different view of the logs rebuilds the list. */
+  private paintRows(rows: LogRow[], key: string): void {
+    const plan = key === this.shownKey ? planRowUpdate(this.shownRows, rows) : { mode: 'rebuild' as const }
+    const stick = this.lines.scrollHeight - this.lines.scrollTop - this.lines.clientHeight < 30
+    if (plan.mode === 'same') return
+    if (plan.mode === 'rebuild') this.lines.replaceChildren(...rows.map((row) => this.logRow(row)))
+    else {
+      for (let i = 0; i < plan.drop; i++) this.lines.firstElementChild?.remove()
+      this.lines.append(...rows.slice(plan.from).map((row) => this.logRow(row)))
+    }
+    this.shownRows = rows
+    this.shownKey = key
+    if (stick) this.lines.scrollTop = this.lines.scrollHeight
+  }
+
+  private noteLogs(text: string): void {
+    this.shownRows = []
+    this.shownKey = ''
+    this.lines.replaceChildren(note(text))
+  }
+
   private paintLogs(): void {
     const selected = this.feed.port ?? this.feed.container
     const id = this.feed.port?.run?.id ?? this.source.value
     const picker = this.source.closest<HTMLElement>('.select-menu')
     if (picker) picker.hidden = this.feed.custom || this.page === 'Containers'
     if (this.page === 'Containers' && !this.feed.container) {
-      this.lines.replaceChildren(note('Select a container above to follow its Docker logs.'))
+      this.noteLogs('Select a container above to follow its Docker logs.')
       return
     }
     if (this.feed.message) {
-      this.lines.replaceChildren(note(this.feed.message))
+      this.noteLogs(this.feed.message)
       return
     }
     const runs = this.feed.custom && selected
       ? [{ name: this.feed.file?.name ?? selected.name, output: this.feed.output }]
       : this.logRuns.filter(r => !id || r.id === id)
     const rows = serviceLines(runs, this.search.value, this.level.value)
-    const stick = this.lines.scrollHeight - this.lines.scrollTop - this.lines.clientHeight < 30
-    this.lines.replaceChildren(...rows.map(row => h('div', { class: 'svc-line', 'data-level': row.level },
-      h('span', {}, row.level), h('b', { title: row.name }, row.name), h('span', {}, row.message))))
-    if (!rows.length) this.lines.append(note(this.search.value || this.level.value ? 'No output matches these filters.'
-      : selected ? 'Waiting for log output…' : 'Select a service or start a project command to see its output here.'))
-    if (stick) this.lines.scrollTop = this.lines.scrollHeight
+    if (!rows.length) {
+      this.noteLogs(this.search.value || this.level.value ? 'No output matches these filters.'
+        : selected ? 'Waiting for log output…' : 'Select a service or start a project command to see its output here.')
+      return
+    }
+    this.paintRows(rows, JSON.stringify([this.search.value, this.level.value, id, selected?.name, this.feed.custom]))
   }
 
   private paint(): void {
     if (this.el.hidden || this.page === 'Logs') return
+    if (this.page === 'Performance' || this.page === 'Databases' || this.page === 'SQL') { this.mountTool(); return }
     const active = document.activeElement
     const focus = active instanceof HTMLElement && this.body.contains(active) ? active.dataset.key : undefined
     const top = this.body.scrollTop
@@ -321,7 +407,7 @@ export class ServicesView {
         if (selected) return
         this.search.value = this.level.value = ''
         syncSelectMenu(this.level)
-        this.lines.replaceChildren()
+        this.clearLogs()
         this.feed.select(undefined, container)
         this.paint()
       } },

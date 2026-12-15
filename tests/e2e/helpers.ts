@@ -337,3 +337,13 @@ export async function expectSidePanelFits(page: Page): Promise<void> {
   await expect(page.locator('#side-panel-review')).toHaveCount(0)
   expect(inside((await page.locator('.side-panel-close').boundingBox())!, panelBox)).toBe(true)
 }
+
+const SERVICES_TABS = new Set(['Performance', 'Databases', 'SQL'])
+
+/** Opens a Services page: Performance, Databases and SQL have tabs; the others sit in the More menu. */
+export async function openServicesPage(page: Page, name: string): Promise<void> {
+  const tabs = page.locator('.services-view .svc-tabs')
+  if (SERVICES_TABS.has(name)) { await tabs.getByRole('button', { name, exact: true }).click(); return }
+  await tabs.locator('.svc-more').click()
+  await page.getByRole('menuitemradio', { name, exact: true }).click()
+}

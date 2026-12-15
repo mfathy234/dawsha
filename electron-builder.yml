@@ -22,6 +22,9 @@ files:
   # node-pty: build-from-source inputs are not needed, the prebuilt binaries are used
   - '!node_modules/node-pty/{src,deps,scripts,third_party,typings,binding.gyp}/**'
   - '!node_modules/node-addon-api/**'
+  # mssql's tedious loads @azure/identity at require time, so that package and its loaded dependencies stay; these are only used by
+  # browser sign-in, Key Vault encryption and long-running-operation helpers that SQL logins never reach (checked by requiring mssql without them)
+  - '!node_modules/@azure/{msal-browser,keyvault-keys,keyvault-common,core-lro,core-paging}/**'
   # docs, maps and test folders inside runtime packages
   - '!node_modules/**/*.{map,md,markdown}'
   - '!node_modules/**/{test,tests,__tests__,example,examples,docs}/**'
