@@ -144,6 +144,22 @@ describe('language host', () => {
     expect(events.find((event) => 'event' in event && event.event === 'diagnostics')).toMatchObject({ uri: opened })
   })
 
+  it('opens documents again when a server that ignores early opens finishes loading', async () => {
+    const { fake, events, send } = setup({
+      onStart(server) {
+        server.conn.onNotification('initialized', () => {
+          void server.conn.sendNotification('$/progress', { token: 't', value: { kind: 'begin', title: 'Loading solution' } })
+          setTimeout(() => { void server.conn.sendNotification('$/progress', { token: 't', value: { kind: 'end' } }) }, 40)
+        })
+      }
+    })
+    await send({ op: 'open', spec: { ...spec(), reportsLoad: true, reopenAfterLoad: true }, uri, languageId: 'typescript', version: 1, text: 'abc' })
+    await until(() => states(events).filter((state) => state === 'ready').length === 1 && states(events).includes('loading'))
+    expect([states(events)[0], states(events).at(-1)]).toEqual(['starting', 'ready'])
+    const opens = fake.servers[0].methods('notification').filter((method) => method === 'textDocument/didOpen' || method === 'textDocument/didClose')
+    expect(opens).toEqual(['textDocument/didOpen', 'textDocument/didClose', 'textDocument/didOpen'])
+  })
+
   it('answers server requests for configuration', async () => {
     let answer: unknown
     const { send } = setup({ onStart(server) { server.conn.onNotification('initialized', () => { void server.conn.sendRequest('workspace/configuration', { items: [{}, {}] }).then((value) => { answer = value }) }) } })

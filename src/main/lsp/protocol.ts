@@ -16,6 +16,8 @@ export interface ServerSpec {
   initializationOptions?: unknown
   /** The server reports its project load as progress: show Loading from the start until that progress ends, or briefly if none comes. */
   reportsLoad?: boolean
+  /** The server ignores documents opened before its project load ended: open them again once it has. */
+  reopenAfterLoad?: boolean
   /** Notifications sent right after `initialized`, for servers that need the solution named. */
   afterInitialize?: Array<{ method: string; params: unknown }>
 }

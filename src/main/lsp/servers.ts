@@ -72,19 +72,19 @@ async function csharp(folder: string, file: string, deps: DetectDeps): Promise<D
   const root = solution ? dirname(solution) : folder
   const id = `csharp:${solution ?? folder}`
   const csharpLs = exe('csharp-ls')
-  if (csharpLs) return { ok: true, spec: { id, language: 'csharp', label: 'csharp-ls', command: csharpLs, args: solution ? ['--solution', solution] : [], cwd: root, rootPath: folder, reportsLoad: true } }
+  if (csharpLs) return { ok: true, spec: { id, language: 'csharp', label: 'csharp-ls', command: csharpLs, args: solution ? ['--solution', solution] : [], cwd: root, rootPath: folder, reportsLoad: true, reopenAfterLoad: true } }
   const roslyn = exe('Microsoft.CodeAnalysis.LanguageServer')
   if (roslyn) {
     return {
       ok: true,
       spec: {
         id, language: 'csharp', label: 'Roslyn language server', command: roslyn, args: ['--stdio', '--logLevel', 'Warning', '--extensionLogDirectory', join(root, '.dawsha', 'logs')],
-        cwd: root, rootPath: folder, afterInitialize: solution ? [{ method: 'solution/open', params: { solution: pathToFileURL(solution).href } }] : [{ method: 'project/open', params: { projects: [] } }]
+        cwd: root, rootPath: folder, reportsLoad: true, reopenAfterLoad: true, afterInitialize: solution ? [{ method: 'solution/open', params: { solution: pathToFileURL(solution).href } }] : [{ method: 'project/open', params: { projects: [] } }]
       }
     }
   }
   const omnisharp = exe('OmniSharp') ?? exe('omnisharp')
-  if (omnisharp) return { ok: true, spec: { id, language: 'csharp', label: 'OmniSharp', command: omnisharp, args: ['--languageserver', ...(solution ? ['-s', solution] : [])], cwd: root, rootPath: folder } }
+  if (omnisharp) return { ok: true, spec: { id, language: 'csharp', label: 'OmniSharp', command: omnisharp, args: ['--languageserver', ...(solution ? ['-s', solution] : [])], cwd: root, rootPath: folder, reopenAfterLoad: true } }
   return { ok: false, language: 'csharp', canInstall: await deps.canInstallCsharp(), message: 'No C# language server found.' }
 }
 

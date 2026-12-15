@@ -116,15 +116,23 @@ export function createLspHost(options: HostOptions) {
     }
   }
 
+  function reopenDocs(entry: Entry): void {
+    if (!entry.spec.reopenAfterLoad || !entry.conn) return
+    for (const doc of entry.docs.values()) {
+      entry.conn.sendNotification('textDocument/didClose', { textDocument: { uri: doc.uri } })
+      sendOpen(entry, doc.uri, doc)
+    }
+  }
+
   function updateLoading(entry: Entry): void {
     if (entry.state !== 'ready' && entry.state !== 'loading') return
     if (entry.warmed) return
     if (entry.progress.size > 0) setState(entry, 'loading', [...entry.progress.values()][0])
-    else if (entry.sawProgress) { entry.warmed = true; setState(entry, 'ready') }
+    else if (entry.sawProgress) { entry.warmed = true; reopenDocs(entry); setState(entry, 'ready') }
   }
 
   function awaitLoad(entry: Entry, generation: number): void {
-    if (entry.sawProgress && entry.progress.size === 0) { entry.warmed = true; setState(entry, 'ready'); return }
+    if (entry.sawProgress && entry.progress.size === 0) { entry.warmed = true; reopenDocs(entry); setState(entry, 'ready'); return }
     setState(entry, 'loading', entry.progress.size ? [...entry.progress.values()][0] : 'Loading project')
     const timer = setTimeout(() => {
       if (entry.generation === generation && !entry.sawProgress && entry.state === 'loading') { entry.warmed = true; setState(entry, 'ready') }
