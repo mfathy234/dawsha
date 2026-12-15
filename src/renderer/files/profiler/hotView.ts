@@ -1,5 +1,6 @@
 import { FRAME_KIND_LABEL, type FlameData, type HotSpot } from '../../../shared/speedscope'
 import { h } from '../../dom'
+import { breakable } from '../breakable'
 import { fmtMs } from './format'
 import { VirtualRows } from './virtualRows'
 
@@ -45,7 +46,7 @@ export class HotView {
 
   private row(spot: HotSpot): HTMLElement {
     return h('div', { class: 'prof-hot-row', role: 'row', 'data-hot': spot.name },
-      h('span', { class: 'prof-mono', title: spot.name }, spot.name),
+      h('span', { class: 'prof-mono', title: spot.name }, ...breakable(spot.name)),
       h('span', { class: 'r' }, fmtMs(spot.self)),
       h('span', { class: 'r' }, `${((spot.self / this.total) * 100).toFixed(1)}%`),
       h('span', { class: 'r' }, fmtMs(spot.total)),

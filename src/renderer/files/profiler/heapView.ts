@@ -3,6 +3,7 @@ import type { HeapInfo } from '../../../shared/profilerIpc'
 import { h } from '../../dom'
 import { selectMenu } from '../../components/selectMenu'
 import { clock, fmtBytes, fmtCount } from './format'
+import { breakable } from '../breakable'
 import { VirtualRows } from './virtualRows'
 import type { HeapDiffRow } from '../../../shared/gcdumpReport'
 
@@ -78,7 +79,7 @@ export class HeapView {
   private row(row: HeapDiffRow): HTMLElement {
     const tone = row.countDelta > 0 ? 'up' : row.countDelta < 0 ? 'down' : ''
     return h('div', { class: 'prof-hot-row heap', 'data-type': row.name },
-      h('span', { class: 'prof-mono', title: row.name }, row.name),
+      h('span', { class: 'prof-mono', title: row.name }, ...breakable(row.name)),
       h('span', { class: 'r' }, fmtCount(row.countBefore)),
       h('span', { class: 'r' }, fmtCount(row.countAfter)),
       h('span', { class: `r ${tone}` }, fmtCount(row.countDelta, true)),
