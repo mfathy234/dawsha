@@ -32,6 +32,7 @@ export function friendlyDbError(engine: DbEngine, error: unknown, target: { host
     return 'The server refused the user name or password. Check them and try again.'
   }
   if (has('3D000', 'ER_BAD_DB_ERROR', '1049', '4060', '3D000') || /database .* does not exist|unknown database|cannot open database/i.test(text)) return 'That database does not exist on this server. Check the database name.'
+  if (has('PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED') || /public key/i.test(text) && /caching_sha2/i.test(text)) return 'This MySQL user signs in with caching_sha2_password, which needs a secure connection from another computer. Turn on Use SSL and try again.'
   if (/self[- ]signed|certificate|unable to verify|SSL|TLS/i.test(text)) return 'The secure connection failed. Check that the server has SSL turned on and its certificate is trusted.'
   if (has('SQLITE_CANTOPEN') || /unable to open database|no such file/i.test(text) && engine === 'sqlite') return 'The database file could not be opened. Check the path and that it is a SQLite file.'
   if (/file is not a database|not a database/i.test(text)) return 'That file is not a SQLite database.'

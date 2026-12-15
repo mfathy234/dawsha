@@ -22,7 +22,8 @@ export async function openMysql(conn: ResolvedConnection, timeoutMs: number): Pr
     if (connection) return connection
     const next: Connection = mysql.createConnection({
       host: conn.host, port: conn.port, user: conn.user || undefined, password: conn.password || undefined, database: conn.database || undefined,
-      ssl: conn.ssl ? { rejectUnauthorized: !loopback(conn.host) } : undefined, connectTimeout: CONNECT_TIMEOUT_MS, rowsAsArray: true
+      ssl: conn.ssl ? { rejectUnauthorized: !loopback(conn.host) } : undefined, connectTimeout: CONNECT_TIMEOUT_MS, rowsAsArray: true,
+      allowPublicKeyRetrieval: loopback(conn.host)
     })
     await new Promise<void>((resolve, reject) => next.connect((error) => (error ? reject(error) : resolve())))
     next.on('error', () => { if (connection === next) connection = undefined })
@@ -54,7 +55,7 @@ export async function openMysql(conn: ResolvedConnection, timeoutMs: number): Pr
         }
         const query = live.query({ sql, rowsAsArray: true, timeout: options.timeoutMs })
         query.on('error', (error: Error) => { if (!done) { done = true; reject(error) } })
-        query.on('fields', (fields: FieldPacket[]) => { columns = fields.map((field) => field.name) })
+        query.on('fields', (fields: FieldPacket[]) => { columns = (fields ?? []).map((field) => field.name) })
         query.on('result', (row: unknown) => {
           if (Array.isArray(row)) {
             found.push(row)
