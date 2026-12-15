@@ -103,10 +103,10 @@ export class FilesBar {
     const path = model.path as string
     const parts = path.split('/')
     this.crumb.replaceChildren(...parts.flatMap((part, index) => [
-      ...(index > 0 ? [h('span', { class: 'files-crumb-sep', 'aria-hidden': 'true' }, '/')] : []),
+      ...(index > 0 ? [icon(ICONS.chevronRight)] : []),
       h('span', { class: index === parts.length - 1 ? 'files-crumb-leaf' : 'files-crumb-part' }, part)
     ]), ...model.symbols.flatMap((name) => [
-      h('span', { class: 'files-crumb-sep', 'aria-hidden': 'true' }, '/'),
+      icon(ICONS.chevronRight),
       h('button', { class: 'files-crumb-symbol', type: 'button', title: 'Go to symbol (Ctrl+Shift+O)', onClick: () => this.hooks.symbol() }, name)
     ]))
     this.crumb.title = path

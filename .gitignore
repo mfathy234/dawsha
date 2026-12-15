@@ -1,4 +1,7 @@
 node_modules
+tools/RequestFeed/bin/
+tools/RequestFeed/obj/
+build/request-feed/
 out
 dist
 release

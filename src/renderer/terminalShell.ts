@@ -43,6 +43,7 @@ export class TerminalShell implements IDisposable {
         const output = this.read(outputRow, row, this.outputCol, buffer.cursorX).trimEnd()
         if (this.input && !this.input.isDisposed) this.decorate({ ...completed, inputRow: this.input.line, outputRow }, row, output)
         host.complete(completed, output)
+        term.element?.dispatchEvent(new CustomEvent('shell-completed', { bubbles: true, detail: { command: completed, output } }))
       }
       return true
     })

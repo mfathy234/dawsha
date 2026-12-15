@@ -67,7 +67,7 @@ export class Explorer {
   private readonly branchLineEl = h('span', { class: 'files-loc-branch' })
   private readonly worktreeCount = h('span', { class: 'files-loc-count' })
   private readonly location = h('button', { class: 'files-location', type: 'button', id: 'files-location', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': 'Project and checkout' },
-    h('span', { class: 'files-loc-text' }, this.projectLine), icon(ICONS.chevronDown))
+    icon(ICONS.folder), h('span', { class: 'files-loc-text' }, this.projectLine), icon(ICONS.chevronDown))
   private readonly branchButton = h('button', { class: 'files-branch', type: 'button', id: 'files-branch', 'aria-haspopup': 'menu', 'aria-expanded': 'false', title: 'Switch branch', hidden: true },
     icon(ICONS.branch), this.branchLineEl, icon(ICONS.chevronDown))
   private readonly worktreesButton = h('button', { class: 'files-worktrees', type: 'button', id: 'files-worktrees', 'aria-haspopup': 'menu', 'aria-expanded': 'false', hidden: true },

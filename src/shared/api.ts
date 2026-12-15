@@ -240,6 +240,13 @@ export interface GridApi {
   listProcessActivity(visibleTabIds?: string[]): Promise<ProcessActivity[]>
   /** The listening TCP ports with their processes and owning sessions; read on demand, so ask only while they are on screen. */
   listDevPorts(): Promise<import('./devPorts').DevPortsResult>
+  serviceResources(folder: string): Promise<import('./serviceResources').ServiceResources>
+  liveRequests(pid: number, port: number, started: number): Promise<{ active: boolean; closed: boolean; output: string }>
+  stopLiveRequests(): Promise<void>
+  containerLog(id: string): Promise<{ output: string; error?: string }>
+  pickServiceLog(pid?: number, port?: number): Promise<{ id: string; name: string } | null>
+  releaseServiceLog(id: string): Promise<void>
+  readServiceLog(id: string): Promise<{ output: string; error?: string }>
   /** Stops the process holding a port after a fresh scan still lists it; main refuses anything else. */
   stopDevPort(pid: number, port: number, startedAt: number | null): Promise<import('./devPorts').StopPortResult>
   listSkills(): Promise<SkillEntry[]>

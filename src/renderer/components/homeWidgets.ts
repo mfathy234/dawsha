@@ -278,6 +278,8 @@ class TodoWidget extends Painted {
   constructor() {
     super()
     this.projectMenu.classList.add('hw-todo-project')
+    this.projectMenu.querySelector('.select-menu-trigger')?.prepend(icon(ICONS.folder))
+    this.project.addEventListener('change', () => this.projectMenu.classList.toggle('assigned', !!this.project.value))
     this.form.addEventListener('submit', event => {
       event.preventDefault()
       const id = `todo-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
@@ -296,7 +298,9 @@ class TodoWidget extends Painted {
     this.project.replaceChildren(h('option', { value: '' }, 'No project'), ...state.settings.projects.map(p => h('option', { value: p.id }, p.name)))
     this.project.value = state.settings.projects.some(p => p.id === chosen) ? chosen : ''
     syncSelectMenu(this.project)
+    this.projectMenu.classList.toggle('assigned', !!this.project.value)
     const todos = state.settings.homeTodos
+    this.tools[0].hidden = !todos.some(todo => todo.done)
     const list = h('ul', { class: 'hw-list hw-todos', 'aria-label': 'Your to-dos' }, ...todos.map((todo, index) => this.row(todo, index)))
     const plans = derivePanes(state).flatMap(view => {
       const todo = paneTodo(view.pane.id)

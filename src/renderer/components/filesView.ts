@@ -251,6 +251,14 @@ export class FilesViewComponent {
   private readonly conflict = h('div', { class: 'files-conflict', id: 'files-conflict', role: 'alert', hidden: true }, this.conflictText, this.reloadButton, this.keepButton)
   private readonly stage = h('div', { class: 'files-stage' })
   private readonly empty = h('div', { class: 'files-placeholder', id: 'files-empty' })
+  private readonly welcome = h('div', { class: 'files-welcome' },
+    icon(ICONS.folder),
+    h('h2', {}, 'Open a file'),
+    h('button', { type: 'button', onClick: () => toggleQuickOpen() }, icon(ICONS.file), 'Find a file', h('kbd', {}, 'Ctrl+P')),
+    h('button', { type: 'button', onClick: () => {
+      if (!filesLayout().explorer.open) this.toggleExplorer()
+      this.explorer.setMode('search')
+    } }, icon(ICONS.search), 'Search in project'))
   private readonly editorSettings = new EditorSettings({ prefs: editorPrefs, change: (next) => this.applyEditorPrefs(updateEditorPrefs(() => next)) })
   private readonly preview = new PreviewPane({
     openBrowser: () => void this.openActiveInBrowser(),
@@ -1735,7 +1743,9 @@ export class FilesViewComponent {
     }
     if (!doc) {
       this.preview.hide()
-      this.showPlaceholder('Pick a file from the tree, or press Ctrl+P to find one.')
+      this.empty.hidden = false
+      delete this.empty.dataset.loading
+      if (this.welcome.parentElement !== this.empty) this.empty.replaceChildren(this.welcome)
       return
     }
     if (showPreview && doc.previewKind) {

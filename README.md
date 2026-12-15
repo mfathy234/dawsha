@@ -227,6 +227,26 @@ Tip: run `dawsha .` in any folder to open it in Dawsha.
 
 ## Using it
 
+### Services and command output
+
+Open **Services** beside HTTP. Overview shows local listening processes across the computer. Select a row for its process ID, uptime and actions. A listening port does not guarantee that the application is healthy. **Ports** includes conflict details and the existing port visibility controls. **Containers** lists running containers on the local Docker engine. Refresh updates the resource snapshot.
+
+The project picker controls **Run commands**, **Logs** and **Environments**. Logs shows up to 400 matching lines of captured command output, grouped by run. Use the run selector to isolate one command. Environments compares variable names in project-root `.env` files without displaying values.
+
+In the **Sessions** shell drawer, **Commands** searches the last 200 completed PowerShell, Bash or Zsh commands and their captured output. Choose **Live shell** to return to the same prompt.
+
+To add a frontend, choose **Services → Add project** and pick the folder containing its package.json, solution or project file. Review the detected command and click **Run**. Frontends can use any port. Select a listening service and choose **View logs** for its captured output. For a server launched in a Dawsha terminal, **Open session** returns to that terminal. A server started elsewhere must be started through Dawsha to capture its output.
+
+Selecting a service row updates the log pane below the list. Runs started in Dawsha show command output. Terminal-backed rows show recent terminal lines, which can include other commands. For an external process, choose **Attach log file** and select a local text log such as SQL Server's ERRORLOG. Dawsha follows the newest 128 KiB, including after log rotation. Pause to read, resume to catch up, or detach to return to the original source. Attachments last for the current window.
+
+Under **Services → Containers**, select a running container to follow its standard output and error streams. The pane refreshes every three seconds while visible and displays up to 250 lines (128 KiB). Pause to inspect a line or use **Project output** to return to your commands. For external .NET apps, **Attach log file** can suggest the newest log in a conventional logs folder. Confirm the file in the picker to start following it.
+
+For external ASP.NET development servers, select a service in Overview to see **Live HTTP**. The local .NET diagnostics feed shows new request times, methods, paths and statuses for the selected port while visible. It has no historical backfill and excludes headers, bodies and query strings. Refresh polls immediately and retries a disconnected feed. The monitor requires enabled .NET diagnostics and a compatible local runtime (.NET 8 or newer). Developers building from source should run `npm run build:requests` with a .NET 8+ SDK before launching. Packaging publishes the helper automatically.
+
+### Schedules and Monitor
+
+In **Agents → Schedules**, choose a saved project, local time and repeat interval. Prompts are stored locally. Leave secrets out of them. Scheduled reviews use Claude in plan mode and run only while Dawsha is open. Missed times are skipped. Pause a schedule to prevent future starts. **Monitor** shows active runs and history across projects.
+
 ### Shortcuts
 
 | Keys | Action |

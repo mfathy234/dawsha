@@ -126,7 +126,7 @@ export async function killRunTree(pid: number): Promise<void> {
 export class RunProcesses {
   private readonly runs = new Map<
     string,
-    { snapshot: RunSnapshot; child: RunChild; stopping?: Promise<void> }
+    { snapshot: RunSnapshot; child: RunChild; stopping?: Promise<void>; framework?: RunCommand['framework'] }
   >()
   private closed = false
   private publishTimer: ReturnType<typeof setTimeout> | undefined
@@ -142,6 +142,13 @@ export class RunProcesses {
       platform: process.platform,
       ...dependencies
     }
+  }
+  portRoots() {
+    return [...this.runs.values()].flatMap(({ child, snapshot, framework }) => {
+      if (!child.pid || !['running', 'stopping'].includes(snapshot.status)) return []
+      const { id, projectId, name, output } = snapshot
+      return [{ pid: child.pid, id, projectId, name, output, framework }]
+    })
   }
   list(): RunSnapshot[] {
     return [...this.runs.values()].map((run) => ({ ...run.snapshot }))
@@ -201,7 +208,7 @@ export class RunProcesses {
       exitCode: null,
       startedAt: Date.now()
     }
-    this.runs.set(snapshot.id, { snapshot, child })
+    this.runs.set(snapshot.id, { snapshot, child, framework: command.framework })
     for (const [id, old] of this.runs) {
       if (this.runs.size <= 24) break
       if (

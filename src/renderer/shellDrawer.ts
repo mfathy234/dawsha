@@ -6,6 +6,7 @@ import { workFolderOfPane } from './derive'
 import { disposeTerminal, ensureTerminal, getTerminal } from './terminals'
 import { registerDrawer, terminalDirectory, terminalPane } from './terminalSession'
 import { saveSettings, startSessionIn } from './actions'
+import { ShellBlocks, type ShellBlock } from './shellBlocks'
 import './shellDrawer.css'
 
 const drawers = new Map<string, ShellDrawer>()
@@ -14,6 +15,8 @@ export const toggleShellDrawer = (paneId: string): void => { void drawers.get(pa
 export class ShellDrawer {
   readonly el = h('section', { class: 'shell-drawer', 'aria-label': 'Shell drawer', hidden: true })
   private readonly body = h('div', { class: 'shell-drawer-body' })
+  private readonly blocks = new ShellBlocks()
+  private readonly commands = h('button', { class: 'btn ghost small', type: 'button', 'aria-expanded': 'false' }, 'Commands')
   private readonly folder = h('span', { class: 'shell-drawer-folder' })
   private readonly id = `drawer-${crypto.randomUUID()}`
   private started = false
@@ -37,13 +40,31 @@ export class ShellDrawer {
       const folder = terminalDirectory(this.id)
       if (pane && folder) void startSessionIn(pane.projectId, folder)
     } }, 'New session here')
-    this.el.append(handle, h('div', { class: 'shell-drawer-head' }, h('span', {}, 'Shell'), this.folder, here,
-      iconButton('Hide shell', ICONS.closeSmall, () => void this.toggle(), 'small')), this.body)
+    this.body.addEventListener('shell-completed', event => this.blocks.add((event as CustomEvent<ShellBlock>).detail))
+    this.commands.addEventListener('click', () => this.showCommands(this.blocks.el.hidden))
+    this.blocks.el.addEventListener('keydown', event => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      this.showCommands(false)
+    })
+    this.el.append(handle, h('div', { class: 'shell-drawer-head' }, h('span', {}, 'Shell'), this.folder, this.commands, here,
+      iconButton('Hide shell', ICONS.closeSmall, () => void this.toggle(), 'small')), this.body, this.blocks.el)
     this.stopExit = api.onExit((id) => {
       if (id !== this.id) return
       this.started = false
       getTerminal(this.id)?.writeLine('Shell exited. Hide and reopen to start it again.')
     })
+  }
+
+  private showCommands(show: boolean): void {
+    this.commands.textContent = show ? 'Live shell' : 'Commands'
+    this.commands.setAttribute('aria-expanded', String(show))
+    this.body.hidden = show
+    this.blocks.el.hidden = !show
+    this.update()
+    if (show) this.blocks.show()
+    else if (!this.el.hidden) getTerminal(this.id)?.focus()
   }
 
   async toggle(): Promise<void> {
@@ -54,6 +75,7 @@ export class ShellDrawer {
     const host = terminalPane(this.id)
     if (host) getTerminal(host.activeTabId)?.fitNow()
     if (hiding) {
+      if (!this.blocks.el.hidden) this.showCommands(false)
       if (this.returnFocus?.isConnected && !this.el.contains(this.returnFocus)) this.returnFocus.focus()
       else {
         const pane = terminalPane(this.id)
@@ -85,7 +107,7 @@ export class ShellDrawer {
     this.folder.title = this.folder.textContent
     const terminal = getTerminal(this.id)
     const pane = terminalPane(this.id)
-    if (terminal && pane) { terminal.setFontSize(pane.fontSize); terminal.setVisible(!this.el.hidden) }
+    if (terminal && pane) { terminal.setFontSize(pane.fontSize); terminal.setVisible(!this.el.hidden && !this.body.hidden) }
   }
 
   private remember(value: number): void {

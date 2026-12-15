@@ -9,6 +9,7 @@ import { RUN_IPC } from '../../shared/runCommands'
 import { RunCommandService, type RunStore } from './service'
 import { RunProcesses } from './processes'
 import { runPath } from './paths'
+import { useRunPortRoots } from '../devPortsService'
 
 export type { RunStore } from './service'
 export function registerRunIpc(
@@ -20,6 +21,7 @@ export function registerRunIpc(
     if (window && !window.isDestroyed() && !window.webContents.isDestroyed())
       window.webContents.send(RUN_IPC.changed, runs)
   })
+  useRunPortRoots(() => runner.portRoots())
   const service = new RunCommandService(store, runner)
   const handlers: string[] = []
   function handle(channel: string, fn: (...args: unknown[]) => unknown): void {
@@ -69,6 +71,7 @@ export function registerRunIpc(
   })
   return async () => {
     for (const channel of handlers) ipcMain.removeHandler(channel)
+    useRunPortRoots(() => [])
     await service.dispose()
   }
 }

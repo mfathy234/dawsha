@@ -267,9 +267,25 @@ button.hw-row-main:focus-visible { outline: 2px solid var(--focus-ring); outline
 .hw-choices .btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* To-do */
-.hw-todo-form { display: flex; gap: var(--sp-2); padding: 0 var(--sp-2) var(--sp-2); }
-.hw-todo-input { flex: 1; min-width: 0; height: 32px; }
-.hw-todo-project.select-menu { flex: 0 1 140px; width: auto; }
+.hw-todo-form {
+  display: flex; align-items: center; margin: 0 var(--sp-2) var(--sp-2); padding: 3px;
+  border-radius: var(--r-control); background: var(--well); box-shadow: inset 0 0 0 1px var(--line);
+}
+.hw-todo-form:focus-within { box-shadow: inset 0 0 0 1px var(--focus-ring); }
+.hw-todo-form .hw-todo-input.text-input {
+  flex: 1; min-width: 0; height: 32px; min-height: 32px; background: transparent;
+  padding: 0 10px; border: 0; box-shadow: none; outline: none;
+}
+.hw-todo-project.select-menu { flex: 0 1 148px; width: auto; }
+.hw-todo-project.select-menu .select-menu-trigger {
+  height: 30px; min-height: 30px; border-radius: var(--r-control); gap: 7px; padding: 0 9px;
+  font-size: var(--fs-ui); font-weight: 450; color: var(--text-2); box-shadow: none; background: var(--surface);
+}
+.hw-todo-project .select-menu-text { flex: 1; }
+.hw-todo-project .select-menu-trigger > .icon:first-child { width: 14px; height: 14px; }
+.hw-todo-project.assigned .select-menu-trigger > .icon:first-child { color: var(--accent-ink); }
+.hw-todo-project.select-menu .select-menu-trigger:is(:hover, [aria-expanded=true]) { color: var(--text); background: var(--raised); }
+.hw-todo-project.select-menu .select-menu-trigger:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .hw-todo { display: flex; align-items: center; gap: var(--sp-2); padding: 2px var(--sp-1) 2px var(--sp-2); border-radius: var(--r-control); cursor: grab; }
 .hw-todo:hover, .hw-todo:focus-within { background: var(--hover); }
 .hw-todo.drag-source { opacity: .45; }
@@ -308,9 +324,11 @@ button.hw-row-main:focus-visible { outline: 2px solid var(--focus-ring); outline
 @container (max-width: 720px) {
   .hw-summary-grid { grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); }
 }
-@container (max-width: 300px) {
-  .hw-todo-form { flex-direction: column; }
+@container (max-width: 375px) {
+  .hw-todo-form { flex-direction: column; align-items: stretch; }
   .hw-todo-project.select-menu { flex-basis: auto; }
+}
+@container (max-width: 300px) {
   .hw-week-facts { display: none; }
 }
 @media (max-width: 720px) {

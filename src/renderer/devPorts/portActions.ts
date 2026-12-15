@@ -8,10 +8,10 @@ import { devPortsStore } from './devPortsStore'
 
 const BROWSER_TAB_DELAY_MS = 120
 
-export const openPort = (port: number): void => { void api.openExternal(portUrl(port)).catch(() => toast('Could not open that in the browser.', 'error')) }
+export const openPort = (port: number | DevPort): void => { void api.openExternal(portUrl(port)).catch(() => toast('Could not open that in the browser.', 'error')) }
 
 /** Shows the page in Dawsha's own Browser tab (Files, bottom panel). */
-export function openPortInDawsha(port: number): void {
+export function openPortInDawsha(port: number | DevPort): void {
   showView('files')
   window.setTimeout(() => {
     requestFilesCommand('show-browser')
@@ -19,7 +19,7 @@ export function openPortInDawsha(port: number): void {
   }, BROWSER_TAB_DELAY_MS)
 }
 
-export const copyPortUrl = (port: number): void => {
+export const copyPortUrl = (port: number | DevPort): void => {
   void api.writeClipboard(portUrl(port)).then(() => toast('Copied the address.', 'info'), () => toast('Could not copy.', 'error'))
 }
 

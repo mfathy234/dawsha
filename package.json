@@ -1,7 +1,7 @@
 {
   "name": "dawsha",
   "productName": "Dawsha",
-  "version": "1.15.1",
+  "version": "1.15.2",
   "description": "One window for all your AI coding agents: a grid of readable terminals for Claude Code, Codex CLI and Gemini CLI",
   "homepage": "https://dawsha.pages.dev/",
   "repository": {
@@ -17,9 +17,12 @@
   "private": true,
   "scripts": {
     "dev": "electron-vite dev",
+    "build:requests": "dotnet publish tools/RequestFeed -c Release -o build/request-feed --nologo",
     "dev:private-remote": "node scripts/private-remote.mjs dev",
     "build": "tsc --noEmit -p tsconfig.json && electron-vite build",
     "build:private-remote": "node scripts/private-remote.mjs build",
+    "prepackage": "npm run build:requests",
+    "prepackage:private-remote:inner": "npm run build:requests",
     "package": "npm run build && node scripts/release-notes.mjs --optional && electron-builder --config electron-builder.yml -c.releaseInfo.releaseNotesFile=release-notes.md",
     "package:private-remote": "node scripts/private-remote.mjs package",
     "package:private-remote:inner": "npm run build && node scripts/release-notes.mjs --optional && electron-builder --config electron-builder.private-remote.yml -c.releaseInfo.releaseNotesFile=release-notes.md",

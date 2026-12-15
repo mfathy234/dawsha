@@ -1,3 +1,4 @@
+import { ServicesView } from '../services/servicesView'
 import { derivePanes } from '../derive'
 import { h } from '../dom'
 import type { AppState } from '../state'
@@ -67,6 +68,7 @@ export class AppShell {
   private readonly brief = new BriefViewComponent()
   private readonly home = new HomeViewComponent()
   private readonly prReview = new PrReviewViewComponent()
+  private readonly services = new ServicesView()
   private readonly http = new HttpViewComponent()
   private readonly settings = new SettingsViewComponent()
   private readonly replay = new ReplayViewComponent()
@@ -87,7 +89,7 @@ export class AppShell {
   private autoTourStarted = false
 
   constructor() {
-    const main = h('div', { class: 'main' }, this.frame.bar, this.home.el, this.grid.el, this.board.el, this.projects.el, this.files.el, this.agents.el, this.crew.el, this.skills.el, this.usage.el, this.work.el, this.inbox.el, this.brief.el, this.prReview.el, this.http.el, this.settings.el, this.replay.el)
+    const main = h('div', { class: 'main' }, this.frame.bar, this.home.el, this.grid.el, this.board.el, this.projects.el, this.files.el, this.agents.el, this.crew.el, this.skills.el, this.usage.el, this.work.el, this.inbox.el, this.brief.el, this.prReview.el, this.http.el, this.services.el, this.settings.el, this.replay.el)
     this.sidebarResize.addEventListener('pointerdown', this.onResizeStart)
     this.sidebarResize.addEventListener('pointermove', this.onResizeMove)
     this.sidebarResize.addEventListener('pointerup', this.onResizeEnd)
@@ -211,6 +213,7 @@ export class AppShell {
     this.home.update(state)
     this.prReview.update(state)
     this.http.update(state)
+    this.services.update(state)
     this.settings.el.hidden = state.view !== 'settings'
     if (state.view === 'settings' && this.lastView !== 'settings') this.settings.show()
     else if (state.view === 'settings') this.settings.update(state)

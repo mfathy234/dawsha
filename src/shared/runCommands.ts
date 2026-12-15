@@ -21,6 +21,7 @@ export interface RunCustomCommand {
 }
 export type RunOverrides = Array<RunTarget & { commands: RunCustomCommand[] }>
 export interface RunCommand {
+  framework?: 'Angular' | 'Blazor'
   id: string
   name: string
   cwd: string

@@ -69,13 +69,13 @@ export class RunCommandsPanel {
   private readonly listeners = new Set<(runs: RunSnapshot[], selected: string) => void>()
   /** Esc or Ctrl+W inside the panel: the host minimises it. */
   dismiss: (() => void) | null = null
-  constructor(private readonly runsApi: RunApi = api.runs) {
+  constructor(private readonly runsApi: RunApi = api.runs, prefix = '') {
     this.el.hidden = true
     this.el.setAttribute('aria-label', 'Run commands')
-    this.commands.id = 'run-command'
+    this.commands.id = prefix + 'run-command'
     this.commands.setAttribute('aria-label', 'Run command')
     this.commands.addEventListener('change', () => this.renderCommand())
-    this.manager.id = 'run-manager'
+    this.manager.id = prefix + 'run-manager'
     this.manager.setAttribute('aria-label', 'Package manager')
     for (const [value, text] of [
       ['', 'Detect package manager'],
@@ -92,16 +92,16 @@ export class RunCommandsPanel {
       void this.refresh()
     })
     const toolbar = element('div', 'run-toolbar')
-    this.startButton = button('run-start', 'Run', () => {
+    this.startButton = button(prefix + 'run-start', 'Run', () => {
       void this.start()
     })
-    this.restartButton = button('run-restart', 'Restart', () => {
+    this.restartButton = button(prefix + 'run-restart', 'Restart', () => {
       void this.restart()
     })
-    this.stopButton = button('run-stop', 'Stop', () => {
+    this.stopButton = button(prefix + 'run-stop', 'Stop', () => {
       void this.stop()
     })
-    this.editButton = button('run-edit', 'Edit command', () =>
+    this.editButton = button(prefix + 'run-edit', 'Edit command', () =>
       this.edit(this.currentCommand())
     )
     toolbar.append(
@@ -110,40 +110,40 @@ export class RunCommandsPanel {
       this.restartButton,
       this.stopButton,
       this.editButton,
-      button('run-add', 'Add command', () => this.edit()),
-      button('run-choose-config', 'Choose solution/project', () => {
+      button(prefix + 'run-add', 'Add command', () => this.edit()),
+      button(prefix + 'run-choose-config', 'Choose solution/project', () => {
         void this.choose()
       }),
-      button('run-refresh', 'Refresh', () => {
+      button(prefix + 'run-refresh', 'Refresh', () => {
         void this.refresh()
       }),
       selectMenu(this.manager)
     )
-    this.display.id = 'run-display'
-    this.cwd.id = 'run-cwd'
-    this.source.id = 'run-source'
+    this.display.id = prefix + 'run-display'
+    this.cwd.id = prefix + 'run-cwd'
+    this.source.id = prefix + 'run-source'
     this.message.setAttribute('role', 'status')
-    this.message.id = 'run-message'
-    this.status.id = 'run-status'
+    this.message.id = prefix + 'run-message'
+    this.status.id = prefix + 'run-status'
     this.status.setAttribute('aria-live', 'polite')
     const runHeader = element('div', 'run-result-header')
     runHeader.append(this.status)
-    this.output.id = 'run-output'
+    this.output.id = prefix + 'run-output'
     this.output.tabIndex = 0
     this.output.setAttribute('aria-label', 'Run output')
     this.editor.hidden = true
     this.nameInput.required = true
     this.nameInput.maxLength = 200
     this.cwdInput.required = true
-    this.nameInput.id = 'run-edit-name'
-    this.commandInput.id = 'run-edit-command'
-    this.cwdInput.id = 'run-edit-cwd'
+    this.nameInput.id = prefix + 'run-edit-name'
+    this.commandInput.id = prefix + 'run-edit-command'
+    this.cwdInput.id = prefix + 'run-edit-cwd'
     this.commandInput.required = true
     this.commandInput.maxLength = 8192
     this.commandInput.rows = 2
     const save = element('button', 'run-button', 'Save')
     save.type = 'submit'
-    save.id = 'run-save'
+    save.id = prefix + 'run-save'
     this.editor.append(
       labelled('Command name', this.nameInput),
       labelled('Command', this.commandInput),
@@ -154,10 +154,10 @@ export class RunCommandsPanel {
         'Saved edits run as your shell command. Use a working directory relative to this checkout.'
       ),
       save,
-      button('run-edit-cancel', 'Cancel', () => {
+      button(prefix + 'run-edit-cancel', 'Cancel', () => {
         this.editor.hidden = true
       }),
-      button('run-remove-override', 'Remove local override', () => {
+      button(prefix + 'run-remove-override', 'Remove local override', () => {
         void this.removeOverride()
       })
     )
