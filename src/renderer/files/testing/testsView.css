@@ -1,0 +1,44 @@
+/* Tests side view of Files. Flat rows on the panel surface; status is an icon, never an edge bar. */
+.tests-view { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--s-2); overflow: hidden; }
+.tests-view[hidden] { display: none; }
+.tests-head, .tests-tools { display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-2); flex: none; }
+.tests-head { min-height: 32px; font-size: var(--fs-ui); }
+.tests-view .grow { flex: 1; }
+.tests-count { color: var(--muted); font-size: var(--fs-status); }
+.tests-coverage-on, .tests-view #tests-coverage[aria-pressed='true'] { background: var(--hover); color: var(--accent-ink, var(--accent)); }
+.tests-body { display: flex; flex-direction: column; gap: var(--s-2); flex: 1; min-height: 0; padding: 0 var(--s-2); }
+.tests-filter { height: var(--h-md); padding: 0 var(--s-3); border-radius: var(--r-control); background: var(--well); border: 0; color: var(--text); font-size: var(--fs-ui); }
+.tests-row-switch { display: flex; align-items: center; justify-content: space-between; font-size: var(--fs-ui); }
+.tests-hint { color: var(--muted); font-size: var(--fs-status); }
+.tests-message { font-size: var(--fs-status); color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.tests-message.bad { color: var(--term-warn, var(--danger)); }
+.tests-scroll { position: relative; flex: 1; min-height: 80px; overflow: auto; outline: none; }
+.tests-scroll.empty::before { content: attr(data-empty); display: block; padding: var(--s-4) var(--s-2); color: var(--muted); font-size: var(--fs-ui); line-height: var(--lh-2); }
+.tests-spacer { width: 1px; pointer-events: none; }
+.tests-row { position: absolute; left: 0; right: 0; height: 26px; display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-2) 0 calc(var(--s-2) + var(--depth, 0) * 14px); cursor: pointer; font-size: var(--fs-ui); border-radius: var(--r-micro); }
+.tests-row:hover, .tests-row.picked { background: var(--hover); }
+.tests-chev { width: 14px; flex: none; display: inline-flex; color: var(--muted); }
+.tests-chev .icon { transition: transform 0.12s; }
+.tests-chev.open .icon { transform: rotate(90deg); }
+.tests-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tests-ms { color: var(--muted); font-size: var(--fs-status); font-variant-numeric: tabular-nums; }
+.tests-run { opacity: 0; }
+.tests-row:hover .tests-run, .tests-row:focus-within .tests-run { opacity: 1; }
+.tst { width: 16px; height: 16px; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.tst.pass { color: var(--ok, var(--accent)); }
+.tst.fail { color: var(--term-warn, var(--danger)); }
+.tst.skip, .tst.none, .tst.queued { color: var(--muted); }
+.tst.spin::before { content: ''; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--muted); border-top-color: transparent; animation: tests-spin 0.8s linear infinite; }
+@keyframes tests-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .tst.spin::before { animation: none; } }
+.tests-detail { flex: none; max-height: 40%; overflow: auto; display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3); background: var(--well); border-radius: var(--r-control); font-size: var(--fs-ui); }
+.tests-detail-title, .tests-zone-title { display: flex; gap: var(--s-2); align-items: baseline; }
+.tests-detail-title { justify-content: space-between; }
+.tests-zone-values { display: grid; grid-template-columns: auto 1fr; gap: var(--s-1) var(--s-3); font-family: var(--font-mono); font-size: var(--fs-status); }
+.tests-zone-stack { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--fs-status) var(--font-mono); color: var(--muted); }
+.tests-zone-actions { display: flex; gap: var(--s-2); flex-wrap: wrap; }
+.tests-summary { flex: none; display: flex; gap: var(--s-3); align-items: center; flex-wrap: wrap; padding: var(--s-2) var(--s-3); font-size: var(--fs-status); color: var(--muted); }
+.tests-summary b { color: var(--text); font-weight: var(--w-medium); }
+.tests-summary b.red { color: var(--term-warn, var(--danger)); }
+.tests-running { display: inline-flex; gap: var(--s-2); align-items: center; }
+.tests-zone { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3); margin: var(--s-1) var(--s-4); background: var(--well); border-radius: var(--r-control); font-size: var(--fs-ui); }

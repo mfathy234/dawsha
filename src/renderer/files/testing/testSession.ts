@@ -1,0 +1,175 @@
+import { api } from '../../api'
+import type { TestCoverageLine, TestEvent, TestRunRequest } from '../../../shared/testingIpc'
+import { saveSettings } from '../../actions'
+import { store } from '../../state'
+import { TestModel } from './testModel'
+
+const RERUN_DELAY_MS = 800
+
+export interface TestSessionHost {
+  folder(): string | null
+}
+
+let runCounter = 0
+
+/** The Tests view's state and its link to main: discovery, runs, results, coverage and rerun on save. */
+export class TestSession {
+  readonly model = new TestModel()
+  private readonly listeners = new Set<() => void>()
+  private readonly coverageCache = new Map<string, { lines: TestCoverageLine[]; generation: number } | null>()
+  private generation = 0
+  private lastIds: string[] = []
+  private stopEvents: (() => void) | null = null
+  private stopWatch: (() => void) | null = null
+  private rerunTimer = 0
+  private folder: string | null = null
+
+  constructor(private readonly host: TestSessionHost) {}
+
+  get coverageOn(): boolean {
+    return store.state.settings.filesTesting.coverage
+  }
+
+  get rerunOnSave(): boolean {
+    return store.state.settings.filesTesting.rerunOnSave
+  }
+
+  setCoverage(on: boolean): void {
+    this.save({ coverage: on })
+    this.emit()
+  }
+
+  setRerunOnSave(on: boolean): void {
+    this.save({ rerunOnSave: on })
+    this.listen(true)
+    this.emit()
+  }
+
+  private save(change: Partial<{ coverage: boolean; rerunOnSave: boolean }>): void {
+    const next = { ...store.state.settings.filesTesting, ...change }
+    store.set((state) => ({ ...state, settings: { ...state.settings, filesTesting: next } }))
+    void saveSettings({ filesTesting: next })
+  }
+
+  onChange(cb: () => void): () => void {
+    this.listeners.add(cb)
+    return () => this.listeners.delete(cb)
+  }
+
+  emit(): void {
+    for (const listener of this.listeners) listener()
+  }
+
+  /** Subscribes to main's run events and, with rerun on save, the file watcher. Called when the view is shown; `active` false stops listening. */
+  listen(active: boolean): void {
+    if (active && !this.stopEvents) this.stopEvents = api.testing.onEvent((event) => this.onEvent(event))
+    if (!active) {
+      this.stopEvents?.()
+      this.stopEvents = null
+    }
+    const watch = active && this.rerunOnSave
+    if (watch && !this.stopWatch) this.stopWatch = api.onFilesChanged((_folder, paths) => this.onFiles(paths))
+    if (!watch) {
+      this.stopWatch?.()
+      this.stopWatch = null
+      window.clearTimeout(this.rerunTimer)
+    }
+  }
+
+  /** Forgets everything when the project changes. */
+  syncFolder(): boolean {
+    const folder = this.host.folder()
+    if (folder === this.folder) return false
+    this.folder = folder
+    this.model.reset()
+    this.coverageCache.clear()
+    this.emit()
+    return true
+  }
+
+  async refresh(): Promise<void> {
+    const folder = this.host.folder()
+    if (!folder || this.model.refreshing) return
+    this.model.refreshing = true
+    this.model.error = ''
+    this.emit()
+    const found = await api.testing.discover({ folder }).catch((error: Error) => ({ ok: false as const, error: error.message }))
+    this.model.refreshing = false
+    if (found.ok) {
+      this.model.setAuthoritative(found.tests)
+      this.model.note = found.truncated ? 'Only the first tests are listed.' : found.tests.length ? '' : 'No tests were found in this project.'
+    } else this.model.error = found.error
+    this.emit()
+  }
+
+  async run(ids: readonly string[] | 'all'): Promise<void> {
+    const folder = this.host.folder()
+    if (!folder || this.model.running) return
+    const all = ids === 'all'
+    const resolved = this.model.resolve(all ? this.model.tests().map((test) => test.id) : ids)
+    if (!all && !resolved.tests.length) return
+    const request: TestRunRequest = { folder, runId: `run-${Date.now()}-${++runCounter}`, scope: all ? { kind: 'all' } : { kind: 'ids', ids: resolved.tests.map((test) => test.id) }, coverage: this.coverageOn, tests: resolved.tests, wholeFiles: resolved.wholeFiles }
+    this.lastIds = all ? [] : resolved.tests.map((test) => test.id)
+    this.listen(true)
+    this.model.begin(request.runId, resolved.tests.map((test) => test.id))
+    this.model.note = ''
+    this.emit()
+    const started = await api.testing.run(request).catch((error: Error) => ({ ok: false as const, error: error.message }))
+    if (!started.ok) {
+      this.model.finish()
+      this.model.error = started.error
+      this.emit()
+    }
+  }
+
+  runFailed(): Promise<void> {
+    return this.run(this.model.failedIds())
+  }
+
+  cancel(): void {
+    if (this.model.runId) void api.testing.cancel(this.model.runId)
+  }
+
+  private onEvent(event: TestEvent): void {
+    if (event.runId !== this.model.runId) return
+    if (event.found) this.model.addFound(event.found)
+    if (event.results) this.model.applyResults(event.results)
+    if (event.note) this.model.note = event.note
+    if (event.done) {
+      this.model.finish()
+      this.generation++
+      this.coverageCache.clear()
+      this.model.note = event.done.cancelled ? 'Stopped.' : ''
+      if (event.done.error) this.model.error = event.done.error
+    }
+    this.emit()
+  }
+
+  private onFiles(paths: string[]): void {
+    if (!this.rerunOnSave) return
+    const affected = new Set<string>()
+    for (const path of paths) for (const id of this.model.idsInFile(path.replace(/\\/g, '/'))) affected.add(id)
+    if (!affected.size && !paths.length) return
+    const ids = affected.size ? [...affected] : this.lastIds.length ? this.lastIds : this.model.failedIds()
+    if (!ids.length) return
+    window.clearTimeout(this.rerunTimer)
+    this.rerunTimer = window.setTimeout(() => void this.run(ids), RERUN_DELAY_MS)
+  }
+
+  /** Coverage of one file from the last run, fetched once per run and file. Null when there is none. */
+  async coverageOf(path: string): Promise<TestCoverageLine[] | null> {
+    const folder = this.host.folder()
+    if (!folder || !this.coverageOn) return null
+    const known = this.coverageCache.get(path)
+    if (known !== undefined) return known ? known.lines : null
+    const result = await api.testing.coverage({ folder, path }).catch(() => null)
+    const lines = result?.ok ? result.lines : null
+    this.coverageCache.set(path, lines ? { lines, generation: this.generation } : null)
+    return lines
+  }
+
+  dispose(): void {
+    this.listen(false)
+    this.listeners.clear()
+  }
+}

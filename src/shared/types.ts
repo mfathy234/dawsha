@@ -292,6 +292,8 @@ export interface Settings {
   filesLayout: import('./filesLayout').FilesLayout
   /** Open files of the Files view, by project id (at most FILES_TABS_MAX each). */
   filesTabs: Record<string, string[]>
+  /** The Tests view: rerun the affected tests on save, and show coverage. */
+  filesTesting: { rerunOnSave: boolean; coverage: boolean }
   /** Optional PlantUML jar on this computer. Empty uses the consented, verified download. */
   plantumlJarPath: string
   /** Locally saved run commands, kept separate from portable preferences. */
