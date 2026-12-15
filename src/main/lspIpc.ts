@@ -20,12 +20,11 @@ export function registerLspIpc(context: AreaIpcContext): void {
     if (typeof folder !== 'string') return Promise.resolve(null)
     const cached = knownCache.get(folder)
     if (cached && Date.now() - cached.at < KNOWN_MS) return cached.value
-    const value = known(folder)
+    const value = context.known(folder)
     knownCache.set(folder, { value, at: Date.now() })
     if (knownCache.size > 50) knownCache.delete(knownCache.keys().next().value as string)
     return value
   }
-  // Edits must reach the host in the order they were made, so documents are opened, changed and closed one at a time.
   let order: Promise<unknown> = Promise.resolve()
   const ordered = <T>(task: () => Promise<T> | T): Promise<T> => {
     const run = order.then(task)
