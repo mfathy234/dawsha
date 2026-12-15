@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, existsSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DataFile } from '../../src/main/dataFile'
 
 const dirs: string[] = []
@@ -24,7 +24,8 @@ describe('DataFile', () => {
     file.save(['a'])
     file.save(['a', 'b'])
     expect(existsSync(path)).toBe(false)
-    await new Promise((resolve) => setTimeout(resolve, 120))
+    await vi.waitFor(() => expect(existsSync(path)).toBe(true), { timeout: 5000 })
+    await file.flush()
     expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual(['a', 'b'])
     expect(existsSync(`${path}.tmp`)).toBe(false)
     expect(await file.load()).toEqual(['a', 'b'])
