@@ -10,6 +10,7 @@ export function addZone(editor: ICodeEditor, lineCount: () => number, afterLine:
   holder.className = 'monaco-zone'
   holder.style.height = `${height}px`
   holder.append(element)
+  for (const type of ['pointerdown', 'mousedown']) holder.addEventListener(type, (event) => event.stopPropagation())
   editor.changeViewZones((accessor) => {
     id = accessor.addZone({ afterLineNumber: Math.min(Math.max(afterLine, 0), lineCount()), heightInPx: height, domNode: holder, suppressMouseDown: true })
   })

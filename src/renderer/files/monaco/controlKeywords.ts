@@ -36,14 +36,10 @@ const loaders: Record<string, () => Promise<Definition>> = {
   javascript: () => import('../../../../node_modules/monaco-editor/esm/vs/languages/definitions/javascript/javascript.js')
 }
 
-/** TypeScript and JavaScript: the first time a file of the language opens, swap in a tokenizer that marks control keywords and calls. */
-export function registerControlKeywords(monaco: Monaco): void {
-  for (const [id, load] of Object.entries(loaders)) {
-    monaco.languages.onLanguage(id, () => {
-      void load().then(({ language, conf }) => {
-        monaco.languages.setLanguageConfiguration(id, conf as never)
-        monaco.languages.setMonarchTokensProvider(id, withControlTokens(language) as never)
-      })
-    })
-  }
+/** TypeScript and JavaScript: edits the shipped definitions in place, so the tokenizer Monaco builds from them marks control keywords and calls. */
+export function patchControlKeywords(): Promise<void> {
+  return Promise.all(Object.values(loaders).map((load) => load().then(({ language }) => {
+    if (language.controlKeywords) return
+    Object.assign(language, withControlTokens(language))
+  }))).then(() => undefined)
 }

@@ -27,3 +27,6 @@
 .monaco-editor .cm-nav-flash { animation: nav-flash 900ms var(--ease-out, ease-out); }
 
 .monaco-editor .monaco-hover { font-family: var(--font-sans); }
+.monaco-editor .view-lines { font-variant-ligatures: none; }
+.monaco-editor .lines-content > .view-zones { z-index: 4; pointer-events: none; }
+.monaco-editor .lines-content > .view-zones > .monaco-zone, .monaco-editor .lines-content > .view-zones .monaco-zone { pointer-events: auto; }

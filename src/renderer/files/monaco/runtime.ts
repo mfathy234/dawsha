@@ -2,7 +2,7 @@ import * as monaco from '../../../../node_modules/monaco-editor/esm/vs/editor/ed
 import './contributions'
 import './languages'
 import { registerJsonLanguage } from './json'
-import { registerControlKeywords } from './controlKeywords'
+import { patchControlKeywords } from './controlKeywords'
 
 export type Monaco = typeof monaco
 
@@ -16,6 +16,7 @@ interface WorkerEnvironment {
 }
 
 registerJsonLanguage(monaco)
-registerControlKeywords(monaco)
+
+export const languagesReady: Promise<void> = patchControlKeywords()
 
 export { monaco }
