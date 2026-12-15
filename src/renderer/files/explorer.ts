@@ -1,4 +1,5 @@
 import type { SectionId } from '../../shared/filesLayout'
+import { openContextMenu } from '../components/contextMenu'
 import { h, icon } from '../dom'
 import { ICONS } from '../icons'
 import { worktreeCountText } from '../../shared/filesWorkspace'
@@ -90,6 +91,8 @@ export class Explorer {
   private readonly sections: Record<SectionId, { root: HTMLElement; head: HTMLButtonElement; count: HTMLElement }>
   private readonly filesPane = h('div', { class: 'files-pane files-pane-files', role: 'tabpanel', 'aria-labelledby': 'files-mode-files' })
   private reviewCount = 0
+  private readonly moreButton = h('button', { class: 'files-mode files-mode-more', type: 'button', id: 'files-modes-more', hidden: true, 'aria-haspopup': 'menu', 'aria-label': 'More views', onClick: () => this.openMore() }, 'More')
+  private overflowed: ExplorerMode[] = []
 
   constructor(private readonly hooks: ExplorerHooks) {
     this.sideViews = hooks.sideViews ?? []
@@ -97,7 +100,8 @@ export class Explorer {
     this.tabs = this.modes.map((mode) => h('button', {
       class: 'files-mode', type: 'button', role: 'tab', id: `files-mode-${mode}`, 'aria-selected': 'false', tabindex: '-1', onClick: () => this.setMode(mode)
     }))
-    this.tablist = h('div', { class: 'files-modes', role: 'tablist', 'aria-label': 'Explorer' }, ...this.tabs)
+    this.tablist = h('div', { class: 'files-modes', role: 'tablist', 'aria-label': 'Explorer' }, ...this.tabs, this.moreButton)
+    new ResizeObserver(() => this.layoutTabs()).observe(this.tablist)
     this.tree = new FilesTree(hooks.tree)
     this.search = new SearchPanel(hooks.search)
     this.review = new ReviewPanel(hooks.review)
@@ -264,6 +268,48 @@ export class Explorer {
       tab.textContent = labels[index]
       tab.setAttribute('aria-selected', String(selected))
       tab.tabIndex = selected ? 0 : -1
+    })
+    this.layoutTabs()
+  }
+
+  /** Tabs that do not fit the row move into a More menu; the selected one always stays in the row. */
+  private layoutTabs(): void {
+    const room = this.tablist.clientWidth
+    if (room === 0) return
+    for (const tab of this.tabs) tab.hidden = false
+    this.moreButton.hidden = false
+    const moreWidth = this.moreButton.offsetWidth
+    const natural = this.tabs.map((tab) => tab.scrollWidth)
+    const gap = 2
+    const total = natural.reduce((sum, width) => sum + width + gap, 4)
+    if (total <= room) {
+      this.moreButton.hidden = true
+      this.overflowed = []
+      return
+    }
+    const shown = new Set<number>([0, 1, 2])
+    let used = 4 + moreWidth + gap + natural.slice(0, 3).reduce((sum, width) => sum + width + gap, 0)
+    const selected = this.modes.indexOf(this.mode)
+    if (selected >= 3) { shown.add(selected); used += natural[selected] + gap }
+    for (let index = 0; index < this.tabs.length; index++) {
+      if (shown.has(index)) continue
+      if (used + natural[index] + gap > room) break
+      shown.add(index)
+      used += natural[index] + gap
+    }
+    this.tabs.forEach((tab, index) => { tab.hidden = !shown.has(index) })
+    this.overflowed = this.modes.filter((_mode, index) => !shown.has(index))
+  }
+
+  private openMore(): void {
+    const labels = this.tabs.map((tab) => tab.textContent ?? '')
+    openContextMenu({
+      label: 'More views',
+      x: 0,
+      y: 0,
+      anchor: this.moreButton.getBoundingClientRect(),
+      returnFocus: this.moreButton,
+      entries: this.overflowed.map((mode) => ({ label: labels[this.modes.indexOf(mode)], run: () => this.setMode(mode) }))
     })
   }
 

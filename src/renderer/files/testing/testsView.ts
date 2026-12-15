@@ -4,7 +4,8 @@ import type { SideView, SideViewHost } from '../sideViewRegistry'
 import { debugTest } from './debugTest'
 import { TestGutter } from './testGutter'
 import type { TestNode, TestStatus } from './testModel'
-import { TestSession } from './testSession'
+import { testSession } from './sharedSession'
+import type { TestSession } from './testSession'
 import './testsView.css'
 
 const ROW_HEIGHT = 26
@@ -27,6 +28,7 @@ function statusMark(status: TestStatus): HTMLElement {
   else if (status === 'fail') mark.append(icon(ICONS.circleAlert))
   else if (status === 'skip') mark.append(icon(ICONS.minus))
   else if (status === 'run') mark.classList.add('spin')
+  else if (status === 'queued') mark.append(icon(ICONS.timer))
   return mark
 }
 
@@ -61,7 +63,7 @@ export class TestsView implements SideView {
   private firstShow = true
 
   constructor(private readonly host: SideViewHost) {
-    this.session = new TestSession({ folder: () => host.folder() })
+    this.session = testSession(() => host.folder())
     this.gutter = new TestGutter({ editor: () => host.editor(), activePath: () => host.activePath(), say: (text) => host.say(text) }, this.session, (ids) => void this.session.run(ids), (id) => void this.debug([id]))
     this.scroller.append(this.spacer)
     this.el.append(
@@ -127,10 +129,10 @@ export class TestsView implements SideView {
     this.stopButton.hidden = !model.running
     this.coverage.setAttribute('aria-pressed', String(this.session.coverageOn))
     this.rerun.setAttribute('aria-checked', String(this.session.rerunOnSave))
-    this.count.textContent = plural(model.count, 'test')
+    this.count.textContent = this.session.coverageOn && model.coveredPercent !== null ? `${plural(model.count, 'test')} · ${model.coveredPercent}% of lines` : plural(model.count, 'test')
     this.hint.textContent = this.session.rerunOnSave ? 'Saving a file reruns its tests, or the last run when it is a source file.' : 'Off. Use Run all or the icons beside each test.'
-    this.message.hidden = !(model.error || model.note)
-    this.message.textContent = model.error || model.note
+    this.message.hidden = !(model.error || model.note || model.rerunNote)
+    this.message.textContent = model.error || model.note || model.rerunNote
     this.message.classList.toggle('bad', model.error !== '')
     this.spacer.style.height = `${this.rows.length * ROW_HEIGHT}px`
     this.paintRows()
@@ -183,14 +185,17 @@ export class TestsView implements SideView {
       h('span', { class: 'tests-ms' }, node.ms !== undefined && node.status !== 'none' ? `${node.ms} ms` : ''),
       run)
     row.onclick = () => this.onRowClick(node)
+    row.ondblclick = () => this.onRowOpen(node)
+  }
+
+  private onRowOpen(node: TestNode): void {
+    if (node.kind === 'test' && node.test?.file) this.host.openAt(node.test.file, node.test.line)
   }
 
   private onRowClick(node: TestNode): void {
     this.selected = node.key
-    if (node.kind === 'test') {
-      const test = node.test
-      if (test?.file) this.host.openAt(test.file, test.line)
-    } else if (this.collapsed.has(node.key)) this.collapsed.delete(node.key)
+    if (node.kind === 'test') void this.session.run([node.key])
+    else if (this.collapsed.has(node.key)) this.collapsed.delete(node.key)
     else this.collapsed.add(node.key)
     this.paint()
   }
@@ -227,6 +232,7 @@ export class TestsView implements SideView {
       h('div', { class: 'tests-zone-actions' },
         h('button', { class: 'btn small', type: 'button', onClick: () => void this.debug([test.id]) }, 'Debug test'),
         h('button', { class: 'btn small', type: 'button', onClick: () => void this.session.run([test.id]) }, 'Rerun'),
+        test.file && !result.file ? h('button', { class: 'btn small', type: 'button', onClick: () => this.host.openAt(test.file as string, test.line) }, 'Go to test') : null,
         result.file ? h('button', { class: 'btn small', type: 'button', onClick: () => this.host.openAt(result.file as string, result.line) }, `Go to ${result.file.replace(/^.*\//, '')}:${result.line ?? 1}`) : null)
     ]))
   }

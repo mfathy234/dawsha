@@ -30,7 +30,11 @@ test('the Tests view starts no process and does not block main while it is hidde
     await page.locator('#files-button').click()
     await page.waitForTimeout(1500)
     const baseline = new Set((await children(mainPid)).map((c) => c.pid))
-    await page.locator('#files-mode-tests').click()
+    if (await page.locator('#files-mode-tests').isVisible()) await page.locator('#files-mode-tests').click()
+    else {
+      await page.locator('#files-modes-more').click()
+      await page.getByRole('menuitem', { name: 'Tests' }).click()
+    }
     await expect(page.locator('#files-tests')).toBeVisible()
     await page.waitForTimeout(1500)
     await page.locator('#files-mode-files').click()

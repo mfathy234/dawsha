@@ -5,6 +5,7 @@ import { store } from '../../state'
 import { TestModel } from './testModel'
 
 const RERUN_DELAY_MS = 800
+const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? '' : 's'}`
 
 export interface TestSessionHost {
   folder(): string | null
@@ -18,7 +19,8 @@ export class TestSession {
   private readonly listeners = new Set<() => void>()
   private readonly coverageCache = new Map<string, { lines: TestCoverageLine[]; generation: number } | null>()
   private generation = 0
-  private lastIds: string[] = []
+  private lastRun: 'all' | string[] = []
+  private coverageRun: 'all' | string[] = []
   private stopEvents: (() => void) | null = null
   private stopWatch: (() => void) | null = null
   private rerunTimer = 0
@@ -102,14 +104,16 @@ export class TestSession {
     this.emit()
   }
 
-  async run(ids: readonly string[] | 'all'): Promise<void> {
+  async run(ids: readonly string[] | 'all', note = ''): Promise<void> {
     const folder = this.host.folder()
     if (!folder || this.model.running) return
     const all = ids === 'all'
     const resolved = this.model.resolve(all ? this.model.tests().map((test) => test.id) : ids)
     if (!all && !resolved.tests.length) return
     const request: TestRunRequest = { folder, runId: `run-${Date.now()}-${++runCounter}`, scope: all ? { kind: 'all' } : { kind: 'ids', ids: resolved.tests.map((test) => test.id) }, coverage: this.coverageOn, tests: resolved.tests, wholeFiles: resolved.wholeFiles }
-    this.lastIds = all ? [] : resolved.tests.map((test) => test.id)
+    this.lastRun = all ? 'all' : resolved.tests.map((test) => test.id)
+    if (request.coverage) this.coverageRun = this.lastRun
+    this.model.rerunNote = note
     this.listen(true)
     this.model.begin(request.runId, resolved.tests.map((test) => test.id))
     this.model.note = ''
@@ -147,13 +151,32 @@ export class TestSession {
 
   private onFiles(paths: string[]): void {
     if (!this.rerunOnSave) return
-    const affected = new Set<string>()
-    for (const path of paths) for (const id of this.model.idsInFile(path.replace(/\\/g, '/'))) affected.add(id)
-    if (!affected.size && !paths.length) return
-    const ids = affected.size ? [...affected] : this.lastIds.length ? this.lastIds : this.model.failedIds()
-    if (!ids.length) return
     window.clearTimeout(this.rerunTimer)
-    this.rerunTimer = window.setTimeout(() => void this.run(ids), RERUN_DELAY_MS)
+    this.rerunTimer = window.setTimeout(() => void this.rerunFor(paths.map((path) => path.replace(/\\/g, '/'))), RERUN_DELAY_MS)
+  }
+
+  /** Picks what a save reruns: the file's own tests, else the tests that cover it (by coverage data), else the last run. */
+  private async rerunFor(paths: string[]): Promise<void> {
+    if (this.model.running) return
+    for (const path of paths) {
+      const own = this.model.idsInFile(path)
+      if (own.length) return void (await this.run(own, `Ran ${plural(own.length, 'test')} in ${path}`))
+    }
+    const path = paths[0]
+    if (!path) return
+    const covered = await this.hasCoverage(path)
+    const last = covered ? this.coverageRun : this.lastRun
+    const ids = last === 'all' ? 'all' : last.length ? last : this.model.failedIds()
+    if (ids !== 'all' && !ids.length) return
+    const count = ids === 'all' ? this.model.count : ids.length
+    await this.run(ids, covered ? `Ran ${plural(count, 'test')} that cover ${path}` : `No coverage data for ${path}, ran ${ids === 'all' ? 'all tests' : plural(count, 'test')} from the last run`)
+  }
+
+  private async hasCoverage(path: string): Promise<boolean> {
+    const folder = this.host.folder()
+    if (!folder) return false
+    const result = await api.testing.coverage({ folder, path }).catch(() => null)
+    return result?.ok === true && result.lines.some((line) => line.hits > 0)
   }
 
   /** Coverage of one file from the last run, fetched once per run and file. Null when there is none. */

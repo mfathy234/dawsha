@@ -42,3 +42,10 @@
 .tests-summary b.red { color: var(--term-warn, var(--danger)); }
 .tests-running { display: inline-flex; gap: var(--s-2); align-items: center; }
 .tests-zone { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3); margin: var(--s-1) var(--s-4); background: var(--well); border-radius: var(--r-control); font-size: var(--fs-ui); }
+.tests-results { flex: 1; min-height: 0; overflow: auto; padding: var(--s-2) var(--s-3); font: var(--fs-status) var(--font-mono); }
+.tests-results[hidden] { display: none; }
+.tests-log-line { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
+.tests-log-line.muted { color: var(--muted); }
+.tests-log-line.link { cursor: pointer; }
+.tests-log-fail { color: var(--term-warn, var(--danger)); }
+.tests-log-total { margin-top: var(--s-2); }

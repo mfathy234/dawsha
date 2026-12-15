@@ -1,3 +1,4 @@
+import { coveredPercent } from '../../../shared/testCoverage'
 import type { TestCase, TestCoverageLine } from '../../../shared/testingIpc'
 import { scanTests, scannedId, csharpNamespace } from '../../../shared/testScan'
 import { h } from '../../dom'
@@ -18,6 +19,7 @@ export interface GutterSnapshot {
   path: string
   tests: Array<{ line: number; kind: string; id: string }>
   coverage: Array<{ line: number; kind: string }>
+  percent: number | null
   zones: string[]
   /** Tests that failed in this file, whether or not the editor can draw a zone yet. */
   failures: string[]
@@ -94,7 +96,7 @@ export class TestGutter {
     if (this.session.model.count !== known) this.session.emit()
     const namespace = /\.cs$/i.test(path) ? csharpNamespace(text) : ''
     const tests: EditorDecoration[] = []
-    const snapshot: GutterSnapshot = { path, tests: [], coverage: [], zones: [], failures: [] }
+    const snapshot: GutterSnapshot = { path, tests: [], coverage: [], percent: null, zones: [], failures: [] }
     this.lines.clear()
     const failures: Array<{ line: number; test: TestCase; result: TestResult }> = []
     for (const found of scanTests(text, path)) {
@@ -113,6 +115,12 @@ export class TestGutter {
     const coverage = await this.session.coverageOf(path)
     if (mine !== this.token) return
     const marks = coverage ? coverageMarks(coverage) : []
+    const percent = coverage && coverage.length ? coveredPercent(coverage) : null
+    snapshot.percent = percent
+    if (percent !== this.session.model.coveredPercent) {
+      this.session.model.coveredPercent = percent
+      this.session.emit()
+    }
     decorated(editor).setDecorations?.('coverage', marks)
     snapshot.coverage = marks.map((mark) => ({ line: mark.line, kind: mark.kind }))
     window.__dawshaTestGutter = snapshot

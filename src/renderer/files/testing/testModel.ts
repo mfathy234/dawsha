@@ -30,6 +30,10 @@ export class TestModel {
   refreshing = false
   note = ''
   error = ''
+  /** Why the last automatic rerun ran what it ran. */
+  rerunNote = ''
+  /** Share of the active file's lines the last run covered, when known. */
+  coveredPercent: number | null = null
 
   get count(): number {
     return this.entries.size
@@ -46,6 +50,8 @@ export class TestModel {
     this.runId = ''
     this.note = ''
     this.error = ''
+    this.rerunNote = ''
+    this.coveredPercent = null
   }
 
   tests(): TestCase[] {
@@ -107,6 +113,16 @@ export class TestModel {
   finish(): void {
     this.runId = ''
     this.pending.clear()
+  }
+
+  /** Every result of the last run that failed, with its test, for the Test results panel. */
+  failures(): Array<{ test: TestCase; result: TestResult }> {
+    const out: Array<{ test: TestCase; result: TestResult }> = []
+    for (const result of this.results.values()) {
+      const test = this.entries.get(result.id)?.test
+      if (result.outcome === 'fail' && test) out.push({ test, result })
+    }
+    return out
   }
 
   failedIds(): string[] {

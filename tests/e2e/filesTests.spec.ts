@@ -23,6 +23,14 @@ function fixtureProject(root: string, folder: string): string {
 }
 
 const runsLog = (stub: string): string => (existsSync(join(stub, 'runs.log')) ? readFileSync(join(stub, 'runs.log'), 'utf8') : '')
+async function openTestsTab(page: Page): Promise<void> {
+  if (!(await page.locator('#files-mode-tests').isVisible())) {
+    await page.locator('#files-modes-more').click()
+    await page.getByRole('menuitem', { name: 'Tests' }).click()
+  } else await page.locator('#files-mode-tests').click()
+  await expect(page.locator('#files-tests')).toBeVisible()
+}
+
 const rows = (page: Page) => page.locator('.tests-row[data-kind="test"]')
 
 test('Tests lists tests on Refresh, runs them, shows failures and runs one test with a name filter', async () => {
@@ -33,7 +41,7 @@ test('Tests lists tests on Refresh, runs them, shows failures and runs one test 
   try {
     await page.setViewportSize({ width: 1024, height: 728 })
     await page.locator('#files-button').click()
-    await page.locator('#files-mode-tests').click()
+    await openTestsTab(page)
     await expect(page.locator('#files-tests')).toBeVisible()
     await expect(page.locator('#tests-tree')).toHaveAttribute('data-empty', /No tests yet/)
     expect(runsLog(stub)).toBe('')
@@ -55,11 +63,20 @@ test('Tests lists tests on Refresh, runs them, shows failures and runs one test 
     await expect(page.locator('#tests-fail')).toHaveText('3')
     const failing = page.locator('.tests-row[data-test-id$="OrdersControllerTests.Get_sums_line_totals"]')
     await expect(failing).toHaveAttribute('data-status', 'fail')
+    writeFileSync(join(stub, 'runs.log'), '')
     await failing.click()
+    await expect.poll(() => runsLog(stub)).toContain('--filter FullyQualifiedName~Shop.Api.Tests.OrdersControllerTests.Get_sums_line_totals')
     await expect(page.locator('#tests-detail')).toContainText('Expected')
     await expect(page.locator('#tests-detail')).toContainText('124.00')
     await expect(page.locator('#tests-detail')).toContainText('81.50')
     await expect(page.locator('#tests-detail')).toContainText('OrdersControllerTests.cs:14')
+    await expect(page.locator('#tests-run-all')).toBeEnabled()
+
+    await page.locator('#files-run-toggle').click()
+    await page.locator('#files-ptab-test-results').click()
+    await expect(page.locator('#files-test-results')).toContainText('Failed Get_sums_line_totals')
+    await expect(page.locator('#files-test-results')).toContainText('Expected: 124.00')
+    await expect(page.locator('#files-test-results')).toContainText('3 passed, 3 failed, 2 skipped')
 
     writeFileSync(join(stub, 'runs.log'), '')
     await failing.hover()
@@ -78,10 +95,12 @@ test('the gutter marks each test, shows the failure under its line and coverage 
   const snapshot = () => page.evaluate(() => (window as unknown as { __dawshaTestGutter?: unknown }).__dawshaTestGutter) as Promise<{ path: string; tests: Array<{ line: number; kind: string }>; coverage: Array<{ line: number; kind: string }>; zones: string[]; failures: string[] } | undefined>
   try {
     await page.locator('#files-button').click()
-    await page.locator('#files-mode-tests').click()
+    await openTestsTab(page)
     await page.locator('#tests-refresh').click()
     await expect(rows(page)).toHaveCount(7)
-    await page.locator('.tests-row[data-test-id$="OrdersControllerTests.Get_sums_line_totals"]').click()
+    await page.locator('#files-mode-files').click()
+    for (const path of ['tests', 'tests/Shop.Api.Tests', CS]) await page.locator(`.files-row[data-path="${path}"]`).click()
+    await openTestsTab(page)
     await expect.poll(async () => (await snapshot())?.tests.map((t) => `${t.line}:${t.kind}`)).toEqual([`6:test-run`, `${SUMS_LINE}:test-run`])
 
     await page.locator('#tests-coverage').click()
@@ -96,7 +115,8 @@ test('the gutter marks each test, shows the failure under its line and coverage 
     await page.locator('.files-row[data-path="src"]').click()
     await page.locator('.files-row[data-path="src/Shop.Api"]').click()
     await page.locator('.files-row[data-path="src/Shop.Api/OrdersController.cs"]').click()
-    await page.locator('#files-mode-tests').click()
+    await openTestsTab(page)
+    await expect(page.locator('#tests-count')).toContainText('67% of lines')
     await expect.poll(async () => (await snapshot())?.coverage).toEqual([{ line: 10, kind: 'coverage-hit' }, { line: 11, kind: 'coverage-partial' }, { line: 12, kind: 'coverage-miss' }])
 
     await page.locator('#tests-coverage').click()
@@ -111,7 +131,7 @@ test('rerun on save reruns the tests of the saved file and the setting is rememb
   const { app, page } = await launchApp(sandbox, { DAWSHA_TEST_STUB: stub })
   try {
     await page.locator('#files-button').click()
-    await page.locator('#files-mode-tests').click()
+    await openTestsTab(page)
     await page.locator('#tests-refresh').click()
     await expect(rows(page)).toHaveCount(7)
     await expect(page.locator('#tests-hint')).toContainText('Off.')
@@ -120,7 +140,49 @@ test('rerun on save reruns the tests of the saved file and the setting is rememb
     writeFileSync(join(stub, 'runs.log'), '')
     writeFileSync(join(sandbox.projectFolder, CS), `${CS_TEXT}// saved\n`)
     await expect.poll(() => runsLog(stub), { timeout: 20_000 }).toContain('--filter FullyQualifiedName~Shop.Api.Tests.OrdersControllerTests.Get_returns_order')
+    await expect(page.locator('#tests-message')).toContainText(`Ran 2 tests in ${CS}`)
     await expect.poll(() => JSON.parse(readFileSync(join(sandbox.userData, 'settings.json'), 'utf8')).filesTesting?.rerunOnSave, { timeout: 10_000 }).toBe(true)
+  } finally { await closeApp(app) }
+})
+
+test('rerun on save says whether coverage or the last run picked the tests', async () => {
+  test.setTimeout(120_000)
+  const sandbox = createSandbox()
+  const stub = fixtureProject(sandbox.root, sandbox.projectFolder)
+  const source = join(sandbox.projectFolder, 'src/Shop.Api/OrdersController.cs')
+  const { app, page } = await launchApp(sandbox, { DAWSHA_TEST_STUB: stub })
+  try {
+    await page.locator('#files-button').click()
+    await openTestsTab(page)
+    await page.locator('#tests-refresh').click()
+    await expect(rows(page)).toHaveCount(7)
+    await page.locator('#tests-rerun').click()
+    await page.locator('#tests-run-all').click()
+    await expect(page.locator('#tests-fail')).toHaveText('3')
+    writeFileSync(source, `${readFileSync(source, 'utf8')}// one\n`)
+    await expect(page.locator('#tests-message')).toContainText('No coverage data for src/Shop.Api/OrdersController.cs', { timeout: 20_000 })
+    await expect(page.locator('#tests-run-all')).toBeEnabled()
+    await page.locator('#tests-coverage').click()
+    await page.locator('#tests-run-all').click()
+    await expect(page.locator('#tests-run-all')).toBeEnabled()
+    await expect.poll(() => runsLog(stub)).toContain('XPlat Code Coverage')
+    writeFileSync(source, `${readFileSync(source, 'utf8')}// two\n`)
+    await expect(page.locator('#tests-message')).toContainText('that cover src/Shop.Api/OrdersController.cs', { timeout: 20_000 })
+  } finally { await closeApp(app) }
+})
+
+test('views that do not fit the Explorer tab row move into a More menu', async () => {
+  test.setTimeout(90_000)
+  const sandbox = createSandbox()
+  const stub = fixtureProject(sandbox.root, sandbox.projectFolder)
+  const { app, page } = await launchApp(sandbox, { DAWSHA_TEST_STUB: stub })
+  try {
+    await page.setViewportSize({ width: 700, height: 700 })
+    await page.locator('#files-button').click()
+    await expect(page.locator('#files-modes-more')).toBeVisible()
+    await openTestsTab(page)
+    await expect(page.locator('#files-mode-tests')).toBeVisible()
+    await expect(page.locator('#files-mode-review')).toBeVisible()
   } finally { await closeApp(app) }
 })
 
@@ -132,7 +194,7 @@ test('a failed runner shows why instead of an empty tree', async () => {
   const { app, page } = await launchApp(sandbox, { DAWSHA_TEST_STUB: stub })
   try {
     await page.locator('#files-button').click()
-    await page.locator('#files-mode-tests').click()
+    await openTestsTab(page)
     await page.locator('#tests-run-all').click()
     await expect(page.locator('#tests-message')).toContainText('dotnet was not found')
   } finally { await closeApp(app) }
