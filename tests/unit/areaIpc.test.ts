@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-const areas = ['lsp', 'debug', 'testing', 'localHistory', 'profiler', 'explorer'] as const
+const areas = ['lsp', 'debug', 'testing', 'localHistory', 'profiler', 'explorer', 'workbench'] as const
 
 vi.mock('electron', () => ({ ipcMain: { handle: vi.fn(), on: vi.fn() }, ipcRenderer: { invoke: vi.fn(), on: vi.fn(), send: vi.fn(), removeListener: vi.fn() } }))
 
