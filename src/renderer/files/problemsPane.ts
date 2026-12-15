@@ -18,12 +18,12 @@ const SEND_ALL_MAX = 50
 const RENDER_DELAY_MS = 120
 
 const svg = (body: string): string => `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`
-const SEVERITY_ICON: Record<ProblemSeverity, string> = {
+export const SEVERITY_ICON: Record<ProblemSeverity, string> = {
   error: svg('<circle cx="12" cy="12" r="9"/><path d="M9 9l6 6 M15 9l-6 6"/>'),
   warning: svg('<path d="M12 3.5l9.5 16.5h-19z"/><path d="M12 10v4.5 M12 17.2v.3"/>'),
   info: svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v6 M12 7.5v.5"/>')
 }
-const SEVERITY_WORD: Record<ProblemSeverity, string> = { error: 'Error', warning: 'Warning', info: 'Info' }
+export const SEVERITY_WORD: Record<ProblemSeverity, string> = { error: 'Error', warning: 'Warning', info: 'Info' }
 const SOURCE_NAME: Record<Problem['source'], string> = { typescript: 'TypeScript', eslint: 'ESLint', dotnet: '.NET', test: 'Test', generic: '' }
 
 const baseName = (path: string): string => path.replace(/\\/g, '/').split('/').pop() ?? path
