@@ -7,6 +7,7 @@ import { historyPage } from './historyPage'
 import { cancelActive, cycle, closeById, saveActive, sendActive, toggleCode, toggleConsole } from './httpActions'
 import { currentResponse, currentTab, httpUi, type HttpPage } from './httpState'
 import { loadWorkspace, openBlankTab } from './httpWorkspace'
+import { encryptPage } from './encryptPage'
 import { jsonPage } from './jsonPage'
 import { jwtPage } from './jwtPage'
 import { mocksPage } from './mocksPage'
@@ -61,7 +62,8 @@ export class HttpViewComponent {
       mocks: h('div', { class: 'hx-mocks-page hx-sectioned' }, sectionSlot(), mocksPage()),
       history: h('div', { class: 'hx-history-page hx-sectioned' }, sectionSlot(), historyPage()),
       jwt: jwtPage(),
-      json: jsonPage()
+      json: jsonPage(),
+      encrypt: encryptPage()
     }
     this.el.append(...Object.values(this.pages), loadingOrError())
     httpUi.subscribe(() => this.showPage())
