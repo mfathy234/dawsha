@@ -115,7 +115,7 @@ function buildJwtPage(): HTMLElement {
   }
 
   return h('div', { class: 'hx-tool hx-page' },
-    h('div', { class: 'hx-page-head' }, h('h2', {}, 'JWT decoder'), h('span', { class: 'hx-muted' }, 'decoded here, nothing is sent anywhere'), h('span', { class: 'hx-grow' }),
+    h('div', { class: 'hx-page-head hx-tool-head' }, h('h2', {}, 'JWT decoder'), h('span', { class: 'hx-muted hx-tool-sub-note' }, 'decoded here, nothing is sent anywhere'), h('span', { class: 'hx-grow' }),
       h('button', { class: 'btn', type: 'button', id: 'hx-jwt-from-request', onClick: () => void fromRequest() }, 'From request'),
       h('button', { class: 'btn', type: 'button', id: 'hx-jwt-from-response', onClick: fromResponse }, 'From response'),
       h('button', { class: 'btn ghost', type: 'button', id: 'hx-jwt-clear', onClick: () => { key.value = ''; fill('') } }, 'Clear'),

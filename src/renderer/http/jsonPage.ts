@@ -1,4 +1,4 @@
-import { MAX_DIFF_ROWS, MAX_JSON_BYTES, WORKER_THRESHOLD, describeJsonError, parseJson, showValue, summariseChanges, type JsonChange, type JsonJob, type JsonJobResult } from '../../shared/jsonTools'
+import { MAX_DIFF_ROWS, formatJson, MAX_JSON_BYTES, WORKER_THRESHOLD, describeJsonError, parseJson, showValue, summariseChanges, type JsonChange, type JsonJob, type JsonJobResult } from '../../shared/jsonTools'
 import { toast } from '../components/toast'
 import { h } from '../dom'
 import { codeEditor, type CodeEditor } from './codeEditor'
@@ -40,7 +40,14 @@ function diffTable(changes: readonly JsonChange[]): HTMLElement {
 function buildJsonPage(): HTMLElement {
   const sides = ['Original', 'Modified'] as const
   const errors = sides.map((side) => h('p', { class: 'hx-tool-error', 'data-side': side.toLowerCase(), role: 'alert' }))
-  const editors: CodeEditor[] = sides.map((side, index) => codeEditor({ text: '', kind: 'json', label: `${side} JSON`, placeholder: index === 0 ? 'Paste the original JSON' : 'Paste the modified JSON', onChange: () => { validateLater(); compareLater() } }))
+  const editors: CodeEditor[] = sides.map((side, index) => codeEditor({ text: '', kind: 'json', wrap: true, label: `${side} JSON`, placeholder: index === 0 ? 'Paste the original JSON' : 'Paste the modified JSON', onChange: () => { validateLater(); compareLater() } }))
+  editors.forEach((editor) => editor.el.addEventListener('paste', () => window.setTimeout(() => {
+    const text = editor.text()
+    if (text.length > WORKER_THRESHOLD || !parseJson(text).ok) return
+    const pretty = formatJson(text)
+    if (pretty.ok && pretty.text !== text) editor.setText(pretty.text)
+    editor.scrollToStart()
+  }, 0)))
   const output = h('div', { id: 'hx-json-diff' })
   const status = h('p', { class: 'hx-tool-note', id: 'hx-json-status', role: 'status' })
   let running: RunningJob | null = null
@@ -109,6 +116,7 @@ function buildJsonPage(): HTMLElement {
       else if ('text' in result) {
         errors[index].textContent = ''
         editor.setText(result.text)
+        editor.scrollToStart()
         changed++
       }
     }
@@ -119,22 +127,25 @@ function buildJsonPage(): HTMLElement {
     const response = currentResponse()
     if (response.kind !== 'done') return toast('Send a request first.', 'info')
     if (response.response.bodyText === null) return toast('The last response was saved to a file, so it cannot be compared here.', 'info')
-    editors[1].setText(response.response.bodyText)
-    status.textContent = 'The last response is in Modified. Paste the document to compare it with in Original.'
+    const body = response.response.bodyText
+    const pretty = body.length <= WORKER_THRESHOLD ? formatJson(body) : null
+    editors[0].setText(pretty?.ok ? pretty.text : body)
+    editors[0].scrollToStart()
+    status.textContent = 'The last response is in Original. Paste the document to compare it with in Modified.'
     validate()
-    if (editors[0].text().trim() !== '') void runDiff()
-    else editors[0].focus()
+    if (editors[1].text().trim() !== '') void runDiff()
+    else editors[1].focus()
   }
 
   const column = (side: string, index: number): HTMLElement => h('div', { class: 'hx-tool-col' }, h('div', { class: 'hx-tool-sub' }, h('h3', {}, side)), h('div', { class: 'hx-tool-editor', 'data-side': side.toLowerCase() }, editors[index].el), errors[index])
 
   return h('div', { class: 'hx-tool hx-page' },
-    h('div', { class: 'hx-page-head' }, h('h2', {}, 'JSON tools'), h('span', { class: 'hx-muted' }, 'format two documents and compare their values by path'), h('span', { class: 'hx-grow' }),
+    h('div', { class: 'hx-page-head hx-tool-head' }, h('h2', {}, 'JSON tools'), h('span', { class: 'hx-muted hx-tool-sub-note' }, 'format two documents and compare their values by path'), h('span', { class: 'hx-grow' }),
       h('button', { class: 'btn', type: 'button', id: 'hx-json-format', onClick: () => void rewrite('format') }, 'Format'),
       h('button', { class: 'btn', type: 'button', id: 'hx-json-minify', onClick: () => void rewrite('minify') }, 'Minify'),
       h('button', { class: 'btn', type: 'button', id: 'hx-json-last', onClick: withLastResponse }, 'Compare with last response'),
       h('button', { class: 'hx-primary', type: 'button', id: 'hx-json-compare', onClick: () => void runDiff() }, 'Compare')),
-    h('div', { class: 'hx-page-body hx-tool-body' }, h('div', { class: 'hx-tool-two' }, column('Original', 0), column('Modified', 1)), status, output))
+    h('div', { class: 'hx-page-body hx-tool-body' }, h('div', { class: 'hx-tool-two hx-json-cols' }, column('Original', 0), column('Modified', 1)), status, output))
 }
 
 export const jsonPage = (): HTMLElement => lazyToolPage('json', 'hx-json-page', buildJsonPage)

@@ -11,7 +11,7 @@
 .files-deps-change { font-size: var(--fs-status); color: var(--muted); }
 .files-deps-change.major { color: var(--term-warn, var(--danger)); }
 .files-deps-check { accent-color: var(--accent); margin: 0; }
-.files-deps-command { display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; padding: var(--s-2) var(--s-3); }
+.files-deps-command { position: sticky; bottom: 0; background: var(--panel, var(--bg)); padding-bottom: var(--s-3) !important; display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; padding: var(--s-2) var(--s-3); }
 .files-deps-command-label { color: var(--muted); font-size: var(--fs-status); }
 .files-deps-command-text { flex: 1; min-width: 200px; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--fs-status); color: var(--text); }
 .files-deps-out { display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-2) var(--s-3); flex: none; }

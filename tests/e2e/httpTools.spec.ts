@@ -160,6 +160,13 @@ test('the JSON tools format, minify, show line and column errors, diff two docum
     await setText(page, 'modified', '{"id":10482,"status":"Paid","total":84,"items":["Lamp","Desk mat","Pen"]}')
     await page.locator('#hx-json-compare').click()
     await expect(page.locator('#hx-json-status')).toContainText('2 changed, 1 added')
+    const rows = await page.evaluate(() => {
+      const box = (selector: string): { top: number; left: number; width: number } => { const r = document.querySelector(selector)!.getBoundingClientRect(); return { top: r.top, left: r.left, width: r.width } }
+      return [box('.hx-tool-editor[data-side="original"]'), box('.hx-tool-editor[data-side="modified"]')]
+    })
+    expect(rows[1].top).toBeGreaterThan(rows[0].top)
+    expect(Math.abs(rows[1].left - rows[0].left)).toBeLessThan(2)
+    expect(rows[0].width).toBeGreaterThan(400)
     await expect(page.locator('.hx-tool-diff-row[data-path="status"]')).toContainText('"Pending"')
     await expect(page.locator('.hx-tool-diff-row[data-path="status"]')).toContainText('"Paid"')
     await expect(page.locator('.hx-tool-diff-row[data-path="items[2]"]')).toHaveAttribute('data-kind', 'added')
@@ -180,9 +187,10 @@ test('the JSON tools format, minify, show line and column errors, diff two docum
     await page.locator('#hx-send').click()
     await expect(page.locator('.hx-status').first()).toHaveText('200 OK')
     await page.locator('[data-rail="json"]').click()
-    await setText(page, 'original', '{"access_token":"x","n":0}')
+    await setText(page, 'modified', '{"access_token":"x","n":0}')
     await page.locator('#hx-json-last').click()
-    await expect(page.locator('.hx-tool-editor[data-side="modified"] .cm-content')).toContainText('access_token')
+    await expect(page.locator('.hx-tool-editor[data-side="original"] .cm-content')).toContainText('access_token')
+    await expect(page.locator('.hx-tool-editor[data-side="original"] .cm-line').first()).toHaveText('{')
     await expect(page.locator('.hx-tool-diff-row[data-path="n"]')).toBeVisible()
   } finally {
     await closeApp(app)

@@ -40,6 +40,8 @@ export interface CodeEditor {
   /** Highlights and scrolls to the first match; an empty query clears it. */
   search(query: string): void
   focus(): void
+  /** Moves the caret and the view to the start of the text. */
+  scrollToStart(): void
   destroy(): void
 }
 
@@ -194,6 +196,9 @@ export function codeEditor(options: CodeEditorOptions): CodeEditor {
       if (query !== '') findNext(view)
     },
     focus: () => view?.focus(),
+    scrollToStart() {
+      view?.dispatch({ selection: { anchor: 0 }, effects: EditorView.scrollIntoView(0, { y: 'start' }) })
+    },
     destroy() {
       if (destroyed) return
       destroyed = true

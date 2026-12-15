@@ -52,3 +52,16 @@
 .hx-mock-reply { font-size: var(--fs-1); color: var(--text-2); }
 .hx-mock-calls { grid-column: 1 / -1; }
 @container hx (max-width: 560px) { .hx-mock-main { grid-template-columns: minmax(0, 1fr); } }
+
+/* One row per line at 1024: the subtitle gives way before the buttons wrap. */
+.hx-tool-head { flex-wrap: nowrap; }
+.hx-tool-head .btn, .hx-tool-head .hx-primary { white-space: nowrap; flex: none; }
+@container hx (max-width: 1180px) { .hx-tool-sub-note { display: none; } }
+.hx-mock-head { flex-direction: column; align-items: stretch; gap: var(--sp-2); }
+.hx-mock-row { display: flex; align-items: center; gap: var(--sp-3); min-width: 0; flex-wrap: nowrap; }
+.hx-mock-row .btn { white-space: nowrap; flex: none; }
+.hx-mock-row .hx-mock-title { min-width: 0; }
+.hx-mock-row.settings { flex-wrap: wrap; }
+.hx-json-cols { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.hx-tool-editor .cm-editor { height: 100%; }
+@container hx (max-width: 1100px) { .hx-json-cols { grid-template-columns: minmax(0, 1fr); } }
