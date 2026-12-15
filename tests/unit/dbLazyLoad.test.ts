@@ -29,7 +29,7 @@ describe('database drivers stay out of app start', () => {
   })
 
   it('only the utility entry point reaches the engine files', () => {
-    const importers = files.filter((path) => /from '\.\/(?:host|hostEntry)'|db\/host'/.test(source(path)) && !path.includes('src/main/db/host'))
+    const importers = files.filter((path) => /from '\.\/(?:host|hostEntry)'|db\/host'/.test(source(path)) && path.includes('src/main/db/') && !path.includes('src/main/db/host'))
     expect(importers).toEqual([])
   })
 

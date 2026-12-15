@@ -86,7 +86,7 @@ describe('run service', () => {
     const root = await project()
     const { service, children } = setup({ earlyExitMs: 200 })
     const pending = service.run(root, 'c2', 'run')
-    await new Promise((resolve) => setTimeout(resolve, 10))
+    for (let i = 0; i < 100 && !children[0]; i++) await new Promise((resolve) => setTimeout(resolve, 10))
     children[0].output('Error: listen EADDRINUSE: address already in use :::3000\n')
     children[0].exit(1)
     expect(await pending).toMatchObject({ ok: false, kind: 'port-in-use', port: 3000 })
