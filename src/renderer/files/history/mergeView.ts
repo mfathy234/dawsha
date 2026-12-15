@@ -1,10 +1,10 @@
 import { api } from '../../api'
-import { present } from '../../components/dialogs'
 import { toast } from '../../components/toast'
 import { h, icon } from '../../dom'
 import { ICONS } from '../../icons'
 import { allResolved, conflictCount, diff3Merge, mergedText, type MergeResult, type Resolution } from '../../../shared/diff3'
 import type { FileDoc } from '../fileDoc'
+import { mountOverTheStage } from './stageOverlay'
 import './history.css'
 
 const CHOICES: ReadonlyArray<{ id: Resolution; label: string }> = [
@@ -80,7 +80,7 @@ export async function openMergeView(doc: FileDoc): Promise<void> {
   }
   if (total === 0) blocks.append(h('div', { class: 'files-merge-clean' }, 'Your edits and the changes on disk do not overlap, so they merge cleanly.'))
 
-  const dialog = h('div', { class: 'dialog files-merge', role: 'alertdialog', 'aria-modal': 'true', 'aria-label': `Merge ${name}` },
+  const dialog = h('section', { class: 'files-merge', id: 'files-merge-view', role: 'region', 'aria-label': `Merge ${name}` },
     h('div', { class: 'files-merge-banner' },
       h('div', {}, h('h2', {}, `${name} changed on disk while you had unsaved edits`), h('p', {}, 'Choose what to keep for each conflict. Your unsaved text stays in the timeline either way.')),
       h('div', { class: 'files-merge-all' },
@@ -91,7 +91,12 @@ export async function openMergeView(doc: FileDoc): Promise<void> {
     result,
     h('div', { class: 'files-merge-foot' }, complete, editButton, h('button', { class: 'btn ghost', type: 'button', id: 'files-merge-cancel', onClick: () => presented.finish(false) }, 'Cancel'),
       h('span', { class: 'files-merge-note' }, 'Saving stays blocked until every conflict is resolved.')))
-  const presented = present<boolean>(dialog, false, blocks.querySelector<HTMLElement>('button') ?? complete)
+  let unmount = (): void => undefined
+  let settle: (value: boolean) => void = () => undefined
+  const result_ = new Promise<boolean>((resolve) => { settle = resolve })
+  const presented = { result: result_, finish: (value: boolean): void => { unmount(); settle(value) } }
+  unmount = mountOverTheStage(dialog, () => presented.finish(false))
+  ;(blocks.querySelector<HTMLElement>('button') ?? complete).focus()
 
   editButton.addEventListener('click', () => {
     const editing = result.readOnly

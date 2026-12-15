@@ -22,6 +22,17 @@ function makeRepo(sandbox: Sandbox): string {
   return repo
 }
 
+async function openHistoryTab(page: Page): Promise<void> {
+  const tab = page.locator('#files-mode-history')
+  if (!(await tab.isVisible())) {
+    await page.locator('#files-modes-more').click()
+    await page.getByRole('menuitem', { name: 'History' }).click()
+  } else {
+    await tab.click()
+  }
+  await expect(page.locator('#files-history')).toBeVisible()
+}
+
 async function openA(page: Page): Promise<void> {
   await page.setViewportSize({ width: 1024, height: 728 })
   await page.locator('#files-button').click()
@@ -48,16 +59,32 @@ test('History keeps each save, shows what changed since a version and restores i
     await page.keyboard.press('Control+s')
     await expect.poll(() => diskText(repo, 'src/a.ts')).toContain('and more')
 
-    await page.locator('#files-mode-history').click()
+    await openHistoryTab(page)
     await expect(page.locator('#files-history')).toBeVisible()
     await expect(page.locator('#files-history-file')).toHaveText('a.ts')
     const saved = page.locator('.files-history-item[data-source="you"]')
     await expect(saved).toHaveCount(2)
     await expect(page.locator('.files-history-item[data-source="git"]')).toHaveCount(1)
+    await expect(page.locator('#files-history-filter')).toContainText('a.ts · all sources')
+    await page.locator('#files-history-now').click()
+    await expect(page.locator('#files-history-view')).toContainText('Pick an earlier entry to see what changed since then.')
+    await page.locator('#files-history-close').click()
+    await expect(page.locator('#files-history-view')).toBeHidden()
+    await page.locator('#files-history-filter').click()
+    await page.getByRole('menuitem', { name: 'Git' }).click()
+    await expect(page.locator('.files-history-item[data-source="you"]')).toHaveCount(0)
+    await expect(page.locator('.files-history-item[data-source="git"]')).toHaveCount(1)
+    await page.locator('#files-history-filter').click()
+    await page.getByRole('menuitem', { name: 'All sources' }).click()
+    await expect(saved).toHaveCount(2)
 
     await saved.nth(1).click()
     await expect(page.locator('#files-history-diff')).toContainText('and more')
     await expect(page.locator('.files-history-line.del')).toContainText('// first edit')
+    await expect(page.locator('#files-history-view')).toBeVisible()
+    await page.locator('#files-history-compare').click()
+    await expect(page.getByRole('menuitem', { name: /^Now/ })).toBeVisible()
+    await page.keyboard.press('Escape')
 
     await page.locator('#files-history-restore').click()
     const confirm = page.getByRole('alertdialog')
@@ -93,7 +120,7 @@ test('A file changed on disk while it has unsaved edits opens a three-way merge 
     await expect(page.locator('#files-merge')).toBeVisible()
     await page.locator('#files-merge').click()
 
-    const dialog = page.getByRole('alertdialog', { name: 'Merge a.ts' })
+    const dialog = page.getByRole('region', { name: 'Merge a.ts' })
     await expect(dialog).toContainText('a.ts changed on disk while you had unsaved edits')
     await expect(dialog.locator('[data-conflict]')).toHaveCount(1)
     await expect(dialog.locator('#files-merge-count')).toHaveText('0 of 1 resolved')
@@ -108,9 +135,10 @@ test('A file changed on disk while it has unsaved edits opens a three-way merge 
 
     await expect.poll(() => diskText(repo, 'src/a.ts')).toContain('// mine export const one = 1\nexport const one = 2')
     await expect(page.locator('#files-conflict')).toBeHidden()
+    await expect(page.locator('#files-merge-view')).toBeHidden()
     await expect(page.locator('.files-tab.active')).not.toHaveClass(/dirty/)
 
-    await page.locator('#files-mode-history').click()
+    await openHistoryTab(page)
     await expect(page.locator('.files-history-item[data-source="buffer"]')).toHaveCount(1)
     await expect(page.locator('.files-history-item[data-source="disk"]')).toHaveCount(1)
   } finally { await closeApp(app) }
@@ -130,7 +158,8 @@ test('Cancelling the merge writes nothing and Edit by hand allows a result witho
     writeFileSync(join(repo, 'src', 'a.ts'), A_TS.replace('one = 1', 'one = 2'))
     await expect(page.locator('#files-conflict')).toBeVisible({ timeout: 10_000 })
     await page.locator('#files-merge').click()
-    const dialog = page.getByRole('alertdialog', { name: 'Merge a.ts' })
+    const dialog = page.getByRole('region', { name: 'Merge a.ts' })
+    await expect(page.locator('.files-stage-overlay #files-merge-view')).toBeVisible()
     await dialog.locator('#files-merge-cancel').click()
     await expect(dialog).toBeHidden()
     expect(diskText(repo, 'src/a.ts')).toContain('one = 2')
