@@ -2,7 +2,6 @@ import { lspLanguageFor } from '../../../shared/lsp'
 import { GotoIndex, fileItems, type GotoItem } from '../../../shared/goto/index'
 import { declarationItems, declarationRegexes, lspSymbolItems } from '../../../shared/goto/symbols'
 import { normalizeFolder } from '../../../shared/folderKey'
-import { toProjectPath } from '../../../shared/projectPaths'
 import { api } from '../../api'
 import { listCommands } from '../../commands/registry'
 import { store } from '../../state'
@@ -105,7 +104,7 @@ async function fromLanguageServer(context: RemoteContext, text: string): Promise
   const requestId = ++lspRequest
   pendingLsp = requestId
   try {
-    const reply = await api.lsp.request({ folder: context.folder, path: toProjectPath(context.prefix, context.anchor), method: 'workspace/symbol', params: { query: text }, requestId })
+    const reply = await api.lsp.request({ folder: context.folder, path: context.anchor, method: 'workspace/symbol', params: { query: text }, requestId })
     return reply.ok ? lspSymbolItems(reply.result, context.folder, context.prefix) : []
   } catch {
     return []

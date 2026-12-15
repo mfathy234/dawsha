@@ -92,3 +92,28 @@ test('in a project below the git root F12, Back, Ctrl+D, F2 and Stage from the g
     await closeApp(app)
   }
 })
+
+test('in a project below the git root the language host reports problems for an open file', async () => {
+  test.setTimeout(240_000)
+  const sandbox = createSandbox()
+  const repo = sandbox.root
+  const root = sandbox.projectFolder
+  git(repo, 'init', '-q', '-b', 'main')
+  put(root, 'tsconfig.json', JSON.stringify({ compilerOptions: { target: 'es2020', module: 'esnext', strict: true, noEmit: true }, include: ['src'] }))
+  put(root, 'src/bad.ts', "export const n: number = 'text'\n")
+  git(repo, 'add', PROJECT)
+  git(repo, 'commit', '-q', '-m', 'one')
+  const { app, page } = await launchApp(sandbox)
+  try {
+    await page.setViewportSize({ width: 1024, height: 728 })
+    await page.locator('#files-button').click()
+    await page.locator(`.files-row[data-path="${PROJECT}"]`).click()
+    await page.locator(`.files-row[data-path="${PROJECT}/src"]`).click()
+    await page.locator(`.files-row[data-path="${PROJECT}/src/bad.ts"]`).click()
+    await expect(editor(page)).toBeVisible()
+    await page.locator('#files-ptab-problems').click()
+    const row = page.locator('#lsp-problems .lsp-row-problem[data-path="src/bad.ts"]')
+    await expect(row).toBeVisible({ timeout: 90_000 })
+    await expect(row).toContainText('not assignable')
+  } finally { await closeApp(app) }
+})
