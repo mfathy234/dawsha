@@ -52,6 +52,7 @@ export class FilesStage {
     for (const saved of this.m.sets.values()) {
       for (const known of saved.docs.values()) {
         const isSide = saved === set && known === sideDoc
+        if (!isSide && known.host.parentElement !== this.el) this.el.append(known.host)
         known.show(saved === set && known.status === 'ready' && (isSide || (known === doc && !showPreview)))
       }
     }
