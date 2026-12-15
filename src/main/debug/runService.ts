@@ -11,7 +11,8 @@ import { runPath } from '../runCommands/paths'
 import type { Toolchain } from '../toolchain'
 import { listConfigs, splitCommandLine, type ResolvedConfig } from './configs'
 import { buildLaunchRequest, type LaunchResult } from './launchRequests'
-import { createBuildLane, createWatchTracker, parseBuildProblems, portOf, rewritePort, stripAnsi, urlFromOutput, type BuildLane } from './runParsers'
+import { buildLane, type BuildLane } from '../buildLane'
+import { createWatchTracker, parseBuildProblems, portOf, rewritePort, stripAnsi, urlFromOutput } from './runParsers'
 import { explainDebugError } from './permissionErrors'
 import { configHash } from './trustStore'
 import type { DebugSessions } from './types'
@@ -71,7 +72,7 @@ const basicProject = (config: ResolvedConfig): string | undefined => config.proj
 
 export function createRunService(deps: RunServiceDeps) {
   const apps = new Map<string, Rec>()
-  const lane = deps.lane ?? createBuildLane()
+  const lane = deps.lane ?? buildLane
   const now = deps.now ?? Date.now
   const spawn = deps.spawn ?? ((file, args, options) => nodeSpawn(file, args, options) as unknown as Child)
   const kill = deps.kill ?? killRunTree

@@ -100,26 +100,4 @@ export function rewritePort(config: Pick<RunConfig, 'kind' | 'url' | 'args' | 'c
   return { env: { PORT: String(port) }, args: config.args, url }
 }
 
-/** Runs async jobs one after another per key: the build lane of a checkout. */
-export function createBuildLane() {
-  const tails = new Map<string, Promise<void>>()
-  return {
-    async acquire(key: string): Promise<() => void> {
-      const previous = tails.get(key) ?? Promise.resolve()
-      let release!: () => void
-      const mine = new Promise<void>((resolve) => { release = resolve })
-      const tail = previous.then(() => mine)
-      tails.set(key, tail)
-      void tail.then(() => { if (tails.get(key) === tail) tails.delete(key) })
-      await previous
-      let done = false
-      return () => { if (!done) { done = true; release() } }
-    },
-    async run<T>(key: string, job: () => Promise<T>): Promise<T> {
-      const release = await this.acquire(key)
-      try { return await job() } finally { release() }
-    },
-    busy: (key: string): boolean => tails.has(key)
-  }
-}
-export type BuildLane = ReturnType<typeof createBuildLane>
+export { createBuildLane, type BuildLane } from '../buildLane'
