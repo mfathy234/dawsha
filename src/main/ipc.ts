@@ -112,6 +112,8 @@ import type { RecordingService } from './recordings'
 import { devPorts } from './devPortsService'
 import { readServiceResources } from './serviceResources'
 import { registerServiceLogIpc } from './serviceLogIpc'
+import { registerServiceMetricsIpc } from './serviceMetricsIpc'
+import { registerDbIpc } from './dbIpc'
 
 function checkFolder(path: string): FolderCheck {
   if (typeof path !== 'string' || path.trim() === '') return { ok: false, error: 'Enter a folder.' }
@@ -216,6 +218,8 @@ export function registerIpc(
   ipcMain.handle(IPC.serviceResources, (_event, folder: unknown) =>
     readServiceResources(projectFolder(settings.get().projects, folder)))
   registerServiceLogIpc(getWindow)
+  registerServiceMetricsIpc(getWindow)
+  registerDbIpc(getWindow)
   ipcMain.handle(IPC.devPortsStop, (_event, pid: unknown, port: unknown, startedAt: unknown) => devPorts.stop(pid, port, startedAt))
   ipcMain.handle(IPC.skillsList, () => listSkills(skillLocations()))
   ipcMain.handle(IPC.chatCommands, (_event, request: unknown) => {

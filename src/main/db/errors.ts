@@ -11,6 +11,11 @@ function flatten(error: unknown): ErrorLike[] {
 
 const codeOf = (e: ErrorLike): string => String(e.code ?? e.errno ?? '')
 
+/** True when the connection itself is gone, so the cached client must be replaced; a syntax error leaves it alone. */
+export function isConnectionLoss(error: unknown): boolean {
+  return flatten(error).some((e) => /^(?:ECONNRESET|EPIPE|ETIMEDOUT|ESOCKET|ECONNREFUSED|PROTOCOL_CONNECTION_LOST|57P01|57P02|57P03|08006|08003|ENOTCONN)$/.test(codeOf(e)) || (e as { fatal?: unknown }).fatal === true)
+}
+
 /** A sentence for the person using the app: what went wrong and what to check, never a stack or a secret. */
 export function friendlyDbError(engine: DbEngine, error: unknown, target: { host: string; port: number; file?: string }): string {
   const chain = flatten(error)

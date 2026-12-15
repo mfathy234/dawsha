@@ -75,6 +75,7 @@
     "mysql2": "3.27.0",
     "node-pty": "1.1.0",
     "pg": "8.23.1",
+    "pg-cursor": "2.22.1",
     "qrcode-generator": "2.0.4",
     "typescript": "5.9.3",
     "ws": "^8.22.0"
@@ -90,6 +91,7 @@
     "@types/mssql": "12.3.2",
     "@types/node": "24.10.1",
     "@types/pg": "8.23.1",
+    "@types/pg-cursor": "2.7.2",
     "@types/ws": "^8.18.2",
     "electron": "44.7.0",
     "electron-builder": "26.15.3",

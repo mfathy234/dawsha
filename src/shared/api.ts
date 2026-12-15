@@ -1,3 +1,4 @@
+import type { DbApi } from './dbApi'
 import type { AgentAccounts } from './agentAccounts'
 import type { SlowReport } from './slowLog'
 import type { KnownLimits } from './agentLimits'
@@ -241,6 +242,9 @@ export interface GridApi {
   /** The listening TCP ports with their processes and owning sessions; read on demand, so ask only while they are on screen. */
   listDevPorts(): Promise<import('./devPorts').DevPortsResult>
   serviceResources(folder: string): Promise<import('./serviceResources').ServiceResources>
+  /** Live CPU and memory for the given PIDs and containers; each call keeps the sampler alive for a few seconds. */
+  serviceMetrics(pids: number[], containers: string[]): Promise<import('./processSample').LiveSnapshot>
+  db: DbApi
   liveRequests(pid: number, port: number, started: number): Promise<{ active: boolean; closed: boolean; output: string }>
   stopLiveRequests(): Promise<void>
   containerLog(id: string): Promise<{ output: string; error?: string }>

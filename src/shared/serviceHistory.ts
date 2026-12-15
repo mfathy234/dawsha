@@ -6,7 +6,10 @@ export const HISTORY_RANGES = [
   { label: 'Last 5 minutes', seconds: 300, ticks: ['5m', '3m 45s', '2m 30s', '1m 15s'] },
   { label: 'Last 15 minutes', seconds: 900, ticks: ['15m', '11m 15s', '7m 30s', '3m 45s'] }
 ] as const
-const CAPACITY = HISTORY_RANGES[HISTORY_RANGES.length - 1].seconds * 1000 / SAMPLE_INTERVAL_MS
+/** 150 points per series: five minutes at the sample rate, and fifteen minutes from averages of three samples. */
+export const SERIES_POINTS = 150
+export const COARSE_EVERY = 3
+export const MAX_SERIES = 32
 
 export interface ResourceSample {
   at: number
@@ -36,31 +39,54 @@ export class HistoryRing<T> {
   get size(): number { return this.items.length }
 }
 
-/** One ring per process id; a process that disappears from the scan loses its history. */
+interface Series {
+  fine: HistoryRing<ResourceSample>
+  coarse: HistoryRing<ResourceSample>
+  pending: ResourceSample[]
+}
+
+export interface Reading { key: string; memoryMB: number; cpu: number | null }
+
+const mean = (values: number[]): number => values.reduce((sum, value) => sum + value, 0) / values.length
+
+/**
+ * One series per service. The key carries the pid and start time, so a restarted process starts a fresh series.
+ * Nothing is persisted.
+ */
 export class ServiceHistory {
-  private readonly rings = new Map<number, HistoryRing<ResourceSample>>()
+  private readonly series = new Map<string, Series>()
 
-  record(at: number, processes: readonly { pid: number; memoryMB: number; cpu: number | null }[], tracked: Iterable<number>): void {
-    const live = new Map(processes.map((p) => [p.pid, p]))
-    const keep = new Set<number>()
-    for (const pid of tracked) {
-      keep.add(pid)
-      const found = live.get(pid)
-      if (!found) continue
-      const ring = this.rings.get(pid) ?? new HistoryRing<ResourceSample>(CAPACITY)
-      ring.push({ at, cpu: found.cpu, memoryMB: found.memoryMB })
-      this.rings.set(pid, ring)
+  record(at: number, readings: readonly Reading[], tracked: Iterable<string>): void {
+    const keep = new Set(tracked)
+    for (const reading of readings) {
+      if (!keep.has(reading.key)) continue
+      let entry = this.series.get(reading.key)
+      if (!entry) {
+        if (this.series.size >= MAX_SERIES) continue
+        entry = { fine: new HistoryRing(SERIES_POINTS), coarse: new HistoryRing(SERIES_POINTS), pending: [] }
+        this.series.set(reading.key, entry)
+      }
+      const sample = { at, cpu: reading.cpu, memoryMB: reading.memoryMB }
+      entry.fine.push(sample)
+      entry.pending.push(sample)
+      if (entry.pending.length >= COARSE_EVERY) {
+        const cpus = entry.pending.flatMap((p) => (p.cpu === null ? [] : [p.cpu]))
+        entry.coarse.push({ at, cpu: cpus.length ? mean(cpus) : null, memoryMB: mean(entry.pending.map((p) => p.memoryMB)) })
+        entry.pending = []
+      }
     }
-    for (const pid of [...this.rings.keys()]) if (!keep.has(pid)) this.rings.delete(pid)
+    for (const key of [...this.series.keys()]) if (!keep.has(key)) this.series.delete(key)
   }
 
-  /** Samples taken in the last `seconds` seconds up to `now`, oldest first. */
-  window(pid: number, seconds: number, now: number): ResourceSample[] {
+  /** Samples taken in the last `seconds` seconds up to `now`, oldest first. Past five minutes the averaged ring answers. */
+  window(key: string, seconds: number, now: number): ResourceSample[] {
+    const entry = this.series.get(key)
+    if (!entry) return []
     const from = now - seconds * 1000
-    return (this.rings.get(pid)?.values() ?? []).filter((sample) => sample.at >= from)
+    return (seconds > (SERIES_POINTS * SAMPLE_INTERVAL_MS) / 1000 ? entry.coarse : entry.fine).values().filter((sample) => sample.at >= from)
   }
 
-  clear(): void { this.rings.clear() }
+  clear(): void { this.series.clear() }
 }
 
 export function seriesStats(values: readonly number[]): SeriesStats | null {

@@ -19,6 +19,9 @@ export const CONNECTION_STRING_EXAMPLES: Record<DbEngine, string> = {
 }
 
 export const MAX_RESULT_ROWS = 1000
+export const MAX_NODE_ITEMS = 500
+export const MAX_CELL_CHARS = 4096
+export const MAX_PAYLOAD_CHARS = 5 * 1024 * 1024
 export const PREVIEW_ROWS = 50
 export const QUERY_TIMEOUT_MS = 30_000
 export const MAX_SQL_LENGTH = 200_000
@@ -68,9 +71,9 @@ export interface DbQueryResult {
   ms: number
   affected?: number
 }
-export interface DbSchemaTree {
-  schemas: { name: string; tables: { name: string; kind: 'table' | 'view' | 'collection' }[] }[]
-}
+export interface DbTable { name: string; kind: 'table' | 'view' | 'collection' }
+/** One level of the explorer. `more` is true when the node held more than the cap and the filter box should narrow it. */
+export interface DbTableList { tables: DbTable[]; more: boolean }
 export interface DbColumn { name: string; type: string; nullable: boolean; primary: boolean }
 /** `code` lets the view react to a refusal: a read-only connection, or a write that still needs its confirm. */
 export type DbOutcome<T> = ({ ok: true } & T) | { ok: false; error: string; code?: 'read-only' | 'confirm' }

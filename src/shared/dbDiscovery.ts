@@ -15,11 +15,12 @@ const IMAGES: [RegExp, Exclude<DbEngine, 'sqlite'>, number][] = [
   [/(?:^|\/)(?:mongo|bitnami\/mongodb)/i, 'mongodb', 27017]
 ]
 
-/** Lines of `docker ps --format "{{.Names}}\t{{.Image}}\t{{.Ports}}"` that publish a database port on this computer. */
-export function parseDockerDatabases(output: string): DbCandidate[] {
+export interface DockerRow { name: string; image: string; ports: string }
+
+/** Running containers (the rows the Containers tab already reads) that publish a database port on this computer. */
+export function parseDockerDatabases(containers: readonly DockerRow[]): DbCandidate[] {
   const found: DbCandidate[] = []
-  for (const line of output.split(/\r?\n/)) {
-    const [name, image, ports = ''] = line.split('\t')
+  for (const { name, image, ports } of containers) {
     if (!name || !image) continue
     const kind = IMAGES.find(([pattern]) => pattern.test(image))
     if (!kind) continue
