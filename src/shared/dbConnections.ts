@@ -72,7 +72,8 @@ export interface DbSchemaTree {
   schemas: { name: string; tables: { name: string; kind: 'table' | 'view' | 'collection' }[] }[]
 }
 export interface DbColumn { name: string; type: string; nullable: boolean; primary: boolean }
-export type DbOutcome<T> = ({ ok: true } & T) | { ok: false; error: string }
+/** `code` lets the view react to a refusal: a read-only connection, or a write that still needs its confirm. */
+export type DbOutcome<T> = ({ ok: true } & T) | { ok: false; error: string; code?: 'read-only' | 'confirm' }
 
 export interface DbCandidate {
   engine: DbEngine

@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
+import { processTable } from './processSampler'
 import { buildDevPorts, conflictsOf, descendantsOf, lineageOf, parseLsof, parseNetstat, parsePs, parseSs, parseWindowsProcesses, portInUse, stoppable, type DevPortsResult, type Listener, type PortWish, type ProcInfo, type PtyRoot, type StopPortResult } from '../shared/devPorts'
 
 const execRun = promisify(execFile)
@@ -52,7 +53,11 @@ async function readListeners(platform: NodeJS.Platform, run: Run): Promise<Liste
   return parseSs(stdout)
 }
 
-async function readProcesses(platform: NodeJS.Platform, run: Run): Promise<ProcInfo[]> {
+async function readProcesses(platform: NodeJS.Platform, run: Run | null): Promise<ProcInfo[]> {
+  if (!run) {
+    const { rows } = await processTable.get()
+    return rows.map(row => ({ pid: row.pid, ppid: row.ppid, name: row.name, command: row.command, startedAt: row.startedAt }))
+  }
   if (platform === 'win32') {
     const { stdout } = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_SCRIPT], { windowsHide: true, timeout: SCAN_TIMEOUT_MS, maxBuffer: 8 * 1024 * 1024 })
     return parseWindowsProcesses(stdout)
@@ -88,7 +93,7 @@ export function createDevPorts(deps: DevPortsDeps) {
       const age = now() - table.at
       const reread = freshTable || age > TABLE_MAX_AGE_MS || unknown.some(listener => !missing.has(listener.pid)) || (unknown.length > 0 && age >= UNKNOWN_RETRY_MS)
       if (reread) {
-        table = { at: now(), rows: await readProcesses(platform, run) }
+        table = { at: now(), rows: await readProcesses(platform, deps.run ?? null) }
         const afterRead = new Set(table.rows.map(row => row.pid))
         missing = new Set(listeners.filter(listener => !afterRead.has(listener.pid)).map(listener => listener.pid))
       }

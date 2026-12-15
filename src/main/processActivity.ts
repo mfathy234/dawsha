@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import type { ProcessActivity, ProcessRoot } from '../shared/processActivity'
+import { processTable } from './processSampler'
 
 export interface ProcessRecord {
   pid: number
@@ -64,8 +65,12 @@ export async function readPosixProcesses(): Promise<ProcessRecord[]> {
   return parsePosixProcesses(stdout)
 }
 
+/** The shared process table, so this badge and the port scanner do not each start their own PowerShell or ps. */
 export async function readNativeProcesses(): Promise<ProcessRecord[]> {
-  return process.platform === 'win32' ? readWindowsProcesses() : readPosixProcesses()
+  const { rows } = await processTable.get()
+  return rows.slice(0, MAX_RECORDS).map((row) => ({
+    pid: row.pid, parentPid: row.ppid, name: row.name.slice(0, 120), startedAt: row.startedAt, memoryBytes: row.memoryBytes
+  }))
 }
 
 export function selectProcessActivity(roots: readonly ProcessRoot[], records: readonly ProcessRecord[]): ProcessActivity[] {
