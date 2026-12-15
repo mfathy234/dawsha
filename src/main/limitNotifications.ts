@@ -1,4 +1,5 @@
 import type { BrowserWindow } from 'electron'
+import { startPollLoop } from './watchBackoff'
 import { AGENT_NAMES } from '../shared/agents'
 import { detectLimitWarnings, desktopWarningText, limitReadings, sanitizeWarnedWindows, warningDetail, warningTitle } from '../shared/limitWarnings'
 import { IPC } from '../shared/ipc'
@@ -69,6 +70,6 @@ export function installLimitNotifications(getWindow: () => BrowserWindow | null,
     finally { checking = false }
   }
   void tick()
-  const timer = setInterval(() => { void tick() }, 5000)
-  return () => { stopped = true; clearInterval(timer) }
+  const loop = startPollLoop(tick, 5000, undefined, false)
+  return () => { stopped = true; loop.stop() }
 }

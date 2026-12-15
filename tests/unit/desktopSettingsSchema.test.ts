@@ -18,7 +18,9 @@ describe('desktop and warning settings', () => {
 
   it('writes tray, hidden-start, one-time notice and threshold dedupe immediately to disk', () => {
     const file = join(mkdtempSync(join(tmpdir(), 'dawsha-desktop-')), 'settings.json')
-    new SettingsStore(file).update({ desktop: { closeBehavior: 'tray', startHidden: true }, trayNoticeShown: true, warnedUsageWindows: { 'claude:five_hour': { resetsAt: 123456789, threshold: 95 } } })
+    const writer = new SettingsStore(file)
+    writer.update({ desktop: { closeBehavior: 'tray', startHidden: true }, trayNoticeShown: true, warnedUsageWindows: { 'claude:five_hour': { resetsAt: 123456789, threshold: 95 } } })
+    writer.flushSync()
     expect(new SettingsStore(file).load().settings).toMatchObject({ desktop: { closeBehavior: 'tray', startHidden: true }, trayNoticeShown: true, warnedUsageWindows: { 'claude:five_hour': { resetsAt: 123456789, threshold: 95 } } })
   })
 

@@ -17,7 +17,9 @@ describe('terminal font ligature settings', () => {
 
   it('persists and transfers the preference with a readable preview', () => {
     const file = join(mkdtempSync(join(tmpdir(), 'dawsha-ligatures-')), 'settings.json')
-    new SettingsStore(file).update({ fontLigatures: true })
+    const writer = new SettingsStore(file)
+    writer.update({ fontLigatures: true })
+    writer.flushSync()
     const loaded = new SettingsStore(file).load().settings
     expect(loaded.fontLigatures).toBe(true)
     const envelope = buildEnvelope(loaded, '1.10.0', new Date())

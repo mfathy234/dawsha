@@ -144,10 +144,12 @@ function withoutWorktreeSetup(project: Project): Project {
   return rest
 }
 
+const themeData = (theme: { id: string; accent?: string }): { id: string; accent?: string } => (theme.accent ? { id: theme.id, accent: theme.accent } : { id: theme.id })
+
 export function buildTransferData(settings: Settings): TransferData {
   const data: Raw = {}
   for (const key of INCLUDED_KEYS) data[key] = settings[key]
-  data.theme = { id: settings.theme.id, accent: settings.theme.accent ?? '' }
+  data.theme = themeData(settings.theme)
   data.projects = settings.projects.map(withoutWorktreeSetup)
   return JSON.parse(JSON.stringify(data)) as TransferData
 }
@@ -227,7 +229,7 @@ function sanitize(data: Raw): { data: Partial<TransferData>; skipped: number } {
   const present = INCLUDED_KEYS.filter((key) => data[key] !== undefined)
   const clean = migrateSettings(Object.fromEntries(present.map((key) => [key, data[key]])))
   const out: Raw = {}
-  for (const key of present) out[key] = key === 'theme' ? { id: clean.theme.id, accent: clean.theme.accent ?? '' } : clean[key]
+  for (const key of present) out[key] = key === 'theme' ? themeData(clean.theme) : clean[key]
   return { data: out as Partial<TransferData>, skipped: countEntries(data) - countEntries(out) }
 }
 
@@ -362,7 +364,7 @@ function preferencePatch(current: Settings, data: Partial<TransferData>, mode: T
   const patch: Partial<Settings> = {}
   for (const key of INCLUDED_KEYS) {
     if (key === 'projects' || key === 'layouts' || data[key] === undefined) continue
-    if (key === 'theme') patch.theme = { ...current.theme, id: data.theme!.id, accent: data.theme!.accent ?? current.theme.accent ?? '' }
+    if (key === 'theme') patch.theme = { ...current.theme, id: data.theme!.id, accent: data.theme!.accent ?? '' }
     else if (key === 'crew') patch.crew = mergeCrew(current.crew, data.crew!, mode, keepFullAccess)
     else if (key === 'savedPrompts') patch.savedPrompts = mergeSavedPrompts(current.savedPrompts, data.savedPrompts!, mode)
     else Object.assign(patch, { [key]: data[key] })

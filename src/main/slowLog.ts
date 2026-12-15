@@ -1,10 +1,10 @@
 import { dirname, join } from 'node:path'
-import { ipcMain, app, type IpcMainEvent, type WebContents } from 'electron'
+import { ipcMain, app, powerMonitor, type IpcMainEvent, type WebContents } from 'electron'
 import { IPC } from '../shared/ipc'
 import type { ProfileSummary } from '../shared/profileSummary'
 import type { SlowReport } from '../shared/slowLog'
 import { PageSampler } from './pageSampler'
-import { slowLogGate, slowPageLine, writeSlowLine, writeSlowProfile } from './slowLogFile'
+import { isFreezeGap, slowLogGate, slowPageLine, writeSlowLine, writeSlowProfile } from './slowLogFile'
 
 const SLOW_MS = 500
 const CHECK_MS = 100
@@ -29,9 +29,11 @@ export function installSlowLog(): () => void {
     const now = Date.now()
     const late = now - expected
     expected = now + CHECK_MS
-    if (late >= SLOW_MS && allowed(now)) writeSlowLine(path, `main blocked ${Math.round(late)} ms; last IPC: ${channel}`)
+    if (isFreezeGap(late, SLOW_MS) && allowed(now)) writeSlowLine(path, `main blocked ${Math.round(late)} ms; last IPC: ${channel}`)
   }, CHECK_MS)
   timer.unref()
+  const onResume = (): void => { expected = Date.now() + CHECK_MS }
+  powerMonitor.on('resume', onResume)
   const samplers = new Map<number, PageSampler>()
   const onCreated = (_event: unknown, contents: WebContents): void => {
     if (contents.getType() !== 'window') return
@@ -56,6 +58,7 @@ export function installSlowLog(): () => void {
   return () => {
     ipcMain.handle = originalHandle as typeof ipcMain.handle
     clearInterval(timer)
+    powerMonitor.removeListener('resume', onResume)
     ipcMain.removeListener(IPC.slowReport, onPage)
     app.removeListener('web-contents-created', onCreated)
     for (const sampler of samplers.values()) sampler.dispose()

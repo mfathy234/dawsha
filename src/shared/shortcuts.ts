@@ -9,6 +9,7 @@ export interface KeyBinding {
 
 export interface KeyEventLike {
   key: string
+  code?: string
   ctrlKey: boolean
   shiftKey: boolean
   altKey: boolean
@@ -52,11 +53,35 @@ export function formatShortcut(binding: KeyBinding, platform = runtimePlatform()
   return [binding.ctrl && (isMac(platform) && !binding.physicalCtrl ? 'Cmd' : 'Ctrl'), binding.shift && 'Shift', binding.alt && 'Alt', key].filter(Boolean).join('+')
 }
 
+/** The key a press stands for. Shift+_ is the "-" key; Option on a Mac types symbols, so a letter or digit key is read from its physical code. */
+export function eventKeyName(event: KeyEventLike): string {
+  if (event.key === ' ') return 'Space'
+  if (event.shiftKey && SHIFTED[event.key]) return SHIFTED[event.key]
+  if (event.altKey && event.code && event.key.length === 1 && !/^[a-z0-9]$/i.test(event.key)) {
+    const physical = /^(?:Key([A-Z])|Digit([0-9]))$/.exec(event.code)
+    if (physical) return (physical[1] ?? physical[2]).toLowerCase()
+  }
+  return event.key.length === 1 ? event.key.toLowerCase() : event.key
+}
+
+/** Keys that index a binding or a press; the same text for both, so one Map lookup finds the commands to check. */
+export const chordKey = (ctrl: boolean, shift: boolean, alt: boolean, key: string, physical = false): string =>
+  `${physical ? 'p' : ''}${ctrl ? 'c' : ''}${shift ? 's' : ''}${alt ? 'a' : ''}|${key.toLowerCase()}`
+
+export const bindingChord = (binding: KeyBinding): string => chordKey(binding.ctrl, binding.shift, binding.alt, binding.key, binding.physicalCtrl === true)
+
+/** The chords a press could be: the primary one, and on a Mac also the physical Control one. */
+export function eventChords(event: KeyEventLike, platform = runtimePlatform()): string[] {
+  const key = eventKeyName(event)
+  if (!isMac(platform)) return [chordKey(event.ctrlKey && !event.metaKey, event.shiftKey, event.altKey, key)]
+  return [chordKey(event.metaKey && !event.ctrlKey, event.shiftKey, event.altKey, key), chordKey(event.ctrlKey && !event.metaKey, event.shiftKey, event.altKey, key, true)]
+}
+
 export function matchesBinding(event: KeyEventLike, binding: KeyBinding, platform = runtimePlatform()): boolean {
   const mac = isMac(platform) && !binding.physicalCtrl
   const primary = mac ? event.metaKey : event.ctrlKey
   if (primary !== binding.ctrl || (mac ? event.ctrlKey : event.metaKey) || event.shiftKey !== binding.shift || event.altKey !== binding.alt) return false
-  const pressed = event.key === ' ' ? 'Space' : event.shiftKey && SHIFTED[event.key] === binding.key ? binding.key : event.key
+  const pressed = eventKeyName(event)
   return binding.key.length === 1 ? pressed.toLowerCase() === binding.key : pressed === binding.key
 }
 

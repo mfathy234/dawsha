@@ -45,6 +45,7 @@ describe('migrateSettings', () => {
     const store = new SettingsStore(file)
     const layout = { sections: { changes: false, open: true, tree: true }, inspector: { open: false, tab: 'activity' as const }, explorer: { open: false }, panel: { minimised: false, height: 260 }, editor: { fontSize: 15, wrap: true } }
     store.update({ filesLayout: layout })
+    store.flushSync()
     expect(new SettingsStore(file).load().settings.filesLayout).toEqual(layout)
     expect(migrateSettings({ filesLayout: 'nope' }).filesLayout.panel.minimised).toBe(true)
   })
@@ -60,6 +61,7 @@ describe('migrateSettings', () => {
       expect(loaded.settings).not.toHaveProperty('agentFolds')
       expect(defaultSettings()).not.toHaveProperty('agentFolds')
       store.update({ showRecap: false })
+      store.flushSync()
       expect(JSON.parse(readFileSync(file, 'utf8'))).not.toHaveProperty('agentFolds')
       expect(new SettingsStore(file).load().settings.showRecap).toBe(false)
     }
@@ -324,6 +326,7 @@ describe('SettingsStore', () => {
     store.load()
     store.update({ projects: [{ id: 'p1', name: 'One', folder: 'C:\\one', defaultAgent: 'codex' }] })
     store.update({ sidebarCollapsed: true })
+    store.flushSync()
     const reloaded = new SettingsStore(file).load().settings
     expect(reloaded.projects).toEqual([{ id: 'p1', name: 'One', folder: 'C:\\one', defaultAgent: 'codex' }])
     expect(reloaded.sidebarCollapsed).toBe(true)
