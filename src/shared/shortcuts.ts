@@ -68,7 +68,7 @@ export function eventKeyName(event: KeyEventLike): string {
 export const chordKey = (ctrl: boolean, shift: boolean, alt: boolean, key: string, physical = false): string =>
   `${physical ? 'p' : ''}${ctrl ? 'c' : ''}${shift ? 's' : ''}${alt ? 'a' : ''}|${key.toLowerCase()}`
 
-export const bindingChord = (binding: KeyBinding): string => chordKey(binding.ctrl, binding.shift, binding.alt, binding.key, binding.physicalCtrl === true)
+export const bindingChord = (binding: KeyBinding, platform = runtimePlatform()): string => chordKey(binding.ctrl, binding.shift, binding.alt, binding.key, binding.physicalCtrl === true && isMac(platform))
 
 /** The chords a press could be: the primary one, and on a Mac also the physical Control one. */
 export function eventChords(event: KeyEventLike, platform = runtimePlatform()): string[] {

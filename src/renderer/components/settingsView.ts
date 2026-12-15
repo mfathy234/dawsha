@@ -88,12 +88,14 @@ import { ConnectedAccountsPanel } from './connectedAccounts'
 import { DesktopSettingsControls } from './desktopSettingsControls'
 import { agentStatusSettings } from './agentStatusSettings'
 import { themeSettings } from './themeSettings'
+import { ShortcutSettings } from './shortcutSettings'
 import { HttpSettingsPanel } from '../http/httpSettings'
 import '../chat/chat.css'
 import '../chat/chatChoice.css'
 
 const SECTIONS: { id: SettingsSection; label: string; lede: string }[] = [
   { id: 'general', label: 'General', lede: 'Keyboard shortcut, sidebar, recordings and setup.' },
+  { id: 'shortcuts', label: 'Keyboard shortcuts', lede: 'Choose a shortcut, then press a key combination. Esc cancels, Backspace removes it.' },
   { id: 'appearance', label: 'Appearance', lede: 'How Dawsha looks. Changes apply at once.' },
   { id: 'notifications', label: 'Notifications', lede: 'What Dawsha shows and tells you while sessions run.' },
   { id: 'agents', label: 'Agents', lede: 'How new sessions start for each agent.' },
@@ -110,6 +112,7 @@ const SECTIONS: { id: SettingsSection; label: string; lede: string }[] = [
 ]
 
 const httpSettingsPanel = new HttpSettingsPanel()
+const shortcutSettings = new ShortcutSettings()
 
 const visibleSections = (_state: AppState): typeof SECTIONS => SECTIONS
 
@@ -396,6 +399,8 @@ export class SettingsViewComponent {
         return agentStatusSettings(state.settings)
       case 'http':
         return httpSettingsPanel.rows()
+      case 'shortcuts':
+        return shortcutSettings.rows(state)
       case 'appearance':
         return [
           this.desktopStyleCard(state),

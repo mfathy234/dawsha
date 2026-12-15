@@ -61,6 +61,7 @@ import { installBroadcastQueue } from './broadcast'
 import { installCatchUp } from './catchUp'
 import { installNeedsNotices } from './needsNotice'
 import { installNotificationStore } from './notificationStore'
+import { installKeybindings } from './keybindingActions'
 import { installReplayCommands } from './commands/replay'
 import { installBlockCommands } from './commands/blocks'
 import { installQueueRunner } from './automation/queueRunner'
@@ -184,6 +185,7 @@ async function boot(): Promise<void> {
   installReplayCommands()
   installBlockCommands()
   installSettingsTransferCommands()
+  installKeybindings()
   installKeyboard()
   api.onUpdateState(setUpdateState)
   initWhatsNew()

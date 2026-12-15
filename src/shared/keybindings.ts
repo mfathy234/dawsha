@@ -118,3 +118,19 @@ export function conflictText(conflicts: readonly Conflict[], binding: KeyBinding
   const names = conflicts.map((conflict) => conflict.title)
   return `${formatShortcut(binding, platform)} is already used by ${names.join(' and ')}.`
 }
+
+const key = (name: string, extra: Partial<KeyBinding> = {}): KeyBinding => ({ key: name, ctrl: true, shift: false, alt: false, ...extra })
+
+/** Keys the app handles itself, before any command: they cannot be given to another command. */
+export function reservedKeys(paletteShortcut: string): ReservedKey[] {
+  const palette = parseShortcut(paletteShortcut)
+  return [
+    ...(palette ? [{ title: 'Open the command palette', keys: [palette] }] : []),
+    { title: 'Open the command palette', keys: [key('p', { shift: true })] },
+    { title: 'Zoom the pane text', keys: [key('='), key('+'), key('-'), key('0')] },
+    { title: 'Show or hide the shell drawer', keys: [key('`')] },
+    { title: 'Project command history in a shell', keys: [key('r', { alt: true })] },
+    { title: 'Search all sessions or the terminal', keys: [key('f', { shift: true })] },
+    { title: 'Next or previous terminal tab', keys: [key('PageDown'), key('PageUp')] }
+  ]
+}

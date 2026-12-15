@@ -1,4 +1,5 @@
 import { isOverlayOpen } from './overlayOpen'
+import { shortcutRecording } from './shortcutRecorder'
 import { DEFAULT_FONT_SIZE } from '../shared/types'
 import { DEFAULT_PALETTE_SHORTCUT } from '../shared/settingsSchema'
 import { bind, formatShortcut, matchesBinding, parseShortcut, type KeyBinding, type KeyEventLike } from '../shared/shortcuts'
@@ -76,7 +77,7 @@ function consume(event: KeyboardEvent): void {
 const inFindBar = (event: KeyboardEvent): boolean => (event.target as HTMLElement | null)?.closest('.term-find, .timeline-search') != null
 
 function onKeyDown(event: KeyboardEvent): void {
-  if (event.isComposing) return
+  if (event.isComposing || shortcutRecording()) return
   if (contextMenuOpen() || (event.target as HTMLElement | null)?.closest?.('[role="menu"]:not(.leaving)')) return
   if (overlayOpen() || inFindBar(event)) return
   // Ctrl+Enter sends an edited message or saves a review comment, so it is not a shortcut while their box has focus.
