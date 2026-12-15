@@ -66,7 +66,7 @@ export class FilesInspector {
   }
 
   toggleExplorer(): void {
-    const layout = updateLayout((current) => ({ ...current, explorer: { open: !current.explorer.open } }))
+    const layout = updateLayout((current) => ({ ...current, explorer: { ...current.explorer, open: !current.explorer.open } }))
     this.applyInspector()
     if (layout.explorer.open) this.ctx.explorer.focusLocation()
     else this.ctx.bar.focusExplorer()

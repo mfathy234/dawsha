@@ -666,3 +666,4 @@
 .files-group-head { display: flex; align-items: center; gap: var(--s-2); flex: none; height: 40px; padding: 0 var(--s-2) 0 var(--s-3); box-shadow: inset 0 -1px 0 var(--line); background: var(--chrome); font-size: var(--fs-ui); }
 .files-group-name { display: inline-flex; align-items: center; gap: var(--s-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .files-group-body { position: relative; flex: 1; min-height: 0; }
+.files-modes-row-hidden { display: none; }

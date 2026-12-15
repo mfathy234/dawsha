@@ -1,3 +1,4 @@
+import { onPathsMoved } from '../files/treeAction'
 import { normalizeFolder } from '../../shared/folderKey'
 import { branchName, checkoutTabsKey } from '../../shared/filesWorkspace'
 import { EXPLORER_WIDTH, INSPECTOR_WIDTH, type EditorPrefs } from '../../shared/filesLayout'
@@ -61,6 +62,7 @@ export class FilesViewComponent {
   private readonly header = h('div', { class: 'files-return-bar', hidden: true }, this.backButton)
   private readonly editors = h('div', { class: 'files-editors' })
   private readonly rail = new ActivityRail((id) => this.pickRail(id))
+  private stopMoves: (() => void) | null = null
   private sideViewIcons = new Map<string, string>()
 
   constructor() {
@@ -170,6 +172,11 @@ export class FilesViewComponent {
     this.el.append(this.rail.el, ctx.explorer.el, this.explorerSplitter, ctx.main, this.inspectorSplitter, ctx.inspector.view.el)
     const savedRail = filesLayout().rail
     if (this.rail.has(savedRail)) ctx.explorer.setMode(savedRail, false)
+    ctx.explorer.onModeChange((mode) => {
+      if (this.rail.has(mode)) updateLayout((layout) => (layout.rail === mode ? layout : { ...layout, rail: mode }))
+      this.syncRail()
+    })
+    this.stopMoves = onPathsMoved((moves) => void this.ctx.tabs.followMoves(moves))
     this.syncRail()
     this.el.addEventListener('keydown', (event) => this.onKey(event))
     ctx.tabs.el.addEventListener('keydown', (event) => ctx.tabs.onTabKey(event))

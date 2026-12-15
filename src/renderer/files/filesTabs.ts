@@ -195,6 +195,29 @@ export class FilesTabs {
     this.renderTabs()
   }
 
+  /** A rename or move in the tree: clean open files reopen at the new path, keeping their place and whether they were pinned or active. Files with unsaved changes stay put and show as deleted on disk. */
+  async followMoves(moves: ReadonlyArray<{ from: string; to: string; kind: 'file' | 'folder' }>): Promise<void> {
+    const set = this.m.set
+    if (!set) return
+    const target = (path: string): string | null => {
+      for (const move of moves) {
+        if (path === move.from) return move.to
+        if (move.kind === 'folder' && path.startsWith(`${move.from}/`)) return `${move.to}${path.slice(move.from.length)}`
+      }
+      return null
+    }
+    const reopen = set.tabs.flatMap((tab) => {
+      const next = target(tab.path)
+      return next && !set.docs.get(tab.path)?.dirty ? [{ from: tab.path, to: next, pinned: tab.pinned, active: set.active === tab.path }] : []
+    })
+    for (const item of reopen) {
+      await this.closeFile(item.from)
+      await this.openFile(item.to, { pin: item.pinned, focus: false })
+    }
+    const active = reopen.find((item) => item.active)
+    if (active && this.m.set === set) this.activate(active.to, false)
+  }
+
   async closeFile(path: string): Promise<void> {
     const set = this.m.set
     if (!set) return
