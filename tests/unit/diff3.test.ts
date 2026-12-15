@@ -5,7 +5,10 @@ import { allResolved, conflictCount, diff3Merge, mergedText } from '../../src/sh
 import { diffLines, diffHunks } from '../../src/shared/lineDiff'
 import { hasConflictMarkers, parseConflictMarkers, resolveMarker } from '../../src/shared/conflictMarkers'
 
-const fixture = (name: string): string => readFileSync(join(__dirname, 'fixtures', 'diff3', name), 'utf8')
+const fixture = (name: string): string => {
+  const text = readFileSync(join(__dirname, 'fixtures', 'diff3', name), 'utf8').replace(/\r\n/g, '\n')
+  return name.startsWith('crlf-') ? text.replace(/\n/g, '\r\n') : text
+}
 const merge = (name: string) => diff3Merge(fixture(`${name}-base.txt`), fixture(`${name}-mine.txt`), fixture(`${name}-theirs.txt`))
 
 describe('line diff', () => {
