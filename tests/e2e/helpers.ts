@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { execFile, spawn } from 'node:child_process'
-import { _electron as electron, expect, type ElectronApplication, type Locator, type Page } from '@playwright/test'
+import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 
 export async function closePaneViaActions(pane: Locator): Promise<void> {
   await pane.getByRole('button', { name: 'Pane actions' }).click()
@@ -142,6 +142,9 @@ export async function launchApp(
   const proc = app.process()
   const tracked: AppProcess = { proc, mainPid: null }
   appProcesses.set(app, tracked)
+  const output = recordOutput(app)
+  proc.stdout?.on('data', (chunk: Buffer) => output('main', chunk.toString()))
+  proc.stderr?.on('data', (chunk: Buffer) => output('main!', chunk.toString()))
   // Playwright waits for ChildProcess 'close', not 'exit'. Detached descendants can
   // inherit these pipes and prevent close forever, even after Electron has exited.
   const releasePipes = (): void => { for (const pipe of proc.stdio) pipe?.destroy() }
@@ -150,6 +153,8 @@ export async function launchApp(
   try {
     tracked.mainPid = await app.evaluate(() => process.pid)
     const page = await app.firstWindow()
+    page.on('console', (message) => { if (message.type() === 'error' || message.type() === 'warning') output(`renderer ${message.type()}`, message.text()) })
+    page.on('pageerror', (error) => output('renderer error', error.stack ?? error.message))
     await page.waitForSelector('html[data-ready="true"]', { timeout: 30_000 })
     return { app, page }
   } catch (error) {
@@ -225,6 +230,7 @@ async function waitForCleanup(work: Promise<unknown>, ms: number): Promise<void>
 }
 
 export async function closeApp(app: ElectronApplication): Promise<number> {
+  await attachOutputOnFailure(app)
   const started = Date.now()
   const tracked = appProcesses.get(app)
   let proc = tracked?.proc
@@ -349,4 +355,27 @@ export async function openServicesPage(page: Page, name: string): Promise<void> 
   if (SERVICES_TABS.has(name)) { await tabs.getByRole('button', { name, exact: true }).click(); return }
   await tabs.locator('.svc-more').click()
   await page.getByRole('menuitemradio', { name, exact: true }).click()
+}
+
+// What the app printed, kept per launch and attached to a failed test, so a failure on CI shows the app's own errors.
+const appOutput = new WeakMap<ElectronApplication, string[]>()
+const OUTPUT_LINES = 3000
+
+function recordOutput(app: ElectronApplication): (source: string, text: string) => void {
+  const lines: string[] = []
+  appOutput.set(app, lines)
+  return (source, text) => {
+    for (const line of text.split(/\r?\n/)) if (line.trim() !== '') lines.push(`${new Date().toISOString().slice(11, 23)} [${source}] ${line}`)
+    if (lines.length > OUTPUT_LINES) lines.splice(0, lines.length - OUTPUT_LINES)
+  }
+}
+
+async function attachOutputOnFailure(app: ElectronApplication): Promise<void> {
+  const lines = appOutput.get(app)
+  if (!lines) return
+  let info: ReturnType<typeof test.info>
+  try { info = test.info() } catch { return }
+  // A failing expect has not reached info.errors yet when closeApp runs in a finally, so always attach: the trace keeps it only for a failure.
+  if (lines.length === 0) return
+  await info.attach('app-output.txt', { body: lines.join('\n'), contentType: 'text/plain' }).catch(() => undefined)
 }
