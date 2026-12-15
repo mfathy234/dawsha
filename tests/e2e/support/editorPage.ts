@@ -38,6 +38,8 @@ export class EditorPage {
 
   /** The focusable, typeable text surface; click it to focus the editor. */
   get content(): Locator { return this.root.locator(this.css.content).first() }
+  /** The element that holds keyboard focus while the editor is focused (Monaco keeps it in a hidden textarea). */
+  get focusTarget(): Locator { return this.engine === 'monaco' ? this.root.locator('.monaco-editor .native-edit-context, .monaco-editor textarea.inputarea').first() : this.content }
   /** The whole editor box, for colours and sizes. */
   get surface(): Locator { return this.root.locator(this.css.surface).first() }
   /** The scrolling viewport of the editor. */

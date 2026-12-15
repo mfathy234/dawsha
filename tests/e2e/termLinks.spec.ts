@@ -249,14 +249,14 @@ test('lines with error, warning and success words are highlighted, and the Highl
     await feedTerminal(page, id, 'another error while off\r\n')
     await page.waitForTimeout(500)
     await expect(page.locator('.term-host.active .term-hl')).toHaveCount(0)
-    expect(readSettings(sandbox).highlights.enabled).toBe(false)
+    await expect.poll(() => readSettings(sandbox).highlights?.enabled).toBe(false)
 
     await openSettings(page, 'highlights')
     await page.locator('#highlights-toggle').click()
     await closeSettings(page)
     await feedTerminal(page, id, 'error again after enabling\r\n')
     await expect(marks('red')).toHaveCount(1)
-    expect(readSettings(sandbox).highlights.enabled).toBe(true)
+    await expect.poll(() => readSettings(sandbox).highlights?.enabled).toBe(true)
 
     await openSettings(page, 'highlights')
     await page.locator('#hl-add-pattern').fill('(')
@@ -268,7 +268,7 @@ test('lines with error, warning and success words are highlighted, and the Highl
     await page.locator('#hl-add-color').getByRole('radio', { name: 'Purple' }).click()
     await page.locator('#hl-add-submit').click()
     await expect(page.locator('.hl-rule[data-rule="deploy"]')).toHaveAttribute('data-color', 'purple')
-    await expect.poll(() => readSettings(sandbox).highlights.rules.at(-1)).toEqual({ pattern: 'deploy', color: 'purple' })
+    await expect.poll(() => readSettings(sandbox).highlights?.rules?.at(-1)).toEqual({ pattern: 'deploy', color: 'purple' })
 
     await page.locator('#hl-add-pattern').fill('DEPLOY')
     await page.locator('#hl-add-submit').click()
@@ -298,12 +298,12 @@ test('lines with error, warning and success words are highlighted, and the Highl
     await expect(dialog).toContainText('9 rules')
     await dialog.getByRole('button', { name: 'Cancel' }).click()
     await expect(dialog).toBeHidden()
-    expect(readSettings(sandbox).highlights.rules.at(-1)).toEqual({ pattern: 'release', color: 'blue' })
+    await expect.poll(() => readSettings(sandbox).highlights?.rules?.at(-1)).toEqual({ pattern: 'release', color: 'blue' })
 
     await page.locator('#highlights-reset').click()
     await page.getByRole('alertdialog').getByRole('button', { name: 'Replace 9 rules' }).click()
-    await expect.poll(() => readSettings(sandbox).highlights.rules).toHaveLength(9)
-    expect(readSettings(sandbox).highlights.rules[0]).toEqual({ pattern: 'error', color: 'red' })
+    await expect.poll(() => readSettings(sandbox).highlights?.rules?.[0]).toEqual({ pattern: 'error', color: 'red' })
+    expect(readSettings(sandbox).highlights.rules).toHaveLength(9)
     await expect(page.locator('#highlights-reset')).toBeDisabled()
   } finally {
     await closeApp(app)

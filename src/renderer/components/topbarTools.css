@@ -61,6 +61,7 @@
   .topbar .new-session-label, .topbar-limits .limits-agent-name { display: none; }
   .topbar { gap: var(--s-1); }
   .topbar-nav { gap: 0; }
+  .topbar .topbar-tools { gap: 0; }
 }
 
 /* Below 1100px (keep in step with NARROW_QUERY in topbar.ts): icons for the nav and one small ring per agent. */

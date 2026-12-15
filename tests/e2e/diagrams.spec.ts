@@ -129,7 +129,7 @@ test('a PlantUML render error names its line and jumps to that line in Source', 
     await page.locator('.diagram-error-line').click()
     await expect(editor(page)).toBeVisible()
     await expect(page.locator('#files-status-pos')).toContainText('Ln 3,')
-    await expect(editor(page)).toBeFocused()
+    await expect(editorOf(page).focusTarget).toBeFocused()
   } finally {
     await closeApp(app)
   }
@@ -348,7 +348,7 @@ test('a Markdown PlantUML error jumps to the corresponding document line', async
     await openFiles(page, 'broken.md')
     await expect(page.locator('.diagram-error-line')).toHaveText('Line 6')
     await page.locator('.diagram-error-line').click()
-    await expect(editor(page)).toBeFocused()
+    await expect(editorOf(page).focusTarget).toBeFocused()
     await expect(page.locator('#files-status-pos')).toContainText('Ln 6,')
   } finally {
     await closeApp(app)

@@ -40,7 +40,9 @@ const AVAILABLE: Script = {
   hold: true
 }
 
-const readSettings = (sandbox: Sandbox): any => JSON.parse(readFileSync(join(sandbox.userData, 'settings.json'), 'utf8'))
+const readSettings = (sandbox: Sandbox): any => {
+  try { return JSON.parse(readFileSync(join(sandbox.userData, 'settings.json'), 'utf8')) } catch { return {} }
+}
 
 const lines = (file: string): string[] => (existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean) : [])
 

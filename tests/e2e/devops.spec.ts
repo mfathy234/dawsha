@@ -76,7 +76,7 @@ test('Connected accounts shows sign-in states and saves board preferences', asyn
     await expect(github).toContainText('CLI missing')
     await expect(azure).toContainText('Missing permission')
     await page.getByRole('switch', { name: 'Show Smoke on the Board' }).uncheck()
-    await page.getByLabel('Refresh', { exact: true }).selectOption('10')
+    await page.locator('#devops-refresh').selectOption('10')
     await expect.poll(async () => (await page.evaluate(() => window.gridApi.getSettings())).settings.devops)
       .toEqual({ refreshMinutes: 10, hiddenProjectIds: ['smoke'] })
     await page.keyboard.press('Escape')

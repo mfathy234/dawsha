@@ -22,6 +22,8 @@ afterEach(() => {
   root = ''
 })
 
+const caseSensitive = process.platform !== 'win32' && process.platform !== 'darwin'
+
 describe('createEntry', () => {
   it('creates a file and a folder', async () => {
     expect(await createEntry(root, 'src/new.ts', 'file')).toEqual({ ok: true })
@@ -30,9 +32,9 @@ describe('createEntry', () => {
     expect(existsSync(join(root, 'src', 'inner'))).toBe(true)
   })
 
-  it('refuses a name that exists, ignoring case', async () => {
+  it('refuses a name that exists, ignoring case where the file system does', async () => {
     expect(await createEntry(root, 'src/a.ts', 'file')).toMatchObject({ ok: false })
-    expect(await createEntry(root, 'src/A.TS', 'file')).toMatchObject({ ok: false })
+    expect(await createEntry(root, 'src/A.TS', 'file')).toMatchObject({ ok: caseSensitive })
     expect(readFileSync(join(root, 'src', 'a.ts'), 'utf8')).toBe('a')
   })
 
@@ -77,9 +79,10 @@ describe('moveEntry', () => {
     expect(readFileSync(join(root, 'dest', 'src', 'a.ts'), 'utf8')).toBe('a')
   })
 
-  it('refuses to overwrite, even with a different case', async () => {
+  it('refuses to overwrite, even with a different case where the file system ignores it', async () => {
     writeFileSync(join(root, 'other.txt'), 'other')
     expect(await moveEntry(root, 'top.txt', 'other.txt')).toMatchObject({ ok: false })
+    if (caseSensitive) return
     expect(await moveEntry(root, 'top.txt', 'OTHER.txt')).toMatchObject({ ok: false })
     expect(readFileSync(join(root, 'other.txt'), 'utf8')).toBe('other')
     expect(readFileSync(join(root, 'top.txt'), 'utf8')).toBe('top')
