@@ -126,3 +126,27 @@ describe('language service', () => {
     expect(await service.state('/p', 'notes.txt')).toBeNull()
   })
 })
+
+describe('language process crash', () => {
+  it('sends every open document again, with its text including the edits, once the process is replaced', async () => {
+    const { service, calls, emit } = setup()
+    await service.open(open)
+    await service.open({ ...open, path: 'src/b.ts', text: 'let b' })
+    service.change({ folder: '/p', path: 'src/a.ts', version: 2, changes: [{ range: { start: { line: 0, character: 5 }, end: { line: 0, character: 5 } }, text: ' = 2' }] })
+    service.close({ folder: '/p', path: 'src/b.ts' })
+    calls.length = 0
+
+    emit({ event: 'state', key: '*', state: 'stopped', message: 'The language process stopped unexpectedly.' })
+    await vi.waitFor(() => expect(calls).toHaveLength(1))
+    expect(calls[0]).toMatchObject({ op: 'open', version: 2, text: 'let a = 2', uri: expect.stringMatching(/src\/a\.ts$/) })
+  })
+
+  it('does not resend documents when only one server stops', async () => {
+    const { service, calls, emit } = setup()
+    await service.open(open)
+    calls.length = 0
+    emit({ event: 'state', key: spec.id, state: 'stopped' })
+    await Promise.resolve()
+    expect(calls).toHaveLength(0)
+  })
+})
