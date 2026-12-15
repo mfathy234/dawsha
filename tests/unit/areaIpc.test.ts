@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-const areas = ['lsp', 'debug', 'testing', 'localHistory', 'profiler'] as const
+const areas = ['lsp', 'debug', 'testing', 'localHistory', 'profiler', 'explorer'] as const
 
 vi.mock('electron', () => ({ ipcMain: { handle: vi.fn(), on: vi.fn() }, ipcRenderer: { invoke: vi.fn(), on: vi.fn(), send: vi.fn(), removeListener: vi.fn() } }))
 
@@ -22,7 +22,7 @@ describe('area IPC registration', () => {
     expect(new Set(all).size).toBe(all.length)
   })
 
-  it('registers all five main registrars through the one aggregator', async () => {
+  it('registers all main registrars through the one aggregator', async () => {
     const { AREA_REGISTRARS, registerAreaIpc } = await import('../../src/main/areaIpc')
     expect(AREA_REGISTRARS).toHaveLength(areas.length)
     expect(AREA_REGISTRARS.map(register => register.name).sort()).toEqual(areas.map(area => `register${area[0].toUpperCase()}${area.slice(1)}Ipc`).sort())
