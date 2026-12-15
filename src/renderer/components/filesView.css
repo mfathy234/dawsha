@@ -50,8 +50,8 @@
 .files-location:active, .files-location[aria-expanded='true'] { background: var(--press); }
 .files-location:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .files-loc-text { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: 2px; }
-.files-loc-project { font-size: var(--fs-body); font-weight: var(--w-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.files-loc-branch { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.files-loc-project { font-size: var(--fs-body); font-weight: var(--w-medium); overflow-wrap: anywhere; }
+.files-loc-branch { flex: 1; overflow-wrap: anywhere; min-width: 0; }
 .files-branch {
   display: flex; align-items: center; gap: var(--s-2); width: 100%; min-height: 28px; padding: 0 var(--s-2); border: 0; border-radius: var(--r-control);
   background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-ui); text-align: start; cursor: pointer;
@@ -287,13 +287,15 @@
 .files-welcome button:hover { background: var(--hover); }
 .files-welcome kbd { margin-inline-start: auto; color: var(--muted); font: inherit; font-size: var(--fs-status); }
 .files-status {
-  display: flex; align-items: center; gap: var(--s-4); flex: none; height: 28px; padding: 0 var(--s-4); background: var(--chrome); box-shadow: inset 0 1px 0 var(--seam);
-  color: var(--muted); font-size: var(--fs-status); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden;
+  display: flex; align-items: center; flex-wrap: wrap; column-gap: var(--s-4); row-gap: 0; flex: none; min-height: 28px; padding: 0 var(--s-4); background: var(--chrome); box-shadow: inset 0 1px 0 var(--seam);
+  color: var(--muted); font-size: var(--fs-status); font-variant-numeric: tabular-nums;
 }
+.files-status > * { white-space: nowrap; }
 .files-status[hidden] { display: none; }
 .files-status .spacer { flex: 1; }
 .files-status-run { color: var(--text); }
-.files-status-mode { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.files-status-mode { min-width: 0; }
+.files-status-server.good { color: var(--done); }
 
 /* Previews */
 .files-preview { position: absolute; inset: 0; overflow: auto; display: flex; flex-direction: column; background: var(--editor-bg); }
@@ -471,7 +473,6 @@
   .files-crumb { flex-basis: calc(100% - 116px); }
   .files-bar .spacer { display: none; }
   .files-status { gap: var(--s-2); padding-inline: var(--s-2); }
-  .files-status-engine, .files-status > span:last-child { overflow: hidden; text-overflow: ellipsis; }
 }
 /* Below this the bar gives up the change counts and the long Send label so the file name stays readable. */
 @container files-main (max-width: 780px) {
@@ -481,6 +482,10 @@
 }
 @container files-main (max-width: 720px) {
   .files-bar .files-send-short { display: none; }
+}
+@media (max-width: 1100px) {
+  .files-body > .files-tree-col { width: min(var(--explorer-width), 226px); }
+  .files-body > .files-side { width: min(var(--inspector-width), 220px); }
 }
 @media (max-width: 1000px) {
   .files-bar .btn { padding: 0 var(--s-2); }

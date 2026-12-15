@@ -2,7 +2,7 @@ export const PANEL_MIN_HEIGHT = 120
 export const PANEL_DEFAULT_HEIGHT = 220
 export const PANEL_MAX_FRACTION = 0.7
 /** Below this window width the inspector hides itself, whatever the toggle says. */
-export const INSPECTOR_MIN_WIDTH = 1180
+export const INSPECTOR_MIN_WIDTH = 900
 
 export const EXPLORER_WIDTH = { min: 200, max: 560, fallback: 280 }
 export const INSPECTOR_WIDTH = { min: 200, max: 520, fallback: 260 }
