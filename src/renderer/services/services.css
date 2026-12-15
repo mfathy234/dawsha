@@ -98,3 +98,7 @@ button.svc-row { cursor: pointer; min-height: 50px; color: var(--text); font-var
   .svc-row > :last-child { display: none; }
   .svc-line { grid-template-columns: 48px 95px 1fr; }
 }
+@container (max-width: 900px) {
+  .svc-head h2 { display: none; }
+  .svc-slot .select-menu { width: 150px; }
+}
