@@ -12,7 +12,7 @@ const rendererOutDir = resolve(__dirname, privateRemoteBuild ? 'out/renderer-pri
 export default defineConfig({
   main: {
     define: remoteBuildDefine,
-    build: { rollupOptions: { input: { index: resolve(__dirname, 'src/main/index.ts'), dbHost: resolve(__dirname, 'src/main/db/hostEntry.ts'), lspHost: resolve(__dirname, 'src/main/lsp/hostEntry.ts') } } }
+    build: { rollupOptions: { input: { index: resolve(__dirname, 'src/main/index.ts'), dbHost: resolve(__dirname, 'src/main/db/hostEntry.ts'), lspHost: resolve(__dirname, 'src/main/lsp/hostEntry.ts'), debugHost: resolve(__dirname, 'src/main/debug/hostEntry.ts') } } }
   },
   preload: {
     define: remoteBuildDefine,

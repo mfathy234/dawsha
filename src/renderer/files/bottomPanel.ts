@@ -16,6 +16,9 @@ export interface PanelExtra {
   label: string
   el: HTMLElement
   activate(active: boolean): void
+  /** A tab that has nothing to show leaves the tab bar; `subscribe` tells the panel when to look again. */
+  hidden?: boolean
+  subscribe?(changed: () => void): void
 }
 
 const GRIP_STEP = 24
@@ -48,6 +51,7 @@ export class BottomPanel {
       changed()
     })
     this.body.append(run.el, this.problems.el, ...extras.map((extra) => extra.el))
+    for (const extra of extras) extra.subscribe?.(() => this.extraTabsChanged())
     this.el.append(this.grip, h('div', { class: 'files-panel-head' }, this.tabs, this.toggleButton), this.body)
     this.grip.addEventListener('pointerdown', (event) => this.startDrag(event))
     this.grip.addEventListener('keydown', (event) => {
@@ -147,6 +151,14 @@ export class BottomPanel {
     return h('button', { class: 'files-panel-tab', type: 'button', role: 'tab', id, 'aria-selected': String(selected), tabindex: selected ? '0' : '-1', onClick, ...extra }, label)
   }
 
+  private extraSignature = ''
+
+  private extraTabsChanged(): void {
+    const signature = this.extras.map((extra) => (extra.hidden ? '' : extra.label)).join('|')
+    if (signature === this.extraSignature) return
+    this.renderTabs()
+  }
+
   /** Re-reads the problems for the current checkout, for when the target changes without a run changing. */
   refresh(): void {
     this.renderTabs()
@@ -163,7 +175,8 @@ export class BottomPanel {
         this.show('run')
       }, { 'data-run': run.id, 'data-status': run.status, title: `${run.display}\n${run.status}` }))
     this.tabs.replaceChildren(...runTabs, this.tab('files-ptab-problems', problemsLabel(this.problems.count), this.pane === 'problems', () => this.show('problems')),
-      ...this.extras.map((extra) => this.tab(`files-ptab-${extra.id}`, extra.label, this.pane === extra.id, () => this.show(extra.id))))
+      ...this.extras.filter((extra) => !extra.hidden).map((extra) => this.tab(`files-ptab-${extra.id}`, extra.label, this.pane === extra.id, () => this.show(extra.id))))
+    this.extraSignature = this.extras.map((extra) => (extra.hidden ? '' : extra.label)).join('|')
   }
 
   private onTabKey(event: KeyboardEvent): void {

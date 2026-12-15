@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 const areas = ['lsp', 'debug', 'testing', 'localHistory', 'profiler', 'explorer', 'workbench'] as const
 
-vi.mock('electron', () => ({ ipcMain: { handle: vi.fn(), on: vi.fn() }, ipcRenderer: { invoke: vi.fn(), on: vi.fn(), send: vi.fn(), removeListener: vi.fn() } }))
+vi.mock('electron', () => ({ app: { getPath: vi.fn(() => '.'), on: vi.fn() }, ipcMain: { handle: vi.fn(), on: vi.fn() }, ipcRenderer: { invoke: vi.fn(), on: vi.fn(), send: vi.fn(), removeListener: vi.fn() } }))
 
 describe('area IPC registration', () => {
   it('lists every area in the shared channel index', async () => {

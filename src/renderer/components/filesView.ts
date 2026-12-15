@@ -43,6 +43,7 @@ import { FilesTreeHost, createExplorer } from '../files/filesTreeHost'
 import { createPanels, type PanelHost } from '../files/panelRegistry'
 import { createSideViews, type SideViewHost } from '../files/sideViewRegistry'
 import '../files/features'
+import { attachDebug, type DebugAttachment } from '../files/debug/attach'
 import { themeKind, folderTail, type CheckoutsRefresh } from '../files/filesUtil'
 
 const WATCH_DEBOUNCE_MS = 150
@@ -58,9 +59,11 @@ export class FilesViewComponent {
   private readonly activationGate = new LatestGate()
   // The session Files was opened from: the header offers the way back to it.
   private returnTo: FilesReturn | null = null
+  private debug!: DebugAttachment
   private readonly backButton = backToSessionButton('', () => this.goBack(), 'files-return')
   private readonly header = h('div', { class: 'files-return-bar', hidden: true }, this.backButton)
   private readonly editors = h('div', { class: 'files-editors' })
+  private readonly body = h('div', { class: 'files-body' })
   private readonly rail = new ActivityRail((id) => this.pickRail(id))
   private stopMoves: (() => void) | null = null
   private sideViewIcons = new Map<string, string>()
@@ -115,6 +118,19 @@ export class FilesViewComponent {
       { id: 'review', label: 'Source control', icon: RAIL_ICONS.review },
       ...sideViews.map((view) => ({ id: view.id, label: view.label, icon: this.sideViewIcons.get(view.id) ?? RAIL_ICONS.fallback }))
     ])
+    this.debug = attachDebug({
+      folder: () => this.m.target?.folder ?? null,
+      prefix: () => this.m.set?.prefix ?? '',
+      visible: () => this.m.visible,
+      openAt: (path, line) => void ctx.tabs.openFile(path, { pin: true, focus: true, line }),
+      showPanel: (id) => ctx.panel.show(id),
+      showDebugView: () => ctx.explorer.setMode('debug', false),
+      say: (text) => ctx.status.setFlash(text),
+      active: () => {
+        const doc = this.m.active()
+        return doc?.editor ? { path: doc.path, line: doc.editor.cursor().line } : null
+      }
+    })
     ctx.nav = new CodeNavigator({
       folder: () => this.m.target?.folder ?? null,
       prefix: () => this.m.set?.prefix ?? '',
@@ -169,7 +185,9 @@ export class FilesViewComponent {
       commit: (width) => updateLayout((layout) => ({ ...layout, widths: { ...layout.widths, inspector: width } }))
     })
     this.applyWidths()
-    this.el.append(this.rail.el, ctx.explorer.el, this.explorerSplitter, ctx.main, this.inspectorSplitter, ctx.inspector.view.el)
+    ctx.stage.el.append(this.debug.floating)
+    this.body.append(this.rail.el, ctx.explorer.el, this.explorerSplitter, ctx.main, this.inspectorSplitter, ctx.inspector.view.el)
+    this.el.append(this.debug.bar, this.body)
     const savedRail = filesLayout().rail
     if (this.rail.has(savedRail)) ctx.explorer.setMode(savedRail, false)
     ctx.explorer.onModeChange((mode) => {
@@ -262,6 +280,7 @@ export class FilesViewComponent {
 
   async show(state: AppState): Promise<void> {
     this.m.visible = true
+    this.debug.setVisible(true)
     if (this.m.deletionPending) return
     const request = takeFilesRequest()
     this.setReturn(request?.returnTo ?? focusedReturn(state))
@@ -280,6 +299,7 @@ export class FilesViewComponent {
 
   hide(): void {
     this.m.visible = false
+    this.debug.setVisible(false)
     this.setReturn(null)
     this.ctx.explorer.tree.setLoading(false)
     this.ctx.runPanel.setTarget(null)
@@ -360,6 +380,7 @@ export class FilesViewComponent {
     this.m.isGit = metadata.git
     this.ctx.runPanel.setTarget(target)
     this.ctx.panel.refresh()
+    this.debug.setFolder(target.folder)
     setCurrentTarget(target)
     const key = checkoutTabsKey(target.projectId, target.folder)
     let set = this.m.sets.get(key)
@@ -606,6 +627,7 @@ export class FilesViewComponent {
 
   // Typing reports a change per keystroke; the view only redraws when something it shows differs.
   docChanged(doc: FileDoc): void {
+    this.debug.docChanged(doc)
     const signature = `${doc.path}|${doc.status}|${doc.mtimeMs}|${doc.dirty}|${doc.readOnlyFile}|${doc.changes}|${doc.conflict}|${doc.gone}|${doc.noRepo}|${doc.deleted}|${doc.stat?.added}|${doc.stat?.removed}|${doc.newFile}|${doc.previewing}|${doc.sideBySide}`
     if (this.lastSignature.get(doc) === signature) return
     this.lastSignature.set(doc, signature)

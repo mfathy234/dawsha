@@ -6,15 +6,17 @@
   min-width: 0;
   min-height: 0;
   display: flex;
+  flex-direction: column;
   --explorer-width: 280px;
   --inspector-width: 260px;
   background: var(--canvas);
   overflow: hidden;
 }
 .files-view[hidden] { display: none; }
-.files-view > .files-tree-col { flex: none; width: var(--explorer-width); }
-.files-view > .files-main { flex: 1; min-width: 0; }
-.files-view > .files-side { flex: none; width: var(--inspector-width); }
+.files-body { flex: 1; min-width: 0; min-height: 0; display: flex; }
+.files-body > .files-tree-col { flex: none; width: var(--explorer-width); }
+.files-body > .files-main { flex: 1; min-width: 0; }
+.files-body > .files-side { flex: none; width: var(--inspector-width); }
 .files-view.no-inspector .files-side, .files-view.no-inspector .files-splitter-inspector { display: none; }
 .files-view.no-explorer .files-tree-col, .files-view.no-explorer .files-splitter-explorer { display: none; }
 
