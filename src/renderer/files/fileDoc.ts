@@ -1,4 +1,5 @@
 import { DEFAULT_ENCODING } from '../../shared/textEncodings'
+import type { DiskConflict } from './diskConflict'
 import { api } from '../api'
 import { h } from '../dom'
 import { toast } from '../components/toast'
@@ -423,6 +424,27 @@ export class FileDoc {
     const text = editor.getText()
     const result = await this.writeDisk(text, current?.ok ? current.mtimeMs : 0).catch((error: Error) => ({ ok: false as const, error: error.message }))
     return this.afterWrite(result, text, saved)
+  }
+
+  /** The three texts of a disk conflict, for a merge tool. Null when the disk version cannot be read as text. */
+  async conflictSnapshot(): Promise<DiskConflict | null> {
+    const editor = this.editor
+    const result = await this.readDisk().catch(() => null)
+    if (!editor || !result?.ok || result.text === null) return null
+    const theirsMtime = result.mtimeMs
+    return {
+      folder: this.folder, path: this.path, mine: editor.getText(), theirs: result.text, base: this.savedText,
+      resolve: (merged) => {
+        if (this.destroyed || this.editor !== editor) return
+        editor.setText(merged)
+        this.mtimeMs = theirsMtime
+        this.savedText = result.text
+        this.conflict = false
+        this.dirty = editor.isModified()
+        this.hooks.changed(this)
+        this.notifyOutline()
+      }
+    }
   }
 
   /** "Reload theirs": takes the disk version and drops the buffer's edits. */

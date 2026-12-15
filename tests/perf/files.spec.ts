@@ -324,3 +324,31 @@ test('hidden Files starts no timer, makes no files IPC call and never blocks mai
   expect(filesChannels).toEqual([])
   expect(afterFiles.blocked).toEqual([])
 })
+
+test('the code editor library loads on the first file only, and a second file opens fast', async () => {
+  test.setTimeout(240_000)
+  const sandbox = createSandbox()
+  makeMidSizeProject(sandbox)
+  const { app, page } = await launchApp(sandbox)
+  try {
+    const loaded = (): Promise<string[]> => page.evaluate(() => performance.getEntriesByType('resource').map((entry) => entry.name).filter((name) => /assets\/(runtime|editorWorker)-/.test(name)))
+    expect(await loaded()).toEqual([])
+    await openFiles(page)
+    await settle(page, 1000)
+    expect(await loaded()).toEqual([])
+    await observeLongTasks(page)
+    const firstMs = await openFile(page, 'big/Large.ts', 'PERF_BIG_FILE')
+    const library = await loaded()
+    const firstTasks = await takeLongTasks(page)
+    await settle(page, 500)
+    const started = Date.now()
+    await page.locator('.files-row[data-path="src"]').click()
+    await page.locator('.files-row[data-path="src/module000"]').click()
+    await page.locator('.files-row[data-path="src/module000/file1.ts"]').click({ modifiers: ['Control'] })
+    await expect(editorOf(page).content).toContainText('value0_1')
+    const secondMs = Date.now() - started
+    record('editor library', { firstFileMs: firstMs, secondFileMs: secondMs, libraryFiles: library.length, longTasksOnFirstFile: firstTasks })
+    expect(library.length).toBeGreaterThan(0)
+    expect(secondMs).toBeLessThan(3000)
+  } finally { await closeApp(app) }
+})

@@ -8,6 +8,7 @@ import { toggleQuickOpen } from '../components/quickOpen'
 import type { FilesContext } from './filesContext'
 import type { FilesModel } from './filesModel'
 import { baseName } from './filesUtil'
+import { hasDiskConflictHandler, offerDiskConflict } from './diskConflict'
 import { selectMenu } from '../components/selectMenu'
 import { DEFAULT_ENCODING, TEXT_ENCODINGS } from '../../shared/textEncodings'
 
@@ -27,7 +28,8 @@ export class FilesStage {
   private readonly conflictText = h('span', { class: 'files-conflict-text' }, 'This file changed on disk.')
   private readonly reloadButton = h('button', { class: 'btn small', type: 'button', id: 'files-reload-theirs', onClick: () => void this.m.active()?.reload() }, 'Reload theirs')
   private readonly keepButton = h('button', { class: 'btn small', type: 'button', id: 'files-keep-mine', onClick: () => void this.m.active()?.overwrite() }, 'Keep mine (overwrite)')
-  readonly conflict = h('div', { class: 'files-conflict', id: 'files-conflict', role: 'alert', hidden: true }, this.conflictText, this.reloadButton, this.keepButton)
+  private readonly mergeButton = h('button', { class: 'btn small', type: 'button', id: 'files-merge', hidden: true, onClick: () => void this.mergeActive() }, 'Merge…')
+  readonly conflict = h('div', { class: 'files-conflict', id: 'files-conflict', role: 'alert', hidden: true }, this.conflictText, this.mergeButton, this.reloadButton, this.keepButton)
   readonly editorSettings = new EditorSettings({ prefs: editorPrefs, change: (next) => this.ctx.shell.applyEditorPrefs(updateEditorPrefs(() => next)) })
 
   mount(): void {
@@ -122,6 +124,15 @@ export class FilesStage {
     this.empty.replaceChildren(errorNote("Couldn't open this file.", () => void this.retryDoc(doc), doc.message))
   }
 
+  private async mergeActive(): Promise<void> {
+    const snapshot = await this.m.active()?.conflictSnapshot()
+    if (!snapshot) {
+      this.ctx.status.setFlash("Can't read the file on disk to merge it.")
+      return
+    }
+    offerDiskConflict(snapshot)
+  }
+
   async retryDoc(doc: FileDoc): Promise<void> {
     await doc.retry()
     this.ctx.shell.renderAll()
@@ -168,6 +179,7 @@ export class FilesStage {
     })
     if (!doc) return
     this.conflict.hidden = !doc.conflict
+    this.mergeButton.hidden = doc.gone || !hasDiskConflictHandler()
     this.conflictText.textContent = doc.gone ? 'This file was deleted on disk.' : 'This file changed on disk.'
     this.reloadButton.hidden = doc.gone
     this.keepButton.textContent = doc.gone ? 'Keep mine (recreate)' : 'Keep mine (overwrite)'
