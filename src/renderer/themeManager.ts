@@ -1,5 +1,6 @@
 import type { ITheme } from '@xterm/xterm'
 import { contrastRatio, shadowRgb, withAlpha } from '../shared/contrast'
+import { applyAccent } from '../shared/accents'
 import { findTheme, type Theme } from '../shared/themes'
 import { EDITOR_COLORS } from '../shared/syntaxPalette'
 import { needsColours } from '../shared/themeLadder'
@@ -75,7 +76,7 @@ function toned(theme: Theme, tone: Tone): Theme {
 }
 
 function buildBundle(settings: ThemeSettings): ThemeBundle {
-  const theme = toned(foundationTheme(findTheme(settings.id)), tone)
+  const theme = applyAccent(toned(foundationTheme(findTheme(settings.id)), tone), settings.accent ?? '')
   const { image } = settings
   const imageActive = image.enabled && image.path !== null
   const background = imageActive ? withAlpha(theme.term.background, image.dim / 100) : theme.term.background

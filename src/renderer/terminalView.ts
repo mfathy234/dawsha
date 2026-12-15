@@ -86,6 +86,8 @@ export class TerminalView {
   private columnCap: number | null = null
   private lent: HTMLElement | null = null
   private bundleTerm: ThemeBundle['theme']['term']
+  private bundleKind: ThemeBundle['theme']['kind'] | null = null
+  private dirtyBundle: ThemeBundle | null = null
   private hiddenSince: number | null = null
   private visible = false
   private readonly gpuBudget = new ContextLossBudget()
@@ -179,7 +181,7 @@ export class TerminalView {
       toReading: (text) => this.readable(text)
     })
     this.bundleTerm = bundle.theme.term
-    this.applyBundle(bundle)
+    this.paintBundle(bundle)
   }
 
   get blocks(): TerminalBlockTools {
@@ -421,6 +423,7 @@ export class TerminalView {
     if (this.visible) {
       this.blockTools.refreshBars()
       this.hiddenSince = null
+      if (this.dirtyBundle) this.paintBundle(this.dirtyBundle)
       this.loadWebgl()
       // The DOM renderer drew with placeholder widths while hidden; draw it again with real ones.
       if (!this.webgl) this.term.refresh(0, this.term.rows - 1)
@@ -443,16 +446,28 @@ export class TerminalView {
     this.scheduleFit()
   }
 
+  /** A hidden terminal keeps the newest theme and takes it when it is shown, so a theme change restyles only what is on screen. */
   applyBundle(bundle: ThemeBundle): void {
+    if (!this.visible) {
+      this.dirtyBundle = bundle
+      return
+    }
+    this.paintBundle(bundle)
+  }
+
+  private paintBundle(bundle: ThemeBundle): void {
+    this.dirtyBundle = null
+    const kindChanged = this.bundleKind !== bundle.theme.kind
+    this.bundleKind = bundle.theme.kind
     this.term.options.theme = bundle.xterm
     this.term.options.minimumContrastRatio = bundle.minimumContrastRatio
     this.el.style.background = bundle.hostBackground
     this.el.dataset.termBackground = String(bundle.xterm.background)
     this.bundleTerm = bundle.theme.term
-    if (bundle.theme.kind === 'light') {
-      this.dropWebgl()
-    } else if (this.opened) {
-      this.loadWebgl()
+    // Only a light/dark switch changes the renderer; an accent or palette change inside one kind keeps the GL context as it is.
+    if (kindChanged) {
+      if (bundle.theme.kind === 'light') this.dropWebgl()
+      else if (this.opened) this.loadWebgl()
     }
     this.arabic.setTheme(bundle.theme.term)
   }

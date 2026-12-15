@@ -87,6 +87,7 @@ import { AccountsSettingsPanel } from './accountsSettings'
 import { ConnectedAccountsPanel } from './connectedAccounts'
 import { DesktopSettingsControls } from './desktopSettingsControls'
 import { agentStatusSettings } from './agentStatusSettings'
+import { themeSettings } from './themeSettings'
 import { HttpSettingsPanel } from '../http/httpSettings'
 import '../chat/chat.css'
 import '../chat/chatChoice.css'
@@ -398,6 +399,7 @@ export class SettingsViewComponent {
       case 'appearance':
         return [
           this.desktopStyleCard(state),
+          ...themeSettings(state),
           ...this.appearanceRows(state),
           row('Theme', h('button', { class: 'btn', type: 'button', id: 'settings-theme-picker', onClick: () => toggleThemePicker() }, 'Choose theme')),
           row('Sessions grid', this.gridStyles(state.settings.gridStyle)),
