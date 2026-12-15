@@ -6,7 +6,8 @@ import { createFakeTools } from '../support/fakeTools'
 import { closeApp, createSandbox, launchApp, openSettings, runCli, QUIT_BUDGET_MS } from './helpers'
 
 const SCREENS = 'test-results/screens'
-const readSettings = (userData: string): any => JSON.parse(readFileSync(join(userData, 'settings.json'), 'utf8'))
+// Settings are written a moment after a change, so the file can be missing at first.
+const readSettings = (userData: string): any => { try { return JSON.parse(readFileSync(join(userData, 'settings.json'), 'utf8')) } catch { return {} } }
 
 function toolsEnv(): Record<string, string> {
   const tools = createFakeTools(
@@ -51,7 +52,7 @@ test('first run shows the setup steps, marks them done and remembers the dismiss
     await expect(dialog.locator('#ob-close')).toHaveText('Done')
     await dialog.locator('#ob-close').click()
     await expect(first.page.locator('.onboarding')).toHaveCount(0)
-    await expect.poll(() => readSettings(sandbox.userData).onboardingDismissed).toBe(true)
+    await expect.poll(() => readSettings(sandbox.userData).onboardingDismissed, { timeout: 15_000 }).toBe(true)
   } finally {
     expect(await closeApp(first.app)).toBeLessThan(QUIT_BUDGET_MS)
   }
@@ -64,7 +65,7 @@ test('skipping keeps the setup closed on the next start and Getting started reop
     await expect(first.page.locator('.onboarding')).toBeVisible()
     await first.page.keyboard.press('Escape')
     await expect(first.page.locator('.onboarding')).toHaveCount(0)
-    await expect.poll(() => readSettings(sandbox.userData).onboardingDismissed).toBe(true)
+    await expect.poll(() => readSettings(sandbox.userData).onboardingDismissed, { timeout: 15_000 }).toBe(true)
   } finally {
     await closeApp(first.app)
   }
