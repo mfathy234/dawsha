@@ -3,6 +3,73 @@
 All notable changes to Dawsha are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.16.0] - 2026-12-15
+
+### Added
+
+- **Files is now a full code editor.** Files open ready to edit. There's a rail for Explorer, Search, Source control, Run & Debug, Tests, History and Profiler; columns you can resize; and a split editor (Ctrl+\). The Explorer can create, rename and move files, select several at once, filter, and show ignored files such as `.env`. Large files and files that aren't UTF-8 open too, with an encoding picker.
+- **Language support as you type** for TypeScript and JavaScript (built in), C# (csharp-ls, installed on request) and Python (pyright, if installed):
+  - completion with docs, and parameter hints;
+  - hover, and errors and warnings in **Problems** without a build;
+  - quick fixes (Ctrl+.), rename (F2) and formatting that follows `.editorconfig`.
+- **Go to Everything (Ctrl+T)** searches types, files, symbols, members, recent files and commands at once:
+  - capital-letter matching, so `OC` finds `OrdersController`;
+  - filters: `/` files, `#` symbols, `:` line, `>` commands;
+  - Ctrl+Enter opens the result in a split.
+  - Related keys: Ctrl+Shift+T searches files only, Ctrl+Shift+O symbols in this file, and Ctrl+G goes to a line.
+- **Run bar.** Pick a .NET launch profile or project, a `package.json` script, a Docker Compose service or your own configuration. Then **Run** (Ctrl+F5), **Debug** (F5) or **Run with Hot Reload**.
+  - Several apps can run at once, each with its own output tab, its full address and Stop.
+  - Build errors are listed in Problems.
+  - When a port is already taken, you can stop the process holding it or use the next port.
+  - Custom configurations in `.dawsha/run.json` ask before their first run, and again when their command changes.
+- **Debugger** for .NET (SharpDbg, falling back to netcoredbg), Node and Python:
+  - breakpoints with conditions, hit counts and logpoints;
+  - step over, into and out;
+  - call stack, variables, watch and a debug console;
+  - values shown after each line.
+  - Debuggers download the first time they're needed and are checked against pinned checksums.
+- **Hot Reload** for .NET runs as its own mode. Saving while you debug shows "Restart to apply".
+- **Test explorer** for .NET, Vitest/Jest and pytest:
+  - run icons beside each test, and coverage beside each line;
+  - failures shown under the line that failed;
+  - **Rerun on save**.
+- **Local history** keeps every version of a file you or an agent saved, so you can restore any of them. When the file on disk changed under unsaved edits, a **three-way merge** replaces the old choice between "Reload theirs" and "Keep mine".
+- **Profiler** for .NET:
+  - live CPU, memory and GC counters;
+  - a recorded trace as a flame graph and a hot-spot table;
+  - a comparison of two heap snapshots.
+- **Services** adds:
+  - **Performance**: live CPU and memory graphs per service;
+  - **Databases**: SQL Server, PostgreSQL, MySQL, SQLite and MongoDB, with **New connection** and **Discover local databases**;
+  - **SQL**: a query runner. Read-only connections refuse writes, and a write on any other connection asks first. Passwords are encrypted on this computer.
+- **HTTP tools**:
+  - **JWT decoder**;
+  - **JSON formatter & comparison**;
+  - an editor for mock API server routes;
+  - **Encrypt & decrypt**: AES-GCM, CBC and CTR, ChaCha20-Poly1305, RSA-OAEP, PBKDF2, scrypt, Fernet, 3DES decrypt, hashes, HMAC and encodings, with keys you can save, encrypted on this computer.
+- **Dependency updates** in Files lists outdated npm, .NET and pip packages and updates the ones you pick.
+- **Notification center**: one list for every alert, with filters, mark all read, and a jump to what raised it.
+- **Keyboard shortcuts** in Settings: record your own keys, with conflicts flagged.
+- **Themes and accents**: the Midnight, Graphite and Paper themes and six accent colours.
+- **Clipboard history** (Ctrl+Alt+V) for text copied in Dawsha, with search, pin and paste to session. Anything that looks like a secret is never kept, and the history is encrypted on this computer.
+
+### Changed
+
+- Dawsha does less in the background:
+  - one shared process sampler replaces three;
+  - settings save without pausing the app;
+  - background checks slow down while the window is hidden;
+  - the Services log only adds new lines;
+  - large HTTP responses are stored as files.
+- Leaving Files keeps its state, so returning is instant, and hidden Files does no work.
+- The slow log no longer reports waking from sleep as a freeze.
+
+### Fixed
+
+- The agent mark in a pane's "from" label is centred.
+- Scheduled reviews are kept when Dawsha is closed quickly after a change.
+- Quitting stops apps, debug sessions and language servers only after you confirm, and leaves none running.
+
 ## [1.15.2] - 2026-12-15
 
 ### Added
