@@ -435,6 +435,9 @@ export class FilesViewComponent {
     else if (command === 'forward') void this.ctx.nav.forward()
     else if (command === 'symbol') this.ctx.nav.openSymbolPicker()
     else if (command === 'line') this.ctx.nav.openLinePicker()
+    else if (command === 'goto') this.ctx.nav.openGoto({})
+    else if (command === 'goto-files') this.ctx.nav.openGoto({ query: '/' })
+    else if (command === 'goto-symbols') this.ctx.nav.openGoto({ query: '#' })
     else if (command === 'ask') void this.ctx.tools.ask()
     else if (command === 'rename') {
       if (this.ctx.el.contains(document.activeElement)) void this.ctx.tools.rename()

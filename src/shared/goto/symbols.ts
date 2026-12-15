@@ -66,13 +66,17 @@ export function declarationRegexes(query: string): string[] {
   const name = `${letters.map((letter) => `\\w*${letter}`).join('')}\\w*`
   return [
     `\\b(?:${TYPE_WORDS})\\s+${name}\\b`,
-    `\\b(?:${MEMBER_MODIFIERS})\\s[^;=()]*\\b${name}\\s*(?:<[^;()]*>)?\\s*\\(`
+    `\\b(?:${MEMBER_MODIFIERS})\\s[^;=()]*\\b${name}\\s*(?:<[^;()]*>)?\\s*\\(`,
+    `^\\s+(?:async\\s+)?${name}\\s*(?:<[^;()]*>)?\\s*\\([^)]*\\)\\s*(?::[^{;=]+)?\\{`
   ]
 }
 
 const TYPE_DECLARATION = new RegExp(`\\b(class|interface|struct|record|enum|type|delegate)\\s+([A-Za-z_$][\\w$]*)`)
 const FUNCTION_DECLARATION = /\b(?:function|def)\s+([A-Za-z_$][\w$]*)/
 const MEMBER_DECLARATION = new RegExp(`\\b(?:${MEMBER_MODIFIERS})\\s[^;=()]*?\\b([A-Za-z_$][\\w$]*)\\s*(?:<[^;()]*>)?\\s*\\(`)
+
+const INDENTED_METHOD = /^\s*(?:async\s+)?([A-Za-z_$][\w$]*)\s*(?:<[^;()]*>)?\s*\([^)]*\)\s*(?::[^{;=]+)?\{/
+const NOT_A_NAME = new Set(['if', 'for', 'while', 'switch', 'catch', 'return', 'function', 'constructor'])
 
 interface MatchedFile { path: string; matches: Array<{ line: number; text: string }> }
 
@@ -84,9 +88,9 @@ export function declarationItems(files: readonly MatchedFile[], prefix: string):
     for (const match of file.matches) {
       const type = TYPE_DECLARATION.exec(match.text)
       const fn = type ? null : FUNCTION_DECLARATION.exec(match.text)
-      const member = type || fn ? null : MEMBER_DECLARATION.exec(match.text)
+      const member = type || fn ? null : (MEMBER_DECLARATION.exec(match.text) ?? INDENTED_METHOD.exec(match.text))
       const name = type?.[2] ?? fn?.[1] ?? member?.[1]
-      if (!name) continue
+      if (!name || (!type && NOT_A_NAME.has(name))) continue
       const kind = type ? 'type' : 'symbol'
       const label = type ? type[1] : fn ? 'function' : 'method'
       const column = Math.max(1, match.text.indexOf(name) + 1)

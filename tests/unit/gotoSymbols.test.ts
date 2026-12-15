@@ -46,6 +46,7 @@ describe('Go to Everything symbol sources', () => {
     expect(new RegExp(member, 'i').test('  public async Task<int> OpenCart(int id)')).toBe(true)
     expect(declarationRegexes('')).toEqual([])
     expect(declarationRegexes('a b')[0]).toContain('a')
+    expect(declarationRegexes('gt')).toHaveLength(3)
   })
 
   it('reads declarations from matched lines', () => {
@@ -59,5 +60,15 @@ describe('Go to Everything symbol sources', () => {
       ['type', 'ThemeStore', 'pkg/src/store.ts', 2],
       ['symbol', 'makeStore', 'pkg/src/store.ts', 6]
     ])
+  })
+})
+
+describe('declarations without a modifier', () => {
+  it('finds an indented method and ignores control flow', () => {
+    const items = declarationItems([{ path: 'a.ts', matches: [{ line: 6, text: 'getTotal(id: number): number {' }, { line: 7, text: '    if (id) {' }, { line: 9, text: '  async load(): Promise<void> {' }] }], '')
+    expect(items.map((item) => item.name)).toEqual(['getTotal', 'load'])
+    const third = declarationRegexes('gt')[2]
+    expect(new RegExp(third, 'i').test('  getTotal(id: number): number {')).toBe(true)
+    expect(new RegExp(third, 'i').test('  const g = t(1)')).toBe(false)
   })
 })

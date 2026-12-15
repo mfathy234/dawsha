@@ -104,6 +104,8 @@ class Bucket {
 
   ids(): string[] { return [...this.slots.keys()] }
 
+  first(limit: number): GotoItem[] { return this.items.slice(0, limit) }
+
   search(query: string, limit: number): GotoHit[] {
     const m = loadQuery(query)
     if (m <= 0 || limit <= 0) return []
@@ -201,6 +203,8 @@ export class GotoIndex {
   }
 
   size(kind: GotoKind): number { return this.buckets[kind].size }
+
+  first(kind: GotoKind, limit: number): GotoItem[] { return this.buckets[kind].first(limit) }
 
   search(kind: GotoKind, query: string, limit: number): GotoHit[] {
     return this.buckets[kind].search(query, limit)
