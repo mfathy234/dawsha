@@ -8,7 +8,7 @@ import { validateCodeNavRequest } from './validation'
 import type { SymbolRequest } from '../../shared/codeNavExtras'
 
 interface Engines {
-  typescript(folder: string): NavigationClient
+  typescript(folder: string): NavigationClient | Promise<NavigationClient>
   csharp(folder: string, file: string): Promise<NavigationClient | null>
   canInstall(): Promise<boolean>
 }

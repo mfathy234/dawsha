@@ -1,0 +1,16 @@
+import { createLspPreload } from './lsp'
+import { createDebugPreload } from './debug'
+import { createTestingPreload } from './testing'
+import { createLocalHistoryPreload } from './localHistory'
+import { createProfilerPreload } from './profiler'
+import type { AreaApi } from '../shared/areaIpc'
+
+export function createAreaPreload(): AreaApi {
+  return {
+    lsp: createLspPreload(),
+    debug: createDebugPreload(),
+    testing: createTestingPreload(),
+    localHistory: createLocalHistoryPreload(),
+    profiler: createProfilerPreload()
+  }
+}

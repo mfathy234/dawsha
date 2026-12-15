@@ -55,6 +55,7 @@ import { trashProjectPath } from './filesTrash'
 import { codeNavigation, installCodeNav } from './codeNav'
 import { editorConfig } from './editorConfig'
 import { registerCodeNavExtrasIpc } from './codeNavExtrasIpc'
+import { registerAreaIpc } from './areaIpc'
 import { registerChatIpc } from './chatLog/ipc'
 import { registerInventoryIpc } from './chatInventory'
 import { isChatSessionWorking } from './chatLog/service'
@@ -294,6 +295,7 @@ export function registerIpc(
   ipcMain.handle(IPC.checkpointToWorktree, (_event, folder: unknown, sessionId: unknown, ref: unknown, worktree: unknown) => gated(folder, (root) => applyCheckpointToWorktree(root, sessionId, ref, worktree)))
   const known = (folder: unknown): Promise<string | null> => knownProjectFolder(settings.get().projects, folder)
   registerCodeNavExtrasIpc(known, getWindow)
+  registerAreaIpc({ known, window: getWindow })
   registerChatIpc()
   registerInventoryIpc()
   const refused = { ok: false as const, error: 'Not a project folder.' }

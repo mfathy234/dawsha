@@ -25,7 +25,7 @@ utilityProcess.fork = (script, args, options) => {
 }
 app.whenReady().then(async () => {
   try {
-    const client = startTsServer(project, processes)
+    const client = await startTsServer(project, processes)
     await client.ready
     const file = join(project, 'a.ts'), text = readFileSync(file, 'utf8')
     const definition = await client.query(file, text, { kind: 'definition', line: 3, column: 9 })

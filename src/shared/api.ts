@@ -1,3 +1,4 @@
+import type { AreaApi } from './areaIpc'
 import type { DbApi } from './dbApi'
 import type { AgentAccounts } from './agentAccounts'
 import type { SlowReport } from './slowLog'
@@ -74,7 +75,7 @@ import type {
   WorktreesResult
 } from './types'
 
-export interface GridApi {
+export interface GridApi extends AreaApi {
   devops: import('./devops').DevopsApi
   cryptoTool: import('./cryptoTool').CryptoToolApi
   http: import('./http/api').HttpApi

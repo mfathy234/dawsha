@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { utilityProcess } from 'electron'
@@ -17,15 +17,15 @@ export function tsserverModulePath(): string {
   return require.resolve('typescript/lib/tsserver.js').replace(/app\.asar([\\/])/, 'app.asar.unpacked$1')
 }
 
-export function startTsServer(folder: string, processes: NavigationProcesses): TsServerClient {
-  const directory = mkdtempSync(join(tmpdir(), 'dawsha-tsserver-'))
+export async function startTsServer(folder: string, processes: NavigationProcesses): Promise<TsServerClient> {
+  const directory = await mkdtemp(join(tmpdir(), 'dawsha-tsserver-'))
   const script = join(directory, 'utility.cjs')
   const cleanup = (): void => {
-    try { rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 25 }) }
-    catch (error) { console.warn('Could not remove the TypeScript utility directory:', error) }
+    rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 25 })
+      .catch(error => console.warn('Could not remove the TypeScript utility directory:', error))
   }
   try {
-    writeFileSync(script, TSSERVER_UTILITY_SOURCE, { mode: 0o600 })
+    await writeFile(script, TSSERVER_UTILITY_SOURCE, { mode: 0o600 })
     const child = utilityProcess.fork(script, [tsserverModulePath(), '--useNodeIpc', '--disableAutomaticTypingAcquisition'], { cwd: folder, stdio: 'ignore', serviceName: 'Dawsha TypeScript' })
     const stop = (): void => {
       try {
