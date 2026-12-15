@@ -3,7 +3,7 @@ export interface LspModelContext { folder: string; path: string }
 const folders = new Set<string>()
 const listeners = new Set<() => void>()
 
-const normalize = (value: string): string => value.replace(/\\/g, '/').replace(/\/+$/, '')
+const normalize = (value: string): string => value.replace(/\\/g, '/').replace(/\/+$/, '').replace(/^\/(?=[a-z]:)/i, '')
 const windowsLike = (value: string): boolean => /^\/?[a-z]:/i.test(value)
 
 /** The checkouts whose files the language host serves; the Files view registers the one it shows. */

@@ -22,12 +22,12 @@ const baseName = (path: string): string => path.split('/').pop() ?? path
 export class LspProblemsPane implements PanelExtra {
   readonly id = 'lsp'
   readonly label = 'Diagnostics'
-  readonly el = h('div', { class: 'files-problems lsp-problems', id: 'lsp-problems', role: 'tabpanel', hidden: true })
-  private readonly summary = h('span', { class: 'files-problems-summary', id: 'lsp-problems-summary' })
+  readonly el = h('div', { class: 'lsp-problems', id: 'lsp-problems', role: 'tabpanel', hidden: true })
+  private readonly summary = h('span', { class: 'lsp-problems-summary', id: 'lsp-problems-summary' })
   private readonly filterButtons = new Map<ProblemFilter, HTMLElement>()
   private readonly empty = h('p', { class: 'files-side-empty', id: 'lsp-problems-empty' }, 'No problems. Errors and warnings from the language servers show here for the files you open.')
   private readonly spacer = h('div', { class: 'lsp-spacer' })
-  private readonly list = h('div', { class: 'files-problems-list lsp-list', role: 'list' }, this.spacer)
+  private readonly list = h('div', { class: 'lsp-list', role: 'list' }, this.spacer)
   private readonly notices: ServerNotice
   private readonly pool: HTMLElement[] = []
   private rows: ProblemRow[] = []
@@ -43,7 +43,7 @@ export class LspProblemsPane implements PanelExtra {
       this.filterButtons.set(entry.id, button)
       return button
     }))
-    this.el.append(this.notices.el, h('div', { class: 'files-problems-head' }, this.summary, filters), this.empty, this.list)
+    this.el.append(this.notices.el, h('div', { class: 'lsp-problems-head' }, this.summary, filters), this.empty, this.list)
     this.list.addEventListener('scroll', () => this.schedule())
     this.list.addEventListener('click', (event) => this.onClick(event))
     this.draw()
@@ -101,16 +101,16 @@ export class LspProblemsPane implements PanelExtra {
     for (let i = 0; i < this.pool.length; i++) {
       const el = this.pool[i] as HTMLElement
       const row = i < count ? this.rows[start + i] : undefined
-      if (!row) { el.hidden = true; continue }
+      if (!row) { el.hidden = true; el.className = 'lsp-row'; delete el.dataset.path; continue }
       this.fill(el, row, start + i)
     }
   }
 
   private makeRow(): HTMLElement {
-    return h('div', { class: 'files-problem lsp-row', role: 'listitem' },
-      h('button', { class: 'files-problem-open', type: 'button' },
-        h('span', { class: 'files-problem-label' }), h('span', { class: 'files-problem-where' }), h('span', { class: 'files-problem-message' }), h('span', { class: 'files-problem-source' })),
-      h('span', { class: 'files-problems-path lsp-file-path' }), h('span', { class: 'files-problems-count lsp-file-count' }))
+    return h('div', { class: 'lsp-problem lsp-row', role: 'listitem' },
+      h('button', { class: 'lsp-problem-open', type: 'button' },
+        h('span', { class: 'lsp-problem-label' }), h('span', { class: 'lsp-problem-where' }), h('span', { class: 'lsp-problem-message' }), h('span', { class: 'lsp-problem-source' })),
+      h('span', { class: 'lsp-problems-path lsp-file-path' }), h('span', { class: 'lsp-problems-count lsp-file-count' }))
   }
 
   private fill(el: HTMLElement, row: ProblemRow, index: number): void {
@@ -126,19 +126,19 @@ export class LspProblemsPane implements PanelExtra {
     path.hidden = !isFile
     count.hidden = !isFile
     if (row.kind === 'file') {
-      el.className = 'files-problems-file lsp-row'
+      el.className = 'lsp-problems-file lsp-row'
       el.title = row.path
       path.textContent = row.path
       count.textContent = String(row.count)
       delete el.dataset.line
       return
     }
-    el.className = `files-problem lsp-row lsp-row-problem sev-${row.severity}`
+    el.className = `lsp-problem lsp-row lsp-row-problem sev-${row.severity}`
     el.dataset.severity = row.severity
     el.dataset.line = String(row.line)
     open.title = `Open ${row.path} at line ${row.line}`
     const [label, where, message, source] = Array.from(open.children) as HTMLElement[]
-    label.replaceChildren(icon(SEVERITY_ICON[row.severity]), h('span', { class: 'files-problem-word' }, SEVERITY_WORD[row.severity]))
+    label.replaceChildren(icon(SEVERITY_ICON[row.severity]), h('span', { class: 'lsp-problem-word' }, SEVERITY_WORD[row.severity]))
     where.textContent = `${baseName(row.path)}:${row.line}`
     message.textContent = row.message
     source.textContent = row.source
