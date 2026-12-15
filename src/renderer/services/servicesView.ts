@@ -12,10 +12,13 @@ import { portsBody, sessionOfTab } from '../devPorts/portsView'
 import { h, icon } from '../dom'
 import { ICONS } from '../icons'
 import { store, type AppState } from '../state'
+import { DatabasesTab } from './databasesTab'
+import { PerformanceTab } from './performanceTab'
 import { ServiceFeed } from './serviceFeed'
+import { SqlTab } from './sqlTab'
 import './services.css'
 
-const pages = ['Overview', 'Logs', 'Containers', 'Environments', 'Ports'] as const
+const pages = ['Overview', 'Logs', 'Containers', 'Environments', 'Ports', 'Performance', 'Databases', 'SQL'] as const
 type Page = typeof pages[number]
 const button = (text: string, action: () => void, svg?: string) =>
   h('button', { type: 'button', class: 'btn small', onClick: action }, svg ? icon(svg) : null, text)
@@ -39,6 +42,9 @@ export class ServicesView {
   })
   private logRuns: RunSnapshot[] = []
   private runner?: RunCommandsPanel
+  private performance?: PerformanceTab
+  private databases?: DatabasesTab
+  private sql?: SqlTab
   private readonly project = h('select', { 'aria-label': 'Project for commands and environment files', onChange: () => this.changeProject() })
   private readonly search = h('input', { type: 'search', placeholder: 'Search logs', 'aria-label': 'Search logs', onInput: () => this.paintLogs() })
   private readonly level = h('select', { id: 'service-level', 'aria-label': 'Log level', onChange: () => this.paintLogs() },
@@ -80,6 +86,7 @@ export class ServicesView {
         this.timer = undefined
         this.runner?.dispose()
         this.runner = undefined
+        this.showTools(undefined)
         this.logRuns = []
         this.feed.show(false)
         this.feed.select()
@@ -223,9 +230,32 @@ export class ServicesView {
       this.feed.select()
     }
     this.logs.hidden = page !== 'Overview' && page !== 'Logs' && page !== 'Containers'
+    this.showTools(page)
     this.feed.show(!this.logs.hidden)
     this.paint()
     this.queueLogs()
+  }
+
+  /** Performance, Databases and SQL own their body; they sample or connect only while their tab is the one on screen. */
+  private tool(page: Page): { el: HTMLElement; show(visible: boolean, containers?: ServiceResources['containers']): void } | undefined {
+    if (page === 'Performance') return this.performance ??= new PerformanceTab(() => this.show('Databases'))
+    if (page === 'Databases') return this.databases ??= new DatabasesTab(() => { this.sql ??= new SqlTab(); this.sql.prefill(); this.show('SQL') })
+    if (page === 'SQL') return this.sql ??= new SqlTab()
+    return undefined
+  }
+
+  private showTools(page: Page | undefined): void {
+    for (const name of ['Performance', 'Databases', 'SQL'] as const) {
+      const instance = name === 'Performance' ? this.performance : name === 'Databases' ? this.databases : this.sql
+      if (name !== page) instance?.show(false)
+    }
+  }
+
+  private mountTool(): void {
+    const tool = this.tool(this.page)
+    if (!tool) return
+    if (this.body.firstElementChild !== tool.el || this.body.children.length !== 1) this.body.replaceChildren(tool.el)
+    tool.show(true, this.resources?.containers)
   }
 
   private queueLogs(): void {
@@ -274,6 +304,7 @@ export class ServicesView {
 
   private paint(): void {
     if (this.el.hidden || this.page === 'Logs') return
+    if (this.page === 'Performance' || this.page === 'Databases' || this.page === 'SQL') { this.mountTool(); return }
     const active = document.activeElement
     const focus = active instanceof HTMLElement && this.body.contains(active) ? active.dataset.key : undefined
     const top = this.body.scrollTop
