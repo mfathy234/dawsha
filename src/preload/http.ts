@@ -50,6 +50,7 @@ export function createHttpPreload(): HttpApi {
     startMock: (...args) => ipcRenderer.invoke(HTTP_IPC.startMock, ...args),
     stopMock: (...args) => ipcRenderer.invoke(HTTP_IPC.stopMock, ...args),
     deleteMock: (...args) => ipcRenderer.invoke(HTTP_IPC.deleteMock, ...args),
+    mockLog: (...args) => ipcRenderer.invoke(HTTP_IPC.mockLog, ...args),
     onMockHit: listener => subscribe(HTTP_IPC.onMockHit, listener),
     wsConnect: (...args) => ipcRenderer.invoke(HTTP_IPC.wsConnect, ...args),
     wsSend: (...args) => ipcRenderer.invoke(HTTP_IPC.wsSend, ...args),

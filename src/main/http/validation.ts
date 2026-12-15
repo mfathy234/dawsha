@@ -29,7 +29,7 @@ export function validateHttpCall(method: string, args: unknown[]): void {
     case 'saveCollection': valid = project(a) && obj(b) && id(b.id) && text(b.name) && auth(b.auth) && scripts(b.scripts) && rows(b.variables) && Array.isArray(b.order) && b.order.every(id) && (!b.folders || obj(b.folders) && Object.entries(b.folders).every(([key, value]) => id(key) && folder(value))); break
     case 'saveFolder': valid = project(a) && id(b) && nullableId(c) && folder(d); break
     case 'saveRequest': valid = project(a) && id(b) && nullableId(c) && request(d); break
-    case 'deleteCollection': case 'deleteEnvironment': case 'cancel': case 'startMock': case 'stopMock': case 'deleteMock': valid = project(a) && id(b); break
+    case 'deleteCollection': case 'deleteEnvironment': case 'cancel': case 'startMock': case 'stopMock': case 'deleteMock': case 'mockLog': valid = project(a) && id(b); break
     case 'deleteFolder': case 'deleteRequest': valid = project(a) && id(b) && id(c); break
     case 'move': valid = project(a) && id(b) && id(c) && nullableId(d) && Number.isInteger(e); break
     case 'saveEnvironment': valid = project(a) && environment(b); break

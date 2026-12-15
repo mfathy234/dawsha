@@ -135,6 +135,7 @@ export abstract class ToolsService extends WorkspaceService {
   async startAgentRun(config: RunConfig, caller: Caller): Promise<string> { return this.runner.start(config, caller) }
   async stopRun(id: string): Promise<void> { this.runner.stop(id) }
   onRunProgress(listener: (progress: RunProgress) => void): () => void { return this.subscribe('run', listener) }
+  async mockLog(_project: string | null, id: string): Promise<MockHit[]> { return this.mockServers.log(id) }
   onMockHit(listener: (mockId: string, hit: MockHit) => void): () => void { return this.subscribe('mock', listener) }
   async mocks(project: string | null): Promise<MockServer[]> { return (await this.storage.machine(project)).mocks.map(mock => ({ ...mock, running: this.mockServers.isRunning(mock.id) })) }
   async saveMock(project: string | null, mock: MockServer): Promise<MockServer> {
@@ -152,6 +153,7 @@ export abstract class ToolsService extends WorkspaceService {
   }
   async deleteMock(project: string | null, id: string): Promise<void> {
     await this.mockServers.stop(id)
+    this.mockServers.forget(id)
     const machine = await this.storage.machine(project)
     machine.mocks = machine.mocks.filter(m => m.id !== id); await this.storage.saveMachine(project)
   }
