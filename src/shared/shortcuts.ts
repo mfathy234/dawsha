@@ -24,7 +24,7 @@ const isMac = (platform = runtimePlatform()): boolean => platform.toLowerCase().
 const SHIFTED: Readonly<Record<string, string>> = { _: '-', '>': '.' }
 
 function normalizeKey(raw: string): string | null {
-  if (raw.length === 1) return /[a-z0-9.]/i.test(raw) ? raw.toLowerCase() : null
+  if (raw.length === 1) return /[a-z0-9.,/;'`=\-[\]\\]/i.test(raw) ? raw.toLowerCase() : null
   const named = NAMED_KEYS.find((name) => name.toLowerCase() === raw.toLowerCase())
   if (named) return named
   return FUNCTION_KEY.test(raw) ? raw.toUpperCase() : null
