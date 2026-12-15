@@ -1,8 +1,9 @@
-import { mkdir, open, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, open, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { parseCounterJson, foldSamples, type CounterSample } from '../../shared/dotnetCounters'
 import { diffHeaps, parseGcdumpReport, type HeapReport } from '../../shared/gcdumpReport'
-import { parseSpeedscope, type FlameData, type SpeedscopeFile } from '../../shared/speedscope'
+import { FRAME_KIND_LABEL, type FlameData } from '../../shared/speedscope'
+import { parseTraceFile, type TraceParser } from './parseFile'
 import type { CounterRead, HeapInfo, OpenTrace, ProfilerProcess, ProfilerResult, ProfilerStatus, ProfilerToolName, TraceInfo } from '../../shared/profilerIpc'
 import { PROFILER_TOOLS } from '../../shared/profilerIpc'
 import type { ProfilerBackend, RunningTool } from './backend'
@@ -44,7 +45,9 @@ export class ProfilerService {
   private ready: Promise<void> | null = null
   private reports = new Map<string, HeapReport>()
 
-  constructor(private readonly backend: ProfilerBackend, private readonly dir: string, private readonly now: () => number = Date.now) {}
+  constructor(private readonly backend: ProfilerBackend, private readonly dir: string, private readonly now: () => number = Date.now, private readonly parser: TraceParser = parseTraceFile) {}
+
+  private lastOpened: { id: string; flame: FlameData } | null = null
 
   private ensureDir(): Promise<void> {
     this.ready ??= mkdir(this.dir, { recursive: true }).then(() => undefined)
@@ -167,7 +170,10 @@ export class ProfilerService {
       const match = TRACE_FILE.exec(name)
       if (!match) continue
       const info = await stat(join(this.dir, name)).catch(() => null)
-      if (info) out.push({ id: name.replace(/\.speedscope\.json$/, ''), label: match[2], at: Number(match[1]), bytes: info.size })
+      if (!info) continue
+      const id = name.replace(/\.speedscope\.json$/, '')
+      const meta = await readFile(join(this.dir, `${id}.meta.json`), 'utf8').then((text) => JSON.parse(text) as { durationMs?: number; samples?: number }, () => ({}) as { durationMs?: number; samples?: number })
+      out.push({ id, label: match[2], at: Number(match[1]), bytes: info.size, ...(typeof meta.durationMs === 'number' ? { durationMs: meta.durationMs } : {}), ...(typeof meta.samples === 'number' ? { samples: meta.samples } : {}) })
     }
     return out.sort((a, b) => b.at - a.at).slice(0, KEEP_TRACES)
   }
@@ -179,11 +185,32 @@ export class ProfilerService {
     if (!info) return { ok: false, error: 'That trace is no longer on disk.' }
     if (info.size > MAX_TRACE_BYTES) return { ok: false, error: 'That trace is larger than 400 MB, too big to open here.' }
     try {
-      const flame = await parseSpeedscope(JSON.parse(await readFile(file, 'utf8')) as SpeedscopeFile)
+      const flame = await this.parser(file)
+      this.lastOpened = { id, flame }
       const match = TRACE_FILE.exec(`${id}.speedscope.json`)
-      return { ok: true, trace: { id, label: match?.[2] ?? id, at: Number(match?.[1] ?? 0), bytes: info.size }, flame: capPayload(flame) }
+      void writeFile(join(this.dir, `${id}.meta.json`), JSON.stringify({ durationMs: flame.totalMs, samples: flame.samples }), 'utf8').catch(() => undefined)
+      return { ok: true, trace: { id, label: match?.[2] ?? id, at: Number(match?.[1] ?? 0), bytes: info.size, durationMs: flame.totalMs, samples: flame.samples }, flame }
     } catch (error) {
       return { ok: false, error: `Could not read the trace: ${message(error)}` }
+    }
+  }
+
+  /** Copies the trace's speedscope file, or writes its hot-spot table as csv, to a path the person chose. */
+  async exportTo(id: string, what: 'trace' | 'hot', target: string): Promise<ProfilerResult> {
+    if (!/^trace-\d+-[\w.-]+$/.test(id)) return { ok: false, error: 'Unknown trace.' }
+    const file = join(this.dir, `${id}.speedscope.json`)
+    try {
+      if (what === 'trace') {
+        await copyFile(file, target)
+        return { ok: true }
+      }
+      const flame = this.lastOpened?.id === id ? this.lastOpened.flame : await this.parser(file)
+      const quote = (text: string): string => `"${text.replace(/"/g, '""')}"`
+      const lines = ['Method,Self ms,Total ms,Kind', ...flame.hot.map((spot) => `${quote(spot.name)},${spot.self},${spot.total},${FRAME_KIND_LABEL[spot.kind]}`)]
+      await writeFile(target, `${lines.join('\n')}\n`, 'utf8')
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, error: `Could not export: ${message(error)}` }
     }
   }
 
@@ -241,7 +268,10 @@ export class ProfilerService {
     const names = await readdir(this.dir).catch(() => [] as string[])
     const drop = async (pattern: RegExp, keep: number): Promise<void> => {
       const mine = names.filter((name) => pattern.test(name)).sort((a, b) => Number(pattern.exec(b)?.[1]) - Number(pattern.exec(a)?.[1]))
-      for (const name of mine.slice(keep)) await rm(join(this.dir, name), { force: true }).catch(() => undefined)
+      for (const name of mine.slice(keep)) {
+        await rm(join(this.dir, name), { force: true }).catch(() => undefined)
+        await rm(join(this.dir, name.replace(/\.speedscope\.json$/, '.meta.json')), { force: true }).catch(() => undefined)
+      }
     }
     await drop(TRACE_FILE, KEEP_TRACES)
     await drop(HEAP_FILE, KEEP_HEAPS)
@@ -254,27 +284,4 @@ export class ProfilerService {
   }
 }
 
-/** One IPC message stays well under 5 MB: the tree is cut down further if its JSON is too big. */
-export function capPayload(flame: FlameData, limit = 4 * 1024 * 1024): FlameData {
-  let current = flame
-  let guard = 0
-  while (JSON.stringify(current).length > limit && guard < 8) {
-    guard += 1
-    const keep = Math.floor(current.rows.length / 2)
-    current = shrink(current, keep)
-  }
-  return current
-}
-
-function shrink(flame: FlameData, keep: number): FlameData {
-  const sorted = flame.rows.map((row) => row[2]).sort((a, b) => b - a)
-  const threshold = sorted[Math.min(keep, sorted.length - 1)] ?? 0
-  const map = new Map<number, number>()
-  const rows: FlameData['rows'] = []
-  flame.rows.forEach((row, index) => {
-    if (index !== 0 && (row[2] <= threshold || !map.has(row[4]))) return
-    map.set(index, rows.length)
-    rows.push([row[0], row[1], row[2], row[3], index === 0 ? -1 : map.get(row[4]) ?? 0])
-  })
-  return { ...flame, rows, hot: flame.hot.slice(0, Math.max(100, keep)), truncated: true }
-}
+export { capPayload } from './parseFile'

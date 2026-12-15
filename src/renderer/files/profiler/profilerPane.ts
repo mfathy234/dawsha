@@ -24,9 +24,10 @@ export class ProfilerPane implements PanelExtra {
   readonly label = 'Profiler'
   readonly el = h('div', { class: 'files-profiler', id: 'files-profiler', role: 'tabpanel', hidden: true })
   private readonly target = h('select', { class: 'files-tool-select', id: 'files-prof-target', 'aria-label': 'Process to profile', onChange: () => this.onTarget() })
-  private readonly traceSelect = h('select', { class: 'files-tool-select', id: 'files-prof-trace', 'aria-label': 'Recorded trace', onChange: () => void this.openTrace(this.traceSelect.value) })
   private readonly notice = h('div', { class: 'prof-notice', id: 'files-prof-notice' })
   private readonly bar = h('div', { class: 'prof-bar' })
+  private readonly side = h('div', { class: 'prof-side', id: 'files-prof-side' })
+  private readonly main = h('div', { class: 'prof-main' })
   private readonly tabs = h('div', { class: 'prof-tabs', role: 'tablist', 'aria-label': 'Profiler views' })
   private readonly message = h('div', { class: 'prof-muted prof-pad', id: 'files-prof-message' })
   private readonly counters = new CountersView()
@@ -56,7 +57,8 @@ export class ProfilerPane implements PanelExtra {
 
   constructor(private readonly host: PanelHost) {
     this.counters.pause.addEventListener('click', () => this.togglePause())
-    this.el.append(this.bar, this.notice, this.tabs, this.message, this.body)
+    this.main.append(this.tabs, this.message, this.body)
+    this.el.append(this.bar, this.notice, h('div', { class: 'prof-layout' }, this.side, this.main))
     this.body.append(this.counters.el, this.flame.el, this.hot.el, this.heap.el)
     this.renderAll()
   }
@@ -235,6 +237,7 @@ export class ProfilerPane implements PanelExtra {
     if (!this.traces.some((trace) => trace.id === id)) this.traces = [opened.trace, ...this.traces]
     this.flame.setData(opened.flame)
     this.hot.setData(opened.flame)
+    this.renderTabs()
     this.renderBar()
     this.relayout()
   }
@@ -279,8 +282,33 @@ export class ProfilerPane implements PanelExtra {
     this.flameData = done.flame
     this.flame.setData(done.flame)
     this.hot.setData(done.flame)
+    this.renderTabs()
     this.renderBar()
     this.relayout()
+  }
+
+  private async exportOpen(): Promise<void> {
+    if (!this.openId) return
+    const done = await api.profiler.exportTrace({ id: this.openId, what: this.tab === 'hot' ? 'hot' : 'trace' })
+    if (done.ok) toast(`Saved ${done.path}`, 'info')
+    else if (!('cancelled' in done)) toast(done.error)
+  }
+
+  private renderSide(): void {
+    const traceRow = (trace: TraceInfo): HTMLElement => h('button', {
+      class: `prof-item${trace.id === this.openId ? ' on' : ''}`, type: 'button', 'data-trace': trace.id,
+      onClick: () => { if (this.tab !== 'flame' && this.tab !== 'hot') this.setTab('flame'); void this.openTrace(trace.id) }
+    }, h('b', {}, `${clock(trace.at)}${trace.durationMs !== undefined ? `, ${(trace.durationMs / 1000).toFixed(1)} s` : ''}`),
+      h('small', {}, `${trace.label} \u00b7 ${(trace.bytes / 1048576).toFixed(1)} MB${trace.samples !== undefined ? ` \u00b7 ${trace.samples.toLocaleString('en-US')} samples` : ''}`))
+    const heapRow = (heap: HeapInfo, index: number): HTMLElement => h('button', {
+      class: 'prof-item', type: 'button', 'data-heap': heap.id,
+      onClick: () => { this.setTab('heap'); if (index > 0) void this.compare(this.heaps[index - 1].id, heap.id) }
+    }, h('b', {}, `Snapshot ${index + 1}`), h('small', {}, `${heap.label} \u00b7 ${clock(heap.at)} \u00b7 ${heap.megabytes} MB`))
+    this.side.replaceChildren(
+      h('div', { class: 'prof-side-title' }, 'Recent traces'),
+      ...(this.traces.length ? this.traces.map(traceRow) : [h('small', { class: 'prof-muted prof-pad' }, 'None yet')]),
+      h('div', { class: 'prof-side-title' }, 'Heap snapshots'),
+      ...(this.heaps.length ? this.heaps.map(heapRow) : [h('small', { class: 'prof-muted prof-pad' }, 'None yet')]))
   }
 
   private async discard(): Promise<void> {
@@ -303,6 +331,7 @@ export class ProfilerPane implements PanelExtra {
     if (!taken.ok) { toast(taken.error); return }
     this.heaps = await api.profiler.heapList()
     this.heap.setSnapshots(this.heaps)
+    this.renderSide()
     if (this.heaps.length > 1) await this.compare(this.heaps[this.heaps.length - 2].id, taken.snapshot.id)
     else this.heap.setDiff(null, 'Take a second snapshot to compare against this one.')
   }
@@ -356,9 +385,7 @@ export class ProfilerPane implements PanelExtra {
     const recording = this.status?.recording
     const canRecord = !!this.pid && !!this.status?.tools['dotnet-trace']
     const canHeap = !!this.pid && !!this.status?.tools['dotnet-gcdump']
-    this.traceSelect.replaceChildren(...this.traces.map((trace) => h('option', { value: trace.id }, `${trace.label} · ${clock(trace.at)} · ${(trace.bytes / 1048576).toFixed(1)} MB`)))
-    if (this.openId) this.traceSelect.value = this.openId
-    syncSelectMenu(this.traceSelect)
+    this.renderSide()
     const actions = recording
       ? [h('span', { class: 'prof-rec', id: 'files-prof-recording' }, `Recording ${recording.name}`), h('span', { class: 'prof-mono', id: 'files-prof-elapsed' }, elapsed(Date.now() - recording.startedAt)),
           h('button', { class: 'btn primary small', type: 'button', id: 'files-prof-stop', disabled: this.busy === 'stop', onClick: () => void this.stopRecording() }, 'Stop and open trace'),
@@ -385,7 +412,7 @@ export class ProfilerPane implements PanelExtra {
   private renderTabs(): void {
     this.tabs.replaceChildren(...TABS.map((tab) => h('button', {
       class: `prof-tab${this.tab === tab.id ? ' on' : ''}`, type: 'button', role: 'tab', id: `files-prof-tab-${tab.id}`, 'aria-selected': String(this.tab === tab.id), onClick: () => this.setTab(tab.id)
-    }, tab.label)), h('span', { class: 'prof-grow' }), ...(this.tab === 'flame' || this.tab === 'hot' ? [selectMenu(this.traceSelect)] : []))
+    }, tab.label)), h('span', { class: 'prof-grow' }), ...(this.openId && (this.tab === 'flame' || this.tab === 'hot') ? [h('button', { class: 'btn small', type: 'button', id: 'files-prof-export', onClick: () => void this.exportOpen() }, this.tab === 'hot' ? 'Export hot spots' : 'Export trace')] : []))
   }
 
   private renderViews(): void {

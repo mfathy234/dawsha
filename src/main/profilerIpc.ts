@@ -1,8 +1,9 @@
-import { app, ipcMain } from 'electron'
+import { app, dialog, ipcMain } from 'electron'
 import { join } from 'node:path'
 import { PROFILER_IPC, type ProfilerToolName } from '../shared/profilerIpc'
 import type { AreaIpcContext } from './areaContext'
 import { defaultBackend } from './profiler/backend'
+import { workerParser } from './profiler/parseHost'
 import { ProfilerService } from './profiler/service'
 import { resolveSource } from './profiler/sourceResolve'
 
@@ -15,7 +16,7 @@ export function registerProfilerIpc(context: AreaIpcContext): void {
   let service: ProfilerService | null = null
   const get = (): ProfilerService => {
     if (!service) {
-      service = new ProfilerService(defaultBackend(), join(app.getPath('userData'), 'profiler'))
+      service = new ProfilerService(defaultBackend(), join(app.getPath('userData'), 'profiler'), Date.now, workerParser())
       const created = service
       app.once('before-quit', () => void created.closeAll())
     }
@@ -35,6 +36,20 @@ export function registerProfilerIpc(context: AreaIpcContext): void {
   ipcMain.handle(PROFILER_IPC.heapTake, (_event, request: { pid?: unknown; name?: unknown }) => get().heapTake(pid(request?.pid), text(request?.name)))
   ipcMain.handle(PROFILER_IPC.heapList, () => get().heapList())
   ipcMain.handle(PROFILER_IPC.heapDiff, (_event, request: { before?: unknown; after?: unknown }) => get().heapDiff(text(request?.before), text(request?.after)))
+  ipcMain.handle(PROFILER_IPC.exportTrace, async (_event, request: { id?: unknown; what?: unknown }) => {
+    const what = request?.what === 'hot' ? 'hot' : 'trace'
+    const id = text(request?.id)
+    let target = process.env.DAWSHA_PROFILER_EXPORT_TO ?? ''
+    if (!target) {
+      const window = context.window()
+      const options = { title: what === 'hot' ? 'Export hot spots' : 'Export trace', defaultPath: `${id}${what === 'hot' ? '.csv' : '.speedscope.json'}` }
+      const picked = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options)
+      if (picked.canceled || !picked.filePath) return { ok: false, cancelled: true, error: 'Export cancelled.' }
+      target = picked.filePath
+    }
+    const done = await get().exportTo(id, what, target)
+    return done.ok ? { ok: true, path: target } : done
+  })
   ipcMain.handle(PROFILER_IPC.resolveSource, async (_event, request: { folder?: unknown; frame?: unknown }) => {
     const root = await context.known(request?.folder)
     return root ? resolveSource(root, text(request.frame)) : null

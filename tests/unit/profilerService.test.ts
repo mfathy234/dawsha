@@ -1,4 +1,4 @@
-import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -55,6 +55,24 @@ describe('profiler service', () => {
     expect(stopped.trace.label).toBe('Shop.Api')
     expect((await service.traces()).map((trace) => trace.id)).toEqual([stopped.trace.id])
     expect((await service.openTrace('../escape')).ok).toBe(false)
+  })
+
+  it('keeps duration and sample count beside the trace, and exports the file or the hot-spot table without a payload', async () => {
+    await service.recordStart(18420, 'Shop.Api')
+    const stopped = await service.recordStop()
+    if (!stopped.ok) throw new Error(stopped.error)
+    await wait(100)
+    expect((await service.traces())[0]).toMatchObject({ durationMs: 130, samples: 11 })
+    const target = join(data, 'out.json')
+    expect(await service.exportTo(stopped.trace.id, 'trace', target)).toEqual({ ok: true })
+    expect(JSON.parse(readFileSync(target, 'utf8')).profiles).toHaveLength(2)
+    const csv = join(data, 'hot.csv')
+    expect((await service.exportTo(stopped.trace.id, 'hot', csv)).ok).toBe(true)
+    const lines = readFileSync(csv, 'utf8').trim().split('\n')
+    expect(lines[0]).toBe('Method,Self ms,Total ms,Kind')
+    expect(lines[1]).toBe('"Shop.Orders.OrderService.Load(Guid)",40,80,App code')
+    expect((await service.exportTo('../x', 'trace', csv)).ok).toBe(false)
+    expect(existsSync(join(data, 'x'))).toBe(false)
   })
 
   it('takes two heap snapshots and diffs them, also after a restart of the service', async () => {

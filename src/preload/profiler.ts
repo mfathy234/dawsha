@@ -17,6 +17,7 @@ export function createProfilerPreload(): ProfilerApi {
     heapTake: (request) => ipcRenderer.invoke(PROFILER_IPC.heapTake, request),
     heapList: () => ipcRenderer.invoke(PROFILER_IPC.heapList),
     heapDiff: (request) => ipcRenderer.invoke(PROFILER_IPC.heapDiff, request),
-    resolveSource: (request) => ipcRenderer.invoke(PROFILER_IPC.resolveSource, request)
+    resolveSource: (request) => ipcRenderer.invoke(PROFILER_IPC.resolveSource, request),
+    exportTrace: (request) => ipcRenderer.invoke(PROFILER_IPC.exportTrace, request)
   }
 }

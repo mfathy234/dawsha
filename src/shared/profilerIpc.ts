@@ -17,7 +17,8 @@ export const PROFILER_IPC = {
   heapTake: 'profiler:heap-take',
   heapList: 'profiler:heap-list',
   heapDiff: 'profiler:heap-diff',
-  resolveSource: 'profiler:resolve-source'
+  resolveSource: 'profiler:resolve-source',
+  exportTrace: 'profiler:export-trace'
 } as const satisfies Record<string, `profiler:${string}`>
 
 export type ProfilerToolName = 'dotnet-trace' | 'dotnet-counters' | 'dotnet-gcdump'
@@ -46,6 +47,8 @@ export interface TraceInfo {
   label: string
   at: number
   bytes: number
+  durationMs?: number
+  samples?: number
 }
 
 export interface HeapInfo {
@@ -86,4 +89,6 @@ export interface ProfilerApi {
   heapList(): Promise<HeapInfo[]>
   heapDiff(request: { before: string; after: string }): Promise<ProfilerResult<{ diff: HeapDiff }>>
   resolveSource(request: { folder: string; frame: string }): Promise<SourceSpot | null>
+  /** Asks where to save, then main writes the file itself. `cancelled` when the person closes the dialog. */
+  exportTrace(request: { id: string; what: 'trace' | 'hot' }): Promise<ProfilerResult<{ path: string }> | { ok: false; cancelled: true; error: string }>
 }
