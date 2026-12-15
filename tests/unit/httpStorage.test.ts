@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { mkdir, mkdtemp, readFile, readdir, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { HttpStorage } from '../../src/main/http/storage'
+import { HttpStorage, INLINE_BODY_LIMIT } from '../../src/main/http/storage'
 import type { Collection, Workspace } from '../../src/shared/http/types'
 
 const dirs: string[] = []
@@ -110,5 +110,20 @@ describe('HTTP storage', () => {
     expect((await readdir(folder)).sort()).toEqual(['mid.json', 'new.json'])
     await store.pruneResponses(null, new Set(['old', 'mid', 'new']), 0)
     expect(await readdir(folder)).toEqual([])
+  })
+  it('keeps a body over the inline limit in a file of its own and reads it back', async () => {
+    const { dir, store } = await setup()
+    const folder = join(dir, 'machine', 'http', store.key(null), 'responses')
+    const big = 'x'.repeat(INLINE_BODY_LIMIT + 10)
+    await store.saveResponse(null, 'big', { status: 200, bodyText: big } as never)
+    await store.saveResponse(null, 'small', { status: 200, bodyText: 'tiny' } as never)
+    expect((await readdir(folder)).sort()).toEqual(['big.body', 'big.json', 'small.json'])
+    expect((await readFile(join(folder, 'big.json'), 'utf8'))).not.toContain('xxxxxxxx')
+    expect((await store.readResponse(null, 'big'))?.bodyText).toBe(big)
+    expect((await store.readResponse(null, 'small'))?.bodyText).toBe('tiny')
+    await store.pruneResponses(null, new Set(['small']))
+    expect(await readdir(folder)).toEqual(['small.json'])
+    await store.saveResponse(null, 'big', { status: 200, bodyText: 'now small' } as never)
+    expect((await readdir(folder)).sort()).toEqual(['big.json', 'small.json'])
   })
 })
