@@ -143,8 +143,8 @@ export async function launchApp(
   const tracked: AppProcess = { proc, mainPid: null }
   appProcesses.set(app, tracked)
   const output = recordOutput(app)
-  proc.stdout?.on('data', (chunk: Buffer) => output('main', chunk.toString()))
-  proc.stderr?.on('data', (chunk: Buffer) => output('main!', chunk.toString()))
+  if (typeof proc.stdout?.on === 'function') proc.stdout.on('data', (chunk: Buffer) => output('main', chunk.toString()))
+  if (typeof proc.stderr?.on === 'function') proc.stderr.on('data', (chunk: Buffer) => output('main!', chunk.toString()))
   // Playwright waits for ChildProcess 'close', not 'exit'. Detached descendants can
   // inherit these pipes and prevent close forever, even after Electron has exited.
   const releasePipes = (): void => { for (const pipe of proc.stdio) pipe?.destroy() }
@@ -153,8 +153,8 @@ export async function launchApp(
   try {
     tracked.mainPid = await app.evaluate(() => process.pid)
     const page = await app.firstWindow()
-    page.on('console', (message) => { if (message.type() === 'error' || message.type() === 'warning') output(`renderer ${message.type()}`, message.text()) })
-    page.on('pageerror', (error) => output('renderer error', error.stack ?? error.message))
+    if (typeof page.on === 'function') page.on('console', (message) => { if (message.type() === 'error' || message.type() === 'warning') output(`renderer ${message.type()}`, message.text()) })
+    if (typeof page.on === 'function') page.on('pageerror', (error) => output('renderer error', error.stack ?? error.message))
     await page.waitForSelector('html[data-ready="true"]', { timeout: 30_000 })
     return { app, page }
   } catch (error) {
@@ -376,6 +376,13 @@ async function attachOutputOnFailure(app: ElectronApplication): Promise<void> {
   let info: ReturnType<typeof test.info>
   try { info = test.info() } catch { return }
   // A failing expect has not reached info.errors yet when closeApp runs in a finally, so always attach: the trace keeps it only for a failure.
-  if (lines.length === 0) return
-  await info.attach('app-output.txt', { body: lines.join('\n'), contentType: 'text/plain' }).catch(() => undefined)
+  if (lines.length > 0) await info.attach('app-output.txt', { body: lines.join('\n'), contentType: 'text/plain' }).catch(() => undefined)
+  // What each window showed at the end: an Electron trace has no DOM snapshots, so this is the only record of the screen.
+  let windows: Page[] = []
+  try { windows = app.windows() } catch { return }
+  const shots = await Promise.all(windows.map(async (page, index) => {
+    const tree = await page.locator('body').ariaSnapshot({ timeout: 2_000 }).catch((error: Error) => `(no snapshot: ${error.message})`)
+    return `## window ${index + 1}: ${page.url()}\n${tree}`
+  }))
+  if (shots.length > 0) await info.attach('screen.txt', { body: shots.join('\n\n'), contentType: 'text/plain' }).catch(() => undefined)
 }

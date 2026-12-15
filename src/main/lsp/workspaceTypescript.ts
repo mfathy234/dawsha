@@ -22,17 +22,23 @@ const isApproval = (value: unknown): value is Approval => !!value && typeof valu
 const IMPLEMENTATION_FILES = ['_tsserver.js', 'typescript.js', 'tsc.js', '../package.json']
 
 const digests = new Map<string, { stamp: string; sha256: string }>()
+const SETTLE_MS = 2000
 
 function digestOf(path: string): string | null {
   try {
     const files = [path, ...IMPLEMENTATION_FILES.map((name) => join(dirname(path), name)).filter((file) => existsSync(file))]
-    const stamp = files.map((file) => { const stat = statSync(file); return `${file}:${stat.size}:${stat.mtimeMs}` }).join('|')
+    const stats = files.map((file) => ({ file, stat: statSync(file) }))
+    // ctime and the file id cannot be set back by hand the way mtime can, so a replaced file always changes the stamp.
+    const stamp = stats.map(({ file, stat }) => `${file}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}:${stat.ino}`).join('|')
+    // A file written within the clock's last tick could change again without a new stamp: hash it every time until it settles.
+    const settled = stats.every(({ stat }) => Date.now() - Math.max(stat.mtimeMs, stat.ctimeMs) > SETTLE_MS)
     const known = digests.get(path)
-    if (known?.stamp === stamp) return known.sha256
+    if (settled && known?.stamp === stamp) return known.sha256
     const hash = createHash('sha256')
     for (const file of files) hash.update(basename(file)).update(readFileSync(file))
     const sha256 = hash.digest('hex')
-    digests.set(path, { stamp, sha256 })
+    if (settled) digests.set(path, { stamp, sha256 })
+    else digests.delete(path)
     return sha256
   } catch { return null }
 }
