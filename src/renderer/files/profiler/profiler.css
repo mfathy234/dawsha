@@ -81,8 +81,15 @@
 .prof-item.on { background: var(--raised); }
 
 @container (max-width: 860px) {
-  .prof-hot-row { grid-template-columns: minmax(220px, 6fr) 72px 60px 72px 0 64px; }
-  .prof-hot-row.heap { grid-template-columns: minmax(200px, 5fr) 72px 72px 72px 90px; }
+  .prof-stage { padding-inline: var(--sp-4); }
+  .prof-hot-row { grid-template-columns: minmax(0, 1fr) 64px 56px 64px 0 56px; column-gap: var(--sp-2); }
+  .prof-hot-row.heap { grid-template-columns: minmax(0, 1fr) 64px 64px 64px 72px; column-gap: var(--sp-2); }
   .prof-hot-row:not(.heap) > :nth-child(5) { display: none; }
+}
+@container (max-width: 560px) {
+  .prof-hot-row:not(.heap) { grid-template-columns: minmax(0, 1fr) 64px 0 64px 0 56px; }
+  .prof-hot-row:not(.heap) > :nth-child(3) { display: none; }
+  .prof-hot-row.heap > :nth-child(5) { display: none; }
+  .prof-hot-row.heap { grid-template-columns: minmax(0, 1fr) 64px 64px 64px 0; }
 }
 .prof-stage { padding-bottom: var(--sp-8, 48px); }

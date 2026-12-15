@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { expect, test } from '@playwright/test'
 import { closeApp, createSandbox, launchApp } from '../e2e/helpers'
+import { editorOf } from '../e2e/support/editorPage'
 
 const exec = promisify(execFile)
 
@@ -40,8 +41,7 @@ test('History spawns nothing and writes nothing while its tab is not open, and a
     expect(spawned).toEqual([])
     expect(existsSync(historyDir)).toBe(false)
 
-    await page.locator('.files-editor:not([hidden]) .cm-content').click()
-    await page.keyboard.press('e')
+    await editorOf(page).content.click()
     await page.keyboard.press('Control+End')
     for (let n = 0; n < 5; n++) {
       await page.keyboard.type(`// ${n}`)

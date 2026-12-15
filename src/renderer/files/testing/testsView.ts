@@ -12,7 +12,7 @@ const ROW_HEIGHT = 26
 const LINE_HEIGHT = 16
 const ROW_PAD = 10
 const CHAR_WIDTH = 7.4
-const FIXED_WIDTH = 160
+const FIXED_WIDTH = 124
 const MAX_LINES = 3
 const OVERSCAN = 8
 const FILTER_DELAY_MS = 150
@@ -150,13 +150,13 @@ export class TestsView implements SideView {
     this.scroller.dataset.empty = this.rows.length === 0 ? (model.count === 0 ? 'No tests yet. Open a test file to see its tests here, or press Refresh to list them with the project’s own runner.' : 'No test matches this filter.') : ''
   }
 
-  /** Group rows are one line; a test row is as tall as its name needs at the column's width, estimated so the list can stay virtual. */
+  /** A row is as tall as its name needs at the column's width, estimated so the list can stay virtual. */
   private measureRows(): void {
     const width = this.scroller.clientWidth || 260
     const offsets = [0]
     for (const { node, depth } of this.rows) {
       const chars = Math.max(8, Math.floor((width - FIXED_WIDTH - depth * 14) / CHAR_WIDTH))
-      const lines = node.kind === 'test' ? Math.min(MAX_LINES, Math.max(1, Math.ceil(node.label.length / chars))) : 1
+      const lines = Math.min(MAX_LINES, Math.max(1, Math.ceil(node.label.length / chars)))
       offsets.push(offsets[offsets.length - 1] + (lines === 1 ? ROW_HEIGHT : lines * LINE_HEIGHT + ROW_PAD))
     }
     this.offsets = offsets

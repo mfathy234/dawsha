@@ -146,8 +146,14 @@ export function createMonacoEditor(monaco: Monaco, host: HTMLElement, options: E
     serverOutline = { version, items: outlineFromSymbols(raw, offsetOf) }
     for (const cb of languageListeners) cb()
   }
+  let outlineStale = false
   const scheduleServerOutline = (delay: number): void => {
     window.clearTimeout(outlineTimer)
+    if (codeHost.getClientRects().length === 0) {
+      outlineStale = true
+      return
+    }
+    outlineStale = false
     outlineTimer = window.setTimeout(() => void refreshServerOutline(), delay)
   }
   subscriptions.push(
@@ -361,10 +367,16 @@ export function createMonacoEditor(monaco: Monaco, host: HTMLElement, options: E
       move(current, position, 'center')
       if (jump.focus !== false) current.focus()
     },
-    focus: () => current.focus(),
+    focus: () => {
+      current.focus()
+      if (outlineStale) scheduleServerOutline(200)
+    },
     setVisible(visible) {
       host.hidden = !visible
-      if (visible) current.layout()
+      if (visible) {
+        current.layout()
+        if (outlineStale) scheduleServerOutline(200)
+      }
     },
     clientRect: () => (current.getDomNode() ?? codeHost).getBoundingClientRect(),
     isTypingTarget(target) {

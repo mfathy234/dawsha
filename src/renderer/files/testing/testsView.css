@@ -22,7 +22,7 @@
 .tests-chev.open .icon { transform: rotate(90deg); }
 .tests-name { flex: 1; min-width: 0; line-height: 16px; overflow-wrap: anywhere; overflow: hidden; }
 .tests-ms { flex: none; color: var(--muted); font-size: var(--fs-status); font-variant-numeric: tabular-nums; }
-.tests-run { opacity: 0; }
+.tests-run { opacity: 0; position: absolute; inset-inline-end: var(--s-1); background: var(--hover); }
 .tests-row:hover .tests-run, .tests-row:focus-within .tests-run { opacity: 1; }
 .tst { width: 16px; height: 16px; display: inline-flex; align-items: center; justify-content: center; flex: none; }
 .tst.pass { color: var(--ok, var(--accent)); }
