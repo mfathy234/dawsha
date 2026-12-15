@@ -29,7 +29,7 @@ export class RunBar {
   private readonly run = button('Run', DEBUG_ICONS.play, 'Run (Ctrl+F5)', () => void runSelected('run'), 'go')
   private readonly debug = button('Debug', DEBUG_ICONS.bug, 'Debug (F5)', () => void runSelected('debug'))
   private readonly hot = button('Hot Reload', DEBUG_ICONS.bolt, 'Run with Hot Reload', () => void runSelected('hot'))
-  private readonly status = h('div', { class: 'run-status', id: 'run-status', 'aria-live': 'polite' })
+  private readonly status = h('div', { class: 'run-status', id: 'run-bar-status', 'aria-live': 'polite' })
   private timer: number | undefined
   private frame = 0
 
