@@ -673,3 +673,12 @@
 .cm-editor.diff .cm-deletedChunk .cm-deletedText { background: color-mix(in srgb, var(--danger) 30%, transparent); }
 
 .files-encoding-row { display: flex; align-items: center; justify-content: center; gap: var(--s-2); margin-block: var(--s-2); }
+
+/* Second editor group */
+.files-editors { display: flex; flex: 1; min-width: 0; min-height: 80px; }
+.files-editors > .files-stage { flex: 1 1 0; min-width: 0; }
+.files-group-side { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; border-inline-start: 1px solid var(--line); background: var(--editor-bg); }
+.files-group-side[hidden] { display: none; }
+.files-group-head { display: flex; align-items: center; gap: var(--s-2); flex: none; height: 40px; padding: 0 var(--s-2) 0 var(--s-3); box-shadow: inset 0 -1px 0 var(--line); background: var(--chrome); font-size: var(--fs-ui); }
+.files-group-name { display: inline-flex; align-items: center; gap: var(--s-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.files-group-body { position: relative; flex: 1; min-height: 0; }

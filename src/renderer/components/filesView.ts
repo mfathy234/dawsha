@@ -24,6 +24,7 @@ import { diagramHasIncludes } from '../../shared/diagramDependencies'
 import { editorPrefs, filesLayout, updateLayout } from '../files/filesPrefs'
 import { ActivityRail, RAIL_ICONS } from '../files/activityRail'
 import { createSplitter } from '../files/splitter'
+import { SideGroup } from '../files/sideGroup'
 import { toast } from './toast'
 import { RunCommandsPanel } from './runCommandsPanel'
 import './filesView.css'
@@ -58,6 +59,7 @@ export class FilesViewComponent {
   private returnTo: FilesReturn | null = null
   private readonly backButton = backToSessionButton('', () => this.goBack(), 'files-return')
   private readonly header = h('div', { class: 'files-return-bar', hidden: true }, this.backButton)
+  private readonly editors = h('div', { class: 'files-editors' })
   private readonly rail = new ActivityRail((id) => this.pickRail(id))
   private sideViewIcons = new Map<string, string>()
 
@@ -78,6 +80,7 @@ export class FilesViewComponent {
     ctx.stage = new FilesStage(ctx)
     ctx.inspector = new FilesInspector(ctx)
     ctx.tree = new FilesTreeHost(ctx)
+    ctx.group = new SideGroup({ close: () => void ctx.tabs.closeSide(), swap: () => void ctx.tabs.swapSide() })
     const panelHost: PanelHost = {
       folder: () => this.m.target?.folder ?? null,
       open: (path, line) => this.openChecked(path, line),
@@ -150,8 +153,9 @@ export class FilesViewComponent {
       }
     })
     ctx.stage.mount()
+    this.editors.append(ctx.stage.el, ctx.group.el)
     ctx.inspector.mount()
-    ctx.main.append(this.header, ctx.tabs.el, ctx.bar.el, ctx.stage.conflict, ctx.stage.el, ctx.panel.el, ctx.status.el)
+    ctx.main.append(this.header, ctx.tabs.el, ctx.bar.el, ctx.stage.conflict, this.editors, ctx.panel.el, ctx.status.el)
     this.explorerSplitter = createSplitter({
       label: 'Resize the explorer', name: 'explorer', min: EXPLORER_WIDTH.min, max: EXPLORER_WIDTH.max, fallback: EXPLORER_WIDTH.fallback, grows: 'right',
       get: () => filesLayout().widths.explorer, apply: (width) => this.el.style.setProperty('--explorer-width', `${width}px`),
@@ -164,6 +168,8 @@ export class FilesViewComponent {
     })
     this.applyWidths()
     this.el.append(this.rail.el, ctx.explorer.el, this.explorerSplitter, ctx.main, this.inspectorSplitter, ctx.inspector.view.el)
+    const savedRail = filesLayout().rail
+    if (this.rail.has(savedRail)) ctx.explorer.setMode(savedRail, false)
     this.syncRail()
     this.el.addEventListener('keydown', (event) => this.onKey(event))
     ctx.tabs.el.addEventListener('keydown', (event) => ctx.tabs.onTabKey(event))
@@ -207,6 +213,7 @@ export class FilesViewComponent {
     }
     if (!open) this.ctx.inspector.toggleExplorer()
     this.ctx.explorer.setMode(id)
+    updateLayout((layout) => ({ ...layout, rail: id }))
     this.syncRail()
   }
 
@@ -353,7 +360,7 @@ export class FilesViewComponent {
       const saved = store.state.settings.filesTabs[key] ?? []
       set = {
         projectId: target.projectId, folder: target.folder, docs: new Map(), tabs: saved.map((path) => ({ path, pinned: true })), active: saved[0] ?? null,
-        openFolders: new Set(), prefix: '', review: { viewed: new Set(), note: '', current: null, scope: 'checkout', groups: null }
+        openFolders: new Set(), side: null, prefix: '', review: { viewed: new Set(), note: '', current: null, scope: 'checkout', groups: null }
       }
       this.m.sets.set(key, set)
     }
@@ -463,8 +470,15 @@ export class FilesViewComponent {
     if (!on) doc.editor?.focus()
   }
 
+  /** The doc the person is typing in: the one at the side when focus is in that group, otherwise the main one. */
+  focusedDoc(): FileDoc | null {
+    const side = this.m.set?.side
+    if (side && this.ctx.group.el.contains(document.activeElement)) return this.m.set?.docs.get(side) ?? null
+    return this.m.active()
+  }
+
   async save(): Promise<void> {
-    const doc = this.m.active()
+    const doc = this.focusedDoc()
     if (!doc || !doc.dirty) return
     const outcome = await doc.save()
     if (outcome === 'saved') this.ctx.status.setFlash('Saved')
@@ -549,6 +563,14 @@ export class FilesViewComponent {
       void this.save()
       return
     }
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key === '\\') {
+      const doc = this.m.active()
+      if (!doc) return
+      event.preventDefault()
+      event.stopPropagation()
+      void this.ctx.tabs.openToSide(doc.path)
+      return
+    }
     if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'w') {
       const doc = this.m.active()
       if (!doc) return
@@ -606,6 +628,11 @@ export class FilesViewComponent {
 
   cancelActivation(): void {
     this.activationGate.cancel()
+  }
+
+  /** Files was shown while something blocked it from opening a checkout, so no checkout is open or watched yet. */
+  needsActivation(): boolean {
+    return !this.m.target || !this.watching
   }
 
   /** The touches changed under us (a session ended, a file was reverted): read them once more. */

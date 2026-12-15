@@ -37,8 +37,6 @@ export interface FilesLayout {
   widths: { explorer: number; inspector: number }
   /** The view the activity rail shows in the left column. */
   rail: string
-  /** The editor is split in two groups. */
-  split: boolean
 }
 
 export const defaultLayout = (): FilesLayout => ({
@@ -48,8 +46,7 @@ export const defaultLayout = (): FilesLayout => ({
   panel: { minimised: true, height: PANEL_DEFAULT_HEIGHT },
   editor: defaultEditorPrefs(),
   widths: { explorer: EXPLORER_WIDTH.fallback, inspector: INSPECTOR_WIDTH.fallback },
-  rail: 'files',
-  split: false
+  rail: 'files'
 })
 
 export function clampWidth(range: { min: number; max: number; fallback: number }, width: unknown): number {
@@ -92,7 +89,6 @@ export function parseLayout(raw: unknown): FilesLayout {
     },
     editor: { fontSize: clampFontSize(editor.fontSize), wrap: typeof editor.wrap === 'boolean' ? editor.wrap : base.editor.wrap },
     widths: { explorer: clampWidth(EXPLORER_WIDTH, widths.explorer), inspector: clampWidth(INSPECTOR_WIDTH, widths.inspector) },
-    rail: typeof value.rail === 'string' && value.rail.length > 0 && value.rail.length < 64 ? value.rail : base.rail,
-    split: typeof value.split === 'boolean' ? value.split : base.split
+    rail: typeof value.rail === 'string' && value.rail.length > 0 && value.rail.length < 64 ? value.rail : base.rail
   }
 }

@@ -22,6 +22,10 @@ export class ActivityRail {
     this.el.replaceChildren(...this.buttons.values())
   }
 
+  has(id: string): boolean {
+    return this.buttons.has(id)
+  }
+
   setActive(id: string, panelOpen: boolean): void {
     for (const [key, button] of this.buttons) {
       const on = panelOpen && key === id

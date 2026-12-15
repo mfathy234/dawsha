@@ -80,6 +80,11 @@ export class InlineChanges {
     this.modified.updateOptions(options)
   }
 
+  /** The diff worker has answered at least once, so the change lines are known. */
+  ready(): boolean {
+    return this.diff.getLineChanges() !== null
+  }
+
   version(): number {
     return this.revision
   }

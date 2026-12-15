@@ -19,6 +19,7 @@ export class MonacoSideBySide {
     this.diff = monaco.editor.createDiffEditor(this.root, {
       ...look,
       renderSideBySide: true,
+      useInlineViewWhenSpaceIsLimited: false,
       originalEditable: false,
       readOnly: true,
       ignoreTrimWhitespace: false,

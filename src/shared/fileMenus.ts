@@ -2,7 +2,7 @@ import { toProjectPath } from './projectPaths'
 
 export type FileActionId =
   | 'open' | 'open-new-tab' | 'toggle' | 'add-prompt' | 'copy-path' | 'copy-relative' | 'open-code' | 'reveal' | 'show-changes'
-  | 'close' | 'close-others' | 'close-right' | 'open-files' | 'open-files-new-tab' | 'delete'
+  | 'open-side' | 'close' | 'close-others' | 'close-right' | 'open-files' | 'open-files-new-tab' | 'delete'
 
 export interface FileMenuItem {
   id: FileActionId
@@ -30,6 +30,7 @@ export function treeMenu(kind: 'file' | 'folder', open = false): FileMenuEntry[]
   return [
     item('open', 'Open', 'Enter'),
     item('open-new-tab', 'Open in new tab', 'Ctrl+click'),
+    item('open-side', 'Open to the side', 'Ctrl+\\'),
     item('add-prompt', 'Add to prompt', 'Alt+Enter'),
     'separator',
     item('copy-path', 'Copy path', 'Shift+Alt+C'),
@@ -44,6 +45,7 @@ export function treeMenu(kind: 'file' | 'folder', open = false): FileMenuEntry[]
 
 export function tabMenu(index: number, count: number): FileMenuEntry[] {
   return [
+    item('open-side', 'Open to the side', 'Ctrl+\\'),
     item('close', 'Close', 'Ctrl+W'),
     item('close-others', 'Close others', undefined, count < 2),
     item('close-right', 'Close to the right', undefined, index >= count - 1),

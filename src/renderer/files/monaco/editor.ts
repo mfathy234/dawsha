@@ -60,6 +60,7 @@ export function createMonacoEditor(monaco: Monaco, host: HTMLElement, options: E
   const editor = monaco.editor.create(codeHost, { ...monacoOptions(), model })
   let current: ICodeEditor = editor
   let changes: InlineChanges | null = null
+  let pendingStep: { direction: 1 | -1; fromEdge: boolean } | null = null
 
   const cursorOf = (target: ICodeEditor): CursorInfo => {
     const selection = target.getSelection() ?? new monaco.Selection(1, 1, 1, 1)
@@ -152,6 +153,16 @@ export function createMonacoEditor(monaco: Monaco, host: HTMLElement, options: E
     removeInline = null
   }
 
+  const stepNow = (direction: 1 | -1, fromEdge: boolean): boolean => {
+    const lines = changes?.startLines() ?? []
+    const here = fromEdge ? (direction === 1 ? -1 : Number.POSITIVE_INFINITY) : (current.getPosition()?.lineNumber ?? 1)
+    const target = direction === 1 ? lines.find((line) => line > here) : [...lines].reverse().find((line) => line < here)
+    if (target === undefined) return false
+    current.setPosition({ lineNumber: target, column: 1 })
+    current.revealLineInCenter(target)
+    return true
+  }
+
   const zoneOn = (target: ICodeEditor, afterLine: number, element: HTMLElement, height: number): (() => void) => addZone(target, () => model.getLineCount(), afterLine, element, height)
 
   const applyLayer = (layer: string): void => {
@@ -227,7 +238,14 @@ export function createMonacoEditor(monaco: Monaco, host: HTMLElement, options: E
     },
     showChanges(baseText) {
       if (changes) return
-      changes = new InlineChanges(monaco, { model, codeHost, host, baseText: baseText ?? '', options: () => ({ ...monacoOptions(), readOnly: true }), onWire: wire, getEndings: () => endings, notify: () => { for (const cb of changesListeners) cb() } })
+      changes = new InlineChanges(monaco, { model, codeHost, host, baseText: baseText ?? '', options: () => ({ ...monacoOptions(), readOnly: true }), onWire: wire, getEndings: () => endings, notify: () => {
+        for (const cb of changesListeners) cb()
+        if (pendingStep && changes?.ready()) {
+          const step = pendingStep
+          pendingStep = null
+          stepNow(step.direction, step.fromEdge)
+        }
+      } })
       codeHost.hidden = true
       current = changes.modified
       wire(current)
@@ -239,6 +257,7 @@ export function createMonacoEditor(monaco: Monaco, host: HTMLElement, options: E
       const selection = current.getSelection()
       changes.dispose()
       changes = null
+      pendingStep = null
       current = editor
       codeHost.hidden = false
       if (selection) editor.setSelection(selection)
@@ -374,13 +393,11 @@ export function createMonacoEditor(monaco: Monaco, host: HTMLElement, options: E
       hoverProvider = provider
     },
     stepChange: (direction, fromEdge = false) => {
-      const lines = changes?.startLines() ?? []
-      const here = fromEdge ? (direction === 1 ? -1 : Number.POSITIVE_INFINITY) : (current.getPosition()?.lineNumber ?? 1)
-      const target = direction === 1 ? lines.find((line) => line > here) : [...lines].reverse().find((line) => line < here)
-      if (target === undefined) return false
-      current.setPosition({ lineNumber: target, column: 1 })
-      current.revealLineInCenter(target)
-      return true
+      if (changes && !changes.ready()) {
+        pendingStep = { direction, fromEdge }
+        return true
+      }
+      return stepNow(direction, fromEdge)
     },
     stepProblem(direction) {
       const markers = monaco.editor.getModelMarkers({ resource: model.uri, owner: PROBLEM_OWNER })

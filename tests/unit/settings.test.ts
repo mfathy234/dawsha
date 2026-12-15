@@ -43,7 +43,7 @@ describe('migrateSettings', () => {
   it('persists the Files layout through a settings reload and repairs a bad one', () => {
     const file = tempFile()
     const store = new SettingsStore(file)
-    const layout = { sections: { changes: false, open: true, tree: true }, inspector: { open: false, tab: 'activity' as const }, explorer: { open: false }, panel: { minimised: false, height: 260 }, editor: { fontSize: 15, wrap: true }, widths: { explorer: 320, inspector: 240 }, rail: 'search', split: true }
+    const layout = { sections: { changes: false, open: true, tree: true }, inspector: { open: false, tab: 'activity' as const }, explorer: { open: false }, panel: { minimised: false, height: 260 }, editor: { fontSize: 15, wrap: true }, widths: { explorer: 320, inspector: 240 }, rail: 'search' }
     store.update({ filesLayout: layout })
     store.flushSync()
     expect(new SettingsStore(file).load().settings.filesLayout).toEqual(layout)

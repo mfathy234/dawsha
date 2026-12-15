@@ -138,7 +138,13 @@ export function buildPeek(model: PeekModel, hooks: PeekHooks, width: number): In
     event.stopPropagation()
   })
   select(0)
-  requestAnimationFrame(() => root.focus({ preventScroll: true }))
+  const takeFocus = (frames: number): void => {
+    requestAnimationFrame(() => {
+      if (!root.isConnected && frames > 0) return takeFocus(frames - 1)
+      root.focus({ preventScroll: true })
+    })
+  }
+  takeFocus(30)
   return Object.assign(root, { dispose: () => snippet.destroy() })
 }
 

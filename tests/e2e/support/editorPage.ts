@@ -17,9 +17,9 @@ const SELECTORS = {
     sideBySide: '.cm-mergeView.side-by-side', sidePanes: '.cm-editor', hover: '.cm-hover-tip', problemText: '.cm-problem-text', underline: '.cm-lintRange-error'
   },
   monaco: {
-    content: '.lines-content > .view-lines:visible', surface: '.monaco-editor', scroller: '.monaco-editor .monaco-scrollable-element', lines: '.view-line', tokenLines: '.view-line span span',
+    content: '.monaco-editor:not(.gutter):not(.monaco-diff-editor):not(.original-in-monaco-diff-editor) .lines-content > .view-lines:visible', surface: '.monaco-editor', scroller: '.monaco-editor .monaco-scrollable-element', lines: '.view-line', tokenLines: '.view-line span span',
     tokenLine: '.view-line', gutter: '.line-numbers', changedLines: '.line-insert', selection: '.selected-text', sticky: '.sticky-line-content',
-    sideBySide: '.monaco-side-by-side', sidePanes: '.monaco-editor:not(.monaco-diff-editor)', hover: '.monaco-hover:not(.hidden)', problemText: '.cm-deco-after-problem', underline: '.squiggly-error'
+    sideBySide: '.monaco-side-by-side', sidePanes: '.monaco-editor.original-in-monaco-diff-editor, .monaco-editor.modified-in-monaco-diff-editor', hover: '.monaco-hover:not(.hidden)', problemText: '.cm-deco-layer-problem-text', underline: '.squiggly-error'
   }
 } as const
 
@@ -48,6 +48,8 @@ export class EditorPage {
   firstLine(): Locator { return this.lines.first() }
 
   async text(): Promise<string> { return (await this.content.innerText()).replace(/\u00a0/g, ' ') }
+  /** The text of the code lines run together, with the no-break spaces Monaco draws turned back into spaces. */
+  async flatText(): Promise<string> { return ((await this.content.textContent()) ?? '').replace(/\u00a0/g, ' ') }
   async lineCount(): Promise<number> { return this.lines.count() }
 
   async focus(): Promise<void> { await this.content.click() }
@@ -85,8 +87,8 @@ export class EditorPage {
       await this.scroller.evaluate((node, value) => { node.scrollTop = value }, top)
       return
     }
-    await this.surface.hover()
-    await this.page.mouse.wheel(0, top)
+    await this.focus()
+    await this.page.keyboard.press(top > 0 ? 'Control+End' : 'Control+Home')
   }
 
   /** Highlighted ranges of the current selection (one per cursor or selected range). */

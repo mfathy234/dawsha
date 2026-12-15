@@ -45,7 +45,14 @@ export class FilesStage {
     const doc = this.m.active()
     const showPreview = this.previewing(doc)
     this.editorSettings.setVisible(doc !== null && doc.status === 'ready' && !showPreview)
-    for (const saved of this.m.sets.values()) for (const known of saved.docs.values()) known.show(saved === set && known === doc && known.status === 'ready' && !showPreview)
+    const sideDoc = set?.side ? set.docs.get(set.side) ?? null : null
+    this.ctx.group.render(sideDoc)
+    for (const saved of this.m.sets.values()) {
+      for (const known of saved.docs.values()) {
+        const isSide = saved === set && known === sideDoc
+        known.show(saved === set && known.status === 'ready' && (isSide || (known === doc && !showPreview)))
+      }
+    }
     if (!set) {
       this.ctx.preview.hide()
       this.showPlaceholder('Add a project to browse its files.')

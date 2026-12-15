@@ -139,6 +139,7 @@ export class FilesTabs {
       return null
     }
     const kept = new Set(result.tabs.map((tab) => tab.path))
+    if (set.side) kept.add(set.side)
     for (const [known, doc] of set.docs) {
       if (kept.has(known) || doc.dirty) continue
       doc.destroy()
@@ -223,6 +224,68 @@ export class FilesTabs {
     this.ctx.explorer.setActive(path)
     this.ctx.shell.renderAll()
     if (doc) void this.loadActive(doc).then(() => (focusEditor && this.m.set === set && set.active === path ? doc.editor?.focus() : undefined))
+  }
+
+  /** Opens a file in the second group. A file open in a tab moves there, because one file has one editor. */
+  async openToSide(path: string): Promise<void> {
+    const set = this.m.set
+    if (!set || this.m.deletionPending) return
+    if (set.side && set.side !== path) {
+      if (!(await this.closeSide())) return
+    }
+    if (set.tabs.some((tab) => tab.path === path)) {
+      const next = closeTab(set.tabs, set.active, path)
+      set.tabs = next.tabs
+      set.active = next.active
+      this.persistTabs()
+    }
+    set.side = path
+    const doc = this.docFor(path)
+    if (!doc) return
+    this.ctx.shell.renderAll()
+    await doc.ensureLoaded()
+    this.ctx.shell.renderAll()
+    doc.editor?.focus()
+    const main = set.active ? this.docFor(set.active) : null
+    if (main) await this.loadActive(main)
+  }
+
+  /** Closes the second group; a file with unsaved changes is only closed once the person agrees. Resolves false when they keep it. */
+  async closeSide(): Promise<boolean> {
+    const set = this.m.set
+    const path = set?.side
+    if (!set || !path) return true
+    const doc = set.docs.get(path)
+    if (doc?.dirty) {
+      const name = baseName(path)
+      const confirmed = await confirmDialog({ title: `Close ${name}?`, body: `${path} has changes that are not saved. Closing it discards them.`, confirmLabel: `Discard changes to ${name}` })
+      if (!confirmed) return false
+    }
+    set.side = null
+    if (doc && !set.tabs.some((tab) => tab.path === path)) {
+      doc.destroy()
+      set.docs.delete(path)
+    }
+    this.ctx.shell.renderAll()
+    return true
+  }
+
+  /** The file at the side takes the main place and the main file goes to the side. */
+  async swapSide(): Promise<void> {
+    const set = this.m.set
+    if (!set?.side || !set.active) return
+    const side = set.side
+    const main = set.active
+    set.side = null
+    const closed = closeTab(set.tabs, set.active, main)
+    set.tabs = closed.tabs
+    set.side = main
+    const opened = openTab(set.tabs, side, true, null, new Set())
+    if (opened) set.tabs = opened.tabs
+    set.active = side
+    this.persistTabs()
+    this.ctx.explorer.setActive(side)
+    this.ctx.shell.renderAll()
   }
 
   persistTabs(set: DocSet | null = this.m.set): void {

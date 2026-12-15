@@ -16,6 +16,7 @@ import type { FilesStatus } from './filesStatus'
 import type { FilesTabs } from './filesTabs'
 import type { FilesTreeHost } from './filesTreeHost'
 import type { PreviewPane } from './previewPane'
+import type { SideGroup } from './sideGroup'
 
 /** Everything a controller may reach. Built once by the shell, filled in before the first event, so controllers only read it when they run. */
 export interface FilesContext {
@@ -40,4 +41,5 @@ export interface FilesContext {
   stage: FilesStage
   inspector: FilesInspector
   tree: FilesTreeHost
+  group: SideGroup
 }

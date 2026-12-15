@@ -25,6 +25,11 @@ export function addZone(editor: ICodeEditor, lineCount: () => number, afterLine:
     })
   })
   resize.observe(element)
+  requestAnimationFrame(() => {
+    const layer = holder.closest('.view-zones')
+    layer?.removeAttribute('aria-hidden')
+    layer?.removeAttribute('role')
+  })
   return () => {
     if (gone) return
     gone = true

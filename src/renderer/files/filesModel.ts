@@ -25,6 +25,8 @@ export interface DocSet {
   tabs: TabRef[]
   active: string | null
   openFolders: Set<string>
+  /** The file shown in the second editor group, if it is open. */
+  side: string | null
   /** The project's place inside its git repository ("" at the root). File paths are repo-relative. */
   prefix: string
   review: ReviewState

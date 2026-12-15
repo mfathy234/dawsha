@@ -9,7 +9,7 @@
 .monaco-mark-layer > * { pointer-events: auto; display: flex; align-items: center; justify-content: center; cursor: pointer; box-sizing: border-box; }
 .monaco-mark-layer[hidden] { display: none; }
 
-.monaco-zone { box-sizing: border-box; width: 100%; padding: 0 var(--sp-2, 8px); overflow: visible; }
+.monaco-zone { box-sizing: border-box; width: 100%; padding: 0 var(--sp-2, 8px); overflow: visible; z-index: 3; }
 
 .monaco-editor .monaco-deco-glyph { width: 10px !important; height: 10px !important; margin: 7px 4px; border-radius: 50%; background: var(--danger); }
 .monaco-editor .monaco-deco-glyph.cm-deco-breakpoint-disabled { background: transparent; border: 1.5px solid var(--text-muted); }

@@ -46,6 +46,7 @@ export class FileActions {
     switch (id) {
       case 'open': return void (await this.ctx.tabs.openFile(path, { pin: true, focus: true }))
       case 'open-new-tab': return void (await this.ctx.tabs.openFile(path, { pin: true }))
+      case 'open-side': return void (await this.ctx.tabs.openToSide(path))
       case 'toggle': return this.ctx.explorer.tree.toggleFolder(path)
       case 'delete': return this.deletePath(path, kind)
       case 'add-prompt':
@@ -114,7 +115,7 @@ export class FileActions {
       this.m.deletionPending = false
       this.ctx.el.inert = false
       this.ctx.el.removeAttribute('aria-busy')
-      if (this.m.visible && !this.m.target) {
+      if (this.m.visible && this.ctx.shell.needsActivation()) {
         void this.ctx.shell.activateTarget({ projectId: set.projectId, folder: set.folder }).then((active) => {
           if (!active) return
           void this.ctx.inspector.refreshTouches()
