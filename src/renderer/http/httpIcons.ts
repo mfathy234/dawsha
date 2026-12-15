@@ -7,6 +7,8 @@ export const HX = {
   env: svg(18, '<rect x="3" y="4" width="14" height="12" rx="2"/><path d="M6 8h4M6 11h8"/>'),
   hist: svg(18, '<circle cx="10" cy="10" r="7"/><path d="M10 6v4l3 2"/>'),
   run: svg(18, '<path d="M6 4l10 6-10 6z"/>'),
+  key: svg(18, '<circle cx="7" cy="13" r="3"/><path d="M9.5 11L16 4.5M13.5 7l2 2M15 5.5l2 2"/>'),
+  braces: svg(18, '<path d="M7 4c-2 0-2 1-2 3v1c0 1-1 2-2 2 1 0 2 1 2 2v1c0 2 0 3 2 3M13 4c2 0 2 1 2 3v1c0 1 1 2 2 2-1 0-2 1-2 2v1c0 2 0 3-2 3"/>'),
   mock: svg(18, '<rect x="3" y="4" width="14" height="5" rx="1.5"/><rect x="3" y="11" width="14" height="5" rx="1.5"/><path d="M6 6.5h.01M6 13.5h.01"/>'),
   search: svg(13, '<circle cx="7" cy="7" r="4"/><path d="M10 10l3 3"/>', 1.5, 16),
   pencil: svg(13, '<path d="M10.5 3l2.5 2.5L6 12.5H3.5V10z"/><path d="M9 4.5l2.5 2.5"/>', 1.5, 16),

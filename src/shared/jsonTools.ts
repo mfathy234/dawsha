@@ -127,44 +127,96 @@ export function minifyJson(text: string): { ok: true; text: string } | Extract<J
   return parsed.ok ? { ok: true, text: JSON.stringify(parsed.value) } : parsed
 }
 
-const isContainer = (value: unknown): value is Record<string, unknown> | unknown[] => value !== null && typeof value === 'object'
-
 const keyPath = (parent: string, key: string): string => (/^[A-Za-z_$][\w$]*$/.test(key) ? (parent === '$' ? key : `${parent}.${key}`) : `${parent === '$' ? '' : parent}[${JSON.stringify(key)}]`)
 
-/** Every value that differs between two documents, by path: arrays are compared by index. */
-export function diffJson(before: unknown, after: unknown): JsonChange[] {
+export const MAX_DIFF_ROWS = 5000
+
+const isPlain = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
+
+function mixText(hash: number, text: string): number {
+  let h = hash
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619)
+  return h >>> 0
+}
+
+type Hashes = Map<object, string>
+
+/** A fingerprint of a subtree, built from its children's fingerprints, so equal subtrees are skipped without walking them again. */
+function fingerprint(value: unknown, memo: Hashes): string {
+  if (value === null || typeof value !== 'object') return `${typeof value}:${Object.is(value, -0) ? '-0' : String(value)}`
+  const known = memo.get(value)
+  if (known !== undefined) return known
+  let a = 2166136261
+  let b = 5381
+  const feed = (text: string): void => {
+    a = mixText(a, text)
+    b = mixText(b, `${text.length}${text}`)
+  }
+  if (Array.isArray(value)) {
+    feed('[')
+    for (const item of value) feed(fingerprint(item, memo))
+  } else {
+    feed('{')
+    for (const key of Object.keys(value).sort()) {
+      feed(key)
+      feed(fingerprint((value as Record<string, unknown>)[key], memo))
+    }
+  }
+  const result = `${Array.isArray(value) ? 'a' : 'o'}${a.toString(36)}${b.toString(36)}`
+  memo.set(value, result)
+  return result
+}
+
+export interface JsonDiff {
+  changes: JsonChange[]
+  /** More differences exist than the row cap allows. */
+  truncated: boolean
+}
+
+/** Every value that differs between two documents, by path. Objects are compared by key and arrays by index. */
+export function diffJsonLimited(before: unknown, after: unknown, limit = MAX_DIFF_ROWS): JsonDiff {
   const changes: JsonChange[] = []
+  let truncated = false
+  const left = new Map<object, string>()
+  const right = new Map<object, string>()
+  const push = (change: JsonChange): void => {
+    if (changes.length >= limit) truncated = true
+    else changes.push(change)
+  }
   const walk = (a: unknown, b: unknown, path: string): void => {
-    if (isContainer(a) && isContainer(b) && Array.isArray(a) === Array.isArray(b)) {
+    if (truncated) return
+    if (a !== null && b !== null && typeof a === 'object' && typeof b === 'object' && Array.isArray(a) === Array.isArray(b)) {
+      if (fingerprint(a, left) === fingerprint(b, right)) return
       if (Array.isArray(a) && Array.isArray(b)) {
         for (let i = 0; i < Math.max(a.length, b.length); i++) {
           const child = `${path === '$' ? '' : path}[${i}]`
-          if (i >= a.length) changes.push({ path: child, kind: 'added', after: b[i] })
-          else if (i >= b.length) changes.push({ path: child, kind: 'removed', before: a[i] })
+          if (i >= a.length) push({ path: child, kind: 'added', after: b[i] })
+          else if (i >= b.length) push({ path: child, kind: 'removed', before: a[i] })
           else walk(a[i], b[i], child)
         }
-      } else {
-        const left = a as Record<string, unknown>
-        const right = b as Record<string, unknown>
-        for (const key of new Set([...Object.keys(left), ...Object.keys(right)])) {
+      } else if (isPlain(a) && isPlain(b)) {
+        for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
           const child = keyPath(path, key)
-          const inLeft = Object.hasOwn(left, key)
-          const inRight = Object.hasOwn(right, key)
-          if (!inLeft) changes.push({ path: child, kind: 'added', after: right[key] })
-          else if (!inRight) changes.push({ path: child, kind: 'removed', before: left[key] })
-          else walk(left[key], right[key], child)
+          if (!Object.hasOwn(a, key)) push({ path: child, kind: 'added', after: b[key] })
+          else if (!Object.hasOwn(b, key)) push({ path: child, kind: 'removed', before: a[key] })
+          else walk(a[key], b[key], child)
         }
       }
       return
     }
-    if (!Object.is(a, b)) changes.push({ path, kind: 'changed', before: a, after: b })
+    if (!Object.is(a, b)) push({ path, kind: 'changed', before: a, after: b })
   }
   walk(before, after, '$')
-  return changes
+  return { changes, truncated }
 }
 
-export function showValue(value: unknown): string {
-  return value === undefined ? '' : JSON.stringify(value)
+export const diffJson = (before: unknown, after: unknown): JsonChange[] => diffJsonLimited(before, after, Number.MAX_SAFE_INTEGER).changes
+
+/** A value as one line of JSON, cut so a huge subtree cannot fill the screen. */
+export function showValue(value: unknown, max = 300): string {
+  if (value === undefined) return ''
+  const text = JSON.stringify(value)
+  return text.length > max ? `${text.slice(0, max)}…` : text
 }
 
 export function summariseChanges(changes: readonly JsonChange[]): string {
@@ -172,4 +224,33 @@ export function summariseChanges(changes: readonly JsonChange[]): string {
   const count = (kind: JsonChangeKind): number => changes.filter((change) => change.kind === kind).length
   const parts = [`${count('changed')} changed`, `${count('added')} added`, `${count('removed')} removed`].filter((part) => !part.startsWith('0 '))
   return parts.join(', ')
+}
+
+export const WORKER_THRESHOLD = 256 * 1024
+export const MAX_JSON_BYTES = 20 * 1024 * 1024
+
+export type JsonJob = { op: 'format' | 'minify'; text: string } | { op: 'diff'; before: string; after: string }
+
+export type JsonJobResult =
+  | { ok: true; text: string }
+  | { ok: true; diff: JsonDiff }
+  | { ok: false; side: 'before' | 'after' | 'text'; message: string; line: number; column: number }
+
+const tooBig = (text: string): boolean => text.length > MAX_JSON_BYTES
+
+/** Runs one formatter or diff job. The same code runs in the page for small input and in a worker for large input. */
+export function runJsonJob(job: JsonJob): JsonJobResult {
+  const refuse = (side: 'before' | 'after' | 'text'): JsonJobResult => ({ ok: false, side, message: `This document is larger than ${MAX_JSON_BYTES / 1024 / 1024} MB, so it is not processed.`, line: 1, column: 1 })
+  if (job.op !== 'diff') {
+    if (tooBig(job.text)) return refuse('text')
+    const result = job.op === 'format' ? formatJson(job.text) : minifyJson(job.text)
+    return result.ok ? result : { ok: false, side: 'text', message: result.message, line: result.line, column: result.column }
+  }
+  if (tooBig(job.before)) return refuse('before')
+  if (tooBig(job.after)) return refuse('after')
+  const before = parseJson(job.before)
+  if (!before.ok) return { ok: false, side: 'before', message: before.message, line: before.line, column: before.column }
+  const after = parseJson(job.after)
+  if (!after.ok) return { ok: false, side: 'after', message: after.message, line: after.line, column: after.column }
+  return { ok: true, diff: diffJsonLimited(before.value, after.value) }
 }

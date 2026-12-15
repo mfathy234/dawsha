@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { describeJsonError, diffJson, formatJson, minifyJson, parseJson, positionOf, summariseChanges } from '../../src/shared/jsonTools'
+import { MAX_DIFF_ROWS, MAX_JSON_BYTES, describeJsonError, diffJson, diffJsonLimited, runJsonJob, showValue, formatJson, minifyJson, parseJson, positionOf, summariseChanges } from '../../src/shared/jsonTools'
 
 describe('positionOf', () => {
   it('turns an offset into a line and column', () => {
@@ -92,3 +92,31 @@ describe('diffJson', () => {
 function order(path: string): number {
   return ['status', 'total', 'items[2]', 'gone', 'nested.x', 'extra'].indexOf(path)
 }
+
+describe('large documents', () => {
+  it('caps the diff rows and says so', () => {
+    const a = Object.fromEntries(Array.from({ length: MAX_DIFF_ROWS + 50 }, (_, i) => [`k${i}`, i]))
+    const b = Object.fromEntries(Array.from({ length: MAX_DIFF_ROWS + 50 }, (_, i) => [`k${i}`, i + 1]))
+    const result = diffJsonLimited(a, b)
+    expect(result.changes).toHaveLength(MAX_DIFF_ROWS)
+    expect(result.truncated).toBe(true)
+    expect(diffJsonLimited(a, a)).toEqual({ changes: [], truncated: false })
+  })
+
+  it('skips equal subtrees whatever the key order', () => {
+    expect(diffJson({ a: { x: 1, y: [1, { z: 2 }] }, b: 1 }, { b: 2, a: { y: [1, { z: 2 }], x: 1 } })).toEqual([{ path: 'b', kind: 'changed', before: 1, after: 2 }])
+  })
+
+  it('runs format, minify and diff jobs, and reports which side is invalid', () => {
+    expect(runJsonJob({ op: 'format', text: '{"a":1}' })).toEqual({ ok: true, text: '{\n  "a": 1\n}' })
+    expect(runJsonJob({ op: 'minify', text: '{ "a": 1 }' })).toEqual({ ok: true, text: '{"a":1}' })
+    expect(runJsonJob({ op: 'diff', before: '{"a":1}', after: '{"a":2}' })).toMatchObject({ ok: true, diff: { changes: [{ path: 'a' }] } })
+    expect(runJsonJob({ op: 'diff', before: '{"a":1}', after: '{"a":' })).toMatchObject({ ok: false, side: 'after', line: 1 })
+    expect(runJsonJob({ op: 'format', text: 'x'.repeat(MAX_JSON_BYTES + 1) })).toMatchObject({ ok: false, message: expect.stringContaining('20 MB') })
+  })
+
+  it('cuts a long value for display', () => {
+    expect(showValue('x'.repeat(500)).length).toBe(301)
+    expect(showValue(undefined)).toBe('')
+  })
+})
