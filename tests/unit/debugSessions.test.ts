@@ -102,6 +102,7 @@ describe.each(['stdio', 'tcp'] as const)('a debug session over %s', (transport) 
   it('restarts by launching again under the same session id', async () => {
     const { sessions, events, waitFor } = setup()
     const started = await sessions.start(launch(adapter([], transport)))
+    await waitFor((e) => e.type === 'output')
     await sessions.control(started.id, 'restart')
     await waitFor((e) => e.type === 'session' && e.session.state === 'starting')
     await vi.waitFor(() => expect(events.filter((e) => e.type === 'output').map((e) => (e as { text: string }).text).join('').split('Fake app started').length - 1).toBe(2), { timeout: 8000 })
