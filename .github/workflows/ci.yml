@@ -27,8 +27,8 @@ jobs:
         with:
           name: Dawsha-${{ github.event.pull_request.number || github.run_number }}-linux-x64-test-build
           path: |
-            release/Dawsha-*-linux-x64.AppImage
-            release/Dawsha-*-linux-x64.deb
+            release/Dawsha-*-linux-x86_64.AppImage
+            release/Dawsha-*-linux-amd64.deb
             release/latest-linux.yml
           if-no-files-found: error
           retention-days: 14

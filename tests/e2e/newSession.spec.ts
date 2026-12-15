@@ -87,19 +87,19 @@ test('the top bar never pushes out its icons with the usage limits shown', async
     await expect(page.locator('.pane')).toHaveCount(1)
     writeFileSync(join(sandbox.sessionsDir, 'smoke.json'), JSON.stringify({ pid: process.pid, sessionId: SESSION_ID, cwd: sandbox.projectFolder, name: 'Polish the release', nameSource: 'user', status: 'busy', startedAt: now + 1000, updatedAt: now + 1000 }), 'utf8')
     writeOps(sandbox)
-    // The limits hide below 1220px, and CI's window is about 1024px wide.
+    // Start with the full usage display before checking compact layouts.
     await page.setViewportSize({ width: 1600, height: 900 })
     await expect(page.locator('.topbar-limits')).toBeVisible({ timeout: 20_000 })
     // The old running-agents badge on the Agents tab is gone: the crew strip replaces it.
     const navHeight = (await page.locator('#files-button').boundingBox())!.height
-    for (const width of [1600, 1440, 1280, 1024, 960]) {
+    for (const width of [1600, 1440, 1366, 1280, 1200, 1100, 1024, 960]) {
       await page.setViewportSize({ width, height: 900 })
       const box = (await page.getByRole('button', { name: 'Settings', exact: true }).boundingBox())!
       expect(box.x + box.width).toBeLessThanOrEqual(width)
       await expect(page.getByRole('button', { name: 'Settings', exact: true })).toBeVisible()
       if (width >= 1280) await expect(page.locator('.topbar-limits')).toBeVisible()
       expect((await page.locator('#background-button').boundingBox())!.height).toBeCloseTo(navHeight, 0)
-      expect(await page.locator('.topbar').evaluate((bar) => bar.scrollWidth <= bar.clientWidth)).toBe(true)
+      expect(await page.locator('.topbar').evaluate((bar) => bar.scrollWidth <= bar.clientWidth), `top bar at ${width}px`).toBe(true)
     }
   } finally {
     await closeApp(app)

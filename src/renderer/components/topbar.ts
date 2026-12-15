@@ -53,7 +53,7 @@ import './topbarTools.css'
 
 const LIMIT_CELLS = 5
 const KNOWN_LIMITS_MS = 15_000
-/** Below this width nav labels become icons and New session becomes a + button. Keep in step with topbar-narrow.css. */
+/** Below this width nav labels become icons. Keep in step with topbarTools.css. */
 const NARROW_QUERY = '(max-width: 1099px)'
 
 const NEEDS_KEY_HINT = formatShortcut(bind('Ctrl+Shift+J'))

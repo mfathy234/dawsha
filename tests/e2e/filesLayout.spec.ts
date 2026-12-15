@@ -28,7 +28,10 @@ test('long file names leave room for adjacent tabs and keep the full path access
     for (const width of [1440, 960]) {
       await page.setViewportSize({ width, height: 800 })
       await page.screenshot({ path: info.outputPath(`files-${width}.png`) })
-      expect.soft((await tab.boundingBox())!.width).toBeLessThanOrEqual(300)
+      await expect.poll(async () => {
+        const box = await tab.boundingBox()
+        return box !== null && box.width > 0 && box.width <= 300
+      }, { message: `visible file tab no wider than 300px at ${width}px` }).toBe(true)
       expect(await page.locator('.files-bar').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
     }
     await tab.click()
