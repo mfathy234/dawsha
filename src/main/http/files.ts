@@ -24,14 +24,39 @@ export function within(root: string, path: string): boolean {
   return resolve(path).startsWith(`${resolve(root)}${sep}`)
 }
 
-export async function atomicJson(path: string, value: unknown, boundary?: string): Promise<void> {
+const writing = new Map<string, Promise<void>>()
+const RENAME_BUSY = new Set(['EPERM', 'EACCES', 'EBUSY'])
+const RENAME_TRIES = 5
+
+/** Writes to one file run one after another: on Windows two renames onto the same file at once fail with EPERM. */
+export function atomicJson(path: string, value: unknown, boundary?: string): Promise<void> {
+  const key = resolve(path)
+  const next = (writing.get(key) ?? Promise.resolve()).catch(() => undefined).then(() => writeAtomic(path, value, boundary))
+  writing.set(key, next)
+  void next.finally(() => { if (writing.get(key) === next) writing.delete(key) }).catch(() => undefined)
+  return next
+}
+
+async function writeAtomic(path: string, value: unknown, boundary?: string): Promise<void> {
   await assertSafePath(path, boundary)
   await mkdir(dirname(path), { recursive: true })
   const temporary = join(dirname(path), `.${randomUUID()}.tmp`)
   try {
     await writeFile(temporary, `${JSON.stringify(value, null, 2)}\n`, { flag: 'wx', mode: 0o600 })
-    await rename(temporary, path)
+    await renameWithRetry(temporary, path)
   } finally { await rm(temporary, { force: true }) }
+}
+
+/** A scanner or indexer can hold the target open for a moment on Windows; try again briefly before failing. */
+async function renameWithRetry(from: string, to: string): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try { await rename(from, to); return }
+    catch (error) {
+      const code = (error as NodeJS.ErrnoException).code ?? ''
+      if (process.platform !== 'win32' || !RENAME_BUSY.has(code) || attempt >= RENAME_TRIES) throw error
+      await new Promise(done => setTimeout(done, 20 * attempt))
+    }
+  }
 }
 
 export async function readJson<T>(path: string, fallback: T, boundary?: string): Promise<T> {
