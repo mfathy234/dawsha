@@ -95,7 +95,7 @@ export class FilesViewComponent {
     ctx.stage = new FilesStage(ctx)
     ctx.inspector = new FilesInspector(ctx)
     ctx.tree = new FilesTreeHost(ctx)
-    ctx.group = new SideGroup({ close: () => void ctx.tabs.closeSide(), swap: () => void ctx.tabs.swapSide() })
+    ctx.group = new SideGroup({ close: () => void ctx.tabs.closeSide(), swap: () => void ctx.tabs.swapSide(), changed: () => ctx.shell.renderAll(), say: (text) => ctx.status.setFlash(text) })
     const panelHost: PanelHost = {
       folder: () => this.m.target?.folder ?? null,
       open: (path, line) => this.openChecked(path, line),
@@ -675,6 +675,7 @@ export class FilesViewComponent {
     const signature = `${doc.path}|${doc.status}|${doc.mtimeMs}|${doc.dirty}|${doc.readOnlyFile}|${doc.changes}|${doc.conflict}|${doc.gone}|${doc.noRepo}|${doc.deleted}|${doc.stat?.added}|${doc.stat?.removed}|${doc.newFile}|${doc.previewing}|${doc.sideBySide}`
     if (this.lastSignature.get(doc) === signature) return
     this.lastSignature.set(doc, signature)
+    if (doc.path === this.m.set?.side) this.ctx.group.render(doc)
     if (doc !== this.m.active()) this.ctx.tabs.renderTabs()
     else this.renderAll()
   }
