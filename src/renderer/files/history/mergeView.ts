@@ -86,9 +86,7 @@ export async function openMergeView(doc: FileDoc): Promise<void> {
       h('div', { class: 'files-merge-all' },
         h('button', { class: 'btn small', type: 'button', id: 'files-merge-all-mine', onClick: () => { choices.fill('mine'); manual = null; refresh() } }, 'Accept all mine'),
         h('button', { class: 'btn small', type: 'button', id: 'files-merge-all-theirs', onClick: () => { choices.fill('theirs'); manual = null; refresh() } }, 'Accept all theirs'))),
-    blocks,
-    h('div', { class: 'files-merge-head' }, h('b', {}, 'Result'), summary),
-    result,
+    h('div', { class: 'files-merge-middle' }, blocks, h('div', { class: 'files-merge-head' }, h('b', {}, 'Result'), summary), result),
     h('div', { class: 'files-merge-foot' }, complete, editButton, h('button', { class: 'btn ghost', type: 'button', id: 'files-merge-cancel', onClick: () => presented.finish(false) }, 'Cancel'),
       h('span', { class: 'files-merge-note' }, 'Saving stays blocked until every conflict is resolved.')))
   let unmount = (): void => undefined

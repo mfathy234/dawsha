@@ -22,10 +22,13 @@
 .files-history-mark { flex: none; width: 1ch; color: var(--muted); }
 .files-history-fold { padding: 0 var(--s-3); color: var(--muted); font-size: var(--fs-status); }
 
-.files-stage-overlay { position: absolute; inset: 0; z-index: 6; overflow: auto; background: var(--editor-bg); display: flex; flex-direction: column; }
-.files-merge { display: flex; flex-direction: column; gap: var(--s-3); padding: var(--s-3) var(--s-4); min-height: 100%; box-sizing: border-box; }
+.files-stage-overlay { position: absolute; inset: 0; z-index: 6; overflow: hidden; background: var(--editor-bg); display: flex; flex-direction: column; }
+.files-merge { display: flex; flex-direction: column; gap: var(--s-3); padding: var(--s-3) var(--s-4); flex: 1; min-height: 0; box-sizing: border-box; }
+.files-merge-banner, .files-merge-foot { flex: none; }
+.files-merge-middle { display: flex; flex-direction: column; gap: var(--s-3); flex: 1; min-height: 0; overflow: auto; }
+.files-merge-middle .files-merge-result { flex: none; }
 .files-history-view { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-.files-history-crumb { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); flex-wrap: wrap; padding: var(--s-2) var(--s-3); font-size: var(--fs-status); color: var(--muted); }
+.files-history-crumb { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); flex-wrap: wrap; padding: var(--s-2) var(--s-3); font-size: var(--fs-status); color: var(--muted); }
 .files-history-tools { display: flex; align-items: center; gap: var(--s-2); }
 .files-history-empty.big { display: flex; flex-direction: column; align-items: center; gap: var(--s-2); padding: 48px var(--s-3); }
 .files-history-filter { display: flex; justify-content: space-between; align-items: center; gap: var(--s-2); margin: 0 var(--s-3) var(--s-2); width: calc(100% - 2 * var(--s-3)); box-sizing: border-box; }

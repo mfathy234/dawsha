@@ -33,6 +33,17 @@ async function openHistoryTab(page: Page): Promise<void> {
   await expect(page.locator('#files-history')).toBeVisible()
 }
 
+async function expectInViewport(page: Page, selectors: string[]): Promise<void> {
+  const size = page.viewportSize()!
+  for (const selector of selectors) {
+    const box = await page.locator(selector).boundingBox()
+    expect(box, selector).not.toBeNull()
+    expect(box!.y, selector).toBeGreaterThanOrEqual(0)
+    expect(box!.y + box!.height, selector).toBeLessThanOrEqual(size.height)
+    expect(box!.x + box!.width, selector).toBeLessThanOrEqual(size.width)
+  }
+}
+
 async function openA(page: Page): Promise<void> {
   await page.setViewportSize({ width: 1024, height: 728 })
   await page.locator('#files-button').click()
@@ -82,6 +93,10 @@ test('History keeps each save, shows what changed since a version and restores i
     await expect(page.locator('#files-history-diff')).toContainText('and more')
     await expect(page.locator('.files-history-line.del')).toContainText('// first edit')
     await expect(page.locator('#files-history-view')).toBeVisible()
+    for (const [width, height] of [[1440, 900], [1024, 728]]) {
+      await page.setViewportSize({ width, height })
+      await expectInViewport(page, ['#files-history-restore', '#files-history-compare', '#files-history-close'])
+    }
     await page.locator('#files-history-compare').click()
     await expect(page.getByRole('menuitem', { name: /^Now/ })).toBeVisible()
     await page.keyboard.press('Escape')
@@ -126,6 +141,10 @@ test('A file changed on disk while it has unsaved edits opens a three-way merge 
     await expect(dialog.locator('#files-merge-count')).toHaveText('0 of 1 resolved')
     await expect(dialog.locator('#files-merge-complete')).toBeDisabled()
     await expect(dialog.locator('#files-merge-result')).toHaveValue(/<<<<<<< mine/)
+    for (const [width, height] of [[1440, 900], [1024, 728]]) {
+      await page.setViewportSize({ width, height })
+      await expectInViewport(page, ['#files-merge-complete', '#files-merge-edit', '#files-merge-cancel', '#files-merge-all-mine'])
+    }
 
     await dialog.locator('[data-resolve="0:both"]').click()
     await expect(dialog.locator('#files-merge-count')).toHaveText('1 of 1 resolved')
