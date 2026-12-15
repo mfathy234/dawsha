@@ -101,7 +101,7 @@ describe('exact code extras', () => {
   })
   it('refuses stale rename ranges when an agent writes while the server is answering', async () => {
     const root = fixture()
-    const server = { state: 'ready' as const, ready: Promise.resolve(), stop() {}, query: async () => [], rename: async () => {
+    const server = { state: 'ready' as const, stop() {}, query: async () => [], rename: async () => {
       writeFileSync(join(root, 'b.ts'), '// inserted while rename was computing\nimport { greet } from "./a";\n')
       return [{ file: join(root, 'b.ts'), edits: [{ line: 1, column: 10, endLine: 1, endColumn: 15, newText: 'welcome' }] }]
     } }

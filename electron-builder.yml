@@ -43,6 +43,7 @@ asar: true
 asarUnpack:
   - node_modules/node-pty/**
   - node_modules/typescript/**
+  - node_modules/typescript-language-server/**
 npmRebuild: false
 nodeGypRebuild: false
 buildDependenciesFromSource: false

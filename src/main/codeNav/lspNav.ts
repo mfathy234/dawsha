@@ -34,7 +34,7 @@ export class LspNavClient implements NavigationClient {
   /** False while the server is still loading its project. */
   get warmed(): boolean { return this.detached || this.service.stateOf(this.folder, this.language)?.state !== 'loading' }
 
-  warmUp(): Promise<void> {
+  warmUp(_file?: string, _text?: string): Promise<void> {
     if (this.warmed) return Promise.resolve()
     return new Promise<void>((resolve) => {
       const done = (): void => { clearTimeout(timer); off(); resolve() }
