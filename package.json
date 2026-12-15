@@ -70,7 +70,11 @@
     "editorconfig": "3.0.2",
     "electron-updater": "6.8.9",
     "mermaid": "12.3.0",
+    "mongodb": "7.10.0",
+    "mssql": "12.8.4",
+    "mysql2": "3.27.0",
     "node-pty": "1.1.0",
+    "pg": "8.23.1",
     "qrcode-generator": "2.0.4",
     "typescript": "5.9.3",
     "ws": "^8.22.0"
@@ -83,7 +87,9 @@
   "devDependencies": {
     "@playwright/test": "1.64.0",
     "@resvg/resvg-js": "2.6.2",
+    "@types/mssql": "12.3.2",
     "@types/node": "24.10.1",
+    "@types/pg": "8.23.1",
     "@types/ws": "^8.18.2",
     "electron": "44.7.0",
     "electron-builder": "26.15.3",
