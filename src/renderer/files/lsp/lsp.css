@@ -1,0 +1,16 @@
+.lsp-problems { position: relative; }
+.lsp-filters { display: flex; gap: var(--sp-1); }
+.lsp-filter[aria-pressed="true"] { background: var(--hover); color: var(--text); }
+.lsp-list { position: relative; flex: 1; overflow: auto; }
+.lsp-spacer { width: 1px; }
+.lsp-row { position: absolute; inset-inline: 0; top: 0; height: 30px; box-sizing: border-box; align-items: center; overflow: hidden; }
+.lsp-row .files-problem-open { min-height: 0; padding-block: 0; height: 100%; }
+.lsp-row .files-problem-message { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lsp-row .files-problem-source { flex: none; color: var(--muted); }
+.lsp-row.files-problems-file { padding-block: 0; }
+.lsp-notices:empty { display: none; }
+.lsp-notice { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-2) var(--sp-3); background: var(--hover); font-size: var(--fs-ui); }
+.lsp-notice-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.lsp-notice-text small { color: var(--muted); font-size: var(--fs-1); }
+.lsp-notice-actions { display: flex; gap: var(--sp-2); flex: none; }
+.lsp-row[hidden], .lsp-row [hidden] { display: none !important; }
