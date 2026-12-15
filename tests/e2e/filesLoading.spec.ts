@@ -207,12 +207,12 @@ test('loading states appear for slow loads, errors offer Retry, and quick switch
     return expect(note).toHaveCSS('opacity', '1')
   }
   try {
-    for (const channel of ['project:files', 'project:file', 'files:workspaces', 'files:search', 'files:log', 'files:image', 'files:preview-url', 'git:status']) await hookIpc(app, channel, [])
+    for (const channel of ['explorer:list', 'project:file', 'files:workspaces', 'files:search', 'files:log', 'files:image', 'files:preview-url', 'git:status']) await hookIpc(app, channel, [])
     await openFiles(page)
     await expect(row(page, 'main-only.txt')).toBeVisible()
 
     // the tree while switching checkout, and quick switching between two of them
-    await hookIpc(app, 'project:files', [{ match: 'review', ms: 1500 }])
+    await hookIpc(app, 'explorer:list', [{ match: 'review', ms: 1500 }])
     await hookIpc(app, 'git:status', [{ match: 'review', ms: 1500 }])
     await page.locator('#files-worktrees').click()
     await menu(page).locator('.ctx-item', { hasText: 'review' }).click()
@@ -222,7 +222,7 @@ test('loading states appear for slow loads, errors offer Retry, and quick switch
     await page.screenshot({ path: join(SHOTS, 'loading-tree-1440.png') })
     await expect(row(page, 'review-only.txt')).toBeVisible({ timeout: 10_000 })
     await hookIpc(app, 'git:status', [])
-    await hookIpc(app, 'project:files', [])
+    await hookIpc(app, 'explorer:list', [])
     await expect(page.locator('#files-branch .files-loc-branch')).toHaveText('review')
 
     await hookIpc(app, 'files:workspaces', [{ match: 'review', ms: 3000 }, { match: 'Smoke Project', ms: 200 }])
@@ -262,11 +262,11 @@ test('loading states appear for slow loads, errors offer Retry, and quick switch
     await expect(editorText(page)).toContainText('xxxxxxxx')
 
     // the tree failing: message and Retry
-    await hookIpc(app, 'project:files', [{ match: 'review', fail: 'folder vanished' }])
+    await hookIpc(app, 'explorer:list', [{ match: 'review', fail: 'folder vanished' }])
     await page.locator('#files-worktrees').click()
     await menu(page).locator('.ctx-item', { has: page.locator('.ctx-label', { hasText: /^review$/ }) }).click()
     await expect(page.locator('#files-tree .files-error')).toContainText("Couldn't read this folder.")
-    await hookIpc(app, 'project:files', [])
+    await hookIpc(app, 'explorer:list', [])
     await page.locator('#files-tree .files-retry').click()
     await expect(row(page, 'review-only.txt')).toBeVisible()
     await page.locator('#files-worktrees').click()
@@ -406,7 +406,7 @@ test('the worktree control and the loading note fit a 1024 wide window', async (
   writeFileSync(join(sandbox.root, 'review', 'review-only.txt'), 'x')
   const { app, page } = await launchApp(sandbox)
   try {
-    await hookIpc(app, 'project:files', [])
+    await hookIpc(app, 'explorer:list', [])
     await openFiles(page, 1024, 728)
     await expect(page.locator('#files-side')).toBeHidden()
     const box = await page.locator('#files-branch').boundingBox()
@@ -416,7 +416,7 @@ test('the worktree control and the loading note fit a 1024 wide window', async (
     await expect(menu(page).locator('.ctx-heading').first()).toHaveText('Worktrees')
     await page.screenshot({ path: join(SHOTS, 'location-menu-1024.png'), clip: { x: 0, y: 0, width: 560, height: 520 } })
     await page.keyboard.press('Escape')
-    await hookIpc(app, 'project:files', [{ match: 'review', ms: 2500 }])
+    await hookIpc(app, 'explorer:list', [{ match: 'review', ms: 2500 }])
     await page.locator('#files-worktrees').click()
     await menu(page).locator('.ctx-item', { hasText: 'review' }).click()
     await expect(page.locator('#files-tree .files-loading')).toHaveCSS('opacity', '1')

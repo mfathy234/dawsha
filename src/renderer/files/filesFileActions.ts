@@ -1,6 +1,7 @@
 import { pathForms, type FileActionId } from '../../shared/fileMenus'
 import { api } from '../api'
 import { openInVsCode, addToPrompt } from './filesActions'
+import { deletePrompt } from './treeAction'
 import { confirmDialog } from '../components/dialogs'
 import { toast } from '../components/toast'
 import type { FilesContext } from './filesContext'
@@ -48,7 +49,10 @@ export class FileActions {
       case 'open-new-tab': return void (await this.ctx.tabs.openFile(path, { pin: true }))
       case 'open-side': return void (await this.ctx.tabs.openToSide(path))
       case 'toggle': return this.ctx.explorer.tree.toggleFolder(path)
-      case 'delete': return this.deletePath(path, kind)
+      case 'delete': return this.deletePaths(this.ctx.explorer.tree.targetsFor(path))
+      case 'new-file': return this.ctx.explorer.tree.startNew('file', path)
+      case 'new-folder': return this.ctx.explorer.tree.startNew('folder', path)
+      case 'rename': return this.ctx.explorer.tree.startRename(path)
       case 'add-prompt':
         if (kind === 'file') addToPrompt(path, undefined, set.prefix)
         return
@@ -81,28 +85,37 @@ export class FileActions {
   }
 
   async deletePath(path: string, kind: 'file' | 'folder'): Promise<void> {
+    return this.deletePaths([{ path, kind }])
+  }
+
+  async deletePaths(targets: ReadonlyArray<{ path: string; kind: 'file' | 'folder' }>): Promise<void> {
     const set = this.m.set
-    if (!set || this.m.deletionPending) return
+    if (!set || this.m.deletionPending || targets.length === 0) return
     // Keep the consent snapshot stable until Trash resolves, including across view changes.
     this.m.deletionPending = true
     this.ctx.shell.cancelActivation()
     this.ctx.el.inert = true
     this.ctx.el.setAttribute('aria-busy', 'true')
+    const covers = (doc: { path: string }): boolean => targets.some((target) => doc.path === target.path || (target.kind === 'folder' && doc.path.startsWith(`${target.path}/`)))
     try {
-      const affected = [...set.docs.values()].filter((doc) => doc.path === path || (kind === 'folder' && doc.path.startsWith(`${path}/`)))
+      const affected = [...set.docs.values()].filter(covers)
       const dirty = affected.filter((doc) => doc.dirty)
       const destination = navigator.platform.startsWith('Win') ? 'Recycle Bin' : 'Trash'
-      const confirmed = await confirmDialog({
-        title: `Move ${kind} to ${destination}?`,
-        body: `${pathForms(set.folder, set.prefix, path).relative}${kind === 'folder' ? '\nThis includes the folder and everything inside it.' : ''}\n${dirty.length ? `Unsaved changes will be discarded in:\n${dirty.map((doc) => doc.path).join('\n')}\n` : ''}Move to ${destination}?`,
-        confirmLabel: dirty.length ? `Discard changes and move to ${destination}` : `Move to ${destination}`
-      })
+      const prompt = deletePrompt(targets, dirty.map((doc) => doc.path), destination)
+      const confirmed = await confirmDialog({ title: prompt.title, body: prompt.body, confirmLabel: dirty.length ? `${prompt.confirmLabel} and discard changes` : prompt.confirmLabel })
       if (!confirmed) return
-      toast(`Moving ${pathForms(set.folder, set.prefix, path).relative} to ${destination}…`, 'info')
-      const result = await api.trashProjectPath(set.folder, pathForms(set.folder, set.prefix, path).relative).catch((error: Error) => ({ ok: false as const, error: error.message }))
-      if (!result.ok) { toast(result.error); return }
-      for (const doc of affected) { doc.destroy(); set.docs.delete(doc.path) }
-      set.tabs = set.tabs.filter((tab) => tab.path !== path && !(kind === 'folder' && tab.path.startsWith(`${path}/`)))
+      toast(`Moving ${targets.length === 1 ? pathForms(set.folder, set.prefix, targets[0].path).relative : `${targets.length} items`} to ${destination}…`, 'info')
+      const gone: typeof targets[number][] = []
+      let failure = ''
+      for (const target of targets) {
+        const result = await api.trashProjectPath(set.folder, pathForms(set.folder, set.prefix, target.path).relative).catch((error: Error) => ({ ok: false as const, error: error.message }))
+        if (result.ok) gone.push(target)
+        else failure = result.error
+      }
+      if (failure) toast(failure)
+      const removed = (doc: { path: string }): boolean => gone.some((target) => doc.path === target.path || (target.kind === 'folder' && doc.path.startsWith(`${target.path}/`)))
+      for (const doc of affected.filter(removed)) { doc.destroy(); set.docs.delete(doc.path) }
+      set.tabs = set.tabs.filter((tab) => !removed(tab))
       if (!set.tabs.some((tab) => tab.path === set.active)) set.active = set.tabs[0]?.path ?? null
       this.ctx.tabs.persistTabs(set)
       if (this.m.set === set) {

@@ -4,6 +4,7 @@ import { registerTestingIpc } from './testingIpc'
 import { registerLocalHistoryIpc } from './localHistoryIpc'
 import { registerProfilerIpc } from './profilerIpc'
 import { registerWorkbenchIpc } from './workbenchIpc'
+import { registerExplorerIpc } from './explorerIpc'
 import type { AreaIpcContext } from './areaContext'
 
 export const AREA_REGISTRARS = [
@@ -12,7 +13,8 @@ export const AREA_REGISTRARS = [
   registerTestingIpc,
   registerLocalHistoryIpc,
   registerProfilerIpc,
-  registerWorkbenchIpc
+  registerWorkbenchIpc,
+  registerExplorerIpc
 ] as const
 
 export function registerAreaIpc(context: AreaIpcContext): void {

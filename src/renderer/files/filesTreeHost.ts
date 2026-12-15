@@ -11,13 +11,29 @@ import { focusPane } from '../actions'
 import { openContextMenu } from '../components/contextMenu'
 import { toggleQuickOpen } from '../components/quickOpen'
 import { Explorer } from './explorer'
+import { filesLayout, updateLayout } from './filesPrefs'
+import { normalizeFolder } from '../../shared/folderKey'
+import { toProjectPath, toRepoPath } from '../../shared/projectPaths'
+import { PROBE_MAX_PATHS } from '../../shared/explorerIpc'
+import { emitPathsMoved, type PathMove } from './treeAction'
+import { createOnDisk, moveOnDisk } from './treeDisk'
+import { treeActionContext } from './treeActionContext'
 import type { SideView } from './sideViewRegistry'
+
+const PATCH_DEBOUNCE_MS = 100
+const STATUS_DEBOUNCE_MS = 700
 
 export class FilesTreeHost {
   private readonly treeGate = new LatestGate()
   private readonly newFolderGate = new LatestGate()
+  private readonly statusGate = new LatestGate()
+  private readonly pending = new Set<string>()
+  private patchTimer = 0
+  private statusTimer = 0
 
-  constructor(private readonly ctx: FilesContext) {}
+  constructor(private readonly ctx: FilesContext) {
+    api.onFilesChanged((key, paths) => this.onWatch(key, paths))
+  }
 
   private get m(): FilesModel {
     return this.ctx.m
@@ -26,14 +42,111 @@ export class FilesTreeHost {
   cancel(): void {
     this.treeGate.cancel()
     this.newFolderGate.cancel()
+    this.statusGate.cancel()
+    window.clearTimeout(this.patchTimer)
+    window.clearTimeout(this.statusTimer)
+    this.pending.clear()
+  }
+
+  showIgnored(): boolean {
+    return filesLayout().explorer.showIgnored === true
+  }
+
+  setShowIgnored(on: boolean): void {
+    if (on === this.showIgnored()) return
+    updateLayout((layout) => ({ ...layout, explorer: { ...layout.explorer, showIgnored: on } }))
+    void this.loadTree()
+  }
+
+  // A watcher batch patches the tree from what is on disk now; git status follows once things settle.
+  onWatch(key: string, paths: readonly string[]): void {
+    const target = this.m.target
+    if (!target || !this.m.visible || normalizeFolder(target.folder) !== key) return
+    if (paths.length === 0) {
+      this.pending.clear()
+      void this.loadTree()
+      return
+    }
+    for (const path of paths) this.pending.add(path)
+    window.clearTimeout(this.patchTimer)
+    this.patchTimer = window.setTimeout(() => void this.flushPatch(), PATCH_DEBOUNCE_MS)
+  }
+
+  private async flushPatch(): Promise<void> {
+    const target = this.m.target
+    const set = this.m.set
+    if (!target || !set || this.pending.size === 0) return
+    const paths = [...this.pending]
+    this.pending.clear()
+    if (paths.length > PROBE_MAX_PATHS) {
+      void this.loadTree()
+      return
+    }
+    const result = await api.explorer.probe(target.folder, paths).catch(() => null)
+    if (this.m.target !== target) return
+    if (!result?.ok) {
+      void this.loadTree()
+      return
+    }
+    const changes = result.entries.map((entry) => ({ path: toRepoPath(set.prefix, entry.path), kind: entry.kind, ignored: entry.ignored }))
+    this.ctx.explorer.tree.applyPatch(changes, this.showIgnored())
+    this.scheduleStatus()
+  }
+
+  private scheduleStatus(): void {
+    window.clearTimeout(this.statusTimer)
+    this.statusTimer = window.setTimeout(() => void this.refreshStatus(), STATUS_DEBOUNCE_MS)
+  }
+
+  private async refreshStatus(): Promise<void> {
+    const target = this.m.target
+    if (!target) return
+    const ticket = this.statusGate.begin()
+    const git = await api.gitStatus(target.folder).catch(() => null)
+    if (!ticket.current() || this.m.target !== target) return
+    this.m.statusFiles = git?.ok ? git.status.files : this.m.statusFiles
+    this.ctx.explorer.setChangesStatus(git === null || (!git.ok && this.m.isGit) ? 'error' : 'ready')
+    if (git?.ok) {
+      const status = new Map<string, string>()
+      for (const file of git.status.files) status.set(file.path, statusLetter(file))
+      this.ctx.explorer.tree.setStatus(status)
+      this.ctx.explorer.setChanges(this.m.statusFiles.map((file) => ({ path: file.path, letter: statusLetter(file) })))
+      this.ctx.review.renderReview()
+      this.ctx.stage.renderStage()
+      void this.loadNewFolders(target)
+    }
+  }
+
+  /** Writes a new file or folder and shows it at once; a file opens in the editor. */
+  async createEntry(path: string, kind: 'file' | 'folder'): Promise<string | null> {
+    const set = this.m.set
+    if (!set) return 'No project is open.'
+    const error = await createOnDisk({ folder: set.folder, prefix: set.prefix }, path, kind)
+    if (error) return error
+    this.ctx.explorer.tree.addEntry(path, kind)
+    this.scheduleStatus()
+    if (kind === 'file') void this.ctx.tabs.openFile(path, { pin: true, focus: true })
+    return null
+  }
+
+  async moveEntries(moves: readonly PathMove[]): Promise<void> {
+    const set = this.m.set
+    if (!set) return
+    const { done, error } = await moveOnDisk({ folder: set.folder, prefix: set.prefix }, moves)
+    for (const move of done) this.ctx.explorer.tree.noteMoved(move.from, move.to)
+    emitPathsMoved(done)
+    if (done.length > 0) this.scheduleStatus()
+    if (error) toast(error)
   }
 
   async loadTree(): Promise<void> {
     const target = this.m.target
     if (!target) return
     const ticket = this.treeGate.begin()
+    const tree = this.ctx.explorer.tree
+    const empty = tree.emptyFolders()
     const [listing, git] = await Promise.all([
-      api.projectFiles(target.folder).catch((error: Error) => ({ ok: false as const, error: error.message })),
+      api.explorer.list(target.folder, this.showIgnored()).catch((error: Error) => ({ ok: false as const, error: error.message })),
       api.gitStatus(target.folder).catch(() => null)
     ])
     if (!ticket.current()) return
@@ -41,16 +154,24 @@ export class FilesTreeHost {
     this.m.statusFiles = git?.ok ? git.status.files : []
     this.ctx.explorer.setChangesStatus(git === null || (!git.ok && this.m.isGit) ? 'error' : 'ready')
     if (git?.ok) for (const file of git.status.files) status.set(file.path, statusLetter(file))
-    this.ctx.explorer.tree.setData(listing.ok ? listing.files : [], status, listing.ok ? '' : listing.error)
     const set = this.m.set
-    if (set) {
-      if (listing.ok) set.prefix = listing.prefix
-      this.ctx.explorer.setActive(set.active)
-    }
+    if (set && listing.ok) set.prefix = listing.prefix
+    tree.setData(listing.ok
+      ? { files: listing.files, status, ignored: listing.ignored, folders: empty, truncated: listing.truncated, ignoredMore: listing.ignoredMore }
+      : { files: [], status, note: listing.error })
+    if (set) this.ctx.explorer.setActive(set.active)
+    if (listing.ok && empty.length > 0 && set) void this.verifyFolders(target, empty, set.prefix)
     this.ctx.explorer.setChanges(this.m.statusFiles.map((file) => ({ path: file.path, letter: statusLetter(file) })))
     this.ctx.review.renderReview()
     this.ctx.stage.renderStage()
     void this.loadNewFolders(target)
+  }
+
+  private async verifyFolders(target: FilesTarget, folders: readonly string[], prefix: string): Promise<void> {
+    const result = await api.explorer.probe(target.folder, folders.slice(0, PROBE_MAX_PATHS).map((path) => toProjectPath(prefix, path))).catch(() => null)
+    if (!result?.ok || this.m.target !== target) return
+    const gone = result.entries.filter((entry) => entry.kind === null).map((entry) => ({ path: toRepoPath(prefix, entry.path), kind: null }))
+    if (gone.length > 0) this.ctx.explorer.tree.applyPatch(gone, this.showIgnored())
   }
 
   // Folders of new files fold into one row. Reading their size can take a moment, so Changes shows the plain list first.
@@ -102,8 +223,20 @@ export function createExplorer(ctx: FilesContext, sideViews: readonly SideView[]
       open: (path, pin, focus) => void ctx.tabs.openFile(path, { pin, focus }),
       action: (id, target) => void ctx.actions.runFileAction(id, target.path, target.kind),
       menu: (target, x, y, returnFocus) => ctx.menus.openMenu(treeMenu(target.kind, target.open), target, x, y, returnFocus),
-      retry: () => void ctx.tree.retryTree()
+      retry: () => void ctx.tree.retryTree(),
+      commit: (edit, name) => {
+        const parent = edit.mode === 'new' ? edit.parent : edit.path.includes('/') ? edit.path.slice(0, edit.path.lastIndexOf('/')) : ''
+        const to = parent === '' ? name : `${parent}/${name}`
+        if (edit.mode === 'new') return ctx.tree.createEntry(to, edit.kind)
+        return ctx.tree.moveEntries([{ from: edit.path, to, kind: edit.kind }]).then(() => null)
+      },
+      move: (moves) => void ctx.tree.moveEntries(moves),
+      remove: (targets) => void ctx.actions.deletePaths(targets)
     },
+    treeActions: () => treeActionContext(ctx),
+    showIgnored: () => ctx.tree.showIgnored(),
+    setShowIgnored: (on) => ctx.tree.setShowIgnored(on),
+    refresh: () => void ctx.tree.retryTree(),
     search: {
       folder: () => ctx.m.target?.folder ?? null,
       run: (folder, request) => api.searchFiles(folder, request),

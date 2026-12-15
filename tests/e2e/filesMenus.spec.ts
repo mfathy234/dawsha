@@ -106,10 +106,10 @@ test('right-click menus on a file, a folder and a tab: items, keyboard, clipboar
     await row(page, 'src/a.ts').click({ button: 'right' })
     const menu = page.getByRole('menu', { name: 'File actions' })
     await expect(menu).toBeVisible()
-    await expect(menuItems(page)).toHaveText(['Open', 'Open in new tab', 'Open to the side', 'Add to prompt', 'Copy path', 'Copy relative path', 'Open in VS Code', 'Reveal in File Explorer', 'Show changes', 'Delete…'])
-    await expect(menu.locator('.ctx-keys')).toHaveText(['Enter', 'Ctrl+click', 'Ctrl+\\', 'Alt+Enter', 'Shift+Alt+C', 'Ctrl+Shift+Alt+C', 'Ctrl+Enter', 'Shift+Alt+R'])
+    await expect(menuItems(page)).toHaveText(['Open', 'Open in new tab', 'Open to the side', 'Add to prompt', 'New file…', 'New folder…', 'Rename…', 'Copy path', 'Copy relative path', 'Open in VS Code', 'Reveal in File Explorer', 'Show changes', 'Delete…'])
+    await expect(menu.locator('.ctx-keys')).toHaveText(['Enter', 'Ctrl+click', 'Ctrl+\\', 'Alt+Enter', 'F2', 'Shift+Alt+C', 'Ctrl+Shift+Alt+C', 'Ctrl+Enter', 'Shift+Alt+R'])
     await expect(menu.getByRole('menuitem').first()).toBeFocused()
-    await expect(menu.getByRole('separator')).toHaveCount(3)
+    await expect(menu.getByRole('separator')).toHaveCount(4)
 
     await page.keyboard.press('ArrowDown')
     await expect(menu.getByRole('menuitem', { name: /^Open in new tab/ })).toBeFocused()
@@ -126,6 +126,9 @@ test('right-click menus on a file, a folder and a tab: items, keyboard, clipboar
     expect(await clipboard(app)).toBe(join(repo, 'src', 'a.ts'))
 
     await row(page, 'src/a.ts').click({ button: 'right' })
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ArrowDown')
     await page.keyboard.press('ArrowDown')
     await page.keyboard.press('ArrowDown')
     await page.keyboard.press('ArrowDown')
@@ -156,7 +159,7 @@ test('right-click menus on a file, a folder and a tab: items, keyboard, clipboar
 
     await row(page, 'src').click({ button: 'right' })
     const folder = page.getByRole('menu', { name: 'Folder actions' })
-    await expect(menuItems(page)).toHaveText(['Collapse', 'Copy path', 'Copy relative path', 'Reveal in File Explorer', 'Delete…'])
+    await expect(menuItems(page)).toHaveText(['Collapse', 'New file…', 'New folder…', 'Rename…', 'Copy path', 'Copy relative path', 'Reveal in File Explorer', 'Delete…'])
     await folder.getByRole('menuitem', { name: /^Copy relative path/ }).click()
     await expect.poll(() => clipboard(app)).toBe('src')
     await row(page, 'src').click({ button: 'right' })
@@ -224,6 +227,7 @@ test('tab menu closes the others or the tabs to the right and copies the path', 
     await expect(tabs(page)).toHaveCount(1)
     await expect(tabs(page).first()).toContainText('a.ts')
 
+    await row(page, 'src/a.ts').click()
     for (const path of ['src/util/helpers.ts', 'README.md']) await row(page, path).click({ modifiers: ['Control'] })
     await expect(tabs(page)).toHaveCount(3)
     await tabs(page).nth(1).click({ button: 'right' })

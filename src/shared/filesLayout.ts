@@ -30,7 +30,7 @@ export type SectionId = 'changes' | 'open' | 'tree'
 export interface FilesLayout {
   sections: Record<SectionId, boolean>
   inspector: { open: boolean; tab: InspectorTab }
-  explorer: { open: boolean }
+  explorer: { open: boolean; showIgnored?: boolean }
   panel: { minimised: boolean; height: number }
   editor: EditorPrefs
   /** Column widths in pixels, dragged by the splitters. */
@@ -82,7 +82,7 @@ export function parseLayout(raw: unknown): FilesLayout {
       open: typeof inspector.open === 'boolean' ? inspector.open : base.inspector.open,
       tab: inspector.tab === 'activity' ? 'activity' : 'outline'
     },
-    explorer: { open: typeof explorer.open === 'boolean' ? explorer.open : base.explorer.open },
+    explorer: { open: typeof explorer.open === 'boolean' ? explorer.open : base.explorer.open, ...(explorer.showIgnored === true ? { showIgnored: true } : {}) },
     panel: {
       minimised: typeof panel.minimised === 'boolean' ? panel.minimised : base.panel.minimised,
       height: typeof panel.height === 'number' && Number.isFinite(panel.height) ? Math.min(Math.max(Math.round(panel.height), PANEL_MIN_HEIGHT), 2000) : base.panel.height

@@ -14,6 +14,8 @@ import { insertIntoSession, promptReference, type FilesTarget } from './filesAct
 import { Explorer } from './explorer'
 import { locationEntries, sendEntries } from './locationMenu'
 import type { TreeTarget } from './filesTree'
+import { treeActionContext } from './treeActionContext'
+import { treeActionsFor } from './treeActionRegistry'
 import { openContextMenu, type ContextEntry } from '../components/contextMenu'
 import { openBranchSwitcher } from './branchSwitcher'
 import { toast } from '../components/toast'
@@ -166,7 +168,10 @@ export class FilesMenus {
   }
 
   openMenu(spec: readonly FileMenuEntry[], target: TreeTarget, x: number, y: number, returnFocus: HTMLElement): void {
-    openContextMenu({ x, y, label: target.kind === 'folder' ? 'Folder actions' : 'File actions', entries: this.entriesFor(spec, target.path, target.kind), returnFocus })
+    const context = treeActionContext(this.ctx)
+    const extra = treeActionsFor({ path: target.path, kind: target.kind }, context).map((action): ContextEntry => ({ label: action.label({ path: target.path, kind: target.kind }), run: () => void action.run({ path: target.path, kind: target.kind }, context) }))
+    const entries = this.entriesFor(spec, target.path, target.kind)
+    openContextMenu({ x, y, label: target.kind === 'folder' ? 'Folder actions' : 'File actions', entries: extra.length > 0 ? [...entries, 'separator', ...extra] : entries, returnFocus })
   }
 
   openTabMenu(path: string, x: number, y: number, returnFocus: HTMLElement): void {

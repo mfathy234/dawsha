@@ -274,7 +274,7 @@ test('a watcher storm from an agent writing 200 files does not freeze Files or m
     const ipc = await takeIpc(app)
     const scriptAfter = await rendererScriptMs(page)
     const blocked = (await mainBlockedLines(app)).length - blockedBefore
-    const treeRefreshes = (ipc['project:files'] ?? 0)
+    const treeRefreshes = (ipc['explorer:list'] ?? 0)
     const gitStatuses = (ipc['git:status'] ?? 0)
 
     record('watcher storm', {
