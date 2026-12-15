@@ -7,6 +7,7 @@ import { createTurnPreload } from './turn'
 import { createMcpPreload } from './mcp'
 import { createHttpPreload } from './http'
 import { createDevopsPreload } from './devops'
+import { createCryptoToolPreload } from './cryptoTool'
 import { createAgentFeaturesPreload } from './agentFeatures'
 import { createAccountsPreload } from './accounts'
 import { createChatPreload } from './chat'
@@ -59,6 +60,7 @@ const api: GridApi = {
   mcp: createMcpPreload(),
   http: createHttpPreload(),
   devops: createDevopsPreload(),
+  cryptoTool: createCryptoToolPreload(),
   agentFeatures: createAgentFeaturesPreload(),
   accounts: createAccountsPreload(),
   chat: createChatPreload(),

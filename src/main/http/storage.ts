@@ -1,12 +1,14 @@
 import { createHash } from 'node:crypto'
 import { watch, type FSWatcher } from 'node:fs'
-import { mkdir, readdir, rm, stat } from 'node:fs/promises'
+import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { Collection, CookieRow, Environment, EnvVariable, HistoryEntry, HttpRequest, MockServer, RunRecord, StoredResponse, Workspace } from '../../shared/http/types'
 import { assertSafePath, atomicJson, readJson, slug, within } from './files'
 import { protectWorkspace, sharedVariables } from './secrets'
 
 export const MAX_STORED_RESPONSE_BYTES = 200 * 1024 * 1024
+/** Bodies longer than this are kept in a file of their own: the stored response is masked already, and encrypting a big body blocks the main process. */
+export const INLINE_BODY_LIMIT = 256 * 1024
 
 export interface Cipher { encryptString(value: string): Buffer; decryptString(value: Buffer): string }
 export interface MachineState {
@@ -53,13 +55,25 @@ export class HttpStorage {
     return join(this.responseDir(projectDir), `${id}.json`)
   }
 
+  private bodyFile(projectDir: string | null, id: string): string { return this.responseFile(projectDir, id).replace(/\.json$/, '.body') }
+
   async saveResponse(projectDir: string | null, id: string, response: StoredResponse): Promise<void> {
-    await atomicJson(this.responseFile(projectDir, id), { encrypted: this.cipher.encryptString(JSON.stringify(response)).toString('base64') }, this.appRoot())
+    const file = this.responseFile(projectDir, id)
+    const big = typeof response.bodyText === 'string' && response.bodyText.length > INLINE_BODY_LIMIT
+    if (big) {
+      await mkdir(dirname(file), { recursive: true })
+      await writeFile(this.bodyFile(projectDir, id), response.bodyText as string, { encoding: 'utf8', mode: 0o600 })
+    } else await rm(this.bodyFile(projectDir, id), { force: true })
+    const meta = big ? { ...response, bodyText: '' } : response
+    await atomicJson(file, { encrypted: this.cipher.encryptString(JSON.stringify(meta)).toString('base64'), ...(big ? { bodyFile: true } : {}) }, this.appRoot())
   }
 
   async readResponse(projectDir: string | null, id: string): Promise<StoredResponse | null> {
-    const saved = await readJson<{ encrypted?: string }>(this.responseFile(projectDir, id), {}, this.appRoot())
-    return saved.encrypted ? JSON.parse(this.cipher.decryptString(Buffer.from(saved.encrypted, 'base64'))) as StoredResponse : null
+    const saved = await readJson<{ encrypted?: string; bodyFile?: boolean }>(this.responseFile(projectDir, id), {}, this.appRoot())
+    if (!saved.encrypted) return null
+    const response = JSON.parse(this.cipher.decryptString(Buffer.from(saved.encrypted, 'base64'))) as StoredResponse
+    if (!saved.bodyFile) return response
+    return { ...response, bodyText: await readFile(this.bodyFile(projectDir, id), 'utf8').catch(() => null) }
   }
 
   async pruneResponses(projectDir: string | null, keep: ReadonlySet<string>, ceilingBytes = MAX_STORED_RESPONSE_BYTES): Promise<void> {
@@ -69,13 +83,15 @@ export class HttpStorage {
     const kept: Array<{ file: string; size: number; at: number }> = []
     for (const name of names) {
       const file = join(dir, name)
-      if (!name.endsWith('.json') || !keep.has(name.slice(0, -5))) { await rm(file, { force: true }); continue }
+      const known = (name.endsWith('.json') || name.endsWith('.body')) && keep.has(name.slice(0, -5))
+      if (!known) { await rm(file, { force: true }); continue }
       try { const info = await stat(file); kept.push({ file, size: info.size, at: info.mtimeMs }) } catch { /* Removed by someone else. */ }
     }
     let total = kept.reduce((sum, entry) => sum + entry.size, 0)
     for (const entry of kept.sort((a, b) => a.at - b.at)) {
       if (total <= ceilingBytes) break
       await rm(entry.file, { force: true })
+      if (entry.file.endsWith('.json')) await rm(entry.file.replace(/\.json$/, '.body'), { force: true })
       total -= entry.size
     }
   }

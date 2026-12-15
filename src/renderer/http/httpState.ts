@@ -2,7 +2,7 @@ import type { HistoryEntry, HttpApproval, HttpResponse, HttpSettings, MockServer
 import { activeTab, emptyTabs, type RequestTab, type TabsState } from './tabsModel'
 import type { ProjectTree } from './treeModel'
 
-export type HttpPage = 'workspace' | 'env' | 'runner' | 'mocks' | 'history'
+export type HttpPage = 'workspace' | 'env' | 'runner' | 'mocks' | 'history' | 'jwt' | 'json' | 'encrypt'
 export type SideMode = 'collections'
 export type ReqTab = 'params' | 'auth' | 'headers' | 'body' | 'scripts' | 'settings' | 'history'
 export type ResTab = 'body' | 'cookies' | 'headers' | 'tests' | 'timing'

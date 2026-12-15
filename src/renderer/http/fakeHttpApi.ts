@@ -357,6 +357,9 @@ export function createFakeHttpApi(): FakeHttpApi {
       const store = storeFor(projectDir)
       store.mocks = store.mocks.filter((entry) => entry.id !== mockId)
     },
+    async mockLog() {
+      return []
+    },
     onMockHit: (listener) => onHit.on(listener),
     async wsConnect() {
       const id = newId('ws')

@@ -5,8 +5,11 @@ import { codeDrawer, consolePanel, statusBar } from './drawers'
 import { envPage } from './envPage'
 import { historyPage } from './historyPage'
 import { cancelActive, cycle, closeById, saveActive, sendActive, toggleCode, toggleConsole } from './httpActions'
-import { currentResponse, currentTab, httpUi } from './httpState'
+import { currentResponse, currentTab, httpUi, type HttpPage } from './httpState'
 import { loadWorkspace, openBlankTab } from './httpWorkspace'
+import { encryptPage } from './encryptPage'
+import { jsonPage } from './jsonPage'
+import { jwtPage } from './jwtPage'
 import { mocksPage } from './mocksPage'
 import { openEnvMenu } from './tabsBar'
 import { sectionSlot, sectionTabs } from './sectionTabs'
@@ -48,7 +51,7 @@ function loadingOrError(): HTMLElement {
 
 export class HttpViewComponent {
   readonly el = h('section', { class: 'hx', id: 'http-view', hidden: true, 'aria-label': 'HTTP' })
-  private readonly pages: Record<'workspace' | 'env' | 'runner' | 'mocks' | 'history', HTMLElement>
+  private readonly pages: Record<HttpPage, HTMLElement>
   private readonly sections = sectionTabs()
 
   constructor() {
@@ -57,7 +60,10 @@ export class HttpViewComponent {
       env: envPage(),
       runner: h('div', { class: 'hx-runner-page hx-sectioned' }, sectionSlot(), runnerPage()),
       mocks: h('div', { class: 'hx-mocks-page hx-sectioned' }, sectionSlot(), mocksPage()),
-      history: h('div', { class: 'hx-history-page hx-sectioned' }, sectionSlot(), historyPage())
+      history: h('div', { class: 'hx-history-page hx-sectioned' }, sectionSlot(), historyPage()),
+      jwt: jwtPage(),
+      json: jsonPage(),
+      encrypt: encryptPage()
     }
     this.el.append(...Object.values(this.pages), loadingOrError())
     httpUi.subscribe(() => this.showPage())

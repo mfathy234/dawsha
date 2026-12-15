@@ -1,6 +1,7 @@
 import type { BrowserCapture, BrowserCommand, BrowserErrors, BrowserResult, BrowserState } from './browserPane'
 import type { BrowserPick } from './browserPick'
 import type { ConfigReport, ConfigRevealRequest, ConfigRevealResult } from './configFiles'
+import type { DepsApi } from './depsApi'
 import type { PrActionResult, PrOverviewResult, PrRequest } from './prFlow'
 
 export const TOOLS_IPC = {
@@ -16,6 +17,7 @@ export const TOOLS_IPC = {
 
 /** Config, pull request and browser tools of the Files bottom panel. */
 export interface FilesToolsApi {
+  deps: DepsApi
   readConfig(folder: string): Promise<ConfigReport>
   revealConfig(request: ConfigRevealRequest): Promise<ConfigRevealResult>
   pullRequest(request: Extract<PrRequest, { action: 'overview' }>): Promise<PrOverviewResult>
