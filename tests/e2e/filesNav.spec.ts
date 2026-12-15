@@ -123,9 +123,10 @@ test('Go to Everything, Go to Line and Go to Symbol open from their keys', async
     await page.locator('.files-row[data-path="src"]').click()
     await openFile(page, 'src/store.ts')
 
-    // Ctrl+T is gone; Ctrl+P finds files.
     await page.keyboard.press('Control+t')
-    await expect(page.locator('.nav-pick-input')).toHaveCount(0)
+    await expect(page.locator('#goto-input')).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(page.locator('#goto-input')).toHaveCount(0)
     await page.keyboard.press('Control+p')
     await expect(page.locator('#quick-open-input')).toBeFocused()
     await page.keyboard.type('local')
@@ -140,7 +141,7 @@ test('Go to Everything, Go to Line and Go to Symbol open from their keys', async
     await expect(page.locator('#files-status-pos')).toContainText('Ln 4')
 
     await page.locator('#files-status-pos').click()
-    await expect(page.locator('.nav-pick-input')).toBeFocused()
+    await expect(page.locator('#goto-input')).toBeFocused()
     await page.keyboard.press('Escape')
 
     await page.keyboard.press('Control+Shift+o')

@@ -81,6 +81,9 @@ function filesCommand(id: string, title: string, command: FilesCommand, keys: Pi
   return { id, title, group: 'Actions', keywords: `files code ${keywords}`, ...keys, enabled: filesOnly, run: () => requestFilesCommand(command) }
 }
 
+// Ctrl+Shift+T is the session timeline in the grid: in Files the same key must reach Go to Everything, so these keys win there.
+const filesKey = (command: Command): Command => ({ ...command, keyWhen: () => store.state.view === 'files' })
+
 const PANEL_OPEN_DELAY_MS = 150
 
 // Panel tabs open from anywhere: outside Files the view opens on the focused session's project first.
@@ -107,6 +110,9 @@ function filesNavigationCommands(): Command[] {
     filesCommand('files.references', 'Find All References', 'references', functionKey('F12', true), 'usages peek f12'),
     filesCommand('files.back', 'Go Back', 'back', fileHistoryShortcut('back'), 'previous location history navigate'),
     filesCommand('files.forward', 'Go Forward', 'forward', fileHistoryShortcut('forward'), 'next location history navigate'),
+    filesKey(filesCommand('files.goto', 'Go to Everything…', 'goto', withKeys('Ctrl+T'), 'search files types symbols commands camel ctrl t')),
+    filesKey(filesCommand('files.gotoFiles', 'Go to File…', 'goto-files', withKeys('Ctrl+Shift+T'), 'search files open name path')),
+    filesKey(filesCommand('files.gotoSymbols', 'Go to Symbol in Project…', 'goto-symbols', withKeys('Ctrl+Alt+Shift+T'), 'search types classes methods members workspace')),
     filesCommand('files.symbol', 'Go to Symbol in this file…', 'symbol', withKeys('Ctrl+Shift+O'), 'outline method class function'),
     filesCommand('files.line', 'Go to Line…', 'line', withKeys('Ctrl+G'), 'goto number position'),
     filesCommand('files.rename', 'Rename Symbol…', 'rename', functionKey('F2'), 'refactor name all files preview'),
