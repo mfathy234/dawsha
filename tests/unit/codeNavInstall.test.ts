@@ -1,16 +1,15 @@
 import { expect, it } from 'vitest'
-import { CsharpServers } from '../../src/main/codeNav/csharp'
+import { CsharpTooling } from '../../src/main/codeNav/csharp'
 
 it('only installs on request with a dotnet SDK, coalesces clicks and reports failures', async () => {
   const calls: string[][] = []
   const processes = {
-    spawn: () => { throw new Error('No server should start during installation.') },
     run: async (_command: string, args: string[]) => {
       calls.push(args)
       return args[0] === '--list-sdks' ? { ok: true, stdout: '10.0.100 [sdk]', error: '' } : { ok: false, stdout: '', error: 'feed unavailable' }
     }
   }
-  const servers = new CsharpServers(processes, name => name === 'dotnet' ? '/dotnet' : null)
+  const servers = new CsharpTooling(processes, (name: string) => name === 'dotnet' ? '/dotnet' : null)
   expect(await servers.canInstall()).toBe(true)
   expect(calls).toEqual([['--list-sdks']])
   const results = await Promise.all([servers.install(), servers.install()])
@@ -19,8 +18,7 @@ it('only installs on request with a dotnet SDK, coalesces clicks and reports fai
 })
 
 it('does not offer an install for a runtime-only dotnet installation', async () => {
-  const servers = new CsharpServers({
-    spawn: () => { throw new Error('No server should start.') },
+  const servers = new CsharpTooling({
     run: async () => ({ ok: true, stdout: '', error: '' })
   }, () => '/dotnet')
   expect(await servers.canInstall()).toBe(false)
@@ -28,8 +26,7 @@ it('does not offer an install for a runtime-only dotnet installation', async () 
 })
 
 it('does not execute commands when dotnet is missing', async () => {
-  const servers = new CsharpServers({
-    spawn: () => { throw new Error('No server should start.') },
+  const servers = new CsharpTooling({
     run: async () => { throw new Error('No dotnet executable exists.') }
   }, () => null)
   expect(await servers.canInstall()).toBe(false)

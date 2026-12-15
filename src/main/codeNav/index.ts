@@ -1,20 +1,26 @@
-import { CsharpServers } from './csharp'
-import { NavigationProcesses } from './processes'
+import { csharpTooling, lspService, navigationProcesses } from '../lsp/instance'
+import { LspNavClient } from './lspNav'
 import { CodeNavRouter } from './router'
-import { startTsServer } from './utility'
+import { relativeToProject } from '../lsp/instance'
 
-const processes = new NavigationProcesses()
-const csharp = new CsharpServers(processes)
 export const codeNavigation = new CodeNavRouter({
-  typescript: folder => startTsServer(folder, processes),
-  csharp: (folder, file) => csharp.server(folder, file),
-  canInstall: () => csharp.canInstall()
+  typescript: async folder => {
+    const client = new LspNavClient(lspService, folder, 'typescript', file => relativeToProject(folder, file))
+    return client
+  },
+  csharp: async (folder, file) => {
+    const rel = await relativeToProject(folder, file)
+    if (!rel) return null
+    const state = await lspService.ensure(folder, rel)
+    return state?.state === 'missing' ? null : new LspNavClient(lspService, folder, 'csharp', path => relativeToProject(folder, path))
+  },
+  canInstall: () => csharpTooling.canInstall()
 })
 
 export async function installCodeNav(): Promise<{ ok: true } | { ok: false; error: string }> {
-  const result = await csharp.install()
+  const result = await lspService.install()
   if (result.ok) codeNavigation.installed()
   return result
 }
 
-export function stopCodeNavigation(): void { codeNavigation.stop(); processes.stop() }
+export function stopCodeNavigation(): void { codeNavigation.stop(); lspService.dispose(); navigationProcesses.stop() }
