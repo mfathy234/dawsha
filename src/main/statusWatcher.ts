@@ -2,6 +2,7 @@ import { readFile, readdir, rm, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { parseStatusPayload } from '../shared/statusLine'
 import type { StatusInfo } from '../shared/types'
+import { startPollLoop, type PollLoop } from './watchBackoff'
 
 const POLL_MS = 2000
 const KEEP_MS = 7 * 24 * 60 * 60 * 1000
@@ -43,7 +44,7 @@ export async function readStatusDir(dir: string, cache: Map<string, Cached> = ne
 }
 
 export class StatusWatcher {
-  private timer: NodeJS.Timeout | null = null
+  private loop: PollLoop | null = null
   private last = ''
   private readonly cache = new Map<string, Cached>()
 
@@ -53,13 +54,13 @@ export class StatusWatcher {
   ) {}
 
   start(): void {
-    void this.tick()
-    this.timer = setInterval(() => void this.tick(), POLL_MS)
+    this.loop?.stop()
+    this.loop = startPollLoop(() => this.tick(), POLL_MS)
   }
 
   stop(): void {
-    if (this.timer) clearInterval(this.timer)
-    this.timer = null
+    this.loop?.stop()
+    this.loop = null
   }
 
   async current(): Promise<StatusInfo[]> {

@@ -105,6 +105,8 @@ export interface HttpApi {
   stopMock(projectDir: string | null, mockId: string): Promise<void>
   /** Stops the mock if it runs and forgets it. Creating one is `saveMock` with a new id. */
   deleteMock(projectDir: string | null, mockId: string): Promise<void>
+  /** The last calls this mock answered, newest first (at most 200), kept in memory while the app runs. */
+  mockLog(projectDir: string | null, mockId: string): Promise<MockHit[]>
   onMockHit(listener: (mockId: string, hit: MockHit) => void): Unsubscribe
 
   wsConnect(projectDir: string | null, request: HttpRequest, environmentId: string | null): Promise<string>

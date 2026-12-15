@@ -1,43 +1,34 @@
+import { DEFAULT_ENCODING } from '../../shared/textEncodings'
+import type { DiskConflict } from './diskConflict'
+import { documentSaved } from './debug/savedHook'
+import { toProjectPath } from '../../shared/projectPaths'
+import { registerLspFolder } from './lsp/lspWorkspace'
 import { api } from '../api'
 import { h } from '../dom'
 import { toast } from '../components/toast'
-import type { CursorInfo, EditorTheme, FileEditor } from './editor'
+import type { CursorInfo, EditorAnnotations, EditorModule, EditorTheme, FileEditor, HoverTip, OutlineItem, SideBySideFactory, SideBySideView } from './editorApi'
+import { loadEditorModule } from './editorLoader'
 import type { DiffStat } from './diffStat'
-import type { OutlineItem } from './outline'
-import type { Extension } from '@codemirror/state'
 import { previewByDefault, previewKind } from '../../shared/filePreview'
 import { requestEditorConfig } from './codeNavApi'
 import { indentSettings } from './indentRules'
 import { lineCount } from './lineCount'
 import type { ProblemMark } from './problemMarks'
-import type { HoverTip } from './hoverTip'
-import type { SideBySide } from './sideBySide'
 import type { EditorPrefs } from '../../shared/filesLayout'
 
-type EditorModule = typeof import('./editor')
 type StatModule = typeof import('./diffStat')
 
-let editorModule: Promise<EditorModule> | null = null
 let statModule: Promise<StatModule> | null = null
-
-/** The CodeMirror bundle loads the first time a file is opened, so startup stays as fast as before. */
-export function loadEditorModule(): Promise<EditorModule> {
-  editorModule ??= import('./editor').catch((error: Error) => {
-    editorModule = null
-    throw error
-  })
-  return editorModule
-}
 
 const loadStatModule = (): Promise<StatModule> => (statModule ??= import('./diffStat'))
 
 const NOT_SHOWN = {
-  large: 'This file is larger than 1 MB, so it is not shown here.',
+  large: 'This file is larger than 5 MB, so only its first part is shown.',
   binary: 'This is a binary file, so it is not shown here.',
-  encoding: "This file isn't UTF-8, so it is not shown here. Open it in VS Code."
+  encoding: "This file isn't UTF-8. Choose the encoding to read it in."
 }
 
-export type DocStatus = 'idle' | 'loading' | 'ready' | 'binary' | 'large' | 'missing'
+export type DocStatus = 'idle' | 'loading' | 'ready' | 'binary' | 'large' | 'encoding' | 'missing'
 
 export interface DocHooks {
   theme(): EditorTheme
@@ -53,6 +44,8 @@ export interface DocHooks {
   goto(doc: FileDoc, pos: number): void
   /** What resting the pointer on the name at a position shows. */
   hover(doc: FileDoc, pos: number): Promise<HoverTip | null>
+  /** The document is being destroyed: features that hold its editor let go of it. */
+  closed(doc: FileDoc): void
 }
 
 const FONT_VAR = '--editor-font-size'
@@ -68,7 +61,14 @@ export class FileDoc {
   mtimeMs = 0
   savedText = ''
   dirty = false
-  editing = false
+  /** The file cannot be written (its permissions say so): it opens read-only and stays that way. */
+  readOnlyFile = false
+  /** The text is the start of a file too big to open whole, so it cannot be saved. */
+  truncated = false
+  /** How the file's bytes are read and written; UTF-8 unless the person chose another. */
+  encoding: string = DEFAULT_ENCODING
+  /** The encoding of the bytes on disk now; it differs from `encoding` between choosing a save encoding and saving. */
+  diskEncoding: string = DEFAULT_ENCODING
   changes = false
   conflict = false
   deleted = false
@@ -84,11 +84,13 @@ export class FileDoc {
   private destroyed = false
   private toggling: Promise<void> = Promise.resolve()
   private baseText: string | null | undefined
-  private side: SideBySide | null = null
+  private side: SideBySideView | null = null
+  private module: EditorModule | null = null
   private statTimer: number | undefined
   private outlineTimer: number | undefined
+  private symbols: OutlineItem[] = []
 
-  constructor(readonly folder: string, readonly path: string, private readonly hooks: DocHooks) {
+  constructor(readonly folder: string, readonly path: string, private readonly hooks: DocHooks, readonly prefix = '') {
     this.previewing = previewByDefault(path)
   }
 
@@ -111,8 +113,8 @@ export class FileDoc {
     return this.editor?.getText() ?? ''
   }
 
-  annotate(extension: Extension): void {
-    this.editor?.annotate(extension)
+  annotate(annotations: EditorAnnotations): void {
+    this.editor?.annotate(annotations)
   }
 
   addedLines(): number[] {
@@ -139,10 +141,10 @@ export class FileDoc {
   }
 
   private async load(): Promise<void> {
-    let result: Awaited<ReturnType<typeof api.projectFile>>
+    let result: Awaited<ReturnType<FileDoc['readDisk']>>
     let module: EditorModule
     try {
-      ;[result, module] = await Promise.all([api.projectFile(this.folder, this.path).catch((error: Error) => ({ ok: false as const, error: error.message })), loadEditorModule()])
+      ;[result, module] = await Promise.all([this.readDisk().catch((error: Error) => ({ ok: false as const, error: error.message })), loadEditorModule()])
     } catch {
       this.status = 'missing'
       this.message = "Couldn't open this editor. Try again."
@@ -156,16 +158,72 @@ export class FileDoc {
       this.message = result.error
       return
     }
+    if (result.text === null && result.reason === 'large') {
+      const head = await api.workbench.readHead(this.folder, this.path).catch(() => null)
+      if (this.destroyed) return
+      if (head?.ok && head.text !== null) {
+        this.truncated = true
+        this.takeText(module, head, NOT_SHOWN.large)
+        return
+      }
+    }
     if (result.text === null) {
-      this.status = result.reason === 'large' ? 'large' : 'binary'
+      this.status = result.reason === 'large' ? 'large' : result.reason === 'encoding' ? 'encoding' : 'binary'
       this.message = NOT_SHOWN[result.reason]
       return
     }
+    this.takeText(module, result, '')
+  }
+
+  private takeText(module: EditorModule, result: Extract<Awaited<ReturnType<FileDoc['readDisk']>>, { ok: true; text: string }>, note: string): void {
     this.mtimeMs = result.mtimeMs
     this.savedText = result.text
-    this.mount(module, result.text, true)
+    this.readOnlyFile = result.readOnly === true || this.truncated
+    this.message = note
+    this.mount(module, result.text, this.readOnlyFile)
     this.status = 'ready'
     void this.refreshStat()
+  }
+
+  private readDisk() {
+    return this.diskEncoding === DEFAULT_ENCODING ? api.projectFile(this.folder, this.path) : api.workbench.readFile(this.folder, this.path, this.diskEncoding)
+  }
+
+  private writeDisk(text: string, expectedMtime: number) {
+    return this.encoding === DEFAULT_ENCODING && this.diskEncoding === DEFAULT_ENCODING
+      ? api.writeProjectFile(this.folder, this.path, text, expectedMtime)
+      : api.workbench.writeFile(this.folder, this.path, text, expectedMtime, this.encoding, this.diskEncoding)
+  }
+
+  /** Opens the bytes again as the chosen encoding, dropping the buffer's edits. Resolves false when the file cannot be read that way. */
+  async reopenWithEncoding(encoding: string): Promise<boolean> {
+    const result = await api.workbench.readFile(this.folder, this.path, encoding).catch(() => null)
+    if (this.destroyed || !result?.ok || result.text === null) return false
+    this.encoding = encoding
+    this.diskEncoding = encoding
+    if (this.editor) {
+      this.editor.setText(result.text)
+      this.editor.markSaved()
+      this.mtimeMs = result.mtimeMs
+      this.savedText = result.text
+      this.dirty = false
+      this.conflict = false
+      this.hooks.changed(this)
+      this.notifyOutline()
+      return true
+    }
+    const module = this.module ?? (await loadEditorModule())
+    this.takeText(module, result, '')
+    this.hooks.changed(this)
+    return true
+  }
+
+  /** The next save writes the buffer in this encoding. The text in the editor does not change. */
+  saveWithEncoding(encoding: string): void {
+    if (encoding === this.encoding) return
+    this.encoding = encoding
+    this.dirty = true
+    this.hooks.changed(this)
   }
 
   private async openDeleted(module: EditorModule, error: string): Promise<boolean> {
@@ -182,11 +240,13 @@ export class FileDoc {
   }
 
   private mount(module: EditorModule, text: string, readOnly: boolean): void {
+    this.module = module
+    registerLspFolder(this.folder, this.prefix)
     const prefs = this.hooks.prefs()
     this.host.style.setProperty(FONT_VAR, `${prefs.fontSize}px`)
-    const editor = module.createEditor(this.host, { text, path: this.path, readOnly, theme: this.hooks.theme(), wrap: prefs.wrap })
+    const editor = module.createEditor(this.host, { text, path: this.path, folder: this.folder, projectPath: toProjectPath(this.prefix, this.path), readOnly, theme: this.hooks.theme(), wrap: prefs.wrap })
     editor.onDirty(() => {
-      const dirty = editor.getText() !== this.savedText
+      const dirty = editor.isModified()
       if (dirty && !this.dirty) this.hooks.edited(this)
       this.dirty = dirty
       this.hooks.changed(this)
@@ -194,8 +254,9 @@ export class FileDoc {
       window.clearTimeout(this.statTimer)
       this.statTimer = window.setTimeout(() => void this.recomputeStat(), 400)
     })
+    editor.onChanges(() => this.hooks.changed(this))
     editor.onCursor((info) => this.hooks.cursor(this, info))
-    editor.onLanguage(() => this.hooks.outlineChanged(this))
+    editor.onLanguage(() => this.notifyOutline())
     editor.onGoto((pos) => this.hooks.goto(this, pos))
     editor.setHover((pos) => this.hooks.hover(this, pos))
     this.editor = editor
@@ -214,30 +275,21 @@ export class FileDoc {
 
   private scheduleOutline(): void {
     window.clearTimeout(this.outlineTimer)
-    this.outlineTimer = window.setTimeout(() => this.hooks.outlineChanged(this), 400)
+    this.outlineTimer = window.setTimeout(() => this.notifyOutline(), 400)
   }
 
+  /** The symbols as of the last debounced refresh: reading them never scans the file, so a caret move or a keystroke stays constant time. */
   outline(): OutlineItem[] {
-    return this.editor?.outline() ?? []
+    return this.symbols
+  }
+
+  private notifyOutline(): void {
+    this.symbols = this.editor?.outline() ?? []
+    this.hooks.outlineChanged(this)
   }
 
   get canEdit(): boolean {
-    return this.status === 'ready' && !this.deleted
-  }
-
-  startEdit(): void {
-    if (!this.canEdit || !this.editor) return
-    this.editing = true
-    this.editor.setReadOnly(false)
-    this.editor.focus()
-    this.hooks.changed(this)
-  }
-
-  stopEdit(): void {
-    if (!this.editor) return
-    this.editing = false
-    this.editor.setReadOnly(true)
-    this.hooks.changed(this)
+    return this.status === 'ready' && !this.deleted && !this.readOnlyFile
   }
 
   /** The Changes toggle: shows the diff against main over the same editor buffer, or returns to the file. Edits are kept either way. */
@@ -263,17 +315,17 @@ export class FileDoc {
     const editor = this.editor
     if (!editor || !this.changes) return
     this.closeSide()
-    const module = await import('./sideBySide')
-    if (this.editor !== editor || !this.changes || this.side) return
-    editor.view.dom.hidden = true
-    this.side = new module.SideBySide(this.host, { base: this.baseText ?? '', text: editor.getText(), path: this.path, theme: this.hooks.theme() })
+    const SideBySide = await this.module?.loadSideBySide()
+    if (this.editor !== editor || !this.changes || this.side || !SideBySide) return
+    editor.setVisible(false)
+    this.side = new SideBySide(this.host, { base: this.baseText ?? '', text: editor.getText(), path: this.path, theme: this.hooks.theme() })
   }
 
   private closeSide(): void {
     if (!this.side) return
     this.side.destroy()
     this.side = null
-    if (this.editor) this.editor.view.dom.hidden = false
+    this.editor?.setVisible(true)
     this.hooks.changed(this)
   }
 
@@ -331,32 +383,36 @@ export class FileDoc {
   async save(): Promise<SaveOutcome> {
     const editor = this.editor
     if (!editor || !this.dirty) return 'saved'
+    const saved = editor.savePoint()
     const text = editor.getText()
-    let result = await api.writeProjectFile(this.folder, this.path, text, this.mtimeMs).catch((error: Error) => ({ ok: false as const, conflict: false as const, error: error.message }))
+    let result = await this.writeDisk(text, this.mtimeMs).catch((error: Error) => ({ ok: false as const, conflict: false as const, error: error.message }))
     // A touched-but-identical file (a build step, a sync tool) is not a conflict: take its new time and write again.
     if (!result.ok && result.conflict && (await this.adoptIdenticalDisk())) {
-      result = await api.writeProjectFile(this.folder, this.path, text, this.mtimeMs).catch((error: Error) => ({ ok: false as const, conflict: false as const, error: error.message }))
+      result = await this.writeDisk(text, this.mtimeMs).catch((error: Error) => ({ ok: false as const, conflict: false as const, error: error.message }))
     }
-    return this.afterWrite(result, text)
+    return this.afterWrite(result, text, saved)
   }
 
   /** True (and the new mtime is taken) when the file on disk has exactly the text this tab last saw. */
   private async adoptIdenticalDisk(): Promise<boolean> {
-    const current = await api.projectFile(this.folder, this.path).catch(() => null)
+    const current = await this.readDisk().catch(() => null)
     if (!current?.ok || current.text !== this.savedText) return false
     this.mtimeMs = current.mtimeMs
     return true
   }
 
-  private afterWrite(result: Awaited<ReturnType<typeof api.writeProjectFile>>, text: string): SaveOutcome {
+  private afterWrite(result: Awaited<ReturnType<FileDoc['writeDisk']>>, text: string, saved: () => void): SaveOutcome {
     if (result.ok) {
       this.mtimeMs = result.mtimeMs
+      this.diskEncoding = this.encoding
       this.savedText = text
-      this.dirty = this.editor ? this.editor.getText() !== text : false
+      saved()
+      this.dirty = this.editor ? this.editor.isModified() : false
       this.conflict = false
       this.gone = false
       this.hooks.changed(this)
       void this.refreshStat()
+      documentSaved(this.folder, this.path)
       return 'saved'
     }
     if (result.conflict) {
@@ -372,37 +428,61 @@ export class FileDoc {
   async overwrite(): Promise<SaveOutcome> {
     const editor = this.editor
     if (!editor) return 'failed'
-    const current = await api.projectFile(this.folder, this.path).catch(() => null)
+    const current = await this.readDisk().catch(() => null)
     if (!current?.ok && !(this.gone || /no longer exists/.test(current?.error ?? ''))) {
       toast(current?.error ?? 'Could not read the file on disk.')
       return 'failed'
     }
+    const saved = editor.savePoint()
     const text = editor.getText()
-    const result = await api.writeProjectFile(this.folder, this.path, text, current?.ok ? current.mtimeMs : 0).catch((error: Error) => ({ ok: false as const, error: error.message }))
-    return this.afterWrite(result, text)
+    const result = await this.writeDisk(text, current?.ok ? current.mtimeMs : 0).catch((error: Error) => ({ ok: false as const, error: error.message }))
+    return this.afterWrite(result, text, saved)
+  }
+
+  /** The three texts of a disk conflict, for a merge tool. Null when the disk version cannot be read as text. */
+  async conflictSnapshot(): Promise<DiskConflict | null> {
+    const editor = this.editor
+    const result = await this.readDisk().catch(() => null)
+    if (!editor || !result?.ok || result.text === null) return null
+    const theirsMtime = result.mtimeMs
+    return {
+      folder: this.folder, path: this.path, mine: editor.getText(), theirs: result.text, base: this.savedText,
+      resolve: (merged) => {
+        if (this.destroyed || this.editor !== editor) return
+        editor.setText(merged)
+        editor.rebaseSaved(result.text)
+        this.mtimeMs = theirsMtime
+        this.savedText = result.text
+        this.conflict = false
+        this.dirty = editor.isModified()
+        this.hooks.changed(this)
+        this.notifyOutline()
+      }
+    }
   }
 
   /** "Reload theirs": takes the disk version and drops the buffer's edits. */
   async reload(): Promise<void> {
-    const result = await api.projectFile(this.folder, this.path).catch(() => null)
+    const result = await this.readDisk().catch(() => null)
     if (!result?.ok || result.text === null || !this.editor) {
       toast(result?.ok === false ? result.error : 'Could not reload the file.')
       return
     }
     this.editor.setText(result.text)
+    this.editor.markSaved()
     this.mtimeMs = result.mtimeMs
     this.savedText = result.text
     this.dirty = false
     this.conflict = false
     this.hooks.changed(this)
-    this.hooks.outlineChanged(this)
+    this.notifyOutline()
     void this.refreshStat()
   }
 
   /** After a file watcher event: a clean buffer follows the disk quietly, an edited one raises the conflict bar. */
   async checkDisk(): Promise<void> {
-    if (this.status !== 'ready' || this.deleted || !this.editor) return
-    const result = await api.projectFile(this.folder, this.path).catch(() => null)
+    if (this.status !== 'ready' || this.deleted || !this.editor || this.truncated) return
+    const result = await this.readDisk().catch(() => null)
     if (result && !result.ok && /no longer exists/.test(result.error)) {
       if (!this.gone) {
         this.gone = true
@@ -430,9 +510,10 @@ export class FileDoc {
       return
     }
     this.editor.setText(result.text)
+    this.editor.markSaved()
     this.mtimeMs = result.mtimeMs
     this.savedText = result.text
-    this.hooks.outlineChanged(this)
+    this.notifyOutline()
     void this.refreshStat()
     this.hooks.changed(this)
   }
@@ -452,6 +533,7 @@ export class FileDoc {
 
   destroy(): void {
     this.destroyed = true
+    this.hooks.closed(this)
     window.clearTimeout(this.outlineTimer)
     window.clearTimeout(this.statTimer)
     this.side?.destroy()

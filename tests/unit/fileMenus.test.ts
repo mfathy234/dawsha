@@ -11,9 +11,9 @@ describe('menu item lists', () => {
   })
   it('lists the tree file items in the approved order with their keys', () => {
     const entries = treeMenu('file')
-    expect(ids(entries)).toEqual(['open', 'open-new-tab', 'add-prompt', '-', 'copy-path', 'copy-relative', '-', 'open-code', 'reveal', 'show-changes', '-', 'delete'])
+    expect(ids(entries)).toEqual(['open', 'open-new-tab', 'open-side', 'add-prompt', '-', 'new-file', 'new-folder', 'rename', '-', 'copy-path', 'copy-relative', '-', 'open-code', 'reveal', 'show-changes', '-', 'delete'])
     expect(entries.map((entry) => (entry === 'separator' ? '' : entry.label))).toEqual([
-      'Open', 'Open in new tab', 'Add to prompt', '', 'Copy path', 'Copy relative path', '', 'Open in VS Code', 'Reveal in File Explorer', 'Show changes', '', 'Delete…'
+      'Open', 'Open in new tab', 'Open to the side', 'Add to prompt', '', 'New file…', 'New folder…', 'Rename…', '', 'Copy path', 'Copy relative path', '', 'Open in VS Code', 'Reveal in File Explorer', 'Show changes', '', 'Delete…'
     ])
     expect(find(entries, 'open')).toMatchObject({ keys: 'Enter' })
     expect(find(entries, 'open-new-tab')).toMatchObject({ keys: 'Ctrl+click' })
@@ -21,13 +21,13 @@ describe('menu item lists', () => {
   })
 
   it('gives folders the subset that makes sense', () => {
-    expect(ids(treeMenu('folder', false))).toEqual(['toggle', '-', 'copy-path', 'copy-relative', '-', 'reveal', '-', 'delete'])
+    expect(ids(treeMenu('folder', false))).toEqual(['toggle', '-', 'new-file', 'new-folder', 'rename', '-', 'copy-path', 'copy-relative', '-', 'reveal', '-', 'delete'])
     expect(find(treeMenu('folder', false), 'toggle')).toMatchObject({ label: 'Expand' })
     expect(find(treeMenu('folder', true), 'toggle')).toMatchObject({ label: 'Collapse' })
   })
 
   it('lists the tab items and disables the closes that have nothing to close', () => {
-    expect(ids(tabMenu(0, 3))).toEqual(['close', 'close-others', 'close-right', '-', 'copy-path', 'copy-relative', '-', 'reveal', 'open-code'])
+    expect(ids(tabMenu(0, 3))).toEqual(['open-side', 'close', 'close-others', 'close-right', '-', 'copy-path', 'copy-relative', '-', 'reveal', 'open-code'])
     expect(find(tabMenu(2, 3), 'close-right')).toMatchObject({ disabled: true })
     expect(find(tabMenu(0, 3), 'close-right')).not.toHaveProperty('disabled')
     expect(find(tabMenu(0, 1), 'close-others')).toMatchObject({ disabled: true })

@@ -14,6 +14,10 @@ export class ServiceFeed {
   private timer?: number
   private paused = false
   private followingHttp = false
+  private followingContainer = false
+  private cursor: number | null = null
+  private offset: number | null = null
+  private tail: string[] = []
   private get external() {
     return !!this.port && !this.port.tabId && !this.file && !this.port.run
   }
@@ -58,7 +62,16 @@ export class ServiceFeed {
 
   private endHttp(): void {
     if (this.followingHttp) void api.stopLiveRequests()
-    this.followingHttp = false
+    if (this.followingContainer) void api.stopContainerFollow()
+    this.followingHttp = this.followingContainer = false
+  }
+
+  /** Adds the lines that arrived and keeps the newest 400; a reset replaces what the pane had. */
+  private take(chunk: string, reset: boolean): string {
+    if (reset) this.tail = []
+    if (chunk) this.tail.push(...chunk.split(/\r?\n/).filter((line) => line !== ''))
+    if (this.tail.length > 400) this.tail.splice(0, this.tail.length - 400)
+    return this.tail.join('\n')
   }
 
   private header(): void {
@@ -119,6 +132,8 @@ export class ServiceFeed {
   private restart(): void {
     window.clearTimeout(this.timer)
     const ticket = ++this.ticket
+    this.cursor = this.offset = null
+    this.tail = []
     this.header()
     if (!this.visible || this.paused) return
     if (this.external && !this.output) this.message = 'Checking for live HTTP requests…'
@@ -134,12 +149,17 @@ export class ServiceFeed {
       let message = ''
       try {
         if (this.container) {
-          const data = await api.containerLog(this.container.id)
-          output = data.output
-          message = data.error || (!output.trim() ? 'No output from this container yet. Listening for new lines…' : '')
+          this.followingContainer = true
+          const data = await api.containerFollow(this.container.id, this.cursor)
+          if (ticket !== this.ticket) return
+          output = this.take(data.output, this.cursor !== null && data.cursor < this.cursor ? true : this.cursor === null)
+          this.cursor = data.cursor
+          message = data.error || (data.closed && !output.trim() ? 'This container has no output.' : !output.trim() ? 'No output from this container yet. Listening for new lines…' : '')
         } else if (this.file) {
-          const data = await api.readServiceLog(this.file.id)
-          output = data.output
+          const data = await api.readServiceLogFrom(this.file.id, this.offset)
+          if (ticket !== this.ticket) return
+          output = this.take(data.output, data.reset)
+          if (!data.error) this.offset = data.offset
           message = data.error ?? ''
         } else if (p?.tabId) {
           output = getTerminal(p.tabId)?.tailText(400) ?? ''
@@ -167,6 +187,6 @@ export class ServiceFeed {
         this.changed()
       }
     }
-    this.timer = window.setTimeout(() => void this.refresh(ticket), this.container ? 3000 : 1500)
+    this.timer = window.setTimeout(() => void this.refresh(ticket), this.container ? 1500 : 1500)
   }
 }

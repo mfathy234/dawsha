@@ -3,13 +3,13 @@ import { api } from '../api'
 import { requestCodeNav, requestInstall, requestRestart, requestStatus } from './codeNavApi'
 import { LatestGate } from './asyncGuard'
 import type { FileDoc } from './fileDoc'
-import type { FileEditor } from './editor'
+import type { FileEditor, OutlineItem } from './editorApi'
 import { openInVsCode } from './filesActions'
-import { closeJumpPick, openJumpPick, type PickItem } from './jumpPick'
-import { enclosingSymbols, filterOutline, parseLineInput } from './jumpInputs'
+import { closeJumpPick } from './jumpPick'
+import { enclosingSymbols } from './jumpInputs'
+import { closeGoto, open as openGotoPalette, type GotoHost, type GotoOptions, type GotoTarget, type OpenHow } from './goto/palette'
 import { EMPTY_HISTORY, forgetPath, recordJump, stepBack, stepForward, type NavHistory, type NavPoint, type Step } from './navHistory'
 import { engineLine, NO_NAME_TEXT, planNavigation, type EngineLine } from './navOutcome'
-import type { OutlineItem } from './outline'
 import type { PeekHit } from './peek'
 import { relocateHit } from './relocate'
 
@@ -30,6 +30,8 @@ export interface NavHost {
   overlay(): HTMLElement
   /** The text of a file for the peek: the open buffer when there is one, else the saved file. */
   text(path: string): Promise<string | null>
+  /** Opens a place in a split or to the side. Absent while the shell has no second editor group; the place then opens in the current one. */
+  openBeside?(path: string, line: number, column: number, how: 'split' | 'side'): Promise<boolean>
 }
 
 const POLL_MS = 2000
@@ -75,8 +77,8 @@ export class CodeNavigator {
 
   /** The class and method the caret is in, for the breadcrumbs. */
   breadcrumb(): OutlineItem[] {
-    const editor = this.host.active()?.editor
-    return editor ? enclosingSymbols(editor.outline(), editor.cursor().line) : []
+    const doc = this.host.active()
+    return doc?.editor ? enclosingSymbols(doc.outline(), doc.editor.cursor().line) : []
   }
 
   // Go to Definition, Implementation, References
@@ -107,7 +109,7 @@ export class CodeNavigator {
   /** Ctrl+click: the caret goes where the click was, then it is Go to Definition. */
   ctrlClick(doc: FileDoc, pos: number): void {
     if (doc !== this.host.active() || !doc.editor) return
-    doc.editor.view.dispatch({ selection: { anchor: pos } })
+    doc.editor.setSelection(pos)
     void this.go('definition')
   }
 
@@ -183,7 +185,7 @@ export class CodeNavigator {
 
   private jumpToHit(hit: { path: string; line: number; column: number; preview: string }, symbol: string): Promise<boolean> {
     return this.travel(hit.path, (editor, target) => {
-      const spot = target.dirty ? relocateHit(editor.view.state.sliceDoc(), hit, symbol) : hit
+      const spot = target.dirty ? relocateHit(editor.docText(), hit, symbol) : hit
       return editor.posAt(spot.line, spot.column)
     }, (origin) => (origin ? recordJump(this.history, origin) : this.history))
   }
@@ -197,7 +199,7 @@ export class CodeNavigator {
     if (!current) return
     const step = move(this.history, current)
     if (!step) return
-    await this.travel(step.to.path, (editor) => Math.min(step.to.pos, editor.view.state.doc.length), () => step.history)
+    await this.travel(step.to.path, (editor) => Math.min(step.to.pos, editor.length()), () => step.history)
   }
 
   back(): Promise<void> {
@@ -245,6 +247,7 @@ export class CodeNavigator {
     this.requestGate.cancel()
     this.moveGate.cancel()
     closeJumpPick()
+    closeGoto()
   }
 
   async runEngineAction(): Promise<void> {
@@ -270,33 +273,34 @@ export class CodeNavigator {
   }
 
   openSymbolPicker(): void {
-    const doc = this.host.active()
-    const editor = this.editorOf(doc)
-    if (!doc || !editor) return
-    const items = editor.outline()
-    openJumpPick(this.host.overlay(), {
-      ariaLabel: 'Go to symbol', placeholder: 'Go to a symbol in this file', restoreFocus: () => this.focusEditor(),
-      items: (query) => filterOutline(items, query).map((item): PickItem => ({
-        id: `${item.from}`, label: item.name, detail: String(item.line), indent: item.depth > 0, run: () => void this.jumpToLine(doc.path, item.line)
-      })),
-      empty: (query) => (query ? `No symbol matches "${query}".` : 'This file has no symbols.')
-    })
+    this.openGoto({ scope: 'file' })
   }
 
   openLinePicker(): void {
-    const doc = this.host.active()
-    const editor = this.editorOf(doc)
-    if (!doc || !editor) return
-    const total = editor.view.state.doc.lines
-    openJumpPick(this.host.overlay(), {
-      ariaLabel: 'Go to line', placeholder: `Line number, 1 to ${total}`, restoreFocus: () => this.focusEditor(),
-      items: () => [],
-      empty: (query) => (query && !parseLineInput(query, total) ? 'Type a line number.' : ''),
-      submit: (query) => {
-        const target = parseLineInput(query, total)
-        if (target) void this.jumpToLine(doc.path, target.line, target.column ?? 1)
-        return target !== null
-      }
-    })
+    this.openGoto({ query: ':' })
+  }
+
+  /** Go to Everything, in one of its modes. */
+  openGoto(options: GotoOptions): void {
+    openGotoPalette(this.gotoHost(), options)
+  }
+
+  private gotoHost(): GotoHost {
+    return {
+      folder: () => this.host.folder(),
+      prefix: () => this.host.prefix(),
+      overlay: () => this.host.overlay(),
+      activePath: () => this.host.active()?.path ?? null,
+      outline: () => this.symbols(),
+      lineCount: () => this.editorOf(this.host.active())?.lineCount() ?? 0,
+      go: (target, how) => void this.goTo(target, how),
+      restoreFocus: () => this.focusEditor()
+    }
+  }
+
+  private goTo(target: GotoTarget, how: OpenHow): Promise<boolean> {
+    if (how !== 'open' && this.host.openBeside) return this.host.openBeside(target.path, target.line ?? 1, target.column ?? 1, how)
+    if (target.line === undefined) return this.travel(target.path, (editor) => editor.cursorPos(), (origin) => (origin ? recordJump(this.history, origin) : this.history))
+    return this.jumpToLine(target.path, target.line, target.column ?? 1)
   }
 }

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { fileAgainstBase, fileDiffSince, projectFiles, readProjectFile, resolveProjectPath, sessionBaseline, sessionStatus, writeProjectFile } from '../../src/main/gitWorkspace'
+import { fileAgainstBase, fileDiffSince, MAX_EDIT_BYTES, projectFiles, readProjectFile, readProjectHead, resolveProjectPath, sessionBaseline, sessionStatus, writeProjectFile } from '../../src/main/gitWorkspace'
 
 const IDENTITY = ['-c', 'core.autocrlf=false', '-c', 'user.name=Test User', '-c', 'user.email=test@example.invalid']
 const git = (cwd: string, ...args: string[]): string => execFileSync('git', [...IDENTITY, ...args], { cwd, encoding: 'utf8' }).trim()
@@ -220,6 +220,38 @@ describe('files that are not UTF-8', () => {
     expect(readFileSync(join(repo, 'latin.txt'))).toEqual(bytes)
   })
 
+  it('reads and saves a CP1252 file in the encoding the person chose, keeping every other byte', async () => {
+    const repo = makeRepo()
+    const bytes = Buffer.concat([Buffer.from('caf'), Buffer.from([0xe9]), Buffer.from('\n')])
+    writeFileSync(join(repo, 'latin.txt'), bytes)
+    const read = await readProjectFile(repo, 'latin.txt', 'windows-1252')
+    expect(read).toMatchObject({ ok: true, text: 'café\n' })
+    const mtime = read.ok ? read.mtimeMs : 0
+    expect(await writeProjectFile(repo, 'latin.txt', 'café au lait\n', mtime, undefined, 'windows-1252')).toMatchObject({ ok: true })
+    expect(readFileSync(join(repo, 'latin.txt'))).toEqual(Buffer.concat([Buffer.from('caf'), Buffer.from([0xe9]), Buffer.from(' au lait\n')]))
+  })
+
+  it('reads an Arabic file in Windows 1256 and a UTF-16 file with its null bytes', async () => {
+    const repo = makeRepo()
+    writeFileSync(join(repo, 'ar.txt'), Buffer.from([0xc7, 0xe1, 0xd3, 0xe1, 0xc7, 0xe3, 0x0a]))
+    expect(await readProjectFile(repo, 'ar.txt', 'windows-1256')).toMatchObject({ ok: true, text: 'السلام\n' })
+    writeFileSync(join(repo, 'wide.txt'), Buffer.from('hi there\n', 'utf16le'))
+    expect(await readProjectFile(repo, 'wide.txt')).toMatchObject({ ok: true, text: null, reason: 'binary' })
+    expect(await readProjectFile(repo, 'wide.txt', 'utf16le')).toMatchObject({ ok: true, text: 'hi there\n' })
+  })
+
+  it('opens a file between 1 and 5 MB whole, and a bigger one only as a read-only head', async () => {
+    const repo = makeRepo()
+    const line = `${'x'.repeat(78)}\n`
+    writeFileSync(join(repo, 'mid.txt'), line.repeat(30_000))
+    expect(await readProjectFile(repo, 'mid.txt')).toMatchObject({ ok: true, size: line.length * 30_000 })
+    writeFileSync(join(repo, 'huge.txt'), line.repeat(Math.ceil(MAX_EDIT_BYTES / line.length) + 10))
+    expect(await readProjectFile(repo, 'huge.txt')).toMatchObject({ ok: true, text: null, reason: 'large' })
+    const head = await readProjectHead(repo, 'huge.txt')
+    expect(head).toMatchObject({ ok: true, readOnly: true, truncated: true })
+    expect(head.ok && head.text !== null && head.text.endsWith('\n') && head.text.length < 2 * 1024 * 1024 + 1).toBe(true)
+  })
+
   it('still reads UTF-8 with a BOM and multibyte text', async () => {
     const repo = makeRepo()
     writeFileSync(join(repo, 'u.txt'), '﻿café ✓\n', 'utf8')
@@ -261,5 +293,28 @@ describe('outside git', () => {
     const dir = mkdtempSync(join(tmpdir(), 'dawsha-nogit-'))
     writeFileSync(join(dir, 'a.txt'), 'x\n')
     expect(await fileAgainstBase(dir, 'a.txt')).toEqual({ ok: true, base: null, text: 'x\n', reason: 'norepo' })
+  })
+})
+
+describe('saving in another encoding', () => {
+  it('reads the original in its own encoding and writes the chosen one', async () => {
+    const repo = makeRepo()
+    writeFileSync(join(repo, 'legacy.txt'), Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a]))
+    const toUtf8 = await writeProjectFile(repo, 'legacy.txt', 'café\n', await mtimeOf(repo, 'legacy.txt'), undefined, 'utf8', 'windows-1252')
+    expect(toUtf8).toMatchObject({ ok: true })
+    expect(readFileSync(join(repo, 'legacy.txt'), 'utf8')).toBe('café\n')
+    const back = await writeProjectFile(repo, 'legacy.txt', 'café\n', await mtimeOf(repo, 'legacy.txt'), undefined, 'windows-1252', 'utf8')
+    expect(back).toMatchObject({ ok: true })
+    expect([...readFileSync(join(repo, 'legacy.txt'))]).toEqual([0x63, 0x61, 0x66, 0xe9, 0x0a])
+  })
+
+  it('keeps the original and names the characters the encoding cannot hold', async () => {
+    const repo = makeRepo()
+    const before = readFileSync(join(repo, 'src', 'a.ts'))
+    const saved = await writeProjectFile(repo, 'src/a.ts', 'one 中 ☃\n', await mtimeOf(repo, 'src/a.ts'), undefined, 'windows-1252', 'utf8')
+    expect(saved).toMatchObject({ ok: false })
+    expect((saved as { error: string }).error).toContain('中')
+    expect((saved as { error: string }).error).toContain('☃')
+    expect(readFileSync(join(repo, 'src', 'a.ts')).equals(before)).toBe(true)
   })
 })

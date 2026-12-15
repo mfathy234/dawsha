@@ -74,3 +74,15 @@ describe('snapshot description', () => {
     expect(describeSnapshot({ at: 0, workspace: { focusedIndex: 0, panes: [workspace.panes[0]] } })).toBe('1 pane: Platforms')
   })
 })
+
+describe('layout snapshot timing', () => {
+  it('does not read the snapshot file when a snapshot is not due', () => {
+    vi.useFakeTimers(); vi.setSystemTime(1_000_000)
+    const { directory, store } = create()
+    store.update({ projects: [project], workspace })
+    writeFileSync(join(directory, 'layout-snapshots.json'), '{broken')
+    vi.advanceTimersByTime(60_000)
+    store.update({ workspace })
+    expect(readdirSync(directory).some(name => name.includes('.corrupt-'))).toBe(false)
+  })
+})

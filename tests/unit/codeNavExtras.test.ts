@@ -1,26 +1,23 @@
-import { execFileSync, fork } from 'node:child_process'
-import { once } from 'node:events'
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { CodeNavRouter } from '../../src/main/codeNav/router'
-import { TsServerClient } from '../../src/main/codeNav/tsserver'
-import { nodeIpcWire } from '../../src/main/codeNav/transport'
+import type { NavigationClient } from '../../src/main/codeNav/navigationClient'
+import { languageStack } from './support/languageStack'
 import { CodeNavExtras } from '../../src/main/codeNav/extras'
 import { EditPreviews } from '../../src/main/codeNav/editPreviews'
 import { replaceInFiles } from '../../src/main/replaceInFiles'
 import { staleCallers } from '../../src/main/codeNav/staleCallers'
 
-const require = createRequire(import.meta.url)
 const roots: string[] = []
-const clients: TsServerClient[] = []
-const exits: Promise<unknown>[] = []
+const clients: NavigationClient[] = []
+const stacks: ReturnType<typeof languageStack>[] = []
 afterEach(async () => {
   clients.splice(0).forEach(client => client.stop())
-  await Promise.all(exits.splice(0))
-  roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true }))
+  await Promise.all(stacks.splice(0).map(stack => stack.dispose()))
+  roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true, maxRetries: 60, retryDelay: 100 }))
 })
 function fixture(): string {
   const root = mkdtempSync(join(tmpdir(), 'dawsha-extras-'))
@@ -33,14 +30,13 @@ function fixture(): string {
   return root
 }
 async function service(root: string): Promise<CodeNavExtras> {
-  const options = { cwd: root, silent: true, windowsHide: true }
-  const child = fork(require.resolve('typescript/lib/tsserver.js'), ['--useNodeIpc', '--disableAutomaticTypingAcquisition'], options)
-  exits.push(once(child, 'exit'))
-  const client = new TsServerClient(nodeIpcWire(child), 10_000)
+  const stack = languageStack()
+  stacks.push(stack)
+  const client = stack.nav(root, 'typescript')
   clients.push(client)
-  await client.ready
-  // The first answer loads the project; the router only trusts the service once that has finished.
-  await client.warmUp(join(root, 'a.ts'), readFileSync(join(root, 'a.ts'), 'utf8'))
+  await stack.service.open({ folder: root, path: 'a.ts', version: 1, text: readFileSync(join(root, 'a.ts'), 'utf8') })
+  await stack.service.ask(root, 'a.ts', 'textDocument/hover', { position: { line: 1, character: 18 } })
+  await client.warmUp?.('', '')
   return new CodeNavExtras(new CodeNavRouter({ typescript: () => client, csharp: async () => null, canInstall: async () => false }), new EditPreviews())
 }
 const symbol = { path: 'a.ts', symbol: 'greet', line: 2, column: 19 }
@@ -105,7 +101,7 @@ describe('exact code extras', () => {
   })
   it('refuses stale rename ranges when an agent writes while the server is answering', async () => {
     const root = fixture()
-    const server = { state: 'ready' as const, ready: Promise.resolve(), stop() {}, query: async () => [], rename: async () => {
+    const server = { state: 'ready' as const, stop() {}, query: async () => [], rename: async () => {
       writeFileSync(join(root, 'b.ts'), '// inserted while rename was computing\nimport { greet } from "./a";\n')
       return [{ file: join(root, 'b.ts'), edits: [{ line: 1, column: 10, endLine: 1, endColumn: 15, newText: 'welcome' }] }]
     } }

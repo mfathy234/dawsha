@@ -39,7 +39,7 @@ test('highlight colour is a swatch radio group with arrow keys, names, a check a
     await page.screenshot({ path: join(SCREENS, 'highlight-swatches.png') })
 
     await page.locator('#hl-add-submit').click()
-    await expect.poll(() => readSettings(sandbox.userData).highlights.rules.at(-1)).toMatchObject({ pattern: 'deploy', color: 'purple' })
+    await expect.poll(() => readSettings(sandbox.userData).highlights?.rules?.at(-1)).toMatchObject({ pattern: 'deploy', color: 'purple' })
   } finally {
     await closeApp(app)
   }

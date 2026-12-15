@@ -60,6 +60,10 @@ import { installOverlap } from './overlap'
 import { installBroadcastQueue } from './broadcast'
 import { installCatchUp } from './catchUp'
 import { installNeedsNotices } from './needsNotice'
+import { installNotificationStore } from './notificationStore'
+import { installKeybindings } from './keybindingActions'
+import { installClipboardCommands } from './commands/clipboard'
+import { installClipboardTap } from './clipboardTap'
 import { installReplayCommands } from './commands/replay'
 import { installBlockCommands } from './commands/blocks'
 import { installQueueRunner } from './automation/queueRunner'
@@ -96,6 +100,9 @@ async function clearLegacyModelCache(alreadyCleared: boolean): Promise<void> {
 
 async function boot(): Promise<void> {
   installInputMode()
+  // Listen before asking, so a change while boot awaits (an update found at start) is not lost.
+  // A change before the first answer is already in that answer, so it is applied only once the store is ready.
+  api.onUpdateState((next) => { if (store.state.ready) setUpdateState(next) })
   const [loaded, info, sessions, codexSessions, statusInfos, update] = await Promise.all([
     api.getSettings(),
     api.appInfo(),
@@ -155,6 +162,7 @@ async function boot(): Promise<void> {
     pollBranches()
     void refreshGitChanges()
   })
+  await installNotificationStore()
   installAttention()
   installSlowReport()
   installPrWatch()
@@ -182,8 +190,10 @@ async function boot(): Promise<void> {
   installReplayCommands()
   installBlockCommands()
   installSettingsTransferCommands()
+  installKeybindings()
+  installClipboardCommands()
+  installClipboardTap()
   installKeyboard()
-  api.onUpdateState(setUpdateState)
   initWhatsNew()
   api.onFlushRequest(flushWorkspace)
   api.onCloseCheck(confirmQuitWithUnsavedFiles)

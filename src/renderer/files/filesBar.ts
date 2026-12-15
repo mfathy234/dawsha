@@ -15,7 +15,6 @@ export interface BarModel {
   changes: boolean
   added: number | null
   removed: number | null
-  editing: boolean
   canPreview: boolean
   previewing: boolean
   diagram?: boolean
@@ -37,7 +36,6 @@ export interface BarHooks {
   showFile(): void
   showChanges(): void
   setPreview(on: boolean): void
-  done(): void
   send(anchor: HTMLElement): void
   more(anchor: HTMLElement): void
   toggleInspector(): void
@@ -47,6 +45,8 @@ export interface BarHooks {
   /** A symbol crumb was chosen: open Go to Symbol. */
   symbol(): void
   setSideBySide(on: boolean): void
+  /** A folder crumb was chosen: show that folder in the explorer. */
+  revealFolder(path: string): void
 }
 
 /** The breadcrumb bar: the path, File | Changes, Preview | Source, Send to agent, the more menu and the inspector toggle. */
@@ -60,7 +60,6 @@ export class FilesBar {
   private readonly layoutButton = h('button', { class: 'files-seg', type: 'button', id: 'files-side-by-side', 'aria-pressed': 'false', hidden: true, title: 'Show the file next to the version on main', onClick: () => this.hooks.setSideBySide(this.layoutButton.getAttribute('aria-pressed') !== 'true') }, 'Side by side')
   private readonly diffSegment = h('div', { class: 'files-segment', role: 'group', 'aria-label': 'View' }, this.fileButton, this.changesButton, this.layoutButton)
   private readonly previewSegment = h('div', { class: 'files-segment', role: 'group', 'aria-label': 'Preview or source', hidden: true }, this.previewButton, this.sourceButton)
-  private readonly done = h('button', { class: 'btn small', type: 'button', id: 'files-edit', hidden: true, 'aria-pressed': 'true', onClick: () => this.hooks.done() }, 'Done')
   private readonly send = h('button', { class: 'btn small', type: 'button', id: 'files-send', 'aria-haspopup': 'menu', 'aria-label': 'Send to agent', title: 'Send to agent', 'aria-expanded': 'false', onClick: (event: Event) => this.hooks.send(event.currentTarget as HTMLElement) }, h('span', { class: 'files-send-full' }, 'Send to agent'), h('span', { class: 'files-send-short' }, 'Send'), icon(ICONS.chevronDown))
   readonly more = h('button', { class: 'icon-btn files-more', type: 'button', id: 'files-more', 'aria-label': 'More actions', title: 'More actions', 'aria-haspopup': 'menu', 'aria-expanded': 'false', onClick: (event: Event) => this.hooks.more(event.currentTarget as HTMLElement) }, icon(ICONS.more))
   private readonly backButton = h('button', { class: 'files-nav', type: 'button', id: 'files-back', 'aria-label': 'Back', title: `Back (${fileHistoryShortcut('back').shortcut})`, disabled: true, onClick: () => this.hooks.back() }, icon(ARROW_LEFT))
@@ -69,7 +68,7 @@ export class FilesBar {
   private readonly inspector = h('button', { class: 'icon-btn files-inspector-toggle', type: 'button', id: 'files-inspector-toggle', 'aria-controls': 'files-side', onClick: () => this.hooks.toggleInspector() }, icon(ICONS.layout))
 
   constructor(private readonly hooks: BarHooks) {
-    this.el.append(this.explorer, this.backButton, this.forwardButton, this.crumb, h('span', { class: 'spacer' }), this.previewSegment, this.diffSegment, this.done, this.send, this.more, this.inspector)
+    this.el.append(this.explorer, this.backButton, this.forwardButton, this.crumb, h('span', { class: 'spacer' }), this.previewSegment, this.diffSegment, this.send, this.more, this.inspector)
   }
 
   focusInspector(): void {
@@ -78,6 +77,35 @@ export class FilesBar {
 
   focusExplorer(): void {
     this.explorer.focus()
+  }
+
+  private crumbKey = ''
+
+  /** Draws the path and the symbols around the caret, and does nothing when they are what is already drawn. */
+  private drawCrumb(path: string, symbols: readonly string[]): void {
+    const key = `${path}\0${symbols.join('\0')}`
+    if (key === this.crumbKey) return
+    this.crumbKey = key
+    const parts = path.split('/')
+    this.crumb.replaceChildren(...parts.flatMap((part, index) => {
+      const leaf = index === parts.length - 1
+      const folder = parts.slice(0, index + 1).join('/')
+      return [
+        ...(index > 0 ? [icon(ICONS.chevronRight)] : []),
+        leaf
+          ? h('span', { class: 'files-crumb-leaf' }, part)
+          : h('button', { class: 'files-crumb-part', type: 'button', title: `Show ${folder} in the explorer`, onClick: () => this.hooks.revealFolder(folder) }, part)
+      ]
+    }), ...symbols.flatMap((name) => [
+      icon(ICONS.chevronRight),
+      h('button', { class: 'files-crumb-symbol', type: 'button', title: 'Go to symbol (Ctrl+Shift+O)', onClick: () => this.hooks.symbol() }, name)
+    ]))
+    this.crumb.title = path
+  }
+
+  /** The caret moved: only the symbol crumbs can differ. */
+  setSymbols(path: string | null, symbols: readonly string[]): void {
+    if (path !== null) this.drawCrumb(path, symbols)
   }
 
   setMenuOpen(button: 'send' | 'more', open: boolean): void {
@@ -97,19 +125,12 @@ export class FilesBar {
     this.inspector.title = `${inspectorLabel} (Ctrl+Alt+B)`
     if (bare) {
       this.crumb.replaceChildren()
-      for (const part of [this.backButton, this.forwardButton, this.previewSegment, this.diffSegment, this.done, this.send, this.more]) part.hidden = true
+      this.crumbKey = ''
+      for (const part of [this.backButton, this.forwardButton, this.previewSegment, this.diffSegment, this.send, this.more]) part.hidden = true
       return
     }
     const path = model.path as string
-    const parts = path.split('/')
-    this.crumb.replaceChildren(...parts.flatMap((part, index) => [
-      ...(index > 0 ? [icon(ICONS.chevronRight)] : []),
-      h('span', { class: index === parts.length - 1 ? 'files-crumb-leaf' : 'files-crumb-part' }, part)
-    ]), ...model.symbols.flatMap((name) => [
-      icon(ICONS.chevronRight),
-      h('button', { class: 'files-crumb-symbol', type: 'button', title: 'Go to symbol (Ctrl+Shift+O)', onClick: () => this.hooks.symbol() }, name)
-    ]))
-    this.crumb.title = path
+    this.drawCrumb(path, model.symbols)
     this.diffSegment.hidden = !model.canDiff
     this.layoutButton.hidden = !model.changes
     this.layoutButton.setAttribute('aria-pressed', String(model.sideBySide))
@@ -121,7 +142,6 @@ export class FilesBar {
     this.previewButton.textContent = model.diagram ? 'Diagram' : 'Preview'
     this.previewButton.setAttribute('aria-pressed', String(model.previewing))
     this.sourceButton.setAttribute('aria-pressed', String(!model.previewing))
-    this.done.hidden = !model.editing
     this.backButton.hidden = false
     this.forwardButton.hidden = false
     this.send.hidden = false

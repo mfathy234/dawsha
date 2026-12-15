@@ -14,6 +14,7 @@ describe('local run command settings', () => {
     const file = join(mkdtempSync(join(tmpdir(), 'dawsha-run-settings-')), 'settings.json')
     const store = new SettingsStore(file)
     store.update({ projects, runCommands: saved })
+    store.flushSync()
     expect(new SettingsStore(file).load().settings.runCommands).toEqual(saved)
   })
 

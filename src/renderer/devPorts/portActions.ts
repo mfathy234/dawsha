@@ -31,6 +31,6 @@ export async function stopPort(port: DevPort, owner: string | null): Promise<voi
   const confirmed = await confirmDialog({ title: `Stop ${port.name} on port ${port.port}?`, body, confirmLabel: `Stop ${port.name} on :${port.port}` })
   if (!confirmed) return
   const result = await api.stopDevPort(port.pid, port.port, port.startedAt).catch(() => ({ ok: false as const, error: `Could not stop ${port.name}.` }))
-  toast(result.ok ? `Stopped ${port.name} on :${port.port}.` : result.error, result.ok ? 'info' : 'error')
+  toast(result.ok ? `Stopped ${port.name} on :${port.port}.` : result.error, result.ok ? 'info' : 'error', undefined, { source: 'service', target: { type: 'view', view: 'services' } })
   void devPortsStore.refresh()
 }

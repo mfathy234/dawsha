@@ -2,8 +2,6 @@ import { readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { resolveExecutable } from '../executables'
-import { LspClient } from './lsp'
-import { stdioWire } from './transport'
 import type { NavigationProcesses } from './processes'
 import { containsProjectPath as inside } from '../projectContainment'
 
@@ -40,31 +38,21 @@ export async function findSolution(folder: string, file: string): Promise<string
   return null
 }
 
-function executable(name: string): string | null {
+export function executable(name: string): string | null {
   const command = process.platform === 'win32' ? `${name}.exe` : name
   return resolveExecutable(command, [join(homedir(), '.dotnet', 'tools')])
 }
 
-export class CsharpServers {
-  private readonly servers = new Map<string, LspClient>()
+export type InstallResult = { ok: true } | { ok: false; error: string }
+
+/** Finds and installs the C# language server. The server itself runs in the language host. */
+export const CSHARP_LS_VERSION = '0.20.0'
+
+export class CsharpTooling {
   private sdk: Promise<boolean> | undefined
-  private installing: Promise<{ ok: true } | { ok: false; error: string }> | undefined
+  private installing: Promise<InstallResult> | undefined
 
-  constructor(private readonly processes: Pick<NavigationProcesses, 'spawn' | 'run'>, private readonly findExecutable = executable) {}
-
-  async server(folder: string, file: string): Promise<LspClient | null> {
-    const command = this.findExecutable('csharp-ls') ?? this.findExecutable('OmniSharp') ?? this.findExecutable('omnisharp')
-    if (!command) return null
-    const solution = await findSolution(folder, file)
-    const key = `${folder}:${solution ?? folder}`
-    const previous = this.servers.get(key)
-    if (previous && previous.state !== 'stopped') return previous
-    const args = /omnisharp/i.test(command) ? ['--languageserver', ...(solution ? ['-s', solution] : [])] : solution ? ['--solution', solution] : []
-    const { child, stop } = this.processes.spawn(command, args, solution ? dirname(solution) : folder)
-    const client = new LspClient(stdioWire(child, stop), folder, solution)
-    this.servers.set(key, client)
-    return client
-  }
+  constructor(private readonly processes: Pick<NavigationProcesses, 'run'>, readonly findExecutable = executable) {}
 
   canInstall(): Promise<boolean> {
     if (this.sdk) return this.sdk
@@ -73,17 +61,17 @@ export class CsharpServers {
     return this.sdk
   }
 
-  install(): Promise<{ ok: true } | { ok: false; error: string }> {
+  install(): Promise<InstallResult> {
     if (!this.installing) this.installing = this.installTool().finally(() => { this.installing = undefined })
     return this.installing
   }
 
-  private async installTool(): Promise<{ ok: true } | { ok: false; error: string }> {
+  private async installTool(): Promise<InstallResult> {
     const dotnet = this.findExecutable('dotnet')
     if (!dotnet || !(await this.canInstall())) return { ok: false, error: 'Install a dotnet SDK before installing csharp-ls.' }
     try {
-      const result = await this.processes.run(dotnet, ['tool', 'install', '-g', 'csharp-ls'], 120_000)
+      const result = await this.processes.run(dotnet, ['tool', 'install', '-g', 'csharp-ls', '--version', CSHARP_LS_VERSION], 120_000)
       return result.ok ? { ok: true } : { ok: false, error: `Could not install csharp-ls: ${result.error}` }
-    } catch { return { ok: false, error: 'Could not install csharp-ls.' } }
+    } catch (error) { return { ok: false, error: `Could not install csharp-ls: ${error instanceof Error ? error.message : 'the install did not start'}` } }
   }
 }

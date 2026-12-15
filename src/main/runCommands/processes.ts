@@ -115,11 +115,32 @@ export async function killRunTree(pid: number): Promise<void> {
       })
     })
   } else {
-    try {
-      process.kill(-pid, 'SIGKILL')
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error
-    }
+    await endUnixTree(pid)
+  }
+}
+
+type Signal = (pid: number, signal: string | number) => unknown
+
+const missing = (error: unknown): boolean => (error as NodeJS.ErrnoException).code === 'ESRCH'
+
+function present(signal: Signal, pid: number): boolean {
+  for (const target of [-pid, pid]) {
+    try { signal(target, 0); return true } catch (error) { if (!missing(error)) return true }
+  }
+  return false
+}
+
+/** Kills a process group (or, when it leads none, the process itself) and only returns once nothing of it is left. */
+export async function endUnixTree(pid: number, signal: Signal = process.kill.bind(process), settleMs = 1000): Promise<void> {
+  let sent = false
+  for (const target of [-pid, pid]) {
+    try { signal(target, 'SIGKILL'); sent = true; break } catch (error) { if (!missing(error)) throw error }
+  }
+  if (!sent) return
+  const deadline = Date.now() + settleMs
+  while (present(signal, pid)) {
+    if (Date.now() > deadline) throw new Error('Could not stop the run process tree.')
+    await new Promise((resolve) => setTimeout(resolve, 20))
   }
 }
 

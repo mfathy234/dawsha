@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { APP_VERSION, closeApp, closeSettings, createSandbox, feedTerminal, launchApp, openMore, openSettings, type Sandbox } from './helpers'
+import { editorOf } from './support/editorPage'
 
 const SCREENS = 'test-results/screens'
 const SHOTS = process.env.DAWSHA_SHOTS ?? ''
@@ -203,7 +204,7 @@ test('light theme: the terminal is light by default, dark stays a theme choice',
     await page.locator('#settings-button').click()
     await page.locator('#settings-tab-appearance').click()
     await page.locator('#settings-theme-picker').click()
-    await page.getByRole('radio', { name: /Daylight, dark terminal/ }).click()
+    await page.locator('#theme-dawsha-daylight-dark').click()
     await expect(page.locator('.term-host.active')).toHaveAttribute('data-term-background', '#16191f')
   } finally {
     await closeApp(app)
@@ -305,7 +306,7 @@ for (const [mode, themeId] of THEMES) {
       await expect(page.locator('#files-view')).toBeVisible()
       await page.locator('.files-row[data-path="src"]').click()
       await page.locator('.files-row[data-path="src/theme.ts"]').click()
-      await expect(page.locator('.files-editor:not([hidden]) .cm-content')).toContainText('readStored')
+      await expect(editorOf(page).content).toContainText('readStored')
       await shot(page, `${mode}-files`)
       await page.locator('#files-button').click()
 

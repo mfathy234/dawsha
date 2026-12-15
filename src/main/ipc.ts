@@ -55,6 +55,7 @@ import { trashProjectPath } from './filesTrash'
 import { codeNavigation, installCodeNav } from './codeNav'
 import { editorConfig } from './editorConfig'
 import { registerCodeNavExtrasIpc } from './codeNavExtrasIpc'
+import { registerAreaIpc } from './areaIpc'
 import { registerChatIpc } from './chatLog/ipc'
 import { registerInventoryIpc } from './chatInventory'
 import { isChatSessionWorking } from './chatLog/service'
@@ -62,6 +63,7 @@ import { closeAgentFiles, refreshAgentFiles, unwatchAgentFiles, watchAgentFiles 
 import type { CommitRequest, DiscardRequest } from '../shared/gitStatus'
 import { checkAgentTools } from './agentTools'
 import { readClipboardContent } from './clipboardImage'
+import { noteCopy } from './clipboardTap'
 import { bridgeDirs, claudeHome, claudeSettingsPath } from './paths'
 import { createAgentAccountsReader } from './agentAccounts'
 import { activeAccountLimits } from './accounts/accountsIpc'
@@ -112,6 +114,8 @@ import type { RecordingService } from './recordings'
 import { devPorts } from './devPortsService'
 import { readServiceResources } from './serviceResources'
 import { registerServiceLogIpc } from './serviceLogIpc'
+import { registerServiceMetricsIpc } from './serviceMetricsIpc'
+import { registerDbIpc } from './dbIpc'
 
 function checkFolder(path: string): FolderCheck {
   if (typeof path !== 'string' || path.trim() === '') return { ok: false, error: 'Enter a folder.' }
@@ -216,6 +220,8 @@ export function registerIpc(
   ipcMain.handle(IPC.serviceResources, (_event, folder: unknown) =>
     readServiceResources(projectFolder(settings.get().projects, folder)))
   registerServiceLogIpc(getWindow)
+  registerServiceMetricsIpc(getWindow)
+  registerDbIpc(getWindow)
   ipcMain.handle(IPC.devPortsStop, (_event, pid: unknown, port: unknown, startedAt: unknown) => devPorts.stop(pid, port, startedAt))
   ipcMain.handle(IPC.skillsList, () => listSkills(skillLocations()))
   ipcMain.handle(IPC.chatCommands, (_event, request: unknown) => {
@@ -289,6 +295,7 @@ export function registerIpc(
   ipcMain.handle(IPC.checkpointToWorktree, (_event, folder: unknown, sessionId: unknown, ref: unknown, worktree: unknown) => gated(folder, (root) => applyCheckpointToWorktree(root, sessionId, ref, worktree)))
   const known = (folder: unknown): Promise<string | null> => knownProjectFolder(settings.get().projects, folder)
   registerCodeNavExtrasIpc(known, getWindow)
+  registerAreaIpc({ known, window: getWindow })
   registerChatIpc()
   registerInventoryIpc()
   const refused = { ok: false as const, error: 'Not a project folder.' }
@@ -526,7 +533,10 @@ export function registerIpc(
   ipcMain.handle(IPC.runWorktreeCreate, (_event, folder: unknown, short: unknown) => gated(folder, (root) => createWorktree(root, String(short))))
   ipcMain.handle(IPC.compareRemove, (_event, request: WorktreeRemoval) => removeWorktree(request))
   ipcMain.handle(IPC.clipboardRead, () => readClipboardContent())
-  ipcMain.handle(IPC.clipboardWrite, (_event, text: string) => clipboard.writeText(String(text)))
+  ipcMain.handle(IPC.clipboardWrite, (_event, text: string) => {
+    clipboard.writeText(String(text))
+    noteCopy(String(text))
+  })
   ipcMain.handle(IPC.openExternal, async (_event, url: string) => {
     if (isSafeUrl(url)) await shell.openExternal(url)
   })

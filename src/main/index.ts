@@ -8,6 +8,9 @@ import { cliLauncherPath } from './cliLauncher'
 import { PaneRegistry } from './paneRegistry'
 import { CodexWatcher } from './codexWatcher'
 import { registerIpc } from './ipc'
+import { areaShutdowns } from './areaShutdown'
+import { lspService } from './lsp/instance'
+import { flushLocalHistory } from './localHistory/service'
 import { devPorts, useDevPortRoots } from './devPortsService'
 import { stopCodeNavigation } from './codeNav'
 import { closeAgentFiles, refreshAgentFiles } from './agentFiles'
@@ -18,11 +21,13 @@ import { PREVIEW_SCHEME } from './filePreviewServer'
 import { registerRunIpc } from './runCommands'
 import { registerToolsIpc } from './toolsIpc'
 import { registerPrWatchIpc } from './prWatchIpc'
+import { registerAppToolsIpc } from './appToolsIpc'
 import { registerTurnIpc } from './turnIpc'
 import { installAwayWatcher } from './awayWatcher'
 import { registerMcpIpc } from './mcpIpc'
 import { installHttp } from './http/runtime'
 import { installDevops } from './devops/runtime'
+import { registerCryptoToolIpc } from './cryptoToolIpc'
 import { HttpAgentBridge } from './http/agentBridge'
 import { registerAgentFeaturesIpc } from './agentFeatures'
 import { recordAccountStatus, registerAccountsIpc } from './accounts/accountsIpc'
@@ -48,6 +53,7 @@ import type { UpdateController } from './updateController'
 import { killAppUtilityChildren } from './childProcesses'
 import { ProjectIcons } from './projectIcons'
 import { createQuitLog } from './quitLog'
+import { setVisibilityProbe } from './watchBackoff'
 import { startQuitWatchdog } from './quitWatchdog'
 import { requestCloseCheck } from './closeCheck'
 import { FLUSH_TIMEOUT_MS, HARD_DEADLINE_MS, WATCHDOG_GRACE_MS, armHardDeadline, exitProcess, runPhases, runQuit, stopAllServices, type ShutdownDeps } from './shutdown'
@@ -310,6 +316,9 @@ app.whenReady().then(async () => {
   registerMcpIpc(() => mainWindow, store)
   const http = installHttp(() => mainWindow, store, userData)
   const devops = installDevops(() => mainWindow, store, userData)
+  const flushAppTools = registerAppToolsIpc(() => mainWindow, userData, store)
+  app.on('will-quit', flushAppTools)
+  const stopCryptoTool = registerCryptoToolIpc(() => mainWindow, userData)
   const stopPrWatch = registerPrWatchIpc(() => mainWindow, store, devops.directory)
   ptys.useHttpMcp(http.mcp)
   registerAgentFeaturesIpc(() => mainWindow)
@@ -326,6 +335,7 @@ app.whenReady().then(async () => {
   }
   const stopMiniWindow = installMiniWindow(mainWindow, store)
   const stopTodoFeed = installTodoFeed(mainWindow)
+  setVisibilityProbe(() => mainWindow)
   const stopAwayWatcher = installAwayWatcher(() => mainWindow)
   // Without a tray icon a hidden window could never be brought back.
   if (!trayAvailable() && !mainWindow.isVisible()) mainWindow.show()
@@ -370,6 +380,7 @@ app.whenReady().then(async () => {
       ['Mini window', stopMiniWindow], ['to-do feed', stopTodoFeed], ['away watcher', stopAwayWatcher], ['CLI bridge', () => stopCliServer(cliServer)],
       ['limit notifications', stopLimitNotifications],
       ['HTTP workspace', () => http.stop()],
+      ['saved crypto keys', stopCryptoTool],
       ['code navigation', stopCodeNavigation], ['browser pane', closeBrowserPane], ['pull request watch', stopPrWatch], ['devops', devops.stop],
       ['sessions watcher', () => watcher.stop()], ['agent files', closeAgentFiles],
       ['Codex watcher', () => codexWatcher.stop()],
@@ -377,11 +388,16 @@ app.whenReady().then(async () => {
       ['updates', () => updates?.stop()], ['usage', () => usage.flush()],
       ['recording schedule', () => recordings.stopSchedule()],
       ['run commands', stopRunCommands], ['turn checks', stopTurnChecks],
+      ['language servers', () => lspService.shutdown()],
+      ...areaShutdowns(),
       ['Remote Control', () => remoteAccess?.stop()],
       ['Chromium connections', () => session.defaultSession.closeAllConnections()]
     ], quitLog),
     flushRenderer,
     flushStorage: async () => {
+      try { store.flushSync() } catch (error) { quitLog(`settings flush failed: ${(error as Error).message}`) }
+      try { flushAppTools() } catch (error) { quitLog(`app tools flush failed: ${(error as Error).message}`) }
+      try { flushLocalHistory() } catch (error) { quitLog(`local history flush failed: ${(error as Error).message}`) }
       await recorder.closeAll()
       session.defaultSession.flushStorageData()
       await session.defaultSession.cookies.flushStore()

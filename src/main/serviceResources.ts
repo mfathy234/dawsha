@@ -6,6 +6,7 @@ import { parseEnv, promisify } from 'node:util'
 import { MAX_CONFIG_BYTES, MAX_CONFIG_ENTRIES } from '../shared/configParse'
 import type { ServiceResources } from '../shared/serviceResources'
 import { resolveExecutable } from './executables'
+import { processTable } from './processSampler'
 
 const windows = process.platform === 'win32'
 const exec = promisify(execFile)
@@ -42,7 +43,7 @@ export async function readContainerLog(id: unknown, run: Run = runLocal) {
   }
 }
 
-async function docker(run: Run): Promise<Pick<ServiceResources, 'containers' | 'dockerError'>> {
+export async function docker(run: Run = runLocal): Promise<Pick<ServiceResources, 'containers' | 'dockerError'>> {
   const host = dockerHost
   const format = '{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Ports}}'
   try {
@@ -64,6 +65,11 @@ const windowsMetrics = [
   '  "$($_.IDProcess) $([long]($_.WorkingSet / 1024)) $($_.PercentProcessorTime)"',
   '}'
 ].join('\n')
+
+async function tableMetrics(): Promise<ServiceResources['processes']> {
+  const { rows, cpu } = await processTable.get()
+  return rows.map(row => ({ pid: row.pid, memoryMB: Math.round(row.memoryBytes / 1048576), cpu: cpu.get(row.pid) ?? null }))
+}
 
 async function processMetrics(run: Run): Promise<ServiceResources['processes']> {
   const output = windows
@@ -120,7 +126,7 @@ async function environmentFiles(root: string | null): Promise<Pick<ServiceResour
 /** The caller supplies a saved project root or null. Machine-wide inventories remain available without a project. */
 export async function readServiceResources(root: string | null, run: Run = runLocal): Promise<ServiceResources> {
   const [containers, environment, processes] = await Promise.all([
-    docker(run), environmentFiles(root), processMetrics(run).catch(() => [])
+    docker(run), environmentFiles(root), (run === runLocal ? tableMetrics() : processMetrics(run)).catch(() => [])
   ])
   return { ...containers, ...environment, processes }
 }

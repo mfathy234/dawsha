@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { closeApp, createSandbox, launchApp, type Sandbox } from './helpers'
+import { editorOf } from './support/editorPage'
 
 const SESSION_ID = '33333333-4444-4555-8666-777777777777'
 
@@ -114,7 +115,7 @@ test('the location button, Open in sessions, linked repos and Send to agent work
 
     await page.locator('#files-more').click()
     const items = await page.getByRole('menuitem').allTextContents()
-    expect(items[0]).toContain('Edit')
+    expect(items[0]).toContain('Ask an agent')
     expect(items[items.length - 1]).toBe('Delete a.txt…')
     await page.keyboard.press('Escape')
   } finally {
@@ -137,12 +138,12 @@ test('Changes marks the added lines with the session that wrote them, and the in
     await expect(page.locator('#files-changes')).toContainText('+1')
     const answer = await page.evaluate(async (folder) => JSON.stringify(await (window as unknown as { gridApi: { lineSessions(f: string, p: string): Promise<unknown> } }).gridApi.lineSessions(folder, 'a.txt')), sandbox.projectFolder)
     expect(JSON.parse(answer)).toMatchObject({ ok: true, precision: 'file', lines: [{ line: 2, session: { sessionId: SESSION_ID } }] })
-    const mark = page.locator('.files-editor:not([hidden]) .cm-blame-mark')
+    const mark = editorOf(page).blameMarks
     await expect(mark.first()).toBeVisible({ timeout: 20_000 })
-    await expect(page.locator('.files-editor:not([hidden]) .cm-touch-mark')).toHaveCount(0)
+    await expect(editorOf(page).touchMarks).toHaveCount(0)
     await expect(mark.first()).toHaveAttribute('title', /^Add retry to the sender: Add retry to the webhook sender/)
     await expect(mark.first()).not.toHaveClass(/estimated/)
-    await expect(page.locator('.files-editor:not([hidden]) .cm-review-add').first()).toBeVisible()
+    await expect(editorOf(page).reviewAddButtons.first()).toBeVisible()
 
     await expect(page.locator('#files-side')).toBeVisible()
     await page.locator('#files-tab-activity').click()
@@ -159,8 +160,7 @@ test('Changes marks the added lines with the session that wrote them, and the in
     await expect(page.locator('#files-tab-activity')).toHaveAttribute('aria-selected', 'true')
 
     await page.setViewportSize({ width: 1024, height: 728 })
-    await expect(page.locator('#files-side')).toBeHidden()
-    await expect(page.locator('#files-inspector-toggle')).toBeHidden()
+    await expect(page.locator('#files-side')).toBeVisible()
   } finally {
     await closeApp(app)
   }
@@ -199,12 +199,12 @@ test('Changes places each edit on the lines it wrote and flags guessed lines as 
     await page.locator('#files-open-list .files-flat[data-path="b.txt"]').click()
     await page.locator('#files-changes').click()
     await expect(page.locator('#files-changes')).toContainText('+4')
-    const marks = page.locator('.files-editor:not([hidden]) .cm-blame-mark')
+    const marks = editorOf(page).blameMarks
     await expect(marks).toHaveCount(4, { timeout: 20_000 })
-    await expect(page.locator('.files-editor:not([hidden]) .cm-blame-mark:not(.estimated)')).toHaveCount(2)
-    await expect(page.locator('.files-editor:not([hidden]) .cm-blame-mark.estimated')).toHaveCount(2)
-    await expect(page.locator('.files-editor:not([hidden]) .cm-blame-mark.estimated').first()).toHaveAttribute('title', /^About: Shape the b file: Shape the b file/)
-    await expect(page.locator('.files-editor:not([hidden]) .cm-blame-mark:not(.estimated)').first()).toHaveAttribute('title', /^Shape the b file: Shape the b file/)
+    await expect(editorOf(page).exactBlameMarks).toHaveCount(2)
+    await expect(editorOf(page).estimatedBlameMarks).toHaveCount(2)
+    await expect(editorOf(page).estimatedBlameMarks.first()).toHaveAttribute('title', /^About: Shape the b file: Shape the b file/)
+    await expect(editorOf(page).exactBlameMarks.first()).toHaveAttribute('title', /^Shape the b file: Shape the b file/)
     await page.screenshot({ path: 'test-results/screens/175-files-blame.png' })
   } finally {
     await closeApp(app)

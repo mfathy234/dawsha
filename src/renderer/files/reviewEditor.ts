@@ -1,26 +1,9 @@
 import { RangeSetBuilder, StateField, type EditorState, type Extension } from '@codemirror/state'
 import { getChunks } from '@codemirror/merge'
 import { Decoration, EditorView, GutterMarker, WidgetType, gutter, type DecorationSet } from '@codemirror/view'
-import { formatClock } from '../../shared/timeline'
 import type { LineBlame } from '../../shared/fileActivity'
-import { agentMark } from '../components/agentMark'
-import type { ReviewDraft } from '../../shared/reviewDrafts'
-import { addedLinesOf } from './editor'
-
-export interface DraftComment extends ReviewDraft {
-  /** The comment is open in a text box: new, or being edited. */
-  editing?: boolean
-}
-
-export interface ReviewAnnotations {
-  comments: readonly DraftComment[]
-  blame: ReadonlyMap<number, LineBlame>
-  onAdd(line: number, endLine?: number): void
-  onEdit(id: string): void
-  onSave(id: string, text: string): void
-  onCancel(id: string): void
-  onDelete(id: string): void
-}
+import { addMarkEl, blameMarkEl, commentBoxEl } from './annotationDom'
+import type { DraftComment, ReviewAnnotations } from './editorApi'
 
 const addedCache = new WeakMap<object, ReadonlySet<number>>()
 
@@ -46,13 +29,7 @@ class AddMarker extends GutterMarker {
   }
 
   override toDOM(): HTMLElement {
-    const mark = document.createElement('span')
-    mark.className = 'cm-review-add'
-    mark.textContent = '+'
-    mark.title = 'Add a review comment on this line'
-    mark.setAttribute('role', 'button')
-    mark.setAttribute('aria-label', `Add a review comment on line ${this.line}`)
-    return mark
+    return addMarkEl(this.line)
   }
 }
 
@@ -66,18 +43,7 @@ class BlameMarker extends GutterMarker {
   }
 
   override toDOM(): HTMLElement {
-    const mark = document.createElement('span')
-    mark.className = 'cm-blame-mark'
-    const agent = this.blame.agent
-    const logo = agent === 'claude' || agent === 'codex' ? agentMark(agent) : null
-    if (logo) mark.append(logo)
-    else mark.textContent = this.blame.label.trim().slice(0, 1).toUpperCase() || '?'
-    const when = this.blame.at > 0 ? ` at ${formatClock(this.blame.at)}` : ''
-    const text = `${this.blame.label}${this.blame.task ? `: ${this.blame.task}` : ''}${when}`
-    mark.title = this.blame.exact ? text : `About: ${text}`
-    mark.setAttribute('aria-label', this.blame.exact ? `Written by ${text}` : `About, written by ${text}`)
-    mark.classList.toggle('estimated', !this.blame.exact)
-    return mark
+    return blameMarkEl(this.blame)
   }
 }
 
@@ -95,65 +61,9 @@ class CommentWidget extends WidgetType {
   }
 
   override toDOM(): HTMLElement {
-    const { comment, hooks } = this
-    const box = document.createElement('div')
-    box.className = 'cm-review-comment'
-    box.dataset.commentId = comment.id
-    const button = (label: string, run: () => void, extra = ''): HTMLButtonElement => {
-      const el = document.createElement('button')
-      el.type = 'button'
-      el.className = `btn small ${extra}`.trim()
-      el.textContent = label
-      el.addEventListener('click', run)
-      return el
-    }
-    if (comment.editing) {
-      const field = document.createElement('textarea')
-      field.className = 'cm-review-input'
-      field.rows = 2
-      field.value = comment.text
-      field.placeholder = `Comment on ${lineLabel(comment)}`
-      field.setAttribute('aria-label', `Comment on ${lineLabel(comment)}`)
-      const save = (): void => hooks.onSave(comment.id, field.value)
-      field.addEventListener('keydown', (event) => {
-        event.stopPropagation()
-        if (event.key === 'Escape') {
-          event.preventDefault()
-          hooks.onCancel(comment.id)
-        } else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
-          event.preventDefault()
-          save()
-        }
-      })
-      const actions = document.createElement('div')
-      actions.className = 'cm-review-actions'
-      actions.append(button('Save comment', save), button('Cancel', () => hooks.onCancel(comment.id)))
-      box.append(field, actions)
-      queueMicrotask(() => field.focus())
-      return box
-    }
-    const text = document.createElement('div')
-    text.className = 'cm-review-text'
-    text.textContent = comment.text
-    text.dir = 'auto'
-    const actions = document.createElement('div')
-    actions.className = 'cm-review-actions'
-    box.classList.toggle('sent', comment.status === 'sent')
-    if (comment.status === 'sent') {
-      const sent = document.createElement('div')
-      sent.className = 'cm-review-sent'
-      sent.textContent = 'Sent'
-      box.append(text, sent)
-      return box
-    }
-    box.append(text)
-    actions.append(button('Edit', () => hooks.onEdit(comment.id)), button('Delete', () => hooks.onDelete(comment.id)))
-    box.append(actions)
-    return box
+    return commentBoxEl(this.comment, this.hooks)
   }
 }
-
-const lineLabel = (comment: DraftComment): string => (comment.endLine ? `lines ${comment.line} to ${comment.endLine}` : `line ${comment.line}`)
 
 function widgets(state: EditorState, hooks: ReviewAnnotations): DecorationSet {
   const builder = new RangeSetBuilder<Decoration>()
@@ -200,4 +110,17 @@ export function reviewExtension(hooks: ReviewAnnotations): Extension {
     lineMarkerChange: () => true
   })
   return [field, blame, add]
+}
+
+/** The lines the unified merge view marks as added: the new side of every chunk that has text. */
+export function addedLinesOf(state: EditorState): number[] {
+  const chunks = getChunks(state)?.chunks ?? []
+  const lines: number[] = []
+  for (const chunk of chunks) {
+    if (chunk.toB <= chunk.fromB) continue
+    const first = state.doc.lineAt(chunk.fromB).number
+    const last = state.doc.lineAt(Math.max(chunk.fromB, chunk.toB - 1)).number
+    for (let line = first; line <= last; line += 1) lines.push(line)
+  }
+  return lines
 }

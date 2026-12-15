@@ -1,3 +1,5 @@
+import type { AreaApi } from './areaIpc'
+import type { DbApi } from './dbApi'
 import type { AgentAccounts } from './agentAccounts'
 import type { SlowReport } from './slowLog'
 import type { KnownLimits } from './agentLimits'
@@ -73,8 +75,9 @@ import type {
   WorktreesResult
 } from './types'
 
-export interface GridApi {
+export interface GridApi extends AreaApi {
   devops: import('./devops').DevopsApi
+  cryptoTool: import('./cryptoTool').CryptoToolApi
   http: import('./http/api').HttpApi
   shellHistory(projectId: string): Promise<import('./shellCommands').ShellHistoryEntry[]>
   addShellHistory(projectId: string, command: string, cwd: string): Promise<void>
@@ -87,6 +90,7 @@ export interface GridApi {
   runs: import('./runCommands').RunApi
   tools: import('./filesTools').FilesToolsApi
   prWatch: import('./prWatch').PrWatchApi
+  appTools: import('./appTools').AppToolsApi
   turn: import('./turnApi').TurnApi
   mcp: import('./mcp').McpApi
   agentFeatures: import('./agentFeatures').AgentFeaturesApi
@@ -241,12 +245,20 @@ export interface GridApi {
   /** The listening TCP ports with their processes and owning sessions; read on demand, so ask only while they are on screen. */
   listDevPorts(): Promise<import('./devPorts').DevPortsResult>
   serviceResources(folder: string): Promise<import('./serviceResources').ServiceResources>
+  /** Live CPU and memory for the given PIDs and containers; each call keeps the sampler alive for a few seconds. */
+  serviceMetrics(pids: number[], containers: string[]): Promise<import('./processSample').LiveSnapshot>
+  db: DbApi
   liveRequests(pid: number, port: number, started: number): Promise<{ active: boolean; closed: boolean; output: string }>
   stopLiveRequests(): Promise<void>
   containerLog(id: string): Promise<{ output: string; error?: string }>
   pickServiceLog(pid?: number, port?: number): Promise<{ id: string; name: string } | null>
   releaseServiceLog(id: string): Promise<void>
   readServiceLog(id: string): Promise<{ output: string; error?: string }>
+  /** Only the bytes appended since `offset`; `reset` means the output replaces what the pane has. */
+  readServiceLogFrom(id: string, offset: number | null): Promise<{ output: string; offset: number; reset: boolean; error?: string }>
+  /** New lines of a container's streaming logs since `cursor`; the stream stops when the pane stops asking. */
+  containerFollow(id: string, cursor: number | null): Promise<{ output: string; cursor: number; closed: boolean; error?: string }>
+  stopContainerFollow(): Promise<void>
   /** Stops the process holding a port after a fresh scan still lists it; main refuses anything else. */
   stopDevPort(pid: number, port: number, startedAt: number | null): Promise<import('./devPorts').StopPortResult>
   listSkills(): Promise<SkillEntry[]>

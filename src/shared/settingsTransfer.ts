@@ -16,9 +16,12 @@ export const INCLUDED_KEYS = [
   'layouts',
   'highlights',
   'theme',
+  // Your own keys for commands: plain text, no ids from this PC.
+  'keybindings',
   'paletteShortcut',
   'sessionsLayout',
   'gridStyle',
+  'filesEditor',
   'appearance',
   'focusMovesSelected',
   'recordings',
@@ -80,10 +83,12 @@ export const EXCLUDED_KEYS = [
   'turnChecks',
   'filesLayout',
   'filesTabs',
+  'filesTesting',
   'plantumlJarPath',
   'runCommands',
   // Run history points at this PC's panes and projects.
   'crewRuns',
+  'crewSchedules',
   // Comments name this PC's folders and sessions.
   'reviewDrafts',
   // Goals point at this PC's projects and panes; the Lead's limits name members of this PC.
@@ -107,6 +112,8 @@ export const EXCLUDED_KEYS = [
   'tourSeen',
   // Tracks this PC's local model cache, so it is never carried to another PC.
   'legacyModelCacheCleared',
+  // Whether this PC keeps a copy history.
+  'clipboardHistory',
   // Chat or terminal per session, keyed by this PC's session ids; the default view is a per-PC choice too.
   'sessionViews',
   'chatViews',
@@ -116,7 +123,7 @@ export const EXCLUDED_KEYS = [
 
 export type IncludedKey = (typeof INCLUDED_KEYS)[number]
 
-export type TransferData = Omit<Pick<Settings, IncludedKey>, 'theme'> & { theme: { id: string } }
+export type TransferData = Omit<Pick<Settings, IncludedKey>, 'theme'> & { theme: { id: string; accent?: string } }
 
 export interface TransferEnvelope {
   app: typeof TRANSFER_APP
@@ -139,10 +146,12 @@ function withoutWorktreeSetup(project: Project): Project {
   return rest
 }
 
+const themeData = (theme: { id: string; accent?: string }): { id: string; accent?: string } => (theme.accent ? { id: theme.id, accent: theme.accent } : { id: theme.id })
+
 export function buildTransferData(settings: Settings): TransferData {
   const data: Raw = {}
   for (const key of INCLUDED_KEYS) data[key] = settings[key]
-  data.theme = { id: settings.theme.id }
+  data.theme = themeData(settings.theme)
   data.projects = settings.projects.map(withoutWorktreeSetup)
   return JSON.parse(JSON.stringify(data)) as TransferData
 }
@@ -182,7 +191,7 @@ export type ParseResult = { ok: true; transfer: ParsedTransfer } | { ok: false; 
 const fail = (error: string): ParseResult => ({ ok: false, error })
 
 const LIST_KEYS = ['projects', 'layouts'] as const
-const OBJECT_KEYS = ['highlights', 'theme', 'recordings', 'sessionInfo', 'crew', 'appearance', 'accounts', 'agentStatus', 'homeLayout'] as const
+const OBJECT_KEYS = ['highlights', 'theme', 'keybindings', 'recordings', 'sessionInfo', 'crew', 'appearance', 'accounts', 'agentStatus', 'homeLayout'] as const
 const BOOLEAN_KEYS = ['autoUpdateCheck', 'sidebarCollapsed', 'sidebarHideEmpty', 'railShowEmpty', 'dimOtherPanes', 'liveActivityMotion', 'showRecap', 'sleepHiddenTerminals', 'limitLineLength', 'notifyLongCommands', 'notifyTodoDone', 'notifyTodoStuck', 'showTerminalImages', 'fontLigatures', 'readingOnScroll', 'colorSessionsByTag', 'othersCollapsed', 'focusMovesSelected', 'warnUsageLimits', 'showAllPorts', 'catchUp'] as const
 
 function checkShapes(data: Raw): string | null {
@@ -222,7 +231,7 @@ function sanitize(data: Raw): { data: Partial<TransferData>; skipped: number } {
   const present = INCLUDED_KEYS.filter((key) => data[key] !== undefined)
   const clean = migrateSettings(Object.fromEntries(present.map((key) => [key, data[key]])))
   const out: Raw = {}
-  for (const key of present) out[key] = key === 'theme' ? { id: clean.theme.id } : clean[key]
+  for (const key of present) out[key] = key === 'theme' ? themeData(clean.theme) : clean[key]
   return { data: out as Partial<TransferData>, skipped: countEntries(data) - countEntries(out) }
 }
 
@@ -294,6 +303,7 @@ const PREFERENCE_LABELS: [keyof TransferData, string][] = [
   ['theme', 'Theme'],
   ['appearance', 'Appearance'],
   ['highlights', 'Highlight rules'],
+  ['keybindings', 'Keyboard shortcuts'],
   ['paletteShortcut', 'Palette shortcut'],
   ['sessionsLayout', 'Sessions view'],
   ['gridStyle', 'Sessions grid'],
@@ -356,7 +366,7 @@ function preferencePatch(current: Settings, data: Partial<TransferData>, mode: T
   const patch: Partial<Settings> = {}
   for (const key of INCLUDED_KEYS) {
     if (key === 'projects' || key === 'layouts' || data[key] === undefined) continue
-    if (key === 'theme') patch.theme = { ...current.theme, id: data.theme!.id }
+    if (key === 'theme') patch.theme = { ...current.theme, id: data.theme!.id, accent: data.theme!.accent ?? '' }
     else if (key === 'crew') patch.crew = mergeCrew(current.crew, data.crew!, mode, keepFullAccess)
     else if (key === 'savedPrompts') patch.savedPrompts = mergeSavedPrompts(current.savedPrompts, data.savedPrompts!, mode)
     else Object.assign(patch, { [key]: data[key] })

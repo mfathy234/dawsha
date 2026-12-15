@@ -1,8 +1,7 @@
 import type { Extension } from '@codemirror/state'
 import { GutterMarker, gutter } from '@codemirror/view'
 import type { AgentFileTouch } from '../../shared/codeNavExtras'
-import { agentMark } from '../components/agentMark'
-import { touchText } from './lineTouch'
+import { touchMarkEl } from './annotationDom'
 
 export interface LineTouchHooks {
   /** The mark was pressed: open the session behind it. */
@@ -19,16 +18,7 @@ class TouchMarker extends GutterMarker {
   }
 
   override toDOM(): HTMLElement {
-    const text = touchText(this.touch)
-    const mark = document.createElement('span')
-    mark.className = `cm-touch-mark${text.guess ? ' guess' : ''}`
-    mark.setAttribute('role', 'button')
-    mark.title = text.title
-    mark.setAttribute('aria-label', `${text.title} Open the session.`)
-    const logo = agentMark(this.touch.agent)
-    if (logo) mark.append(logo)
-    else mark.textContent = this.touch.agent.slice(0, 1).toUpperCase()
-    return mark
+    return touchMarkEl(this.touch)
   }
 }
 

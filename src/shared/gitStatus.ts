@@ -59,7 +59,7 @@ export type ProjectFilesResult =
   | { ok: false; error: string }
 
 export type ProjectFileResult =
-  | { ok: true; text: string; size: number; mtimeMs: number }
+  | { ok: true; text: string; size: number; mtimeMs: number; /** The file's permissions forbid writing it. */ readOnly?: boolean; /** Only the start of a file too big to open whole. */ truncated?: boolean }
   | { ok: true; text: null; size: number; reason: 'binary' | 'large' | 'encoding'; mtimeMs: number }
   | { ok: false; error: string }
 

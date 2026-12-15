@@ -14,6 +14,18 @@ const ROW_LIMIT = 4000
 let folded: ReadonlySet<string> = new Set()
 let foldFor: HttpResponse | null = null
 let showAll = false
+let parsedText: string | null = null
+let parsedValue: ReturnType<typeof parseJson> = { ok: false }
+const SEARCH_DELAY_MS = 150
+
+/** The parsed body of the response on screen, kept so a `$.` query does not parse it again on every keystroke. */
+function parsedBody(text: string): ReturnType<typeof parseJson> {
+  if (parsedText !== text) {
+    parsedValue = parseJson(text)
+    parsedText = text
+  }
+  return parsedValue
+}
 
 export function highlight(text: string, query: string): Node[] {
   if (query === '') return [document.createTextNode(text)]
@@ -103,14 +115,18 @@ export function bodyTab(response: HttpResponse): HTMLElement {
       viewer = responseViewer({ text, contentType: response.contentType }, resMode, resMode === 'pretty' ? 'Response body, formatted' : 'Response body, raw')
       body.replaceChildren(note, viewer.el)
     }
-    const path = resMode === 'pretty' && query.startsWith('$') ? parseJson(text) : null
+    const path = resMode === 'pretty' && query.startsWith('$') ? parsedBody(text) : null
     const result = path && path.ok ? queryPath(path.value, query) : null
     note.hidden = result === null
     note.textContent = result ? (result.found ? `${query} → ${JSON.stringify(result.value)}` : `${query} matches nothing`) : ''
     viewer.search(query.startsWith('$') ? '' : query)
   }
   const find = h('input', { type: 'text', value: search, placeholder: 'Search or $.items[1]', 'aria-label': 'Search the response', spellcheck: 'false', style: 'all:unset;font-size:12px;width:100%' })
-  find.addEventListener('input', () => { httpUi.set({ search: find.value }, 'chrome'); fill() })
+  let searchTimer: number | undefined
+  find.addEventListener('input', () => {
+    window.clearTimeout(searchTimer)
+    searchTimer = window.setTimeout(() => { httpUi.set({ search: find.value }, 'chrome'); fill() }, SEARCH_DELAY_MS)
+  })
   find.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); fill() } })
   const hits = search !== '' && !search.startsWith('$') ? countMatches(text, search) : 0
   const bar = h(

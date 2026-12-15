@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { closeApp, createSandbox, launchApp } from './helpers'
+import { editorOf } from './support/editorPage'
 
 const SECRET = 'hunter2-very-secret'
 
@@ -50,8 +51,8 @@ test('the Config tab lists settings, shows which file wins per environment, mask
     await page.screenshot({ path: 'test-results/screens/190-files-config.png' })
 
     await page.locator('.files-config-open[data-key="Port"]').click()
-    await expect(page.locator('#files-editor, .cm-editor').first()).toBeVisible()
-    await expect(page.locator('.cm-content')).toContainText('shared settings')
+    await expect(page.locator('#files-editor').or(editorOf(page).surface).first()).toBeVisible()
+    await expect(editorOf(page).content).toContainText('shared settings')
   } finally {
     await closeApp(app)
   }

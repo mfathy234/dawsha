@@ -7,8 +7,10 @@
 .frame-sidebar .sidebar .frame-head .app-logo-menu { flex: 0 1 auto; min-width: 0; height: 32px; padding: 0 var(--sp-2); gap: var(--sp-2); border-radius: var(--r-control); font-weight: var(--w-medium); }
 .frame-sidebar .sidebar .frame-head .app-logo-menu .app-title { display: inline; }
 .frame-sidebar .sidebar .frame-head .bell-button,
+.frame-sidebar .sidebar .frame-head .clipboard-button,
 .frame-sidebar .sidebar .frame-collapse { flex: none; width: 28px; height: 28px; min-height: 28px; padding: 0; display: inline-grid; place-items: center; border: 0; border-radius: var(--r-control); background: transparent; box-shadow: none; color: var(--text-2); cursor: pointer; }
 .frame-sidebar .sidebar .frame-head .bell-button:hover,
+.frame-sidebar .sidebar .frame-head .clipboard-button:hover,
 .frame-sidebar .sidebar .frame-collapse:hover { background: var(--hover); color: var(--text); }
 .frame-sidebar .sidebar .frame-collapse:active { background: var(--press); }
 .frame-sidebar .sidebar .frame-collapse svg,

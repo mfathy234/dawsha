@@ -3,6 +3,7 @@ import { BROWSER_PARTITION, validBounds, type BrowserCommand, type BrowserResult
 import { TOOLS_IPC } from '../shared/filesTools'
 import type { PrRequest } from '../shared/prFlow'
 import { BrowserPane } from './browserPane'
+import { registerDepsIpc } from './depsIpc'
 import { readProjectConfig, revealProjectConfig } from './configFiles'
 import { knownProjectFolder } from './knownFolder'
 import { runPrFlow } from './prFlow'
@@ -26,6 +27,7 @@ export function registerToolsIpc(getWindow: () => BrowserWindow | null, store: T
   })
   const known = (folder: unknown): Promise<string | null> => knownProjectFolder(store.get().projects, folder)
   const watched = new WeakSet<object>()
+  const stopDeps = registerDepsIpc(getWindow, known)
 
   function closeWithPage(window: BrowserWindow): void {
     if (watched.has(window)) return
@@ -77,6 +79,7 @@ export function registerToolsIpc(getWindow: () => BrowserWindow | null, store: T
   }
 
   return async () => {
+    stopDeps()
     pane.close()
     await session.fromPartition(BROWSER_PARTITION).closeAllConnections()
   }

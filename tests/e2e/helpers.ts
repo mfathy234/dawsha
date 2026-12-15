@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { execFile, spawn } from 'node:child_process'
-import { _electron as electron, expect, type ElectronApplication, type Locator, type Page } from '@playwright/test'
+import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 
 export async function closePaneViaActions(pane: Locator): Promise<void> {
   await pane.getByRole('button', { name: 'Pane actions' }).click()
@@ -58,7 +58,7 @@ interface GridHook {
   selectAll(id: string): void
 }
 
-export function createSandbox(options: { empty?: boolean } = {}): Sandbox {
+export function createSandbox(options: { empty?: boolean; settings?: Record<string, unknown> } = {}): Sandbox {
   const root = mkdtempSync(join(tmpdir(), 'dawsha-e2e-'))
   const userData = join(root, 'userData')
   const projectFolder = join(root, 'Smoke Project')
@@ -71,6 +71,9 @@ export function createSandbox(options: { empty?: boolean } = {}): Sandbox {
     lastSeenVersion: APP_VERSION,
     // A seeded profile is an existing user: no guided tour on launch, as no What's new dialog.
     tourSeen: true,
+    // FILES_EDITOR=codemirror|monaco picks the Files editor for a whole run; a spec can still ask for one through `settings`.
+    ...(process.env.FILES_EDITOR ? { filesEditor: process.env.FILES_EDITOR } : {}),
+    ...options.settings,
     projects: [
       { id: 'smoke', name: 'Smoke', folder: projectFolder },
       { id: 'gone', name: 'Missing', folder: join(root, 'does-not-exist') }
@@ -104,7 +107,9 @@ export async function launchApp(
   const env = { ...process.env } as Record<string, string>
   delete env.ELECTRON_RUN_AS_NODE
   const app = await electron.launch({
-    args: [entry,'--force-device-scale-factor=1', ...chromiumArgs],
+    // The window sits off-screen: without these, Windows occlusion tracking can report it hidden on a CI desktop,
+    // and everything that rests while Dawsha is hidden (profiler, run bar, watchers, update checks) would rest in the test too.
+    args: [entry, '--force-device-scale-factor=1', '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', ...chromiumArgs],
     env: {
       // Shared skills and agents stay inside the sandbox, so no run reads the ~/.agents of whoever runs the tests.
       DAWSHA_SHARED_HOME: join(sandbox.root, 'shared-home'),
@@ -139,6 +144,9 @@ export async function launchApp(
   const proc = app.process()
   const tracked: AppProcess = { proc, mainPid: null }
   appProcesses.set(app, tracked)
+  const output = recordOutput(app)
+  if (typeof proc.stdout?.on === 'function') proc.stdout.on('data', (chunk: Buffer) => output('main', chunk.toString()))
+  if (typeof proc.stderr?.on === 'function') proc.stderr.on('data', (chunk: Buffer) => output('main!', chunk.toString()))
   // Playwright waits for ChildProcess 'close', not 'exit'. Detached descendants can
   // inherit these pipes and prevent close forever, even after Electron has exited.
   const releasePipes = (): void => { for (const pipe of proc.stdio) pipe?.destroy() }
@@ -147,6 +155,8 @@ export async function launchApp(
   try {
     tracked.mainPid = await app.evaluate(() => process.pid)
     const page = await app.firstWindow()
+    if (typeof page.on === 'function') page.on('console', (message) => { if (message.type() === 'error' || message.type() === 'warning') output(`renderer ${message.type()}`, message.text()) })
+    if (typeof page.on === 'function') page.on('pageerror', (error) => output('renderer error', error.stack ?? error.message))
     await page.waitForSelector('html[data-ready="true"]', { timeout: 30_000 })
     return { app, page }
   } catch (error) {
@@ -222,6 +232,7 @@ async function waitForCleanup(work: Promise<unknown>, ms: number): Promise<void>
 }
 
 export async function closeApp(app: ElectronApplication): Promise<number> {
+  await attachOutputOnFailure(app)
   const started = Date.now()
   const tracked = appProcesses.get(app)
   let proc = tracked?.proc
@@ -336,4 +347,45 @@ export async function expectSidePanelFits(page: Page): Promise<void> {
   }
   await expect(page.locator('#side-panel-review')).toHaveCount(0)
   expect(inside((await page.locator('.side-panel-close').boundingBox())!, panelBox)).toBe(true)
+}
+
+const SERVICES_TABS = new Set(['Performance', 'Databases', 'SQL'])
+
+/** Opens a Services page: Performance, Databases and SQL have tabs; the others sit in the More menu. */
+export async function openServicesPage(page: Page, name: string): Promise<void> {
+  const tabs = page.locator('.services-view .svc-tabs')
+  if (SERVICES_TABS.has(name)) { await tabs.getByRole('button', { name, exact: true }).click(); return }
+  await tabs.locator('.svc-more').click()
+  await page.getByRole('menuitemradio', { name, exact: true }).click()
+}
+
+// What the app printed, kept per launch and attached to a failed test, so a failure on CI shows the app's own errors.
+const appOutput = new WeakMap<ElectronApplication, string[]>()
+const OUTPUT_LINES = 3000
+
+function recordOutput(app: ElectronApplication): (source: string, text: string) => void {
+  const lines: string[] = []
+  appOutput.set(app, lines)
+  return (source, text) => {
+    for (const line of text.split(/\r?\n/)) if (line.trim() !== '') lines.push(`${new Date().toISOString().slice(11, 23)} [${source}] ${line}`)
+    if (lines.length > OUTPUT_LINES) lines.splice(0, lines.length - OUTPUT_LINES)
+  }
+}
+
+async function attachOutputOnFailure(app: ElectronApplication): Promise<void> {
+  const lines = appOutput.get(app)
+  if (!lines) return
+  let info: ReturnType<typeof test.info>
+  try { info = test.info() } catch { return }
+  // A failing expect has not reached info.errors yet when closeApp runs in a finally, so always attach: the trace keeps it only for a failure.
+  if (lines.length > 0) await info.attach('app-output.txt', { body: lines.join('\n'), contentType: 'text/plain' }).catch(() => undefined)
+  // What each window showed at the end: an Electron trace has no DOM snapshots, so this is the only record of the screen.
+  let windows: Page[] = []
+  try { windows = app.windows() } catch { return }
+  const shots = await Promise.all(windows.map(async (page, index) => {
+    const tree = await page.locator('body').ariaSnapshot({ timeout: 2_000 }).catch((error: Error) => `(no snapshot: ${error.message})`)
+    const visibility = await page.evaluate(() => `${document.visibilityState}, focus ${document.hasFocus()}`).catch(() => 'unknown')
+    return `## window ${index + 1}: ${page.url()} (${visibility})\n${tree}`
+  }))
+  if (shots.length > 0) await info.attach('screen.txt', { body: shots.join('\n\n'), contentType: 'text/plain' }).catch(() => undefined)
 }

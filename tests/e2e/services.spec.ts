@@ -2,7 +2,7 @@ import { appendFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
-import { closeApp, createSandbox, launchApp } from './helpers'
+import { closeApp, createSandbox, launchApp, openServicesPage } from './helpers'
 
 test('a managed frontend opens its own output from the listener', async () => {
   const sandbox = createSandbox()
@@ -94,13 +94,13 @@ test('Services opens beside HTTP and reuses the app menus', async () => {
     await expect(view.locator('.svc-lines')).toContainText('fixture-output', { timeout: 30000 })
     await view.getByRole('button', { name: 'Run commands' }).click()
     await page.screenshot({ path: 'test-results/services.png' })
-    await view.getByRole('button', { name: 'Logs', exact: true }).click()
+    await openServicesPage(page, 'Logs')
     await view.locator('#service-level-trigger').click()
     await page.getByRole('option', { name: 'Errors' }).click()
     await expect(view.locator('#service-level-trigger')).toContainText('Errors')
     await expect(view.locator('.svc-lines')).not.toContainText('ready')
     await expect(view.locator('.svc-lines')).toContainText('fixture-output')
-    await view.getByRole('button', { name: 'Environments' }).click()
+    await openServicesPage(page, 'Environments')
     await expect(view.locator('table')).toContainText('API_PORT')
     await expect(view.locator('table')).not.toContainText('private-value')
     await view.getByRole('button', { name: 'Next', exact: true }).click()
@@ -113,7 +113,7 @@ test('Services opens beside HTTP and reuses the app menus', async () => {
     await view.getByRole('button', { name: 'Run commands' }).click()
     await page.setViewportSize({ width: 1024, height: 728 })
     for (const name of ['Containers', 'Ports', 'Overview']) {
-      await view.getByRole('button', { name, exact: true }).click()
+      await openServicesPage(page, name)
       await expect(view.locator('.svc-tabs [aria-pressed=true]')).toHaveText(name)
     }
     await page.locator('#sessions-button').click()

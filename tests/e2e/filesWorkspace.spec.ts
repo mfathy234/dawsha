@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { closeApp, createSandbox, launchApp } from './helpers'
+import { editorOf } from './support/editorPage'
 
 test('pending Trash blocks edits and new tabs across Files hide/show and unlocks on failure', async () => {
   test.setTimeout(120_000)
@@ -11,7 +12,7 @@ test('pending Trash blocks edits and new tabs across Files hide/show and unlocks
   writeFileSync(join(sandbox.projectFolder, 'src/a.txt'), 'original')
   writeFileSync(join(sandbox.projectFolder, 'src/b.txt'), 'second')
   const { app, page } = await launchApp(sandbox)
-  const editor = page.locator('.files-editor:not([hidden]) .cm-content')
+  const editor = editorOf(page).content
   try {
     await app.evaluate(({ ipcMain }) => {
       ipcMain.removeHandler('files:trash')
@@ -23,14 +24,12 @@ test('pending Trash blocks edits and new tabs across Files hide/show and unlocks
     await page.locator('.files-row[data-path="src"]').click()
     await page.locator('.files-row[data-path="src/a.txt"]').click()
     await expect(editor).toHaveText('original')
-    await page.locator('#files-more').click()
-    await page.getByRole('menuitem', { name: /^Edit/ }).click()
     await editor.click()
     await page.keyboard.press('Control+End')
     await page.keyboard.type(' consented')
     await page.locator('.files-row[data-path="src"]').click({ button: 'right' })
     await page.getByRole('menuitem', { name: 'Delete…' }).click()
-    await page.getByRole('button', { name: /^Discard changes and move/ }).click()
+    await page.getByRole('button', { name: /^Delete .* and discard changes$/ }).click()
     await expect(page.locator('#files-view')).toHaveAttribute('inert', '')
     await expect(page.locator('#files-view')).toHaveAttribute('aria-busy', 'true')
     await editor.evaluate(element => (element as HTMLElement).focus())
@@ -70,7 +69,7 @@ test('checkout selection keeps dirty documents separate; Delete cancels safely a
   git('worktree', 'add', '-qb', 'review', linked)
   writeFileSync(join(linked, 'src/a.txt'), 'linked checkout')
   const { app, page } = await launchApp(sandbox)
-  const editor = page.locator('.files-editor:not([hidden]) .cm-content')
+  const editor = editorOf(page).content
   const row = (path: string) => page.locator(`.files-row[data-path="${path}"]`)
   const select = async (folder: string) => {
     await expect(page.locator('#files-location .files-loc-project')).toHaveText('Smoke')
@@ -86,8 +85,6 @@ test('checkout selection keeps dirty documents separate; Delete cancels safely a
     await row('src').click()
     await row('src/a.txt').click()
     await expect(editor).toHaveText('main checkout')
-    await page.locator('#files-more').click()
-    await page.getByRole('menuitem', { name: /^Edit/ }).click()
     await editor.click()
     await page.keyboard.press('Control+End')
     await page.keyboard.type(' unsaved')
@@ -112,7 +109,7 @@ test('checkout selection keeps dirty documents separate; Delete cancels safely a
     expect(rejected.every(result => !result.ok)).toBe(true)
     await row('src').click({ button: 'right' })
     await page.getByRole('menuitem', { name: 'Delete…' }).click()
-    await page.getByRole('button', { name: /^Discard changes and move/ }).click()
+    await page.getByRole('button', { name: /^Delete .* and discard changes$/ }).click()
     await expect.poll(() => existsSync(join(root, 'src'))).toBe(false)
     await expect(page.locator('.files-tab')).toHaveCount(0)
     await expect(row('src/a.txt').locator('.files-badge')).toHaveText('D')

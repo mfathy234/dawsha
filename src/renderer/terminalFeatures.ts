@@ -1,3 +1,4 @@
+import { recordPaneNotice } from './notificationHistory'
 import { commandDuration, type ShellCommand } from '../shared/shellCommands'
 import type { TerminalOscHost } from './terminalOsc'
 import type { TerminalShellHost } from './terminalShell'
@@ -26,6 +27,7 @@ function complete(id: string, command: ShellCommand): void {
   const visible = element?.classList.contains('active') && (element.getClientRects().length ?? 0) > 0
   if (command.durationMs < 30_000 || (visible && store.state.windowFocused) || !settings.sessionInfo.notifications || !settings.notifyLongCommands) return
   const status = command.exitCode === 0 ? '✓' : command.exitCode === null ? '–' : '✗'
+  recordPaneNotice(pane.id, `${status} ${command.command} · ${commandDuration(command.durationMs)}`.slice(0, 200), 'done')
   api.notify({ paneId: pane.id, title: `${status} ${command.command}`.slice(0, 160), body: `${commandDuration(command.durationMs)} · ${settings.projects.find((project) => project.id === pane.projectId)?.name ?? 'Shell'}`, sound: settings.sessionInfo.sound })
 }
 

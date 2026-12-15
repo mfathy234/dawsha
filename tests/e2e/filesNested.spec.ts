@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { closeApp, createSandbox, launchApp } from './helpers'
+import { editorOf } from './support/editorPage'
 
 // A project that is a sub folder of its git repository (a monorepo): Files lists repo-relative paths, so the code
 // navigation, rename and gutter requests must use them too. They once sent project-relative paths and found nothing.
@@ -17,8 +18,8 @@ function put(root: string, rel: string, text: string): void {
 }
 
 const PROJECT = 'Smoke Project'
-const editor = (page: Page) => page.locator('.files-editor:not([hidden]) .cm-content')
-const token = (page: Page, name: string, line = name) => page.locator('.files-editor:not([hidden]) .cm-line', { hasText: line }).locator('span', { hasText: new RegExp(`^${name}$`) }).first()
+const editor = (page: Page) => editorOf(page).content
+const token = (page: Page, name: string, line = name) => editorOf(page).token(name, line)
 const read = (root: string, rel: string): string => readFileSync(join(root, ...rel.split('/')), 'utf8')
 
 // The language service starts in the background: keep asking until the answer jumps to the file.
@@ -62,7 +63,7 @@ test('in a project below the git root F12, Back, Ctrl+D, F2 and Stage from the g
     await page.keyboard.press('Control+d')
     await page.keyboard.press('Control+d')
     // The editor draws the added selection on its next frame, so wait for it rather than count once.
-    await expect.poll(() => page.locator('.files-editor:not([hidden]) .cm-selectionBackground').count(), { timeout: 10_000 }).toBeGreaterThanOrEqual(2)
+    await expect.poll(() => editorOf(page).selectionRanges.count(), { timeout: 10_000 }).toBeGreaterThanOrEqual(2)
     await page.keyboard.press('Escape')
 
     await token(page, 'makeStore', 'const a').click()
@@ -83,11 +84,36 @@ test('in a project below the git root F12, Back, Ctrl+D, F2 and Stage from the g
     writeFileSync(join(root, 'src/store.ts'), 'export function buildStore(): number {\n  return 2\n}\n')
     await page.locator(`.files-row[data-path="${PROJECT}/src/store.ts"]`).click()
     await page.locator('#files-changes').click()
-    await expect(page.locator('.files-editor:not([hidden]) .cm-hunk-btn')).toHaveCount(1, { timeout: 15_000 })
-    await page.locator('.files-editor:not([hidden]) .cm-hunk-btn').first().click()
+    await expect(editorOf(page).hunkButtons).toHaveCount(1, { timeout: 15_000 })
+    await editorOf(page).hunkButtons.first().click()
     await page.getByRole('menuitem', { name: 'Stage this change' }).click()
     await expect.poll(() => git(repo, 'diff', '--cached', '--stat')).toContain('store.ts')
   } finally {
     await closeApp(app)
   }
+})
+
+test('in a project below the git root the language host reports problems for an open file', async () => {
+  test.setTimeout(240_000)
+  const sandbox = createSandbox()
+  const repo = sandbox.root
+  const root = sandbox.projectFolder
+  git(repo, 'init', '-q', '-b', 'main')
+  put(root, 'tsconfig.json', JSON.stringify({ compilerOptions: { target: 'es2020', module: 'esnext', strict: true, noEmit: true }, include: ['src'] }))
+  put(root, 'src/bad.ts', "export const n: number = 'text'\n")
+  git(repo, 'add', PROJECT)
+  git(repo, 'commit', '-q', '-m', 'one')
+  const { app, page } = await launchApp(sandbox)
+  try {
+    await page.setViewportSize({ width: 1024, height: 728 })
+    await page.locator('#files-button').click()
+    await page.locator(`.files-row[data-path="${PROJECT}"]`).click()
+    await page.locator(`.files-row[data-path="${PROJECT}/src"]`).click()
+    await page.locator(`.files-row[data-path="${PROJECT}/src/bad.ts"]`).click()
+    await expect(editor(page)).toBeVisible()
+    await page.locator('#files-ptab-problems').click()
+    const row = page.locator('#lsp-problems .lsp-row-problem[data-path="src/bad.ts"]')
+    await expect(row).toBeVisible({ timeout: 90_000 })
+    await expect(row).toContainText('not assignable')
+  } finally { await closeApp(app) }
 })

@@ -73,6 +73,8 @@ test('Settings opens from the top bar and with Ctrl+comma, and every section ren
     await openSettings(page, 'general')
     await page.locator('#settings-tab-general').focus()
     await page.keyboard.press('ArrowDown')
+    await expect(page.locator('#settings-tab-shortcuts')).toHaveAttribute('aria-selected', 'true')
+    await page.keyboard.press('ArrowDown')
     await expect(page.locator('#settings-tab-appearance')).toHaveAttribute('aria-selected', 'true')
     await page.keyboard.press('ArrowDown')
     await expect(page.locator('#settings-tab-notifications')).toHaveAttribute('aria-selected', 'true')
@@ -179,7 +181,8 @@ test('project panel can be resized by pointer and keyboard, with its width saved
     await page.mouse.move(bounds.x + 42, bounds.y + 24)
     await page.mouse.up()
     await expect.poll(() => readSettings(sandbox.userData).sidebarWidth).toBeGreaterThan(280)
-    const persistedWidth = readSettings(sandbox.userData).sidebarWidth as number
+    const persistedWidth = Number(await separator.getAttribute('aria-valuenow'))
+    await expect.poll(() => readSettings(sandbox.userData).sidebarWidth).toBe(persistedWidth)
     await page.reload()
     await expect(page.getByRole('separator', { name: 'Resize project panel' })).toHaveAttribute('aria-valuenow', String(persistedWidth))
   } finally {

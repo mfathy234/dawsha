@@ -23,6 +23,8 @@ import { sanitizeSavedPrompts } from './savedPrompts'
 import { isSidebarSort } from './sidebarModel'
 import { sanitizeBaseline } from './gitStatus'
 import { DEFAULT_THEME_ID, resolveThemeId } from './themes'
+import { resolveAccentId } from './accents'
+import { sanitizeKeybindings } from './keybindings'
 import { formatShortcut, parseShortcut } from './shortcuts'
 import { isVersion } from './version'
 import { sanitizeSplits } from './splits'
@@ -32,6 +34,7 @@ import { defaultHighlights, sanitizeHighlights } from './highlights'
 import { defaultRecordings, sanitizeRecordings } from './recordings'
 import { defaultCapabilities, sanitizeCapabilities } from './remoteCapabilities'
 import { BUILTIN_IDS } from './crewBuiltins'
+import { sanitizeSchedules } from './crewSchedules'
 import { defaultCrew, sanitizeCrew, sanitizeCrewRuns, sanitizeIdentity } from './crew'
 import { sanitizeDrafts } from './reviewDrafts'
 import { defaultLead, sanitizeGoals, sanitizeLead } from './crewLead'
@@ -158,7 +161,7 @@ export const defaultSettings = (): Settings => ({
   recentProjectIds: [],
   spendLimits: {},
   turnChecks: {},
-  theme: { id: DEFAULT_THEME_ID, image: defaultImage() },
+  theme: { id: DEFAULT_THEME_ID, accent: '', image: defaultImage() },
   sidebarCollapsed: false,
   sidebarSort: 'recent',
   sidebarHideEmpty: false,
@@ -206,8 +209,10 @@ export const defaultSettings = (): Settings => ({
   keptSessions: [],
   foldedProjects: [],
   foldedClosedSessions: [],
+  filesEditor: 'monaco',
   filesLayout: defaultLayout(),
   filesTabs: {},
+  filesTesting: { rerunOnSave: false, coverage: false },
   runCommands: [],
   ticketNotes: {},
   homeLayout: defaultHomeLayout(),
@@ -227,11 +232,14 @@ export const defaultSettings = (): Settings => ({
   recordings: defaultRecordings(),
   crew: defaultCrew(),
   crewRuns: [],
+  crewSchedules: [],
   reviewDrafts: [],
   lead: defaultLead(),
   crewGoals: [],
   presets: [],
-  legacyModelCacheCleared: false
+  legacyModelCacheCleared: false,
+  keybindings: {},
+  clipboardHistory: true
 })
 
 function sanitizeProjects(value: unknown): Project[] {
@@ -555,7 +563,7 @@ function sanitizeProjectIds(value: unknown, projects: readonly Project[]): strin
   return [...new Set(value.filter((id): id is string => typeof id === 'string' && known.has(id)))]
 }
 
-export const FILES_TABS_MAX = 12
+export const FILES_TABS_MAX = 100
 
 function sanitizeFilesTabs(value: unknown, projects: readonly Project[]): Record<string, string[]> {
   if (!isRecord(value)) return {}
@@ -596,7 +604,7 @@ export function migrateSettings(raw: unknown): Settings {
     recentProjectIds: sanitizeProjectIds(raw.recentProjectIds, projects).slice(0, 5),
     spendLimits,
     turnChecks: sanitizeTurnChecks(raw.turnChecks, projects.map((project) => project.id)),
-    theme: { id: resolveThemeId(asString(theme.id) ?? defaults.theme.id), image: sanitizeImage(theme.image) },
+    theme: { id: resolveThemeId(asString(theme.id) ?? defaults.theme.id), accent: resolveAccentId(theme.accent), image: sanitizeImage(theme.image) },
     sidebarCollapsed: raw.sidebarCollapsed === true,
     sidebarSort: isSidebarSort(raw.sidebarSort) ? raw.sidebarSort : 'recent',
     sidebarHideEmpty: raw.sidebarHideEmpty === true,
@@ -649,8 +657,10 @@ export function migrateSettings(raw: unknown): Settings {
     keptSessions: sanitizeKeptSessions(raw.keptSessions, new Set(projects.map((p) => p.id))),
     foldedProjects: sanitizeProjectIds(raw.foldedProjects, projects),
     foldedClosedSessions: sanitizeProjectIds(raw.foldedClosedSessions, projects),
+    filesEditor: raw.filesEditor === 'monaco' ? 'monaco' : raw.filesEditor === 'codemirror' ? 'codemirror' : defaults.filesEditor,
     filesLayout: parseLayout(raw.filesLayout),
     filesTabs: sanitizeFilesTabs(raw.filesTabs, projects),
+    filesTesting: { rerunOnSave: (raw.filesTesting as { rerunOnSave?: unknown } | undefined)?.rerunOnSave === true, coverage: (raw.filesTesting as { coverage?: unknown } | undefined)?.coverage === true },
     runCommands: sanitizeRunOverrides(raw.runCommands).filter((entry) => projects.some((project) => project.id === entry.projectId)),
     ticketNotes: sanitizeTicketNotes(raw.ticketNotes),
     homeLayout: sanitizeHomeLayout(raw.homeLayout),
@@ -670,10 +680,13 @@ export function migrateSettings(raw: unknown): Settings {
     recordings: sanitizeRecordings(raw.recordings),
     crew: sanitizeCrew(raw.crew, BUILTIN_IDS),
     crewRuns: sanitizeCrewRuns(raw.crewRuns),
+    crewSchedules: sanitizeSchedules(raw.crewSchedules),
     reviewDrafts: sanitizeDrafts(raw.reviewDrafts),
     lead: sanitizeLead(raw.lead),
     crewGoals: sanitizeGoals(raw.crewGoals),
     presets: sanitizePresets(raw.presets, new Set(projects.map((p) => p.id))),
-    legacyModelCacheCleared: raw.legacyModelCacheCleared === true
+    legacyModelCacheCleared: raw.legacyModelCacheCleared === true,
+    keybindings: sanitizeKeybindings(raw.keybindings),
+    clipboardHistory: raw.clipboardHistory !== false
   }
 }

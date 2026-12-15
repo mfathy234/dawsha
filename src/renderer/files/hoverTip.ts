@@ -1,15 +1,8 @@
 import { hoverTooltip, type Tooltip } from '@codemirror/view'
 import type { Extension } from '@codemirror/state'
 import { identifierAt } from './symbolAt'
-
-export interface HoverTip {
-  display: string
-  documentation: string
-  /** Found by a text search, not a language service. */
-  byName: boolean
-}
-
-export type HoverProvider = (pos: number) => Promise<HoverTip | null>
+import type { HoverProvider, HoverTip } from './editorApi'
+export type { HoverProvider, HoverTip }
 
 const HOVER_DELAY_MS = 450
 const BY_NAME_NOTE = 'Best match by name'

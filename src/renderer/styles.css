@@ -7179,11 +7179,16 @@ button.tl-event:hover { background: var(--raised); }
 .tl-result-meta .agent-mark,
 .work-item-meta .agent-mark,
 .chip-from .agent-mark {
-  display: inline-flex;
+  display: inline-grid;
+  place-items: center;
   width: 14px;
   height: 14px;
-  margin-inline: 2px;
-  vertical-align: -3px;
+  margin-inline: 3px 4px;
+  border-radius: 4px;
+  font-size: 9px;
+  font-weight: var(--w-medium);
+  line-height: 1;
+  vertical-align: -2px;
 }
 
 .tl-result-meta .agent-mark svg,

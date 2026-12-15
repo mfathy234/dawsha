@@ -77,3 +77,21 @@
 .editor-stepper { display: inline-flex; align-items: center; gap: var(--s-1); }
 .editor-stepper .icon-btn:disabled { opacity: 0.4; cursor: default; }
 .editor-size { min-width: 2.5ch; text-align: center; font-variant-numeric: tabular-nums; }
+
+.cm-deco-gutter { width: 16px; cursor: pointer; }
+.cm-deco-gutter .cm-gutterElement { display: flex; align-items: center; justify-content: center; }
+.cm-deco-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--danger); }
+.cm-deco-dot.cm-deco-breakpoint-disabled { background: transparent; border: 1.5px solid var(--text-muted); }
+.cm-deco-dot.cm-deco-breakpoint-condition { background: var(--warning, var(--danger)); }
+.cm-deco-dot.cm-deco-logpoint { background: var(--accent); border-radius: 2px; }
+.cm-deco-dot.cm-deco-run-entry, .cm-deco-dot.cm-deco-test-run { background: var(--accent); border-radius: 2px 50% 50% 2px; }
+.cm-deco-dot.cm-deco-test-pass { background: var(--success, var(--accent)); }
+.cm-deco-dot.cm-deco-test-fail { background: var(--danger); }
+.cm-deco-line.cm-deco-current-line { background: color-mix(in srgb, var(--warning, var(--accent)) 22%, transparent); }
+.cm-deco-line.cm-deco-coverage-hit { background: color-mix(in srgb, var(--success, var(--accent)) 12%, transparent); }
+.cm-deco-line.cm-deco-coverage-partial { background: color-mix(in srgb, var(--warning, var(--accent)) 14%, transparent); }
+.cm-deco-line.cm-deco-coverage-miss { background: color-mix(in srgb, var(--danger) 12%, transparent); }
+.cm-deco-after { margin-left: 2em; opacity: 0.6; font-style: italic; pointer-events: none; }
+.cm-deco-diagnostic-error { text-decoration: underline wavy var(--danger); }
+.cm-deco-diagnostic-warning { text-decoration: underline wavy var(--warning, var(--accent)); }
+.cm-deco-diagnostic-info { text-decoration: underline dotted var(--text-muted); }

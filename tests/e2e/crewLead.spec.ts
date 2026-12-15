@@ -57,7 +57,10 @@ async function handOver(page: Page, text = GOAL, planFirst = true): Promise<void
   await page.locator('#crew-goal-go').click()
 }
 
-const goalId = (sandbox: Sandbox): string => readSettings(sandbox).crewGoals[0].id
+const goalId = async (sandbox: Sandbox): Promise<string> => {
+  await expect.poll(() => readSettings(sandbox).crewGoals?.[0]?.id).toBeTruthy()
+  return readSettings(sandbox).crewGoals[0].id
+}
 
 async function shot(page: Page, name: string): Promise<void> {
   mkdirSync(SHOTS, { recursive: true })
@@ -84,7 +87,7 @@ test('a goal launches Maya titled with the goal, with her instructions and the g
     expect(args).toEqual(expect.arrayContaining(['--model', 'opus', '--effort', 'high', '--allowedTools', 'Bash(dawsha crew:*)', '--strict-mcp-config']))
     expect(args[args.indexOf('--append-system-prompt') + 1]).toContain('You lead a small crew')
     const first = args.at(-1) ?? ''
-    const id = goalId(sandbox)
+    const id = await goalId(sandbox)
     expect(first).toContain(`Goal: ${GOAL}`)
     expect(first).toContain('Project: Smoke')
     expect(first).toContain(`Goal id: ${id}`)
@@ -112,7 +115,7 @@ test('a plan shows as a card; Approve unblocks the command, Change sends the not
     await openAgents(page)
     await handOver(page)
     await expect(page.locator('.pane')).toHaveCount(1)
-    const id = goalId(sandbox)
+    const id = await goalId(sandbox)
     const plan = writePlan(sandbox, 'plan.json', [OMAR, SAMI])
 
     const early = await runCli(sandbox, ['crew', 'run', 'omar', '--goal', id, '--field', 'task=x'])
@@ -181,7 +184,7 @@ test('runs linked to the goal show as lanes, notes appear, and the limits refuse
     await openAgents(page)
     await handOver(page)
     await expect(page.locator('.pane')).toHaveCount(1)
-    const id = goalId(sandbox)
+    const id = await goalId(sandbox)
     const plan = writePlan(sandbox, 'plan.json', [OMAR, SAMI])
     const approve = runCli(sandbox, ['crew', 'plan', '--goal', id, '--file', plan])
     await page.locator('#crew-plan-approve').click()
@@ -235,7 +238,7 @@ test('a question shows under Maya\'s notes, her avatar needs you, and the picked
     await openAgents(page)
     await handOver(page, GOAL, false)
     await expect(page.locator('.pane')).toHaveCount(1)
-    const id = goalId(sandbox)
+    const id = await goalId(sandbox)
     const avatar = page.locator('.crew-lead-head .crew-av')
     await expect(avatar).not.toHaveAttribute('data-state', 'needs')
 
@@ -306,7 +309,7 @@ test('How she leads: rules, at once, budget and members are saved and enforced',
     await expect(page.locator('#crew-goal-plan-first')).not.toBeChecked()
     await handOver(page, GOAL, false)
     await expect(page.locator('.pane')).toHaveCount(1)
-    const id = goalId(sandbox)
+    const id = await goalId(sandbox)
     await expect.poll(() => agentArgs(sandbox).at(-1) ?? '').toContain('at most 1 member at once')
     expect(agentArgs(sandbox).at(-1)).toContain('budget of $0.50')
     expect(agentArgs(sandbox).at(-1)).not.toContain('- Yara')

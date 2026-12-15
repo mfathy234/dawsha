@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { APP_VERSION, bufferText, closeApp, createSandbox, feedTerminal, launchApp, type Sandbox } from './helpers'
+import { editorOf } from './support/editorPage'
 
 const SHOTS = process.env.DAWSHA_SHOTS ?? ''
 const A_TS = 'export const one = 1\nexport function run() {\n  return one\n}\n'
@@ -105,10 +106,10 @@ test('right-click menus on a file, a folder and a tab: items, keyboard, clipboar
     await row(page, 'src/a.ts').click({ button: 'right' })
     const menu = page.getByRole('menu', { name: 'File actions' })
     await expect(menu).toBeVisible()
-    await expect(menuItems(page)).toHaveText(['Open', 'Open in new tab', 'Add to prompt', 'Copy path', 'Copy relative path', 'Open in VS Code', 'Reveal in File Explorer', 'Show changes', 'Delete…'])
-    await expect(menu.locator('.ctx-keys')).toHaveText(['Enter', 'Ctrl+click', 'Alt+Enter', 'Shift+Alt+C', 'Ctrl+Shift+Alt+C', 'Ctrl+Enter', 'Shift+Alt+R'])
+    await expect(menuItems(page)).toHaveText(['Open', 'Open in new tab', 'Open to the side', 'Add to prompt', 'New file…', 'New folder…', 'Rename…', 'Copy path', 'Copy relative path', 'Open in VS Code', 'Reveal in File Explorer', 'Show changes', 'Delete…'])
+    await expect(menu.locator('.ctx-keys')).toHaveText(['Enter', 'Ctrl+click', 'Ctrl+\\', 'Alt+Enter', 'F2', 'Shift+Alt+C', 'Ctrl+Shift+Alt+C', 'Ctrl+Enter', 'Shift+Alt+R'])
     await expect(menu.getByRole('menuitem').first()).toBeFocused()
-    await expect(menu.getByRole('separator')).toHaveCount(3)
+    await expect(menu.getByRole('separator')).toHaveCount(4)
 
     await page.keyboard.press('ArrowDown')
     await expect(menu.getByRole('menuitem', { name: /^Open in new tab/ })).toBeFocused()
@@ -125,6 +126,10 @@ test('right-click menus on a file, a folder and a tab: items, keyboard, clipboar
     expect(await clipboard(app)).toBe(join(repo, 'src', 'a.ts'))
 
     await row(page, 'src/a.ts').click({ button: 'right' })
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ArrowDown')
     await page.keyboard.press('ArrowDown')
     await page.keyboard.press('ArrowDown')
     await page.keyboard.press('ArrowDown')
@@ -155,7 +160,7 @@ test('right-click menus on a file, a folder and a tab: items, keyboard, clipboar
 
     await row(page, 'src').click({ button: 'right' })
     const folder = page.getByRole('menu', { name: 'Folder actions' })
-    await expect(menuItems(page)).toHaveText(['Collapse', 'Copy path', 'Copy relative path', 'Reveal in File Explorer', 'Delete…'])
+    await expect(menuItems(page)).toHaveText(['Collapse', 'New file…', 'New folder…', 'Rename…', 'Copy path', 'Copy relative path', 'Reveal in File Explorer', 'Delete…'])
     await folder.getByRole('menuitem', { name: /^Copy relative path/ }).click()
     await expect.poll(() => clipboard(app)).toBe('src')
     await row(page, 'src').click({ button: 'right' })
@@ -213,7 +218,7 @@ test('tab menu closes the others or the tabs to the right and copies the path', 
     await expect(tabs(page)).toHaveCount(3)
     const menu = page.getByRole('menu', { name: 'Tab actions' })
     await tabs(page).nth(2).click({ button: 'right' })
-    await expect(menuItems(page)).toHaveText(['Close', 'Close others', 'Close to the right', 'Copy path', 'Copy relative path', 'Reveal in File Explorer', 'Open in VS Code'])
+    await expect(menuItems(page)).toHaveText(['Open to the side', 'Close', 'Close others', 'Close to the right', 'Copy path', 'Copy relative path', 'Reveal in File Explorer', 'Open in VS Code'])
     await expect(menu.getByRole('menuitem', { name: 'Close to the right' })).toBeDisabled()
     await menu.getByRole('menuitem', { name: /^Copy path/ }).click()
     expect(await clipboard(app)).toBe(join(repo, 'README.md'))
@@ -223,6 +228,7 @@ test('tab menu closes the others or the tabs to the right and copies the path', 
     await expect(tabs(page)).toHaveCount(1)
     await expect(tabs(page).first()).toContainText('a.ts')
 
+    await row(page, 'src/a.ts').click()
     for (const path of ['src/util/helpers.ts', 'README.md']) await row(page, path).click({ modifiers: ['Control'] })
     await expect(tabs(page)).toHaveCount(3)
     await tabs(page).nth(1).click({ button: 'right' })
@@ -253,8 +259,8 @@ test('the editor uses the VS Code Dark+ colours and the tree and tabs carry file
     await row(page, 'src/a.ts').click()
     await expect(page.locator('.files-tab.active .fi-ts')).toBeVisible()
 
-    const code = page.locator('.files-editor:not([hidden])')
-    const token = (text: string) => code.locator('.cm-line span').filter({ hasText: new RegExp(`^${text}$`) }).first()
+    const editor = editorOf(page)
+    const token = (text: string) => editor.token(text)
     await expect(token('const')).toHaveCSS('color', 'rgb(86, 156, 214)')
     await expect(token('function')).toHaveCSS('color', 'rgb(86, 156, 214)')
     await expect(token('export')).toHaveCSS('color', 'rgb(197, 134, 192)')
@@ -262,15 +268,15 @@ test('the editor uses the VS Code Dark+ colours and the tree and tabs carry file
     await expect(token('1')).toHaveCSS('color', 'rgb(181, 206, 168)')
     await expect(token('run')).toHaveCSS('color', 'rgb(220, 220, 170)')
     await expect(token('one').first()).toHaveCSS('color', 'rgb(156, 220, 254)')
-    await expect(code.locator('.cm-editor')).toHaveCSS('background-color', 'rgb(30, 30, 30)')
-    await expect(code.locator('.cm-gutterElement', { hasText: /^2$/ })).toHaveCSS('color', 'rgb(133, 133, 133)')
-    const font = await code.locator('.cm-scroller').evaluate((el) => getComputedStyle(el).fontFamily)
+    await expect(editor.surface).toHaveCSS('background-color', 'rgb(30, 30, 30)')
+    await expect(editor.gutterNumber(2)).toHaveCSS('color', 'rgb(133, 133, 133)')
+    const font = await editor.fontFamily()
     expect(font).toMatch(/Cascadia Code/)
-    await expect(code.locator('.cm-content')).toHaveCSS('font-variant-ligatures', 'none')
+    await expect(editor.content).toHaveCSS('font-variant-ligatures', 'none')
 
     await row(page, 'package.json').click()
-    await expect(code.locator('.cm-line span').filter({ hasText: '"name"' }).first()).toHaveCSS('color', 'rgb(156, 220, 254)')
-    await expect(code.locator('.cm-line span').filter({ hasText: '"acme"' }).first()).toHaveCSS('color', 'rgb(206, 145, 120)')
+    await expect(editor.tokenContaining('"name"')).toHaveCSS('color', 'rgb(156, 220, 254)')
+    await expect(editor.tokenContaining('"acme"')).toHaveCSS('color', 'rgb(206, 145, 120)')
     await expect(token('true')).toHaveCSS('color', 'rgb(86, 156, 214)')
   } finally {
     await closeApp(app)
@@ -285,13 +291,13 @@ test('light themes get the VS Code Light+ colours', async () => {
   try {
     await openFiles(page)
     await row(page, 'src/a.ts').click()
-    const code = page.locator('.files-editor:not([hidden])')
-    const token = (text: string) => code.locator('.cm-line span').filter({ hasText: new RegExp(`^${text}$`) }).first()
+    const editor = editorOf(page)
+    const token = (text: string) => editor.token(text)
     await expect(token('const')).toHaveCSS('color', 'rgb(0, 0, 255)')
     await expect(token('export')).toHaveCSS('color', 'rgb(175, 0, 219)')
     await expect(token('1')).toHaveCSS('color', 'rgb(9, 134, 88)')
     await expect(token('run')).toHaveCSS('color', 'rgb(121, 94, 38)')
-    await expect(code.locator('.cm-editor')).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+    await expect(editor.surface).toHaveCSS('background-color', 'rgb(255, 255, 255)')
     await expect(row(page, 'src/a.ts').locator('.fi-ts')).toHaveCSS('color', 'rgb(29, 95, 168)')
   } finally {
     await closeApp(app)
@@ -316,8 +322,8 @@ for (const [mode, themeId] of [['dark', undefined], ['light', 'dawsha-daylight']
       await row(page, 'package.json').click({ modifiers: ['Control'] })
       await row(page, 'README.md').click()
       await row(page, 'src/a.ts').click({ modifiers: ['Control'] })
-      const code = page.locator('.files-editor:not([hidden])')
-      await expect(code.locator('.cm-line span').filter({ hasText: /^const$/ }).first()).toBeVisible()
+      const editor = editorOf(page)
+      await expect(editor.token('const')).toBeVisible()
       await page.screenshot({ path: join(SHOTS, `files-${mode}-tabs-syntax.png`) })
       await row(page, 'src/util/helpers.ts').click({ button: 'right' })
       await expect(page.locator('.ctx-menu:not(.leaving)')).toBeVisible()

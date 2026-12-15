@@ -1,4 +1,5 @@
 import { powerMonitor, type BrowserWindow } from 'electron'
+import { startPollLoop, windowVisible } from './watchBackoff'
 import { AWAY_IPC, initialAway, stepAway, type AwayFacts, type AwayMemory } from '../shared/away'
 
 const POLL_MS = 5000
@@ -39,9 +40,9 @@ export function installAwayWatcher(getWindow: () => BrowserWindow | null): () =>
   window?.on('hide', check)
   window?.on('minimize', check)
   window?.on('restore', check)
-  const timer = setInterval(check, POLL_MS)
+  const loop = startPollLoop(async () => check(), POLL_MS, () => windowVisible(getWindow()), false)
   return () => {
-    clearInterval(timer)
+    loop.stop()
     for (const event of ['focus', 'blur', 'show', 'hide', 'minimize', 'restore'] as const) window?.removeListener(event as 'focus', check)
   }
 }

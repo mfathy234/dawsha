@@ -12,6 +12,7 @@ describe('project worktree setup settings', () => {
     const file = join(mkdtempSync(join(tmpdir(), 'dawsha-setup-settings-')), 'settings.json')
     const settings = new SettingsStore(file)
     settings.update({ projects: [{ ...project, defaultAgent: 'claude', worktreeSetup: { command: 'npm ci\ndotnet restore', prompted: true } }] })
+    settings.flushSync()
     expect(new SettingsStore(file).load().settings.projects[0]).toHaveProperty('worktreeSetup', { command: 'npm ci\ndotnet restore', prompted: true })
   })
 

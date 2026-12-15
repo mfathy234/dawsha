@@ -3,12 +3,13 @@ import { join, resolve } from 'node:path'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { IPC } from '../../src/shared/ipc'
 import { closeApp, createSandbox, launchApp, openSettings, type Sandbox } from './helpers'
+import { editorOf } from './support/editorPage'
 
 const FIXTURES = resolve(__dirname, '../fixtures/diagrams')
 const FAKE_RENDERER = join(FIXTURES, 'fake-renderer.cjs')
 const SIMPLE = '@startuml\nAlice -> Bob: Local diagram\n@enduml\n'
 const MERMAID = 'flowchart LR\n  Browser[Browser] --> API[API]\n  API --> Database[(Database)]\n'
-const editor = (page: Page): Locator => page.locator('.files-editor:not([hidden]) .cm-content')
+const editor = (page: Page): Locator => editorOf(page).content
 const row = (page: Page, path: string): Locator => page.locator(`.files-row[data-path="${path}"]`)
 
 function seedDiagrams(sandbox: Sandbox): void {
@@ -128,7 +129,7 @@ test('a PlantUML render error names its line and jumps to that line in Source', 
     await page.locator('.diagram-error-line').click()
     await expect(editor(page)).toBeVisible()
     await expect(page.locator('#files-status-pos')).toContainText('Ln 3,')
-    await expect(editor(page)).toBeFocused()
+    await expect(editorOf(page).focusTarget).toBeFocused()
   } finally {
     await closeApp(app)
   }
@@ -153,8 +154,6 @@ test('saved source edits and external file changes re-render the diagram', async
     await page.locator('#files-view-source').click()
     await expect(editor(page)).toContainText('Changed on disk')
     await editor(page).click()
-    await page.keyboard.press('e')
-    await expect(page.locator('#files-status')).toContainText('Editing')
     await page.keyboard.press('Control+a')
     await page.keyboard.insertText(SIMPLE.replace('Local diagram', 'Saved from Source'))
     await page.keyboard.press('Control+s')
@@ -349,7 +348,7 @@ test('a Markdown PlantUML error jumps to the corresponding document line', async
     await openFiles(page, 'broken.md')
     await expect(page.locator('.diagram-error-line')).toHaveText('Line 6')
     await page.locator('.diagram-error-line').click()
-    await expect(editor(page)).toBeFocused()
+    await expect(editorOf(page).focusTarget).toBeFocused()
     await expect(page.locator('#files-status-pos')).toContainText('Ln 6,')
   } finally {
     await closeApp(app)

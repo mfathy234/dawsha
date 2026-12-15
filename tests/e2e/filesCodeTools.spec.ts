@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { closeApp, createSandbox, launchApp, type Sandbox } from './helpers'
+import { editorOf } from './support/editorPage'
 
 const git = (cwd: string, ...args: string[]): string =>
   execFileSync('git', ['-c', 'core.autocrlf=false', '-c', 'user.name=Test User', '-c', 'user.email=test@example.invalid', ...args], { cwd, encoding: 'utf8' }).trim()
@@ -25,8 +26,8 @@ function makeProject(sandbox: Sandbox): void {
   put(root, 'src/app.ts', APP)
 }
 
-const editor = (page: Page) => page.locator('.files-editor:not([hidden]) .cm-content')
-const token = (page: Page, name: string, line = name) => page.locator('.files-editor:not([hidden]) .cm-line', { hasText: line }).locator('span', { hasText: new RegExp(`^${name}$`) }).first()
+const editor = (page: Page) => editorOf(page).content
+const token = (page: Page, name: string, line = name) => editorOf(page).token(name, line)
 
 async function openFile(page: Page, path: string): Promise<void> {
   const row = page.locator(`.files-row[data-path="${path}"]`)
@@ -97,7 +98,7 @@ test('F2 previews a rename across files and writes nothing until the confirmatio
     expect(read(sandbox.projectFolder, 'src/app.ts')).not.toContain('makeStore')
 
     await token(page, 'buildStore', 'export function').hover()
-    await expect(page.locator('.cm-hover-tip')).toContainText('buildStore', { timeout: 15_000 })
+    await expect(editorOf(page).hoverTip).toContainText('buildStore', { timeout: 15_000 })
   } finally {
     await closeApp(app)
   }
@@ -160,9 +161,9 @@ test('Revert one change from the gutter asks first, naming the lines, and Cancel
     await page.locator('#files-button').click()
     await page.locator('.files-row[data-path="notes.txt"]').click()
     await page.locator('#files-changes').click()
-    await expect(page.locator('.files-editor:not([hidden]) .cm-hunk-btn')).toHaveCount(2)
+    await expect(editorOf(page).hunkButtons).toHaveCount(2)
 
-    await page.locator('.files-editor:not([hidden]) .cm-hunk-btn').first().click()
+    await editorOf(page).hunkButtons.first().click()
     await page.getByRole('menuitem', { name: 'Revert this change…' }).click()
     const confirm = page.locator('[role="alertdialog"]')
     await expect(confirm).toContainText('Revert the change at line 5 in notes.txt?')
@@ -173,13 +174,13 @@ test('Revert one change from the gutter asks first, naming the lines, and Cancel
     await confirm.getByRole('button', { name: 'Cancel' }).click()
     expect(read(root, 'notes.txt')).toBe(changed)
 
-    await page.locator('.files-editor:not([hidden]) .cm-hunk-btn').first().click()
+    await editorOf(page).hunkButtons.first().click()
     await page.getByRole('menuitem', { name: 'Revert this change…' }).click()
     await page.locator('.overlay:not(.leaving) [role="alertdialog"] [data-confirm]').click()
     await expect.poll(() => read(root, 'notes.txt')).toBe(base.replace('line 25\n', 'line twenty-five\n'))
-    await expect(page.locator('.files-editor:not([hidden]) .cm-hunk-btn')).toHaveCount(1)
+    await expect(editorOf(page).hunkButtons).toHaveCount(1)
 
-    await page.locator('.files-editor:not([hidden]) .cm-hunk-btn').first().click()
+    await editorOf(page).hunkButtons.first().click()
     await page.getByRole('menuitem', { name: 'Stage this change' }).click()
     await expect.poll(() => git(root, 'diff', '--cached', '--stat')).toContain('notes.txt')
   } finally {
@@ -205,7 +206,7 @@ test('F8 and Shift+F8 move between the problems marked in a file', async () => {
     await expect(page.locator('.files-problem')).toHaveCount(2, { timeout: 30_000 })
     await page.locator('.files-problem-open').first().click()
     await expect(page.locator('.files-tab.active')).toContainText('app.ts')
-    await expect(page.locator('.cm-lintRange-error')).toHaveCount(2)
+    await expect(editorOf(page).problemUnderlines).toHaveCount(2)
 
     await editor(page).click()
     await page.keyboard.press('Control+Home')
@@ -238,16 +239,16 @@ test('Side by side shows the file next to main in two panes and returns to one c
     await expect(page.locator('#files-side-by-side')).toBeHidden()
     await page.locator('#files-changes').click()
     await page.locator('#files-side-by-side').click()
-    const pane = page.locator('.files-editor:not([hidden]) .cm-mergeView.side-by-side')
+    const pane = editorOf(page).sideBySide
     await expect(pane).toBeVisible()
-    await expect(pane.locator('.cm-editor')).toHaveCount(2)
-    await expect(pane.locator('.cm-editor').first()).toContainText('two')
-    await expect(pane.locator('.cm-editor').last()).toContainText('2')
+    await expect(editorOf(page).sideBySidePanes).toHaveCount(2)
+    await expect(editorOf(page).sideBySidePanes.first()).toContainText('two')
+    await expect(editorOf(page).sideBySidePanes.last()).toContainText('2')
     await page.screenshot({ path: 'test-results/screens/183-side-by-side.png' })
 
     await page.locator('#files-side-by-side').click()
     await expect(pane).toHaveCount(0)
-    await expect(page.locator('.files-editor:not([hidden]) .cm-hunk-btn')).toHaveCount(1)
+    await expect(editorOf(page).hunkButtons).toHaveCount(1)
   } finally {
     await closeApp(app)
   }
@@ -262,11 +263,11 @@ test('sticky scroll keeps the class and method headers while their body scrolls 
   try {
     await startFiles(page)
     await openFile(page, 'src/big.ts')
-    await expect(page.locator('.cm-sticky-row')).toHaveCount(0)
-    await page.locator('.files-editor:not([hidden]) .cm-scroller').evaluate((node) => { node.scrollTop = 600 })
-    await expect(page.locator('.files-editor:not([hidden]) .cm-sticky-row')).toHaveCount(2)
-    await expect(page.locator('.files-editor:not([hidden]) .cm-sticky-row').first()).toContainText('export class Big')
-    await expect(page.locator('.files-editor:not([hidden]) .cm-sticky-row').last()).toContainText('fill(): void')
+    await expect(editorOf(page).anyStickyRow).toHaveCount(0)
+    await editorOf(page).scrollTo(600)
+    await expect(editorOf(page).stickyRows).toHaveCount(2)
+    await expect(editorOf(page).stickyRows.first()).toContainText('export class Big')
+    await expect(editorOf(page).stickyRows.last()).toContainText('fill(): void')
   } finally {
     await closeApp(app)
   }
@@ -289,10 +290,10 @@ test('Review: F7 walks the changes across files, V marks the file viewed', async
   try {
     await page.setViewportSize({ width: 1024, height: 728 })
     await page.locator('#files-button').click()
-    await page.locator('#files-mode-review').click()
+    await page.locator('#files-rail-review').click()
     await page.locator('.files-review-row[data-path="a.txt"] .files-review-open').click()
-    await expect(page.locator('.files-editor:not([hidden]) .cm-changedLine').first()).toBeVisible()
-    await page.locator('.files-editor:not([hidden]) .cm-content').click()
+    await expect(editorOf(page).changedLines.first()).toBeVisible()
+    await editorOf(page).focus()
     await page.keyboard.press('Control+Home')
     await page.keyboard.press('F7')
     await expect(page.locator('#files-status-pos')).toContainText('Ln 4')

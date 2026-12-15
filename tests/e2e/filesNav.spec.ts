@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { closeApp, createSandbox, launchApp, type Sandbox } from './helpers'
+import { editorIn, editorOf } from './support/editorPage'
 
 function put(root: string, rel: string, text: string): void {
   const full = join(root, ...rel.split('/'))
@@ -19,8 +20,8 @@ function makeProject(sandbox: Sandbox): void {
   put(root, 'src/app.ts', "import { makeStore } from './store'\n\nconst store = makeStore()\nexport const value = store.read()\nexport const none = nothingAnywhere(1)\n")
 }
 
-const editor = (page: Page) => page.locator('.files-editor:not([hidden]) .cm-content')
-const token = (page: Page, name: string, line = name) => page.locator('.files-editor:not([hidden]) .cm-line', { hasText: line }).locator('span', { hasText: new RegExp(`^${name}$`) }).first()
+const editor = (page: Page) => editorOf(page).content
+const token = (page: Page, name: string, line = name) => editorOf(page).token(name, line)
 const active = (page: Page, name: string) => expect(page.locator('.files-tab.active')).toContainText(name)
 
 // One exact answer jumps; by-name answers (the language service is still starting) open the peek, where Enter takes the first result.
@@ -65,17 +66,16 @@ test('F12, Back and Forward, the peek, Ctrl+click and the messages work from the
     await page.keyboard.press('Alt+ArrowRight')
     await active(page, 'store.ts')
 
+    await page.setViewportSize({ width: 1440, height: 880 })
     await token(page, 'ThemeStore').first().click()
     await page.keyboard.press('Control+F12')
     const peek = page.locator('.nav-peek')
     await expect(peek).toBeVisible()
     await expect.poll(() => peek.locator('.nav-peek-row').count()).toBeGreaterThanOrEqual(2)
     await expect(peek.locator('.nav-peek-note')).toHaveText(/Best match by name|\d+ implementations/)
-    await expect(peek.locator('.nav-peek-code .cm-content')).toContainText('ThemeStore')
+    await expect(editorIn(page, peek.locator('.nav-peek-code')).content).toContainText('ThemeStore')
     await page.screenshot({ path: 'test-results/screens/183-peek.png' })
 
-    await page.keyboard.press('e')
-    await expect(page.locator('#files-edit')).toBeHidden()
     await page.keyboard.press('ArrowDown')
     await expect(peek.locator('.nav-peek-row.sel')).toHaveAttribute('data-index', '1')
     await page.keyboard.press('Enter')
@@ -122,9 +122,10 @@ test('Go to Everything, Go to Line and Go to Symbol open from their keys', async
     await page.locator('.files-row[data-path="src"]').click()
     await openFile(page, 'src/store.ts')
 
-    // Ctrl+T is gone; Ctrl+P finds files.
     await page.keyboard.press('Control+t')
-    await expect(page.locator('.nav-pick-input')).toHaveCount(0)
+    await expect(page.locator('#goto-input')).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(page.locator('#goto-input')).toHaveCount(0)
     await page.keyboard.press('Control+p')
     await expect(page.locator('#quick-open-input')).toBeFocused()
     await page.keyboard.type('local')
@@ -139,7 +140,7 @@ test('Go to Everything, Go to Line and Go to Symbol open from their keys', async
     await expect(page.locator('#files-status-pos')).toContainText('Ln 4')
 
     await page.locator('#files-status-pos').click()
-    await expect(page.locator('.nav-pick-input')).toBeFocused()
+    await expect(page.locator('#goto-input')).toBeFocused()
     await page.keyboard.press('Escape')
 
     await page.keyboard.press('Control+Shift+o')
@@ -175,8 +176,8 @@ test('.editorconfig sets the tab width and a Problems row opens at its column wi
     await page.locator('.files-problem-open').click()
     await active(page, 'app.ts')
     await expect(page.locator('#files-status-pos')).toContainText('Ln 5, Col 23')
-    await expect(page.locator('.cm-problem-text')).toContainText('Expected 0 arguments')
-    await expect(page.locator('.cm-lintRange-error')).toHaveCount(1)
+    await expect(editorOf(page).problemText).toContainText('Expected 0 arguments')
+    await expect(editorOf(page).problemUnderlines).toHaveCount(1)
   } finally {
     await closeApp(app)
   }

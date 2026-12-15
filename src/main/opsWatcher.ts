@@ -1,6 +1,7 @@
 import { readFile, readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { parseOpsSnapshot, type OpsSnapshot } from '../shared/opsFeed'
+import { startPollLoop, type PollLoop } from './watchBackoff'
 
 const POLL_MS = 1000
 
@@ -49,8 +50,10 @@ export const readOpsDir = (dir: string, cache: OpsCache = new Map()): Promise<Op
   readOpsDirs([dir], cache)
 
 export class OpsWatcher {
-  private timer: NodeJS.Timeout | null = null
+  private loop: PollLoop | null = null
   private last = ''
+  private busy = false
+  private again = false
   private tracked = new Set<string>()
   private readonly cache: OpsCache = new Map()
 
@@ -60,13 +63,13 @@ export class OpsWatcher {
   ) {}
 
   start(): void {
-    void this.tick()
-    this.timer = setInterval(() => void this.tick(), POLL_MS)
+    this.loop?.stop()
+    this.loop = startPollLoop(() => this.tick(), POLL_MS)
   }
 
   stop(): void {
-    if (this.timer) clearInterval(this.timer)
-    this.timer = null
+    this.loop?.stop()
+    this.loop = null
   }
 
   track(sessionIds: string[]): void {
@@ -83,6 +86,17 @@ export class OpsWatcher {
   }
 
   private async tick(): Promise<void> {
+    if (this.busy) { this.again = true; return }
+    this.busy = true
+    try {
+      do {
+        this.again = false
+        await this.read()
+      } while (this.again)
+    } finally { this.busy = false }
+  }
+
+  private async read(): Promise<void> {
     const snapshots = this.filtered(await readOpsDirs(this.dirs, this.cache))
     const signature = snapshots
       .map((s) => `${s.sessionId}:${s.updatedAt}:${s.ended}:${JSON.stringify(s).length}`)

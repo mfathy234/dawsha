@@ -1,16 +1,8 @@
 import { StateEffect, StateField, type EditorState, type Extension } from '@codemirror/state'
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view'
 import { identifierAt } from './symbolAt'
-
-/** What a block builds; `dispose` runs when it is removed from the editor. */
-export type InlineElement = HTMLElement & { dispose?: () => void }
-
-/** A block of UI under one line of code: the peek or a short message. `build` gets the width the card may use. */
-export interface InlineSpec {
-  id: number
-  line: number
-  build(width: number): InlineElement
-}
+import type { InlineElement, InlineSpec } from './editorApi'
+export type { InlineElement, InlineSpec }
 
 class InlineWidget extends WidgetType {
   constructor(private readonly spec: InlineSpec) {

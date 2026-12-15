@@ -9,33 +9,32 @@ import { expect, it } from 'vitest'
 
 const require = createRequire(import.meta.url)
 const harness = `
-import { app, utilityProcess } from 'electron'
-import { appendFileSync, writeFileSync, readFileSync } from 'node:fs'
+import { app } from 'electron'
+import { writeFileSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { startTsServer, tsserverModulePath } from './src/main/codeNav/utility'
-import { NavigationProcesses } from './src/main/codeNav/processes'
+import { pathToFileURL } from 'node:url'
+import { createLspHost } from './src/main/lsp/host'
+import { launchServer } from './src/main/lsp/launch'
+import { bundledTypescript, defaultDeps, detectServer } from './src/main/lsp/servers'
 const [project, output] = process.argv.slice(-2)
 for (const event of ['uncaughtException', 'unhandledRejection']) process.on(event, error => { writeFileSync(output, JSON.stringify({ error: String(error && error.stack || error) })); app.exit(1) })
-const processes = new NavigationProcesses()
-const fork = utilityProcess.fork
-utilityProcess.fork = (script, args, options) => {
-  const child = fork(script, args, { ...options, stdio: 'pipe' })
-  child.stderr.on('data', chunk => appendFileSync(output + '.stderr', chunk))
-  return child
-}
 app.whenReady().then(async () => {
+  const host = createLspHost({ launch: launchServer, emit: () => undefined })
   try {
-    const client = startTsServer(project, processes)
-    await client.ready
     const file = join(project, 'a.ts'), text = readFileSync(file, 'utf8')
-    const definition = await client.query(file, text, { kind: 'definition', line: 3, column: 9 })
-    const implementation = await client.query(file, text, { kind: 'implementation', line: 1, column: 12 })
-    writeFileSync(output, JSON.stringify({ definition, implementation, module: tsserverModulePath() }))
-    processes.stop()
+    const found = await detectServer('typescript', project, file, defaultDeps(async () => false, () => null))
+    if (!found.ok) throw new Error(found.message)
+    const uri = pathToFileURL(file).href
+    await host.handle({ id: 1, op: 'open', spec: found.spec, uri, languageId: 'typescript', version: 1, text })
+    const ask = (id, method, position) => host.handle({ id, op: 'request', key: found.spec.id, spec: found.spec, method, params: { textDocument: { uri }, position }, timeoutMs: 15000 })
+    const definition = await ask(2, 'textDocument/definition', { line: 2, character: 8 })
+    const implementation = await ask(3, 'textDocument/implementation', { line: 0, character: 11 })
+    writeFileSync(output, JSON.stringify({ definition, implementation, module: bundledTypescript().tsserver, cli: bundledTypescript().cli }))
+    await host.dispose()
     app.quit()
   } catch (error) {
     writeFileSync(output, JSON.stringify({ error: error.message }))
-    processes.stop()
+    await host.dispose()
     app.exit(1)
   }
 })
@@ -46,7 +45,8 @@ async function archive(directory: string): Promise<string> {
   mkdirSync(join(source, 'node_modules'), { recursive: true })
   writeFileSync(join(source, 'package.json'), JSON.stringify({ name: 'dawsha-navigation-test', version: '1.0.0', main: 'main.cjs' }))
   cpSync(dirname(require.resolve('typescript/package.json')), join(source, 'node_modules/typescript'), { recursive: true })
-  await build({ stdin: { contents: harness, resolveDir: process.cwd(), sourcefile: 'packaged-navigation.ts' }, bundle: true, platform: 'node', format: 'cjs', outfile: join(source, 'main.cjs'), external: ['electron', 'typescript/*'], logLevel: 'silent' })
+  cpSync(dirname(require.resolve('typescript-language-server/package.json')), join(source, 'node_modules/typescript-language-server'), { recursive: true })
+  await build({ stdin: { contents: harness, resolveDir: process.cwd(), sourcefile: 'packaged-navigation.ts' }, bundle: true, platform: 'node', format: 'cjs', outfile: join(source, 'main.cjs'), external: ['electron', 'typescript/*', 'typescript-language-server/*'], logLevel: 'silent' })
   const config = require('js-yaml').load(readFileSync('electron-builder.yml', 'utf8')) as { asarUnpack: string[] }
   const path = join(directory, 'app.asar')
   const patterns = config.asarUnpack.map(pattern => `**/${pattern}`)
@@ -72,7 +72,7 @@ ${log.slice(-3000)}`)) }, 20_000)
   })
 }
 
-it('runs real tsserver definition and implementation from an ASAR app in an Electron utility process', async () => {
+it('runs the bundled language server for definition and implementation from an ASAR app', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'dawsha-asar-'))
   try {
     const project = join(directory, 'project')
@@ -87,8 +87,9 @@ ${lastLog.slice(-3000)}`).toBe(true)
     expect(result.error, diagnostics).toBeUndefined()
     expect(code).toBe(0)
     expect(result.module).toContain('app.asar.unpacked')
-    expect(result.definition).toEqual([expect.objectContaining({ line: 1, column: 11 })])
-    expect(result.implementation).toEqual([expect.objectContaining({ line: 2, column: 7 })])
+    expect(result.cli).toContain('app.asar.unpacked')
+    expect(result.definition).toMatchObject({ ok: true, result: [expect.objectContaining({ targetSelectionRange: expect.objectContaining({ start: { line: 0, character: 10 } }) })] })
+    expect(result.implementation).toMatchObject({ ok: true, result: [expect.objectContaining({ range: expect.objectContaining({ start: { line: 1, character: 6 } }) })] })
   } finally {
     rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   }

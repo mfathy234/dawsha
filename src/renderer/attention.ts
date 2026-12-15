@@ -10,6 +10,7 @@ import { derivePanes, type PaneView } from './derive'
 import { store, type AppState } from './state'
 import { getTerminal } from './terminals'
 import { toast } from './components/toast'
+import { recordPaneNotice } from './notificationHistory'
 import { installLimitNotices } from './limitNotices'
 import { installAccounts } from './accounts/accountsClient'
 import { boardShowing } from './sessionsLayout'
@@ -49,7 +50,9 @@ function notifyContext(state: AppState, view: PaneView): void {
   const unseen = !state.windowFocused || !paneVisible(state, view)
   const step = stepContextNotice(contextMemories.get(key) ?? { notified: false }, view.info.contextPercent, unseen)
   contextMemories.set(key, step.memory)
-  if (!step.notify || !state.settings.sessionInfo.notifications || view.info.contextPercent === null) return
+  if (!step.notify || view.info.contextPercent === null) return
+  recordPaneNotice(view.pane.id, `${view.title} context is ${Math.round(view.info.contextPercent)}% full`, 'limit', view.project?.name)
+  if (!state.settings.sessionInfo.notifications) return
   api.notify({
     paneId: view.pane.id,
     title: `${view.title} context is ${Math.round(view.info.contextPercent)}% full`,
@@ -101,6 +104,7 @@ function evaluate(state: AppState): void {
     else if (focused && visible && state.windowFocused && view.unread) unreadChanges.set(paneId, { unread: undefined })
     notifyContext(state, view)
     next[paneId] = step.memory.attention
+    if (step.notify === 'done') recordPaneNotice(paneId, `${view.title} is done`, 'done', view.project?.name)
     if (step.notify && state.settings.sessionInfo.notifications) {
       const promptId = step.notify === 'needs' ? getTerminal(view.primaryTabId)?.permissionId() : null
       const permission = promptId ? { tabId: view.primaryTabId, promptId } : undefined

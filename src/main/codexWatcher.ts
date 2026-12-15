@@ -12,6 +12,7 @@ import {
 } from '../shared/codexSession'
 import type { CodexSession } from '../shared/types'
 import { codexDetail } from '../shared/sessionDetail'
+import { startPollLoop, type PollLoop } from './watchBackoff'
 
 const POLL_MS = 3000
 const RECENT_MS = 3 * 24 * 60 * 60 * 1000
@@ -126,19 +127,19 @@ export async function readCodexSessions(home: string = codexHome()): Promise<Cod
 }
 
 export class CodexWatcher {
-  private timer: NodeJS.Timeout | null = null
+  private loop: PollLoop | null = null
   private last = ''
 
   constructor(private readonly onChange: (sessions: CodexSession[]) => void) {}
 
   start(): void {
-    void this.tick()
-    this.timer = setInterval(() => void this.tick(), POLL_MS)
+    this.loop?.stop()
+    this.loop = startPollLoop(() => this.tick(), POLL_MS)
   }
 
   stop(): void {
-    if (this.timer) clearInterval(this.timer)
-    this.timer = null
+    this.loop?.stop()
+    this.loop = null
   }
 
   private async tick(): Promise<void> {

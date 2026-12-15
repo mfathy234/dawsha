@@ -1,10 +1,7 @@
-import { Compartment, EditorState } from '@codemirror/state'
-import { Decoration, EditorView, lineNumbers } from '@codemirror/view'
 import { h, icon } from '../dom'
 import { ICONS } from '../icons'
-import { baseTheme } from './editor'
-import type { InlineElement } from './editorNav'
-import { loadLanguage } from './languages'
+import type { FileEditor, InlineElement } from './editorApi'
+import { loadEditorModule } from './editorLoader'
 
 export interface PeekHit {
   /** Project-relative, as the engine reported it: what the list shows. */
@@ -31,7 +28,6 @@ export interface PeekHooks {
 
 const baseName = (path: string): string => path.slice(path.lastIndexOf('/') + 1)
 const dirName = (path: string): string => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '')
-const hitLine = Decoration.line({ class: 'nav-peek-hit' })
 
 interface Group {
   path: string
@@ -48,11 +44,10 @@ function groupHits(hits: readonly PeekHit[]): Group[] {
   return [...groups.values()]
 }
 
-/** The read-only code on the left of the peek, with the hit's line marked and scrolled to the middle. */
+/** The read-only code on the left of the peek, in the same editor as the files, with the hit's line marked and scrolled to the middle. */
 class Snippet {
-  private view: EditorView | null = null
+  private editor: FileEditor | null = null
   private token = 0
-  private readonly language = new Compartment()
 
   constructor(private readonly host: HTMLElement, private readonly hooks: PeekHooks) {}
 
@@ -60,38 +55,30 @@ class Snippet {
     const token = ++this.token
     const text = await this.hooks.text(hit).catch(() => null)
     if (token !== this.token) return
-    this.view?.destroy()
-    this.view = null
+    this.drop()
     if (text === null) {
       this.host.replaceChildren(h('p', { class: 'nav-peek-empty' }, 'This file cannot be shown here.'))
       return
     }
+    const module = await loadEditorModule().catch(() => null)
+    if (token !== this.token || !module) return
     this.host.replaceChildren()
-    const state = EditorState.create({
-      doc: text,
-      extensions: [
-        lineNumbers(),
-        baseTheme(this.hooks.dark()),
-        EditorState.readOnly.of(true),
-        EditorView.editable.of(false),
-        this.language.of([]),
-        EditorView.decorations.compute([], (current) => Decoration.set([hitLine.range(current.doc.line(Math.min(Math.max(hit.line, 1), current.doc.lines)).from)]))
-      ]
-    })
-    const view = new EditorView({ state, parent: this.host })
-    this.view = view
+    const editor = module.createEditor(this.host, { text, path: hit.repoPath, readOnly: true, theme: this.hooks.dark() ? 'dark' : 'light' })
+    this.editor = editor
+    editor.setDecorations('peek', [{ line: hit.line, kind: 'current-line' }])
     requestAnimationFrame(() => {
-      if (token !== this.token) return
-      view.dispatch({ effects: EditorView.scrollIntoView(view.state.doc.line(Math.min(Math.max(hit.line, 1), view.state.doc.lines)).from, { y: 'center' }) })
+      if (token === this.token) editor.revealLine(hit.line, 'center')
     })
-    const extension = await loadLanguage(hit.repoPath)
-    if (token === this.token && extension) view.dispatch({ effects: this.language.reconfigure(extension) })
+  }
+
+  private drop(): void {
+    this.editor?.destroy()
+    this.editor = null
   }
 
   destroy(): void {
     this.token += 1
-    this.view?.destroy()
-    this.view = null
+    this.drop()
   }
 }
 
@@ -138,7 +125,14 @@ export function buildPeek(model: PeekModel, hooks: PeekHooks, width: number): In
     event.stopPropagation()
   })
   select(0)
-  requestAnimationFrame(() => root.focus({ preventScroll: true }))
+  const takeFocus = (frames: number): void => {
+    requestAnimationFrame(() => {
+      if (frames <= 0) return
+      if (root.isConnected && !root.contains(document.activeElement) && !isTyping(document.activeElement)) root.focus({ preventScroll: true })
+      takeFocus(frames - 1)
+    })
+  }
+  takeFocus(20)
   return Object.assign(root, { dispose: () => snippet.destroy() })
 }
 
@@ -148,3 +142,5 @@ export function buildBubble(text: string, symbol: string, action: { label: strin
   const message = at < 0 ? [text] : [text.slice(0, at), h('b', {}, symbol), text.slice(at + symbol.length)]
   return h('div', { class: 'nav-bubble', role: 'status' }, h('span', {}, ...message), action ? h('button', { class: 'nav-peek-open', type: 'button', onClick: () => action.run() }, action.label) : null)
 }
+
+const isTyping = (element: Element | null): boolean => element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement

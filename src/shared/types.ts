@@ -40,6 +40,8 @@ export interface BackgroundImage {
 
 export interface ThemeSettings {
   id: string
+  /** An accent swatch id from accents.ts; empty keeps the theme's own accent. */
+  accent?: string
   image: BackgroundImage
 }
 
@@ -287,9 +289,13 @@ export interface Settings {
   /** Ids of projects whose "Closed sessions" group is folded in the sidebar. */
   foldedClosedSessions: string[]
   /** Folded Files sections, the inspector and the bottom panel. */
+  /** The code editor of the Files view. */
+  filesEditor: 'monaco' | 'codemirror'
   filesLayout: import('./filesLayout').FilesLayout
   /** Open files of the Files view, by project id (at most FILES_TABS_MAX each). */
   filesTabs: Record<string, string[]>
+  /** The Tests view: rerun the affected tests on save, and show coverage. */
+  filesTesting: { rerunOnSave: boolean; coverage: boolean }
   /** Optional PlantUML jar on this computer. Empty uses the consented, verified download. */
   plantumlJarPath: string
   /** Locally saved run commands, kept separate from portable preferences. */
@@ -318,6 +324,8 @@ export interface Settings {
   crew: CrewSettings
   /** The latest crew runs, newest first. */
   crewRuns: CrewRun[]
+  /** Crew schedules that start runs while Dawsha is open. */
+  crewSchedules: import('./crewSchedules').Schedule[]
   /** Review comments on diffs, open and sent, newest last. */
   reviewDrafts: import('./reviewDrafts').ReviewDraft[]
   /** How the Lead works: her rules, limits and which members she may use. */
@@ -327,6 +335,10 @@ export interface Settings {
   /** Saved ways to start a session; they name this PC's projects, so they are not exported. */
   presets: SessionPreset[]
   legacyModelCacheCleared: boolean
+  /** Your own keys for commands, by command id. A command without an entry keeps its default. */
+  keybindings: import('./keybindings').KeybindingOverrides
+  /** Whether Dawsha keeps the text you copy inside it. The history itself is encrypted in user data. */
+  clipboardHistory: boolean
 }
 
 export type FullAccess = Record<AgentKind, boolean>

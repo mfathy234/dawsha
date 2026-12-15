@@ -18,12 +18,12 @@ const SEND_ALL_MAX = 50
 const RENDER_DELAY_MS = 120
 
 const svg = (body: string): string => `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`
-const SEVERITY_ICON: Record<ProblemSeverity, string> = {
+export const SEVERITY_ICON: Record<ProblemSeverity, string> = {
   error: svg('<circle cx="12" cy="12" r="9"/><path d="M9 9l6 6 M15 9l-6 6"/>'),
   warning: svg('<path d="M12 3.5l9.5 16.5h-19z"/><path d="M12 10v4.5 M12 17.2v.3"/>'),
   info: svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v6 M12 7.5v.5"/>')
 }
-const SEVERITY_WORD: Record<ProblemSeverity, string> = { error: 'Error', warning: 'Warning', info: 'Info' }
+export const SEVERITY_WORD: Record<ProblemSeverity, string> = { error: 'Error', warning: 'Warning', info: 'Info' }
 const SOURCE_NAME: Record<Problem['source'], string> = { typescript: 'TypeScript', eslint: 'ESLint', dotnet: '.NET', test: 'Test', generic: '' }
 
 const baseName = (path: string): string => path.replace(/\\/g, '/').split('/').pop() ?? path
@@ -72,6 +72,9 @@ export class ProblemsPane {
   private readonly cache = new Map<string, RunProblem[]>()
   private timer: number | undefined
   private signature = ''
+  private external: readonly RunProblem[] = []
+  private lastRuns: readonly RunSnapshot[] = []
+  private lastFolder: string | null = null
 
   constructor(private readonly hooks: ProblemsHooks, private readonly changed: (count: number) => void) {
     this.render()
@@ -87,6 +90,20 @@ export class ProblemsPane {
 
   /** Re-reads the runs; rendering waits a moment so streaming output does not rebuild the list on every chunk. */
   update(runs: readonly RunSnapshot[], folder: string | null): void {
+    this.lastRuns = runs
+    this.lastFolder = folder
+    this.recompute()
+  }
+
+  /** Problems from builds that the debugger or Run bar started; they join the ones read from run output. */
+  setExternal(problems: readonly RunProblem[]): void {
+    this.external = problems
+    this.recompute()
+  }
+
+  private recompute(): void {
+    const runs = this.lastRuns
+    const folder = this.lastFolder
     const current = latestRuns(runs, folder)
     const used = new Set<string>()
     const next: RunProblem[] = []
@@ -101,6 +118,7 @@ export class ProblemsPane {
       next.push(...found)
     }
     for (const key of [...this.cache.keys()]) if (!used.has(key)) this.cache.delete(key)
+    next.push(...this.external)
     const signature = JSON.stringify(next.map((problem) => [problem.path ?? problem.file, problem.line, problem.column, problem.message]))
     if (signature === this.signature) return
     this.signature = signature

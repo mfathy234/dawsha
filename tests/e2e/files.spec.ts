@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { activeTermId, closeApp, createSandbox, lastInput, launchApp, type Sandbox } from './helpers'
+import { editorOf } from './support/editorPage'
 
 const SCREENS = 'test-results/screens'
 const A_TS = 'export const one = 1\nexport function run() {\n  return one\n}\n'
@@ -29,7 +30,7 @@ function makeRepo(sandbox: Sandbox): string {
   return repo
 }
 
-const editor = (page: Page) => page.locator('.files-editor:not([hidden]) .cm-content')
+const editor = (page: Page) => editorOf(page).content
 const diskText = (repo: string, rel: string): string => readFileSync(join(repo, ...rel.split('/')), 'utf8')
 
 async function openA(page: Page): Promise<void> {
@@ -39,7 +40,7 @@ async function openA(page: Page): Promise<void> {
   await expect(editor(page)).toContainText('export function run')
 }
 
-test('Files opens a file read-only, lets you copy from it, and Changes toggles without losing edits', async () => {
+test('Files opens a file editable, lets you copy from it, and Changes toggles without losing edits', async () => {
   test.setTimeout(120_000)
   const sandbox = createSandbox()
   const repo = makeRepo(sandbox)
@@ -56,11 +57,11 @@ test('Files opens a file read-only, lets you copy from it, and Changes toggles w
     await expect(page.locator('.files-row[data-path="src/new.ts"] .files-badge')).toHaveText('A')
     await expect(page.locator('.files-tab.active')).toContainText('a.ts')
     await expect(page.locator('.files-tab.active')).toHaveClass(/preview/)
-    await expect(page.locator('#files-status')).toContainText('Read only')
+    await expect(page.locator('#files-status')).not.toContainText('Read only')
     await expect(page.locator('#files-status')).toContainText('TypeScript')
     await page.screenshot({ path: join(SCREENS, '60-files-file.png') })
 
-    // read-only, yet it can be selected and copied
+    // it can be selected and copied
     await page.evaluate(() => {
       const w = window as unknown as { __copied?: string }
       document.addEventListener('copy', (event) => {
@@ -71,30 +72,26 @@ test('Files opens a file read-only, lets you copy from it, and Changes toggles w
     await editor(page).click()
     await page.keyboard.press('Control+a')
     await page.keyboard.press('Control+c')
-    await expect.poll(() => page.evaluate(() => (window as unknown as { __copied?: string }).__copied)).toBe(A_TS)
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __copied?: string }).__copied?.replace(/\r\n/g, '\n'))).toBe(A_TS)
     // the system clipboard itself round-trips on CI; a local desktop session may block it
-    if (process.env.CI) await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toBe(A_TS)
-    await page.keyboard.type('zzz')
-    expect(await editor(page).textContent()).not.toContain('zzz')
+    if (process.env.CI) await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText()).then(text => text.replace(/\r\n/g, '\n'))).toBe(A_TS)
 
     // Changes shows the diff against main; pressing it again shows the file
     await page.locator('#files-changes').click()
     await expect(page.locator('#files-changes')).toHaveAttribute('aria-pressed', 'true')
-    await expect(page.locator('.files-editor:not([hidden]) .cm-changedLine').first()).toBeVisible()
+    await expect(editorOf(page).changedLines.first()).toBeVisible()
     await expect(page.locator('#files-status')).toContainText('since main')
     await page.screenshot({ path: join(SCREENS, '61-files-changes.png') })
     await page.locator('#files-changes').click()
     await expect(page.locator('#files-changes')).toHaveAttribute('aria-pressed', 'false')
-    await expect(page.locator('.files-editor:not([hidden]) .cm-changedLine')).toHaveCount(0)
+    await expect(editorOf(page).changedLines).toHaveCount(0)
 
     // edit: the tab is pinned and dirty, and toggling Changes never loses the text
     await editor(page).click()
-    await page.keyboard.press('e')
     await page.keyboard.press('Control+End')
     await page.keyboard.type('// my edited')
-    await expect(page.locator('#files-edit')).toHaveText('Done')
     // every typed character arrives, the slashes included
-    expect(await editor(page).textContent()).toMatch(/\}\/\/ my edited$/)
+    await expect.poll(() => editorOf(page).flatText()).toMatch(/\}\/\/ my edited$/)
     await expect(page.locator('.files-tab.active')).toHaveClass(/dirty/)
     await expect(page.locator('.files-tab.active')).not.toHaveClass(/preview/)
     await page.locator('#files-changes').click()
@@ -105,7 +102,7 @@ test('Files opens a file read-only, lets you copy from it, and Changes toggles w
     await expect(editor(page)).toContainText('// my edited')
     await editor(page).click()
     await page.keyboard.press('Control+z')
-    expect(await editor(page).textContent()).not.toContain('// my edited')
+    expect(await editorOf(page).flatText()).not.toContain('// my edited')
     await page.keyboard.press('Control+y')
     await expect(editor(page)).toContainText('// my edited')
 
@@ -249,7 +246,6 @@ test('closing the window with unsaved Files tabs asks first, naming the file, an
     await page.locator('#files-button').click()
     await openA(page)
     await editor(page).click()
-    await page.keyboard.press('e')
     await page.keyboard.type('// unsaved')
     await expect(page.locator('.files-tab.active')).toHaveClass(/dirty/)
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
@@ -285,7 +281,6 @@ test('a file deleted on disk while edited can be saved again, and a touched but 
     await page.waitForTimeout(1500)
     await expect(page.locator('#files-conflict')).toBeHidden()
     await editor(page).click()
-    await page.keyboard.press('e')
     await page.keyboard.press('Control+End')
     await page.keyboard.type('// back')
     rmSync(join(repo, 'src', 'a.ts'))

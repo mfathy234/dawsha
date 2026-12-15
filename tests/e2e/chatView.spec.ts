@@ -100,7 +100,7 @@ test('the header switch swaps Terminal and Chat and the terminal keeps what it s
     const text = await bufferText(page, termId)
     expect(text).toContain('READY claude')
     expect(text).toContain('MARKER-BEFORE-CHAT')
-    expect(readSettings(sandbox).chatViews[`claude:${SESSION}`]).toBe('terminal')
+    await expect.poll(() => readSettings(sandbox).chatViews?.[`claude:${SESSION}`]).toBe('terminal')
   } finally {
     await closeApp(app)
   }

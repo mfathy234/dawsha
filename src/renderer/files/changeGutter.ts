@@ -1,9 +1,8 @@
 import type { EditorState, Extension } from '@codemirror/state'
 import { getChunks, getOriginalDoc } from '@codemirror/merge'
 import { GutterMarker, gutter, type EditorView } from '@codemirror/view'
-import { icon } from '../dom'
-import { ICONS } from '../icons'
-import { buildHunks, changesOf, lineSpan, textLines, type Hunk } from './changeHunks'
+import { hunkButtonEl } from './annotationDom'
+import { buildHunks, changesOf, textLines, type Hunk } from './changeHunks'
 
 export interface ChangeGutterHooks {
   /** A change's button was pressed: show Stage and Revert for it, next to the button. */
@@ -47,14 +46,7 @@ class ChangeMarker extends GutterMarker {
   }
 
   override toDOM(): HTMLElement {
-    const button = document.createElement('span')
-    button.className = 'cm-hunk-btn'
-    button.setAttribute('role', 'button')
-    button.setAttribute('aria-haspopup', 'menu')
-    button.setAttribute('aria-label', `Actions for the change at ${lineSpan(this.hunk)}`)
-    button.title = `Stage or revert this change (${lineSpan(this.hunk)})`
-    button.append(icon(ICONS.more))
-    return button
+    return hunkButtonEl(this.hunk)
   }
 }
 

@@ -1,3 +1,5 @@
+import { DEFAULT_THEME_ID } from '../shared/themes'
+import { applyTheme } from './themeManager'
 import { DEFAULT_APPEARANCE, DESKTOP_APP_STYLE, type AppearanceSettings } from '../shared/appearance'
 import type { SessionsLayout } from '../shared/board'
 import { api } from './api'
@@ -20,3 +22,17 @@ export function setOpeningLayout(sessionsLayout: SessionsLayout): void {
   store.set((state) => ({ ...state, settings: { ...state.settings, sessionsLayout } }))
   api.updateSettings({ sessionsLayout }).catch((error: unknown) => toast((error as Error).message || 'Could not save settings.'))
 }
+
+function saveTheme(patch: { id?: string; accent?: string }): void {
+  const theme = { ...store.state.settings.theme, ...patch }
+  store.set((state) => ({ ...state, settings: { ...state.settings, theme } }))
+  applyTheme(theme)
+  api.updateSettings({ theme }).catch((error: unknown) => toast((error as Error).message || 'Could not save settings.'))
+}
+
+/** An accent swatch id, or an empty one for the theme's own accent. */
+export const setAccent = (accent: string): void => saveTheme({ accent })
+
+export const pickTheme = (id: string): void => saveTheme({ id })
+
+export const resetThemeAndAccent = (): void => saveTheme({ id: DEFAULT_THEME_ID, accent: '' })
