@@ -100,7 +100,7 @@ test('starts a session from the sidebar without any prompt and drives the grid',
     await page.locator('#settings-button').click()
     await page.locator('#settings-tab-appearance').click()
     await page.locator('#settings-theme-picker').click()
-    await page.getByRole('radio', { name: /Nord/ }).click()
+    await page.locator('#theme-nord').click()
     await expect.poll(() => host.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe(before)
     await expect(host).toHaveAttribute('data-term-background', '#262b35')
     await expect(page.locator('.note')).toHaveCount(0)
