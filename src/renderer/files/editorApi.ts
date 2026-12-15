@@ -96,6 +96,27 @@ export interface EditorAnnotations {
 
 export const NO_ANNOTATIONS: EditorAnnotations = { review: null, touches: null, hunks: null }
 
+export type DecorationKind =
+  | 'breakpoint' | 'breakpoint-disabled' | 'breakpoint-condition' | 'logpoint'
+  | 'current-line' | 'inline-value'
+  | 'coverage-hit' | 'coverage-partial' | 'coverage-miss'
+  | 'test-run' | 'test-pass' | 'test-fail'
+  | 'run-entry'
+  | 'diagnostic-error' | 'diagnostic-warning' | 'diagnostic-info'
+
+export interface EditorDecoration {
+  /** 1-based. */
+  line: number
+  column?: number
+  endLine?: number
+  endColumn?: number
+  kind: DecorationKind
+  /** Markdown shown on hover. */
+  hover?: string
+  /** Text drawn after the line, such as an inline value. */
+  after?: string
+}
+
 /** What the Files tab needs from a code editor. Nothing here names an editor library. */
 export interface FileEditor {
   setText(text: string): void
@@ -166,6 +187,14 @@ export interface FileEditor {
   stepChange(direction: 1 | -1, fromEdge?: boolean): boolean
   /** Moves to the next or previous problem underline. False when the file has none. */
   stepProblem(direction: 1 | -1): boolean
+  /** One layer per feature; the layer's decorations are replaced as a whole. An empty list clears the layer. */
+  setDecorations(layer: string, items: readonly EditorDecoration[]): void
+  /** A click in the gutter, with the decoration kind that was under it (null for none). Returns the unsubscribe. */
+  onGutterClick(cb: (line: number, decoration: DecorationKind | null, event: MouseEvent) => void): () => void
+  /** Puts a block of UI under a line (a failure, a comment). Several can be open at once. Returns the remover. */
+  addZone(afterLine: number, element: HTMLElement, heightPx?: number): () => void
+  /** Scrolls a 1-based line into view without moving the caret. */
+  revealLine(line: number, mode?: 'center' | 'top'): void
 }
 
 export type EditorFactory = (host: HTMLElement, options: EditorOptions) => FileEditor

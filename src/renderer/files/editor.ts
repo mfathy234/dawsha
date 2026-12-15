@@ -22,6 +22,7 @@ import { annotationExtension } from './cmAnnotations'
 import { baseTheme } from './cmTheme'
 import { addedLinesOf } from './reviewEditor'
 import type { CursorInfo, EditorAnnotations, EditorOptions, FileEditor, HoverProvider, InlineSpec, OutlineItem } from './editorApi'
+import { createCmDecorations } from './cmDecorations'
 import { eolFor, resetEol, textForSave } from './editorText'
 
 // Ctrl+G is Go to Line in Files, so the search keymap loses its find-next binding (F3 still finds next).
@@ -65,6 +66,7 @@ export function createEditor(host: HTMLElement, options: EditorOptions): FileEdi
       selected: main.to - main.from
     }
   }
+  const decorations = createCmDecorations()
   let readOnly = options.readOnly
   let showingChanges = false
   let destroyed = false
@@ -83,6 +85,7 @@ export function createEditor(host: HTMLElement, options: EditorOptions): FileEdi
           for (const cb of gotoListeners) cb(pos)
         }),
         problemExtensions,
+        decorations.extension,
         hoverInfo(() => hoverProvider),
         stickyScroll(() => outlineOf()),
         EditorState.allowMultipleSelections.of(true),
@@ -278,6 +281,13 @@ export function createEditor(host: HTMLElement, options: EditorOptions): FileEdi
       return true
     },
     stepProblem: (direction) => (direction === 1 ? nextDiagnostic(view) : previousDiagnostic(view)),
+    setDecorations: (layer, items) => decorations.setDecorations(view, layer, items),
+    onGutterClick: (cb) => decorations.onGutterClick(cb),
+    addZone: (afterLine, element, heightPx = 80) => decorations.addZone(view, afterLine, element, heightPx),
+    revealLine(line, mode = 'center') {
+      const info = view.state.doc.line(Math.min(Math.max(Math.trunc(line), 1), view.state.doc.lines))
+      view.dispatch({ effects: EditorView.scrollIntoView(info.from, { y: mode === 'center' ? 'center' : 'start', yMargin: mode === 'center' ? 0 : 24 }) })
+    },
     selectedText() {
       const { from, to } = view.state.selection.main
       return view.state.sliceDoc(from, to)
