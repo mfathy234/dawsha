@@ -93,7 +93,7 @@ export class PerformanceTab {
   private listKey = ''
   private filter = ''
   private readonly search = h('input', { type: 'search', placeholder: 'Filter services', 'aria-label': 'Filter services', onInput: () => { this.filter = this.search.value.trim().toLowerCase(); this.paintList() } })
-  private readonly rangeSelect = h('select', { 'aria-label': 'Time range', onChange: () => { this.range = this.rangeSelect.selectedIndex; this.paintGraphs() } },
+  private readonly rangeSelect = h('select', { 'aria-label': 'Time range', onChange: () => { this.range = this.rangeSelect.selectedIndex; this.paintGraphs(); syncSelectMenu(this.rangeSelect) } },
     ...HISTORY_RANGES.map((r) => h('option', { value: r.label }, r.label)))
   private readonly pause = h('button', { type: 'button', class: 'btn small', onClick: () => this.setPaused(!this.paused) })
   private readonly list = h('div', { class: 'svc-mon-list' })
@@ -281,6 +281,5 @@ export class PerformanceTab {
       const axis = graph.el.querySelector('.svc-axis')
       if (axis) [...axis.children].forEach((node, i) => { node.textContent = [...range.ticks, 'Now'][i] ?? '' })
     }
-    syncSelectMenu(this.rangeSelect)
   }
 }

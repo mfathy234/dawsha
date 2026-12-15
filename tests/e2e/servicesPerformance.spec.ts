@@ -36,8 +36,10 @@ test('Performance draws live CPU and memory graphs for a running service and sto
     await expect(memory.locator('strong')).toContainText(/\d+\s*MB/)
     await expect(page.locator('.svc-mon-live')).toContainText('Live · 2s interval')
 
-    await page.getByRole('button', { name: 'Time range' }).click()
-    await page.getByRole('option', { name: 'Last 5 minutes' }).click()
+    await expect(async () => {
+      await page.getByRole('button', { name: 'Time range' }).click()
+      await page.getByRole('option', { name: 'Last 5 minutes' }).click({ timeout: 2000 })
+    }).toPass({ timeout: 20_000 })
     await expect(memory.locator('.svc-axis')).toContainText('5m')
 
     await page.getByRole('button', { name: 'Pause' }).click()
