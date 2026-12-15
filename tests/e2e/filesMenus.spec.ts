@@ -133,6 +133,7 @@ test('right-click menus on a file, a folder and a tab: items, keyboard, clipboar
     await page.keyboard.press('ArrowDown')
     await page.keyboard.press('ArrowDown')
     await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ArrowDown')
     await page.keyboard.press('Enter')
     await expect.poll(() => clipboard(app)).toBe('src/a.ts')
     await expect(page.locator('#files-tree')).toBeFocused()

@@ -92,7 +92,7 @@ test('the inspector has its own Hide button, stays hidden after a restart and ha
     await expect(page.locator('#files-side')).toBeVisible()
     await page.keyboard.press('Control+Alt+B')
     await expect(page.locator('#files-side')).toBeHidden()
-    await page.locator('#files-explorer-hide').click()
+    await page.locator('#files-rail-files').click()
     await expect(page.locator('.files-tree-col')).toBeHidden()
     await expect(page.locator('#files-explorer-toggle')).toBeVisible()
     await page.locator('#files-explorer-toggle').click()

@@ -172,7 +172,7 @@ test('a file that is not UTF-8 asks how to read it, then opens and saves in that
     await page.keyboard.press('Control+End')
     await page.keyboard.type('!')
     await page.keyboard.press('Control+s')
-    await expect.poll(() => readFileSync(join(sandbox.projectFolder, 'latin.txt')).toString('latin1')).toBe('café!\n'.replace('é', 'é'))
+    await expect.poll(() => readFileSync(join(sandbox.projectFolder, 'latin.txt')).toString('latin1')).toBe('caf\u00e9\n!')
     expect(readFileSync(join(sandbox.projectFolder, 'latin.txt'))[3]).toBe(0xe9)
   } finally {
     await closeApp(app)

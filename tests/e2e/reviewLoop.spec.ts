@@ -40,7 +40,7 @@ function makeRepo(sandbox: Sandbox): string {
 const openReview = async (page: Page): Promise<void> => {
   await page.locator('#files-button').click()
   await expect(page.locator('#files-view')).toBeVisible()
-  await page.locator('#files-mode-review').click()
+  if ((await page.locator('#files-rail-review').getAttribute('aria-pressed')) !== 'true') await page.locator('#files-rail-review').click()
 }
 
 async function captureWrites(app: ElectronApplication, termId: string): Promise<void> {

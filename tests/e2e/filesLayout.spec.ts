@@ -17,7 +17,7 @@ test('long file names leave room for adjacent tabs and keep the full path access
     await page.locator('#files-button').click()
     await page.locator('#files-empty').getByRole('button', { name: 'Search in project' }).click()
     await expect(page.locator('#files-mode-search')).toHaveAttribute('aria-selected', 'true')
-    await page.locator('#files-mode-files').click()
+    await page.locator('#files-rail-files').click()
     await page.locator('.files-row[data-path="src"]').click()
     await page.locator(`.files-row[data-path="src/${longName}"]`).click()
     await page.locator('.files-tab.active').dispatchEvent('dblclick')

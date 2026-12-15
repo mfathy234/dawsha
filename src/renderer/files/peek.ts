@@ -140,11 +140,12 @@ export function buildPeek(model: PeekModel, hooks: PeekHooks, width: number): In
   select(0)
   const takeFocus = (frames: number): void => {
     requestAnimationFrame(() => {
-      if (!root.isConnected && frames > 0) return takeFocus(frames - 1)
-      root.focus({ preventScroll: true })
+      if (frames <= 0) return
+      if (root.isConnected && !root.contains(document.activeElement) && !isTyping(document.activeElement)) root.focus({ preventScroll: true })
+      takeFocus(frames - 1)
     })
   }
-  takeFocus(30)
+  takeFocus(20)
   return Object.assign(root, { dispose: () => snippet.destroy() })
 }
 
@@ -154,3 +155,5 @@ export function buildBubble(text: string, symbol: string, action: { label: strin
   const message = at < 0 ? [text] : [text.slice(0, at), h('b', {}, symbol), text.slice(at + symbol.length)]
   return h('div', { class: 'nav-bubble', role: 'status' }, h('span', {}, ...message), action ? h('button', { class: 'nav-peek-open', type: 'button', onClick: () => action.run() }, action.label) : null)
 }
+
+const isTyping = (element: Element | null): boolean => element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement

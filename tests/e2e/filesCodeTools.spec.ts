@@ -290,7 +290,7 @@ test('Review: F7 walks the changes across files, V marks the file viewed', async
   try {
     await page.setViewportSize({ width: 1024, height: 728 })
     await page.locator('#files-button').click()
-    await page.locator('#files-mode-review').click()
+    await page.locator('#files-rail-review').click()
     await page.locator('.files-review-row[data-path="a.txt"] .files-review-open').click()
     await expect(editorOf(page).changedLines.first()).toBeVisible()
     await editorOf(page).focus()

@@ -6,7 +6,7 @@ export function registerJsonLanguage(monaco: Monaco): void {
   monaco.languages.setMonarchTokensProvider('json', {
     tokenizer: {
       root: [
-        [/"(?:[^"\\]|\\.)*"(?=\s*:)/, 'type'],
+        [/"(?:[^"\\]|\\.)*"(?=\s*:)/, 'variable'],
         [/"(?:[^"\\]|\\.)*"/, 'string'],
         [/-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/, 'number'],
         [/\b(?:true|false|null)\b/, 'keyword'],

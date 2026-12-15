@@ -27,7 +27,7 @@ function makeRepo(sandbox: Sandbox): string {
 const openReview = async (page: Page): Promise<void> => {
   await page.locator('#files-button').click()
   await expect(page.locator('#files-view')).toBeVisible()
-  await page.locator('#files-mode-review').click()
+  if ((await page.locator('#files-rail-review').getAttribute('aria-pressed')) !== 'true') await page.locator('#files-rail-review').click()
 }
 
 test('Review steps through changed files with N and P, ticks them viewed, and keeps inline comments editable', async () => {
