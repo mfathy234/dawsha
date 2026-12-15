@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { closeApp, createSandbox, launchApp } from './helpers'
+import { closeApp, createSandbox, launchApp, openServicesPage } from './helpers'
 
 async function seedSqlite(app: ElectronApplication, file: string): Promise<void> {
   await app.evaluate((_electron, path) => {
@@ -17,7 +17,7 @@ async function seedSqlite(app: ElectronApplication, file: string): Promise<void>
 
 async function openTab(page: Page, name: string): Promise<void> {
   await page.locator('#services-button').click()
-  await page.locator('.services-view .svc-tabs').getByRole('button', { name, exact: true }).click()
+  await openServicesPage(page, name)
 }
 
 async function pick(page: Page, label: string, option: string): Promise<void> {
@@ -64,12 +64,11 @@ test('add a SQLite connection, browse it, run SQL and remove it', async () => {
     await expect(tables.getByRole('button', { name: /notes/ })).toBeVisible()
     await tables.getByRole('button', { name: /orders/ }).click()
     await expect(page.locator('.db-columns')).toContainText('customer')
-    await expect(page.locator('.db-status-line')).toContainText('First 50 rows')
     const rendered = await page.locator('.svc-grid-row').count()
     expect(rendered).toBeGreaterThan(5)
     expect(rendered).toBeLessThan(40)
     await page.getByLabel('Filter rows').fill('customer 7')
-    await expect(page.locator('.db-status-line')).toContainText('rows match')
+    await expect(page.locator('.svc-grid-row').first()).toContainText('customer 7')
 
     await page.getByRole('button', { name: 'Open in SQL' }).click()
     await expect(page.locator('.svc-sql-editor .cm-content')).toContainText('FROM "orders"')

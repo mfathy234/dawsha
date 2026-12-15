@@ -12,7 +12,7 @@
 .db-table { display: flex; align-items: center; gap: var(--sp-2); padding: 7px 10px; border: 0; border-radius: var(--r-control); background: transparent; color: var(--text); font: inherit; text-align: start; cursor: pointer; overflow-wrap: anywhere; }
 .db-table small { margin-inline-start: auto; color: var(--text-2); }
 .db-table:hover { background: var(--hover); }
-.db-table[aria-pressed=true] { background: var(--raised); }
+.db-table[aria-pressed=true] { background: color-mix(in srgb, var(--accent) 11%, var(--sidebar)); }
 .db-table:focus-visible, .db-found-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .db-table .icon, .db-column .icon { color: var(--text-2); flex: none; }
 .db-columns { display: flex; flex-direction: column; gap: 2px; }
@@ -43,9 +43,10 @@
 .svc-grid-head > span, .svc-grid-row > span { padding: 0 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .svc-grid-row .num { text-align: end; }
 .svc-grid-row .null { color: var(--text-2); font-style: italic; }
-.svc-grid-n { color: var(--text-2); text-align: end; font-size: var(--fs-status); }
-.svc-sql-editor { background: var(--well); border-radius: var(--r-card); height: 170px; overflow: hidden; }
-.svc-sql-editor .cm-editor { height: 100%; }
+.db-sql { min-height: 100%; }
+.svc-sql-editor { background: var(--well); border-radius: var(--r-card); flex: 1 1 200px; min-height: 160px; overflow: hidden; display: flex; flex-direction: column; }
+.svc-sql-editor .cm-scroller { line-height: 1.7; }
+.svc-sql-editor .cm-editor { flex: 1; min-height: 0; }
 
 .db-menu { min-width: 280px; max-width: 360px; max-height: 60vh; overflow: auto; padding: var(--sp-2); }
 .db-menu .db-label { padding-inline: 10px; }
@@ -82,13 +83,17 @@
 .db-status.good { color: var(--accent-ink); }
 .db-status.bad { color: var(--danger); }
 .btn.good { color: var(--accent-ink); }
-.db-found { display: flex; flex-direction: column; gap: var(--sp-1); }
-.db-found-row { display: flex; align-items: center; gap: var(--sp-3); padding: 10px 12px; border: 0; border-radius: var(--r-control); background: var(--sidebar); color: var(--text); font: inherit; text-align: start; cursor: pointer; }
+.db-found { display: flex; flex-direction: column; }
+.db-found-row { display: flex; align-items: center; gap: var(--sp-3); padding: 13px 8px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; color: var(--text); font: inherit; text-align: start; cursor: pointer; width: 100%; }
+.db-found-row:last-child { border-bottom: 0; }
 .db-found-row:hover { background: var(--hover); }
 .db-found-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
-.db-found-text small { color: var(--text-2); }
-.db-found-state { margin-inline-start: auto; }
-.db-badge { display: grid; place-items: center; width: 32px; height: 32px; background: var(--raised); border-radius: var(--r-control); color: var(--text-2); }
+.db-found-text small { color: var(--text-2); margin-top: 3px; }
+.db-found-state { margin-inline-start: auto; color: var(--accent-ink); }
+.db-found { gap: 0; }
+.btn.plain { background: transparent; box-shadow: none; border: 0; color: var(--text-2); }
+.btn.plain:hover { background: var(--hover); color: var(--text); }
+.btn.good { background: transparent; box-shadow: none; border: 0; }
 @container (max-width: 860px) {
   .svc-db-body { grid-template-columns: minmax(0, 1fr); }
   .db-side { max-height: 240px; }

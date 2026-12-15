@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createServer } from 'node:net'
 import { expect, test } from '@playwright/test'
-import { closeApp, createSandbox, launchApp } from './helpers'
+import { closeApp, createSandbox, launchApp, openServicesPage } from './helpers'
 
 async function freePort(): Promise<number> {
   for (let attempt = 0; attempt < 50; attempt++) {
@@ -22,7 +22,7 @@ test('Performance draws live CPU and memory graphs for a running service and sto
   const { app, page } = await launchApp(createSandbox())
   try {
     await page.locator('#services-button').click()
-    await page.locator('.services-view .svc-tabs').getByRole('button', { name: 'Performance', exact: true }).click()
+    await openServicesPage(page, 'Performance')
     const item = page.locator('.svc-mon-item', { hasText: `:${port}` })
     await expect(item).toBeVisible({ timeout: 20_000 })
     await item.click()
@@ -63,7 +63,7 @@ test('the Performance tab fits a 1024 by 728 window', async () => {
   try {
     await page.setViewportSize({ width: 1024, height: 728 })
     await page.locator('#services-button').click()
-    await page.locator('.services-view .svc-tabs').getByRole('button', { name: 'Performance', exact: true }).click()
+    await openServicesPage(page, 'Performance')
     const overflow = await page.locator('.services-view').evaluate((el) => el.scrollWidth - el.clientWidth)
     expect(overflow).toBeLessThanOrEqual(1)
   } finally { await closeApp(app) }

@@ -52,9 +52,9 @@ export class ResultGrid {
     this.rows = rows
     const widths = columnWidths(columns, rows)
     this.template = widths.map((w) => `${w}px`).join(' ')
-    this.width = widths.reduce((a, b) => a + b, 0) + 56
-    this.header.replaceChildren(h('span', { class: 'svc-grid-n' }, '#'), ...columns.map((name) => h('span', { title: name }, name)))
-    this.header.style.cssText = `grid-template-columns:48px ${this.template};min-width:${this.width}px`
+    this.width = widths.reduce((a, b) => a + b, 0) + 8
+    this.header.replaceChildren(...columns.map((name) => h('span', { title: name }, name)))
+    this.header.style.cssText = `grid-template-columns:${this.template};min-width:${this.width}px`
     this.layer.style.minWidth = `${this.width}px`
     this.scroller.scrollTop = 0
     this.filter('')
@@ -74,8 +74,7 @@ export class ResultGrid {
     const nodes: HTMLElement[] = []
     for (let index = start; index < end; index++) {
       const row = this.shown[index]
-      nodes.push(h('div', { class: 'svc-grid-row', role: 'row', style: `top:${index * ROW_HEIGHT}px;grid-template-columns:48px ${this.template};min-width:${this.width}px` },
-        h('span', { class: 'svc-grid-n' }, String(index + 1)),
+      nodes.push(h('div', { class: 'svc-grid-row', role: 'row', style: `top:${index * ROW_HEIGHT}px;grid-template-columns:${this.template};min-width:${this.width}px` },
         ...row.map((cell) => h('span', { class: cell === null ? 'null' : typeof cell === 'number' ? 'num' : '', title: cell === null ? 'NULL' : String(cell).slice(0, 300) }, cell === null ? 'NULL' : String(cell)))))
     }
     this.layer.replaceChildren(...nodes)

@@ -13,6 +13,7 @@ import './servicesDatabase.css'
 export class DatabasesTab {
   readonly el = h('div', { class: 'svc-db' })
   private readonly bar = connectionBar()
+  readonly toolbar = this.bar.el
   private readonly body = h('div', { class: 'svc-db-body' })
   private readonly grid = new ResultGrid('Table rows')
   private readonly title = h('h3', {})
@@ -20,19 +21,18 @@ export class DatabasesTab {
   private readonly search = h('input', { type: 'search', placeholder: 'Filter rows', 'aria-label': 'Filter rows', onInput: () => this.debounced() })
   private readonly status = h('p', { class: 'svc-note db-status-line', role: 'status' })
   private readonly openSql = h('button', { type: 'button', class: 'btn primary small' }, icon(ICONS.terminal), 'Open in SQL')
-  private readonly refresh = h('button', { type: 'button', class: 'btn small icon-only', 'aria-label': 'Reload tables', title: 'Reload tables' }, icon(ICONS.refresh))
   private readonly side = new DbSide((schema, table) => void this.preview(schema, table))
   private active = false
   private ticket = 0
   private total = 0
   private ms = ''
+  private more = false
   private timer: number | undefined
   private readonly unlisten: () => void
 
   constructor(openInSql: () => void) {
     this.openSql.addEventListener('click', openInSql)
-    this.refresh.addEventListener('click', () => { dbState.refresh() })
-    this.el.append(this.bar.el, this.body)
+    this.el.append(this.body)
     this.unlisten = dbState.listen(() => { if (this.active) this.build() })
   }
 
@@ -57,7 +57,7 @@ export class DatabasesTab {
     this.info.textContent = connectionSummary()
     this.openSql.hidden = dbState.current?.engine === 'mongodb'
     this.body.replaceChildren(this.side.el, h('section', { class: 'db-main' },
-      h('div', { class: 'db-head' }, this.title, h('div', { class: 'db-head-actions' }, this.refresh, this.openSql)),
+      h('div', { class: 'db-head' }, this.title, h('div', { class: 'db-head-actions' }, this.openSql)),
       this.info, this.search, this.grid.el, this.status))
     void this.side.reload()
   }
@@ -76,6 +76,7 @@ export class DatabasesTab {
 
   private show_result(result: DbQueryResult): void {
     this.total = result.rowCount
+    this.more = result.truncated
     this.ms = formatDuration(result.ms)
     this.grid.set(result.columns, result.rows)
     this.grid.filter(this.search.value)
@@ -84,7 +85,6 @@ export class DatabasesTab {
 
   private countLine(): void {
     if (!this.total) { this.status.textContent = 'This table has no rows.'; return }
-    const shown = this.grid.count
-    this.status.textContent = shown === this.total ? `First ${this.total.toLocaleString()} rows · ${this.ms}` : `${shown.toLocaleString()} of the first ${this.total.toLocaleString()} rows match · ${this.ms}`
+    this.status.textContent = this.grid.count === 0 ? 'No rows match this filter.' : this.more ? `Showing the first ${this.total.toLocaleString()} rows.` : ''
   }
 }

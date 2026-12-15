@@ -15,11 +15,15 @@ import { store, type AppState } from '../state'
 import { DatabasesTab } from './databasesTab'
 import { PerformanceTab } from './performanceTab'
 import { ServiceFeed } from './serviceFeed'
+import { moreMenu } from './moreMenu'
+import { SERVICE_ICONS } from './serviceIcons'
 import { SqlTab } from './sqlTab'
 import './services.css'
 
 const pages = ['Overview', 'Logs', 'Containers', 'Environments', 'Ports', 'Performance', 'Databases', 'SQL'] as const
 type Page = typeof pages[number]
+const mainTabs = [['Performance', ICONS.chart], ['Databases', SERVICE_ICONS.database], ['SQL', ICONS.terminal]] as const
+const overflowPages = pages.filter(name => !mainTabs.some(([tab]) => tab === name))
 const button = (text: string, action: () => void, svg?: string) =>
   h('button', { type: 'button', class: 'btn small', onClick: action }, svg ? icon(svg) : null, text)
 const note = (text: string) => h('p', { class: 'svc-note', role: 'status' }, text)
@@ -50,7 +54,10 @@ export class ServicesView {
   private readonly level = h('select', { id: 'service-level', 'aria-label': 'Log level', onChange: () => this.paintLogs() },
     ...['All levels','Info','Warnings','Errors'].map((label,i) => h('option', { value: ['', 'info', 'warn', 'error'][i] }, label)))
   private readonly source = h('select', { 'aria-label': 'Run', onChange: () => this.projectOutput() })
-  private readonly tabs = h('div', { class: 'svc-tabs layout-switch' }, ...pages.map(name => button(name, () => this.show(name))))
+  private readonly more = moreMenu(overflowPages, name => this.show(name as Page))
+  private readonly tabs = h('div', { class: 'svc-tabs layout-switch' },
+    ...mainTabs.map(([name, svg]) => h('button', { type: 'button', class: 'btn small', 'data-page': name, onClick: () => this.show(name) }, icon(svg), name)), this.more.el)
+  private readonly toolSlot = h('div', { class: 'svc-slot' })
   private readonly body = h('div', { class: 'svc-body' })
   private readonly lines = h('div', { class: 'svc-lines', tabindex: 0, 'aria-label': 'Run command output' })
   private readonly logs = h('section', { class: 'svc-logs' },
@@ -64,8 +71,8 @@ export class ServicesView {
       })), this.lines)
   private readonly runButton = button('Run commands', () => this.toggleRuns(), ICONS.play)
   readonly el = h('section', { class: 'services-view', hidden: true, 'aria-label': 'Services' },
-    h('div', { class: 'svc-tools svc-head' }, h('h2', {}, 'Services'), this.tabs,
-      selectMenu(this.project), button('Add project', () => void this.add(), ICONS.plus), button('Refresh', () => this.refresh(), ICONS.refresh), this.runButton),
+    h('div', { class: 'svc-tools svc-head' }, h('h2', {}, 'Services'), this.tabs, this.toolSlot,
+      h('div', { class: 'svc-project-tools' }, selectMenu(this.project), button('Add project', () => void this.add(), ICONS.plus), button('Refresh', () => this.refresh(), ICONS.refresh), this.runButton)),
     this.body, this.logs)
 
   constructor() {
@@ -222,7 +229,9 @@ export class ServicesView {
 
   private show(page: Page): void {
     this.page = page
-    for (const tab of this.tabs.children) tab.setAttribute('aria-pressed', String(tab.textContent === page))
+    for (const tab of this.tabs.querySelectorAll('[data-page]')) tab.setAttribute('aria-pressed', String(tab.getAttribute('data-page') === page))
+    this.more.mark(overflowPages.includes(page) ? page : undefined)
+    this.paintHead(page)
     this.body.hidden = page === 'Logs'
     if (page === 'Overview' && this.feed.container) this.feed.select()
     if (page === 'Containers' && this.feed.port) {
@@ -236,8 +245,14 @@ export class ServicesView {
     this.queueLogs()
   }
 
+  private paintHead(page: Page): void {
+    const tool = this.tool(page)
+    this.el.classList.toggle('svc-tool-page', !!tool)
+    this.toolSlot.replaceChildren(...(tool ? [tool.toolbar] : []))
+  }
+
   /** Performance, Databases and SQL own their body; they sample or connect only while their tab is the one on screen. */
-  private tool(page: Page): { el: HTMLElement; show(visible: boolean, containers?: ServiceResources['containers']): void } | undefined {
+  private tool(page: Page): { el: HTMLElement; toolbar: HTMLElement; show(visible: boolean, containers?: ServiceResources['containers']): void } | undefined {
     if (page === 'Performance') return this.performance ??= new PerformanceTab(() => this.show('Databases'))
     if (page === 'Databases') return this.databases ??= new DatabasesTab(() => { this.sql ??= new SqlTab(); this.sql.prefill(); this.show('SQL') })
     if (page === 'SQL') return this.sql ??= new SqlTab()

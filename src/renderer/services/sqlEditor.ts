@@ -31,7 +31,7 @@ export function sqlEditor(options: { text: string; label: string; onRun: () => v
         extensions: [
           cmView.lineNumbers(), commands.history(), cmView.drawSelection(), cmView.highlightActiveLine(), language.bracketMatching(), language.indentUnit.of('  '),
           cmView.keymap.of([{ key: 'Mod-Enter', run: () => { options.onRun(); return true } }, ...commands.defaultKeymap, ...commands.historyKeymap, commands.indentWithTab]),
-          files.baseTheme(dark), sql ?? [],
+          files.baseTheme(dark), cmView.EditorView.lineWrapping, sql ?? [],
           cmView.EditorView.contentAttributes.of({ 'aria-label': options.label }),
           cmView.EditorView.updateListener.of((update) => {
             if (!update.docChanged) return

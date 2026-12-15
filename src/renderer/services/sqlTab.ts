@@ -21,6 +21,7 @@ const sampleSql = (): string => {
 export class SqlTab {
   readonly el = h('div', { class: 'svc-db' })
   private readonly bar = connectionBar()
+  readonly toolbar = this.bar.el
   private readonly body = h('div', { class: 'svc-db-body' })
   private readonly grid = new ResultGrid('Query results')
   private readonly info = h('p', { class: 'svc-mut' })
@@ -45,7 +46,7 @@ export class SqlTab {
     this.copy.addEventListener('click', () => void this.copyCsv())
     this.historyButton.addEventListener('click', () => void this.openHistory())
     this.paintRun()
-    this.el.append(this.bar.el, this.body)
+    this.el.append(this.body)
     this.unlisten = dbState.listen(() => { if (this.active) this.build() })
   }
 

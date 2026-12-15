@@ -33,9 +33,8 @@ function discoverDialog(): Promise<Pick> {
     label.textContent = `Local services · ${found.length}`
     list.replaceChildren(...(found.length
       ? found.map((c) => h('button', { type: 'button', class: 'db-found-row', onClick: () => finish(c) },
-        h('span', { class: 'db-badge' }, icon(SERVICE_ICONS.database)),
-        h('span', { class: 'db-found-text' }, h('b', {}, ENGINE_LABELS[c.engine]), h('small', {}, `${c.host}:${c.port}   ·   ${c.name}`)),
-        h('span', { class: 'svc-live db-found-state' }, c.source === 'docker' ? 'Container' : 'Listening'), icon(ICONS.chevronRight)))
+        h('span', { class: 'db-found-text' }, h('b', {}, ENGINE_LABELS[c.engine]), h('small', {}, `${c.host}:${c.port}${c.name && c.name !== ENGINE_LABELS[c.engine] ? `   ·   ${c.name}` : ''}`)),
+        h('span', { class: 'db-found-state' }, c.source === 'docker' ? 'Container' : 'Listening'), icon(ICONS.chevronRight)))
       : [h('p', { class: 'db-note', role: 'status' }, 'No local databases found. Start a server or a container, then scan again, or enter the details yourself.')]))
   }
   const dialog = h('div', { class: 'dialog db-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId, 'data-own-dismiss': '' },
@@ -44,7 +43,7 @@ function discoverDialog(): Promise<Pick> {
       h('p', {}, 'Choose a local service to prefill its connection details. Dawsha only reads the ports that are already open and the containers that are running. It never signs in.'),
       label, list),
     h('div', { class: 'db-base' }, button('Enter manually', '', () => finish('manual'), ICONS.plus), h('span', { class: 'db-grow' }),
-      button('Scan again', '', () => void scan(), ICONS.refresh), button('Cancel', '', () => finish(null))))
+      button('Scan again', 'plain', () => void scan()), button('Cancel', 'plain', () => finish(null))))
   const shown = present<Pick>(dialog, null, dialog.querySelector<HTMLElement>('button.btn')!)
   finish = shown.finish
   void scan()
@@ -145,7 +144,7 @@ function connectionDialog(prefill?: DbCandidate): Promise<Outcome> {
 
   const form = h('form', { autocomplete: 'off', onSubmit: (event: Event) => { event.preventDefault(); void run(true) } },
     h('div', { class: 'db-inside' },
-      h('div', { class: 'db-row db-top' }, h('span', { class: 'svc-mut' }, 'Passwords and connection strings are encrypted with your system keychain.'), h('span', { class: 'db-grow' }),
+      h('div', { class: 'db-row db-top' }, h('span', { class: 'svc-mut' }, 'Passwords and connection strings are encrypted on this computer.'), h('span', { class: 'db-grow' }),
         button('Discover local databases', 'good', () => finish('discover'), ICONS.search)),
       h('div', { class: 'db-row' }, field('Connection name', nameInput, 'db-name'), h('div', { class: 'db-field' }, 'Database type', selectMenu(type))),
       tabs, detail, stringRow,
@@ -154,7 +153,7 @@ function connectionDialog(prefill?: DbCandidate): Promise<Outcome> {
         h('label', { class: 'db-check' }, readOnly, 'Read only')),
       status,
       h('p', { class: 'db-note' }, 'Read only refuses statements that change data. Turn it off to run writes, each of which asks you to confirm first.')),
-    h('div', { class: 'db-base' }, test, h('span', { class: 'db-grow' }), button('Cancel', '', () => finish(null)), save))
+    h('div', { class: 'db-base' }, test, h('span', { class: 'db-grow' }), button('Cancel', 'plain', () => finish(null)), save))
   const dialog = h('div', { class: 'dialog db-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId, 'data-own-dismiss': '' },
     head('New connection', titleId, () => finish(null)), form)
   sync()

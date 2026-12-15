@@ -1,4 +1,5 @@
 import { formatUptime, visiblePorts, type DevPort } from '../../shared/devPorts'
+import { DB_PORTS, filterByStatus, isDotNet, parseRequestRows, serviceKind, STATUS_FILTERS, type RequestRow } from '../../shared/requestRows'
 import {
   graphCeiling, HISTORY_RANGES, linePath, SAMPLE_INTERVAL_MS, seriesStats, SERIES_POINTS, ServiceHistory, sparkPoints, type Reading
 } from '../../shared/serviceHistory'
@@ -21,12 +22,12 @@ interface Item {
   containerId: string | null
   startedAt: number | null
   detail: string
+  http: boolean
 }
 
 const SVG = 'http://www.w3.org/2000/svg'
 const WIDTH = 450
 const HEIGHT = 150
-const DB_PORTS = new Set([1433, 5432, 3306, 27017])
 const svgEl = <K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string> = {}): SVGElementTagNameMap[K] => {
   const node = document.createElementNS(SVG, tag)
   for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, value)
@@ -80,6 +81,7 @@ function createGraph(kind: 'cpu' | 'memory'): Graph {
  */
 export class PerformanceTab {
   readonly el = h('div', { class: 'svc-monitor' })
+  readonly toolbar = h('div', { class: 'svc-mon-tools' })
   private readonly history = new ServiceHistory()
   private items: Item[] = []
   private selected = ''
@@ -105,12 +107,19 @@ export class PerformanceTab {
   private readonly state = h('span', { class: 'svc-live' }, 'Listening')
   private readonly cpu = createGraph('cpu')
   private readonly memory = createGraph('memory')
-  private readonly details = h('dl', { class: 'svc-mon-details' })
+  private readonly levelSelect = h('select', { 'aria-label': 'Status filter', onChange: () => { this.level = this.levelSelect.selectedIndex; this.paintRequests(true) } },
+    ...STATUS_FILTERS.map((label) => h('option', { value: label }, label)))
+  private readonly requestTitle = h('h4', {})
+  private readonly requests = h('div', { class: 'svc-requests' })
+  private level = 0
+  private requestRows: RequestRow[] = []
+  private requestKey = ''
+  private followed = ''
   private readonly open = h('button', { type: 'button', class: 'btn small', hidden: true }, icon(SERVICE_ICONS.database), 'Open database')
   private readonly main = h('div', { class: 'svc-mon-main' },
     h('div', { class: 'svc-mon-head' }, this.title, h('span', { class: 'svc-mon-live' }, this.state, this.live)),
     this.sub, h('div', { class: 'svc-graphs' }, this.cpu.el, this.memory.el),
-    h('div', { class: 'svc-mon-row' }, h('h4', {}, 'Details'), this.open), this.details)
+    h('div', { class: 'svc-mon-row' }, this.requestTitle, selectMenu(this.levelSelect), this.open), this.requests)
   private readonly onVisibility = (): void => {
     if (document.hidden) this.halt()
     else if (this.active) this.begin()
@@ -120,9 +129,9 @@ export class PerformanceTab {
 
   constructor(private readonly goToDatabases: () => void) {
     this.open.addEventListener('click', () => this.goToDatabases())
+    this.toolbar.append(selectMenu(this.rangeSelect), this.pause,
+      h('button', { type: 'button', class: 'btn small icon-only', 'aria-label': 'Refresh', title: 'Refresh', onClick: () => this.refreshList() }, icon(ICONS.refresh)))
     this.el.append(
-      h('div', { class: 'svc-tools svc-mon-tools' }, selectMenu(this.rangeSelect), this.pause,
-        h('button', { type: 'button', class: 'btn small icon-only', 'aria-label': 'Refresh', title: 'Refresh', onClick: () => this.refreshList() }, icon(ICONS.refresh))),
       h('div', { class: 'svc-mon-body' },
         h('aside', { class: 'svc-mon-side' }, this.count, this.search, this.list, this.empty), this.main))
     this.cpu.el.querySelector('.svc-axis')!.append(...this.axis())
@@ -161,6 +170,12 @@ export class PerformanceTab {
     this.running = false
     window.clearTimeout(this.timer)
     this.timer = undefined
+    this.unfollow()
+  }
+
+  private unfollow(): void {
+    if (this.followed) void api.stopLiveRequests()
+    this.followed = ''
   }
 
   private setPaused(paused: boolean): void {
@@ -179,11 +194,11 @@ export class PerformanceTab {
     const ports = devPortsStore.result?.ok ? visiblePorts(devPortsStore.result.ports, false) : []
     const seen = new Set<number>()
     const processes = ports.filter((p) => !seen.has(p.pid) && seen.add(p.pid)).map((p: DevPort): Item => ({
-      key: `${p.pid}-${p.startedAt ?? 0}`, name: p.name, kind: p.run?.name ?? (p.tabId ? 'Terminal' : 'External'), port: p.port,
-      pid: p.pid, containerId: null, startedAt: p.startedAt, detail: p.command
+      key: `${p.pid}-${p.startedAt ?? 0}`, name: p.name, kind: serviceKind(p.command, p.port, p.run?.name ?? (p.tabId ? 'Terminal' : 'External')), port: p.port,
+      pid: p.pid, containerId: null, startedAt: p.startedAt, detail: p.command, http: !p.run && !p.tabId && !!p.startedAt && isDotNet(p.command)
     }))
     const boxes = this.containers.filter((c) => c.state === 'running').map((c): Item => ({
-      key: c.id, name: c.name, kind: c.image, port: Number(/(\d+)->/.exec(c.ports)?.[1]) || null, pid: null, containerId: c.id, startedAt: null, detail: c.ports
+      key: c.id, name: c.name, kind: c.image, port: Number(/(\d+)->/.exec(c.ports)?.[1]) || null, pid: null, containerId: c.id, startedAt: null, detail: c.ports, http: false
     }))
     return [...processes, ...boxes]
   }
@@ -206,9 +221,10 @@ export class PerformanceTab {
       this.listKey = key
       this.list.replaceChildren(...shown.map((item) => h('button', {
         type: 'button', class: 'svc-mon-item', 'data-key': item.key, 'aria-pressed': String(item.key === this.selected),
-        onClick: () => { this.selected = item.key; this.listKey = ''; this.paintList(); this.paintHeader(); this.paintGraphs() }
-      }, icon(item.containerId ? SERVICE_ICONS.database : SERVICE_ICONS.cpu),
-      h('span', {}, h('b', {}, item.name), h('small', {}, item.kind + (item.port ? '  :' + item.port : ''))))))
+        onClick: () => { this.selected = item.key; this.listKey = ''; this.requestRows = []; this.requestKey = ''; this.unfollow(); this.paintList(); this.paintHeader(); this.paintGraphs(); void this.pollRequests() }
+      }, icon(item.containerId || (item.port && DB_PORTS.has(item.port)) ? SERVICE_ICONS.database : SERVICE_ICONS.cpu),
+      h('span', {}, h('b', {}, item.name), h('small', {}, item.kind + (item.port ? '  :' + item.port : ''))),
+      h('span', { class: 'svc-mon-state' }, item.containerId ? 'Running' : 'Listening'))))
     }
     this.paintHeader()
     this.paintGraphs()
@@ -225,9 +241,10 @@ export class PerformanceTab {
     this.live.textContent = this.paused ? 'Paused' : `Live · ${SAMPLE_INTERVAL_MS / 1000}s interval`
     this.state.textContent = item.containerId ? 'Running' : 'Listening'
     this.open.hidden = !(item.port && DB_PORTS.has(item.port))
-    this.details.replaceChildren(
-      h('dt', {}, item.containerId ? 'Ports' : 'Command'), h('dd', {}, h('code', {}, item.detail || '—')),
-      h('dt', {}, 'Source'), h('dd', {}, item.kind))
+    this.sub.title = item.detail
+    this.requestTitle.textContent = this.open.hidden ? 'HTTP requests' : 'Database'
+    this.levelSelect.closest('.select-menu')?.toggleAttribute('hidden', !item.http)
+    this.paintRequests(false)
   }
 
   private async tick(): Promise<void> {
@@ -252,6 +269,40 @@ export class PerformanceTab {
     this.history.record(Date.now(), readings, this.items.map((item) => item.key))
     this.paintGraphs()
     this.paintHeaderTime()
+    await this.pollRequests()
+  }
+
+  private async pollRequests(): Promise<void> {
+    const item = this.current()
+    if (!item?.http || !item.pid || !item.port || !item.startedAt || !this.active || this.paused || document.hidden) return
+    this.followed = item.key
+    let result: Awaited<ReturnType<typeof api.liveRequests>>
+    try { result = await api.liveRequests(item.pid, item.port, item.startedAt) } catch { return }
+    if (this.current()?.key !== item.key || !this.active) return
+    if (result.closed && !result.output) this.followed = ''
+    this.requestRows = parseRequestRows(result.output)
+    this.requestState = result.closed ? 'closed' : result.active ? 'live' : 'starting'
+    this.paintRequests(false)
+  }
+
+  private requestState: 'starting' | 'live' | 'closed' = 'starting'
+
+  private paintRequests(force: boolean): void {
+    const item = this.current()
+    if (!item) return
+    const rows = item.http ? filterByStatus(this.requestRows, this.level).slice(0, 50) : []
+    const note = !item.http
+      ? (item.port && DB_PORTS.has(item.port) ? 'Open the database to browse its tables and run queries.' : 'Live requests are available for local ASP.NET Core services.')
+      : rows.length ? '' : this.requestState === 'closed' ? 'Live request feed unavailable. Refresh to retry.'
+        : this.requestRows.length ? 'No requests match this filter.' : this.requestState === 'live' ? 'Listening for requests. Send one to this port.' : 'Starting the live request feed…'
+    const key = JSON.stringify([item.key, note, rows])
+    if (key === this.requestKey && !force) return
+    this.requestKey = key
+    if (!rows.length) { this.requests.replaceChildren(h('p', { class: 'svc-note', role: 'status' }, note)); return }
+    this.requests.replaceChildren(h('table', { class: 'svc-req-table' },
+      h('thead', {}, h('tr', {}, ...['Time', 'Method', 'Path', 'Status'].map((name) => h('th', {}, name)))),
+      h('tbody', {}, ...rows.map((row) => h('tr', {}, h('td', {}, row.time), h('td', { class: 'svc-method' }, row.method), h('td', { class: 'svc-path' }, row.path),
+        h('td', { class: row.status >= 500 ? 'svc-bad' : row.status >= 400 ? 'svc-warn-text' : 'svc-ok' }, String(row.status)))))))
   }
 
   private paintHeaderTime(): void {
