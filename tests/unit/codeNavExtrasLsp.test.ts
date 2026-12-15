@@ -1,47 +1,39 @@
-import { spawn } from 'node:child_process'
-import { once } from 'node:events'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, expect, it } from 'vitest'
-import { LspClient } from '../../src/main/codeNav/lsp'
-import { stdioWire } from '../../src/main/codeNav/transport'
-import { CodeNavRouter } from '../../src/main/codeNav/router'
+import { afterEach, expect, it, vi } from 'vitest'
 import { CodeNavExtras } from '../../src/main/codeNav/extras'
 import { EditPreviews } from '../../src/main/codeNav/editPreviews'
+import { CodeNavRouter } from '../../src/main/codeNav/router'
+import { fakeLauncher } from './support/fakeLanguageServer'
+import { languageStack, specFor } from './support/languageStack'
 
 let root: string
-let client: LspClient
-let exited: Promise<unknown>
-afterEach(async () => { client?.stop(); await exited; if (root) rmSync(root, { recursive: true, force: true }) })
-const fake = String.raw`
-let input = Buffer.alloc(0), doc, opened = false;
-const send = (id, result) => { const data = JSON.stringify({jsonrpc:'2.0', id, result}); process.stdout.write('Content-Length: '+Buffer.byteLength(data)+'\r\n\r\n'+data); };
-const pos = {line:0,character:6}, range = {start:pos,end:{line:0,character:12}};
-const handle = msg => {
-  if(msg.method==='initialize') return send(msg.id,{capabilities:{hoverProvider:true,renameProvider:true,callHierarchyProvider:true}});
-  if(msg.method==='textDocument/didOpen') { if(opened) process.exit(2); doc=msg.params.textDocument; opened=true; }
-  if(msg.method==='textDocument/didClose') opened=false;
-  if(msg.method==='textDocument/hover') return send(msg.id,{contents:{kind:'markdown',value:'**Widget** documentation'}});
-  if(msg.method==='textDocument/rename') return send(msg.id,{documentChanges:[{textDocument:{uri:doc.uri,version:1},edits:[{range,newText:msg.params.newName}]}]});
-  if(msg.method==='textDocument/prepareCallHierarchy') return send(msg.id,[{name:'Widget',kind:5,uri:doc.uri,range,selectionRange:range,data:{keep:true}}]);
-  if(msg.method==='callHierarchy/incomingCalls') return send(msg.id,[{from:{...msg.params.item,name:'Caller'},fromRanges:[{start:{line:1,character:2},end:{line:1,character:8}}]}]);
-  if(msg.method==='callHierarchy/outgoingCalls') return send(msg.id,[{to:{...msg.params.item,name:'Callee'},fromRanges:[range]}]);
-};
-process.stdin.on('data',data=>{ input=Buffer.concat([input,data]); for(;;){const end=input.indexOf('\r\n\r\n');if(end<0)return;const len=Number(/Content-Length: (\d+)/i.exec(input.subarray(0,end).toString())[1]);if(input.length<end+4+len)return;const msg=JSON.parse(input.subarray(end+4,end+4+len));input=input.subarray(end+4+len);handle(msg);} });
-`
+let stack: ReturnType<typeof languageStack>
+afterEach(async () => { await stack?.dispose(); if (root) rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }) })
+
+const range = { start: { line: 0, character: 6 }, end: { line: 0, character: 12 } }
 async function fixture(): Promise<CodeNavExtras> {
   root = mkdtempSync(join(tmpdir(), 'dawsha-extras-lsp-'))
   writeFileSync(join(root, 'a.cs'), 'class Widget {}\n  Widget w;\n')
-  writeFileSync(join(root, 'server.cjs'), fake)
-  const child = spawn(process.execPath, [join(root, 'server.cjs')], { windowsHide: true, shell: false })
-  exited = once(child, 'exit')
-  client = new LspClient(stdioWire(child), root, null)
-  await client.ready
+  const fake = fakeLauncher({
+    handlers: {
+      'textDocument/hover': () => ({ contents: { kind: 'markdown', value: '**Widget** documentation' } }),
+      'textDocument/rename': (params) => ({ documentChanges: [{ textDocument: { uri: (params as { textDocument: { uri: string } }).textDocument.uri, version: 1 }, edits: [{ range, newText: (params as { newName: string }).newName }] }] }),
+      'textDocument/prepareCallHierarchy': (params) => [{ name: 'Widget', kind: 5, uri: (params as { textDocument: { uri: string } }).textDocument.uri, range, selectionRange: range, data: { keep: true } }],
+      'callHierarchy/incomingCalls': (params) => [{ from: { ...(params as { item: object }).item, name: 'Caller' }, fromRanges: [{ start: { line: 1, character: 2 }, end: { line: 1, character: 8 } }] }],
+      'callHierarchy/outgoingCalls': (params) => [{ to: { ...(params as { item: object }).item, name: 'Callee' }, fromRanges: [range] }]
+    }
+  })
+  stack = languageStack({ launch: fake.launch, detect: async () => ({ ok: true, spec: specFor('csharp:scripted', 'csharp', root) }) })
+  const client = stack.nav(root, 'csharp')
+  await stack.service.ensure(root, 'a.cs')
+  await vi.waitFor(() => expect(client.state).toBe('ready'))
   return new CodeNavExtras(new CodeNavRouter({ typescript: () => { throw new Error('Unexpected TypeScript') }, csharp: async () => client, canInstall: async () => false }), new EditPreviews())
 }
 const request = { path: 'a.cs', symbol: 'Widget', line: 1, column: 7 }
-it('supports C# hover, workspace rename and both call directions over real stdio', async () => {
+
+it('supports C# hover, workspace rename and both call directions through the language host', async () => {
   const extras = await fixture()
   expect(await extras.hover(root, request)).toMatchObject({ ok: true, engine: 'csharp', documentation: '**Widget** documentation' })
   const preview = await extras.renameSymbol(root, { ...request, action: 'preview', newName: 'Gadget' })

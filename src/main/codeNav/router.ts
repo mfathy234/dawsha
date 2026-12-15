@@ -3,7 +3,7 @@ import type { CodeNavEngine, CodeNavResult, CodeNavStatus } from '../../shared/c
 import { readProjectFile, resolveProjectFile } from '../gitWorkspace'
 import { navigationHits } from './locations'
 import { nameSearch } from './nameSearch'
-import type { NavigationClient } from './tsserver'
+import type { NavigationClient } from './navigationClient'
 import { validateCodeNavRequest } from './validation'
 import type { SymbolRequest } from '../../shared/codeNavExtras'
 
@@ -100,6 +100,7 @@ export class CodeNavRouter {
     this.servers.delete(key)
     const client = await previous
     if (client) {
+      if (client.restart && typeof path === 'string') await client.restart(path).catch(() => undefined)
       client.stop()
       await Promise.all([...this.servers].map(async ([alias, promise]) => {
         if (await promise === client && this.servers.get(alias) === promise) this.servers.delete(alias)

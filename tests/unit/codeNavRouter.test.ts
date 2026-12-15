@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { CodeNavRouter } from '../../src/main/codeNav/router'
-import type { NavigationClient } from '../../src/main/codeNav/tsserver'
+import type { NavigationClient } from '../../src/main/codeNav/navigationClient'
 import { findSolution } from '../../src/main/codeNav/csharp'
 
 const roots: string[] = []
@@ -16,7 +16,7 @@ function fixture(): string {
 }
 const request = { path: 'a.ts', symbol: 'Shape', line: 1, column: 12, kind: 'implementation' as const }
 function client(): NavigationClient {
-  return { state: 'starting', ready: Promise.resolve(), query: async () => { throw new Error('timed out') }, stop() { this.state = 'stopped' } }
+  return { state: 'starting', query: async () => { throw new Error('timed out') }, stop() { this.state = 'stopped' } }
 }
 describe('navigation router', () => {
   it('uses name search during startup, on timeout and after stop, then restarts on request', async () => {

@@ -38,6 +38,8 @@ extraResources:
   # The taskbar jump list's entries use this icon file directly.
   - from: build/icon.ico
     to: dawsha.ico
+  - from: THIRD_PARTY_NOTICES.md
+    to: THIRD_PARTY_NOTICES.md
 electronLanguages:
   - en-US
   - ar
@@ -45,6 +47,7 @@ asar: true
 asarUnpack:
   - node_modules/node-pty/**
   - node_modules/typescript/**
+  - node_modules/typescript-language-server/**
 npmRebuild: false
 nodeGypRebuild: false
 buildDependenciesFromSource: false
