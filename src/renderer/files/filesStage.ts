@@ -8,6 +8,7 @@ import { toggleQuickOpen } from '../components/quickOpen'
 import type { FilesContext } from './filesContext'
 import type { FilesModel } from './filesModel'
 import { baseName } from './filesUtil'
+import { hasDiskConflictHandler, raiseDiskConflict } from './editorHooks'
 
 const FILE_LIMITS = 'Text files up to 1 MB open here. Images, Markdown, HTML and diagrams also show as a preview.'
 
@@ -25,7 +26,8 @@ export class FilesStage {
   private readonly conflictText = h('span', { class: 'files-conflict-text' }, 'This file changed on disk.')
   private readonly reloadButton = h('button', { class: 'btn small', type: 'button', id: 'files-reload-theirs', onClick: () => void this.m.active()?.reload() }, 'Reload theirs')
   private readonly keepButton = h('button', { class: 'btn small', type: 'button', id: 'files-keep-mine', onClick: () => void this.m.active()?.overwrite() }, 'Keep mine (overwrite)')
-  readonly conflict = h('div', { class: 'files-conflict', id: 'files-conflict', role: 'alert', hidden: true }, this.conflictText, this.reloadButton, this.keepButton)
+  private readonly mergeButton = h('button', { class: 'btn small', type: 'button', id: 'files-merge', hidden: true, onClick: () => { const doc = this.m.active(); if (doc) raiseDiskConflict(doc) } }, 'Merge…')
+  readonly conflict = h('div', { class: 'files-conflict', id: 'files-conflict', role: 'alert', hidden: true }, this.conflictText, this.mergeButton, this.reloadButton, this.keepButton)
   readonly editorSettings = new EditorSettings({ prefs: editorPrefs, change: (next) => this.ctx.shell.applyEditorPrefs(updateEditorPrefs(() => next)) })
 
   mount(): void {
@@ -132,6 +134,7 @@ export class FilesStage {
     })
     if (!doc) return
     this.conflict.hidden = !doc.conflict
+    this.mergeButton.hidden = !hasDiskConflictHandler() || doc.gone
     this.conflictText.textContent = doc.gone ? 'This file was deleted on disk.' : 'This file changed on disk.'
     this.reloadButton.hidden = doc.gone
     this.keepButton.textContent = doc.gone ? 'Keep mine (recreate)' : 'Keep mine (overwrite)'

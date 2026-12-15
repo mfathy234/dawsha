@@ -1,4 +1,5 @@
 import type { PanelExtra } from './bottomPanel'
+import type { FileEditor } from './editorApi'
 
 /** What a bottom-panel tab may ask of the Files view. */
 export interface PanelHost {
@@ -9,6 +10,10 @@ export interface PanelHost {
   send(text: string, anchor: HTMLElement): void
   sessions(): Array<{ paneId: string; title: string; agent: string }>
   sendElement(paneId: string, text: string, imagePath: string): boolean
+  /** The editor of the file in view, or null. */
+  editor(): FileEditor | null
+  /** The repo path of the file in view, or null. */
+  activePath(): string | null
 }
 
 export interface PanelRegistration {

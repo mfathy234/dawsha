@@ -1,3 +1,5 @@
+import type { FileEditor } from './editorApi'
+
 /** What a left-column view may ask of the Files view. */
 export interface SideViewHost {
   folder(): string | null
@@ -7,6 +9,8 @@ export interface SideViewHost {
   /** Opens a repo path and puts the caret on a line. */
   openAt(path: string, line?: number): void
   say(text: string): void
+  /** The editor of the file in view, or null. */
+  editor(): FileEditor | null
 }
 
 /** A view beside Files, Search and Review in the left column. `activate` tells it when it is the one in view. */

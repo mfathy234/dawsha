@@ -7,8 +7,8 @@ import { createSideViews, registerSideView, type SideViewHost } from '../../src/
 const root = join(__dirname, '..', '..', 'src', 'renderer')
 const read = (path: string): string => readFileSync(join(root, path), 'utf8')
 
-const panelHost: PanelHost = { folder: () => null, open: () => undefined, send: () => undefined, sessions: () => [], sendElement: () => false }
-const sideHost: SideViewHost = { folder: () => null, prefix: () => '', activePath: () => null, openAt: () => undefined, say: () => undefined }
+const panelHost: PanelHost = { folder: () => null, open: () => undefined, send: () => undefined, sessions: () => [], sendElement: () => false, editor: () => null, activePath: () => null }
+const sideHost: SideViewHost = { folder: () => null, prefix: () => '', activePath: () => null, openAt: () => undefined, say: () => undefined, editor: () => null }
 
 describe('panel registry', () => {
   it('creates tabs in order and lets a feature replace its own registration', () => {
