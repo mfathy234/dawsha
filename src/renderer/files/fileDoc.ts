@@ -448,6 +448,7 @@ export class FileDoc {
       resolve: (merged) => {
         if (this.destroyed || this.editor !== editor) return
         editor.setText(merged)
+        editor.rebaseSaved(result.text)
         this.mtimeMs = theirsMtime
         this.savedText = result.text
         this.conflict = false

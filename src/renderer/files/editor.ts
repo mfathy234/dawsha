@@ -167,6 +167,9 @@ export function createEditor(host: HTMLElement, options: EditorOptions): FileEdi
     markSaved() {
       savedDoc = view.state.doc
     },
+    rebaseSaved(text) {
+      savedDoc = view.state.toText(text)
+    },
     savePoint() {
       const point = view.state.doc
       return () => {

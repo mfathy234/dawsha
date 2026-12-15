@@ -44,6 +44,7 @@ export function createMonacoEditor(monaco: Monaco, host: HTMLElement, options: E
   let destroyed = false
   let suppress = false
   let savedVersion = model.getAlternativeVersionId()
+  let savedText: string | null = null
   let hoverProvider: HoverProvider | null = null
   let outlineCache: { version: number; items: OutlineItem[] } | null = null
   let serverOutline: { version: number; items: OutlineItem[] } | null = null
@@ -245,14 +246,19 @@ export function createMonacoEditor(monaco: Monaco, host: HTMLElement, options: E
     },
     getText: () => endings.toDisk(model.getValue()),
     docText: () => model.getValue(),
-    isModified: () => model.getAlternativeVersionId() !== savedVersion,
+    isModified: () => (savedText === null ? model.getAlternativeVersionId() !== savedVersion : model.getValue() !== savedText),
     markSaved() {
       savedVersion = model.getAlternativeVersionId()
+      savedText = null
+    },
+    rebaseSaved(text) {
+      savedText = LineEndings.normalise(text)
     },
     savePoint() {
       const point = model.getAlternativeVersionId()
       return () => {
         savedVersion = point
+        savedText = null
       }
     },
     setReadOnly(next) {
