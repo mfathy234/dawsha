@@ -38,6 +38,7 @@ import { h, icon, leave, placeNearAnchor } from '../dom'
 import { store, type AppState } from '../state'
 import { bind, formatShortcut, parseShortcut } from '../../shared/shortcuts'
 import { NotificationBell } from './notificationBell'
+import { ClipboardButton } from './clipboardPanel'
 import { AVATAR_LABELS, compareAvatarStates, stripSummary, type AvatarState } from '../../shared/crewLive'
 import { acknowledgeRun, liveRuns } from '../crewLive'
 import { crewAvatar } from './crewAvatar'
@@ -66,6 +67,7 @@ const WORK_KEY_HINT = formatShortcut(bind('Ctrl+Shift+W'))
 export interface FrameParts {
   brand: HTMLElement
   bell: HTMLElement
+  clipboard: HTMLElement
   newSession: HTMLElement
   search: HTMLElement
   nav: HTMLElement[]
@@ -102,6 +104,7 @@ export class TopBarComponent {
   private readonly chevron = this.newSession.querySelector<HTMLElement>('#new-session-agent')!
   private agentMenu: HTMLElement | null = null
   private readonly bell = new NotificationBell()
+  private readonly clipboard = new ClipboardButton()
   private readonly search = h('button', { class: 'btn ghost topbar-tool', type: 'button', id: 'search-button', 'aria-label': 'Search', title: 'Search', onClick: () => openPalette() },
     h('span', { class: 'tool-icon', 'aria-hidden': 'true' }, icon(ICONS.search)),
     h('span', { class: 'utility-label' }, 'Search'),
@@ -206,7 +209,7 @@ export class TopBarComponent {
       else openSettings()
     })
     this.nav.append(this.home, this.brief, this.sessions, this.background, this.files, this.work, this.skills, this.http, this.services)
-    this.tools.append(this.search, this.bell.el, this.settings)
+    this.tools.append(this.search, this.clipboard.el, this.bell.el, this.settings)
     this.el = h('header', { class: 'topbar' })
     this.layOut()
     this.narrowQuery.addEventListener('change', () => this.onNarrowChange())
@@ -250,6 +253,7 @@ export class TopBarComponent {
     return {
       brand: this.more,
       bell: this.bell.el,
+      clipboard: this.clipboard.el,
       newSession: this.newSession,
       search: this.search,
       nav: [this.home, this.brief, this.sessions, this.background, this.files, this.work, this.skills, this.http, this.services],
@@ -265,7 +269,7 @@ export class TopBarComponent {
   /** Puts every part back in the bar. The Sidebar frame calls this when it lets go of them. */
   layOut(): void {
     this.nav.replaceChildren(this.home, this.brief, this.sessions, this.background, this.files, this.work, this.skills, this.http, this.services)
-    this.tools.replaceChildren(this.search, this.bell.el, this.settings)
+    this.tools.replaceChildren(this.search, this.clipboard.el, this.bell.el, this.settings)
     this.el.replaceChildren(this.more, this.nav, this.viewMenu.el, this.needsChip, this.crewStrip, this.updatePill, h('span', { class: 'spacer' }), this.limits, this.accountButton.el, this.tools, this.newSession)
   }
 

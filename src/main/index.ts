@@ -388,6 +388,7 @@ app.whenReady().then(async () => {
     flushRenderer,
     flushStorage: async () => {
       try { store.flushSync() } catch (error) { quitLog(`settings flush failed: ${(error as Error).message}`) }
+      try { flushAppTools() } catch (error) { quitLog(`app tools flush failed: ${(error as Error).message}`) }
       await recorder.closeAll()
       session.defaultSession.flushStorageData()
       await session.defaultSession.cookies.flushStore()

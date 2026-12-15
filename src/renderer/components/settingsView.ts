@@ -233,6 +233,9 @@ export class SettingsViewComponent {
       state.settings.plantumlJarPath,
       this.desktopControls.revision,
       state.settings.paletteShortcut,
+      state.settings.keybindings,
+      state.settings.theme,
+      state.settings.clipboardHistory,
       state.settings.appearance,
       state.settings.sessionsLayout,
       state.settings.sidebarCollapsed,
@@ -638,6 +641,10 @@ export class SettingsViewComponent {
       row('Open sessions as', null, this.sessionViewRows(state.settings.sessionViews), h('p', { class: 'hint' }, 'Shells always open as terminals. New session can override it, and each session remembers its own choice.')),
       savedPromptsRow(state.settings.savedPrompts),
       row('Tag colours', checkbox('color-sessions-by-tag', 'Colour sessions by their tag (bug, feature, ...)', state.settings.colorSessionsByTag, false, setColorSessionsByTag), h('p', { class: 'hint' }, 'Use a tag colour on each session pane.')),
+      row('Clipboard history', checkbox('clipboard-history', 'Keep text I copy in Dawsha', state.settings.clipboardHistory, false, (on: boolean) => {
+        store.set(s => ({ ...s, settings: { ...s.settings, clipboardHistory: on } }))
+        void saveSettings({ clipboardHistory: on })
+      }), h('p', { class: 'hint' }, 'The Clipboard button in the top bar lists it. Anything that looks like a token, key or password is never kept. The history is encrypted on this computer and holds up to 100 clips.')),
       row('Recap', checkbox('show-recap', 'Show a one-line recap in each session', state.settings.showRecap, false, setShowRecap), h('p', { class: 'hint' }, 'Keep the latest session summary below its title.')),
       row('Terminal rendering', checkbox('sleep-hidden-terminals', 'Sleep hidden terminals', state.settings.sleepHiddenTerminals, false, setSleepHiddenTerminals), h('p', { class: 'hint' }, 'Release WebGL rendering after a hidden terminal has been out of view for one minute.')),
       row('Show images in the terminal', checkbox('show-terminal-images', 'Show images in the terminal', state.settings.showTerminalImages, false, setShowTerminalImages), h('p', { class: 'hint' }, 'Display inline images; keep up to 32 MB per terminal.')),

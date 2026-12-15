@@ -350,6 +350,11 @@ export class TerminalView {
     this.blockTools.clear()
   }
 
+  /** Pastes text as if typed with Ctrl+V, in bracketed mode when the program asked for it. */
+  pasteText(text: string): void {
+    this.term.paste(text)
+  }
+
   writeClipboard(text: string): Promise<void> {
     return this.callbacks.writeClipboard(text)
   }

@@ -228,6 +228,7 @@ ${summary.slice(summary.indexOf('('))}` : ''
 
   private list(entries: readonly NotificationEntry[]): HTMLElement {
     const now = Date.now()
+    if (entries.length === 0) return h('div', { class: 'notifications-empty' }, h('p', { class: 'notifications-empty-title' }, 'Nothing matches.'), h('p', { class: 'notifications-empty-note' }, 'Try All, or another source.'))
     const groups = groupNotifications(entries)
     return h('div', { class: 'notifications-groups' }, ...groups.map((group) => this.group(group, now)))
   }

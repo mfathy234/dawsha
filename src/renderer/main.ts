@@ -62,6 +62,8 @@ import { installCatchUp } from './catchUp'
 import { installNeedsNotices } from './needsNotice'
 import { installNotificationStore } from './notificationStore'
 import { installKeybindings } from './keybindingActions'
+import { installClipboardCommands } from './commands/clipboard'
+import { installClipboardTap } from './clipboardTap'
 import { installReplayCommands } from './commands/replay'
 import { installBlockCommands } from './commands/blocks'
 import { installQueueRunner } from './automation/queueRunner'
@@ -186,6 +188,8 @@ async function boot(): Promise<void> {
   installBlockCommands()
   installSettingsTransferCommands()
   installKeybindings()
+  installClipboardCommands()
+  installClipboardTap()
   installKeyboard()
   api.onUpdateState(setUpdateState)
   initWhatsNew()
