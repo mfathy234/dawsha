@@ -277,22 +277,35 @@ export class Explorer {
     const room = this.tablist.clientWidth
     if (room === 0) return
     const selected = this.modes.indexOf(this.mode)
-    for (const tab of this.tabs) tab.hidden = false
-    this.moreButton.hidden = false
-    this.moreButton.textContent = 'More'
-    this.moreButton.setAttribute('aria-selected', 'false')
-    const natural = this.tabs.map((tab) => tab.offsetWidth)
     const gap = 2
+    const reset = (): void => {
+      for (const tab of this.tabs) tab.hidden = false
+      this.moreButton.hidden = false
+      this.moreButton.textContent = 'More'
+      this.moreButton.setAttribute('aria-selected', 'false')
+      this.moreButton.setAttribute('aria-label', 'More views')
+      this.moreButton.title = ''
+    }
+    this.tablist.classList.remove('compact')
+    reset()
+    let natural = this.tabs.map((tab) => tab.offsetWidth)
     if (natural.reduce((sum, width) => sum + width + gap, 4) <= room) {
       this.moreButton.hidden = true
       this.overflowed = []
       return
     }
+    this.tablist.classList.add('compact')
+    natural = this.tabs.map((tab) => tab.offsetWidth)
+    const label = selected >= 3 ? (this.tabs[selected].textContent ?? '') : ''
     const fixed = natural.slice(0, 3).reduce((sum, width) => sum + width + gap, 4)
-    const moreWidth = Math.max(this.moreButton.offsetWidth, selected >= 3 ? this.measureMore(this.tabs[selected].textContent ?? 'More') : 0)
+    const width = (text: string): number => this.measureMore(text)
     const shown = new Set<number>([0, 1, 2])
-    let used = fixed + moreWidth + gap
-    if (selected >= 3 && used + natural[selected] + gap <= room) { shown.add(selected); used += natural[selected] + gap }
+    let used = fixed + width('More') + gap
+    if (selected >= 3 && used - width('More') + width(label) + natural[selected] + gap <= room) {
+      // everything fits with the selected view as its own tab
+      shown.add(selected)
+      used += natural[selected] + gap
+    }
     for (let index = 3; index < this.tabs.length; index++) {
       if (shown.has(index)) continue
       if (used + natural[index] + gap > room) break
@@ -301,10 +314,13 @@ export class Explorer {
     }
     this.tabs.forEach((tab, index) => { tab.hidden = !shown.has(index) })
     this.overflowed = this.modes.filter((_mode, index) => !shown.has(index))
-    if (selected >= 3 && !shown.has(selected)) {
-      this.moreButton.textContent = this.tabs[selected].textContent
-      this.moreButton.setAttribute('aria-selected', 'true')
-    }
+    const room4More = room - (fixed + [...shown].filter((index) => index >= 3).reduce((sum, index) => sum + natural[index] + gap, 0)) - gap
+    const wanted = selected >= 3 && !shown.has(selected) ? label : 'More'
+    const text = width(wanted) <= room4More ? wanted : width('More') <= room4More ? 'More' : '…'
+    this.moreButton.textContent = text
+    this.moreButton.setAttribute('aria-label', selected >= 3 && !shown.has(selected) ? `More views, ${label} is selected` : 'More views')
+    this.moreButton.title = selected >= 3 && !shown.has(selected) ? label : 'More views'
+    if (selected >= 3 && !shown.has(selected)) this.moreButton.setAttribute('aria-selected', 'true')
   }
 
   private measureMore(label: string): number {

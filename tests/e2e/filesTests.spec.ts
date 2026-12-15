@@ -79,8 +79,9 @@ test('Tests lists tests on Refresh, runs them, shows failures and runs one test 
     await expect(page.locator('#files-test-results')).toContainText('Expected: 124.00')
     await expect(page.locator('#files-test-results')).toContainText('3 passed, 3 failed, 2 skipped')
     expect((await page.locator('#files-panel-body').boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(160)
-    const names = await page.locator('.tests-row[data-kind="test"] .tests-name').evaluateAll((els) => els.map((el) => el.scrollWidth - el.clientWidth))
-    expect(Math.max(...names)).toBeLessThanOrEqual(0)
+    const cut = await page.locator('.tests-row[data-kind="test"]').evaluateAll((els) => els.filter((row) => { const name = row.querySelector<HTMLElement>('.tests-name')!; const ms = row.querySelector<HTMLElement>('.tests-ms')!; return name.scrollHeight > name.clientHeight + 1 || name.scrollWidth > name.clientWidth + 1 || ms.getBoundingClientRect().right > row.getBoundingClientRect().right + 0.5 || (ms.textContent !== '' && ms.scrollWidth > ms.clientWidth + 1) }).length)
+    expect(cut).toBe(0)
+    expect(await page.locator('#tests-tree').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0)
     await expect(failing).toHaveAttribute('title', /Get_sums_line_totals/)
 
     writeFileSync(join(stub, 'runs.log'), '')
@@ -180,20 +181,31 @@ async function tabRowProblems(page: Page): Promise<string[]> {
   return page.locator('.files-modes').evaluate((list) => {
     const bad: string[] = []
     const box = list.getBoundingClientRect()
-    const more = list.querySelector<HTMLElement>('#files-modes-more')
-    const moreLeft = more && !more.hidden ? more.getBoundingClientRect().left : Infinity
-    for (const tab of Array.from(list.querySelectorAll<HTMLElement>('.files-mode:not(.files-mode-more)'))) {
-      if (tab.hidden) continue
+    const items = Array.from(list.querySelectorAll<HTMLElement>('.files-mode')).filter((tab) => !tab.hidden)
+    let previousRight = box.left
+    for (const tab of items) {
       const rect = tab.getBoundingClientRect()
-      if (tab.scrollWidth > tab.clientWidth) bad.push(`${tab.id} clips its label`)
-      if (rect.right > moreLeft + 0.5) bad.push(`${tab.id} sits under More`)
-      if (rect.right > box.right + 0.5) bad.push(`${tab.id} leaves the row`)
+      const name = tab.id || tab.textContent || 'tab'
+      if (tab.scrollWidth > tab.clientWidth) bad.push(`${name} clips its label`)
+      if (rect.left < box.left - 0.5 || rect.right > box.right + 0.5) bad.push(`${name} is outside the tab row`)
+      if (rect.left < previousRight - 0.5) bad.push(`${name} overlaps the tab before it`)
+      previousRight = rect.right
     }
     return bad
   })
 }
 
-test('the Explorer tab row never clips a label at 1024 or 1440', async () => {
+async function selectView(page: Page, id: string, label: string): Promise<void> {
+  if (await page.locator(`#files-mode-${id}`).isVisible()) await page.locator(`#files-mode-${id}`).click()
+  else {
+    await page.locator('#files-modes-more').click()
+    await page.getByRole('menuitem', { name: label }).click()
+  }
+  const tab = page.locator(`#files-mode-${id}`)
+  if (!(await tab.isVisible())) await expect(page.locator('#files-modes-more')).toHaveAttribute('aria-label', new RegExp(label))
+}
+
+test('the Explorer tab row keeps every tab and the More button inside the row at 1024 and 1440', async () => {
   test.setTimeout(90_000)
   const sandbox = createSandbox()
   const stub = fixtureProject(sandbox.root, sandbox.projectFolder)
@@ -204,8 +216,11 @@ test('the Explorer tab row never clips a label at 1024 or 1440', async () => {
       await page.setViewportSize({ width, height: 800 })
       await expect(page.locator('#files-mode-files')).toBeVisible()
       await expect.poll(() => tabRowProblems(page)).toEqual([])
-      await openTestsTab(page)
-      await expect.poll(() => tabRowProblems(page)).toEqual([])
+      const views = [['tests', 'Tests'], ...((await page.locator('#files-mode-history').count()) ? [['history', 'History']] : [])]
+      for (const [id, label] of views) {
+        await selectView(page, id, label)
+        await expect.poll(() => tabRowProblems(page)).toEqual([])
+      }
       await page.locator('#files-mode-files').click()
     }
   } finally { await closeApp(app) }
@@ -221,7 +236,7 @@ test('views that do not fit the Explorer tab row move into a More menu', async (
     await page.locator('#files-button').click()
     await expect(page.locator('#files-modes-more')).toBeVisible()
     await openTestsTab(page)
-    await expect(page.locator('#files-modes-more')).toHaveText('Tests')
+    await expect(page.locator('#files-modes-more')).toHaveAttribute('aria-label', /Tests/)
     await expect(page.locator('#files-mode-review')).toBeVisible()
   } finally { await closeApp(app) }
 })

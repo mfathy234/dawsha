@@ -9,6 +9,11 @@ import type { TestSession } from './testSession'
 import './testsView.css'
 
 const ROW_HEIGHT = 26
+const LINE_HEIGHT = 16
+const ROW_PAD = 10
+const CHAR_WIDTH = 7.4
+const FIXED_WIDTH = 160
+const MAX_LINES = 3
 const OVERSCAN = 8
 const FILTER_DELAY_MS = 150
 
@@ -55,6 +60,7 @@ export class TestsView implements SideView {
   private readonly summary = h('div', { class: 'tests-summary', id: 'tests-summary' })
   private readonly collapsed = new Set<string>()
   private rows: Row[] = []
+  private offsets: number[] = [0]
   private selected = ''
   private filterText = ''
   private filterTimer = 0
@@ -82,6 +88,7 @@ export class TestsView implements SideView {
       }, FILTER_DELAY_MS)
     })
     this.scroller.addEventListener('scroll', () => this.schedulePaint(), { passive: true })
+    new ResizeObserver(() => this.schedulePaint()).observe(this.scroller)
     this.scroller.addEventListener('keydown', (event) => this.onKey(event))
     this.session.onChange(() => {
       this.schedulePaint()
@@ -129,12 +136,13 @@ export class TestsView implements SideView {
     this.stopButton.hidden = !model.running
     this.coverage.setAttribute('aria-pressed', String(this.session.coverageOn))
     this.rerun.setAttribute('aria-checked', String(this.session.rerunOnSave))
-    this.count.textContent = this.session.coverageOn && model.coveredPercent !== null ? `${plural(model.count, 'test')} � ${model.coveredPercent}% of lines` : plural(model.count, 'test')
+    this.count.textContent = this.session.coverageOn && model.coveredPercent !== null ? `${plural(model.count, 'test')} · ${model.coveredPercent}% of lines` : plural(model.count, 'test')
     this.hint.textContent = this.session.rerunOnSave ? 'Saving a file reruns its tests, or the last run when it is a source file.' : 'Off. Use Run all or the icons beside each test.'
     this.message.hidden = !(model.error || model.note || model.rerunNote)
     this.message.textContent = model.error || model.note || model.rerunNote
     this.message.classList.toggle('bad', model.error !== '')
-    this.spacer.style.height = `${this.rows.length * ROW_HEIGHT}px`
+    this.measureRows()
+    this.spacer.style.height = `${this.offsets[this.rows.length]}px`
     this.paintRows()
     this.paintDetail()
     this.paintSummary(summary)
@@ -142,11 +150,34 @@ export class TestsView implements SideView {
     this.scroller.dataset.empty = this.rows.length === 0 ? (model.count === 0 ? 'No tests yet. Open a test file to see its tests here, or press Refresh to list them with the project’s own runner.' : 'No test matches this filter.') : ''
   }
 
+  /** Group rows are one line; a test row is as tall as its name needs at the column's width, estimated so the list can stay virtual. */
+  private measureRows(): void {
+    const width = this.scroller.clientWidth || 260
+    const offsets = [0]
+    for (const { node, depth } of this.rows) {
+      const chars = Math.max(8, Math.floor((width - FIXED_WIDTH - depth * 14) / CHAR_WIDTH))
+      const lines = node.kind === 'test' ? Math.min(MAX_LINES, Math.max(1, Math.ceil(node.label.length / chars))) : 1
+      offsets.push(offsets[offsets.length - 1] + (lines === 1 ? ROW_HEIGHT : lines * LINE_HEIGHT + ROW_PAD))
+    }
+    this.offsets = offsets
+  }
+
+  private rowAt(y: number): number {
+    let low = 0
+    let high = this.rows.length - 1
+    while (low < high) {
+      const mid = (low + high + 1) >> 1
+      if (this.offsets[mid] <= y) low = mid
+      else high = mid - 1
+    }
+    return Math.max(0, low)
+  }
+
   private paintRows(): void {
     const top = this.scroller.scrollTop
     const height = this.scroller.clientHeight || 260
-    const first = Math.max(0, Math.floor(top / ROW_HEIGHT) - OVERSCAN)
-    const last = Math.min(this.rows.length, Math.ceil((top + height) / ROW_HEIGHT) + OVERSCAN)
+    const first = Math.max(0, this.rowAt(top) - OVERSCAN)
+    const last = Math.min(this.rows.length, this.rowAt(top + height) + 1 + OVERSCAN)
     const existing = new Map<string, HTMLElement>()
     for (const child of Array.from(this.scroller.children) as HTMLElement[]) if (child !== this.spacer && child.dataset.rowKey) existing.set(child.dataset.rowKey, child)
     const keep = new Set<string>()
@@ -170,11 +201,12 @@ export class TestsView implements SideView {
     row.dataset.testId = node.kind === 'test' ? node.key : ''
     row.dataset.kind = node.kind
     row.dataset.status = node.status
-    row.style.top = `${index * ROW_HEIGHT}px`
+    row.style.top = `${this.offsets[index]}px`
+    row.style.height = `${this.offsets[index + 1] - this.offsets[index]}px`
     row.style.setProperty('--depth', String(depth))
     row.classList.toggle('picked', node.key === this.selected)
     row.setAttribute('aria-selected', String(node.key === this.selected))
-    const signature = `${node.label}|${node.status}|${node.ms ?? ''}|${this.collapsed.has(node.key)}|${this.session.model.running}`
+    const signature = `${this.offsets[index + 1] - this.offsets[index]}|${node.label}|${node.status}|${node.ms ?? ''}|${this.collapsed.has(node.key)}|${this.session.model.running}`
     if ((row as HTMLElement & { sig?: string }).sig === signature) return
     ;(row as HTMLElement & { sig?: string }).sig = signature
     const open = node.kind !== 'test' && !this.collapsed.has(node.key)
@@ -209,7 +241,8 @@ export class TestsView implements SideView {
       const next = this.rows[Math.max(0, Math.min(this.rows.length - 1, at + move))]
       if (!next) return
       this.selected = next.node.key
-      this.scroller.scrollTop = Math.max(0, Math.min(this.scroller.scrollTop, this.rows.indexOf(next) * ROW_HEIGHT), this.rows.indexOf(next) * ROW_HEIGHT - this.scroller.clientHeight + ROW_HEIGHT)
+      const nextAt = this.rows.indexOf(next)
+      this.scroller.scrollTop = Math.max(0, Math.min(this.scroller.scrollTop, this.offsets[nextAt]), this.offsets[nextAt + 1] - this.scroller.clientHeight)
       this.paint()
       return
     }
