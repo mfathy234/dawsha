@@ -190,3 +190,33 @@ test('Cancelling the merge writes nothing and Edit by hand allows a result witho
     await expect.poll(() => diskText(repo, 'src/a.ts')).toBe('export const hand = 3\n')
   } finally { await closeApp(app) }
 })
+
+test('Undoing back past a merge keeps the tab dirty, because the disk holds the other side', async () => {
+  test.setTimeout(120_000)
+  const sandbox = createSandbox()
+  const repo = makeRepo(sandbox)
+  const { app, page } = await launchApp(sandbox)
+  try {
+    await openA(page)
+    await editor(page).click()
+    await page.keyboard.press('Control+Home')
+    await page.keyboard.type('// mine ')
+    writeFileSync(join(repo, 'src', 'a.ts'), A_TS.replace('one = 1', 'one = 2'))
+    await expect(page.locator('#files-conflict')).toBeVisible({ timeout: 10_000 })
+    await page.locator('#files-merge').click()
+    const dialog = page.getByRole('region', { name: 'Merge a.ts' })
+    await dialog.locator('[data-resolve="0:both"]').click()
+    await dialog.locator('#files-merge-complete').click()
+    await expect(page.locator('#files-merge-view')).toBeHidden()
+
+    await editor(page).click()
+    for (let step = 0; step < 6; step += 1) await page.keyboard.press('Control+z')
+    expect(await editorOf(page).flatText()).toContain('export const one = 1')
+    expect(await editorOf(page).flatText()).not.toContain('// mine')
+    await expect(page.locator('.files-tab.active')).toHaveClass(/dirty/)
+    await page.locator('.files-tab.active .files-tab-close').click()
+    await expect(page.getByRole('alertdialog')).toContainText('a.ts')
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click()
+    expect(diskText(repo, 'src/a.ts')).toContain('one = 2')
+  } finally { await closeApp(app) }
+})

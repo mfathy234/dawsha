@@ -132,6 +132,8 @@ export interface FileEditor {
   markSaved(): void
   /** Remembers the buffer as it is now; the returned function marks that version saved, even if the user typed meanwhile. */
   savePoint(): () => void
+  /** The buffer is compared with this text from now on, not with an earlier version: after a merge the disk holds `text`, whatever undo walks back to. */
+  rebaseSaved(text: string): void
   /** The buffer with `\n` line endings, for offsets and line lookups. */
   docText(): string
   setReadOnly(readOnly: boolean): void

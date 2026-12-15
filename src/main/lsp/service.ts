@@ -79,8 +79,24 @@ export function createLspService(deps: LspServiceDeps) {
       for (const info of targets) {
         remember(info.folder, info.language, { language: info.language, state: event.state, server: info.label, ...(event.message ? { message: event.message } : {}) })
       }
+      if (event.key === '*' && event.state === 'stopped') void resyncOpenDocuments()
     }
   })
+
+  let resyncing = false
+  /** The language process died and the next call forks a new one that knows no document: send every open document's current text again. */
+  async function resyncOpenDocuments(): Promise<void> {
+    if (resyncing) return
+    resyncing = true
+    try {
+      for (const doc of [...docs.values()]) {
+        if (!doc.spec || doc.text === undefined || docs.get(docKey(doc.folder, doc.rel)) !== doc) continue
+        await deps.host.call({ op: 'open', spec: doc.spec, uri: doc.uri, languageId: lspLanguageIdFor(doc.rel), version: doc.version, text: doc.text })
+      }
+    } finally {
+      resyncing = false
+    }
+  }
 
   async function open(request: LspOpenRequest): Promise<LspState | null> {
     const language = lspLanguageFor(request.path)
@@ -88,10 +104,9 @@ export function createLspService(deps: LspServiceDeps) {
     const target = await deps.resolveFile(request.folder, request.path)
     if (!target.ok) return null
     const found = await detection(language, request.folder, target.full)
-    const doc: Doc = { folder: request.folder, rel: request.path, full: target.full, uri: pathToFileURL(target.full).href, language, version: request.version }
+    const doc: Doc = { folder: request.folder, rel: request.path, full: target.full, uri: pathToFileURL(target.full).href, language, version: request.version, text: request.text }
     docs.set(docKey(request.folder, request.path), doc)
     if (!found.ok) {
-      doc.text = request.text
       return missing(request.folder, language, found)
     }
     doc.spec = found.spec
@@ -107,7 +122,8 @@ export function createLspService(deps: LspServiceDeps) {
     const doc = docs.get(docKey(request.folder, request.path))
     if (!doc) return
     doc.version = request.version
-    if (!doc.spec) { if (doc.text !== undefined) doc.text = applyContentChanges(doc.text, request.changes); return }
+    if (doc.text !== undefined) doc.text = applyContentChanges(doc.text, request.changes)
+    if (!doc.spec) return
     deps.host.post({ op: 'change', key: doc.spec.id, uri: doc.uri, version: request.version, changes: request.changes })
   }
 

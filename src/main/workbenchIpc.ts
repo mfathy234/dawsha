@@ -15,8 +15,8 @@ export function registerWorkbenchIpc(context: AreaIpcContext): void {
     const root = await context.known(folder)
     return root ? readProjectHead(root, path, encodingOf(encoding)) : refused
   })
-  handleOwned(context, WORKBENCH_IPC.writeFile, async (_event, folder: unknown, path: unknown, text: unknown, mtime: unknown, encoding: unknown) => {
+  handleOwned(context, WORKBENCH_IPC.writeFile, async (_event, folder: unknown, path: unknown, text: unknown, mtime: unknown, encoding: unknown, sourceEncoding: unknown) => {
     const root = await context.known(folder)
-    return root ? writeProjectFile(root, path, text, mtime, undefined, encodingOf(encoding)) : refused
+    return root ? writeProjectFile(root, path, text, mtime, undefined, encodingOf(encoding), encodingOf(sourceEncoding ?? encoding)) : refused
   })
 }

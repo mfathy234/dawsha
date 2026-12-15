@@ -31,6 +31,7 @@ interface Attached {
 }
 
 const FOLLOW_MS = 250
+const BREAKPOINT_KINDS: ReadonlySet<DecorationKind> = new Set<DecorationKind>(['breakpoint', 'breakpoint-disabled', 'breakpoint-condition', 'logpoint'])
 
 /** Draws breakpoints, the line a session stopped on, inline values and the run entry in editors, and turns gutter clicks into breakpoint edits. */
 export class EditorBridge {
@@ -82,7 +83,7 @@ export class EditorBridge {
   }
 
   private scheduleFollow(entry: Attached): void {
-    if (!entry.lines) return
+    if (!entry.lines || this.attached.get(entry.doc) !== entry) return
     window.clearTimeout(entry.timer)
     entry.timer = window.setTimeout(() => this.follow(entry), FOLLOW_MS)
   }
@@ -115,6 +116,7 @@ export class EditorBridge {
   private gutter(doc: BridgeDoc, line: number, kind: DecorationKind | null, event: MouseEvent): void {
     const file = this.host.relative(doc.path)
     if (kind === 'run-entry') return this.entryMenu(file, line, event)
+    if (kind !== null && !BREAKPOINT_KINDS.has(kind)) return
     const list = debugStore.breakpoints[file] ?? []
     const existing = list.find((item) => item.line === line)
     if (existing && event.shiftKey) return this.editMenu(file, existing, event)

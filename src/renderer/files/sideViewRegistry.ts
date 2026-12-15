@@ -24,6 +24,8 @@ export interface SideView {
   icon?: string
   el: HTMLElement
   activate(active: boolean): void
+  /** The Files view as a whole is shown or hidden; a view with live work stops it while hidden. */
+  setVisible?(visible: boolean): void
 }
 
 export interface SideViewRegistration {

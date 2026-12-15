@@ -13,10 +13,11 @@ import { onLspFolders, resolveLspFile, type LspModelContext } from './lspWorkspa
 
 export const LSP_MONACO_LANGUAGES = ['typescript', 'javascript', 'csharp', 'python'] as const
 export const EXECUTE_COMMAND_ID = 'dawsha.lsp.executeCommand'
+export const APPLY_EDIT_COMMAND_ID = 'dawsha.lsp.applyEdit'
 
 export interface LanguageProviderOptions {
   /** Applies edits to files that have no open model, such as the other files of a rename. Without it those edits are skipped. */
-  applyExternalEdits?(files: FileEdits[]): void | Promise<void>
+  applyExternalEdits?(files: FileEdits[], folder: string): boolean | void | Promise<boolean | void>
 }
 
 const installed = new WeakSet<object>()
@@ -166,12 +167,21 @@ export function installLanguageProviders(monaco: M, options: LanguageProviderOpt
       return found !== null && MODEL_KEY(found) === MODEL_KEY(wanted)
     })
   }
-  const applyable = async (edit: LspWorkspaceEdit | null | undefined): Promise<Monaco.languages.WorkspaceEdit> => {
+  const splitEdit = (edit: LspWorkspaceEdit | null | undefined): { here: FileEdits[]; elsewhere: FileEdits[] } => {
     const files = workspaceEditFiles(edit)
-    const here = files.filter((file) => openModelFor(file.uri))
-    const elsewhere = files.filter((file) => !openModelFor(file.uri))
-    if (elsewhere.length && options.applyExternalEdits) await options.applyExternalEdits(elsewhere)
-    return toWorkspaceEdit(here, (value) => openModelFor(value)?.uri ?? uriOf(value))
+    return { here: files.filter((file) => openModelFor(file.uri)), elsewhere: files.filter((file) => !openModelFor(file.uri)) }
+  }
+  const forOpenModels = (files: FileEdits[]): Monaco.languages.WorkspaceEdit => toWorkspaceEdit(files, (value) => openModelFor(value)?.uri ?? uriOf(value))
+  const applyable = async (edit: LspWorkspaceEdit | null | undefined, folder?: string): Promise<Monaco.languages.WorkspaceEdit> => {
+    const { here, elsewhere } = splitEdit(edit)
+    if (elsewhere.length && options.applyExternalEdits && folder) await options.applyExternalEdits(elsewhere, folder)
+    return forOpenModels(here)
+  }
+  const actionEdit = (action: Monaco.languages.CodeAction, edit: LspWorkspaceEdit, owner: LspModelContext | null, command?: { command: string; arguments?: unknown[]; title: string }): void => {
+    const { here, elsewhere } = splitEdit(edit)
+    if (here.length) action.edit = forOpenModels(here)
+    if (!owner || (!elsewhere.length && !command)) return
+    action.command = { id: APPLY_EDIT_COMMAND_ID, title: command?.title ?? action.title, arguments: [owner.folder, owner.path, elsewhere, command ? { command: command.command, arguments: command.arguments ?? [] } : null] }
   }
 
   monaco.languages.registerRenameProvider(languages, {
@@ -187,12 +197,20 @@ export function installLanguageProviders(monaco: M, options: LanguageProviderOpt
     async provideRenameEdits(model, position, newName, token) {
       const edit = await ask<LspWorkspaceEdit>(model, 'textDocument/rename', { ...at(position), newName }, token)
       if (!edit) return { edits: [], rejectReason: 'The language server could not rename this symbol.' }
-      return applyable(edit)
+      return applyable(edit, contextOf(model)?.folder)
     }
   })
 
   monaco.editor.registerCommand(EXECUTE_COMMAND_ID, async (_accessor, folder: string, path: string, command: string, args: unknown[]) => {
     await client.request({ folder, path }, 'workspace/executeCommand', { command, arguments: args ?? [] })
+  })
+
+  monaco.editor.registerCommand(APPLY_EDIT_COMMAND_ID, async (_accessor, folder: string, path: string, files: FileEdits[], command: { command: string; arguments: unknown[] } | null) => {
+    if (files.length && options.applyExternalEdits) {
+      const applied = await options.applyExternalEdits(files, folder)
+      if (applied === false) return
+    }
+    if (command) await client.request({ folder, path }, 'workspace/executeCommand', { command: command.command, arguments: command.arguments })
   })
 
   monaco.languages.registerCodeActionProvider(languages, {
@@ -215,8 +233,8 @@ export function installLanguageProviders(monaco: M, options: LanguageProviderOpt
           ...(entry.isPreferred ? { isPreferred: true } : {}),
           ...(entry.disabled ? { disabled: String((entry.disabled as { reason?: string }).reason ?? 'Not available here') } : {})
         }
-        if (entry.edit) action.edit = await applyable(entry.edit as LspWorkspaceEdit)
-        if (command && owner) action.command = { id: EXECUTE_COMMAND_ID, title: command.title, arguments: [owner.folder, owner.path, command.command, command.arguments ?? []] }
+        if (entry.edit) actionEdit(action, entry.edit as LspWorkspaceEdit, owner, command)
+        else if (command && owner) action.command = { id: EXECUTE_COMMAND_ID, title: command.title, arguments: [owner.folder, owner.path, command.command, command.arguments ?? []] }
         action._lsp = entry
         action._context = owner
         return action
@@ -225,9 +243,12 @@ export function installLanguageProviders(monaco: M, options: LanguageProviderOpt
     },
     async resolveCodeAction(action, token) {
       const carried = action as Monaco.languages.CodeAction & { _lsp?: Record<string, unknown>; _context?: LspModelContext | null }
-      if (action.edit || !carried._lsp?.data || !carried._context) return action
+      if (action.edit || carried._lsp?.edit || !carried._lsp?.data || !carried._context) return action
       const resolved = await client.request<Record<string, unknown>>(carried._context, 'codeAction/resolve', carried._lsp, token)
-      return resolved?.edit ? { ...action, edit: await applyable(resolved.edit as LspWorkspaceEdit) } : action
+      if (!resolved?.edit) return action
+      const next: Monaco.languages.CodeAction = { ...action }
+      actionEdit(next, resolved.edit as LspWorkspaceEdit, carried._context, undefined)
+      return next
     }
   })
 
