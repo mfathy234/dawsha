@@ -93,7 +93,8 @@ export class FilesViewComponent {
       activePath: () => this.m.active()?.path ?? null,
       openAt: (path, line) => void ctx.tabs.openFile(path, { pin: true, focus: true, line }),
       say: (text) => ctx.status.setFlash(text),
-      editor: () => this.m.active()?.editor ?? null
+      editor: () => this.m.active()?.editor ?? null,
+      activeDoc: () => this.m.active() ?? null
     }
     ctx.panel = new BottomPanel(ctx.runPanel, () => {
       // the panel reports while it is built, before the status bar below exists
