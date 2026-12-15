@@ -46,7 +46,7 @@ export interface DebugSessions {
   start(request: DebugLaunchRequest): Promise<SessionSnapshot>
   control(sessionId: string, control: DebugControl): Promise<void>
   setBreakpoints(sessionId: string | null, folder: string, file: string, items: SourceBreakpoint[]): Promise<void>
-  setExceptions(sessionId: string | null, filters: ExceptionFilter[]): Promise<void>
+  setExceptions(sessionId: string | null, filters: ExceptionFilter[], folder?: string): Promise<void>
   stack(sessionId: string, start: number): Promise<StackPage>
   scopes(sessionId: string, frameId: number): Promise<ScopeInfo[]>
   variables(sessionId: string, ref: number, start: number): Promise<VariablePage>
