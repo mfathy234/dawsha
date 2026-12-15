@@ -8,6 +8,12 @@ import { markersFor, type ProblemMark } from './problemMarkers'
 import { LineEndings } from './eol'
 import { identifierIn } from './identifier'
 import { outlineFor } from './symbols'
+import { outlineFromSymbols } from './serverOutline'
+import { LspClient } from '../lsp/lspClient'
+import { lspApi } from '../lsp/lspApi'
+import { lspStore } from '../lsp/lspStore'
+import { resolveLspFile } from '../lsp/lspWorkspace'
+import { lspLanguageFor } from '../../../shared/lsp'
 import { defineThemes, themeName } from './theme'
 import { InlineChanges } from './inlineChanges'
 import { addZone } from './zones'
@@ -27,7 +33,8 @@ export function createMonacoEditor(monaco: Monaco, host: HTMLElement, options: E
   const endings = new LineEndings(options.text)
   const plain = options.text.length > PLAIN_MODE_BYTES
   modelCount += 1
-  const uri = monaco.Uri.from({ scheme: 'dawsha-file', authority: String(modelCount), path: `/${options.path}` })
+  const fileUri = options.folder ? monaco.Uri.file(`${options.folder.replace(/\\/g, '/').replace(/\/+$/, '')}/${options.path}`) : monaco.Uri.from({ scheme: 'dawsha-file', authority: String(modelCount), path: `/${options.path}` })
+  const uri = monaco.editor.getModel(fileUri) ? fileUri.with({ query: `view=${modelCount}` }) : fileUri
   const model: ITextModel = monaco.editor.createModel(LineEndings.normalise(options.text), plain ? 'plaintext' : undefined, uri)
   const codeHost = document.createElement('div')
   codeHost.className = 'monaco-code-host'
@@ -39,6 +46,8 @@ export function createMonacoEditor(monaco: Monaco, host: HTMLElement, options: E
   let savedVersion = model.getAlternativeVersionId()
   let hoverProvider: HoverProvider | null = null
   let outlineCache: { version: number; items: OutlineItem[] } | null = null
+  let serverOutline: { version: number; items: OutlineItem[] } | null = null
+  let outlineTimer: number | undefined
   let inlineSpec: InlineSpec | null = null
   let inlineCount = 0
   let removeInline: (() => void) | null = null
@@ -126,6 +135,26 @@ export function createMonacoEditor(monaco: Monaco, host: HTMLElement, options: E
       for (const cb of languageListeners) cb()
     })
   )
+
+  const serverClient = new LspClient(lspApi)
+  const refreshServerOutline = async (): Promise<void> => {
+    const context = resolveLspFile(model.uri.fsPath)
+    if (destroyed || plain || !context || !lspLanguageFor(context.path)) return
+    const version = model.getVersionId()
+    const raw = await serverClient.request(context, 'textDocument/documentSymbol', {})
+    if (destroyed || !raw || model.getVersionId() !== version) return
+    serverOutline = { version, items: outlineFromSymbols(raw, offsetOf) }
+    for (const cb of languageListeners) cb()
+  }
+  const scheduleServerOutline = (delay: number): void => {
+    window.clearTimeout(outlineTimer)
+    outlineTimer = window.setTimeout(() => void refreshServerOutline(), delay)
+  }
+  subscriptions.push(
+    model.onDidChangeContent(() => scheduleServerOutline(700)),
+    { dispose: lspStore.subscribe((event) => { if (event.kind === 'state' && event.folder === resolveLspFile(model.uri.fsPath)?.folder) scheduleServerOutline(200) }) }
+  )
+  scheduleServerOutline(900)
 
   // The tokenizer loads lazily; the outline and the status bar learn the language once it is known.
   queueMicrotask(() => {
@@ -311,6 +340,7 @@ export function createMonacoEditor(monaco: Monaco, host: HTMLElement, options: E
     },
     outline() {
       const version = model.getVersionId()
+      if (serverOutline?.version === version && serverOutline.items.length > 0) return serverOutline.items
       if (outlineCache?.version !== version) outlineCache = { version, items: outlineFor(model.getValue(), model.getLanguageId()) }
       return outlineCache.items
     },
@@ -345,6 +375,7 @@ export function createMonacoEditor(monaco: Monaco, host: HTMLElement, options: E
     destroy() {
       destroyed = true
       window.clearTimeout(flashTimer)
+      window.clearTimeout(outlineTimer)
       hoverRegistration.dispose()
       for (const subscription of subscriptions) subscription.dispose()
       changes?.dispose()

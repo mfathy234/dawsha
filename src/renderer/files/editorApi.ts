@@ -10,6 +10,8 @@ export type EditorTheme = 'dark' | 'light'
 export interface EditorOptions {
   text: string
   path: string
+  /** The checkout the file belongs to; the editor names its model after the real file so the language host can find it. */
+  folder?: string
   readOnly: boolean
   theme: EditorTheme
   /** Wrap long lines instead of scrolling sideways. */

@@ -205,6 +205,28 @@ test('without the .NET debugger the Debug view offers a download with its size a
   }
 })
 
-test.fixme('breakpoints, the stopped line and inline values are drawn in the gutter (needs Worker 1 editor contract: setDecorations and onGutterClick)', async () => {
-  /* Ready once EditorPage exposes gutter markers: click the gutter number, expect a breakpoint marker, restart, expect it restored. */
+test('clicking the gutter sets a breakpoint that is drawn in the editor and restored after a restart', async () => {
+  test.setTimeout(180_000)
+  const sandbox = createSandbox()
+  writeDebuggable(sandbox.projectFolder)
+  let launched = await launchApp(sandbox, FAKE)
+  try {
+    await openProgram(launched.page)
+    const editor = editorOf(launched.page)
+    await editor.gutterCell(5).click()
+    await expect(editor.gutterMarker('breakpoint')).toHaveCount(1)
+    await expect(launched.page.locator('[data-bp="src/Program.cs:5"]')).toBeVisible()
+  } finally {
+    await closeApp(launched.app)
+  }
+  launched = await launchApp(sandbox, FAKE)
+  try {
+    await openProgram(launched.page)
+    const editor = editorOf(launched.page)
+    await expect(editor.gutterMarker('breakpoint')).toHaveCount(1)
+    await editor.gutterCell(5).click()
+    await expect(editor.gutterMarker('breakpoint')).toHaveCount(0)
+  } finally {
+    await closeApp(launched.app)
+  }
 })

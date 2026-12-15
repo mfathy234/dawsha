@@ -2,10 +2,26 @@ import { h } from '../../dom'
 import { installDebugCommands } from '../debug/commands'
 import { createConsole, createRunSlot } from '../debug/runPanel'
 import { CONSOLE_ID, RUN_SLOTS, slotId } from '../debug/slots'
+import { configsForPath, runConfiguration } from '../debug/runApi'
 import { registerPanel } from '../panelRegistry'
+import { registerTreeAction } from '../treeActionRegistry'
 import { registerSideView } from '../sideViewRegistry'
 
 installDebugCommands()
+
+const configFor = (path: string, prefix: string) => configsForPath(path, prefix)[0]
+registerTreeAction({
+  id: 'debug.run', order: 40,
+  appliesTo: (target, ctx) => target.kind === 'file' && configsForPath(target.path, ctx.prefix).length > 0,
+  label: () => 'Run',
+  run: (target, ctx) => void runConfiguration(configFor(target.path, ctx.prefix).id, 'run')
+})
+registerTreeAction({
+  id: 'debug.debug', order: 41,
+  appliesTo: (target, ctx) => target.kind === 'file' && configsForPath(target.path, ctx.prefix).length > 0,
+  label: () => 'Debug',
+  run: (target, ctx) => void runConfiguration(configFor(target.path, ctx.prefix).id, 'debug')
+})
 
 for (let index = 0; index < RUN_SLOTS; index++) registerPanel({ id: slotId(index), order: 10 + index, create: (host) => createRunSlot(index, host) })
 registerPanel({ id: CONSOLE_ID, order: 30, create: (host) => createConsole(host) })

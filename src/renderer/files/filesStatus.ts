@@ -4,6 +4,9 @@ import { languageLabel } from './languageInfo'
 import { h } from '../dom'
 import { encodingLabel, TEXT_ENCODINGS } from '../../shared/textEncodings'
 import { openContextMenu } from '../components/contextMenu'
+import { lspLanguageFor } from '../../shared/lsp'
+import { LANGUAGE_NAME, serverLabel } from './lsp/lspNotice'
+import { lspStore } from './lsp/lspStore'
 import type { FileDoc } from './fileDoc'
 import type { FilesCheckout } from '../../shared/filesWorkspace'
 import type { FilesContext } from './filesContext'
@@ -87,7 +90,13 @@ export class FilesStatus {
       : null
     const left = h('span', {}, ...(position ? [position, '  ·  '] : []), languageLabel(doc.path))
     const engine = this.ctx.nav.engineLine()
-    const engineEl = engine.text
+    const language = lspLanguageFor(doc.path)
+    const serverState = language && this.m.target ? lspStore.stateOf(this.m.target.folder, language) : undefined
+    const serverText = serverLabel(serverState)
+    const serverEl = language && serverText
+      ? h('span', { class: `files-status-server${serverState?.state === 'ready' ? ' good' : ''}`, id: 'files-status-server', title: `${LANGUAGE_NAME[language]} language server` }, serverText)
+      : null
+    const engineEl = !serverEl && engine.text
       ? h('span', { class: 'files-status-engine', id: 'files-status-engine' }, engine.text, ...(engine.action ? [' ', h('button', { class: 'files-status-link', type: 'button', onClick: () => void this.ctx.nav.runEngineAction() }, engine.actionLabel)] : []))
       : null
     let mode = doc.truncated ? 'Read only · showing the start of a large file' : doc.readOnlyFile ? 'Read only · this file cannot be written' : ''
@@ -100,6 +109,6 @@ export class FilesStatus {
     const statEl = stat
       ? h('span', { class: 'files-stat' }, h('span', { class: 'plus' }, `+${stat.added}`), ' ', h('span', { class: 'minus' }, `−${stat.removed}`), doc.newFile ? ' new file' : ' since main')
       : null
-    this.el.replaceChildren(left, h('span', { class: 'files-status-mode' }, this.m.flash || mode), h('span', { class: 'spacer' }), ...(engineEl ? [engineEl] : []), ...(doc.status === 'ready' && !doc.changes ? [this.encodingButton(doc)] : []), ...(runEl ? [runEl] : []), ...(checkout ? [h('span', { title: checkout.folder }, checkoutLabel(checkout))] : []), ...(statEl ? [statEl] : []), ...(this.m.watchFailed ? [this.worktreeNote] : []))
+    this.el.replaceChildren(left, h('span', { class: 'files-status-mode' }, this.m.flash || mode), h('span', { class: 'spacer' }), ...(engineEl ? [engineEl] : []), ...(doc.status === 'ready' && !doc.changes ? [this.encodingButton(doc)] : []), ...(runEl ? [runEl] : []), ...(checkout ? [h('span', { title: checkout.folder }, checkoutLabel(checkout))] : []), ...(statEl ? [statEl] : []), ...(serverEl ? [serverEl] : []), ...(this.m.watchFailed ? [this.worktreeNote] : []))
   }
 }

@@ -94,6 +94,12 @@ export class EditorPage {
   /** Highlighted ranges of the current selection (one per cursor or selected range). */
   get selectionRanges(): Locator { return this.root.locator(this.css.selection) }
 
+  /** A decoration of one kind drawn in the gutter or on a line: a breakpoint, the stopped line, a test result. */
+  gutterMarker(kind: string): Locator { return this.root.locator(`.cm-deco-${kind}`) }
+
+  /** The gutter's line-number cell for a 1-based line; clicking it is a gutter click. */
+  gutterCell(line: number): Locator { return this.root.locator(this.css.gutter).nth(line - 1) }
+
   get changedLines(): Locator { return this.root.locator(this.css.changedLines) }
   get hunkButtons(): Locator { return this.root.locator('.cm-hunk-btn') }
 

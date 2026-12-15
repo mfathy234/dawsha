@@ -72,6 +72,9 @@ export class ProblemsPane {
   private readonly cache = new Map<string, RunProblem[]>()
   private timer: number | undefined
   private signature = ''
+  private external: readonly RunProblem[] = []
+  private lastRuns: readonly RunSnapshot[] = []
+  private lastFolder: string | null = null
 
   constructor(private readonly hooks: ProblemsHooks, private readonly changed: (count: number) => void) {
     this.render()
@@ -87,6 +90,20 @@ export class ProblemsPane {
 
   /** Re-reads the runs; rendering waits a moment so streaming output does not rebuild the list on every chunk. */
   update(runs: readonly RunSnapshot[], folder: string | null): void {
+    this.lastRuns = runs
+    this.lastFolder = folder
+    this.recompute()
+  }
+
+  /** Problems from builds that the debugger or Run bar started; they join the ones read from run output. */
+  setExternal(problems: readonly RunProblem[]): void {
+    this.external = problems
+    this.recompute()
+  }
+
+  private recompute(): void {
+    const runs = this.lastRuns
+    const folder = this.lastFolder
     const current = latestRuns(runs, folder)
     const used = new Set<string>()
     const next: RunProblem[] = []
@@ -101,6 +118,7 @@ export class ProblemsPane {
       next.push(...found)
     }
     for (const key of [...this.cache.keys()]) if (!used.has(key)) this.cache.delete(key)
+    next.push(...this.external)
     const signature = JSON.stringify(next.map((problem) => [problem.path ?? problem.file, problem.line, problem.column, problem.message]))
     if (signature === this.signature) return
     this.signature = signature

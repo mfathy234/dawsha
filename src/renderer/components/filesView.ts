@@ -43,6 +43,10 @@ import { FilesTreeHost, createExplorer } from '../files/filesTreeHost'
 import { createPanels, type PanelHost } from '../files/panelRegistry'
 import { createSideViews, type SideViewHost } from '../files/sideViewRegistry'
 import '../files/features'
+import { ServerNotice } from '../files/lsp/serverNotice'
+import { lspApi } from '../files/lsp/lspApi'
+import { lspStore } from '../files/lsp/lspStore'
+import { setFileOpener } from '../files/monaco/fileOpener'
 import { attachDebug, type DebugAttachment } from '../files/debug/attach'
 import { themeKind, folderTail, type CheckoutsRefresh } from '../files/filesUtil'
 
@@ -64,6 +68,8 @@ export class FilesViewComponent {
   private readonly header = h('div', { class: 'files-return-bar', hidden: true }, this.backButton)
   private readonly editors = h('div', { class: 'files-editors' })
   private readonly body = h('div', { class: 'files-body' })
+  private readonly notices = new ServerNotice(lspStore, lspApi, () => this.m.target?.folder ?? null)
+  private stopLsp: (() => void) | null = null
   private readonly rail = new ActivityRail((id) => this.pickRail(id))
   private stopMoves: (() => void) | null = null
   private sideViewIcons = new Map<string, string>()
@@ -144,7 +150,8 @@ export class FilesViewComponent {
       },
       dark: () => themeKind() === 'dark',
       overlay: () => this.ctx.main,
-      text: (path) => this.ctx.tabs.textOf(path)
+      text: (path) => this.ctx.tabs.textOf(path),
+      openBeside: (path, line, column) => this.openBeside(path, line, column)
     })
     ctx.tools = new CodeTools(this.toolsHost())
     ctx.bar = new FilesBar({
@@ -173,7 +180,7 @@ export class FilesViewComponent {
     ctx.stage.mount()
     this.editors.append(ctx.stage.el, ctx.group.el)
     ctx.inspector.mount()
-    ctx.main.append(this.header, ctx.tabs.el, ctx.bar.el, ctx.stage.conflict, this.editors, ctx.panel.el, ctx.status.el)
+    ctx.main.append(this.header, ctx.tabs.el, ctx.bar.el, ctx.stage.conflict, this.notices.el, this.editors, ctx.panel.el, ctx.status.el)
     this.explorerSplitter = createSplitter({
       label: 'Resize the explorer', name: 'explorer', min: EXPLORER_WIDTH.min, max: EXPLORER_WIDTH.max, fallback: EXPLORER_WIDTH.fallback, grows: 'right',
       get: () => filesLayout().widths.explorer, apply: (width) => this.el.style.setProperty('--explorer-width', `${width}px`),
@@ -193,6 +200,15 @@ export class FilesViewComponent {
     ctx.explorer.onModeChange((mode) => {
       if (this.rail.has(mode)) updateLayout((layout) => (layout.rail === mode ? layout : { ...layout, rail: mode }))
       this.syncRail()
+    })
+    this.notices.attach()
+    this.stopLsp = lspStore.subscribe((event) => {
+      if (event.kind !== 'state') return
+      this.ctx.status.renderStatus()
+    })
+    setFileOpener((folder, path, line, column) => {
+      if (folder !== this.m.target?.folder) return
+      void this.ctx.tabs.openFile(path, { pin: false, focus: true, line, column })
     })
     this.stopMoves = onPathsMoved((moves) => void this.ctx.tabs.followMoves(moves))
     this.syncRail()
@@ -623,6 +639,15 @@ export class FilesViewComponent {
       this.ctx.explorer.review.focus()
       return
     }
+  }
+
+  /** Go to Everything's Ctrl+Enter and Shift+Enter: the place opens in the second group, which holds one file at a time. */
+  private async openBeside(path: string, line: number, column: number): Promise<boolean> {
+    await this.ctx.tabs.openToSide(path)
+    const editor = this.m.set?.docs.get(path)?.editor
+    if (!editor) return false
+    editor.jumpTo(editor.posAt(line, column))
+    return true
   }
 
   // Typing reports a change per keystroke; the view only redraws when something it shows differs.

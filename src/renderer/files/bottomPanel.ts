@@ -6,6 +6,7 @@ import { h, icon } from '../dom'
 import { ICONS } from '../icons'
 import { RunCommandsPanel } from '../components/runCommandsPanel'
 import { filesLayout, updateLayout } from './filesPrefs'
+import { buildRunProblems, onBuildProblems } from './debug/problemsBridge'
 import { ProblemsPane, type ProblemsHooks, type RunProblem } from './problemsPane'
 
 type Pane = string
@@ -39,6 +40,7 @@ export class BottomPanel {
 
   constructor(readonly run: RunCommandsPanel, private readonly changed: () => void, problems: ProblemsHooks, private readonly extras: readonly PanelExtra[] = []) {
     this.problems = new ProblemsPane(problems, () => this.renderTabs())
+    onBuildProblems(() => this.problems.setExternal(buildRunProblems(this.run.targetFolder)))
     run.el.id = 'files-run-panel'
     run.dismiss = () => {
       this.minimise()

@@ -1,4 +1,4 @@
-import type * as Monaco from 'monaco-editor'
+import type * as Monaco from '../../../../node_modules/monaco-editor/esm/vs/editor/editor.api.js'
 import type { GridApi } from '../../../shared/api'
 import { lspLanguageFor } from '../../../shared/lsp'
 import { DocumentSync } from './documentSync'
@@ -155,16 +155,23 @@ export function installLanguageProviders(monaco: M, options: LanguageProviderOpt
     }
   })
 
-  const toWorkspaceEdit = (files: FileEdits[]): Monaco.languages.WorkspaceEdit => ({
-    edits: files.flatMap((file) => file.edits.map((edit) => ({ resource: uriOf(file.uri), versionId: undefined, textEdit: { range: fromLspRange(edit.range), text: edit.newText } })))
+  const toWorkspaceEdit = (files: FileEdits[], resourceOf: (uri: string) => Monaco.Uri): Monaco.languages.WorkspaceEdit => ({
+    edits: files.flatMap((file) => file.edits.map((edit) => ({ resource: resourceOf(file.uri), versionId: undefined, textEdit: { range: fromLspRange(edit.range), text: edit.newText } })))
   })
+  const openModelFor = (value: string): Model | undefined => {
+    const wanted = resolveLspFile(uriOf(value).fsPath)
+    if (!wanted) return monaco.editor.getModel(uriOf(value)) ?? undefined
+    return monaco.editor.getModels().find((model) => {
+      const found = resolveLspFile(model.uri.fsPath)
+      return found !== null && MODEL_KEY(found) === MODEL_KEY(wanted)
+    })
+  }
   const applyable = async (edit: LspWorkspaceEdit | null | undefined): Promise<Monaco.languages.WorkspaceEdit> => {
     const files = workspaceEditFiles(edit)
-    const open = new Set(monaco.editor.getModels().map((model) => model.uri.toString()))
-    const here = files.filter((file) => open.has(uriOf(file.uri).toString()))
-    const elsewhere = files.filter((file) => !open.has(uriOf(file.uri).toString()))
+    const here = files.filter((file) => openModelFor(file.uri))
+    const elsewhere = files.filter((file) => !openModelFor(file.uri))
     if (elsewhere.length && options.applyExternalEdits) await options.applyExternalEdits(elsewhere)
-    return toWorkspaceEdit(here)
+    return toWorkspaceEdit(here, (value) => openModelFor(value)?.uri ?? uriOf(value))
   }
 
   monaco.languages.registerRenameProvider(languages, {
