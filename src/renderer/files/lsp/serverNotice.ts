@@ -6,11 +6,13 @@ import type { LspStore } from './lspStore'
 
 /** The banner for a language whose server is missing, loading or stopped; empty while all is well. It reads the store, so callers only mount it. */
 export class ServerNotice {
-  readonly el = h('div', { class: 'lsp-notices', id: 'lsp-notices' })
+  readonly el: HTMLElement
   private off: (() => void) | null = null
   private busy = new Set<LspLanguage>()
 
-  constructor(private readonly store: LspStore, private readonly api: () => LspApi, private readonly folder: () => string | null) {}
+  constructor(private readonly store: LspStore, private readonly api: () => LspApi, private readonly folder: () => string | null, id = 'lsp-notices') {
+    this.el = h('div', { class: 'lsp-notices', id })
+  }
 
   attach(): void {
     this.off ??= this.store.subscribe((event) => { if (event.kind === 'state') this.render() })

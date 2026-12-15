@@ -1,14 +1,17 @@
 export interface LspModelContext { folder: string; path: string }
 
 const folders = new Set<string>()
+const prefixes = new Map<string, string>()
 const listeners = new Set<() => void>()
 
 const normalize = (value: string): string => value.replace(/\\/g, '/').replace(/\/+$/, '').replace(/^\/(?=[a-z]:)/i, '')
 const windowsLike = (value: string): boolean => /^\/?[a-z]:/i.test(value)
 
 /** The checkouts whose files the language host serves; the Files view registers the one it shows. */
-export function registerLspFolder(folder: string): void {
-  if (!folder || folders.has(folder)) return
+export function registerLspFolder(folder: string, prefix = ''): void {
+  if (!folder) return
+  prefixes.set(folder, prefix)
+  if (folders.has(folder)) return
   folders.add(folder)
   for (const listener of [...listeners]) listener()
 }
@@ -18,10 +21,14 @@ export function onLspFolders(listener: () => void): () => void {
   return () => { listeners.delete(listener) }
 }
 
+/** The project's place in its repository, so a project-relative path from the language host becomes the repo-relative path the tabs use. */
+export const lspPrefixOf = (folder: string): string => prefixes.get(folder) ?? ''
+
 export const lspFolders = (): readonly string[] => [...folders]
 
 export function resetLspFolders(): void {
   folders.clear()
+  prefixes.clear()
 }
 
 /** The checkout folder and project-relative path of a file, matching the longest registered folder; null outside every folder. */

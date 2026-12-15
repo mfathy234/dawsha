@@ -44,14 +44,16 @@ import { emitEditorChange } from '../files/editorHooks'
 import { createPanels, type PanelHost } from '../files/panelRegistry'
 import { createSideViews, type SideViewHost } from '../files/sideViewRegistry'
 import '../files/features'
+import { loadEditorModule } from '../files/editorLoader'
 import { ServerNotice } from '../files/lsp/serverNotice'
 import { lspApi } from '../files/lsp/lspApi'
 import { lspStore } from '../files/lsp/lspStore'
-import { setFileOpener } from '../files/monaco/fileOpener'
+import { setFileOpener } from '../files/fileOpener'
 import { attachDebug, type DebugAttachment } from '../files/debug/attach'
 import { themeKind, folderTail, type CheckoutsRefresh } from '../files/filesUtil'
 
 const WATCH_DEBOUNCE_MS = 150
+const EDITOR_WARM_MS = 1500
 
 export class FilesViewComponent {
   readonly el = h('main', { class: 'files-view', id: 'files-view', 'aria-label': 'Files' })
@@ -69,7 +71,8 @@ export class FilesViewComponent {
   private readonly header = h('div', { class: 'files-return-bar', hidden: true }, this.backButton)
   private readonly editors = h('div', { class: 'files-editors' })
   private readonly body = h('div', { class: 'files-body' })
-  private readonly notices = new ServerNotice(lspStore, lspApi, () => this.m.target?.folder ?? null)
+  private readonly notices = new ServerNotice(lspStore, lspApi, () => this.m.target?.folder ?? null, 'files-lsp-notices')
+  private warmed = false
   private stopLsp: (() => void) | null = null
   private readonly rail = new ActivityRail((id) => this.pickRail(id))
   private stopMoves: (() => void) | null = null
@@ -299,9 +302,19 @@ export class FilesViewComponent {
     hover: (doc, pos) => this.ctx.tools.hover(doc, pos)
   }
 
+  /** Once Files has been open a moment, the editor loads while the person looks around, so the first file opens at once. */
+  private warmEditor(): void {
+    if (this.warmed) return
+    this.warmed = true
+    window.setTimeout(() => {
+      if (this.m.visible) void loadEditorModule().catch(() => undefined)
+    }, EDITOR_WARM_MS)
+  }
+
   async show(state: AppState): Promise<void> {
     this.m.visible = true
     this.debug.setVisible(true)
+    this.warmEditor()
     if (this.m.deletionPending) return
     const request = takeFilesRequest()
     this.setReturn(request?.returnTo ?? focusedReturn(state))

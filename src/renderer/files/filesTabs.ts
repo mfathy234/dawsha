@@ -116,7 +116,7 @@ export class FilesTabs {
     if (!set) return null
     let doc = set.docs.get(path)
     if (!doc) {
-      doc = new FileDoc(set.folder, path, this.ctx.docHooks)
+      doc = new FileDoc(set.folder, path, this.ctx.docHooks, set.prefix)
       set.docs.set(path, doc)
       this.ctx.stage.el.append(doc.host)
     }

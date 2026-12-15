@@ -56,7 +56,6 @@ test('History keeps each save, shows what changed since a version and restores i
   try {
     await openA(page)
     await editor(page).click()
-    await page.keyboard.press('e')
     await page.keyboard.press('Control+End')
     await page.keyboard.type('// first edit')
     await page.keyboard.press('Control+s')
@@ -121,7 +120,6 @@ test('A file changed on disk while it has unsaved edits opens a three-way merge 
   try {
     await openA(page)
     await editor(page).click()
-    await page.keyboard.press('e')
     await page.keyboard.press('Control+Home')
     await page.keyboard.type('// mine ')
     await expect(page.locator('.files-tab.active')).toHaveClass(/dirty/)
@@ -147,9 +145,12 @@ test('A file changed on disk while it has unsaved edits opens a three-way merge 
     await expect(dialog.locator('#files-merge-result')).toHaveValue(/\/\/ mine export const one = 1\nexport const one = 2/)
     await dialog.locator('#files-merge-complete').click()
 
-    await expect.poll(() => diskText(repo, 'src/a.ts')).toContain('// mine export const one = 1\nexport const one = 2')
     await expect(page.locator('#files-conflict')).toBeHidden()
     await expect(page.locator('#files-merge-view')).toBeHidden()
+    await expect(page.locator('.files-tab.active')).toHaveClass(/dirty/)
+    await editor(page).click()
+    await page.keyboard.press('Control+s')
+    await expect.poll(() => diskText(repo, 'src/a.ts')).toContain('// mine export const one = 1\nexport const one = 2')
     await expect(page.locator('.files-tab.active')).not.toHaveClass(/dirty/)
 
     await openHistoryTab(page)
@@ -166,7 +167,6 @@ test('Cancelling the merge writes nothing and Edit by hand allows a result witho
   try {
     await openA(page)
     await editor(page).click()
-    await page.keyboard.press('e')
     await page.keyboard.press('Control+Home')
     await page.keyboard.type('// mine ')
     writeFileSync(join(repo, 'src', 'a.ts'), A_TS.replace('one = 1', 'one = 2'))
@@ -185,6 +185,8 @@ test('Cancelling the merge writes nothing and Edit by hand allows a result witho
     await dialog.locator('#files-merge-result').fill('export const hand = 3\n')
     await expect(dialog.locator('#files-merge-complete')).toBeEnabled()
     await dialog.locator('#files-merge-complete').click()
+    await editor(page).click()
+    await page.keyboard.press('Control+s')
     await expect.poll(() => diskText(repo, 'src/a.ts')).toBe('export const hand = 3\n')
   } finally { await closeApp(app) }
 })

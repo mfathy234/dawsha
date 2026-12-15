@@ -109,9 +109,9 @@ export async function openMergeView(conflict: DiskConflict): Promise<void> {
     if (unresolved()) return
     const text = manual ?? current()
     presented.finish(true)
+    conflict.resolve(text)
     await api.localHistory.snapshot({ folder: conflict.folder, path: conflict.path, text: mine, source: 'buffer' }).catch(() => undefined)
     await api.localHistory.snapshot({ folder: conflict.folder, path: conflict.path, text: theirs, source: 'disk' }).catch(() => undefined)
-    conflict.resolve(text)
     toast(`Merged ${name}. Save it to keep the result.`)
   })
   refresh()

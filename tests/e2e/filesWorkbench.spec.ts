@@ -20,7 +20,7 @@ test('Files has no page header, a rail that switches the left column, and splitt
   try {
     await openFiles(page)
     await expect(page.locator('#files-view .page-header')).toHaveCount(0)
-    await expect(page.locator('#files-rail button')).toHaveCount(3)
+    for (const id of ['files', 'search', 'review', 'debug', 'tests', 'history', 'profiler']) await expect(page.locator(`#files-rail-${id}`)).toBeVisible()
     await expect(page.locator('#files-rail-files')).toHaveAttribute('aria-pressed', 'true')
 
     await page.locator('#files-rail-search').click()

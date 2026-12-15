@@ -1,6 +1,7 @@
 import { DEFAULT_ENCODING } from '../../shared/textEncodings'
 import type { DiskConflict } from './diskConflict'
 import { documentSaved } from './debug/savedHook'
+import { toProjectPath } from '../../shared/projectPaths'
 import { registerLspFolder } from './lsp/lspWorkspace'
 import { api } from '../api'
 import { h } from '../dom'
@@ -85,7 +86,7 @@ export class FileDoc {
   private outlineTimer: number | undefined
   private symbols: OutlineItem[] = []
 
-  constructor(readonly folder: string, readonly path: string, private readonly hooks: DocHooks) {
+  constructor(readonly folder: string, readonly path: string, private readonly hooks: DocHooks, readonly prefix = '') {
     this.previewing = previewByDefault(path)
   }
 
@@ -233,10 +234,10 @@ export class FileDoc {
 
   private mount(module: EditorModule, text: string, readOnly: boolean): void {
     this.module = module
-    registerLspFolder(this.folder)
+    registerLspFolder(this.folder, this.prefix)
     const prefs = this.hooks.prefs()
     this.host.style.setProperty(FONT_VAR, `${prefs.fontSize}px`)
-    const editor = module.createEditor(this.host, { text, path: this.path, folder: this.folder, readOnly, theme: this.hooks.theme(), wrap: prefs.wrap })
+    const editor = module.createEditor(this.host, { text, path: this.path, folder: this.folder, projectPath: toProjectPath(this.prefix, this.path), readOnly, theme: this.hooks.theme(), wrap: prefs.wrap })
     editor.onDirty(() => {
       const dirty = editor.isModified()
       if (dirty && !this.dirty) this.hooks.edited(this)

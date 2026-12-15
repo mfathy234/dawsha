@@ -14,6 +14,7 @@ const HIT = join(tmpdir(), 'dawsha-fake-hit')
 async function openProgram(page: Page): Promise<void> {
   await page.setViewportSize({ width: 1024, height: 728 })
   await page.locator('#files-button').click()
+  await openView(page, 'files')
   const row = page.locator('.files-row[data-path="src/Program.cs"]')
   await expect(async () => {
     if (!(await row.isVisible())) await page.locator('.files-row[data-path="src"]').click()
@@ -134,7 +135,6 @@ test('saving while debugging shows Restart to apply in the view and on the run b
     await page.locator('#dbg-start').click()
     await expect(page.locator('#dbg-pause')).toBeVisible({ timeout: 30_000 })
     await editorOf(page).line(2).click()
-    await page.keyboard.press('e')
     await page.keyboard.type('// edit')
     await page.keyboard.press('Control+s')
     await expect(page.locator('#dbg-restart-banner')).toContainText('Restart to apply')

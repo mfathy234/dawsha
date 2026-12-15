@@ -12,6 +12,8 @@ export interface EditorOptions {
   path: string
   /** The checkout the file belongs to; the editor names its model after the real file so the language host can find it. */
   folder?: string
+  /** The file's path from `folder`, which differs from `path` when the project sits below the repository root. */
+  projectPath?: string
   readOnly: boolean
   theme: EditorTheme
   /** Wrap long lines instead of scrolling sideways. */

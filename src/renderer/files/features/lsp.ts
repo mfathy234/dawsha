@@ -2,7 +2,8 @@ import { registerPanel } from '../panelRegistry'
 import { LspProblemsPane } from '../lsp/lspProblemsPane'
 import { lspApi } from '../lsp/lspApi'
 import { lspStore } from '../lsp/lspStore'
-import { registerLspFolder } from '../lsp/lspWorkspace'
+import { toRepoPath } from '../../../shared/projectPaths'
+import { lspPrefixOf, registerLspFolder } from '../lsp/lspWorkspace'
 
 let attached = false
 
@@ -16,6 +17,6 @@ registerPanel({
     }
     const folder = host.folder()
     if (folder) registerLspFolder(folder)
-    return new LspProblemsPane({ folder: host.folder, open: host.open }, lspStore, lspApi)
+    return new LspProblemsPane({ folder: host.folder, open: (path, line) => host.open(toRepoPath(lspPrefixOf(host.folder() ?? ''), path), line) }, lspStore, lspApi)
   }
 })

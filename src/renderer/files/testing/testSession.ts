@@ -162,7 +162,7 @@ export class TestSession {
       const own = this.model.idsInFile(path)
       if (own.length) return void (await this.run(own, `Ran ${plural(own.length, 'test')} in ${path}`))
     }
-    const path = paths[0]
+    const path = paths.find((candidate) => !paths.some((other) => other.startsWith(`${candidate}/`))) ?? paths[0]
     if (!path) return
     const covered = await this.hasCoverage(path)
     const last = covered ? this.coverageRun : this.lastRun

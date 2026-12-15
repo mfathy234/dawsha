@@ -33,7 +33,7 @@ export function createMonacoEditor(monaco: Monaco, host: HTMLElement, options: E
   const endings = new LineEndings(options.text)
   const plain = options.text.length > PLAIN_MODE_BYTES
   modelCount += 1
-  const fileUri = options.folder ? monaco.Uri.file(`${options.folder.replace(/\\/g, '/').replace(/\/+$/, '')}/${options.path}`) : monaco.Uri.from({ scheme: 'dawsha-file', authority: String(modelCount), path: `/${options.path}` })
+  const fileUri = options.folder ? monaco.Uri.file(`${options.folder.replace(/\\/g, '/').replace(/\/+$/, '')}/${options.projectPath ?? options.path}`) : monaco.Uri.from({ scheme: 'dawsha-file', authority: String(modelCount), path: `/${options.path}` })
   const uri = monaco.editor.getModel(fileUri) ? fileUri.with({ query: `view=${modelCount}` }) : fileUri
   const model: ITextModel = monaco.editor.createModel(LineEndings.normalise(options.text), plain ? 'plaintext' : undefined, uri)
   const codeHost = document.createElement('div')
