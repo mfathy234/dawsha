@@ -1,5 +1,5 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
-import { access, appendFile, copyFile, readFile, writeFile } from 'node:fs/promises'
+import { access, appendFile, copyFile, readFile, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -51,6 +51,11 @@ async function exists(path: string): Promise<boolean> {
 }
 
 export async function toolFile(name: string): Promise<string> {
+  const override = process.env.DAWSHA_PROFILER_TOOLS
+  if (override) {
+    const file = join(override, windows ? `${name}.exe` : name)
+    if (await exists(file)) return file
+  }
   const local = join(homedir(), '.dotnet', 'tools', windows ? `${name}.exe` : name)
   return (await exists(local)) ? local : name
 }
@@ -72,17 +77,59 @@ function launch(file: string, args: string[]): RunningTool {
   return {
     exited,
     async stop() {
-      // dotnet-trace finishes the file when it reads a line on stdin; counters write as they go and stop on a kill.
-      try { child.stdin.write('\n') } catch { /* already gone */ }
-      const timer = new Promise<'late'>((resolve) => setTimeout(() => resolve('late'), 15000).unref())
-      const winner = await Promise.race([exited, timer])
-      if (winner === 'late') {
-        await killTree(child)
-        return { ok: false, error: 'The tool did not finish in time.' }
-      }
-      return winner.error && winner.code !== 0 ? { ok: false, error: winner.error } : { ok: true }
+      await killTree(child)
+      await exited
+      return { ok: true }
     },
     async kill() { await killTree(child) }
+  }
+}
+
+const TRACE_STOP_MS = 120000
+
+/**
+ * dotnet-trace ends cleanly (and writes its file) only when it reads Enter from a real console, so it runs in a pseudo-terminal
+ * and Stop presses Enter. Its raw .nettrace file is removed once the speedscope export exists.
+ */
+async function launchTrace(file: string, args: string[], raw: string): Promise<RunningTool> {
+  const pty = await import('node-pty')
+  const term = pty.spawn(file, args, { name: 'xterm-256color', cols: 120, rows: 30, cwd: process.cwd() })
+  let output = ''
+  term.onData((data) => { output = (output + data).slice(-4000) })
+  let pid: number | null = term.pid
+  const exited = new Promise<{ code: number | null; error?: string }>((resolve) => {
+    term.onExit((event) => {
+      pid = null
+      const text = output.replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, '').trim()
+      resolve({ code: event.exitCode, ...(event.exitCode === 0 ? {} : { error: text.split(/\r?\n/).filter(Boolean).slice(-3).join(' ') || `exited with code ${event.exitCode}` }) })
+    })
+  })
+  const end = async (): Promise<void> => {
+    if (pid !== null) {
+      const target = pid
+      pid = null
+      if (windows) await taskkill(target)
+      else try { process.kill(target, 'SIGTERM') } catch { /* already gone */ }
+    }
+  }
+  return {
+    exited,
+    async stop() {
+      term.write('\r')
+      const timer = new Promise<'late'>((resolve) => setTimeout(() => resolve('late'), TRACE_STOP_MS).unref())
+      const winner = await Promise.race([exited, timer])
+      await rm(raw, { force: true }).catch(() => undefined)
+      if (winner === 'late') {
+        await end()
+        return { ok: false, error: 'dotnet-trace did not finish in time.' }
+      }
+      return winner.code === 0 ? { ok: true } : { ok: false, error: winner.error }
+    },
+    async kill() {
+      await end()
+      await exited
+      await rm(raw, { force: true }).catch(() => undefined)
+    }
   }
 }
 
@@ -120,10 +167,11 @@ export const realBackend: ProfilerBackend = {
     return out.sort((a, b) => Number(!!b.run) - Number(!!a.run) || a.name.localeCompare(b.name)).slice(0, 100)
   },
   async startCounters(pid, file) {
-    return launch(await toolFile('dotnet-counters'), ['collect', '--process-id', String(pid), '--format', 'csv', '--output', file.replace(/\.csv$/, ''), '--refresh-interval', '1', '--counters', 'System.Runtime'])
+    return launch(await toolFile('dotnet-counters'), ['collect', '--process-id', String(pid), '--format', 'json', '--output', file.replace(/\.json$/, ''), '--refresh-interval', '1', '--counters', 'System.Runtime'])
   },
   async startRecord(pid, file) {
-    return launch(await toolFile('dotnet-trace'), ['collect', '--process-id', String(pid), '--format', 'speedscope', '--output', file.replace(/\.speedscope\.json$/, ''), '--profile', 'cpu-sampling'])
+    const raw = file.replace(/\.speedscope\.json$/, '')
+    return launchTrace(await toolFile('dotnet-trace'), ['collect', '--process-id', String(pid), '--format', 'speedscope', '--output', raw, '--profile', 'dotnet-sampled-thread-time'], raw)
   },
   async gcdump(pid, file) {
     try {
@@ -162,14 +210,19 @@ export function stubBackend(dir: string): ProfilerBackend {
     },
     async startCounters(_pid, file) {
       await appendFile(join(dir, 'spawned.log'), 'counters\n').catch(() => undefined)
-      const lines = (await read('counters.csv')).split(/\r?\n/).filter(Boolean)
-      await writeFile(file, `${lines[0]}\n`)
-      let index = 1
+      const lines = (await read('counters.csv')).split(/\r?\n/).filter(Boolean).slice(1)
+      const events = lines.map((line) => {
+        const [time, , name, , value] = line.split(',')
+        const stamp = `${time.slice(6, 10)}-${time.slice(0, 2)}-${time.slice(3, 5)}T${time.slice(11)}`
+        return `{ "timestamp": "${stamp}", "provider": "System.Runtime", "name": "${name}", "tags": "", "counterType": "Metric", "value": ${value} }`
+      })
+      await writeFile(file, '{ "TargetProcess": "stub", "Events": [')
+      let index = 0
       let timer: NodeJS.Timeout | undefined
       let stopped = false
       const step = async (): Promise<void> => {
-        if (stopped || index >= lines.length) return
-        await appendFile(file, `${lines.slice(index, index + 6).join('\n')}\n`)
+        if (stopped || index >= events.length) return
+        await appendFile(file, `${events.slice(index, index + 6).join(',')},`)
         index += 6
         timer = setTimeout(() => void step(), 250)
       }

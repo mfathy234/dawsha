@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { diffHeaps, parseGcdumpReport } from '../../src/shared/gcdumpReport'
-import { foldSamples, parseCounterCsv } from '../../src/shared/dotnetCounters'
+import { foldSamples, parseCounterCsv, parseCounterJson } from '../../src/shared/dotnetCounters'
 
 const fixture = (name: string): string => readFileSync(join(__dirname, 'fixtures', 'profiler', name), 'utf8')
 
@@ -39,8 +39,24 @@ describe('dotnet-counters csv', () => {
     expect(samples[11].seq).toBe(12)
   })
 
+  it('reads the dotnet.* counter names of newer runtimes', () => {
+    const lines = ['Timestamp,Provider,Counter Name,Counter Type,Mean/Increment', 't1,System.Runtime,dotnet.process.cpu.count ({cpu}),Metric,4',
+      't1,System.Runtime,dotnet.process.cpu.time (s / 1 sec)[cpu.mode=user],Rate,0.3', 't1,System.Runtime,dotnet.process.cpu.time (s / 1 sec)[cpu.mode=system],Rate,0.1',
+      't1,System.Runtime,dotnet.process.memory.working_set (By),Metric,31457280', 't1,System.Runtime,dotnet.gc.collections ({collection} / 1 sec)[gc.heap.generation=gen2],Rate,2',
+      't1,System.Runtime,dotnet.gc.last_collection.heap.size (By)[gc.heap.generation=gen2],Metric,9', 't1,System.Runtime,dotnet.gc.heap.total_allocated (By / 1 sec),Rate,2097152']
+    expect(foldSamples(parseCounterCsv(lines.join('\n')), 1)).toEqual([{ seq: 1, cpu: 10, memory: 30, gc2: 2, alloc: 2 }])
+  })
+
   it('ignores the header, unknown counters and a half-written line', () => {
     const rows = parseCounterCsv('Timestamp,Provider,Counter Name,Counter Type,Mean/Increment\n1,System.Runtime,Unknown (x),Metric,5\n1,System.Runtime,CPU Usage (%),Metric,12\n1,System.Runtime,Work')
     expect(rows).toEqual([{ time: '1', key: 'cpu', value: 12 }])
+  })
+
+  it('reads complete events from a json file that is still being written', () => {
+    const event = (name: string, tags: string, value: number): string => `{ "timestamp": "2026-12-15T16:32:35.19+02:00", "provider": "System.Runtime", "name": "${name}", "tags": "${tags}", "counterType": "Metric", "value": ${value} }`
+    const text = `{ "TargetProcess": "dotnet", "Events": [${event('dotnet.process.memory.working_set (By)', '', 52428800)},${event('dotnet.gc.collections ({collection} / 1 sec)', 'gc.heap.generation=gen1', 3)},{ "timestamp": "2026-12-15T16:32:3`
+    const { rows, consumed } = parseCounterJson(text)
+    expect(rows).toEqual([{ time: '2026-12-15T16:32:35', key: 'memory', value: 50 }, { time: '2026-12-15T16:32:35', key: 'gc1', value: 3 }])
+    expect(text.slice(consumed)).toBe(',{ "timestamp": "2026-12-15T16:32:3')
   })
 })

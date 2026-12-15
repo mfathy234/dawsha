@@ -1,6 +1,6 @@
 import { mkdir, open, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { parseCounterCsv, foldSamples, type CounterSample } from '../../shared/dotnetCounters'
+import { parseCounterJson, foldSamples, type CounterSample } from '../../shared/dotnetCounters'
 import { diffHeaps, parseGcdumpReport, type HeapReport } from '../../shared/gcdumpReport'
 import { parseSpeedscope, type FlameData, type SpeedscopeFile } from '../../shared/speedscope'
 import type { CounterRead, HeapInfo, OpenTrace, ProfilerProcess, ProfilerResult, ProfilerStatus, ProfilerToolName, TraceInfo } from '../../shared/profilerIpc'
@@ -71,7 +71,7 @@ export class ProfilerService {
     if (!Number.isSafeInteger(pid) || pid <= 4) return { ok: false, error: 'Pick a running .NET process first.' }
     await this.countersStop()
     await this.ensureDir()
-    const file = join(this.dir, `counters-${this.now()}.csv`)
+    const file = join(this.dir, `counters-${this.now()}.json`)
     try {
       const tool = await this.backend.startCounters(pid, file)
       const run: CounterRun = { tool, file, offset: 0, seq: 0, samples: [], lease: setTimeout(() => void this.countersStop(), COUNTER_LEASE_MS), exited: false }
@@ -95,7 +95,7 @@ export class ProfilerService {
     return { running: !run.exited, samples, ...(run.error ? { error: run.error } : {}) }
   }
 
-  /** Reads only the complete lines added since the last read. */
+  /** Reads only the complete events added since the last read. */
   private async tail(run: CounterRun): Promise<void> {
     let handle
     try { handle = await open(run.file, 'r') } catch { return }
@@ -105,10 +105,10 @@ export class ProfilerService {
       const buffer = Buffer.alloc(Math.min(size - run.offset, 1024 * 1024))
       const { bytesRead } = await handle.read(buffer, 0, buffer.length, run.offset)
       const text = buffer.subarray(0, bytesRead).toString('utf8')
-      const end = text.lastIndexOf('\n')
-      if (end < 0) return
-      run.offset += Buffer.byteLength(text.slice(0, end + 1))
-      const fresh = foldSamples(parseCounterCsv(text.slice(0, end)), run.seq + 1)
+      const { rows, consumed } = parseCounterJson(text)
+      if (consumed === 0) return
+      run.offset += Buffer.byteLength(text.slice(0, consumed))
+      const fresh = foldSamples(rows, run.seq + 1)
       run.seq += fresh.length
       run.samples = [...run.samples, ...fresh].slice(-MAX_COUNTER_SAMPLES)
     } finally {
@@ -123,7 +123,6 @@ export class ProfilerService {
     clearTimeout(run.lease)
     await run.tool.kill().catch(() => undefined)
     await rm(run.file, { force: true }).catch(() => undefined)
-    await rm(`${run.file.replace(/\.csv$/, '')}.csv`, { force: true }).catch(() => undefined)
   }
 
   async recordStart(pid: number, name: string): Promise<ProfilerResult> {

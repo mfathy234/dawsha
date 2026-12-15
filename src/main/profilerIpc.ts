@@ -13,7 +13,14 @@ const text = (value: unknown): string => (typeof value === 'string' ? value.slic
 /** Profiler handlers. Nothing starts at registration: tools run only when the Profiler panel asks. */
 export function registerProfilerIpc(context: AreaIpcContext): void {
   let service: ProfilerService | null = null
-  const get = (): ProfilerService => (service ??= new ProfilerService(defaultBackend(), join(app.getPath('userData'), 'profiler')))
+  const get = (): ProfilerService => {
+    if (!service) {
+      service = new ProfilerService(defaultBackend(), join(app.getPath('userData'), 'profiler'))
+      const created = service
+      app.once('before-quit', () => void created.closeAll())
+    }
+    return service
+  }
   ipcMain.handle(PROFILER_IPC.status, () => get().status())
   ipcMain.handle(PROFILER_IPC.install, (_event, tool: ProfilerToolName) => get().install(tool))
   ipcMain.handle(PROFILER_IPC.processes, async (_event, folder: unknown) => (await context.known(folder)) ? get().processes() : { ok: false, error: NOT_PROJECT })
@@ -32,5 +39,4 @@ export function registerProfilerIpc(context: AreaIpcContext): void {
     const root = await context.known(request?.folder)
     return root ? resolveSource(root, text(request.frame)) : null
   })
-  app.once('before-quit', () => void service?.closeAll())
 }
