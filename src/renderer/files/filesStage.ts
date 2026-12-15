@@ -26,7 +26,7 @@ export class FilesStage {
   private readonly conflictText = h('span', { class: 'files-conflict-text' }, 'This file changed on disk.')
   private readonly reloadButton = h('button', { class: 'btn small', type: 'button', id: 'files-reload-theirs', onClick: () => void this.m.active()?.reload() }, 'Reload theirs')
   private readonly keepButton = h('button', { class: 'btn small', type: 'button', id: 'files-keep-mine', onClick: () => void this.m.active()?.overwrite() }, 'Keep mine (overwrite)')
-  private readonly mergeButton = h('button', { class: 'btn small', type: 'button', id: 'files-merge', hidden: true, onClick: () => { const doc = this.m.active(); if (doc) raiseDiskConflict(doc) } }, 'Merge…')
+  private readonly mergeButton = h('button', { class: 'btn small', type: 'button', id: 'files-merge', hidden: true, onClick: () => { const doc = this.m.active(); if (doc) raiseDiskConflict(doc) } }, 'Mergeâ€¦')
   readonly conflict = h('div', { class: 'files-conflict', id: 'files-conflict', role: 'alert', hidden: true }, this.conflictText, this.mergeButton, this.reloadButton, this.keepButton)
   readonly editorSettings = new EditorSettings({ prefs: editorPrefs, change: (next) => this.ctx.shell.applyEditorPrefs(updateEditorPrefs(() => next)) })
 
