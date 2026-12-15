@@ -76,7 +76,8 @@
 .hx-enc-section { display: flex; flex-direction: column; min-width: 0; }
 .hx-enc-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4); align-items: start; margin-top: var(--sp-2); }
 .hx-enc-field { display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-1); font-weight: var(--w-medium); min-width: 0; }
-.hx-enc-input { width: 100%; height: 34px; box-sizing: border-box; }
+.hx-enc-input { width: 100%; height: 34px; box-sizing: border-box; padding: 0 var(--sp-3); border: 0; border-radius: var(--r-control); background: var(--well); box-shadow: var(--field-shadow); color: var(--text); font-size: var(--fs-2); }
+.hx-enc-input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .hx-enc-mono { font-family: var(--font-mono); }
 .hx-enc-pem { min-height: 150px; font-size: 11px; }
 .hx-enc-hint, .hx-enc-msg { margin: var(--sp-2) 0 0; line-height: 1.5; }
@@ -85,4 +86,4 @@
 .hx-enc-io textarea { min-height: 170px; }
 .hx-enc-foot { margin-top: 0; }
 .hx-tool-warn { color: var(--hx-amber); }
-@container hx (max-width: 900px) { .hx-enc-pair { grid-template-columns: minmax(0, 1fr); } }
+@container hx (max-width: 640px) { .hx-enc-pair { grid-template-columns: minmax(0, 1fr); } }
