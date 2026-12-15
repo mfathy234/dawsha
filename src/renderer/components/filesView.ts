@@ -42,7 +42,7 @@ import { FilesInspector } from '../files/filesInspector'
 import { FilesTreeHost, createExplorer } from '../files/filesTreeHost'
 import { emitEditorChange } from '../files/editorHooks'
 import { createPanels, type PanelHost } from '../files/panelRegistry'
-import { createSideViews, type SideViewHost } from '../files/sideViewRegistry'
+import { createSideViews, type SideView, type SideViewHost } from '../files/sideViewRegistry'
 import '../files/features'
 import { loadEditorModule } from '../files/editorLoader'
 import { ServerNotice } from '../files/lsp/serverNotice'
@@ -77,6 +77,7 @@ export class FilesViewComponent {
   private readonly rail = new ActivityRail((id) => this.pickRail(id))
   private stopMoves: (() => void) | null = null
   private sideViewIcons = new Map<string, string>()
+  private sideViews: readonly SideView[] = []
 
   constructor() {
     const ctx = this.ctx
@@ -124,6 +125,7 @@ export class FilesViewComponent {
       send: (text, anchor) => ctx.menus.sendProblems(text, anchor)
     }, createPanels(panelHost))
     const sideViews = createSideViews(sideHost)
+    this.sideViews = sideViews
     this.sideViewIcons = new Map(sideViews.map((view) => [view.id, view.icon ?? RAIL_ICONS.fallback]))
     ctx.explorer = createExplorer(ctx, sideViews)
     this.rail.setItems([
@@ -317,6 +319,7 @@ export class FilesViewComponent {
   async show(state: AppState): Promise<void> {
     this.m.visible = true
     this.debug.setVisible(true)
+    for (const view of this.sideViews) view.setVisible?.(true)
     this.warmEditor()
     if (this.m.deletionPending) return
     const request = takeFilesRequest()
@@ -337,6 +340,7 @@ export class FilesViewComponent {
   hide(): void {
     this.m.visible = false
     this.debug.setVisible(false)
+    for (const view of this.sideViews) view.setVisible?.(false)
     this.setReturn(null)
     this.ctx.explorer.tree.setLoading(false)
     this.ctx.runPanel.setTarget(null)

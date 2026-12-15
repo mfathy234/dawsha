@@ -50,6 +50,7 @@ export class ProfilerPane implements SideView {
   private openId = ''
   private tab: Tab = 'counters'
   private active = false
+  private filesVisible = true
   private loadedFolder: string | null = null
   private loading = false
   private pid = 0
@@ -79,6 +80,14 @@ export class ProfilerPane implements SideView {
     if (this.folder !== this.loadedFolder) void this.load()
   }
 
+  setVisible(visible: boolean): void {
+    if (this.filesVisible === visible) return
+    this.filesVisible = visible
+    if (!this.unmount) return
+    if (visible) this.afterShow()
+    else this.stopLive()
+  }
+
   private openStage(tab: Tab): void {
     if (!this.unmount) {
       this.unmount = mountProfilerStage(this.stage, () => this.closeStage())
@@ -104,7 +113,7 @@ export class ProfilerPane implements SideView {
   }
 
   private get visible(): boolean {
-    return this.unmount !== null && !document.hidden
+    return this.unmount !== null && this.filesVisible && !document.hidden
   }
 
   private async load(): Promise<void> {
