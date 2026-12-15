@@ -75,6 +75,7 @@ import type {
 
 export interface GridApi {
   devops: import('./devops').DevopsApi
+  cryptoTool: import('./cryptoTool').CryptoToolApi
   http: import('./http/api').HttpApi
   shellHistory(projectId: string): Promise<import('./shellCommands').ShellHistoryEntry[]>
   addShellHistory(projectId: string, command: string, cwd: string): Promise<void>

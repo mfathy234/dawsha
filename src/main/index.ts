@@ -23,6 +23,7 @@ import { installAwayWatcher } from './awayWatcher'
 import { registerMcpIpc } from './mcpIpc'
 import { installHttp } from './http/runtime'
 import { installDevops } from './devops/runtime'
+import { registerCryptoToolIpc } from './cryptoToolIpc'
 import { HttpAgentBridge } from './http/agentBridge'
 import { registerAgentFeaturesIpc } from './agentFeatures'
 import { recordAccountStatus, registerAccountsIpc } from './accounts/accountsIpc'
@@ -310,6 +311,7 @@ app.whenReady().then(async () => {
   registerMcpIpc(() => mainWindow, store)
   const http = installHttp(() => mainWindow, store, userData)
   const devops = installDevops(() => mainWindow, store, userData)
+  const stopCryptoTool = registerCryptoToolIpc(() => mainWindow, userData)
   const stopPrWatch = registerPrWatchIpc(() => mainWindow, store, devops.directory)
   ptys.useHttpMcp(http.mcp)
   registerAgentFeaturesIpc(() => mainWindow)
@@ -370,6 +372,7 @@ app.whenReady().then(async () => {
       ['Mini window', stopMiniWindow], ['to-do feed', stopTodoFeed], ['away watcher', stopAwayWatcher], ['CLI bridge', () => stopCliServer(cliServer)],
       ['limit notifications', stopLimitNotifications],
       ['HTTP workspace', () => http.stop()],
+      ['saved crypto keys', stopCryptoTool],
       ['code navigation', stopCodeNavigation], ['browser pane', closeBrowserPane], ['pull request watch', stopPrWatch], ['devops', devops.stop],
       ['sessions watcher', () => watcher.stop()], ['agent files', closeAgentFiles],
       ['Codex watcher', () => codexWatcher.stop()],
