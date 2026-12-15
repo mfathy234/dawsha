@@ -215,3 +215,15 @@ export function detectProjects(files: readonly string[], limit = 12): DepsProjec
 }
 
 export const countByChange = (packages: readonly OutdatedPackage[], change: BumpKind): number => packages.filter((pkg) => pkg.change === change).length
+
+/** The message of an npm or pnpm failure that came back as JSON (`{"error":{"summary":...}}`), or null. */
+export function npmOutdatedError(output: string): string | null {
+  try {
+    const value = JSON.parse(output.trim()) as { error?: { summary?: string; detail?: string; code?: string } }
+    const error = value && typeof value === 'object' && !Array.isArray(value) ? value.error : undefined
+    if (error && typeof error === 'object') return error.summary ?? error.detail ?? error.code ?? 'The check failed.'
+  } catch {
+    return null
+  }
+  return null
+}

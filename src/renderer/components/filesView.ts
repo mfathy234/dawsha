@@ -49,6 +49,7 @@ import { errorNote, loadingNote } from '../files/loadNote'
 import { BottomPanel } from '../files/bottomPanel'
 import { BrowserTab } from '../files/browserPane'
 import { ConfigPane } from '../files/configPane'
+import { DepsPane } from '../files/depsPane'
 import { PrPanel } from '../files/prPanel'
 import { PreviewPane } from '../files/previewPane'
 import { diagramHasIncludes } from '../../shared/diagramDependencies'
@@ -115,6 +116,7 @@ export class FilesViewComponent {
     void this.openFile(target.path, { pin: true, focus: true, line: target.line, column: target.column })
   }
   private readonly configPane = new ConfigPane({ folder: () => this.target?.folder ?? null, open: this.openChecked })
+  private readonly depsPane = new DepsPane({ folder: () => this.target?.folder ?? null })
   private readonly prPanel = new PrPanel({ folder: () => this.target?.folder ?? null, open: this.openChecked, send: (text, anchor) => this.sendProblems(text, anchor) })
   private readonly browserTab = new BrowserTab({
     send: (text, anchor) => this.sendProblems(text, anchor),
@@ -132,7 +134,7 @@ export class FilesViewComponent {
       void this.openFile(target.path, { pin: true, focus: true, line: target.line, column: target.column })
     },
     send: (text, anchor) => this.sendProblems(text, anchor)
-  }, [this.configPane, this.prPanel, this.browserTab])
+  }, [this.configPane, this.depsPane, this.prPanel, this.browserTab])
   private visible = false
   private target: FilesTarget | null = null
   private readonly sets = new Map<string, DocSet>()

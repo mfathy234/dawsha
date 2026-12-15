@@ -1,0 +1,20 @@
+/* Dependencies tab of the Files panel. Flat rows on the panel surface. */
+.files-deps { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: auto; }
+.files-deps[hidden] { display: none; }
+.files-deps-list { display: flex; flex-direction: column; padding-bottom: var(--s-2); }
+.files-deps-row { display: grid; grid-template-columns: 20px minmax(140px, 3fr) minmax(70px, 1fr) minmax(70px, 1fr) minmax(70px, 1fr) minmax(110px, 1.4fr) auto; align-items: center; column-gap: var(--s-3); min-height: 28px; padding: 0 var(--s-3); font-size: var(--fs-ui); }
+.files-deps-row:not(.head):hover, .files-deps-row.on { background: var(--hover); }
+.files-deps-row.head { color: var(--muted); font-size: var(--fs-status); min-height: 24px; }
+.files-deps-name { min-width: 0; overflow-wrap: anywhere; font-weight: var(--w-medium); }
+.files-deps-ver { min-width: 0; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--fs-status); color: var(--muted); }
+.files-deps-ver.latest { color: var(--accent-ink, var(--accent)); }
+.files-deps-change { font-size: var(--fs-status); color: var(--muted); }
+.files-deps-change.major { color: var(--term-warn, var(--danger)); }
+.files-deps-check { accent-color: var(--accent); margin: 0; }
+.files-deps-command { display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; padding: var(--s-2) var(--s-3); }
+.files-deps-command-label { color: var(--muted); font-size: var(--fs-status); }
+.files-deps-command-text { flex: 1; min-width: 200px; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono); font-size: var(--fs-status); color: var(--text); }
+.files-deps-out { display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-2) var(--s-3); flex: none; }
+.files-deps-out-state { color: var(--muted); font-size: var(--fs-status); }
+.files-deps-output { margin: 0; max-height: 180px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--fs-status) var(--font-mono); color: var(--text); background: var(--well); padding: var(--s-2) var(--s-3); border-radius: var(--r-control); }
+@media (max-width: 760px) { .files-deps-row { grid-template-columns: 20px minmax(120px, 3fr) minmax(60px, 1fr) minmax(60px, 1fr) auto; } .files-deps-row > :nth-child(4), .files-deps-row > :nth-child(6) { display: none; } }
