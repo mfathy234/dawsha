@@ -26,6 +26,8 @@ export interface SideView {
   activate(active: boolean): void
   /** The Files view as a whole is shown or hidden; a view with live work stops it while hidden. */
   setVisible?(visible: boolean): void
+  /** The project or checkout in Files changed; a view that loaded for the old one loads again. */
+  folderChanged?(): void
 }
 
 export interface SideViewRegistration {

@@ -81,6 +81,11 @@ export class ProfilerPane implements SideView {
     if (this.folder !== this.loadedFolder) void this.load()
   }
 
+  /** Opened before Files knew its project, or switched to another one: load for the folder in view now. */
+  folderChanged(): void {
+    if (this.active && this.folder !== this.loadedFolder) void this.load()
+  }
+
   setVisible(visible: boolean): void {
     if (this.filesVisible === visible) return
     this.filesVisible = visible
@@ -136,6 +141,8 @@ export class ProfilerPane implements SideView {
       part('heap snapshots', () => api.profiler.heapList(), this.heaps)
     ])
     this.loading = false
+    // The folder changed while this load ran: load again for the one in view.
+    if (this.folder !== folder) { if (this.active) void this.load(); return }
     if (this.loadedFolder !== folder) return
     this.status = status
     this.processes = processes.ok ? processes.processes : []

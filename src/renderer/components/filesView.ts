@@ -422,6 +422,7 @@ export class FilesViewComponent {
     this.ctx.runPanel.setTarget(target)
     this.ctx.panel.refresh()
     this.debug.setFolder(target.folder)
+    for (const view of this.sideViews) view.folderChanged?.()
     setCurrentTarget(target)
     const key = checkoutTabsKey(target.projectId, target.folder)
     let set = this.m.sets.get(key)
