@@ -118,11 +118,11 @@ async function removeRoute(mock: MockServer, route: MockRoute): Promise<void> {
 async function sendTest(mock: MockServer, route: MockRoute): Promise<void> {
   const started = performance.now()
   try {
-    const response = await fetch(`http://127.0.0.1:${mock.port}${testPath(route.path)}`, { method: route.method })
+    const response = await fetch(`http://localhost:${mock.port}${testPath(route.path)}`, { method: route.method })
     const body = (await response.text()).slice(0, 64 * 1024)
     replies.set(mock.id, { status: response.status, ms: Math.round(performance.now() - started), body })
   } catch {
-    replies.set(mock.id, { error: `Could not reach http://127.0.0.1:${mock.port}. Start the server first.` })
+    replies.set(mock.id, { error: `Could not reach http://localhost:${mock.port}. Start the server first.` })
   }
   httpUi.set({}, 'page')
 }
@@ -142,7 +142,7 @@ function routeEditor(mock: MockServer, route: MockRoute, body: string): HTMLElem
     h('div', { class: 'hx-mock-line' },
       dropdown('Method', 'hx-mock-method', MOCK_METHODS.map((method) => ({ id: method, label: method })), route.method, (method) => void saveRoute(mock, route, { method }), 120),
       h('span', { class: 'hx-field hx-mock-pathbox' }, path),
-      dropdown('Status', 'hx-mock-status', [...new Set([...MOCK_STATUS_CODES, route.status])].map((code) => ({ id: String(code), label: `Status ${code}` })), String(route.status), (code) => void saveRoute(mock, route, { status: Number(code) }), 150)),
+      dropdown('Status', 'hx-route-status', [...new Set([...MOCK_STATUS_CODES, route.status])].map((code) => ({ id: String(code), label: `Status ${code}` })), String(route.status), (code) => void saveRoute(mock, route, { status: Number(code) }), 150)),
     h('div', { class: 'hx-mock-line' }, h('h3', { class: 'hx-mock-sub' }, 'JSON response'), h('span', { class: 'hx-grow' }),
       h('button', { class: 'btn ghost danger', type: 'button', 'data-remove-route': route.requestId, onClick: () => void removeRoute(mock, route) }, 'Remove route…'),
       h('button', { class: 'hx-primary', type: 'button', id: 'hx-mock-send', disabled: !mock.running, title: mock.running ? undefined : 'Start the server to send a test request', onClick: () => void sendTest(mock, route) }, icon(HX.run), 'Send test request')),
