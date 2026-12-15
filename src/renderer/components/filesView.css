@@ -671,3 +671,5 @@
 .cm-tooltip-lint .cm-diagnostic { margin: 0; padding: 2px var(--s-2); border-left: 0; }
 .cm-editor.diff.cm-merge-b .cm-changedText { background: color-mix(in srgb, var(--accent) 30%, transparent); }
 .cm-editor.diff .cm-deletedChunk .cm-deletedText { background: color-mix(in srgb, var(--danger) 30%, transparent); }
+
+.files-encoding-row { display: flex; align-items: center; justify-content: center; gap: var(--s-2); margin-block: var(--s-2); }

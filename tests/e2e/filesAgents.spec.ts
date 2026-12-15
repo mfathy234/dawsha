@@ -115,7 +115,7 @@ test('the location button, Open in sessions, linked repos and Send to agent work
 
     await page.locator('#files-more').click()
     const items = await page.getByRole('menuitem').allTextContents()
-    expect(items[0]).toContain('Edit')
+    expect(items[0]).toContain('Ask an agent')
     expect(items[items.length - 1]).toBe('Delete a.txt…')
     await page.keyboard.press('Escape')
   } finally {

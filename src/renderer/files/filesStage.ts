@@ -8,8 +8,10 @@ import { toggleQuickOpen } from '../components/quickOpen'
 import type { FilesContext } from './filesContext'
 import type { FilesModel } from './filesModel'
 import { baseName } from './filesUtil'
+import { selectMenu } from '../components/selectMenu'
+import { DEFAULT_ENCODING, TEXT_ENCODINGS } from '../../shared/textEncodings'
 
-const FILE_LIMITS = 'Text files up to 1 MB open here. Images, Markdown, HTML and diagrams also show as a preview.'
+const FILE_LIMITS = 'Text files up to 5 MB open here. Images, Markdown, HTML and diagrams also show as a preview.'
 
 export class FilesStage {
   readonly el = h('div', { class: 'files-stage' })
@@ -75,7 +77,29 @@ export class FilesStage {
       this.showProblem(doc)
       return
     }
+    if (doc.status === 'encoding') {
+      this.showEncodingChoice(doc)
+      return
+    }
     this.showPlaceholder(doc.message, true, FILE_LIMITS)
+  }
+
+  /** A file that is not UTF-8: pick how to read it, instead of a dead end. */
+  showEncodingChoice(doc: FileDoc): void {
+    delete this.empty.dataset.loading
+    this.empty.hidden = false
+    const pick = h('select', { id: 'files-encoding-choice', 'aria-label': 'Encoding' }, ...TEXT_ENCODINGS.filter((entry) => entry.id !== DEFAULT_ENCODING).map((entry) => h('option', { value: entry.id }, entry.label)))
+    const open = h('button', { class: 'btn small primary', type: 'button', id: 'files-encoding-open', onClick: () => {
+      void doc.reopenWithEncoding((pick as HTMLSelectElement).value).then((ok) => {
+        if (!ok) this.ctx.status.setFlash("That encoding can't read this file.")
+        this.ctx.shell.renderAll()
+      })
+    } }, 'Open')
+    this.empty.replaceChildren(
+      h('p', {}, doc.message),
+      h('div', { class: 'files-encoding-row' }, selectMenu(pick as HTMLSelectElement), open),
+      h('button', { class: 'btn small', type: 'button', onClick: () => this.ctx.actions.openActiveInCode() }, 'Open in VS Code')
+    )
   }
 
   showLoading(text: string): void {

@@ -17,9 +17,9 @@ const SELECTORS = {
     sideBySide: '.cm-mergeView.side-by-side', sidePanes: '.cm-editor', hover: '.cm-hover-tip', problemText: '.cm-problem-text', underline: '.cm-lintRange-error'
   },
   monaco: {
-    content: '.monaco-editor .view-lines', surface: '.monaco-editor', scroller: '.monaco-editor .monaco-scrollable-element', lines: '.view-line', tokenLines: '.view-line span span',
+    content: '.lines-content > .view-lines:visible', surface: '.monaco-editor', scroller: '.monaco-editor .monaco-scrollable-element', lines: '.view-line', tokenLines: '.view-line span span',
     tokenLine: '.view-line', gutter: '.line-numbers', changedLines: '.line-insert', selection: '.selected-text', sticky: '.sticky-line-content',
-    sideBySide: '.monaco-side-by-side', sidePanes: '.monaco-editor', hover: '.monaco-hover', problemText: '.cm-deco-after', underline: '.squiggly-error'
+    sideBySide: '.monaco-side-by-side', sidePanes: '.monaco-editor:not(.monaco-diff-editor)', hover: '.monaco-hover:not(.hidden)', problemText: '.cm-deco-after-problem', underline: '.squiggly-error'
   }
 } as const
 
@@ -37,7 +37,7 @@ export class EditorPage {
   }
 
   /** The focusable, typeable text surface; click it to focus the editor. */
-  get content(): Locator { return this.root.locator(this.css.content) }
+  get content(): Locator { return this.root.locator(this.css.content).first() }
   /** The whole editor box, for colours and sizes. */
   get surface(): Locator { return this.root.locator(this.css.surface).first() }
   /** The scrolling viewport of the editor. */
@@ -113,8 +113,8 @@ export class EditorPage {
   get reviewComments(): Locator { return this.page.locator('.cm-review-comment') }
   get sentReviewComments(): Locator { return this.page.locator('.cm-review-comment.sent') }
 
-  get hoverTip(): Locator { return this.page.locator(this.css.hover) }
-  get problemText(): Locator { return this.page.locator(this.css.problemText) }
+  get hoverTip(): Locator { return this.page.locator(this.css.hover).first() }
+  get problemText(): Locator { return this.page.locator(this.css.problemText).first() }
   get problemUnderlines(): Locator { return this.page.locator(this.css.underline) }
 
   /** The editor drawn inside another surface (for example the peek panel). */

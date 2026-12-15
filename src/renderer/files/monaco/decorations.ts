@@ -11,7 +11,7 @@ const WHOLE_LINE_KINDS: ReadonlySet<DecorationKind> = new Set<DecorationKind>([
 ])
 
 /** One feature decoration as the Monaco decoration that draws it. */
-export function decorationOptions(monaco: typeof Api, item: EditorDecoration, model: Api.editor.ITextModel): Api.editor.IModelDeltaDecoration {
+export function decorationOptions(monaco: typeof Api, item: EditorDecoration, model: Api.editor.ITextModel, layer: string): Api.editor.IModelDeltaDecoration {
   const line = Math.min(Math.max(item.line, 1), model.getLineCount())
   const endLine = Math.min(Math.max(item.endLine ?? line, line), model.getLineCount())
   const hover = item.hover ? { value: item.hover } : undefined
@@ -26,7 +26,7 @@ export function decorationOptions(monaco: typeof Api, item: EditorDecoration, mo
     options.className = `cm-deco-line cm-deco-${item.kind}`
     if (hover) options.hoverMessage = hover
   }
-  if (item.after) options.after = { content: item.after, inlineClassName: `cm-deco-after cm-deco-after-${item.kind}` }
+  if (item.after) options.after = { content: item.after, inlineClassName: `cm-deco-after cm-deco-after-${item.kind} cm-deco-layer-${layer}` }
   const range = new monaco.Range(line, item.column ?? 1, endLine, item.endColumn ?? model.getLineMaxColumn(endLine))
   return { range: options.isWholeLine || item.after ? new monaco.Range(line, 1, line, model.getLineMaxColumn(line)) : range, options }
 }

@@ -43,14 +43,13 @@ import { createSideViews, type SideViewHost } from '../files/sideViewRegistry'
 import '../files/features'
 import { themeKind, folderTail, type CheckoutsRefresh } from '../files/filesUtil'
 
-const TOUCH_REFRESH_MS = 8000
 const WATCH_DEBOUNCE_MS = 150
 
 export class FilesViewComponent {
   readonly el = h('main', { class: 'files-view', id: 'files-view', 'aria-label': 'Files' })
   private readonly m = new FilesModel()
   private readonly ctx = {} as FilesContext
-  private touchTimer: number | undefined
+  private watching = false
   private watchTimer: number | undefined
   private readonly lastSignature = new WeakMap<FileDoc, string>()
   private readonly checkoutGate = new LatestGate()
@@ -263,7 +262,6 @@ export class FilesViewComponent {
     if (request?.path) void this.ctx.tabs.openFile(request.path, { pin: request.pin, focus: true, line: request.line })
     if (request?.review) this.ctx.explorer.setMode('review')
     void this.ctx.inspector.refreshTouches()
-    this.touchTimer = window.setInterval(() => void this.ctx.inspector.refreshTouches(), TOUCH_REFRESH_MS)
   }
 
   hide(): void {
@@ -272,7 +270,6 @@ export class FilesViewComponent {
     this.ctx.explorer.tree.setLoading(false)
     this.ctx.runPanel.setTarget(null)
     this.ctx.panel.refresh()
-    window.clearInterval(this.touchTimer)
     window.clearTimeout(this.watchTimer)
     this.ctx.nav.stop()
     this.checkoutGate.cancel()
@@ -280,8 +277,8 @@ export class FilesViewComponent {
     this.ctx.tree.cancel()
     this.ctx.inspector.cancel()
     this.m.pending = null
-    if (this.m.target) void api.unwatchFiles(this.m.target.folder)
-    this.m.target = null
+    if (this.m.target && this.watching) void api.unwatchFiles(this.m.target.folder)
+    this.watching = false
     setCurrentTarget(null)
   }
 
@@ -340,7 +337,10 @@ export class FilesViewComponent {
       return false
     }
     const target = { ...requested, folder: metadata.folder }
-    if (this.m.target && normalizeFolder(this.m.target.folder) !== normalizeFolder(target.folder)) void api.unwatchFiles(this.m.target.folder)
+    if (this.m.target && this.watching && normalizeFolder(this.m.target.folder) !== normalizeFolder(target.folder)) {
+      void api.unwatchFiles(this.m.target.folder)
+      this.watching = false
+    }
     const same = this.m.target !== null && normalizeFolder(this.m.target.folder) === normalizeFolder(target.folder)
     this.m.target = target
     this.m.isGit = metadata.git
@@ -360,8 +360,11 @@ export class FilesViewComponent {
     this.m.set = set
     void this.refreshCheckouts()
     this.ctx.explorer.tree.adoptFolders(set.openFolders)
-    if (!same) {
+    if (!this.watching) {
+      this.watching = true
       void api.watchFiles(target.folder)
+    }
+    if (!same) {
       this.ctx.explorer.search.reset()
       this.m.statusFiles = []
     }
@@ -435,6 +438,7 @@ export class FilesViewComponent {
     window.clearTimeout(this.watchTimer)
     this.watchTimer = window.setTimeout(() => {
       void this.ctx.tree.loadTree()
+      void this.ctx.inspector.refreshTouches()
       this.ctx.tabs.checkOpenDocs(paths)
       const doc = this.m.active()
       if (doc && this.ctx.stage.previewing(doc) && diagramHasIncludes(doc.text())) this.ctx.preview.refreshDiagrams()
@@ -604,9 +608,9 @@ export class FilesViewComponent {
     this.activationGate.cancel()
   }
 
-  restartTouchPolling(): void {
-    window.clearInterval(this.touchTimer)
-    this.touchTimer = window.setInterval(() => void this.ctx.inspector.refreshTouches(), TOUCH_REFRESH_MS)
+  /** The touches changed under us (a session ended, a file was reverted): read them once more. */
+  refreshTouchesSoon(): void {
+    void this.ctx.inspector.refreshTouches()
   }
 
 }

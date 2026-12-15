@@ -199,7 +199,7 @@ test('loading states appear for slow loads, errors offer Retry, and quick switch
   writeFileSync(join(review, 'review-only.txt'), 'review checkout file')
   writeFileSync(join(root, 'photo.png'), PNG)
   writeFileSync(join(root, 'page.html'), '<h1>hello</h1>')
-  writeFileSync(join(root, 'big.txt'), 'x'.repeat(1_100_000))
+  writeFileSync(join(root, 'big.txt'), 'x'.repeat(5_300_000))
   writeFileSync(join(root, 'changed.txt'), 'edit')
   const { app, page } = await launchApp(sandbox)
   const visibleLoading = (scope: string, text: string) => {
@@ -258,8 +258,8 @@ test('loading states appear for slow loads, errors offer Retry, and quick switch
 
     // too big: what is allowed
     await row(page, 'big.txt').click()
-    await expect(page.locator('#files-empty')).toContainText('larger than 1 MB')
-    await expect(page.locator('#files-empty .files-limits')).toContainText('Text files up to 1 MB')
+    await expect(page.locator('#files-status')).toContainText('showing the start of a large file')
+    await expect(editorText(page)).toContainText('xxxxxxxx')
 
     // the tree failing: message and Retry
     await hookIpc(app, 'project:files', [{ match: 'review', fail: 'folder vanished' }])

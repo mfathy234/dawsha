@@ -7,7 +7,11 @@ export interface GutterColumn {
   name: string
   width: number
   marker(line: number): HTMLElement | null
+  /** For a column with few marks: every line that has one, so marks just off screen exist too. */
+  sparse?(): Iterable<number>
 }
+
+const SPARSE_LIMIT = 400
 
 /**
  * The review, blame, touch and change marks sit in their own columns beside the line numbers. Monaco's glyph margin can only draw
@@ -63,23 +67,32 @@ export class GutterLayer {
     const scrollTop = this.editor.getScrollTop()
     this.root.style.left = `${info.decorationsLeft}px`
     const fragment = document.createDocumentFragment()
+    const visible = new Set<number>()
     for (const range of this.editor.getVisibleRanges()) {
-      for (let line = range.startLineNumber; line <= range.endLineNumber; line += 1) {
-        let left = 0
-        for (const column of this.columns) {
-          const marker = column.marker(line)
-          if (marker) {
-            marker.style.position = 'absolute'
-            marker.style.left = `${left}px`
-            marker.style.top = `${this.editor.getTopForLineNumber(line) - scrollTop}px`
-            marker.style.width = `${column.width}px`
-            marker.style.height = `${lineHeight}px`
-            marker.dataset.line = String(line)
-            fragment.append(marker)
-          }
-          left += column.width
+      for (let line = range.startLineNumber; line <= range.endLineNumber; line += 1) visible.add(line)
+    }
+    let left = 0
+    for (const column of this.columns) {
+      const lines = new Set(visible)
+      if (column.sparse) {
+        let count = 0
+        for (const line of column.sparse()) {
+          if (count++ >= SPARSE_LIMIT) break
+          lines.add(line)
         }
       }
+      for (const line of lines) {
+        const marker = column.marker(line)
+        if (!marker) continue
+        marker.style.position = 'absolute'
+        marker.style.left = `${left}px`
+        marker.style.top = `${this.editor.getTopForLineNumber(line) - scrollTop}px`
+        marker.style.width = `${column.width}px`
+        marker.style.height = `${lineHeight}px`
+        marker.dataset.line = String(line)
+        fragment.append(marker)
+      }
+      left += column.width
     }
     this.root.replaceChildren(fragment)
   }

@@ -16,12 +16,17 @@ import {
   type SessionBaselineResult,
   type SessionStatusResult
 } from '../shared/gitStatus'
-import { asAddedDiff, decodeText, git, hasHead, insideRoot, readTextFile, repoRoot, repoStatus } from './gitCommit'
+import { asAddedDiff, git, hasHead, insideRoot, readTextFile, repoRoot, repoStatus } from './gitCommit'
 import { editorConfig, saveWithRules } from './editorConfig'
+import { decodeBytes, encodeText } from './textEncoding'
+import { DEFAULT_ENCODING } from '../shared/textEncodings'
 
 const MAX_LISTED = 20_000
 const MAX_WALKED = 5_000
 export const MAX_READ_BYTES = 1024 * 1024
+/** The biggest file the editor opens whole and saves; a bigger one opens as a read-only head. */
+export const MAX_EDIT_BYTES = 5 * 1024 * 1024
+const HEAD_BYTES = 2 * 1024 * 1024
 const MAX_DIFF_CHARS = 200_000
 const SKIPPED_DIRS = new Set(['.git', 'node_modules'])
 
@@ -122,7 +127,7 @@ export async function resolveProjectFile(folder: unknown, path: unknown): Promis
   }
 }
 
-async function readResolved(target: Extract<Resolved, { ok: true }>): Promise<ProjectFileResult> {
+async function readResolved(target: Extract<Resolved, { ok: true }>, encoding: string = DEFAULT_ENCODING): Promise<ProjectFileResult> {
   let size: number
   let mtimeMs: number
   try {
@@ -133,23 +138,48 @@ async function readResolved(target: Extract<Resolved, { ok: true }>): Promise<Pr
   } catch {
     return { ok: false, error: `${target.rel} no longer exists.` }
   }
-  if (size > MAX_READ_BYTES) return { ok: true, text: null, size, reason: 'large', mtimeMs }
+  if (size > MAX_EDIT_BYTES) return { ok: true, text: null, size, reason: 'large', mtimeMs }
   let bytes: Buffer
   try {
     bytes = await readFile(target.full)
   } catch {
     return { ok: false, error: `${target.rel} no longer exists.` }
   }
-  const decoded = decodeText(bytes)
+  const decoded = decodeBytes(bytes, encoding)
   if (!decoded.ok) return { ok: true, text: null, size, reason: decoded.reason, mtimeMs }
   const writable = await access(target.full, constants.W_OK).then(() => true, () => false)
   return { ok: true, text: decoded.text, size, mtimeMs, ...(writable ? {} : { readOnly: true }) }
 }
 
 // One project file as text, refusing paths outside the project, binary files and very large files.
-export async function readProjectFile(folder: unknown, path: unknown): Promise<ProjectFileResult> {
+export async function readProjectFile(folder: unknown, path: unknown, encoding: string = DEFAULT_ENCODING): Promise<ProjectFileResult> {
   const target = await resolveProjectFile(folder, path)
-  return target.ok ? readResolved(target) : target
+  return target.ok ? readResolved(target, encoding) : target
+}
+
+/** The first part of a file too big to open whole, as text to read. */
+export async function readProjectHead(folder: unknown, path: unknown, encoding: string = DEFAULT_ENCODING): Promise<ProjectFileResult> {
+  const target = await resolveProjectFile(folder, path)
+  if (!target.ok) return target
+  let handle
+  try {
+    handle = await open(target.full, 'r')
+    const info = await handle.stat()
+    if (!info.isFile()) return { ok: false, error: `${target.rel} is not a file.` }
+    const buffer = Buffer.alloc(Math.min(info.size, HEAD_BYTES))
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0)
+    const head = buffer.subarray(0, bytesRead)
+    if (head.includes(0) && !encoding.startsWith('utf16')) return { ok: true, text: null, size: info.size, reason: 'binary', mtimeMs: info.mtimeMs }
+    const lastBreak = head.lastIndexOf(0x0a)
+    const whole = lastBreak > 0 ? head.subarray(0, lastBreak + 1) : head
+    const decoded = encoding === DEFAULT_ENCODING ? { ok: true as const, text: new TextDecoder('utf-8').decode(whole) } : decodeBytes(whole, encoding)
+    if (!decoded.ok) return { ok: true, text: null, size: info.size, reason: decoded.reason, mtimeMs: info.mtimeMs }
+    return { ok: true, text: decoded.text, size: info.size, mtimeMs: info.mtimeMs, readOnly: true, truncated: true }
+  } catch (error) {
+    return { ok: false, error: `Could not read ${target.rel}: ${(error as Error).message}` }
+  } finally {
+    await handle?.close().catch(() => undefined)
+  }
 }
 
 // Previewed edits must preserve their exact text and refuse a changed or missing original.
@@ -166,9 +196,9 @@ async function writeAll(handle: Awaited<ReturnType<typeof open>>, bytes: Buffer)
 
 // Saves an existing text file through one open handle, so the checks and the write see the same file.
 // A changed mtime means someone else wrote it since it was read.
-export async function writeProjectFile(folder: unknown, path: unknown, text: unknown, expectedMtime: unknown, options?: ProjectFileWriteOptions): Promise<ProjectFileWriteResult> {
+export async function writeProjectFile(folder: unknown, path: unknown, text: unknown, expectedMtime: unknown, options?: ProjectFileWriteOptions, encoding: string = DEFAULT_ENCODING): Promise<ProjectFileWriteResult> {
   if (typeof text !== 'string' || typeof expectedMtime !== 'number' || !Number.isFinite(expectedMtime)) return { ok: false, error: 'Invalid save request.' }
-  if (Buffer.byteLength(text, 'utf8') > MAX_READ_BYTES) return { ok: false, error: 'File is too large to save here.' }
+  if (Buffer.byteLength(text, 'utf8') > MAX_EDIT_BYTES) return { ok: false, error: 'File is too large to save here.' }
   const target = await resolveProjectFile(folder, path)
   if (!target.ok) return target.missing && !options?.literal ? createProjectFile(target.missing, text) : target
   let handle
@@ -180,15 +210,15 @@ export async function writeProjectFile(folder: unknown, path: unknown, text: unk
   try {
     const info = await handle.stat()
     if (!info.isFile()) return { ok: false, error: `${target.rel} is not a file.` }
-    if (info.size > MAX_READ_BYTES) return { ok: false, error: `${target.rel} is too large to edit here.` }
+    if (info.size > MAX_EDIT_BYTES) return { ok: false, error: `${target.rel} is too large to edit here.` }
     const bytes = await handle.readFile()
-    const decoded = decodeText(bytes)
+    const decoded = decodeBytes(bytes, encoding)
     if (!decoded.ok) return { ok: false, error: decoded.reason === 'binary' ? `${target.rel} is a binary file.` : `${target.rel} is not UTF-8, so it cannot be saved here. Open it in VS Code.` }
     if (info.mtimeMs !== expectedMtime || (options?.literal && decoded.text !== options.expectedText)) return { ok: false, conflict: true, error: `${target.rel} changed on disk.` }
     const out = options?.literal ? text : saveWithRules(text, decoded.text, await editorConfig(folder as string, path))
     try {
       await handle.truncate(0)
-      await writeAll(handle, Buffer.from(out, 'utf8'))
+      await writeAll(handle, encodeText(out, encoding))
       await handle.sync()
       return { ok: true, mtimeMs: (await handle.stat()).mtimeMs }
     } catch (error) {

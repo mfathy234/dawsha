@@ -118,7 +118,7 @@ export class FileActions {
         void this.ctx.shell.activateTarget({ projectId: set.projectId, folder: set.folder }).then((active) => {
           if (!active) return
           void this.ctx.inspector.refreshTouches()
-          this.ctx.shell.restartTouchPolling()
+          this.ctx.shell.refreshTouchesSoon()
           void this.ctx.shell.takeRequest()
         })
       }

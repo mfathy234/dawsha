@@ -1,3 +1,4 @@
+import { DEFAULT_ENCODING } from '../../shared/textEncodings'
 import { api } from '../api'
 import { h } from '../dom'
 import { toast } from '../components/toast'
@@ -18,12 +19,12 @@ let statModule: Promise<StatModule> | null = null
 const loadStatModule = (): Promise<StatModule> => (statModule ??= import('./diffStat'))
 
 const NOT_SHOWN = {
-  large: 'This file is larger than 1 MB, so it is not shown here.',
+  large: 'This file is larger than 5 MB, so only its first part is shown.',
   binary: 'This is a binary file, so it is not shown here.',
-  encoding: "This file isn't UTF-8, so it is not shown here. Open it in VS Code."
+  encoding: "This file isn't UTF-8. Choose the encoding to read it in."
 }
 
-export type DocStatus = 'idle' | 'loading' | 'ready' | 'binary' | 'large' | 'missing'
+export type DocStatus = 'idle' | 'loading' | 'ready' | 'binary' | 'large' | 'encoding' | 'missing'
 
 export interface DocHooks {
   theme(): EditorTheme
@@ -56,6 +57,10 @@ export class FileDoc {
   dirty = false
   /** The file cannot be written (its permissions say so): it opens read-only and stays that way. */
   readOnlyFile = false
+  /** The text is the start of a file too big to open whole, so it cannot be saved. */
+  truncated = false
+  /** How the file's bytes are read and written; UTF-8 unless the person chose another. */
+  encoding: string = DEFAULT_ENCODING
   changes = false
   conflict = false
   deleted = false
@@ -128,10 +133,10 @@ export class FileDoc {
   }
 
   private async load(): Promise<void> {
-    let result: Awaited<ReturnType<typeof api.projectFile>>
+    let result: Awaited<ReturnType<FileDoc['readDisk']>>
     let module: EditorModule
     try {
-      ;[result, module] = await Promise.all([api.projectFile(this.folder, this.path).catch((error: Error) => ({ ok: false as const, error: error.message })), loadEditorModule()])
+      ;[result, module] = await Promise.all([this.readDisk().catch((error: Error) => ({ ok: false as const, error: error.message })), loadEditorModule()])
     } catch {
       this.status = 'missing'
       this.message = "Couldn't open this editor. Try again."
@@ -145,17 +150,69 @@ export class FileDoc {
       this.message = result.error
       return
     }
+    if (result.text === null && result.reason === 'large') {
+      const head = await api.workbench.readHead(this.folder, this.path).catch(() => null)
+      if (this.destroyed) return
+      if (head?.ok && head.text !== null) {
+        this.truncated = true
+        this.takeText(module, head, NOT_SHOWN.large)
+        return
+      }
+    }
     if (result.text === null) {
-      this.status = result.reason === 'large' ? 'large' : 'binary'
+      this.status = result.reason === 'large' ? 'large' : result.reason === 'encoding' ? 'encoding' : 'binary'
       this.message = NOT_SHOWN[result.reason]
       return
     }
+    this.takeText(module, result, '')
+  }
+
+  private takeText(module: EditorModule, result: Extract<Awaited<ReturnType<FileDoc['readDisk']>>, { ok: true; text: string }>, note: string): void {
     this.mtimeMs = result.mtimeMs
     this.savedText = result.text
-    this.readOnlyFile = result.readOnly === true
+    this.readOnlyFile = result.readOnly === true || this.truncated
+    this.message = note
     this.mount(module, result.text, this.readOnlyFile)
     this.status = 'ready'
     void this.refreshStat()
+  }
+
+  private readDisk() {
+    return this.encoding === DEFAULT_ENCODING ? api.projectFile(this.folder, this.path) : api.workbench.readFile(this.folder, this.path, this.encoding)
+  }
+
+  private writeDisk(text: string, expectedMtime: number) {
+    return this.encoding === DEFAULT_ENCODING ? api.writeProjectFile(this.folder, this.path, text, expectedMtime) : api.workbench.writeFile(this.folder, this.path, text, expectedMtime, this.encoding)
+  }
+
+  /** Opens the bytes again as the chosen encoding, dropping the buffer's edits. Resolves false when the file cannot be read that way. */
+  async reopenWithEncoding(encoding: string): Promise<boolean> {
+    const result = await api.workbench.readFile(this.folder, this.path, encoding).catch(() => null)
+    if (this.destroyed || !result?.ok || result.text === null) return false
+    this.encoding = encoding
+    if (this.editor) {
+      this.editor.setText(result.text)
+      this.editor.markSaved()
+      this.mtimeMs = result.mtimeMs
+      this.savedText = result.text
+      this.dirty = false
+      this.conflict = false
+      this.hooks.changed(this)
+      this.notifyOutline()
+      return true
+    }
+    const module = this.module ?? (await loadEditorModule())
+    this.takeText(module, result, '')
+    this.hooks.changed(this)
+    return true
+  }
+
+  /** The next save writes the buffer in this encoding. The text in the editor does not change. */
+  saveWithEncoding(encoding: string): void {
+    if (encoding === this.encoding) return
+    this.encoding = encoding
+    this.dirty = true
+    this.hooks.changed(this)
   }
 
   private async openDeleted(module: EditorModule, error: string): Promise<boolean> {
@@ -316,23 +373,23 @@ export class FileDoc {
     if (!editor || !this.dirty) return 'saved'
     const saved = editor.savePoint()
     const text = editor.getText()
-    let result = await api.writeProjectFile(this.folder, this.path, text, this.mtimeMs).catch((error: Error) => ({ ok: false as const, conflict: false as const, error: error.message }))
+    let result = await this.writeDisk(text, this.mtimeMs).catch((error: Error) => ({ ok: false as const, conflict: false as const, error: error.message }))
     // A touched-but-identical file (a build step, a sync tool) is not a conflict: take its new time and write again.
     if (!result.ok && result.conflict && (await this.adoptIdenticalDisk())) {
-      result = await api.writeProjectFile(this.folder, this.path, text, this.mtimeMs).catch((error: Error) => ({ ok: false as const, conflict: false as const, error: error.message }))
+      result = await this.writeDisk(text, this.mtimeMs).catch((error: Error) => ({ ok: false as const, conflict: false as const, error: error.message }))
     }
     return this.afterWrite(result, text, saved)
   }
 
   /** True (and the new mtime is taken) when the file on disk has exactly the text this tab last saw. */
   private async adoptIdenticalDisk(): Promise<boolean> {
-    const current = await api.projectFile(this.folder, this.path).catch(() => null)
+    const current = await this.readDisk().catch(() => null)
     if (!current?.ok || current.text !== this.savedText) return false
     this.mtimeMs = current.mtimeMs
     return true
   }
 
-  private afterWrite(result: Awaited<ReturnType<typeof api.writeProjectFile>>, text: string, saved: () => void): SaveOutcome {
+  private afterWrite(result: Awaited<ReturnType<FileDoc['writeDisk']>>, text: string, saved: () => void): SaveOutcome {
     if (result.ok) {
       this.mtimeMs = result.mtimeMs
       this.savedText = text
@@ -357,20 +414,20 @@ export class FileDoc {
   async overwrite(): Promise<SaveOutcome> {
     const editor = this.editor
     if (!editor) return 'failed'
-    const current = await api.projectFile(this.folder, this.path).catch(() => null)
+    const current = await this.readDisk().catch(() => null)
     if (!current?.ok && !(this.gone || /no longer exists/.test(current?.error ?? ''))) {
       toast(current?.error ?? 'Could not read the file on disk.')
       return 'failed'
     }
     const saved = editor.savePoint()
     const text = editor.getText()
-    const result = await api.writeProjectFile(this.folder, this.path, text, current?.ok ? current.mtimeMs : 0).catch((error: Error) => ({ ok: false as const, error: error.message }))
+    const result = await this.writeDisk(text, current?.ok ? current.mtimeMs : 0).catch((error: Error) => ({ ok: false as const, error: error.message }))
     return this.afterWrite(result, text, saved)
   }
 
   /** "Reload theirs": takes the disk version and drops the buffer's edits. */
   async reload(): Promise<void> {
-    const result = await api.projectFile(this.folder, this.path).catch(() => null)
+    const result = await this.readDisk().catch(() => null)
     if (!result?.ok || result.text === null || !this.editor) {
       toast(result?.ok === false ? result.error : 'Could not reload the file.')
       return
@@ -388,8 +445,8 @@ export class FileDoc {
 
   /** After a file watcher event: a clean buffer follows the disk quietly, an edited one raises the conflict bar. */
   async checkDisk(): Promise<void> {
-    if (this.status !== 'ready' || this.deleted || !this.editor) return
-    const result = await api.projectFile(this.folder, this.path).catch(() => null)
+    if (this.status !== 'ready' || this.deleted || !this.editor || this.truncated) return
+    const result = await this.readDisk().catch(() => null)
     if (result && !result.ok && /no longer exists/.test(result.error)) {
       if (!this.gone) {
         this.gone = true

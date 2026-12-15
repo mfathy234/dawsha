@@ -130,7 +130,7 @@ export class InlineChanges {
     const { touches, hunks, review } = spec
     if (touches && touches.lines.size > 0) {
       columns.push({
-        name: 'touch', width: MARK_WIDTH,
+        name: 'touch', width: MARK_WIDTH, sparse: () => touches.lines.keys(),
         marker: (line) => {
           const touch = touches.lines.get(line)
           if (!touch) return null
@@ -142,7 +142,7 @@ export class InlineChanges {
     }
     if (hunks) {
       columns.push({
-        name: 'hunk', width: MARK_WIDTH,
+        name: 'hunk', width: MARK_WIDTH, sparse: () => found.byLine.keys(),
         marker: (line) => {
           const hunk = found.byLine.get(line)
           if (!hunk) return null

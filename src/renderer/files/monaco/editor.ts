@@ -159,7 +159,7 @@ export function createMonacoEditor(monaco: Monaco, host: HTMLElement, options: E
     const collection = collections.get(layer) ?? current.createDecorationsCollection()
     collections.set(layer, collection)
     const ordinary = items.filter((item) => !item.kind.startsWith('diagnostic-'))
-    collection.set(ordinary.filter((item) => item.line >= 1 && item.line <= model.getLineCount()).map((item) => decorationOptions(monaco, item, model)))
+    collection.set(ordinary.filter((item) => item.line >= 1 && item.line <= model.getLineCount()).map((item) => decorationOptions(monaco, item, model, layer)))
     const markers = items.filter((item) => item.kind.startsWith('diagnostic-')).map((item) => ({
       severity: item.kind === 'diagnostic-error' ? monaco.MarkerSeverity.Error : item.kind === 'diagnostic-warning' ? monaco.MarkerSeverity.Warning : monaco.MarkerSeverity.Info,
       message: item.hover ?? '',
