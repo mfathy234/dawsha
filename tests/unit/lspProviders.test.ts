@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DocumentSync, type SyncModel } from '../../src/renderer/files/lsp/documentSync'
 import { LspClient } from '../../src/renderer/files/lsp/lspClient'
-import { installLanguageProviders, EXECUTE_COMMAND_ID } from '../../src/renderer/files/lsp/providers'
+import { installLanguageProviders, APPLY_EDIT_COMMAND_ID, EXECUTE_COMMAND_ID } from '../../src/renderer/files/lsp/providers'
 import { lspStore, LspStore } from '../../src/renderer/files/lsp/lspStore'
 import { registerLspFolder, resetLspFolders } from '../../src/renderer/files/lsp/lspWorkspace'
 import type { LspApi } from '../../src/shared/lspIpc'
@@ -96,10 +96,10 @@ describe('installLanguageProviders', () => {
     const markers: Array<{ model: unknown; owner: string; markers: unknown[] }> = []
     const created: Array<(model: unknown) => void> = []
     const monaco = {
-      Uri: { parse: (value: string) => ({ toString: () => value }) },
+      Uri: { parse: (value: string) => ({ toString: () => value, fsPath: decodeURIComponent(new URL(value).pathname) }) },
       Range: class {},
       editor: {
-        getModels: () => models, onDidCreateModel: (listener: (model: unknown) => void) => { created.push(listener) },
+        getModels: () => models, getModel: () => null, onDidCreateModel: (listener: (model: unknown) => void) => { created.push(listener) },
         setModelMarkers: (model: unknown, owner: string, list: unknown[]) => { markers.push({ model, owner, markers: list }) },
         registerCommand: (id: string, handler: (...args: never[]) => unknown) => { commands.set(id, handler) }
       },
@@ -143,5 +143,24 @@ describe('installLanguageProviders', () => {
     const result = await provider?.provideCompletionItems?.(doc.model as never, { lineNumber: 1, column: 6 } as never, { triggerKind: 1, triggerCharacter: '.' } as never, { isCancellationRequested: false, onCancellationRequested: () => ({ dispose: () => undefined }) } as never) as { suggestions: Array<{ label: string; insertText: string }> }
     expect(result.suggestions).toMatchObject([{ label: 'toFixed', insertText: 'toFixed' }])
     expect(calls[0]).toMatchObject({ method: 'textDocument/completion', path: 'src/b.ts', params: { position: { line: 0, character: 5 }, context: { triggerKind: 2, triggerCharacter: '.' } } })
+  })
+
+  it('lists code actions without writing any file, and writes once when the action runs', async () => {
+    registerLspFolder('/proj')
+    const edit = { changes: { 'file:///proj/src/other.ts': [{ range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } }, newText: 'x' }] } }
+    const { api } = fakeApi((method) => method === 'textDocument/codeAction' ? [{ title: 'Fix it', edit }] : null)
+    ;(globalThis as unknown as { window: unknown }).window = { gridApi: { lsp: api, editorConfig: async () => null } }
+    const doc = fakeModel('/proj/src/a.ts')
+    const { monaco, registered, commands } = fakeMonaco([doc.model])
+    const applyExternalEdits = vi.fn(async () => true)
+    installLanguageProviders(monaco, { applyExternalEdits })
+    const token = { isCancellationRequested: false, onCancellationRequested: () => ({ dispose: () => undefined }) }
+    const listed = await registered.CodeAction?.[0]?.provider.provideCodeActions?.(doc.model as never, { startLineNumber: 1, startColumn: 1, endLineNumber: 1, endColumn: 1 } as never, { markers: [], trigger: 1 } as never, token as never) as { actions: Array<{ command?: { id: string; arguments: unknown[] } }> }
+    expect(applyExternalEdits).not.toHaveBeenCalled()
+    const command = listed.actions[0]?.command
+    expect(command?.id).toBe(APPLY_EDIT_COMMAND_ID)
+    await commands.get(APPLY_EDIT_COMMAND_ID)?.(...([undefined, ...(command?.arguments ?? [])] as never[]))
+    expect(applyExternalEdits).toHaveBeenCalledTimes(1)
+    expect(applyExternalEdits).toHaveBeenCalledWith([{ uri: 'file:///proj/src/other.ts', edits: edit.changes['file:///proj/src/other.ts'] }], '/proj')
   })
 })
