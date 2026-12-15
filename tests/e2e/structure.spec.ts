@@ -204,7 +204,7 @@ test('light theme: the terminal is light by default, dark stays a theme choice',
     await page.locator('#settings-button').click()
     await page.locator('#settings-tab-appearance').click()
     await page.locator('#settings-theme-picker').click()
-    await page.getByRole('radio', { name: /Daylight, dark terminal/ }).click()
+    await page.locator('#theme-dawsha-daylight-dark').click()
     await expect(page.locator('.term-host.active')).toHaveAttribute('data-term-background', '#16191f')
   } finally {
     await closeApp(app)
