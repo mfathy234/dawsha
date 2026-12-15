@@ -69,8 +69,13 @@ export type TreeKeyResult =
   | { kind: 'open'; path: string }
   | null
 
+export interface KeyRow {
+  node: { path: string; kind: 'file' | 'folder' }
+  depth: number
+}
+
 /** What a key does on the tree: move the cursor, fold or unfold a folder, or open a file. */
-export function treeKey(rows: readonly TreeRow[], index: number, key: string, isOpen: (path: string) => boolean): TreeKeyResult {
+export function treeKey(rows: readonly KeyRow[], index: number, key: string, isOpen: (path: string) => boolean): TreeKeyResult {
   if (rows.length === 0) return null
   const at = Math.min(Math.max(index, 0), rows.length - 1)
   const row = rows[at]
