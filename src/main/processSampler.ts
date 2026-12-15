@@ -1,12 +1,12 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
-import { dirname, isAbsolute, join } from 'node:path'
+import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { promisify } from 'node:util'
 import {
   cpuPercent, MAX_WATCHED_PIDS, parseDockerStats, parseLiveLine, parsePosixLive, parsePosixTable, parseWindowsTable,
   type LiveContainer, type LiveProcess, type LiveSnapshot, type TableRow
 } from '../shared/processSample'
-import { resolveExecutable } from './executables'
+import { dockerCwd, dockerEnv, dockerExecutable, dockerHost } from './dockerCli'
 
 const windows = process.platform === 'win32'
 const exec = promisify(execFile)
@@ -86,13 +86,6 @@ export const processTable = createProcessTable()
 
 type Run = (file: string, args: string[]) => Promise<string>
 
-const dockerHost = windows ? 'npipe:////./pipe/docker_engine' : 'unix:///var/run/docker.sock'
-const dockerEnv = (): NodeJS.ProcessEnv => {
-  const env: NodeJS.ProcessEnv = { ...process.env, LC_ALL: 'C' }
-  for (const key of Object.keys(env)) if (/^DOCKER_/i.test(key)) delete env[key]
-  return env
-}
-
 const posixLive: Run = async (file, args) => (await exec(file, args, { timeout: 4000, maxBuffer: 1024 * 1024 })).stdout
 
 /**
@@ -163,10 +156,10 @@ export function createLiveSampler(run: Run = posixLive) {
     if (stats && statsKey === key) return
     stopStats()
     if (!containers.length) return
-    const docker = resolveExecutable(windows ? 'docker.exe' : 'docker', windows ? [] : ['/usr/local/bin', '/opt/homebrew/bin'])
-    if (!docker || !isAbsolute(docker)) return
+    const docker = dockerExecutable()
+    if (!docker) return
     const proc = spawn(docker, ['--host', dockerHost, 'stats', '--format', '{{.ID}}\t{{.CPUPerc}}\t{{.MemUsage}}', ...containers],
-      { cwd: dirname(process.execPath), env: dockerEnv(), windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
+      { cwd: dockerCwd(), env: dockerEnv(), windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
     stats = proc
     statsKey = key
     proc.on('error', () => { if (stats === proc) stats = undefined })

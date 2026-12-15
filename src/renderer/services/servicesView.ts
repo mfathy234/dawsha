@@ -1,5 +1,5 @@
 import { canOfferStop, formatUptime, portUrl, visiblePorts, type DevPort } from '../../shared/devPorts'
-import { serviceLines } from '../../shared/serviceLogs'
+import { planRowUpdate, serviceLines, type LogRow } from '../../shared/serviceLogs'
 import type { ServiceResources } from '../../shared/serviceResources'
 import type { RunSnapshot } from '../../shared/runCommands'
 import { addProject, focusPane } from '../actions'
@@ -46,7 +46,7 @@ export class ServicesView {
   private databases?: DatabasesTab
   private sql?: SqlTab
   private readonly project = h('select', { 'aria-label': 'Project for commands and environment files', onChange: () => this.changeProject() })
-  private readonly search = h('input', { type: 'search', placeholder: 'Search logs', 'aria-label': 'Search logs', onInput: () => this.paintLogs() })
+  private readonly search = h('input', { type: 'search', placeholder: 'Search logs', 'aria-label': 'Search logs', onInput: () => this.searchLogs() })
   private readonly level = h('select', { id: 'service-level', 'aria-label': 'Log level', onChange: () => this.paintLogs() },
     ...['All levels','Info','Warnings','Errors'].map((label,i) => h('option', { value: ['', 'info', 'warn', 'error'][i] }, label)))
   private readonly source = h('select', { 'aria-label': 'Run', onChange: () => this.projectOutput() })
@@ -90,7 +90,7 @@ export class ServicesView {
         this.logRuns = []
         this.feed.show(false)
         this.feed.select()
-        this.lines.replaceChildren()
+        this.clearLogs()
         return
       }
     }
@@ -158,7 +158,7 @@ export class ServicesView {
     syncSelectMenu(this.level)
     this.sourceKey = ''
     this.source.value = port.run?.id ?? ''
-    this.lines.replaceChildren()
+    this.clearLogs()
     this.feed.select(port)
     this.queueLogs()
     this.paint()
@@ -195,7 +195,7 @@ export class ServicesView {
     this.el.insertBefore(runner.el, this.body)
     this.toggleRuns(false)
     this.runButton.disabled = !project
-    this.lines.replaceChildren()
+    this.clearLogs()
     this.sourceKey = ''
     this.source.replaceChildren()
     syncSelectMenu(this.source)
@@ -277,29 +277,69 @@ export class ServicesView {
     }, 100)
   }
 
+  private searchTimer?: number
+  private shownRows: LogRow[] = []
+  private shownKey = ''
+
+  private clearLogs(): void {
+    this.shownRows = []
+    this.shownKey = ''
+    this.lines.replaceChildren()
+  }
+
+  private searchLogs(): void {
+    window.clearTimeout(this.searchTimer)
+    this.searchTimer = window.setTimeout(() => this.paintLogs(), 150)
+  }
+
+  private logRow(row: LogRow): HTMLElement {
+    return h('div', { class: 'svc-line', 'data-level': row.level }, h('span', {}, row.level), h('b', { title: row.name }, row.name), h('span', {}, row.message))
+  }
+
+  /** New rows are appended and old ones trimmed from the front; only a different view of the logs rebuilds the list. */
+  private paintRows(rows: LogRow[], key: string): void {
+    const plan = key === this.shownKey ? planRowUpdate(this.shownRows, rows) : { mode: 'rebuild' as const }
+    const stick = this.lines.scrollHeight - this.lines.scrollTop - this.lines.clientHeight < 30
+    if (plan.mode === 'same') return
+    if (plan.mode === 'rebuild') this.lines.replaceChildren(...rows.map((row) => this.logRow(row)))
+    else {
+      for (let i = 0; i < plan.drop; i++) this.lines.firstElementChild?.remove()
+      this.lines.append(...rows.slice(plan.from).map((row) => this.logRow(row)))
+    }
+    this.shownRows = rows
+    this.shownKey = key
+    if (stick) this.lines.scrollTop = this.lines.scrollHeight
+  }
+
+  private noteLogs(text: string): void {
+    this.shownRows = []
+    this.shownKey = ''
+    this.lines.replaceChildren(note(text))
+  }
+
   private paintLogs(): void {
     const selected = this.feed.port ?? this.feed.container
     const id = this.feed.port?.run?.id ?? this.source.value
     const picker = this.source.closest<HTMLElement>('.select-menu')
     if (picker) picker.hidden = this.feed.custom || this.page === 'Containers'
     if (this.page === 'Containers' && !this.feed.container) {
-      this.lines.replaceChildren(note('Select a container above to follow its Docker logs.'))
+      this.noteLogs('Select a container above to follow its Docker logs.')
       return
     }
     if (this.feed.message) {
-      this.lines.replaceChildren(note(this.feed.message))
+      this.noteLogs(this.feed.message)
       return
     }
     const runs = this.feed.custom && selected
       ? [{ name: this.feed.file?.name ?? selected.name, output: this.feed.output }]
       : this.logRuns.filter(r => !id || r.id === id)
     const rows = serviceLines(runs, this.search.value, this.level.value)
-    const stick = this.lines.scrollHeight - this.lines.scrollTop - this.lines.clientHeight < 30
-    this.lines.replaceChildren(...rows.map(row => h('div', { class: 'svc-line', 'data-level': row.level },
-      h('span', {}, row.level), h('b', { title: row.name }, row.name), h('span', {}, row.message))))
-    if (!rows.length) this.lines.append(note(this.search.value || this.level.value ? 'No output matches these filters.'
-      : selected ? 'Waiting for log output…' : 'Select a service or start a project command to see its output here.'))
-    if (stick) this.lines.scrollTop = this.lines.scrollHeight
+    if (!rows.length) {
+      this.noteLogs(this.search.value || this.level.value ? 'No output matches these filters.'
+        : selected ? 'Waiting for log output…' : 'Select a service or start a project command to see its output here.')
+      return
+    }
+    this.paintRows(rows, JSON.stringify([this.search.value, this.level.value, id, selected?.name, this.feed.custom]))
   }
 
   private paint(): void {
@@ -352,7 +392,7 @@ export class ServicesView {
         if (selected) return
         this.search.value = this.level.value = ''
         syncSelectMenu(this.level)
-        this.lines.replaceChildren()
+        this.clearLogs()
         this.feed.select(undefined, container)
         this.paint()
       } },

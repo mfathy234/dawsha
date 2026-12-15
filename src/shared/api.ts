@@ -251,6 +251,11 @@ export interface GridApi {
   pickServiceLog(pid?: number, port?: number): Promise<{ id: string; name: string } | null>
   releaseServiceLog(id: string): Promise<void>
   readServiceLog(id: string): Promise<{ output: string; error?: string }>
+  /** Only the bytes appended since `offset`; `reset` means the output replaces what the pane has. */
+  readServiceLogFrom(id: string, offset: number | null): Promise<{ output: string; offset: number; reset: boolean; error?: string }>
+  /** New lines of a container's streaming logs since `cursor`; the stream stops when the pane stops asking. */
+  containerFollow(id: string, cursor: number | null): Promise<{ output: string; cursor: number; closed: boolean; error?: string }>
+  stopContainerFollow(): Promise<void>
   /** Stops the process holding a port after a fresh scan still lists it; main refuses anything else. */
   stopDevPort(pid: number, port: number, startedAt: number | null): Promise<import('./devPorts').StopPortResult>
   listSkills(): Promise<SkillEntry[]>
