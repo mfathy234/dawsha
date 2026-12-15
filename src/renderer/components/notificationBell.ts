@@ -8,16 +8,25 @@ import {
   subscribeNotifications
 } from '../notificationHistory'
 import {
+  ALL_NOTIFICATIONS,
+  SOURCE_LABELS,
   actionAvailable,
   badgeText,
   bellLabel,
   clearSummary,
+  filterNotifications,
   groupNotifications,
+  sourcesPresent,
   unreadCount,
+  type NotificationAction,
+  type NotificationFilter,
   type NotificationGroup,
   type NotificationEntry,
-  type NotificationKind
+  type NotificationKind,
+  type NotificationSource
 } from '../../shared/notifications'
+import { actionForTarget } from '../notificationTargets'
+import { selectMenu } from './selectMenu'
 import { formatAgo } from '../../shared/updates'
 import { ICONS } from '../icons'
 import { confirmDialog } from './dialogs'
@@ -51,6 +60,8 @@ export class NotificationBell {
   private popover: HTMLElement | null = null
   private confirming = false
   private fresh = new Set<number>()
+  private filter: NotificationFilter = ALL_NOTIFICATIONS
+  private frame = 0
   private timer: ReturnType<typeof setInterval> | undefined
 
   constructor() {
@@ -61,13 +72,22 @@ export class NotificationBell {
       this.badge
     )
     active = this
-    subscribeNotifications(() => this.sync())
+    subscribeNotifications(() => this.schedule())
     this.sync()
   }
 
   toggle(): void {
     if (this.popover) this.close(true)
     else this.open()
+  }
+
+  /** Many notices in a row cost one update per frame. */
+  private schedule(): void {
+    if (this.frame) return
+    this.frame = requestAnimationFrame(() => {
+      this.frame = 0
+      this.sync()
+    })
   }
 
   private sync(): void {
@@ -82,6 +102,7 @@ export class NotificationBell {
 
   private open(): void {
     this.fresh = new Set(notificationEntries().filter((entry) => !entry.read).map((entry) => entry.id))
+    this.filter = ALL_NOTIFICATIONS
     this.popover = h('div', {
       class: 'popover notifications-popover',
       role: 'dialog',
@@ -148,9 +169,29 @@ export class NotificationBell {
         entries.length > 0 ? h('button', { class: 'btn ghost small', type: 'button', id: 'notifications-clear', onClick: () => void this.confirmClear() }, 'Clear all') : null,
         popupDismissButton(() => this.close(true))
       ),
-      entries.length > 0 ? this.list(entries) : this.empty()
+      ...(entries.length > 0 ? [this.filters(entries)] : []),
+      entries.length > 0 ? this.list(filterNotifications(entries, this.filter, this.fresh)) : this.empty()
     )
     if (hadFocus && !root.contains(document.activeElement)) root.focus()
+  }
+
+  private filters(entries: readonly NotificationEntry[]): HTMLElement {
+    const unread = this.fresh.size
+    const tab = (label: string, unreadOnly: boolean, id: string): HTMLElement =>
+      h('button', { class: 'tab', type: 'button', id, 'aria-pressed': String(this.filter.unreadOnly === unreadOnly), onClick: () => this.setFilter({ ...this.filter, unreadOnly }) }, label)
+    const present = sourcesPresent(entries)
+    const select = h('select', { id: 'notifications-source', 'aria-label': 'Source', onChange: () => this.setFilter({ ...this.filter, source: select.value as NotificationSource | 'all' }) },
+      h('option', { value: 'all' }, 'All sources'),
+      ...present.map((source) => h('option', { value: source }, SOURCE_LABELS[source])))
+    select.value = present.includes(this.filter.source as NotificationSource) ? this.filter.source : 'all'
+    return h('div', { class: 'notifications-filters' },
+      h('div', { class: 'segmented', role: 'group', 'aria-label': 'Show' }, tab('All', false, 'notifications-all'), tab(unread > 0 ? `Unread ${unread}` : 'Unread', true, 'notifications-unread')),
+      present.length > 1 ? selectMenu(select) : null)
+  }
+
+  private setFilter(filter: NotificationFilter): void {
+    this.filter = filter
+    this.render()
   }
 
   /** Opening the list already counts everything as read; this also drops the dots. */
@@ -201,13 +242,20 @@ ${summary.slice(summary.indexOf('('))}` : ''
     )
   }
 
+  private targetAction(entry: NotificationEntry): NotificationAction | undefined {
+    const action = actionForTarget(entry.target!)
+    return action.valid?.() === false ? undefined : action
+  }
+
   private row(entry: NotificationEntry, now: number): HTMLElement {
-    const action = actionAvailable(entry) ? entry.action : undefined
+    const own = actionAvailable(entry) ? entry.action : undefined
+    const jump: NotificationAction | undefined = own ?? (entry.target ? this.targetAction(entry) : undefined)
+    const action = jump
     const run = (): void => {
       if (!action) return
       this.close(false)
       action.run()
-      consumeNotificationAction(entry.id)
+      if (own) consumeNotificationAction(entry.id)
     }
     const fresh = this.fresh.has(entry.id)
     const item = h(
@@ -219,7 +267,7 @@ ${summary.slice(summary.indexOf('('))}` : ''
         { class: 'notification-body' },
         h('span', { class: 'sr-only' }, `${KIND_LABELS[entry.kind]}: `),
         h('span', { class: 'notification-text', dir: 'auto' }, entry.message),
-        h('time', { class: 'notification-time', datetime: new Date(entry.at).toISOString() }, formatAgo(entry.at, now))
+        h('time', { class: 'notification-time', datetime: new Date(entry.at).toISOString() }, `${SOURCE_LABELS[entry.source]} · ${formatAgo(entry.at, now)}`)
       ),
       action ? h('button', { class: 'btn small notification-action', type: 'button', onClick: run }, action.label) : null
     )

@@ -1,4 +1,5 @@
 import { notifyAttribution } from '../shared/notifyContent'
+import { recordPaneNotice } from './notificationHistory'
 import type { CheckRunUpdate } from '../shared/turnChecks'
 import { checksFinished } from '../shared/turnChecks'
 import { COMMIT_MESSAGE, failureOutput, initialRule, ruleFooter, stepRule, type RuleAction, type RuleEvent, type RuleMemory } from '../shared/whenDone'
@@ -61,6 +62,7 @@ function perform(view: PaneView, action: RuleAction): void {
   else if (action.kind === 'send') sendToAgent(view, action.text)
   else if (action.kind === 'commit') sendToAgent(view, COMMIT_MESSAGE)
   else if (action.kind === 'notify') {
+    recordPaneNotice(paneId, `${view.title} passed its checks`, 'done', view.project?.name)
     api.notify({ paneId, title: `${view.title} passed its checks`, body: 'Nothing failed.', attribution: notifyAttribution(view.project?.name, view.agent), sound: store.state.settings.sessionInfo.sound })
   } else if (action.kind === 'stop') {
     void api.turn.stopChecks(runId(paneId)).catch(() => undefined)

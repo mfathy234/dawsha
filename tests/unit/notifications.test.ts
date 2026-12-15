@@ -15,7 +15,7 @@ import {
   type NotificationEntry
 } from '../../src/shared/notifications'
 
-const entry = (id: number, extra: Partial<NotificationEntry> = {}): NotificationEntry => ({ id, message: `m${id}`, kind: 'info', at: id, read: false, ...extra })
+const entry = (id: number, extra: Partial<NotificationEntry> = {}): NotificationEntry => ({ id, message: `m${id}`, kind: 'info', source: 'app', at: id, read: false, ...extra })
 
 describe('notification history', () => {
   it('keeps the newest first and drops the oldest past the cap', () => {

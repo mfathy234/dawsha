@@ -1,6 +1,7 @@
 import { h, icon, iconButton } from '../dom'
 import { ICONS } from '../icons'
 import { consumeNotificationAction, recordNotification } from '../notificationHistory'
+import type { NotificationMeta } from '../../shared/notifications'
 import { countLabel, pushToast, removeToast, splitToast, toastKey, type ToastEntry, type ToastKind } from '../../shared/toastStack'
 
 const ERROR_DURATION_MS = 7000
@@ -89,9 +90,9 @@ function buildToast(id: number, message: string, kind: ToastKind, action: ToastA
   return { el, badge, ...autoDismiss(el, durationFor(kind, action), dismiss) }
 }
 
-export function toast(message: string, kind: ToastKind = 'error', action?: ToastAction): void {
+export function toast(message: string, kind: ToastKind = 'error', action?: ToastAction, meta?: NotificationMeta): void {
   // Every toast is also kept in the notification history, so one that vanished can still be found.
-  const recorded = recordNotification(message, kind, action)
+  const recorded = recordNotification(message, kind, action, undefined, meta)
   const id = nextId
   nextId += 1
   const pushed = pushToast(stack, { id, key: toastKey(kind, message, action?.label), kind })

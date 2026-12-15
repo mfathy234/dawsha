@@ -60,6 +60,7 @@ import { installOverlap } from './overlap'
 import { installBroadcastQueue } from './broadcast'
 import { installCatchUp } from './catchUp'
 import { installNeedsNotices } from './needsNotice'
+import { installNotificationStore } from './notificationStore'
 import { installReplayCommands } from './commands/replay'
 import { installBlockCommands } from './commands/blocks'
 import { installQueueRunner } from './automation/queueRunner'
@@ -155,6 +156,7 @@ async function boot(): Promise<void> {
     pollBranches()
     void refreshGitChanges()
   })
+  await installNotificationStore()
   installAttention()
   installSlowReport()
   installPrWatch()

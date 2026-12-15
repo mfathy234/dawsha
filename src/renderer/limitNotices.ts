@@ -18,6 +18,6 @@ async function migrateLegacy(): Promise<void> {
 
 /** Main finds the warnings; this shows the ones that belong in the app, with the same wording the toast always had. */
 export function installLimitNotices(): void {
-  api.onLimitWarning((message) => toast(message, 'info'))
+  api.onLimitWarning((message) => toast(message, 'info', undefined, { source: 'limit' }))
   void migrateLegacy()
 }
