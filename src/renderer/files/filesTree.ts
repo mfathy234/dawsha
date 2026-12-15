@@ -5,6 +5,7 @@ import { h, icon } from '../dom'
 import { ICONS } from '../icons'
 import { fileIcon, folderIcon } from './fileIcon'
 import { errorNote, skeletonRows } from './loadNote'
+import { treeRowId } from './treeRowId'
 import { ancestorsOf, flattenTree, treeKey, type TreeRow } from './filesState'
 
 const MAX_ROWS = 2000
@@ -116,7 +117,7 @@ export class FilesTree {
   }
 
   private idOf(path: string): string {
-    return `files-row-${path.replace(/[^A-Za-z0-9_-]/g, '_')}`
+    return treeRowId(path)
   }
 
   private cursorRow(): TreeRow | undefined {
