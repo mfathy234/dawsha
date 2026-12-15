@@ -104,7 +104,7 @@ test('starts a session from the sidebar without any prompt and drives the grid',
     await expect.poll(() => host.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe(before)
     await expect(host).toHaveAttribute('data-term-background', '#262b35')
     await expect(page.locator('.note')).toHaveCount(0)
-    await page.getByRole('radio', { name: /GitHub Light/ }).click()
+    await page.locator('#theme-github-light').click()
     await expect(page.locator('.note')).toContainText('run /theme and pick light')
     await page.screenshot({ path: join(SCREENS, '4-light-theme.png') })
     // Daylight has a light terminal by default, so the light-terminal hint shows; its dark-terminal twin hides it.
