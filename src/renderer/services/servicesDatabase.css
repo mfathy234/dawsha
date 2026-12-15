@@ -8,7 +8,7 @@
 .db-side input { width: 100%; height: 32px; padding: 0 10px; background: var(--well); box-shadow: var(--field-inset); border: 0; border-radius: var(--r-control); color: var(--text); font: inherit; }
 .db-side .select-menu { width: 100%; }
 .db-label { color: var(--text-2); font-size: var(--fs-status); padding-block: var(--sp-2) var(--sp-1); }
-.db-tables { display: flex; flex-direction: column; gap: 2px; max-height: 320px; overflow: auto; }
+.db-tables { flex: none; display: flex; flex-direction: column; gap: 2px; max-height: 320px; overflow: auto; }
 .db-table { display: flex; align-items: center; gap: var(--sp-2); padding: 7px 10px; border: 0; border-radius: var(--r-control); background: transparent; color: var(--text); font: inherit; text-align: start; cursor: pointer; overflow-wrap: anywhere; }
 .db-table small { margin-inline-start: auto; color: var(--text-2); }
 .db-table:hover { background: var(--hover); }
