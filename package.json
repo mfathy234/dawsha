@@ -70,6 +70,7 @@
     "editorconfig": "3.0.2",
     "electron-updater": "6.8.9",
     "mermaid": "12.3.0",
+    "monaco-editor": "0.58.0",
     "mongodb": "7.10.0",
     "mssql": "12.8.4",
     "mysql2": "3.27.0",

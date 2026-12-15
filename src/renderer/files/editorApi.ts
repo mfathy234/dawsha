@@ -122,6 +122,12 @@ export interface FileEditor {
   setText(text: string): void
   /** The buffer as it is saved: with the file's own line endings. */
   getText(): string
+  /** The buffer differs from the text last marked saved. Cheap: it compares versions, not text. */
+  isModified(): boolean
+  /** The buffer is now what is on disk: loaded, saved or reloaded. */
+  markSaved(): void
+  /** Remembers the buffer as it is now; the returned function marks that version saved, even if the user typed meanwhile. */
+  savePoint(): () => void
   /** The buffer with `\n` line endings, for offsets and line lookups. */
   docText(): string
   setReadOnly(readOnly: boolean): void
@@ -133,6 +139,10 @@ export interface FileEditor {
   annotate(annotations: EditorAnnotations): void
   /** Line numbers (1-based) the Changes view shows as added. */
   addedLines(): number[]
+  /** Changes whenever the Changes view's list of changes does, so a caller can tell the lines it drew are stale. */
+  changesVersion(): number
+  /** The list of changes was computed or recomputed (an editor that computes it away from the page reports it late). */
+  onChanges(cb: () => void): void
   /** The line, 1-based, that a document position is on. */
   lineAt(pos: number): number
   lineCount(): number
@@ -199,6 +209,23 @@ export interface FileEditor {
 
 export type EditorFactory = (host: HTMLElement, options: EditorOptions) => FileEditor
 
+export interface SideBySideOptions {
+  base: string
+  text: string
+  path: string
+  theme: EditorTheme
+}
+
+/** The file next to the version on main, in two panes. */
+export interface SideBySideView {
+  readonly el: HTMLElement
+  destroy(): void
+}
+
+export type SideBySideFactory = new (host: HTMLElement, options: SideBySideOptions) => SideBySideView
+
 export interface EditorModule {
   createEditor: EditorFactory
+  /** Loads the two-pane view on first use. */
+  loadSideBySide(): Promise<SideBySideFactory>
 }

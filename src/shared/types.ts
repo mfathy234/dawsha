@@ -289,6 +289,8 @@ export interface Settings {
   /** Ids of projects whose "Closed sessions" group is folded in the sidebar. */
   foldedClosedSessions: string[]
   /** Folded Files sections, the inspector and the bottom panel. */
+  /** The code editor of the Files view. */
+  filesEditor: 'monaco' | 'codemirror'
   filesLayout: import('./filesLayout').FilesLayout
   /** Open files of the Files view, by project id (at most FILES_TABS_MAX each). */
   filesTabs: Record<string, string[]>

@@ -2,15 +2,9 @@ import { Compartment, EditorState, type Extension } from '@codemirror/state'
 import { EditorView, lineNumbers } from '@codemirror/view'
 import { MergeView } from '@codemirror/merge'
 import { baseTheme } from './cmTheme'
-import type { EditorTheme } from './editorApi'
+import type { EditorTheme, SideBySideOptions } from './editorApi'
 import { loadLanguage } from './languages'
-
-export interface SideBySideOptions {
-  base: string
-  text: string
-  path: string
-  theme: EditorTheme
-}
+export type { SideBySideOptions }
 
 const UNCHANGED_MARGIN = 3
 const UNCHANGED_MIN = 6

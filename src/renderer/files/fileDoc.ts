@@ -1,7 +1,7 @@
 import { api } from '../api'
 import { h } from '../dom'
 import { toast } from '../components/toast'
-import type { CursorInfo, EditorAnnotations, EditorModule, EditorTheme, FileEditor, HoverTip, OutlineItem } from './editorApi'
+import type { CursorInfo, EditorAnnotations, EditorModule, EditorTheme, FileEditor, HoverTip, OutlineItem, SideBySideFactory, SideBySideView } from './editorApi'
 import { loadEditorModule } from './editorLoader'
 import type { DiffStat } from './diffStat'
 import { previewByDefault, previewKind } from '../../shared/filePreview'
@@ -9,7 +9,6 @@ import { requestEditorConfig } from './codeNavApi'
 import { indentSettings } from './indentRules'
 import { lineCount } from './lineCount'
 import type { ProblemMark } from './problemMarks'
-import type { SideBySide } from './sideBySide'
 import type { EditorPrefs } from '../../shared/filesLayout'
 
 type StatModule = typeof import('./diffStat')
@@ -71,7 +70,8 @@ export class FileDoc {
   private destroyed = false
   private toggling: Promise<void> = Promise.resolve()
   private baseText: string | null | undefined
-  private side: SideBySide | null = null
+  private side: SideBySideView | null = null
+  private module: EditorModule | null = null
   private statTimer: number | undefined
   private outlineTimer: number | undefined
 
@@ -169,11 +169,12 @@ export class FileDoc {
   }
 
   private mount(module: EditorModule, text: string, readOnly: boolean): void {
+    this.module = module
     const prefs = this.hooks.prefs()
     this.host.style.setProperty(FONT_VAR, `${prefs.fontSize}px`)
     const editor = module.createEditor(this.host, { text, path: this.path, readOnly, theme: this.hooks.theme(), wrap: prefs.wrap })
     editor.onDirty(() => {
-      const dirty = editor.getText() !== this.savedText
+      const dirty = editor.isModified()
       if (dirty && !this.dirty) this.hooks.edited(this)
       this.dirty = dirty
       this.hooks.changed(this)
@@ -181,6 +182,7 @@ export class FileDoc {
       window.clearTimeout(this.statTimer)
       this.statTimer = window.setTimeout(() => void this.recomputeStat(), 400)
     })
+    editor.onChanges(() => this.hooks.changed(this))
     editor.onCursor((info) => this.hooks.cursor(this, info))
     editor.onLanguage(() => this.hooks.outlineChanged(this))
     editor.onGoto((pos) => this.hooks.goto(this, pos))
@@ -250,10 +252,10 @@ export class FileDoc {
     const editor = this.editor
     if (!editor || !this.changes) return
     this.closeSide()
-    const module = await import('./sideBySide')
-    if (this.editor !== editor || !this.changes || this.side) return
+    const SideBySide = await this.module?.loadSideBySide()
+    if (this.editor !== editor || !this.changes || this.side || !SideBySide) return
     editor.setVisible(false)
-    this.side = new module.SideBySide(this.host, { base: this.baseText ?? '', text: editor.getText(), path: this.path, theme: this.hooks.theme() })
+    this.side = new SideBySide(this.host, { base: this.baseText ?? '', text: editor.getText(), path: this.path, theme: this.hooks.theme() })
   }
 
   private closeSide(): void {
@@ -318,13 +320,14 @@ export class FileDoc {
   async save(): Promise<SaveOutcome> {
     const editor = this.editor
     if (!editor || !this.dirty) return 'saved'
+    const saved = editor.savePoint()
     const text = editor.getText()
     let result = await api.writeProjectFile(this.folder, this.path, text, this.mtimeMs).catch((error: Error) => ({ ok: false as const, conflict: false as const, error: error.message }))
     // A touched-but-identical file (a build step, a sync tool) is not a conflict: take its new time and write again.
     if (!result.ok && result.conflict && (await this.adoptIdenticalDisk())) {
       result = await api.writeProjectFile(this.folder, this.path, text, this.mtimeMs).catch((error: Error) => ({ ok: false as const, conflict: false as const, error: error.message }))
     }
-    return this.afterWrite(result, text)
+    return this.afterWrite(result, text, saved)
   }
 
   /** True (and the new mtime is taken) when the file on disk has exactly the text this tab last saw. */
@@ -335,11 +338,12 @@ export class FileDoc {
     return true
   }
 
-  private afterWrite(result: Awaited<ReturnType<typeof api.writeProjectFile>>, text: string): SaveOutcome {
+  private afterWrite(result: Awaited<ReturnType<typeof api.writeProjectFile>>, text: string, saved: () => void): SaveOutcome {
     if (result.ok) {
       this.mtimeMs = result.mtimeMs
       this.savedText = text
-      this.dirty = this.editor ? this.editor.getText() !== text : false
+      saved()
+      this.dirty = this.editor ? this.editor.isModified() : false
       this.conflict = false
       this.gone = false
       this.hooks.changed(this)
@@ -364,9 +368,10 @@ export class FileDoc {
       toast(current?.error ?? 'Could not read the file on disk.')
       return 'failed'
     }
+    const saved = editor.savePoint()
     const text = editor.getText()
     const result = await api.writeProjectFile(this.folder, this.path, text, current?.ok ? current.mtimeMs : 0).catch((error: Error) => ({ ok: false as const, error: error.message }))
-    return this.afterWrite(result, text)
+    return this.afterWrite(result, text, saved)
   }
 
   /** "Reload theirs": takes the disk version and drops the buffer's edits. */
@@ -377,6 +382,7 @@ export class FileDoc {
       return
     }
     this.editor.setText(result.text)
+    this.editor.markSaved()
     this.mtimeMs = result.mtimeMs
     this.savedText = result.text
     this.dirty = false
@@ -417,6 +423,7 @@ export class FileDoc {
       return
     }
     this.editor.setText(result.text)
+    this.editor.markSaved()
     this.mtimeMs = result.mtimeMs
     this.savedText = result.text
     this.hooks.outlineChanged(this)

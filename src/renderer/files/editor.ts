@@ -21,7 +21,7 @@ import { identifierAt } from './symbolAt'
 import { annotationExtension } from './cmAnnotations'
 import { baseTheme } from './cmTheme'
 import { addedLinesOf } from './reviewEditor'
-import type { CursorInfo, EditorAnnotations, EditorOptions, FileEditor, HoverProvider, InlineSpec, OutlineItem } from './editorApi'
+import type { CursorInfo, EditorAnnotations, EditorOptions, FileEditor, HoverProvider, InlineSpec, OutlineItem, SideBySideFactory } from './editorApi'
 import { createCmDecorations } from './cmDecorations'
 import { eolFor, resetEol, textForSave } from './editorText'
 
@@ -35,6 +35,8 @@ const FLASH_MS = 900
 
 // readOnly + editable keeps selection, Ctrl+A/C and the native context menu working while blocking edits
 const accessFor = (readOnly: boolean): Extension => [EditorState.readOnly.of(readOnly), EditorView.editable.of(true)]
+
+export const loadSideBySide = (): Promise<SideBySideFactory> => import('./sideBySide').then((module) => module.SideBySide)
 
 export function createEditor(host: HTMLElement, options: EditorOptions): FileEditor {
   const language = new Compartment()
@@ -67,6 +69,7 @@ export function createEditor(host: HTMLElement, options: EditorOptions): FileEdi
     }
   }
   const decorations = createCmDecorations()
+  let savedDoc = EditorState.create({ doc: options.text }).doc
   let readOnly = options.readOnly
   let showingChanges = false
   let destroyed = false
@@ -160,6 +163,18 @@ export function createEditor(host: HTMLElement, options: EditorOptions): FileEdi
       }
     },
     getText: () => textForSave(view.state),
+    isModified: () => !view.state.doc.eq(savedDoc),
+    markSaved() {
+      savedDoc = view.state.doc
+    },
+    savePoint() {
+      const point = view.state.doc
+      return () => {
+        savedDoc = point
+      }
+    },
+    changesVersion: () => 0,
+    onChanges() {},
     docText: () => view.state.sliceDoc(),
     setTheme(next) {
       view.dispatch({ effects: theme.reconfigure(baseTheme(next === 'dark')) })

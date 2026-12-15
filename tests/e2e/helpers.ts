@@ -58,7 +58,7 @@ interface GridHook {
   selectAll(id: string): void
 }
 
-export function createSandbox(options: { empty?: boolean } = {}): Sandbox {
+export function createSandbox(options: { empty?: boolean; settings?: Record<string, unknown> } = {}): Sandbox {
   const root = mkdtempSync(join(tmpdir(), 'dawsha-e2e-'))
   const userData = join(root, 'userData')
   const projectFolder = join(root, 'Smoke Project')
@@ -71,6 +71,9 @@ export function createSandbox(options: { empty?: boolean } = {}): Sandbox {
     lastSeenVersion: APP_VERSION,
     // A seeded profile is an existing user: no guided tour on launch, as no What's new dialog.
     tourSeen: true,
+    // FILES_EDITOR=codemirror|monaco picks the Files editor for a whole run; a spec can still ask for one through `settings`.
+    ...(process.env.FILES_EDITOR ? { filesEditor: process.env.FILES_EDITOR } : {}),
+    ...options.settings,
     projects: [
       { id: 'smoke', name: 'Smoke', folder: projectFolder },
       { id: 'gone', name: 'Missing', folder: join(root, 'does-not-exist') }
