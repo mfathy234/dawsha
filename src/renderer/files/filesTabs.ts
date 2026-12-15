@@ -16,6 +16,7 @@ import type { FilesContext } from './filesContext'
 import type { FilesModel } from './filesModel'
 import { baseName } from './filesUtil'
 import type { DocSet } from './filesModel'
+import { focusSnapshot, focusUnmoved } from './focusGuard'
 
 export class FilesTabs {
   readonly el = h('div', { class: 'files-tabs', role: 'tablist', 'aria-label': 'Open files' })
@@ -154,10 +155,11 @@ export class FilesTabs {
     if (options.line && doc && doc.previewing && doc.previewKind !== 'image') doc.setPreview(false)
     this.ctx.shell.renderAll()
     if (!doc) return null
+    const asked = options.focus ? focusSnapshot() : null
     await this.loadActive(doc)
     if (this.m.set !== set || set.active !== path) return null
     if (options.line && doc.editor) doc.editor.reveal(doc.editor.posAt(options.line, options.column ?? 1))
-    if (options.focus) doc.editor?.focus()
+    if (asked && focusUnmoved(asked)) doc.editor?.focus()
     return doc
   }
 
@@ -246,7 +248,8 @@ export class FilesTabs {
     const doc = this.docFor(path)
     this.ctx.explorer.setActive(path)
     this.ctx.shell.renderAll()
-    if (doc) void this.loadActive(doc).then(() => (focusEditor && this.m.set === set && set.active === path ? doc.editor?.focus() : undefined))
+    const asked = focusEditor ? focusSnapshot() : null
+    if (doc) void this.loadActive(doc).then(() => (asked && this.m.set === set && set.active === path && focusUnmoved(asked) ? doc.editor?.focus() : undefined))
   }
 
   /** Opens a file in the second group. A file open in a tab moves there, because one file has one editor. */

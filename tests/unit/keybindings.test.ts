@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   conflictText,
   effectiveKeys,
@@ -154,7 +154,9 @@ describe('the registry with the user keys', () => {
   const ran: string[] = []
   const key = (extra: Record<string, unknown>) => ({ key: 'q', ctrlKey: true, shiftKey: false, altKey: false, metaKey: false, ...extra })
 
+  // These cases press Ctrl, so they run as on Windows; Cmd on a Mac is covered by the platform-aware tests above.
   beforeEach(() => {
+    vi.stubGlobal('navigator', { platform: WIN })
     ran.length = 0
     setKeyOverrides({})
     registerCommands(
@@ -162,6 +164,8 @@ describe('the registry with the user keys', () => {
       { id: 'test.beta', title: 'Beta', group: 'Actions', keywords: '', run: () => void ran.push('beta') }
     )
   })
+
+  afterEach(() => { vi.unstubAllGlobals() })
 
   it('runs the default key until it is changed', () => {
     expect(commandForEvent(key({}), state)?.id).toBe('test.alpha')

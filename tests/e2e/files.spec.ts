@@ -74,7 +74,7 @@ test('Files opens a file editable, lets you copy from it, and Changes toggles wi
     await page.keyboard.press('Control+c')
     await expect.poll(() => page.evaluate(() => (window as unknown as { __copied?: string }).__copied?.replace(/\r\n/g, '\n'))).toBe(A_TS)
     // the system clipboard itself round-trips on CI; a local desktop session may block it
-    if (process.env.CI) await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toBe(A_TS)
+    if (process.env.CI) await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText()).then(text => text.replace(/\r\n/g, '\n'))).toBe(A_TS)
 
     // Changes shows the diff against main; pressing it again shows the file
     await page.locator('#files-changes').click()
