@@ -62,6 +62,7 @@ import { closeAgentFiles, refreshAgentFiles, unwatchAgentFiles, watchAgentFiles 
 import type { CommitRequest, DiscardRequest } from '../shared/gitStatus'
 import { checkAgentTools } from './agentTools'
 import { readClipboardContent } from './clipboardImage'
+import { noteCopy } from './clipboardTap'
 import { bridgeDirs, claudeHome, claudeSettingsPath } from './paths'
 import { createAgentAccountsReader } from './agentAccounts'
 import { activeAccountLimits } from './accounts/accountsIpc'
@@ -526,7 +527,10 @@ export function registerIpc(
   ipcMain.handle(IPC.runWorktreeCreate, (_event, folder: unknown, short: unknown) => gated(folder, (root) => createWorktree(root, String(short))))
   ipcMain.handle(IPC.compareRemove, (_event, request: WorktreeRemoval) => removeWorktree(request))
   ipcMain.handle(IPC.clipboardRead, () => readClipboardContent())
-  ipcMain.handle(IPC.clipboardWrite, (_event, text: string) => clipboard.writeText(String(text)))
+  ipcMain.handle(IPC.clipboardWrite, (_event, text: string) => {
+    clipboard.writeText(String(text))
+    noteCopy(String(text))
+  })
   ipcMain.handle(IPC.openExternal, async (_event, url: string) => {
     if (isSafeUrl(url)) await shell.openExternal(url)
   })

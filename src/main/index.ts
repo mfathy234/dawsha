@@ -312,7 +312,7 @@ app.whenReady().then(async () => {
   registerMcpIpc(() => mainWindow, store)
   const http = installHttp(() => mainWindow, store, userData)
   const devops = installDevops(() => mainWindow, store, userData)
-  const flushAppTools = registerAppToolsIpc(() => mainWindow, userData)
+  const flushAppTools = registerAppToolsIpc(() => mainWindow, userData, store)
   app.on('will-quit', flushAppTools)
   const stopPrWatch = registerPrWatchIpc(() => mainWindow, store, devops.directory)
   ptys.useHttpMcp(http.mcp)
