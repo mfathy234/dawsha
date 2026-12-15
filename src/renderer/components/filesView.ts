@@ -40,6 +40,7 @@ import { FilesStatus } from '../files/filesStatus'
 import { FilesStage } from '../files/filesStage'
 import { FilesInspector } from '../files/filesInspector'
 import { FilesTreeHost, createExplorer } from '../files/filesTreeHost'
+import { emitEditorChange } from '../files/editorHooks'
 import { createPanels, type PanelHost } from '../files/panelRegistry'
 import { createSideViews, type SideViewHost } from '../files/sideViewRegistry'
 import '../files/features'
@@ -97,14 +98,18 @@ export class FilesViewComponent {
       open: (path, line) => this.openChecked(path, line),
       send: (text, anchor) => ctx.menus.sendProblems(text, anchor),
       sessions: () => ctx.menus.liveSessions(),
-      sendElement: (paneId, text, imagePath) => ctx.menus.sendPageElement(paneId, text, imagePath)
+      sendElement: (paneId, text, imagePath) => ctx.menus.sendPageElement(paneId, text, imagePath),
+      editor: () => this.m.active()?.editor ?? null,
+      activePath: () => this.m.active()?.path ?? null
     }
     const sideHost: SideViewHost = {
       folder: () => this.m.target?.folder ?? null,
       prefix: () => this.m.set?.prefix ?? '',
       activePath: () => this.m.active()?.path ?? null,
       openAt: (path, line) => void ctx.tabs.openFile(path, { pin: true, focus: true, line }),
-      say: (text) => ctx.status.setFlash(text)
+      say: (text) => ctx.status.setFlash(text),
+      editor: () => this.m.active()?.editor ?? null,
+      activeDoc: () => this.m.active() ?? null
     }
     ctx.panel = new BottomPanel(ctx.runPanel, () => {
       // the panel reports while it is built, before the status bar below exists
@@ -652,6 +657,7 @@ export class FilesViewComponent {
 
   // Typing reports a change per keystroke; the view only redraws when something it shows differs.
   docChanged(doc: FileDoc): void {
+    emitEditorChange()
     this.debug.docChanged(doc)
     const signature = `${doc.path}|${doc.status}|${doc.mtimeMs}|${doc.dirty}|${doc.readOnlyFile}|${doc.changes}|${doc.conflict}|${doc.gone}|${doc.noRepo}|${doc.deleted}|${doc.stat?.added}|${doc.stat?.removed}|${doc.newFile}|${doc.previewing}|${doc.sideBySide}`
     if (this.lastSignature.get(doc) === signature) return
@@ -668,6 +674,7 @@ export class FilesViewComponent {
   }
 
   renderAll(): void {
+    emitEditorChange()
     this.ctx.tabs.renderTabs()
     this.ctx.stage.renderBar()
     this.ctx.stage.renderStage()

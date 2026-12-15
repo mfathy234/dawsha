@@ -1,4 +1,4 @@
-export const PANEL_MIN_HEIGHT = 120
+export const PANEL_MIN_HEIGHT = 160
 export const PANEL_DEFAULT_HEIGHT = 220
 export const PANEL_MAX_FRACTION = 0.7
 /** Below this window width the inspector hides itself, whatever the toggle says. */

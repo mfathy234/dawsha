@@ -70,9 +70,11 @@
 
 .files-modes { display: flex; gap: 2px; padding: 2px; border-radius: var(--r-control); background: color-mix(in srgb, var(--text) 6%, var(--sidebar)); flex: none; }
 .files-mode {
-  flex: 1 1 auto; height: 26px; padding: 0 var(--s-2); border: 0; border-radius: var(--r-control); background: transparent; color: var(--muted);
+  flex: 1 0 auto; height: 26px; padding: 0 var(--s-2); border: 0; border-radius: var(--r-control); background: transparent; color: var(--muted);
   font: inherit; font-size: var(--fs-ui); white-space: nowrap; cursor: pointer;
 }
+.files-modes.compact .files-mode { padding: 0 4px; }
+.files-mode-more { min-width: 24px; }
 .files-mode:hover { color: var(--text); }
 .files-mode:active { background: var(--press); }
 .files-mode[aria-selected='true'] { background: var(--raised); color: var(--text); font-weight: var(--w-medium); }

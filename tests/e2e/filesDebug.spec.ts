@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { closeApp, createSandbox, launchApp } from './helpers'
+import { openView } from './support/rail'
 import { put, runGo, writeDebuggable } from './support/debugFixture'
 import { editorOf } from './support/editorPage'
 
@@ -20,7 +21,7 @@ async function openProgram(page: Page): Promise<void> {
   }).toPass({ timeout: 20_000 })
   await row.click()
   await expect(editorOf(page).content).toBeVisible()
-  await page.locator('#files-mode-debug').click()
+  await openView(page, 'debug')
 }
 
 async function breakOn(page: Page, line: number): Promise<void> {

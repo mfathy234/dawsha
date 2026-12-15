@@ -1,0 +1,102 @@
+{
+ "$schema": "https://www.speedscope.app/file-format-schema.json",
+ "shared": {
+  "frames": [
+   {
+    "name": "Shop.Api.Controllers.OrdersController.Get(Guid)"
+   },
+   {
+    "name": "Shop.Orders.OrderService.Load(Guid)"
+   },
+   {
+    "name": "Microsoft.EntityFrameworkCore.Query.Execute()"
+   },
+   {
+    "name": "System.Text.Json.JsonSerializer.Serialize()"
+   },
+   {
+    "name": "libcoreclr!JIT_New"
+   },
+   {
+    "name": "Npgsql.NpgsqlCommand.ExecuteReader()"
+   }
+  ]
+ },
+ "profiles": [
+  {
+   "type": "evented",
+   "name": "Thread (1)",
+   "unit": "milliseconds",
+   "startValue": 0,
+   "endValue": 110,
+   "events": [
+    {
+     "type": "O",
+     "frame": 0,
+     "at": 0
+    },
+    {
+     "type": "O",
+     "frame": 1,
+     "at": 10
+    },
+    {
+     "type": "O",
+     "frame": 5,
+     "at": 20
+    },
+    {
+     "type": "C",
+     "frame": 5,
+     "at": 60
+    },
+    {
+     "type": "C",
+     "frame": 1,
+     "at": 80
+    },
+    {
+     "type": "O",
+     "frame": 3,
+     "at": 80
+    },
+    {
+     "type": "C",
+     "frame": 3,
+     "at": 100
+    },
+    {
+     "type": "C",
+     "frame": 0,
+     "at": 110
+    }
+   ]
+  },
+  {
+   "type": "sampled",
+   "name": "Thread (2)",
+   "unit": "microseconds",
+   "startValue": 0,
+   "endValue": 20000,
+   "samples": [
+    [
+     0,
+     1
+    ],
+    [
+     0,
+     1
+    ],
+    [
+     0,
+     4
+    ]
+   ],
+   "weights": [
+    5000,
+    5000,
+    10000
+   ]
+  }
+ ]
+}

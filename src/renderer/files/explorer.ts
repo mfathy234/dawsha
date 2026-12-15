@@ -1,4 +1,5 @@
 import type { SectionId } from '../../shared/filesLayout'
+import { openContextMenu } from '../components/contextMenu'
 import { h, icon } from '../dom'
 import { ICONS } from '../icons'
 import { worktreeCountText } from '../../shared/filesWorkspace'
@@ -101,6 +102,8 @@ export class Explorer {
   private readonly sections: Record<SectionId, { root: HTMLElement; head: HTMLButtonElement; count: HTMLElement }>
   private readonly filesPane = h('div', { class: 'files-pane files-pane-files', role: 'tabpanel', 'aria-labelledby': 'files-mode-files' })
   private reviewCount = 0
+  private readonly moreButton = h('button', { class: 'files-mode files-mode-more', type: 'button', id: 'files-modes-more', hidden: true, 'aria-haspopup': 'menu', 'aria-label': 'More views', onClick: () => this.openMore() }, 'More')
+  private overflowed: ExplorerMode[] = []
 
   constructor(private readonly hooks: ExplorerHooks) {
     this.sideViews = hooks.sideViews ?? []
@@ -343,6 +346,78 @@ export class Explorer {
       tab.textContent = labels[index]
       tab.setAttribute('aria-selected', String(selected))
       tab.tabIndex = selected ? 0 : -1
+    })
+    this.layoutTabs()
+  }
+
+  /** Tabs that do not fit the row move into a More menu. When the selected one cannot fit, the More button wears its name. */
+  private layoutTabs(): void {
+    const room = this.tablist.clientWidth
+    if (room === 0) return
+    const selected = this.modes.indexOf(this.mode)
+    const gap = 2
+    const reset = (): void => {
+      for (const tab of this.tabs) tab.hidden = false
+      this.moreButton.hidden = false
+      this.moreButton.textContent = 'More'
+      this.moreButton.setAttribute('aria-selected', 'false')
+      this.moreButton.setAttribute('aria-label', 'More views')
+      this.moreButton.title = ''
+    }
+    this.tablist.classList.remove('compact')
+    reset()
+    let natural = this.tabs.map((tab) => tab.offsetWidth)
+    if (natural.reduce((sum, width) => sum + width + gap, 4) <= room) {
+      this.moreButton.hidden = true
+      this.overflowed = []
+      return
+    }
+    this.tablist.classList.add('compact')
+    natural = this.tabs.map((tab) => tab.offsetWidth)
+    const label = selected >= 3 ? (this.tabs[selected].textContent ?? '') : ''
+    const fixed = natural.slice(0, 3).reduce((sum, width) => sum + width + gap, 4)
+    const width = (text: string): number => this.measureMore(text)
+    const shown = new Set<number>([0, 1, 2])
+    let used = fixed + width('More') + gap
+    if (selected >= 3 && used - width('More') + width(label) + natural[selected] + gap <= room) {
+      // everything fits with the selected view as its own tab
+      shown.add(selected)
+      used += natural[selected] + gap
+    }
+    for (let index = 3; index < this.tabs.length; index++) {
+      if (shown.has(index)) continue
+      if (used + natural[index] + gap > room) break
+      shown.add(index)
+      used += natural[index] + gap
+    }
+    this.tabs.forEach((tab, index) => { tab.hidden = !shown.has(index) })
+    this.overflowed = this.modes.filter((_mode, index) => !shown.has(index))
+    const room4More = room - (fixed + [...shown].filter((index) => index >= 3).reduce((sum, index) => sum + natural[index] + gap, 0)) - gap
+    const wanted = selected >= 3 && !shown.has(selected) ? label : 'More'
+    const text = width(wanted) <= room4More ? wanted : width('More') <= room4More ? 'More' : '…'
+    this.moreButton.textContent = text
+    this.moreButton.setAttribute('aria-label', selected >= 3 && !shown.has(selected) ? `More views, ${label} is selected` : 'More views')
+    this.moreButton.title = selected >= 3 && !shown.has(selected) ? label : 'More views'
+    if (selected >= 3 && !shown.has(selected)) this.moreButton.setAttribute('aria-selected', 'true')
+  }
+
+  private measureMore(label: string): number {
+    const before = this.moreButton.textContent
+    this.moreButton.textContent = label
+    const width = this.moreButton.offsetWidth
+    this.moreButton.textContent = before
+    return width
+  }
+
+  private openMore(): void {
+    const labels = this.tabs.map((tab) => tab.textContent ?? '')
+    openContextMenu({
+      label: 'More views',
+      x: 0,
+      y: 0,
+      anchor: this.moreButton.getBoundingClientRect(),
+      returnFocus: this.moreButton,
+      entries: this.overflowed.map((mode) => ({ label: labels[this.modes.indexOf(mode)], run: () => this.setMode(mode) }))
     })
   }
 

@@ -3,6 +3,7 @@ import { installDebugCommands } from '../debug/commands'
 import { createConsole, createRunSlot } from '../debug/runPanel'
 import { CONSOLE_ID, RUN_SLOTS, slotId } from '../debug/slots'
 import { configsForPath, runConfiguration } from '../debug/runApi'
+import { setDebugTestHandler } from '../testing/debugTest'
 import { registerPanel } from '../panelRegistry'
 import { registerTreeAction } from '../treeActionRegistry'
 import { registerSideView } from '../sideViewRegistry'
@@ -50,4 +51,11 @@ registerSideView({
       }
     }
   }
+})
+
+setDebugTestHandler(async ({ tests }) => {
+  const file = tests.find((test) => test.file)?.file
+  const config = file ? configsForPath(file).find((item) => item.canDebug) : undefined
+  if (!config) return false
+  return (await runConfiguration(config.id, 'debug')) !== null
 })

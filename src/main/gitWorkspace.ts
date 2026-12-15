@@ -20,6 +20,7 @@ import { asAddedDiff, git, hasHead, insideRoot, readTextFile, repoRoot, repoStat
 import { editorConfig, saveWithRules } from './editorConfig'
 import { decodeBytes, encodeText } from './textEncoding'
 import { DEFAULT_ENCODING } from '../shared/textEncodings'
+import { recordSave } from './localHistory/service'
 
 const MAX_LISTED = 20_000
 const MAX_WALKED = 5_000
@@ -220,6 +221,7 @@ export async function writeProjectFile(folder: unknown, path: unknown, text: unk
       await handle.truncate(0)
       await writeAll(handle, encodeText(out, encoding))
       await handle.sync()
+      recordSave(folder as string, target.rel, out)
       return { ok: true, mtimeMs: (await handle.stat()).mtimeMs }
     } catch (error) {
       if (!options?.literal) throw error
