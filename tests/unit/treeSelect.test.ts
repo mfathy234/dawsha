@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { actionTargets, clickSelection, extendSelection, rangeBetween } from '../../src/renderer/files/treeSelect'
+import { actionTargets, type SelectionState, clickSelection, extendSelection, rangeBetween } from '../../src/renderer/files/treeSelect'
 
 const order = ['a', 'b', 'c', 'd', 'e']
 const none = { selected: new Set<string>(), anchor: null }
@@ -25,7 +25,7 @@ describe('tree selection', () => {
   })
 
   it('Shift+Arrow grows and shrinks the range from the anchor', () => {
-    let state = { selected: new Set<string>(), anchor: 'b' as string | null }
+    let state: SelectionState = { selected: new Set<string>(), anchor: 'b' }
     state = extendSelection(state, order, 'c')
     state = extendSelection(state, order, 'd')
     expect([...state.selected]).toEqual(['b', 'c', 'd'])

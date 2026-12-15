@@ -2,7 +2,7 @@ import { toProjectPath } from './projectPaths'
 
 export type FileActionId =
   | 'open' | 'open-new-tab' | 'toggle' | 'add-prompt' | 'copy-path' | 'copy-relative' | 'open-code' | 'reveal' | 'show-changes'
-  | 'close' | 'close-others' | 'close-right' | 'open-files' | 'open-files-new-tab' | 'delete'
+  | 'close' | 'close-others' | 'close-right' | 'open-files' | 'open-files-new-tab' | 'delete' | 'new-file' | 'new-folder' | 'rename'
 
 export interface FileMenuItem {
   id: FileActionId
@@ -20,6 +20,10 @@ export function treeMenu(kind: 'file' | 'folder', open = false): FileMenuEntry[]
     return [
       item('toggle', open ? 'Collapse' : 'Expand', 'Enter'),
       'separator',
+      item('new-file', 'New file…'),
+      item('new-folder', 'New folder…'),
+      item('rename', 'Rename…', 'F2'),
+      'separator',
       item('copy-path', 'Copy path', 'Shift+Alt+C'),
       item('copy-relative', 'Copy relative path', 'Ctrl+Shift+Alt+C'),
       'separator',
@@ -31,6 +35,10 @@ export function treeMenu(kind: 'file' | 'folder', open = false): FileMenuEntry[]
     item('open', 'Open', 'Enter'),
     item('open-new-tab', 'Open in new tab', 'Ctrl+click'),
     item('add-prompt', 'Add to prompt', 'Alt+Enter'),
+    'separator',
+    item('new-file', 'New file…'),
+    item('new-folder', 'New folder…'),
+    item('rename', 'Rename…', 'F2'),
     'separator',
     item('copy-path', 'Copy path', 'Shift+Alt+C'),
     item('copy-relative', 'Copy relative path', 'Ctrl+Shift+Alt+C'),

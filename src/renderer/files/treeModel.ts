@@ -164,6 +164,25 @@ export class TreeModel {
     return true
   }
 
+  /** Renames or moves an entry with everything below it. False when `from` is unknown or `to` is taken. */
+  move(from: string, to: string): boolean {
+    const entry = this.entries.get(from)
+    if (!entry || this.entries.has(to)) return false
+    const subtree: TreeEntry[] = []
+    const gather = (path: string): void => {
+      const item = this.entries.get(path)
+      if (!item) return
+      subtree.push(item)
+      for (const child of this.kids.get(path) ?? []) gather(child)
+    }
+    gather(from)
+    const kind = entry.kind
+    this.remove(from)
+    this.add(to, kind, entry.ignored)
+    for (const item of subtree.slice(1)) this.add(`${to}${item.path.slice(from.length)}`, item.kind, item.ignored)
+    return true
+  }
+
   /** Applies a watcher batch: entries that appeared are added, entries that vanished are removed. Returns whether anything changed. */
   patch(changes: readonly PatchChange[], showIgnored: boolean): boolean {
     let changed = false

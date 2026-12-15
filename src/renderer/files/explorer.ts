@@ -7,6 +7,8 @@ import { fileIcon } from './fileIcon'
 import { newFolderRow, toggleFolderOpen } from './newFolders'
 import { filesLayout, updateLayout } from './filesPrefs'
 import { FilesTree, type TreeHooks } from './filesTree'
+import { EXPLORER_ICONS } from './explorerIcons'
+import type { TreeActionContext } from './treeActionRegistry'
 import { errorNote, loadingNote } from './loadNote'
 import { SearchPanel, type SearchHooks } from './searchPanel'
 import { ReviewPanel, type ReviewHooks } from './reviewPanel'
@@ -44,6 +46,11 @@ export interface ExplorerHooks {
   retryOpen(): void
   rowMenu(path: string, x: number, y: number, returnFocus: HTMLElement): void
   openRow(path: string, pin: boolean): void
+  /** What a registered tree action may use, for the checkout shown now. */
+  treeActions(): TreeActionContext
+  showIgnored(): boolean
+  setShowIgnored(on: boolean): void
+  refresh(): void
 }
 
 const PANEL_LEFT = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>'
@@ -62,6 +69,9 @@ export class Explorer {
   readonly search: SearchPanel
   readonly review: ReviewPanel
   private mode: ExplorerMode = 'files'
+  private readonly modeListeners: Array<(mode: ExplorerMode) => void> = []
+  private filterTimer = 0
+  private ignoredButton: HTMLButtonElement | null = null
   private active: string | null = null
   private changes: ChangeRow[] = []
   private newFolders: readonly UntrackedFolder[] = []
@@ -76,6 +86,7 @@ export class Explorer {
   private readonly worktreesButton = h('button', { class: 'files-worktrees', type: 'button', id: 'files-worktrees', 'aria-haspopup': 'menu', 'aria-expanded': 'false', hidden: true },
     icon(ICONS.layout), this.worktreeCount)
   private readonly hideButton = h('button', { class: 'icon-btn files-hide-explorer', type: 'button', id: 'files-explorer-hide', 'aria-label': 'Hide the file explorer', title: 'Hide the file explorer (Ctrl+Alt+E)', onClick: () => this.hooks.hide() }, icon(PANEL_LEFT))
+  private readonly modesRow = h('div', { class: 'files-modes-row' })
   private readonly modes: readonly string[]
   private readonly sideViews: readonly SideView[]
   private readonly tabs: HTMLButtonElement[]
@@ -98,6 +109,7 @@ export class Explorer {
       class: 'files-mode', type: 'button', role: 'tab', id: `files-mode-${mode}`, 'aria-selected': 'false', tabindex: '-1', onClick: () => this.setMode(mode)
     }))
     this.tablist = h('div', { class: 'files-modes', role: 'tablist', 'aria-label': 'Explorer' }, ...this.tabs)
+    this.modesRow.append(this.tablist, this.hideButton)
     this.tree = new FilesTree(hooks.tree)
     this.search = new SearchPanel(hooks.search)
     this.review = new ReviewPanel(hooks.review)
@@ -114,16 +126,72 @@ export class Explorer {
       open: this.section('open', 'Open in sessions', this.openBody),
       tree: this.section('tree', '', this.tree.el, this.treeTitle)
     }
-    this.filesPane.append(this.goTo, this.sections.changes.root, this.sections.open.root, this.sections.tree.root)
+    this.sections.tree.root.querySelector('.files-sec-bar')?.append(this.treeActions())
+    this.sections.tree.root.querySelector('.files-sec-box')?.prepend(this.filterBox())
+    this.filesPane.append(this.goTo, this.sections.tree.root, this.sections.changes.root, this.sections.open.root)
     this.location.addEventListener('click', () => hooks.openLocation(this.location, false))
     this.branchButton.addEventListener('click', () => hooks.openBranches(this.branchButton))
     this.worktreesButton.addEventListener('click', () => hooks.openLocation(this.worktreesButton, true))
     this.tablist.addEventListener('keydown', (event) => this.onTabKey(event))
-    this.el.append(h('div', { class: 'files-loc' }, this.location, h('div', { class: 'files-branch-row' }, this.branchButton, this.worktreesButton)), h('div', { class: 'files-modes-row' }, this.tablist, this.hideButton), this.filesPane, this.search.el, this.review.el, ...this.sideViews.map((view) => view.el))
+    this.modesRow.className = 'files-modes-row files-modes-row-hidden'
+    this.el.append(h('div', { class: 'files-loc' }, this.location, h('div', { class: 'files-branch-row' }, this.branchButton, this.worktreesButton)), this.modesRow, this.filesPane, this.search.el, this.review.el, ...this.sideViews.map((view) => view.el))
     this.renderTabs()
     this.renderChanges()
     this.renderOpen()
     this.applyMode()
+  }
+
+  private actionButton(label: string, svg: string, run: () => void, pressed?: boolean): HTMLButtonElement {
+    const button = h('button', { class: 'icon-btn', type: 'button', 'aria-label': label, title: label, onClick: run }, icon(svg))
+    if (pressed !== undefined) button.setAttribute('aria-pressed', String(pressed))
+    return button
+  }
+
+  private treeActions(): HTMLElement {
+    const ignored = this.actionButton('Show ignored files', EXPLORER_ICONS.showIgnored, () => {
+      const on = !this.hooks.showIgnored()
+      ignored.setAttribute('aria-pressed', String(on))
+      this.hooks.setShowIgnored(on)
+    }, this.hooks.showIgnored())
+    ignored.id = 'files-show-ignored'
+    this.ignoredButton = ignored
+    const buttons = [
+      this.actionButton('New file', EXPLORER_ICONS.newFile, () => this.tree.startNew('file')),
+      this.actionButton('New folder', EXPLORER_ICONS.newFolder, () => this.tree.startNew('folder')),
+      this.actionButton('Refresh', EXPLORER_ICONS.refresh, () => this.hooks.refresh()),
+      this.actionButton('Collapse all folders', EXPLORER_ICONS.collapseAll, () => this.tree.collapseAll()),
+      ignored
+    ]
+    buttons[0].id = 'files-new-file'
+    buttons[1].id = 'files-new-folder'
+    buttons[3].id = 'files-collapse-all'
+    return h('div', { class: 'files-sec-actions' }, ...buttons)
+  }
+
+  private filterBox(): HTMLElement {
+    const input = h('input', { class: 'files-filter-input', id: 'files-filter', type: 'search', placeholder: 'Filter files', 'aria-label': 'Filter files', autocomplete: 'off', spellcheck: 'false' })
+    input.addEventListener('input', () => {
+      window.clearTimeout(this.filterTimer)
+      this.filterTimer = window.setTimeout(() => this.tree.setFilter(input.value), 150)
+    })
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && input.value !== '') {
+        event.preventDefault()
+        event.stopPropagation()
+        window.clearTimeout(this.filterTimer)
+        input.value = ''
+        this.tree.setFilter('')
+      } else if (event.key === 'ArrowDown') {
+        event.preventDefault()
+        this.tree.focus()
+      }
+    })
+    return h('div', { class: 'files-filter' }, input)
+  }
+
+  /** Keeps the Show ignored button in step with the saved setting (it changes with the layout). */
+  syncShowIgnored(): void {
+    this.ignoredButton?.setAttribute('aria-pressed', String(this.hooks.showIgnored()))
   }
 
   private section(id: SectionId, title: string, body: HTMLElement, titleEl?: HTMLElement): { root: HTMLElement; head: HTMLButtonElement; count: HTMLElement } {
@@ -132,7 +200,7 @@ export class Explorer {
       icon(ICONS.chevronRight), titleEl ?? h('span', { class: 'files-sec-title' }, title), count)
     body.id = body.id || `files-sec-body-${id}`
     const wrap = h('div', { class: 'files-sec-box', id: `files-sec-body-${id}` }, body)
-    const root = h('section', { class: 'files-sec', 'data-section': id }, head, wrap)
+    const root = h('section', { class: 'files-sec', 'data-section': id }, h('div', { class: 'files-sec-bar' }, head), wrap)
     this.syncFold(id, head, wrap)
     return { root, head, count }
   }
@@ -146,7 +214,7 @@ export class Explorer {
   private fold(id: SectionId): void {
     updateLayout((layout) => ({ ...layout, sections: { ...layout.sections, [id]: !layout.sections[id] } }))
     const { head } = this.sections[id]
-    this.syncFold(id, head, head.nextElementSibling as HTMLElement)
+    this.syncFold(id, head, (head.parentElement as HTMLElement).nextElementSibling as HTMLElement)
   }
 
   /** `worktrees` is how many checkouts the project has; the worktrees button shows from two. */
@@ -237,10 +305,21 @@ export class Explorer {
     return this.mode
   }
 
+  /** Called after every mode change, including the ones the Explorer makes itself. */
+  onModeChange(listener: (mode: ExplorerMode) => void): void {
+    this.modeListeners.push(listener)
+  }
+
+  /** The modes in order with the names an activity rail shows. */
+  modeInfo(): ReadonlyArray<{ id: ExplorerMode; label: string }> {
+    return [{ id: 'files', label: 'Explorer' }, { id: 'search', label: 'Search' }, { id: 'review', label: 'Source control' }, ...this.sideViews.map((view) => ({ id: view.id, label: view.label }))]
+  }
+
   setMode(mode: ExplorerMode, focus = true): void {
     this.mode = mode
     this.applyMode()
     this.renderTabs()
+    for (const listener of this.modeListeners) listener(mode)
     if (!focus) return
     if (mode === 'search') this.search.focus()
     else if (mode === 'review') this.review.focus()

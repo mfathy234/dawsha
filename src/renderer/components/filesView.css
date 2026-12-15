@@ -94,29 +94,13 @@
   color: var(--text); font: inherit; font-size: var(--fs-ui); text-align: start; cursor: pointer; white-space: nowrap;
 }
 .files-flat:hover { background: var(--hover); }
-.files-flat.active, .files-row.active { background: color-mix(in srgb, var(--accent) 11%, var(--chrome)); box-shadow: inset 2px 0 var(--accent); }
+.files-flat.active { background: color-mix(in srgb, var(--accent) 11%, var(--chrome)); box-shadow: inset 2px 0 var(--accent); }
 .files-flat:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .files-flat-name { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; }
 .files-flat-dir { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: var(--fs-status); }
 .files-flat-who { flex: 0 1 auto; min-width: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: var(--fs-status); }
 
-.files-tree { padding: 2px var(--s-1) var(--s-2) 0; outline: none; font-size: var(--fs-ui); }
-.files-row {
-  display: flex; align-items: center; gap: var(--s-1); height: 26px; padding-inline-end: var(--s-2); border-radius: var(--r-control); color: var(--text);
-  cursor: pointer; white-space: nowrap; user-select: none;
-}
-.files-row:hover { background: var(--hover); }
-.files-row .files-name { margin-inline-start: var(--s-1); }
 .files-pane .files-sec + .files-sec { padding-top: var(--s-1); border-top: 1px solid var(--line); }
-.files-row:active { background: var(--press); }
-.files-tree:focus-visible .files-row.cursor { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.files-row.deleted .files-name { color: var(--muted); text-decoration: line-through; }
-.files-row.folder .files-name { font-weight: var(--w-medium); }
-.files-twist { display: inline-flex; width: 14px; flex: none; color: var(--muted); transition: transform var(--t-feedback); }
-.files-twist.open { transform: rotate(90deg); }
-.files-twist .icon svg { width: 11px; height: 11px; }
-.files-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.files-count { color: var(--muted); font-size: var(--fs-status); font-variant-numeric: tabular-nums; }
 .files-badge { flex: none; width: 14px; text-align: center; font-size: var(--fs-status); font-weight: var(--w-medium); font-family: var(--font-mono); }
 .files-badge.b-M { color: var(--busy); }
 .files-badge.b-A { color: var(--accent); }

@@ -113,3 +113,32 @@ describe('TreeModel', () => {
     expect(model.size).toBe(20100)
   })
 })
+
+describe('TreeModel.move', () => {
+  it('moves a file and a folder with its contents, keeping sorted place', () => {
+    const model = new TreeModel()
+    model.load(['a/x.ts', 'a/b/y.ts', 'c/z.ts'], new Map())
+    expect(model.move('a', 'c/a')).toBe(true)
+    expect(model.has('a')).toBe(false)
+    expect(paths(model, open('c', 'c/a', 'c/a/b'))).toEqual(['c', 'c/a', 'c/a/b', 'c/a/b/y.ts', 'c/a/x.ts', 'c/z.ts'])
+    expect(model.move('c/z.ts', 'top.ts')).toBe(true)
+    expect(paths(model, open())).toEqual(['c', 'top.ts'])
+  })
+
+  it('refuses an unknown source or a taken destination', () => {
+    const model = new TreeModel()
+    model.load(['a.ts', 'b.ts'], new Map())
+    expect(model.move('nope', 'x')).toBe(false)
+    expect(model.move('a.ts', 'b.ts')).toBe(false)
+  })
+
+  it('does not bring the old path back, and takes the new status from the next refresh', () => {
+    const model = new TreeModel()
+    model.load(['a.ts'], new Map([['a.ts', 'M']]))
+    model.move('a.ts', 'b.ts')
+    expect(model.has('a.ts')).toBe(false)
+    expect(model.get('b.ts')?.status).toBeNull()
+    model.setStatus(new Map([['b.ts', 'A']]))
+    expect(model.get('b.ts')?.status).toBe('A')
+  })
+})

@@ -381,7 +381,6 @@ export class FilesViewComponent {
     if (!this.m.visible || !this.m.target || normalizeFolder(this.m.target.folder) !== key) return
     window.clearTimeout(this.watchTimer)
     this.watchTimer = window.setTimeout(() => {
-      void this.ctx.tree.loadTree()
       this.ctx.tabs.checkOpenDocs(paths)
       const doc = this.m.active()
       if (doc && this.ctx.stage.previewing(doc) && diagramHasIncludes(doc.text())) this.ctx.preview.refreshDiagrams()
