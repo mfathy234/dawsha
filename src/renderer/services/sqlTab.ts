@@ -137,7 +137,7 @@ export class SqlTab {
   private async copyCsv(): Promise<void> {
     if (!this.last) return
     const csv = toCsv(this.last.columns, this.last.rows)
-    await navigator.clipboard.writeText(csv).catch(() => undefined)
+    try { await api.writeClipboard(csv) } catch { this.message.textContent = 'Could not copy the results.'; return }
     this.copy.replaceChildren(icon(ICONS.check), 'Copied')
     window.setTimeout(() => this.copy.replaceChildren(icon(ICONS.copy), 'Copy as CSV'), 1500)
   }
