@@ -30,3 +30,6 @@
 .monaco-editor .view-lines { font-variant-ligatures: none; }
 .monaco-editor .lines-content > .view-zones { z-index: 4; pointer-events: none; }
 .monaco-editor .lines-content > .view-zones > .monaco-zone, .monaco-editor .lines-content > .view-zones .monaco-zone { pointer-events: auto; }
+
+/* The app's own .main (a column) must not reach the editor's suggest rows, which are a row of icon, name and details. */
+.monaco-editor .main { flex-direction: row; position: static; }

@@ -82,14 +82,19 @@
 
 @container (max-width: 860px) {
   .prof-stage { padding-inline: var(--sp-4); }
-  .prof-hot-row { grid-template-columns: minmax(0, 1fr) 64px 56px 64px 0 56px; column-gap: var(--sp-2); }
+  .prof-hot-row:not(.heap) { grid-template-columns: minmax(0, 1fr) 64px 56px 64px 56px; column-gap: var(--sp-2); }
   .prof-hot-row.heap { grid-template-columns: minmax(0, 1fr) 64px 64px 64px 72px; column-gap: var(--sp-2); }
   .prof-hot-row:not(.heap) > :nth-child(5) { display: none; }
 }
 @container (max-width: 560px) {
-  .prof-hot-row:not(.heap) { grid-template-columns: minmax(0, 1fr) 64px 0 64px 0 56px; }
+  .prof-hot-row:not(.heap) { grid-template-columns: minmax(0, 1fr) 64px 64px 56px; }
   .prof-hot-row:not(.heap) > :nth-child(3) { display: none; }
+  .prof-hot-row.heap { grid-template-columns: minmax(0, 1fr) 64px 64px 64px; }
   .prof-hot-row.heap > :nth-child(5) { display: none; }
-  .prof-hot-row.heap { grid-template-columns: minmax(0, 1fr) 64px 64px 64px 0; }
 }
 .prof-stage { padding-bottom: var(--sp-8, 48px); }
+
+.files-profiler { overflow-x: hidden; }
+.files-profiler .prof-bar-row > .select-menu { flex: 1 1 100%; min-width: 0; }
+.files-profiler .select-menu-trigger { height: auto; min-height: 32px; padding-block: var(--sp-1); }
+.files-profiler .select-menu-text { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }

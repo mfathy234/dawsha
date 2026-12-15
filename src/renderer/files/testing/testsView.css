@@ -31,9 +31,10 @@
 .tst.spin::before { content: ''; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--muted); border-top-color: transparent; animation: tests-spin 0.8s linear infinite; }
 @keyframes tests-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .tst.spin::before { animation: none; } }
-.tests-detail { flex: none; max-height: 40%; overflow: auto; display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3); background: var(--well); border-radius: var(--r-control); font-size: var(--fs-ui); }
+.tests-detail { flex: none; max-height: 40%; overflow-x: hidden; overflow-y: auto; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3); background: var(--well); border-radius: var(--r-control); font-size: var(--fs-ui); }
 .tests-detail-title, .tests-zone-title { display: flex; gap: var(--s-2); align-items: baseline; }
 .tests-detail-title { justify-content: space-between; }
+.tests-detail-title > :last-child { flex: none; white-space: nowrap; }
 .tests-zone-values { display: grid; grid-template-columns: auto 1fr; gap: var(--s-1) var(--s-3); font-family: var(--font-mono); font-size: var(--fs-status); }
 .tests-zone-stack { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--fs-status) var(--font-mono); color: var(--muted); }
 .tests-zone-actions { display: flex; gap: var(--s-2); flex-wrap: wrap; }

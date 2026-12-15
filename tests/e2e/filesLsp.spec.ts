@@ -111,6 +111,12 @@ test('the completion list opens in the editor with a name on every item once the
     const first = list.locator('.monaco-list-row').first()
     await expect(first).toBeVisible()
     await expect.poll(async () => ((await first.locator('.label-name').first().textContent()) ?? '').trim().length, { timeout: 30_000 }).toBeGreaterThan(0)
+    const sits = await first.evaluate((row) => {
+      const label = row.querySelector('.label-name')!.getBoundingClientRect()
+      const box = row.getBoundingClientRect()
+      return label.width > 0 && label.top >= box.top - 1 && label.bottom <= box.bottom + 1
+    })
+    expect(sits).toBe(true)
     await expect(list.locator('.monaco-list-row .label-name').filter({ hasText: /^toUpperCase$|^toLowerCase$|^charAt$/ }).first()).toBeVisible()
   } finally {
     await closeApp(app)
