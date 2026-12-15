@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { closeApp, createSandbox, launchApp } from './helpers'
+import { editorOf } from './support/editorPage'
 
 // A project that is a sub folder of its git repository (a monorepo): Files lists repo-relative paths, so the code
 // navigation, rename and gutter requests must use them too. They once sent project-relative paths and found nothing.
@@ -17,8 +18,8 @@ function put(root: string, rel: string, text: string): void {
 }
 
 const PROJECT = 'Smoke Project'
-const editor = (page: Page) => page.locator('.files-editor:not([hidden]) .cm-content')
-const token = (page: Page, name: string, line = name) => page.locator('.files-editor:not([hidden]) .cm-line', { hasText: line }).locator('span', { hasText: new RegExp(`^${name}$`) }).first()
+const editor = (page: Page) => editorOf(page).content
+const token = (page: Page, name: string, line = name) => editorOf(page).token(name, line)
 const read = (root: string, rel: string): string => readFileSync(join(root, ...rel.split('/')), 'utf8')
 
 // The language service starts in the background: keep asking until the answer jumps to the file.
@@ -62,7 +63,7 @@ test('in a project below the git root F12, Back, Ctrl+D, F2 and Stage from the g
     await page.keyboard.press('Control+d')
     await page.keyboard.press('Control+d')
     // The editor draws the added selection on its next frame, so wait for it rather than count once.
-    await expect.poll(() => page.locator('.files-editor:not([hidden]) .cm-selectionBackground').count(), { timeout: 10_000 }).toBeGreaterThanOrEqual(2)
+    await expect.poll(() => editorOf(page).selectionRanges.count(), { timeout: 10_000 }).toBeGreaterThanOrEqual(2)
     await page.keyboard.press('Escape')
 
     await token(page, 'makeStore', 'const a').click()
@@ -83,8 +84,8 @@ test('in a project below the git root F12, Back, Ctrl+D, F2 and Stage from the g
     writeFileSync(join(root, 'src/store.ts'), 'export function buildStore(): number {\n  return 2\n}\n')
     await page.locator(`.files-row[data-path="${PROJECT}/src/store.ts"]`).click()
     await page.locator('#files-changes').click()
-    await expect(page.locator('.files-editor:not([hidden]) .cm-hunk-btn')).toHaveCount(1, { timeout: 15_000 })
-    await page.locator('.files-editor:not([hidden]) .cm-hunk-btn').first().click()
+    await expect(editorOf(page).hunkButtons).toHaveCount(1, { timeout: 15_000 })
+    await editorOf(page).hunkButtons.first().click()
     await page.getByRole('menuitem', { name: 'Stage this change' }).click()
     await expect.poll(() => git(repo, 'diff', '--cached', '--stat')).toContain('store.ts')
   } finally {

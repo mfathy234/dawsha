@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { closeApp, createSandbox, launchApp, type Sandbox } from './helpers'
+import { editorOf } from './support/editorPage'
 
 const SHOTS = join(tmpdir(), 'dawsha-176-files-shots')
 mkdirSync(SHOTS, { recursive: true })
@@ -59,7 +60,7 @@ function repo(sandbox: Sandbox, worktrees: string[] = []): string {
 
 const row = (page: Page, path: string) => page.locator(`.files-row[data-path="${path}"]`)
 const menu = (page: Page) => page.locator('.ctx-menu:not(.leaving)')
-const editorText = (page: Page) => page.locator('.files-editor:not([hidden]) .cm-content')
+const editorText = (page: Page) => editorOf(page).content
 
 async function openFiles(page: Page, width = 1440, height = 900): Promise<void> {
   await page.setViewportSize({ width, height })

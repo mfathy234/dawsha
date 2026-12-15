@@ -2,6 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { bufferText, closeApp, createSandbox, launchApp, openSettings, type Sandbox } from './helpers'
+import { editorOf } from './support/editorPage'
 
 function seed(sandbox: Sandbox, desktop: { closeBehavior: 'quit' | 'tray'; startHidden: boolean }): void {
   const path = join(sandbox.userData, 'settings.json')
@@ -100,7 +101,7 @@ test('Quit from a hidden window reveals unsaved-file confirmation and Cancel kee
   try {
     await page.locator('#files-button').click()
     await page.locator('.files-row[data-path="tray-note.txt"]').click()
-    const editor = page.locator('.files-editor:not([hidden]) .cm-content')
+    const editor = editorOf(page).content
     await editor.click()
     await page.keyboard.press('e')
     await page.keyboard.type('unsaved tray edit')

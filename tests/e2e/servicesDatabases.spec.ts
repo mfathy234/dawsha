@@ -1,6 +1,9 @@
 import { join } from 'node:path'
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { closeApp, createSandbox, launchApp, openServicesPage } from './helpers'
+import { codeMirrorEditor } from './support/editorPage'
+
+const sqlEditor = (page: Page) => codeMirrorEditor(page, page.locator('.svc-sql-editor'))
 
 async function seedSqlite(app: ElectronApplication, file: string): Promise<void> {
   await app.evaluate((_electron, path) => {
@@ -71,8 +74,8 @@ test('add a SQLite connection, browse it, run SQL and remove it', async () => {
     await expect(page.locator('.svc-grid-row').first()).toContainText('customer 7')
 
     await page.getByRole('button', { name: 'Open in SQL' }).click()
-    await expect(page.locator('.svc-sql-editor .cm-content')).toContainText('FROM "orders"')
-    const editor = page.locator('.svc-sql-editor .cm-content')
+    await expect(sqlEditor(page).content).toContainText('FROM "orders"')
+    const editor = sqlEditor(page).content
     await editor.click()
     await page.keyboard.press('Control+a')
     await page.keyboard.type('SELECT * FROM orders ORDER BY id')
@@ -123,7 +126,7 @@ test('a write on a normal connection shows the statement and waits for the confi
     await dialog.getByRole('button', { name: 'Save & Connect' }).click()
     await expect(dialog).toHaveCount(0)
 
-    const editor = page.locator('.svc-sql-editor .cm-content')
+    const editor = sqlEditor(page).content
     await editor.click()
     await page.keyboard.press('Control+a')
     await page.keyboard.type('DELETE FROM orders WHERE id = 1')

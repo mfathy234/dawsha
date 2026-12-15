@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { closeApp, createSandbox, launchApp } from './helpers'
+import { editorOf } from './support/editorPage'
 
 test('long file names leave room for adjacent tabs and keep the full path accessible', async ({}, info) => {
   const sandbox = createSandbox()
@@ -23,7 +24,7 @@ test('long file names leave room for adjacent tabs and keep the full path access
     await page.locator('.files-row[data-path="src/orders.ts"]').click()
     await expect(page.locator('.files-tabs .files-tab')).toHaveCount(2)
     await expect(page.locator('#files-crumb')).toHaveAttribute('title', 'src/orders.ts')
-    await expect(page.locator('.files-editor:not([hidden]) .cm-content')).toContainText('reduce')
+    await expect(editorOf(page).content).toContainText('reduce')
     const tab = page.locator(`.files-tab[data-path="src/${longName}"]`)
     for (const width of [1440, 960]) {
       await page.setViewportSize({ width, height: 800 })

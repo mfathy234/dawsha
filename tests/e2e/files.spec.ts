@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { activeTermId, closeApp, createSandbox, lastInput, launchApp, type Sandbox } from './helpers'
+import { editorOf } from './support/editorPage'
 
 const SCREENS = 'test-results/screens'
 const A_TS = 'export const one = 1\nexport function run() {\n  return one\n}\n'
@@ -29,7 +30,7 @@ function makeRepo(sandbox: Sandbox): string {
   return repo
 }
 
-const editor = (page: Page) => page.locator('.files-editor:not([hidden]) .cm-content')
+const editor = (page: Page) => editorOf(page).content
 const diskText = (repo: string, rel: string): string => readFileSync(join(repo, ...rel.split('/')), 'utf8')
 
 async function openA(page: Page): Promise<void> {
@@ -80,12 +81,12 @@ test('Files opens a file read-only, lets you copy from it, and Changes toggles w
     // Changes shows the diff against main; pressing it again shows the file
     await page.locator('#files-changes').click()
     await expect(page.locator('#files-changes')).toHaveAttribute('aria-pressed', 'true')
-    await expect(page.locator('.files-editor:not([hidden]) .cm-changedLine').first()).toBeVisible()
+    await expect(editorOf(page).changedLines.first()).toBeVisible()
     await expect(page.locator('#files-status')).toContainText('since main')
     await page.screenshot({ path: join(SCREENS, '61-files-changes.png') })
     await page.locator('#files-changes').click()
     await expect(page.locator('#files-changes')).toHaveAttribute('aria-pressed', 'false')
-    await expect(page.locator('.files-editor:not([hidden]) .cm-changedLine')).toHaveCount(0)
+    await expect(editorOf(page).changedLines).toHaveCount(0)
 
     // edit: the tab is pinned and dirty, and toggling Changes never loses the text
     await editor(page).click()

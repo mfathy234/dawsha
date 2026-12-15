@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { activeTermId, closeApp, createSandbox, launchApp, type Sandbox } from './helpers'
+import { editorOf } from './support/editorPage'
 
 const readSettings = (dir: string): any => JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8'))
 
@@ -43,7 +44,7 @@ test('Review steps through changed files with N and P, ticks them viewed, and ke
     await page.locator('.files-review-row[data-path="README.md"] .files-review-open').click()
     await expect(page.locator('.files-tab.active')).toContainText('README.md')
     await expect(page.locator('#files-changes')).toHaveAttribute('aria-pressed', 'true')
-    await expect(page.locator('.files-editor:not([hidden]) .cm-changedLine').first()).toBeVisible()
+    await expect(editorOf(page).changedLines.first()).toBeVisible()
 
     await page.locator('.files-review-row.current .files-review-open').focus()
     await page.keyboard.press('n')
@@ -57,27 +58,27 @@ test('Review steps through changed files with N and P, ticks them viewed, and ke
     await expect(page.locator('.files-review-row[data-path="README.md"]')).toContainText('Viewed')
 
     // a comment on an added line: add, edit, cancel a delete, delete
-    await page.locator('.files-editor:not([hidden]) .cm-review-add').first().click()
-    await page.locator('.cm-review-input').fill('Why change this?')
+    await editorOf(page).reviewAddButtons.first().click()
+    await editorOf(page).reviewInput.fill('Why change this?')
     await page.getByRole('button', { name: 'Save comment' }).click()
-    await expect(page.locator('.cm-review-text')).toHaveText('Why change this?')
+    await expect(editorOf(page).reviewTexts).toHaveText('Why change this?')
     await expect(page.locator('.files-review-row[data-path="README.md"]')).toContainText('1 comment')
     await expect(page.locator('#files-review-send')).toHaveText('Send 1 comment to agent')
     await expect(page.locator('#files-comments-head')).toContainText('Comments (1)')
     await page.getByRole('button', { name: 'Edit', exact: true }).click()
-    await page.locator('.cm-review-input').fill('Please explain this line.')
+    await editorOf(page).reviewInput.fill('Please explain this line.')
     await page.keyboard.press('Control+Enter')
-    await expect(page.locator('.cm-review-text')).toHaveText('Please explain this line.')
+    await expect(editorOf(page).reviewTexts).toHaveText('Please explain this line.')
     await page.screenshot({ path: 'test-results/screens/174-files-review.png' })
     await page.getByRole('button', { name: 'Delete', exact: true }).click()
     const confirm = page.getByRole('alertdialog')
     await expect(confirm).toContainText('README.md')
     await expect(confirm.getByRole('button', { name: /Delete comment on line \d+/ })).toBeVisible()
     await confirm.getByRole('button', { name: 'Cancel' }).click()
-    await expect(page.locator('.cm-review-text')).toHaveText('Please explain this line.')
+    await expect(editorOf(page).reviewTexts).toHaveText('Please explain this line.')
     await page.getByRole('button', { name: 'Delete', exact: true }).click()
     await page.getByRole('alertdialog').getByRole('button', { name: /Delete comment on line \d+/ }).click()
-    await expect(page.locator('.cm-review-comment')).toHaveCount(0)
+    await expect(editorOf(page).reviewComments).toHaveCount(0)
     await expect(page.locator('#files-review-send')).toBeDisabled()
   } finally {
     await closeApp(app)
@@ -101,8 +102,8 @@ test('Send comments sends one message to the session, with the diff context, and
     }, id)
     await openReview(page)
     await page.locator('.files-review-row[data-path="README.md"] .files-review-open').click()
-    await page.locator('.files-editor:not([hidden]) .cm-review-add').first().click()
-    await page.locator('.cm-review-input').fill('Explain this')
+    await editorOf(page).reviewAddButtons.first().click()
+    await editorOf(page).reviewInput.fill('Explain this')
     await page.keyboard.press('Control+Enter')
     await page.locator('#files-review-note-toggle').click()
     await page.locator('#files-review-note').fill('Mostly fine')
@@ -115,7 +116,7 @@ test('Send comments sends one message to the session, with the diff context, and
     expect(sent).toContain('again')
     expect(sent).toContain('Overall: Mostly fine')
     await expect.poll(async () => (await app.evaluate(() => (globalThis as any).__writes as string[])).at(-1)).toBe(String.fromCharCode(13))
-    await expect(page.locator('.cm-review-comment.sent')).toContainText('Sent')
+    await expect(editorOf(page).sentReviewComments).toContainText('Sent')
     await expect(page.locator('#files-comments-head')).toContainText('Comments (0)')
     await expect.poll(() => readSettings(sandbox.userData).reviewDrafts?.[0]?.status).toBe('sent')
   } finally {

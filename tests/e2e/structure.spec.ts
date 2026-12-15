@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { APP_VERSION, closeApp, closeSettings, createSandbox, feedTerminal, launchApp, openMore, openSettings, type Sandbox } from './helpers'
+import { editorOf } from './support/editorPage'
 
 const SCREENS = 'test-results/screens'
 const SHOTS = process.env.DAWSHA_SHOTS ?? ''
@@ -305,7 +306,7 @@ for (const [mode, themeId] of THEMES) {
       await expect(page.locator('#files-view')).toBeVisible()
       await page.locator('.files-row[data-path="src"]').click()
       await page.locator('.files-row[data-path="src/theme.ts"]').click()
-      await expect(page.locator('.files-editor:not([hidden]) .cm-content')).toContainText('readStored')
+      await expect(editorOf(page).content).toContainText('readStored')
       await shot(page, `${mode}-files`)
       await page.locator('#files-button').click()
 

@@ -5,6 +5,7 @@ import { join, parse } from 'node:path'
 import { tmpdir } from 'node:os'
 import { expect, test, type Page } from '@playwright/test'
 import { closeApp, createSandbox, launchApp, type Sandbox } from './helpers'
+import { codeMirrorEditor } from './support/editorPage'
 
 const b64 = (value: unknown): string => Buffer.from(JSON.stringify(value)).toString('base64url')
 const jwt = (payload: object): string => `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64(payload)}.sig`
@@ -65,8 +66,10 @@ async function createCollection(page: Page, name: string): Promise<void> {
   await expect(dialog).toBeHidden()
 }
 
+const toolEditor = (page: Page, side: 'original' | 'modified') => codeMirrorEditor(page, page.locator(`.hx-tool-editor[data-side="${side}"]`))
+
 async function setText(page: Page, side: 'original' | 'modified', text: string): Promise<void> {
-  const editor = page.locator(`.hx-tool-editor[data-side="${side}"] .cm-content`)
+  const editor = toolEditor(page, side).content
   await editor.click()
   await page.keyboard.press('Control+a')
   await page.keyboard.insertText(text)
@@ -172,9 +175,9 @@ test('the JSON tools format, minify, show line and column errors, diff two docum
     await expect(page.locator('.hx-tool-diff-row[data-path="items[2]"]')).toHaveAttribute('data-kind', 'added')
 
     await page.locator('#hx-json-format').click()
-    await expect(page.locator('.hx-tool-editor[data-side="original"] .cm-content')).toContainText('"status": "Pending"')
+    await expect(toolEditor(page, 'original').content).toContainText('"status": "Pending"')
     await page.locator('#hx-json-minify').click()
-    await expect(page.locator('.hx-tool-editor[data-side="original"] .cm-content')).toContainText('{"id":10482,"status":"Pending"')
+    await expect(toolEditor(page, 'original').content).toContainText('{"id":10482,"status":"Pending"')
 
     await setText(page, 'modified', '{\n  "a": 1,\n  "b": ,\n}')
     await expect(page.locator('.hx-tool-error[data-side="modified"]')).toContainText('Line 3, column 8')
@@ -189,8 +192,8 @@ test('the JSON tools format, minify, show line and column errors, diff two docum
     await page.locator('[data-rail="json"]').click()
     await setText(page, 'modified', '{"access_token":"x","n":0}')
     await page.locator('#hx-json-last').click()
-    await expect(page.locator('.hx-tool-editor[data-side="original"] .cm-content')).toContainText('access_token')
-    await expect(page.locator('.hx-tool-editor[data-side="original"] .cm-line').first()).toHaveText('{')
+    await expect(toolEditor(page, 'original').content).toContainText('access_token')
+    await expect(toolEditor(page, 'original').firstLine()).toHaveText('{')
     await expect(page.locator('.hx-tool-diff-row[data-path="n"]')).toBeVisible()
   } finally {
     await closeApp(app)
@@ -207,7 +210,7 @@ test('a large diff is cut at 5000 rows and scrolls without drawing every row', a
   try {
     await openHttp(page)
     await page.locator('[data-rail="json"]').click()
-    await page.locator('.hx-tool-editor[data-side="original"] .cm-content').waitFor()
+    await toolEditor(page, 'original').waitForReady()
     await page.locator('#hx-json-compare').waitFor()
     const big = await page.evaluate(() => {
       const a: Record<string, number> = {}

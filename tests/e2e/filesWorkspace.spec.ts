@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { closeApp, createSandbox, launchApp } from './helpers'
+import { editorOf } from './support/editorPage'
 
 test('pending Trash blocks edits and new tabs across Files hide/show and unlocks on failure', async () => {
   test.setTimeout(120_000)
@@ -11,7 +12,7 @@ test('pending Trash blocks edits and new tabs across Files hide/show and unlocks
   writeFileSync(join(sandbox.projectFolder, 'src/a.txt'), 'original')
   writeFileSync(join(sandbox.projectFolder, 'src/b.txt'), 'second')
   const { app, page } = await launchApp(sandbox)
-  const editor = page.locator('.files-editor:not([hidden]) .cm-content')
+  const editor = editorOf(page).content
   try {
     await app.evaluate(({ ipcMain }) => {
       ipcMain.removeHandler('files:trash')
@@ -70,7 +71,7 @@ test('checkout selection keeps dirty documents separate; Delete cancels safely a
   git('worktree', 'add', '-qb', 'review', linked)
   writeFileSync(join(linked, 'src/a.txt'), 'linked checkout')
   const { app, page } = await launchApp(sandbox)
-  const editor = page.locator('.files-editor:not([hidden]) .cm-content')
+  const editor = editorOf(page).content
   const row = (path: string) => page.locator(`.files-row[data-path="${path}"]`)
   const select = async (folder: string) => {
     await expect(page.locator('#files-location .files-loc-project')).toHaveText('Smoke')

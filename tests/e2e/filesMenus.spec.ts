@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { APP_VERSION, bufferText, closeApp, createSandbox, feedTerminal, launchApp, type Sandbox } from './helpers'
+import { editorOf } from './support/editorPage'
 
 const SHOTS = process.env.DAWSHA_SHOTS ?? ''
 const A_TS = 'export const one = 1\nexport function run() {\n  return one\n}\n'
@@ -253,8 +254,8 @@ test('the editor uses the VS Code Dark+ colours and the tree and tabs carry file
     await row(page, 'src/a.ts').click()
     await expect(page.locator('.files-tab.active .fi-ts')).toBeVisible()
 
-    const code = page.locator('.files-editor:not([hidden])')
-    const token = (text: string) => code.locator('.cm-line span').filter({ hasText: new RegExp(`^${text}$`) }).first()
+    const editor = editorOf(page)
+    const token = (text: string) => editor.token(text)
     await expect(token('const')).toHaveCSS('color', 'rgb(86, 156, 214)')
     await expect(token('function')).toHaveCSS('color', 'rgb(86, 156, 214)')
     await expect(token('export')).toHaveCSS('color', 'rgb(197, 134, 192)')
@@ -262,15 +263,15 @@ test('the editor uses the VS Code Dark+ colours and the tree and tabs carry file
     await expect(token('1')).toHaveCSS('color', 'rgb(181, 206, 168)')
     await expect(token('run')).toHaveCSS('color', 'rgb(220, 220, 170)')
     await expect(token('one').first()).toHaveCSS('color', 'rgb(156, 220, 254)')
-    await expect(code.locator('.cm-editor')).toHaveCSS('background-color', 'rgb(30, 30, 30)')
-    await expect(code.locator('.cm-gutterElement', { hasText: /^2$/ })).toHaveCSS('color', 'rgb(133, 133, 133)')
-    const font = await code.locator('.cm-scroller').evaluate((el) => getComputedStyle(el).fontFamily)
+    await expect(editor.surface).toHaveCSS('background-color', 'rgb(30, 30, 30)')
+    await expect(editor.gutterNumber(2)).toHaveCSS('color', 'rgb(133, 133, 133)')
+    const font = await editor.fontFamily()
     expect(font).toMatch(/Cascadia Code/)
-    await expect(code.locator('.cm-content')).toHaveCSS('font-variant-ligatures', 'none')
+    await expect(editor.content).toHaveCSS('font-variant-ligatures', 'none')
 
     await row(page, 'package.json').click()
-    await expect(code.locator('.cm-line span').filter({ hasText: '"name"' }).first()).toHaveCSS('color', 'rgb(156, 220, 254)')
-    await expect(code.locator('.cm-line span').filter({ hasText: '"acme"' }).first()).toHaveCSS('color', 'rgb(206, 145, 120)')
+    await expect(editor.tokenContaining('"name"')).toHaveCSS('color', 'rgb(156, 220, 254)')
+    await expect(editor.tokenContaining('"acme"')).toHaveCSS('color', 'rgb(206, 145, 120)')
     await expect(token('true')).toHaveCSS('color', 'rgb(86, 156, 214)')
   } finally {
     await closeApp(app)
@@ -285,13 +286,13 @@ test('light themes get the VS Code Light+ colours', async () => {
   try {
     await openFiles(page)
     await row(page, 'src/a.ts').click()
-    const code = page.locator('.files-editor:not([hidden])')
-    const token = (text: string) => code.locator('.cm-line span').filter({ hasText: new RegExp(`^${text}$`) }).first()
+    const editor = editorOf(page)
+    const token = (text: string) => editor.token(text)
     await expect(token('const')).toHaveCSS('color', 'rgb(0, 0, 255)')
     await expect(token('export')).toHaveCSS('color', 'rgb(175, 0, 219)')
     await expect(token('1')).toHaveCSS('color', 'rgb(9, 134, 88)')
     await expect(token('run')).toHaveCSS('color', 'rgb(121, 94, 38)')
-    await expect(code.locator('.cm-editor')).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+    await expect(editor.surface).toHaveCSS('background-color', 'rgb(255, 255, 255)')
     await expect(row(page, 'src/a.ts').locator('.fi-ts')).toHaveCSS('color', 'rgb(29, 95, 168)')
   } finally {
     await closeApp(app)
@@ -316,8 +317,8 @@ for (const [mode, themeId] of [['dark', undefined], ['light', 'dawsha-daylight']
       await row(page, 'package.json').click({ modifiers: ['Control'] })
       await row(page, 'README.md').click()
       await row(page, 'src/a.ts').click({ modifiers: ['Control'] })
-      const code = page.locator('.files-editor:not([hidden])')
-      await expect(code.locator('.cm-line span').filter({ hasText: /^const$/ }).first()).toBeVisible()
+      const editor = editorOf(page)
+      await expect(editor.token('const')).toBeVisible()
       await page.screenshot({ path: join(SHOTS, `files-${mode}-tabs-syntax.png`) })
       await row(page, 'src/util/helpers.ts').click({ button: 'right' })
       await expect(page.locator('.ctx-menu:not(.leaving)')).toBeVisible()

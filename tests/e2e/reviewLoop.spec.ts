@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { activeTermId, closeApp, createSandbox, launchApp, type Sandbox } from './helpers'
+import { editorOf } from './support/editorPage'
 
 const FAKE = resolve(__dirname, '../support/fakeAgent.cjs')
 
@@ -55,10 +56,10 @@ const written = (app: ElectronApplication): Promise<string> => app.evaluate(() =
 
 async function comment(page: Page, file: string, text: string): Promise<void> {
   await page.locator(`.files-review-row[data-path="${file}"] .files-review-open`).click()
-  await page.locator('.files-editor:not([hidden]) .cm-review-add').first().click()
-  await page.locator('.cm-review-input').fill(text)
+  await editorOf(page).reviewAddButtons.first().click()
+  await editorOf(page).reviewInput.fill(text)
   await page.keyboard.press('Control+Enter')
-  await expect(page.locator('.cm-review-text').last()).toHaveText(text)
+  await expect(editorOf(page).reviewTexts.last()).toHaveText(text)
 }
 
 test('two comments on a diff go to the session as one message with the diff around each line', async () => {
@@ -112,7 +113,7 @@ test('drafts survive a restart and follow their line when it moves', async () =>
     await openReview(launched.page)
     await expect(launched.page.locator('#files-comments-head')).toContainText('Comments (1)')
     await launched.page.locator('#files-comments .files-comment-jump').click()
-    await expect(launched.page.locator('.cm-review-text')).toHaveText('Keep this one')
+    await expect(editorOf(launched.page).reviewTexts).toHaveText('Keep this one')
     await expect.poll(() => readSettings(sandbox).reviewDrafts?.[0]?.line).toBe(3)
     writeFileSync(join(repo, 'README.md'), 'top\nhello\nsomething else\nworld\n')
     await launched.page.locator('#files-review-prev').click()

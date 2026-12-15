@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { deflateSync } from 'node:zlib'
 import { expect, test } from '@playwright/test'
 import { closeApp, createSandbox, launchApp } from './helpers'
+import { editorOf } from './support/editorPage'
 
 const git = (cwd: string, ...args: string[]): void => {
   execFileSync('git', ['-c', 'core.autocrlf=false', '-c', 'user.name=Test User', '-c', 'user.email=test@example.invalid', ...args], { cwd, stdio: 'pipe' })
@@ -63,7 +64,7 @@ test('Markdown opens rendered with HTML escaped, and Source shows the file', asy
 
     await page.locator('#files-view-source').click()
     await expect(page.locator('#files-md')).toBeHidden()
-    await expect(page.locator('.files-editor:not([hidden]) .cm-content')).toContainText('# Plan title')
+    await expect(editorOf(page).content).toContainText('# Plan title')
     await page.locator('#files-view-preview').click()
     await expect(page.locator('#files-md h1')).toBeVisible()
   } finally {
@@ -93,7 +94,7 @@ test('HTML runs its scripts in a sandboxed frame served from its own scheme: ass
     await page.locator('#files-button').click()
     await page.locator('.files-row[data-path="mock"]').click()
     await page.locator('.files-row[data-path="mock/page.html"]').click()
-    await expect(page.locator('.files-editor:not([hidden]) .cm-content')).toContainText('Hello page')
+    await expect(editorOf(page).content).toContainText('Hello page')
     await expect(page.locator('#files-html')).toHaveCount(0)
     await page.locator('#files-view-preview').click()
     const frame = page.locator('#files-html')
@@ -172,7 +173,7 @@ test('images preview, SVG is an img with a Source switch, and a changed image co
     await expect(svg).toHaveAttribute('src', /^data:image\/svg\+xml;base64,/)
     await expect(page.locator('#files-view-source')).toBeVisible()
     await page.locator('#files-view-source').click()
-    await expect(page.locator('.files-editor:not([hidden]) .cm-content')).toContainText('<svg')
+    await expect(editorOf(page).content).toContainText('<svg')
   } finally {
     await closeApp(app)
   }

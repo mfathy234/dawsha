@@ -4,6 +4,9 @@ import { expect, test, type Page } from '@playwright/test'
 import { DEFAULT_APPEARANCE, DESKTOP_APP_STYLE } from '../../src/shared/appearance'
 import type { HttpApi } from '../../src/shared/http/api'
 import { closeApp, createSandbox, launchApp } from './helpers'
+import { codeMirrorEditor } from './support/editorPage'
+
+const hxBody = (page: Page) => codeMirrorEditor(page, page.locator('.hx-cm'))
 
 const CURL = "curl -X POST 'https://example.test/api/items?page=2' -H 'Content-Type: application/json' -H 'Authorization: Bearer abc123' --data-raw '{\"name\":\"Ada\"}'"
 
@@ -287,10 +290,10 @@ test('variables in the URL are coloured, and the hover card edits a value or add
     await expect(page.locator('.hx-varcard')).toContainText('demo')
     await page.keyboard.press('Escape')
     await page.locator('[data-req-tab="body"]').click()
-    await page.locator('.hx-cm .cm-content').first().fill('{"a":"{{tenant}}","b":"{{missing}}"}')
-    await expect(page.locator('.hx-cm .cm-hx-var')).toHaveCount(2)
-    await expect(page.locator('.hx-cm .cm-hx-var.unset')).toHaveText('{{missing}}')
-    await page.locator('.hx-cm .cm-hx-var.unset').hover()
+    await hxBody(page).content.first().fill('{"a":"{{tenant}}","b":"{{missing}}"}')
+    await expect(hxBody(page).variables).toHaveCount(2)
+    await expect(hxBody(page).unsetVariables).toHaveText('{{missing}}')
+    await hxBody(page).unsetVariables.hover()
     await expect(page.locator('.hx-varcard')).toContainText('Not defined')
     await page.keyboard.press('Escape')
 
