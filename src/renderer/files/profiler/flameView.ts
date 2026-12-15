@@ -162,7 +162,10 @@ export class FlameView {
     else if (event.key === 'ArrowRight') next = model.sibling(current, 1)
     else if (event.key === 'ArrowUp') next = current === this.root ? null : model.parent(current)
     else if (event.key === 'ArrowDown') next = model.firstChild(current)
-    else if (event.key === 'Enter') { event.preventDefault(); this.zoom(current); return } else if (event.key === 'Escape') { this.zoom(0); return } else return
+    else if (event.key === 'Enter') { event.preventDefault(); this.zoom(current); return } else if (event.key === 'Escape') {
+      if (this.root !== 0) { event.stopPropagation(); this.zoom(0) }
+      return
+    } else return
     event.preventDefault()
     if (next !== null) this.select(next)
   }

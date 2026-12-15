@@ -31,11 +31,11 @@ export class CountersView {
     this.charts = {
       cpu: this.chart('CPU', 'cpu', 1),
       memory: this.chart('Working set', 'memory', 1),
-      gc: this.chart('GC collections per second (gen 0, 1, 2)', 'gc', 3)
+      gc: this.chart('GC collections per second', 'gc', 3)
     }
     this.el.append(
       h('div', { class: 'prof-counters-head' }, this.status, h('span', { class: 'prof-grow' }), this.pause),
-      h('div', { class: 'prof-kpis' }, kpi('cpu', 'CPU'), kpi('memory', 'Working set'), kpi('gc2', 'Gen 2 GCs / s'), kpi('alloc', 'Allocations')),
+      h('div', { class: 'prof-kpis' }, kpi('cpu', 'CPU'), kpi('memory', 'Working set'), kpi('gc2', 'Gen 2 GCs'), kpi('alloc', 'Allocations')),
       h('div', { class: 'prof-plots' }, ...Object.values(this.charts).map((chart) => chart.root))
     )
   }
@@ -102,8 +102,8 @@ export class CountersView {
     const text = (value: number | undefined, unit: string, digits = 0): string => (value === undefined ? '–' : `${value.toFixed(digits)}${unit}`)
     this.kpis.get('cpu')!.textContent = text(last?.cpu, '%')
     this.kpis.get('memory')!.textContent = text(last?.memory, ' MB')
-    this.kpis.get('gc2')!.textContent = text(last?.gc2, '', 0)
-    this.kpis.get('alloc')!.textContent = text(last?.alloc, ' MB/s')
+    this.kpis.get('gc2')!.textContent = last ? `${this.samples.slice(-60).reduce((sum, sample) => sum + (sample.gc2 ?? 0), 0).toFixed(0)} / min` : '\u2013'
+    this.kpis.get('alloc')!.textContent = text(last?.alloc, ' MB/s', 0)
     this.charts.cpu.value.textContent = this.kpis.get('cpu')!.textContent
     this.charts.memory.value.textContent = this.kpis.get('memory')!.textContent
     this.charts.gc.value.textContent = last ? `${text(last.gc0, '')} / ${text(last.gc1, '')} / ${text(last.gc2, '')}` : '–'

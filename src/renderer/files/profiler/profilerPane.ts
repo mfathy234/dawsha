@@ -5,8 +5,8 @@ import { confirmDialog } from '../../components/dialogs'
 import { selectMenu, syncSelectMenu } from '../../components/selectMenu'
 import { toast } from '../../components/toast'
 import { h } from '../../dom'
-import type { PanelExtra } from '../bottomPanel'
-import type { PanelHost } from '../panelRegistry'
+import type { SideView, SideViewHost } from '../sideViewRegistry'
+import { mountProfilerStage } from './stageMount'
 import { CountersView } from './countersView'
 import { FlameView } from './flameView'
 import { clock, elapsed } from './format'
@@ -18,16 +18,23 @@ type Tab = 'counters' | 'flame' | 'hot' | 'heap'
 const TABS: ReadonlyArray<{ id: Tab; label: string }> = [{ id: 'counters', label: 'Counters' }, { id: 'flame', label: 'Flame graph' }, { id: 'hot', label: 'Hot spots' }, { id: 'heap', label: 'Heap diff' }]
 const POLL_MS = 1000
 
-/** The Profiler tab: pick a .NET process, watch live counters, record CPU into a flame graph, compare heap snapshots. Nothing runs while it is hidden. */
-export class ProfilerPane implements PanelExtra {
+/**
+ * The Profiler: a left-column tab to pick a .NET process and its recent traces and snapshots, and a document-style view over the editor
+ * with live counters, the flame graph, hot spots and the heap diff. Nothing runs unless that view is open and the window is visible.
+ */
+export class ProfilerPane implements SideView {
   readonly id = 'profiler'
   readonly label = 'Profiler'
-  readonly el = h('div', { class: 'files-profiler', id: 'files-profiler', role: 'tabpanel', hidden: true })
+  readonly el = h('div', { class: 'files-profiler', id: 'files-profiler', hidden: true })
+  private readonly stage = h('div', { class: 'prof-stage', id: 'files-prof-stage' })
+  private readonly stageTitle = h('h1', { id: 'files-prof-title' }, 'Profiler')
+  private readonly stageSub = h('p', { class: 'prof-muted', id: 'files-prof-sub' })
+  private readonly recCard = h('div', { class: 'prof-rec-card', id: 'files-prof-reccard', hidden: true })
+  private unmount: (() => void) | null = null
   private readonly target = h('select', { class: 'files-tool-select', id: 'files-prof-target', 'aria-label': 'Process to profile', onChange: () => this.onTarget() })
   private readonly notice = h('div', { class: 'prof-notice', id: 'files-prof-notice' })
   private readonly bar = h('div', { class: 'prof-bar' })
   private readonly side = h('div', { class: 'prof-side', id: 'files-prof-side' })
-  private readonly main = h('div', { class: 'prof-main' })
   private readonly tabs = h('div', { class: 'prof-tabs', role: 'tablist', 'aria-label': 'Profiler views' })
   private readonly message = h('div', { class: 'prof-muted prof-pad', id: 'files-prof-message' })
   private readonly counters = new CountersView()
@@ -55,10 +62,12 @@ export class ProfilerPane implements PanelExtra {
   private readonly onVisibility = (): void => this.visibilityChanged()
   private observer: ResizeObserver | null = null
 
-  constructor(private readonly host: PanelHost) {
+  constructor(private readonly host: SideViewHost) {
     this.counters.pause.addEventListener('click', () => this.togglePause())
-    this.main.append(this.tabs, this.message, this.body)
-    this.el.append(this.bar, this.notice, h('div', { class: 'prof-layout' }, this.side, this.main))
+    this.stage.append(
+      h('div', { class: 'prof-stage-head' }, h('div', { class: 'prof-stage-titles' }, this.stageTitle, this.stageSub), h('button', { class: 'btn small', type: 'button', id: 'files-prof-close', onClick: () => this.closeStage() }, 'Close')),
+      this.tabs, this.message, this.recCard, this.body)
+    this.el.append(h('div', { class: 'sh prof-sh' }, h('b', {}, 'Profiler')), this.bar, this.notice, this.side)
     this.body.append(this.counters.el, this.flame.el, this.hot.el, this.heap.el)
     this.renderAll()
   }
@@ -66,19 +75,28 @@ export class ProfilerPane implements PanelExtra {
   activate(active: boolean): void {
     this.active = active
     this.el.hidden = !active
-    if (!active) {
-      this.stopLive()
-      document.removeEventListener('visibilitychange', this.onVisibility)
-      this.observer?.disconnect()
-      this.observer = null
-      return
+    if (!active) return
+    if (this.folder !== this.loadedFolder) void this.load()
+  }
+
+  private openStage(tab: Tab): void {
+    if (!this.unmount) {
+      this.unmount = mountProfilerStage(this.stage, () => this.closeStage())
+      document.addEventListener('visibilitychange', this.onVisibility)
+      this.observer = new ResizeObserver(() => this.relayout())
+      this.observer.observe(this.stage)
     }
-    document.addEventListener('visibilitychange', this.onVisibility)
-    this.observer = new ResizeObserver(() => this.relayout())
-    this.observer.observe(this.el)
-    const folder = this.host.folder()
-    if (folder !== this.loadedFolder) void this.load()
-    else this.afterShow()
+    this.setTab(tab)
+  }
+
+  private closeStage(): void {
+    if (!this.unmount) return
+    this.unmount()
+    this.unmount = null
+    this.stopLive()
+    document.removeEventListener('visibilitychange', this.onVisibility)
+    this.observer?.disconnect()
+    this.observer = null
   }
 
   private get folder(): string | null {
@@ -86,7 +104,7 @@ export class ProfilerPane implements PanelExtra {
   }
 
   private get visible(): boolean {
-    return this.active && !document.hidden
+    return this.unmount !== null && !document.hidden
   }
 
   private async load(): Promise<void> {
@@ -245,7 +263,7 @@ export class ProfilerPane implements PanelExtra {
   private async openSource(frame: string): Promise<void> {
     const folder = this.folder
     const spot = folder ? await api.profiler.resolveSource({ folder, frame }) : null
-    if (spot) this.host.open(spot.path, spot.line)
+    if (spot) this.host.openAt(spot.path, spot.line)
     else toast(`Could not find the source of ${frame} in this project.`, 'info')
   }
 
@@ -258,6 +276,7 @@ export class ProfilerPane implements PanelExtra {
     this.busy = ''
     if (!started.ok) { toast(started.error); return }
     this.status = await api.profiler.status()
+    this.openStage('flame')
     this.renderBar()
     this.tickClock()
   }
@@ -297,12 +316,12 @@ export class ProfilerPane implements PanelExtra {
   private renderSide(): void {
     const traceRow = (trace: TraceInfo): HTMLElement => h('button', {
       class: `prof-item${trace.id === this.openId ? ' on' : ''}`, type: 'button', 'data-trace': trace.id,
-      onClick: () => { if (this.tab !== 'flame' && this.tab !== 'hot') this.setTab('flame'); void this.openTrace(trace.id) }
+      onClick: () => { this.openStage(this.tab === 'hot' ? 'hot' : 'flame'); void this.openTrace(trace.id) }
     }, h('b', {}, `${clock(trace.at)}${trace.durationMs !== undefined ? `, ${(trace.durationMs / 1000).toFixed(1)} s` : ''}`),
       h('small', {}, `${trace.label} \u00b7 ${(trace.bytes / 1048576).toFixed(1)} MB${trace.samples !== undefined ? ` \u00b7 ${trace.samples.toLocaleString('en-US')} samples` : ''}`))
     const heapRow = (heap: HeapInfo, index: number): HTMLElement => h('button', {
       class: 'prof-item', type: 'button', 'data-heap': heap.id,
-      onClick: () => { this.setTab('heap'); if (index > 0) void this.compare(this.heaps[index - 1].id, heap.id) }
+      onClick: () => { this.openStage('heap'); if (index > 0) void this.compare(this.heaps[index - 1].id, heap.id) }
     }, h('b', {}, `Snapshot ${index + 1}`), h('small', {}, `${heap.label} \u00b7 ${clock(heap.at)} \u00b7 ${heap.megabytes} MB`))
     this.side.replaceChildren(
       h('div', { class: 'prof-side-title' }, 'Recent traces'),
@@ -366,7 +385,7 @@ export class ProfilerPane implements PanelExtra {
     window.clearTimeout(this.clockTimer)
     const recording = this.status?.recording
     if (!recording || !this.visible) return
-    const text = this.bar.querySelector('#files-prof-elapsed')
+    const text = this.stage.querySelector('#files-prof-elapsed')
     if (text) text.textContent = elapsed(Date.now() - recording.startedAt)
     this.clockTimer = window.setTimeout(() => this.tickClock(), 1000)
   }
@@ -379,7 +398,7 @@ export class ProfilerPane implements PanelExtra {
   }
 
   private renderBar(): void {
-    this.target.replaceChildren(h('option', { value: '' }, this.processes.length ? 'Pick a .NET process' : 'No .NET process is running'), ...this.processes.map((p) => h('option', { value: String(p.pid) }, `${p.name} · PID ${p.pid}${p.run ? ` · ${p.run}` : ''}${p.port ? ` · :${p.port}` : ''}`)))
+    this.target.replaceChildren(h('option', { value: '' }, this.processes.length ? 'Pick a .NET process' : 'No .NET process is running'), ...this.processes.map((p) => h('option', { value: String(p.pid) }, `${p.name} \u00b7 PID ${p.pid}${p.run ? ` \u00b7 ${p.run}` : ''}${p.port ? ` \u00b7 :${p.port}` : ''}`)))
     this.target.value = this.pid ? String(this.pid) : ''
     syncSelectMenu(this.target)
     const recording = this.status?.recording
@@ -387,13 +406,34 @@ export class ProfilerPane implements PanelExtra {
     const canHeap = !!this.pid && !!this.status?.tools['dotnet-gcdump']
     this.renderSide()
     const actions = recording
-      ? [h('span', { class: 'prof-rec', id: 'files-prof-recording' }, `Recording ${recording.name}`), h('span', { class: 'prof-mono', id: 'files-prof-elapsed' }, elapsed(Date.now() - recording.startedAt)),
-          h('button', { class: 'btn primary small', type: 'button', id: 'files-prof-stop', disabled: this.busy === 'stop', onClick: () => void this.stopRecording() }, 'Stop and open trace'),
-          h('button', { class: 'btn small', type: 'button', id: 'files-prof-discard', onClick: () => void this.discard() }, 'Discard')]
+      ? [h('button', { class: 'btn primary small', type: 'button', id: 'files-prof-open-recording', onClick: () => this.openStage('flame') }, `Recording ${recording.name}`)]
       : [h('button', { class: 'btn primary small', type: 'button', id: 'files-prof-record', disabled: !canRecord || this.busy !== '', title: canRecord ? 'Sample the CPU of the picked process' : 'Pick a process and install dotnet-trace first', onClick: () => void this.record() }, 'Record CPU'),
-          h('button', { class: 'btn small', type: 'button', id: 'files-prof-heap-snap', disabled: !canHeap || this.busy !== '', title: canHeap ? 'Take a heap snapshot' : 'Pick a process and install dotnet-gcdump first', onClick: () => { this.setTab('heap'); void this.takeHeap() } }, 'Heap snapshot')]
-    this.bar.replaceChildren(selectMenu(this.target), h('button', { class: 'btn small', type: 'button', id: 'files-prof-refresh', onClick: () => { this.loadedFolder = null; void this.load() } }, 'Refresh'), h('span', { class: 'prof-grow' }), ...actions)
+          h('button', { class: 'btn small', type: 'button', id: 'files-prof-counters-open', onClick: () => this.openStage('counters') }, 'Counters'),
+          h('button', { class: 'btn small', type: 'button', id: 'files-prof-heap-snap', disabled: !canHeap || this.busy !== '', title: canHeap ? 'Take a heap snapshot' : 'Pick a process and install dotnet-gcdump first', onClick: () => { this.openStage('heap'); void this.takeHeap() } }, 'Heap snapshot')]
+    this.bar.replaceChildren(h('div', { class: 'prof-bar-row' }, selectMenu(this.target), h('button', { class: 'btn small', type: 'button', id: 'files-prof-refresh', onClick: () => { this.loadedFolder = null; void this.load() } }, 'Refresh')), h('div', { class: 'prof-bar-row' }, ...actions))
+    this.renderStageHead()
     if (recording) this.tickClock()
+  }
+
+  private renderStageHead(): void {
+    const open = this.traces.find((trace) => trace.id === this.openId)
+    const recording = this.status?.recording
+    this.stageTitle.textContent = recording && !open ? 'Recording' : open ? `Trace ${clock(open.at)}` : 'Profiler'
+    const process = this.processes.find((p) => p.pid === this.pid)
+    this.stageSub.textContent = recording
+      ? `${recording.name}. Sampling the CPU. Use the app as normal, then stop.`
+      : open ? `${open.durationMs !== undefined ? `${(open.durationMs / 1000).toFixed(1)} s of ` : ''}${open.label}${open.samples !== undefined ? `, ${open.samples.toLocaleString('en-US')} samples` : ''}.`
+        : process ? `${process.name}, PID ${process.pid}.` : 'Pick a .NET process in the left column.'
+    this.recCard.hidden = !recording
+    if (recording) {
+      this.recCard.replaceChildren(
+        h('div', { class: 'prof-kpis' }, h('div', { class: 'prof-kpi' }, h('small', {}, 'Elapsed'), h('strong', { id: 'files-prof-elapsed' }, elapsed(Date.now() - recording.startedAt)))),
+        h('div', { class: 'prof-bar-row' }, h('span', { class: 'prof-rec', id: 'files-prof-recording' }, `Recording ${recording.name}`),
+          h('button', { class: 'btn primary small', type: 'button', id: 'files-prof-stop', disabled: this.busy === 'stop', onClick: () => void this.stopRecording() }, 'Stop and open trace'),
+          h('button', { class: 'btn small', type: 'button', id: 'files-prof-discard', onClick: () => void this.discard() }, 'Discard')))
+    }
+    this.tabs.hidden = !!recording
+    this.body.hidden = !!recording
   }
 
   private renderNotice(): void {

@@ -1,4 +1,4 @@
 import { ProfilerPane } from '../profiler/profilerPane'
-import { registerPanel } from '../panelRegistry'
+import { registerSideView } from '../sideViewRegistry'
 
-registerPanel({ id: 'profiler', order: 60, create: (host) => new ProfilerPane(host) })
+registerSideView({ id: 'profiler', order: 50, create: (host) => new ProfilerPane(host) })
