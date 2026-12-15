@@ -221,10 +221,14 @@ export function createRunService(deps: RunServiceDeps) {
     if (mode === 'hot' && !config.canHot) return fail(`${config.name} does not support Hot Reload.`)
     const active = [...apps.values()].filter((rec) => ACTIVE.has(rec.app.status))
     if (active.length >= DEBUG_LIMITS.maxRunning) return fail('Eight apps are already running. Stop one first.')
-    if (active.some((rec) => rec.app.folder === root && rec.app.configId === config.id)) return fail(`${config.app} is already running. Stop it before starting it again.`)
     const project = basicProject(config)
-    if (project && active.some((rec) => rec.app.folder === root && rec.config.project === project && (rec.app.mode === 'hot' || mode === 'hot'))) {
+    const sameProject = (rec: Rec): boolean => rec.app.folder === root && !!project && rec.config.project === project
+    if (active.some((rec) => sameProject(rec) && rec.app.mode !== mode && (rec.app.mode === 'hot' || mode === 'hot'))) {
       return fail('Hot Reload and Run or Debug cannot use the same project at once. Stop the other run first.')
+    }
+    if (active.some((rec) => rec.app.folder === root && rec.app.configId === config.id)) return fail(`${config.app} is already running. Stop it before starting it again.`)
+    if (active.some((rec) => sameProject(rec) && (rec.app.mode === 'hot' || mode === 'hot'))) {
+      return fail('Hot Reload cannot share a project with another run. Stop the other run first.')
     }
 
     const rewrite = options.port ? rewritePort(config, options.port) : null
@@ -340,7 +344,7 @@ export function createRunService(deps: RunServiceDeps) {
         if (rec.app.sessionId) {
           const sessions = await deps.sessions()
           await sessions.control(rec.app.sessionId, 'stop').catch(() => undefined)
-        } else if (rec.child?.pid) await kill(rec.child.pid)
+        } else if (rec.child?.pid) await kill(rec.child.pid).catch((error: Error) => { if (!rec.sawExit) throw error })
         else if (!rec.child) finish(rec, 'exited', null)
         await Promise.race([rec.exited, new Promise<void>((resolve) => setTimeout(resolve, 6000))])
         if (!rec.sawExit) finish(rec, 'exited', null)

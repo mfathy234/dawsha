@@ -20,6 +20,10 @@ describe('dotnet watch output', () => {
     expect(parseWatchLine('dotnet watch \u231A Unable to apply hot reload because of a rude edit.')?.kind).toBe('cannot-apply')
     expect(parseWatchLine('dotnet watch \u{1F528} Building...')).toEqual({ kind: 'building' })
     expect(parseWatchLine('dotnet watch \u{1F680} Started')).toEqual({ kind: 'ready' })
+    expect(parseWatchLine('dotnet watch \u{1F525} C# and Razor changes applied in 1706ms.')).toEqual({ kind: 'applied', ms: 1706 })
+    expect(parseWatchLine('dotnet watch \u{1F525} Restart is needed to apply the changes.')?.kind).toBe('cannot-apply')
+    expect(parseWatchLine('dotnet watch \u231A File updated: .\\Program.cs')).toEqual({ kind: 'changed', file: '.\\Program.cs' })
+    expect(parseWatchLine('dotnet watch \u{1F4A1} Press Ctrl+R to restart.')).toBeNull()
     expect(parseWatchLine('Hello from the app')).toBeNull()
   })
   it('measures the time from the file change to the applied edit', () => {

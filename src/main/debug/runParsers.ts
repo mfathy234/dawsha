@@ -29,7 +29,7 @@ export function parseBuildProblems(output: string, root: string): BuildProblem[]
 export type WatchSignal =
   | { kind: 'changed'; file?: string }
   | { kind: 'building' }
-  | { kind: 'applied' }
+  | { kind: 'applied'; ms?: number }
   | { kind: 'cannot-apply'; message: string }
   | { kind: 'ready' }
 
@@ -37,8 +37,11 @@ export type WatchSignal =
 export function parseWatchLine(line: string): WatchSignal | null {
   const text = stripAnsi(line).replace(/[^\x20-\x7e]/g, ' ').replace(/\s+/g, ' ').trim()
   if (!/dotnet watch|Now listening|Application started/i.test(text)) return null
-  if (/hot reload (?:of changes )?succeeded|changes applied|\bapplied\b.*hot reload/i.test(text)) return { kind: 'applied' }
-  if (/rude edit|unable to apply|cannot be applied|can't be applied|compilation errors|restart(?:ing)? (?:is )?required|press .*restart/i.test(text)) return { kind: 'cannot-apply', message: text.replace(/^dotnet watch\s*/i, '') }
+  if (/hot reload (?:of changes )?succeeded|changes applied|\bapplied\b.*hot reload/i.test(text)) {
+    const took = /\bapplied in (\d+) ?ms/i.exec(text)
+    return took ? { kind: 'applied', ms: Number(took[1]) } : { kind: 'applied' }
+  }
+  if (/rude edit|unable to apply|cannot be applied|can't be applied|compilation errors|restart(?:ing)? (?:is )?(?:required|needed)/i.test(text)) return { kind: 'cannot-apply', message: text.replace(/^dotnet watch\s*/i, '') }
   const changed = /file (?:changed|updated|added|modified)\s*:?\s*(.+)$/i.exec(text)
   if (changed) return { kind: 'changed', file: changed[1].trim() }
   if (/building\.\.\.|\bbuild started\b/i.test(text)) return { kind: 'building' }
@@ -57,7 +60,7 @@ export function createWatchTracker(appId: string, now: () => number = Date.now) 
       case 'changed': changedAt = now(); file = signal.file; return null
       case 'building': return { appId, outcome: 'building', message: 'Building your changes', ...(file ? { file } : {}) }
       case 'applied': {
-        const ms = changedAt ? now() - changedAt : undefined
+        const ms = signal.ms ?? (changedAt ? now() - changedAt : undefined)
         const event: HotReloadEvent = { appId, outcome: 'applied', message: 'Changes applied to the running app', ...(file ? { file } : {}), ...(ms !== undefined ? { ms } : {}) }
         changedAt = 0
         return event
