@@ -21,7 +21,7 @@ const baseName = (path: string): string => path.split('/').pop() ?? path
 /** The live Problems tab: what the language servers report for the files open in them, windowed so thousands of rows stay cheap. */
 export class LspProblemsPane implements PanelExtra {
   readonly id = 'lsp'
-  readonly label = 'Diagnostics'
+  readonly label = 'Problems'
   readonly el = h('div', { class: 'lsp-problems', id: 'lsp-problems', role: 'tabpanel', hidden: true })
   private readonly summary = h('span', { class: 'lsp-problems-summary', id: 'lsp-problems-summary' })
   private readonly filterButtons = new Map<ProblemFilter, HTMLElement>()

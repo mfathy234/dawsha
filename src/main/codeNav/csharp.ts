@@ -46,6 +46,8 @@ export function executable(name: string): string | null {
 export type InstallResult = { ok: true } | { ok: false; error: string }
 
 /** Finds and installs the C# language server. The server itself runs in the language host. */
+export const CSHARP_LS_VERSION = '0.20.0'
+
 export class CsharpTooling {
   private sdk: Promise<boolean> | undefined
   private installing: Promise<InstallResult> | undefined
@@ -68,8 +70,8 @@ export class CsharpTooling {
     const dotnet = this.findExecutable('dotnet')
     if (!dotnet || !(await this.canInstall())) return { ok: false, error: 'Install a dotnet SDK before installing csharp-ls.' }
     try {
-      const result = await this.processes.run(dotnet, ['tool', 'install', '-g', 'csharp-ls'], 120_000)
+      const result = await this.processes.run(dotnet, ['tool', 'install', '-g', 'csharp-ls', '--version', CSHARP_LS_VERSION], 120_000)
       return result.ok ? { ok: true } : { ok: false, error: `Could not install csharp-ls: ${result.error}` }
-    } catch { return { ok: false, error: 'Could not install csharp-ls.' } }
+    } catch (error) { return { ok: false, error: `Could not install csharp-ls: ${error instanceof Error ? error.message : 'the install did not start'}` } }
   }
 }

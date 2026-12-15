@@ -14,7 +14,7 @@ it('only installs on request with a dotnet SDK, coalesces clicks and reports fai
   expect(calls).toEqual([['--list-sdks']])
   const results = await Promise.all([servers.install(), servers.install()])
   expect(results).toEqual([{ ok: false, error: 'Could not install csharp-ls: feed unavailable' }, { ok: false, error: 'Could not install csharp-ls: feed unavailable' }])
-  expect(calls).toEqual([['--list-sdks'], ['tool', 'install', '-g', 'csharp-ls']])
+  expect(calls).toEqual([['--list-sdks'], ['tool', 'install', '-g', 'csharp-ls', '--version', '0.20.0']])
 })
 
 it('does not offer an install for a runtime-only dotnet installation', async () => {
