@@ -76,7 +76,7 @@
 .prof-side { display: flex; flex-direction: column; gap: 2px; padding: 0 var(--sp-2) var(--sp-3) var(--sp-3); }
 .prof-side-title { color: var(--muted); font-size: var(--fs-1); padding: var(--sp-2) var(--sp-2) var(--sp-1); }
 .prof-item { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; background: none; border: 0; border-radius: var(--r-control); padding: var(--sp-1) var(--sp-2); color: var(--text); font: inherit; font-size: var(--fs-1); text-align: left; cursor: pointer; }
-.prof-item small { color: var(--muted); font-size: var(--fs-0); overflow-wrap: anywhere; }
+.prof-item small { color: var(--muted); font-size: var(--fs-0); overflow-wrap: break-word; }
 .prof-item:hover { background: var(--hover); }
 .prof-item.on { background: var(--raised); }
 
@@ -97,4 +97,4 @@
 .files-profiler { overflow-x: hidden; }
 .files-profiler .prof-bar-row > .select-menu { flex: 1 1 100%; min-width: 0; }
 .files-profiler .select-menu-trigger { height: auto; min-height: 32px; padding-block: var(--sp-1); }
-.files-profiler .select-menu-text { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+.files-profiler .select-menu-text { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: break-word; }

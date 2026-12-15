@@ -72,10 +72,7 @@ function testFixtureProject(root: string, folder: string): string {
 }
 
 async function openTestsTab(page: Page): Promise<void> {
-  if (!(await page.locator('#files-mode-tests').isVisible())) {
-    await page.locator('#files-modes-more').click()
-    await page.getByRole('menuitem', { name: 'Tests' }).click()
-  } else await page.locator('#files-mode-tests').click()
+  await page.locator('#files-rail-tests').click()
   await expect(page.locator('#files-tests')).toBeVisible()
 }
 
@@ -90,7 +87,7 @@ for (const size of SIZES) {
       await page.locator('#files-button').click()
       await openTestsTab(page)
       await page.locator('#tests-refresh').click()
-      await expect(page.locator('.tests-row[data-kind="test"]')).toHaveCount(7)
+      await expect(page.locator('#tests-count')).toContainText('8')
       await page.locator('#tests-run-all').click()
       await expect(page.locator('#tests-summary')).toContainText('2 skipped')
       await expect(page.locator('#tests-fail')).toHaveText('3')
@@ -123,13 +120,7 @@ function makeRepo(sandbox: Sandbox): string {
 }
 
 async function openHistoryTab(page: Page): Promise<void> {
-  const tab = page.locator('#files-mode-history')
-  if (!(await tab.isVisible())) {
-    await page.locator('#files-modes-more').click()
-    await page.getByRole('menuitem', { name: 'History' }).click()
-  } else {
-    await tab.click()
-  }
+  await page.locator('#files-rail-history').click()
   await expect(page.locator('#files-history')).toBeVisible()
 }
 
@@ -139,29 +130,6 @@ async function openFileA(page: Page): Promise<void> {
   await page.locator('.files-row[data-path="src/a.ts"]').click()
   await expect(editor(page)).toContainText('export function run')
 }
-
-test('Explorer tab row at 1024 with Tests and History selected', async () => {
-  test.setTimeout(180_000)
-  const sandbox = createSandbox()
-  const stub = testFixtureProject(sandbox.root, sandbox.projectFolder)
-  makeRepo(sandbox)
-  const { app, page } = await launchApp(sandbox, { DAWSHA_TEST_STUB: stub })
-  try {
-    await page.setViewportSize({ width: 1024, height: 728 })
-    await page.locator('#files-button').click()
-    await openTestsTab(page)
-    await settle(page)
-    await layoutReport(page, 'explorer-tabs-tests', ['.files-modes-row', '.files-modes', '#files-modes-more', '.files-mode'])
-    await page.locator('.files-modes-row').screenshot({ path: join(OUT, 'app-explorer-tabs-tests-1024x728.png'), animations: 'disabled' })
-
-    await openHistoryTab(page)
-    await settle(page)
-    await layoutReport(page, 'explorer-tabs-history', ['.files-modes-row', '.files-modes', '#files-modes-more', '.files-mode'])
-    await page.locator('.files-modes-row').screenshot({ path: join(OUT, 'app-explorer-tabs-history-1024x728.png'), animations: 'disabled' })
-  } finally {
-    await closeApp(app)
-  }
-})
 
 // ---------- History ----------
 
@@ -189,7 +157,7 @@ for (const size of SIZES) {
       await expect(page.locator('.files-history-item[data-source="you"]')).toHaveCount(2)
       await expect(page.locator('.files-history-item[data-source="git"]')).toHaveCount(1)
       await settle(page)
-      await layoutReport(page, 'history-timeline', ['#files-history', '.files-history-item', '.files-modes-row'])
+      await layoutReport(page, 'history-timeline', ['#files-history', '.files-history-item'])
       await shot(page, 'app-history-timeline', size.name)
 
       await page.locator('.files-history-item[data-source="you"]').nth(1).click()
@@ -244,10 +212,7 @@ function profilerStub(root: string): string {
 }
 
 async function openProfilerTab(page: Page): Promise<void> {
-  if (!(await page.locator('#files-mode-profiler').isVisible())) {
-    await page.locator('#files-modes-more').click()
-    await page.getByRole('menuitem', { name: 'Profiler' }).click()
-  } else await page.locator('#files-mode-profiler').click()
+  await page.locator('#files-rail-profiler').click()
   await expect(page.locator('#files-profiler')).toBeVisible()
 }
 

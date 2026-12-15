@@ -21,17 +21,18 @@ export interface ExecOptions {
 export type TestExec = (command: Pick<PlannedRun, 'program' | 'args' | 'env' | 'cwd'>, options: ExecOptions) => Promise<ExecResult>
 
 const MAX_BUFFER = 8 * 1024 * 1024
+const KILL_GRACE_MS = 2000
 
-function killTree(pid: number | undefined): void {
+function killTree(pid: number | undefined, signal: 'SIGTERM' | 'SIGKILL' = 'SIGTERM'): void {
   if (!pid) return
   if (process.platform === 'win32') {
     execFile('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, timeout: 3000 }, () => undefined)
     return
   }
   try {
-    process.kill(-pid, 'SIGTERM')
+    process.kill(-pid, signal)
   } catch {
-    try { process.kill(pid, 'SIGTERM') } catch { /* already gone */ }
+    try { process.kill(pid, signal) } catch { /* already gone */ }
   }
 }
 
@@ -39,17 +40,25 @@ export const realExec: TestExec = (command, options) => new Promise((resolve) =>
   let stdout = ''
   let stderr = ''
   let settled = false
+  let aborted = false
+  let force: NodeJS.Timeout | undefined
   const child = spawn(command.program, command.args, { cwd: command.cwd, env: { ...process.env, ...command.env }, windowsHide: true, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] })
   const finish = (result: ExecResult): void => {
     if (settled) return
     settled = true
     clearTimeout(timer)
+    clearTimeout(force)
     options.signal.removeEventListener('abort', onAbort)
     resolve(result)
   }
   const onAbort = (): void => {
+    if (aborted) return
+    aborted = true
     killTree(child.pid)
-    finish({ code: null, stdout, stderr, cancelled: true })
+    force = setTimeout(() => {
+      killTree(child.pid, 'SIGKILL')
+      finish({ code: null, stdout, stderr, cancelled: true })
+    }, KILL_GRACE_MS)
   }
   const timer = setTimeout(() => {
     killTree(child.pid)
@@ -64,7 +73,7 @@ export const realExec: TestExec = (command, options) => new Promise((resolve) =>
   child.stdout?.on('data', take('out'))
   child.stderr?.on('data', take('err'))
   child.on('error', (error) => finish({ code: null, stdout, stderr, error: (error as NodeJS.ErrnoException).code === 'ENOENT' ? `${command.program} was not found on this computer.` : error.message }))
-  child.on('close', (code) => finish({ code, stdout, stderr }))
+  child.on('close', (code) => finish(aborted ? { code: null, stdout, stderr, cancelled: true } : { code, stdout, stderr }))
   if (options.signal.aborted) onAbort()
   else options.signal.addEventListener('abort', onAbort, { once: true })
 })

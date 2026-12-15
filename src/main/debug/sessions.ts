@@ -1,17 +1,20 @@
 import { randomUUID } from 'node:crypto'
 import { DEBUG_LIMITS, type DebugControl, type DebugEvent, type ExceptionFilter, type SavedBreakpoints, type SessionSnapshot, type SourceBreakpoint } from '../../shared/debug'
+import { killRunTree } from '../runCommands/processes'
 import type { BreakpointStore } from './breakpointStore'
 import { createHostClient, type HostProcess } from './hostClient'
 import type { HostReply } from './protocol'
 import type { DebugLaunchRequest, DebugSessions } from './types'
 
-const CLOSE_ALL_MS = 1000
+/** Longer than the debug process needs to disconnect (3 s), give the adapter a moment (1.5 s) and kill its tree (1 s). */
+const CLOSE_ALL_MS = 8000
 
 export interface SessionsDeps {
   fork: () => HostProcess
   store: Pick<BreakpointStore, 'get' | 'setFile' | 'setExceptions' | 'flush'>
   idleMs?: number
   newId?: () => string
+  kill?: (pid: number) => Promise<void>
 }
 
 const int = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 0
@@ -31,7 +34,7 @@ function checkItems(items: unknown): asserts items is SourceBreakpoint[] {
 }
 
 /** The debug service main uses: validates, persists breakpoints, and forwards to the utility process. */
-export function createDebugSessions({ fork, store, idleMs, newId = randomUUID }: SessionsDeps): DebugSessions & {
+export function createDebugSessions({ fork, store, idleMs, newId = randomUUID, kill = killRunTree }: SessionsDeps): DebugSessions & {
   saved(folder: string): Promise<SavedBreakpoints>
   flush(): Promise<void>
   hostRunning(): boolean
@@ -116,7 +119,9 @@ export function createDebugSessions({ fork, store, idleMs, newId = randomUUID }:
     hostRunning: () => host.running,
     async dispose() {
       if (host.running) await Promise.race([host.call({ op: 'closeAll' }), new Promise<void>((resolve) => setTimeout(resolve, CLOSE_ALL_MS).unref?.())])
+      const survivors = host.adapterPids()
       host.dispose()
+      await Promise.allSettled(survivors.map((pid) => kill(pid)))
       await store.flush()
     }
   }

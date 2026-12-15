@@ -86,14 +86,10 @@ export class FlameView {
       ctx.globalAlpha = searching && !this.matches.has(box.node) ? 0.25 : 1
       ctx.fillStyle = fills[model.kind(box.node)] ?? fills[3]
       ctx.fillRect(box.x, y, Math.max(0, box.w - 1), ROW - 1)
-      if (box.w > 40) {
+      const label = box.w > 24 ? fittingLabel(ctx, model.name(box.node), box.w - 8) : ''
+      if (label) {
         ctx.fillStyle = ink
-        ctx.save()
-        ctx.beginPath()
-        ctx.rect(box.x, y, box.w - 1, ROW - 1)
-        ctx.clip()
-        ctx.fillText(model.name(box.node), box.x + 4, y + ROW / 2)
-        ctx.restore()
+        ctx.fillText(label, box.x + 4, y + ROW / 2)
       }
       if (box.node === this.selected) {
         ctx.globalAlpha = 1
@@ -191,4 +187,11 @@ export class FlameView {
     if (model.kind(node) === 0) parts.push(h('button', { class: 'btn small', type: 'button', id: 'files-prof-source', onClick: () => this.hooks.source(model.name(node)) }, 'Go to source'))
     this.info.replaceChildren(...parts)
   }
+}
+
+function fittingLabel(ctx: CanvasRenderingContext2D, name: string, room: number): string {
+  if (ctx.measureText(name).width <= room) return name
+  const method = name.replace(/\(.*$/, '')
+  const short = method.slice(method.lastIndexOf('.') + 1)
+  return short && ctx.measureText(short).width <= room ? short : ''
 }

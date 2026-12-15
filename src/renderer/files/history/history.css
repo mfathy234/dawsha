@@ -35,7 +35,7 @@
 .files-merge-banner { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s-3); flex-wrap: wrap; }
 .files-merge-banner h2 { margin: 0 0 var(--s-1); font-size: var(--fs-ui); }
 .files-merge-banner p { margin: 0; color: var(--muted); font-size: var(--fs-status); }
-.files-merge-all { display: flex; gap: var(--s-2); }
+.files-merge-all { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 .files-merge-blocks { display: flex; flex-direction: column; gap: var(--s-3); }
 .files-merge-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-2); }
 .files-merge-col { min-width: 0; background: var(--well); border-radius: var(--r-control); overflow: hidden; }

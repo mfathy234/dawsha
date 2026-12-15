@@ -6,6 +6,8 @@ import type { Transport } from './client'
 export interface AdapterTransport extends Transport {
   /** The adapter's own stderr and unparsed stdout, last few KB, for failure messages. */
   tail(): string
+  /** The adapter's process id, so the application can still end its tree if the debug process is lost. */
+  readonly pid?: number
   /** Opens another connection to the same TCP adapter, for js-debug child sessions. */
   sibling(): Promise<AdapterTransport> | null
 }
@@ -14,14 +16,35 @@ const TAIL_BYTES = 4096
 const CONNECT_WINDOW_MS = 15_000
 const GRACE_MS = 1500
 
-export function killTree(child: ChildProcess): void {
-  if (!child.pid || child.exitCode !== null) return
-  if (process.platform === 'win32') {
-    const killer = spawn(`${process.env.SystemRoot ?? 'C:\\Windows'}\\System32\\taskkill.exe`, ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' })
-    killer.once('error', () => child.kill())
-  } else {
-    try { process.kill(-child.pid, 'SIGKILL') } catch { child.kill('SIGKILL') }
-  }
+const KILL_WAIT_MS = 1000
+
+const gone = (child: ChildProcess): boolean => child.exitCode !== null || child.signalCode !== null
+
+/** Kills the adapter and everything it started, and resolves once the process has closed (or after a short wait). */
+export function killTree(child: ChildProcess): Promise<void> {
+  if (!child.pid || gone(child)) return Promise.resolve()
+  return new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, KILL_WAIT_MS)
+    timer.unref?.()
+    child.once('close', () => { clearTimeout(timer); resolve() })
+    if (process.platform === 'win32') {
+      const killer = spawn(`${process.env.SystemRoot ?? 'C:\\Windows'}\\System32\\taskkill.exe`, ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' })
+      killer.once('error', () => child.kill())
+    } else {
+      try { process.kill(-(child.pid as number), 'SIGKILL') } catch { child.kill('SIGKILL') }
+    }
+  })
+}
+
+/** Gives the adapter a moment to leave on its own, then kills its tree; resolves when it is gone. */
+function leave(child: ChildProcess, graceful: () => void): Promise<void> {
+  if (gone(child)) return Promise.resolve()
+  return new Promise<void>((resolve) => {
+    graceful()
+    const timer = setTimeout(() => { void killTree(child).then(resolve) }, GRACE_MS)
+    timer.unref?.()
+    child.once('close', () => { clearTimeout(timer); resolve() })
+  })
 }
 
 function spawnAdapter(spec: AdapterSpec, onStdout?: (chunk: Buffer) => void): { child: ChildProcess; tail: () => string } {
@@ -54,12 +77,8 @@ export function openStdio(spec: AdapterSpec): AdapterTransport {
     send: (data) => { child.stdin?.write(data) },
     onData: (listener) => { child.stdout?.on('data', listener) },
     onClose: (listener) => { closers.push(listener) },
-    close: () => {
-      child.stdin?.end()
-      const timer = setTimeout(() => killTree(child), GRACE_MS)
-      timer.unref?.()
-      child.once('close', () => clearTimeout(timer))
-    },
+    close: () => leave(child, () => { child.stdin?.end() }),
+    pid: child.pid,
     tail,
     sibling: () => null
   }
@@ -91,14 +110,8 @@ function wrapSocket(socket: Socket, child: ChildProcess | null, tail: () => stri
       socket.once('close', () => listener())
       socket.once('error', (error) => listener(error))
     },
-    close: () => {
-      socket.destroy()
-      if (child) {
-        const timer = setTimeout(() => killTree(child), GRACE_MS)
-        timer.unref?.()
-        child.once('close', () => clearTimeout(timer))
-      }
-    },
+    close: () => (child ? leave(child, () => { socket.destroy() }) : (socket.destroy(), Promise.resolve())),
+    ...(child?.pid ? { pid: child.pid } : {}),
     tail,
     sibling: again
   }
@@ -134,7 +147,7 @@ export async function openTcp(spec: AdapterSpec): Promise<AdapterTransport> {
       const socket = await Promise.race([connectWithin(host, port, CONNECT_WINDOW_MS, () => exited), early])
       return wrapSocket(socket, child, tail, () => openTcp({ ...spec, command: '', args: [], port }).then((next) => next))
     } catch (error) {
-      killTree(child)
+      await killTree(child)
       throw error
     }
   }

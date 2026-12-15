@@ -69,8 +69,16 @@ export class DebugSession {
     return this.snapshot()
   }
 
+  private stoppedMeanwhile(): Error {
+    return new Error('The debug session was stopped before it started.')
+  }
+
   private async begin(): Promise<void> {
     const transport = await this.deps.open(this.request.adapter)
+    if (this.ended) {
+      await Promise.resolve(transport.close()).catch(() => undefined)
+      throw this.stoppedMeanwhile()
+    }
     const link = this.attach(transport, false)
     this.links = [link]
     try {
@@ -79,12 +87,16 @@ export class DebugSession {
         linesStartAt1: true, columnsStartAt1: true, pathFormat: 'path',
         supportsVariableType: true, supportsVariablePaging: true, supportsRunInTerminalRequest: false, supportsStartDebuggingRequest: true
       })
+      if (this.ended) throw this.stoppedMeanwhile()
       const launched = link.client.request(this.request.request, this.request.args, 120_000)
       const failed = launched.then(() => new Promise<never>(() => {}))
       failed.catch(() => {})
       await Promise.race([link.initialized, failed])
+      if (this.ended) throw this.stoppedMeanwhile()
       await this.configure(link)
+      if (this.ended) throw this.stoppedMeanwhile()
       await launched
+      if (this.ended) throw this.stoppedMeanwhile()
     } catch (error) {
       const tail = transport.tail().trim()
       throw new Error(`${(error as Error).message}${tail ? ` ${tail}` : ''}`.trim())
@@ -273,9 +285,10 @@ export class DebugSession {
     this.top = null
     const links = this.links
     this.links = []
-    for (const link of links) link.client.close()
+    const closing = links.map((link) => link.client.close())
     this.publish()
     this.deps.done(this.id)
+    await Promise.allSettled(closing)
   }
 
   private async framesOf(link: Link, start: number, levels: number): Promise<StackPage> {

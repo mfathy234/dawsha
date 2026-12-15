@@ -52,7 +52,7 @@ async function exists(path: string): Promise<boolean> {
 }
 
 export async function toolFile(name: string): Promise<string> {
-  const override = process.env.DAWSHA_PROFILER_TOOLS
+  const override = testHook('DAWSHA_PROFILER_TOOLS')
   if (override) {
     const file = join(override, windows ? `${name}.exe` : name)
     if (await exists(file)) return file

@@ -10,6 +10,7 @@ export interface ServerTransport {
   input: Readable
   output: Writable
   kill(): void | Promise<void>
+  pid?: number
   onExit(listener: (code: number | null, stderr: string) => void): void
 }
 
@@ -179,6 +180,7 @@ export function createLspHost(options: HostOptions) {
       const conn = createMessageConnection(new StreamMessageReader(transport.input), new StreamMessageWriter(transport.output))
       entry.transport = transport
       entry.conn = conn
+      if (transport.pid) emit({ event: 'process', pid: transport.pid })
       transport.onExit((code, stderr) => handleExit(entry, generation, code, stderr))
       wire(entry, conn)
       conn.listen()
@@ -238,6 +240,7 @@ export function createLspHost(options: HostOptions) {
       try { conn.dispose() } catch { /* already disposed */ }
     }
     try { await transport?.kill() } catch { /* already gone */ }
+    if (transport?.pid) emit({ event: 'process', pid: transport.pid, gone: true })
     checkQuiet()
   }
 
@@ -361,6 +364,7 @@ export function createLspHost(options: HostOptions) {
         const entry = entries.get(message.key)
         if (!entry) return { id: message.id, ok: true, result: null }
         entry.crashes = []
+        if (message.spec?.id === message.key) entry.spec = message.spec
         await stopServer(entry, 'stopped', 'Restarting the language server.')
         if (entry.docs.size > 0) void start(entry).catch(() => undefined)
         return { id: message.id, ok: true, result: { state: entry.state } }

@@ -57,6 +57,7 @@ describe('running', () => {
     const p = project()
     const { svc, events } = service(p)
     const known = [{ id: 'Shop.Api.Tests.OrdersControllerTests.Get_sums_line_totals', framework: 'dotnet' as const, name: 'Get_sums_line_totals', group: 'OrdersControllerTests', project: 'Shop.Api.Tests' }]
+    await svc.discover(p.folder)
     expect(await svc.run({ folder: p.folder, runId: 'r1', scope: { kind: 'ids', ids: [known[0].id] }, coverage: true, tests: known, wholeFiles: [] })).toEqual({ ok: true })
     await finished(events)
     const results = events.flatMap((e) => e.results ?? [])

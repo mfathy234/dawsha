@@ -227,7 +227,8 @@ const api: GridApi = {
     preview: (id, schema, table) => ipcRenderer.invoke(IPC.dbPreview, id, schema, table),
     query: (id, sql, allowWrite) => ipcRenderer.invoke(IPC.dbQuery, id, sql, allowWrite),
     cancel: () => ipcRenderer.invoke(IPC.dbCancel),
-    history: (id) => ipcRenderer.invoke(IPC.dbHistory, id)
+    history: (id) => ipcRenderer.invoke(IPC.dbHistory, id),
+    clearHistory: (id) => ipcRenderer.invoke(IPC.dbClearHistory, id)
   },
   liveRequests: (pid, port, started) => ipcRenderer.invoke(IPC.liveRequests, pid, port, started),
   stopLiveRequests: () => ipcRenderer.invoke(IPC.stopLiveRequests),

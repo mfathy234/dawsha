@@ -7,6 +7,7 @@ import { defaultBackend } from './profiler/backend'
 import { workerParser } from './profiler/parseHost'
 import { ProfilerService } from './profiler/service'
 import { resolveSource } from './profiler/sourceResolve'
+import { testHook } from './testHooks'
 
 const NOT_PROJECT = 'This folder is not one of your projects.'
 const pid = (value: unknown): number => (typeof value === 'number' ? value : 0)
@@ -40,7 +41,7 @@ export function registerProfilerIpc(context: AreaIpcContext): void {
   handleOwned(context, PROFILER_IPC.exportTrace, async (_event, request: { id?: unknown; what?: unknown }) => {
     const what = request?.what === 'hot' ? 'hot' : 'trace'
     const id = text(request?.id)
-    let target = process.env.DAWSHA_PROFILER_EXPORT_TO ?? ''
+    let target = testHook('DAWSHA_PROFILER_EXPORT_TO') ?? ''
     if (!target) {
       const window = context.window()
       const options = { title: what === 'hot' ? 'Export hot spots' : 'Export trace', defaultPath: `${id}${what === 'hot' ? '.csv' : '.speedscope.json'}` }

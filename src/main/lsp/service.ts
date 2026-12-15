@@ -4,6 +4,7 @@ import {
   type LspChangeRequest, type LspCloseRequest, type LspDiagnosticsEvent, type LspLanguage, type LspOpenRequest, type LspReply, type LspRequest, type LspState, type LspStateEvent
 } from '../../shared/lsp'
 import type { InstallResult } from '../codeNav/csharp'
+import { killRunTree } from '../runCommands/processes'
 import type { HostClient } from './hostClient'
 import type { HostEvent, ServerSpec } from './protocol'
 import type { Detection } from './servers'
@@ -23,6 +24,8 @@ export interface LspServiceDeps {
   installCsharp(): Promise<InstallResult>
   emitDiagnostics(event: LspDiagnosticsEvent): void
   emitState(event: LspStateEvent): void
+  /** Ends a process tree by pid; used on quit for servers the language process did not close. */
+  kill?: (pid: number) => Promise<void>
 }
 
 interface Doc { folder: string; rel: string; full: string; uri: string; language: LspLanguage; version: number; spec?: ServerSpec; text?: string }
@@ -192,7 +195,12 @@ export function createLspService(deps: LspServiceDeps) {
       const language = lspLanguageFor(path)
       if (!language) return null
       for (const slot of [...detections.keys()]) if (slot.startsWith(`${language}\0${folder}\0`)) detections.delete(slot)
-      for (const [key, info] of keys) if (info.folder === folder && info.language === language) await deps.host.call({ op: 'restart', key })
+      const target = await deps.resolveFile(folder, path)
+      const fresh = target.ok ? await detection(language, folder, target.full) : null
+      for (const [key, info] of [...keys]) {
+        if (info.folder !== folder || info.language !== language) continue
+        await deps.host.call(fresh?.ok && fresh.spec.id === key ? { op: 'restart', key, spec: fresh.spec } : { op: 'stop', key })
+      }
       await reopenMissing(language)
       return await ensure(folder, path)
     },
@@ -210,7 +218,9 @@ export function createLspService(deps: LspServiceDeps) {
     /** On a confirmed quit: servers get a moment to exit cleanly, then the language process is killed. */
     async shutdown(): Promise<void> {
       await (deps.host.shutdown?.() ?? Promise.resolve())
+      const survivors = deps.host.serverPids?.() ?? []
       deps.host.dispose()
+      await Promise.allSettled(survivors.map((pid) => (deps.kill ?? killRunTree)(pid)))
     }
   }
 

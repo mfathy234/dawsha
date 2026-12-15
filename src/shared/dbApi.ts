@@ -16,4 +16,5 @@ export interface DbApi {
   query(id: string, sql: string, allowWrite: boolean): Promise<DbOutcome<{ result: DbQueryResult }>>
   cancel(): Promise<void>
   history(id: string): Promise<DbHistoryEntry[]>
+  clearHistory(id: string): Promise<void>
 }

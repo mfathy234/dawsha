@@ -1,4 +1,5 @@
 import type { RunMode } from '../../../shared/debug'
+import { toProjectPath, toRepoPath } from '../../../shared/projectPaths'
 import type { EditorBridge } from './editorBridge'
 
 /** What the Files view lends the debug feature. Set once by attachDebug. */
@@ -17,9 +18,6 @@ export interface DebugHostHooks {
 
 export const runtime: { host: DebugHostHooks | null; bridge: EditorBridge | null; run: ((id: string, mode: RunMode) => void) | null } = { host: null, bridge: null, run: null }
 
-export const relativeToFolder = (path: string): string => {
-  const prefix = runtime.host?.prefix() ?? ''
-  return prefix && path.startsWith(prefix) ? path.slice(prefix.length) : path
-}
+export const relativeToFolder = (path: string): string => toProjectPath(runtime.host?.prefix() ?? '', path)
 
-export const repoPath = (file: string): string => `${runtime.host?.prefix() ?? ''}${file}`
+export const repoPath = (file: string): string => toRepoPath(runtime.host?.prefix() ?? '', file)

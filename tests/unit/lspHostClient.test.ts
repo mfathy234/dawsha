@@ -70,4 +70,29 @@ describe('language host client', () => {
     expect(processes[1].process.killed).toBe(false)
     vi.useRealTimers()
   })
+
+  it('tracks server processes until they are reported closed', async () => {
+    const fake = fakeProcess()
+    const client = createLspHostClient(() => fake.process)
+    void client.call({ op: 'shutdown' })
+    fake.reply({ event: 'process', pid: 11 })
+    fake.reply({ event: 'process', pid: 12 })
+    fake.reply({ event: 'process', pid: 11, gone: true })
+    expect(client.serverPids()).toEqual([12])
+  })
+
+  it('gives the servers longer than their own shutdown and kill time before it kills the host', async () => {
+    vi.useFakeTimers()
+    try {
+      const fake = fakeProcess()
+      const client = createLspHostClient(() => fake.process)
+      void client.call({ op: 'shutdown' })
+      const done = client.shutdown()
+      await vi.advanceTimersByTimeAsync(3500)
+      expect(fake.process.killed).toBe(false)
+      await vi.advanceTimersByTimeAsync(2000)
+      await done
+      expect(fake.process.killed).toBe(true)
+    } finally { vi.useRealTimers() }
+  })
 })

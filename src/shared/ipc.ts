@@ -69,6 +69,7 @@ export const IPC = {
   dbQuery: 'db:query',
   dbCancel: 'db:cancel',
   dbHistory: 'db:history',
+  dbClearHistory: 'db:clear-history',
   liveRequests: 'services:live-requests',
   stopLiveRequests: 'services:stop-live-requests',
   containerLog: 'services:container-log',

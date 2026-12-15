@@ -38,6 +38,7 @@
   .files-runbar { flex-wrap: nowrap; }
   .run-config { min-width: 0; flex: 0 1 190px; }
   .run-status, .run-state { flex-wrap: nowrap; white-space: nowrap; }
+  .run-status { flex: 1 0 auto; }
   .run-url { word-break: normal; white-space: nowrap; }
 }
 @media (max-width: 900px) { .run-config { min-width: 0; flex: 1 1 140px; } .run-status { flex-basis: 100%; } }
@@ -82,8 +83,10 @@
 .dbg-twist { display: inline-grid; place-items: center; width: 16px; border: 0; background: none; color: var(--muted); cursor: pointer; padding: 0; }
 .dbg-var[aria-expanded='true'] > .dbg-twist .icon { transform: none; }
 .dbg-var[aria-expanded='false'] > .dbg-twist .icon { transform: rotate(-90deg); }
-.dbg-var-name { font-family: var(--font-mono); }
-.dbg-var-value { color: var(--muted); font-family: var(--font-mono); overflow-wrap: anywhere; min-width: 0; }
+.dbg-var-name { font-family: var(--font-mono); font-size: var(--fs-status); }
+.dbg-var-value { color: var(--muted); font-family: var(--font-mono); font-size: var(--fs-status); white-space: nowrap; }
+.dbg-var-value.long { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+.dbg-vars { overflow-x: auto; }
 .dbg-var-cut { color: var(--accent-ink); font-size: var(--fs-status); }
 .dbg-var-note { color: var(--muted); padding-inline-start: calc(var(--depth, 0) * 14px + 16px); }
 .dbg-more { border: 0; background: none; color: var(--accent-ink); cursor: pointer; text-align: start; padding: var(--s-1) 0; padding-inline-start: calc(var(--depth, 0) * 14px + 16px); font: inherit; }

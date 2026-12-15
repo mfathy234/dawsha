@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -46,6 +46,49 @@ describe('QueryHistory', () => {
     await history.add(entry('select 1'))
     await history.forget('c1')
     expect(await history.list('c1')).toEqual([])
+    await history.flush()
+  })
+
+  const cipher = {
+    encryptString: (value: string) => Buffer.from('enc:' + Buffer.from(value).reverse().toString('hex')),
+    decryptString(value: Buffer) {
+      const text = value.toString()
+      if (!text.startsWith('enc:')) throw new Error('bad data')
+      return Buffer.from(text.slice(4), 'hex').reverse().toString()
+    }
+  }
+
+  it('encrypts the file, reads it back, and migrates an old plain file on the next write', async () => {
+    const file = join(dir, 'h.json')
+    writeFileSync(file, JSON.stringify({ version: 1, entries: [entry('select old_secret')] }))
+    const history = new QueryHistory(file, 10_000, cipher)
+    expect((await history.list('c1'))[0].sql).toBe('select old_secret')
+    await history.add(entry('select new_secret'))
+    await history.flush()
+    const onDisk = readFileSync(file, 'utf8')
+    expect(onDisk).not.toContain('_secret')
+    expect(onDisk).not.toContain('select')
+    const again = await new QueryHistory(file, 10_000, cipher).list('c1')
+    expect(again.map((e) => e.sql)).toEqual(['select new_secret', 'select old_secret'])
+  })
+
+  it('writes nothing when the cipher is unavailable instead of falling back to plain text', async () => {
+    const file = join(dir, 'h.json')
+    const history = new QueryHistory(file, 10_000, { ...cipher, encryptString: () => { throw new Error('no keychain') } })
+    await history.add(entry('select 1'))
+    await history.flush()
+    expect(() => readFileSync(file)).toThrow()
+  })
+
+  it('clears one connection or everything', async () => {
+    const history = new QueryHistory(join(dir, 'h.json'), 10_000, cipher)
+    await history.add(entry('select 1'))
+    await history.add(entry('select 2', 'other'))
+    await history.clear('c1')
+    expect(await history.list('c1')).toEqual([])
+    expect(await history.list('other')).toHaveLength(1)
+    await history.clear()
+    expect(await history.list('other')).toEqual([])
     await history.flush()
   })
 })

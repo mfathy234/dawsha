@@ -1,5 +1,5 @@
 import { access } from 'node:fs/promises'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import type { DebugTestTarget } from '../../shared/debug'
 import type { ResolvedConfig } from './configs'
 
@@ -11,7 +11,11 @@ const RUNNERS = {
 } as const
 
 /** The run configuration for debugging one test of a JavaScript file: the runner's own script under the debugger, filtered to that test. */
+/** A test file is a path inside the project: not absolute, no parent steps, and never something the runner could read as an option. */
+export const isSafeTestFile = (file: string): boolean => file.length > 0 && !file.startsWith('-') && !file.includes('..') && !isAbsolute(file) && !/^[\\/]|^[a-zA-Z]:/.test(file)
+
 export async function testDebugConfig(root: string, target: DebugTestTarget): Promise<ResolvedConfig | string> {
+  if (!isSafeTestFile(target.file)) return 'That test file is not inside this project.'
   const runner = RUNNERS[target.framework]
   try { await access(join(root, runner.program)) } catch { return `${target.framework} is not installed in this project's node_modules, so its tests cannot be debugged.` }
   return {

@@ -175,7 +175,7 @@ export function createRunService(deps: RunServiceDeps) {
     return await new Promise<BuildProblem[] | null>((resolve) => {
       let output = ''
       let child: Child
-      try { child = spawn(launch.file, launch.args, { cwd: root, env: launch.env ?? process.env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }) } catch (error) {
+      try { child = spawn(launch.file, launch.args, { cwd: root, env: launch.env ?? process.env, windowsHide: true, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] }) } catch (error) {
         append(rec, `${(error as Error).message}\n`, 'stderr')
         return resolve([{ file: project, line: 1, column: 1, severity: 'error', code: 'DAWSHA', message: (error as Error).message }])
       }
@@ -189,7 +189,9 @@ export function createRunService(deps: RunServiceDeps) {
         rec.child = undefined
         const problems = parseBuildProblems(output, root)
         deps.emit({ type: 'build', appId: rec.app.id, problems })
-        resolve(code === 0 ? (problems.some((problem) => problem.severity === 'error') ? problems : []) : problems.length ? problems : [{ file: project, line: 1, column: 1, severity: 'error', code: 'BUILD', message: 'The build failed.' }])
+        if (code === 0) return resolve(problems.some((problem) => problem.severity === 'error') ? problems : [])
+        const failed: BuildProblem = { file: project, line: 1, column: 1, severity: 'error', code: 'BUILD', message: rec.cancelled ? 'The build was stopped.' : `The build failed (exit code ${code ?? 'none'}).` }
+        resolve(problems.some((problem) => problem.severity === 'error') ? problems : [...problems, failed])
       })
     })
   }
@@ -198,7 +200,7 @@ export function createRunService(deps: RunServiceDeps) {
     const launch = prepareRunCommand({ id: 'tp', name: 'tp', cwd: '.', source: project, display: 'dotnet msbuild', executable: 'dotnet', args: ['msbuild', project, '-getProperty:TargetPath', '-nologo'] })
     return await new Promise((resolve) => {
       let output = ''
-      const child = spawn(launch.file, launch.args, { cwd: root, env: launch.env ?? process.env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+      const child = spawn(launch.file, launch.args, { cwd: root, env: launch.env ?? process.env, windowsHide: true, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] })
       if (!rec.child) rec.child = child
       child.stdout?.on('data', (chunk) => { output += chunk.toString('utf8') })
       child.on('error', () => resolve(null))
@@ -225,6 +227,7 @@ export function createRunService(deps: RunServiceDeps) {
     if (closed) return fail('Dawsha is closing.')
     const root = await realpath(folder)
     let config: ResolvedConfig | undefined
+    if (options.test && mode !== 'debug') return fail('A single test can only be debugged.')
     if (options.test) {
       const made = await testDebugConfig(root, options.test)
       if (typeof made === 'string') return fail(made)
@@ -284,6 +287,8 @@ export function createRunService(deps: RunServiceDeps) {
       return { ok: false, kind: 'build-failed', appId: rec.app.id, problems }
     }
     const stoppedEarly = (): RunOutcome => {
+      rec.releaseLane?.()
+      rec.releaseLane = undefined
       finish(rec, 'exited', null)
       return fail('Stopped before it started.')
     }
@@ -291,7 +296,7 @@ export function createRunService(deps: RunServiceDeps) {
       if (mode === 'debug') {
         let dll: string | undefined
         if (config.kind === 'net' && project) {
-          const problems = await lane.run(root, () => runBuild(rec, project, root))
+          const problems = await lane.run(root, async () => (rec.cancelled ? null : await runBuild(rec, project, root)))
           if (rec.cancelled) return stoppedEarly()
           if (problems && problems.some((problem) => problem.severity === 'error')) return failBuild(problems)
           dll = (await targetPath(rec, project, root)) ?? undefined
@@ -334,7 +339,7 @@ export function createRunService(deps: RunServiceDeps) {
       } else {
         let runArgs = args
         if (config.kind === 'net' && project && /^run\b/.test(runArgs) && !runArgs.includes('--no-build')) {
-          const problems = await lane.run(root, () => runBuild(rec, project, root))
+          const problems = await lane.run(root, async () => (rec.cancelled ? null : await runBuild(rec, project, root)))
           if (rec.cancelled) return stoppedEarly()
           if (problems && problems.some((problem) => problem.severity === 'error')) return failBuild(problems)
           runArgs = runArgs.replace(/^run\b/, 'run --no-build')

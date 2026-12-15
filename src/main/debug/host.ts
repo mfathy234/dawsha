@@ -10,7 +10,7 @@ type Opener = typeof openAdapter
 interface Chunk { category: OutputCategory; text: string }
 
 /** Runs in the debug utility process: owns the adapters, batches their output and answers pulls. */
-export function createHost(post: (message: HostMessage) => void, open: Opener = openAdapter, batchMs: number = DEBUG_LIMITS.outputBatchMs) {
+export function createHost(post: (message: HostMessage) => void, openAdapterProcess: Opener = openAdapter, batchMs: number = DEBUG_LIMITS.outputBatchMs) {
   const sessions = new Map<string, DebugSession>()
   const folders = new Map<string, string>()
   const pending = new Map<string, Chunk[]>()
@@ -53,6 +53,18 @@ export function createHost(post: (message: HostMessage) => void, open: Opener = 
     const found = sessions.get(id)
     if (!found) throw new Error('That debug session has ended.')
     return found
+  }
+
+  const open: Opener = async (spec) => {
+    const transport = await openAdapterProcess(spec)
+    const { pid } = transport
+    if (!pid) return transport
+    post({ adapter: true, pid })
+    const close = transport.close.bind(transport)
+    transport.close = async () => {
+      try { await close() } finally { post({ adapter: true, pid, gone: true }) }
+    }
+    return transport
   }
 
   async function run(request: HostRequest): Promise<unknown> {

@@ -16,6 +16,8 @@ export type HostRequest =
 
 export type HostReply = { id: number; ok: true; data: unknown } | { id: number; ok: false; error: string }
 export type HostPush = { push: true; event: DebugEvent }
-export type HostMessage = HostReply | HostPush
+/** An adapter process the host started (or finished closing), so main can end a tree the host did not get to. */
+export type HostAdapter = { adapter: true; pid: number; gone?: true }
+export type HostMessage = HostReply | HostPush | HostAdapter
 
 export const HOST_OPS = ['start', 'control', 'setBreakpoints', 'setExceptions', 'stack', 'scopes', 'variables', 'evaluate', 'close', 'closeAll'] as const

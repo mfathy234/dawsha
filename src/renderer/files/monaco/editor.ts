@@ -26,6 +26,7 @@ type ITextModel = Api.editor.ITextModel
 
 const FLASH_MS = 900
 const PROBLEM_OWNER = 'dawsha-problems'
+const INLINE_DETAILS_MIN_WIDTH = 720
 
 let modelCount = 0
 
@@ -67,6 +68,13 @@ export function createMonacoEditor(monaco: Monaco, host: HTMLElement, options: E
   const monacoOptions = (): Api.editor.IEditorConstructionOptions => editorOptionsFor({ plain, wrap: options.wrap === true, fontSize: fontSize(), readOnly, theme: themeName(options.theme), font: CODE_FONT })
 
   const editor = monaco.editor.create(codeHost, { ...monacoOptions(), model })
+  let inlineDetails = true
+  editor.onDidLayoutChange((layout) => {
+    const room = layout.width >= INLINE_DETAILS_MIN_WIDTH
+    if (room === inlineDetails) return
+    inlineDetails = room
+    editor.updateOptions({ suggest: { showInlineDetails: room } })
+  })
   let current: ICodeEditor = editor
   let changes: InlineChanges | null = null
   let pendingStep: { direction: 1 | -1; fromEdge: boolean } | null = null

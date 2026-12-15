@@ -142,6 +142,8 @@ export function createDbService(deps: DbServiceDeps) {
 
     history: (id: unknown): Promise<HistoryEntry[]> => (isDbId(id) ? deps.history.list(id) : Promise.resolve([])),
 
+    async clearHistory(id: unknown): Promise<void> { if (isDbId(id)) await deps.history.clear(id) },
+
     /** Reads what is already known about this computer; nothing is probed and nothing authenticates. */
     async discover(): Promise<DbCandidate[]> {
       const [ports, containers] = await Promise.all([deps.listeningPorts().catch(() => []), deps.containers().catch(() => [])])

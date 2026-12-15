@@ -23,6 +23,7 @@ export function launchServer(spec: ServerSpec): ServerTransport {
   let stderr = ''
   child.stderr.on('data', (chunk: Buffer) => { stderr = (stderr + chunk.toString('utf8')).slice(-4096) })
   return {
+    ...(child.pid ? { pid: child.pid } : {}),
     input: child.stdout,
     output: child.stdin,
     kill: () => new Promise<void>((resolve) => {

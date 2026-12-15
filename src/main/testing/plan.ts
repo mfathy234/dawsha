@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import { isSafeTestFile } from '../debug/testConfig'
 import type { TestCase, TestFramework } from '../../shared/testingIpc'
 
 export interface PlanInput {
@@ -11,6 +12,7 @@ export interface PlanInput {
   /** A private folder for this project's reports, coverage and build output. */
   dataDir: string
   node: string
+  python?: string
   dotnetTarget?: string
 }
 
@@ -25,6 +27,7 @@ export interface PlannedRun {
 }
 
 const safeName = (id: string): boolean => /^[\w.+`<>,\- ]+$/.test(id.replace(/\(.*$/, ''))
+const safeFile = (file: string | undefined): file is string => !!file && isSafeTestFile(file)
 const escapeRegex = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 export function nodeBin(folder: string, ...parts: string[]): string {
@@ -41,7 +44,7 @@ function planDotnet(input: PlanInput): PlannedRun {
   const results = join(input.dataDir, 'results')
   const args = ['test']
   if (input.dotnetTarget) args.push(input.dotnetTarget)
-  args.push('--artifacts-path', join(input.dataDir, 'artifacts'), '--results-directory', results, '--logger', 'trx;LogFileName=run.trx', '--nologo')
+  args.push('--artifacts-path', join(input.dataDir, 'artifacts'), '--results-directory', results, '--logger', 'trx;LogFilePrefix=run', '--nologo')
   const ids = input.tests.map((test) => test.id).filter(safeName)
   if (!input.all && ids.length) args.push('--filter', ids.map((id) => `FullyQualifiedName~${id}`).join('|'))
   if (input.coverage) args.push('--collect', 'XPlat Code Coverage')
@@ -55,8 +58,11 @@ function planDotnet(input: PlanInput): PlannedRun {
 function planPytest(input: PlanInput): PlannedRun {
   const report = join(input.dataDir, 'pytest.xml')
   const args = ['-m', 'pytest', '-q', `--junitxml=${report}`, '-p', 'no:cacheprovider']
-  if (!input.all) args.push(...input.tests.map((test) => test.id))
-  return { framework: 'pytest', program: 'python', args, env: { PYTHONUNBUFFERED: '1' }, cwd: input.folder, report: { kind: 'junit', path: report } }
+  if (!input.all) {
+    const ids = input.tests.map((test) => test.id).filter((id) => isSafeTestFile(id.split('::')[0]))
+    if (ids.length) args.push('--', ...ids)
+  }
+  return { framework: 'pytest', program: input.python ?? 'python', args, env: { PYTHONUNBUFFERED: '1' }, cwd: input.folder, report: { kind: 'junit', path: report } }
 }
 
 function planScript(input: PlanInput): PlannedRun {
@@ -66,7 +72,7 @@ function planScript(input: PlanInput): PlannedRun {
   const covDir = join(input.dataDir, 'coverage')
   const args = jest ? [bin, '--json', `--outputFile=${report}`, '--colors=false'] : [bin, 'run', '--reporter=json', `--outputFile=${report}`, '--color=false']
   if (!input.all) {
-    const files = [...new Set(input.tests.map((test) => test.file).filter((file): file is string => !!file))]
+    const files = [...new Set(input.tests.map((test) => test.file).filter(safeFile))]
     args.push(...files)
     const partial = files.some((file) => !input.wholeFiles.includes(file))
     if (partial && input.tests.length) args.push('-t', input.tests.map((test) => escapeRegex(test.name)).join('|'))

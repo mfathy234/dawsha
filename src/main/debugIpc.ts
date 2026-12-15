@@ -6,6 +6,7 @@ import { DEBUG_IPC } from '../shared/debugIpc'
 import type { CustomConfigInput, DebugControl, DebugEvent, RunMode, SourceBreakpoint, ToolchainId } from '../shared/debug'
 import type { AreaIpcContext } from './areaContext'
 import { BreakpointStore } from './debug/breakpointStore'
+import { isSafeTestFile } from './debug/testConfig'
 import { configList, listConfigs, removeConfig, saveConfig } from './debug/configs'
 import { createRunService } from './debug/runService'
 import { SelectedStore } from './debug/selectedStore'
@@ -121,6 +122,7 @@ export function registerDebugIpc(context: AreaIpcContext): void {
     const raw = options && typeof options === 'object' ? (options as { port?: unknown; test?: unknown }) : {}
     const test = raw.test && typeof raw.test === 'object' ? (raw.test as { framework?: unknown; file?: unknown; name?: unknown }) : null
     if (test && test.framework !== 'vitest' && test.framework !== 'jest') throw new Error('That request is not valid.')
+    if (test && (typeof test.file !== 'string' || !isSafeTestFile(test.file))) throw new Error('That request is not valid.')
     return runs.run(await folderOf(folder), str(configId, 512), mode as RunMode, {
       ...(raw.port === undefined ? {} : { port: int(raw.port, 1, 65535) }),
       ...(test ? { test: { framework: test.framework as 'vitest' | 'jest', file: str(test.file, 1024), name: str(test.name, 2048) } } : {})

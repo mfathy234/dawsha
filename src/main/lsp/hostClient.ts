@@ -2,6 +2,8 @@ import type { HostEvent, HostMessage, HostReply, HostRequest } from './protocol'
 import { isHostEvent } from './protocol'
 
 export const HOST_QUIET_MS = 60_000
+/** Longer than the host needs: a server gets 1 s to answer shutdown and 3 s to be killed. */
+export const SHUTDOWN_MS = 5000
 
 export interface HostProcess {
   postMessage(message: unknown): void
@@ -23,6 +25,7 @@ export function createLspHostClient(fork: () => HostProcess, quietMs = HOST_QUIE
   let quiet: ReturnType<typeof setTimeout> | undefined
   const pending = new Map<number, (reply: HostReply) => void>()
   const listeners = new Set<(event: HostEvent) => void>()
+  const processes = new Set<number>()
 
   function failAll(error: string): void {
     for (const [id, resolve] of pending) resolve({ id, ok: false, error })
@@ -43,6 +46,11 @@ export function createLspHostClient(fork: () => HostProcess, quietMs = HOST_QUIE
     child = started
     started.onMessage((message) => {
       if (isHostEvent(message)) {
+        if (message.event === 'process') {
+          if (message.gone) processes.delete(message.pid)
+          else processes.add(message.pid)
+          return
+        }
         if (message.event === 'quiet') {
           clearTimeout(quiet)
           quiet = setTimeout(() => { if (child === started) stop() }, quietMs)
@@ -98,7 +106,7 @@ export function createLspHostClient(fork: () => HostProcess, quietMs = HOST_QUIE
     },
     dispose(): void { stop() },
     /** Asks the language process to stop its servers, waits up to `ms`, then kills it. */
-    async shutdown(ms = 1000): Promise<void> {
+    async shutdown(ms = SHUTDOWN_MS): Promise<void> {
       if (!child) return
       let timer: ReturnType<typeof setTimeout> | undefined
       try {
@@ -108,9 +116,11 @@ export function createLspHostClient(fork: () => HostProcess, quietMs = HOST_QUIE
         stop('The language process was shut down.')
       }
     },
+    /** Server processes the language process started and has not reported closed. */
+    serverPids(): number[] { return [...processes] },
     get running(): boolean { return !!child }
   }
 }
 
 export type LspHostClient = ReturnType<typeof createLspHostClient>
-export type HostClient = Pick<LspHostClient, 'call' | 'start' | 'post' | 'onEvent' | 'dispose'> & Partial<Pick<LspHostClient, 'shutdown'>>
+export type HostClient = Pick<LspHostClient, 'call' | 'start' | 'post' | 'onEvent' | 'dispose'> & Partial<Pick<LspHostClient, 'shutdown' | 'serverPids'>>

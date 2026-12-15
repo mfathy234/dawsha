@@ -1,25 +1,24 @@
-import { ipcMain } from 'electron'
 import { EXPLORER_IPC, type EntryKind } from '../shared/explorerIpc'
-import type { AreaIpcContext } from './areaContext'
+import { handleOwned, type AreaIpcContext } from './areaContext'
 import { createEntry, moveEntry } from './explorer/fileOps'
 import { listProject, probePaths } from './explorer/listing'
 
 const refused = { ok: false as const, error: 'Not a project folder.' }
 
 export function registerExplorerIpc(context: AreaIpcContext): void {
-  ipcMain.handle(EXPLORER_IPC.list, async (_event, folder: unknown, showIgnored: unknown) => {
+  handleOwned(context, EXPLORER_IPC.list, async (_event, folder: unknown, showIgnored: unknown) => {
     const root = await context.known(folder)
     return root ? listProject(root, showIgnored === true) : refused
   })
-  ipcMain.handle(EXPLORER_IPC.probe, async (_event, folder: unknown, paths: unknown) => {
+  handleOwned(context, EXPLORER_IPC.probe, async (_event, folder: unknown, paths: unknown) => {
     const root = await context.known(folder)
     return root ? probePaths(root, paths) : refused
   })
-  ipcMain.handle(EXPLORER_IPC.create, async (_event, folder: unknown, path: unknown, kind: unknown) => {
+  handleOwned(context, EXPLORER_IPC.create, async (_event, folder: unknown, path: unknown, kind: unknown) => {
     const root = await context.known(folder)
     return root ? createEntry(root, path, kind as EntryKind) : refused
   })
-  ipcMain.handle(EXPLORER_IPC.move, async (_event, folder: unknown, from: unknown, to: unknown) => {
+  handleOwned(context, EXPLORER_IPC.move, async (_event, folder: unknown, from: unknown, to: unknown) => {
     const root = await context.known(folder)
     return root ? moveEntry(root, from, to) : refused
   })

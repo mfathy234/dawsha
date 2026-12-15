@@ -17,6 +17,7 @@ type Without<T> = T extends unknown ? Omit<T, 'id'> : never
 interface Pending { resolve(reply: HostReply): void; timer: ReturnType<typeof setTimeout> }
 
 const isReply = (message: unknown): message is HostReply => !!message && typeof message === 'object' && typeof (message as HostReply).id === 'number' && typeof (message as HostReply).ok === 'boolean'
+const isAdapter = (message: unknown): message is { adapter: true; pid: number; gone?: true } => !!message && typeof message === 'object' && (message as { adapter?: unknown }).adapter === true && Number.isInteger((message as { pid?: unknown }).pid)
 const isPush = (message: unknown): message is { push: true; event: DebugEvent } => !!message && typeof message === 'object' && (message as { push?: unknown }).push === true && typeof (message as { event?: { type?: unknown } }).event?.type === 'string'
 
 /**
@@ -31,6 +32,7 @@ export function createHostClient(fork: () => HostProcess, idleMs = DEBUG_HOST_ID
   const live = new Map<string, SessionSnapshot>()
   const listeners = new Set<(event: DebugEvent) => void>()
   const exits = new Set<() => void>()
+  const adapters = new Set<number>()
 
   const publish = (event: DebugEvent): void => { for (const listener of [...listeners]) listener(event) }
 
@@ -75,6 +77,9 @@ export function createHostClient(fork: () => HostProcess, idleMs = DEBUG_HOST_ID
       clearTimeout(entry.timer)
       entry.resolve(message)
       armIdle()
+    } else if (isAdapter(message)) {
+      if (message.gone) adapters.delete(message.pid)
+      else adapters.add(message.pid)
     } else if (isPush(message)) {
       if (message.event.type === 'session') {
         const { session } = message.event
@@ -123,6 +128,8 @@ export function createHostClient(fork: () => HostProcess, idleMs = DEBUG_HOST_ID
       exits.add(listener)
       return () => { exits.delete(listener) }
     },
+    /** Adapter processes the debug process started and has not reported closed. */
+    adapterPids(): number[] { return [...adapters] },
     liveSessions(): SessionSnapshot[] { return [...live.values()] },
     dispose(): void { stop() },
     get running(): boolean { return !!child }

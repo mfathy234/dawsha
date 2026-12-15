@@ -1,5 +1,6 @@
 import { api } from '../../api'
 import type { TestCoverageLine, TestEvent, TestRunRequest } from '../../../shared/testingIpc'
+import { normalizeFolder } from '../../../shared/folderKey'
 import { saveSettings } from '../../actions'
 import { store } from '../../state'
 import { TestModel } from './testModel'
@@ -21,6 +22,7 @@ export class TestSession {
   private generation = 0
   private lastRun: 'all' | string[] = []
   private coverageRun: 'all' | string[] = []
+  private runFolder: string | null = null
   private stopEvents: (() => void) | null = null
   private stopWatch: (() => void) | null = null
   private rerunTimer = 0
@@ -70,7 +72,7 @@ export class TestSession {
       this.stopEvents = null
     }
     const watch = active && this.rerunOnSave
-    if (watch && !this.stopWatch) this.stopWatch = api.onFilesChanged((_folder, paths) => this.onFiles(paths))
+    if (watch && !this.stopWatch) this.stopWatch = api.onFilesChanged((folder, paths) => this.onFiles(folder, paths))
     if (!watch) {
       this.stopWatch?.()
       this.stopWatch = null
@@ -83,10 +85,18 @@ export class TestSession {
     const folder = this.host.folder()
     if (folder === this.folder) return false
     this.folder = folder
+    this.resetRerun()
     this.model.reset()
     this.coverageCache.clear()
     this.emit()
     return true
+  }
+
+  private resetRerun(): void {
+    window.clearTimeout(this.rerunTimer)
+    this.lastRun = []
+    this.coverageRun = []
+    this.runFolder = null
   }
 
   async refresh(): Promise<void> {
@@ -111,6 +121,7 @@ export class TestSession {
     const resolved = this.model.resolve(all ? this.model.tests().map((test) => test.id) : ids)
     if (!all && !resolved.tests.length) return
     const request: TestRunRequest = { folder, runId: `run-${Date.now()}-${++runCounter}`, scope: all ? { kind: 'all' } : { kind: 'ids', ids: resolved.tests.map((test) => test.id) }, coverage: this.coverageOn, tests: resolved.tests, wholeFiles: resolved.wholeFiles }
+    this.runFolder = folder
     this.lastRun = all ? 'all' : resolved.tests.map((test) => test.id)
     if (request.coverage) this.coverageRun = this.lastRun
     this.model.rerunNote = note
@@ -149,14 +160,20 @@ export class TestSession {
     this.emit()
   }
 
-  private onFiles(paths: string[]): void {
+  private onFiles(eventFolder: string, paths: string[]): void {
     if (!this.rerunOnSave) return
+    const folder = this.host.folder()
+    if (!folder || normalizeFolder(eventFolder) !== normalizeFolder(folder)) return
+    this.syncFolder()
     window.clearTimeout(this.rerunTimer)
-    this.rerunTimer = window.setTimeout(() => void this.rerunFor(paths.map((path) => path.replace(/\\/g, '/'))), RERUN_DELAY_MS)
+    this.rerunTimer = window.setTimeout(() => {
+      if (this.host.folder() !== folder) return
+      void this.rerunFor(folder, paths.map((path) => path.replace(/\\/g, '/')))
+    }, RERUN_DELAY_MS)
   }
 
   /** Picks what a save reruns: the file's own tests, else the tests that cover it (by coverage data), else the last run. */
-  private async rerunFor(paths: string[]): Promise<void> {
+  private async rerunFor(folder: string, paths: string[]): Promise<void> {
     if (this.model.running) return
     for (const path of paths) {
       const own = this.model.idsInFile(path)
@@ -165,7 +182,8 @@ export class TestSession {
     const path = paths.find((candidate) => !paths.some((other) => other.startsWith(`${candidate}/`))) ?? paths[0]
     if (!path) return
     const covered = await this.hasCoverage(path)
-    const last = covered ? this.coverageRun : this.lastRun
+    if (this.host.folder() !== folder) return
+    const last = this.runFolder !== folder ? [] : covered ? this.coverageRun : this.lastRun
     const ids = last === 'all' ? 'all' : last.length ? last : this.model.failedIds()
     if (ids !== 'all' && !ids.length) return
     const count = ids === 'all' ? this.model.count : ids.length

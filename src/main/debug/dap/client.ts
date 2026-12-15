@@ -4,7 +4,7 @@ export interface Transport {
   send(data: Buffer): void
   onData(listener: (chunk: Buffer) => void): void
   onClose(listener: (error?: Error) => void): void
-  close(): void
+  close(): void | Promise<void>
 }
 
 export interface DapEvent { event: string; body: Record<string, any> }
@@ -50,9 +50,9 @@ export class DapClient {
     })
   }
 
-  close(): void {
+  close(): Promise<void> {
     this.shut()
-    this.transport.close()
+    return Promise.resolve(this.transport.close())
   }
 
   private shut(error?: Error): void {

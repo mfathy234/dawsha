@@ -145,6 +145,16 @@ export class SqlTab {
 
   private closeMenu(): void { this.menu?.remove(); this.menu = null }
 
+  private async clearHistory(id: string, name: string): Promise<void> {
+    this.closeMenu()
+    const confirmed = await confirmDialog({
+      title: `Clear the history of ${name}?`,
+      body: `This forgets every statement you ran on "${name}" from this computer. The database itself is not changed.`,
+      confirmLabel: `Clear history of ${name}`
+    })
+    if (confirmed) await api.db.clearHistory(id).catch(() => undefined)
+  }
+
   private async openHistory(): Promise<void> {
     if (this.menu) return this.closeMenu()
     const connection = dbState.current
@@ -155,7 +165,8 @@ export class SqlTab {
         type: 'button', class: 'menu-item', role: 'menuitem', title: entry.sql,
         onClick: () => { this.edited = true; this.editor?.setText(entry.sql); this.closeMenu(); this.editor?.focus() }
       }, h('span', { class: 'db-history-sql' }, entry.sql.replace(/\s+/g, ' ').slice(0, 90)), h('small', {}, entry.error ? 'Failed' : `${entry.rows} rows · ${formatDuration(entry.ms)}`)))
-        : [h('p', { class: 'db-note' }, 'Statements you run on this connection appear here.')]))
+        : [h('p', { class: 'db-note' }, 'Statements you run on this connection appear here.')]),
+      ...(entries.length ? [h('button', { type: 'button', class: 'menu-item', role: 'menuitem', id: 'db-history-clear', onClick: () => void this.clearHistory(connection.id, connection.name) }, `Clear history of ${connection.name}`)] : []))
     document.body.append(this.menu)
     placeNearAnchor(this.menu, this.historyButton, 6)
     const close = (event: Event): void => {

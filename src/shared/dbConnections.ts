@@ -263,7 +263,7 @@ export function infoOf(id: string, input: DbConnectionInput, resolved: ResolvedC
   return { ...info, address: connectionAddress(info) }
 }
 
-const COMMENTS_AND_LITERALS = /--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^']|'')*'|"(?:[^"]|"")*"|`[^`]*`|\$(\w*)\$[\s\S]*?\$\1\$/g
+const COMMENTS_AND_LITERALS = /--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^']|'')*'|"(?:[^"]|"")*"|`[^`]*`|\[[^\]]*\]|\$(\w*)\$[\s\S]*?\$\1\$/g
 const SAFE_LEADS = new Set(['SELECT', 'WITH', 'SHOW', 'DESCRIBE', 'DESC', 'EXPLAIN', 'VALUES', 'TABLE', 'PRAGMA'])
 const SCANNED_LEADS = new Set(['SELECT', 'WITH', 'EXPLAIN', 'VALUES', 'TABLE'])
 /** SQLite pragmas that only describe the schema, so they may take an argument in parentheses; any other pragma with an argument can change state. */

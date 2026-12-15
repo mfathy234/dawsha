@@ -28,7 +28,7 @@ files:
   # docs, maps and test folders inside runtime packages
   - '!node_modules/**/*.{map,md,markdown}'
   # licence texts that are markdown files (mongodb, bson, mssql) must ship with the packages
-  - node_modules/**/LICENSE.md
+  - node_modules/**/{LICENSE,LICENCE,license,licence,License}*.md
   - '!node_modules/**/{test,tests,__tests__,example,examples,docs}/**'
 extraResources:
   - from: build/request-feed

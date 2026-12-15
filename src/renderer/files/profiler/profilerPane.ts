@@ -7,6 +7,7 @@ import { toast } from '../../components/toast'
 import { h } from '../../dom'
 import type { SideView, SideViewHost } from '../sideViewRegistry'
 import { mountProfilerStage } from './stageMount'
+import { breakable } from '../breakable'
 import { CountersView } from './countersView'
 import { FlameView } from './flameView'
 import { clock, elapsed } from './format'
@@ -318,11 +319,11 @@ export class ProfilerPane implements SideView {
       class: `prof-item${trace.id === this.openId ? ' on' : ''}`, type: 'button', 'data-trace': trace.id,
       onClick: () => { this.openStage(this.tab === 'hot' ? 'hot' : 'flame'); void this.openTrace(trace.id) }
     }, h('b', {}, `${clock(trace.at)}${trace.durationMs !== undefined ? `, ${(trace.durationMs / 1000).toFixed(1)} s` : ''}`),
-      h('small', {}, `${trace.label} \u00b7 ${(trace.bytes / 1048576).toFixed(1)} MB${trace.samples !== undefined ? ` \u00b7 ${trace.samples.toLocaleString('en-US')} samples` : ''}`))
+      h('small', { title: trace.label }, ...breakable(`${trace.label} \u00b7 ${(trace.bytes / 1048576).toFixed(1)} MB${trace.samples !== undefined ? ` \u00b7 ${trace.samples.toLocaleString('en-US')} samples` : ''}`)))
     const heapRow = (heap: HeapInfo, index: number): HTMLElement => h('button', {
       class: 'prof-item', type: 'button', 'data-heap': heap.id,
       onClick: () => { this.openStage('heap'); if (index > 0) void this.compare(this.heaps[index - 1].id, heap.id) }
-    }, h('b', {}, `Snapshot ${index + 1}`), h('small', {}, `${heap.label} \u00b7 ${clock(heap.at)} \u00b7 ${heap.megabytes} MB`))
+    }, h('b', {}, `Snapshot ${index + 1}`), h('small', { title: heap.label }, ...breakable(`${heap.label} \u00b7 ${clock(heap.at)} \u00b7 ${heap.megabytes} MB`)))
     this.side.replaceChildren(
       h('div', { class: 'prof-side-title' }, 'Recent traces'),
       ...(this.traces.length ? this.traces.map(traceRow) : [h('small', { class: 'prof-muted prof-pad' }, 'None yet')]),

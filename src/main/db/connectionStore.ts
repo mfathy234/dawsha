@@ -81,12 +81,18 @@ export class ConnectionStore {
   async withSavedPassword(input: DbConnectionInput): Promise<DbConnectionInput> {
     if (!input.id || input.password || input.mode === 'string') return input
     const record = (await this.read()).find((c) => c.id === input.id)
-    return record ? { ...input, password: this.open(record).password } : input
+    if (!record) return input
+    const password = this.open(record).password
+    if (!password) return input
+    const sameTarget = record.engine === input.engine && record.host.trim().toLowerCase() === input.host.trim().toLowerCase() && record.port === input.port && record.user === input.user
+    if (!sameTarget) throw new Error('The saved password only works with the saved engine, host, port and user. Enter the password again.')
+    return { ...input, password }
   }
 
   save(raw: DbConnectionInput): Promise<DbOutcome<{ info: DbConnectionInfo }>> {
     return this.serial(async () => {
-      const input = await this.withSavedPassword(raw)
+      let input: DbConnectionInput
+      try { input = await this.withSavedPassword(raw) } catch (error) { return { ok: false, error: (error as Error).message } }
       const records = await this.read()
       const name = input.name.trim()
       if (records.some((c) => c.id !== input.id && c.name.toLowerCase() === name.toLowerCase())) return { ok: false, error: 'Use a unique connection name.' }

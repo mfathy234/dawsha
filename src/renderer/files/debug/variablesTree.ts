@@ -3,6 +3,8 @@ import { api } from '../../api'
 import { h, icon } from '../../dom'
 import { DEBUG_ICONS } from './icons'
 
+const LONG_VALUE = 80
+
 interface Node {
   info: VariableInfo
   expanded: boolean
@@ -81,7 +83,7 @@ export class VariablesTree {
         ? h('button', { class: 'dbg-twist', type: 'button', 'aria-label': `${node?.expanded ? 'Collapse' : 'Expand'} ${info.name}`, onClick: () => void this.toggle(path, info) }, icon(DEBUG_ICONS.chevron))
         : h('span', { class: 'dbg-twist none' }),
       h('span', { class: 'dbg-var-name' }, info.name),
-      h('span', { class: 'dbg-var-value', title: info.truncated ? `${info.type ?? ''} (cut at 4 KB)`.trim() : info.type ?? '' }, value),
+      h('span', { class: value.length > LONG_VALUE || value.includes('\n') ? 'dbg-var-value long' : 'dbg-var-value', title: info.truncated ? `${info.type ?? ''} (cut at 4 KB)`.trim() : info.type ?? '' }, value),
       info.truncated ? h('span', { class: 'dbg-var-cut' }, 'cut') : null))
     if (!node?.expanded) return
     if (node.loading && !node.children) out.push(h('div', { class: 'dbg-var-note', style: `--depth:${depth + 1}` }, 'Loading...'))

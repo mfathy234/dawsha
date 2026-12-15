@@ -1,4 +1,5 @@
 import { createServer } from 'node:net'
+import { resolvePython } from '../pythonCommand'
 import { dirname, join, posix } from 'node:path'
 import type { ExceptionFilter, SourceBreakpoint, ToolchainId } from '../../shared/debug'
 import { platformExecutableDirs, resolveExecutable } from '../executables'
@@ -41,7 +42,8 @@ const asNode = (env: Record<string, string> = {}): Record<string, string> => ({ 
 export async function buildLaunchRequest(input: LaunchInput): Promise<LaunchResult> {
   const { config, root, cwd, toolchain } = input
   const base = { folder: input.root, appId: input.appId, name: config.name, root, breakpoints: input.breakpoints, exceptions: input.exceptions } as const
-  const appArgs = config.kind === 'net' ? config.appArgs : splitCommandLine(input.extraArgs)
+  const typed = splitCommandLine(input.extraArgs)
+  const appArgs = config.kind === 'net' ? config.appArgs : config.script ? typed.slice(2) : typed
 
   if (input.fakeAdapter) {
     return { ok: true, request: { ...base, family: 'fake', adapter: { transport: 'stdio', command: process.execPath, args: [input.fakeAdapter], env: asNode() }, request: 'launch', args: { program: input.dll ?? join(root, config.project ?? config.source), cwd, env: input.env, args: appArgs } } }
@@ -80,7 +82,8 @@ export async function buildLaunchRequest(input: LaunchInput): Promise<LaunchResu
   if (config.kind === 'python') {
     const place = await toolchain.location('debugpy')
     if (!place) return { ok: false, missing: 'debugpy' }
-    const python = resolveExecutable(process.platform === 'win32' ? 'python' : 'python3', platformExecutableDirs()) ?? (process.platform === 'win32' ? 'python' : 'python3')
+    const interpreter = await resolvePython()
+    const python = resolveExecutable(interpreter, platformExecutableDirs()) ?? interpreter
     const adapter: AdapterSpec = { transport: 'stdio', command: python, args: ['-m', 'debugpy.adapter'], cwd, env: { PYTHONPATH: dirname(dirname(place.entry)) } }
     const program = config.pyFile ?? splitCommandLine(config.args)[0] ?? ''
     return { ok: true, request: { ...base, family: 'python', adapter, request: 'launch', args: { type: 'python', name: config.name, program: join(root, program), args: splitCommandLine(config.args).slice(1), cwd, env: input.env, console: 'internalConsole', justMyCode: true, python: python } } }

@@ -125,4 +125,38 @@ describe('language service', () => {
     expect(calls).toHaveLength(0)
     expect(await service.state('/p', 'notes.txt')).toBeNull()
   })
+
+  it('restarts a revoked server with the freshly detected spec, and stops it when none is found any more', async () => {
+    const { service, calls, setDetection } = setup()
+    await service.open(open)
+    calls.length = 0
+    const fresh: ServerSpec = { ...spec, command: 'bundled-ts', args: ['--stdio'] }
+    setDetection({ ok: true, spec: fresh })
+    await service.restart('/p', 'src/a.ts')
+    expect(calls.find((call) => call.op === 'restart')).toMatchObject({ key: 'ts:/p', spec: fresh })
+    calls.length = 0
+    setDetection({ ok: false, message: 'gone', canInstall: false } as Detection)
+    await service.restart('/p', 'src/a.ts')
+    expect(calls.map((call) => call.op)).toContain('stop')
+    expect(calls.map((call) => call.op)).not.toContain('restart')
+  })
+
+  it('ends language server trees the language process did not report closed when Dawsha quits', async () => {
+    const kill = vi.fn(async (_pid: number) => undefined)
+    const dispose = vi.fn()
+    const service = createLspService({
+      host: { call: async () => ({ id: 1, ok: true, result: null }), start: () => ({ id: 1, reply: Promise.resolve({ id: 1, ok: true, result: null }) }), post: () => undefined, onEvent: () => () => undefined, dispose, shutdown: async () => undefined, serverPids: () => [901, 902] },
+      detect: async () => ({ ok: true, spec }),
+      resolveFile: async (_folder, path) => ({ ok: true, full: `/p/${path}`, rel: path }),
+      readText: async () => null,
+      relative: async () => null,
+      installCsharp: async () => ({ ok: true }),
+      emitDiagnostics: () => undefined,
+      emitState: () => undefined,
+      kill
+    })
+    await service.shutdown()
+    expect(kill.mock.calls.map((call) => call[0])).toEqual([901, 902])
+    expect(dispose).toHaveBeenCalledTimes(1)
+  })
 })

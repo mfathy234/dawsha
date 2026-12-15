@@ -30,7 +30,7 @@ export type HostRequest =
   | { op: 'close'; id: number; key: string; uri: string }
   | { op: 'request'; id: number; key: string; spec: ServerSpec; method: string; params: unknown; timeoutMs?: number; temp?: { uri: string; languageId: string; text: string } }
   | { op: 'cancel'; id: number; target: number }
-  | { op: 'restart'; id: number; key: string }
+  | { op: 'restart'; id: number; key: string; spec?: ServerSpec }
   | { op: 'stop'; id: number; key: string }
   | { op: 'shutdown'; id: number }
 
@@ -43,6 +43,8 @@ export type HostEvent =
   | { event: 'diagnostics'; key: string; uri: string; diagnostics: LspDiagnostic[] }
   | { event: 'state'; key: string; state: LspServerState; message?: string }
   | { event: 'quiet' }
+  /** A language server process the host started, or one it has finished closing; main uses it to end a tree the host did not get to. */
+  | { event: 'process'; pid: number; gone?: boolean }
 
 export type HostMessage = HostReply | HostEvent
 

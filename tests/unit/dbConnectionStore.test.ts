@@ -87,10 +87,23 @@ describe('ConnectionStore', () => {
     const store = new ConnectionStore(file, cipher)
     const first = await store.save(input())
     if (!first.ok) throw new Error('unreachable')
-    await store.save(input({ id: first.info.id, host: 'db2.local', password: '' }))
+    await store.save(input({ id: first.info.id, database: 'other', password: '' }))
     const opened = await store.get(first.info.id)
-    expect(opened?.resolved).toMatchObject({ host: 'db2.local', password: 'hunter2-pass' })
+    expect(opened?.resolved).toMatchObject({ database: 'other', password: 'hunter2-pass' })
     expect(await store.list()).toHaveLength(1)
+  })
+
+  it('never reuses the saved password for another host, port, user or engine', async () => {
+    const store = new ConnectionStore(file, cipher)
+    const first = await store.save(input())
+    if (!first.ok) throw new Error('unreachable')
+    for (const patch of [{ host: 'evil.example' }, { port: 5433 }, { user: 'admin' }, { engine: 'mysql' as const }]) {
+      await expect(store.withSavedPassword(input({ id: first.info.id, password: '', ...patch }))).rejects.toThrow('Enter the password again')
+      expect(await store.save(input({ id: first.info.id, password: '', ...patch }))).toMatchObject({ ok: false, error: expect.stringContaining('Enter the password again') })
+    }
+    expect((await store.get(first.info.id))?.resolved).toMatchObject({ host: 'localhost', password: 'hunter2-pass' })
+    expect(await store.withSavedPassword(input({ id: first.info.id, password: '', host: 'LOCALHOST' }))).toMatchObject({ password: 'hunter2-pass' })
+    expect(await store.withSavedPassword(input({ id: first.info.id, host: 'evil.example', password: 'fresh' }))).toMatchObject({ password: 'fresh' })
   })
 
   it('removes a connection and survives a damaged file', async () => {

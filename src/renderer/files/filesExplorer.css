@@ -5,9 +5,9 @@
 .files-sec[data-section='tree'] > .files-sec-box { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .files-sec[data-section='tree'] > .files-sec-box[hidden] { display: none; }
 .files-sec[data-section='changes'] > .files-sec-box, .files-sec[data-section='open'] > .files-sec-box { max-height: min(30vh, 200px); overflow-y: auto; }
-.files-sec-bar { display: flex; align-items: center; gap: var(--s-1); flex: none; }
-.files-sec-bar .files-sec-head { flex: 1; min-width: 0; }
-.files-sec-actions { display: flex; align-items: center; gap: 2px; flex: none; }
+.files-sec-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 0 var(--s-1); flex: none; }
+.files-sec-bar .files-sec-head { flex: 1 1 auto; min-width: min-content; width: auto; }
+.files-sec-actions { display: flex; align-items: center; gap: 2px; flex: none; margin-inline-start: auto; }
 .files-sec-actions .icon-btn { width: var(--h-md); height: var(--h-md); }
 .files-sec-actions .icon-btn[aria-pressed='true'] { color: var(--text); background: var(--raised); }
 .files-sec-actions .icon-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }

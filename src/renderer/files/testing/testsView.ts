@@ -1,5 +1,6 @@
 import { h, icon } from '../../dom'
 import { ICONS } from '../../icons'
+import { breakable } from '../breakable'
 import type { SideView, SideViewHost } from '../sideViewRegistry'
 import { debugTest } from './debugTest'
 import { TestGutter } from './testGutter'
@@ -214,7 +215,7 @@ export class TestsView implements SideView {
     row.replaceChildren(
       node.kind === 'test' ? h('span', { class: 'tests-chev' }) : h('span', { class: `tests-chev${open ? ' open' : ''}` }, icon(ICONS.chevronRight)),
       node.kind === 'test' ? statusMark(node.status) : node.status === 'fail' || node.status === 'run' ? statusMark(node.status) : h('span', { class: 'tst none' }),
-      h('span', { class: 'tests-name' }, node.label),
+      h('span', { class: 'tests-name', title: node.label }, ...breakable(node.label)),
       h('span', { class: 'tests-ms' }, node.ms !== undefined && node.status !== 'none' ? `${node.ms} ms` : ''),
       run)
     row.onclick = () => this.onRowClick(node)
@@ -259,7 +260,7 @@ export class TestsView implements SideView {
     this.detail.hidden = !(result && test && result.outcome === 'fail')
     if (this.detail.hidden || !result || !test) return
     this.detail.replaceChildren(...nodes([
-      h('div', { class: 'tests-detail-title' }, h('b', {}, `${test.name} failed`), `${result.ms} ms`),
+      h('div', { class: 'tests-detail-title' }, h('b', { title: test.name }, ...breakable(`${test.name} failed`)), `${result.ms} ms`),
       h('div', { class: 'tests-detail-text' }, result.message?.split('\n')[0] ?? ''),
       result.expected !== undefined || result.actual !== undefined ? h('div', { class: 'tests-zone-values' }, h('b', {}, 'Expected'), h('span', {}, result.expected ?? ''), h('b', {}, 'Actual'), h('span', {}, result.actual ?? '')) : null,
       result.stack ? h('pre', { class: 'tests-zone-stack' }, result.stack.split('\n').slice(0, 8).join('\n')) : null,

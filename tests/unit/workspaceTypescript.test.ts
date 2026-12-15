@@ -27,6 +27,36 @@ describe('the choice to run a project\'s own TypeScript', () => {
     expect(store.approved(repo, tsserverOf(repo))).toBe(false)
   })
 
+  it('asks again when the approved tsserver changes on disk, and for an approval saved without a digest', () => {
+    const data = temp()
+    const repo = temp()
+    mkdirSync(join(repo, 'node_modules', 'typescript', 'lib'), { recursive: true })
+    writeFileSync(tsserverOf(repo), 'one')
+    const file = join(data, 'choice.json')
+    const store = createWorkspaceTypescript(file)
+    store.approve(repo)
+    expect(store.approved(repo, tsserverOf(repo))).toBe(true)
+    writeFileSync(tsserverOf(repo), 'two')
+    expect(store.approved(repo, tsserverOf(repo))).toBe(false)
+    store.approve(repo)
+    expect(store.approved(repo, tsserverOf(repo))).toBe(true)
+    writeFileSync(file, JSON.stringify({ [repo]: tsserverOf(repo) }))
+    expect(store.approved(repo, tsserverOf(repo))).toBe(false)
+  })
+
+  it('asks again when the compiler tsserver loads changes while tsserver.js stays the same', () => {
+    const repo = temp()
+    const lib = join(repo, 'node_modules', 'typescript', 'lib')
+    mkdirSync(lib, { recursive: true })
+    writeFileSync(tsserverOf(repo), "require('./_tsserver.js')")
+    writeFileSync(join(lib, '_tsserver.js'), 'compiler one')
+    const store = createWorkspaceTypescript(join(temp(), 'choice.json'))
+    store.approve(repo)
+    expect(store.approved(repo, tsserverOf(repo))).toBe(true)
+    writeFileSync(join(lib, '_tsserver.js'), 'compiler two, longer')
+    expect(store.approved(repo, tsserverOf(repo))).toBe(false)
+  })
+
   it('approves nothing for a project without its own TypeScript', () => {
     const store = createWorkspaceTypescript(join(temp(), 'choice.json'))
     expect(store.approve(temp())).toBeNull()

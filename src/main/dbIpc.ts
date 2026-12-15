@@ -27,7 +27,7 @@ export function registerDbIpc(getWindow: () => BrowserWindow | null): void {
   const service = createDbService({
     store: new ConnectionStore(join(dataDir, 'db-connections.json'), secretCipher),
     host: createHostClient(forkHost),
-    history: new QueryHistory(join(dataDir, 'db-query-history.json')),
+    history: new QueryHistory(join(dataDir, 'db-query-history.json'), undefined, secretCipher),
     async listeningPorts() {
       const result = await devPorts.read()
       return result.ok ? result.ports.filter((port) => port.host !== 'other').map((port) => port.port) : []
@@ -54,5 +54,6 @@ export function registerDbIpc(getWindow: () => BrowserWindow | null): void {
   ipcMain.handle(IPC.dbQuery, guard((id: unknown, sql: unknown, allowWrite: unknown) => service.query(id, sql, allowWrite), denied))
   ipcMain.handle(IPC.dbCancel, guard(() => service.cancel(), undefined))
   ipcMain.handle(IPC.dbHistory, guard((id: unknown) => service.history(id), []))
+  ipcMain.handle(IPC.dbClearHistory, guard((id: unknown) => service.clearHistory(id), undefined))
   onAreaShutdown('database connections', () => service.dispose())
 }

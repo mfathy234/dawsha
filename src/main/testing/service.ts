@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto'
 import { mkdir, readdir, readFile, rm, stat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { acquireBuildLane } from '../buildLane'
+import { resolvePython } from '../pythonCommand'
+import { normalizeFolder } from '../../shared/folderKey'
 import { coverageFor, mergeCoverage, parseCobertura, parseLcov, type CoverageMap } from '../../shared/testCoverage'
 import { parseDotnetList, parseJestJson, parseJunit, parsePytestCollect, parseTrx, parseVitestList } from '../../shared/testParse'
 import { scanTests, scannedId } from '../../shared/testScan'
@@ -9,6 +11,7 @@ import type { TestCase, TestCoverageResult, TestDiscoverResult, TestEvent, TestF
 import { detectTests, type Detection } from './detect'
 import type { TestExec } from './exec'
 import { planRun, nodeBin, type PlannedRun } from './plan'
+import { resolveSelection } from './selection'
 
 const RUN_TIMEOUT_MS = 15 * 60 * 1000
 const DISCOVER_TIMEOUT_MS = 3 * 60 * 1000
@@ -22,33 +25,55 @@ const errorText = (text: string): string => text.trim().split(/\r?\n/).filter(Bo
 export class TestingService {
   private readonly active = new Map<string, ActiveRun>()
   private readonly coverageByFolder = new Map<string, { map: CoverageMap; at: number }>()
+  private readonly discovered = new Map<string, Map<string, TestCase>>()
+  private readonly discoveries = new Set<{ abort: AbortController; settled: Promise<unknown> }>()
+  private readonly runs = new Set<Promise<void>>()
 
-  constructor(private readonly exec: TestExec, private readonly dataRoot: string, private readonly emit: (event: TestEvent) => void, private readonly node: string) {}
+  constructor(private readonly exec: TestExec, private readonly dataRoot: string, private readonly emit: (event: TestEvent) => void, private readonly node: string, private readonly python: () => Promise<string> = resolvePython) {}
 
   private dataDir(folder: string): string {
-    return join(this.dataRoot, createHash('sha1').update(folder.toLowerCase()).digest('hex').slice(0, 12))
+    return join(this.dataRoot, createHash('sha1').update(normalizeFolder(folder)).digest('hex').slice(0, 12))
   }
 
   async discover(folder: string): Promise<TestDiscoverResult> {
-    const detection = await detectTests(folder)
-    if (!detection.frameworks.length) return { ok: true, tests: [], frameworks: [], truncated: false }
     const abort = new AbortController()
+    const entry = { abort, settled: Promise.resolve() as Promise<unknown> }
+    const work = this.discoverIn(folder, abort.signal)
+    entry.settled = work.catch(() => undefined)
+    this.discoveries.add(entry)
+    try {
+      return await work
+    } finally {
+      this.discoveries.delete(entry)
+    }
+  }
+
+  private async discoverIn(folder: string, signal: AbortSignal): Promise<TestDiscoverResult> {
+    const detection = await detectTests(folder)
+    if (!detection.frameworks.length) {
+      this.discovered.set(normalizeFolder(folder), new Map())
+      return { ok: true, tests: [], frameworks: [], truncated: false }
+    }
     const tests: TestCase[] = []
     const notes: string[] = []
     for (const framework of detection.frameworks) {
-      const found = await this.discoverOne(folder, framework, detection, abort.signal).catch((error: Error) => ({ error: error.message }))
+      if (signal.aborted) return { ok: false, error: 'Test discovery was stopped.' }
+      const found = await this.discoverOne(folder, framework, detection, signal).catch((error: Error) => ({ error: error.message }))
       if ('error' in found) notes.push(found.error)
       else tests.push(...found)
     }
+    if (signal.aborted) return { ok: false, error: 'Test discovery was stopped.' }
     if (!tests.length && notes.length) return { ok: false, error: notes.join('\n') }
-    return { ok: true, tests: tests.slice(0, MAX_TESTS), frameworks: detection.frameworks, truncated: tests.length > MAX_TESTS || detection.truncated }
+    const listed = tests.slice(0, MAX_TESTS)
+    this.discovered.set(normalizeFolder(folder), new Map(listed.map((test) => [test.id, test])))
+    return { ok: true, tests: listed, frameworks: detection.frameworks, truncated: tests.length > MAX_TESTS || detection.truncated }
   }
 
   private async discoverOne(folder: string, framework: TestFramework, detection: Detection, signal: AbortSignal): Promise<TestCase[] | { error: string }> {
     const options = { signal, timeoutMs: DISCOVER_TIMEOUT_MS }
     if (framework === 'dotnet') return this.discoverDotnet(folder, detection, options)
     if (framework === 'pytest') {
-      const run = await this.exec({ program: 'python', args: ['-m', 'pytest', '--collect-only', '-q', '-p', 'no:cacheprovider'], env: { PYTHONUNBUFFERED: '1' }, cwd: folder }, options)
+      const run = await this.exec({ program: await this.python(), args: ['-m', 'pytest', '--collect-only', '-q', '-p', 'no:cacheprovider'], env: { PYTHONUNBUFFERED: '1' }, cwd: folder }, options)
       if (run.error) return { error: run.error }
       const tests = parsePytestCollect(run.stdout)
       return tests.length || run.code === 0 ? tests : { error: `pytest found no tests.\n${errorText(run.stderr || run.stdout)}` }
@@ -117,11 +142,20 @@ export class TestingService {
     return tests
   }
 
-  async run(request: TestRunRequest): Promise<TestRunStart> {
-    for (const run of this.active.values()) if (run.folder === request.folder) return { ok: false, error: 'Tests are already running here.' }
+  async run(requested: TestRunRequest): Promise<TestRunStart> {
+    for (const run of this.active.values()) if (run.folder === requested.folder) return { ok: false, error: 'Tests are already running here.' }
+    const ids = requested.scope.kind === 'ids' ? requested.scope.ids : []
+    const known = this.discovered.get(normalizeFolder(requested.folder))
+    const selection = await resolveSelection(requested.folder, known, ids, requested.wholeFiles)
+    if (!selection.ok) return selection
+    const request: TestRunRequest = requested.scope.kind === 'ids' ? { ...requested, tests: selection.tests, wholeFiles: selection.wholeFiles } : { ...requested, tests: requested.tests.filter((test) => known?.has(test.id)), wholeFiles: [] }
     const abort = new AbortController()
     this.active.set(request.runId, { folder: request.folder, abort })
-    void this.execute(request, abort).finally(() => this.active.delete(request.runId))
+    const job = this.execute(request, abort).finally(() => {
+      this.active.delete(request.runId)
+      this.runs.delete(job)
+    })
+    this.runs.add(job)
     return { ok: true }
   }
 
@@ -129,8 +163,10 @@ export class TestingService {
     this.active.get(runId)?.abort.abort()
   }
 
-  closeAll(): void {
+  async closeAll(): Promise<void> {
     for (const run of this.active.values()) run.abort.abort()
+    for (const discovery of this.discoveries) discovery.abort.abort()
+    await Promise.all([...this.runs, ...[...this.discoveries].map((discovery) => discovery.settled)])
   }
 
   hasActive(): boolean {
@@ -145,11 +181,12 @@ export class TestingService {
     let failure = ''
     try {
       detection = await detectTests(folder)
+      const python = await this.python()
       const frameworks = all ? detection.frameworks : [...new Set(request.tests.map((test) => test.framework))]
       if (!frameworks.length) failure = 'No tests were found in this project.'
       for (const framework of frameworks) {
         if (abort.signal.aborted) break
-        const plans = this.plansFor(request, framework, detection, dataDir, all)
+        const plans = this.plansFor(request, framework, detection, dataDir, all, python)
         for (const plan of plans) {
           const ok = await this.runPlan(request, plan, abort.signal)
           if (ok !== true) failure ||= ok
@@ -162,9 +199,9 @@ export class TestingService {
     this.emit({ runId, done: { ok: !failure && !cancelled, cancelled, ...(failure ? { error: failure } : {}), coverage: request.coverage } })
   }
 
-  private plansFor(request: TestRunRequest, framework: TestFramework, detection: Detection, dataDir: string, all: boolean): PlannedRun[] {
+  private plansFor(request: TestRunRequest, framework: TestFramework, detection: Detection, dataDir: string, all: boolean, python: string): PlannedRun[] {
     const tests = request.tests.filter((test) => test.framework === framework)
-    const base = { folder: request.folder, framework, tests, wholeFiles: request.wholeFiles, all, coverage: request.coverage, dataDir, node: this.node }
+    const base = { folder: request.folder, framework, tests, wholeFiles: request.wholeFiles, all, coverage: request.coverage, dataDir, node: this.node, python }
     if (framework !== 'dotnet') return [planRun(base)]
     const projects = new Set(tests.map((test) => test.project).filter(Boolean))
     const targets = all || !projects.size ? detection.dotnetTargets : detection.dotnetTargets.filter((target) => target.endsWith('.sln') || target.endsWith('.slnx') || projects.has(target.replace(/^.*\//, '').replace(/\.csproj$/i, '')))
@@ -173,7 +210,8 @@ export class TestingService {
 
   /** Runs one command and reads its report. Returns true, or the message a failed run should show. */
   private async runPlan(request: TestRunRequest, plan: PlannedRun, signal: AbortSignal): Promise<true | string> {
-    await rm(plan.report.path, { force: true }).catch(() => undefined)
+    if (plan.report.kind === 'trx') await rm(dirname(plan.report.path), { recursive: true, force: true }).catch(() => undefined)
+    else await rm(plan.report.path, { force: true }).catch(() => undefined)
     if (plan.coverage) await rm(plan.coverage.dir, { recursive: true, force: true }).catch(() => undefined)
     await mkdir(join(plan.report.path, '..'), { recursive: true })
     this.emit({ runId: request.runId, note: plan.framework === 'dotnet' ? 'Building the tests' : 'Running the tests' })
@@ -186,20 +224,28 @@ export class TestingService {
     }
     if (result.cancelled) return true
     if (result.error) return result.error
-    const text = await readFile(plan.report.path, 'utf8').catch(() => null)
-    if (text === null) return `The ${plan.framework} run produced no report.\n${errorText(result.stderr || result.stdout)}`
+    const texts = plan.report.kind === 'trx' ? await readReports(dirname(plan.report.path)) : await readFile(plan.report.path, 'utf8').then((text) => [text], () => [])
+    if (!texts.length) return `The ${plan.framework} run produced no report.\n${errorText(result.stderr || result.stdout)}`
     const known = request.tests.map((test) => test.id)
-    const results = plan.report.kind === 'trx' ? parseTrx(text, request.folder) : plan.report.kind === 'junit' ? parseJunit(text, known, request.folder) : parseJestJson(text, request.folder)
+    const parse = (text: string): TestResult[] => (plan.report.kind === 'trx' ? parseTrx(text, request.folder) : plan.report.kind === 'junit' ? parseJunit(text, known, request.folder) : parseJestJson(text, request.folder))
+    const results = mergeResults(texts.flatMap(parse))
     this.publish(request, plan.framework, results)
     if (plan.coverage) await this.readCoverage(request.folder, plan)
+    if (plan.report.kind === 'trx' && result.code && !results.some((test) => test.outcome === 'fail')) return `dotnet test exited with code ${result.code} but its reports list no failing test, so some test projects may not have run.\n${errorText(result.stderr || result.stdout)}`
     return true
   }
 
   private publish(request: TestRunRequest, framework: TestFramework, results: TestResult[]): void {
     const known = new Set(request.tests.map((test) => test.id))
     const found = results.filter((result) => !known.has(result.id)).map((result) => caseFromId(framework, result))
+    if (found.length) this.remember(request.folder, found)
     if (found.length) this.emit({ runId: request.runId, found: found.slice(0, MAX_TESTS) })
     for (let at = 0; at < results.length; at += BATCH) this.emit({ runId: request.runId, results: results.slice(at, at + BATCH) })
+  }
+
+  private remember(folder: string, tests: TestCase[]): void {
+    const known = this.discovered.get(normalizeFolder(folder))
+    if (known) for (const test of tests) known.set(test.id, test)
   }
 
   private async readCoverage(folder: string, plan: PlannedRun): Promise<void> {
@@ -219,6 +265,24 @@ export class TestingService {
     if (!known) return { ok: false, error: 'Run the tests with coverage on to see which lines they cover.' }
     return { ok: true, lines: coverageFor(known.map, path, folder), updatedAt: known.at }
   }
+}
+
+async function readReports(dir: string): Promise<string[]> {
+  const names = (await readdir(dir).catch(() => [] as string[])).filter((name) => /\.trx$/i.test(name)).sort()
+  const texts: string[] = []
+  for (const name of names) texts.push(await readFile(join(dir, name), 'utf8').catch(() => ''))
+  return texts.filter(Boolean)
+}
+
+const WORST: Record<TestResult['outcome'], number> = { fail: 2, pass: 1, skip: 0 }
+
+export function mergeResults(results: readonly TestResult[]): TestResult[] {
+  const byId = new Map<string, TestResult>()
+  for (const result of results) {
+    const known = byId.get(result.id)
+    if (!known || WORST[result.outcome] > WORST[known.outcome]) byId.set(result.id, result)
+  }
+  return [...byId.values()]
 }
 
 async function findFiles(dir: string, pattern: RegExp, depth = 0): Promise<string[]> {
