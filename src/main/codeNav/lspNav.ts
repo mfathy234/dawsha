@@ -10,8 +10,8 @@ const WARM_LIMIT_MS = 90_000
 const METHOD = { definition: 'textDocument/definition', implementation: 'textDocument/implementation', references: 'textDocument/references' } as const
 const stateOf = (state: LspServerState | undefined): LanguageServerState => {
   switch (state) {
-    case undefined: case 'starting': return 'starting'
-    case 'ready': case 'loading': case 'idle': return 'ready'
+    case 'starting': return 'starting'
+    case undefined: case 'ready': case 'loading': case 'idle': return 'ready'
     case 'missing': return 'missing'
     default: return 'stopped'
   }
@@ -32,11 +32,19 @@ export class LspNavClient implements NavigationClient {
   get state(): LanguageServerState { return this.detached ? 'stopped' : stateOf(this.service.stateOf(this.folder, this.language)?.state) }
 
   /** False while the server is still loading its project. */
-  get warmed(): boolean { return this.detached || this.service.stateOf(this.folder, this.language)?.state !== 'loading' }
+  get warmed(): boolean {
+    if (this.detached) return true
+    const state = this.service.stateOf(this.folder, this.language)?.state
+    return state !== undefined && state !== 'loading' && state !== 'starting'
+  }
 
-  warmUp(_file?: string, _text?: string): Promise<void> {
-    if (this.warmed) return Promise.resolve()
-    return new Promise<void>((resolve) => {
+  async warmUp(file?: string, text?: string): Promise<void> {
+    if (this.warmed) return
+    const rel = file ? await this.relative(file) : null
+    if (rel && text !== undefined) await this.service.ask(this.folder, rel, 'textDocument/documentSymbol', {}, text).catch(() => null)
+    else if (rel && !this.service.stateOf(this.folder, this.language)) await this.service.ensure(this.folder, rel).catch(() => null)
+    if (this.warmed) return
+    await new Promise<void>((resolve) => {
       const done = (): void => { clearTimeout(timer); off(); resolve() }
       const timer = setTimeout(done, WARM_LIMIT_MS)
       const off = this.service.onState((event) => { if (event.folder === this.folder && event.language === this.language && event.state !== 'loading') done() })
