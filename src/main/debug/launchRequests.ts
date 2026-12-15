@@ -69,6 +69,10 @@ export async function buildLaunchRequest(input: LaunchInput): Promise<LaunchResu
     const node = resolveExecutable('node', platformExecutableDirs())
     const port = await freePort()
     const adapter: AdapterSpec = { transport: 'tcp', command: node ?? process.execPath, args: [place.entry, String(port), '127.0.0.1'], host: '127.0.0.1', port, cwd, ...(node ? {} : { env: asNode() }) }
+    if (config.testLaunch) {
+      const args = { type: 'pwa-node', name: config.name, cwd, env: input.env, console: 'internalConsole', autoAttachChildProcesses: true, skipFiles: ['<node_internals>/**'], program: join(root, config.testLaunch.program), args: config.testLaunch.args }
+      return { ok: true, request: { ...base, family: 'node', adapter, request: 'launch', args } }
+    }
     const script = config.script ? { runtimeExecutable: config.manager ?? 'npm', runtimeArgs: ['run', config.script, ...(appArgs.length ? ['--', ...appArgs] : [])] } : { program: join(root, config.source) }
     return { ok: true, request: { ...base, family: 'node', adapter, request: 'launch', args: { type: 'pwa-node', name: config.name, cwd, env: input.env, console: 'internalConsole', autoAttachChildProcesses: true, skipFiles: ['<node_internals>/**'], ...script } } }
   }

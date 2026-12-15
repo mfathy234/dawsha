@@ -286,6 +286,6 @@ export class TestsView implements SideView {
     const { tests } = this.session.model.resolve(ids)
     if (!folder || !tests.length) return
     const ok = await debugTest({ folder, framework: tests[0].framework, tests })
-    if (!ok) this.host.say('Debugging a test needs the debugger, which is not ready in this build.')
+    if (ok !== true) this.host.say(typeof ok === 'string' ? ok : 'Debugging a test needs the debugger, which is not ready in this build.')
   }
 }

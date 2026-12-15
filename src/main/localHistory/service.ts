@@ -8,9 +8,13 @@ let store: HistoryStore | null = null
 export function historyStore(): HistoryStore {
   if (!store) {
     store = new HistoryStore(join(app.getPath('userData'), 'local-history'))
-    app.on('will-quit', () => store?.flushSync())
   }
   return store
+}
+
+/** Writes what the store still holds; called on a confirmed quit, before the app closes. */
+export function flushLocalHistory(): void {
+  store?.flushSync()
 }
 
 /** Called after a save succeeded; failures never reach the save. */

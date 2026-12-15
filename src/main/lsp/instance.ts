@@ -1,7 +1,7 @@
 import { realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, relative } from 'node:path'
-import { utilityProcess } from 'electron'
+import { app, utilityProcess } from 'electron'
 import type { LspDiagnosticsEvent, LspStateEvent } from '../../shared/lsp'
 import { CsharpTooling } from '../codeNav/csharp'
 import { NavigationProcesses } from '../codeNav/processes'
@@ -13,6 +13,7 @@ import { createLspHostClient, type HostProcess } from './hostClient'
 import type { HostMessage } from './protocol'
 import { defaultDeps, detectServer, executableOnPath } from './servers'
 import { createLspService } from './service'
+import { createWorkspaceTypescript } from './workspaceTypescript'
 
 interface Sink { diagnostics(event: LspDiagnosticsEvent): void; state(event: LspStateEvent): void }
 let sink: Sink = { diagnostics: () => undefined, state: () => undefined }
@@ -34,7 +35,8 @@ export const navigationProcesses = new NavigationProcesses()
 const extraDirs = [join(homedir(), '.dotnet', 'tools'), ...platformExecutableDirs()]
 const findExecutable = (name: string): string | null => executableOnPath(name, extraDirs)
 export const csharpTooling = new CsharpTooling(navigationProcesses, findExecutable)
-const deps = defaultDeps(() => csharpTooling.canInstall(), findExecutable)
+export const workspaceTypescript = createWorkspaceTypescript(join(app.getPath('userData'), 'lsp-workspace-typescript.json'))
+const deps = defaultDeps(() => csharpTooling.canInstall(), findExecutable, workspaceTypescript, join(app.getPath('userData'), 'lsp-logs'))
 
 export async function relativeToProject(folder: string, full: string): Promise<string | null> {
   const root = await realpath(await repoRoot(folder) ?? folder).catch(() => null)

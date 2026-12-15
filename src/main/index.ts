@@ -8,6 +8,9 @@ import { cliLauncherPath } from './cliLauncher'
 import { PaneRegistry } from './paneRegistry'
 import { CodexWatcher } from './codexWatcher'
 import { registerIpc } from './ipc'
+import { areaShutdowns } from './areaShutdown'
+import { lspService } from './lsp/instance'
+import { flushLocalHistory } from './localHistory/service'
 import { devPorts, useDevPortRoots } from './devPortsService'
 import { stopCodeNavigation } from './codeNav'
 import { closeAgentFiles, refreshAgentFiles } from './agentFiles'
@@ -385,6 +388,8 @@ app.whenReady().then(async () => {
       ['updates', () => updates?.stop()], ['usage', () => usage.flush()],
       ['recording schedule', () => recordings.stopSchedule()],
       ['run commands', stopRunCommands], ['turn checks', stopTurnChecks],
+      ['language servers', () => lspService.shutdown()],
+      ...areaShutdowns(),
       ['Remote Control', () => remoteAccess?.stop()],
       ['Chromium connections', () => session.defaultSession.closeAllConnections()]
     ], quitLog),
@@ -392,6 +397,7 @@ app.whenReady().then(async () => {
     flushStorage: async () => {
       try { store.flushSync() } catch (error) { quitLog(`settings flush failed: ${(error as Error).message}`) }
       try { flushAppTools() } catch (error) { quitLog(`app tools flush failed: ${(error as Error).message}`) }
+      try { flushLocalHistory() } catch (error) { quitLog(`local history flush failed: ${(error as Error).message}`) }
       await recorder.closeAll()
       session.defaultSession.flushStorageData()
       await session.defaultSession.cookies.flushStore()

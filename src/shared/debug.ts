@@ -113,7 +113,17 @@ export type RunOutcome =
   | { ok: false; kind: 'needs-trust'; configId: string; name: string; command: string; args: string; cwd: string; env: Record<string, string>; reason: 'new' | 'changed'; hash: string }
   | { ok: false; kind: 'error'; message: string }
 
+export interface DebugTestTarget {
+  framework: 'vitest' | 'jest'
+  /** Project-relative path of the test file. */
+  file: string
+  /** The test's own name, used as the runner's name filter. */
+  name: string
+}
+
 export interface RunOptions {
+  /** Debug one test of a JavaScript test file instead of a run configuration. */
+  test?: DebugTestTarget
   /** Start on this port instead of the configured one ("Use port N+1"). */
   port?: number
 }

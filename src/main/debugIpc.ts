@@ -1,3 +1,5 @@
+import { testHook } from './testHooks'
+import { onAreaShutdown } from './areaShutdown'
 import { app, ipcMain, utilityProcess } from 'electron'
 import { join } from 'node:path'
 import { DEBUG_IPC } from '../shared/debugIpc'
@@ -37,7 +39,7 @@ function forkHost(): HostProcess {
 }
 
 const flag = (name: string): string | null => {
-  const value = process.env[name]
+  const value = testHook(name)
   return value ? value : null
 }
 
@@ -52,7 +54,7 @@ export function registerDebugIpc(context: AreaIpcContext): void {
     if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send(DEBUG_IPC.event, event)
   }
   const toolchain = createToolchain({
-    dir: process.env.DAWSHA_TOOLCHAIN_DIR || join(dataDir, 'toolchain'),
+    dir: testHook('DAWSHA_TOOLCHAIN_DIR') || join(dataDir, 'toolchain'),
     emit: send,
     fakeInstalled: !!fakeDap,
     fakeMissing: fakeMissing ? (fakeMissing === '1' ? join(fixtures, 'fakeToolchain', 'sharpdbg-fake.zip') : fakeMissing) : null
@@ -116,8 +118,13 @@ export function registerDebugIpc(context: AreaIpcContext): void {
   handle(DEBUG_IPC.selectConfig, async (folder, id) => selected.set(await folderOf(folder), str(id, 512)))
   handle(DEBUG_IPC.run, async (folder, configId, mode, options) => {
     if (!MODES.includes(mode as RunMode)) throw new Error('That request is not valid.')
-    const port = options && typeof options === 'object' ? (options as { port?: unknown }).port : undefined
-    return runs.run(await folderOf(folder), str(configId, 512), mode as RunMode, port === undefined ? {} : { port: int(port, 1, 65535) })
+    const raw = options && typeof options === 'object' ? (options as { port?: unknown; test?: unknown }) : {}
+    const test = raw.test && typeof raw.test === 'object' ? (raw.test as { framework?: unknown; file?: unknown; name?: unknown }) : null
+    if (test && test.framework !== 'vitest' && test.framework !== 'jest') throw new Error('That request is not valid.')
+    return runs.run(await folderOf(folder), str(configId, 512), mode as RunMode, {
+      ...(raw.port === undefined ? {} : { port: int(raw.port, 1, 65535) }),
+      ...(test ? { test: { framework: test.framework as 'vitest' | 'jest', file: str(test.file, 1024), name: str(test.name, 2048) } } : {})
+    })
   })
   handle(DEBUG_IPC.stop, (id) => runs.stop(str(id, 100)))
   handle(DEBUG_IPC.stopAll, async (folder) => runs.stopAll(await folderOf(folder)))
@@ -128,8 +135,13 @@ export function registerDebugIpc(context: AreaIpcContext): void {
   handle(DEBUG_IPC.trustConfig, async (folder, id, hash) => runs.trustConfig(await folderOf(folder), str(id, 512), str(hash, 64)))
   handle(DEBUG_IPC.fileSaved, async (folder, path) => runs.fileSaved(await folderOf(folder), str(path, 2048)))
   handle(DEBUG_IPC.toolchains, () => toolchain.all())
-  handle(DEBUG_IPC.installToolchain, (id) => toolchain.install(str(id, 40) as ToolchainId))
-  handle(DEBUG_IPC.cancelInstall, (id) => toolchain.cancel(str(id, 40) as ToolchainId))
+  const toolId = (value: unknown): ToolchainId => {
+    const id = str(value, 40)
+    if (!(TOOLS as readonly string[]).includes(id)) throw new Error('That request is not valid.')
+    return id as ToolchainId
+  }
+  handle(DEBUG_IPC.installToolchain, (id) => toolchain.install(toolId(id)))
+  handle(DEBUG_IPC.cancelInstall, (id) => toolchain.cancel(toolId(id)))
   handle(DEBUG_IPC.breakpoints, async (folder) => sessions.saved(await folderOf(folder)))
   handle(DEBUG_IPC.setBreakpoints, async (folder, file, items) => sessions.setBreakpoints(null, await folderOf(folder), str(file, 2048), items as SourceBreakpoint[]))
   handle(DEBUG_IPC.setExceptions, async (folder, ids) => {
@@ -148,5 +160,5 @@ export function registerDebugIpc(context: AreaIpcContext): void {
   handle(DEBUG_IPC.evaluate, (id, frame, expression, context) =>
     sessions.evaluate(str(id, 100), frame === null ? null : int(frame), str(expression, 4096), context as 'watch' | 'repl' | 'hover'))
 
-  app.on('before-quit', () => { void Promise.allSettled([runs.dispose(), sessions.dispose(), selected.flush(), trust.flush()]) })
+  onAreaShutdown('debugger', () => Promise.allSettled([runs.dispose(), sessions.dispose(), selected.flush(), trust.flush()]))
 }

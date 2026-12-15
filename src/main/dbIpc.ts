@@ -1,3 +1,4 @@
+import { onAreaShutdown } from './areaShutdown'
 import { app, ipcMain, utilityProcess, type BrowserWindow } from 'electron'
 import { join } from 'node:path'
 import type { HostReply } from './db/protocol'
@@ -53,5 +54,5 @@ export function registerDbIpc(getWindow: () => BrowserWindow | null): void {
   ipcMain.handle(IPC.dbQuery, guard((id: unknown, sql: unknown, allowWrite: unknown) => service.query(id, sql, allowWrite), denied))
   ipcMain.handle(IPC.dbCancel, guard(() => service.cancel(), undefined))
   ipcMain.handle(IPC.dbHistory, guard((id: unknown) => service.history(id), []))
-  app.on('before-quit', () => { void service.dispose() })
+  onAreaShutdown('database connections', () => service.dispose())
 }

@@ -152,7 +152,8 @@ function connectionDialog(prefill?: DbCandidate): Promise<Outcome> {
         h('label', { class: 'db-check' }, ssl, 'Use SSL'),
         h('label', { class: 'db-check' }, readOnly, 'Read only')),
       status,
-      h('p', { class: 'db-note' }, 'Read only refuses statements that change data. Turn it off to run writes, each of which asks you to confirm first.')),
+      h('p', { class: 'db-note' }, 'Read only refuses statements that change data. Turn it off to run writes, each of which asks you to confirm first.'),
+      h('p', { class: 'db-note', id: 'db-read-note' }, 'Read only reads the statement, so it is a best effort, most of all on SQL Server, where a stored procedure can change data. A login that can only read is the real protection.')),
     h('div', { class: 'db-base' }, test, h('span', { class: 'db-grow' }), button('Cancel', 'plain', () => finish(null)), save))
   const dialog = h('div', { class: 'dialog db-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId, 'data-own-dismiss': '' },
     head('New connection', titleId, () => finish(null)), form)

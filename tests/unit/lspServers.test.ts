@@ -12,22 +12,32 @@ function deps(found: Record<string, string>, overrides: Partial<DetectDeps> = {}
     workspaceTypescript: async () => false,
     solution: async () => null,
     nodeCommand: () => ({ command: '/electron', env: { ELECTRON_RUN_AS_NODE: '1' } }),
+    logDirectory: (root) => join('data', 'lsp-logs', root),
     ...overrides
   }
 }
 
 describe('server detection', () => {
+  it('keeps the Roslyn logs in the data folder, never in the project', async () => {
+    const found = await detectServer('csharp', folder, 'a.cs', deps({ 'Microsoft.CodeAnalysis.LanguageServer': '/tools/roslyn' }))
+    expect(found).toMatchObject({ spec: { args: expect.arrayContaining([join('data', 'lsp-logs', folder)]) } })
+    expect(JSON.stringify(found)).not.toContain('.dawsha')
+  })
+
+
   it('runs the bundled TypeScript server with the bundled TypeScript', async () => {
     const found = await detectServer('typescript', folder, join(folder, 'a.ts'), deps({}))
     expect(found).toMatchObject({ ok: true, spec: { command: '/electron', args: ['/bundle/cli.mjs', '--stdio'], env: { ELECTRON_RUN_AS_NODE: '1' }, initializationOptions: { tsserver: { path: '/bundle/tsserver.js' } } } })
   })
 
-  it('uses the workspace TypeScript only when the project opts in and has one', async () => {
+  it('uses the workspace TypeScript only when the person approved that exact path in the app settings', async () => {
     const own = join(folder, 'node_modules', 'typescript', 'lib', 'tsserver.js')
     const optedIn = await detectServer('typescript', folder, 'a.ts', deps({}, { workspaceTypescript: async () => true, exists: (path) => path === own }))
     expect(optedIn).toMatchObject({ spec: { initializationOptions: { tsserver: { path: own } } } })
     const missing = await detectServer('typescript', folder, 'a.ts', deps({}, { workspaceTypescript: async () => true }))
     expect(missing).toMatchObject({ spec: { initializationOptions: { tsserver: { path: '/bundle/tsserver.js' } } } })
+    const otherPath = await detectServer('typescript', folder, 'a.ts', deps({}, { workspaceTypescript: async (_folder, tsserver) => tsserver === '/somewhere/else.js', exists: () => true }))
+    expect(otherPath).toMatchObject({ spec: { initializationOptions: { tsserver: { path: '/bundle/tsserver.js' } } } })
     const notOptedIn = await detectServer('typescript', folder, 'a.ts', deps({}, { exists: () => true }))
     expect(notOptedIn).toMatchObject({ spec: { initializationOptions: { tsserver: { path: '/bundle/tsserver.js' } } } })
   })

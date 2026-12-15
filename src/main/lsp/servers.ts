@@ -1,11 +1,12 @@
+import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { LspLanguage } from '../../shared/lsp'
 import { findSolution } from '../codeNav/csharp'
 import { resolveExecutable } from '../executables'
 import type { ServerSpec } from './protocol'
+import { tsserverOf, type WorkspaceTypescript } from './workspaceTypescript'
 
 export type Detection =
   | { ok: true; spec: ServerSpec }
@@ -17,9 +18,12 @@ export interface DetectDeps {
   /** Paths of the bundled language server and TypeScript. */
   bundled(): { cli: string; tsserver: string }
   exists(path: string): boolean
-  workspaceTypescript(folder: string): Promise<boolean>
+  /** Whether the person approved this project's own tsserver (the path given) in the app's settings. */
+  workspaceTypescript(folder: string, tsserver: string): Promise<boolean>
   solution(folder: string, file: string): Promise<string | null>
   nodeCommand(): { command: string; env: Record<string, string> }
+  /** Where a server writes its logs for a project: the app's data folder, never the repository. */
+  logDirectory(root: string): string
 }
 
 function unpacked(path: string): string { return path.replace(/app\.asar([\\/])/, 'app.asar.unpacked$1') }
@@ -36,24 +40,16 @@ export function nodeCommand(): { command: string; env: Record<string, string> } 
   return { command: process.execPath, env: process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {} }
 }
 
-/** A project opts in to its own TypeScript with `{ "typescript": "workspace" }` in `.dawsha/lsp.json`. */
-async function readWorkspaceChoice(folder: string): Promise<boolean> {
-  try {
-    const parsed: unknown = JSON.parse(await readFile(join(folder, '.dawsha', 'lsp.json'), 'utf8'))
-    return (parsed as { typescript?: unknown } | null)?.typescript === 'workspace'
-  } catch { return false }
-}
-
-export function defaultDeps(canInstallCsharp: () => Promise<boolean>, findExecutable: (name: string) => string | null): DetectDeps {
-  return { findExecutable, canInstallCsharp, bundled: bundledTypescript, exists: existsSync, workspaceTypescript: readWorkspaceChoice, solution: findSolution, nodeCommand }
+export function defaultDeps(canInstallCsharp: () => Promise<boolean>, findExecutable: (name: string) => string | null, workspace: Pick<WorkspaceTypescript, 'approved'>, logsRoot: string): DetectDeps {
+  return { findExecutable, canInstallCsharp, bundled: bundledTypescript, exists: existsSync, workspaceTypescript: async (folder, tsserver) => workspace.approved(folder, tsserver), solution: findSolution, nodeCommand, logDirectory: (root) => join(logsRoot, createHash('sha1').update(root).digest('hex').slice(0, 12)) }
 }
 
 export const executableOnPath = (name: string, extraDirs: string[] = []): string | null => resolveExecutable(process.platform === 'win32' ? `${name}.exe` : name, extraDirs) ?? (process.platform === 'win32' ? resolveExecutable(`${name}.cmd`, extraDirs) : null)
 
 async function typescript(folder: string, deps: DetectDeps): Promise<Detection> {
   const bundled = deps.bundled()
-  const own = join(folder, 'node_modules', 'typescript', 'lib', 'tsserver.js')
-  const useOwn = await deps.workspaceTypescript(folder) && deps.exists(own)
+  const own = tsserverOf(folder)
+  const useOwn = deps.exists(own) && await deps.workspaceTypescript(folder, own)
   const node = deps.nodeCommand()
   return {
     ok: true,
@@ -61,7 +57,7 @@ async function typescript(folder: string, deps: DetectDeps): Promise<Detection> 
       id: `typescript:${folder}`, language: 'typescript', label: 'typescript-language-server',
       command: node.command, args: [bundled.cli, '--stdio'], cwd: folder, env: node.env, rootPath: folder,
       reportsLoad: true,
-      initializationOptions: { hostInfo: 'dawsha', tsserver: { path: useOwn ? own : bundled.tsserver }, preferences: { includePackageJsonAutoImports: 'off' } }
+      initializationOptions: { hostInfo: 'dawsha', tsserver: { path: useOwn ? own : bundled.tsserver }, preferences: { includePackageJsonAutoImports: 'off', providePrefixAndSuffixTextForRename: false } }
     }
   }
 }
@@ -78,7 +74,7 @@ async function csharp(folder: string, file: string, deps: DetectDeps): Promise<D
     return {
       ok: true,
       spec: {
-        id, language: 'csharp', label: 'Roslyn language server', command: roslyn, args: ['--stdio', '--logLevel', 'Warning', '--extensionLogDirectory', join(root, '.dawsha', 'logs')],
+        id, language: 'csharp', label: 'Roslyn language server', command: roslyn, args: ['--stdio', '--logLevel', 'Warning', '--extensionLogDirectory', deps.logDirectory(root)],
         cwd: root, rootPath: folder, reportsLoad: true, reopenAfterLoad: true, afterInitialize: solution ? [{ method: 'solution/open', params: { solution: pathToFileURL(solution).href } }] : [{ method: 'project/open', params: { projects: [] } }]
       }
     }

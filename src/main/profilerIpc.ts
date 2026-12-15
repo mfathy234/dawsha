@@ -1,7 +1,8 @@
-import { app, dialog, ipcMain } from 'electron'
+import { onAreaShutdown } from './areaShutdown'
+import { app, dialog } from 'electron'
 import { join } from 'node:path'
 import { PROFILER_IPC, type ProfilerToolName } from '../shared/profilerIpc'
-import type { AreaIpcContext } from './areaContext'
+import { handleOwned, type AreaIpcContext } from './areaContext'
 import { defaultBackend } from './profiler/backend'
 import { workerParser } from './profiler/parseHost'
 import { ProfilerService } from './profiler/service'
@@ -18,25 +19,25 @@ export function registerProfilerIpc(context: AreaIpcContext): void {
     if (!service) {
       service = new ProfilerService(defaultBackend(), join(app.getPath('userData'), 'profiler'), Date.now, workerParser())
       const created = service
-      app.once('before-quit', () => void created.closeAll())
+      onAreaShutdown('profiler', () => created.closeAll())
     }
     return service
   }
-  ipcMain.handle(PROFILER_IPC.status, () => get().status())
-  ipcMain.handle(PROFILER_IPC.install, (_event, tool: ProfilerToolName) => get().install(tool))
-  ipcMain.handle(PROFILER_IPC.processes, async (_event, folder: unknown) => (await context.known(folder)) ? get().processes() : { ok: false, error: NOT_PROJECT })
-  ipcMain.handle(PROFILER_IPC.countersStart, (_event, target: unknown) => get().countersStart(pid(target)))
-  ipcMain.handle(PROFILER_IPC.countersRead, (_event, after: unknown) => get().countersRead(typeof after === 'number' ? after : 0))
-  ipcMain.handle(PROFILER_IPC.countersStop, () => (service ? service.countersStop() : undefined))
-  ipcMain.handle(PROFILER_IPC.recordStart, async (_event, request: { folder?: unknown; pid?: unknown; name?: unknown }) => (await context.known(request?.folder)) ? get().recordStart(pid(request.pid), text(request.name)) : { ok: false, error: NOT_PROJECT })
-  ipcMain.handle(PROFILER_IPC.recordStop, () => get().recordStop())
-  ipcMain.handle(PROFILER_IPC.recordCancel, () => get().recordCancel())
-  ipcMain.handle(PROFILER_IPC.traces, () => get().traces())
-  ipcMain.handle(PROFILER_IPC.openTrace, (_event, id: unknown) => get().openTrace(text(id)))
-  ipcMain.handle(PROFILER_IPC.heapTake, (_event, request: { pid?: unknown; name?: unknown }) => get().heapTake(pid(request?.pid), text(request?.name)))
-  ipcMain.handle(PROFILER_IPC.heapList, () => get().heapList())
-  ipcMain.handle(PROFILER_IPC.heapDiff, (_event, request: { before?: unknown; after?: unknown }) => get().heapDiff(text(request?.before), text(request?.after)))
-  ipcMain.handle(PROFILER_IPC.exportTrace, async (_event, request: { id?: unknown; what?: unknown }) => {
+  handleOwned(context, PROFILER_IPC.status, () => get().status())
+  handleOwned(context, PROFILER_IPC.install, (_event, tool: ProfilerToolName) => get().install(tool))
+  handleOwned(context, PROFILER_IPC.processes, async (_event, folder: unknown) => (await context.known(folder)) ? get().processes() : { ok: false, error: NOT_PROJECT })
+  handleOwned(context, PROFILER_IPC.countersStart, (_event, target: unknown) => get().countersStart(pid(target)))
+  handleOwned(context, PROFILER_IPC.countersRead, (_event, after: unknown) => get().countersRead(typeof after === 'number' ? after : 0))
+  handleOwned(context, PROFILER_IPC.countersStop, () => (service ? service.countersStop() : undefined))
+  handleOwned(context, PROFILER_IPC.recordStart, async (_event, request: { folder?: unknown; pid?: unknown; name?: unknown }) => (await context.known(request?.folder)) ? get().recordStart(pid(request.pid), text(request.name)) : { ok: false, error: NOT_PROJECT })
+  handleOwned(context, PROFILER_IPC.recordStop, () => get().recordStop())
+  handleOwned(context, PROFILER_IPC.recordCancel, () => get().recordCancel())
+  handleOwned(context, PROFILER_IPC.traces, () => get().traces())
+  handleOwned(context, PROFILER_IPC.openTrace, (_event, id: unknown) => get().openTrace(text(id)))
+  handleOwned(context, PROFILER_IPC.heapTake, (_event, request: { pid?: unknown; name?: unknown }) => get().heapTake(pid(request?.pid), text(request?.name)))
+  handleOwned(context, PROFILER_IPC.heapList, () => get().heapList())
+  handleOwned(context, PROFILER_IPC.heapDiff, (_event, request: { before?: unknown; after?: unknown }) => get().heapDiff(text(request?.before), text(request?.after)))
+  handleOwned(context, PROFILER_IPC.exportTrace, async (_event, request: { id?: unknown; what?: unknown }) => {
     const what = request?.what === 'hot' ? 'hot' : 'trace'
     const id = text(request?.id)
     let target = process.env.DAWSHA_PROFILER_EXPORT_TO ?? ''
@@ -50,7 +51,7 @@ export function registerProfilerIpc(context: AreaIpcContext): void {
     const done = await get().exportTo(id, what, target)
     return done.ok ? { ok: true, path: target } : done
   })
-  ipcMain.handle(PROFILER_IPC.resolveSource, async (_event, request: { folder?: unknown; frame?: unknown }) => {
+  handleOwned(context, PROFILER_IPC.resolveSource, async (_event, request: { folder?: unknown; frame?: unknown }) => {
     const root = await context.known(request?.folder)
     return root ? resolveSource(root, text(request.frame)) : null
   })

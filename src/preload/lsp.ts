@@ -17,6 +17,7 @@ export function createLspPreload(): LspApi {
     state: (folder, path) => ipcRenderer.invoke(LSP_IPC.state, folder, path),
     restart: (folder, path) => ipcRenderer.invoke(LSP_IPC.restart, folder, path),
     install: () => ipcRenderer.invoke(LSP_IPC.install),
+    workspaceTypescript: (folder, action) => ipcRenderer.invoke(LSP_IPC.workspaceTypescript, folder, action),
     onDiagnostics: (listener) => subscribe(LSP_IPC.diagnostics, listener),
     onState: (listener) => subscribe(LSP_IPC.stateChanged, listener)
   }

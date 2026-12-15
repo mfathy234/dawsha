@@ -22,6 +22,7 @@ const baseName = (path: string): string => path.split('/').pop() ?? path
 export class LspProblemsPane implements PanelExtra {
   readonly id = 'lsp'
   readonly label = 'Problems'
+  readonly joinsProblems = true
   readonly el = h('div', { class: 'lsp-problems', id: 'lsp-problems', role: 'tabpanel', hidden: true })
   private readonly summary = h('span', { class: 'lsp-problems-summary', id: 'lsp-problems-summary' })
   private readonly filterButtons = new Map<ProblemFilter, HTMLElement>()

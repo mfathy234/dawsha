@@ -151,3 +151,17 @@ describe('cellOf and toCsv', () => {
     expect(formatDuration(1500)).toBe('1.50 s')
   })
 })
+
+describe('read only checks, tightened', () => {
+  it.each([
+    "SELECT 1 EXEC('DELETE FROM t')", 'SELECT 1; EXEC sp_who', 'EXECUTE sp_who', 'CALL refresh()', 'USE other', 'SELECT 1; SET x = 1', 'DBCC CHECKDB', 'KILL 53',
+    'BACKUP DATABASE d TO DISK = 1', 'RESTORE DATABASE d', 'SHUTDOWN', 'DENY SELECT ON t TO u', "SELECT 'it\\'s'; DELETE FROM t -- '", 'PRAGMA journal_mode(WAL)', 'PRAGMA writable_schema = 1'
+  ])('treats %s as a write', (sql) => {
+    expect(isWriteStatement(sql)).toBe(true)
+  })
+
+  it('still lets plain reads through', () => {
+    expect(isWriteStatement('SELECT * FROM users WHERE name = \'a\'')).toBe(false)
+    expect(isWriteStatement('PRAGMA table_info')).toBe(false)
+  })
+})

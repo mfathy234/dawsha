@@ -1,3 +1,4 @@
+import { testHook } from './testHooks'
 import { execFile, spawn } from 'node:child_process'
 import { appendFile, readFile, readdir } from 'node:fs/promises'
 import { extname, join } from 'node:path'
@@ -105,7 +106,7 @@ export const stubRunner = (dir: string): DepsRunner => async (command, _cwd, onD
   return { code: fail ? 1 : 0, stdout: text, stderr: '' }
 }
 
-export const defaultRunner = (): DepsRunner => (process.env.DAWSHA_DEPS_STUB ? stubRunner(process.env.DAWSHA_DEPS_STUB) : realRunner)
+export const defaultRunner = (): DepsRunner => (testHook('DAWSHA_DEPS_STUB') ? stubRunner(testHook('DAWSHA_DEPS_STUB') as string) : realRunner)
 
 export async function detectProjectsIn(root: string): Promise<DepsProject[]> {
   const files: string[] = []

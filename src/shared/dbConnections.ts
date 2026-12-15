@@ -266,11 +266,13 @@ export function infoOf(id: string, input: DbConnectionInput, resolved: ResolvedC
 const COMMENTS_AND_LITERALS = /--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^']|'')*'|"(?:[^"]|"")*"|`[^`]*`|\$(\w*)\$[\s\S]*?\$\1\$/g
 const SAFE_LEADS = new Set(['SELECT', 'WITH', 'SHOW', 'DESCRIBE', 'DESC', 'EXPLAIN', 'VALUES', 'TABLE', 'PRAGMA'])
 const SCANNED_LEADS = new Set(['SELECT', 'WITH', 'EXPLAIN', 'VALUES', 'TABLE'])
-const WRITE_WORDS = /\b(?:INSERT|UPDATE|DELETE|MERGE|DROP|ALTER|CREATE|TRUNCATE|GRANT|REVOKE|INTO)\b/i
+/** SQLite pragmas that only describe the schema, so they may take an argument in parentheses; any other pragma with an argument can change state. */
+const READ_PRAGMAS = /^PRAGMA\s+(?:\w+\.)?(?:table_info|table_xinfo|table_list|index_list|index_info|index_xinfo|foreign_key_list|database_list|collation_list)\s*\(/i
+const WRITE_WORDS = /\b(?:INSERT|UPDATE|DELETE|MERGE|DROP|ALTER|CREATE|TRUNCATE|GRANT|REVOKE|INTO|EXEC|EXECUTE|CALL|USE|SET|DBCC|KILL|BACKUP|RESTORE|SHUTDOWN|DENY)\b/i
 
 /** True when the SQL could change data or structure. Unknown statements count as writes, so a doubt asks for a confirm. */
 export function isWriteStatement(sql: string): boolean {
-  if (/\/\*!/.test(sql)) return true
+  if (/\/\*!/.test(sql) || /\\['"]/.test(sql)) return true
   const plain = sql.replace(COMMENTS_AND_LITERALS, ' ')
   for (const statement of plain.split(';')) {
     const body = statement.trim()
@@ -278,7 +280,7 @@ export function isWriteStatement(sql: string): boolean {
     const lead = /^[(\s]*([A-Za-z]+)/.exec(body)?.[1]?.toUpperCase() ?? ''
     if (!SAFE_LEADS.has(lead)) return true
     if (SCANNED_LEADS.has(lead) && WRITE_WORDS.test(body)) return true
-    if (lead === 'PRAGMA' && body.includes('=')) return true
+    if (lead === 'PRAGMA' && (body.includes('=') || (body.includes('(') && !READ_PRAGMAS.test(body)))) return true
   }
   return false
 }

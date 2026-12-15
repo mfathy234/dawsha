@@ -6,11 +6,13 @@ export interface DebugTestConfig {
   tests: TestCase[]
 }
 
-export type DebugTestHandler = (config: DebugTestConfig) => Promise<boolean> | boolean
+/** True when the debugger started; false or a sentence when it did not, the sentence saying why. */
+export type DebugTestResult = boolean | string
+export type DebugTestHandler = (config: DebugTestConfig) => Promise<DebugTestResult> | DebugTestResult
 
 let handler: DebugTestHandler | null = null
 
-/** The debug area registers here; until its work is merged, "Debug test" says so instead of doing nothing. */
+/** The debug area registers here; without a handler "Debug test" says so instead of doing nothing. */
 export function setDebugTestHandler(next: DebugTestHandler | null): void {
   handler = next
 }
@@ -19,6 +21,6 @@ export function hasDebugTestHandler(): boolean {
   return handler !== null
 }
 
-export async function debugTest(config: DebugTestConfig): Promise<boolean> {
+export async function debugTest(config: DebugTestConfig): Promise<DebugTestResult> {
   return handler ? handler(config) : false
 }

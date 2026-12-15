@@ -43,7 +43,7 @@ it.skipIf(!csharpLs || !dotnet)('serves a two-project .NET solution: diagnostics
   writeFileSync(join(root, 'Shop.App', 'Program.cs'), program)
   run(root, ['restore', 'Shop.sln'])
 
-  const deps = defaultDeps(async () => false, (name) => name === 'csharp-ls' ? csharpLs as string : null)
+  const deps = defaultDeps(async () => false, (name) => name === 'csharp-ls' ? csharpLs as string : null, { approved: () => false }, tmpdir())
   const stack = languageStack({ detect: (language, folder, file) => detectServer(language as 'csharp', folder, file, deps) })
   try {
     const started = Date.now()

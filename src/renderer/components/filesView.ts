@@ -188,7 +188,7 @@ export class FilesViewComponent {
     ctx.stage.mount()
     this.editors.append(ctx.stage.el, ctx.group.el)
     ctx.inspector.mount()
-    ctx.main.append(this.header, ctx.tabs.el, ctx.bar.el, ctx.stage.conflict, this.notices.el, this.editors, ctx.panel.el, ctx.status.el)
+    ctx.main.append(this.header, ctx.tabs.el, ctx.bar.el, ctx.stage.conflict, this.notices.el, this.debug.floating, this.editors, ctx.panel.el, ctx.status.el)
     this.explorerSplitter = createSplitter({
       label: 'Resize the explorer', name: 'explorer', min: EXPLORER_WIDTH.min, max: EXPLORER_WIDTH.max, fallback: EXPLORER_WIDTH.fallback, grows: 'right',
       get: () => filesLayout().widths.explorer, apply: (width) => this.el.style.setProperty('--explorer-width', `${width}px`),
@@ -200,7 +200,6 @@ export class FilesViewComponent {
       commit: (width) => updateLayout((layout) => ({ ...layout, widths: { ...layout.widths, inspector: width } }))
     })
     this.applyWidths()
-    ctx.stage.el.append(this.debug.floating)
     this.body.append(this.rail.el, ctx.explorer.el, this.explorerSplitter, ctx.main, this.inspectorSplitter, ctx.inspector.view.el)
     this.el.append(this.debug.bar, this.body)
     const savedRail = filesLayout().rail

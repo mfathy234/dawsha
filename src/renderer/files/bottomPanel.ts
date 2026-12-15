@@ -20,6 +20,8 @@ export interface PanelExtra {
   /** A tab that has nothing to show leaves the tab bar; `subscribe` tells the panel when to look again. */
   hidden?: boolean
   subscribe?(changed: () => void): void
+  /** Shown inside the Problems tab, above the run problems, instead of in a tab of its own. */
+  joinsProblems?: boolean
 }
 
 const GRIP_STEP = 24
@@ -129,8 +131,9 @@ export class BottomPanel {
     this.run.el.hidden = this.pane !== 'run'
     this.problems.el.hidden = this.pane !== 'problems'
     for (const extra of this.extras) {
-      extra.el.hidden = this.pane !== extra.id
-      extra.activate(this.pane === extra.id && !this.minimised)
+      const shown = extra.joinsProblems ? this.pane === 'problems' : this.pane === extra.id
+      extra.el.hidden = !shown
+      extra.activate(shown && !this.minimised)
     }
     this.toggleButton.replaceChildren(icon(this.minimised ? ICONS.chevronUp : ICONS.chevronDown))
     const label = this.minimised ? 'Show panel' : 'Hide panel'
@@ -156,7 +159,7 @@ export class BottomPanel {
   private extraSignature = ''
 
   private extraTabsChanged(): void {
-    const signature = this.extras.map((extra) => (extra.hidden ? '' : extra.label)).join('|')
+    const signature = this.extras.map((extra) => (extra.hidden || extra.joinsProblems ? '' : extra.label)).join('|')
     if (signature === this.extraSignature) return
     this.renderTabs()
   }
@@ -164,7 +167,7 @@ export class BottomPanel {
   /** Re-reads the problems for the current checkout, for when the target changes without a run changing. */
   refresh(): void {
     this.renderTabs()
-    for (const extra of this.extras) extra.activate(this.pane === extra.id && !this.minimised)
+    for (const extra of this.extras) extra.activate((extra.joinsProblems ? this.pane === 'problems' : this.pane === extra.id) && !this.minimised)
   }
 
   private renderTabs(): void {
@@ -177,7 +180,7 @@ export class BottomPanel {
         this.show('run')
       }, { 'data-run': run.id, 'data-status': run.status, title: `${run.display}\n${run.status}` }))
     this.tabs.replaceChildren(...runTabs, this.tab('files-ptab-problems', problemsLabel(this.problems.count), this.pane === 'problems', () => this.show('problems')),
-      ...this.extras.filter((extra) => !extra.hidden).map((extra) => this.tab(`files-ptab-${extra.id}`, extra.label, this.pane === extra.id, () => this.show(extra.id))))
+      ...this.extras.filter((extra) => !extra.hidden && !extra.joinsProblems).map((extra) => this.tab(`files-ptab-${extra.id}`, extra.label, this.pane === extra.id, () => this.show(extra.id))))
     this.extraSignature = this.extras.map((extra) => (extra.hidden ? '' : extra.label)).join('|')
   }
 

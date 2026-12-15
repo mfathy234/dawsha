@@ -53,9 +53,13 @@ registerSideView({
   }
 })
 
-setDebugTestHandler(async ({ tests }) => {
-  const file = tests.find((test) => test.file)?.file
-  const config = file ? configsForPath(file).find((item) => item.canDebug) : undefined
-  if (!config) return false
-  return (await runConfiguration(config.id, 'debug')) !== null
+setDebugTestHandler(async ({ tests, framework }) => {
+  const test = tests[0]
+  if (framework === 'vitest' || framework === 'jest') {
+    if (!test?.file) return 'This test has no file to debug.'
+    if (tests.length !== 1) return 'Debugging runs one test at a time. Pick a single test.'
+    return (await runConfiguration('test', 'debug', { test: { framework, file: test.file, name: test.name } })) !== null
+  }
+  if (framework === 'dotnet') return 'Debugging a .NET test is not supported yet: the test host has to be attached by process id. Run the test project from the Run menu with Debug to step through its code, or use Run to run the test.'
+  return 'Debugging a test is supported for vitest and jest files. Other test runners cannot be debugged from here yet.'
 })

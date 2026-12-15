@@ -206,7 +206,12 @@ export function createLspService(deps: LspServiceDeps) {
       return () => { stateListeners.delete(listener) }
     },
     stateOf: (folder: string, language: LspLanguage): LspState | undefined => states.get(stateKey(folder, language)),
-    dispose(): void { deps.host.dispose(); docs.clear(); byUri.clear(); keys.clear(); states.clear() }
+    dispose(): void { deps.host.dispose(); docs.clear(); byUri.clear(); keys.clear(); states.clear() },
+    /** On a confirmed quit: servers get a moment to exit cleanly, then the language process is killed. */
+    async shutdown(): Promise<void> {
+      await (deps.host.shutdown?.() ?? Promise.resolve())
+      deps.host.dispose()
+    }
   }
 
   async function reopenMissing(language: LspLanguage): Promise<void> {

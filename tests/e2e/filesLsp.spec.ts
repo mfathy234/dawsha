@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { closeApp, createSandbox, launchApp, type Sandbox } from './helpers'
+import { editorOf } from './support/editorPage'
 
 function put(root: string, rel: string, text: string): void {
   const full = join(root, ...rel.split('/'))
@@ -51,7 +52,7 @@ test('the language host answers completion, hover, a code action and rename, and
   try {
     await page.setViewportSize({ width: 1024, height: 728 })
     await page.locator('#files-button').click()
-    await page.locator('#files-ptab-lsp').click()
+    await page.locator('#files-ptab-problems').click()
     await expect(page.locator('#lsp-problems-empty')).toBeVisible()
 
     await open(page, probe, 'src/strings.ts', STRINGS)
@@ -81,6 +82,63 @@ test('the language host answers completion, hover, a code action and rename, and
 
     await page.locator('#lsp-problems .lsp-filter[data-filter="warning"]').click()
     await expect(row).toBeHidden()
+  } finally {
+    await closeApp(app)
+  }
+})
+
+test('the completion list opens in the editor with a name on every item once the server is ready', async () => {
+  test.setTimeout(240_000)
+  const sandbox = createSandbox()
+  makeProject(sandbox)
+  const { app, page } = await launchApp(sandbox)
+  try {
+    await page.setViewportSize({ width: 1024, height: 728 })
+    await page.locator('#files-button').click()
+    await page.locator('.files-row[data-path="src"]').click()
+    await page.locator('.files-row[data-path="src/strings.ts"]').click()
+    const editor = editorOf(page)
+    await expect(editor.content).toContainText('abc')
+    await editor.content.click()
+    await page.keyboard.press('Control+End')
+    await page.keyboard.type('s.')
+    const list = page.locator('.suggest-widget.visible')
+    for (let attempt = 0; attempt < 40 && !(await list.isVisible()); attempt += 1) {
+      await page.keyboard.press('Control+Space')
+      await page.waitForTimeout(2000)
+    }
+    await expect(list).toBeVisible()
+    const first = list.locator('.monaco-list-row').first()
+    await expect(first).toBeVisible()
+    await expect.poll(async () => ((await first.locator('.label-name').first().textContent()) ?? '').trim().length, { timeout: 30_000 }).toBeGreaterThan(0)
+    await expect(list.locator('.monaco-list-row .label-name').filter({ hasText: /^toUpperCase$|^toLowerCase$|^charAt$/ }).first()).toBeVisible()
+  } finally {
+    await closeApp(app)
+  }
+})
+
+test("a project's own TypeScript runs only after a confirm that names its path, and a file in the repository cannot switch it on", async () => {
+  test.setTimeout(240_000)
+  const sandbox = createSandbox()
+  makeProject(sandbox)
+  put(sandbox.projectFolder, 'node_modules/typescript/lib/tsserver.js', 'throw new Error("must not run")\n')
+  put(sandbox.projectFolder, '.dawsha/lsp.json', JSON.stringify({ typescript: 'workspace' }))
+  const { app, page } = await launchApp(sandbox)
+  try {
+    await page.setViewportSize({ width: 1440, height: 880 })
+    await page.locator('#files-button').click()
+    await page.locator('.files-row[data-path="src"]').click()
+    await page.locator('.files-row[data-path="src/strings.ts"]').click()
+    const notice = page.locator('#lsp-workspace-notice')
+    await expect(notice).toBeVisible({ timeout: 60_000 })
+    await expect(notice).toContainText('tsserver.js')
+    await page.locator('#lsp-workspace-approve').click()
+    const dialog = page.locator('.dialog[role="alertdialog"]')
+    await expect(dialog).toContainText('tsserver.js')
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(page.locator('#lsp-workspace-approve')).toBeVisible()
+    const status = await page.evaluate((folder) => (window as unknown as { gridApi: { lsp: { workspaceTypescript(f: string, a: string): Promise<{ approved: boolean }> } } }).gridApi.lsp.workspaceTypescript(folder, 'status'), sandbox.projectFolder)
+    expect(status.approved).toBe(false)
   } finally {
     await closeApp(app)
   }

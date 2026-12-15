@@ -1,7 +1,8 @@
-import { app, ipcMain } from 'electron'
+import { onAreaShutdown } from './areaShutdown'
+import { app } from 'electron'
 import { join } from 'node:path'
 import { TESTING_IPC, type TestCase, type TestEvent, type TestFramework, type TestRunRequest } from '../shared/testingIpc'
-import type { AreaIpcContext } from './areaContext'
+import { handleOwned, type AreaIpcContext } from './areaContext'
 import { defaultExec } from './testing/exec'
 import { TestingService } from './testing/service'
 
@@ -26,13 +27,13 @@ export function registerTestingIpc(context: AreaIpcContext): void {
     }, process.execPath)
     return service
   }
-  app.on('before-quit', () => service?.closeAll())
+  onAreaShutdown('test runs', () => service?.closeAll())
 
-  ipcMain.handle(TESTING_IPC.discover, async (_event, request: { folder?: unknown }) => {
+  handleOwned(context, TESTING_IPC.discover, async (_event, request: { folder?: unknown }) => {
     const root = await context.known(request?.folder)
     return root ? get().discover(root) : { ok: false, error: NOT_PROJECT }
   })
-  ipcMain.handle(TESTING_IPC.run, async (_event, request: Partial<TestRunRequest>) => {
+  handleOwned(context, TESTING_IPC.run, async (_event, request: Partial<TestRunRequest>) => {
     const root = await context.known(request?.folder)
     const runId = short(request?.runId, 80)
     if (!root || !runId) return { ok: false, error: NOT_PROJECT }
@@ -41,10 +42,10 @@ export function registerTestingIpc(context: AreaIpcContext): void {
     const wholeFiles = (Array.isArray(request.wholeFiles) ? request.wholeFiles : []).filter((file): file is string => typeof file === 'string' && file.length < 600).slice(0, 5000)
     return get().run({ folder: root, runId, scope, coverage: request.coverage === true, tests, wholeFiles })
   })
-  ipcMain.handle(TESTING_IPC.cancel, (_event, runId: unknown) => {
+  handleOwned(context, TESTING_IPC.cancel, (_event, runId: unknown) => {
     if (typeof runId === 'string') service?.cancel(runId)
   })
-  ipcMain.handle(TESTING_IPC.coverage, async (_event, request: { folder?: unknown; path?: unknown }) => {
+  handleOwned(context, TESTING_IPC.coverage, async (_event, request: { folder?: unknown; path?: unknown }) => {
     const root = await context.known(request?.folder)
     const path = short(request?.path, 600)
     if (!root || !path) return { ok: false, error: NOT_PROJECT }

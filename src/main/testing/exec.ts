@@ -1,3 +1,4 @@
+import { testHook } from '../testHooks'
 import { spawn, execFile } from 'node:child_process'
 import { appendFile, copyFile, mkdir, readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
@@ -119,4 +120,4 @@ export const stubExec = (dir: string): TestExec => async (command, options) => {
   return { code: 1, stdout: 'stub script run', stderr: '' }
 }
 
-export const defaultExec = (): TestExec => (process.env.DAWSHA_TEST_STUB ? stubExec(process.env.DAWSHA_TEST_STUB) : realExec)
+export const defaultExec = (): TestExec => (testHook('DAWSHA_TEST_STUB') ? stubExec(testHook('DAWSHA_TEST_STUB') as string) : realExec)

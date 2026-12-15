@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { realpath } from 'node:fs/promises'
 import { StringDecoder } from 'node:string_decoder'
 import { extname } from 'node:path'
+import { testDebugConfig } from './testConfig'
 import { DEBUG_LIMITS, DEFAULT_EXCEPTION_FILTERS, type BuildProblem, type DebugEvent, type OutputCategory, type PortOwner, type RunApp, type RunMode, type RunOptions, type RunOutcome, type SavedBreakpoints, type ToolchainId } from '../../shared/debug'
 import { portInUse } from '../../shared/devPorts'
 import type { RunCommand } from '../../shared/runCommands'
@@ -61,6 +62,8 @@ interface Rec {
   markExited(): void
   sawExit: boolean
   stopping?: Promise<void>
+  /** Stop was pressed: a start still waiting on the build lane, a build or the debugger must not go on to spawn the app. */
+  cancelled?: boolean
 }
 
 const SOURCE_EXT = new Set(['.cs', '.csproj', '.razor', '.cshtml', '.ts', '.tsx', '.js', '.mjs', '.cjs', '.jsx', '.py', '.json', '.props', '.targets'])
@@ -191,14 +194,16 @@ export function createRunService(deps: RunServiceDeps) {
     })
   }
 
-  async function targetPath(project: string, root: string): Promise<string | null> {
+  async function targetPath(rec: Rec, project: string, root: string): Promise<string | null> {
     const launch = prepareRunCommand({ id: 'tp', name: 'tp', cwd: '.', source: project, display: 'dotnet msbuild', executable: 'dotnet', args: ['msbuild', project, '-getProperty:TargetPath', '-nologo'] })
     return await new Promise((resolve) => {
       let output = ''
       const child = spawn(launch.file, launch.args, { cwd: root, env: launch.env ?? process.env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+      if (!rec.child) rec.child = child
       child.stdout?.on('data', (chunk) => { output += chunk.toString('utf8') })
       child.on('error', () => resolve(null))
       child.on('close', (code) => {
+        if (rec.child === child) rec.child = undefined
         if (code !== 0) return resolve(null)
         const text = output.trim()
         try { resolve(text.startsWith('{') ? (JSON.parse(text).Properties?.TargetPath ?? null) : text.split(/\r?\n/).pop() || null) } catch { resolve(null) }
@@ -219,8 +224,12 @@ export function createRunService(deps: RunServiceDeps) {
   async function run(folder: string, configId: string, mode: RunMode, options: RunOptions = {}): Promise<RunOutcome> {
     if (closed) return fail('Dawsha is closing.')
     const root = await realpath(folder)
-    const { configs } = await listConfigs(root)
-    const config = configs.find((item) => item.id === configId)
+    let config: ResolvedConfig | undefined
+    if (options.test) {
+      const made = await testDebugConfig(root, options.test)
+      if (typeof made === 'string') return fail(made)
+      config = made
+    } else config = (await listConfigs(root)).configs.find((item) => item.id === configId)
     if (!config) return fail('That configuration is no longer there. Pick another one.')
     if (config.custom && deps.trust) {
       const hash = configHash(config)
@@ -274,16 +283,23 @@ export function createRunService(deps: RunServiceDeps) {
       rec.sawExit = true
       return { ok: false, kind: 'build-failed', appId: rec.app.id, problems }
     }
+    const stoppedEarly = (): RunOutcome => {
+      finish(rec, 'exited', null)
+      return fail('Stopped before it started.')
+    }
     try {
       if (mode === 'debug') {
         let dll: string | undefined
         if (config.kind === 'net' && project) {
           const problems = await lane.run(root, () => runBuild(rec, project, root))
+          if (rec.cancelled) return stoppedEarly()
           if (problems && problems.some((problem) => problem.severity === 'error')) return failBuild(problems)
-          dll = (await targetPath(project, root)) ?? undefined
+          dll = (await targetPath(rec, project, root)) ?? undefined
+          if (rec.cancelled) return stoppedEarly()
           if (!dll) { setStatus(rec, 'failed', 1); rec.markExited(); return fail('Could not find the built program of this project.') }
         }
         const breakpoints = await deps.breakpoints(root)
+        if (rec.cancelled) return stoppedEarly()
         const exceptions = breakpoints.exceptions.length ? breakpoints.exceptions : DEFAULT_EXCEPTION_FILTERS
         launchIt = await buildLaunchRequest({ config, root, cwd, appId: rec.app.id, env: { ...(Object.fromEntries(Object.entries(spawnEnv).filter(([, value]) => typeof value === 'string')) as Record<string, string>) }, dll, extraArgs: args, breakpoints: breakpoints.files, exceptions, toolchain: deps.toolchain, fakeAdapter: deps.fakeAdapter ?? null })
         if (!launchIt.ok) {
@@ -294,14 +310,20 @@ export function createRunService(deps: RunServiceDeps) {
         }
         setStatus(rec, 'starting')
         const sessions = await deps.sessions()
+        if (rec.cancelled) return stoppedEarly()
         const session = await sessions.start(launchIt.request)
         rec.app.sessionId = session.id
+        if (rec.cancelled) {
+          await sessions.control(session.id, 'stop').catch(() => undefined)
+          return stoppedEarly()
+        }
         if (rec.app.status === 'starting') setStatus(rec, 'running')
         return { ok: true, app: { ...rec.app } }
       }
 
       if (mode === 'hot' && project) {
         rec.releaseLane = await lane.acquire(root)
+        if (rec.cancelled) return stoppedEarly()
         const profileTail = config.profile ? ['--launch-profile', config.profile] : ['--no-launch-profile']
         const hotArgs = ['watch', '--non-interactive', '--project', project, 'run', '--', ...profileTail, ...(config.appArgs.length ? ['--', ...config.appArgs] : [])]
         const launch = prepareRunCommand({ id: config.id, name: config.name, cwd: config.cwd, source: config.source, display: 'dotnet watch', executable: 'dotnet', args: hotArgs })
@@ -313,6 +335,7 @@ export function createRunService(deps: RunServiceDeps) {
         let runArgs = args
         if (config.kind === 'net' && project && /^run\b/.test(runArgs) && !runArgs.includes('--no-build')) {
           const problems = await lane.run(root, () => runBuild(rec, project, root))
+          if (rec.cancelled) return stoppedEarly()
           if (problems && problems.some((problem) => problem.severity === 'error')) return failBuild(problems)
           runArgs = runArgs.replace(/^run\b/, 'run --no-build')
         }
@@ -356,6 +379,7 @@ export function createRunService(deps: RunServiceDeps) {
     const rec = apps.get(appId)
     if (!rec || !ACTIVE.has(rec.app.status)) return
     if (rec.stopping) return rec.stopping
+    rec.cancelled = true
     rec.app.status = 'stopping'
     publish(true)
     rec.stopping = (async () => {

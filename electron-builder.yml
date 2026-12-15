@@ -27,12 +27,12 @@ files:
   - '!node_modules/@azure/{msal-browser,keyvault-keys,keyvault-common,core-lro,core-paging}/**'
   # docs, maps and test folders inside runtime packages
   - '!node_modules/**/*.{map,md,markdown}'
+  # licence texts that are markdown files (mongodb, bson, mssql) must ship with the packages
+  - node_modules/**/LICENSE.md
   - '!node_modules/**/{test,tests,__tests__,example,examples,docs}/**'
 extraResources:
   - from: build/request-feed
     to: request-feed
-  - from: THIRD_PARTY_NOTICES.md
-    to: THIRD_PARTY_NOTICES.md
   - from: build/dawsha-cli.cjs
     to: dawsha-cli.cjs
   # The taskbar jump list's entries use this icon file directly.

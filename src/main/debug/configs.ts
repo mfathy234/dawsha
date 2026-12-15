@@ -14,6 +14,8 @@ export interface ResolvedConfig extends RunConfig {
   manager?: string
   script?: string
   pyFile?: string
+  /** A JavaScript test runner started under the debugger: the script it runs and its arguments. */
+  testLaunch?: { program: string; args: string[] }
 }
 
 const slash = (value: string): string => value.replace(/\\/g, '/')

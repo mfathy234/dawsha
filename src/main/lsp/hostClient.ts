@@ -97,9 +97,20 @@ export function createLspHostClient(fork: () => HostProcess, quietMs = HOST_QUIE
       return () => { listeners.delete(listener) }
     },
     dispose(): void { stop() },
+    /** Asks the language process to stop its servers, waits up to `ms`, then kills it. */
+    async shutdown(ms = 1000): Promise<void> {
+      if (!child) return
+      let timer: ReturnType<typeof setTimeout> | undefined
+      try {
+        await Promise.race([this.call({ op: 'shutdown' }), new Promise<void>((resolve) => { timer = setTimeout(resolve, ms) })])
+      } finally {
+        clearTimeout(timer)
+        stop('The language process was shut down.')
+      }
+    },
     get running(): boolean { return !!child }
   }
 }
 
 export type LspHostClient = ReturnType<typeof createLspHostClient>
-export type HostClient = Pick<LspHostClient, 'call' | 'start' | 'post' | 'onEvent' | 'dispose'>
+export type HostClient = Pick<LspHostClient, 'call' | 'start' | 'post' | 'onEvent' | 'dispose'> & Partial<Pick<LspHostClient, 'shutdown'>>

@@ -1,10 +1,9 @@
-import { ipcMain } from 'electron'
 import { LOCAL_HISTORY_IPC, type HistoryList, type HistoryRead, type HistorySnapshotResult, type HistoryVersion } from '../shared/localHistoryIpc'
 import type { HistorySource } from '../shared/localHistoryCaps'
 import { git, repoRoot } from './gitCommit'
 import { resolveProjectFile } from './gitWorkspace'
 import { historyStore } from './localHistory/service'
-import type { AreaIpcContext } from './areaContext'
+import { handleOwned, type AreaIpcContext } from './areaContext'
 
 const GIT_PREFIX = 'git:'
 const GIT_LIMIT = 20
@@ -31,14 +30,14 @@ async function gitVersions(folder: string, rel: string): Promise<HistoryVersion[
 }
 
 export function registerLocalHistoryIpc(context: AreaIpcContext): void {
-  ipcMain.handle(LOCAL_HISTORY_IPC.list, async (_event, request: { folder?: unknown; path?: unknown; git?: unknown }): Promise<HistoryList> => {
+  handleOwned(context, LOCAL_HISTORY_IPC.list, async (_event, request: { folder?: unknown; path?: unknown; git?: unknown }): Promise<HistoryList> => {
     const where = await target(context, request)
     if ('error' in where) return { ok: false, error: where.error }
     const saved = (await historyStore().list(where.folder, where.rel)).map((entry) => ({ id: entry.id, at: entry.at, source: entry.source, by: entry.by, label: entry.label, size: entry.size }))
     const commits = request.git === true ? await gitVersions(where.folder, where.rel) : []
     return { ok: true, versions: [...saved, ...commits].sort((a, b) => b.at - a.at) }
   })
-  ipcMain.handle(LOCAL_HISTORY_IPC.read, async (_event, request: { folder?: unknown; path?: unknown; id?: unknown }): Promise<HistoryRead> => {
+  handleOwned(context, LOCAL_HISTORY_IPC.read, async (_event, request: { folder?: unknown; path?: unknown; id?: unknown }): Promise<HistoryRead> => {
     const where = await target(context, request)
     if ('error' in where) return { ok: false, error: where.error }
     const id = request.id
@@ -52,7 +51,7 @@ export function registerLocalHistoryIpc(context: AreaIpcContext): void {
     const text = await historyStore().read(where.folder, where.rel, id)
     return text === null ? { ok: false, error: 'That version is no longer kept.' } : { ok: true, text }
   })
-  ipcMain.handle(LOCAL_HISTORY_IPC.snapshot, async (_event, request: { folder?: unknown; path?: unknown; text?: unknown; source?: unknown }): Promise<HistorySnapshotResult> => {
+  handleOwned(context, LOCAL_HISTORY_IPC.snapshot, async (_event, request: { folder?: unknown; path?: unknown; text?: unknown; source?: unknown }): Promise<HistorySnapshotResult> => {
     const where = await target(context, request)
     if ('error' in where) return { ok: false, error: where.error }
     if (typeof request.text !== 'string' || (request.source !== 'buffer' && request.source !== 'disk')) return { ok: false, error: 'Invalid snapshot.' }

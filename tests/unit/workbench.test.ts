@@ -37,21 +37,21 @@ describe('Files layout widths and rail', () => {
 })
 
 describe('text encodings', () => {
-  it('is strict about UTF-8 and lossless through the offered encodings', () => {
-    expect(decodeBytes(Buffer.from([0x63, 0xe9]))).toEqual({ ok: false, reason: 'encoding' })
-    expect(decodeBytes(Buffer.from([0x00, 0x01]))).toEqual({ ok: false, reason: 'binary' })
+  it('is strict about UTF-8 and lossless through the offered encodings', async () => {
+    expect(await decodeBytes(Buffer.from([0x63, 0xe9]))).toEqual({ ok: false, reason: 'encoding' })
+    expect(await decodeBytes(Buffer.from([0x00, 0x01]))).toEqual({ ok: false, reason: 'binary' })
     for (const id of ['windows-1252', 'windows-1256', 'windows-1251', 'shift_jis', 'gbk', 'big5', 'euc-kr', 'utf16le', 'utf16be']) {
       const text = id === 'windows-1256' ? 'مرحبا\n' : id === 'windows-1251' ? 'привет\n' : id === 'shift_jis' ? 'こんにちは\n' : id === 'gbk' || id === 'big5' ? '你好\n' : id === 'euc-kr' ? '안녕\n' : 'café\n'
-      const bytes = encodeText(text, id)
-      expect(decodeBytes(bytes, id)).toEqual({ ok: true, text })
+      const bytes = await encodeText(text, id)
+      expect(await decodeBytes(bytes, id)).toEqual({ ok: true, text })
     }
     expect(isKnownEncoding('windows-1252')).toBe(true)
     expect(isKnownEncoding('rot13')).toBe(false)
     expect(encodingLabel('windows-1256')).toMatch(/Arabic/)
   })
 
-  it('refuses an encoding it was not offered instead of guessing', () => {
-    expect(decodeBytes(Buffer.from('abc'), 'rot13')).toEqual({ ok: false, reason: 'encoding' })
-    expect(encodeText('abc', 'rot13').toString('utf8')).toBe('abc')
+  it('refuses an encoding it was not offered instead of guessing', async () => {
+    expect(await decodeBytes(Buffer.from('abc'), 'rot13')).toEqual({ ok: false, reason: 'encoding' })
+    expect((await encodeText('abc', 'rot13')).toString('utf8')).toBe('abc')
   })
 })

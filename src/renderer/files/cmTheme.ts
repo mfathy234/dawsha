@@ -6,7 +6,7 @@ import { highlightStyleFor } from './syntaxTheme'
 
 export const CODE_FONT = "'Cascadia Code', 'JetBrains Mono', var(--font-mono)"
 
-// The editor looks like VS Code: Dark+ on a dark theme, Light+ on a light one, whatever the app's accent is.
+// The editor has a dark and a light palette, whatever the app's accent is.
 export function baseTheme(dark: boolean): Extension {
   const colors = EDITOR_COLORS[dark ? 'dark' : 'light']
   return [

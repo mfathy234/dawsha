@@ -146,7 +146,7 @@ async function readResolved(target: Extract<Resolved, { ok: true }>, encoding: s
   } catch {
     return { ok: false, error: `${target.rel} no longer exists.` }
   }
-  const decoded = decodeBytes(bytes, encoding)
+  const decoded = await decodeBytes(bytes, encoding)
   if (!decoded.ok) return { ok: true, text: null, size, reason: decoded.reason, mtimeMs }
   const writable = await access(target.full, constants.W_OK).then(() => true, () => false)
   return { ok: true, text: decoded.text, size, mtimeMs, ...(writable ? {} : { readOnly: true }) }
@@ -173,7 +173,7 @@ export async function readProjectHead(folder: unknown, path: unknown, encoding: 
     if (head.includes(0) && !encoding.startsWith('utf16')) return { ok: true, text: null, size: info.size, reason: 'binary', mtimeMs: info.mtimeMs }
     const lastBreak = head.lastIndexOf(0x0a)
     const whole = lastBreak > 0 ? head.subarray(0, lastBreak + 1) : head
-    const decoded = encoding === DEFAULT_ENCODING ? { ok: true as const, text: new TextDecoder('utf-8').decode(whole) } : decodeBytes(whole, encoding)
+    const decoded = encoding === DEFAULT_ENCODING ? { ok: true as const, text: new TextDecoder('utf-8').decode(whole) } : await decodeBytes(whole, encoding)
     if (!decoded.ok) return { ok: true, text: null, size: info.size, reason: decoded.reason, mtimeMs: info.mtimeMs }
     return { ok: true, text: decoded.text, size: info.size, mtimeMs: info.mtimeMs, readOnly: true, truncated: true }
   } catch (error) {
@@ -213,13 +213,13 @@ export async function writeProjectFile(folder: unknown, path: unknown, text: unk
     if (!info.isFile()) return { ok: false, error: `${target.rel} is not a file.` }
     if (info.size > MAX_EDIT_BYTES) return { ok: false, error: `${target.rel} is too large to edit here.` }
     const bytes = await handle.readFile()
-    const decoded = decodeBytes(bytes, encoding)
+    const decoded = await decodeBytes(bytes, encoding)
     if (!decoded.ok) return { ok: false, error: decoded.reason === 'binary' ? `${target.rel} is a binary file.` : `${target.rel} is not UTF-8, so it cannot be saved here. Open it in VS Code.` }
     if (info.mtimeMs !== expectedMtime || (options?.literal && decoded.text !== options.expectedText)) return { ok: false, conflict: true, error: `${target.rel} changed on disk.` }
     const out = options?.literal ? text : saveWithRules(text, decoded.text, await editorConfig(folder as string, path))
     try {
       await handle.truncate(0)
-      await writeAll(handle, encodeText(out, encoding))
+      await writeAll(handle, await encodeText(out, encoding))
       await handle.sync()
       recordSave(folder as string, target.rel, out)
       return { ok: true, mtimeMs: (await handle.stat()).mtimeMs }

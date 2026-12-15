@@ -1,3 +1,4 @@
+import { tmpdir } from 'node:os'
 import { realpath } from 'node:fs/promises'
 import { relative } from 'node:path'
 import type { LspDiagnosticsEvent, LspStateEvent } from '../../../src/shared/lsp'
@@ -33,7 +34,7 @@ export function languageStack(options: { launch?: Launch; detect?: (language: st
   }
   const diagnostics: LspDiagnosticsEvent[] = []
   const states: LspStateEvent[] = []
-  const deps = defaultDeps(async () => false, () => null)
+  const deps = defaultDeps(async () => false, () => null, { approved: () => false }, tmpdir())
   const relativeToProject = async (folder: string, full: string): Promise<string | null> => {
     const root = await realpath(await repoRoot(folder) ?? folder)
     const rel = relative(root, await canonicalPath(full)).replace(/\\/g, '/')

@@ -1,8 +1,8 @@
 import { ipcMain, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
-import { LSP_IPC } from '../shared/lspIpc'
+import { LSP_IPC, type LspWorkspaceTypescript } from '../shared/lspIpc'
 import { LSP_MAX_MESSAGE_BYTES, type LspContentChange, type LspReply, type LspRequest } from '../shared/lsp'
 import type { AreaIpcContext } from './areaContext'
-import { lspService, setLspSink } from './lsp/instance'
+import { lspService, setLspSink, workspaceTypescript } from './lsp/instance'
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
 const isInt = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
@@ -82,6 +82,15 @@ export function registerLspIpc(context: AreaIpcContext): void {
     if (!owner(event) || !isPath(path)) return null
     const root = await known(folder)
     return root ? lspService.restart(root, path) : null
+  })
+  ipcMain.handle(LSP_IPC.workspaceTypescript, async (event, folder: unknown, action: unknown): Promise<LspWorkspaceTypescript> => {
+    const none: LspWorkspaceTypescript = { path: null, approved: false }
+    const root = owner(event) && (action === 'status' || action === 'approve' || action === 'revoke') ? await known(folder) : null
+    if (!root) return none
+    if (action === 'approve') workspaceTypescript.approve(root)
+    if (action === 'revoke') workspaceTypescript.revoke(root)
+    const path = workspaceTypescript.candidate(root)
+    return { path, approved: path !== null && workspaceTypescript.approved(root, path) }
   })
   ipcMain.handle(LSP_IPC.install, async (event) => {
     if (!owner(event)) return { ok: false, error: 'Language access denied.' }

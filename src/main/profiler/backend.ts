@@ -1,3 +1,4 @@
+import { testHook } from '../testHooks'
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { access, appendFile, copyFile, readFile, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -136,6 +137,11 @@ async function launchTrace(file: string, args: string[], raw: string): Promise<R
 const DOTNET_NAME = /^dotnet(\.exe)?$/i
 const BUILT_APP = /[\\/]bin[\\/](?:Debug|Release)[\\/]net\d+\.\d+/i
 
+/** The release of the .NET diagnostics tools Dawsha installs; tools are never taken at whatever is newest. */
+export const PROFILER_TOOL_VERSION = '9.0.661903'
+
+export const installArgs = (tool: string): string[] => ['tool', 'install', '-g', tool, '--version', PROFILER_TOOL_VERSION]
+
 export const realBackend: ProfilerBackend = {
   async detect() {
     const dotnet = await runs('dotnet', ['--version'])
@@ -145,7 +151,7 @@ export const realBackend: ProfilerBackend = {
   },
   async install(tool) {
     try {
-      await exec('dotnet', ['tool', 'install', '-g', tool], { windowsHide: true, timeout: 180000 })
+      await exec('dotnet', installArgs(tool), { windowsHide: true, timeout: 180000 })
       return { ok: true }
     } catch (error) {
       const text = String((error as { stderr?: string; stdout?: string }).stderr || (error as { stdout?: string }).stdout || (error as Error).message)
@@ -251,4 +257,4 @@ export function stubBackend(dir: string): ProfilerBackend {
   }
 }
 
-export const defaultBackend = (): ProfilerBackend => (process.env.DAWSHA_PROFILER_STUB ? stubBackend(process.env.DAWSHA_PROFILER_STUB) : realBackend)
+export const defaultBackend = (): ProfilerBackend => (testHook('DAWSHA_PROFILER_STUB') ? stubBackend(testHook('DAWSHA_PROFILER_STUB') as string) : realBackend)

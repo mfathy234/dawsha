@@ -2,6 +2,7 @@ import type { SourceBreakpoint } from '../../../shared/debug'
 import { openContextMenu, type ContextEntry } from '../../components/contextMenu'
 import { promptDialog } from '../../components/dialogs'
 import type { DecorationKind, EditorDecoration, FileEditor } from '../editorApi'
+import { followEdit, linesOf } from './breakpointFollow'
 import { breakpointHover, breakpointKind, inlineValues, patchBreakpoint, toggleBreakpoint, type InlineValue } from './model'
 import { debugStore } from './store'
 import { api } from '../../api'
@@ -24,7 +25,12 @@ interface Attached {
   editor: FileEditor
   off: () => void
   stop: { line: number; values: InlineValue[] } | null
+  /** The file's lines as the breakpoints last saw them, kept only while the file has breakpoints. */
+  lines: string[] | null
+  timer: number | undefined
 }
+
+const FOLLOW_MS = 250
 
 /** Draws breakpoints, the line a session stopped on, inline values and the run entry in editors, and turns gutter clicks into breakpoint edits. */
 export class EditorBridge {
@@ -43,13 +49,16 @@ export class EditorBridge {
   attach(doc: BridgeDoc): void {
     if (doc.status !== 'ready' || !doc.editor || this.attached.has(doc)) return
     const editor = doc.editor
-    const entry: Attached = { doc, editor, off: editor.onGutterClick((line, kind, event) => this.gutter(doc, line, kind, event)), stop: null }
+    const entry: Attached = { doc, editor, off: editor.onGutterClick((line, kind, event) => this.gutter(doc, line, kind, event)), stop: null, lines: null, timer: undefined }
     this.attached.set(doc, entry)
+    editor.onDirty(() => this.scheduleFollow(entry))
     this.draw(entry)
   }
 
   detach(doc: BridgeDoc): void {
-    this.attached.get(doc)?.off()
+    const entry = this.attached.get(doc)
+    window.clearTimeout(entry?.timer)
+    entry?.off()
     this.attached.delete(doc)
   }
 
@@ -72,8 +81,26 @@ export class EditorBridge {
     for (const entry of this.attached.values()) this.draw(entry)
   }
 
+  private scheduleFollow(entry: Attached): void {
+    if (!entry.lines) return
+    window.clearTimeout(entry.timer)
+    entry.timer = window.setTimeout(() => this.follow(entry), FOLLOW_MS)
+  }
+
+  /** Breakpoints move with the lines they were set on, and the moved lines are saved. */
+  private follow(entry: Attached): void {
+    if (this.attached.get(entry.doc) !== entry || !entry.lines) return
+    const file = this.host.relative(entry.doc.path)
+    const list = debugStore.breakpoints[file] ?? []
+    const after = linesOf(entry.editor.lineCount(), (line) => entry.editor.lineText(line))
+    const moved = followEdit(entry.lines, after, list)
+    entry.lines = moved.length > 0 ? after : null
+    if (moved.length !== list.length || moved.some((item, index) => item.line !== list[index]?.line)) this.setList(file, moved)
+  }
+
   private draw(entry: Attached): void {
     const file = this.host.relative(entry.doc.path)
+    if (!entry.lines && (debugStore.breakpoints[file]?.length ?? 0) > 0) entry.lines = linesOf(entry.editor.lineCount(), (line) => entry.editor.lineText(line))
     const items: EditorDecoration[] = (debugStore.breakpoints[file] ?? []).map((item) => ({
       line: item.line,
       kind: breakpointKind(item),

@@ -5,6 +5,8 @@ import { createHostClient, type HostProcess } from './hostClient'
 import type { HostReply } from './protocol'
 import type { DebugLaunchRequest, DebugSessions } from './types'
 
+const CLOSE_ALL_MS = 1000
+
 export interface SessionsDeps {
   fork: () => HostProcess
   store: Pick<BreakpointStore, 'get' | 'setFile' | 'setExceptions' | 'flush'>
@@ -113,7 +115,7 @@ export function createDebugSessions({ fork, store, idleMs, newId = randomUUID }:
     flush: () => store.flush(),
     hostRunning: () => host.running,
     async dispose() {
-      if (host.running) await host.call({ op: 'closeAll' })
+      if (host.running) await Promise.race([host.call({ op: 'closeAll' }), new Promise<void>((resolve) => setTimeout(resolve, CLOSE_ALL_MS).unref?.())])
       host.dispose()
       await store.flush()
     }
