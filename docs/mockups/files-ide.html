@@ -358,6 +358,54 @@ header .icon{min-height:32px}
 .both.stack{flex-direction:column;overflow:auto}.both.stack>div{min-height:660px;flex:none}.both.stack>div+div{border-left:0;border-top:1px solid var(--line)}
 .m3 .rl{display:block;margin:0 -12px;padding:0 12px;min-height:20px}
 .wb.tight .vr .vt,.wb.compact .vr .vt{display:none}
+.runbar{display:flex;align-items:center;gap:8px;padding:5px 14px;background:var(--panel);flex:none;min-height:42px;flex-wrap:wrap;border-top:1px solid var(--line)}
+.rcfg{display:flex;align-items:center;gap:7px;min-height:32px;padding:0 8px 0 10px;background:var(--well);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--mut) 38%,transparent);min-width:190px;max-width:100%}
+.rcfg .rn{font-weight:560}.rcfg .rg{color:var(--mut);font-size:11.5px;margin-left:auto}
+.rgrp{display:flex;gap:4px}
+.rb{min-height:32px;padding:0 10px;gap:6px;background:var(--up)}
+.rb.go{background:var(--a);color:#06281c;font-weight:600}.rb.go:hover{filter:brightness(1.07);background:var(--a)}
+.rb.st{color:var(--red)}
+.rb:disabled{opacity:.4;cursor:default}
+.rs{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px;padding:0 6px;min-width:0}
+.rs.red{color:var(--red)}
+.url{color:var(--blue);text-decoration:underline;text-underline-offset:3px;word-break:break-all}
+.lnk{background:none;color:var(--blue);text-decoration:underline;text-underline-offset:3px;min-height:0;padding:0;display:inline;cursor:pointer}
+.mrow{display:flex;align-items:center;gap:8px;padding:8px 8px;flex-wrap:wrap}.mrow .mi{flex:1 1 150px;font-size:13px;line-height:1.5;word-break:break-all}
+.menu .mrow .btn{width:auto;min-height:30px}
+.dlg.wide{width:min(520px,100%)}
+.frm{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px;margin-bottom:10px}
+.frm label{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--mut)}.frm label.full{grid-column:1/-1}
+.frm input,.frm textarea{width:100%;color:var(--text);font-size:13px;min-height:34px}
+.frm textarea{resize:vertical;font-family:Jet,monospace;font-size:12.5px}
+.scrim.top{place-items:start center;padding-top:min(13vh,110px)}
+.ge{width:min(680px,100%);background:var(--panel);border-radius:13px;box-shadow:0 18px 70px #000a;display:flex;flex-direction:column;max-height:min(76vh,640px);animation:rise .18s cubic-bezier(.2,.8,.2,1);overflow:hidden}
+.ge-in{display:flex;align-items:center;gap:10px;padding:12px 14px 8px;color:var(--mut)}
+.ge-in input{flex:1;font-size:15px;min-height:38px;color:var(--text)}
+.ge-chips{display:flex;align-items:center;gap:6px;padding:0 14px 8px;color:var(--mut);font-size:12px;flex-wrap:wrap}
+.ge-chips .btn{min-height:26px;padding:0 9px;font-size:12px}
+.ge-tabs{margin:0 14px 6px;align-self:flex-start;max-width:calc(100% - 28px);overflow:auto}
+.ge-tabs button.on{background:var(--up)}
+.ge-res{overflow:auto;padding:0 8px 8px;flex:1;min-height:90px}
+.ge-g{display:flex;align-items:center;gap:8px;padding:10px 8px 4px;font-size:12px;color:var(--mut);font-weight:540}
+.ge-g .cnt{font-weight:400;opacity:.8}.ge-g .hintt{font-weight:400}
+.ge-r{display:flex;align-items:center;gap:10px;width:100%;justify-content:flex-start;text-align:left;min-height:36px;padding:0 10px;border-radius:7px}
+.ge-r.sel{background:var(--sel)}
+.ge-r .ic{color:var(--mut);display:grid;place-items:center;width:16px;flex:none}
+.ge-r .nm{font-size:13.5px;flex:none;max-width:60%;overflow-wrap:anywhere}
+.ge-r .nm mark{background:none;color:var(--a);font-weight:700}
+.ge-r .cx{flex:1;min-width:0;color:var(--mut);font-size:12px;overflow-wrap:anywhere;line-height:1.35;padding:3px 0}
+.ge-r .kd{color:var(--mut);font-size:11.5px;flex:none}
+.ge-r kbd{flex:none}
+.ge-e{padding:22px 16px;color:var(--mut);font-size:13px;line-height:1.6}
+.ge-foot{display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap;padding:9px 14px;background:var(--side);font-size:12px;color:var(--mut)}
+.ge-foot .gl{flex-basis:100%;height:0}
+.ge-foot button{min-height:24px;padding:0 6px;color:var(--mut);gap:6px;font-size:12px}
+.ge-foot button:hover{color:var(--text);background:var(--up)}
+.ge-foot kbd,.ge-r kbd,.ge-in kbd,.ge-g kbd{font-size:11px}
+.gobtn{gap:8px;min-height:32px}
+@media(max-width:700px){.runbar{padding:5px 8px}.rcfg{min-width:0;flex:1 1 140px}.rcfg .rg{display:none}.rl{display:none}.rb{padding:0 9px}.gobtn kbd{display:none}.ge-r .nm{max-width:100%}.ge-r .cx{flex-basis:100%;order:3;padding-left:26px}.ge-r{flex-wrap:wrap;padding-block:5px}.ge-r kbd.en{display:none}.frm{grid-template-columns:1fr}.rs{flex-basis:100%}}
+@media(max-width:1100px){.rcfg .rg{display:none}}
+.bn .row{flex-wrap:wrap}
 
 </style><body><div id="app"></div><div id="pop"></div><div id="msg" role="status"></div><script>
 const $=s=>document.querySelector(s),esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
@@ -609,6 +657,8 @@ const VIEWS=[
 {id:'profiler',name:'Profiler',note:'Record, counters, hot spots and heap diff. Pick one of two flame graphs.',subs:[['record','Recording'],['counters','Counters'],['flame-a','Flame graph A'],['flame-b','Flame graph B'],['hot','Hot spots'],['heap','Heap diff']]},
 {id:'history',name:'History and merge',note:'A file timeline with a diff, and a three-way merge for disk conflicts.',subs:[['timeline','Timeline'],['merge','Disk conflict']]},
 {id:'states',name:'Empty and degraded',note:'No language server, a server still loading, and a very large file.',subs:[['nols','No language server'],['loading','Server loading'],['large','Large file']]},
+{id:'run',name:'Run bar',note:'Start the app from the header: pick a configuration, run, debug or Hot Reload. Several apps can run together.',subs:[['pick','Pick configuration'],['building','Building'],['running','Running'],['multi','Two running'],['failed','Launch failed'],['config','Add configuration']]},
+{id:'goto',name:'Go to Everything',note:'Ctrl+T searches files, types, symbols and commands in one box. Try OC, oCtrl, #Get or :26.',subs:[['empty','Recent'],['typing','Typing'],['camel','CamelHumps'],['filters','Filters']]},
 {id:'variants',name:'Variants',note:'The same workbench in a 1024 wide window, in the light theme and with Arabic comments.',subs:[['narrow','1024 wide'],['light','Light'],['arabic','Arabic comments']]}
 ]
 const S={v:'shell',s:'new',sw:276,ph:212,sp:.5,pOpen:true,pane:'main',rail:'explorer',pt:'',sel:'src/Shop.Api/Controllers/OrdersController.cs',q:'Qty',filter:'',
@@ -665,6 +715,7 @@ const OUT=['Build started 10:42:07','  Shop.Orders -> bin/Debug/net9.0/Shop.Orde
 function pbody(tab){
 if(tab==='Problems'){const p=errs()?[{s:'bad',m:"CS1061: 'OrderLine' does not contain a definition for 'Quantity'",f:'OrdersController.cs',l:N.total},...PROBS]:PROBS
 return p.map(x=>'<div class="lg" style="display:flex;gap:10px"><span class="'+(x.s==='bad'?'red':'gold')+'">'+ic(x.s==='bad'?'circleX':'warn',14)+'</span><span style="flex:1;font-family:Geist;font-size:13px">'+esc(x.m)+'</span><span class="mut">'+x.f+':'+x.l+'</span></div>').join('')}
+if(tab&&tab.startsWith('Run: '))return (S.runLog[tab.slice(5)]||[]).map(x=>'<div class="lg">'+x+'</div>').join('')||'<div class="lg mut">No output yet.</div>'
 if(tab==='Output')return OUT.map(x=>'<div class="lg">'+esc(x)+'</div>').join('')
 if(tab==='Debug console')return (S.con.length?S.con:['Debug session not started.']).map(x=>'<div class="lg">'+x+'</div>').join('')
 if(tab==='Terminal')return '<div class="lg"><span class="green">~/shop</span> <span class="mut">feature/orders-total</span> $ dotnet build --no-restore<span class="caret"></span></div>'
@@ -674,6 +725,7 @@ return ''
 }
 function panel(tabs,def){
 const cur=tabs.includes(S.pt)?S.pt:def
+S.ptCur=cur
 return '<div class="ptabs" role="tablist">'+tabs.map(t=>'<button role="tab" aria-selected="'+(t===cur)+'" class="'+(t===cur?'on':'')+'" data-a="pt:'+t+'">'+t+(t==='Problems'?'<small>'+(errs()?2:1)+'</small>':'')+'</button>').join('')+'<span class="grow"></span>'+icon('chevD','panel','Collapse panel','',' style="min-height:26px;width:26px;padding:0"')+'</div><div class="pbody">'+pbody(cur)+'</div>'
 }
 const FT=[{n:'src',c:[{n:'Shop.Api',c:[{n:'Controllers',c:[{n:'OrdersController.cs',g:'M',k:'cs'},{n:'CustomersController.cs',k:'cs'}]},{n:'Program.cs',k:'cs'},{n:'appsettings.json',k:'js'},{n:'.env',k:'js',ign:1}]},{n:'Shop.Orders',c:[{n:'OrderService.cs',k:'cs'},{n:'OrderRepository.cs',k:'cs',g:'A'}]},{n:'web',c:[{n:'orders.service.ts',g:'M',k:'ts'},{n:'pricing.ts',k:'ts'}]}]},{n:'tests',c:[{n:'Shop.Api.Tests',c:[{n:'OrdersControllerTests.cs',k:'cs'}]},{n:'pricing.test.ts',k:'ts'}]},{n:'Shop.sln',k:'cs'}]
@@ -1202,25 +1254,466 @@ const g=grp(edTabs(CSTABS(0)),crumb(CRUMB,''),'<div class="bn info">'+ic('info')
 return wb({rail:'explorer',side:explorerSide(),main:mainArea(g,panel(['Problems','Output','Terminal'],'Problems')),status:status({pos:'Ln '+ci+', Col 41'})})
 }
 
+const CFGS=[
+{id:'http',g:'.NET: launchSettings.json',kind:'net',n:'http',app:'Shop.Api',url:'http://localhost:5080',busy:1,cmd:'dotnet run --launch-profile http'},
+{id:'https',g:'.NET: launchSettings.json',kind:'net',n:'https',app:'Shop.Api',url:'https://localhost:7141',cmd:'dotnet run --launch-profile https'},
+{id:'iis',g:'.NET: launchSettings.json',kind:'net',n:'IIS Express',app:'Shop.Api',url:'http://localhost:44312',cmd:'iisexpress /site:Shop.Api'},
+{id:'p-api',g:'.NET: projects in Shop.sln',kind:'net',n:'Shop.Api',app:'Shop.Api',url:'https://localhost:7141',cmd:'dotnet run --project src/Shop.Api'},
+{id:'p-worker',g:'.NET: projects in Shop.sln',kind:'net',n:'Shop.Worker',app:'Shop.Worker',url:'',cmd:'dotnet run --project src/Shop.Worker'},
+{id:'n-dev',g:'Node: package.json scripts',kind:'node',n:'dev',app:'web dev',url:'http://localhost:5173',cmd:'npm run dev'},
+{id:'n-build',g:'Node: package.json scripts',kind:'node',n:'build',app:'web build',url:'',cmd:'npm run build'},
+{id:'n-test',g:'Node: package.json scripts',kind:'node',n:'test',app:'web test',url:'',cmd:'npm run test'},
+{id:'d-db',g:'Docker Compose: docker-compose.yml',kind:'docker',n:'db',app:'db',url:'',cmd:'docker compose up db'},
+{id:'d-redis',g:'Docker Compose: docker-compose.yml',kind:'docker',n:'redis',app:'redis',url:'',cmd:'docker compose up redis'},
+{id:'d-api',g:'Docker Compose: docker-compose.yml',kind:'docker',n:'api',app:'api (container)',url:'http://localhost:8080',cmd:'docker compose up api'}
+]
+const KICON={net:'cube',node:'bolt',docker:'panelB',custom:'gear'}
+const SHORTG={'.NET: launchSettings.json':'.NET profile','.NET: projects in Shop.sln':'.NET project','Node: package.json scripts':'Node script','Docker Compose: docker-compose.yml':'Compose service','Custom':'Custom'}
+Object.assign(S,{rcfg:1,apps:[],bapp:null,fail:null,keep:0,portOv:{},freed:0,runLog:{},rt0:Date.now(),blog:[],rstTick:0})
+const API_APP={id:'https',name:'Shop.Api',url:'https://localhost:7141',off:84}
+const WEB_APP={id:'n-dev',name:'web dev',url:'http://localhost:5173',off:31}
+const urlOf=c=>S.portOv[c.id]||c.url
+const portOf=u=>(u.match(/:(\d+)$/)||[])[1]
+const appFor=(c,mode)=>({id:c.id,name:c.app,url:urlOf(c),mode,t0:Date.now(),kind:c.kind})
+const fmtT=s=>String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')
+const MODE_L={run:'Running',debug:'Debugging',hot:'Hot Reload'}
+function portClash(c){
+const u=urlOf(c);if(!u)return null
+const running=S.apps.find(a=>a.url===u)
+if(running)return{port:portOf(u),owner:running.name+' (started here)',app:running.id,cfg:c.id}
+if(c.busy&&!S.freed&&!S.portOv[c.id])return{port:portOf(u),owner:'Shop.Legacy.exe (PID 21044, started 10:12)',app:null,cfg:c.id}
+return null
+}
+function rbInfo(){
+if(S.v==='run'){
+const st=S.s
+return{st:st==='building'?'building':st==='failed'?'failed':st==='running'||st==='multi'?'running':'idle',apps:S.apps,derived:0,bname:S.bapp&&S.bapp.name}
+}
+const mk2=mode=>[{...API_APP,mode,t0:S.rt0-API_APP.off*1000}]
+if(S.v==='debug'||(S.v==='variants'&&S.s!=='arabic'))return{st:'running',apps:mk2('debug'),derived:1}
+if(S.v==='debug-states'){
+if(S.s==='running'||S.s==='restart')return{st:'running',apps:mk2('debug'),derived:1}
+if(S.s==='hot')return{st:'running',apps:mk2('hot'),derived:1}
+if(S.s==='starting')return{st:'building',apps:[],derived:1,bname:'Shop.Api'}
+}
+if(S.v==='profiler')return{st:'running',apps:mk2('run'),derived:1}
+return{st:'idle',apps:[],derived:1}
+}
+const rbtn=(i,label,a,cls,title,dis)=>'<button class="rb '+cls+'" data-a="'+a+'" title="'+title+'" aria-label="'+title+'"'+(dis?' disabled':'')+'>'+ic(i,15)+(label?'<span class="rl">'+label+'</span>':'')+'</button>'
+function runbar(){
+const {st,apps,derived,bname}=rbInfo()
+const c=CFGS[S.rcfg]||CFGS[1]
+const dd='<button class="rcfg" data-a="rcfg" aria-haspopup="menu" aria-label="Run configuration">'+ic(KICON[c.kind]||'gear',14)+'<span class="rn">'+esc(c.n)+'</span><small class="rg">'+(SHORTG[c.g]||c.g)+'</small>'+ic('chevD',14)+'</button>'
+const net=c.kind==='net'
+const btns=rbtn('play','Run','rrun:run','go','Run (Ctrl+F5)')+rbtn('bug','Debug','rrun:debug','','Debug (F5)',!net&&c.kind!=='node')+rbtn('bolt','Hot Reload','rrun:hot','','Run with Hot Reload',!net)
+let stat=''
+const last=apps[apps.length-1]
+const stopA=a=>derived?(a.mode==='run'?'rstopx':'dbg:stop'):'rstop:'+a.id
+if(st==='building')stat='<span class="rs"><span class="spin"></span><b>Building '+esc(bname||'')+'</b><span class="mono rt" data-t="'+(derived?S.rt0:S.bt0)+'">00:00</span></span><button class="lnk" data-a="pt:Problems">1 warning</button>'+rbtn('stop','Stop',derived?'dbg:stop':'rstop:build','st','Cancel the build (Shift+F5)')
+else if(st==='running'&&last)stat='<span class="rs"><b>'+esc(last.name)+'</b><span class="mut">'+MODE_L[last.mode]+'</span>'+(last.url?'<a class="url" href="'+last.url+'" data-a="openurl:'+last.url+'">'+last.url+'</a>':'')+'<span class="mono rt" data-t="'+last.t0+'">00:00</span></span>'+(apps.length>1?'<button class="btn" data-a="rmulti" aria-haspopup="menu">'+apps.length+' running'+ic('chevD',14)+'</button>':'')+rbtn('restart','Restart',derived?'dbg:restart':'rrestart:'+last.id,'','Restart (Ctrl+Shift+F5)')+rbtn('stop','Stop',stopA(last),'st','Stop (Shift+F5)')
+else if(st==='failed'&&S.fail)stat='<span class="rs red">'+ic('warn',15)+'<b>Could not start '+esc(c.app)+'</b><span>Port '+S.fail.port+' is in use</span></span>'
+return '<div class="runbar" role="toolbar" aria-label="Run">'+dd+'<span class="rgrp">'+btns+'</span>'+stat+'<span class="grow"></span><button class="btn gobtn" data-a="geopen" aria-label="Go to Everything">'+ic('search',14)+'<span class="rl">Go to Everything</span><kbd>Ctrl+T</kbd></button></div>'
+}
+function cfgMenu(el){
+const items=[];let last=''
+CFGS.forEach((c,i)=>{if(c.g!==last){items.push({label:c.g});last=c.g}items.push({t:c.n,sub:c.url||'',picked:i===S.rcfg,a:()=>{S.rcfg=i;render()}})})
+items.push({label:'Manage'},{t:'Edit configurations...',i:'gear',a:()=>cfgDialog(true)},{t:'Add configuration...',i:'plus',a:()=>cfgDialog(false)})
+openMenu(el,items,330)
+}
+function cfgDialog(edit){
+closePop()
+const c=edit?CFGS[S.rcfg]:{n:'',cmd:'',wd:'src/Shop.Api',env:'ASPNETCORE_ENVIRONMENT=Development',args:''}
+const gen=edit&&c.kind!=='custom'
+$('#pop').innerHTML='<div class="scrim" data-scrim><div class="dlg wide" role="dialog" aria-label="'+(edit?'Edit configuration':'Add configuration')+'"><h2>'+(edit?'Edit configuration':'Add configuration')+'</h2>'+(gen?'<p>This one comes from '+esc(c.g.split(': ')[1]||c.g)+'. Changes here are saved as a local override.</p>':'<p>A custom configuration runs any command in a folder.</p>')
++'<div class="frm"><label>Name<input id="cfn" value="'+esc(c.n)+'" placeholder="Seed demo data"></label><label>Command<input id="cfc" value="'+esc(c.cmd||'')+'" placeholder="dotnet run --project tools/Seed"></label><label>Working folder<input id="cfw" value="'+esc(c.wd||'src/Shop.Api')+'"></label><label>Arguments<input id="cfa" value="'+esc(c.args||'')+'" placeholder="--count 50"></label><label class="full">Environment variables, one per line<textarea id="cfe" spellcheck="false" style="min-height:74px">'+esc(c.env||'ASPNETCORE_ENVIRONMENT=Development')+'</textarea></label></div><div id="cferr" class="red" style="min-height:20px;font-size:12px"></div><div class="row"><button class="btn" data-a="cancel">Cancel</button><button class="primary" data-a="cfgsave">'+(edit?'Save changes':'Add configuration')+'</button></div></div></div>'
+S.cfgEdit=!!edit
+setTimeout(()=>{const i=$('#cfn');i&&i.focus()},0)
+}
+function buildLines(c){
+const warn='<span class="lnk" data-a="pt:Problems" role="link" tabindex="0">OrdersController.cs(27,9): warning CA2254: The logging message template should not vary between calls</span>'
+if(c.kind==='net')return[[0,'Building '+c.app+' (Debug)...'],[500,'  Determining projects to restore...'],[1000,'  All projects are up-to-date for restore.'],[1500,'  Shop.Orders -> bin/Debug/net9.0/Shop.Orders.dll'],[2100,'  '+warn],[2600,'  '+c.app+' -> bin/Debug/net9.0/'+c.app+'.dll'],[3000,'Build succeeded. 0 errors, <span class="lnk" data-a="pt:Problems" role="link" tabindex="0">1 warning</span>']]
+if(c.kind==='node')return[[0,'> '+c.cmd],[800,'> starting the dev server'],[1800,'> compiled 212 modules']]
+return[[0,'Pulling '+c.app+' ...'],[900,'Container shop-'+c.app+'  Creating'],[1800,'Container shop-'+c.app+'  Started']]
+}
+function runLines(a){
+if(a.kind==='docker')return['shop-'+a.name+'  | ready to accept connections']
+if(a.kind==='node')return['  Local:   '+a.url,'  ready in 412 ms']
+return['info: Microsoft.Hosting.Lifetime[14] Now listening on: '+(a.url||'(no address, background service)'),'info: Microsoft.Hosting.Lifetime[0] Application started. Press Ctrl+C to shut down.','info: Microsoft.Hosting.Lifetime[0] Hosting environment: Development']
+}
+const REQ=['GET /api/orders/42 200 18 ms','GET /api/orders/10481 200 14 ms','POST /api/orders 201 41 ms','GET /api/orders/404 404 6 ms','GET /health 200 1 ms']
+function streamLine(a){
+if(a.kind==='node')return'  [hmr] updated /src/orders.service.ts'
+if(a.kind==='docker')return'shop-'+a.name+'  | checkpoint complete: wrote 4 buffers'
+return'info: Shop.Api.Request[1] '+REQ[(S.rstTick++)%REQ.length]
+}
+function setLog(name,lines){S.runLog={...S.runLog,[name]:lines}}
+function pushLog(name,line){const l=(S.runLog[name]||[]).concat(line).slice(-200);S.runLog={...S.runLog,[name]:l}}
+function refreshPanel(){
+const pb=document.querySelector('.pbody');if(!pb||!S.ptCur||!S.ptCur.startsWith('Run: '))return
+const stick=pb.scrollTop+pb.clientHeight>=pb.scrollHeight-24
+pb.innerHTML=pbody(S.ptCur);if(stick)pb.scrollTop=pb.scrollHeight
+}
+function tickRt(){document.querySelectorAll('.rt').forEach(e=>{const s=Math.max(0,Math.floor((Date.now()-(+e.dataset.t))/1000));e.textContent=fmtT(s)})}
+function routeRun(){
+if(!S.keep){
+S.fail=null
+const api=appFor(CFGS[1],'run'),web=appFor(CFGS[5],'run')
+api.t0=Date.now()-84000;web.t0=Date.now()-31000
+S.apps=S.s==='running'?[api]:S.s==='multi'?[api,web]:[]
+S.bapp=appFor(CFGS[1],'run')
+if(S.s==='failed'){S.rcfg=0;S.freed=0;S.portOv={};S.fail=portClash(CFGS[0])}
+if(S.s==='pick'||S.s==='building'||S.s==='running'||S.s==='multi'||S.s==='config')S.rcfg=S.s==='multi'?5:1
+S.runLog={}
+if(S.apps.length)S.apps.forEach(a=>setLog(a.name,['<span class="mut">'+fmtT(Math.floor((Date.now()-a.t0)/1000))+' since start</span>',...runLines(a),streamLine(a),streamLine(a)]))
+}
+S.keep=0
+const s=S.s
+if(s==='failed'){const c=CFGS[S.rcfg];setLog(c.app,['Building '+c.app+' (Debug)...','Build succeeded. 0 errors, 1 warning','<span class="red">Unhandled exception. System.IO.IOException: Failed to bind to address '+urlOf(c)+': address already in use.</span>','<span class="red">Process exited with code 134.</span>'])}
+if(s==='building'){
+const c=CFGS[S.rcfg],app=S.bapp||appFor(c,'run'),lines=buildLines(c);S.bt0=Date.now()
+setLog(app.name,[])
+lines.forEach(([ms,t])=>later(()=>{pushLog(app.name,t);refreshPanel()},ms))
+later(()=>{
+const a={...app,t0:Date.now()}
+S.apps=S.apps.filter(x=>x.id!==a.id).concat(a)
+setLog(a.name,[...(S.runLog[a.name]||[]),'',...runLines(a)])
+S.keep=1;go('run',S.apps.length>1?'multi':'running')
+},3500)
+}
+if(s==='running'||s==='multi')every(()=>{S.apps.forEach(a=>pushLog(a.name,streamLine(a)));refreshPanel()},1600)
+if(s==='pick')later(()=>{const e=document.querySelector('.rcfg');e&&cfgMenu(e)},120)
+if(s==='config')later(()=>cfgDialog(false),120)
+}
+const PG=`using Shop.Api;
+using Shop.Orders;
+
+namespace Shop.Api;
+
+public static class Program
+{
+    public static void Main(string[] args)
+    {
+        var builder = WebApplication.CreateBuilder(args);
+        builder.Services.AddControllers();
+        builder.Services.AddOrders(builder.Configuration);
+
+        var app = builder.Build();
+        app.MapControllers();
+        app.Run();
+    }
+}`.split('\n')
+const PGM=L(PG,'static void Main')
+function runSide(){
+const ap=S.apps
+const running=ap.length?ap.map(a=>'<div class="tr" style="cursor:default"><span class="nm"><b>'+esc(a.name)+'</b> <span class="sub">'+MODE_L[a.mode]+'</span></span>'+icon('stop','rstop:'+a.id,'Stop '+esc(a.name),'icon',' style="min-height:24px;width:24px;padding:0;margin-left:auto;color:var(--red)"')+'</div>'+(a.url?'<div class="tr" style="padding-left:18px;cursor:default"><a class="url" href="'+a.url+'" data-a="openurl:'+a.url+'">'+a.url+'</a></div>':'')).join(''):'<div class="hint">Nothing is running. Pick a configuration and press Run.</div>'
+let last='',cf=''
+CFGS.forEach((c,i)=>{if(c.g!==last){cf+='<div class="lbl2">'+c.g+'</div>';last=c.g}cf+='<button class="tr'+(i===S.rcfg?' picked':'')+'" data-a="rcfgset:'+i+'">'+ic(KICON[c.kind],14)+'<span class="nm">'+esc(c.n)+'</span>'+(c.url?'<span class="sub">'+esc(portOf(urlOf(c))||'')+'</span>':'')+'</button>'})
+return '<div class="sh"><b>Run</b>'+icon('plus','cfgadd','Add configuration')+icon('gear','cfgedit','Edit configurations')+'</div><div class="sbody"><div class="lbl2" style="padding-top:0">Running'+(ap.length?' ('+ap.length+')':'')+'</div>'+running+cf+'</div>'
+}
+function runView(){
+const sub=S.s,info=rbInfo()
+let banner=''
+if(sub==='failed'&&S.fail){const f=S.fail,c=CFGS[S.rcfg],np=(+f.port)+1
+banner='<div class="bn">'+ic('warn')+'<div class="tx"><b>Could not start '+esc(c.app)+' with the '+esc(c.n)+' profile</b><small>Port '+f.port+' is in use by '+esc(f.owner)+'. The app exited before it could listen on <span class="mono">'+esc(urlOf(c))+'</span>.</small></div><div class="row">'+btn('Stop that process','fstop','primary','stop')+btn('Use port '+np,'fport','btn','refresh')+btn('Dismiss','fdismiss','')+'</div></div>'
+}
+if(sub==='building')banner='<div class="bn info"><span class="spin"></span><div class="tx"><b>Building '+esc((S.bapp||{}).name||'')+'</b><small>The Run tab shows the build output. Warnings and errors there open the Problems tab.</small></div></div>'
+const pl={[PGM]:{run:{a:'rgut',t:'Run, debug or run with Hot Reload',c:'green',i:ic('play')},cl:1,bpa:false}}
+const tabsE=[{t:'Program.cs',f:'C#',k:'cs',on:1},{t:'OrdersController.cs',f:'C#',k:'cs'},{t:'appsettings.json',f:'{}',k:'js'}]
+const g=grp(edTabs(tabsE),crumb(['Shop.Api','Program.cs','Main'],icon('more','nav','More actions')),banner+rows(mk(PG,1,pl).map(r=>({bpa:false,...r})),PGM))
+const names=info.st==='building'?[ 'Run: '+(S.bapp||{}).name]:S.apps.map(a=>'Run: '+a.name)
+const tabs=names.concat(['Problems','Output'])
+const def=names[0]||'Output'
+if(sub==='failed')S.pt=S.pt||('Run: '+CFGS[S.rcfg].app)
+const pan=panel(sub==='failed'?['Run: '+CFGS[S.rcfg].app,'Problems','Output']:tabs,sub==='failed'?'Run: '+CFGS[S.rcfg].app:def)
+return wb({rail:'debug',side:runSide(),main:mainArea(g,pan),status:status({left:info.st==='running'?'<span class="good">'+ic('play',14)+' '+S.apps.length+' running</span>':info.st==='failed'?'<span class="bad">Launch failed</span>':'',pos:'Ln '+PGM+', Col 9',srv:info.st==='running'?'Ready':'No process',srvc:info.st==='running'?'good':''})})
+}
+function to(sub){S.keep=1;if(S.v==='run'&&S.s===sub){clearTimers();every(tickRt,1000);routeRun();render()}else go('run',sub)}
+const AX={
+rcfg:(a,el)=>cfgMenu(el),
+rcfgset:a=>{S.rcfg=+a;render()},
+cfgadd:()=>cfgDialog(false),
+cfgedit:()=>cfgDialog(true),
+cfgsave:()=>{
+const n=$('#cfn').value.trim(),cmd=$('#cfc').value.trim()
+if(!n||!cmd){$('#cferr').textContent=!n?'Give the configuration a name.':'Enter the command to run.';return}
+if(S.cfgEdit){const c=CFGS[S.rcfg];CFGS[S.rcfg]={...c,n,cmd,wd:$('#cfw').value,args:$('#cfa').value,env:$('#cfe').value};closePop();render();toast('Saved '+n)}
+else{CFGS.push({id:'c-'+n,g:'Custom',kind:'custom',n,app:n,url:'',cmd,wd:$('#cfw').value,args:$('#cfa').value,env:$('#cfe').value});S.rcfg=CFGS.length-1;closePop();render();toast('Added the configuration '+n)}
+},
+rrun:a=>{
+const mode=a||'run',c=CFGS[S.rcfg]
+if(S.v==='run'&&S.s==='building')return toast('Already building')
+if(S.v!=='run')S.apps=[]
+const clash=portClash(c)
+S.bapp=appFor(c,mode)
+if(clash){S.fail=clash;to('failed')}else{S.fail=null;to('building')}
+},
+rstop:a=>{
+if(a==='build'){toast('Build cancelled');S.keep=1;to('pick');return}
+const ap=S.apps.find(x=>x.id===a);S.apps=S.apps.filter(x=>x.id!==a);toast('Stopped '+(ap?ap.name:'the app'))
+to(!S.apps.length?'pick':S.apps.length===1?'running':'multi')
+},
+rrestart:a=>{const ap=S.apps.find(x=>x.id===a);if(!ap)return;S.bapp={...ap};S.apps=S.apps.filter(x=>x.id!==a);to('building')},
+rstopx:()=>{toast('Stopped Shop.Api');S.keep=0;go('run','pick')},
+rmulti:(a,el)=>{
+const r=el.getBoundingClientRect()
+closePop()
+const reg=f=>acts.push(f)-1
+const rows=S.apps.map(x=>{const o=reg(()=>AX.ropen(x.name)),st=reg(()=>AX.rstop(x.id));return '<div class="mrow"><div class="mi"><b>'+esc(x.name)+'</b><span class="mut"> '+MODE_L[x.mode]+'</span>'+(x.url?'<br><a class="url" href="'+x.url+'" data-a="openurl:'+x.url+'">'+x.url+'</a>':'')+'</div><button class="btn" data-m="'+o+'">Open output</button><button class="btn st" data-m="'+st+'">'+ic('stop',14)+'Stop</button></div>'}).join('')
+const all=reg(()=>AX.rstopall())
+$('#pop').innerHTML='<div class="menu" role="menu" style="width:400px">'+rows+'<div class="label">All</div><button data-m="'+all+'">'+ic('stop',14)+'<span>Stop all</span></button></div>'
+place(r.left,r.bottom+4,r)
+},
+rstopall:()=>{S.apps=[];toast('Stopped all apps');to('pick')},
+ropen:a=>{S.pt='Run: '+a;S.pOpen=true;render()},
+openurl:(a,el,e)=>{e&&e.preventDefault();toast('Opened '+a+' in your browser')},
+rgut:(a,el)=>openMenu(el,[{label:'Main in Program.cs'},{t:'Run Shop.Api',k:'Ctrl+F5',i:'play',a:()=>AX.rrun('run')},{t:'Debug Shop.Api',k:'F5',i:'bug',a:()=>AX.rrun('debug')},{t:'Run Shop.Api with Hot Reload',i:'bolt',a:()=>AX.rrun('hot')}],300),
+fstop:()=>{const f=S.fail;if(f.app){S.apps=S.apps.filter(x=>x.id!==f.app);toast('Stopped '+f.owner.split(' (')[0])}else{S.freed=1;toast('Stopped Shop.Legacy.exe (PID 21044)')}S.fail=null;S.bapp=appFor(CFGS[S.rcfg],'run');to('building')},
+fport:()=>{const c=CFGS[S.rcfg],np=(+S.fail.port)+1;S.portOv={...S.portOv,[c.id]:urlOf(c).replace(/:\d+$/,':'+np)};S.fail=null;S.bapp=appFor(c,'run');toast('Using port '+np+' for this run');to('building')},
+fdismiss:()=>{S.fail=null;to('pick')}
+}
+
+const DB=[]
+const addT=(n,sk,ns,pj,path,line)=>DB.push({k:'type',n,sk,ctx:ns,pj,path,line})
+const addF=(n,path,pj,ft)=>DB.push({k:'file',n,path,pj,ft,line:1})
+const addS=(n,owner,sk,ns,pj,path,line)=>DB.push({k:'symbol',n,owner,sk,ctx:ns,pj,path,line})
+const addC=(n,cat,key,run)=>DB.push({k:'command',n,cat,key,run})
+const P1='src/Shop.Api/Controllers/',P2='src/Shop.Orders/',P3='src/Shop.Data/',PT='tests/Shop.Api.Tests/',PW='src/web/'
+addT('OrdersController','class','Shop.Api.Controllers','Shop.Api',P1+'OrdersController.cs',8)
+addT('CustomersController','class','Shop.Api.Controllers','Shop.Api',P1+'CustomersController.cs',9)
+addT('HealthController','class','Shop.Api.Controllers','Shop.Api',P1+'HealthController.cs',6)
+addT('Program','class','Shop.Api','Shop.Api','src/Shop.Api/Program.cs',6)
+addT('ExceptionMiddleware','class','Shop.Api.Middleware','Shop.Api','src/Shop.Api/Middleware/ExceptionMiddleware.cs',7)
+addT('ValidationFilter','class','Shop.Api.Filters','Shop.Api','src/Shop.Api/Filters/ValidationFilter.cs',8)
+addT('IOrderService','interface','Shop.Orders.Contracts','Shop.Orders',P2+'Contracts/IOrderService.cs',4)
+addT('OrderService','class','Shop.Orders','Shop.Orders',P2+'OrderService.cs',11)
+addT('IOrderRepository','interface','Shop.Orders.Contracts','Shop.Orders',P2+'Contracts/IOrderRepository.cs',3)
+addT('OrderRepository','class','Shop.Orders','Shop.Orders',P2+'OrderRepository.cs',9)
+addT('OrderCache','class','Shop.Orders','Shop.Orders',P2+'OrderCache.cs',7)
+addT('OrderMapper','class','Shop.Orders','Shop.Orders',P2+'OrderMapper.cs',5)
+addT('PricingService','class','Shop.Orders.Pricing','Shop.Orders',P2+'Pricing/PricingService.cs',8)
+addT('DiscountPolicy','record','Shop.Orders.Pricing','Shop.Orders',P2+'Pricing/DiscountPolicy.cs',3)
+addT('OrderDto','record','Shop.Orders.Contracts','Shop.Orders',P2+'Contracts/OrderDto.cs',4)
+addT('CreateOrder','record','Shop.Orders.Contracts','Shop.Orders',P2+'Contracts/CreateOrder.cs',3)
+addT('Order','class','Shop.Orders.Domain','Shop.Orders',P2+'Domain/Order.cs',5)
+addT('OrderLine','class','Shop.Orders.Domain','Shop.Orders',P2+'Domain/OrderLine.cs',4)
+addT('OrderStatus','enum','Shop.Orders.Domain','Shop.Orders',P2+'Domain/OrderStatus.cs',3)
+addT('Customer','class','Shop.Orders.Domain','Shop.Orders',P2+'Domain/Customer.cs',4)
+addT('ShopDbContext','class','Shop.Data','Shop.Data',P3+'ShopDbContext.cs',10)
+addT('OrdersControllerTests','class','Shop.Api.Tests','Shop.Api.Tests',PT+'OrdersControllerTests.cs',3)
+addT('PricingTests','class','Shop.Api.Tests','Shop.Api.Tests',PT+'PricingTests.cs',3)
+addT('FakeOrderService','class','Shop.Api.Tests.Fakes','Shop.Api.Tests',PT+'Fakes/FakeOrderService.cs',4)
+addT('OrderSummary','interface','orders.service','web',PW+'orders.service.ts',4)
+addT('OrderLine','interface','types','web',PW+'types.ts',6)
+addT('ApiClient','class','client','web',PW+'client.ts',3)
+addT('OrdersPage','function','OrdersPage','web',PW+'OrdersPage.tsx',9)
+addT('PricingStore','class','pricing','web',PW+'pricing.ts',12)
+addF('OrdersController.cs',P1,'Shop.Api','cs')
+addF('CustomersController.cs',P1,'Shop.Api','cs')
+addF('OrderService.cs',P2,'Shop.Orders','cs')
+addF('OrderRepository.cs',P2,'Shop.Orders','cs')
+addF('OrderCache.cs',P2,'Shop.Orders','cs')
+addF('ShopDbContext.cs',P3,'Shop.Data','cs')
+addF('Program.cs','src/Shop.Api/','Shop.Api','cs')
+addF('appsettings.json','src/Shop.Api/','Shop.Api','js')
+addF('launchSettings.json','src/Shop.Api/Properties/','Shop.Api','js')
+addF('Shop.sln','','Shop','cs')
+addF('orders.service.ts',PW,'web','ts')
+addF('pricing.ts',PW,'web','ts')
+addF('client.ts',PW,'web','ts')
+addF('OrdersPage.tsx',PW,'web','ts')
+addF('pricing.test.ts',PW,'web','ts')
+addF('OrdersControllerTests.cs',PT,'Shop.Api.Tests','cs')
+addF('package.json',PW,'web','js')
+addF('docker-compose.yml','','Shop','js')
+addF('.env','src/Shop.Api/','Shop.Api','js')
+addF('README.md','','Shop','js')
+addS('Get','OrdersController','method','Shop.Api.Controllers','Shop.Api',P1+'OrdersController.cs',N.total-6)
+addS('Create','OrdersController','method','Shop.Api.Controllers','Shop.Api',P1+'OrdersController.cs',N.create)
+addS('Cancel','OrdersController','method','Shop.Api.Controllers','Shop.Api',P1+'OrdersController.cs',40)
+addS('GetAsync','OrderService','method','Shop.Orders','Shop.Orders',P2+'OrderService.cs',18)
+addS('CreateAsync','OrderService','method','Shop.Orders','Shop.Orders',P2+'OrderService.cs',31)
+addS('CancelAsync','OrderService','method','Shop.Orders','Shop.Orders',P2+'OrderService.cs',47)
+addS('ApplyDiscount','OrderService','method','Shop.Orders','Shop.Orders',P2+'OrderService.cs',62)
+addS('LoadAsync','OrderRepository','method','Shop.Orders','Shop.Orders',P2+'OrderRepository.cs',16)
+addS('SaveAsync','OrderRepository','method','Shop.Orders','Shop.Orders',P2+'OrderRepository.cs',29)
+addS('TryGet','OrderCache','method','Shop.Orders','Shop.Orders',P2+'OrderCache.cs',14)
+addS('_byId','OrderCache','field','Shop.Orders','Shop.Orders',P2+'OrderCache.cs',9)
+addS('Total','PricingService','method','Shop.Orders.Pricing','Shop.Orders',P2+'Pricing/PricingService.cs',15)
+addS('RoundHalfUp','PricingService','method','Shop.Orders.Pricing','Shop.Orders',P2+'Pricing/PricingService.cs',27)
+addS('ToDto','OrderMapper','method','Shop.Orders','Shop.Orders',P2+'OrderMapper.cs',8)
+addS('Lines','Order','property','Shop.Orders.Domain','Shop.Orders',P2+'Domain/Order.cs',9)
+addS('Status','Order','property','Shop.Orders.Domain','Shop.Orders',P2+'Domain/Order.cs',11)
+addS('Total','OrderDto','property','Shop.Orders.Contracts','Shop.Orders',P2+'Contracts/OrderDto.cs',6)
+addS('Orders','ShopDbContext','property','Shop.Data','Shop.Data',P3+'ShopDbContext.cs',14)
+addS('Get_sums_line_totals','OrdersControllerTests','test','Shop.Api.Tests','Shop.Api.Tests',PT+'OrdersControllerTests.cs',24)
+addS('Discount_never_negative','PricingTests','test','Shop.Api.Tests','Shop.Api.Tests',PT+'PricingTests.cs',19)
+addS('orderTotal','orders.service','function','orders.service','web',PW+'orders.service.ts',10)
+addS('loadOrder','orders.service','function','orders.service','web',PW+'orders.service.ts',14)
+addS('formatCurrency','pricing','function','pricing','web',PW+'pricing.ts',5)
+addS('get','ApiClient','method','client','web',PW+'client.ts',8)
+addS('post','ApiClient','method','client','web',PW+'client.ts',15)
+const CMDS=[['Run','Run','Ctrl+F5',()=>AX.rrun('run')],['Debug','Run','F5',()=>AX.rrun('debug')],['Run with Hot Reload','Run','',()=>AX.rrun('hot')],['Stop','Run','Shift+F5',()=>AX.rstopx()],['Restart','Run','Ctrl+Shift+F5',()=>toast('Restarted the running app')],['Add configuration...','Run','',()=>cfgDialog(false)],['Edit configurations...','Run','',()=>cfgDialog(true)],['Toggle breakpoint','Debug','F9',()=>toast('Breakpoint toggled on this line')],['Run all tests','Test','',()=>go('tests')],['Run failed tests','Test','',()=>go('tests')],['Toggle coverage','Test','',()=>go('tests')],['Record CPU profile','Profiler','',()=>go('profiler','record')],['Take heap snapshot','Profiler','',()=>go('profiler','heap')],['Format document','Edit','Shift+Alt+F',()=>toast('Formatted with 2 edits')],['Rename symbol','Edit','F2',()=>toast('Rename in place')],['Go to definition','Navigate','F12',()=>toast('Went to the definition')],['Find all references','Navigate','Shift+F12',()=>toast('12 references')],['Split editor right','View','Ctrl+\\',()=>toast('Split editor right')],['Toggle panel','View','Ctrl+J',()=>{S.pOpen=!S.pOpen;render()}],['Open source control','View','',()=>go('changes')],['Show local history','Navigate','',()=>go('history')]]
+CMDS.forEach(c=>addC(c[0],c[1],c[2],c[3]))
+const GTABS=['All','Types','Files','Symbols','Commands']
+const GE={q:'',tab:0,sel:0,scope:0,flat:[]}
+S.recent=['file:OrdersController.cs','symbol:Get@OrdersController','file:orders.service.ts','type:Order','command:Run','file:OrderService.cs']
+function fuzzy(q,s){
+const m=q.length,n=s.length,ql=q.toLowerCase(),sl=s.toLowerCase()
+if(!m)return{score:0,idx:[]}
+const up=c=>c>='A'&&c<='Z',bd=i=>i===0||/[^A-Za-z0-9]/.test(s[i-1])||(up(s[i])&&!up(s[i-1]))||(/\d/.test(s[i])&&!/\d/.test(s[i-1]))
+const memo=new Map()
+const go2=(qi,si)=>{
+if(qi===m)return{s:0,i:[]}
+const key=qi*1000+si;if(memo.has(key))return memo.get(key)
+let best=null
+for(let k=si;k<=n-(m-qi);k++){
+if(sl[k]!==ql[qi])continue
+if(q[qi]!==ql[qi]&&s[k]===sl[k])continue
+const r=go2(qi+1,k+1);if(!r)continue
+const sc=1+(bd(k)?10:0)+(qi>0&&k===si?6:0)+(k===0?5:0)-(qi>0&&k>si?Math.min(k-si,8)*.3:0)+r.s
+if(!best||sc>best.s)best={s:sc,i:[k,...r.i]}
+}
+memo.set(key,best);return best
+}
+const r=go2(0,0)
+return r?{score:r.s-n*.06+(sl.startsWith(ql)?8:0)+(sl===ql?20:0),idx:r.i}:null
+}
+function hlName(s,idx){
+if(!idx||!idx.length)return esc(s)
+const set=new Set(idx);let o=''
+for(let i=0;i<s.length;i++)o+=set.has(i)?'<mark>'+esc(s[i])+'</mark>':esc(s[i])
+return o
+}
+const idOf=d=>d.k+':'+d.n+(d.owner?'@'+d.owner:'')
+function geMode(q){
+const c=q[0]
+if(c==='/')return{tab:2,q:q.slice(1),pre:'/'}
+if(c==='#')return{tab:3,q:q.slice(1),pre:'#'}
+if(c===':')return{tab:5,q:q.slice(1),pre:':'}
+if(c==='>')return{tab:4,q:q.slice(1),pre:'>'}
+return{tab:GE.tab,q,pre:''}
+}
+const KT={All:null,Types:'type',Files:'file',Symbols:'symbol',Commands:'command'}
+function geSearch(mode){
+const q=mode.q.trim()
+const kinds=mode.tab===0?['type','file','symbol','command']:[['','type','file','symbol','command'][mode.tab]]
+const lim=mode.tab===0?{type:5,file:5,symbol:6,command:4}:{type:30,file:30,symbol:30,command:30}
+const groups=[]
+kinds.forEach(k=>{
+let pool=DB.filter(d=>d.k===k)
+if(k==='symbol'&&GE.scope)pool=pool.filter(d=>d.owner==='OrdersController')
+let res
+if(!q)res=mode.tab===0?[]:pool.slice().sort((a,b)=>a.n.localeCompare(b.n)).slice(0,lim[k]).map(d=>({d,idx:[],score:0}))
+else res=pool.map(d=>{
+const f=fuzzy(q,d.n);if(f)return{d,idx:f.idx,score:f.score}
+if(k==='file'&&q.length>1){const g=fuzzy(q,d.path+d.n);if(g)return{d,idx:[],score:g.score*.5}}
+return null}).filter(Boolean).sort((a,b)=>b.score-a.score).slice(0,lim[k])
+if(res.length)groups.push({k,items:res})
+})
+return groups
+}
+const GT={type:'Types',file:'Files',symbol:'Symbols',command:'Commands'}
+const GH={type:'',file:'Ctrl+Shift+T',symbol:'Ctrl+Alt+Shift+T',command:'>'}
+const kindIcon=d=>d.k==='command'?'bolt':d.k==='file'?'files':d.k==='type'?(d.sk==='interface'?'brackets':'cube'):'brackets'
+function geRow(r,i){
+const d=r.d,sel=i===GE.sel
+let left,cx
+if(d.k==='file'){left='<span class="ft '+d.ft+'" style="width:16px;text-align:center">'+FL[d.ft]+'</span>';cx=esc(d.path||'./')+' · '+esc(d.pj)}
+else if(d.k==='command'){left='<span class="ic">'+ic('bolt',15)+'</span>';cx=esc(d.cat)}
+else{left='<span class="ic">'+ic(kindIcon(d),15)+'</span>';cx=(d.owner?esc(d.owner)+' · ':'')+esc(d.ctx)+' · '+esc(d.pj)}
+const right=d.k==='command'?(d.key?'<kbd>'+d.key+'</kbd>':''):'<span class="kd">'+(d.k==='file'?'':esc(d.sk))+'</span>'
+return '<button class="ge-r'+(sel?' sel':'')+'" role="option" aria-selected="'+sel+'" data-a="gepick:'+i+'" data-i="'+i+'">'+left+'<span class="nm">'+hlName(d.n,r.idx)+'</span><span class="cx">'+cx+'</span>'+right+(sel?'<kbd class="en">Enter</kbd>':'')+'</button>'
+}
+function geUpdate(){
+const mode=geMode(GE.q)
+let html='',flat=[]
+if(mode.pre===':'){
+const m=mode.q.match(/^(\d+)(?::(\d+))?/),total=37
+if(!m)html='<div class="ge-e">Type a line number, like <b>:26</b> or <b>:26:12</b>. The open file, OrdersController.cs, has '+total+' lines.</div>'
+else{const ln=Math.min(+m[1],total);flat=[{d:{k:'line',n:'Go to line '+ln+(m[2]?', column '+m[2]:''),line:ln},idx:[]}];html='<div class="ge-g">Line</div><button class="ge-r sel" role="option" aria-selected="true" data-a="gepick:0"><span class="ic">'+ic('arrow',15)+'</span><span class="nm">Go to line '+ln+(m[2]?', column '+m[2]:'')+'</span><span class="cx">OrdersController.cs'+(+m[1]>total?' · the file ends at line '+total:'')+'</span><kbd class="en">Enter</kbd></button>'}
+}
+else{
+let groups
+if(!mode.q&&mode.tab===0&&!mode.pre){
+const rec=S.recent.map(id=>DB.find(d=>idOf(d)===id)).filter(Boolean).map(d=>({d,idx:[],score:0}))
+groups=[{k:'recent',items:rec}]
+}else groups=geSearch(mode)
+groups.forEach(g=>{
+const start=flat.length
+g.items.forEach(r=>flat.push(r))
+const title=g.k==='recent'?'Recent':GT[g.k]
+const hint=g.k==='recent'?'files, symbols and actions you used':(GH[g.k]?'<kbd>'+GH[g.k]+'</kbd>':'')
+html+='<div class="ge-g" role="presentation">'+title+(g.k!=='recent'&&mode.tab===0?'<span class="cnt">'+g.items.length+'</span>':'')+'<span class="grow"></span>'+(g.k==='recent'?'<span class="hintt">'+hint+'</span>':hint)+'</div>'+g.items.map((r,j)=>geRow(r,start+j)).join('')
+})
+if(!flat.length)html='<div class="ge-e">Nothing matches <b>'+esc(mode.q)+'</b>. Try fewer letters, or the capitals of each word, like <b>OC</b> for OrdersController.</div>'
+}
+GE.flat=flat;if(GE.sel>=flat.length)GE.sel=Math.max(0,flat.length-1)
+const rs=$('#ge-res');if(!rs)return
+rs.innerHTML=html
+const tabs=GTABS.map((t,i)=>'<button role="tab" aria-selected="'+(mode.tab===i)+'" class="'+(mode.tab===i?'on':'')+'" data-a="getab:'+i+'">'+t+'</button>').join('')
+$('#ge-tabs').innerHTML=tabs
+const act=rs.querySelector('.ge-r.sel');if(act)act.scrollIntoView({block:'nearest'})
+}
+function geOpen(q='',tab=0,scope=0){
+closePop()
+GE.q=q;GE.tab=tab;GE.sel=0;GE.scope=scope
+$('#pop').innerHTML='<div class="scrim top" data-scrim><div class="ge" role="dialog" aria-label="Go to Everything"><div class="ge-in">'+ic('search',18)+'<input id="ge" autocomplete="off" spellcheck="false" placeholder="'+(scope?'Symbols in OrdersController.cs':'Search files, types, symbols and commands')+'" aria-label="Go to Everything" aria-controls="ge-res"><kbd>Esc</kbd></div><div class="ge-chips"><span>Filter with</span>'+[['/','files'],['#','symbols'],[':','line'],['>','commands']].map(x=>'<button class="btn" data-a="gepre:'+x[0]+'"><b class="mono">'+x[0]+'</b> '+x[1]+'</button>').join('')+'</div><div class="tabs ge-tabs" id="ge-tabs" role="tablist"></div><div class="ge-res" id="ge-res" role="listbox"></div><div class="ge-foot"><span><kbd>Enter</kbd> open</span><span><kbd>Ctrl+Enter</kbd> in a split</span><span><kbd>Shift+Enter</kbd> to the side</span><span class="gl"></span><button data-a="gek:files"><kbd>Ctrl+Shift+T</kbd> files only</button><button data-a="gek:symbols"><kbd>Ctrl+Alt+Shift+T</kbd> symbols</button><button data-a="gek:infile"><kbd>Ctrl+Shift+O</kbd> symbols in this file</button><button data-a="gek:line"><kbd>Ctrl+G</kbd> go to line</button></div></div></div>'
+const i=$('#ge');i.value=q;geUpdate();i.focus();i.setSelectionRange(q.length,q.length)
+}
+function geOpenSel(how){
+const r=GE.flat[GE.sel];if(!r)return
+const d=r.d;closePop()
+if(d.k==='command'){d.run();S.recent=[idOf(d),...S.recent.filter(x=>x!==idOf(d))].slice(0,6);return}
+if(d.k==='line'){const c=document.querySelector('.code');if(c)c.scrollTop=Math.max(0,(d.line-1)*20-120);toast('Went to line '+d.line);return}
+S.recent=[idOf(d),...S.recent.filter(x=>x!==idOf(d))].slice(0,6)
+const where=how==='split'?' in a split below':how==='side'?' to the side':''
+toast('Opened '+(d.k==='file'?d.n:d.n+(d.owner?' in '+d.owner:''))+' at '+(d.path||'')+(d.k==='file'?'':':'+d.line)+where)
+}
+function geKeys(e){
+const ge=$('.ge'),k=e.key.toLowerCase(),c=e.ctrlKey||e.metaKey
+if(c&&!e.altKey&&k==='t'&&!e.shiftKey){e.preventDefault();geOpen('',0);return true}
+if(c&&e.shiftKey&&!e.altKey&&k==='t'){e.preventDefault();geOpen('/',2);return true}
+if(c&&e.shiftKey&&e.altKey&&k==='t'){e.preventDefault();geOpen('#',3);return true}
+if(c&&e.shiftKey&&!e.altKey&&k==='o'){e.preventDefault();geOpen('',3,1);return true}
+if(c&&!e.shiftKey&&!e.altKey&&k==='g'){e.preventDefault();geOpen(':',0);return true}
+if(!ge)return false
+if(e.key==='Escape'){closePop();return true}
+if(e.key==='ArrowDown'){e.preventDefault();GE.sel=Math.min(GE.flat.length-1,GE.sel+1);geUpdate();return true}
+if(e.key==='ArrowUp'){e.preventDefault();GE.sel=Math.max(0,GE.sel-1);geUpdate();return true}
+if(e.key==='Enter'){e.preventDefault();geOpenSel(c?'split':e.shiftKey?'side':'open');return true}
+return false
+}
+const AG={
+geopen:()=>geOpen('',0),
+getab:a=>{const i=$('#ge');let q=GE.q;if('/#:>'.includes(q[0]||'x'))q=q.slice(1);GE.q=q;i.value=q;GE.tab=+a;GE.sel=0;geUpdate();i.focus()},
+gepre:a=>{const i=$('#ge');let q=GE.q;if('/#:>'.includes(q[0]||'x'))q=q.slice(1);GE.q=a+q;i.value=GE.q;GE.sel=0;geUpdate();i.focus()},
+gepick:a=>{GE.sel=+a;geOpenSel('open')},
+gek:a=>{if(a==='files')geOpen('/',2);else if(a==='symbols')geOpen('#',3);else if(a==='infile')geOpen('',3,1);else geOpen(':',0)}
+}
+const GOSUB={empty:'',typing:'ord',camel:'oCtrl',filters:'#Get'}
+function routeGoto(){later(()=>geOpen(GOSUB[S.s]||'',0),150)}
+
 Object.assign(S,{heapA:0,heapB:1,ct:0,cpaused:0,hlOn:0,loadN:14,startStep:0,compClosed:0,cdraft:''})
-const VIEW={shell,editing,changes,debug:()=>debugStopped(),'debug-states':()=>debugStates(),tests:()=>tests(),profiler,history:historyView,states,variants}
+const gotoView=()=>{const s=S.s;S.s='new';const h=shell();S.s=s;return h}
+const VIEW={run:runView,goto:gotoView,shell,editing,changes,debug:()=>debugStopped(),'debug-states':()=>debugStates(),tests:()=>tests(),profiler,history:historyView,states,variants}
 const sameKey=()=>S.v+'/'+S.s
 let lastKey='',lastW=0
 function render(){
 const fo=document.activeElement,fid=fo&&fo.id&&(fo.tagName==='INPUT'||fo.tagName==='TEXTAREA')?fo.id:null,sel=fid?[fo.selectionStart,fo.selectionEnd]:null
 const scr=[...document.querySelectorAll('.code,.sbody,.pbody,.pdoc')].map(e=>e.scrollTop)
 document.body.dataset.t=S.v==='variants'&&S.s==='light'?'Paper':''
-$('#app').innerHTML=header()+spec()+'<div class="stage">'+VIEW[S.v]()+'</div>'+footer()
+$('#app').innerHTML=header()+runbar()+spec()+'<div class="stage">'+VIEW[S.v]()+'</div>'+footer()
 const els=[...document.querySelectorAll('.code,.sbody,.pbody,.pdoc')]
 const key=sameKey()
 if(key===lastKey)els.forEach((e,i)=>{if(scr[i]!=null)e.scrollTop=scr[i]})
 else els.forEach(e=>{if(e.dataset.focus){e.scrollTop=Math.max(0,(+e.dataset.focus-1)*20-e.clientHeight*.38)}})
 lastKey=key
+tickRt()
 if(fid){const e=document.getElementById(fid);if(e){e.focus();if(sel&&e.setSelectionRange)try{e.setSelectionRange(sel[0],sel[1])}catch(_){}}}
 }
 function go(id,sub){location.hash='#'+id+(sub?'/'+sub:'')}
 function route(){
-clearTimers();closePop();$('#msg').innerHTML=''
+clearTimers();every(tickRt,1000);closePop();$('#msg').innerHTML=''
 const [v,s]=(location.hash||'#shell').slice(1).split('/')
 const V=VIEWS.find(x=>x.id===v)||VIEWS[0]
 S.v=V.id;S.s=(V.subs.find(x=>x[0]===s)||V.subs[0]||[''])[0];S.pane=S.nextPane||'main';S.nextPane=null;S.pt='';S.run=0
@@ -1249,7 +1742,9 @@ if(S.s==='nols')S.instT=0
 if(S.s==='loading'){S.loadN=14;const id=every(()=>{S.loadN=Math.min(31,S.loadN+1);render();if(S.loadN>=31){clearInterval(id);toast('C# language server is ready')}},900)}
 if(S.s==='large')S.hlOn=0
 }
+if(S.v==='run')routeRun()
 render()
+if(S.v==='goto')routeGoto()
 if(S.v==='editing'&&S.s==='bulb')later(openBulb,80)
 }
 function startCounters(){if(!S.cpaused)every(()=>{S.ct++;const p=$('#plots');if(p)p.innerHTML=plotsHtml()},1000)}
@@ -1378,15 +1873,17 @@ inst:()=>{S.instT=1;render();const id=every(()=>{S.instT=Math.min(100,S.instT+10
 hlon:()=>{S.hlOn=1;render()},
 plain:()=>{S.hlOn=0;render()}
 }
+Object.assign(A,AX,AG)
+const KEEP=['explore','getab','gepre','cfgsave']
 document.addEventListener('click',e=>{
 if(e.target.matches('[data-scrim]')){closePop();return}
 const m=e.target.closest('[data-m]')
 if(m){const f=acts[+m.dataset.m];closePop();f&&f();return}
 if(e.target.closest('#pop .menu'))return
 const el=e.target.closest('[data-a]')
-if(!el){if(!e.target.closest('#pop .dlg'))closePop();return}
+if(!el){if(!e.target.closest('#pop .dlg,#pop .ge'))closePop();return}
 const raw=el.dataset.a,i=raw.indexOf(':'),name=i<0?raw:raw.slice(0,i),arg=i<0?'':raw.slice(i+1)
-if(name!=='explore')closePop()
+if(!KEEP.includes(name))closePop()
 const f=A[name];if(f)f(arg,el,e)
 })
 document.addEventListener('dblclick',e=>{const b=e.target.closest('.fb');if(b){S.zoom=b.dataset.id;S.fsel='';render()}})
@@ -1401,9 +1898,17 @@ const t=e.target
 if(t.id==='flt'){S.filter=t.value;render()}
 else if(t.id==='q'){S.q=t.value;render()}
 else if(t.id==='cbox')S.cdraft=t.value
+else if(t.id==='ge'){GE.q=t.value;GE.sel=0;geUpdate()}
 })
 document.addEventListener('keydown',e=>{
 const t=e.target
+if(geKeys(e))return
+if(e.key==='F5'){
+ if(e.shiftKey&&e.ctrlKey){e.preventDefault();const a=(S.v==='run'?S.apps:rbInfo().apps)[0];a?(S.v==='run'?A.rrestart(a.id):A.dbg('restart')):toast('Nothing is running');return}
+ if(e.shiftKey){e.preventDefault();S.v==='debug'||S.v==='debug-states'?A.dbg('stop'):S.v==='run'&&S.apps[0]?A.rstop(S.apps[S.apps.length-1].id):rbInfo().apps.length?A.rstopx():toast('Nothing is running');return}
+ if(S.v!=='debug'){e.preventDefault();A.rrun(e.ctrlKey?'run':'debug');return}
+ if(e.ctrlKey){e.preventDefault();A.rrun('run');return}
+}
 if(t.id==='wi'&&e.key==='Enter'&&t.value.trim()){S.watch=[...S.watch,t.value.trim()];render();return}
 if(t.matches&&t.matches('input,textarea'))return
 if(e.key==='Escape'){if($('#pop').innerHTML){closePop();return}if(S.v==='editing'&&S.s==='completion'&&!S.inserted){S.compClosed=1;render()}return}
@@ -1435,7 +1940,7 @@ const up=()=>{s.classList.remove('drag');s.removeEventListener('pointermove',mov
 s.addEventListener('pointermove',move);s.addEventListener('pointerup',up)
 })
 let rt
-addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(()=>{if(!$('#pop .dlg')&&!$('#pop .menu'))render()},120)})
+addEventListener('resize',()=>{clearTimeout(rt);rt=setTimeout(()=>{if(!$('#pop .dlg')&&!$('#pop .menu')&&!$('#pop .ge'))render()},120)})
 addEventListener('hashchange',route)
 route()
 
