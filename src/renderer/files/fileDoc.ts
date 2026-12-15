@@ -65,6 +65,8 @@ export class FileDoc {
   truncated = false
   /** How the file's bytes are read and written; UTF-8 unless the person chose another. */
   encoding: string = DEFAULT_ENCODING
+  /** The encoding of the bytes on disk now; it differs from `encoding` between choosing a save encoding and saving. */
+  diskEncoding: string = DEFAULT_ENCODING
   changes = false
   conflict = false
   deleted = false
@@ -182,11 +184,13 @@ export class FileDoc {
   }
 
   private readDisk() {
-    return this.encoding === DEFAULT_ENCODING ? api.projectFile(this.folder, this.path) : api.workbench.readFile(this.folder, this.path, this.encoding)
+    return this.diskEncoding === DEFAULT_ENCODING ? api.projectFile(this.folder, this.path) : api.workbench.readFile(this.folder, this.path, this.diskEncoding)
   }
 
   private writeDisk(text: string, expectedMtime: number) {
-    return this.encoding === DEFAULT_ENCODING ? api.writeProjectFile(this.folder, this.path, text, expectedMtime) : api.workbench.writeFile(this.folder, this.path, text, expectedMtime, this.encoding)
+    return this.encoding === DEFAULT_ENCODING && this.diskEncoding === DEFAULT_ENCODING
+      ? api.writeProjectFile(this.folder, this.path, text, expectedMtime)
+      : api.workbench.writeFile(this.folder, this.path, text, expectedMtime, this.encoding, this.diskEncoding)
   }
 
   /** Opens the bytes again as the chosen encoding, dropping the buffer's edits. Resolves false when the file cannot be read that way. */
@@ -194,6 +198,7 @@ export class FileDoc {
     const result = await api.workbench.readFile(this.folder, this.path, encoding).catch(() => null)
     if (this.destroyed || !result?.ok || result.text === null) return false
     this.encoding = encoding
+    this.diskEncoding = encoding
     if (this.editor) {
       this.editor.setText(result.text)
       this.editor.markSaved()
@@ -397,6 +402,7 @@ export class FileDoc {
   private afterWrite(result: Awaited<ReturnType<FileDoc['writeDisk']>>, text: string, saved: () => void): SaveOutcome {
     if (result.ok) {
       this.mtimeMs = result.mtimeMs
+      this.diskEncoding = this.encoding
       this.savedText = text
       saved()
       this.dirty = this.editor ? this.editor.isModified() : false

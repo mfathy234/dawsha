@@ -295,3 +295,26 @@ describe('outside git', () => {
     expect(await fileAgainstBase(dir, 'a.txt')).toEqual({ ok: true, base: null, text: 'x\n', reason: 'norepo' })
   })
 })
+
+describe('saving in another encoding', () => {
+  it('reads the original in its own encoding and writes the chosen one', async () => {
+    const repo = makeRepo()
+    writeFileSync(join(repo, 'legacy.txt'), Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x0a]))
+    const toUtf8 = await writeProjectFile(repo, 'legacy.txt', 'café\n', await mtimeOf(repo, 'legacy.txt'), undefined, 'utf8', 'windows-1252')
+    expect(toUtf8).toMatchObject({ ok: true })
+    expect(readFileSync(join(repo, 'legacy.txt'), 'utf8')).toBe('café\n')
+    const back = await writeProjectFile(repo, 'legacy.txt', 'café\n', await mtimeOf(repo, 'legacy.txt'), undefined, 'windows-1252', 'utf8')
+    expect(back).toMatchObject({ ok: true })
+    expect([...readFileSync(join(repo, 'legacy.txt'))]).toEqual([0x63, 0x61, 0x66, 0xe9, 0x0a])
+  })
+
+  it('keeps the original and names the characters the encoding cannot hold', async () => {
+    const repo = makeRepo()
+    const before = readFileSync(join(repo, 'src', 'a.ts'))
+    const saved = await writeProjectFile(repo, 'src/a.ts', 'one 中 ☃\n', await mtimeOf(repo, 'src/a.ts'), undefined, 'windows-1252', 'utf8')
+    expect(saved).toMatchObject({ ok: false })
+    expect((saved as { error: string }).error).toContain('中')
+    expect((saved as { error: string }).error).toContain('☃')
+    expect(readFileSync(join(repo, 'src', 'a.ts')).equals(before)).toBe(true)
+  })
+})

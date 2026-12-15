@@ -18,8 +18,8 @@ import {
 } from '../shared/gitStatus'
 import { asAddedDiff, git, hasHead, insideRoot, readTextFile, repoRoot, repoStatus } from './gitCommit'
 import { editorConfig, saveWithRules } from './editorConfig'
-import { decodeBytes, encodeText } from './textEncoding'
-import { DEFAULT_ENCODING } from '../shared/textEncodings'
+import { decodeBytes, encodeText, unencodableChars } from './textEncoding'
+import { DEFAULT_ENCODING, encodingLabel } from '../shared/textEncodings'
 import { recordSave } from './localHistory/service'
 
 const MAX_LISTED = 20_000
@@ -197,7 +197,7 @@ async function writeAll(handle: Awaited<ReturnType<typeof open>>, bytes: Buffer)
 
 // Saves an existing text file through one open handle, so the checks and the write see the same file.
 // A changed mtime means someone else wrote it since it was read.
-export async function writeProjectFile(folder: unknown, path: unknown, text: unknown, expectedMtime: unknown, options?: ProjectFileWriteOptions, encoding: string = DEFAULT_ENCODING): Promise<ProjectFileWriteResult> {
+export async function writeProjectFile(folder: unknown, path: unknown, text: unknown, expectedMtime: unknown, options?: ProjectFileWriteOptions, encoding: string = DEFAULT_ENCODING, sourceEncoding: string = encoding): Promise<ProjectFileWriteResult> {
   if (typeof text !== 'string' || typeof expectedMtime !== 'number' || !Number.isFinite(expectedMtime)) return { ok: false, error: 'Invalid save request.' }
   if (Buffer.byteLength(text, 'utf8') > MAX_EDIT_BYTES) return { ok: false, error: 'File is too large to save here.' }
   const target = await resolveProjectFile(folder, path)
@@ -213,13 +213,16 @@ export async function writeProjectFile(folder: unknown, path: unknown, text: unk
     if (!info.isFile()) return { ok: false, error: `${target.rel} is not a file.` }
     if (info.size > MAX_EDIT_BYTES) return { ok: false, error: `${target.rel} is too large to edit here.` }
     const bytes = await handle.readFile()
-    const decoded = await decodeBytes(bytes, encoding)
+    const decoded = await decodeBytes(bytes, sourceEncoding)
     if (!decoded.ok) return { ok: false, error: decoded.reason === 'binary' ? `${target.rel} is a binary file.` : `${target.rel} is not UTF-8, so it cannot be saved here. Open it in VS Code.` }
     if (info.mtimeMs !== expectedMtime || (options?.literal && decoded.text !== options.expectedText)) return { ok: false, conflict: true, error: `${target.rel} changed on disk.` }
     const out = options?.literal ? text : saveWithRules(text, decoded.text, await editorConfig(folder as string, path))
+    const lost = await unencodableChars(out, encoding)
+    if (lost.length) return { ok: false, error: `${target.rel} was not saved: ${lost.slice(0, 8).join(' ')}${lost.length > 8 ? ' and more' : ''} cannot be written in ${encodingLabel(encoding)}. The file on disk is unchanged.` }
+    const encoded = await encodeText(out, encoding)
     try {
       await handle.truncate(0)
-      await writeAll(handle, await encodeText(out, encoding))
+      await writeAll(handle, encoded)
       await handle.sync()
       recordSave(folder as string, target.rel, out)
       return { ok: true, mtimeMs: (await handle.stat()).mtimeMs }
