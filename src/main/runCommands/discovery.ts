@@ -284,7 +284,8 @@ export async function discoverRunCommands(
     cwd: string,
     name: string,
     executable: RunCommand['executable'],
-    args: string[]
+    args: string[],
+    framework?: RunCommand['framework']
   ): void => {
     if (commands.length >= 150) {
       limited = true
@@ -301,6 +302,7 @@ export async function discoverRunCommands(
       source,
       executable,
       args,
+      ...(framework ? { framework } : {}),
       display: [
         executable,
         ...args.map((a) => (/\s/.test(a) ? JSON.stringify(a) : a))
@@ -343,7 +345,7 @@ export async function discoverRunCommands(
         }
         if (
           !/<OutputType\b[^>]*>\s*(?:Exe|WinExe)\s*</i.test(xml) &&
-          !/Sdk\s*=\s*["'][^"']*Microsoft\.NET\.Sdk\.Web/i.test(xml)
+          !/Sdk\s*=\s*["'][^"']*Microsoft\.NET\.Sdk\.(?:Web|BlazorWebAssembly)/i.test(xml)
         )
           continue
         const profiles: string[] = []
@@ -384,6 +386,7 @@ export async function discoverRunCommands(
         const choices: Array<string | null> = profiles.length
           ? profiles
           : [null]
+        const framework = /BlazorWebAssembly|Components\.WebAssembly/i.test(xml) ? 'Blazor' : undefined
         for (const profile of choices) {
           const tail = profile
             ? ['--launch-profile', profile]
@@ -393,7 +396,7 @@ export async function discoverRunCommands(
             '.',
             `Run ${source}${profile ? ` · ${profile}` : ''}`,
             'dotnet',
-            ['run', '--project', source, ...tail]
+            ['run', '--project', source, ...tail], framework
           )
           add(
             source,
@@ -408,7 +411,7 @@ export async function discoverRunCommands(
               'run',
               '--',
               ...tail
-            ]
+            ], framework
           )
         }
       } else {
@@ -416,9 +419,13 @@ export async function discoverRunCommands(
         if (!pkg) continue
         const manager = await packageManager(dirname(file), source)
         if (!manager) continue
-        for (const script of ['dev', 'start', 'build', 'test'])
-          if (typeof pkg.scripts?.[script] === 'string')
-            add(source, cwd, `${script} · ${source}`, manager, ['run', script])
+        for (const script of ['dev', 'start', 'serve', 'preview', 'build', 'test']) {
+          const value = pkg.scripts?.[script]
+          if (typeof value === 'string') {
+            const framework = /\bng\s+(?:serve|s)\b/i.test(value) ? 'Angular' : undefined
+            add(source, cwd, `${script} · ${source}`, manager, ['run', script], framework)
+          }
+        }
       }
     } catch {
       warn(

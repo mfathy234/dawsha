@@ -110,6 +110,8 @@ async function remoteResult(action: () => Promise<RemoteAccessState>): Promise<{
 }
 import type { RecordingService } from './recordings'
 import { devPorts } from './devPortsService'
+import { readServiceResources } from './serviceResources'
+import { registerServiceLogIpc } from './serviceLogIpc'
 
 function checkFolder(path: string): FolderCheck {
   if (typeof path !== 'string' || path.trim() === '') return { ok: false, error: 'Enter a folder.' }
@@ -211,6 +213,9 @@ export function registerIpc(
     return collectProcessActivity(ptys.activityRoots().filter((root) => selected.has(root.tabId)))
   })
   ipcMain.handle(IPC.devPortsList, () => devPorts.read())
+  ipcMain.handle(IPC.serviceResources, (_event, folder: unknown) =>
+    readServiceResources(projectFolder(settings.get().projects, folder)))
+  registerServiceLogIpc(getWindow)
   ipcMain.handle(IPC.devPortsStop, (_event, pid: unknown, port: unknown, startedAt: unknown) => devPorts.stop(pid, port, startedAt))
   ipcMain.handle(IPC.skillsList, () => listSkills(skillLocations()))
   ipcMain.handle(IPC.chatCommands, (_event, request: unknown) => {

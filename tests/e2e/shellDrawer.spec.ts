@@ -3,6 +3,37 @@ import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { bufferText, lineText, closeApp, createSandbox, launchApp } from './helpers'
 
+test('drawer filters completed shell output and returns to the same prompt', async () => {
+  const sandbox = createSandbox()
+  const { app, page } = await launchApp(sandbox, { DAWSHA_SHELL: 'powershell.exe', DAWSHA_SHELL_ARGS: '-NoProfile' })
+  try {
+    await page.getByRole('button', { name: 'New Claude session in Smoke', exact: true }).click()
+    await page.keyboard.press('Control+Backquote')
+    const drawer = page.locator('.shell-drawer')
+    const host = drawer.locator('.term-host')
+    const id = (await host.getAttribute('data-term-id'))!
+    await expect.poll(() => lineText(page, id), { timeout: 30_000 }).toMatch(/PS .*?>\s*$/m)
+    await host.click()
+    await page.keyboard.type('1..3 | ForEach-Object { "row-$_" }')
+    await page.keyboard.press('Enter')
+    await expect(host.getByRole('button', { name: /ForEach-Object.*Command actions/ })).toBeVisible()
+    await drawer.getByRole('button', { name: 'Commands', exact: true }).click()
+    const output = drawer.locator('details pre')
+    await expect(output).toHaveText('row-1 row-2 row-3')
+    await drawer.getByRole('button', { name: 'Collapse all' }).click()
+    await expect(output).toBeHidden()
+    await drawer.getByRole('button', { name: 'Expand all' }).click()
+    await expect(output).toBeVisible()
+    const search = drawer.getByRole('searchbox')
+    await search.fill('ROW-2')
+    await expect(output).toHaveText('row-2')
+    await search.press('Escape')
+    await expect(host).toBeVisible()
+    await page.keyboard.type('returned')
+    await expect.poll(() => lineText(page, id)).toContain('returned')
+  } finally { await closeApp(app) }
+})
+
 test('shell drawer toggles without restarting and remembers its dragged height', async () => {
   const sandbox = createSandbox()
   const { app, page } = await launchApp(sandbox)

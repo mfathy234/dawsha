@@ -46,17 +46,24 @@
 .topbar-nav { min-width: 0; }
 
 @media (max-width: 1720px) {
-  .app-title, .new-session-kbd, .sum-needs .kbd { display: none; }
+  .topbar .app-logo-menu .app-title, .topbar .new-session-kbd, .sum-needs .kbd { display: none; }
   .topbar { gap: var(--s-2); }
   .topbar-nav .btn { padding: 0 var(--s-2); }
 }
-@media (max-width: 1280px) {
+@media (max-width: 1460px) {
+  .topbar-limits .limits-none { display: none; }
   .topbar-sep { display: none; }
   .view-button { padding-inline-start: var(--s-2); }
   .topbar-limits { gap: var(--s-2); padding: 0 var(--s-1); }
 }
 
-/* Below 1100px (keep in step with NARROW_QUERY in topbar.ts): icons for the nav, + for New session, one small ring per agent. */
+@media (max-width: 1279px) {
+  .topbar .new-session-label, .topbar-limits .limits-agent-name { display: none; }
+  .topbar { gap: var(--s-1); }
+  .topbar-nav { gap: 0; }
+}
+
+/* Below 1100px (keep in step with NARROW_QUERY in topbar.ts): icons for the nav and one small ring per agent. */
 @media (max-width: 1099px) {
   .topbar { gap: var(--s-1); padding: 0 var(--s-2); }
   .topbar .btn { padding: 0 var(--s-2); }

@@ -29,6 +29,15 @@ test('Home opens at start, keeps to-dos, and can be rearranged, resized and trim
     expect(tiles.filter(tile => !tile.text || !tile.visible)).toEqual([])
     expect([1, 3, 6]).toContain(new Set(tiles.map(tile => tile.top)).size === 1 ? 6 : tiles.filter(tile => tile.top === tiles[0].top).length)
 
+    const picker = home.locator('.hw-todo-project .select-menu-trigger')
+    await expect(picker).toHaveText(/No project/)
+    await expect(home.getByRole('button', { name: 'Clear done' })).toBeHidden()
+    await home.locator('.home-card[data-widget="todo"]').screenshot({ path: 'test-results/home-default.png' })
+    await picker.click()
+    await page.getByRole('option', { name: 'Smoke' }).click()
+    await expect(picker).toContainText('Smoke')
+    await expect(page.locator('.select-menu-popover')).toHaveCount(0)
+    await home.locator('.home-card[data-widget="todo"]').screenshot({ path: 'test-results/home-todo.png' })
     // A to-do is added from the keyboard, ticked and saved.
     await home.locator('.hw-todo-input').fill('Review the release notes')
     await home.locator('.hw-todo-input').press('Enter')

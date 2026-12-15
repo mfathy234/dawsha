@@ -1,0 +1,44 @@
+.crew-view > [hidden] { display: none; }
+.crew-view .schedule-tabs {
+  flex: none;
+  margin: 0;
+  padding: var(--s-2) var(--s-5) 0;
+  background: var(--pane);
+}
+.schedule-tabs [aria-pressed='true'] {
+  color: var(--text);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.crew-schedules {
+  flex: 1;
+  overflow: auto;
+  min-height: 0;
+  container-type: inline-size;
+}
+.schedule-heading, .schedule-note, .schedule-row {
+  margin: 0;
+  padding: var(--s-4) var(--s-5);
+  border-bottom: 1px solid var(--seam);
+  font-size: var(--fs-ui);
+}
+.schedule-heading { background: var(--pane); }
+.schedule-note, .schedule-copy span, .schedule-copy details { color: var(--muted); }
+.schedule-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1.5fr) minmax(0, 1fr) 160px;
+  gap: var(--s-4);
+  align-items: center;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.schedule-row:hover { background: var(--pane); }
+.schedule-actions, .schedule-copy { display: flex; gap: var(--s-1); }
+.schedule-actions, .schedule-row > button { justify-self: end; }
+.schedule-copy { flex-direction: column; }
+.schedule-copy summary { cursor: pointer; }
+.schedule-copy p { white-space: pre-wrap; color: var(--text); }
+.schedule-ok { color: var(--accent); }
+.schedule-status { text-transform: capitalize; }
+@container (max-width: 700px) {
+  .schedule-row { grid-template-columns: 1fr 1fr; gap: var(--s-2); }
+}

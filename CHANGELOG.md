@@ -3,6 +3,19 @@
 All notable changes to Dawsha are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.15.2] - 2026-12-15
+
+### Added
+
+- **Services** brings local listeners, port conflicts, Docker containers and project commands into one workspace. Select a container to see its logs or a local service to follow its output.
+- **Live HTTP requests** show the method, path and response status for new requests to a selected ASP.NET Core service with diagnostics enabled. Refresh checks immediately. No log file is required. This feature needs a local .NET 8 or newer runtime.
+- **Schedules and Monitor** let you schedule project reviews and follow active and past runs while Dawsha is open.
+
+### Changed
+
+- Updated the Files workspace, file explorer and inspector, and grouped terminal output by command.
+- Improved development server discovery and project selection, with a shortcut to add a project.
+
 ## [1.15.1] - 2026-12-14
 
 ### Added

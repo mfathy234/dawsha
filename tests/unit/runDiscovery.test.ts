@@ -21,6 +21,16 @@ afterEach(async () => {
   )
 })
 describe('read-only run discovery', () => {
+  it('discovers Angular serve and standalone Blazor launch profiles', async () => {
+    const root = await fixture({
+      'package.json': '{"scripts":{"serve":"ng serve --ssl"}}',
+      'Client/Client.csproj': '<Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly" />',
+      'Client/Properties/launchSettings.json': '{"profiles":{"https":{"commandName":"Project"}}}'
+    })
+    const { commands } = await discoverRunCommands(root)
+    expect(commands.find(c => c.args?.includes('serve'))?.framework).toBe('Angular')
+    expect(commands.find(c => c.args?.includes('https'))?.framework).toBe('Blazor')
+  })
   it('uses one canonical checkout root when an alias selects a nested config', async () => {
     const outer = await fixture({
       'checkout/package.json': '{"packageManager":"pnpm@9.0.0"}',

@@ -29,7 +29,7 @@ export function portsKey(state: AppState, scope: PortsScope): string {
   const result = devPortsStore.result
   const minute = Math.floor(state.now / 60_000)
   if (!result?.ok) return JSON.stringify([result?.ok, result?.ok === false ? result.error : devPortsStore.loading, scope.tabIds ? [...scope.tabIds] : null])
-  const owners = result.ports.map(port => [port.port, port.pid, port.name, port.tabId, port.noise, sessionOfTab(state, port.tabId)?.title ?? null])
+  const owners = result.ports.map(port => [port.port, port.pid, port.name, port.run?.id, port.https, port.tabId, port.noise, sessionOfTab(state, port.tabId)?.title ?? null])
   return JSON.stringify([owners, result.conflicts.map(item => [item.port, item.tabId, sessionOfTab(state, item.tabId)?.title]), state.settings.showAllPorts, minute, scope.tabIds ? [...scope.tabIds] : null])
 }
 
@@ -40,9 +40,9 @@ function menu(port: DevPort, owner: string | null, anchor: HTMLElement): void {
   openContextMenu({
     x: rect.left, y: rect.bottom, anchor: rect, label: `Actions for port ${port.port}`, returnFocus: anchor,
     entries: [
-      { label: 'Open in browser', run: () => openPort(port.port) },
-      { label: "Open in Dawsha's browser", run: () => openPortInDawsha(port.port) },
-      { label: 'Copy address', run: () => copyPortUrl(port.port) },
+      { label: 'Open in browser', run: () => openPort(port) },
+      { label: "Open in Dawsha's browser", run: () => openPortInDawsha(port) },
+      { label: 'Copy address', run: () => copyPortUrl(port) },
       ...(canOfferStop(port) ? ['separator' as const, { label: `Stop ${port.name}…`, run: () => void stopPort(port, owner) }] : [])
     ]
   })
@@ -57,14 +57,14 @@ function portRow(port: DevPort, owner: string | null, showOwner: boolean): HTMLE
   const more = h('button', { type: 'button', class: 'icon-btn dp-more', 'aria-label': `Actions for port ${port.port}`, 'aria-haspopup': 'menu', title: 'Actions', onClick: () => menu(port, owner, more) }, icon(ICONS.more))
   return h('li', { class: 'dp-row', 'data-port': String(port.port), title: up ? `${meta} · up ${up}` : meta },
     h('span', { class: 'dp-num' }, String(port.port)),
-    h('button', { type: 'button', class: 'dp-url', title: `Open ${portUrl(port.port)}`, 'aria-label': `Open ${portUrl(port.port)}`, onClick: () => openPort(port.port) }, h('span', { class: 'dp-host' }, 'localhost'), h('span', { class: 'dp-colon' }, `:${port.port}`)),
+    h('button', { type: 'button', class: 'dp-url', title: `Open ${portUrl(port)}`, 'aria-label': `Open ${portUrl(port)}`, onClick: () => openPort(port) }, h('span', { class: 'dp-host' }, 'localhost'), h('span', { class: 'dp-colon' }, `:${port.port}`)),
     h('span', { class: 'dp-meta' }, meta),
     port.command ? h('span', { class: 'dp-cmd', title: port.command }, port.command) : h('span', { class: 'dp-cmd' }),
     h('span', { class: 'dp-up' }, up),
     h('span', { class: 'dp-acts' },
-      textButton('Open', () => openPort(port.port), 'Open in the default browser'),
-      textButton('Browser', () => openPortInDawsha(port.port), "Open in Dawsha's browser"),
-      textButton('Copy', () => copyPortUrl(port.port), 'Copy the address'),
+      textButton('Open', () => openPort(port), 'Open in the default browser'),
+      textButton('Browser', () => openPortInDawsha(port), "Open in Dawsha's browser"),
+      textButton('Copy', () => copyPortUrl(port), 'Copy the address'),
       canOfferStop(port) ? textButton('Stop…', () => void stopPort(port, owner), `Stop ${port.name} on port ${port.port}`) : null),
     more)
 }
@@ -107,10 +107,10 @@ export function portsBody(state: AppState, scope: PortsScope, text: PortsText): 
     .map(item => conflictCard(item, result.ports, state)).filter((node): node is HTMLElement => node !== null)
   const note = scope.tabIds ? null : hiddenNote(hidden, state.settings.showAllPorts)
   if (shown.length === 0) return [...conflicts, h('p', { class: 'hw-empty inv-quiet', role: 'status' }, text.empty), h('p', { class: 'dp-hint' }, text.emptyHint), ...(note ? [note] : [])]
-  const owned = shown.filter(port => port.tabId !== null)
-  const outside = shown.filter(port => port.tabId === null)
-  const rows = (ports: DevPort[], showOwner: boolean): HTMLElement => h('ul', { class: 'dp-list' }, ...ports.map(port => portRow(port, sessionOfTab(state, port.tabId)?.title ?? null, showOwner)))
+  const owned = shown.filter(port => port.tabId !== null || port.run)
+  const outside = shown.filter(port => port.tabId === null && !port.run)
+  const rows = (ports: DevPort[], showOwner: boolean): HTMLElement => h('ul', { class: 'dp-list' }, ...ports.map(port => portRow(port, port.run?.name ?? sessionOfTab(state, port.tabId)?.title ?? null, showOwner)))
   if (scope.tabIds) return [...conflicts, rows(owned, false)]
   const group = (title: string, ports: DevPort[], showOwner: boolean): Node[] => ports.length === 0 ? [] : [owned.length > 0 && outside.length > 0 ? h('div', { class: 'dp-group' }, title) : null, rows(ports, showOwner)].filter((node): node is HTMLElement => node !== null)
-  return [...conflicts, ...group('From your sessions', owned, true), ...group('Outside Dawsha', outside, true), note].filter((node): node is Node => node !== null)
+  return [...conflicts, ...group('From Dawsha', owned, true), ...group('Outside Dawsha', outside, true), note].filter((node): node is Node => node !== null)
 }

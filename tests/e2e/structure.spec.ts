@@ -82,7 +82,7 @@ test('nav: Board and other primary destinations, secondary pages in the brand me
   const { app, page } = await launchApp(sandbox)
   try {
     const labels = await page.locator('.topbar-nav .btn').allTextContents()
-    expect(labels.map((text) => text.replace(/\s+/g, ' ').trim())).toEqual(['Home', 'Board', 'Sessions', 'Agents', 'Files', 'Work', 'Skills', 'HTTP'])
+    expect(labels.map((text) => text.replace(/\s+/g, ' ').trim())).toEqual(['Home', 'Board', 'Sessions', 'Agents', 'Files', 'Work', 'Skills', 'HTTP', 'Services'])
     await page.locator('#more-button').click()
     const items = await page.locator('.more-item').allTextContents()
     expect(items.map((text) => text.replace(/\s+/g, ' ').trim())).toEqual(expect.arrayContaining(['Projects', 'Usage', 'Agent tools']))

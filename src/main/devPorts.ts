@@ -18,6 +18,7 @@ const WINDOWS_SCRIPT = `[Console]::OutputEncoding=[Text.Encoding]::UTF8; $ErrorA
 
 export interface DevPortsDeps {
   roots(): PtyRoot[]
+  runs?(): import('../shared/devPorts').RunPortRoot[]
   selfPid?: number
   platform?: NodeJS.Platform
   now?: () => number
@@ -91,7 +92,7 @@ export function createDevPorts(deps: DevPortsDeps) {
         const afterRead = new Set(table.rows.map(row => row.pid))
         missing = new Set(listeners.filter(listener => !afterRead.has(listener.pid)).map(listener => listener.pid))
       }
-      const ports = buildDevPorts({ listeners, processes: table.rows, roots: deps.roots(), selfPid })
+      const ports = buildDevPorts({ listeners, processes: table.rows, roots: deps.roots(), runs: deps.runs?.(), selfPid })
       const at = now()
       wishes = wishes.filter(wish => at - wish.at < 10 * 60_000)
       return { ok: true, at, ports, conflicts: conflictsOf(wishes, ports, at) }

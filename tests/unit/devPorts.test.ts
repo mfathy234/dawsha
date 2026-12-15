@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { portUrl } from '../../src/shared/devPorts'
 import { createDevPorts, PROCESS_CHANGED } from '../../src/main/devPorts'
 import { buildDevPorts, canOfferStop, lineageOf, conflictsOf, descendantsOf, displayName, formatUptime, parseLsof, parseNetstat, parsePs, parseSs, parseWindowsProcesses, portInUse, stoppable, systemNoise, visiblePorts, type ProcInfo } from '../../src/shared/devPorts'
 
@@ -91,6 +92,28 @@ describe('parseWindowsProcesses', () => {
 })
 
 const proc = (pid: number, ppid: number, name: string, command = name, startedAt: number | null = 1000 + pid): ProcInfo => ({ pid, ppid, name, command, startedAt })
+
+it('keeps managed Angular and Blazor servers visible without revealing other app helpers', () => {
+  const ports = buildDevPorts({
+    selfPid: 1, roots: [],
+    processes: [proc(1, 0, 'Dawsha'), proc(2, 1, 'npm'), proc(3, 2, 'node', 'node ng.js serve'), proc(4, 1, 'dotnet'), proc(5, 4, 'Client.exe'), proc(6, 1, 'helper')],
+    listeners: [ [3, 4201], [5, 5111], [5, 7123], [6, 9999] ].map(([pid, port]) => ({ pid, port, host: 'loopback' })),
+    runs: [
+      { pid: 2, id: 'a', projectId: 'p', name: 'serve', output: 'Local: https://localhost:4201/' },
+      { pid: 4, id: 'b', projectId: 'p', name: 'Client', framework: 'Blazor', output: 'Now listening on: http://localhost:5111\nNow listening on: https://localhost:7123' }
+    ]
+  })
+  expect(visiblePorts(ports, false).map(p => p.name)).toEqual(['Angular', 'Blazor', 'Blazor'])
+  expect(ports.slice(0,3).map(p => portUrl(p))).toEqual(['https://localhost:4201', 'http://localhost:5111', 'https://localhost:7123'])
+  expect(ports[2].run?.id).toBe('b')
+})
+
+it('uses TLS for an IPv6 loopback HTTPS listener', () => {
+  const [port] = buildDevPorts({ selfPid: 1, roots: [],
+    processes: [proc(91, 0, 'dotnet', 'dotnet run --urls https://[::1]:7443')],
+    listeners: [{ pid: 91, port: 7443, host: 'loopback' }] })
+  expect(portUrl(port)).toBe('https://localhost:7443')
+})
 
 describe('displayName', () => {
   it('names the tool behind node', () => {

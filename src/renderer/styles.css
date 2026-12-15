@@ -7455,8 +7455,6 @@ button.tl-event:hover { background: var(--raised); }
 :root .skill-kind { position: relative; }
 :root .skill-kind[aria-pressed='true'] { background: transparent; box-shadow: none; color: var(--text); font-weight: var(--w-medium); }
 :root .skill-kind[aria-pressed='true']::after { content: ''; position: absolute; inset-inline: 8px; bottom: 1px; height: 2px; border-radius: var(--r-micro); background: var(--accent-ink, var(--accent)); pointer-events: none; }
-/* Between 1100 and 1280px the top bar has no room for the long "no limits reported" line, which pushed New session off the window. */
-@media (max-width: 1280px) { .topbar-limits .limits-none { display: none; } }
 
 /* 1.8.5 calmer surfaces.
    Settings sits on the app's own background like every other page: no second shade for the content and no raised rail. */

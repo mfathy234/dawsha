@@ -22,7 +22,18 @@ export interface ProcInfo {
 /** Why a port is hidden unless the owner chooses to see it. */
 export type PortNoise = 'system' | 'dawsha' | 'other-host'
 
+export interface RunPortRoot {
+  pid: number
+  id: string
+  projectId: string
+  name: string
+  output: string
+  framework?: string
+}
+
 export interface DevPort {
+  run?: Pick<RunPortRoot, 'id' | 'projectId' | 'name'>
+  https?: boolean
   port: number
   pid: number
   name: string
@@ -226,21 +237,30 @@ export interface BuildInput {
   listeners: readonly Listener[]
   processes: readonly ProcInfo[]
   roots: readonly PtyRoot[]
+  runs?: readonly RunPortRoot[]
   /** Dawsha's own pid. */
   selfPid: number
 }
 
 /** Joins listeners with the process table into the list the views show. Hidden kinds stay in the list, marked, so the views decide. */
-export function buildDevPorts({ listeners, processes, roots, selfPid }: BuildInput): DevPort[] {
+export function buildDevPorts({ listeners, processes, roots, runs = [], selfPid }: BuildInput): DevPort[] {
   const byPid = new Map(processes.map(proc => [proc.pid, proc]))
   return listeners.map((listener): DevPort => {
     const proc = byPid.get(listener.pid)
-    const name = displayName(proc)
+    const run = runs.length ? ancestorWhere(listener.pid, byPid, pid => runs.find(r => r.pid === pid) ?? null) : null
+    const tool = displayName(proc)
+    const name = run?.framework ?? (tool === 'ng' ? 'Angular' : /blazor/i.test(tool) ? 'Blazor · ' + tool : tool)
+    const args = proc?.command ?? ''
+    const address = new RegExp(String.raw`https://(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\]):${listener.port}(?![0-9])`, 'i')
+    const https = address.test(args) || !!(run && address.test(run.output.replace(/\x1b\[[0-9;]*m/g, ''))) ||
+      (name === 'Angular' && /--ssl(?:=true)?(?:\s|$)/i.test(args) && !/--ssl\s+false/i.test(args))
     const tabId = ownerTab(listener.pid, byPid, roots)
-    const own = tabId === null && (listener.pid === selfPid || underPid(listener.pid, selfPid, byPid))
+    const own = !run && tabId === null && (listener.pid === selfPid || underPid(listener.pid, selfPid, byPid))
     return {
       port: listener.port,
       pid: listener.pid,
+      ...(run ? { run: { id: run.id, projectId: run.projectId, name: run.name } } : {}),
+      ...(https ? { https: true } : {}),
       name,
       command: proc?.command ?? '',
       startedAt: proc?.startedAt ?? null,
@@ -321,10 +341,13 @@ export function formatUptime(ms: number): string {
   return `${Math.floor(hours / 24)}d ${hours % 24}h`
 }
 
-export const portUrl = (port: number): string => `http://localhost:${port}`
+export const portUrl = (port: number | DevPort): string =>
+  typeof port === 'number' ? `http://localhost:${port}` : `http${port.https ? 's' : ''}://localhost:${port.port}`
 
 /** Ports the owner sees: everything, or without the noise unless they chose to see it. */
-export const visiblePorts = (ports: readonly DevPort[], showAll: boolean): DevPort[] => showAll ? [...ports] : ports.filter(port => port.noise === null)
+export const visiblePorts = (ports: readonly DevPort[], showAll: boolean): DevPort[] =>
+  showAll ? [...ports] : ports.filter(port => port.noise === null ||
+    (port.run && port.port > LAST_REGISTERED_PORT && port.host !== 'other'))
 
 /** True when the views may offer Stop: not a system service and not Dawsha's own process. */
 export const canOfferStop = (port: Pick<DevPort, 'pid' | 'noise'>): boolean => port.noise !== 'dawsha' && port.noise !== 'system' && port.pid > 4

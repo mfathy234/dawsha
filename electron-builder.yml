@@ -26,6 +26,8 @@ files:
   - '!node_modules/**/*.{map,md,markdown}'
   - '!node_modules/**/{test,tests,__tests__,example,examples,docs}/**'
 extraResources:
+  - from: build/request-feed
+    to: request-feed
   - from: build/dawsha-cli.cjs
     to: dawsha-cli.cjs
   # The taskbar jump list's entries use this icon file directly.

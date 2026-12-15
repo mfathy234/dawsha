@@ -26,6 +26,7 @@ import { toast } from './toast'
 import './crew.css'
 import './agents.css'
 import { pageHeader } from './pageHeader'
+import { CrewSchedules } from './crewSchedules'
 
 type Tab = 'setup' | 'runs' | 'live'
 
@@ -62,6 +63,7 @@ export class CrewViewComponent {
   private headSig = ''
   private bodySig = ''
   private shownLinked = ''
+  private readonly schedules = new CrewSchedules()
 
   constructor() {
     this.el.append(
@@ -69,9 +71,24 @@ export class CrewViewComponent {
       this.pageBody
     )
     this.roster.append(this.goals.el, this.leadLine, this.list)
+    const header = this.el.querySelector('header')!
+    const nav = h('nav', { class: 'crew-tabs schedule-tabs', 'aria-label': 'Agent pages' })
+    for (const page of ['My agents', 'Schedules', 'Monitor'] as const) {
+      const tab = h('button', { type: 'button', class: 'crew-tab', 'aria-pressed': String(page === 'My agents') }, page)
+      tab.addEventListener('click', () => {
+        for (const item of nav.children) item.setAttribute('aria-pressed', String(item === tab))
+        header.hidden = this.pageBody.hidden = page !== 'My agents'
+        this.schedules.show(page === 'My agents' ? null : page)
+        if (page === 'My agents') this.showRoster()
+      })
+      nav.append(tab)
+    }
+    this.el.prepend(nav)
+    this.el.append(this.schedules.el)
   }
 
   update(state: AppState): void {
+    if (this.pageBody.hidden) return this.schedules.render(state)
     this.refresh(state, false)
   }
 

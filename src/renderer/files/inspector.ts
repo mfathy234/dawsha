@@ -7,6 +7,10 @@ import { errorNote, loadingNote } from './loadNote'
 import type { OutlineItem } from './outline'
 import { orderSessions, type TouchingSession } from './sessionTouch'
 
+const symbolLabels: Record<OutlineItem['kind'], string> = {
+  class: 'C', function: 'ƒ', heading: '#', type: 'T', const: '='
+}
+
 export interface InspectorHooks {
   tab(tab: InspectorTab): void
   jump(item: OutlineItem): void
@@ -66,7 +70,8 @@ export class Inspector {
     }
     this.outlineList.replaceChildren(...items.map((item) => h('button', {
       class: `files-side-row outline k-${item.kind}`, type: 'button', style: `padding-left:${10 + item.depth * 12}px`, title: `Line ${item.line}`, onClick: () => this.hooks.jump(item)
-    }, h('span', { class: 'files-side-name' }, item.name), h('span', { class: 'files-side-meta' }, String(item.line)))))
+    }, h('span', { class: 'files-symbol-kind', title: item.kind, 'aria-hidden': 'true' }, symbolLabels[item.kind]),
+    h('span', { class: 'files-side-name' }, item.name), h('span', { class: 'files-side-meta' }, String(item.line)))))
   }
 
   renderActivity(hasFile: boolean, sessions: readonly TouchingSession[], commits: CommitsState, sessionsLoading = false): void {
