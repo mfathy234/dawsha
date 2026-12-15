@@ -1,3 +1,4 @@
+import { documentSaved } from './debug/savedHook'
 import { api } from '../api'
 import { h } from '../dom'
 import { toast } from '../components/toast'
@@ -344,6 +345,7 @@ export class FileDoc {
       this.gone = false
       this.hooks.changed(this)
       void this.refreshStat()
+      documentSaved(this.folder, this.path)
       return 'saved'
     }
     if (result.conflict) {

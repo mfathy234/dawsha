@@ -40,6 +40,7 @@ import { FilesTreeHost, createExplorer } from '../files/filesTreeHost'
 import { createPanels, type PanelHost } from '../files/panelRegistry'
 import { createSideViews, type SideViewHost } from '../files/sideViewRegistry'
 import '../files/features'
+import { attachDebug, type DebugAttachment } from '../files/debug/attach'
 import { themeKind, folderTail, type CheckoutsRefresh } from '../files/filesUtil'
 
 const TOUCH_REFRESH_MS = 8000
@@ -56,6 +57,7 @@ export class FilesViewComponent {
   private readonly activationGate = new LatestGate()
   // The session Files was opened from: the header offers the way back to it.
   private returnTo: FilesReturn | null = null
+  private debug!: DebugAttachment
   private readonly backButton = backToSessionButton('', () => this.goBack(), 'files-return')
   // The subtitle names the project and checkout shown, like the other pages' headers.
   private readonly header = pageHeader({ title: 'Files', subtitle: '', actions: this.backButton })
@@ -101,6 +103,19 @@ export class FilesViewComponent {
       send: (text, anchor) => ctx.menus.sendProblems(text, anchor)
     }, createPanels(panelHost))
     ctx.explorer = createExplorer(ctx, createSideViews(sideHost))
+    this.debug = attachDebug({
+      folder: () => this.m.target?.folder ?? null,
+      prefix: () => this.m.set?.prefix ?? '',
+      visible: () => this.m.visible,
+      openAt: (path, line) => void ctx.tabs.openFile(path, { pin: true, focus: true, line }),
+      showPanel: (id) => ctx.panel.show(id),
+      showDebugView: () => ctx.explorer.setMode('debug', false),
+      say: (text) => ctx.status.setFlash(text),
+      active: () => {
+        const doc = this.m.active()
+        return doc?.editor ? { path: doc.path, line: doc.editor.cursor().line } : null
+      }
+    })
     ctx.nav = new CodeNavigator({
       folder: () => this.m.target?.folder ?? null,
       prefix: () => this.m.set?.prefix ?? '',
@@ -143,7 +158,7 @@ export class FilesViewComponent {
     ctx.stage.mount()
     ctx.inspector.mount()
     ctx.main.append(ctx.tabs.el, ctx.bar.el, ctx.stage.conflict, ctx.stage.el, ctx.panel.el, ctx.status.el)
-    this.el.append(this.header, ctx.explorer.el, ctx.main, ctx.inspector.view.el)
+    this.el.append(this.header, this.debug.bar, ctx.explorer.el, ctx.main, ctx.inspector.view.el)
     this.el.addEventListener('keydown', (event) => this.onKey(event))
     ctx.tabs.el.addEventListener('keydown', (event) => ctx.tabs.onTabKey(event))
     api.onFilesChanged((key, paths) => this.onDiskChange(key, paths))
@@ -197,6 +212,7 @@ export class FilesViewComponent {
 
   async show(state: AppState): Promise<void> {
     this.m.visible = true
+    this.debug.setVisible(true)
     if (this.m.deletionPending) return
     const request = takeFilesRequest()
     this.setReturn(request?.returnTo ?? focusedReturn(state))
@@ -216,6 +232,7 @@ export class FilesViewComponent {
 
   hide(): void {
     this.m.visible = false
+    this.debug.setVisible(false)
     this.setReturn(null)
     this.ctx.explorer.tree.setLoading(false)
     this.ctx.runPanel.setTarget(null)
@@ -293,6 +310,7 @@ export class FilesViewComponent {
     this.m.isGit = metadata.git
     this.ctx.runPanel.setTarget(target)
     this.ctx.panel.refresh()
+    this.debug.setFolder(target.folder)
     setCurrentTarget(target)
     const key = checkoutTabsKey(target.projectId, target.folder)
     let set = this.m.sets.get(key)
@@ -530,6 +548,7 @@ export class FilesViewComponent {
 
   // Typing reports a change per keystroke; the view only redraws when something it shows differs.
   docChanged(doc: FileDoc): void {
+    this.debug.docChanged(doc)
     const signature = `${doc.path}|${doc.status}|${doc.mtimeMs}|${doc.dirty}|${doc.editing}|${doc.changes}|${doc.conflict}|${doc.gone}|${doc.noRepo}|${doc.deleted}|${doc.stat?.added}|${doc.stat?.removed}|${doc.newFile}|${doc.previewing}|${doc.sideBySide}`
     if (this.lastSignature.get(doc) === signature) return
     this.lastSignature.set(doc, signature)
