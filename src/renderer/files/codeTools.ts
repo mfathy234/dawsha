@@ -7,7 +7,7 @@ import { ChangeTools } from './changeTools'
 import { renameSymbol, replaceInFiles } from './editFlow'
 import type { FileDoc } from './fileDoc'
 import { followTarget, mayFollow } from './followAgent'
-import type { HoverTip } from './hoverTip'
+import type { HoverTip } from './editorApi'
 import { openJumpPick } from './jumpPick'
 import { staleNote, staleRows } from './staleList'
 import type { ToolsHost } from './toolsHost'
@@ -58,9 +58,9 @@ export class CodeTools {
     if (!folder || !editor || doc.status !== 'ready') return null
     const found = editor.identifierAt(pos)
     if (!found) return null
-    const line = editor.view.state.doc.lineAt(pos)
+    const place = editor.positionAt(pos)
     const result = await api.hover(folder, {
-      path: doc.path, symbol: found.name, line: line.number, column: pos - line.from + 1, unsavedText: doc.dirty ? doc.text() : undefined
+      path: doc.path, symbol: found.name, line: place.line, column: place.column, unsavedText: doc.dirty ? doc.text() : undefined
     }).catch(() => null)
     if (!result?.ok) return null
     return { display: result.display, documentation: result.documentation, byName: result.engine === 'name' }

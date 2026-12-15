@@ -145,10 +145,10 @@ export function codeEditor(options: CodeEditorOptions): CodeEditor {
 
   const retheme = (): void => {
     if (!view) return
-    void import('../files/editor').then((module) => { if (!destroyed && view) view.dispatch({ effects: theme.reconfigure(module.baseTheme(!isLight())) }) })
+    void import('../files/cmTheme').then((module) => { if (!destroyed && view) view.dispatch({ effects: theme.reconfigure(module.baseTheme(!isLight())) }) })
   }
 
-  void import('../files/editor').then((module) => {
+  void import('../files/cmTheme').then((module) => {
     if (destroyed) return
     const readOnly = options.readOnly === true
     const extensions: Extension[] = [

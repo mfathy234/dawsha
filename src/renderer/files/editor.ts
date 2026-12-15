@@ -1,135 +1,28 @@
-import { Compartment, EditorState, type Extension } from '@codemirror/state'
+import { Compartment, EditorSelection, EditorState, type Extension } from '@codemirror/state'
 import { EditorView, drawSelection, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
-import { bracketMatching, codeFolding, ensureSyntaxTree, foldGutter, foldKeymap, indentUnit, syntaxHighlighting } from '@codemirror/language'
+import { bracketMatching, codeFolding, ensureSyntaxTree, foldGutter, foldKeymap, indentUnit } from '@codemirror/language'
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search'
 import { getChunks, unifiedMergeView } from '@codemirror/merge'
 import { nextDiagnostic, previousDiagnostic } from '@codemirror/lint'
-import { EDITOR_COLORS } from '../../shared/syntaxPalette'
-import { highlightStyleFor } from './syntaxTheme'
 import { loadLanguage } from './languages'
 import { languageKey } from './languageInfo'
-import { outlineResult, type OutlineItem } from './outline'
+import { outlineResult } from './outline'
 import { csharpOutline } from './csharpOutline'
-import { flashLine, navExtensions, setInline, type InlineSpec } from './editorNav'
+import { flashLine, navExtensions, setInline } from './editorNav'
 import { problemExtensions, showProblems } from './editorProblems'
 import { indentGuides } from './indentGuides'
 import { nextChangeStart } from './changeStep'
-import { hoverInfo, type HoverProvider } from './hoverTip'
+import { hoverInfo } from './hoverTip'
 import { stickyScroll } from './stickyScroll'
 import type { IndentSettings } from './indentRules'
 import type { ProblemMark } from './problemMarks'
-import { identifierAt, type Identifier } from './symbolAt'
+import { identifierAt } from './symbolAt'
+import { annotationExtension } from './cmAnnotations'
+import { baseTheme } from './cmTheme'
+import { addedLinesOf } from './reviewEditor'
+import type { CursorInfo, EditorAnnotations, EditorOptions, FileEditor, HoverProvider, InlineSpec, OutlineItem } from './editorApi'
 import { eolFor, resetEol, textForSave } from './editorText'
-
-export type EditorTheme = 'dark' | 'light'
-
-export interface EditorOptions {
-  text: string
-  path: string
-  readOnly: boolean
-  theme: EditorTheme
-  /** Wrap long lines instead of scrolling sideways. */
-  wrap?: boolean
-}
-
-export interface CursorInfo {
-  line: number
-  col: number
-  startLine: number
-  endLine: number
-  selected: number
-}
-
-export interface FileEditor {
-  view: EditorView
-  setText(text: string): void
-  getText(): string
-  setReadOnly(readOnly: boolean): void
-  setTheme(theme: EditorTheme): void
-  /** Wraps long lines, or lets them run on. Also re-measures: the font size is set on the host and changes line heights. */
-  setWrap(wrap: boolean): void
-  showChanges(baseText: string | null): void
-  showFile(): void
-  /** Extra gutters and widgets (review comments, blame) for the Changes view. */
-  annotate(extension: Extension): void
-  /** Line numbers (1-based) the Changes view shows as added. */
-  addedLines(): number[]
-  /** The line, 1-based, that a document position is on. */
-  lineAt(pos: number): number
-  onDirty(cb: () => void): void
-  onCursor(cb: (info: CursorInfo) => void): void
-  onLanguage(cb: () => void): void
-  cursor(): CursorInfo
-  outline(): OutlineItem[]
-  reveal(pos: number): void
-  focus(): void
-  destroy(): void
-  /** The name at a document position, or null in comments, strings and blank spots. */
-  identifierAt(pos: number): Identifier | null
-  /** The caret's document position. */
-  cursorPos(): number
-  /** The document position of a 1-based line and column, clamped into the file. */
-  posAt(line: number, column: number): number
-  /** Puts the caret at a position, scrolls it into view (centred) and focuses the editor. */
-  jumpTo(pos: number, options?: { focus?: boolean }): void
-  /** Shows a block under a line: the peek or a short message. Replaces what was shown before. */
-  showInline(line: number, build: InlineSpec['build']): void
-  clearInline(): void
-  /** The line, 1-based, that the inline block sits under. */
-  inlineLine(): number | null
-  flash(line: number): void
-  setProblems(marks: readonly ProblemMark[]): void
-  setIndent(settings: IndentSettings | null): void
-  /** Ctrl+click (Cmd+click) on a name. */
-  onGoto(cb: (pos: number) => void): void
-  /** What resting the pointer on a name shows; null turns hover off. */
-  setHover(provider: HoverProvider | null): void
-  /** Moves to the next (1) or previous (-1) change in the Changes view. False when there is none that way. `fromEdge` starts from the file's start (or end) instead of the caret. */
-  stepChange(direction: 1 | -1, fromEdge?: boolean): boolean
-  /** Moves to the next or previous problem underline. False when the file has none. */
-  stepProblem(direction: 1 | -1): boolean
-  /** The selected text, or an empty string. */
-  selectedText(): string
-}
-
-export const CODE_FONT = "'Cascadia Code', 'JetBrains Mono', var(--font-mono)"
-
-// The editor looks like VS Code: Dark+ on a dark theme, Light+ on a light one, whatever the app's accent is.
-export function baseTheme(dark: boolean): Extension {
-  const colors = EDITOR_COLORS[dark ? 'dark' : 'light']
-  return [
-    EditorView.theme(
-    {
-      '&': { height: '100%', color: colors.foreground, backgroundColor: colors.background, fontSize: 'var(--editor-font-size, 13px)' },
-      '&.cm-focused': { outline: 'none' },
-      '.cm-scroller': { fontFamily: CODE_FONT, lineHeight: '1.7', overflow: 'auto' },
-      '.cm-content': { caretColor: colors.caret, padding: '8px 0', fontVariantLigatures: 'none', fontFeatureSettings: '"liga" 0, "calt" 0' },
-      '.cm-line': { padding: '0 16px 0 14px' },
-      '.cm-gutters': { backgroundColor: colors.background, color: colors.gutter, border: 'none' },
-      '.cm-lineNumbers .cm-gutterElement': { padding: '0 10px 0 16px', minWidth: '3ch', opacity: '0.55' },
-      '.cm-lineNumbers .cm-gutterElement.cm-activeLineGutter': { opacity: '1', color: colors.gutterActive, fontWeight: '700' },
-      '.cm-activeLine': { backgroundColor: colors.activeLine, border: 'none', outline: 'none' },
-      '.cm-activeLineGutter': { backgroundColor: 'transparent' },
-      '.cm-cursor': { borderLeftColor: colors.caret },
-      '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': {
-        backgroundColor: colors.selection
-      },
-      '.cm-selectionMatch': { backgroundColor: 'color-mix(in srgb, var(--accent) 16%, transparent)' },
-      '.cm-matchingBracket': { backgroundColor: 'color-mix(in srgb, var(--accent) 22%, transparent)', outline: 'none' },
-      '.cm-panels': { backgroundColor: 'var(--surface)', color: 'var(--text)', border: 'none' },
-      '.cm-panels input, .cm-panels button': { fontFamily: 'inherit' },
-      '&.cm-merge-b .cm-changedLine, &.cm-merge-b .cm-inlineChangedLine': { backgroundColor: 'color-mix(in srgb, var(--accent) 12%, transparent)' },
-      '.cm-deletedChunk': { backgroundColor: 'color-mix(in srgb, var(--danger) 12%, transparent)', paddingLeft: '8px' },
-      '.cm-changeGutter': { width: '2px', paddingLeft: '0' },
-      '&.cm-merge-b .cm-changedLineGutter': { background: 'var(--accent) !important' },
-      '.cm-deletedLineGutter': { background: 'var(--danger) !important' }
-    },
-    { dark }
-    ),
-    syntaxHighlighting(highlightStyleFor(dark ? 'dark' : 'light'))
-  ]
-}
 
 // Ctrl+G is Go to Line in Files, so the search keymap loses its find-next binding (F3 still finds next).
 const searchKeys = searchKeymap.filter((binding) => binding.key !== 'Mod-g' && binding.key !== 'Mod-Alt-g')
@@ -244,7 +137,6 @@ export function createEditor(host: HTMLElement, options: EditorOptions): FileEdi
   })
 
   return {
-    view,
     setText(text) {
       suppress = true
       try {
@@ -265,6 +157,7 @@ export function createEditor(host: HTMLElement, options: EditorOptions): FileEdi
       }
     },
     getText: () => textForSave(view.state),
+    docText: () => view.state.sliceDoc(),
     setTheme(next) {
       view.dispatch({ effects: theme.reconfigure(baseTheme(next === 'dark')) })
     },
@@ -291,13 +184,20 @@ export function createEditor(host: HTMLElement, options: EditorOptions): FileEdi
       view.dom.classList.remove('diff')
       view.dispatch({ effects: [merge.reconfigure([]), access.reconfigure(accessFor(readOnly))] })
     },
-    annotate(extension) {
-      view.dispatch({ effects: annotations.reconfigure(extension) })
+    annotate(spec: EditorAnnotations) {
+      view.dispatch({ effects: annotations.reconfigure(annotationExtension(spec)) })
     },
     addedLines() {
       return addedLinesOf(view.state)
     },
     lineAt: (pos) => view.state.doc.lineAt(pos).number,
+    lineCount: () => view.state.doc.lines,
+    lineText: (line) => view.state.doc.line(Math.min(Math.max(line, 1), view.state.doc.lines)).text,
+    length: () => view.state.doc.length,
+    positionAt(offset) {
+      const info = view.state.doc.lineAt(Math.min(Math.max(offset, 0), view.state.doc.length))
+      return { line: info.number, column: Math.min(Math.max(offset, 0), view.state.doc.length) - info.from + 1 }
+    },
     onDirty(cb) {
       dirtyListeners.push(cb)
     },
@@ -316,6 +216,24 @@ export function createEditor(host: HTMLElement, options: EditorOptions): FileEdi
     focus: () => view.focus(),
     identifierAt: (pos) => identifierAt(view.state, pos),
     cursorPos: () => view.state.selection.main.head,
+    selection() {
+      const { anchor, head } = view.state.selection.main
+      return { anchor, head }
+    },
+    setSelection(anchor, head = anchor) {
+      view.dispatch({ selection: { anchor, head } })
+    },
+    revealRange(from, to) {
+      view.dispatch({ effects: EditorView.scrollIntoView(EditorSelection.range(from, to), { y: 'center' }) })
+    },
+    setVisible(visible) {
+      view.dom.hidden = !visible
+    },
+    clientRect: () => view.dom.getBoundingClientRect(),
+    isTypingTarget(target) {
+      const content = target.closest('.cm-content')
+      return content !== null && view.dom.contains(content) && content.getAttribute('aria-readonly') !== 'true'
+    },
     posAt(line, column) {
       const info = view.state.doc.line(Math.min(Math.max(line, 1), view.state.doc.lines))
       return info.from + Math.min(Math.max(column - 1, 0), info.length)
@@ -370,17 +288,4 @@ export function createEditor(host: HTMLElement, options: EditorOptions): FileEdi
       view.destroy()
     }
   }
-}
-
-/** The lines the unified merge view marks as added: the new side of every chunk that has text. */
-export function addedLinesOf(state: EditorState): number[] {
-  const chunks = getChunks(state)?.chunks ?? []
-  const lines: number[] = []
-  for (const chunk of chunks) {
-    if (chunk.toB <= chunk.fromB) continue
-    const first = state.doc.lineAt(chunk.fromB).number
-    const last = state.doc.lineAt(Math.max(chunk.fromB, chunk.toB - 1)).number
-    for (let line = first; line <= last; line += 1) lines.push(line)
-  }
-  return lines
 }

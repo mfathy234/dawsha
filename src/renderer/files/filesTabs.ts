@@ -1,0 +1,227 @@
+import { checkoutTabsKey } from '../../shared/filesWorkspace'
+import { api } from '../api'
+import { saveSettings } from '../actions'
+import { h, icon } from '../dom'
+import { store } from '../state'
+import { FileDoc } from './fileDoc'
+import { marksForFile } from './problemMarks'
+import { noteOpened } from './fileIndex'
+import { closeTab, openTab, pinTab } from './filesState'
+import { fileIcon } from './fileIcon'
+import { confirmDialog } from '../components/dialogs'
+import { toast } from '../components/toast'
+import type { FilesContext } from './filesContext'
+import type { FilesModel } from './filesModel'
+import { baseName } from './filesUtil'
+import type { DocSet } from './filesModel'
+
+export class FilesTabs {
+  readonly el = h('div', { class: 'files-tabs', role: 'tablist', 'aria-label': 'Open files' })
+  private readonly problemSignature = new WeakMap<FileDoc, string>()
+
+  constructor(private readonly ctx: FilesContext) {}
+
+  private get m(): FilesModel {
+    return this.ctx.m
+  }
+
+  checkOpenDocs(paths: readonly string[] = []): void {
+    const set = this.m.set
+    if (!set) return
+    for (const doc of set.docs.values()) if (paths.length === 0 || paths.includes(doc.path)) void doc.checkDisk()
+  }
+
+  docFor(path: string): FileDoc | null {
+    const set = this.m.set
+    if (!set) return null
+    let doc = set.docs.get(path)
+    if (!doc) {
+      doc = new FileDoc(set.folder, path, this.ctx.docHooks)
+      set.docs.set(path, doc)
+      this.ctx.stage.el.append(doc.host)
+    }
+    return doc
+  }
+
+  protectedPaths(set: DocSet): Set<string> {
+    return new Set([...set.docs.values()].filter((doc) => doc.dirty).map((doc) => doc.path))
+  }
+
+  /** Opens a file in a tab and loads it. Null when it could not be opened, such as when every tab has unsaved changes. */
+
+  async openFile(path: string, options: { pin?: boolean; focus?: boolean; line?: number; column?: number } = {}): Promise<FileDoc | null> {
+    if (this.m.deletionPending) return null
+    const set = this.m.set
+    if (!set) return null
+    const result = openTab(set.tabs, path, options.pin === true, set.active, this.protectedPaths(set))
+    if (!result) {
+      toast('Close a tab first: every open file has unsaved changes.', 'info')
+      return null
+    }
+    const kept = new Set(result.tabs.map((tab) => tab.path))
+    for (const [known, doc] of set.docs) {
+      if (kept.has(known) || doc.dirty) continue
+      doc.destroy()
+      set.docs.delete(known)
+    }
+    set.tabs = result.tabs
+    set.active = path
+    const doc = this.docFor(path)
+    noteOpened(set.folder, path)
+    this.persistTabs()
+    this.ctx.explorer.setActive(path)
+    if (options.line && doc && doc.previewing && doc.previewKind !== 'image') doc.setPreview(false)
+    this.ctx.shell.renderAll()
+    if (!doc) return null
+    await this.loadActive(doc)
+    if (this.m.set !== set || set.active !== path) return null
+    if (options.line && doc.editor) doc.editor.reveal(doc.editor.posAt(options.line, options.column ?? 1))
+    if (options.focus) doc.editor?.focus()
+    return doc
+  }
+
+  async textOf(path: string): Promise<string | null> {
+    const set = this.m.set
+    const open = set?.docs.get(path)
+    if (open?.editor && open.status === 'ready') return open.text()
+    if (!set) return null
+    const result = await api.projectFile(set.folder, path).catch(() => null)
+    return result?.ok && result.text !== null ? result.text : null
+  }
+
+  syncProblems(): void {
+    const set = this.m.set
+    const doc = this.m.active()
+    if (!set || !doc || doc.status !== 'ready') return
+    const marks = marksForFile(this.ctx.panel.problemList(), set.prefix, doc.path)
+    const signature = JSON.stringify(marks)
+    if (this.problemSignature.get(doc) === signature) return
+    this.problemSignature.set(doc, signature)
+    doc.setProblems(marks)
+  }
+
+  async loadActive(doc: FileDoc): Promise<void> {
+    await doc.ensureLoaded()
+    this.ctx.shell.renderAll()
+    if (doc === this.m.active()) void this.ctx.nav.refreshEngine()
+  }
+
+  pin(path: string): void {
+    const set = this.m.set
+    if (!set) return
+    set.tabs = pinTab(set.tabs, path)
+    this.persistTabs()
+    this.renderTabs()
+  }
+
+  async closeFile(path: string): Promise<void> {
+    const set = this.m.set
+    if (!set) return
+    const doc = set.docs.get(path)
+    if (doc?.dirty) {
+      const name = baseName(path)
+      const confirmed = await confirmDialog({ title: `Close ${name}?`, body: `${path} has changes that are not saved. Closing it discards them.`, confirmLabel: `Discard changes to ${name}` })
+      if (!confirmed) return
+    }
+    const next = closeTab(set.tabs, set.active, path)
+    set.tabs = next.tabs
+    set.active = next.active
+    doc?.destroy()
+    set.docs.delete(path)
+    this.persistTabs()
+    this.ctx.explorer.setActive(set.active)
+    const active = this.m.active() ?? (set.active ? this.docFor(set.active) : null)
+    this.ctx.shell.renderAll()
+    if (active) await this.loadActive(active)
+  }
+
+  activate(path: string, focusEditor = true): void {
+    const set = this.m.set
+    if (!set || set.active === path) return
+    set.active = path
+    const doc = this.docFor(path)
+    this.ctx.explorer.setActive(path)
+    this.ctx.shell.renderAll()
+    if (doc) void this.loadActive(doc).then(() => (focusEditor && this.m.set === set && set.active === path ? doc.editor?.focus() : undefined))
+  }
+
+  persistTabs(set: DocSet | null = this.m.set): void {
+    if (!set) return
+    const filesTabs = { ...store.state.settings.filesTabs }
+    const paths = set.tabs.map((tab) => tab.path)
+    const key = checkoutTabsKey(set.projectId, set.folder)
+    if (paths.length === 0) delete filesTabs[key]
+    else filesTabs[key] = paths
+    if (JSON.stringify(filesTabs) === JSON.stringify(store.state.settings.filesTabs)) return
+    store.set((s) => ({ ...s, settings: { ...s.settings, filesTabs } }))
+    void saveSettings({ filesTabs })
+  }
+
+  async closeMany(paths: readonly string[]): Promise<void> {
+    for (const path of paths) await this.closeFile(path)
+  }
+
+  // Roving tabindex: the active tab is the one Tab stops on; Left/Right/Home/End move between tabs.
+  onTabKey(event: KeyboardEvent): void {
+    const set = this.m.set
+    const current = (event.target as HTMLElement).closest<HTMLElement>('.files-tab')
+    if (!set || !current || (event.target as HTMLElement).closest('.files-tab-close')) return
+    const paths = set.tabs.map((tab) => tab.path)
+    const at = paths.indexOf(current.dataset.path ?? '')
+    if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
+      event.preventDefault()
+      event.stopPropagation()
+      const box = current.getBoundingClientRect()
+      this.ctx.menus.openTabMenu(paths[at], box.left + 12, box.bottom, current)
+      return
+    }
+    let next = at
+    if (event.key === 'ArrowRight') next = (at + 1) % paths.length
+    else if (event.key === 'ArrowLeft') next = (at - 1 + paths.length) % paths.length
+    else if (event.key === 'Home') next = 0
+    else if (event.key === 'End') next = paths.length - 1
+    else if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault()
+      this.activate(paths[at])
+      return
+    } else return
+    event.preventDefault()
+    event.stopPropagation()
+    this.activate(paths[next], false)
+    this.el.querySelector<HTMLElement>(`.files-tab[data-path="${CSS.escape(paths[next])}"]`)?.focus()
+  }
+
+  renderTabs(): void {
+    const set = this.m.set
+    this.el.hidden = !set || set.tabs.length === 0
+    if (!set) return
+    this.el.replaceChildren(...set.tabs.map((tab) => {
+      const doc = set.docs.get(tab.path)
+      const classes = ['files-tab']
+      if (tab.path === set.active) classes.push('active')
+      if (!tab.pinned) classes.push('preview')
+      if (doc?.dirty) classes.push('dirty')
+      const name = baseName(tab.path)
+      return h('div', {
+        class: classes.join(' '), role: 'tab', 'data-path': tab.path, 'aria-selected': String(tab.path === set.active), title: tab.path,
+        tabindex: tab.path === set.active ? '0' : '-1',
+        onClick: () => this.activate(tab.path), onDblclick: () => this.pin(tab.path),
+        onContextmenu: (event: Event) => {
+          event.preventDefault()
+          const at = event as MouseEvent
+          this.ctx.menus.openTabMenu(tab.path, at.clientX, at.clientY, event.currentTarget as HTMLElement)
+        },
+        onAuxclick: (event: Event) => {
+          if ((event as MouseEvent).button === 1) void this.closeFile(tab.path)
+        }
+      },
+      fileIcon(tab.path),
+      h('span', { class: 'files-tab-name' }, name),
+      doc?.dirty ? h('span', { class: 'files-dot', title: 'Unsaved changes', 'aria-label': 'Unsaved changes' }, '•') : null,
+      h('button', { class: 'files-tab-close', type: 'button', 'aria-label': `Close ${name}`, title: `Close ${name}`, onClick: (event: Event) => {
+        event.stopPropagation()
+        void this.closeFile(tab.path)
+      } }, icon('<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>')))
+    }))
+  }
+}

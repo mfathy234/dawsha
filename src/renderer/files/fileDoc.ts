@@ -1,33 +1,20 @@
 import { api } from '../api'
 import { h } from '../dom'
 import { toast } from '../components/toast'
-import type { CursorInfo, EditorTheme, FileEditor } from './editor'
+import type { CursorInfo, EditorAnnotations, EditorModule, EditorTheme, FileEditor, HoverTip, OutlineItem } from './editorApi'
+import { loadEditorModule } from './editorLoader'
 import type { DiffStat } from './diffStat'
-import type { OutlineItem } from './outline'
-import type { Extension } from '@codemirror/state'
 import { previewByDefault, previewKind } from '../../shared/filePreview'
 import { requestEditorConfig } from './codeNavApi'
 import { indentSettings } from './indentRules'
 import { lineCount } from './lineCount'
 import type { ProblemMark } from './problemMarks'
-import type { HoverTip } from './hoverTip'
 import type { SideBySide } from './sideBySide'
 import type { EditorPrefs } from '../../shared/filesLayout'
 
-type EditorModule = typeof import('./editor')
 type StatModule = typeof import('./diffStat')
 
-let editorModule: Promise<EditorModule> | null = null
 let statModule: Promise<StatModule> | null = null
-
-/** The CodeMirror bundle loads the first time a file is opened, so startup stays as fast as before. */
-export function loadEditorModule(): Promise<EditorModule> {
-  editorModule ??= import('./editor').catch((error: Error) => {
-    editorModule = null
-    throw error
-  })
-  return editorModule
-}
 
 const loadStatModule = (): Promise<StatModule> => (statModule ??= import('./diffStat'))
 
@@ -111,8 +98,8 @@ export class FileDoc {
     return this.editor?.getText() ?? ''
   }
 
-  annotate(extension: Extension): void {
-    this.editor?.annotate(extension)
+  annotate(annotations: EditorAnnotations): void {
+    this.editor?.annotate(annotations)
   }
 
   addedLines(): number[] {
@@ -265,7 +252,7 @@ export class FileDoc {
     this.closeSide()
     const module = await import('./sideBySide')
     if (this.editor !== editor || !this.changes || this.side) return
-    editor.view.dom.hidden = true
+    editor.setVisible(false)
     this.side = new module.SideBySide(this.host, { base: this.baseText ?? '', text: editor.getText(), path: this.path, theme: this.hooks.theme() })
   }
 
@@ -273,7 +260,7 @@ export class FileDoc {
     if (!this.side) return
     this.side.destroy()
     this.side = null
-    if (this.editor) this.editor.view.dom.hidden = false
+    this.editor?.setVisible(true)
     this.hooks.changed(this)
   }
 

@@ -4,23 +4,7 @@ import { Decoration, EditorView, GutterMarker, WidgetType, gutter, type Decorati
 import { formatClock } from '../../shared/timeline'
 import type { LineBlame } from '../../shared/fileActivity'
 import { agentMark } from '../components/agentMark'
-import type { ReviewDraft } from '../../shared/reviewDrafts'
-import { addedLinesOf } from './editor'
-
-export interface DraftComment extends ReviewDraft {
-  /** The comment is open in a text box: new, or being edited. */
-  editing?: boolean
-}
-
-export interface ReviewAnnotations {
-  comments: readonly DraftComment[]
-  blame: ReadonlyMap<number, LineBlame>
-  onAdd(line: number, endLine?: number): void
-  onEdit(id: string): void
-  onSave(id: string, text: string): void
-  onCancel(id: string): void
-  onDelete(id: string): void
-}
+import type { DraftComment, ReviewAnnotations } from './editorApi'
 
 const addedCache = new WeakMap<object, ReadonlySet<number>>()
 
@@ -200,4 +184,17 @@ export function reviewExtension(hooks: ReviewAnnotations): Extension {
     lineMarkerChange: () => true
   })
   return [field, blame, add]
+}
+
+/** The lines the unified merge view marks as added: the new side of every chunk that has text. */
+export function addedLinesOf(state: EditorState): number[] {
+  const chunks = getChunks(state)?.chunks ?? []
+  const lines: number[] = []
+  for (const chunk of chunks) {
+    if (chunk.toB <= chunk.fromB) continue
+    const first = state.doc.lineAt(chunk.fromB).number
+    const last = state.doc.lineAt(Math.max(chunk.fromB, chunk.toB - 1)).number
+    for (let line = first; line <= last; line += 1) lines.push(line)
+  }
+  return lines
 }

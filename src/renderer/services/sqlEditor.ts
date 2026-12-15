@@ -19,7 +19,7 @@ export function sqlEditor(options: { text: string; label: string; onRun: () => v
   void (async () => {
     const [state, cmView, commands, language, files, languages] = await Promise.all([
       import('@codemirror/state'), import('@codemirror/view'), import('@codemirror/commands'), import('@codemirror/language'),
-      import('../files/editor'), import('../files/languages')
+      import('../files/cmTheme'), import('../files/languages')
     ])
     const sql: Extension | null = await languages.loadLanguage('query.sql')
     if (destroyed) return

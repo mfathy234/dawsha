@@ -3,13 +3,12 @@ import { api } from '../api'
 import { requestCodeNav, requestInstall, requestRestart, requestStatus } from './codeNavApi'
 import { LatestGate } from './asyncGuard'
 import type { FileDoc } from './fileDoc'
-import type { FileEditor } from './editor'
+import type { FileEditor, OutlineItem } from './editorApi'
 import { openInVsCode } from './filesActions'
 import { closeJumpPick, openJumpPick, type PickItem } from './jumpPick'
 import { enclosingSymbols, filterOutline, parseLineInput } from './jumpInputs'
 import { EMPTY_HISTORY, forgetPath, recordJump, stepBack, stepForward, type NavHistory, type NavPoint, type Step } from './navHistory'
 import { engineLine, NO_NAME_TEXT, planNavigation, type EngineLine } from './navOutcome'
-import type { OutlineItem } from './outline'
 import type { PeekHit } from './peek'
 import { relocateHit } from './relocate'
 
@@ -107,7 +106,7 @@ export class CodeNavigator {
   /** Ctrl+click: the caret goes where the click was, then it is Go to Definition. */
   ctrlClick(doc: FileDoc, pos: number): void {
     if (doc !== this.host.active() || !doc.editor) return
-    doc.editor.view.dispatch({ selection: { anchor: pos } })
+    doc.editor.setSelection(pos)
     void this.go('definition')
   }
 
@@ -183,7 +182,7 @@ export class CodeNavigator {
 
   private jumpToHit(hit: { path: string; line: number; column: number; preview: string }, symbol: string): Promise<boolean> {
     return this.travel(hit.path, (editor, target) => {
-      const spot = target.dirty ? relocateHit(editor.view.state.sliceDoc(), hit, symbol) : hit
+      const spot = target.dirty ? relocateHit(editor.docText(), hit, symbol) : hit
       return editor.posAt(spot.line, spot.column)
     }, (origin) => (origin ? recordJump(this.history, origin) : this.history))
   }
@@ -197,7 +196,7 @@ export class CodeNavigator {
     if (!current) return
     const step = move(this.history, current)
     if (!step) return
-    await this.travel(step.to.path, (editor) => Math.min(step.to.pos, editor.view.state.doc.length), () => step.history)
+    await this.travel(step.to.path, (editor) => Math.min(step.to.pos, editor.length()), () => step.history)
   }
 
   back(): Promise<void> {
@@ -287,7 +286,7 @@ export class CodeNavigator {
     const doc = this.host.active()
     const editor = this.editorOf(doc)
     if (!doc || !editor) return
-    const total = editor.view.state.doc.lines
+    const total = editor.lineCount()
     openJumpPick(this.host.overlay(), {
       ariaLabel: 'Go to line', placeholder: `Line number, 1 to ${total}`, restoreFocus: () => this.focusEditor(),
       items: () => [],

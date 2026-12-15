@@ -1,14 +1,8 @@
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language'
 import type { EditorState } from '@codemirror/state'
 import type { SyntaxNode } from '@lezer/common'
-
-export interface OutlineItem {
-  name: string
-  kind: 'class' | 'function' | 'heading' | 'type' | 'const'
-  from: number
-  line: number
-  depth: number
-}
+import type { OutlineItem } from './editorApi'
+export type { OutlineItem }
 
 const KINDS: Record<string, OutlineItem['kind']> = {
   ClassDeclaration: 'class',

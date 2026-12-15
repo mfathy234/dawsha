@@ -1,0 +1,77 @@
+import { checkoutLabel } from '../../shared/filesWorkspace'
+import { runningSummary, runningText } from '../../shared/runStatus'
+import { languageLabel } from './languageInfo'
+import { h } from '../dom'
+import { projectById, store } from '../state'
+import type { FilesCheckout } from '../../shared/filesWorkspace'
+import type { FilesContext } from './filesContext'
+import type { FilesModel } from './filesModel'
+
+const FLASH_MS = 1600
+
+export class FilesStatus {
+  readonly el = h('div', { class: 'files-status', id: 'files-status' })
+  readonly worktreeNote = h('div', { class: 'files-worktree', id: 'files-live-note', role: 'status', hidden: true }, 'Live updates are off for this folder')
+  private flashTimer: number | undefined
+
+  constructor(private readonly ctx: FilesContext) {}
+
+  private get m(): FilesModel {
+    return this.ctx.m
+  }
+
+  setFlash(text: string): void {
+    this.m.flash = text
+    this.renderStatus()
+    window.clearTimeout(this.flashTimer)
+    this.flashTimer = window.setTimeout(() => {
+      this.m.flash = ''
+      this.renderStatus()
+    }, FLASH_MS)
+  }
+
+  renderLiveNote(): void {
+    this.worktreeNote.hidden = !this.m.watchFailed
+  }
+
+  renderHeaderWhere(checkout: FilesCheckout | undefined): void {
+    const subtitle = this.ctx.header.querySelector('.page-subtitle')
+    if (!subtitle) return
+    const project = this.m.target ? projectById(store.state, this.m.target.projectId) : null
+    const text = project ? [project.name, checkout ? checkoutLabel(checkout) : null].filter(Boolean).join(' · ') : 'Pick a project to browse its files.'
+    if (subtitle.textContent !== text) subtitle.textContent = text
+  }
+
+  renderStatus(): void {
+    const doc = this.m.active()
+    const checkout = this.m.currentCheckout()
+    this.renderHeaderWhere(checkout)
+    const running = runningSummary(this.ctx.runPanel.runList, this.m.target?.folder ?? null)
+    const runEl = running ? h('span', { class: 'files-status-run', id: 'files-status-run', title: 'A run command is running in this checkout' }, runningText(running)) : null
+    this.el.hidden = !doc && !checkout && !running
+    if (!doc) {
+      this.el.replaceChildren(...(runEl ? [runEl] : []), h('span', { class: 'spacer' }), ...(checkout ? [h('span', { title: checkout.folder }, checkoutLabel(checkout))] : []))
+      return
+    }
+    const cursor = doc.editor && doc.status === 'ready' ? doc.editor.cursor() : null
+    const position = cursor
+      ? h('button', { class: 'files-status-pos', id: 'files-status-pos', type: 'button', title: 'Go to line (Ctrl+G)', onClick: () => this.ctx.nav.openLinePicker() }, `Ln ${cursor.line}, Col ${cursor.col}`)
+      : null
+    const left = h('span', {}, ...(position ? [position, '  ·  '] : []), languageLabel(doc.path))
+    const engine = this.ctx.nav.engineLine()
+    const engineEl = engine.text
+      ? h('span', { class: 'files-status-engine', id: 'files-status-engine' }, engine.text, ...(engine.action ? [' ', h('button', { class: 'files-status-link', type: 'button', onClick: () => void this.ctx.nav.runEngineAction() }, engine.actionLabel)] : []))
+      : null
+    let mode = 'Read only · press E to edit'
+    if (doc.deleted) mode = 'Deleted since main'
+    else if (doc.changes) mode = 'Showing changes since main'
+    else if (this.ctx.stage.previewing(doc)) mode = 'Preview'
+    else if (doc.editing) mode = doc.dirty ? 'Editing · unsaved · Ctrl+S to save' : 'Editing · Ctrl+S to save'
+    else if (doc.status !== 'ready') mode = ''
+    const stat = doc.stat
+    const statEl = stat
+      ? h('span', { class: 'files-stat' }, h('span', { class: 'plus' }, `+${stat.added}`), ' ', h('span', { class: 'minus' }, `−${stat.removed}`), doc.newFile ? ' new file' : ' since main')
+      : null
+    this.el.replaceChildren(left, h('span', { class: 'files-status-mode' }, this.m.flash || mode), h('span', { class: 'spacer' }), ...(engineEl ? [engineEl] : []), ...(runEl ? [runEl] : []), ...(checkout ? [h('span', { title: checkout.folder }, checkoutLabel(checkout))] : []), ...(statEl ? [statEl] : []), ...(this.m.watchFailed ? [this.worktreeNote] : []))
+  }
+}

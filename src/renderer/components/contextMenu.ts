@@ -30,6 +30,8 @@ export interface ContextMenuOptions {
   returnFocus?: HTMLElement | (() => void) | null
   /** The button that opened the menu: the menu then aligns to it (below, start-aligned, flipping near the edge) instead of the pointer. */
   anchor?: DOMRect
+  /** Runs once when the menu closes, however it closes (a choice, Esc, a click elsewhere, or another menu opening). */
+  onClose?: () => void
 }
 
 const ITEMS = '[role="menuitem"]:not([disabled])'
@@ -74,6 +76,7 @@ export function openContextMenu(options: ContextMenuOptions): HTMLElement {
     window.removeEventListener('resize', dismiss)
     document.removeEventListener('scroll', dismissOnScroll, true)
     leave(el)
+    options.onClose?.()
     const back = options.returnFocus
     if (!focus || !back) return
     if (typeof back === 'function') back()

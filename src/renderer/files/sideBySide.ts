@@ -1,7 +1,8 @@
 import { Compartment, EditorState, type Extension } from '@codemirror/state'
 import { EditorView, lineNumbers } from '@codemirror/view'
 import { MergeView } from '@codemirror/merge'
-import { baseTheme, type EditorTheme } from './editor'
+import { baseTheme } from './cmTheme'
+import type { EditorTheme } from './editorApi'
 import { loadLanguage } from './languages'
 
 export interface SideBySideOptions {

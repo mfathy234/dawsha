@@ -1,0 +1,36 @@
+/** What a left-column view may ask of the Files view. */
+export interface SideViewHost {
+  folder(): string | null
+  prefix(): string
+  /** The repo path of the file in the editor, or null. */
+  activePath(): string | null
+  /** Opens a repo path and puts the caret on a line. */
+  openAt(path: string, line?: number): void
+  say(text: string): void
+}
+
+/** A view beside Files, Search and Review in the left column. `activate` tells it when it is the one in view. */
+export interface SideView {
+  id: string
+  label: string
+  el: HTMLElement
+  activate(active: boolean): void
+}
+
+export interface SideViewRegistration {
+  id: string
+  /** Tabs sort by this, lowest first, after the built-in three. */
+  order: number
+  create(host: SideViewHost): SideView
+}
+
+const registrations = new Map<string, SideViewRegistration>()
+
+/** A feature adds its left-column view here from its own module; the Files view and the Explorer never name it. */
+export function registerSideView(registration: SideViewRegistration): void {
+  registrations.set(registration.id, registration)
+}
+
+export function createSideViews(host: SideViewHost): SideView[] {
+  return [...registrations.values()].sort((a, b) => a.order - b.order || a.id.localeCompare(b.id)).map((registration) => registration.create(host))
+}

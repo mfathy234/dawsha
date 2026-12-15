@@ -2,8 +2,8 @@ import { Compartment, EditorState } from '@codemirror/state'
 import { Decoration, EditorView, lineNumbers } from '@codemirror/view'
 import { h, icon } from '../dom'
 import { ICONS } from '../icons'
-import { baseTheme } from './editor'
-import type { InlineElement } from './editorNav'
+import { baseTheme } from './cmTheme'
+import type { InlineElement } from './editorApi'
 import { loadLanguage } from './languages'
 
 export interface PeekHit {

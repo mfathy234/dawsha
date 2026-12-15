@@ -10,10 +10,11 @@ import { FilesTree, type TreeHooks } from './filesTree'
 import { errorNote, loadingNote } from './loadNote'
 import { SearchPanel, type SearchHooks } from './searchPanel'
 import { ReviewPanel, type ReviewHooks } from './reviewPanel'
+import type { SideView } from './sideViewRegistry'
 
 export type LoadStatus = 'loading' | 'error' | 'ready'
 
-export type ExplorerMode = 'files' | 'search' | 'review'
+export type ExplorerMode = 'files' | 'search' | 'review' | (string & {})
 
 export interface ChangeRow {
   path: string
@@ -29,6 +30,8 @@ export interface ExplorerHooks {
   tree: TreeHooks
   search: SearchHooks
   review: ReviewHooks
+  /** Registered views that get a tab after Files, Search and Review. */
+  sideViews?: readonly SideView[]
   goToFile(): void
   /** The project button (projects first) or the worktrees button (worktrees first) was used. */
   openLocation(button: HTMLElement, worktreesFirst: boolean): void
@@ -73,10 +76,10 @@ export class Explorer {
   private readonly worktreesButton = h('button', { class: 'files-worktrees', type: 'button', id: 'files-worktrees', 'aria-haspopup': 'menu', 'aria-expanded': 'false', hidden: true },
     icon(ICONS.layout), this.worktreeCount)
   private readonly hideButton = h('button', { class: 'icon-btn files-hide-explorer', type: 'button', id: 'files-explorer-hide', 'aria-label': 'Hide the file explorer', title: 'Hide the file explorer (Ctrl+Alt+E)', onClick: () => this.hooks.hide() }, icon(PANEL_LEFT))
-  private readonly tabs = (['files', 'search', 'review'] as const).map((mode) => h('button', {
-    class: 'files-mode', type: 'button', role: 'tab', id: `files-mode-${mode}`, 'aria-selected': 'false', tabindex: '-1', onClick: () => this.setMode(mode)
-  }))
-  private readonly tablist = h('div', { class: 'files-modes', role: 'tablist', 'aria-label': 'Explorer' }, ...this.tabs)
+  private readonly modes: readonly string[]
+  private readonly sideViews: readonly SideView[]
+  private readonly tabs: HTMLButtonElement[]
+  private readonly tablist: HTMLElement
   private changesStatus: LoadStatus = 'ready'
   private openStatus: LoadStatus = 'ready'
   private readonly goTo = h('button', { class: 'files-goto', type: 'button', id: 'files-goto', onClick: () => this.hooks.goToFile() },
@@ -89,6 +92,12 @@ export class Explorer {
   private reviewCount = 0
 
   constructor(private readonly hooks: ExplorerHooks) {
+    this.sideViews = hooks.sideViews ?? []
+    this.modes = ['files', 'search', 'review', ...this.sideViews.map((view) => view.id)]
+    this.tabs = this.modes.map((mode) => h('button', {
+      class: 'files-mode', type: 'button', role: 'tab', id: `files-mode-${mode}`, 'aria-selected': 'false', tabindex: '-1', onClick: () => this.setMode(mode)
+    }))
+    this.tablist = h('div', { class: 'files-modes', role: 'tablist', 'aria-label': 'Explorer' }, ...this.tabs)
     this.tree = new FilesTree(hooks.tree)
     this.search = new SearchPanel(hooks.search)
     this.review = new ReviewPanel(hooks.review)
@@ -96,6 +105,10 @@ export class Explorer {
     this.search.el.setAttribute('aria-labelledby', 'files-mode-search')
     this.review.el.setAttribute('role', 'tabpanel')
     this.review.el.setAttribute('aria-labelledby', 'files-mode-review')
+    for (const view of this.sideViews) {
+      view.el.setAttribute('role', 'tabpanel')
+      view.el.setAttribute('aria-labelledby', `files-mode-${view.id}`)
+    }
     this.sections = {
       changes: this.section('changes', 'Changes', this.changesBody),
       open: this.section('open', 'Open in sessions', this.openBody),
@@ -106,7 +119,7 @@ export class Explorer {
     this.branchButton.addEventListener('click', () => hooks.openBranches(this.branchButton))
     this.worktreesButton.addEventListener('click', () => hooks.openLocation(this.worktreesButton, true))
     this.tablist.addEventListener('keydown', (event) => this.onTabKey(event))
-    this.el.append(h('div', { class: 'files-loc' }, this.location, h('div', { class: 'files-branch-row' }, this.branchButton, this.worktreesButton)), h('div', { class: 'files-modes-row' }, this.tablist, this.hideButton), this.filesPane, this.search.el, this.review.el)
+    this.el.append(h('div', { class: 'files-loc' }, this.location, h('div', { class: 'files-branch-row' }, this.branchButton, this.worktreesButton)), h('div', { class: 'files-modes-row' }, this.tablist, this.hideButton), this.filesPane, this.search.el, this.review.el, ...this.sideViews.map((view) => view.el))
     this.renderTabs()
     this.renderChanges()
     this.renderOpen()
@@ -237,12 +250,17 @@ export class Explorer {
     this.filesPane.hidden = this.mode !== 'files'
     this.search.el.hidden = this.mode !== 'search'
     this.review.el.hidden = this.mode !== 'review'
+    for (const view of this.sideViews) {
+      const shown = this.mode === view.id
+      view.el.hidden = !shown
+      view.activate(shown)
+    }
   }
 
   private renderTabs(): void {
-    const labels = ['Files', 'Search', this.reviewCount > 0 ? `Review ${this.reviewCount}` : 'Review']
+    const labels = ['Files', 'Search', this.reviewCount > 0 ? `Review ${this.reviewCount}` : 'Review', ...this.sideViews.map((view) => view.label)]
     this.tabs.forEach((tab, index) => {
-      const selected = (['files', 'search', 'review'] as const)[index] === this.mode
+      const selected = this.modes[index] === this.mode
       tab.textContent = labels[index]
       tab.setAttribute('aria-selected', String(selected))
       tab.tabIndex = selected ? 0 : -1
@@ -250,12 +268,12 @@ export class Explorer {
   }
 
   private onTabKey(event: KeyboardEvent): void {
-    const modes = ['files', 'search', 'review'] as const
-    const at = modes.indexOf(this.mode)
-    const next = event.key === 'ArrowRight' ? (at + 1) % 3 : event.key === 'ArrowLeft' ? (at + 2) % 3 : -1
+    const count = this.modes.length
+    const at = this.modes.indexOf(this.mode)
+    const next = event.key === 'ArrowRight' ? (at + 1) % count : event.key === 'ArrowLeft' ? (at + count - 1) % count : -1
     if (next < 0) return
     event.preventDefault()
-    this.setMode(modes[next], false)
+    this.setMode(this.modes[next], false)
     this.tabs[next].focus()
   }
 

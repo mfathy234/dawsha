@@ -1,11 +1,7 @@
 import { syntaxTree } from '@codemirror/language'
 import type { EditorState } from '@codemirror/state'
-
-export interface Identifier {
-  name: string
-  from: number
-  to: number
-}
+import type { Identifier } from './editorApi'
+export type { Identifier }
 
 const IDENTIFIER_NODE = /(?:Name|Definition|Identifier)$/
 const LITERAL_NODE = /Comment|String|Template|Regexp/i

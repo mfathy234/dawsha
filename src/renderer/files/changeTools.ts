@@ -1,4 +1,3 @@
-import type { Extension } from '@codemirror/state'
 import type { AgentFileTouch, HunkRequest, LineSessionsResult } from '../../shared/codeNavExtras'
 import { api } from '../api'
 import { focusPane } from '../actions'
@@ -9,9 +8,8 @@ import { toast } from '../components/toast'
 import { store } from '../state'
 import { timelineRequest } from '../timelineActions'
 import { changePreview, lineSpan, type Hunk } from './changeHunks'
-import { changeGutter } from './changeGutter'
+import type { EditorAnnotations } from './editorApi'
 import type { FileDoc } from './fileDoc'
-import { lineTouchGutter } from './lineTouchGutter'
 import { touchedLines } from './lineTouch'
 import type { ToolsHost } from './toolsHost'
 
@@ -61,12 +59,12 @@ export class ChangeTools {
   }
 
   /** The session log marks only the lines the timeline blame has not placed: blame knows the line, the log knows the file. */
-  extensions(doc: FileDoc, placed: ReadonlyMap<number, unknown>): Extension[] {
-    const out: Extension[] = []
+  annotations(doc: FileDoc, placed: ReadonlyMap<number, unknown>): Pick<EditorAnnotations, 'touches' | 'hunks'> {
     const lines = new Map([...touchedLines(this.result(doc))].filter(([line]) => !placed.has(line)))
-    if (lines.size > 0) out.push(lineTouchGutter(lines, { open: (touch) => this.openSession(touch) }))
-    out.push(changeGutter({ open: (hunk, anchor) => this.menu(doc, hunk, anchor) }))
-    return out
+    return {
+      touches: lines.size > 0 ? { lines, open: (touch) => this.openSession(touch) } : null,
+      hunks: { open: (hunk, anchor) => this.menu(doc, hunk, anchor) }
+    }
   }
 
   private openSession(touch: AgentFileTouch): void {
