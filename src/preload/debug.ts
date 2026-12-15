@@ -16,6 +16,7 @@ export function createDebugPreload(): DebugApi {
     apps: () => call(DEBUG_IPC.apps),
     output: (appId) => call(DEBUG_IPC.output, appId),
     stopPortOwner: (pid, port) => call(DEBUG_IPC.stopPortOwner, pid, port),
+    trustConfig: (folder, configId, hash) => call(DEBUG_IPC.trustConfig, folder, configId, hash),
     fileSaved: (folder, path) => call(DEBUG_IPC.fileSaved, folder, path),
     toolchains: () => call(DEBUG_IPC.toolchains),
     installToolchain: (id) => call(DEBUG_IPC.installToolchain, id),

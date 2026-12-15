@@ -12,6 +12,8 @@ import type { Toolchain } from '../toolchain'
 import { listConfigs, splitCommandLine, type ResolvedConfig } from './configs'
 import { buildLaunchRequest, type LaunchResult } from './launchRequests'
 import { createBuildLane, createWatchTracker, parseBuildProblems, portOf, rewritePort, stripAnsi, urlFromOutput, type BuildLane } from './runParsers'
+import { explainDebugError } from './permissionErrors'
+import { configHash } from './trustStore'
 import type { DebugSessions } from './types'
 
 interface Child {
@@ -33,6 +35,8 @@ export interface RunServiceDeps {
   sessions(): Promise<DebugSessions>
   breakpoints(folder: string): Promise<SavedBreakpoints>
   ports: PortsPort
+  /** Approved hashes of committed configurations; without it every configuration runs. */
+  trust?: { get(folder: string, id: string): Promise<string | undefined>; set(folder: string, id: string, hash: string): Promise<void> }
   spawn?: (file: string, args: string[], options: SpawnOptions) => Child
   kill?: (pid: number) => Promise<void>
   lane?: BuildLane
@@ -217,6 +221,11 @@ export function createRunService(deps: RunServiceDeps) {
     const { configs } = await listConfigs(root)
     const config = configs.find((item) => item.id === configId)
     if (!config) return fail('That configuration is no longer there. Pick another one.')
+    if (config.custom && deps.trust) {
+      const hash = configHash(config)
+      const known = await deps.trust.get(root, config.id)
+      if (known !== hash) return { ok: false, kind: 'needs-trust', configId: config.id, name: config.name, command: config.command, args: config.args, cwd: config.cwd, env: { ...config.env }, reason: known ? 'changed' : 'new', hash }
+    }
     if (mode === 'debug' && !config.canDebug) return fail(`${config.name} cannot be debugged.`)
     if (mode === 'hot' && !config.canHot) return fail(`${config.name} does not support Hot Reload.`)
     const active = [...apps.values()].filter((rec) => ACTIVE.has(rec.app.status))
@@ -280,7 +289,7 @@ export function createRunService(deps: RunServiceDeps) {
           apps.delete(rec.app.id)
           publish(true)
           if ('missing' in launchIt) return { ok: false, kind: 'debugger-missing', toolchain: await deps.toolchain.status(launchIt.missing) }
-          return fail(launchIt.error)
+          return fail(explainDebugError(launchIt.error))
         }
         setStatus(rec, 'starting')
         const sessions = await deps.sessions()
@@ -315,8 +324,17 @@ export function createRunService(deps: RunServiceDeps) {
       rec.releaseLane?.()
       rec.releaseLane = undefined
       if (!rec.sawExit) { rec.sawExit = true; setStatus(rec, 'failed', null); rec.markExited() }
-      return fail((error as Error).message)
+      return fail(mode === 'debug' ? explainDebugError((error as Error).message) : (error as Error).message)
     }
+  }
+
+  async function trustConfig(folder: string, configId: string, hash: string): Promise<boolean> {
+    if (!deps.trust) return false
+    const root = await realpath(folder)
+    const config = (await listConfigs(root)).configs.find((item) => item.id === configId)
+    if (!config?.custom || configHash(config) !== hash) return false
+    await deps.trust.set(root, config.id, hash)
+    return true
   }
 
   async function earlyOutcome(rec: Rec, mode: RunMode): Promise<RunOutcome> {
@@ -362,6 +380,7 @@ export function createRunService(deps: RunServiceDeps) {
     run,
     stop,
     list,
+    trustConfig,
     async stopAll(folder: string): Promise<void> {
       await Promise.allSettled([...apps.values()].filter((rec) => rec.app.folder === folder && ACTIVE.has(rec.app.status)).map((rec) => stop(rec.app.id)))
     },

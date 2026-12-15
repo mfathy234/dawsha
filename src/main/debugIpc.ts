@@ -4,9 +4,10 @@ import { DEBUG_IPC } from '../shared/debugIpc'
 import type { CustomConfigInput, DebugControl, DebugEvent, RunMode, SourceBreakpoint, ToolchainId } from '../shared/debug'
 import type { AreaIpcContext } from './areaContext'
 import { BreakpointStore } from './debug/breakpointStore'
-import { configList, removeConfig, saveConfig } from './debug/configs'
+import { configList, listConfigs, removeConfig, saveConfig } from './debug/configs'
 import { createRunService } from './debug/runService'
 import { SelectedStore } from './debug/selectedStore'
+import { configHash, TrustStore } from './debug/trustStore'
 import { createDebugSessions } from './debug/sessions'
 import type { HostProcess } from './debug/hostClient'
 import { devPorts } from './devPortsService'
@@ -58,10 +59,12 @@ export function registerDebugIpc(context: AreaIpcContext): void {
   })
   const store = new BreakpointStore(join(dataDir, 'debug-breakpoints.json'))
   const selected = new SelectedStore(join(dataDir, 'debug-selected.json'))
+  const trust = new TrustStore(join(dataDir, 'debug-trust.json'))
   const sessions = createDebugSessions({ fork: forkHost, store })
   const runs = createRunService({
     emit: send,
     toolchain,
+    trust,
     sessions: async () => sessions,
     breakpoints: (folder) => sessions.saved(folder),
     fakeAdapter: fakeDap ? (fakeDap === '1' ? join(fixtures, 'fakeDap', 'adapter.js') : fakeDap) : null,
@@ -104,7 +107,9 @@ export function registerDebugIpc(context: AreaIpcContext): void {
   handle(DEBUG_IPC.saveConfig, async (folder, input) => {
     const root = await folderOf(folder)
     if (!input || typeof input !== 'object') throw new Error('That request is not valid.')
-    await saveConfig(root, input as CustomConfigInput)
+    const id = await saveConfig(root, input as CustomConfigInput)
+    const saved = (await listConfigs(root)).configs.find((config) => config.id === id)
+    if (saved?.custom) await trust.set(root, id, configHash(saved))
     return configList(root, await selected.get(root))
   })
   handle(DEBUG_IPC.removeConfig, async (folder, id) => { const root = await folderOf(folder); await removeConfig(root, str(id, 512)); return configList(root, await selected.get(root)) })
@@ -120,6 +125,7 @@ export function registerDebugIpc(context: AreaIpcContext): void {
   handle(DEBUG_IPC.apps, () => runs.list())
   handle(DEBUG_IPC.output, (id) => runs.output(str(id, 100)))
   handle(DEBUG_IPC.stopPortOwner, (pid, port) => runs.stopPortOwner(int(pid, 1), int(port, 1, 65535)))
+  handle(DEBUG_IPC.trustConfig, async (folder, id, hash) => runs.trustConfig(await folderOf(folder), str(id, 512), str(hash, 64)))
   handle(DEBUG_IPC.fileSaved, async (folder, path) => runs.fileSaved(await folderOf(folder), str(path, 2048)))
   handle(DEBUG_IPC.toolchains, () => toolchain.all())
   handle(DEBUG_IPC.installToolchain, (id) => toolchain.install(str(id, 40) as ToolchainId))
@@ -142,5 +148,5 @@ export function registerDebugIpc(context: AreaIpcContext): void {
   handle(DEBUG_IPC.evaluate, (id, frame, expression, context) =>
     sessions.evaluate(str(id, 100), frame === null ? null : int(frame), str(expression, 4096), context as 'watch' | 'repl' | 'hover'))
 
-  app.on('before-quit', () => { void Promise.allSettled([runs.dispose(), sessions.dispose(), selected.flush()]) })
+  app.on('before-quit', () => { void Promise.allSettled([runs.dispose(), sessions.dispose(), selected.flush(), trust.flush()]) })
 }

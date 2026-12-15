@@ -110,6 +110,7 @@ export type RunOutcome =
   | { ok: false; kind: 'port-in-use'; configId: string; port: number; owner: PortOwner | null }
   | { ok: false; kind: 'build-failed'; appId: string; problems: BuildProblem[] }
   | { ok: false; kind: 'debugger-missing'; toolchain: ToolchainStatus }
+  | { ok: false; kind: 'needs-trust'; configId: string; name: string; command: string; args: string; cwd: string; env: Record<string, string>; reason: 'new' | 'changed'; hash: string }
   | { ok: false; kind: 'error'; message: string }
 
 export interface RunOptions {

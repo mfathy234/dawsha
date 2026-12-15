@@ -29,6 +29,7 @@ export const DEBUG_IPC = {
   apps: 'debug:apps',
   output: 'debug:output',
   stopPortOwner: 'debug:stop-port-owner',
+  trustConfig: 'debug:trust-config',
   fileSaved: 'debug:file-saved',
   toolchains: 'debug:toolchains',
   installToolchain: 'debug:install-toolchain',
@@ -58,6 +59,8 @@ export interface DebugApi {
   output(appId: string): Promise<{ text: string; seq: number }>
   /** Stops the process that holds a port. Main checks the pid still owns it before killing the tree. */
   stopPortOwner(pid: number, port: number): Promise<boolean>
+  /** Approves the committed configuration as it is now. True when main stored the approval because the hash still matches the file. */
+  trustConfig(folder: string, configId: string, hash: string): Promise<boolean>
   /** Tells main a file of the checkout was saved: a debug session then shows Restart to apply. */
   fileSaved(folder: string, path: string): Promise<void>
   toolchains(): Promise<ToolchainStatus[]>

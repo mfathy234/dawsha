@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { extractArchive } from './archive'
 import type { Artifact } from './manifest'
+import { clearQuarantine, type XattrExec } from './quarantine'
 
 export type Fetcher = (url: string, signal: AbortSignal) => Promise<{ status: number; size: number | null; chunks: AsyncIterable<Uint8Array> }>
 
@@ -54,7 +55,7 @@ export async function downloadVerified(artifact: Artifact, file: string, options
 export const MARKER = '.installed'
 
 /** Downloads, verifies, then extracts into `<final>.partial` and renames it into place. Nothing is extracted before the checksum passes. */
-export async function installArtifact(artifact: Artifact, finalDir: string, options: { fetcher?: Fetcher; signal: AbortSignal; onProgress(percent: number, state: 'downloading' | 'verifying'): void }): Promise<void> {
+export async function installArtifact(artifact: Artifact, finalDir: string, options: { fetcher?: Fetcher; signal: AbortSignal; platform?: NodeJS.Platform; xattr?: XattrExec; onProgress(percent: number, state: 'downloading' | 'verifying'): void }): Promise<void> {
   const staging = `${finalDir}.partial`
   const archive = `${finalDir}.download`
   await rm(staging, { recursive: true, force: true })
@@ -64,6 +65,7 @@ export async function installArtifact(artifact: Artifact, finalDir: string, opti
     await mkdir(staging, { recursive: true })
     const files = await extractArchive(archive, staging, { kind: artifact.kind, root: artifact.root })
     if (!files) throw new DownloadError('The download held no files.')
+    await clearQuarantine(staging, options.platform, options.xattr)
     await writeFile(join(staging, MARKER), JSON.stringify({ sha256: artifact.sha256, at: Date.now() }))
     await rm(finalDir, { recursive: true, force: true })
     await rename(staging, finalDir)

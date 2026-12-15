@@ -236,11 +236,12 @@ export async function configList(folder: string, selected: string | null): Promi
 }
 
 /** Saves a configuration into .dawsha/run.json: an edit of a detected one is stored as an override under its id. */
-export async function saveConfig(folder: string, input: CustomConfigInput): Promise<void> {
+export async function saveConfig(folder: string, input: CustomConfigInput): Promise<string> {
   const stored = await readStored(folder)
   const id = input.id ?? customId(input.name)
   const next = fromInput(input, id)
   await writeStored(folder, [...stored.items.filter((item) => item.id !== id), next])
+  return id
 }
 
 export async function removeConfig(folder: string, id: string): Promise<void> {
