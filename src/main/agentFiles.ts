@@ -4,6 +4,8 @@ import type { AgentEditEvent } from '../shared/codeNavExtras'
 import { AgentFileActivity, type SessionEvidence } from './agentFileActivity'
 import { listSessionSources } from './sessionIndex'
 import { parseLogFile } from './sessionTimeline'
+import { recordAgentEdit } from './localHistory/service'
+import { readProjectFile } from './gitWorkspace'
 
 async function evidence(folder: string): Promise<SessionEvidence[]> {
   const sources = await listSessionSources([{ id: 'files', folder, name: 'Files', defaultAgent: 'claude' }], { limit: 20 })
@@ -18,8 +20,13 @@ async function evidence(folder: string): Promise<SessionEvidence[]> {
   return out
 }
 
+async function snapshotAgentEdit(event: AgentEditEvent): Promise<void> {
+  const read = await readProjectFile(event.folder, event.path).catch(() => null)
+  if (read?.ok && read.text !== null) recordAgentEdit(event.folder, event.path, read.text, event.agent, event.at)
+}
+
 let sink: (event: AgentEditEvent) => void = () => undefined
-export const agentFileActivity = new AgentFileActivity(evidence, event => sink(event))
+export const agentFileActivity = new AgentFileActivity(evidence, event => { void snapshotAgentEdit(event); sink(event) })
 const watched = new Map<string, { folder: string; count: number }>()
 const pending = new Map<string, ReturnType<typeof setTimeout>>()
 

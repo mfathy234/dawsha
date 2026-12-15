@@ -1,0 +1,49 @@
+/* History tab of the Files left column, the disk-conflict merge and the conflict-marker lens. Flat rows on the panel surface. */
+.files-history { display: flex; flex-direction: column; min-height: 0; flex: 1; overflow: auto; padding: var(--s-2) 0; }
+.files-history[hidden] { display: none; }
+.files-history-head { display: flex; align-items: center; justify-content: space-between; padding: 0 var(--s-3); min-height: 28px; font-size: var(--fs-ui); }
+.files-history-file { padding: 0 var(--s-3); color: var(--muted); font-size: var(--fs-status); overflow-wrap: anywhere; }
+.files-history-opt { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-1) var(--s-3); font-size: var(--fs-status); color: var(--muted); }
+.files-history-opt input { accent-color: var(--accent); margin: 0; }
+.files-history-list { display: flex; flex-direction: column; flex: none; max-height: 45%; overflow: auto; }
+.files-history-group { padding: var(--s-2) var(--s-3) var(--s-1); color: var(--muted); font-size: var(--fs-status); }
+.files-history-item { display: flex; align-items: center; gap: var(--s-2); width: 100%; min-height: 36px; padding: var(--s-1) var(--s-3); border: 0; background: none; color: var(--text); text-align: left; font: inherit; font-size: var(--fs-ui); cursor: pointer; }
+.files-history-item:hover, .files-history-item.on { background: var(--hover); }
+.files-history-text { display: flex; flex-direction: column; min-width: 0; }
+.files-history-text b { font-weight: var(--w-medium); overflow-wrap: anywhere; }
+.files-history-text small { color: var(--muted); font-size: var(--fs-status); }
+.files-history-detail { display: flex; flex-direction: column; flex: 1; min-height: 0; margin-top: var(--s-2); }
+.files-history-empty { padding: var(--s-3); color: var(--muted); font-size: var(--fs-status); }
+.files-history-actions { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); padding: var(--s-1) var(--s-3); }
+.files-history-title { font-size: var(--fs-status); color: var(--muted); }
+.files-history-diff { flex: 1; min-height: 0; overflow: auto; font-family: var(--font-mono); font-size: var(--fs-status); }
+.files-history-line { display: flex; gap: var(--s-2); padding: 0 var(--s-3); white-space: pre-wrap; overflow-wrap: anywhere; }
+.files-history-line.add { background: color-mix(in srgb, var(--ok, #3fb950) 16%, transparent); }
+.files-history-line.del { background: color-mix(in srgb, var(--danger, #f85149) 16%, transparent); }
+.files-history-mark { flex: none; width: 1ch; color: var(--muted); }
+.files-history-fold { padding: 0 var(--s-3); color: var(--muted); font-size: var(--fs-status); }
+
+.files-merge { width: min(1040px, calc(100vw - 48px)); max-height: calc(100vh - 48px); overflow: auto; display: flex; flex-direction: column; gap: var(--s-3); }
+.files-merge-banner { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s-3); flex-wrap: wrap; }
+.files-merge-banner h2 { margin: 0 0 var(--s-1); font-size: var(--fs-ui); }
+.files-merge-banner p { margin: 0; color: var(--muted); font-size: var(--fs-status); }
+.files-merge-all { display: flex; gap: var(--s-2); }
+.files-merge-blocks { display: flex; flex-direction: column; gap: var(--s-3); }
+.files-merge-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-2); }
+.files-merge-col { min-width: 0; background: var(--well); border-radius: var(--r-control); overflow: hidden; }
+.files-merge-col h3 { display: flex; justify-content: space-between; gap: var(--s-2); margin: 0; padding: var(--s-1) var(--s-3); font-size: var(--fs-status); font-weight: var(--w-medium); }
+.files-merge-col h3 small { color: var(--muted); font-weight: normal; }
+.files-merge-col pre { margin: 0; padding: var(--s-1) var(--s-3) var(--s-2); white-space: pre-wrap; overflow-wrap: anywhere; font: var(--fs-status) var(--font-mono); }
+.files-merge-choose { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; padding-top: var(--s-2); }
+.files-merge-choose b { margin-right: auto; font-size: var(--fs-status); }
+.files-merge-choose .btn.on { background: var(--accent); color: var(--accent-ink-on, #fff); }
+.files-merge-clean { color: var(--muted); font-size: var(--fs-status); }
+.files-merge-head { display: flex; justify-content: space-between; align-items: center; font-size: var(--fs-status); }
+.files-merge-head small { color: var(--muted); }
+.files-merge-result { width: 100%; min-height: 140px; box-sizing: border-box; resize: vertical; background: var(--well); color: var(--text); border: 0; border-radius: var(--r-control); padding: var(--s-2) var(--s-3); font: var(--fs-status) var(--font-mono); white-space: pre; }
+.files-merge-foot { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; }
+.files-merge-note { color: var(--muted); font-size: var(--fs-status); }
+
+.files-conflict-lens { display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-3); height: 28px; font-size: var(--fs-status); color: var(--muted); }
+.files-lens-btn { border: 0; background: none; padding: 0 var(--s-1); color: var(--accent-ink, var(--accent)); font: inherit; cursor: pointer; }
+.files-lens-btn:hover { text-decoration: underline; }

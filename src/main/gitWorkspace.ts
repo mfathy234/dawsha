@@ -17,6 +17,7 @@ import {
 } from '../shared/gitStatus'
 import { asAddedDiff, decodeText, git, hasHead, insideRoot, readTextFile, repoRoot, repoStatus } from './gitCommit'
 import { editorConfig, saveWithRules } from './editorConfig'
+import { recordSave } from './localHistory/service'
 
 const MAX_LISTED = 20_000
 const MAX_WALKED = 5_000
@@ -187,6 +188,7 @@ export async function writeProjectFile(folder: unknown, path: unknown, text: unk
       await handle.truncate(0)
       await writeAll(handle, Buffer.from(out, 'utf8'))
       await handle.sync()
+      recordSave(folder as string, target.rel, out)
       return { ok: true, mtimeMs: (await handle.stat()).mtimeMs }
     } catch (error) {
       if (!options?.literal) throw error
