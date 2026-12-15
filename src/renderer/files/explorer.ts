@@ -272,26 +272,28 @@ export class Explorer {
     this.layoutTabs()
   }
 
-  /** Tabs that do not fit the row move into a More menu; the selected one always stays in the row. */
+  /** Tabs that do not fit the row move into a More menu. When the selected one cannot fit, the More button wears its name. */
   private layoutTabs(): void {
     const room = this.tablist.clientWidth
     if (room === 0) return
+    const selected = this.modes.indexOf(this.mode)
     for (const tab of this.tabs) tab.hidden = false
     this.moreButton.hidden = false
-    const moreWidth = this.moreButton.offsetWidth
-    const natural = this.tabs.map((tab) => tab.scrollWidth)
+    this.moreButton.textContent = 'More'
+    this.moreButton.setAttribute('aria-selected', 'false')
+    const natural = this.tabs.map((tab) => tab.offsetWidth)
     const gap = 2
-    const total = natural.reduce((sum, width) => sum + width + gap, 4)
-    if (total <= room) {
+    if (natural.reduce((sum, width) => sum + width + gap, 4) <= room) {
       this.moreButton.hidden = true
       this.overflowed = []
       return
     }
+    const fixed = natural.slice(0, 3).reduce((sum, width) => sum + width + gap, 4)
+    const moreWidth = Math.max(this.moreButton.offsetWidth, selected >= 3 ? this.measureMore(this.tabs[selected].textContent ?? 'More') : 0)
     const shown = new Set<number>([0, 1, 2])
-    let used = 4 + moreWidth + gap + natural.slice(0, 3).reduce((sum, width) => sum + width + gap, 0)
-    const selected = this.modes.indexOf(this.mode)
-    if (selected >= 3) { shown.add(selected); used += natural[selected] + gap }
-    for (let index = 0; index < this.tabs.length; index++) {
+    let used = fixed + moreWidth + gap
+    if (selected >= 3 && used + natural[selected] + gap <= room) { shown.add(selected); used += natural[selected] + gap }
+    for (let index = 3; index < this.tabs.length; index++) {
       if (shown.has(index)) continue
       if (used + natural[index] + gap > room) break
       shown.add(index)
@@ -299,6 +301,18 @@ export class Explorer {
     }
     this.tabs.forEach((tab, index) => { tab.hidden = !shown.has(index) })
     this.overflowed = this.modes.filter((_mode, index) => !shown.has(index))
+    if (selected >= 3 && !shown.has(selected)) {
+      this.moreButton.textContent = this.tabs[selected].textContent
+      this.moreButton.setAttribute('aria-selected', 'true')
+    }
+  }
+
+  private measureMore(label: string): number {
+    const before = this.moreButton.textContent
+    this.moreButton.textContent = label
+    const width = this.moreButton.offsetWidth
+    this.moreButton.textContent = before
+    return width
   }
 
   private openMore(): void {

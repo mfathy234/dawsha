@@ -25,6 +25,7 @@ function fixtureProject(root: string, folder: string): string {
 const runsLog = (stub: string): string => (existsSync(join(stub, 'runs.log')) ? readFileSync(join(stub, 'runs.log'), 'utf8') : '')
 async function openTestsTab(page: Page): Promise<void> {
   if (!(await page.locator('#files-mode-tests').isVisible())) {
+    await expect(page.locator('#files-modes-more')).toBeVisible()
     await page.locator('#files-modes-more').click()
     await page.getByRole('menuitem', { name: 'Tests' }).click()
   } else await page.locator('#files-mode-tests').click()
@@ -77,6 +78,10 @@ test('Tests lists tests on Refresh, runs them, shows failures and runs one test 
     await expect(page.locator('#files-test-results')).toContainText('Failed Get_sums_line_totals')
     await expect(page.locator('#files-test-results')).toContainText('Expected: 124.00')
     await expect(page.locator('#files-test-results')).toContainText('3 passed, 3 failed, 2 skipped')
+    expect((await page.locator('#files-panel-body').boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(160)
+    const names = await page.locator('.tests-row[data-kind="test"] .tests-name').evaluateAll((els) => els.map((el) => el.scrollWidth - el.clientWidth))
+    expect(Math.max(...names)).toBeLessThanOrEqual(0)
+    await expect(failing).toHaveAttribute('title', /Get_sums_line_totals/)
 
     writeFileSync(join(stub, 'runs.log'), '')
     await failing.hover()
@@ -171,6 +176,41 @@ test('rerun on save says whether coverage or the last run picked the tests', asy
   } finally { await closeApp(app) }
 })
 
+async function tabRowProblems(page: Page): Promise<string[]> {
+  return page.locator('.files-modes').evaluate((list) => {
+    const bad: string[] = []
+    const box = list.getBoundingClientRect()
+    const more = list.querySelector<HTMLElement>('#files-modes-more')
+    const moreLeft = more && !more.hidden ? more.getBoundingClientRect().left : Infinity
+    for (const tab of Array.from(list.querySelectorAll<HTMLElement>('.files-mode:not(.files-mode-more)'))) {
+      if (tab.hidden) continue
+      const rect = tab.getBoundingClientRect()
+      if (tab.scrollWidth > tab.clientWidth) bad.push(`${tab.id} clips its label`)
+      if (rect.right > moreLeft + 0.5) bad.push(`${tab.id} sits under More`)
+      if (rect.right > box.right + 0.5) bad.push(`${tab.id} leaves the row`)
+    }
+    return bad
+  })
+}
+
+test('the Explorer tab row never clips a label at 1024 or 1440', async () => {
+  test.setTimeout(90_000)
+  const sandbox = createSandbox()
+  const stub = fixtureProject(sandbox.root, sandbox.projectFolder)
+  const { app, page } = await launchApp(sandbox, { DAWSHA_TEST_STUB: stub })
+  try {
+    await page.locator('#files-button').click()
+    for (const width of [1024, 1440]) {
+      await page.setViewportSize({ width, height: 800 })
+      await expect(page.locator('#files-mode-files')).toBeVisible()
+      await expect.poll(() => tabRowProblems(page)).toEqual([])
+      await openTestsTab(page)
+      await expect.poll(() => tabRowProblems(page)).toEqual([])
+      await page.locator('#files-mode-files').click()
+    }
+  } finally { await closeApp(app) }
+})
+
 test('views that do not fit the Explorer tab row move into a More menu', async () => {
   test.setTimeout(90_000)
   const sandbox = createSandbox()
@@ -181,7 +221,7 @@ test('views that do not fit the Explorer tab row move into a More menu', async (
     await page.locator('#files-button').click()
     await expect(page.locator('#files-modes-more')).toBeVisible()
     await openTestsTab(page)
-    await expect(page.locator('#files-mode-tests')).toBeVisible()
+    await expect(page.locator('#files-modes-more')).toHaveText('Tests')
     await expect(page.locator('#files-mode-review')).toBeVisible()
   } finally { await closeApp(app) }
 })

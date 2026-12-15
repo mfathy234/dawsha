@@ -166,6 +166,7 @@ export class TestsView implements SideView {
 
   private fillRow(row: HTMLElement, node: TestNode, depth: number, index: number): void {
     row.dataset.rowKey = node.key
+    row.title = node.test ? `${node.test.group ? `${node.test.group} > ` : ''}${node.label}` : node.label
     row.dataset.testId = node.kind === 'test' ? node.key : ''
     row.dataset.kind = node.kind
     row.dataset.status = node.status

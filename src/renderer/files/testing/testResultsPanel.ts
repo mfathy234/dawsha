@@ -38,6 +38,7 @@ export class TestResultsPanel implements PanelExtra {
     const model = this.session.model
     const summary = model.summary()
     const lines: HTMLElement[] = []
+    const total = h('div', { class: 'tests-log-total' }, `${summary.pass} passed, ${summary.fail} failed, ${summary.skip} skipped in ${(summary.ms / 1000).toFixed(2)} s`)
     for (const { test, result } of model.failures()) {
       const header = h('div', { class: 'tests-log-line' }, h('span', { class: 'tests-log-fail' }, 'Failed'), ` ${test.name} [${result.ms} ms]`)
       if (result.file) {
@@ -50,7 +51,6 @@ export class TestResultsPanel implements PanelExtra {
       }
     }
     if (!lines.length) lines.push(h('div', { class: 'tests-log-line muted' }, summary.pass + summary.skip > 0 ? 'No failures in the last run.' : 'Run the tests to see their results here.'))
-    lines.push(h('div', { class: 'tests-log-line muted tests-log-total' }, `${summary.pass} passed, ${summary.fail} failed, ${summary.skip} skipped in ${(summary.ms / 1000).toFixed(2)} s`))
-    this.el.replaceChildren(...lines)
+    this.el.replaceChildren(total, h('div', { class: 'tests-log' }, ...lines))
   }
 }
