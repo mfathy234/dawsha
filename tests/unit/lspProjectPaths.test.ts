@@ -28,7 +28,7 @@ describe('language host paths in a project below the repository root', () => {
     void wrapped.request({ folder, path: 'src/a.ts', method: 'm', params: {}, requestId: 1 })
     void wrapped.state(folder, 'src/a.ts')
     void wrapped.restart(folder, 'src/a.ts')
-    for (const call of [api.open, api.change, api.close, api.request]) expect(call.mock.calls[0]?.[0]).toMatchObject({ path: 'packages/web/src/a.ts' })
+    for (const call of [api.open, api.change, api.close, api.request]) expect((call.mock.calls[0] as unknown[])[0]).toMatchObject({ path: 'packages/web/src/a.ts' })
     expect(api.state).toHaveBeenCalledWith(folder, 'packages/web/src/a.ts')
     expect(api.restart).toHaveBeenCalledWith(folder, 'packages/web/src/a.ts')
 
@@ -42,6 +42,6 @@ describe('language host paths in a project below the repository root', () => {
     registerLspFolder('/repo/packages/web', '')
     const { api } = rawApi()
     void projectPathLspApi(api).open({ folder: '/repo/packages/web', path: 'src/a.ts', version: 1, text: '' })
-    expect(api.open.mock.calls[0]?.[0]).toMatchObject({ path: 'src/a.ts' })
+    expect((api.open.mock.calls[0] as unknown[])[0]).toMatchObject({ path: 'src/a.ts' })
   })
 })

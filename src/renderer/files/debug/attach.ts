@@ -14,6 +14,7 @@ export interface DebugAttachment {
   setVisible(visible: boolean): void
   setFolder(folder: string | null): void
   docChanged(doc: BridgeDoc): void
+  docClosed(doc: BridgeDoc): void
 }
 
 /** Joins the debug feature to the Files view: builds the run bar, listens for Hot Reload and for a missing debugger, and feeds editors to the bridge. */
@@ -38,6 +39,7 @@ export function attachDebug(hooks: DebugHostHooks): DebugAttachment {
       if (visible) void debugStore.loadConfigs()
     },
     setFolder: (folder) => void debugStore.setFolder(folder),
-    docChanged: (doc) => bridge.attach(doc)
+    docChanged: (doc) => bridge.attach(doc),
+    docClosed: (doc) => bridge.detach(doc)
   }
 }

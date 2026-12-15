@@ -298,7 +298,11 @@ export class FilesViewComponent {
       this.ctx.stage.renderBar()
     },
     goto: (doc, pos) => this.ctx.nav.ctrlClick(doc, pos),
-    hover: (doc, pos) => this.ctx.tools.hover(doc, pos)
+    hover: (doc, pos) => this.ctx.tools.hover(doc, pos),
+    closed: (doc) => {
+      this.debug.docClosed(doc)
+      this.lastSignature.delete(doc)
+    }
   }
 
   /** Once Files has been open a moment, the editor loads while the person looks around, so the first file opens at once. */

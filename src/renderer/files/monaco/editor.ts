@@ -24,6 +24,7 @@ import { PLAIN_MODE_BYTES, editorOptionsFor } from './options'
 type ICodeEditor = Api.editor.ICodeEditor
 type ITextModel = Api.editor.ITextModel
 
+const BREAKPOINT_KINDS: ReadonlySet<DecorationKind> = new Set<DecorationKind>(['breakpoint', 'breakpoint-disabled', 'breakpoint-condition', 'logpoint', 'run-entry'])
 const FLASH_MS = 900
 const PROBLEM_OWNER = 'dawsha-problems'
 
@@ -101,7 +102,8 @@ export function createMonacoEditor(monaco: Monaco, host: HTMLElement, options: E
         const type = event.target.type
         const position = event.target.position
         if (position && (type === monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN || type === monaco.editor.MouseTargetType.GUTTER_LINE_NUMBERS)) {
-          const kind = gutterKindAt(position.lineNumber)
+          const onGlyph = type === monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN
+          const kind = (onGlyph ? glyphKindOf(event.target.element) ?? gutterKindAt(position.lineNumber) : gutterKindAt(position.lineNumber, BREAKPOINT_KINDS))
           for (const cb of gutterListeners) cb(position.lineNumber, kind, event.event.browserEvent)
           return
         }
@@ -117,9 +119,16 @@ export function createMonacoEditor(monaco: Monaco, host: HTMLElement, options: E
   }
   wire(editor)
 
-  const gutterKindAt = (line: number): DecorationKind | null => {
+  const gutterKindAt = (line: number, only: ReadonlySet<DecorationKind> = GUTTER_KINDS): DecorationKind | null => {
     for (const items of layers.values()) {
-      for (const item of items) if (item.line === line && GUTTER_KINDS.has(item.kind)) return item.kind
+      for (const item of items) if (item.line === line && only.has(item.kind)) return item.kind
+    }
+    return null
+  }
+  const glyphKindOf = (element: Element | null): DecorationKind | null => {
+    for (const name of element?.classList ?? []) {
+      const kind = name.startsWith('cm-deco-') ? name.slice('cm-deco-'.length) as DecorationKind : null
+      if (kind && GUTTER_KINDS.has(kind)) return kind
     }
     return null
   }

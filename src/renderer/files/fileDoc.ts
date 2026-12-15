@@ -44,6 +44,8 @@ export interface DocHooks {
   goto(doc: FileDoc, pos: number): void
   /** What resting the pointer on the name at a position shows. */
   hover(doc: FileDoc, pos: number): Promise<HoverTip | null>
+  /** The document is being destroyed: features that hold its editor let go of it. */
+  closed(doc: FileDoc): void
 }
 
 const FONT_VAR = '--editor-font-size'
@@ -531,6 +533,7 @@ export class FileDoc {
 
   destroy(): void {
     this.destroyed = true
+    this.hooks.closed(this)
     window.clearTimeout(this.outlineTimer)
     window.clearTimeout(this.statTimer)
     this.side?.destroy()
