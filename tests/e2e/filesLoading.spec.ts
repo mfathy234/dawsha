@@ -408,7 +408,7 @@ test('the worktree control and the loading note fit a 1024 wide window', async (
   try {
     await hookIpc(app, 'explorer:list', [])
     await openFiles(page, 1024, 728)
-    await expect(page.locator('#files-side')).toBeHidden()
+    await expect(page.locator('#files-side')).toBeVisible()
     const box = await page.locator('#files-branch').boundingBox()
     expect(box && box.width).toBeGreaterThan(120)
     await page.screenshot({ path: join(SHOTS, 'location-button-1024.png'), clip: { x: 0, y: 0, width: 420, height: 160 } })

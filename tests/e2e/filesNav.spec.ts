@@ -66,6 +66,7 @@ test('F12, Back and Forward, the peek, Ctrl+click and the messages work from the
     await page.keyboard.press('Alt+ArrowRight')
     await active(page, 'store.ts')
 
+    await page.setViewportSize({ width: 1440, height: 880 })
     await token(page, 'ThemeStore').first().click()
     await page.keyboard.press('Control+F12')
     const peek = page.locator('.nav-peek')

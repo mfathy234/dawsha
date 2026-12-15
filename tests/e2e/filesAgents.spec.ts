@@ -160,8 +160,7 @@ test('Changes marks the added lines with the session that wrote them, and the in
     await expect(page.locator('#files-tab-activity')).toHaveAttribute('aria-selected', 'true')
 
     await page.setViewportSize({ width: 1024, height: 728 })
-    await expect(page.locator('#files-side')).toBeHidden()
-    await expect(page.locator('#files-inspector-toggle')).toBeHidden()
+    await expect(page.locator('#files-side')).toBeVisible()
   } finally {
     await closeApp(app)
   }

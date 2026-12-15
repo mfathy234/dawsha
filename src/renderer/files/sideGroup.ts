@@ -23,9 +23,9 @@ export class SideGroup {
   private readonly reloadButton = h('button', { class: 'btn small', type: 'button', id: 'files-group-reload', onClick: () => void this.reload() }, 'Reload theirs')
   private readonly keepButton = h('button', { class: 'btn small', type: 'button', id: 'files-group-keep', onClick: () => void this.keep() }, 'Keep mine (overwrite)')
   readonly conflict = h('div', { class: 'files-conflict files-group-conflict', id: 'files-group-conflict', role: 'alert', hidden: true }, this.conflictText, this.mergeButton, this.reloadButton, this.keepButton)
-  private readonly tab = h('div', { class: 'files-tab active', id: 'files-group-tab', role: 'tab', 'aria-selected': 'true' })
+  private readonly tab = h('div', { class: 'files-group-tab-item', id: 'files-group-tab', role: 'tab', 'aria-selected': 'true' })
   private readonly swapButton = h('button', { class: 'icon-btn', type: 'button', id: 'files-group-swap', 'aria-label': 'Swap with the main editor', title: 'Swap with the main editor', onClick: () => this.hooks.swap() }, icon(ICONS.compare))
-  private readonly head = h('div', { class: 'files-tabs files-group-tabs', role: 'tablist', 'aria-label': 'Editor to the side' }, this.tab, h('span', { class: 'spacer' }), this.swapButton)
+  private readonly head = h('div', { class: 'files-group-tabs', role: 'tablist', 'aria-label': 'Editor to the side' }, this.tab, h('span', { class: 'spacer' }), this.swapButton)
 
   constructor(private readonly hooks: SideGroupHooks) {
     this.el.append(this.head, this.conflict, this.body)
@@ -42,9 +42,9 @@ export class SideGroup {
     this.tab.classList.toggle('dirty', doc.dirty)
     this.tab.replaceChildren(
       fileIcon(doc.path),
-      h('span', { class: 'files-tab-name' }, name),
+      h('span', { class: 'files-group-tab-name' }, name),
       ...(doc.dirty ? [h('span', { class: 'files-dot', title: 'Unsaved changes', 'aria-label': 'Unsaved changes' }, '•')] : []),
-      h('button', { class: 'files-tab-close', type: 'button', id: 'files-group-close', 'aria-label': `Close ${name} at the side`, title: `Close ${name} at the side`, onClick: () => this.hooks.close() },
+      h('button', { class: 'files-group-tab-close', type: 'button', id: 'files-group-close', 'aria-label': `Close ${name} at the side`, title: `Close ${name} at the side`, onClick: () => this.hooks.close() },
         icon('<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>')))
     this.conflict.hidden = !doc.conflict
     this.conflictText.textContent = doc.gone ? `${name} was deleted on disk.` : `${name} changed on disk.`

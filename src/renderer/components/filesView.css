@@ -673,7 +673,11 @@
 .files-editors > .files-stage { flex: 1 1 0; min-width: 0; }
 .files-group-side { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; border-inline-start: 1px solid var(--line); background: var(--editor-bg); }
 .files-group-side[hidden] { display: none; }
-.files-group-tabs { align-items: stretch; background: var(--chrome); }
+.files-group-tabs { display: flex; align-items: stretch; flex: none; box-shadow: inset 0 -1px 0 var(--line); background: var(--chrome); }
+.files-group-tab-item { display: inline-flex; align-items: center; gap: var(--s-2); height: 40px; padding: 0 var(--s-2) 0 var(--s-3); background: var(--editor-bg); color: var(--text); font-size: var(--fs-ui); font-weight: var(--w-medium); box-shadow: inset 0 2px var(--accent); white-space: nowrap; min-width: 0; }
+.files-group-tab-name { overflow: hidden; text-overflow: ellipsis; }
+.files-group-tab-close { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border: 0; border-radius: var(--r-micro); background: none; color: inherit; cursor: pointer; }
+.files-group-tab-close:hover { background: var(--hover); }
 .files-group-tabs .spacer { flex: 1; }
 .files-group-tabs .icon-btn { align-self: center; margin-inline-end: var(--s-2); }
 .files-group-body { position: relative; flex: 1; min-height: 0; }

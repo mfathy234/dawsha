@@ -133,7 +133,7 @@ test('Open to the side shows a second editor group that edits and saves on its o
     await row(page, 'a.txt').click({ button: 'right' })
     await page.getByRole('menuitem', { name: /Open to the side/ }).click()
     await expect(page.locator('#files-group-side')).toBeVisible()
-    await expect(page.locator('#files-group-tab .files-tab-name')).toContainText('a.txt')
+    await expect(page.locator('#files-group-tab .files-group-tab-name')).toContainText('a.txt')
     await expect(page.locator('.files-tab')).toHaveCount(1)
     await expect(page.locator('#files-group-side .lines-content > .view-lines')).toContainText('alpha')
     await expect(editorOf(page).content).toContainText('beta')
@@ -155,7 +155,7 @@ test('Open to the side shows a second editor group that edits and saves on its o
     await expect.poll(() => readFileSync(join(sandbox.projectFolder, 'a.txt'), 'utf8')).toContain('more')
 
     await page.locator('#files-group-swap').click()
-    await expect(page.locator('#files-group-tab .files-tab-name')).toContainText('b.txt')
+    await expect(page.locator('#files-group-tab .files-group-tab-name')).toContainText('b.txt')
     await expect(page.locator('.files-tab.active')).toContainText('a.txt')
     await page.locator('#files-group-close').click()
     await expect(page.locator('#files-group-side')).toBeHidden()

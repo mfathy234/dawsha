@@ -134,9 +134,9 @@ export function editorOf(page: Page): EditorPage {
   return new EditorPage(page, page.locator('.files-editor:not([hidden])'))
 }
 
-/** The small editor inside the Files peek panel: it stays CodeMirror whichever editor the file tab uses. */
+/** The small read-only editor inside the Files peek panel: it is the same editor as the file tabs. */
 export function editorIn(page: Page, scope: Locator): EditorPage {
-  return EditorPage.within(page, scope, 'codemirror')
+  return EditorPage.within(page, scope)
 }
 
 /**
