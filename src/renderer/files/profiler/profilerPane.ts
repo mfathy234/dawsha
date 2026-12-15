@@ -125,14 +125,23 @@ export class ProfilerPane implements SideView {
     this.message.textContent = folder ? 'Looking for .NET tools and processes…' : 'Open a project to profile it.'
     this.renderAll()
     if (!folder) { this.loading = false; return }
-    const [status, processes, traces, heaps] = await Promise.all([api.profiler.status(), api.profiler.processes(folder), api.profiler.traces(), api.profiler.heapList()])
+    // Each part answers on its own: one failing must not leave the pane saying it is still looking.
+    const failures: string[] = []
+    const part = <T>(name: string, request: () => Promise<T>, fallback: T): Promise<T> =>
+      request().catch((error: unknown) => { failures.push(`${name}: ${error instanceof Error ? error.message : String(error)}`); return fallback })
+    const [status, processes, traces, heaps] = await Promise.all([
+      part('tools', () => api.profiler.status(), this.status),
+      part('processes', () => api.profiler.processes(folder), { ok: false as const, error: 'Could not list processes.' }),
+      part('traces', () => api.profiler.traces(), this.traces),
+      part('heap snapshots', () => api.profiler.heapList(), this.heaps)
+    ])
     this.loading = false
     if (this.loadedFolder !== folder) return
     this.status = status
     this.processes = processes.ok ? processes.processes : []
     this.traces = traces
     this.heaps = heaps
-    this.message.textContent = processes.ok ? '' : processes.error
+    this.message.textContent = failures.length ? `The profiler could not load ${failures.join('; ')}` : processes.ok ? '' : processes.error
     if (!this.pid || !this.processes.some((p) => p.pid === this.pid)) this.pid = (this.processes.find((p) => p.run) ?? this.processes[0])?.pid ?? 0
     this.heap.setSnapshots(heaps)
     this.renderAll()

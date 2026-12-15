@@ -16,6 +16,7 @@ import { DEFAULT_EXCEPTION_FILTERS } from '../../../shared/debug'
 import { api } from '../../api'
 import { chosenConfig, liveApps } from './model'
 import { reportBuildProblems } from './problemsBridge'
+import { normalizeFolder } from '../../../shared/folderKey'
 
 export type RunFailure =
   | { kind: 'port'; configId: string; mode: RunMode; port: number; owner: PortOwner | null }
@@ -116,6 +117,7 @@ class DebugStore {
 
   async setFolder(folder: string | null): Promise<void> {
     if (folder === this.folder) return
+    if (folder !== null && this.folder !== null && normalizeFolder(folder) === normalizeFolder(this.folder)) { this.folder = folder; return }
     this.folder = folder
     this.failure = null
     this.configs = []

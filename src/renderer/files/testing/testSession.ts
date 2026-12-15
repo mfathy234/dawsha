@@ -83,7 +83,8 @@ export class TestSession {
   /** Forgets everything when the project changes. */
   syncFolder(): boolean {
     const folder = this.host.folder()
-    if (folder === this.folder) return false
+    // The same folder can arrive spelled with other slashes or case: only a real change of project forgets the tests.
+    if (folder === this.folder || (folder !== null && this.folder !== null && normalizeFolder(folder) === normalizeFolder(this.folder))) { this.folder = folder; return false }
     this.folder = folder
     this.resetRerun()
     this.model.reset()

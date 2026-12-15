@@ -91,7 +91,7 @@ test('Files opens a file editable, lets you copy from it, and Changes toggles wi
     await page.keyboard.press('Control+End')
     await page.keyboard.type('// my edited')
     // every typed character arrives, the slashes included
-    expect(await editorOf(page).flatText()).toMatch(/\}\/\/ my edited$/)
+    await expect.poll(() => editorOf(page).flatText()).toMatch(/\}\/\/ my edited$/)
     await expect(page.locator('.files-tab.active')).toHaveClass(/dirty/)
     await expect(page.locator('.files-tab.active')).not.toHaveClass(/preview/)
     await page.locator('#files-changes').click()
