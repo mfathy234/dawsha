@@ -22,8 +22,8 @@ test('typing in Go to Everything over about 2,000 files stays within a frame', a
     await page.locator('.files-row[data-path="src"]').click()
     await page.keyboard.press('Control+t')
     await expect(page.locator('#goto-input')).toBeFocused()
-    await expect(page.locator('.goto-row').first()).toBeVisible()
     await page.keyboard.type('/')
+    await expect(page.locator('.goto-row').first()).toBeVisible()
     const costs = await page.evaluate(async () => {
       const input = document.getElementById('goto-input') as HTMLInputElement
       const out: number[] = []
