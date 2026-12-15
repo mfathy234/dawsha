@@ -169,7 +169,7 @@ export class RunBar {
       entries.push({ heading: group.group })
       for (const config of group.items) entries.push({ label: config.name, detail: config.url, current: config.id === debugStore.config?.id, run: () => debugStore.select(config.id) })
     }
-    if (!entries.length) entries.push({ heading: 'No run configurations found' })
+    if (!entries.length) entries.push({ heading: debugStore.loaded || !debugStore.folder ? 'No run configurations found' : 'Looking for run configurations…' })
     entries.push({ heading: 'Manage' }, { label: 'Edit configurations...', run: () => void this.dialog(true) }, { label: 'Add configuration...', run: () => void this.dialog(false) })
     openContextMenu({ x: 0, y: 0, anchor: this.picker.getBoundingClientRect(), label: 'Run configuration', returnFocus: this.picker, entries })
   }

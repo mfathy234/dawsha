@@ -60,6 +60,8 @@ class DebugStore {
   private readonly hotListeners = new Set<(event: HotReloadEvent) => void>()
   private unsubscribe: (() => void) | null = null
   private loading = 0
+  /** False from a folder change until its configurations have arrived, so the menu can say it is still looking. */
+  loaded = false
 
   subscribe(listener: Listener): () => void {
     this.listeners.add(listener)
@@ -117,6 +119,7 @@ class DebugStore {
     this.folder = folder
     this.failure = null
     this.configs = []
+    this.loaded = false
     this.breakpoints = {}
     this.selected = null
     this.notify()
@@ -129,12 +132,14 @@ class DebugStore {
     if (!folder || typeof api.debug?.configs !== 'function') return
     const ticket = ++this.loading
     const list = await api.debug.configs(folder).catch(() => null)
-    if (!list || ticket !== this.loading || folder !== this.folder) return
+    if (ticket !== this.loading || folder !== this.folder) return
+    if (!list) { this.loaded = true; this.notify(); return }
     this.setList(list.configs, list.warnings, list.selected)
   }
 
   setList(configs: RunConfig[], warnings: string[], selected: string | null): void {
     this.configs = configs
+    this.loaded = true
     this.warnings = warnings
     this.selected = selected
     this.notify()

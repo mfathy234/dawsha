@@ -107,7 +107,9 @@ export async function launchApp(
   const env = { ...process.env } as Record<string, string>
   delete env.ELECTRON_RUN_AS_NODE
   const app = await electron.launch({
-    args: [entry,'--force-device-scale-factor=1', ...chromiumArgs],
+    // The window sits off-screen: without these, Windows occlusion tracking can report it hidden on a CI desktop,
+    // and everything that rests while Dawsha is hidden (profiler, run bar, watchers, update checks) would rest in the test too.
+    args: [entry, '--force-device-scale-factor=1', '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', ...chromiumArgs],
     env: {
       // Shared skills and agents stay inside the sandbox, so no run reads the ~/.agents of whoever runs the tests.
       DAWSHA_SHARED_HOME: join(sandbox.root, 'shared-home'),
@@ -382,7 +384,8 @@ async function attachOutputOnFailure(app: ElectronApplication): Promise<void> {
   try { windows = app.windows() } catch { return }
   const shots = await Promise.all(windows.map(async (page, index) => {
     const tree = await page.locator('body').ariaSnapshot({ timeout: 2_000 }).catch((error: Error) => `(no snapshot: ${error.message})`)
-    return `## window ${index + 1}: ${page.url()}\n${tree}`
+    const visibility = await page.evaluate(() => `${document.visibilityState}, focus ${document.hasFocus()}`).catch(() => 'unknown')
+    return `## window ${index + 1}: ${page.url()} (${visibility})\n${tree}`
   }))
   if (shots.length > 0) await info.attach('screen.txt', { body: shots.join('\n\n'), contentType: 'text/plain' }).catch(() => undefined)
 }

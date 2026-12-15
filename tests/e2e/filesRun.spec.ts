@@ -9,8 +9,13 @@ async function openFiles(page: Page): Promise<void> {
 }
 
 async function pick(page: Page, name: string): Promise<void> {
-  await page.locator('#run-config').click()
-  await page.getByRole('menuitem', { name: new RegExp(`^${name}`) }).click()
+  // The menu shows what was found when it opened; on a slow machine the list can still be loading, so open it again.
+  const item = page.getByRole('menuitem', { name: new RegExp(`^${name}`) })
+  await expect(async () => {
+    if (!(await page.getByRole('menu', { name: 'Run configuration' }).isVisible())) await page.locator('#run-config').click()
+    if (!(await item.isVisible())) { await page.keyboard.press('Escape'); throw new Error(`${name} is not listed yet`) }
+  }).toPass({ timeout: 30_000 })
+  await item.click()
   await expect(page.locator('#run-config')).toContainText(name)
 }
 
