@@ -84,6 +84,7 @@ function buildEncryptPage(): HTMLElement {
 
   const set = (patch: Partial<State>, redraw = true): void => {
     state = { ...state, ...patch }
+    output.dataset.busy = 'true'
     if (redraw) draw()
     else paintKeyInfo()
     later()
@@ -111,6 +112,7 @@ function buildEncryptPage(): HTMLElement {
     if (mine !== ticket) return
     outcome = next
     paintOutput()
+    output.dataset.busy = 'false'
   }
   const later = debounced(() => void recompute())
 
