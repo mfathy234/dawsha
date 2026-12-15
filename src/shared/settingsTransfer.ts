@@ -82,6 +82,7 @@ export const EXCLUDED_KEYS = [
   'turnChecks',
   'filesLayout',
   'filesTabs',
+  'filesTesting',
   'plantumlJarPath',
   'runCommands',
   // Run history points at this PC's panes and projects.
