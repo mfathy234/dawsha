@@ -100,6 +100,9 @@ async function clearLegacyModelCache(alreadyCleared: boolean): Promise<void> {
 
 async function boot(): Promise<void> {
   installInputMode()
+  // Listen before asking, so a change while boot awaits (an update found at start) is not lost.
+  // A change before the first answer is already in that answer, so it is applied only once the store is ready.
+  api.onUpdateState((next) => { if (store.state.ready) setUpdateState(next) })
   const [loaded, info, sessions, codexSessions, statusInfos, update] = await Promise.all([
     api.getSettings(),
     api.appInfo(),
@@ -191,7 +194,6 @@ async function boot(): Promise<void> {
   installClipboardCommands()
   installClipboardTap()
   installKeyboard()
-  api.onUpdateState(setUpdateState)
   initWhatsNew()
   api.onFlushRequest(flushWorkspace)
   api.onCloseCheck(confirmQuitWithUnsavedFiles)

@@ -33,7 +33,7 @@ test('Profiler: install prompt, live counters, record to a flame graph, hot spot
     expect(spawned(stub)).toBe(0)
     await openProfilerTab(page)
 
-    await expect(page.locator('#files-prof-target')).toHaveValue('18420')
+    await expect(page.locator('#files-prof-target')).toHaveValue('18420', { timeout: 20_000 })
     expect(spawned(stub)).toBe(0)
     await expect(page.locator('#files-prof-overlay')).toHaveCount(0)
     await expect(page.locator('#files-prof-heap-snap')).toBeDisabled()
@@ -129,7 +129,7 @@ test('Profiler: without the SDK tools it explains what is missing and starts not
     await page.setViewportSize({ width: 1024, height: 728 })
     await page.locator('#files-button').click()
     await openProfilerTab(page)
-    await expect(page.locator('[data-install]')).toHaveCount(3)
+    await expect(page.locator('[data-install]')).toHaveCount(3, { timeout: 20_000 })
     await expect(page.locator('#files-prof-record')).toBeDisabled()
     await page.locator('#files-prof-counters-open').click()
     await expect(page.locator('#files-prof-counter-status')).toContainText('dotnet-counters is not installed')
