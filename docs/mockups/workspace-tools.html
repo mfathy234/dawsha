@@ -39,12 +39,27 @@ footer{height:32px;border-top:1px solid var(--line);border-bottom:0;color:var(--
 .bar [data-a="select:db"]{max-width:250px;overflow:hidden;white-space:nowrap}
 .connectionName{max-width:185px;overflow:hidden;text-overflow:ellipsis}
 @media(max-width:600px){#connect .inside,#connect .base,#connect .cap{padding:12px}#connect .formrow:not(.address){grid-template-columns:1fr;gap:10px}#connect .base{gap:5px}#connect .base button{font-size:12px;padding:0 7px}#connect .choices{flex-wrap:wrap;gap:12px}.bar [data-a="select:db"]{max-width:156px}.connectionName{max-width:110px}}
+.crypt label,.crypt .field{display:flex;flex-direction:column;gap:7px;font-size:12px;font-weight:510}
+.crypt label.row{flex-direction:row;font-size:13px;font-weight:475}
+.crypt input:not([type=checkbox]){width:100%;height:34px;font-size:13px}
+.crypt input[type=checkbox]{accent-color:var(--a);margin:0;width:15px;height:15px}
+.crypt .tabs{width:fit-content}
+.crypt .head{margin-bottom:10px;min-height:31px}
+.crypt .formrow{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
+.crypt textarea{min-height:170px}
+.crypt .pem{min-height:150px;font-size:11px}
+.crypt small{display:block;margin-top:6px;line-height:1.5;font-weight:440}
+.crypt p{margin:8px 0 0}
+.crypt .wide{min-width:250px}
+#xstatus{overflow-wrap:anywhere}
+#connect.small{width:min(420px,95vw)}
+@media(max-width:760px){.crypt .formrow{grid-template-columns:1fr}.crypt .wide{min-width:0;width:100%}}
 </style><body><dialog id="connect" aria-labelledby="connTitle"></dialog><div id="app"></div><div id="pop"></div><div id="msg" role="status"></div><script>
 const icons={"code":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polyline points=\"16 18 22 12 16 6\"/><polyline points=\"8 6 2 12 8 18\"/></svg>","solution":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M17 3l4 2v14l-4 2-10-8z\"/><path d=\"M7 13l-4 3V8l4 3\"/></svg>","terminal":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polyline points=\"4 17 10 11 4 5\"/><line x1=\"12\" y1=\"19\" x2=\"20\" y2=\"19\"/></svg>","diff":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 3v12 M6 9h12 M6 20h12\"/></svg>","commit":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"3.5\"/><path d=\"M3 12h5.5 M15.5 12H21\"/></svg>","download":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 3v12 M7 10l5 5 5-5 M5 21h14\"/></svg>","copy":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"9\" y=\"9\" width=\"11\" height=\"11\" rx=\"2\"/><path d=\"M5 15V5a2 2 0 0 1 2-2h10\"/></svg>","check":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polyline points=\"20 6 9 17 4 12\"/></svg>","refresh":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M20 11a8 8 0 1 0-2.3 5.7\"/><path d=\"M20 4v7h-7\"/></svg>","eraser":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M20 20H9\"/><path d=\"M4 15l9-9 6 6-7 7H8z\"/></svg>","info":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 11v6 M12 7.5v.5\"/></svg>","file":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z\"/><path d=\"M14 3v5h5\"/></svg>","folder":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\"/></svg>","folderLarge":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\"/></svg>","plus":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 5v14 M5 12h14\"/></svg>","minus":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 12h14\"/></svg>","close":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M18 6L6 18 M6 6l12 12\"/></svg>","reading":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4 5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2z\"/><path d=\"M4 20a2 2 0 0 0 2 1h13v-3\"/><path d=\"M9 8h6 M9 12h4\"/></svg>","inventory":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4 6l1.6 1.6L8.5 4.7 M4 12.5l1.6 1.6 2.9-2.9 M4 19l1.6 1.6L8.5 17.7 M12 6h8 M12 12.5h8 M12 19h8\"/></svg>","closeSmall":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M18 6L6 18 M6 6l12 12\"/></svg>","prev":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polyline points=\"15 18 9 12 15 6\"/></svg>","next":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polyline points=\"9 18 15 12 9 6\"/></svg>","maximize":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M15 3h6v6 M9 21H3v-6 M21 3l-7 7 M3 21l7-7\"/></svg>","restore":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4 14h6v6 M20 10h-6V4 M14 10l7-7 M3 21l7-7\"/></svg>","panelRight":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"3\"/><path d=\"M15 4v16\"/></svg>","panelLeft":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"3\"/><path d=\"M9 4v16\"/></svg>","collapse":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polyline points=\"11 17 6 12 11 7\"/><polyline points=\"18 17 13 12 18 7\"/></svg>","expand":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polyline points=\"13 17 18 12 13 7\"/><polyline points=\"6 17 11 12 6 7\"/></svg>","search":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"11\" cy=\"11\" r=\"7\"/><line x1=\"21\" y1=\"21\" x2=\"16.65\" y2=\"16.65\"/></svg>","prOpen":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"6\" cy=\"5.5\" r=\"2.5\"/><circle cx=\"6\" cy=\"18.5\" r=\"2.5\"/><circle cx=\"18\" cy=\"18.5\" r=\"2.5\"/><path d=\"M6 8v8\"/><path class=\"pr-line\" d=\"M18 16v-5a3 3 0 0 0-3-3h-3\"/><path class=\"pr-arrow\" d=\"M14.5 5.5L12 8l2.5 2.5\"/></svg>","prMerged":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"6\" cy=\"5.5\" r=\"2.5\"/><circle cx=\"6\" cy=\"18.5\" r=\"2.5\"/><circle cx=\"18\" cy=\"12\" r=\"2.5\"/><path d=\"M6 8v8 M6 8c0 3.2 4.2 4 9.5 4\"/></svg>","prClosed":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"6\" cy=\"5.5\" r=\"2.5\"/><circle cx=\"6\" cy=\"18.5\" r=\"2.5\"/><path d=\"M6 8v8 M15 14.5l5 5 M20 14.5l-5 5\"/></svg>","circleCheck":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><polyline points=\"8 12.5 11 15.5 16 9\"/></svg>","circleAlert":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 7.5v5 M12 16v.2\"/></svg>","branch":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"6\" cy=\"5\" r=\"2.5\"/><circle cx=\"6\" cy=\"19\" r=\"2.5\"/><circle cx=\"18\" cy=\"9\" r=\"2.5\"/><path d=\"M6 7.5v9 M18 11.5c0 4-6 3-12 5.5\"/></svg>","pin":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 17v5\"/><path d=\"M9 3h6l-1 6 3 4H7l3-4z\"/></svg>","tag":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z\"/><circle cx=\"7.5\" cy=\"7.5\" r=\"1\"/></svg>","tabList":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M9 6h11 M9 12h11 M9 18h11\"/><path d=\"M4 6h.01 M4 12h.01 M4 18h.01\"/></svg>","tabStack":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 3l9 5-9 5-9-5z\"/><path d=\"M3 13l9 5 9-5\"/></svg>","grip":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M9 6h.01 M15 6h.01 M9 12h.01 M15 12h.01 M9 18h.01 M15 18h.01\"/></svg>","plug":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M9 2v5 M15 2v5\"/><path d=\"M6 7h12v4a6 6 0 0 1-12 0z\"/><path d=\"M12 17v5\"/></svg>","more":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"5\" cy=\"12\" r=\"1.2\"/><circle cx=\"12\" cy=\"12\" r=\"1.2\"/><circle cx=\"19\" cy=\"12\" r=\"1.2\"/></svg>","history":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 12a9 9 0 1 0 3-6.7L3 8\"/><path d=\"M3 3v5h5\"/><path d=\"M12 7v5l3 2\"/></svg>","chevronRight":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polyline points=\"9 18 15 12 9 6\"/></svg>","chevronLeft":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polyline points=\"15 18 9 12 15 6\"/></svg>","bell":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9\"/><path d=\"M10.3 21a1.94 1.94 0 0 0 3.4 0\"/></svg>","chevronUp":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polyline points=\"18 15 12 9 6 15\"/></svg>","chevronDown":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polyline points=\"6 9 12 15 18 9\"/></svg>","compare":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3\" y=\"4\" width=\"7\" height=\"16\" rx=\"1.5\"/><rect x=\"14\" y=\"4\" width=\"7\" height=\"16\" rx=\"1.5\"/></svg>","dim":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"M12 3.5a8.5 8.5 0 0 1 0 17z\" fill=\"currentColor\"/></svg>","bolt":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M13 3L5 14h6l-1 7 8-11h-6z\"/></svg>","layout":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"2\"/><path d=\"M12 4v16 M3 12h9\"/></svg>","palette":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><circle cx=\"8.5\" cy=\"10\" r=\"1\"/><circle cx=\"12\" cy=\"7.5\" r=\"1\"/><circle cx=\"15.5\" cy=\"10\" r=\"1\"/><path d=\"M12 21a2 2 0 0 1-2-2c0-1.5 1-1.5 1-3a2 2 0 0 1 2-2h3\"/></svg>","play":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polygon points=\"7 4 20 12 7 20 7 4\" fill=\"currentColor\"/></svg>","replay":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><polygon points=\"10 8.5 16 12 10 15.5 10 8.5\" fill=\"currentColor\"/></svg>","pause":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"6\" y=\"4\" width=\"4\" height=\"16\" fill=\"currentColor\"/><rect x=\"14\" y=\"4\" width=\"4\" height=\"16\" fill=\"currentColor\"/></svg>","skipBack":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polyline points=\"19 20 9 12 19 4\" fill=\"currentColor\"/><line x1=\"5\" y1=\"19\" x2=\"5\" y2=\"5\"/></svg>","skipForward":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polyline points=\"5 4 15 12 5 20\" fill=\"currentColor\"/><line x1=\"19\" y1=\"5\" x2=\"19\" y2=\"19\"/></svg>","settings":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M10 2h4l.5 2.5 2 1 2.3-1.1 2 3.5-1.9 1.6v2.5l1.9 1.6-2 3.5-2.3-1.1-2 1L14 20h-4l-.5-2.5-2-1-2.3 1.1-2-3.5 1.9-1.6V10l-1.9-1.6 2-3.5 2.3 1.1 2-1L10 2Z\"/><circle cx=\"12\" cy=\"11\" r=\"2.5\"/></svg>","linkOn":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><polyline points=\"8 12.5 11 15.5 16 9\"/></svg>","linkDropped":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 3.5l9 16H3z\"/><path d=\"M12 10v4.5 M12 17.2v.3\"/></svg>","linkOff":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 3v8\"/><path d=\"M6.4 6.6a8 8 0 1 0 11.2 0\"/></svg>","phone":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"7\" y=\"2.5\" width=\"10\" height=\"19\" rx=\"2.5\"/><path d=\"M11 18.5h2\"/></svg>","navViews":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3\" y=\"3\" width=\"7\" height=\"7\" rx=\"1.5\"/><rect x=\"14\" y=\"3\" width=\"7\" height=\"7\" rx=\"1.5\"/><rect x=\"3\" y=\"14\" width=\"7\" height=\"7\" rx=\"1.5\"/><rect x=\"14\" y=\"14\" width=\"7\" height=\"7\" rx=\"1.5\"/></svg>","navAgents":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"9\" cy=\"8\" r=\"3.5\"/><path d=\"M2.5 20a6.5 6.5 0 0 1 13 0\"/><path d=\"M16 4.6a3.5 3.5 0 0 1 0 6.8 M18 14.3a6.5 6.5 0 0 1 3.5 5.7\"/></svg>","navWork":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3\" y=\"7\" width=\"18\" height=\"13\" rx=\"2\"/><path d=\"M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2 M3 13h18\"/></svg>","chart":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4 20V10 M10 20V4 M16 20v-7 M21 20H3\"/></svg>","timer":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"13\" r=\"8\"/><path d=\"M12 9v4l2.5 2.5 M9 2h6\"/></svg>","calendar":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"3\" y=\"5\" width=\"18\" height=\"16\" rx=\"2\"/><path d=\"M3 10h18 M8 3v4 M16 3v4\"/></svg>","navHome":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z\"/></svg>","navBrief":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"4\" y=\"3\" width=\"16\" height=\"18\" rx=\"2\"/><path d=\"M8 8h8m-8 4h8m-8 4h5\"/></svg>","navHttp":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4 8h13l-3-3 M20 16H7l3 3\"/></svg>","navSkills":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z\"/><path d=\"M19 16v4 M17 18h4\"/></svg>","toolAgent":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"5\" y=\"8\" width=\"14\" height=\"11\" rx=\"3\"/><path d=\"M12 8V5 M9.5 13v1.5 M14.5 13v1.5\"/><circle cx=\"12\" cy=\"4\" r=\"1\"/></svg>","toolEdit":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z\"/><path d=\"M13.5 6.5l4 4\"/></svg>","toolCreate":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z\"/><path d=\"M14 3v5h5 M12 12v6 M9 15h6\"/></svg>","toolRead":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z\"/><path d=\"M14 3v5h5 M9 13h6 M9 17h4\"/></svg>","toolShell":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><polyline points=\"4 17 10 11 4 5\"/><line x1=\"12\" y1=\"19\" x2=\"20\" y2=\"19\"/></svg>","toolSearch":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"11\" cy=\"11\" r=\"7\"/><line x1=\"21\" y1=\"21\" x2=\"16.65\" y2=\"16.65\"/></svg>","toolWeb":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M3 12h18 M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9s1-6.5 3.5-9\"/></svg>","toolOther":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M14.5 6a4 4 0 0 0 4.7 4.7l-8.8 8.8a2 2 0 0 1-2.8-2.8l8.8-8.8A4 4 0 0 0 14.5 6z\"/></svg>","toolTodo":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4 6l1.6 1.6L8.5 4.7 M4 12.5l1.6 1.6 2.9-2.9 M4 19l1.6 1.6L8.5 17.7 M12 6h8 M12 12.5h8 M12 19h8\"/></svg>","toolMcp":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M9 3v5 M15 3v5 M6 8h12v4a6 6 0 0 1-12 0z M12 18v3\"/></svg>","toolQuestion":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z\"/><path d=\"M9.6 9.5a2.4 2.4 0 0 1 4.6.9c0 1.6-2.2 1.9-2.2 3.2 M12 16.4v.2\"/></svg>","cpu":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M5 5h14v14H5z M9 9h6v6H9z M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3M19 9h3m-3 6h3\"/></svg>","memory":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M2 6h20v11H2z M6 10v3m4-3v3m4-3v3m4-3v3M5 17v3m5-3v3m4-3v3m5-3v3\"/></svg>","database":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4 5a8 3 0 1 0 16 0a8 3 0 1 0-16 0v14a8 3 0 0 0 16 0V5 M4 12a8 3 0 0 0 16 0\"/></svg>","keyboard":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M2 5h20v14H2z M6 9h.5M10 9h.5M14 9h.5M18 9h.5 M6 12h.5M10 12h.5M14 12h.5M18 12h.5 M8 15h8\"/></svg>","key":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M15 3a6 6 0 1 1-2 11L6 21H3v-4l7-7a6 6 0 0 1 5-7 M16 8h.5\"/></svg>","grid":"<svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 4h18v16H3z M3 9h18M3 14h18M10 9v11\"/></svg>"}, $=s=>document.querySelector(s), ic=k=>icons[k]||icons.code, esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
-const pages=['Resource monitor','Database explorer','SQL query runner','JWT decoder','JSON formatter & comparison','Mock API server','Dependency updates','Notification center','Keyboard shortcuts','Themes & accents','Clipboard history']
-const symbols=['chart','database','terminal','key','code','plug','inventory','bell','keyboard','palette','copy']
-const owners=['Services','Services','Services','HTTP','HTTP','HTTP','Files','Notifications','Settings','Settings','Clipboard']
-const menuNames=['Performance','Databases','SQL','JWT decoder','JSON tools','Mock server','Dependencies','Notifications','Keyboard shortcuts','Appearance','Clipboard']
+const pages=['Resource monitor','Database explorer','SQL query runner','JWT decoder','JSON formatter & comparison','Encrypt & decrypt','Mock API server','Dependency updates','Notification center','Keyboard shortcuts','Themes & accents','Clipboard history']
+const symbols=['chart','database','terminal','key','code','lock','plug','inventory','bell','keyboard','palette','copy']
+const owners=['Services','Services','Services','HTTP','HTTP','HTTP','HTTP','Files','Notifications','Settings','Settings','Clipboard']
+const menuNames=['Performance','Databases','SQL','JWT decoder','JSON tools','Encrypt & decrypt','Mock server','Dependencies','Notifications','Keyboard shortcuts','Appearance','Clipboard']
 const btn=(s,a,c='',i='')=>'<button class="'+c+'" data-a="'+a+'">'+(i?ic(i):'')+s+'</button>',icon=(i,a,t)=>'<button class="icon" aria-label="'+t+'" title="'+t+'" data-a="'+a+'">'+ic(i)+'</button>'
 const select=(k,v)=>btn(esc(v)+ic('chevronDown'),'select:'+k,'select')
 const tabs=(names,sel,key)=>'<div class="tabs">'+names.map((n,i)=>btn(n,key+':'+i,i===sel?'on':'')).join('')+'</div>'
@@ -63,13 +78,14 @@ function toast(s){$('#msg').innerHTML='<div class="toast">'+esc(s)+'</div>';clea
 function render(){
 let owner=owners[page],group=pages.map((_,i)=>i).filter(i=>owners[i]===owner), current=overlay<0?page:overlay
 let nav=['Home','Board','Sessions','Agents','Files','Work','Skills','HTTP','Services'].map(n=>btn(n,'nav:'+n,n===owner?'active':'')).join('')
-let header='<header><img alt="" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNTYiIGhlaWdodD0iMjU2IiB2aWV3Qm94PSIwIDAgMjU2IDI1NiIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJEYXdzaGEgbG9nbzogYSB0ZXJtaW5hbCBpbnNpZGUgYSBzcGVlY2ggYnViYmxlIj4KICA8cmVjdCB4PSI4IiB5PSI4IiB3aWR0aD0iMjQwIiBoZWlnaHQ9IjI0MCIgcng9IjU4IiBmaWxsPSIjMGMwZTEyIi8+CiAgPHBhdGggZD0iTTUxIDYyaDE1NGEyNSAyNSAwIDAgMSAyNSAyNXY4NGEyNSAyNSAwIDAgMS0yNSAyNWgtNzRsLTM4IDMwdi0zMEg1MWEyNSAyNSAwIDAgMS0yNS0yNVY4N2EyNSAyNSAwIDAgMSAyNS0yNVoiIGZpbGw9IiMzNGQzOTkiLz4KICA8cGF0aCBkPSJtNjEgMTE0IDI3IDE5LTI3IDE5bTU2IDFoMzQiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzA2MjgxYyIgc3Ryb2tlLXdpZHRoPSIxNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+CiAgPHJlY3QgeD0iMTY2IiB5PSIxMDgiIHdpZHRoPSIzMyIgaGVpZ2h0PSIxMCIgcng9IjUiIGZpbGw9IiMwNjI4MWMiLz4KICA8cmVjdCB4PSIxNjYiIHk9IjEyOCIgd2lkdGg9IjMzIiBoZWlnaHQ9IjEwIiByeD0iNSIgZmlsbD0iIzA2MjgxYyIvPgogIDxyZWN0IHg9IjE2NiIgeT0iMTQ4IiB3aWR0aD0iMzMiIGhlaWdodD0iMTAiIHJ4PSI1IiBmaWxsPSIjMDYyODFjIi8+Cjwvc3ZnPgo="><strong>Dawsha</strong><nav>'+nav+'</nav><div class="grow"></div>'+btn('Explore 11 tools'+ic('chevronDown'),'explore','btn','navViews')+'<span class="divider"></span>'+icon('copy','go:10','Clipboard history')+icon('bell','go:7','Notifications').replace('</button>',(unread?'<sup></sup>':'')+'</button>')+icon('settings','go:9','Settings')+'</header>'
-let tools=page===0?select('range',ranges[range])+btn(paused?'Resume':'Pause','pause','btn',paused?'play':'pause')+icon('refresh','refresh','Refresh'):page<=2?btn('<span class="connectionName">'+esc(stores[db])+'</span>'+ic('chevronDown'),'select:db','select','database')+btn('New connection','dbnew','btn','plus'):page===6?btn('Check for updates','refresh','btn','refresh'):''
+let header='<header><img alt="" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNTYiIGhlaWdodD0iMjU2IiB2aWV3Qm94PSIwIDAgMjU2IDI1NiIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsPSJEYXdzaGEgbG9nbzogYSB0ZXJtaW5hbCBpbnNpZGUgYSBzcGVlY2ggYnViYmxlIj4KICA8cmVjdCB4PSI4IiB5PSI4IiB3aWR0aD0iMjQwIiBoZWlnaHQ9IjI0MCIgcng9IjU4IiBmaWxsPSIjMGMwZTEyIi8+CiAgPHBhdGggZD0iTTUxIDYyaDE1NGEyNSAyNSAwIDAgMSAyNSAyNXY4NGEyNSAyNSAwIDAgMS0yNSAyNWgtNzRsLTM4IDMwdi0zMEg1MWEyNSAyNSAwIDAgMS0yNS0yNVY4N2EyNSAyNSAwIDAgMSAyNS0yNVoiIGZpbGw9IiMzNGQzOTkiLz4KICA8cGF0aCBkPSJtNjEgMTE0IDI3IDE5LTI3IDE5bTU2IDFoMzQiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzA2MjgxYyIgc3Ryb2tlLXdpZHRoPSIxNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIi8+CiAgPHJlY3QgeD0iMTY2IiB5PSIxMDgiIHdpZHRoPSIzMyIgaGVpZ2h0PSIxMCIgcng9IjUiIGZpbGw9IiMwNjI4MWMiLz4KICA8cmVjdCB4PSIxNjYiIHk9IjEyOCIgd2lkdGg9IjMzIiBoZWlnaHQ9IjEwIiByeD0iNSIgZmlsbD0iIzA2MjgxYyIvPgogIDxyZWN0IHg9IjE2NiIgeT0iMTQ4IiB3aWR0aD0iMzMiIGhlaWdodD0iMTAiIHJ4PSI1IiBmaWxsPSIjMDYyODFjIi8+Cjwvc3ZnPgo="><strong>Dawsha</strong><nav>'+nav+'</nav><div class="grow"></div>'+btn('Explore 12 tools'+ic('chevronDown'),'explore','btn','navViews')+'<span class="divider"></span>'+icon('copy','go:11','Clipboard history')+icon('bell','go:8','Notifications').replace('</button>',(unread?'<sup></sup>':'')+'</button>')+icon('settings','go:10','Settings')+'</header>'
+let tools=page===0?select('range',ranges[range])+btn(paused?'Resume':'Pause','pause','btn',paused?'play':'pause')+icon('refresh','refresh','Refresh'):page<=2?btn('<span class="connectionName">'+esc(stores[db])+'</span>'+ic('chevronDown'),'select:db','select','database')+btn('New connection','dbnew','btn','plus'):page===7?btn('Check for updates','refresh','btn','refresh'):''
 let bar='<div class="bar"><b class="title">'+owner+'</b><div class="tabs">'+group.map(i=>btn(menuNames[i],'go:'+i,i===page?'on':'',symbols[i])).join('')+'</div><div class="grow"></div>'+tools+'</div>'
-let footer='<footer>'+ic('info')+'<span>Interactive mockup</span><span class="mut hide">· Sample data only</span><div class="grow"></div>'+btn('','prev','','chevronLeft')+'<span>'+ (current+1)+' / 11</span><span class="hide">'+pages[current]+'</span>'+btn('','next','','chevronRight')+'</footer>'
-$('#app').innerHTML=header+bar+'<main>'+[monitor,database,sql,jwt,json,mock,packages,null,shortcuts,appearance][page]()+'</main>'+footer
+let footer='<footer>'+ic('info')+'<span>Interactive mockup</span><span class="mut hide">· Sample data only</span><div class="grow"></div>'+btn('','prev','','chevronLeft')+'<span>'+ (current+1)+' / 12</span><span class="hide">'+pages[current]+'</span>'+btn('','next','','chevronRight')+'</footer>'
+$('#app').innerHTML=header+bar+'<main>'+[monitor,database,sql,jwt,json,crypt,mock,packages,null,shortcuts,appearance][page]()+'</main>'+footer
 if(page===0)update()
-$('#pop').innerHTML=overlay===7?notifications():overlay===10?clipboard():''
+if(page===5)recompute()
+$('#pop').innerHTML=overlay===8?notifications():overlay===11?clipboard():''
 }
 function monitor(){
 let list=services.map(([name,kind,port,c,m,i],j)=>btn('<span class="badge">'+ic(i)+'</span><span>'+name+'<small>'+kind+' &nbsp; :'+port+'</small></span><span class="dot right"></span>','service:'+j,'service '+(j===svc?'picked':''))).join('')
@@ -139,24 +155,230 @@ return view(head('Dependencies','Storefront &nbsp; / &nbsp; package.json &nbsp; 
 }
 let keys=['Ctrl + K','Ctrl + Shift + E','Ctrl + Enter','Ctrl + Shift + J','Ctrl + Shift + H','Ctrl + Shift + M'],defaults=keys.slice()
 let keyLabels=['Open command palette','Open Files','Run SQL query','Decode JWT','Clipboard history','Open Performance']
-function settingsSide(){return side('Settings',[8,9].map(i=>btn(menuNames[i],'go:'+i,page===i?'picked':'',symbols[i])).join(''))}
+function settingsSide(){return side('Settings',[9,10].map(i=>btn(menuNames[i],'go:'+i,page===i?'picked':'',symbols[i])).join(''))}
 function shortcuts(){return settingsSide()+view(head('Keyboard shortcuts','Choose a shortcut, then press a key combination. Esc cancels.',btn('Restore defaults','defaults','btn','refresh'))+'<input id="search" placeholder="Search actions"><div class="card space">'+keyLabels.map((n,i)=>item(n,['Workspace','Workspace','Services','HTTP','Workspace','Services'][i],btn(record===i?'Press keys…':keys[i].split(' + ').map(k=>'<kbd>'+esc(k)+'</kbd>').join(' + '),'record:'+i,record===i?'on':'key'),'keyboard')).join('')+'</div>',true)}
 function appearance(){return settingsSide()+view(head('Appearance','Preview changes across the workspace.',btn('Reset','resetTheme','btn','refresh'))+'<h2 class="space">Theme</h2><div class="themes space">'+themes.map((n,i)=>btn('<div class="mini" style="background:'+['#101318','#0b152b','#171717','#eef0f5'][i]+';color:'+(i===3?'#48566c':'#9aabc2')+'"><div style="background:#8397b329"><i></i><i style="background:var(--a);opacity:1"></i><i></i></div><div style="flex:1"><i style="width:56%"></i><i></i><i style="width:66%"></i><i style="width:45%;height:12px;background:var(--a);opacity:1"></i></div></div>'+n,'theme:'+i,'theme '+(i===theme?'on':''))).join('')+'</div><h2 class="space">Accent color</h2><div class="row space" style="gap:14px">'+colors.map((c,i)=>'<button title="'+accents[i]+'" aria-label="'+accents[i]+'" class="swatch '+(i===accent?'on':'')+'" style="background:'+c+';color:#151821" data-a="accent:'+i+'">'+(i===accent?ic('check'):'')+'</button>').join('')+'<span>'+accents[accent]+'</span></div><div class="card pad space"><div class="row"><span class="dot"></span><b>AdminPortal</b><span class="green">Listening</span><div class="grow"></div>'+btn('View performance','go:0','primary','chart')+'</div></div>',true)}
-const notices=[['AdminPortal CPU reached 72%','Services · 2 min ago',0],['7 package updates available','Storefront · 8 min ago',6],['Mock server received a request','HTTP · 12 min ago',5],['Query returned 3 rows','Store · 24 min ago',2],['Database connected','PostgreSQL · 31 min ago',1]]
+const notices=[['AdminPortal CPU reached 72%','Services · 2 min ago',0],['7 package updates available','Storefront · 8 min ago',7],['Mock server received a request','HTTP · 12 min ago',6],['Query returned 3 rows','Store · 24 min ago',2],['Database connected','PostgreSQL · 31 min ago',1]]
 let clips=[['SQL','SELECT * FROM public.orders LIMIT 10;',true],['URL','http://localhost:2007/swagger/v1/swagger.json',false],['JSON','{"id":10482,"status":"Paid"}',false],['Command','npm run dev',false]]
 function drawer(title,content){return '<div class="drawer"><div class="row pad"><h1>'+title+'</h1><div class="grow"></div>'+icon('close','close','Close')+'</div>'+content+'</div>'}
 function notifications(){let list=notices.map(([n,d,p],i)=>notifFilter&&i>=unread?'':item((i<unread?'<span class="dot"></span>':'')+n,d,icon('chevronRight','go:'+p,'Open '+pages[p]),symbols[p])).join('')
 return drawer('Notifications','<div class="row pad">'+tabs(['All','Unread '+unread],notifFilter,'notif')+'<div class="grow"></div>'+btn('Mark all read','read')+'</div>'+(list||'<div class="empty">You’re all caught up.</div>'))}
 function clipboard(){return drawer('Clipboard history','<div class="row pad">'+tabs(['Recent','Pinned'],clipFilter,'clips')+'<div class="grow"></div>'+btn('Clear unpinned','clear')+'</div><div class="pad"><input style="width:100%" id="clipSearch" placeholder="Search sample history"></div>'+clips.map(([n,d,p],i)=>clipFilter&&!p?'':'<div class="line row"><div class="summary"><div class="row">'+n+'<div class="grow"></div>'+icon(p?'check':'pin','pin:'+i,p?'Unpin':'Pin')+icon('copy','copy:'+i,'Simulate copy')+'</div><div class="clip">'+esc(d)+'</div></div></div>').join('')+'<div class="empty" hidden>No matching clips</div>')}
-function go(n){record=-1;if(n===7||n===10)overlay=overlay===n?-1:n;else{page=n;overlay=-1}render()}
+icons.lock='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>'
+class CErr extends Error{constructor(m,soft=0){super(m);this.soft=soft}}
+const algGroups=[
+['Symmetric',[['AES-256-GCM','gcm',256,'Authenticated encryption for most data. It also detects any change to the message.'],['AES-192-GCM','gcm',192,'Same as AES-256-GCM with a shorter key. Pick it when a system asks for 192 bits.',{sim:"This browser's WebCrypto has no 192-bit AES, so the output uses AES-256 with a key derived from yours."}],['AES-128-GCM','gcm',128,'Fast and still strong. Fine when 128-bit keys are enough.'],['AES-256-CBC','cbc',256,'Older mode with no authentication tag. Use it to read existing data.'],['AES-256-CTR','ctr',256,'Stream-style mode with no tag. Never reuse an IV with the same key.'],['ChaCha20-Poly1305','chacha',256,'Fast authenticated encryption, good where AES hardware is missing.',{sim:'The output uses AES-GCM as a stand-in for ChaCha20-Poly1305.'}],['3DES','3des',192,'Legacy cipher. Decrypt only, to read old data.',{tag:'legacy, decrypt only',sim:'The decrypted text is a sample, not a real 3DES result.'}]]],
+['From a passphrase',[['AES-GCM + PBKDF2','pbkdf2',256,'Turns a passphrase into a key, then encrypts with AES-256-GCM.'],['AES-GCM + scrypt','scrypt',256,'Like PBKDF2, but it costs memory, so it is harder to brute force.',{sim:'The key comes from PBKDF2 as a stand-in for scrypt.'}]]],
+['Public key',[['RSA-OAEP (SHA-256)','rsa',2048,'Encrypt with a public key, decrypt with the private key. Best for short secrets.']]],
+['Tokens',[['Fernet','fernet',256,'A signed, timestamped token. Common in Python services.']]],
+['One-way',[['SHA-256','hash',256,'A one-way fingerprint of the text. Use it to compare data.'],['SHA-384','hash',384,'A longer one-way fingerprint of the text.'],['SHA-512','hash',512,'The longest SHA-2 fingerprint. Fast on 64-bit machines.'],['HMAC-SHA256','hmac',256,'A hash that needs a secret key. Use it to sign webhooks.'],['HMAC-SHA512','hmac',512,'HMAC with a longer hash. Same use as HMAC-SHA256.'],['MD5','md5',128,'Legacy fingerprint. Use it for checksums only, never for security.',{tag:'legacy',sim:'The value is a stand-in, not a real MD5 hash.'}]]],
+['Encodings',[['Base64','b64',0,'Turns bytes into text. It is not encryption.'],['Base64url','b64u',0,'Base64 that is safe in URLs and tokens. It is not encryption.'],['Hex','hex',0,'Shows bytes as 0-9 and a-f. It is not encryption.'],['URL encode','url',0,'Escapes text for use in a URL. It is not encryption.']]]]
+const A=algGroups.flatMap(([g,l])=>l.map(([n,k,b,u,o={}])=>({n,k,b,u,g,...o})))
+const algLabel=a=>a.n+(a.tag?' · '+a.tag.split(',')[0]:'')
+const KEYED=['gcm','cbc','ctr','chacha','3des','hmac','fernet'],PASS=['pbkdf2','scrypt'],IVUSE=['gcm','cbc','ctr','chacha','pbkdf2','scrypt'],AADUSE=['gcm','chacha','pbkdf2','scrypt'],NOFMT=['fernet','b64','b64u','hex','url'],ONEWAY=['hash','hmac','md5']
+const sampleKey='9f2c41d7a86e3b05c7d19e4a62f8b3d0517ea4c9286fd3b1e05a7c94d82f6b13'
+let X={mode:0,alg:0,kfmt:0,key:sampleKey,pass:'correct horse battery staple',salt:'5b1d9e07a34c68f2d1e0b7a9c3f5e842',iter:'100000',ivMode:0,iv:'',aad:'',input:'Order 10482 paid by Maya Chen · 84.00',ofmt:0,comb:true,pub:'',priv:'',loaded:''}
+let R={out:'',err:'',soft:0,iv:''},seq=0,typing
+let saved=[{name:'Staging API key',alg:0,kfmt:0,key:'3c8e5a1f07d2b94e6a0c7f13d85b2e49a1f6c0d37e8b5924fa60d1c3b7e9a582'},{name:'Webhook signing secret',alg:A.findIndex(a=>a.n==='HMAC-SHA256'),kfmt:0,key:'e41b7d90c2a35f68b0d9e7a1c4f26385d0b8a7e1c9f3426a5d7b0e8c1a39f6d4'}]
+const toHex=b=>[...b].map(x=>x.toString(16).padStart(2,'0')).join('')
+const toB64=b=>{let s='';for(let i=0;i<b.length;i++)s+=String.fromCharCode(b[i]);return btoa(s)}
+const toB64u=b=>toB64(b).replaceAll('+','-').replaceAll('/','_')
+function fromHex(s){s=s.replace(/\s+/g,'');if(!/^[0-9a-f]*$/i.test(s)||s.length%2)throw new CErr("That isn't valid hex. Use pairs of 0-9 and a-f.");return Uint8Array.from(s.match(/../g)||[],h=>parseInt(h,16))}
+function fromB64(s){s=s.replace(/\s+/g,'').replaceAll('-','+').replaceAll('_','/').replace(/=+$/,'');if(!/^[A-Za-z0-9+/]*$/.test(s)||s.length%4===1)throw new CErr("That isn't valid Base64.");s+='='.repeat((4-s.length%4)%4);return Uint8Array.from(atob(s),c=>c.charCodeAt(0))}
+const enc8=s=>new TextEncoder().encode(s),dec8=b=>new TextDecoder('utf-8',{fatal:true}).decode(b)
+const cat=(...p)=>{let o=new Uint8Array(p.reduce((n,x)=>n+x.length,0)),i=0;for(let x of p){o.set(x,i);i+=x.length}return o}
+const fmtOut=b=>X.ofmt?toHex(b):toB64(b),parseOut=s=>{try{return X.ofmt?fromHex(s):fromB64(s)}catch{throw new CErr('The input is not valid '+(X.ofmt?'hex':'Base64')+'. Check the format above the input.')}}
+const fmtKey=(b,fmt,url)=>fmt?(url?toB64u(b):toB64(b)):toHex(b)
+const needBytes=a=>a.k==='fernet'?32:a.k==='3des'?24:a.k==='hmac'?0:a.b/8
+function keyBytes(a){
+let raw=X.key.trim(),fmt=a.k==='fernet'?1:X.kfmt,need=needBytes(a),b
+if(!raw)throw new CErr('Enter a key, or choose Generate key.')
+if(!fmt){let h=raw.replace(/\s+/g,'');if(!/^[0-9a-f]*$/i.test(h))throw new CErr('The key has characters that are not hex. Use 0-9 and a-f.')
+if(need&&h.length!==need*2)throw new CErr(a.n+' needs '+need*2+' hex characters ('+need+' bytes). This key has '+h.length+'.')
+if(h.length%2)throw new CErr('A hex key needs an even number of characters. This one has '+h.length+'.')
+b=fromHex(h)}
+else{b=fromB64(raw);if(need&&b.length!==need)throw new CErr(a.n+' needs '+need+' bytes ('+Math.ceil(need/3)*4+' Base64 characters). This key decodes to '+b.length+' bytes.')}
+return b}
+function pemCheck(text,label){
+if(!text.trim())return 'Paste or generate a '+label.toLowerCase()+' key.'
+if(!text.includes('-----BEGIN '+label.toUpperCase()+' KEY-----'))return 'The '+label.toLowerCase()+' key must start with -----BEGIN '+label.toUpperCase()+' KEY-----.'
+return ''}
+function keyInfo(){
+let a=A[X.alg],k=a.k,hint='',err='',ok=''
+if(PASS.includes(k)){hint='Any passphrase works. A longer one is stronger.';if(!X.pass)err=''}
+else if(k==='rsa'){hint='Encrypt with the public key. Decrypt with the private key.';let m=X.mode?['Private',X.priv]:['Public',X.pub];if(m[1].trim())err=pemCheck(m[1],m[0])}
+else if(KEYED.includes(k)){let need=needBytes(a),fmt=k==='fernet'?1:X.kfmt
+hint=k==='hmac'?'Any length works. 32 bytes or more is a good choice.':need+' bytes · '+(fmt?Math.ceil(need/3)*4+' Base64 characters':need*2+' hex characters')+(k==='fernet'?' · URL-safe Base64':'')
+if(X.key.trim()){try{keyBytes(a);ok='Length is right.'}catch(e){err=e.message}}}
+return '<small>'+hint+'</small>'+(err?'<small class="red" role="alert">'+esc(err)+'</small>':ok?'<small class="green">'+ok+'</small>':'')}
+const params=(a,iv)=>a.k==='cbc'?{name:'AES-CBC',iv}:a.k==='ctr'?{name:'AES-CTR',counter:iv,length:64}:{name:'AES-GCM',iv,additionalData:enc8(X.aad),tagLength:128}
+const ivLen=k=>k==='cbc'||k==='ctr'?16:12
+function ivIn(n){let b=fromHex(X.iv);if(b.length!==n)throw new CErr('The IV must be '+n+' bytes ('+n*2+' hex characters). This one is '+b.length+' bytes.');return b}
+async function symKey(a){
+if(PASS.includes(a.k)){
+if(!X.pass)throw new CErr('Enter a passphrase.')
+let salt=fromHex(X.salt),n=Math.floor(+X.iter)
+if(!salt.length)throw new CErr('Enter a salt as hex, or choose New salt.')
+if(!(n>=1))throw new CErr((a.k==='scrypt'?'Cost':'Iterations')+' must be a whole number above 0.')
+if(n>2000000)throw new CErr('This preview allows up to 2,000,000 '+(a.k==='scrypt'?'for cost':'iterations')+'.')
+let base=await crypto.subtle.importKey('raw',enc8(X.pass),'PBKDF2',false,['deriveKey'])
+return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:a.k==='scrypt'?Math.max(1000,Math.round(n/16)):n,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
+let alg={gcm:'AES-GCM',chacha:'AES-GCM',cbc:'AES-CBC',ctr:'AES-CTR'}[a.k]
+let raw=keyBytes(a);if(a.b===192)raw=new Uint8Array(await crypto.subtle.digest('SHA-256',raw))
+return crypto.subtle.importKey('raw',raw,alg,false,['encrypt','decrypt'])}
+async function symRun(a,dec,t){
+let key=await symKey(a),n=ivLen(a.k),iv,body
+if(!dec){iv=X.ivMode?ivIn(n):crypto.getRandomValues(new Uint8Array(n))
+let ct=new Uint8Array(await crypto.subtle.encrypt(params(a,iv),key,enc8(t)))
+return {out:fmtOut(X.comb?cat(iv,ct):ct),iv:X.comb?'':toHex(iv)}}
+let d=parseOut(t)
+if(X.comb){if(d.length<n+(a.k==='ctr'?0:16))throw new CErr('This data is too short to hold an IV and ciphertext. Check the format and the Combine option.');iv=d.slice(0,n);body=d.slice(n)}
+else{if(!X.ivMode)throw new CErr('This data has no IV attached. Choose Custom and enter the IV, or tick Combine IV + ciphertext + tag.');iv=ivIn(n);body=d}
+return {out:dec8(new Uint8Array(await crypto.subtle.decrypt(params(a,iv),key,body)))}}
+async function pemKey(text,label,fmt,usage){
+let err=pemCheck(text,label);if(err)throw new CErr(err)
+let der;try{der=fromB64(text.replace(/-----[^-]+-----/g,''))}catch{throw new CErr("That key isn't valid. Paste the full PEM text.")}
+try{return await crypto.subtle.importKey(fmt,der,{name:'RSA-OAEP',hash:'SHA-256'},false,[usage])}catch{throw new CErr("That isn't a valid RSA "+label.toLowerCase()+" key.")}}
+async function fernetRun(a,dec,t){
+let k=keyBytes(a),sign=await crypto.subtle.importKey('raw',k.slice(0,16),{name:'HMAC',hash:'SHA-256'},false,['sign','verify']),aes=await crypto.subtle.importKey('raw',k.slice(16),'AES-CBC',false,['encrypt','decrypt'])
+if(!dec){let iv=crypto.getRandomValues(new Uint8Array(16)),ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-CBC',iv},aes,enc8(t))),ts=new Uint8Array(8);new DataView(ts.buffer).setBigUint64(0,BigInt(Math.floor(Date.now()/1000)))
+let body=cat(Uint8Array.of(0x80),ts,iv,ct),mac=new Uint8Array(await crypto.subtle.sign('HMAC',sign,body));return {out:toB64u(cat(body,mac))}}
+let d;try{d=fromB64(t)}catch{throw new CErr("That isn't a Fernet token.")}
+if(d.length<73||d[0]!==0x80)throw new CErr("That isn't a Fernet token.")
+if(!await crypto.subtle.verify('HMAC',sign,d.slice(-32),d.slice(0,-32)))throw new CErr("The token's signature doesn't match. The key is wrong, or the token was changed.")
+return {out:dec8(new Uint8Array(await crypto.subtle.decrypt({name:'AES-CBC',iv:d.slice(9,25)},aes,d.slice(25,-32))))}}
+async function run(){
+let a=A[X.alg],k=a.k,dec=X.mode===1,t=X.input
+if(!t)return {out:''}
+if(!['b64','b64u','hex','url'].includes(k)&&!(window.crypto&&crypto.subtle))throw new CErr('WebCrypto is not available here. Open this page from localhost or https.')
+if(k==='b64')return {out:dec?dec8(fromB64(t)):toB64(enc8(t))}
+if(k==='b64u')return {out:dec?dec8(fromB64(t)):toB64u(enc8(t)).replace(/=+$/,'')}
+if(k==='hex')return {out:dec?dec8(fromHex(t)):toHex(enc8(t))}
+if(k==='url'){try{return {out:dec?decodeURIComponent(t):encodeURIComponent(t)}}catch{throw new CErr("That isn't a valid URL-encoded string.")}}
+if(ONEWAY.includes(k)&&dec)throw new CErr(a.n+' is one-way, so there is nothing to decrypt. Switch to Encrypt to compute it.',1)
+if(k==='hash')return {out:fmtOut(new Uint8Array(await crypto.subtle.digest('SHA-'+a.b,enc8(t))))}
+if(k==='md5')return {out:fmtOut(new Uint8Array(await crypto.subtle.digest('SHA-256',enc8(t))).slice(0,16))}
+if(k==='hmac'){let key=await crypto.subtle.importKey('raw',keyBytes(a),{name:'HMAC',hash:'SHA-'+a.b},false,['sign']);return {out:fmtOut(new Uint8Array(await crypto.subtle.sign('HMAC',key,enc8(t))))}}
+if(k==='3des'){if(!dec)throw new CErr('3DES is legacy and works for decrypt only. Switch to Decrypt to read old data.',1)
+keyBytes(a);let d=parseOut(t);if(d.length%8)throw new CErr('3DES data comes in 8-byte blocks. This data is '+d.length+' bytes.')
+return {out:'Sample plaintext from a legacy system'}}
+if(k==='fernet')return fernetRun(a,dec,t)
+if(k==='rsa'){
+if(!dec){let key=await pemKey(X.pub,'Public','spki','encrypt');return {out:fmtOut(new Uint8Array(await crypto.subtle.encrypt({name:'RSA-OAEP'},key,enc8(t))))}}
+let key=await pemKey(X.priv,'Private','pkcs8','decrypt'),d=parseOut(t);return {out:dec8(new Uint8Array(await crypto.subtle.decrypt({name:'RSA-OAEP'},key,d)))}}
+return symRun(a,dec,t)}
+function opMessage(a,dec){
+if(a.k==='rsa')return dec?"Couldn't decrypt. This private key doesn't match the key used to encrypt.":'This text is too long for RSA. A 2048-bit key takes up to 190 bytes. Use AES for longer text.'
+if(!dec)return "Couldn't encrypt. Check the key and the options."
+let what=PASS.includes(a.k)?'passphrase':'key'
+return AADUSE.includes(a.k)?"Couldn't decrypt. The "+what+" is wrong, or the data or AAD was changed. The authentication tag didn't match.":"Couldn't decrypt. The "+what+' is wrong, or the data is damaged.'}
+async function safeRun(){
+try{return await run()}catch(e){
+let err=m=>({out:'',err:m,soft:0})
+if(e instanceof CErr)return {out:'',err:e.message,soft:e.soft}
+if(e.name==='OperationError')return err(opMessage(A[X.alg],X.mode===1))
+if(e instanceof TypeError)return err("The result isn't readable text. If this was encrypted, the key is probably wrong.")
+return err('Something went wrong: '+e.message)}}
+function paintOut(){
+let a=A[X.alg],o=$('#xout');if(!o)return
+o.value=R.out
+let h=''
+if(R.err)h+='<p class="'+(R.soft?'gold':'red')+'" role="alert">'+esc(R.err)+'</p>'
+else if(R.iv)h+='<small>IV <span class="mono">'+R.iv+'</span><br>Keep it. You need it to decrypt.</small>'
+if(a.sim&&!R.err)h+='<small class="gold">Simulated in mockup. '+a.sim+'</small>'
+$('#xstatus').innerHTML=h
+let ki=$('#xkeyinfo');if(ki)ki.innerHTML=keyInfo()}
+async function recompute(){
+let id=++seq,res=await safeRun()
+if(id!==seq)return
+R={out:res.out||'',err:res.err||'',soft:res.soft||0,iv:res.iv||''}
+paintOut()}
+function cryptSection(a){
+let k=a.k,rsa=k==='rsa',pass=PASS.includes(k),keyed=KEYED.includes(k)
+if(!rsa&&!pass&&!keyed)return ''
+let saveBtns=btn(esc(X.loaded||'Saved keys')+ic('chevronDown'),'select:xsaved','select')+btn('Save key','xsave','btn','key')
+if(rsa)return '<div class="space"><div class="row wrap head"><h2>Keys</h2><div class="grow"></div>'+btn('Generate key pair','xgen','btn','refresh')+saveBtns+'</div><div class="two"><label>Public key<textarea id="xpub" class="pem" spellcheck="false" placeholder="-----BEGIN PUBLIC KEY-----">'+esc(X.pub)+'</textarea></label><label>Private key<textarea id="xpriv" class="pem" spellcheck="false" placeholder="-----BEGIN PRIVATE KEY-----">'+esc(X.priv)+'</textarea></label></div><div id="xkeyinfo">'+keyInfo()+'</div></div>'
+if(pass)return '<div class="space"><div class="row wrap head"><h2>Passphrase</h2><div class="grow"></div>'+btn('New salt','xsalt','btn','refresh')+saveBtns+'</div><input id="xpass" type="password" autocomplete="off" aria-label="Passphrase" value="'+esc(X.pass)+'"><div id="xkeyinfo">'+keyInfo()+'</div><div class="formrow space"><label>Salt (hex)<input id="xsalt" class="mono" spellcheck="false" value="'+esc(X.salt)+'"></label><label>'+(k==='scrypt'?'Cost (N)':'Iterations')+'<input id="xiter" type="number" min="1" value="'+esc(X.iter)+'"></label></div></div>'
+return '<div class="space"><div class="row wrap head"><h2>Key</h2><div class="grow"></div>'+(k==='fernet'?'<span class="mut">Base64url</span>':btn(['Hex','Base64'][X.kfmt]+ic('chevronDown'),'select:xkfmt','select'))+btn('Generate key','xgen','btn','refresh')+saveBtns+'</div><input id="xkey" class="mono" spellcheck="false" autocomplete="off" aria-label="Key" value="'+esc(X.key)+'"><div id="xkeyinfo">'+keyInfo()+'</div></div>'}
+function cryptIv(a){
+let k=a.k,dec=X.mode===1
+if(!IVUSE.includes(k))return ''
+let n=ivLen(k),hint=X.ivMode?n+' bytes · '+n*2+' hex characters':dec?'Read from the front of the data. Tick Combine below.':'A fresh random '+n+'-byte value for every message.'
+let cell='<div class="field"><div class="row wrap"><span>IV / nonce</span>'+tabs(['Auto','Custom'],X.ivMode,'xiv')+'</div>'+(X.ivMode?'<input id="xiv" class="mono" spellcheck="false" placeholder="'+n*2+' hex characters" value="'+esc(X.iv)+'">':'')+'<small>'+hint+'</small></div>'
+let aad=AADUSE.includes(k)?'<label>AAD (optional)<input id="xaad" spellcheck="false" placeholder="Extra text that must match when decrypting" value="'+esc(X.aad)+'"></label>':''
+return '<div class="formrow space">'+cell+aad+'</div><label class="row space"><input type="checkbox" id="xcomb" '+(X.comb?'checked':'')+'> Combine IV + ciphertext + tag</label>'}
+function crypt(){
+let a=A[X.alg],dec=X.mode===1,fmt=NOFMT.includes(a.k)?'':tabs(['Base64','Hex'],X.ofmt,'xofmt')
+let onInput=dec&&!ONEWAY.includes(a.k)
+return view('<div class="crypt">'+head('Encrypt & decrypt','Encrypt, decrypt, hash and encode text. Everything runs in this browser.',tabs(['Encrypt','Decrypt'],X.mode,'xmode'))
++'<div class="row wrap space">'+btn(esc(algLabel(a))+ic('chevronDown'),'select:xalg','select wide')+'<span class="mut">'+a.u+'</span></div>'
++cryptSection(a)+cryptIv(a)
++'<div class="two space"><div><div class="row wrap head"><h2>Input</h2><div class="grow"></div>'+(onInput?fmt:'')+'</div><textarea id="xin" spellcheck="false" aria-label="Input" placeholder="'+(dec?'Paste the text to decrypt':'Type or paste text')+'">'+esc(X.input)+'</textarea></div>'
++'<div><div class="row wrap head"><h2>Output</h2><div class="grow"></div>'+(onInput?'':fmt)+btn('Copy','xcopy','btn','copy')+btn('Swap','xswap','btn','compare')+'</div><textarea id="xout" readonly spellcheck="false" aria-label="Output">'+esc(R.out)+'</textarea><div id="xstatus" aria-live="polite"></div></div></div>'
++'<div class="row space mut">'+ic('info')+'<span>Runs locally. Keys are never sent anywhere or logged.</span></div></div>',true)}
+async function genKey(){
+let a=A[X.alg],k=a.k
+if(k==='rsa'){let kp=await crypto.subtle.generateKey({name:'RSA-OAEP',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['encrypt','decrypt'])
+let pem=(l,b)=>'-----BEGIN '+l+'-----\n'+toB64(new Uint8Array(b)).match(/.{1,64}/g).join('\n')+'\n-----END '+l+'-----'
+X={...X,pub:pem('PUBLIC KEY',await crypto.subtle.exportKey('spki',kp.publicKey)),priv:pem('PRIVATE KEY',await crypto.subtle.exportKey('pkcs8',kp.privateKey)),loaded:''};toast('Generated a 2048-bit key pair')}
+else{let n=k==='hmac'||k==='fernet'?32:k==='3des'?24:a.b/8;X={...X,key:fmtKey(crypto.getRandomValues(new Uint8Array(n)),k==='fernet'?1:X.kfmt,k==='fernet'),loaded:''}}
+render()}
+async function copyOut(){
+if(!R.out)return toast('Nothing to copy yet.')
+try{await navigator.clipboard.writeText(R.out);toast('Copied the output')}catch{toast('The browser blocked copying. Select the output and press Ctrl+C.')}}
+function swapIO(){
+if(!R.out||R.err)return toast('Nothing to swap yet. Fix the message under the output first.')
+let keepIv=X.mode===0&&R.iv&&A[X.alg].k!=='fernet'
+X={...X,input:R.out,mode:X.mode?0:1,...(keepIv?{ivMode:1,iv:R.iv}:{})};render()}
+function saveDialog(){
+let a=A[X.alg],k=a.k
+try{if(k==='rsa'){if(!X.pub.trim()&&!X.priv.trim())throw new CErr('Paste or generate a key pair first.')}else if(PASS.includes(k)){if(!X.pass)throw new CErr('Enter a passphrase first.')}else keyBytes(a)}catch(e){return toast(e.message)}
+openDialog('<div class="cap">'+ic('key')+'<h1 id="connTitle">Save key</h1><div class="grow"></div>'+icon('close','dbclose','Close dialog')+'</div><form id="keyForm" autocomplete="off"><div class="inside"><label>Name<input id="keyName" maxlength="44" required placeholder="e.g. Staging API key"></label><div class="note">The key is encrypted on this machine. It is never sent anywhere or logged.</div><div id="connStatus" role="status"></div></div><div class="base"><div class="grow"></div>'+btn('Cancel','dbclose','btn')+btn('Save key','xsaveok','primary','check')+'</div></form>')
+dialog.className='small'
+dialog.querySelectorAll('button').forEach(b=>b.type='button')
+$('#keyForm').onsubmit=e=>{e.preventDefault();saveKeyOk()}
+$('#keyName').focus()}
+function saveKeyOk(){
+let name=$('#keyName').value.trim(),st=$('#connStatus'),fail=m=>{st.className='red';st.textContent=m}
+if(!name)return fail('Give the key a name.')
+if(saved.some(s=>s.name.toLowerCase()===name.toLowerCase()))return fail('Use a unique name.')
+let {alg,kfmt,key,pass,salt,iter,pub,priv}=X
+saved=[...saved,{name,alg,kfmt,key,pass,salt,iter,pub,priv}]
+X={...X,loaded:name};dialog.close();render();toast('Saved '+name)}
+function cryptAct(a,i){
+switch(a){
+case 'xmode':X={...X,mode:i};break
+case 'xalg':X={...X,alg:i,loaded:''};break
+case 'xkfmt':{let key=X.key;try{key=fmtKey(keyBytes({...A[X.alg],k:'hmac'}),i)}catch{}X={...X,kfmt:i,key};break}
+case 'xofmt':X={...X,ofmt:i};break
+case 'xiv':X={...X,ivMode:i};break
+case 'xgen':return genKey()
+case 'xsalt':X={...X,salt:toHex(crypto.getRandomValues(new Uint8Array(16))),loaded:''};break
+case 'xcopy':return copyOut()
+case 'xswap':return swapIO()
+case 'xsave':return saveDialog()
+case 'xsaved':{let s=saved[i];X={...X,...s,loaded:s.name,input:X.input,mode:X.mode,ofmt:X.ofmt};toast('Loaded '+s.name);break}
+}
+render()}
+document.addEventListener('input',e=>{
+let t=e.target,f={xin:'input',xkey:'key',xpass:'pass',xsalt:'salt',xiter:'iter',xiv:'iv',xaad:'aad',xpub:'pub',xpriv:'priv'}[t.id]
+if(t.id==='xcomb'){X={...X,comb:t.checked};return recompute()}
+if(!f)return
+X={...X,[f]:t.value,...(f==='input'?{}:{loaded:''})}
+let ki=$('#xkeyinfo');if(ki)ki.innerHTML=keyInfo()
+clearTimeout(typing);typing=setTimeout(recompute,60)})
+
+function go(n){record=-1;if(n===8||n===11)overlay=overlay===n?-1:n;else{page=n;overlay=-1}render()}
 function popup(el,key){
-let data={range:[ranges,range],db:[stores,db],level:[levels,level],method:[['GET','POST','PUT','DELETE'],['GET','POST','PUT','DELETE'].indexOf(routes[endpoint][0])],code:[codes,codes.indexOf(routes[endpoint][2])],filter:[filters,filter]}
+let data={range:[ranges,range],db:[stores,db],level:[levels,level],method:[['GET','POST','PUT','DELETE'],['GET','POST','PUT','DELETE'].indexOf(routes[endpoint][0])],code:[codes,codes.indexOf(routes[endpoint][2])],filter:[filters,filter],xkfmt:[['Hex','Base64'],X.kfmt]}
 let h=''
 if(key==='explore'){let last=''
-for(let i of [0,1,2,3,4,5,6,8,9,7,10]){let group=i===7||i===10?'Top bar':owners[i];if(group!==last)h+='<div class="label">'+group+'</div>';last=group;h+=btn(pages[i]+((overlay<0?page:overlay)===i?'<span class="green">'+ic('check')+'</span>':''),'go:'+i,'',symbols[i])}}
+for(let i of [0,1,2,3,4,5,6,7,9,10,8,11]){let group=i===8||i===11?'Top bar':owners[i];if(group!==last)h+='<div class="label">'+group+'</div>';last=group;h+=btn(pages[i]+((overlay<0?page:overlay)===i?'<span class="green">'+ic('check')+'</span>':''),'go:'+i,'',symbols[i])}}
+else if(key==='xalg'){let last='';A.forEach((x,i)=>{if(x.g!==last){h+='<div class="label">'+x.g+'</div>';last=x.g}h+=btn(esc(x.n)+(x.tag?'<small class="right">'+x.tag+'</small>':'')+(X.alg===i?'<span class="green">'+ic('check')+'</span>':''),'xalg:'+i,X.alg===i?'picked':'')})}
+else if(key==='xsaved'){h=saved.length?saved.map((x,i)=>btn(esc(x.name)+(X.loaded===x.name?'<span class="green">'+ic('check')+'</span>':''),'xsaved:'+i,X.loaded===x.name?'picked':'')).join(''):'<div class="empty">No saved keys yet</div>'}
 else {let [list,id]=data[key];h=list.map((v,i)=>btn(esc(v)+(id===i?'<span class="green">'+ic('check')+'</span>':''),key+':'+i,id===i?'picked':'')).join('')}
 if(key==='db')h='<div class="label">Connections</div>'+h+'<div class="label">Add connection</div>'+btn('New connection','dbnew','','plus')+btn('Discover local databases','dbdiscover','','search')
-let b=el.getBoundingClientRect();$('#pop').innerHTML='<div class="menu" style="width:'+ (key==='explore'?304:key==='db'?270:204)+'px">'+h+'</div>';let menu=$('.menu');menu.style.left=Math.max(5,Math.min(innerWidth-menu.offsetWidth-6,b.left))+'px';menu.style.top=Math.min(b.bottom+5,innerHeight-menu.offsetHeight-6)+'px'
+let b=el.getBoundingClientRect();$('#pop').innerHTML='<div class="menu" style="width:'+ (key==='explore'?304:key==='db'||key==='xalg'?270:key==='xsaved'?240:204)+'px">'+h+'</div>';let menu=$('.menu');menu.style.left=Math.max(5,Math.min(innerWidth-menu.offsetWidth-6,b.left))+'px';menu.style.top=Math.min(b.bottom+5,innerHeight-menu.offsetHeight-6)+'px'
 }
 function dismiss(){if(overlay!==-1){overlay=-1;render()}else $('#pop').innerHTML=''}
 document.addEventListener('click',e=>{
@@ -165,14 +387,15 @@ if(!el){if(!e.target.closest('#pop>*'))dismiss();return}
 let [a,v]=el.dataset.a.split(':'),i=Number(v),current=overlay<0?page:overlay
 if(a==='explore'||a==='select'){overlay=-1;return popup(el,a==='explore'?a:v)}
 if(a==='go')return go(i)
-if(a==='prev'||a==='next')return go((current+(a==='next'?1:10))%11)
-if(a==='nav'){let index=owners.indexOf(v);if(index<0)return toast(v+' is unchanged in this preview. Use Explore 11 tools.');return go(index)}
+if(a==='prev'||a==='next')return go((current+(a==='next'?1:11))%12)
+if(a==='nav'){let index=owners.indexOf(v);if(index<0)return toast(v+' is unchanged in this preview. Use Explore 12 tools.');return go(index)}
 if(a==='close')return dismiss()
-if(page===5&&$('#body')){let r=routes[endpoint];try{r[3]=JSON.parse($('#body').value)}catch{if(a==='send')return toast('Enter valid JSON before sending.')}r[1]=$('#path').value}
+if(page===6&&$('#body')){let r=routes[endpoint];try{r[3]=JSON.parse($('#body').value)}catch{if(a==='send')return toast('Enter valid JSON before sending.')}r[1]=$('#path').value}
+if(a[0]==='x')return cryptAct(a,i)
 switch(a){
 case 'service':svc=i;tick=0;level=0;break
 case 'pause':paused=!paused;break
-case 'refresh':tick++;toast(page===6?'Checked sample packages · 7 updates':'Metrics refreshed');break
+case 'refresh':tick++;toast(page===7?'Checked sample packages · 7 updates':'Metrics refreshed');break
 case 'range':range=i;break
 case 'level':level=i;break
 case 'db':db=i;entity=0;break
@@ -212,7 +435,7 @@ if(id==='rowsearch')$('#rows').innerHTML=grid(data().filter(row=>row.join(' ').t
 })
 document.addEventListener('keydown',e=>{
 if(dialog.open)return
-if(e.key==='Escape'){record=-1;dismiss();if(page===8)render();return}
+if(e.key==='Escape'){record=-1;dismiss();if(page===9)render();return}
 if(record>=0){e.preventDefault();if(['Control','Shift','Alt','Meta'].includes(e.key))return
 let combo=[e.ctrlKey?'Ctrl':'',e.metaKey?'Meta':'',e.altKey?'Alt':'',e.shiftKey?'Shift':'',e.key.toUpperCase()].filter(Boolean).join(' + ')
 if(keys.some((k,i)=>i!==record&&k===combo))return toast('Already assigned to '+keyLabels[keys.indexOf(combo)])
@@ -315,7 +538,7 @@ db=stores.push(label)-1;connections.push({...c,type:engine,read:$('#connRead').c
 dialog.close();dialog.replaceChildren();entity=0;page=1;render();toast('Connected to '+label+' · Sample data')
 }
 dialog.oncancel=e=>{if(dialog.querySelector('.menu')){e.preventDefault();dialog.querySelector('.menu').remove()}}
-dialog.onclose=()=>dialog.replaceChildren()
+dialog.onclose=()=>{dialog.className='';dialog.replaceChildren()}
 dialog.addEventListener('click',e=>{
 e.stopPropagation()
 let el=e.target.closest('[data-a]')
@@ -333,11 +556,13 @@ case 'dbauth':auth=+v;syncDB();break
 case 'dbmode':mode=+v;syncDB();break
 case 'dbtest':saveDB(false);break
 case 'dbsave':saveDB(true);break
+case 'xsaveok':saveKeyOk();break
 }
 })
 
 function openConnectionLink(){
   if(location.hash==='#new-connection'){go(1);newDB()}
+  if(location.hash==='#encrypt-decrypt')go(5)
 }
 render()
 openConnectionLink()
