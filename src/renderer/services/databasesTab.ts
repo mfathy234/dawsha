@@ -30,6 +30,7 @@ export class DatabasesTab {
   private activeKey = ''
   private queries = 0
   private connectionId = ''
+  private explorerContext = ''
   private active = false
   private readonly unlisten: () => void
 
@@ -51,11 +52,15 @@ export class DatabasesTab {
   dispose(): void { this.unlisten(); this.explorer.dispose(); for (const doc of this.docs) doc.dispose() }
 
   /** Opens a query tab on the table being looked at, for the Performance page and the palette. */
-  openQuery(schema = dbState.selection.schema, table = this.activeTable()): void {
+  openQuery(schema = dbState.selection.schema, table = this.activeTable(), database = dbState.database): void {
     const connection = dbState.current
     if (!connection || connection.engine === 'mongodb') return
+    const context = connection.engine === 'sqlserver' ? database : connection.database
+    const scopedConnection = { ...connection, database: context }
+    const activeDoc = this.docs.find((doc) => doc.key === this.activeKey)
+    if (activeDoc instanceof TableDoc && connection.engine === 'sqlserver' && activeDoc.connection.database !== context) table = ''
     const text = table ? previewSql(connection.engine, schema, table, QUERY_ROWS).replace(' FROM', '\nFROM').replace(' LIMIT', '\nLIMIT') + ';\n' : ''
-    const doc = new QueryDoc(connection, ++this.queries, text)
+    const doc = new QueryDoc(scopedConnection, ++this.queries, text)
     this.docs = [...this.docs, doc]
     this.activate(doc.key)
   }
@@ -70,7 +75,9 @@ export class DatabasesTab {
     this.newQuery.hidden = !connection || connection.engine === 'mongodb'
     if (!dbState.loaded) { this.body.replaceChildren(h('p', { class: 'svc-note', role: 'status' }, 'Loading connections…')); return }
     if (!connection) { this.reset(''); this.body.replaceChildren(empty(() => void addConnection('new'), () => void addConnection('discover'))); return }
-    if (this.connectionId !== connection.id) { this.reset(connection.id); void this.explorer.reload() }
+    const context = connection.engine === 'sqlserver' ? dbState.database : connection.database
+    if (this.connectionId !== connection.id) { this.reset(connection.id); this.explorerContext = context; void this.explorer.reload() }
+    else if (this.explorerContext !== context) { this.explorerContext = context; void this.explorer.reload() }
     if (this.body.firstElementChild !== this.explorer.el) this.body.replaceChildren(this.explorer.el, this.main)
     this.paint()
   }
@@ -88,10 +95,11 @@ export class DatabasesTab {
     const connection = dbState.current
     if (!connection) return
     dbState.selection = { schema, table }
-    const key = `table\0${schema}\0${table}`
+    const scopedConnection = { ...connection, database: connection.engine === 'sqlserver' ? dbState.database : connection.database }
+    const key = `table\0${scopedConnection.database}\0${schema}\0${table}`
     const found = this.docs.find((d) => d.key === key)
     if (found) { found.keep ||= keep; this.activate(key); return }
-    const doc = new TableDoc(connection, schema, table, () => this.openQuery(schema, table))
+    const doc = new TableDoc(scopedConnection, schema, table, () => this.openQuery(schema, table, scopedConnection.database))
     doc.keep = keep
     doc.el.addEventListener('input', () => { doc.keep = true; this.paint() })
     doc.el.addEventListener('click', (event) => { if ((event.target as HTMLElement).closest('.svc-grid-sort')) { doc.keep = true; this.paint() } })

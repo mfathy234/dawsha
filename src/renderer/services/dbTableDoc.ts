@@ -27,9 +27,10 @@ export class TableDoc implements DbDoc {
   private ticket = 0
   private timer: number | undefined
 
-  constructor(private readonly connection: DbConnectionInfo, readonly schema: string, readonly table: string, onQuery: () => void) {
-    this.key = `table\0${schema}\0${table}`
-    this.title = connection.engine === 'sqlite' || connection.engine === 'mongodb' ? table : `${schema}.${table}`
+  constructor(readonly connection: DbConnectionInfo, readonly schema: string, readonly table: string, onQuery: () => void) {
+    this.key = `table\0${connection.engine === 'sqlserver' ? connection.database : ''}\0${schema}\0${table}`
+    const name = connection.engine === 'sqlite' || connection.engine === 'mongodb' ? table : `${schema}.${table}`
+    this.title = connection.engine === 'sqlserver' ? `${name} · ${connection.database}` : name
     const query = h('button', { type: 'button', class: 'btn small', title: 'Write a query on this table' }, icon(ICONS.terminal), 'Query')
     query.addEventListener('click', onQuery)
     query.hidden = connection.engine === 'mongodb'
@@ -69,8 +70,8 @@ export class TableDoc implements DbDoc {
     const ticket = ++this.ticket
     this.status.textContent = 'Loading rows…'
     const [rows, columns] = await Promise.all([
-      api.db.preview(this.connection.id, this.schema, this.table).catch(() => null),
-      dbState.columns(this.connection.id, this.schema, this.table)
+      api.db.preview(this.connection.id, this.schema, this.table, this.connection.engine === 'sqlserver' ? this.connection.database : undefined).catch(() => null),
+      dbState.columns(this.connection.id, this.schema, this.table, this.connection.engine === 'sqlserver' ? this.connection.database : undefined)
     ])
     if (ticket !== this.ticket) return
     this.columnGrid.set(['Column', 'Type', 'Null', 'Key'], 'error' in columns ? [] : columns.columns.map((c: DbColumn) => [c.name, c.type, c.nullable ? 'yes' : 'no', c.primary ? 'primary' : '']))

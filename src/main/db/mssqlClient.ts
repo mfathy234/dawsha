@@ -73,6 +73,9 @@ export async function openSqlServer(conn: ResolvedConnection, timeoutMs: number)
   }
 
   return {
+    async databases() {
+      return (await rows("SELECT name FROM sys.databases WHERE state = 0 AND HAS_DBACCESS(name) = 1 ORDER BY name")).map((row) => String(row[0]))
+    },
     ...catalogOf(rows, {
       schemas: "SELECT name FROM sys.schemas WHERE name NOT IN ('sys','INFORMATION_SCHEMA','guest') AND schema_id < 16384 ORDER BY name",
       tables: `SELECT TOP ${MAX_NODE_ITEMS + 1} table_name, table_type FROM information_schema.tables WHERE table_schema = @p1 AND (@p2 = '' OR table_name LIKE '%' + @p3 + '%') ORDER BY 1`,

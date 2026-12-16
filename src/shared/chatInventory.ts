@@ -188,7 +188,7 @@ export interface HelperNote {
   durationMs: number
 }
 
-/** A sub-agent the session started, read from its own transcript. Claude sessions only. */
+/** A sub-agent the session started, read from its own transcript (Claude) or rollout (Codex). */
 export interface HelperEntry {
   id: string
   /** The kind of helper: worker, Explore, ... */

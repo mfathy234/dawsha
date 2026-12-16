@@ -14,6 +14,7 @@ export function installHttp(getWindow: () => BrowserWindow | null, settings: Set
   const mcp = new HttpMcpAttachments({
     dir: join(appData, 'http-mcp'),
     enabled: () => settings.get().http.agentAccess !== 'off',
+    missionsEnabled: () => settings.get().missionAgentAccess === true,
     entrypoint: () => {
       const cliFile = app.isPackaged ? join(process.resourcesPath, 'dawsha-cli.cjs') : join(app.getAppPath(), 'build', 'dawsha-cli.cjs')
       return existsSync(cliFile) ? { command: process.execPath, cliFile } : null
@@ -45,7 +46,8 @@ export function installHttp(getWindow: () => BrowserWindow | null, settings: Set
   const stopIpc = registerHttpIpc(getWindow, service)
   const stopSettings = settings.onChange(() => {
     if (settings.get().http.agentAccess !== 'off') return
-    mcp.clear()
+    // A pane file can also carry the missions server, and a launch waiting on worktree setup still needs it.
+    if (settings.get().missionAgentAccess !== true) mcp.clear()
     for (const approval of service.approvalManager.list()) void service.answerApproval(approval.id, 'deny')
   })
   return { service, mcp, stop: async () => { stopIpc(); stopSettings(); await service.close(); await migration.catch(() => undefined); mcp.clear() } }

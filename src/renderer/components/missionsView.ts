@@ -21,7 +21,15 @@ function workerName(worker: Worker) {
 }
 
 export class MissionsView {
-  readonly el = h('section', { class: 'missions', hidden: true, 'aria-label': 'Missions' })
+  private readonly body = h('div', { class: 'mission-content' })
+  private readonly access = h('input', { type: 'checkbox', id: 'mission-agent-access', 'aria-describedby': 'mission-agent-access-help', onChange: () => void this.setAccess(this.access.checked) })
+  readonly el = h('section', { class: 'missions', hidden: true, 'aria-label': 'Missions' },
+    h('div', { class: 'mission-access' },
+      h('label', { class: 'mission-check', for: 'mission-agent-access' }, this.access, h('span', {}, 'Agent access to Missions')),
+      h('p', { class: 'mission-help', id: 'mission-agent-access-help' },
+        'Regular Claude and Codex chats in the same project can see mission status and create unapproved drafts. They cannot approve, start, run or edit plans. ' +
+        'After turning this on, open a new pane. Turning it off revokes access immediately.')),
+    this.body)
   private missions: MissionView[] = []
   private id = ''
   private index = 0
@@ -35,8 +43,23 @@ export class MissionsView {
   show(visible: boolean) {
     this.el.hidden = !visible
     if (visible) {
+      this.access.checked = store.state.settings.missionAgentAccess === true
       this.next = 0
       this.refresh()
+    }
+  }
+
+  private async setAccess(missionAgentAccess: boolean) {
+    this.access.disabled = true
+    try {
+      await api.updateSettings({ missionAgentAccess })
+      store.set(s => ({ ...s, settings: { ...s.settings, missionAgentAccess } }))
+    } catch (error) {
+      toast('Could not save agent access. ' + String(error))
+    } finally {
+      // Shows what was saved, so a failed revocation never looks revoked.
+      this.access.checked = store.state.settings.missionAgentAccess === true
+      this.access.disabled = false
     }
   }
 
@@ -59,16 +82,17 @@ export class MissionsView {
       if (!missions.some(m => m.id === this.id)) this.id = missions[0].id
       this.render()
     } catch (error) {
+      if (this.wizard) return
       this.next = Infinity
       this.signature = ''
-      this.el.replaceChildren(note(String(error)), button('Try again', () => void this.load()))
+      this.body.replaceChildren(note(String(error)), button('Try again', () => void this.load()))
     } finally { this.busy = false }
   }
 
   private edit(existing?: MissionView) {
     this.wizard = true
-    this.el.scrollTop = 0
-    missionWizard(this.el, store.state.settings, id => {
+    this.body.scrollTop = 0
+    missionWizard(this.body,store.state.settings, id => {
       this.wizard = false
       this.signature = ''
       this.select(id)
@@ -76,7 +100,7 @@ export class MissionsView {
     }, () => {
       this.wizard = false
       if (this.missions.length) this.render()
-      else this.el.replaceChildren(button('New mission', () => this.edit(), 'mission-primary'))
+      else this.body.replaceChildren(button('New mission',() => this.edit(), 'mission-primary'))
     }, existing)
   }
 
@@ -98,7 +122,7 @@ export class MissionsView {
       cancel: 'Stop the active worker and pause the mission? Unsaved output may be lost.',
       retry: 'Queue another attempt using the approved file list and workers?'
     }
-    const name = task ? task.title.trim() || task.id : m.plan.title
+    const name = task ? task.title.trim().split('\n')[0] || task.id : m.plan.title
     const labels = {
       pause: `Pause ${m.plan.title}`, approve: `Start ${m.plan.title}`, resume: `Resume ${m.plan.title}`,
       handoff: `Hand off ${name}`, recover: `Recover ${name}`, cancel: `Stop worker on ${name}`, retry: `Retry ${name}`
@@ -173,7 +197,7 @@ export class MissionsView {
     }
     const parts = [this.sidebar(m), panel, this.details(m)]
     const offsets = Array.from(this.el.querySelectorAll('.mission-board > *'), node => node.scrollTop)
-    this.el.replaceChildren(h('div', { class: 'mission-board' }, ...parts))
+    this.body.replaceChildren(h('div', { class: 'mission-board' }, ...parts))
     parts.forEach((node,i) => { node.scrollTop = offsets[i] ?? 0 })
   }
 

@@ -74,13 +74,28 @@ function paneCredentials() {
   return id && token ? { id, token } : undefined
 }
 
+const NOT_RUNNING = 'Dawsha is not running.'
+
+/** Mission commands never start the app: an agent may only reach a Dawsha the person already opened. */
+async function answerRunning(request) {
+  try {
+    return await send(request)
+  } catch {
+    const out = request.tty ? 'dawsha: ' + NOT_RUNNING : JSON.stringify({ ok: false, error: { code: 'unavailable', message: NOT_RUNNING } })
+    return { ok: false, exit: 1, out }
+  }
+}
+
 const args = process.argv.slice(2)
-const isAgentCommand = args[0] === 'agent' || args[0] === 'http'
+const isMissionCommand = args[0] === 'missions'
+const isAgentCommand = args[0] === 'agent' || args[0] === 'http' || isMissionCommand
 const tty = Boolean(process.stdout.isTTY)
 
 if (args[0] === '--http-mcp') {
-  startHttpMcp()
-} else answer({
+  startMcp('dawsha-http', httpTools, httpRequestArgs)
+} else if (args[0] === '--missions-mcp') {
+  startMcp('dawsha-missions', missionTools, missionRequestArgs)
+} else (isMissionCommand ? answerRunning : answer)({
   args,
   cwd: process.cwd(),
   pane: isAgentCommand ? paneCredentials() : undefined,
@@ -108,7 +123,8 @@ function httpTools() {
   ]
 }
 
-function toolArgs(name, input) {
+function httpRequestArgs(name, input) {
+  if (!httpTools().some(tool => tool.name === name)) throw new Error('Unknown tool or missing required arguments.')
   const args = {
     http_list: ['list'], http_envs: ['envs'], http_run_request: ['run', input.path], http_send: ['send', input.request],
     http_last_response: ['last', String(input.count || 1)], http_run_collection: ['runner', input.path],
@@ -124,8 +140,54 @@ function toolArgs(name, input) {
   return ['http', ...args]
 }
 
+const MISSION_DOCUMENT_MAX_CHARS = 12000
+const MISSION_DOCUMENT_MAX_BYTES = 24000
+/** The CLI pipe refuses anything larger. */
+const PIPE_REQUEST_MAX = 64 * 1024
+
+/** Agents may read missions and save drafts. Approving and running them stays with the person. */
+function missionTools() {
+  const tool = (name, description, properties = {}, required = []) => ({ name, description, inputSchema: { type: 'object', properties, required, additionalProperties: false } })
+  return [
+    tool('missions_list', "List the missions of this pane's project and their status."),
+    tool('missions_status', "Show one mission's status and task states.", { id: { type: 'string', pattern: '^[A-Za-z0-9-]{1,64}$' } }, ['id']),
+    tool('missions_draft', "Save a draft mission for this pane's project from inline Markdown or plain text. It never starts a worker; the person reviews and approves it in Dawsha.", {
+      document: { type: 'string', minLength: 1, maxLength: MISSION_DOCUMENT_MAX_CHARS }
+    }, ['document'])
+  ]
+}
+
+const isObject = value => typeof value === 'object' && value !== null && !Array.isArray(value)
+const isDocument = value => typeof value === 'string' && value.trim().length > 0 && !value.includes('\0') &&
+  value.length <= MISSION_DOCUMENT_MAX_CHARS && Buffer.byteLength(value, 'utf8') <= MISSION_DOCUMENT_MAX_BYTES
+
+function missionRequestArgs(name, input) {
+  const tool = missionTools().find(item => item.name === name)
+  if (!tool) throw new Error('Unknown tool.')
+  if (!isObject(input) || Object.keys(input).some(key => !Object.hasOwn(tool.inputSchema.properties, key))) throw new Error('Invalid tool arguments.')
+  if (name === 'missions_list') return ['missions', 'list']
+  if (name === 'missions_status') {
+    if (typeof input.id !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(input.id)) throw new Error('Give a mission id from missions_list.')
+    return ['missions', 'status', input.id]
+  }
+  if (!isDocument(input.document)) {
+    throw new Error(`Give a document of 1 to ${MISSION_DOCUMENT_MAX_CHARS} characters and at most ${MISSION_DOCUMENT_MAX_BYTES} UTF-8 bytes.`)
+  }
+  return ['missions', 'draft', input.document]
+}
+
+async function sendTool(request) {
+  if (Buffer.byteLength(JSON.stringify(request)) >= PIPE_REQUEST_MAX) throw new Error('Request too large.')
+  try {
+    return await send(request)
+  } catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'ECONNREFUSED') throw new Error(NOT_RUNNING)
+    throw error
+  }
+}
+
 /** MCP uses exactly the CLI pipe and pane credentials; it cannot gain access from a global config entry alone. */
-function startHttpMcp() {
+function startMcp(serverName, listTools, requestArgs) {
   const lines = readline.createInterface({ input: process.stdin, crlfDelay: Infinity })
   const write = value => process.stdout.write(JSON.stringify(value) + '\n')
   lines.on('line', async line => {
@@ -133,13 +195,14 @@ function startHttpMcp() {
     try {
       if (Buffer.byteLength(line) > 64 * 1024) throw new Error('Request too large.')
       request = JSON.parse(line)
+      if (!isObject(request)) throw new Error('Invalid MCP request.')
       if (request.id === undefined) return
       let result
-      if (request.method === 'initialize') result = { protocolVersion: request.params?.protocolVersion || '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'dawsha-http', version: '1.0.0' } }
+      if (request.method === 'initialize') result = { protocolVersion: request.params?.protocolVersion || '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: serverName, version: '1.0.0' } }
       else if (request.method === 'ping') result = {}
-      else if (request.method === 'tools/list') result = { tools: httpTools() }
+      else if (request.method === 'tools/list') result = { tools: listTools() }
       else if (request.method === 'tools/call') {
-        const reply = await send({ args: toolArgs(request.params?.name, request.params?.arguments || {}), cwd: process.cwd(), pane: paneCredentials(), tty: false })
+        const reply = await sendTool({ args: requestArgs(request.params?.name, request.params?.arguments ?? {}), cwd: process.cwd(), pane: paneCredentials(), tty: false })
         result = { content: [{ type: 'text', text: reply.out }], isError: !reply.ok }
       } else return write({ jsonrpc: '2.0', id: request.id, error: { code: -32601, message: 'Method not found.' } })
       write({ jsonrpc: '2.0', id: request.id, result })

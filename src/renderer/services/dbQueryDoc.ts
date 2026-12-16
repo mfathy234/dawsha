@@ -34,8 +34,8 @@ export class QueryDoc implements DbDoc {
   private menu: HTMLElement | null = null
 
   constructor(private readonly connection: DbConnectionInfo, index: number, text: string) {
-    this.key = `query\0${index}`
-    this.title = `Query ${index}`
+    this.key = `query\0${connection.engine === 'sqlserver' ? connection.database : ''}\0${index}`
+    this.title = connection.engine === 'sqlserver' ? `Query ${index} · ${connection.database}` : `Query ${index}`
     this.editor = sqlEditor({ text, label: 'SQL query', onRun: () => void this.execute() })
     this.editor.el.style.height = `${editorHeight}px`
     this.copy = copyCsvButton(this.grid, (m) => { this.status.textContent = m })
@@ -91,15 +91,16 @@ export class QueryDoc implements DbDoc {
     const connection = this.connection
     const sql = (this.editor.selection() || statementAt(this.editor.text(), this.editor.cursor())).trim()
     if (this.running || !sql) return
+    const target = connection.engine === 'sqlserver' ? `${connection.name} · ${connection.database}` : connection.name
     let allowWrite = false
     if (isWriteStatement(sql)) {
-      if (connection.readOnly) return this.fail(`${connection.name} is read only, so this statement was not run. Turn off read only on the connection to change data.`)
+      if (connection.readOnly) return this.fail(`${target} is read only, so this statement was not run. Turn off read only on the connection to change data.`)
       const shown = sql.length > 2000 ? sql.slice(0, 2000) + '…' : sql
       allowWrite = await confirmDialog({
-        title: `Run this statement on ${connection.name}?`,
-        body: `It may change data or structure in ${connection.name}, and it cannot be undone from here.`,
+        title: `Run this statement on ${target}?`,
+        body: `It may change data or structure in ${target}, and it cannot be undone from here.`,
         content: h('pre', { class: 'db-confirm-sql' }, shown),
-        confirmLabel: `Run on ${connection.name}`
+        confirmLabel: `Run on ${target}`
       })
       if (!allowWrite) return
     }
@@ -109,7 +110,7 @@ export class QueryDoc implements DbDoc {
     this.summary = 'Running…'
     this.paintStatus()
     try {
-      const out = await api.db.query(connection.id, sql, allowWrite)
+      const out = await api.db.query(connection.id, sql, allowWrite, connection.engine === 'sqlserver' ? connection.database : undefined)
       if (!out.ok) return this.fail(out.error)
       const { result } = out
       this.showError(null)

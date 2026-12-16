@@ -4,6 +4,7 @@ export interface RunOptions { maxRows: number; timeoutMs: number; readOnly: bool
 
 /** One live connection to a database server or file. Every engine implements this. */
 export interface DbClient {
+  databases?(): Promise<string[]>
   schemas(): Promise<string[]>
   tables(schema: string, filter: string): Promise<DbTableList>
   columns(schema: string, table: string): Promise<DbColumn[]>

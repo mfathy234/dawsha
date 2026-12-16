@@ -67,6 +67,7 @@ export function createHost(open: Opener = openClient, idleMs = CLIENT_IDLE_MS) {
       const client = await acquire(request.key, conn)
       switch (request.op) {
         case 'test': return { id: request.id, ok: true, data: await client.schemas().then(() => null) }
+        case 'databases': return { id: request.id, ok: true, data: await client.databases?.() ?? [] }
         case 'schemas': return { id: request.id, ok: true, data: await client.schemas() }
         case 'tables': return { id: request.id, ok: true, data: await client.tables(request.schema, request.filter) }
         case 'columns': return { id: request.id, ok: true, data: await client.columns(request.schema, request.table) }

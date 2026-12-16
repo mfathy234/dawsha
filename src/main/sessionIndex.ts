@@ -1,5 +1,6 @@
 import { readFile, readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
+import { isSubagentRollout } from '../shared/codexAgents'
 import { parseRolloutMeta, parseSessionIndex } from '../shared/codexSession'
 import { claudeProjectSlug, sessionIdFromFile, sessionTitle, sessionTitleInfo } from '../shared/projectSessions'
 import { RESUME_LIMIT, matchesQuery } from '../shared/resumeIndex'
@@ -137,8 +138,9 @@ async function enrichClaude(candidate: Candidate): Promise<ResumeSession | null>
 
 async function enrichCodex(candidate: Candidate, names: Map<string, string>): Promise<ResumeSession | null> {
   const { text, scale } = await sample(candidate.path, candidate.size)
-  const meta = parseRolloutMeta(text.split('\n')[0])
-  if (!meta) return null
+  const first = text.split('\n')[0]
+  const meta = parseRolloutMeta(first)
+  if (!meta || isSubagentRollout(first)) return null
   const detail = codexDetail(text, scale, true)
   const title = names.get(meta.sessionId) ?? detail.firstPrompt?.slice(0, 80) ?? 'Codex session'
   return build(candidate, meta.sessionId, title, { ...detail, startedAt: meta.startedAt }, text)

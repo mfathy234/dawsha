@@ -1,6 +1,7 @@
 import { open, readFile, readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { normalizePath } from '../shared/sessionMatch'
+import { isSubagentRollout } from '../shared/codexAgents'
 import { parseRolloutMeta, parseSessionIndex, rolloutIdFromName } from '../shared/codexSession'
 import { claudeProjectSlug, sessionIdFromFile, sessionTitle } from '../shared/projectSessions'
 import type { ResumeEntry } from '../shared/types'
@@ -120,8 +121,9 @@ export async function listCodexSessions(folder: string, home: string = codexHome
     if (entries.length >= MAX_ENTRIES) break
     try {
       const head = await readRange(file.path, 0, CODEX_META_BYTES)
-      const meta = parseRolloutMeta(head.split('\n')[0])
-      if (!meta || normalizePath(meta.cwd) !== wanted) continue
+      const first = head.split('\n')[0]
+      const meta = parseRolloutMeta(first)
+      if (!meta || isSubagentRollout(first) || normalizePath(meta.cwd) !== wanted) continue
       entries.push({ id: meta.sessionId, title: names.get(meta.sessionId) ?? 'Codex session', modifiedAt: file.modifiedAt })
     } catch {
       continue

@@ -241,16 +241,19 @@ function buildEncryptPage(): HTMLElement {
 
   const heading = (title: string, ...actions: (Node | null)[]): HTMLElement => h('div', { class: 'hx-enc-head' }, h('h3', {}, title), h('span', { class: 'hx-grow' }), ...actions.filter((node): node is Node => node !== null))
 
+  const actions = (...buttons: HTMLElement[]): HTMLElement => h('div', { class: 'hx-enc-actions' }, ...buttons)
+
   function keySection(alg: CryptoAlg): HTMLElement | null {
     const kind = alg.kind
     keyNote = h('div', { id: 'hx-enc-keyinfo' })
     if (kind === 'rsa') {
       const section = h('div', { class: 'hx-enc-section' },
-        heading('Keys', h('button', { class: 'btn', type: 'button', id: 'hx-enc-gen', onClick: () => void generate() }, icon(HX.refresh), 'Generate key pair'), ...savedButton()),
+        heading('Keys'),
         h('div', { class: 'hx-tool-two' },
           h('label', { class: 'hx-enc-field' }, h('span', {}, 'Public key'), area('hx-enc-pub', 'Public key', state.publicKey, '-----BEGIN PUBLIC KEY-----', (value) => edit({ publicKey: value }), 'hx-enc-pem')),
           h('label', { class: 'hx-enc-field' }, h('span', {}, 'Private key'), area('hx-enc-priv', 'Private key', state.privateKey, '-----BEGIN PRIVATE KEY-----', (value) => edit({ privateKey: value }), 'hx-enc-pem'))),
-        keyNote)
+        keyNote,
+        actions(h('button', { class: 'btn', type: 'button', id: 'hx-enc-gen', onClick: () => void generate() }, icon(HX.refresh), 'Generate key pair'), ...savedButton()))
       return section
     }
     if (PASS.includes(kind)) {
@@ -258,17 +261,19 @@ function buildEncryptPage(): HTMLElement {
       pass.value = state.passphrase
       pass.addEventListener('input', () => edit({ passphrase: pass.value }))
       return h('div', { class: 'hx-enc-section' },
-        heading('Passphrase', h('button', { class: 'btn', type: 'button', id: 'hx-enc-salt-new', onClick: () => set({ salt: randomHex(16), loaded: '' }) }, icon(HX.refresh), 'New salt'), ...savedButton()),
+        heading('Passphrase'),
         pass, keyNote,
-        h('div', { class: 'hx-enc-pair' },
+        h('div', { class: 'hx-enc-pair hx-enc-derive' },
           field('hx-enc-salt', 'Salt (hex)', state.salt, (value) => edit({ salt: value }), { class: 'hx-cell hx-enc-input hx-enc-mono' }),
-          field('hx-enc-iter', kind === 'scrypt' ? 'Cost (N)' : 'Iterations', state.iterations, (value) => edit({ iterations: value }), { type: 'number', min: '1' })))
+          field('hx-enc-iter', kind === 'scrypt' ? 'Cost (N)' : 'Iterations', state.iterations, (value) => edit({ iterations: value }), { type: 'number', min: '1' })),
+        actions(h('button', { class: 'btn', type: 'button', id: 'hx-enc-salt-new', onClick: () => set({ salt: randomHex(16), loaded: '' }) }, icon(HX.refresh), 'New salt'), ...savedButton()))
     }
     if (!KEYED.includes(kind)) return null
-    const format = kind === 'fernet' ? h('span', { class: 'hx-muted' }, 'Base64url') : h('div', { class: 'hx-enc-format' }, segment([{ id: 'hex', label: 'Hex' }, { id: 'b64', label: 'Base64' }], state.keyFormat ? 'b64' : 'hex', (id) => switchKeyFormat(id === 'b64' ? 1 : 0)))
+    const format = kind === 'fernet' ? h('span', { class: 'hx-muted' }, 'Base64url') : h('div', { class: 'hx-enc-format', id: 'hx-enc-keyfmt' },segment([{ id: 'hex', label: 'Hex' }, { id: 'b64', label: 'Base64' }], state.keyFormat ? 'b64' : 'hex', (id) => switchKeyFormat(id === 'b64' ? 1 : 0)))
     return h('div', { class: 'hx-enc-section' },
-      heading('Key', format, h('button', { class: 'btn', type: 'button', id: 'hx-enc-gen', onClick: () => void generate() }, icon(HX.refresh), 'Generate key'), ...savedButton()),
-      textInput('hx-enc-key', 'Key', state.key, (value) => edit({ key: value })), keyNote)
+      heading('Key', format),
+      textInput('hx-enc-key', 'Key', state.key, (value) => edit({ key: value })), keyNote,
+      actions(h('button', { class: 'btn', type: 'button', id: 'hx-enc-gen', onClick: () => void generate() }, icon(HX.refresh), 'Generate key'), ...savedButton()))
   }
 
   function ivSection(alg: CryptoAlg): HTMLElement | null {
@@ -277,14 +282,15 @@ function buildEncryptPage(): HTMLElement {
     const size = ivLength(kind)
     const hint = state.ivMode ? `${size} bytes · ${size * 2} hex characters` : state.decrypt ? 'Read from the front of the data. Tick Combine below.' : `A fresh random ${size}-byte value for every message.`
     const cell = h('div', { class: 'hx-enc-field' },
-      h('div', { class: 'hx-enc-line' }, h('span', {}, 'IV / nonce'), segment([{ id: 'auto', label: 'Auto' }, { id: 'custom', label: 'Custom' }], state.ivMode ? 'custom' : 'auto', (id) => set({ ivMode: id === 'custom' ? 1 : 0 }))),
+      h('div', { class: 'hx-enc-line', id: 'hx-enc-ivmode' }, h('span', {}, 'IV / nonce'), h('span', { class: 'hx-grow' }), segment([{ id: 'auto', label: 'Auto' }, { id: 'custom', label: 'Custom' }], state.ivMode ? 'custom' : 'auto', (id) => set({ ivMode: id === 'custom' ? 1 : 0 }))),
       ...(state.ivMode ? [h('input', { class: 'hx-cell hx-enc-input hx-enc-mono', id: 'hx-enc-iv', type: 'text', spellcheck: 'false', placeholder: `${size * 2} hex characters`, value: state.iv }) as HTMLInputElement] : []),
       h('p', { class: 'hx-tool-note hx-enc-hint' }, hint))
     const ivInput = cell.querySelector<HTMLInputElement>('#hx-enc-iv')
     ivInput?.addEventListener('input', () => set({ iv: ivInput.value }, false))
     return h('div', { class: 'hx-enc-section' },
-      h('div', { class: 'hx-enc-pair' }, cell, AAD_USE.includes(kind) ? field('hx-enc-aad', 'AAD (optional)', state.aad, (value) => set({ aad: value }, false), { placeholder: 'Extra text that must match when decrypting' }) : h('span')),
-      h('label', { class: 'hx-enc-line hx-enc-combine' }, hxCheck(state.combine, 'Combine IV + ciphertext + tag', (value) => set({ combine: value })), h('span', {}, 'Combine IV + ciphertext + tag')))
+      cell,
+      ...(AAD_USE.includes(kind) ? [field('hx-enc-aad', 'AAD (optional)', state.aad, (value) => set({ aad: value }, false), { placeholder: 'Extra text that must match when decrypting' })] : []),
+      h('label', { class: 'hx-enc-line hx-enc-combine', id: 'hx-enc-combine' },hxCheck(state.combine, 'Combine IV + ciphertext + tag', (value) => set({ combine: value })), h('span', {}, 'Combine IV + ciphertext + tag')))
   }
 
   function formatTabs(): HTMLElement {
@@ -297,22 +303,43 @@ function buildEncryptPage(): HTMLElement {
     const showFormat = !NO_FORMAT.includes(alg.kind)
     const input = area('hx-enc-in', 'Input', state.input, state.decrypt ? 'Paste the text to decrypt' : 'Type or paste text', (value) => set({ input: value }, false))
     const pick = h('button', { class: 'hx-drop hx-enc-alg', type: 'button', id: 'hx-enc-alg', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': `Algorithm: ${algLabel(alg)}`, onClick: (event: Event) => algMenu(event.currentTarget as Element) }, h('span', { class: 'hx-drop-label' }, algLabel(alg)), icon(HX.chev))
-    body.replaceChildren(
-      h('div', { class: 'hx-enc-row' }, pick, h('span', { class: 'hx-muted hx-enc-use', id: 'hx-enc-use' }, alg.use)),
+    const focused = focusMark()
+    modeTabs.replaceChildren(segment([{ id: 'encrypt', label: 'Encrypt' }, { id: 'decrypt', label: 'Decrypt' }], state.decrypt ? 'decrypt' : 'encrypt', (id) => set({ decrypt: id === 'decrypt' })))
+    const setup = h('div', { class: 'hx-enc-setup' },
+      h('div', { class: 'hx-enc-section' }, modeTabs,
+        h('div', { class: 'hx-enc-row' }, pick),
+        h('span', { class: 'hx-muted hx-enc-use', id: 'hx-enc-use' }, alg.use)),
       ...[keySection(alg), ivSection(alg)].filter((node): node is HTMLElement => node !== null),
-      h('div', { class: 'hx-tool-two hx-enc-io' },
-        h('div', { class: 'hx-enc-col' }, heading('Input', onInput && showFormat ? formatTabs() : null), input),
+      h('p', { class: 'hx-tool-note hx-enc-foot' }, 'Runs locally. Keys are never sent anywhere or logged.'))
+    const main = h('div', { class: 'hx-enc-main' },
+      h('div', { class: 'hx-enc-io' },
+        h('div', { class: 'hx-enc-col' }, heading('Input', onInput && showFormat ? formatTabs() : null), input, h('div')),
         h('div', { class: 'hx-enc-col' }, heading('Output', !onInput && showFormat ? formatTabs() : null,
           h('button', { class: 'btn', type: 'button', id: 'hx-enc-copy', onClick: () => void copy() }, icon(HX.copy), 'Copy'),
-          h('button', { class: 'btn', type: 'button', id: 'hx-enc-swap', onClick: swap }, icon(HX.swap), 'Swap')), output, status)),
-      h('p', { class: 'hx-tool-note hx-enc-foot' }, 'Runs locally. Keys are never sent anywhere or logged.'))
-    modeTabs.replaceChildren(segment([{ id: 'encrypt', label: 'Encrypt' }, { id: 'decrypt', label: 'Decrypt' }], state.decrypt ? 'decrypt' : 'encrypt', (id) => set({ decrypt: id === 'decrypt' })))
+          h('button', { class: 'btn', type: 'button', id: 'hx-enc-swap', onClick: swap }, icon(HX.swap), 'Swap')), output, status)))
+    body.replaceChildren(h('div', { class: 'hx-enc-work' }, setup, main))
+    restoreFocus(focused)
     paintOutput()
   }
 
+  /** draw() rebuilds the controls, so keyboard focus is put back on the matching new one. */
+  function focusMark(): { id: string; text: string } | null {
+    const active = document.activeElement
+    if (!active || !body.contains(active)) return null
+    const id = active.closest('[id]')?.id
+    return id ? { id, text: active.id ? '' : active.textContent ?? '' } : null
+  }
+
+  function restoreFocus(mark: { id: string; text: string } | null): void {
+    if (!mark) return
+    const owner = body.querySelector<HTMLElement>(`#${CSS.escape(mark.id)}`)
+    const target = mark.text ? [...(owner?.querySelectorAll('button') ?? [])].find((node) => node.textContent === mark.text) : owner
+    target?.focus()
+  }
+
   const modeTabs = h('div', { class: 'hx-enc-mode', id: 'hx-enc-mode' })
-  const page = h('div', { class: 'hx-tool hx-page' },
-    h('div', { class: 'hx-page-head hx-tool-head' }, h('h2', {}, 'Encrypt & decrypt'), h('span', { class: 'hx-muted hx-tool-sub-note' }, 'Encrypt, decrypt, hash and encode text. Everything runs on this computer.'), h('span', { class: 'hx-grow' }), modeTabs),
+  const page = h('div', { class: 'hx-tool hx-page hx-enc-tool' },
+    h('div', { class: 'hx-page-head hx-tool-head' }, h('h2', {}, 'Encrypt & decrypt'), h('span', { class: 'hx-muted hx-tool-sub-note' }, 'Encrypt, decrypt, hash and encode text. Everything runs on this computer.')),
     body)
   draw()
   void recompute()

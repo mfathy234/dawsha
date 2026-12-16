@@ -1,6 +1,8 @@
 import { stat } from 'node:fs/promises'
 import { chatCapable, type ChatItem, type ChatReadRequest, type ChatReadResult, type ChatReleaseRequest } from '../../shared/chatLog'
 import { CHAT_TEXT } from '../../shared/chatStrings'
+import { codexBackgroundTasks } from '../../shared/codexAgents'
+import { readCodexAgents } from '../codexAgents'
 import { locateSession } from '../transcriptExport'
 import type { ImageEntry } from './imageTable'
 import { ChatSession } from './session'
@@ -60,10 +62,14 @@ async function load(request: ChatReadRequest): Promise<ChatReadResult> {
     const path = await pathOf(request, entry, Date.now())
     if (!path) return { status: 'no-session' }
     await entry.session.refresh(path)
-    if (request.version !== undefined && request.version === `${key}#${entry.session.version}`) return { status: 'unchanged' }
+    // Codex agents finish in their own rollouts, without the session's log growing, so they are part of its version.
+    const agents = request.agent === 'codex' ? codexBackgroundTasks(await readCodexAgents(request.sessionId)) : []
+    const version = `${key}#${entry.session.version}${agents.length > 0 ? `~${agents.map((task) => `${task.id}:${task.status}`).join(',')}` : ''}`
+    if (request.version !== undefined && request.version === version) return { status: 'unchanged' }
     const result = entry.session.result()
-    if (result.status === 'ok') await trackUserTurn(entry, request, result.items)
-    return result.status === 'ok' ? { ...result, version: `${key}#${result.version}` } : result
+    if (result.status !== 'ok') return result
+    await trackUserTurn(entry, request, result.items)
+    return { ...result, ...(agents.length > 0 ? { background: agents } : {}), version }
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code
     const why = code === 'EACCES' || code === 'EPERM' ? CHAT_TEXT.failedDenied : CHAT_TEXT.failedRead

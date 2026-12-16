@@ -146,7 +146,7 @@ export function registerIpc(
   initialWarning: string | null,
   remoteAccess?: ReturnType<typeof createRemoteAccessController>,
   recordings?: RecordingService
-): void {
+): { missions: ReturnType<typeof registerMissions> } {
   registerShellIpc(getWindow, settings)
   registerLayoutSnapshots(settings)
   const locations = (): BridgeLocations => ({
@@ -512,7 +512,7 @@ export function registerIpc(
     return { claude: active === undefined ? usage.lastClaudeLimits() : active, codex: (await readCodexLimitsCached()).entry }
   }
   ipcMain.handle(IPC.knownLimits, knownLimits)
-  registerMissions(getWindow, () => settings.get(), knownLimits)
+  const missions = registerMissions(getWindow, () => settings.get(), knownLimits)
   ipcMain.handle(IPC.usageSnapshot, () => usage.snapshot(settings.get().projects, settings.get().spendLimits))
   const work = new WorkService()
   ipcMain.handle(IPC.workGet, async (_event, period: unknown, offset: unknown) => {
@@ -541,4 +541,5 @@ export function registerIpc(
   ipcMain.handle(IPC.openExternal, async (_event, url: string) => {
     if (isSafeUrl(url)) await shell.openExternal(url)
   })
+  return { missions }
 }
