@@ -103,6 +103,7 @@ jobs:
     permissions:
       contents: write
     env:
+      NODE_OPTIONS: --max-old-space-size=4096
       CSC_LINK: ${{ secrets.MACOS_CERTIFICATE }}
       CSC_KEY_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
       APPLE_ID: ${{ secrets.APPLE_ID }}
