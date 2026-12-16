@@ -1,4 +1,5 @@
 import { MAX_RESULT_ROWS, QUERY_TIMEOUT_MS, type ResolvedConnection } from '../../shared/dbConnections'
+import { applyChanges } from './editApply'
 import { friendlyDbError, isConnectionLoss } from './errors'
 import { openMongo } from './mongoClient'
 import { openMysql } from './mysqlClient'
@@ -21,6 +22,11 @@ export const openClient: Opener = (conn, timeoutMs) => {
     case 'mongodb': return openMongo(conn, timeoutMs)
     case 'sqlite': return openSqlite(conn.file, conn.readOnly)
   }
+}
+
+const editor = (client: DbClient) => {
+  if (!client.edit) throw new Error('Rows of this kind of connection cannot be edited here.')
+  return client.edit
 }
 
 interface Entry { client: Promise<DbClient>; timer?: ReturnType<typeof setTimeout> }
@@ -72,6 +78,8 @@ export function createHost(open: Opener = openClient, idleMs = CLIENT_IDLE_MS) {
         case 'tables': return { id: request.id, ok: true, data: await client.tables(request.schema, request.filter) }
         case 'columns': return { id: request.id, ok: true, data: await client.columns(request.schema, request.table) }
         case 'preview': return { id: request.id, ok: true, data: await client.preview(request.schema, request.table, request.rows, optionsOf(conn)) }
+        case 'editinfo': return { id: request.id, ok: true, data: await editor(client).info(request.schema, request.table) }
+        case 'apply': return { id: request.id, ok: true, data: await applyChanges(editor(client), request.schema, request.table, request.changes) }
         case 'query': return { id: request.id, ok: true, data: await client.query(request.sql, optionsOf(conn)) }
       }
     } catch (error) {

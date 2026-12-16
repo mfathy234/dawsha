@@ -3,6 +3,8 @@ import {
   BROWSE_ROWS, isDbId, isWriteStatement, MAX_SQL_LENGTH, resolveConnection, validateConnectionInput,
   type DbCandidate, type DbColumn, type DbConnectionInfo, type DbOutcome, type DbQueryResult, type DbTableList, type ResolvedConnection
 } from '../../shared/dbConnections'
+import { sanitizeChanges, type ApplyOutcome, type ApplyResult, type EditInfo } from '../../shared/dbEdit'
+import { isSingleTableSelect } from '../../shared/dbEditSql'
 import { mergeCandidates, parseDockerDatabases, type DockerRow } from '../../shared/dbDiscovery'
 import type { ConnectionStore } from './connectionStore'
 import type { createHostClient } from './hostClient'
@@ -160,9 +162,36 @@ export function createDbService(deps: DbServiceDeps) {
       }
       const out = await ask<DbQueryResult>(id, database, (key, conn) => ({ op: 'query', key, conn, sql }))
       const record = (extra: Partial<HistoryEntry>) => deps.history.add({ connectionId: id as string, sql, at: Date.now(), ms: 0, rows: 0, ...extra })
-      if (out.ok) { await record({ ms: out.data.ms, rows: out.data.rowCount }); return { ok: true, result: out.data } }
+      if (out.ok) {
+        await record({ ms: out.data.ms, rows: out.data.rowCount })
+        const { origin, ...rest } = out.data
+        return { ok: true, result: origin && isSingleTableSelect(sql) ? { ...rest, origin } : rest }
+      }
       await record({ error: out.error.slice(0, 300) })
       return out
+    },
+
+    async editInfo(id: unknown, schema: unknown, table: unknown, database?: unknown): Promise<DbOutcome<{ info: EditInfo }>> {
+      if (!name(schema) || !name(table)) return { ok: false, error: 'Invalid request.' }
+      const entry = await open(id)
+      if (typeof entry === 'string') return { ok: false, error: entry }
+      if (entry.info.engine === 'mongodb') return { ok: false, error: 'MongoDB documents are shown read-only for now.' }
+      const out = await ask<EditInfo>(id, database, (key, conn) => ({ op: 'editinfo', key, conn, schema, table }))
+      return out.ok ? { ok: true, info: out.data } : out
+    },
+
+    /** Saves the grid's changes. Everything is checked here first; the host checks the values again against the live column types. */
+    async apply(id: unknown, schema: unknown, table: unknown, changes: unknown, database?: unknown): Promise<ApplyOutcome> {
+      if (!name(schema) || !name(table)) return { ok: false, error: 'Invalid request.' }
+      if (!sanitizeChanges(changes)) return { ok: false, error: 'The changes were not in a form Dawsha can save.' }
+      const entry = await open(id)
+      if (typeof entry === 'string') return { ok: false, error: entry }
+      if (entry.info.engine === 'mongodb') return { ok: false, error: 'MongoDB documents are shown read-only for now.' }
+      if (entry.info.readOnly) return { ok: false, code: 'read-only', error: `${entry.info.name} is read only, so nothing was changed. Turn off read only on the connection to edit rows.` }
+      const out = await ask<ApplyResult>(id, database, (key, conn) => ({ op: 'apply', key, conn, schema, table, changes }))
+      if (!out.ok) return out
+      const { applied, failed } = out.data
+      return failed ? { ok: false, error: failed.error, ...(failed.index >= 0 ? { failedIndex: failed.index } : {}) } : { ok: true, applied }
     },
 
     cancel(): void { deps.host.cancel() },

@@ -4,6 +4,7 @@ import { confirmDialog } from '../components/dialogs'
 import { h, icon, placeNearAnchor } from '../dom'
 import { ICONS } from '../icons'
 import { copyCsvButton, gridStatus, type DbDoc } from './dbDoc'
+import { GridEditor } from './gridEdit'
 import { ResultGrid } from './resultGrid'
 import { sqlEditor, type SqlEditor } from './sqlEditor'
 import { statementAt } from './sqlStatements'
@@ -26,6 +27,9 @@ export class QueryDoc implements DbDoc {
   private readonly run = h('button', { type: 'button', class: 'btn primary small', title: 'Run the selection, or the statement at the cursor (Ctrl+Enter)' })
   private readonly historyButton = h('button', { type: 'button', class: 'btn small', 'aria-haspopup': 'menu' }, icon(ICONS.history), 'History')
   private readonly copy: HTMLButtonElement
+  private readonly edits: GridEditor
+  private lastSql = ''
+  private editNote = ''
   private readonly status = h('p', { class: 'db-status-line', role: 'status' })
   private readonly error = h('div', { class: 'db-error', role: 'alert', hidden: true })
   private readonly split = h('div', { class: 'db-split', role: 'separator', 'aria-orientation': 'horizontal', 'aria-label': 'Resize the editor', tabindex: 0 })
@@ -40,6 +44,7 @@ export class QueryDoc implements DbDoc {
     this.editor.el.style.height = `${editorHeight}px`
     this.copy = copyCsvButton(this.grid, (m) => { this.status.textContent = m })
     this.copy.hidden = true
+    this.edits = new GridEditor(this.grid, connection, () => this.el.dispatchEvent(new Event('input', { bubbles: true })), () => void this.execute(this.lastSql))
     this.grid.onChange = () => this.paintStatus()
     this.run.addEventListener('click', () => (this.running ? void api.db.cancel() : void this.execute()))
     this.historyButton.addEventListener('click', () => void this.openHistory())
@@ -47,8 +52,8 @@ export class QueryDoc implements DbDoc {
     this.split.addEventListener('keydown', (event) => this.nudge(event))
     this.paintRun()
     this.el.append(
-      h('div', { class: 'db-doc-bar' }, this.run, this.historyButton, h('span', { class: 'db-access' }, connection.readOnly ? 'Read only: writes are refused' : 'Writes ask first'), h('span', { class: 'spacer' }), this.copy),
-      this.editor.el, this.split, this.grid.el, this.error, this.status)
+      h('div', { class: 'db-doc-bar' }, this.run, this.historyButton, h('span', { class: 'db-access' }, connection.readOnly ? 'Read only: writes are refused' : 'Writes ask first'), h('span', { class: 'spacer' }), this.edits.addButton, this.copy),
+      this.editor.el, this.split, this.edits.notice, this.grid.el, this.edits.panel, this.error, this.status)
     this.paintStatus()
   }
 
@@ -57,13 +62,15 @@ export class QueryDoc implements DbDoc {
     else requestAnimationFrame(() => this.editor.focus())
   }
 
-  dispose(): void { this.editor.destroy(); this.grid.destroy(); this.closeMenu() }
+  dispose(): void { this.editor.destroy(); this.edits.dispose(); this.grid.destroy(); this.closeMenu() }
+
+  confirmClose(): Promise<boolean> { return this.edits.confirmLeave('Close') }
 
   private paintRun(): void {
     this.run.replaceChildren(icon(this.running ? ICONS.closeSmall : ICONS.play), this.running ? 'Stop' : 'Run')
   }
 
-  private paintStatus(): void { this.status.textContent = gridStatus(this.grid, this.summary) }
+  private paintStatus(): void { this.status.textContent = gridStatus(this.grid, [this.summary, this.editNote].filter(Boolean).join(' · ')) }
 
   private drag(event: PointerEvent): void {
     event.preventDefault()
@@ -87,10 +94,11 @@ export class QueryDoc implements DbDoc {
     this.editor.el.style.height = `${height}px`
   }
 
-  private async execute(): Promise<void> {
+  private async execute(again?: string): Promise<void> {
     const connection = this.connection
-    const sql = (this.editor.selection() || statementAt(this.editor.text(), this.editor.cursor())).trim()
+    const sql = (again ?? (this.editor.selection() || statementAt(this.editor.text(), this.editor.cursor()))).trim()
     if (this.running || !sql) return
+    if (!again && !(await this.edits.confirmLeave('Run the query'))) return
     const target = connection.engine === 'sqlserver' ? `${connection.name} · ${connection.database}` : connection.name
     let allowWrite = false
     if (isWriteStatement(sql)) {
@@ -105,6 +113,7 @@ export class QueryDoc implements DbDoc {
       if (!allowWrite) return
     }
     this.running = true
+    this.lastSql = sql
     this.showError(null)
     this.paintRun()
     this.summary = 'Running…'
@@ -114,7 +123,11 @@ export class QueryDoc implements DbDoc {
       if (!out.ok) return this.fail(out.error)
       const { result } = out
       this.showError(null)
+      this.edits.reset()
       this.grid.set(result.columns, result.rows)
+      this.editNote = ''
+      void this.edits.attach({ columns: result.columns, rows: result.rows, origin: result.origin, database: connection.engine === 'sqlserver' ? connection.database : undefined })
+        .then((note) => { if (note && this.lastSql === sql) { this.editNote = note; this.paintStatus() } })
       const rows = `${result.rowCount.toLocaleString()} ${result.rowCount === 1 ? 'row' : 'rows'}`
       this.summary = result.columns.length
         ? `${rows} · ${formatDuration(result.ms)}${result.truncated ? ' · showing the first 1,000 rows; add a WHERE or LIMIT to see others' : ''}`
@@ -128,6 +141,7 @@ export class QueryDoc implements DbDoc {
   }
 
   private fail(message: string): void {
+    this.edits.reset()
     this.grid.set([], [])
     this.copy.hidden = true
     this.showError(message)

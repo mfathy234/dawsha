@@ -1,6 +1,8 @@
 import type PgCursor from 'pg-cursor'
-import { MAX_NODE_ITEMS, previewSql, type DbQueryResult, type ResolvedConnection } from '../../shared/dbConnections'
+import { MAX_NODE_ITEMS, previewSql, type DbOrigin, type DbQueryResult, type ResolvedConnection } from '../../shared/dbConnections'
 import { finishResult } from '../../shared/dbPayload'
+import { readPostgres } from './editMeta'
+import type { EditDriver } from './editApply'
 import { CONNECT_TIMEOUT_MS, catalogOf, exportsOf, type DbClient, type Dialect, type RunOptions } from './types'
 
 const loopback = (host: string): boolean => /^(?:localhost|127\.\d+\.\d+\.\d+|::1|\[::1\])$/i.test(host)
@@ -32,26 +34,52 @@ export async function openPostgres(conn: ResolvedConnection, timeoutMs: number):
 
   const rows = async (sql: string, args: unknown[] = []) => (await client.query({ text: sql, values: args, rowMode: 'array' })).rows as unknown[][]
 
+  async function originOf(fields: { tableID?: number; columnID?: number }[]): Promise<DbOrigin | undefined> {
+    const tables = [...new Set(fields.map((f) => f.tableID).filter((id): id is number => !!id))]
+    if (tables.length !== 1) return undefined
+    const found = await rows('SELECT n.nspname, c.relname, a.attnum, a.attname FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE a.attrelid = $1 AND a.attnum > 0 AND NOT a.attisdropped', [tables[0]])
+    if (!found.length) return undefined
+    return { schema: String(found[0][0]), table: String(found[0][1]), columns: fields.map((f) => (f.tableID === tables[0] ? (found.find((r) => Number(r[2]) === f.columnID)?.[3] as string | undefined) ?? null : null)) }
+  }
+
+  const pgEdit: EditDriver = {
+    engine: 'postgres',
+    info: (schema, table) => readPostgres(rows, schema, table),
+    async transaction(work) {
+      await client.query('BEGIN')
+      try {
+        const out = await work(async (sql, params) => (await client.query({ text: sql, values: params })).rowCount ?? 0)
+        await client.query('COMMIT')
+        return out
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => undefined)
+        throw error
+      }
+    }
+  }
+
   async function run(sql: string, options: RunOptions): Promise<DbQueryResult> {
     const started = performance.now()
     if (options.readOnly) await client.query('BEGIN READ ONLY')
     try {
       const cursor = client.query(new Cursor(sql, [], { rowMode: 'array' }))
-      const { found, fields, affected } = await new Promise<{ found: unknown[][]; fields: string[]; affected?: number }>((resolve, reject) => {
+      const { found, fields, affected, meta } = await new Promise<{ found: unknown[][]; fields: string[]; affected?: number; meta: { tableID?: number; columnID?: number }[] }>((resolve, reject) => {
         cursor.read(options.maxRows + 1, (error, batch, result) => {
           if (error) return reject(error)
           const names = (result?.fields ?? []).map((field) => field.name)
-          resolve({ found: batch as unknown[][], fields: names, affected: names.length ? undefined : (result?.rowCount ?? 0) })
+          resolve({ found: batch as unknown[][], fields: names, affected: names.length ? undefined : (result?.rowCount ?? 0), meta: result?.fields ?? [] })
         })
       })
       await new Promise<void>((resolve) => cursor.close(() => resolve()))
-      return finishResult({ columns: fields, rows: found, ms: performance.now() - started, affected, maxRows: options.maxRows })
+      const origin = fields.length && !options.readOnly ? await originOf(meta).catch(() => undefined) : undefined
+      return { ...finishResult({ columns: fields, rows: found, ms: performance.now() - started, affected, maxRows: options.maxRows }), ...(origin ? { origin } : {}) }
     } finally {
       if (options.readOnly) await client.query('ROLLBACK').catch(() => undefined)
     }
   }
 
   return {
+    edit: pgEdit,
     ...catalogOf(rows, dialect),
     query: run,
     preview: (schema, table, count, options) => run(previewSql('postgres', schema, table, count), options),

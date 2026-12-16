@@ -118,7 +118,10 @@ export class DatabasesTab {
     this.paint()
   }
 
-  private close(key: string): void {
+  private async close(key: string): Promise<void> {
+    const found = this.docs.find((d) => d.key === key)
+    if (!found) return
+    if (found.confirmClose && !(await found.confirmClose())) return
     const index = this.docs.findIndex((d) => d.key === key)
     if (index < 0) return
     this.docs[index].dispose()
@@ -133,10 +136,10 @@ export class DatabasesTab {
       const tab = h('div', {
         class: `files-tab db-tab${selected ? ' active' : ''}${doc.keep ? '' : ' preview'}`, role: 'tab', tabindex: selected ? 0 : -1, 'aria-selected': String(selected), title: doc.title
       }, icon(doc.kind === 'table' ? SERVICE_ICONS.table : ICONS.terminal), h('span', { class: 'files-tab-name' }, doc.title),
-      h('button', { type: 'button', class: 'files-tab-close', 'aria-label': `Close ${doc.title}`, title: `Close ${doc.title}`, onClick: (event: Event) => { event.stopPropagation(); this.close(doc.key) } }, icon(ICONS.closeSmall)))
+      h('button', { type: 'button', class: 'files-tab-close', 'aria-label': `Close ${doc.title}`, title: `Close ${doc.title}`, onClick: (event: Event) => { event.stopPropagation(); void this.close(doc.key) } }, icon(ICONS.closeSmall)))
       tab.addEventListener('click', () => this.activate(doc.key))
       tab.addEventListener('dblclick', () => { doc.keep = true; this.paint() })
-      tab.addEventListener('auxclick', (event) => { if (event.button === 1) this.close(doc.key) })
+      tab.addEventListener('auxclick', (event) => { if (event.button === 1) void this.close(doc.key) })
       return tab
     }))
     this.strip.hidden = !this.docs.length

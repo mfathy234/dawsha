@@ -5,7 +5,13 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [1.16.3] - Unreleased
 
+### Added
+
+- **Databases, edit in place:** double click a cell (or press Enter or F2) in a table tab to change it where it is. Tab and Shift+Tab move between cells, Esc cancels, Delete or Ctrl+0 sets NULL, and each value is checked against its column type before it is accepted. Changed cells turn amber, a bar counts the pending changes and shows the exact UPDATE, INSERT and DELETE statements, and Save (Ctrl+S) runs them in one transaction on SQL Server, PostgreSQL, MySQL and SQLite with parameters and quoted names; a statement that does not touch exactly one row rolls everything back. Add a row, delete a row (a confirm names it), or Discard (a confirm names the count). A refused save shows the server's own message, highlights the row and keeps your changes. Query results are editable when the driver shows they are one table's rows with its key (PostgreSQL, MySQL, SQLite); anything else, SQL Server results, read only connections, views and tables without a key stay read only and say why.
+
 ### Changed
+
+- A double click on a result cell now opens its whole value reliably; the clicked cell is no longer redrawn between the two clicks.
 
 - **Missions:** Missions take documents up to 64,000 characters, enough for a full multi-phase plan. Agent drafts and imports accept 128,000 UTF-8 bytes; constraints and each task's description and checks hold up to 16,000 characters. Markdown table rows now become tasks, and a "What counts as success" section goes to the constraints.
 
