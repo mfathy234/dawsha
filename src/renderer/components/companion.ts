@@ -1,21 +1,15 @@
-import idleSvg from '../assets/companion/idle.svg?raw'
-import workingSvg from '../assets/companion/working.svg?raw'
-import waitingSvg from '../assets/companion/waiting.svg?raw'
-import doneSvg from '../assets/companion/done.svg?raw'
-import sleepingSvg from '../assets/companion/sleeping.svg?raw'
-import heldSvg from '../assets/companion/held.svg?raw'
-import bowSvg from '../assets/companion/acc-bow.svg?raw'
-import capSvg from '../assets/companion/acc-cap.svg?raw'
-import glassesSvg from '../assets/companion/acc-glasses.svg?raw'
-import scarfSvg from '../assets/companion/acc-scarf.svg?raw'
-import headphonesSvg from '../assets/companion/acc-headphones.svg?raw'
-import partyHatSvg from '../assets/companion/acc-party-hat.svg?raw'
 import {
-  COMPANION_ACCESSORIES, COMPANION_PALETTES, COMPANION_PIXELS, moodFor, normalizeCompanionPoint,
-  companionCursorPosition, positionCompanion, PALETTE_COLOURS,
+  COMPANION_ACCESSORIES, COMPANION_PALETTES, COMPANION_PIXELS, moodFor, normalizeCompanionPoint, positionCompanion, PALETTE_COLOURS,
   type CompanionAccessory, type CompanionMood, type CompanionSessionView, type CompanionSettings
 } from '../../shared/companion'
+import {
+  bodyMoving, clamp, easeLook, headTilt, hop, lookSettled, lookVector, newBody, settle, squashScale, squish, stepBody,
+  type Body, type MotionPoint
+} from '../../shared/companionMotion'
 import { focusPaneFromNotification, openSettings, saveSettings } from '../actions'
+import { artFor, artKey, renderAccessory, renderPuppy, type ArtState } from '../companionArt'
+import { CompanionEffects } from '../companionFx'
+import { CompanionIntro, type IntroHost } from '../companionIntro'
 import { companionSounds } from '../companionSound'
 import { derivePanes } from '../derive'
 import { h } from '../dom'
@@ -23,11 +17,16 @@ import { openMenu } from '../http/menus'
 import { store, type AppState } from '../state'
 import './companion.css'
 
-const MOODS: Readonly<Record<CompanionMood, string>> = { idle: idleSvg, working: workingSvg, waiting: waitingSvg, done: doneSvg, sleeping: sleepingSvg, held: heldSvg, focused: workingSvg }
-const ACCESSORIES: Readonly<Record<Exclude<CompanionAccessory, 'none'>, string>> = { bow: bowSvg, cap: capSvg, glasses: glassesSvg, scarf: scarfSvg, headphones: headphonesSvg, 'party-hat': partyHatSvg }
 const MOOD_TEXT: Readonly<Record<CompanionMood, string>> = { idle: 'Nothing running', working: 'Sessions are working', waiting: 'A session needs you', done: 'A session finished', sleeping: 'Asleep: nothing has run for a while', held: '', focused: 'Happy to see you typing' }
 const DONE_MS = 4000
 const TICK_MS = 30_000
+const NAP_AFTER_MS = 45_000
+const YAWN_MS = 1800
+const TYPING_MS = 1800
+const INTRO_DELAY_MS = 1200
+const NUZZLE_AFTER_MS = 800
+const DRAG_START_PX = 5
+const OVERLAYS = '.overlay, .whats-new-overlay, .tour-card, .onboarding, [role="dialog"]:not(#companion-intro), [role="alertdialog"]'
 export const ACCESSORY_LABELS: Readonly<Record<CompanionAccessory, string>> = { none: 'None', bow: 'Bow', cap: 'Cap', glasses: 'Glasses', scarf: 'Scarf', headphones: 'Headphones', 'party-hat': 'Party hat' }
 export const PALETTE_LABELS = { mint: 'Mint', sky: 'Sky', peach: 'Peach', lilac: 'Lilac', graphite: 'Graphite' } as const
 
@@ -37,209 +36,542 @@ export function setCompanion(patch: Partial<CompanionSettings>): void {
   void saveSettings({ companion })
 }
 
-/** The puppy along the bottom edge. Off by default; everything it does is driven by session state. */
+/** Turns the companion on if needed and plays the first meeting again. */
+export function replayCompanionIntro(): void {
+  setCompanion({ enabled: true, introSeen: false })
+}
+
+interface Drag { sx: number; sy: number; gx: number; gy: number; moved: boolean; lastAt: number; vx: number; vy: number }
+
+/**
+ * Pip, the chibi pup. It sits where the owner put it and never walks after the cursor; its eyes and head follow the cursor instead.
+ * One animation frame loop runs only while something moves, and every frame writes styles without reading layout.
+ */
 export class Companion {
-  readonly el = h('button', { type: 'button', class: 'companion', id: 'companion', hidden: true })
+  private readonly layer = h('div', { class: 'companion-layer', id: 'companion-layer', hidden: true })
+  readonly el = this.layer
+  private readonly button = h('button', { type: 'button', class: 'companion', id: 'companion' })
+  private readonly squash = h('span', { class: 'companion-sq' })
+  private readonly lean = h('span', { class: 'companion-lean' })
   private readonly art = h('span', { class: 'companion-art', 'aria-hidden': 'true' })
   private readonly accessory = h('span', { class: 'companion-acc', 'aria-hidden': 'true' })
+  private readonly shadow = h('span', { class: 'companion-shadow', 'aria-hidden': 'true' })
+  private readonly bubble = h('button', { type: 'button', class: 'companion-bubble', id: 'companion-bubble', tabindex: -1 })
+  private readonly fxLayer = h('span', { class: 'companion-fx', 'aria-hidden': 'true' })
+  private readonly effects = new CompanionEffects(this.fxLayer, () => this.size, () => this.reduce)
+  private readonly intro = new CompanionIntro(this.introHost())
+  private readonly motion = window.matchMedia('(prefers-reduced-motion: reduce)')
+  private settings: CompanionSettings | null = null
+  private size = COMPANION_PIXELS.medium
+  private viewport = { width: window.innerWidth, height: window.innerHeight }
+  private body: Body = newBody(0, 0)
+  private home: MotionPoint = { x: 0, y: 0 }
+  private introSpot: MotionPoint | null = null
+  private placed = false
+  private cursor: MotionPoint | null = null
+  private look: MotionPoint = { x: 0, y: 0 }
+  private tilt = 0
+  private reduce = this.motion.matches
+  private frame: number | null = null
+  private lastFrame = 0
   private mood: CompanionMood | null = null
+  private shownArt = ''
   private shownAccessory: CompanionAccessory | null = null
   private lastActiveAt = Date.now()
+  private lastInput = Date.now()
+  private nap: 'awake' | 'yawn' | 'asleep' = 'awake'
+  private napTimer: number | undefined
+  private zzzTimer: number | undefined
   private doneUntil = 0
+  private focusedUntil = 0
+  private happyUntil = 0
+  private confusedUntil = 0
+  private barkUntil = 0
+  private introWave: boolean | null = null
   private needing = new Set<string>()
   private finished = new Set<string>()
   private waitingPane: string | null = null
-  private dragging: { pointerX: number; pointerY: number; left: number; top: number; moved: boolean } | null = null
-  private settings: CompanionSettings | null = null
-  private timer: number | undefined
-  private focusedUntil = 0
+  private waitingTitle = ''
+  private backspaces: number[] = []
+  private drag: Drag | null = null
+  private suppressClick = false
+  private hovering = false
+  private nuzzleTimer: number | undefined
+  private nuzzleHearts: number | undefined
+  private nuzzleAt: MotionPoint | null = null
+  private tickTimer: number | undefined
+  private introRetry: number | undefined
+  private bubbleTimer: number | undefined
+  private timedBubble = false
   private focusTimer: number | undefined
-  private cursorPosition: { left: number; top: number } | null = null
-  private pendingPointer: { x: number; y: number } | null = null
-  private pointerFrame: number | null = null
-  private readonly motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)')
+  private readonly pulses = new Map<string, number>()
 
   constructor() {
-    this.el.append(this.art, this.accessory)
-    this.el.addEventListener('click', () => this.onClick())
-    this.el.addEventListener('contextmenu', (event) => { event.preventDefault(); this.menu() })
-    this.el.addEventListener('pointerdown', (event) => this.startDrag(event))
-    window.addEventListener('resize', () => this.place())
-    document.addEventListener('keydown', (event) => this.onTyping(event), true)
-    document.addEventListener('pointermove', (event) => this.followPointer(event), { passive: true })
-    this.motionPreference.addEventListener('change', (event) => {
-      this.el.classList.toggle('following', !event.matches && this.settings?.followCursor === true)
-      if (event.matches && this.pointerFrame !== null) {
-        window.cancelAnimationFrame(this.pointerFrame)
-        this.pointerFrame = null
-        this.pendingPointer = null
-      }
-    })
+    this.squash.append(this.lean)
+    this.lean.append(this.art, this.accessory)
+    this.button.append(this.squash)
+    this.layer.append(this.shadow, this.button, this.bubble, this.fxLayer, this.intro.el)
+    this.listen()
+  }
+
+  private listen(): void {
+    this.button.addEventListener('click', () => this.onClick())
+    this.button.addEventListener('dblclick', () => this.onDoubleClick())
+    this.button.addEventListener('contextmenu', (event) => { event.preventDefault(); this.menu() })
+    this.button.addEventListener('pointerdown', (event) => this.startDrag(event))
+    this.button.addEventListener('pointermove', (event) => this.dragMove(event))
+    this.button.addEventListener('pointerup', (event) => this.endDrag(event))
+    this.button.addEventListener('pointercancel', (event) => this.endDrag(event))
+    this.button.addEventListener('pointerenter', () => this.hover(true))
+    this.button.addEventListener('pointerleave', () => this.hover(false))
+    this.bubble.addEventListener('click', () => { if (this.waitingPane) focusPaneFromNotification(this.waitingPane) })
+    window.addEventListener('resize', () => { this.viewport = { width: window.innerWidth, height: window.innerHeight }; this.place(true) })
+    document.addEventListener('keydown', (event) => this.onKey(event), true)
+    document.addEventListener('pointermove', (event) => this.onPointer(event), { passive: true })
+    document.addEventListener('pointerdown', () => this.onInput(), { passive: true, capture: true })
+    document.documentElement.addEventListener('mouseleave', () => { this.cursor = null; this.wake() })
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.stopFrames(); else this.wake() })
+    this.motion.addEventListener('change', (event) => { this.reduce = event.matches; this.layer.classList.toggle('reduced', this.reduce); this.wake() })
+    this.layer.classList.toggle('reduced', this.reduce)
   }
 
   update(state: AppState): void {
     const settings = state.settings.companion
     this.settings = settings
-    this.el.hidden = !settings.enabled
-    this.el.classList.toggle('following', settings.followCursor && !this.motionPreference.matches)
-    if (!settings.enabled) { window.clearInterval(this.timer); this.timer = undefined; return }
-    this.timer ??= window.setInterval(() => this.update(store.state), TICK_MS)
+    this.layer.hidden = !settings.enabled
+    if (!settings.enabled) return this.sleepSystems()
+    this.tickTimer ??= window.setInterval(() => this.update(store.state), TICK_MS)
+    this.size = COMPANION_PIXELS[settings.size]
     const [body, shade, accent, ink, cheek] = PALETTE_COLOURS[settings.palette]
-    const size = COMPANION_PIXELS[settings.size]
-    this.el.style.cssText = `--pet-body:${body};--pet-shade:${shade};--pet-accent:${accent};--pet-ink:${ink};--pet-cheek:${cheek};--pet-size:${size}px`
-    this.place()
+    const vars: Record<string, string> = { '--pet-body': body, '--pet-shade': shade, '--pet-accent': accent, '--pet-ink': ink, '--pet-cheek': cheek, '--pet-acc': '#fbbf24', '--pet-size': `${this.size}px` }
+    for (const [name, value] of Object.entries(vars)) this.layer.style.setProperty(name, value)
+    this.place(false)
+    this.armNap()
     this.react(state, settings)
+    this.maybeIntro(settings)
+  }
+
+  private sleepSystems(): void {
+    window.clearInterval(this.tickTimer)
+    this.tickTimer = undefined
+    window.clearTimeout(this.napTimer)
+    window.clearTimeout(this.introRetry)
+    this.introRetry = undefined
+    this.stopZzz()
+    this.intro.stop(false, true)
+    this.effects.clear()
+    this.stopFrames()
   }
 
   private react(state: AppState, settings: CompanionSettings): void {
     const now = Date.now()
-    const sessions: CompanionSessionView[] = derivePanes(state).filter((view) => view.agent !== 'shell').map((view) => ({ id: view.pane.id, busy: view.status === 'busy', needsYou: view.attention === 'needs' }))
+    const views = derivePanes(state)
+    const sessions: CompanionSessionView[] = views.filter((view) => view.agent !== 'shell').map((view) => ({ id: view.pane.id, busy: view.status === 'busy', needsYou: view.attention === 'needs' }))
     if (sessions.some((s) => s.busy || s.needsYou)) this.lastActiveAt = now
     const needing = new Set(sessions.filter((s) => s.needsYou).map((s) => s.id))
-    const finished = new Set(derivePanes(state).filter((view) => view.attention === 'done').map((view) => view.pane.id))
+    const finished = new Set(views.filter((view) => view.attention === 'done').map((view) => view.pane.id))
     const newlyNeeding = [...needing].some((id) => !this.needing.has(id))
     const newlyDone = [...finished].some((id) => !this.finished.has(id))
     this.needing = needing
     this.finished = finished
     this.waitingPane = [...needing][0] ?? null
+    this.waitingTitle = views.find((view) => view.pane.id === this.waitingPane)?.title ?? ''
     if (!settings.reacts) return this.show(now < this.focusedUntil ? 'focused' : 'idle', settings.accessory)
-    if (newlyDone) { this.doneUntil = now + DONE_MS; window.setTimeout(() => this.update(store.state), DONE_MS + 50) }
+    if (newlyDone) this.celebrate(now)
+    if (newlyNeeding) this.callOut()
     if (settings.sound && newlyNeeding) companionSounds.needs()
     else if (settings.sound && newlyDone) companionSounds.done()
-    const lasting = moodFor(sessions, this.lastActiveAt, now)
-    const mood = this.dragging?.moved ? 'held' : lasting !== 'waiting' && now < this.doneUntil ? 'done' : lasting === 'waiting' ? lasting : now < this.focusedUntil ? 'focused' : lasting
-    this.show(mood, settings.accessory)
+    this.show(this.moodNow(moodFor(sessions, this.lastActiveAt, now), now), settings.accessory)
+  }
+
+  private moodNow(lasting: CompanionMood, now: number): CompanionMood {
+    if (this.drag?.moved) return 'held'
+    if (lasting !== 'idle' && this.nap !== 'awake') { this.nap = 'awake'; this.stopZzz() }
+    if (lasting !== 'waiting' && now < this.doneUntil) return 'done'
+    if (lasting === 'waiting') return lasting
+    if (now < this.focusedUntil) return 'focused'
+    return lasting === 'idle' && this.nap === 'asleep' ? 'sleeping' : lasting
+  }
+
+  private celebrate(now: number): void {
+    this.doneUntil = now + DONE_MS
+    window.setTimeout(() => this.update(store.state), DONE_MS + 50)
+    this.effects.confetti()
+    this.effects.hearts(3)
+    this.say('All green', 1800)
+    ;[0, 450, 900].forEach((delay) => window.setTimeout(() => this.jump(520, 0.2), this.reduce ? 0 : delay))
+  }
+
+  private callOut(): void {
+    this.barkUntil = Date.now() + 1400
+    this.jump(220)
+    this.pulse('bark', 1400)
+    window.setTimeout(() => this.refresh(), 1450)
   }
 
   private show(mood: CompanionMood, accessory: CompanionAccessory): void {
-    if (mood !== this.mood) {
-      this.mood = mood
-      this.art.innerHTML = MOODS[mood]
-      this.el.dataset.mood = mood
-      this.el.classList.remove('hop')
-      if (mood === 'waiting' || mood === 'done') { void this.el.offsetWidth; this.el.classList.add('hop') }
-    }
-    const worn = mood === 'sleeping' ? 'none' : accessory
+    this.mood = mood
+    this.button.dataset.mood = mood
+    const worn = accessory
     if (worn !== this.shownAccessory) {
       this.shownAccessory = worn
-      this.accessory.innerHTML = worn === 'none' ? '' : ACCESSORIES[worn]
+      this.accessory.innerHTML = renderAccessory(worn)
     }
+    this.accessory.classList.toggle('asleep', mood === 'sleeping')
+    this.syncBubble(mood)
     const label = mood === 'waiting' ? 'Dawsha companion: a session needs you. Click to open it.' : `Dawsha companion: ${MOOD_TEXT[mood].toLowerCase()}. Right-click for options.`
-    this.el.setAttribute('aria-label', label)
-    this.el.title = mood === 'waiting' ? 'A session needs you. Click to open it.' : MOOD_TEXT[mood]
+    this.button.setAttribute('aria-label', label)
+    this.button.title = mood === 'waiting' ? 'A session needs you. Click to open it.' : MOOD_TEXT[mood]
+    this.refresh()
   }
 
-  private place(): void {
-    if (!this.settings) return
-    const size = COMPANION_PIXELS[this.settings.size]
-    const viewport = { width: window.innerWidth, height: window.innerHeight }
-    if (this.settings.followCursor && this.cursorPosition) {
-      const normalized = normalizeCompanionPoint(this.cursorPosition, viewport, size)
-      this.cursorPosition = positionCompanion(normalized, viewport, size)
-      this.el.style.left = `${this.cursorPosition.left}px`
-      this.el.style.top = `${this.cursorPosition.top}px`
-      return
+  private syncBubble(mood: CompanionMood): void {
+    if (mood === 'waiting' && this.waitingPane) {
+      this.bubble.textContent = this.waitingTitle ? `${this.waitingTitle} needs you` : 'A session needs you'
+      this.bubble.tabIndex = 0
+      this.bubble.classList.add('show')
+      this.timedBubble = false
+    } else if (!this.timedBubble) {
+      this.bubble.classList.remove('show')
+      this.bubble.tabIndex = -1
     }
-    if (!this.settings.followCursor) this.cursorPosition = null
-    const point = positionCompanion(this.settings, viewport, size)
-    this.el.style.left = `${point.left}px`
-    this.el.style.top = `${point.top}px`
-    const normalized = normalizeCompanionPoint(point, { width: window.innerWidth, height: window.innerHeight }, size)
+  }
+
+  private say(text: string, ms: number): void {
+    if (this.mood === 'waiting') return
+    this.bubble.textContent = text
+    this.bubble.classList.add('show')
+    this.timedBubble = true
+    window.clearTimeout(this.bubbleTimer)
+    this.bubbleTimer = window.setTimeout(() => { this.timedBubble = false; this.syncBubble(this.mood ?? 'idle') }, ms)
+  }
+
+  /** Redraws the face for the current mood and short-lived feelings. No frame loop is needed for this. */
+  private refresh(): void {
+    if (!this.mood) return
+    const now = Date.now()
+    const state: ArtState = artFor({
+      mood: this.mood, yawning: this.nap === 'yawn' && this.mood === 'idle', happy: now < this.happyUntil || this.nuzzling,
+      confused: now < this.confusedUntil, barking: now < this.barkUntil, waving: this.introWave
+    })
+    const key = artKey(state)
+    if (key !== this.shownArt) {
+      this.shownArt = key
+      this.art.innerHTML = renderPuppy(state)
+      this.button.dataset.face = `${state.eyes}-${state.mouth}`
+    }
+    this.layer.classList.toggle('blush', this.hovering || this.nuzzling || now < this.happyUntil)
+    this.layer.classList.toggle('hov', this.hovering)
+    this.wake()
+  }
+
+  private get nuzzling(): boolean { return this.nuzzleHearts !== undefined }
+
+  private place(snap: boolean): void {
+    if (!this.settings) return
+    const point = positionCompanion(this.settings, this.viewport, this.size)
+    this.home = { x: point.left + this.size / 2, y: point.top + this.size }
+    if (snap || !this.placed) { this.body = newBody(this.home.x, this.home.y); this.placed = true }
+    const normalized = normalizeCompanionPoint(point, this.viewport, this.size)
+    this.layer.classList.toggle('left', this.home.x < this.viewport.width / 2)
+    this.layer.classList.toggle('below', this.home.y < 220)
+    this.wake()
     if (normalized.x !== this.settings.x || normalized.y !== this.settings.y) setCompanion(normalized)
   }
 
+  private get target(): MotionPoint { return this.introSpot ?? this.home }
+
+  /** Starts the frame loop if it is not already running. It stops itself once nothing moves. */
+  private wake(): void {
+    if (this.frame !== null || document.hidden || this.layer.hidden) return
+    this.lastFrame = performance.now()
+    this.frame = window.requestAnimationFrame((t) => this.tick(t))
+  }
+
+  private stopFrames(): void {
+    if (this.frame !== null) window.cancelAnimationFrame(this.frame)
+    this.frame = null
+  }
+
+  private tick(time: number): void {
+    this.frame = null
+    const dt = clamp((time - this.lastFrame) / 1000, 0.001, 0.033)
+    this.lastFrame = time
+    const held = this.drag?.moved === true
+    this.body = stepBody(this.body, this.target, dt, this.reduce, held)
+    const headAt = { x: this.body.x, y: this.body.y - this.size * 0.55 - this.body.z }
+    const lookTarget = lookVector(this.cursor, headAt)
+    this.look = easeLook(this.look, lookTarget, dt, this.reduce)
+    const tiltTarget = headTilt(this.cursor, headAt, this.viewport.width / 2) + (Date.now() < this.confusedUntil ? 14 : 0)
+    this.tilt = this.reduce ? tiltTarget : this.tilt + (tiltTarget - this.tilt) * Math.min(1, dt * 10)
+    const busy = held || bodyMoving(this.body, this.target) || !lookSettled(this.look, lookTarget) || Math.abs(this.tilt - tiltTarget) > 0.05
+    if (!busy) this.body = settle(this.body, this.target)
+    this.draw(busy)
+    if (busy) this.frame = window.requestAnimationFrame((t) => this.tick(t))
+  }
+
+  private draw(busy: boolean): void {
+    const { body, size } = this
+    const { sx, sy } = squashScale(body.sq)
+    this.layer.style.transform = `translate3d(${(body.x - size / 2).toFixed(1)}px, ${(body.y - size - body.z).toFixed(1)}px, 0)`
+    this.squash.style.transform = `scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`
+    this.lean.style.rotate = `${(body.lean + this.tilt).toFixed(1)}deg`
+    const style = this.layer.style
+    style.setProperty('--earL', `${body.earL.toFixed(1)}deg`)
+    style.setProperty('--earR', `${body.earR.toFixed(1)}deg`)
+    style.setProperty('--lx', `${this.look.x.toFixed(2)}px`)
+    style.setProperty('--ly', `${this.look.y.toFixed(2)}px`)
+    this.shadow.style.transform = `translateY(${body.z.toFixed(1)}px) scale(${(1 - Math.min(body.z, 120) / 220).toFixed(3)})`
+    const speed = Math.hypot(body.vx, body.vy)
+    this.layer.classList.toggle('trot', !this.reduce && speed > 70 && body.z < 2 && this.nap === 'awake' && !this.drag?.moved)
+    this.layer.classList.toggle('moving', busy)
+  }
+
+  private jump(velocity: number, squishAmount = 0): void {
+    this.body = squish(hop(this.body, velocity, this.reduce), squishAmount, this.reduce)
+    this.wake()
+  }
+
+  /** Plays a one-shot CSS animation class; one already playing is left to finish, so no layout is forced. */
+  private pulse(name: string, ms: number): void {
+    if (this.pulses.has(name)) return
+    this.layer.classList.add(name)
+    this.pulses.set(name, window.setTimeout(() => { this.layer.classList.remove(name); this.pulses.delete(name) }, ms))
+  }
+
+  private feel(kind: 'happy' | 'confused', ms: number): void {
+    if (kind === 'happy') this.happyUntil = Date.now() + ms
+    else this.confusedUntil = Date.now() + ms
+    this.refresh()
+    window.setTimeout(() => this.refresh(), ms + 30)
+  }
+
+  private onPointer(event: PointerEvent): void {
+    if (this.layer.hidden) return
+    this.cursor = { x: event.clientX, y: event.clientY }
+    this.onInput()
+    this.wake()
+  }
+
+  private onInput(): void {
+    this.lastInput = Date.now()
+    if (this.nap !== 'awake') this.wakeUp(true)
+    else if (this.mood === 'sleeping') { this.lastActiveAt = Date.now(); this.update(store.state) }
+  }
+
+  private wakeUp(greet: boolean): void {
+    this.nap = 'awake'
+    this.stopZzz()
+    window.clearTimeout(this.napTimer)
+    this.napTimer = undefined
+    this.armNap()
+    if (greet) {
+      this.jump(260, 0.12)
+      this.pulse('flick', 350)
+      this.feel('happy', 700)
+    }
+    this.update(store.state)
+  }
+
+  /** One timer, re-armed for whatever is left of the quiet time; it never polls. */
+  private armNap(after = Math.max(250, NAP_AFTER_MS - (Date.now() - this.lastInput))): void {
+    if (this.napTimer !== undefined || this.nap !== 'awake' || !this.settings?.enabled) return
+    const wait = after
+    this.napTimer = window.setTimeout(() => { this.napTimer = undefined; this.maybeYawn() }, wait)
+  }
+
+  private maybeYawn(): void {
+    const quiet = Date.now() - this.lastInput >= NAP_AFTER_MS
+    if (!quiet || this.mood !== 'idle' || this.drag || this.intro.active) return this.armNap(NAP_AFTER_MS)
+    this.nap = 'yawn'
+    this.update(store.state)
+    this.napTimer = window.setTimeout(() => { this.napTimer = undefined; this.fallAsleep() }, YAWN_MS)
+  }
+
+  private fallAsleep(): void {
+    if (this.nap !== 'yawn') return
+    this.nap = 'asleep'
+    this.effects.zzz()
+    this.zzzTimer = window.setInterval(() => this.effects.zzz(), 1700)
+    this.update(store.state)
+  }
+
+  private stopZzz(): void {
+    window.clearInterval(this.zzzTimer)
+    this.zzzTimer = undefined
+  }
+
   private onClick(): void {
-    if (this.dragging?.moved) return
+    if (this.suppressClick) { this.suppressClick = false; return }
     if (this.waitingPane) return focusPaneFromNotification(this.waitingPane)
-    this.el.classList.remove('hop')
-    void this.el.offsetWidth
-    this.el.classList.add('hop')
-    if (this.mood === 'sleeping') { this.lastActiveAt = Date.now(); this.update(store.state) }
+    this.body = squish(this.body, 0.3, this.reduce)
+    this.wake()
+    this.effects.hearts(3)
+    this.feel('happy', 800)
+  }
+
+  private onDoubleClick(): void {
+    this.pulse('roll', 700)
+    this.jump(420)
+    this.effects.hearts(4)
+    this.feel('happy', 900)
+  }
+
+  private hover(on: boolean): void {
+    this.hovering = on
+    window.clearTimeout(this.nuzzleTimer)
+    this.stopNuzzle()
+    if (on && !this.drag) this.nuzzleTimer = window.setTimeout(() => this.startNuzzle(), NUZZLE_AFTER_MS)
+    this.refresh()
+  }
+
+  private startNuzzle(): void {
+    if (!this.hovering || this.drag || this.nap !== 'awake') return
+    this.layer.classList.toggle('nuz', !this.reduce)
+    this.effects.hearts(1)
+    this.nuzzleHearts = window.setInterval(() => this.effects.hearts(1), 1300)
+    this.refresh()
+  }
+
+  private stopNuzzle(): void {
+    window.clearInterval(this.nuzzleHearts)
+    this.nuzzleHearts = undefined
+    this.layer.classList.remove('nuz')
   }
 
   private startDrag(event: PointerEvent): void {
     if (event.button !== 0) return
-    if (this.pointerFrame !== null) window.cancelAnimationFrame(this.pointerFrame)
-    this.pointerFrame = null
-    this.pendingPointer = null
-    const rect = this.el.getBoundingClientRect()
-    if (this.settings?.followCursor) {
-      this.el.classList.remove('following')
-      this.el.style.left = `${rect.left}px`
-      this.el.style.top = `${rect.top}px`
-    }
-    this.cursorPosition = { left: rect.left, top: rect.top }
-    this.dragging = { pointerX: event.clientX, pointerY: event.clientY, left: rect.left, top: rect.top, moved: false }
-    this.el.setPointerCapture(event.pointerId)
-    const move = (e: PointerEvent): void => {
-      if (!this.dragging || !this.settings) return
-      if (!this.dragging.moved && Math.hypot(e.clientX - this.dragging.pointerX, e.clientY - this.dragging.pointerY) < 4) return
-      if (!this.dragging.moved) { this.dragging.moved = true; this.show('held', this.settings.accessory) }
-      const size = COMPANION_PIXELS[this.settings.size]
-      const left = Math.min(Math.max(8, window.innerWidth - size - 8), Math.max(8, this.dragging.left + e.clientX - this.dragging.pointerX))
-      const top = Math.min(Math.max(8, window.innerHeight - size - 8), Math.max(8, this.dragging.top + e.clientY - this.dragging.pointerY))
-      this.el.style.left = `${left}px`
-      this.el.style.top = `${top}px`
-      this.cursorPosition = { left, top }
-    }
-    const up = (e: PointerEvent): void => {
-      this.el.removeEventListener('pointermove', move)
-      this.el.removeEventListener('pointerup', up)
-      this.el.removeEventListener('pointercancel', up)
-      const moved = this.dragging?.moved === true
-      if (moved && this.settings) {
-        const size = COMPANION_PIXELS[this.settings.size]
-        const rect = this.el.getBoundingClientRect()
-        setCompanion(normalizeCompanionPoint({ left: rect.left, top: rect.top }, { width: window.innerWidth, height: window.innerHeight }, size))
-      }
-      // The click that ends a drag is not a click on the puppy.
-      window.setTimeout(() => { this.dragging = null; this.update(store.state) }, 0)
-    }
-    this.el.addEventListener('pointermove', move)
-    this.el.addEventListener('pointerup', up)
-    this.el.addEventListener('pointercancel', up)
+    this.button.setPointerCapture(event.pointerId)
+    this.drag = { sx: event.clientX, sy: event.clientY, gx: event.clientX - this.body.x, gy: event.clientY - this.body.y, moved: false, lastAt: performance.now(), vx: 0, vy: 0 }
+    this.onInput()
   }
 
-  private onTyping(event: KeyboardEvent): void {
-    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || this.el.contains(event.target as Node)) return
-    const target = event.target
-    if (!(target instanceof HTMLElement) || !target.closest('input, textarea, [contenteditable="true"], .xterm, .monaco-editor')) return
-    if (event.key.length !== 1 && !['Backspace', 'Enter', ' '].includes(event.key)) return
-    this.focusedUntil = Date.now() + 1800
-    window.clearTimeout(this.focusTimer)
-    this.focusTimer = window.setTimeout(() => this.update(store.state), 1850)
+  private dragMove(event: PointerEvent): void {
+    const drag = this.drag
+    if (!drag) return this.nuzzleCheck(event)
+    if (!drag.moved && Math.hypot(event.clientX - drag.sx, event.clientY - drag.sy) <= DRAG_START_PX) return
+    if (!drag.moved) { drag.moved = true; this.hover(false); this.bubble.classList.remove('show'); this.update(store.state) }
+    const pad = 8
+    const x = clamp(event.clientX - drag.gx, pad + this.size / 2, this.viewport.width - pad - this.size / 2)
+    const y = clamp(event.clientY - drag.gy, pad + this.size, this.viewport.height - pad)
+    const now = performance.now()
+    const seconds = Math.max(8, now - drag.lastAt) / 1000
+    drag.vx = drag.vx * 0.6 + ((x - this.body.x) / seconds) * 0.4
+    drag.vy = drag.vy * 0.6 + ((y - this.body.y) / seconds) * 0.4
+    drag.lastAt = now
+    this.body = { ...this.body, x, y, vx: drag.vx, vy: drag.vy, sq: clamp(-Math.hypot(drag.vx, drag.vy) / 4500, -0.16, 0) }
+    this.wake()
+  }
+
+  private endDrag(event: PointerEvent): void {
+    const drag = this.drag
+    if (!drag) return
+    this.drag = null
+    if (this.button.hasPointerCapture(event.pointerId)) this.button.releasePointerCapture(event.pointerId)
+    if (!drag.moved) return
+    this.suppressClick = true
+    window.setTimeout(() => { this.suppressClick = false }, 0)
+    const vx = clamp(drag.vx, -900, 900)
+    const vy = clamp(drag.vy, -900, 900)
+    const pad = 8
+    const toss = { x: clamp(this.body.x + vx * 0.2, pad + this.size / 2, this.viewport.width - pad - this.size / 2), y: clamp(this.body.y + vy * 0.2, pad + this.size, this.viewport.height - pad) }
+    this.body = { ...this.body, vx, vy, vz: 0 }
+    setCompanion(normalizeCompanionPoint({ left: toss.x - this.size / 2, top: toss.y - this.size }, this.viewport, this.size))
+    this.feel('happy', 900)
     this.update(store.state)
   }
 
-  private followPointer(event: PointerEvent): void {
-    if (!this.settings || this.el.hidden || this.dragging) return
+  private nuzzleCheck(event: PointerEvent): void {
+    const here = { x: event.clientX, y: event.clientY }
+    if (this.nuzzleAt && Math.hypot(here.x - this.nuzzleAt.x, here.y - this.nuzzleAt.y) < 4) return
+    this.nuzzleAt = here
+    if (!this.hovering) return
+    window.clearTimeout(this.nuzzleTimer)
+    this.stopNuzzle()
+    this.nuzzleTimer = window.setTimeout(() => this.startNuzzle(), NUZZLE_AFTER_MS)
+  }
+
+  private onKey(event: KeyboardEvent): void {
+    if (event.key === 'Escape' && this.intro.active && !document.querySelector(OVERLAYS)) {
+      event.preventDefault()
+      event.stopPropagation()
+      this.intro.stop(false)
+      return
+    }
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || this.layer.contains(event.target as Node)) return
     const target = event.target
-    if (target instanceof Element && target.closest('.hx-menu, .popover, [role="dialog"]')) return
-    const rect = this.el.getBoundingClientRect()
-    const dx = Math.max(-1, Math.min(1, (event.clientX - (rect.left + rect.width / 2)) / Math.max(rect.width, 1)))
-    const dy = Math.max(-1, Math.min(1, (event.clientY - (rect.top + rect.height / 2)) / Math.max(rect.height, 1)))
-    this.el.style.setProperty('--pet-look-x', `${dx * 2}px`)
-    this.el.style.setProperty('--pet-look-y', `${dy * 1.5}px`)
-    if (this.el.matches(':hover')) this.el.classList.add('curious')
-    else this.el.classList.remove('curious')
-    if (!this.settings.followCursor || this.motionPreference.matches) return
-    this.pendingPointer = { x: event.clientX, y: event.clientY }
-    if (this.pointerFrame !== null) return
-    this.pointerFrame = window.requestAnimationFrame(() => {
-      this.pointerFrame = null
-      const cursor = this.pendingPointer
-      this.pendingPointer = null
-      if (!cursor || !this.settings?.followCursor || this.motionPreference.matches || this.dragging) return
-      this.cursorPosition = companionCursorPosition(cursor, { width: window.innerWidth, height: window.innerHeight }, COMPANION_PIXELS[this.settings.size])
-      this.el.style.left = `${this.cursorPosition.left}px`
-      this.el.style.top = `${this.cursorPosition.top}px`
-    })
+    if (!(target instanceof HTMLElement) || !target.closest('input, textarea, [contenteditable="true"], .xterm, .monaco-editor')) return
+    if (event.key.length !== 1 && !['Backspace', 'Enter', ' '].includes(event.key)) return
+    this.typed(event.key)
+  }
+
+  private typed(key: string): void {
+    const now = Date.now()
+    this.lastInput = now
+    const alreadyFocused = this.mood === 'focused'
+    this.focusedUntil = now + TYPING_MS
+    window.clearTimeout(this.focusTimer)
+    this.focusTimer = window.setTimeout(() => this.update(store.state), TYPING_MS + 50)
+    this.pulse('flick', 350)
+    this.pulse('tap', 300)
+    this.jump(150)
+    if (key === 'Enter') { this.jump(560, 0.2); this.effects.hearts(4); this.feel('happy', 900) }
+    if (key === 'Backspace') this.backspace(now)
+    if (this.nap !== 'awake') this.wakeUp(true)
+    else if (!alreadyFocused) this.update(store.state)
+  }
+
+  private backspace(now: number): void {
+    this.backspaces = [...this.backspaces.filter((at) => now - at < 900), now]
+    if (this.backspaces.length < 3) return
+    this.backspaces = []
+    this.feel('confused', 1300)
+    this.say('?', 1300)
+  }
+
+  /** The first meeting waits a moment, and for any dialog to close, so it never lands on top of setup or What is new. */
+  private maybeIntro(settings: CompanionSettings): void {
+    if (settings.introSeen || this.intro.active || this.introRetry !== undefined) return
+    this.introRetry = window.setTimeout(() => { this.introRetry = undefined; this.tryIntro() }, INTRO_DELAY_MS)
+  }
+
+  private tryIntro(): void {
+    const settings = this.settings
+    if (!settings?.enabled || settings.introSeen || this.intro.active || document.hidden) return
+    if (document.querySelector(OVERLAYS)) { this.introRetry = window.setTimeout(() => { this.introRetry = undefined; this.tryIntro() }, 1500); return }
+    this.intro.start()
+  }
+
+  private introHost(): IntroHost {
+    return {
+      reduced: () => this.reduce,
+      peek: () => {
+        this.introWave = false
+        this.introSpot = { x: -this.size * 0.2, y: this.home.y }
+        this.body = newBody(this.introSpot.x, this.introSpot.y)
+        this.refresh()
+      },
+      trot: () => { this.introSpot = null; this.wake() },
+      step: (index) => {
+        this.introWave = index === 0
+        this.jump(index === 0 ? 380 : 200, index === 0 ? 0.2 : 0)
+        if (index === 1) this.effects.hearts(1)
+        this.refresh()
+      },
+      end: (finished) => {
+        this.introSpot = null
+        this.introWave = null
+        setCompanion({ introSeen: true })
+        if (finished) { this.effects.hearts(3); this.jump(500); this.feel('happy', 900); this.say('See you around', 1600) }
+        this.refresh()
+      }
+    }
   }
 
   private menu(): void {
     const settings = this.settings
     if (!settings) return
-    openMenu(this.el, [
+    openMenu(this.button, [
       { title: 'Colour' },
       ...COMPANION_PALETTES.map((palette) => ({ id: `companion-palette-${palette}`, label: PALETTE_LABELS[palette], tick: settings.palette === palette, onSelect: () => setCompanion({ palette }) })),
       { separator: true },
@@ -247,15 +579,7 @@ export class Companion {
       ...COMPANION_ACCESSORIES.map((accessory) => ({ id: `companion-acc-${accessory}`, label: ACCESSORY_LABELS[accessory], tick: settings.accessory === accessory, onSelect: () => setCompanion({ accessory }) })),
       { separator: true },
       { id: 'companion-sound', label: 'Sound', tick: settings.sound, onSelect: () => setCompanion({ sound: !settings.sound }) },
-      { id: 'companion-follow-cursor', label: 'Follow cursor', tick: settings.followCursor, onSelect: () => {
-        if (settings.followCursor) {
-          const size = COMPANION_PIXELS[settings.size]
-          const rect = this.el.getBoundingClientRect()
-          const position = normalizeCompanionPoint({ left: rect.left, top: rect.top }, { width: window.innerWidth, height: window.innerHeight }, size)
-          this.cursorPosition = null
-          setCompanion({ followCursor: false, ...position })
-        } else setCompanion({ followCursor: true })
-      } },
+      { id: 'companion-replay-intro', label: 'Replay introduction', onSelect: () => replayCompanionIntro() },
       { id: 'companion-settings', label: 'Companion settings…', onSelect: () => openSettings('appearance') },
       { id: 'companion-off', label: 'Turn off the companion', onSelect: () => setCompanion({ enabled: false }) }
     ], 200)

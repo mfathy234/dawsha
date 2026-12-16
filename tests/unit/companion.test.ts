@@ -1,26 +1,45 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_COMPANION, companionCursorPosition, moodFor, normalizeCompanionPoint, positionCompanion, sanitizeCompanion, SLEEP_AFTER_MS } from '../../src/shared/companion'
+import { DEFAULT_COMPANION, companionOnByDefault, moodFor, normalizeCompanionPoint, positionCompanion, sanitizeCompanion, SLEEP_AFTER_MS } from '../../src/shared/companion'
 
 describe('companion', () => {
-  it('is off until turned on and keeps only known choices', () => {
+  it('is on by default, forgets the old cursor follower and keeps only known choices', () => {
     expect(sanitizeCompanion(undefined)).toEqual(DEFAULT_COMPANION)
-    expect(DEFAULT_COMPANION.enabled).toBe(false)
+    expect(DEFAULT_COMPANION).toMatchObject({ enabled: true, introSeen: false, defaultedOn: true })
     expect(sanitizeCompanion({ enabled: true, palette: 'lilac', accessory: 'cap', size: 'large', sound: true, reacts: false, x: 3 }))
-      .toEqual({ enabled: true, palette: 'lilac', accessory: 'cap', size: 'large', sound: true, reacts: false, followCursor: false, x: 1, y: DEFAULT_COMPANION.y })
+      .toEqual({ ...DEFAULT_COMPANION, enabled: true, palette: 'lilac', accessory: 'cap', size: 'large', sound: true, reacts: false, x: 1 })
     expect(sanitizeCompanion({ palette: 'neon', accessory: 'crown', size: 'huge', x: Number.NaN })).toEqual(DEFAULT_COMPANION)
-    expect(sanitizeCompanion({ followCursor: true }).followCursor).toBe(true)
-    expect(sanitizeCompanion({ followCursor: 'yes' }).followCursor).toBe(false)
+    expect(sanitizeCompanion({ followCursor: true })).toEqual(DEFAULT_COMPANION)
+    expect(sanitizeCompanion({ followCursor: true })).not.toHaveProperty('followCursor')
+    expect(sanitizeCompanion({ enabled: false }).enabled).toBe(false)
+    expect(sanitizeCompanion({ introSeen: 'yes', defaultedOn: 1 })).toMatchObject({ introSeen: false, defaultedOn: true })
   })
 
-  it('keeps the cursor follower close without covering the pointer, including near window edges', () => {
-    expect(companionCursorPosition({ x: 400, y: 300 }, { width: 800, height: 600 }, 64)).toEqual({ left: 416, top: 316 })
-    for (const cursor of [{ x: 4, y: 5 }, { x: 798, y: 598 }]) {
-      const pet = companionCursorPosition(cursor, { width: 800, height: 600 }, 64)
-      expect(cursor.x < pet.left || cursor.x > pet.left + 64).toBe(true)
-      expect(cursor.y < pet.top || cursor.y > pet.top + 64).toBe(true)
-      expect(pet.left).toBeGreaterThanOrEqual(8)
-      expect(pet.top).toBeGreaterThanOrEqual(8)
-    }
+  it('turns the companion on once for a profile that never changed it', () => {
+    const saved = { palette: 'mint', accessory: 'none', size: 'medium', sound: false, reacts: true, followCursor: false, x: 0.92, y: 0.92 }
+    const migrated = companionOnByDefault({ version: 2, companion: { ...saved, enabled: false } }) as { companion: Record<string, unknown> }
+    expect(migrated.companion).toMatchObject({ enabled: true, defaultedOn: true })
+    expect(sanitizeCompanion(migrated.companion)).toMatchObject({ enabled: true, defaultedOn: true, introSeen: false })
+  })
+
+  it('keeps an off the owner chose, and runs only once', () => {
+    const customised = { enabled: false, palette: 'lilac', accessory: 'none', size: 'medium', sound: false, reacts: true, x: 0.92, y: 0.92 }
+    const kept = companionOnByDefault({ companion: customised }) as { companion: Record<string, unknown> }
+    expect(kept.companion).toMatchObject({ enabled: false, defaultedOn: true })
+    const done = { companion: { ...DEFAULT_COMPANION, enabled: false } }
+    expect(companionOnByDefault(done)).toBe(done)
+    const moved = companionOnByDefault({ companion: { enabled: false, x: 0.3 } }) as { companion: Record<string, unknown> }
+    expect(moved.companion.enabled).toBe(false)
+  })
+
+  it('does not replay the introduction for someone who already had the companion on', () => {
+    const migrated = companionOnByDefault({ companion: { enabled: true, palette: 'sky' } }) as { companion: Record<string, unknown> }
+    expect(migrated.companion).toMatchObject({ enabled: true, introSeen: true, defaultedOn: true })
+  })
+
+  it('leaves files without a companion, and non-objects, alone', () => {
+    expect(companionOnByDefault({ version: 2 })).toEqual({ version: 2 })
+    expect(companionOnByDefault(null)).toBeNull()
+    expect(companionOnByDefault('x')).toBe('x')
   })
 
   it('sanitizes vertical positions and defaults old settings safely', () => {
