@@ -26,6 +26,17 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # Electron's download sometimes hits a locked cache zip (EBUSY) on the runner and leaves no binary. Retry it.
+      - name: Make sure Electron is installed
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            if [ -f node_modules/electron/path.txt ] && [ -d node_modules/electron/dist ]; then exit 0; fi
+            echo "Electron is missing, installing it again (attempt $attempt)"
+            sleep $((attempt * 5))
+            node node_modules/electron/install.js || true
+          done
+          test -f node_modules/electron/path.txt
       - run: npm run build
       - name: Unit tests
         run: npx vitest run
@@ -57,6 +68,17 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # Electron's download sometimes hits a locked cache zip (EBUSY) on the runner and leaves no binary. Retry it.
+      - name: Make sure Electron is installed
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            if [ -f node_modules/electron/path.txt ] && [ -d node_modules/electron/dist ]; then exit 0; fi
+            echo "Electron is missing, installing it again (attempt $attempt)"
+            sleep $((attempt * 5))
+            node node_modules/electron/install.js || true
+          done
+          test -f node_modules/electron/path.txt
       - run: npm run build
       - name: Install browser for website tests
         run: npx playwright install chromium
