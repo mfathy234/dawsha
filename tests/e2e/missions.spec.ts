@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test, expect } from '@playwright/test'
 import { createSandbox, launchApp, closeApp } from './helpers'
@@ -41,11 +41,11 @@ test('Missions saves an offline plan without authorizing execution', async () =>
     await press('Review plan')
     await press('Save draft')
     await expect(view.getByRole('heading',{name:'Update readme.md',level:2,exact:true})).toBeVisible()
-    await expect(view).toContainText('draft')
+    await expect(view).toContainText('Draft')
     await expect(view).toContainText('Confirm heading')
     await press('Approve and start')
     await page.getByRole('alertdialog').getByRole('button',{name:'Cancel'}).click()
-    await expect(view).toContainText('draft')
+    await expect(view).toContainText('Draft')
     await press('Edit plan')
     await press('Analyze')
     await press('Edit milestones')
@@ -95,5 +95,56 @@ test('Missions imports the Rust pilot with task order, instructions and owned pa
     await expect(description).toHaveValue(/Do not claim any test has run/)
     await expect(owned).toHaveValue('docs/terminal-core-plan.md')
     await expect(depends).toHaveValue('t1')
+  } finally { await closeApp(app) }
+})
+
+test('Missions reads the native Rust port plan as milestones with details, at 1024 and 1440 wide', async () => {
+  const sandbox = createSandbox()
+  const git = (...args:string[]) => execFileSync('git',args,{cwd:sandbox.projectFolder,windowsHide:true})
+  git('init','-q')
+  writeFileSync(join(sandbox.projectFolder,'readme.md'),'Offline')
+  git('add','readme.md')
+  git('-c','user.name=Fixture','-c','user.email=test@example.org','commit','-qm','base')
+  const plan = readFileSync('tests/fixtures/missions/native-rust-port.md','utf8') + '\n## Files\n\n- `readme.md`\n'
+  const {app,page} = await launchApp(sandbox)
+  try {
+    await page.locator('#missions-button').click()
+    const view = page.locator('.missions')
+    const press = (name:string) => view.getByRole('button',{name,exact:true}).click()
+    await view.getByLabel('Goal or plan').fill(plan)
+    await press('Choose repositories')
+    await view.getByLabel('Smoke',{exact:true}).check()
+    await press('Analyze')
+    await press('Edit milestones')
+    await press('Configure workers')
+    await press('Review plan')
+    await press('Save draft')
+    await expect(view.getByRole('heading',{name:'Dawsha in native Rust',level:2})).toBeVisible()
+
+    const rows = view.locator('.mission-task')
+    await expect(rows).toHaveCount(20)
+    expect(await view.locator('.mission-milestone').count()).toBeGreaterThanOrEqual(4)
+    await expect(view.locator('.mission-seg')).toHaveCount(await view.locator('.mission-milestone').count())
+    await expect(view.locator('.mission-callout')).toContainText('Waiting for your approval')
+    await expect(view.getByText('No prerequisites').first()).toBeVisible()
+    await expect(view.getByText(/^After t\d+/).first()).toBeVisible()
+
+    await rows.nth(5).click()
+    const details = view.locator('.mission-details')
+    await expect(details.locator('h3')).toHaveText((await rows.nth(5).locator('.mission-task-title').innerText()).trim())
+    await expect(details).toContainText('Acceptance tests')
+    await expect(rows.nth(5)).toHaveAttribute('aria-pressed','true')
+
+    for (const width of [1024,1440]) {
+      await app.evaluate(({BrowserWindow},w) => { BrowserWindow.getAllWindows()[0].setSize(w,728) }, width)
+      await expect.poll(() => page.evaluate(() => window.innerWidth)).toBeGreaterThan(width - 40)
+      const clipped = await page.evaluate(() => {
+        const root = document.querySelector('.mission-board')!
+        const over = root.scrollWidth > root.clientWidth + 1
+        const titles = [...document.querySelectorAll<HTMLElement>('.mission-task-title')]
+        return { over, cut: titles.filter(t => t.scrollHeight > t.clientHeight + 1 || getComputedStyle(t).textOverflow === 'ellipsis').length }
+      })
+      expect(clipped).toEqual({ over: false, cut: 0 })
+    }
   } finally { await closeApp(app) }
 })

@@ -3,6 +3,7 @@ import { workerPreset } from '../../shared/missionWorkers'
 import type { MissionAction, MissionView, Worker } from '../../shared/missions'
 import { api } from '../api'
 import { h } from '../dom'
+import { duration, milestoneLabel, milestones, nextAction, openNeeds, prerequisiteText, taskKey, taskWord } from '../missionBoard'
 import { missionWizard } from '../missionWizard'
 import { store } from '../state'
 import { agentMark } from './agentMark'
@@ -13,11 +14,19 @@ import './missions.css'
 const button = (label: string, click: () => void, cls = '') =>
   h('button', { type: 'button', class: cls, onClick: click }, label)
 const note = (text: string) => h('p', { class: 'mission-help' }, text)
-const status = (text: string) => h('span', { class: 'mission-status', 'data-state': text }, text)
+const status = (text: string, key = text) => h('span', { class: 'mission-status', 'data-state': key }, text)
 const tabs = ['Tasks', 'Review', 'Activity', 'Shared state'] as const
 function workerName(worker: Worker) {
   const name = workerPreset(worker.id)?.name
   return (name || worker.id) + ' · ' + (worker.model || worker.provider)
+}
+
+const taskHeading = (title: string) => title.trim().split('\n')[0] || title
+const taskBody = (title: string) => title.trim().split('\n').slice(1).join('\n').trim()
+const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
+const workerLabel = (m: MissionView, id: string) => {
+  const worker = m.plan.workers.find(w => w.id === id)
+  return worker ? workerName(worker) : id
 }
 
 export class MissionsView {
@@ -110,8 +119,8 @@ export class MissionsView {
     this.tab = 'Tasks'
   }
 
-  private async command(m: MissionView, action: MissionAction, worker?: Worker) {
-    const task = m.plan.tasks[this.index]
+  private async command(m: MissionView, action: MissionAction, worker?: Worker, index = this.index) {
+    const task = m.plan.tasks[index]
     const prompts = {
       pause: 'Pause new assignments? Active workers will finish their current assignment.',
       approve: 'Start the approved workers? They can send task details, constraints and the contents of owned files to ' +
@@ -130,18 +139,21 @@ export class MissionsView {
     const onTask = action === 'handoff' || action === 'recover' || action === 'cancel' || action === 'retry'
     if (!await confirmDialog({ title: onTask ? `${name} · ${m.plan.title}` : m.plan.title, body: prompts[action], confirmLabel: labels[action], danger: action === 'cancel' })) return
     try {
-      await api.missions.command(m.id, m.revision, action, task.id, worker?.id)
+      await api.missions.command(m.id, m.revision, action, task?.id, worker?.id)
     } catch (error) { toast(String(error)) }
     await this.load()
   }
 
-  private sidebar(m: MissionView) {
-    const side = h('aside', { class: 'mission-side' }, button('New mission', () => this.edit(), 'mission-primary'),
+  private picker(m: MissionView) {
+    return h('div', { class: 'mission-row mission-picker' }, button('New mission', () => this.edit()),
       ...this.missions.map(item => button(item.plan.title, () => {
         this.select(item.id)
         this.render()
       }, item === m ? 'selected' : '')))
-    const capacity = h('section', {}, h('h3', {}, 'Model capacity'))
+  }
+
+  private capacity(m: MissionView) {
+    const capacity = h('section', { class: 'mission-capacity' }, h('h4', {}, 'Model capacity'))
     for (const provider of new Set(m.plan.workers.map(w => w.provider))) {
       const limit = agentLimits(this.limits, provider, Date.now())
       const left = limit.state === 'fresh' && limit.windows.length ? Math.max(0, 100 - Math.max(...limit.windows.map(w => w.percent))) : null
@@ -149,60 +161,110 @@ export class MissionsView {
       if (left !== null) capacity.append(h('progress', { max: 100, value: left, 'aria-label': provider + ' remaining quota' }))
     }
     capacity.append(note(m.plan.reserve + '% reserved · ' + (m.plan.allowSwitch ? 'Automatic routing' : 'Manual handoffs')))
-    side.append(capacity)
-    return side
+    return capacity
+  }
+
+  private primary(m: MissionView) {
+    const failed = m.tasks.findIndex(t => t.state === 'failed')
+    if (failed >= 0) {
+      return button('Retry ' + m.plan.tasks[failed].id, () => {
+        this.index = failed
+        void this.command(m, 'retry', undefined, failed)
+      }, 'mission-primary')
+    }
+    if (m.status === 'complete') return null
+    const action = m.status === 'draft' ? 'approve' : m.status === 'running' ? 'pause' : 'resume'
+    return button({ approve: 'Approve and start', pause: 'Pause', resume: 'Resume' }[action], () => void this.command(m, action), 'mission-primary')
+  }
+
+  private header(m: MissionView) {
+    const done = m.tasks.filter(t => t.state === 'done').length
+    const active = m.tasks.filter(t => t.active).length
+    const actions = h('span', { class: 'mission-row' })
+    if (m.status !== 'running' && !m.tasks.some(t => t.active)) actions.append(button('Edit plan', () => this.edit(m)))
+    const primary = this.primary(m)
+    if (primary) actions.append(primary)
+    const mode = m.plan.autonomy === 'step' ? 'pauses after each dispatch' : 'continuous'
+    const workers = m.status === 'draft' ? m.plan.parallel + (m.plan.parallel === 1 ? ' worker' : ' workers') + ' at a time once started' : active + (active === 1 ? ' worker running' : ' workers running')
+    const word = m.tasks.some(t => t.state === 'failed') ? 'paused' : m.status
+    return [
+      h('div', { class: 'mission-head' }, h('h2', { dir: 'auto' }, m.plan.title), actions),
+      h('p', { class: 'mission-meta' }, status(sentence(word), word), ', ' + done + ' of ' + m.tasks.length + ' tasks done, ' + workers + ', ' + mode),
+      h('div', { class: 'mission-ring' }, ...milestones(m).map(g => h('div', { class: 'mission-seg' },
+        h('div', { class: 'mission-bar' }, ...(['done', 'review', 'work', 'failed'] as const).filter(k => g.segments[k]).map(k =>
+          h('i', { class: 'seg-' + k, style: 'width:' + (g.segments[k] / g.indexes.length * 100) + '%' }))),
+        h('span', {}, milestoneLabel(g.name)))))
+    ]
+  }
+
+  private callout(m: MissionView) {
+    const next = nextAction(m)
+    if (!next) return null
+    const title = next.bad ? 'A task needs a decision' : m.status === 'draft' ? 'Ready when you are' : 'Next'
+    return h('div', { class: 'mission-callout' + (next.bad ? ' bad' : '') }, h('p', {}, h('b', {}, title), h('span', {}, next.text)))
+  }
+
+  private taskRow(m: MissionView, i: number) {
+    const task = m.plan.tasks[i]
+    const key = taskKey(m, i)
+    const row = h('button', { type: 'button', class: 'mission-task' + (i === this.index ? ' selected' : ''), 'aria-pressed': String(i === this.index), onClick: () => this.focusTask(i) },
+      h('span', { class: 'mission-task-title', dir: 'auto' }, taskHeading(task.title)),
+      status(taskWord(m, i), key),
+      h('span', { class: 'mission-task-meta' }, h('span', {}, task.id), h('span', {}, prerequisiteText(m, i)),
+        m.tasks[i].worker && h('span', {}, workerLabel(m, m.tasks[i].worker!)), h('span', {}, duration(task.minutes) + ', ' + task.quota + '% quota')))
+    return row
+  }
+
+  private groupList(m: MissionView, review: boolean) {
+    const nodes: HTMLElement[] = []
+    for (const g of milestones(m)) {
+      const indexes = g.indexes.filter(i => !review || m.tasks[i].state === 'review')
+      if (!indexes.length) continue
+      nodes.push(h('div', { class: 'mission-milestone' }, h('span', {}, g.name),
+        h('small', {}, g.indexes.length + (g.indexes.length > 1 ? ' tasks' : ' task') + ', about ' + duration(g.minutes))))
+      for (const i of indexes) nodes.push(this.taskRow(m, i))
+    }
+    return nodes
+  }
+
+  private tabContent(m: MissionView) {
+    if (this.tab === 'Activity') {
+      return m.events.map(e => h('div', { class: 'mission-entry' }, h('time', {}, new Date(e.at).toLocaleString()), e.action))
+    }
+    if (this.tab === 'Shared state') {
+      const nodes: (HTMLElement | false)[] = [h('h3', {}, 'Constraints'), note(m.plan.constraints)]
+      for (const [repo, sha] of Object.entries(m.plan.bases ?? {})) nodes.push(h('div', { class: 'mission-entry' }, repo, h('code', {}, sha)))
+      for (const [i, task] of m.tasks.entries()) if (task.checkpoint || task.summary) {
+        nodes.push(h('div', { class: 'mission-entry' }, this.taskLink(m, i), h('code', {}, task.checkpoint), note(task.summary || '')))
+      }
+      return nodes.filter((n): n is HTMLElement => !!n)
+    }
+    const review = this.tab === 'Review'
+    if (review && !m.tasks.some(task => task.state === 'review')) return [note('No tasks waiting for review.')]
+    return this.groupList(m, review)
   }
 
   private render() {
     const m = this.missions.find(item => item.id === this.id)
     if (!m) return
     if (this.index >= m.tasks.length) this.index = 0
-    const done = m.tasks.filter(t => t.state === 'done').length
-    const head = h('div', { class: 'mission-row' }, h('h2', {}, m.plan.title), status(m.status))
-    if (m.status !== 'running' && !m.tasks.some(t => t.active)) head.append(button('Edit plan', () => this.edit(m)))
-    if (m.status !== 'complete') {
-      const action = m.status === 'draft' ? 'approve' : m.status === 'running' ? 'pause' : 'resume'
-      head.append(button({ approve: 'Approve and start', pause: 'Pause', resume: 'Resume' }[action], () => void this.command(m, action), 'mission-primary'))
-    }
-    const panel = h('section', { class: 'mission-center' }, head,
-      note(done + ' of ' + m.tasks.length + ' done · ' + m.plan.parallel + ' concurrent workers · ' + (m.plan.autonomy === 'step' ? 'Pause after dispatch' : 'Continuous')),
-      h('progress', { max: m.tasks.length, value: done, 'aria-label': 'Completed tasks' }),
-      m.waiting && note(m.waiting), this.timeline(m),
-      h('nav', { class: 'mission-row' }, ...tabs.map(tab => button(tab, () => {
-        this.tab = tab
-        if (tab === 'Review') {
-          const first = m.tasks.findIndex(t => t.state === 'review')
-          if (first >= 0) this.index = first
-        }
-        this.render()
-      }, this.tab === tab ? 'selected' : ''))))
-    if (this.tab === 'Activity') {
-      for (const e of m.events) panel.append(h('div', { class: 'mission-entry' }, h('time', {}, new Date(e.at).toLocaleString()), e.action))
-    } else if (this.tab === 'Shared state') {
-      panel.append(h('h3', {}, 'Constraints'), note(m.plan.constraints))
-      for (const [repo, sha] of Object.entries(m.plan.bases ?? {})) panel.append(h('div', { class: 'mission-entry' }, repo, h('code', {}, sha)))
-      for (const [i,t] of m.tasks.entries()) if (t.checkpoint || t.summary) {
-        panel.append(h('div', { class: 'mission-entry' }, this.taskLink(m,i), h('code', {}, t.checkpoint), note(t.summary || '')))
+    const nav = h('nav', { class: 'mission-row mission-tabs' }, ...tabs.map(tab => button(tab, () => {
+      this.tab = tab
+      if (tab === 'Review') {
+        const first = m.tasks.findIndex(task => task.state === 'review')
+        if (first >= 0) this.index = first
       }
-    } else {
-      if (this.tab === 'Review' && !m.tasks.some(t => t.state === 'review')) panel.append(note('No tasks waiting for review.'))
-      m.tasks.forEach((t,i) => {
-        if (this.tab === 'Review' && t.state !== 'review') return
-        const task = m.plan.tasks[i]
-        const row = this.taskLink(m,i)
-        row.className = 'mission-task' + (i === this.index ? ' selected' : '')
-        row.replaceChildren(h('code', {}, task.id), h('span', {}, task.title, h('small', {}, task.milestone)), status(t.state))
-        panel.append(row)
-      })
-    }
-    const parts = [this.sidebar(m), panel, this.details(m)]
+      this.render()
+    }, this.tab === tab ? 'selected' : '')))
+    const main = h('section', { class: 'mission-center' }, this.picker(m), ...this.header(m), this.callout(m), nav, ...this.tabContent(m))
+    const parts = [main, this.details(m)]
     const offsets = Array.from(this.el.querySelectorAll('.mission-board > *'), node => node.scrollTop)
     this.body.replaceChildren(h('div', { class: 'mission-board' }, ...parts))
-    parts.forEach((node,i) => { node.scrollTop = offsets[i] ?? 0 })
+    parts.forEach((node, i) => { node.scrollTop = offsets[i] ?? 0 })
   }
 
   private timeline(m: MissionView) {
-    const chart = h('section', { class: 'mission-card' }, h('h3', {}, 'Worker timeline'))
+    const chart = h('section', { class: 'mission-card' }, h('h4', {}, 'Worker timeline'))
     for (const w of m.plan.workers) {
       const lane = h('div', { class: 'mission-row' }, agentMark(w.provider), workerName(w))
       const events = m.events.filter(e => e.action.includes(' ' + w.id + ' ')).slice(0, 3).reverse()
@@ -213,36 +275,60 @@ export class MissionsView {
     return chart
   }
 
+  private focusTask(i: number) {
+    this.index = i
+    this.render()
+    const details = this.el.querySelector<HTMLElement>('.mission-details')!
+    details.scrollTop = 0
+    details.focus({preventScroll: true})
+  }
+
   private taskLink(m: MissionView, i: number) {
-    return button(m.plan.tasks[i].id, () => {
-      this.index = i
-      this.render()
-      const details = this.el.querySelector<HTMLElement>('.mission-details')!
-      details.scrollTop = 0
-      details.focus({preventScroll: true})
-    })
+    return button(m.plan.tasks[i].id, () => this.focusTask(i))
+  }
+
+  private facts(m: MissionView, i: number) {
+    const task = m.plan.tasks[i]
+    const t = m.tasks[i]
+    const open = openNeeds(m, i)
+    const row = (label: string, ...value: (string | Node)[]) => [h('dt', {}, label), h('dd', {}, ...value)]
+    const needs = task.needs.length
+      ? h('div', { class: 'mission-chips' }, ...task.needs.map(id => this.taskLink(m, m.plan.tasks.findIndex(item => item.id === id))))
+      : 'Nothing'
+    return h('dl', { class: 'mission-facts' },
+      ...row('Worker', t.worker ? workerLabel(m, t.worker) : 'Not assigned yet'),
+      ...row('Estimate', duration(task.minutes) + ', ' + task.quota + '% of the quota window'),
+      ...row('Attempts', t.attempts + ' of ' + (m.plan.retries + 1)),
+      ...row('Waits for', open.length ? open.join(', ') : 'Nothing'),
+      ...row('Depends on', needs))
+  }
+
+  private actions(m: MissionView, i: number) {
+    const t = m.tasks[i]
+    const nodes: HTMLElement[] = []
+    if (t.orphaned) nodes.push(button('Recover task', () => void this.command(m, 'recover')))
+    else if (t.active) nodes.push(button('Stop worker', () => void this.command(m, 'cancel')))
+    else if (t.state !== 'done' && m.status !== 'draft') {
+      if (t.state === 'failed') nodes.push(button('Retry task', () => void this.command(m, 'retry')))
+      const workers = h('select', { 'aria-label': 'Next worker' }, ...m.plan.workers.map(w => h('option', { value: w.id }, workerName(w))))
+      nodes.push(h('h4', {}, 'Next worker'), workers, button('Hand off task', () => void this.command(m, 'handoff', m.plan.workers[workers.selectedIndex])))
+    }
+    return nodes
   }
 
   private details(m: MissionView) {
-    const t = m.tasks[this.index]
-    const task = m.plan.tasks[this.index]
+    const i = this.index
+    const t = m.tasks[i]
+    const task = m.plan.tasks[i]
+    const repo = task.repo.split(/[\\/]/).filter(Boolean).at(-1) || task.repo
     const panel = h('aside', { class: 'mission-details', tabindex: -1 },
-      h('div', { class: 'mission-row' }, h('code', {}, task.id), status(t.orphaned ? 'interrupted' : t.state)),
-      h('h3', {}, task.title), note(task.minutes + ' min estimate · ' + task.quota + '% quota · ' + t.attempts + ' attempts'),
-      t.worker && note('Worker · ' + t.worker), h('h4', {}, 'Acceptance tests'),
-      ...task.tests.map(test => note(test)), h('h4', {}, 'Owned files'), h('code', {}, task.repo),
-      ...task.paths.map(path => h('code', {}, path)))
-    if (task.needs.length) panel.append(h('h4', {}, 'Depends on'), h('div', { class: 'mission-row' },
-      ...task.needs.map(id => this.taskLink(m,m.plan.tasks.findIndex(item => item.id === id)))))
-    if (t.branch || t.checkpoint || t.summary) panel.append(h('h4', {}, 'Shared checkpoint'),
-      h('code', {}, t.branch), h('code', {}, t.checkpoint), note(t.summary || ''))
-    if (t.orphaned) panel.append(button('Recover task', () => void this.command(m,'recover')))
-    else if (t.active) panel.append(button('Stop worker', () => void this.command(m,'cancel')))
-    else if (t.state !== 'done' && m.status !== 'draft') {
-      if (t.state === 'failed') panel.append(button('Retry task', () => void this.command(m,'retry')))
-      const workers = h('select', { 'aria-label': 'Next worker' }, ...m.plan.workers.map(w => h('option', { value: w.id }, workerName(w))))
-      panel.append(h('h4', {}, 'Next worker'), workers, button('Hand off task', () => void this.command(m,'handoff',m.plan.workers[workers.selectedIndex])))
-    }
+      h('h3', { dir: 'auto' }, taskHeading(task.title)),
+      h('div', { class: 'mission-row' }, status(taskWord(m, i), taskKey(m, i)), h('small', {}, task.id + ', ' + task.milestone)),
+      taskBody(task.title) && note(taskBody(task.title)), t.summary && note(t.summary), this.facts(m, i),
+      h('h4', {}, 'Acceptance tests, checked by a reviewer'), h('ul', { class: 'mission-list' }, ...task.tests.map(test => h('li', {}, test))),
+      h('h4', {}, 'Owned files in ' + repo), h('div', { class: 'mission-chips' }, ...task.paths.map(path => h('code', {}, path))))
+    if (t.branch || t.checkpoint) panel.append(note('Checkpoint ' + (t.checkpoint ?? '') + ' on ' + (t.branch ?? '')))
+    panel.append(...this.actions(m, i), this.timeline(m), this.capacity(m))
     return panel
   }
 }
