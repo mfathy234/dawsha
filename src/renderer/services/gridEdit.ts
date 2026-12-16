@@ -13,6 +13,7 @@ export interface EditSource { columns: string[]; rows: DbCell[][]; origin?: DbOr
 let showSql = true
 const NOTE_MS = 3200
 const TOAST_MS = 2800
+const SAVING_NOTE = 'Saving. Edits can start again when the save finishes.'
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`
 
 /**
@@ -39,6 +40,7 @@ export class GridEditor implements GridEditing {
   }
 
   get dirty(): boolean { return !!this.model?.dirty }
+  get pending(): number { return this.model?.count ?? 0 }
 
   /** Drops the pending state and goes read only until the next attach. */
   reset(): void {
@@ -102,19 +104,21 @@ export class GridEditor implements GridEditing {
   rowClass(row: Row): string { return this.m.isNew(row) ? 'newrow' : this.m.isGone(row) ? 'gone' : '' }
   isNew(row: Row): boolean { return !!this.model?.isNew(row) }
   isGone(row: Row): boolean { return !!this.model?.isGone(row) }
-  blocked(row: Row, column: number): string | null { return this.m.blocked(row, column) }
+  blocked(row: Row, column: number): string | null { return this.saving ? SAVING_NOTE : this.m.blocked(row, column) }
   editText(row: Row, column: number): string { return this.m.editText(row, column) }
   hint(column: number): string { return this.m.hint(column) }
   nullable(column: number): boolean { return !!this.m.columnInfo(column)?.nullable }
   label(row: Row): string { return this.m.label(row) }
 
   commit(row: Row, column: number, text: string): string | null {
+    if (this.saving) return SAVING_NOTE
     const error = this.m.commit(row, column, text)
     if (!error) this.changed()
     return error
   }
 
   setNull(row: Row, column: number): void {
+    if (this.saving) { this.explain(SAVING_NOTE); return }
     const error = this.m.setNull(row, column)
     if (error) this.explain(error); else this.changed()
   }
@@ -134,7 +138,9 @@ export class GridEditor implements GridEditing {
   }
 
   addRow(): void {
-    if (!this.model || this.saving || !this.grid.finishEdit()) return
+    if (!this.model) return
+    if (this.saving) { this.explain(SAVING_NOTE); return }
+    if (!this.grid.finishEdit()) return
     const row = this.m.addRow()
     this.grid.addRow(row)
     const column = row.findIndex((_, i) => !this.m.blocked(row, i) && !this.m.columnInfo(i)?.auto)
@@ -160,6 +166,7 @@ export class GridEditor implements GridEditing {
   }
 
   undoDelete(row: Row): void {
+    if (this.saving) { this.explain(SAVING_NOTE); return }
     this.m.undoDelete(row)
     this.changed()
   }

@@ -32,6 +32,7 @@ export class CompanionIntro {
   private timers: number[] = []
   private index = -1
   private running = false
+  private returnTo: HTMLElement | null = null
 
   constructor(private readonly host: IntroHost) {
     this.el = h('div', { class: 'companion-card', id: 'companion-intro', 'aria-label': 'Meet your companion', hidden: true },
@@ -59,6 +60,9 @@ export class CompanionIntro {
     this.index = -1
     this.el.hidden = true
     this.el.removeAttribute('role')
+    const back = this.returnTo
+    this.returnTo = null
+    if (was && back?.isConnected) back.focus()
     if (was && !silent) this.host.end(finished)
   }
 
@@ -74,6 +78,8 @@ export class CompanionIntro {
     this.next.textContent = index === INTRO_STEPS.length - 1 ? 'Got it' : 'Next'
     this.el.setAttribute('role', 'dialog')
     this.el.hidden = false
+    if (!this.returnTo && document.activeElement instanceof HTMLElement) this.returnTo = document.activeElement
+    this.next.focus()
     this.host.step(index)
   }
 

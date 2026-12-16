@@ -31,6 +31,11 @@ describe('companion', () => {
     expect(moved.companion.enabled).toBe(false)
   })
 
+  it('keeps an off for someone who had set the old follow cursor option', () => {
+    const kept = companionOnByDefault({ companion: { enabled: false, followCursor: true } }) as { companion: Record<string, unknown> }
+    expect(kept.companion.enabled).toBe(false)
+  })
+
   it('does not replay the introduction for someone who already had the companion on', () => {
     const migrated = companionOnByDefault({ companion: { enabled: true, palette: 'sky' } }) as { companion: Record<string, unknown> }
     expect(migrated.companion).toMatchObject({ enabled: true, introSeen: true, defaultedOn: true })

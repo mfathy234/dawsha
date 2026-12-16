@@ -94,6 +94,7 @@ test('Pip introduces itself once on a new profile, can be skipped and replays on
     await expect(pet).toBeVisible()
     await expect(card).toBeVisible({ timeout: 8000 })
     await expect(card).toContainText('Hi, I am Pip')
+    await expect(page.locator('#companion-intro-next')).toBeFocused()
     const box = await card.boundingBox()
     expect(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= 1024 && box.y + box.height <= 728).toBe(true)
     await page.locator('#companion-intro-next').click()

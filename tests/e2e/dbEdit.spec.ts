@@ -28,11 +28,11 @@ async function openTab(page: Page, name: string): Promise<void> {
   await openServicesPage(page, name)
 }
 
-async function connect(page: Page, file: string, readOnly = false): Promise<void> {
-  await openTab(page, 'Databases')
+async function connect(page: Page, file: string, readOnly = false, name = 'Shop', first = true): Promise<void> {
+  if (first) await openTab(page, 'Databases')
   await page.getByRole('button', { name: 'New connection' }).first().click()
   const dialog = page.locator('.db-dialog')
-  await dialog.getByLabel('Connection name').fill('Shop')
+  await dialog.getByLabel('Connection name').fill(name)
   await page.getByRole('button', { name: 'Database type' }).first().click()
   await page.getByRole('option', { name: 'SQLite', exact: true }).click()
   await dialog.getByLabel('Database file').fill(file)
@@ -289,5 +289,37 @@ test('a view is shown read only with the reason', async () => {
     await openTable(page, /rich/)
     await expect(page.locator('.db-edit-notice')).toContainText('rich is a view')
     await expect(page.locator('.db-doc-bar').getByRole('button', { name: 'Add row' })).toBeHidden()
+  } finally { await closeApp(app) }
+})
+
+test('switching connection asks before it drops unsaved edits, and cancel keeps the connection', async () => {
+  const sandbox = createSandbox()
+  const file = join(sandbox.root, 'shop.db')
+  const { app, page } = await launchApp(sandbox)
+  try {
+    await run(app, file, SEED)
+    await connect(page, file, false, 'Spare')
+    await connect(page, file, false, 'Shop', false)
+    await openTable(page, /customers/)
+    await editCell(page, 'Hannah Becker', 2, 'changed@x.example')
+    await expect(page.locator('.db-pend')).toContainText('1 pending change')
+
+    const picker = page.getByRole('button', { name: 'Connection: Shop' })
+    await picker.click()
+    await page.getByRole('menuitemradio', { name: /Spare/ }).click()
+    const confirm = page.getByRole('alertdialog')
+    await expect(confirm).toContainText('1 unsaved change')
+    await expect(confirm).toContainText('customers')
+    await confirm.getByRole('button', { name: 'Cancel' }).click()
+    await expect(page.getByRole('button', { name: 'Connection: Shop' })).toBeVisible()
+    await expect(page.locator('.db-pend')).toContainText('1 pending change')
+    await expect(cell(page, 'Hannah Becker', 2)).toHaveText('changed@x.example')
+
+    await page.getByRole('button', { name: 'Connection: Shop' }).click()
+    await page.getByRole('menuitemradio', { name: /Spare/ }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Discard 1 unsaved change' }).click()
+    await expect(page.getByRole('button', { name: 'Connection: Spare' })).toBeVisible()
+    await expect(page.locator('.db-pend')).toHaveCount(0)
+    expect(await run(app, file, 'SELECT email FROM customers WHERE id = 1', true)).toEqual([{ email: 'hannah@x.example' }])
   } finally { await closeApp(app) }
 })

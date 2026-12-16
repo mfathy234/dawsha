@@ -1,3 +1,4 @@
+import { MISSION_DOCUMENT_CHARS } from '../shared/missionLimits'
 import { sourceText } from '../shared/missionPlanning'
 
 /** Extracts the text of an imported plan. Documents are only read, never executed. */
@@ -21,7 +22,7 @@ export async function readDocument(file: File): Promise<string> {
         if ('str' in part) text += part.str + (part.hasEOL ? '\n' : '')
       }
       page.cleanup()
-      if (text.length > 100_000) throw new Error('Split this PDF into smaller documents.')
+      if (text.length > MISSION_DOCUMENT_CHARS) throw new Error('Split this PDF into smaller documents.')
       text += '\n'
     }
     if (!text.trim()) throw new Error('No selectable text found. Paste the document text instead.')

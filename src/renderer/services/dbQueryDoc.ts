@@ -66,6 +66,8 @@ export class QueryDoc implements DbDoc {
 
   confirmClose(): Promise<boolean> { return this.edits.confirmLeave('Close') }
 
+  pendingChanges(): number { return this.edits.pending }
+
   private paintRun(): void {
     this.run.replaceChildren(icon(this.running ? ICONS.closeSmall : ICONS.play), this.running ? 'Stop' : 'Run')
   }

@@ -174,13 +174,14 @@ describe('catalog readers for the server engines', () => {
   it('maps MySQL rows and ignores a prefix index', async () => {
     const answers = [
       [['BASE TABLE']],
-      [['id', 'int unsigned', 'NO', 0, 'auto_increment'], ['name', 'varchar(40)', 'NO', 0, ''], ['flag', 'tinyint(1)', 'YES', 0, '']],
+      [['id', 'int unsigned', 'NO', 0, 'auto_increment'], ['name', 'varchar(40)', 'NO', 0, ''], ['flag', 'tinyint(1)', 'YES', 0, ''], ['d', 'int', 'YES', 1, 'DEFAULT_GENERATED'], ['g', 'int', 'YES', 0, 'STORED GENERATED'], ['v', 'int', 'YES', 0, 'VIRTUAL GENERATED']],
       [['PRIMARY', 'id', null], ['ux_name', 'name', 10]]
     ]
     const info = await readMysql(async () => answers.shift() as unknown[][], 'shop', 'people')
     expect(info).toMatchObject({ key: ['id'] })
-    expect(info.columns.map((c) => c.kind)).toEqual(['int', 'text', 'bool'])
+    expect(info.columns.map((c) => c.kind)).toEqual(['int', 'text', 'bool', 'int', 'int', 'int'])
     expect(info.columns[0]).toMatchObject({ auto: true })
+    expect(info.columns.map((c) => c.readOnly)).toEqual([false, false, false, false, true, true])
   })
 
   it('maps SQL Server rows and marks identity, computed and rowversion columns read only', async () => {

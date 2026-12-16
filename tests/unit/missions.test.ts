@@ -23,6 +23,9 @@ describe('mission planning', () => {
     const duplicate = {...task('a','t'),paths:['a.TS','a.ts']}
     expect(()=>validatePlan({...plan,tasks:[duplicate]})).toThrow()
   })
+  it('rejects a plan whose serialized size is past the cap',()=>{
+    expect(()=>validatePlan({...plan,constraints:'x'.repeat(16_000),tasks:Array.from({length:60},(_,i)=>({...task('t'+i,'p'+i),title:'y'.repeat(15_000),tests:Array.from({length:50},()=>'z'.repeat(15_000))}))})).toThrow('too large')
+  })
   it('rejects cycles and unsafe paths', () => {
     expect(() => validatePlan({...plan,tasks:[task('a','a',['b']),task('b','b',['a'])]})).toThrow()
     for (const path of ['../x','a/../x','C:/x','.git/config','.env','a\\b','/tmp','x/.env.local']) {

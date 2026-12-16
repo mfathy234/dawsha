@@ -58,7 +58,7 @@ export async function readMysql(rows: Rows, schema: string, table: string): Prom
      ORDER BY index_name = 'PRIMARY' DESC, index_name, seq_in_index`, [schema, table])
   const raw = columns.map((r): RawColumn => ({
     name: String(r[0]), type: String(r[1]), nullable: yes(r[2]), hasDefault: yes(r[3]) || /auto_increment/i.test(String(r[4])),
-    auto: /auto_increment/i.test(String(r[4])), readOnly: /generated/i.test(String(r[4]))
+    auto: /auto_increment/i.test(String(r[4])), readOnly: /\b(?:VIRTUAL|STORED) GENERATED\b/i.test(String(r[4]))
   }))
   const prefixed = new Set(keys.filter((k) => k[2] !== null && k[2] !== undefined).map((k) => String(k[0])))
   const usable = keys.filter((k) => !prefixed.has(String(k[0]))).map((k) => ({ index: String(k[0]), primary: String(k[0]) === 'PRIMARY', column: String(k[1]) }))

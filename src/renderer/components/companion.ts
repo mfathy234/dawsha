@@ -157,6 +157,14 @@ export class Companion {
     window.clearTimeout(this.napTimer)
     window.clearTimeout(this.introRetry)
     this.introRetry = undefined
+    window.clearTimeout(this.nuzzleTimer)
+    this.nuzzleTimer = undefined
+    this.stopNuzzle()
+    window.clearTimeout(this.focusTimer)
+    this.focusTimer = undefined
+    window.clearTimeout(this.bubbleTimer)
+    this.bubbleTimer = undefined
+    this.timedBubble = false
     this.stopZzz()
     this.intro.stop(false, true)
     this.effects.clear()

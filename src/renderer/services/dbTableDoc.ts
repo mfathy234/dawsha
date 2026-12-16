@@ -57,6 +57,8 @@ export class TableDoc implements DbDoc {
 
   confirmClose(): Promise<boolean> { return this.edits.confirmLeave('Close') }
 
+  pendingChanges(): number { return this.edits.pending }
+
   private async reload(): Promise<void> {
     if (await this.edits.confirmLeave('Reload')) void this.load()
   }

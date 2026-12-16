@@ -109,7 +109,7 @@ export function companionOnByDefault(raw: unknown): unknown {
   if (typeof saved !== 'object' || saved === null) return raw
   const companion = saved as Record<string, unknown>
   if (companion.defaultedOn === true) return raw
-  const untouched = UNTOUCHED.every((key) => companion[key] === undefined || companion[key] === DEFAULT_COMPANION[key])
+  const untouched = UNTOUCHED.every((key) => companion[key] === undefined || companion[key] === DEFAULT_COMPANION[key]) && (companion.followCursor === undefined || companion.followCursor === false)
   const wasOn = companion.enabled === true
   return { ...data, companion: { ...companion, defaultedOn: true, enabled: wasOn || untouched, introSeen: wasOn ? true : companion.introSeen } }
 }

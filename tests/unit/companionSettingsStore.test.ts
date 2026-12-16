@@ -17,7 +17,7 @@ describe('companion on by default', () => {
   })
 
   it('turns on once for a profile saved with the old off default, then leaves a later off alone', () => {
-    const file = saved({ enabled: false, palette: 'mint', accessory: 'none', size: 'medium', sound: false, reacts: true, followCursor: true, x: 0.92, y: 0.92 })
+    const file = saved({ enabled: false, palette: 'mint', accessory: 'none', size: 'medium', sound: false, reacts: true, followCursor: false, x: 0.92, y: 0.92 })
     const store = new SettingsStore(file)
     expect(store.load().settings.companion).toMatchObject({ enabled: true, defaultedOn: true, introSeen: false })
     expect(store.get().companion).not.toHaveProperty('followCursor')

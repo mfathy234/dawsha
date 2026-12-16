@@ -34,6 +34,15 @@ interface Entry { client: Promise<DbClient>; timer?: ReturnType<typeof setTimeou
 /** Runs in the database utility process: one client per saved connection, closed after five idle minutes. */
 export function createHost(open: Opener = openClient, idleMs = CLIENT_IDLE_MS) {
   const entries = new Map<string, Entry>()
+  const lanes = new Map<string, Promise<unknown>>()
+
+  function inLane<T>(key: string, run: () => Promise<T>): Promise<T> {
+    const result = (lanes.get(key) ?? Promise.resolve()).then(run, run)
+    const tail = result.catch(() => undefined)
+    lanes.set(key, tail)
+    void tail.then(() => { if (lanes.get(key) === tail) lanes.delete(key) })
+    return result
+  }
 
   async function drop(key: string): Promise<void> {
     const entry = entries.get(key)
@@ -59,7 +68,12 @@ export function createHost(open: Opener = openClient, idleMs = CLIENT_IDLE_MS) {
 
   const optionsOf = (conn: ResolvedConnection): RunOptions => ({ maxRows: MAX_RESULT_ROWS, timeoutMs: QUERY_TIMEOUT_MS, readOnly: conn.readOnly })
 
-  async function handle(request: HostRequest): Promise<HostReply> {
+  function handle(request: HostRequest): Promise<HostReply> {
+    if (request.op === 'closeAll' || request.op === 'close') return handleNow(request)
+    return inLane(request.key, () => handleNow(request))
+  }
+
+  async function handleNow(request: HostRequest): Promise<HostReply> {
     if (request.op === 'closeAll') {
       await Promise.all([...entries.keys()].map(drop))
       return { id: request.id, ok: true, data: null }
