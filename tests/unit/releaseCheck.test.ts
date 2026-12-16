@@ -24,15 +24,11 @@ describe('release check', () => {
     }
   })
 
-  it('requires all platform packages and update manifests with the exact release version', () => {
+  it('requires the Windows packages and update manifest with the exact release version', () => {
     expect(expectedAssets('1.7.5')).toEqual([
       'Dawsha-Setup-1.7.5.exe',
       'Dawsha-Portable-1.7.5.exe',
-      'Dawsha-1.7.5-mac-arm64.dmg',
-      'Dawsha-1.7.5-mac-arm64.zip',
-      'Dawsha-1.7.5-linux-x86_64.AppImage',
-      'Dawsha-1.7.5-linux-amd64.deb',
-      'latest.yml', 'latest-mac.yml', 'latest-linux.yml'
+      'latest.yml'
     ])
   })
 

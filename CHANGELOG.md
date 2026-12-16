@@ -24,6 +24,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - On narrower windows, the top bar no longer pushes **New session** and Settings off the edge. When it runs out of room it switches to icons, and if it still doesn't fit it hides the limit rings.
 - The folders in the Files path above the editor are plain text again, not grey boxes.
 
+### Removed
+
+- macOS and Linux builds. Dawsha now ships for Windows only.
+
 ## [1.16.0] - 2026-12-15
 
 ### Added

@@ -197,7 +197,7 @@ function createWindow(settings: SettingsStore, hidden: boolean): BrowserWindow {
       return
     }
     window.hide()
-    if (process.platform !== 'darwin' && !settings.get().trayNoticeShown) {
+    if (!settings.get().trayNoticeShown) {
       try { settings.update({ trayNoticeShown: true }) } catch (error) { console.warn('Could not save tray notice preference', error) }
       notifyUser(() => window, { paneId: '', title: 'Dawsha is still running in the tray', body: 'Choose Show Dawsha from the tray to return.', sound: settings.get().sessionInfo.sound, flash: false }, () => undefined)
     }
@@ -325,8 +325,7 @@ app.whenReady().then(async () => {
   const accountsIpc = registerAccountsIpc({ getWindow: () => mainWindow, userData, settings: () => store.get().accounts })
   app.on('will-quit', () => { void accountsIpc.stop() })
   recordings.startSchedule()
-  const openedAtLogin = app.isPackaged && process.platform === 'darwin' && app.getLoginItemSettings().wasOpenedAtLogin
-  mainWindow = createWindow(store, startHidden(process.argv, process.platform, store.get().desktop, openedAtLogin))
+  mainWindow = createWindow(store, startHidden(process.argv, process.platform, store.get().desktop, false))
   // Test sandboxes and dev runs must not replace the installed app's registered protocol handler.
   const registerProtocol = app.isPackaged || process.env.DAWSHA_REGISTER_PROTOCOL === '1'
   if (process.platform === 'win32' && registerProtocol && !process.env.DAWSHA_NOTIFY_LOG) {
@@ -453,4 +452,4 @@ app.on('activate', () => {
   mainWindow.show()
   mainWindow.focus()
 })
-app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })
+app.on('window-all-closed', () => { app.quit() })

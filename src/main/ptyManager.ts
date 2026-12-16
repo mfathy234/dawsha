@@ -1,12 +1,10 @@
 import { execFile } from 'node:child_process'
 import { statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { delimiter } from 'node:path'
 import * as pty from 'node-pty'
 import { cleanSessionEnv } from './sessionEnv'
 import { claudeCommand, codexCommand, launchSpec, shellCommand, type LaunchSpec } from './agentLaunch'
 import { ptyArguments } from './commandLine'
-import { platformExecutableDirs } from './executables'
 import type { QuitLog } from './quitLog'
 import type { Recorder } from './recorder'
 import type { AppInfo, SpawnRequest, SpawnResult } from '../shared/types'
@@ -268,9 +266,6 @@ export class PtyManager {
     env.COLORTERM = 'truecolor'
     if (leadGoal) env.DAWSHA_CREW_GOAL = leadGoal
     else delete env.DAWSHA_CREW_GOAL
-    if (process.platform === 'darwin') {
-      env.PATH = [...new Set([...(env.PATH ?? '').split(delimiter).filter(Boolean), ...platformExecutableDirs()])].join(delimiter)
-    }
     return env
   }
 

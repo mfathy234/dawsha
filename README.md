@@ -9,7 +9,7 @@
 <p align="center"><a href="https://dawsha.pages.dev/">Website</a> · <a href="https://github.com/mfathy234/dawsha">GitHub repository</a></p>
 
 <p align="center">
-  A desktop app for Windows and Apple Silicon Mac that puts Claude Code and OpenAI Codex CLI side by side in a grid of
+  A desktop app for Windows that puts Claude Code and OpenAI Codex CLI side by side in a grid of
   large, readable terminals, one per task, with live status, plan progress and needs-you alerts.
 </p>
 
@@ -193,14 +193,12 @@ Dawsha only reads the agents' own folders and never writes to them.
 
 ## Install
 
-1. Choose your platform from the [website's Download menu](https://dawsha.pages.dev/): Windows installer or portable executable, Apple Silicon `.dmg`, or Linux x64 `.AppImage` / `.deb`. Linux packages will be available after the first release built with Linux support; unavailable downloads open the [latest release](https://github.com/mfathy234/dawsha/releases/latest).
-2. On Windows, run the installer. The builds are not code signed, so SmartScreen may show "Windows protected your PC": choose **More info**, then **Run anyway**.
-3. On an Apple Silicon Mac, open the `.dmg` and drag Dawsha to Applications. macOS builds are not signed unless the release workflow has Apple signing credentials configured; Gatekeeper may require you to approve the app in Privacy & Security.
+1. Download the Windows installer or portable executable from the [website](https://dawsha.pages.dev/) or the [latest release](https://github.com/mfathy234/dawsha/releases/latest).
+2. Run the installer. The builds are not code signed, so SmartScreen may show "Windows protected your PC": choose **More info**, then **Run anyway**.
 
-Requirements: Windows 10 or 11 (x64), or Apple Silicon Mac running macOS 13 Ventura or newer. Node.js 20+ is only needed to install Codex through the Agents view.
+Requirements: Windows 10 or 11 (x64). Node.js 20+ is only needed to install Codex through the Agents view.
 
-The Windows installer also puts the `dawsha` command on your user PATH and removes it again on uninstall. The portable build does not touch your PATH. The Mac `.dmg` installs the app bundle in Applications.
-On macOS and Linux, link the bundled `dawsha` command onto your PATH once: `ln -s /Applications/Dawsha.app/Contents/Resources/dawsha /usr/local/bin/dawsha` on a Mac, or `ln -s /opt/Dawsha/resources/dawsha ~/.local/bin/dawsha` for the Linux `.deb`.
+The Windows installer also puts the `dawsha` command on your user PATH and removes it again on uninstall. The portable build does not touch your PATH.
 
 ## Updates
 
@@ -212,7 +210,7 @@ The installed build (`Dawsha-Setup-<version>.exe`) updates itself from GitHub Re
 - The Theme popover has an **Updates** section: turn automatic checks off, see when Dawsha last checked, **Check now** and **What's new**.
 - After an update Dawsha shows **What's new** once, with the changes of every version since the one you had (read from the bundled `CHANGELOG.md`). A fresh install shows the setup instead.
 
-The portable build (`Dawsha-Portable-<version>.exe`) cannot replace itself: it tells you a new version exists and opens the release page. macOS in-app updates work for signed and notarized releases; unsigned builds must be replaced manually from the release page. Development runs never check.
+The portable build (`Dawsha-Portable-<version>.exe`) cannot replace itself: it tells you a new version exists and opens the release page.  Development runs never check.
 
 Updates are not code signed, like the installer itself. Dawsha verifies the downloaded file against the SHA-512 in the release's `latest.yml` and does not require a publisher signature.
 
@@ -498,8 +496,8 @@ Settings > **Accounts** keeps several Claude logins so you can move between them
 - **Switching.** A switch first stores the live login under its own account (Claude refreshes tokens as it runs), then writes the other account's credential and replaces only the `oauthAccount` key of `~/.claude.json`. If any step fails the previous login is put back. Open Claude tabs can be resumed on the new account or left to pick it up with their next message (**Ask**, **Resume them** or **Leave running**).
 - **Limits for every account.** Every few minutes, and when you open the switcher, Dawsha asks Anthropic's usage endpoint (`api.anthropic.com/api/oauth/usage`, the one Claude Code's `/usage` reads) for each saved account's 5-hour and weekly usage, using that account's own login. Limits then show without Claude running and without the status-line bridge. The active account's login belongs to Claude Code and is only read, never renewed. A saved account whose access token has expired is renewed at `platform.claude.com` and the new login stored at once. A login Anthropic refuses is marked **Sign in again** and no more requests are sent for it. Turn it off with *Fetch limits for every account*.
 - **Near a limit.** Dawsha can do nothing, suggest a switch (the default) or switch automatically when the active account reaches 70, 80, 90 or 95% of its 5-hour or weekly limit, moving to the account with the most room or the next one in your list. Paused accounts are never picked.
-- **Where it is stored.** Logins are encrypted with your system keystore (Windows DPAPI, macOS Keychain, libsecret on Linux) in `accounts/` inside Dawsha's user-data folder. A login only ever goes to Anthropic, to read that account's usage (see above). Where no keystore is available Dawsha does not store logins. Settings export never includes them.
-- **Files it touches.** `~/.claude/.credentials.json` (or the `Claude Code-credentials` Keychain item on macOS) and the `oauthAccount` key of `~/.claude.json`; with `CLAUDE_CONFIG_DIR` set, both live in that folder. Never run `/logout` to change accounts: it can revoke the login you are leaving.
+- **Where it is stored.** Logins are encrypted with your system keystore (Windows DPAPI) in `accounts/` inside Dawsha's user-data folder. A login only ever goes to Anthropic, to read that account's usage (see above). Where no keystore is available Dawsha does not store logins. Settings export never includes them.
+- **Files it touches.** `~/.claude/.credentials.json` and the `oauthAccount` key of `~/.claude.json`; with `CLAUDE_CONFIG_DIR` set, both live in that folder. Never run `/logout` to change accounts: it can revoke the login you are leaving.
 
 ## Status-line bridge and ops feed (opt-in)
 
@@ -540,7 +538,7 @@ For local detection customisation, place `agent-rules.json` in Dawsha's user-dat
 
 Agents are `claude` or `codex`; states are `blocked`, `working` or `idle`. Regions are `title`, `recent`, `bottomLines(n)` (non-empty lines), and `afterLastRule` (after the last horizontal divider, or an optional `anchor` regex). Matchers are combined with AND; each supports `contains` (case-insensitive), `regex` with optional `flags` (`i`, `m`, `s`, `u`), nested `all`/`any` lists, and a `not` matcher. Regex defaults to `im`. `explainDetection(agent, screen, options)` in the shared engine returns the winning rule id, state, region and matching conditions. Local overrides apply while expanded detection is enabled.
 
-Everything is in the Electron user-data folder: `%APPDATA%\Dawsha` on Windows or `~/Library/Application Support/Dawsha` on macOS:
+Everything is in the Electron user-data folder: `%APPDATA%\Dawsha` on Windows:
 
 - `settings.json`: projects, theme, notification toggles, sidebar state, the open-panes workspace, saved layouts and the palette key.
 - `recordings\`: terminal recordings, only when recording is turned on in Settings.
@@ -555,12 +553,12 @@ Dawsha has no telemetry and makes no network calls except the Agents view lookin
 npm install
 npm run dev          # development with hot reload
 npm run build        # type-check and build into out/
-npm run package      # platform package: Windows exe or macOS dmg/zip in release/
+npm run package      # platform package: Windows exe in release/
 npm run icons        # regenerate build/icon.ico and build/icon.png from src/renderer/assets/logo.svg
 npm run screenshots  # regenerate docs/screenshots from fake demo projects
 ```
 
-Requirements: Windows, macOS or Linux, Node 24. The Electron binary downloads on first use. Windows packaging writes the Setup and Portable executables. macOS packaging writes a DMG and ZIP for the host architecture; unsigned local builds use `-c.mac.identity=null -c.mac.hardenedRuntime=false`. Signed macOS releases require Apple Developer ID certificate and notarization secrets in GitHub Actions. On Linux, `npm run package -- --linux --x64 --publish never` creates AppImage and Debian packages. Linux shells use `$SHELL`, falling back to `/bin/bash`; `DAWSHA_SHELL` overrides this choice. Linux package execution must be verified on a Linux host before release.
+Requirements: Windows and Node 24. The Electron binary downloads on first use. Packaging writes the Setup and Portable executables.
 
 ## Testing
 
