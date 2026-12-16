@@ -13,6 +13,16 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - **Tools** now has its own place in the main navigation. Open JWT decoder, JSON tools or Encrypt & decrypt directly from Tools or search for them in the command palette. You can still read the current HTTP request or compare the last response.
+- **Services → Databases** is now one workspace. The SQL tab is gone. Pick a connection at the top of the table list and unfold a table to see its columns. Click a table to open it in a tab, or open a **New query** tab. The grid fills the page and loads up to 500 rows. Click a header to sort and drag its edge to resize. Click a cell to pick it, Ctrl+C copies it and Enter shows the whole value with JSON indented. Right-click a row to copy it as text or JSON. In a query, Ctrl+Enter runs the selected text, or everything when nothing is selected. Drag the bar between the editor and the results to resize them.
+
+### Fixed
+
+- A pane could show another session's conversation. A Codex pane that hadn't sent its first message could take over a background `codex exec` run, or a sibling pane, in the same project, and kept it after a restart. Panes now match a session only when exactly one could fit. Background runs are never matched, and panes already linked to one are released.
+- Missions: if a reviewer can't run (missing CLI, timeout or an unreadable reply), the task stays in review and the mission pauses. Before, the task went back to the worker as if the review had failed. An interrupted review stays in review after Recover task.
+- Missions: edits to files with Windows line endings keep them. Before, the whitespace check rejected these edits.
+- Missions: Stop worker, Retry, Recover and Hand off name the task in their confirm. Remove task now asks first. Saving an edited plan names any finished task it would send back to the queue.
+- On narrower windows, the top bar no longer pushes **New session** and Settings off the edge. When it runs out of room it switches to icons, and if it still doesn't fit it hides the limit rings.
+- The folders in the Files path above the editor are plain text again, not grey boxes.
 
 ## [1.16.0] - 2026-12-15
 

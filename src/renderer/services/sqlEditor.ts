@@ -4,6 +4,8 @@ import { h } from '../dom'
 export interface SqlEditor {
   el: HTMLElement
   text(): string
+  /** The selected text, or '' when nothing is selected. */
+  selection(): string
   setText(text: string): void
   focus(): void
   destroy(): void
@@ -46,6 +48,7 @@ export function sqlEditor(options: { text: string; label: string; onRun: () => v
   return {
     el,
     text: () => view?.state.doc.toString() ?? pending,
+    selection: () => view ? view.state.selection.ranges.map((r) => view!.state.sliceDoc(r.from, r.to)).join('\n').trim() : '',
     setText(text) {
       pending = text
       view?.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } })

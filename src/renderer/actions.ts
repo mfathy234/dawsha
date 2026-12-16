@@ -1547,11 +1547,15 @@ export function setCodexSessions(codexSessions: CodexSession[]): void {
 
 function adoptCodexIds(state: AppState): AppState {
   const matched = matchAll(state).codex
-  const adopted = new Map<string, string>()
+  const headless = new Set(state.codexSessions.filter((s) => s.headless).map((s) => s.sessionId))
+  const adopted = new Map<string, string | undefined>()
   for (const pane of state.panes) {
     for (const tab of pane.tabs) {
+      if (tab.agent !== 'codex') continue
       const hit = matched.get(tab.id)
-      if (tab.agent === 'codex' && !tab.sessionId && hit) adopted.set(tab.id, hit.sessionId)
+      // An earlier version could bind a pane to a background `codex exec` run in the same folder: let go of it.
+      if (tab.sessionId && headless.has(tab.sessionId)) adopted.set(tab.id, undefined)
+      else if (!tab.sessionId && hit) adopted.set(tab.id, hit.sessionId)
     }
   }
   if (adopted.size === 0) return state
@@ -1560,7 +1564,7 @@ function adoptCodexIds(state: AppState): AppState {
     ...state,
     panes: state.panes.map((pane) => ({
       ...pane,
-      tabs: pane.tabs.map((tab) => (adopted.has(tab.id) ? { ...tab, sessionId: adopted.get(tab.id) } : tab))
+      tabs: pane.tabs.map((tab) => (adopted.has(tab.id) ? { ...tab, sessionId: adopted.get(tab.id), resumed: adopted.get(tab.id) ? tab.resumed : false } : tab))
     }))
   }
 }

@@ -105,3 +105,25 @@ test('the top bar never pushes out its icons with the usage limits shown', async
     await closeApp(app)
   }
 })
+
+test('New session stays in the window when the bar holds more than its breakpoints expect', async () => {
+  const { app, page } = await launchApp(createSandbox())
+  try {
+    // Stand in for an account button, several agents' limits and the layout switch all at once.
+    await page.locator('.topbar-limits').evaluate((el) => { (el as HTMLElement).hidden = false; el.style.cssText = 'display:flex;min-width:380px' })
+    for (const width of [1500, 1300, 1200, 1100, 1000, 960]) {
+      await page.setViewportSize({ width, height: 800 })
+      await expect.poll(async () => {
+        const box = await page.locator('.topbar .split-main').boundingBox()
+        return box ? box.x + box.width <= width : false
+      }, { message: `New session at ${width}px` }).toBe(true)
+      await expect(page.getByRole('button', { name: 'Settings', exact: true })).toBeInViewport()
+    }
+    // With room again, the full bar comes back.
+    await page.locator('.topbar-limits').evaluate((el) => { el.style.cssText = '' })
+    await page.setViewportSize({ width: 1600, height: 800 })
+    await expect(page.locator('.topbar')).not.toHaveClass(/tight/)
+  } finally {
+    await closeApp(app)
+  }
+})

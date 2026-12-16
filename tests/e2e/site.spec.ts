@@ -265,11 +265,11 @@ test('the page has no em or en dashes, no uppercase labels and no decorative bad
   }
 })
 
-test('New in 1.15 leads the page with sized lazy screenshots and no run of three splits', async ({ page }) => {
+test('New in 1.16 leads the page with sized lazy screenshots and no run of three splits', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto(url)
-  await expect(page.locator('nav[aria-label="Primary"] a').first()).toHaveText('New in 1.15')
-  await expect(page.locator('#new-h')).toHaveText('New in 1.15')
+  await expect(page.locator('nav[aria-label="Primary"] a').first()).toHaveText('New in 1.16')
+  await expect(page.locator('#new-h')).toHaveText('New in 1.16')
   await expect(page.locator('#new #home h3')).toHaveText('Home: your day on one page')
   await expect(page.locator('#new #board h3')).toHaveText('The Board: what needs you, in one list')
   await expect(page.locator('#new #pr-review')).toContainText('side by side')

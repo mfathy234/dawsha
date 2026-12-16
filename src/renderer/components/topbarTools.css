@@ -51,6 +51,8 @@
   .topbar-nav .btn { padding: 0 var(--s-2); }
 }
 @media (max-width: 1460px) {
+  .topbar-nav { gap: 0; }
+  .topbar-nav .btn { padding: 0 6px; }
   .topbar-limits .limits-none { display: none; }
   .topbar-sep { display: none; }
   .view-button { padding-inline-start: var(--s-2); }
@@ -61,6 +63,7 @@
   .topbar .new-session-label, .topbar-limits .limits-agent-name { display: none; }
   .topbar { gap: var(--s-1); }
   .topbar-nav { gap: 0; }
+  .topbar-nav .btn { padding: 0 4px; }
   .topbar .topbar-tools { gap: 0; }
 }
 
@@ -81,6 +84,23 @@
   .topbar-limits .limits-agent-name { display: none; }
   .topbar > .crew-strip .crew-strip-label { display: none; }
 }
+
+/* The same compact bar when the window is wider but the bar still does not fit (an account, several agents, the layout switch). topbar.ts sets .tight, then .tighter if it still overflows. */
+.topbar.tight { gap: var(--s-1); padding: 0 var(--s-2); }
+.topbar.tight .btn { padding: 0 var(--s-2); }
+.topbar.tight .topbar-nav { gap: 0; }
+.topbar.tight .topbar-nav .nav-button { min-width: 32px; padding: 0 var(--s-2); }
+.topbar.tight .topbar-nav .nav-button .nav-icon { display: inline-flex; }
+.topbar.tight .topbar-nav .nav-button .nav-label { display: none; }
+.topbar.tight .topbar-nav .nav-button[aria-current='page'] .nav-icon { display: none; }
+.topbar.tight .topbar-nav .nav-button[aria-current='page'] .nav-label { display: inline; }
+.topbar.tight .split-main { padding: 0 var(--s-2); }
+.topbar.tight .new-session-label, .topbar.tight .new-session-kbd, .topbar.tight .utility-label { display: none; }
+.topbar.tight .layout-switch .btn { padding: 0 var(--s-2); }
+.topbar.tight .topbar-limits { gap: var(--s-1); padding: 0 var(--s-1); }
+.topbar.tight .topbar-limits .limits-agent-name { display: none; }
+.topbar.tight > .crew-strip .crew-strip-label { display: none; }
+.topbar.tighter .topbar-limits, .topbar.tighter > .crew-strip { display: none; }
 @media (max-width: 900px) {
   .topbar-limits { display: none; }
 }

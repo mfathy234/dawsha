@@ -98,7 +98,13 @@ export class MissionsView {
       cancel: 'Stop the active worker and pause the mission? Unsaved output may be lost.',
       retry: 'Queue another attempt using the approved file list and workers?'
     }
-    if (!await confirmDialog({ title: m.plan.title, body: prompts[action], confirmLabel: 'Confirm', danger: action === 'cancel' })) return
+    const name = task ? task.title.trim() || task.id : m.plan.title
+    const labels = {
+      pause: `Pause ${m.plan.title}`, approve: `Start ${m.plan.title}`, resume: `Resume ${m.plan.title}`,
+      handoff: `Hand off ${name}`, recover: `Recover ${name}`, cancel: `Stop worker on ${name}`, retry: `Retry ${name}`
+    }
+    const onTask = action === 'handoff' || action === 'recover' || action === 'cancel' || action === 'retry'
+    if (!await confirmDialog({ title: onTask ? `${name} · ${m.plan.title}` : m.plan.title, body: prompts[action], confirmLabel: labels[action], danger: action === 'cancel' })) return
     try {
       await api.missions.command(m.id, m.revision, action, task.id, worker?.id)
     } catch (error) { toast(String(error)) }

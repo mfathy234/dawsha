@@ -1,37 +1,40 @@
-import { formatDuration, type DbQueryResult } from '../../shared/dbConnections'
-import { api } from '../api'
+import { previewSql } from '../../shared/dbConnections'
 import { h, icon } from '../dom'
 import { ICONS } from '../icons'
-import { connectionBar } from './dbBar'
 import { addConnection } from './dbDialogs'
-import { connectionSummary, DbSide, empty } from './dbExplorer'
+import type { DbDoc } from './dbDoc'
+import { connectionSummary, DbExplorer, empty } from './dbExplorer'
+import { QueryDoc } from './dbQueryDoc'
 import { dbState } from './dbState'
-import { ResultGrid } from './resultGrid'
+import { TableDoc } from './dbTableDoc'
+import { SERVICE_ICONS } from './serviceIcons'
 import './servicesDatabase.css'
 
-/** Browse the current connection's tables and preview their first rows. */
+const QUERY_ROWS = 100
+
+/**
+ * The database workspace: the explorer on the left, and on the right one tab per table or query. A click on a
+ * table opens it in a tab that the next click replaces; a double click, or a sort or filter, keeps it.
+ */
 export class DatabasesTab {
   readonly el = h('div', { class: 'svc-db' })
-  private readonly bar = connectionBar()
-  readonly toolbar = this.bar.el
+  private readonly newQuery = h('button', { type: 'button', class: 'btn small', title: 'Open a new query tab' }, icon(ICONS.plus), 'New query')
+  private readonly newConnection = h('button', { type: 'button', class: 'btn small', onClick: () => void addConnection('new') }, icon(ICONS.plus), 'New connection')
+  readonly toolbar = h('div', { class: 'svc-tools db-toolbar' }, this.newQuery, this.newConnection)
   private readonly body = h('div', { class: 'svc-db-body' })
-  private readonly grid = new ResultGrid('Table rows')
-  private readonly title = h('h3', {})
-  private readonly info = h('p', { class: 'svc-mut' })
-  private readonly search = h('input', { type: 'search', placeholder: 'Filter rows', 'aria-label': 'Filter rows', onInput: () => this.debounced() })
-  private readonly status = h('p', { class: 'svc-note db-status-line', role: 'status' })
-  private readonly openSql = h('button', { type: 'button', class: 'btn primary small' }, icon(ICONS.terminal), 'Open in SQL')
-  private readonly side = new DbSide((schema, table) => void this.preview(schema, table))
+  private readonly strip = h('div', { class: 'files-tabs db-doc-tabs', role: 'tablist', 'aria-label': 'Open tables and queries' })
+  private readonly stage = h('div', { class: 'db-stage' })
+  private readonly main = h('section', { class: 'db-main' }, this.strip, this.stage)
+  private readonly explorer = new DbExplorer({ open: (s, t, keep) => this.openTable(s, t, keep), query: (s, t) => this.openQuery(s, t) })
+  private docs: DbDoc[] = []
+  private activeKey = ''
+  private queries = 0
+  private connectionId = ''
   private active = false
-  private ticket = 0
-  private total = 0
-  private ms = ''
-  private more = false
-  private timer: number | undefined
   private readonly unlisten: () => void
 
-  constructor(openInSql: () => void) {
-    this.openSql.addEventListener('click', openInSql)
+  constructor() {
+    this.newQuery.addEventListener('click', () => this.openQuery())
     this.el.append(this.body)
     this.unlisten = dbState.listen(() => { if (this.active) this.build() })
   }
@@ -39,52 +42,103 @@ export class DatabasesTab {
   show(visible: boolean): void {
     if (visible === this.active) return
     this.active = visible
-    if (!visible) { this.ticket++; return }
+    this.docs.find((d) => d.key === this.activeKey)?.show(visible)
+    if (!visible) return
     void dbState.load().then(() => { if (this.active) this.build() })
     this.build()
   }
 
-  dispose(): void { this.unlisten(); this.bar.dispose(); this.side.dispose(); this.grid.destroy(); window.clearTimeout(this.timer) }
+  dispose(): void { this.unlisten(); this.explorer.dispose(); for (const doc of this.docs) doc.dispose() }
 
-  private debounced(): void {
-    window.clearTimeout(this.timer)
-    this.timer = window.setTimeout(() => { this.grid.filter(this.search.value); this.countLine() }, 150)
+  /** Opens a query tab on the table being looked at, for the Performance page and the palette. */
+  openQuery(schema = dbState.selection.schema, table = this.activeTable()): void {
+    const connection = dbState.current
+    if (!connection || connection.engine === 'mongodb') return
+    const text = table ? previewSql(connection.engine, schema, table, QUERY_ROWS).replace(' FROM', '\nFROM').replace(' LIMIT', '\nLIMIT') + ';\n' : ''
+    const doc = new QueryDoc(connection, ++this.queries, text)
+    this.docs = [...this.docs, doc]
+    this.activate(doc.key)
+  }
+
+  private activeTable(): string {
+    const doc = this.docs.find((d) => d.key === this.activeKey)
+    return doc instanceof TableDoc ? doc.table : ''
   }
 
   private build(): void {
-    if (!dbState.loaded) { this.body.replaceChildren(h('p', { class: 'svc-note', role: 'status' }, 'Loading connections…')); return }
-    if (!dbState.connections.length) { this.body.replaceChildren(empty(() => void addConnection('new'), () => void addConnection('discover'))); return }
-    this.info.textContent = connectionSummary()
-    this.openSql.hidden = dbState.current?.engine === 'mongodb'
-    this.body.replaceChildren(this.side.el, h('section', { class: 'db-main' },
-      h('div', { class: 'db-head' }, this.title, h('div', { class: 'db-head-actions' }, this.openSql)),
-      this.info, this.search, this.grid.el, this.status))
-    void this.side.reload()
-  }
-
-  private async preview(schema: string, table: string): Promise<void> {
     const connection = dbState.current
-    const ticket = ++this.ticket
-    this.title.textContent = table ? (connection?.engine === 'sqlite' || connection?.engine === 'mongodb' ? table : `${schema}.${table}`) : 'Select a table'
-    if (!connection || !table) { this.total = 0; this.grid.set([], []); this.status.textContent = ''; return }
-    this.status.textContent = 'Loading rows…'
-    const out = await api.db.preview(connection.id, schema, table).catch(() => null)
-    if (ticket !== this.ticket) return
-    if (!out || !out.ok) { this.total = 0; this.grid.set([], []); this.status.textContent = out ? out.error : 'Could not load rows.'; return }
-    this.show_result(out.result)
+    this.newQuery.hidden = !connection || connection.engine === 'mongodb'
+    if (!dbState.loaded) { this.body.replaceChildren(h('p', { class: 'svc-note', role: 'status' }, 'Loading connections…')); return }
+    if (!connection) { this.reset(''); this.body.replaceChildren(empty(() => void addConnection('new'), () => void addConnection('discover'))); return }
+    if (this.connectionId !== connection.id) { this.reset(connection.id); void this.explorer.reload() }
+    if (this.body.firstElementChild !== this.explorer.el) this.body.replaceChildren(this.explorer.el, this.main)
+    this.paint()
   }
 
-  private show_result(result: DbQueryResult): void {
-    this.total = result.rowCount
-    this.more = result.truncated
-    this.ms = formatDuration(result.ms)
-    this.grid.set(result.columns, result.rows)
-    this.grid.filter(this.search.value)
-    this.countLine()
+  /** Tabs belong to one connection: switching connection closes them. */
+  private reset(id: string): void {
+    for (const doc of this.docs) doc.dispose()
+    this.docs = []
+    this.activeKey = ''
+    this.queries = 0
+    this.connectionId = id
   }
 
-  private countLine(): void {
-    if (!this.total) { this.status.textContent = 'This table has no rows.'; return }
-    this.status.textContent = this.grid.count === 0 ? 'No rows match this filter.' : this.more ? `Showing the first ${this.total.toLocaleString()} rows.` : ''
+  private openTable(schema: string, table: string, keep: boolean): void {
+    const connection = dbState.current
+    if (!connection) return
+    dbState.selection = { schema, table }
+    const key = `table\0${schema}\0${table}`
+    const found = this.docs.find((d) => d.key === key)
+    if (found) { found.keep ||= keep; this.activate(key); return }
+    const doc = new TableDoc(connection, schema, table, () => this.openQuery(schema, table))
+    doc.keep = keep
+    doc.el.addEventListener('input', () => { doc.keep = true; this.paint() })
+    doc.el.addEventListener('click', (event) => { if ((event.target as HTMLElement).closest('.svc-grid-sort')) { doc.keep = true; this.paint() } })
+    const preview = this.docs.findIndex((d) => d.kind === 'table' && !d.keep)
+    if (preview >= 0) { this.docs[preview].dispose(); this.docs = this.docs.map((d, i) => (i === preview ? doc : d)) }
+    else this.docs = [...this.docs, doc]
+    this.activate(key)
+  }
+
+  private activate(key: string): void {
+    if (this.activeKey !== key) this.docs.find((d) => d.key === this.activeKey)?.show(false)
+    this.activeKey = key
+    const doc = this.docs.find((d) => d.key === key)
+    doc?.show(true)
+    this.explorer.setActive(doc instanceof TableDoc ? doc.schema : '', doc instanceof TableDoc ? doc.table : '')
+    this.paint()
+  }
+
+  private close(key: string): void {
+    const index = this.docs.findIndex((d) => d.key === key)
+    if (index < 0) return
+    this.docs[index].dispose()
+    this.docs = this.docs.filter((d) => d.key !== key)
+    if (this.activeKey === key) this.activate(this.docs[Math.min(index, this.docs.length - 1)]?.key ?? '')
+    else this.paint()
+  }
+
+  private paint(): void {
+    this.strip.replaceChildren(...this.docs.map((doc) => {
+      const selected = doc.key === this.activeKey
+      const tab = h('div', {
+        class: `files-tab db-tab${selected ? ' active' : ''}${doc.keep ? '' : ' preview'}`, role: 'tab', tabindex: selected ? 0 : -1, 'aria-selected': String(selected), title: doc.title
+      }, icon(doc.kind === 'table' ? SERVICE_ICONS.table : ICONS.terminal), h('span', { class: 'files-tab-name' }, doc.title),
+      h('button', { type: 'button', class: 'files-tab-close', 'aria-label': `Close ${doc.title}`, title: `Close ${doc.title}`, onClick: (event: Event) => { event.stopPropagation(); this.close(doc.key) } }, icon(ICONS.closeSmall)))
+      tab.addEventListener('click', () => this.activate(doc.key))
+      tab.addEventListener('dblclick', () => { doc.keep = true; this.paint() })
+      tab.addEventListener('auxclick', (event) => { if (event.button === 1) this.close(doc.key) })
+      return tab
+    }))
+    this.strip.hidden = !this.docs.length
+    const doc = this.docs.find((d) => d.key === this.activeKey)
+    if (doc) { if (this.stage.firstElementChild !== doc.el) this.stage.replaceChildren(doc.el); return }
+    const sql = dbState.current?.engine !== 'mongodb'
+    this.stage.replaceChildren(h('div', { class: 'db-start' },
+      h('h3', {}, dbState.current?.name ?? ''),
+      h('p', { class: 'db-start-meta' }, connectionSummary()),
+      h('p', {}, sql ? 'Pick a table on the left to see its rows, or write a query.' : 'Pick a collection on the left to see its documents.'),
+      sql ? h('button', { type: 'button', class: 'btn primary small', onClick: () => this.openQuery() }, icon(ICONS.terminal), 'New query') : null))
   }
 }

@@ -245,11 +245,11 @@ export class MissionStore {
     return result
   }
 
-  finish(id: string, token: string, outcome: 'passed' | 'failed' | 'quota', now = Date.now(), summary?:string, branch?:string) {
+  finish(id: string, token: string, outcome: 'passed' | 'failed' | 'quota' | 'unavailable', now = Date.now(), summary?:string, branch?:string) {
     this.settle(id,token,outcome,now,summary,branch)
   }
 
-  private settle(id: string, token: string, outcome: 'passed' | 'failed' | 'interrupted' | 'quota', now: number,
+  private settle(id: string, token: string, outcome: 'passed' | 'failed' | 'interrupted' | 'quota' | 'unavailable', now: number,
                  summary?:string, branch?:string) {
     this.change(id,m => {
       if (outcome === 'interrupted' && m.status !== 'paused') throw new Error('Pause before recovery.')
@@ -261,16 +261,17 @@ export class MissionStore {
       if (phase === 'review' && outcome === 'failed') p.feedback = p.summary
       if (outcome === 'passed') delete p.feedback
       if (branch) p.branch = branch
-      if (outcome === 'quota') {
-        this.db.prepare('INSERT OR REPLACE INTO exhausted VALUES (?,?)').run(p.claim.worker.provider,now)
-        if (phase === 'work') p.attempts--
-      }
+      if (outcome === 'quota') this.db.prepare('INSERT OR REPLACE INTO exhausted VALUES (?,?)').run(p.claim.worker.provider,now)
+      // Nothing was judged: the attempt does not count.
+      if ((outcome === 'quota' || outcome === 'unavailable') && phase === 'work') p.attempts--
       this.db.prepare('UPDATE reservations SET released=? WHERE token=?').run(now,token)
       delete p.claim
       if (outcome === 'passed') p.state = phase === 'review' ? 'done' : 'review'
+      // A review that was interrupted or could not run is still waiting for a review, not more work.
+      else if (outcome === 'unavailable' || (outcome === 'interrupted' && phase === 'review')) p.state = phase === 'review' ? 'review' : 'queued'
       else if (outcome !== 'quota') p.state = p.attempts <= m.plan.retries ? 'queued' : 'failed'
       if (m.progress.every(item => item.state === 'done')) m.status = 'complete'
-      else if (p.state === 'failed') m.status = 'paused'
+      else if (p.state === 'failed' || outcome === 'unavailable') m.status = 'paused'
       return phase + ' ' + outcome + ' for ' + p.id
     })
   }

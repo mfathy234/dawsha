@@ -13,7 +13,7 @@ type Execute = (input: Claim & {
   instructions:string
   rootDir:string
   signal:AbortSignal
-}) => Promise<{outcome:'passed'|'failed'|'quota';summary:string;sha?:string;branch?:string}>
+}) => Promise<{outcome:'passed'|'failed'|'quota'|'unavailable';summary:string;sha?:string;branch?:string}>
 
 export class MissionEngine {
   private readonly active = new Map<string,AbortController>()
@@ -162,7 +162,7 @@ export class MissionEngine {
     } catch {
       if (this.closed) return
       if (signal.aborted) this.store.recover(id,claim.token)
-      else this.store.finish(id,claim.token,'failed',Date.now(),'Worker failed. Check the CLI installation and repository.')
+      else this.store.finish(id,claim.token,'unavailable',Date.now(),'Worker could not start. Check the CLI installation and repository, then resume.')
     }
   }
 }

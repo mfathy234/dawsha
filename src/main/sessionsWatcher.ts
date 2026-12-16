@@ -35,7 +35,8 @@ function parseSession(text: string): SessionFile | null {
       status: typeof raw.status === 'string' ? raw.status : undefined,
       startedAt: typeof raw.startedAt === 'number' ? raw.startedAt : undefined,
       updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : undefined,
-      procStart: typeof raw.procStart === 'number' || typeof raw.procStart === 'string' ? raw.procStart : undefined
+      procStart: typeof raw.procStart === 'number' || typeof raw.procStart === 'string' ? raw.procStart : undefined,
+      kind: typeof raw.kind === 'string' ? raw.kind : undefined
     }
   } catch {
     return null

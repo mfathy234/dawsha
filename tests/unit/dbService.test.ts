@@ -62,7 +62,7 @@ describe('database service with SQLite', () => {
     const columns = await svc.columns(id, 'main', 'orders')
     expect(columns).toMatchObject({ ok: true, columns: [{ name: 'id', primary: true }, { name: 'customer', nullable: false }, { name: 'total', nullable: true }] })
     const preview = await svc.preview(id, 'main', 'orders')
-    expect(preview.ok && preview.result.rows).toHaveLength(50)
+    expect(preview.ok && preview.result.rows).toHaveLength(500)
     await svc.dispose()
   })
 

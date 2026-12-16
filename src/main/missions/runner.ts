@@ -20,8 +20,9 @@ export interface MissionRun {
   dependencies: string[]
   signal: AbortSignal
 }
+/** `failed` means the worker or reviewer judged the work; `unavailable` means the CLI could not answer, so nothing was judged. */
 interface Result {
-  outcome: 'passed' | 'failed' | 'quota'
+  outcome: 'passed' | 'failed' | 'quota' | 'unavailable'
   sha?: string
   summary: string
   branch?: string
@@ -135,7 +136,14 @@ function promptFor(job:MissionRun,files:Snapshot[],previous?:Snapshot[]) {
 async function verify(cwd:string,parent:string,sha:string,paths:string[]) {
   const changed = (await git(cwd,['diff-tree','--no-commit-id','--no-renames','--name-only','-r','-z',parent,sha])).split('\0').filter(Boolean)
   if (!changed.length || changed.some(path => !paths.includes(path))) throw new RunError('Missing or out-of-scope changes.')
-  await git(cwd,['diff','--no-ext-diff','--no-textconv','--check',parent,sha])
+  // cr-at-eol: a CRLF file is not trailing whitespace on every line.
+  await git(cwd,['-c','core.whitespace=cr-at-eol','diff','--no-ext-diff','--no-textconv','--check',parent,sha])
+}
+
+/** A worker usually answers with LF; a file that used CRLF keeps CRLF so only the changed lines differ. */
+export function keepLineEndings(before:string | null,after:string): string {
+  if (!before?.includes('\r\n')) return after
+  return after.replace(/\r\n/g,'\n').replace(/\n/g,'\r\n')
 }
 
 async function apply(job:MissionRun,cwd:string,parent:string,files:Snapshot[],answer:unknown): Promise<Result> {
@@ -147,8 +155,9 @@ async function apply(job:MissionRun,cwd:string,parent:string,files:Snapshot[],an
     const file = files.find(f => f.path === edit?.path)
     if (!file || typeof edit.content !== 'string' || seen.has(file.path)) throw new RunError('Rejected edits outside the task file list.')
     seen.add(file.path)
-    checkText(edit.content)
-    const hash = (await git(cwd,['hash-object','-w','--stdin'],edit.content)).trim()
+    const content = keepLineEndings(file.content,edit.content)
+    checkText(content)
+    const hash = (await git(cwd,['hash-object','-w','--stdin'],content)).trim()
     await git(cwd,['update-index','--add','--cacheinfo',file.mode+','+hash+','+file.path])
   }
   const sha = await commit(cwd,[parent],'feat: implement mission task '+job.task.id)
@@ -173,7 +182,7 @@ export async function runMissionTask(job:MissionRun, provider = (prompt:string,c
         (job.phase==='review' && !job.checkpoint)) throw new RunError('Invalid job, scope or checkpoint.')
     await mkdir(job.rootDir,{recursive:true,mode:0o700})
     dir = await mkdtemp(join(job.rootDir,'job-'))
-    const cwd = join(dir,'work')
+    const cwd = join(dir,'work-'+job.token.slice(0,8))
     await git(repo,['worktree','add','--detach','--no-checkout',cwd,job.base])
     added = true
     const parent = await prepare(job,cwd)
@@ -198,11 +207,12 @@ export async function runMissionTask(job:MissionRun, provider = (prompt:string,c
     return {outcome:'passed',sha:parent,summary:'Independent reviewer accepted all criteria. No commands executed.'}
   } catch (error) {
     if (error instanceof QuotaError) return {outcome:'quota',summary:'Worker quota exhausted.'}
-    const summary = job.signal.aborted ? 'Worker stopped.' : error instanceof RunError ? error.message : 'Worker unavailable or invalid response.'
-    return {outcome:'failed',summary}
+    if (job.signal.aborted) return {outcome:'failed',summary:'Worker stopped.'}
+    if (error instanceof RunError) return {outcome:'failed',summary:error.message}
+    return {outcome:'unavailable',summary:(job.phase === 'review' ? 'Reviewer' : 'Worker')+' unavailable or gave an invalid response. Check the CLI, then resume.'}
   } finally {
     if (dir) {
-      if (added) await git(repo,['worktree','remove','--force',join(dir,'work')]).catch(() => {})
+      if (added) await git(repo,['worktree','remove','--force',join(dir,'work-'+job.token.slice(0,8))]).catch(() => {})
       await rmdir(dir).catch(() => {})
     }
   }

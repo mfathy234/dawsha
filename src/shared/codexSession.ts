@@ -11,6 +11,8 @@ export interface RolloutMeta {
   sessionId: string
   cwd: string
   startedAt: number
+  /** Started by `codex exec` or as a sub-agent: background work, never a terminal pane's conversation. */
+  headless: boolean
 }
 
 export interface CodexTermRef {
@@ -31,7 +33,8 @@ export function parseRolloutMeta(firstLine: string): RolloutMeta | null {
     const cwd = typeof meta.cwd === 'string' ? meta.cwd : null
     const startedAt = typeof meta.timestamp === 'string' ? Date.parse(meta.timestamp) : Number.NaN
     if (!sessionId || !cwd || Number.isNaN(startedAt)) return null
-    return { sessionId, cwd, startedAt }
+    const headless = meta.originator === 'codex_exec' || meta.source === 'exec' || (typeof meta.source === 'object' && meta.source !== null)
+    return { sessionId, cwd, startedAt, headless }
   } catch {
     return null
   }
@@ -72,7 +75,7 @@ export function matchCodexSessions(terms: CodexTermRef[], sessions: CodexSession
   const result = new Map<string, CodexSession>()
   const claimed = new Set<string>()
   for (const term of terms) {
-    const hit = term.sessionId ? sessions.find((s) => s.sessionId === term.sessionId) : undefined
+    const hit = term.sessionId ? sessions.find((s) => s.sessionId === term.sessionId && !s.headless) : undefined
     if (hit) {
       result.set(term.id, hit)
       claimed.add(hit.sessionId)
@@ -80,17 +83,18 @@ export function matchCodexSessions(terms: CodexTermRef[], sessions: CodexSession
       claimed.add(term.sessionId)
     }
   }
-  const pending = terms.filter((t) => !t.sessionId).sort((a, b) => a.startedAt - b.startedAt)
+  // A rollout has no pid, so a pane without an id is matched only when nothing else could be: one waiting pane in
+  // that folder and one new interactive rollout. Two panes waiting in one folder wait until that is so, instead of guessing.
+  const pending = terms.filter((t) => !t.sessionId)
   for (const term of pending) {
     const cwd = normalizePath(term.cwd)
-    const best = sessions
-      .filter((s) => !claimed.has(s.sessionId) && normalizePath(s.cwd) === cwd)
+    if (pending.filter((t) => normalizePath(t.cwd) === cwd).length !== 1) continue
+    const candidates = sessions
+      .filter((s) => !s.headless && !claimed.has(s.sessionId) && normalizePath(s.cwd) === cwd)
       .filter((s) => s.startedAt >= term.startedAt - FALLBACK_GRACE_MS)
-      .sort((a, b) => Math.abs(a.startedAt - term.startedAt) - Math.abs(b.startedAt - term.startedAt))[0]
-    if (best) {
-      result.set(term.id, best)
-      claimed.add(best.sessionId)
-    }
+    if (candidates.length !== 1) continue
+    result.set(term.id, candidates[0])
+    claimed.add(candidates[0].sessionId)
   }
   return result
 }

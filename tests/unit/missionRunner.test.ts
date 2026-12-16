@@ -134,3 +134,21 @@ it('rejects changes that would replace a directory or descend through a file',as
   expect(result.outcome).toBe('failed')
   expect(git('branch','--list','mission/*')).toBe('')
 })
+
+it('edits a CRLF file without rewriting every line, and an unreachable reviewer is not a rejection', async () => {
+  writeFileSync(join(repo,'crlf.txt'),'one\r\ntwo\r\nthree\r\n')
+  git('-c','core.autocrlf=false','add','crlf.txt')
+  git('-c','user.name=Fixture','-c','user.email=test@example.org','commit','-qm','crlf')
+  const crlfJob = {...job,base:git('rev-parse','HEAD'),task:{...job.task,paths:['crlf.txt']}}
+  const result = await runMissionTask(crlfJob,async () => edit('crlf.txt','one\nTWO\nthree\n'))
+  expect(result.outcome).toBe('passed')
+  const changed = git('diff','--numstat',crlfJob.base,result.sha!)
+  expect(changed).toMatch(/^1\t1\tcrlf\.txt$/)
+  expect(git('cat-file','-p',result.sha+':crlf.txt')).toContain('TWO\r\n')
+  const review = await runMissionTask({...crlfJob,token:randomUUID(),phase:'review',checkpoint:result.sha},async () => { throw new Error('spawn claude ENOENT') })
+  expect(review.outcome).toBe('unavailable')
+  const garbled = await runMissionTask({...crlfJob,token:randomUUID(),phase:'review',checkpoint:result.sha},async () => 'not json')
+  expect(garbled.outcome).toBe('unavailable')
+  const rejected = await runMissionTask({...crlfJob,token:randomUUID(),phase:'review',checkpoint:result.sha},async () => '{"passed":false,"checks":[false]}')
+  expect(rejected.outcome).toBe('failed')
+},30000)

@@ -1,33 +1,57 @@
 import { ENGINE_LABELS, type DbColumn, type DbTable } from '../../shared/dbConnections'
+import { api } from '../api'
+import { openContextMenu } from '../components/contextMenu'
 import { selectMenu, syncSelectMenu } from '../components/selectMenu'
 import { h, icon } from '../dom'
+import { ICONS } from '../icons'
+import { connectionPicker } from './dbBar'
 import { dbState } from './dbState'
 import { SERVICE_ICONS } from './serviceIcons'
 
-/** The one-line summary under a view's title: engine, address, database and access. */
+/** The one-line summary of the current connection: engine, address, database and access. */
 export function connectionSummary(): string {
   const c = dbState.current
   if (!c) return ''
   return [ENGINE_LABELS[c.engine], c.address, c.database, c.readOnly ? 'Read only' : 'Read & write'].filter(Boolean).join('  ·  ')
 }
 
-/** Schemas, tables and columns of the current connection, one level loaded per expand and cached by `dbState`. */
-export class DbSide {
+export interface ExplorerHooks {
+  /** A table was clicked (`keep` false) or double clicked (`keep` true). */
+  open(schema: string, table: string, keep: boolean): void
+  /** Query this table in a new query tab. */
+  query(schema: string, table: string): void
+}
+
+/** The connection picker, the schema, a filter and the tables of the current connection; a table unfolds to its columns. */
+export class DbExplorer {
   readonly el: HTMLElement
+  private readonly picker = connectionPicker()
   private readonly schemaSelect = h('select', { 'aria-label': 'Schema', onChange: () => this.pickSchema(this.schemaSelect.value) })
   private readonly schemaBox = selectMenu(this.schemaSelect)
-  private readonly label = h('div', { class: 'db-label' })
+  private readonly refresh = h('button', { type: 'button', class: 'icon-btn small', title: 'Refresh tables', 'aria-label': 'Refresh tables', onClick: () => dbState.refresh() }, icon(ICONS.refresh))
+  private readonly label = h('span', { class: 'db-label' })
   private readonly filter = h('input', { type: 'search', placeholder: 'Filter tables', 'aria-label': 'Filter tables', onInput: () => this.debounced() })
-  private readonly list = h('div', { class: 'db-tables' })
+  private readonly list = h('div', { class: 'db-tables', role: 'tree', 'aria-label': 'Tables' })
   private readonly note = h('p', { class: 'db-note', role: 'status' })
-  private readonly columns = h('div', { class: 'db-columns' })
+  private readonly expanded = new Set<string>()
+  private readonly columns = new Map<string, DbColumn[] | string>()
   private timer: number | undefined
   private ticket = 0
   private schemas: string[] = []
   private tables: DbTable[] = []
+  private active = ''
 
-  constructor(private readonly onTable: (schema: string, table: string) => void) {
-    this.el = h('aside', { class: 'db-side' }, this.label, this.schemaBox, this.filter, this.list, this.note, h('div', { class: 'db-label' }, 'Columns'), this.columns)
+  constructor(private readonly hooks: ExplorerHooks) {
+    this.el = h('aside', { class: 'db-side' }, this.picker.el, this.schemaBox,
+      h('div', { class: 'db-side-head' }, this.label, this.refresh), this.filter, this.list, this.note)
+  }
+
+  dispose(): void { window.clearTimeout(this.timer); this.ticket++; this.picker.dispose() }
+
+  /** Marks the table whose tab is on screen. */
+  setActive(schema: string, table: string): void {
+    this.active = table ? `${schema}\0${table}` : ''
+    for (const row of this.list.querySelectorAll<HTMLElement>('.db-table')) row.setAttribute('aria-selected', String(row.dataset.key === this.active))
   }
 
   private debounced(): void {
@@ -35,17 +59,16 @@ export class DbSide {
     this.timer = window.setTimeout(() => void this.loadTables(), 150)
   }
 
-  dispose(): void { window.clearTimeout(this.timer); this.ticket++ }
-
-  /** Loads the schema list of the current connection. Called when a tab opens or the connection changes. */
+  /** Loads the schemas of the current connection. Called when the page opens or the connection changes. */
   async reload(): Promise<void> {
     const ticket = ++this.ticket
     const connection = dbState.current
     this.list.replaceChildren()
-    this.columns.replaceChildren()
+    this.expanded.clear()
+    this.columns.clear()
     this.note.textContent = ''
     if (!connection) { this.label.textContent = 'Tables'; this.schemaBox.hidden = true; return }
-    this.label.textContent = connection.engine === 'mongodb' ? 'Collections' : 'Schema / Tables'
+    this.label.textContent = connection.engine === 'mongodb' ? 'Collections' : 'Tables'
     this.note.textContent = 'Loading…'
     const out = await dbState.schemas(connection.id)
     if (ticket !== this.ticket) return
@@ -57,7 +80,7 @@ export class DbSide {
     this.schemaSelect.value = preferred
     syncSelectMenu(this.schemaSelect)
     this.schemaBox.hidden = this.schemas.length < 2
-    dbState.selection = { schema: preferred, table: dbState.selection.schema === preferred ? dbState.selection.table : '' }
+    dbState.selection = { schema: preferred, table: '' }
     this.filter.value = ''
     await this.loadTables()
   }
@@ -78,33 +101,79 @@ export class DbSide {
     if ('error' in out) { this.note.textContent = out.error; return }
     this.tables = out.list.tables
     this.note.textContent = out.list.more ? 'Showing the first 500. Type in the filter to narrow the list.' : this.tables.length ? '' : this.filter.value ? 'No tables match this filter.' : 'No tables found.'
-    if (!this.tables.some((t) => t.name === dbState.selection.table)) dbState.selection = { schema, table: this.tables[0]?.name ?? '' }
-    this.paintTables()
-    this.onTable(schema, dbState.selection.table)
-    void this.loadColumns()
+    this.paint()
   }
 
-  private paintTables(): void {
-    this.list.replaceChildren(...this.tables.map((t) => h('button', {
-      type: 'button', class: 'db-table', 'aria-pressed': String(t.name === dbState.selection.table), 'data-table': t.name,
-      onClick: () => {
-        dbState.selection = { schema: dbState.selection.schema, table: t.name }
-        this.paintTables()
-        this.onTable(dbState.selection.schema, t.name)
-        void this.loadColumns()
-      }
-    }, icon(SERVICE_ICONS.table), t.name, t.kind === 'view' ? h('small', {}, 'view') : null)))
+  private paint(): void {
+    const schema = dbState.selection.schema
+    this.list.replaceChildren(...this.tables.map((t) => {
+      const key = `${schema}\0${t.name}`
+      const open = this.expanded.has(key)
+      const row = h('div', {
+        class: 'db-table', role: 'treeitem', tabindex: 0, 'data-key': key, 'data-table': t.name, 'aria-expanded': String(open), 'aria-selected': String(key === this.active),
+        title: `Open ${t.name}. Double click keeps the tab.`
+      },
+      h('button', { type: 'button', class: 'db-twisty', tabindex: -1, 'aria-label': open ? `Hide columns of ${t.name}` : `Show columns of ${t.name}`, onClick: (event: Event) => { event.stopPropagation(); void this.toggle(t.name) } }, icon(open ? ICONS.chevronDown : ICONS.chevronRight)),
+      icon(SERVICE_ICONS.table), h('span', { class: 'db-table-name' }, t.name), t.kind === 'view' ? h('small', {}, 'view') : null)
+      row.addEventListener('click', () => this.hooks.open(schema, t.name, false))
+      row.addEventListener('dblclick', () => this.hooks.open(schema, t.name, true))
+      row.addEventListener('keydown', (event) => this.key(event, t.name))
+      row.addEventListener('contextmenu', (event) => this.menu(event, t.name))
+      return open ? h('div', { class: 'db-node' }, row, this.columnList(key)) : row
+    }))
   }
 
-  private async loadColumns(): Promise<void> {
+  private columnList(key: string): HTMLElement {
+    const out = this.columns.get(key)
+    if (out === undefined) return h('p', { class: 'db-note db-columns' }, 'Loading columns…')
+    if (typeof out === 'string') return h('p', { class: 'db-note db-columns' }, out)
+    return h('div', { class: 'db-columns', role: 'group' }, ...out.map((c) =>
+      h('div', { class: 'db-column', title: `${c.name}: ${c.type}${c.nullable ? '' : ', not null'}${c.primary ? ', primary key' : ''}` },
+        icon(c.primary ? SERVICE_ICONS.key : SERVICE_ICONS.column), h('span', {}, c.name), h('small', {}, c.type))))
+  }
+
+  private async toggle(table: string): Promise<void> {
+    const schema = dbState.selection.schema
+    const key = `${schema}\0${table}`
+    if (this.expanded.delete(key)) { this.paint(); return }
+    this.expanded.add(key)
+    this.paint()
     const connection = dbState.current
-    const { schema, table } = dbState.selection
-    if (!connection || !table) { this.columns.replaceChildren(); return }
-    const ticket = this.ticket
+    if (!connection || this.columns.has(key)) return
     const out = await dbState.columns(connection.id, schema, table)
-    if (ticket !== this.ticket || table !== dbState.selection.table) return
-    this.columns.replaceChildren(...('error' in out ? [h('p', { class: 'db-note' }, out.error)] : out.columns.map((c: DbColumn) =>
-      h('div', { class: 'db-column', title: `${c.type}${c.nullable ? '' : ' · not null'}` }, icon(c.primary ? SERVICE_ICONS.key : SERVICE_ICONS.column), h('span', {}, c.name), h('small', {}, c.type)))))
+    this.columns.set(key, 'error' in out ? out.error : out.columns)
+    if (this.expanded.has(key)) this.paint()
+    this.focusRow(key)
+  }
+
+  private focusRow(key: string): void {
+    for (const row of this.list.querySelectorAll<HTMLElement>('.db-table')) if (row.dataset.key === key) row.focus()
+  }
+
+  private key(event: KeyboardEvent, table: string): void {
+    const rows = [...this.list.querySelectorAll<HTMLElement>('.db-table')]
+    const index = rows.indexOf(event.currentTarget as HTMLElement)
+    const key = `${dbState.selection.schema}\0${table}`
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); rows[index + (event.key === 'ArrowDown' ? 1 : -1)]?.focus() }
+    else if (event.key === 'Enter') this.hooks.open(dbState.selection.schema, table, true)
+    else if (event.key === 'ArrowRight' && !this.expanded.has(key)) void this.toggle(table)
+    else if (event.key === 'ArrowLeft' && this.expanded.has(key)) void this.toggle(table)
+  }
+
+  private menu(event: MouseEvent, table: string): void {
+    event.preventDefault()
+    const schema = dbState.selection.schema
+    const sql = dbState.current?.engine !== 'mongodb'
+    openContextMenu({
+      x: event.clientX, y: event.clientY, label: table, returnFocus: event.currentTarget as HTMLElement,
+      entries: [
+        { label: 'Open', run: () => this.hooks.open(schema, table, true) },
+        ...(sql ? [{ label: 'Query in a new tab', run: () => this.hooks.query(schema, table) }] : []),
+        { label: this.expanded.has(`${schema}\0${table}`) ? 'Hide columns' : 'Show columns', run: () => void this.toggle(table) },
+        'separator',
+        { label: 'Copy name', run: () => void api.writeClipboard(table).catch(() => undefined) }
+      ]
+    })
   }
 }
 

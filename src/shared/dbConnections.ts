@@ -23,6 +23,8 @@ export const MAX_NODE_ITEMS = 500
 export const MAX_CELL_CHARS = 4096
 export const MAX_PAYLOAD_CHARS = 5 * 1024 * 1024
 export const PREVIEW_ROWS = 50
+/** Rows a table tab loads; the grid only builds the ones on screen. */
+export const BROWSE_ROWS = 500
 export const QUERY_TIMEOUT_MS = 30_000
 export const MAX_SQL_LENGTH = 200_000
 export const MAX_CONNECTIONS = 50

@@ -4,6 +4,7 @@ import { analyze, planImpact, sourceText, type Inventory } from '../shared/missi
 import { allowedPath, validatePlan, type MissionView, type Plan } from '../shared/missions'
 import type { Settings } from '../shared/types'
 import { api as grid } from './api'
+import { confirmDialog } from './components/dialogs'
 
 type Action = () => void | Promise<void>
 const split = (text: string) => text.split(/[\n,]/).map(s => s.trim()).filter(Boolean)
@@ -196,7 +197,10 @@ export function missionWizard(
       })
     } else {
       reviewPage()
-      nextButton('Save draft',async () => saved(await api.save(plan,[...ids],existing?.id,existing?.revision)))
+      nextButton('Save draft',async () => {
+        if (existing && !await confirmReset(existing,plan)) return
+        saved(await api.save(plan,[...ids],existing?.id,existing?.revision))
+      })
     }
     wizard.append(error,actions)
     wizard.scrollTop = 0
@@ -322,8 +326,10 @@ export function missionWizard(
       taskIndex = plan.tasks.length-1
       go(3)
     })
-    const remove = button('Remove task',() => {
+    const remove = button('Remove task',async () => {
       if (plan.tasks.some(t => t.needs.includes(task.id))) throw new Error('Remove dependent links before removing this task.')
+      const name = task.title.trim() || task.id
+      if (!await confirmDialog({ title: `Remove ${name}?`, body: `${name} and its files, criteria and estimates leave this plan. Nothing in your repository changes.`, confirmLabel: `Remove ${name}` })) return
       plan.tasks.splice(taskIndex,1)
       taskIndex = Math.min(taskIndex,plan.tasks.length-1)
       go(3)
@@ -395,4 +401,18 @@ export function missionWizard(
   }
 
   go(step)
+}
+
+/** Saving an edited plan sends changed tasks and the ones after them back to the queue: ask first when that clears finished work, and name it. */
+async function confirmReset(existing: MissionView, plan: Plan): Promise<boolean> {
+  const reset = new Set(planImpact(existing.plan,plan))
+  const lost = existing.plan.tasks.filter((t,i) => reset.has(t.id) && (existing.tasks[i]?.checkpoint || existing.tasks[i]?.state === 'done'))
+  if (!lost.length) return true
+  const names = lost.map(t => t.title.trim() || t.id)
+  const one = names.length === 1
+  return confirmDialog({
+    title: one ? `Reset ${names[0]}?` : `Reset ${names.length} finished tasks?`,
+    body: `Saving these changes sends ${names.join(', ')} back to the queue and clears ${one ? 'its' : 'their'} checkpoint and review. Branches already created under mission/ stay in your repository.`,
+    confirmLabel: one ? `Reset ${names[0]}` : `Reset ${names.length} tasks`
+  })
 }

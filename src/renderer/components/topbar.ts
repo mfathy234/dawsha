@@ -215,6 +215,7 @@ export class TopBarComponent {
     this.layOut()
     this.narrowQuery.addEventListener('change', () => this.onNarrowChange())
     this.onNarrowChange()
+    this.watchFit()
     onAccounts((report) => this.onAccountsChanged(report))
   }
 
@@ -275,7 +276,40 @@ export class TopBarComponent {
   }
 
   private get narrow(): boolean {
-    return this.narrowQuery.matches
+    return this.narrowQuery.matches || this.tightLevel > 0
+  }
+
+  private tightLevel = 0
+  private tightAt = 0
+  private fitFrame = 0
+
+  /** Watches the bar and the parts that change width, so New session and Settings never get pushed out of the window. */
+  private watchFit(): void {
+    const observer = new ResizeObserver(() => {
+      if (this.fitFrame) return
+      this.fitFrame = requestAnimationFrame(() => { this.fitFrame = 0; this.fit() })
+    })
+    for (const part of [this.el, this.nav, this.viewMenu.el, this.crewStrip, this.limits, this.accountButton.el, this.newSession]) observer.observe(part)
+  }
+
+  /** Compact first, then without the limit rings; back to full width only once the bar is clearly wider than where it ran out of room. */
+  private fit(): void {
+    if (!this.el.isConnected) return
+    const width = this.el.clientWidth
+    if (this.tightLevel && width > this.tightAt + 48) this.setTight(0)
+    const over = (): boolean => this.el.scrollWidth > this.el.clientWidth + 1
+    while (this.tightLevel < 2 && over()) {
+      if (!this.tightLevel) this.tightAt = width
+      this.setTight(this.tightLevel + 1)
+    }
+  }
+
+  private setTight(level: number): void {
+    const wasNarrow = this.narrow
+    this.tightLevel = level
+    this.el.classList.toggle('tight', level > 0)
+    this.el.classList.toggle('tighter', level > 1)
+    if (wasNarrow !== this.narrow) this.onNarrowChange()
   }
 
   private onNarrowChange(): void {

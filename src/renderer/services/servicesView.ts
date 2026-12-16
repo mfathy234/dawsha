@@ -17,12 +17,11 @@ import { PerformanceTab } from './performanceTab'
 import { ServiceFeed } from './serviceFeed'
 import { moreMenu } from './moreMenu'
 import { SERVICE_ICONS } from './serviceIcons'
-import { SqlTab } from './sqlTab'
 import './services.css'
 
-const pages = ['Overview', 'Logs', 'Containers', 'Environments', 'Ports', 'Performance', 'Databases', 'SQL'] as const
+const pages = ['Overview', 'Logs', 'Containers', 'Environments', 'Ports', 'Performance', 'Databases'] as const
 type Page = typeof pages[number]
-const mainTabs = [['Performance', ICONS.chart], ['Databases', SERVICE_ICONS.database], ['SQL', ICONS.terminal]] as const
+const mainTabs = [['Performance', ICONS.chart], ['Databases', SERVICE_ICONS.database]] as const
 const overflowPages = pages.filter(name => !mainTabs.some(([tab]) => tab === name))
 const button = (text: string, action: () => void, svg?: string) =>
   h('button', { type: 'button', class: 'btn small', onClick: action }, svg ? icon(svg) : null, text)
@@ -48,7 +47,6 @@ export class ServicesView {
   private runner?: RunCommandsPanel
   private performance?: PerformanceTab
   private databases?: DatabasesTab
-  private sql?: SqlTab
   private readonly project = h('select', { 'aria-label': 'Project for commands and environment files', onChange: () => this.changeProject() })
   private readonly search = h('input', { type: 'search', placeholder: 'Search logs', 'aria-label': 'Search logs', onInput: () => this.searchLogs() })
   private readonly level = h('select', { id: 'service-level', 'aria-label': 'Log level', onChange: () => this.paintLogs() },
@@ -251,17 +249,16 @@ export class ServicesView {
     this.toolSlot.replaceChildren(...(tool ? [tool.toolbar] : []))
   }
 
-  /** Performance, Databases and SQL own their body; they sample or connect only while their tab is the one on screen. */
+  /** Performance and Databases own their body; they sample or connect only while their tab is the one on screen. */
   private tool(page: Page): { el: HTMLElement; toolbar: HTMLElement; show(visible: boolean, containers?: ServiceResources['containers']): void } | undefined {
     if (page === 'Performance') return this.performance ??= new PerformanceTab(() => this.show('Databases'))
-    if (page === 'Databases') return this.databases ??= new DatabasesTab(() => { this.sql ??= new SqlTab(); this.sql.prefill(); this.show('SQL') })
-    if (page === 'SQL') return this.sql ??= new SqlTab()
+    if (page === 'Databases') return this.databases ??= new DatabasesTab()
     return undefined
   }
 
   private showTools(page: Page | undefined): void {
-    for (const name of ['Performance', 'Databases', 'SQL'] as const) {
-      const instance = name === 'Performance' ? this.performance : name === 'Databases' ? this.databases : this.sql
+    for (const name of ['Performance', 'Databases'] as const) {
+      const instance = name === 'Performance' ? this.performance : this.databases
       if (name !== page) instance?.show(false)
     }
   }
@@ -359,7 +356,7 @@ export class ServicesView {
 
   private paint(): void {
     if (this.el.hidden || this.page === 'Logs') return
-    if (this.page === 'Performance' || this.page === 'Databases' || this.page === 'SQL') { this.mountTool(); return }
+    if (this.page === 'Performance' || this.page === 'Databases') { this.mountTool(); return }
     const active = document.activeElement
     const focus = active instanceof HTMLElement && this.body.contains(active) ? active.dataset.key : undefined
     const top = this.body.scrollTop

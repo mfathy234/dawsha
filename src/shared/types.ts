@@ -397,6 +397,8 @@ export interface SessionFile {
   updatedAt?: number
   procStart?: string | number
   permissionDenied?: boolean
+  /** Claude Code's own label: `interactive` for a terminal session; print and SDK runs say otherwise. */
+  kind?: string
 }
 
 export interface CodexSession {
@@ -410,6 +412,8 @@ export interface CodexSession {
   status: SessionStatus
   model?: string
   contextPercent?: number
+  /** A `codex exec` or sub-agent run, never the conversation in a terminal pane. */
+  headless?: boolean
 }
 
 export type ModelFamily = 'opus' | 'sonnet' | 'haiku' | 'fable' | 'codex' | 'other'
