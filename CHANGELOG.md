@@ -3,7 +3,7 @@
 All notable changes to Dawsha are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
-## [1.16.3] - Unreleased
+## [1.16.3] - 2026-12-17
 
 ### Added
 
