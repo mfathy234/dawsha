@@ -25,7 +25,7 @@ describe('reading view setting', () => {
     const envelope = buildEnvelope(loaded, '1.10.0', new Date())
     const parsed = parseTransfer(JSON.stringify(envelope))
     if (!parsed.ok) throw new Error(parsed.error)
-    const plan = planImport({ current: defaultSettings(), data: parsed.transfer.data, mode: 'merge', missingFolders: new Set(), newId: () => 'new', keepFullAccess: false })
+    const plan = planImport({ current: defaultSettings(), data: parsed.transfer.data, mode: 'merge', missingFolders: new Set(), newId: () => 'new' })
     expect(plan.patch.readingOnScroll).toBe(true)
     expect(plan.summary.preferences).toContain('Reading view on scroll')
   })

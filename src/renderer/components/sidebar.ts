@@ -17,7 +17,6 @@ import { clear, h, icon, iconButton } from '../dom'
 import { enableDrag } from '../drag'
 import { ICONS } from '../icons'
 import { agentMark } from './agentMark'
-import { crewSignature, identityMark } from './crewAvatar'
 import { projectActivity, SORT_ICON, viewActivity } from './sidebarActivity'
 import { projectState, rowFacts, sessionLabel, sessionRowButton, viewState, waitingRowButton, type RowFacts } from './sidebarRows'
 import { sessionNotesVersion } from '../sessionNotes'
@@ -258,7 +257,7 @@ export class SidebarComponent {
       state.settings.sidebarHideEmpty,
       state.settings.railShowEmpty,
       hiddenEmpty,
-      views.map((v) => [isUnread(v.pane.id), v.pane.id, v.pane.projectId, v.title, v.fullTitle, v.renameTitle, v.status, v.agent, v.attention, v.tag, v.tagAuto, v.branch, this.facts.get(v.pane.id)?.line, this.facts.get(v.pane.id)?.time, crewSignature(v)]),
+      views.map((v) => [isUnread(v.pane.id), v.pane.id, v.pane.projectId, v.title, v.fullTitle, v.renameTitle, v.status, v.agent, v.attention, v.tag, v.tagAuto, v.branch, this.facts.get(v.pane.id)?.line, this.facts.get(v.pane.id)?.time]),
       this.edit?.key,
       views.map((v) => [v.pane.id, v.unread, v.pane.care?.note?.text ?? '']),
       this.snoozed.map((v) => [v.pane.id, v.title, v.pane.care?.snooze?.label ?? '']),
@@ -717,7 +716,7 @@ export class SidebarComponent {
       return h(
         'button',
         { class: 'menu-item fly-session', type: 'button', role: 'menuitem', title: `${view.title}\n${status}`, onClick: () => { this.popup.close(); peekSession(view.pane.id, 'sidebar') } },
-        identityMark(view),
+        agentMark(view.agent),
         h('span', { class: 'fly-body' },
           h('span', { class: 'fly-title', dir: 'auto' }, sessionLabel(view)),
           h('span', { class: `sess-state state-${name}` }, stateIcon(name), h('span', { class: 'sess-state-word' }, status)))

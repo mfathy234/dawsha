@@ -98,7 +98,7 @@ test('phone Chat tab: the thread, tool rows, the summary and sending with Termin
     for (const scheme of ['dark', 'light'] as const) {
       const mock: PhoneMock = { terminalInput: true, sends: [], chatCalls: 0 }
       const page = await openChat(browser, url, mock, scheme)
-      await expect(page.getByRole('tab')).toHaveText(['Needs you', 'Agents', 'Sessions', 'Chat', 'Projects'])
+      await expect(page.getByRole('tab')).toHaveText(['Needs you', 'Sessions', 'Chat', 'Projects'])
       await expect(page.locator('#remote-nav-chat')).toHaveAttribute('aria-selected', 'true')
       await expect(page.locator('.ch-you')).toHaveText(['Write tests for it', 'Yes, and then commit'])
       await expect(page.locator('.ch-tool')).toHaveCount(2)

@@ -25,9 +25,6 @@ import type {
 import type { SessionBaseline } from '../shared/gitStatus'
 import type { SessionTag } from '../shared/sessionTags'
 import type { ChatView } from '../shared/chatLog'
-import type { CrewIdentity, CrewLaunch } from '../shared/crew'
-import type { AvatarState } from '../shared/crewLive'
-import type { GoalLive } from '../shared/crewLead'
 import type { SessionCare } from '../shared/sessionCare'
 
 export interface TermState {
@@ -53,11 +50,6 @@ export interface TermState {
   tag?: SessionTag
   /** Terminal or Chat, once the user picked one for this session; absent means the remembered view or the default. */
   view?: ChatView
-  /** The crew member this session works as, kept so the pane keeps its identity after a restart. */
-  crew?: CrewIdentity
-  /** What the first start of a crew run needs; spent after the spawn. */
-  crewLaunch?: CrewLaunch
-  crewFullAccess?: boolean
   /** Set on a session started with Try another way: where it came from, until Dawsha restarts. */
   triedFrom?: { title: string; at?: number; number: number }
 }
@@ -84,7 +76,7 @@ export interface PaneState {
 
 export type QuickPickMode = 'new' | 'resume'
 
-export type View = 'home' | 'grid' | 'projects' | 'agents' | 'skills' | 'usage' | 'work' | 'settings' | 'replay' | 'files' | 'crew' | 'inbox' | 'http' | 'tools' | 'services' | 'brief' | 'pr-review'
+export type View = 'home' | 'grid' | 'projects' | 'agents' | 'skills' | 'usage' | 'work' | 'settings' | 'replay' | 'files' | 'missions' | 'inbox' | 'http' | 'tools' | 'services' | 'brief' | 'pr-review'
 
 export interface ReplayRef {
   id: string
@@ -151,10 +143,6 @@ export interface AppState {
   gitChanges: Record<string, GitChanges | null>
   usage: UsageSnapshot
   attention: Record<string, Attention>
-  /** The live state of each crew run's avatar, by pane id. */
-  crewStates: Record<string, AvatarState>
-  /** What each active goal shows right now: the plan, the open question and Maya's notes. */
-  goalLive: Record<string, GoalLive>
   waiting: Record<string, boolean>
   /** What agents asked to do through dawsha agent and the person has not answered yet. Not saved. */
   agentRequests: readonly import('../shared/agentApprovals').ApprovalRequest[]
@@ -211,8 +199,6 @@ export const initialState = (): AppState => ({
   gitChanges: {},
   usage: emptySnapshot(),
   attention: {},
-  crewStates: {},
-  goalLive: {},
   waiting: {},
   agentRequests: [],
   prWatch: {},

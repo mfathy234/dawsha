@@ -74,7 +74,6 @@ import {
 import { nextAttentionPane } from '../shared/attention'
 import { shouldRelaunchPlain } from '../shared/resumeFallback'
 import { sessionDisplayName } from '../shared/sessionMatch'
-import type { CrewIdentity, CrewLaunch } from '../shared/crew'
 import { applyTheme } from './themeManager'
 import { disposeTerminal, getTerminal } from './terminals'
 import { detectPermissionPrompt } from '../shared/permissionPrompt'
@@ -185,14 +184,13 @@ export async function launch(paneId: string, termId: string, resume: boolean): P
     command: term.command,
     prompt: term.prompt,
     title: term.titleHint,
-    fullAccess: term.crewFullAccess ?? (term.agent !== 'shell' && state.settings.fullAccess[term.agent]),
-    crew: term.crewLaunch,
+    fullAccess: term.agent !== 'shell' && state.settings.fullAccess[term.agent],
     cols: view?.cols ?? 120,
     rows: view?.rows ?? 30
   })
   if (result.ok) {
     store.set((s) =>
-      mapTerm(s, termId, (t) => ({ ...t, status: 'running', pid: result.pid, startedAt, resumed: resume, prompt: undefined, crewLaunch: undefined }))
+      mapTerm(s, termId, (t) => ({ ...t, status: 'running', pid: result.pid, startedAt, resumed: resume, prompt: undefined }))
     )
     if (term.prompt) void noteInitialPrompt(termId)
     return
@@ -321,52 +319,6 @@ async function openSession(
   const launched = launch(pane.id, tab.id, resumeId !== undefined)
   if (extra.typed) void launched.then(() => writeSessionInput(tab.id, extra.typed ?? ''))
   return { number, paneId: pane.id }
-}
-
-export interface CrewStart {
-  agent: AgentKind
-  title: string
-  prompt: string
-  launch: CrewLaunch
-  fullAccess: boolean
-  identity: CrewIdentity
-  /** Start the pane without taking focus or leaving the current view. */
-  background: boolean
-  folder?: string
-}
-
-/** Opens a normal pane for a crew run, titled with the member's name, and returns its ids. */
-export async function startCrewSession(projectId: string, start: CrewStart): Promise<{ paneId: string; termId: string; number: number } | null> {
-  const project = projectById(store.state, projectId)
-  if (!project) return null
-  const tab: TermState = {
-    ...makeTerm(start.agent, []),
-    titleHint: start.title,
-    name: start.title,
-    prompt: start.prompt,
-    crew: start.identity,
-    crewLaunch: start.launch,
-    crewFullAccess: start.fullAccess
-  }
-  const pane: PaneState = {
-    id: newId(),
-    projectId,
-    tabs: [tab],
-    activeTabId: tab.id,
-    ...(start.folder ? { folder: start.folder } : {}),
-    fontSize: clampFontSize(project.fontSize ?? DEFAULT_FONT_SIZE)
-  }
-  store.set((s) =>
-    start.background
-      ? { ...s, largePaneId: largeOf(s), panes: [...s.panes, pane], quickPickOpen: false }
-      : { ...s, largePaneId: largeOf(s), panes: [...s.panes, pane], focusedId: pane.id, maximizedId: s.maximizedId ? pane.id : null, view: 'grid', quickPickOpen: false, sidebarOverride: null }
-  )
-  persistWorkspace()
-  void refreshBranches()
-  void refreshGitChanges()
-  const number = store.state.panes.findIndex((p) => p.id === pane.id) + 1
-  void launch(pane.id, tab.id, false)
-  return { paneId: pane.id, termId: tab.id, number }
 }
 
 export function attachRemoteSession(session: RemoteSessionStarted): void {
@@ -1476,7 +1428,7 @@ export async function removeProject(projectId: string): Promise<void> {
 export function buildPane(saved: SavedPane, project: Project, paneId = newId()): PaneState {
   const tabs: TermState[] = []
   for (const tab of saved.tabs) {
-    tabs.push({ ...makeTerm(tab.agent, tabs, tab.sessionId), label: tab.label, titleHint: tab.titleHint, from: tab.from, baseline: tab.baseline, name: tab.name, tag: tab.tag, crew: tab.crew, view: tab.view })
+    tabs.push({ ...makeTerm(tab.agent, tabs, tab.sessionId), label: tab.label, titleHint: tab.titleHint, from: tab.from, baseline: tab.baseline, name: tab.name, tag: tab.tag, view: tab.view })
   }
   return {
     id: paneId,

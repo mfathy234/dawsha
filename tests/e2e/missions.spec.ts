@@ -13,8 +13,7 @@ test('Missions saves an offline plan without authorizing execution', async () =>
   git('-c','user.name=Fixture','-c','user.email=test@example.org','commit','-qm','base')
   const {app,page} = await launchApp(sandbox)
   try {
-    await page.locator('#background-button').click()
-    await page.getByRole('button',{name:'Missions',exact:true}).click()
+    await page.locator('#missions-button').click()
     const view = page.locator('.missions')
     const press = (name:string) => view.getByRole('button',{name,exact:true}).click()
     await view.getByLabel('Goal or plan').fill('Update readme.md')
@@ -24,6 +23,15 @@ test('Missions saves an offline plan without authorizing execution', async () =>
     await press('Edit milestones')
     await view.getByLabel('Acceptance tests').fill('Confirm heading')
     await press('Configure workers')
+    await expect(view.getByRole('heading',{name:'Does the work',level:3})).toBeVisible()
+    await expect(view.getByRole('heading',{name:'Reviews it',level:3})).toBeVisible()
+    for (const name of ['Claude implementer','Claude reviewer','Codex implementer','Codex reviewer']) {
+      await expect(view.getByLabel(new RegExp('^'+name))).toBeVisible()
+    }
+    await view.getByLabel(/^Claude reviewer/).uncheck()
+    await press('Review plan')
+    await expect(view.getByRole('alert')).toContainText('at least two')
+    await view.getByLabel(/^Claude reviewer/).check()
     await press('Review plan')
     await press('Save draft')
     await expect(view.getByRole('heading',{name:'Update readme.md',level:2,exact:true})).toBeVisible()

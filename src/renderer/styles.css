@@ -4791,10 +4791,9 @@ body.dragging-ui {
 .skill-filters [aria-pressed="true"] { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
 .skill-list { display: grid; gap: var(--sp-3); max-width: 1050px; }
 /* Every row is the same grid: checkbox column, text column (name, description, source, path), actions column. */
-.skill-row { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: start; column-gap: var(--sp-4); padding: var(--sp-4); border-radius: var(--r-card); background: var(--surface); }
-.skill-row > .skill-pick { grid-column: 1; grid-row: 1; align-self: start; padding-top: 2px; }
-.skill-row > .skill-details { grid-column: 2; grid-row: 1; }
-.skill-row > .skill-actions { grid-column: 3; grid-row: 1; align-self: center; justify-content: flex-end; }
+.skill-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; column-gap: var(--sp-4); padding: var(--sp-4); border-radius: var(--r-card); background: var(--surface); }
+.skill-row > .skill-details { grid-column: 1; grid-row: 1; }
+.skill-row > .skill-actions { grid-column: 2; grid-row: 1; align-self: center; justify-content: flex-end; }
 .skill-details { display: grid; gap: var(--sp-1); min-width: 0; }
 .skill-meta { color: var(--muted); font-size: var(--fs-2); text-transform: capitalize; }
 .skill-path { color: var(--muted); font-size: var(--fs-2); overflow-wrap: anywhere; }
@@ -4802,8 +4801,8 @@ body.dragging-ui {
 .skill-feedback { color: var(--accent); font-size: var(--fs-2); }
 .skill-status, .skill-empty { color: var(--muted); }
 @media (max-width: 780px) {
-  .skill-row { grid-template-columns: 16px minmax(0, 1fr); }
-  .skill-row > .skill-actions { grid-column: 2; grid-row: 2; justify-content: flex-start; }
+  .skill-row { grid-template-columns: minmax(0, 1fr); }
+  .skill-row > .skill-actions { grid-column: 1; grid-row: 2; justify-content: flex-start; }
 }
 .beta-badge {
   margin-inline-start: var(--sp-2);
@@ -5883,7 +5882,7 @@ body { font-family: var(--font-ui); font-size: var(--fs-2); line-height: var(--l
 .pane-foot { min-height: var(--h-md); }
 .pane-foot .info-review { border-radius: var(--r-control); padding-inline: var(--sp-2); font-weight: var(--w-medium); }
 .lede { margin: var(--sp-1) 0 0; color: var(--text-2); font-size: var(--fs-2); }
-:is(.agents-view, .crew-view, .usage-view, .work-view, .skills-view, .projects-view, .settings-view, .remote-view) { color: var(--text); }
+:is(.agents-view, .usage-view, .work-view, .skills-view, .projects-view, .settings-view, .remote-view) { color: var(--text); }
 /* The one reduced-motion rule: nothing animates and every duration token collapses. */
 @media (prefers-reduced-motion: reduce) {
   :root { --dur-1: 1ms; --dur-2: 1ms; --dur-3: 1ms; --dur-4: 1ms; }
@@ -7067,7 +7066,6 @@ button.tl-event:hover { background: var(--raised); }
 .import-mode { display: flex; gap: var(--sp-3); align-items: flex-start; padding: var(--sp-3) var(--sp-3); border-radius: var(--r-control); background: var(--bg); cursor: pointer; }
 .import-mode:has(input:checked) { background: color-mix(in srgb, var(--accent) 12%, var(--bg)); }
 .import-mode > span { display: grid; gap: 2px; }
-.import-keep { display: flex; gap: var(--sp-2); align-items: center; margin-bottom: var(--sp-4); cursor: pointer; }
 
 /* Session titles: the name picks its own direction and stays isolated from the number and project beside it. */
 .pane-title bdi,
@@ -7422,24 +7420,24 @@ button.tl-event:hover { background: var(--raised); }
 }
 
 /* 1.8.5 one selected look for every tab row: brighter text and a thin accent underline, no fill, ring or shadow.
-   The Files modes, side and panel tabs, pane tabs, picker/usage/work tabs, crew tabs and the changes dialog tabs
+   The Files modes, side and panel tabs, pane tabs, picker/usage/work tabs and the changes dialog tabs
    share it. Two-way switches (Grid/Board, .seg, .files-seg, .segmented, Timeline scope) keep the segmented chip.
    The :root prefix keeps this ahead of the older per-component selected rules whatever order the CSS loads in. */
-:root :is(.files-mode, .files-side-tab, .files-panel-tab, .rp-tab, .crew-tab, .changes-tab, .tabs .tab) { position: relative; }
+:root :is(.files-mode, .files-side-tab, .files-panel-tab, .rp-tab, .changes-tab, .tabs .tab) { position: relative; }
 :root :is(.files-modes, .files-side-tabs, .rp-tabs, .changes-tabs) { background: transparent; }
-:root :is(.files-mode, .files-side-tab, .files-panel-tab, .rp-tab, .crew-tab, .changes-tab):hover:not(:disabled),
+:root :is(.files-mode, .files-side-tab, .files-panel-tab, .rp-tab, .changes-tab):hover:not(:disabled),
 :root .tabs .tab:hover { background: var(--hover); }
-:root :is(.files-mode, .files-side-tab, .files-panel-tab, .rp-tab, .crew-tab, .changes-tab)[aria-selected='true'],
+:root :is(.files-mode, .files-side-tab, .files-panel-tab, .rp-tab, .changes-tab)[aria-selected='true'],
 :root :is(.rp-tab).selected,
 :root .tabs .tab.active,
 :root .tabs .tab-label[aria-selected='true'] {
   border-color: transparent; box-shadow: none; color: var(--text); font-weight: var(--w-medium);
 }
-:root :is(.files-mode, .files-side-tab, .files-panel-tab, .rp-tab, .crew-tab, .changes-tab)[aria-selected='true']:not(:hover),
+:root :is(.files-mode, .files-side-tab, .files-panel-tab, .rp-tab, .changes-tab)[aria-selected='true']:not(:hover),
 :root .rp-tab.selected:not(:hover),
 :root .tabs .tab.active:not(:hover),
 :root .tabs .tab-label[aria-selected='true'] { background: transparent; }
-:root :is(.files-mode, .files-side-tab, .files-panel-tab, .rp-tab, .crew-tab, .changes-tab)[aria-selected='true']::after,
+:root :is(.files-mode, .files-side-tab, .files-panel-tab, .rp-tab, .changes-tab)[aria-selected='true']::after,
 :root .rp-tab.selected::after,
 :root .tabs .tab.active::after {
   content: ''; position: absolute; inset-inline: 8px; bottom: 1px; height: 2px; border-radius: var(--r-micro); background: var(--accent-ink, var(--accent));

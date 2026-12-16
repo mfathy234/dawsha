@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { delimiter, isAbsolute } from 'node:path'
-import { modelFits } from '../../shared/crew'
+import { modelFits } from '../../shared/missionWorkers'
 import type { Worker } from '../../shared/missions'
 import { codexHome, locateCodexBinary, npmClaudeProgram } from '../agentLaunch'
 import { killProcessTree } from '../childProcesses'

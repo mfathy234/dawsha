@@ -165,7 +165,6 @@ describe('claude through an npm .cmd shim', () => {
   const shim = 'C:\\npm\\claude.cmd'
   const attack = '" & calc & "'
   const cli = 'C:\\npm\\node_modules\\@anthropic-ai\\claude-code\\cli.js'
-  const crewLaunch = { instructions: attack, model: '', effort: '' as const, permissions: 'ask' as const, startup: 'usual' as const }
   const lookup = (program: LaunchSpec | null): ClaudeLookup => ({ resolve: () => shim, npmProgram: () => program })
   const refusal = 'Claude is installed through an npm .cmd shim; Dawsha can\'t pass agent instructions safely. Reinstall Claude Code with the native installer.'
   beforeEach(() => {
@@ -181,17 +180,8 @@ describe('claude through an npm .cmd shim', () => {
     expect(spec).toEqual({ file: 'C:\\node\\node.exe', args: [cli, attack] })
   })
 
-  it('keeps crew instructions out of any cmd.exe or .cmd command line', () => {
-    const spec = launchSpec(request({ agent: 'claude', crew: crewLaunch }), 'win32', lookup({ file: 'C:\\node\\node.exe', args: [cli] }))
-    if (typeof spec === 'string') throw new Error(spec)
-    expect(spec.file).not.toMatch(/\.(cmd|bat)$/i)
-    expect(spec.file).not.toMatch(/cmd(\.exe)?$/i)
-    expect(spec.args).toEqual([cli, '--append-system-prompt', attack])
-  })
-
-  it('refuses a prompt or crew instructions when no real program is found behind the shim', () => {
+  it('refuses a prompt when no real program is found behind the shim', () => {
     expect(launchSpec(request({ agent: 'claude', prompt: attack }), 'win32', lookup(null))).toBe(refusal)
-    expect(launchSpec(request({ agent: 'claude', crew: crewLaunch }), 'win32', lookup(null))).toBe(refusal)
   })
 
   it('still starts the shim when nothing is sent to it', () => {

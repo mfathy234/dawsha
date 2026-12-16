@@ -46,13 +46,12 @@ export interface HttpMcpOptions {
 export class HttpMcpAttachments {
   constructor(private readonly options: HttpMcpOptions) {}
 
-  prepare(request: Pick<SpawnRequest, 'agent' | 'id' | 'paneId' | 'crew'>): HttpMcpAttach {
+  prepare(request: Pick<SpawnRequest, 'agent' | 'id' | 'paneId'>): HttpMcpAttach {
     const entry = this.options.enabled() ? this.options.entrypoint() : null
     if (!entry || request.agent === 'shell') return NO_HTTP_MCP
     const file = join(this.options.dir, `${(request.paneId ?? request.id).replace(/[^A-Za-z0-9_.-]/g, '_')}-${request.agent}.json`)
     try {
       if (request.agent === 'codex') return { args: codexOverrides(entry), env: {} }
-      if (request.crew && request.crew.startup !== 'usual') return NO_HTTP_MCP
       mkdirSync(this.options.dir, { recursive: true })
       writeAtomic(file, claudeMcpConfig(entry))
       return { args: [`--mcp-config=${file}`], env: {} }

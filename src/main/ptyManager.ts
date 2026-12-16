@@ -133,7 +133,7 @@ export class PtyManager {
     let setup: SetupGate | null = null
     if (command) {
       try {
-        rememberPendingLaunch(request.cwd, { agent: request.agent, prompt: request.prompt, initialInput: request.initialInput, command: request.command, crew: request.crew, fullAccess: request.fullAccess })
+        rememberPendingLaunch(request.cwd, { agent: request.agent, prompt: request.prompt, initialInput: request.initialInput, command: request.command, fullAccess: request.fullAccess })
         setup = { request: { ...request }, command, agentSpec: spec, httpEnv: httpMcp?.env ?? {}, shell: createSetupCommand(command), state: { phase: 'running' } }
       } catch (error) {
         if (repo) releasePendingWorktree(request.cwd)
@@ -143,7 +143,7 @@ export class PtyManager {
     try {
       const cols = Math.max(2, request.cols)
       const rows = Math.max(1, request.rows)
-      const env = this.environment(request.crew?.goal, request, httpMcp?.env)
+      const env = this.environment(request, httpMcp?.env)
       const first = setup?.shell.spec ?? (request.agent === 'shell' && request.command === undefined ? integratedShell(spec, env) : spec)
       const child = pty.spawn(first.file, ptyArguments(first.args), {
         name: 'xterm-256color',
@@ -258,14 +258,12 @@ export class PtyManager {
     clearTimeout(timer)
   }
 
-  private environment(leadGoal: string | undefined, request: SpawnRequest, httpEnv?: Record<string, string>): Record<string, string> {
+  private environment(request: SpawnRequest, httpEnv?: Record<string, string>): Record<string, string> {
     const env = cleanSessionEnv(process.env)
     if (this.panes) Object.assign(env, this.panes.environment({ paneId: request.paneId ?? request.id, ptyId: request.id, agent: request.agent, cwd: request.cwd }))
     Object.assign(env, httpEnv)
     env.TERM = 'xterm-256color'
     env.COLORTERM = 'truecolor'
-    if (leadGoal) env.DAWSHA_CREW_GOAL = leadGoal
-    else delete env.DAWSHA_CREW_GOAL
     return env
   }
 
@@ -315,7 +313,7 @@ export class PtyManager {
 
   private advanceSetup(id: string, entry: Entry, retry: boolean): SpawnResult {
     const setup = entry.setup!
-    const env = this.environment(setup.request.crew?.goal, setup.request, setup.httpEnv)
+    const env = this.environment(setup.request, setup.httpEnv)
     const spec = retry ? setup.shell.spec : setup.request.agent === 'shell' && setup.request.command === undefined ? integratedShell(setup.agentSpec, env) : setup.agentSpec
     try {
       const child = pty.spawn(spec.file, ptyArguments(spec.args), {

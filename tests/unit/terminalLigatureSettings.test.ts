@@ -27,7 +27,7 @@ describe('terminal font ligature settings', () => {
     const parsed = parseTransfer(JSON.stringify(envelope))
     if (!parsed.ok) throw new Error(parsed.error)
     for (const mode of ['merge', 'replace'] as const) {
-      const plan = planImport({ current: defaultSettings(), data: parsed.transfer.data, mode, missingFolders: new Set(), newId: () => 'new', keepFullAccess: false })
+      const plan = planImport({ current: defaultSettings(), data: parsed.transfer.data, mode, missingFolders: new Set(), newId: () => 'new' })
       expect(plan.patch.fontLigatures).toBe(true)
       expect(plan.summary.preferences).toContain('Font ligatures')
     }

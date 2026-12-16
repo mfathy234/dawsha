@@ -31,7 +31,7 @@ describe('terminal image settings', () => {
     expect(parsed.ok).toBe(true)
     if (!parsed.ok) throw new Error(parsed.error)
     for (const mode of ['merge', 'replace'] as const) {
-      const plan = planImport({ current, data: parsed.transfer.data, mode, missingFolders: new Set(), newId: () => 'new', keepFullAccess: false })
+      const plan = planImport({ current, data: parsed.transfer.data, mode, missingFolders: new Set(), newId: () => 'new' })
       expect(plan.patch.showTerminalImages).toBe(false)
       expect(plan.summary.preferences).toContain('Show images in the terminal')
     }

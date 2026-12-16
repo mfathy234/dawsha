@@ -1,6 +1,6 @@
 # Missions
 
-Open **Agents → Missions**. The first visit opens a new plan. Saving a draft never starts a worker.
+Open **Missions** in the top bar. The first visit opens a new plan. Saving a draft never starts a worker.
 
 ## Try one small change
 
@@ -13,12 +13,12 @@ Open **Agents → Missions**. The first visit opens a new plan. Saving a draft n
 2. Choose a project registered at a Git repository root. Dawsha reads committed filenames at the current revision. Unsaved files and local edits stay in your checkout.
 3. Review file suggestions and answer questions in the constraints. The planner uses headings, list items and filename matches. Check ambiguous paths manually. It cannot infer every dependency from prose.
 4. Edit each task. Use exact relative filenames, one per line. For example, set the criterion to “The README includes the command npm test in a code block.” A reviewer reads the changed files against each criterion. Workers cannot execute shell commands or run a test suite.
-5. Choose at least two Crew members. One must be able to implement changes. A different member must review the checkpoint. Keep two eligible members on the primary provider for manual routing. Select automatic switching only if the task data may go to the other selected providers.
+5. Choose at least two workers from the list. One must do the work (Claude implementer or Codex implementer). A different worker must review the checkpoint. Keep two workers on the primary provider for manual routing. Select automatic switching only if the task data may go to the other selected providers.
 6. Review and save. Select **Approve and start** when the scope, provider access and quota estimates look right. The default pauses after each assignment. Resume to dispatch the next one, including reviews.
 
 ## Scope and privacy
 
-Dawsha uses your installed, signed-in Claude Code or Codex CLI. Check the account before approving. A worker receives its Crew instructions, task details, criteria, constraints and the committed contents of the specified files. A reviewer receives the earlier and proposed versions. Exclude credentials and sensitive files yourself. Automatic checks catch only some secrets. The mission database and local Git branches persist on this computer. Treat them as project data.
+Dawsha uses your installed, signed-in Claude Code or Codex CLI. Check the account before approving. A worker receives its role instructions, task details, criteria, constraints and the committed contents of the specified files. A reviewer receives the earlier and proposed versions. Exclude credentials and sensitive files yourself. Automatic checks catch only some secrets. The mission database and local Git branches persist on this computer. Treat them as project data.
 
 Use small tasks with regular UTF-8 text files. The current runner reads up to 100,000 characters per input set, accepts whole-file additions and edits, and rejects deletions, links and edits outside the file list. It uses temporary Git worktrees with an isolated index. Each successful edit creates a local branch under `mission/`. The task panel shows the branch and checkpoint. Review the diff and run your own build and tests before merging. Dawsha does not automatically integrate, push or publish those branches.
 

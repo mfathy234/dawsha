@@ -64,7 +64,6 @@ import { ContextRing } from './contextRing'
 import { contextReading } from '../../shared/chatContext'
 import { ICONS } from '../icons'
 import { agentMark } from './agentMark'
-import { crewSignature, identityMark } from './crewAvatar'
 import { ensureTerminal, getTerminal, setupPhaseOf } from '../terminals'
 import { enableDrag } from '../drag'
 import { COMPACT_SLASH, type NoteMemory } from '../../shared/chatContext'
@@ -953,11 +952,11 @@ export class PaneComponent {
   private markKey = ''
 
   private updateMark(view: PaneView): void {
-    const key = `${view.agent}|${crewSignature(view)}`
+    const key = view.agent
     if (this.markKey === key) return
     this.markKey = key
     clear(this.mark)
-    const mark = identityMark(view, 24)
+    const mark = agentMark(view.agent)
     if (mark) this.mark.append(mark)
   }
 

@@ -21,6 +21,15 @@ describe('migrateSettings', () => {
     expect(migrated.fullAccess).toEqual({ claude: true, codex: false })
     expect(migrated.tasks[0].sessionKeys).toEqual(['claude:a'])
   })
+  it('loads settings saved while Agents existed and drops their fields', () => {
+    const file = tempFile()
+    const old = { ...defaultSettings(), paletteShortcut: 'Alt+Space', crew: { members: [{ id: 'x', name: 'X' }], hidden: ['maya'] }, crewRuns: [{ id: 'r' }], crewSchedules: [{ id: 's' }], lead: { maxAgents: 3 }, crewGoals: [{ id: 'g' }] }
+    writeFileSync(file, JSON.stringify(old))
+    const loaded = new SettingsStore(file).load()
+    expect(loaded.warning).toBeNull()
+    expect(loaded.settings.paletteShortcut).toBe('Alt+Space')
+    for (const key of ['crew', 'crewRuns', 'crewSchedules', 'lead', 'crewGoals']) expect(loaded.settings).not.toHaveProperty(key)
+  })
   it('loads older settings while discarding the retired dictation field', () => {
     for (const dictation of [{ language: 'ar', model: 'turbo', microphone: 'old-device' }, 'invalid', null]) {
       const file = tempFile()
@@ -167,7 +176,7 @@ describe('migrateSettings', () => {
   })
 
   it('defaults private remote permissions off and sanitizes them independently', () => {
-    const none = { commands: false, answers: false, messages: false, sessions: false, crew: false, fullOutput: false }
+    const none = { commands: false, answers: false, messages: false, sessions: false, fullOutput: false }
     const off = { allowedEmail: '', capabilities: none, autoReconnect: true, notifyLinkChange: true, approvalsNotify: true, approvalsOnlyWhenAway: false, approvalsAwayMinutes: 3, approvalsAllowConfigEdits: false }
     expect(defaultSettings().remoteAccess).toEqual(off)
     expect(migrateSettings({ remoteAccess: { capabilities: { messages: true, sessions: 'yes', fullOutput: true } } }).remoteAccess).toEqual({ ...off, capabilities: { ...none, messages: true, fullOutput: true } })
@@ -176,7 +185,7 @@ describe('migrateSettings', () => {
 
   it('moves the old phone permissions into capabilities and never turns on full output', () => {
     const migrated = migrateSettings({ remoteAccess: { terminalInput: true, sessionControl: false, approvals: true } }).remoteAccess
-    expect(migrated.capabilities).toEqual({ commands: true, answers: true, messages: true, sessions: false, crew: false, fullOutput: false })
+    expect(migrated.capabilities).toEqual({ commands: true, answers: true, messages: true, sessions: false, fullOutput: false })
     expect(migrated).not.toHaveProperty('approvals')
   })
 

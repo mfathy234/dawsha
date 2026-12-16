@@ -118,7 +118,7 @@ export class MissionEngine {
         const claim = this.store.claim(m.id,limits,Date.now(),(...args)=>!!this.permission(...args))
         if (!claim) {
           if (!this.store.read(m.id).progress.some(p=>p.claim)) {
-            this.waiting.set(m.id,'Waiting for fresh quota, an eligible Crew member or a free path. Check the reserve and reviewer permissions.')
+            this.waiting.set(m.id,'Waiting for fresh quota, an eligible worker or a free path. Check the reserve and reviewer permissions.')
           }
           break
         }

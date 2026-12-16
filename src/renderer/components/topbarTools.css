@@ -35,10 +35,9 @@
 .view-menu .zoom-control { display: inline-flex; align-items: center; margin: 0; }
 .view-menu .zoom-value { min-width: 44px; color: var(--text-2); font-size: var(--fs-12); text-align: center; }
 
-/* Needs-you chip and crew strip live in the bar; they give way before the tools do. */
+/* The needs-you chip lives in the bar; it gives way before the tools do. */
 .topbar > .sum-needs { flex: none; }
 .topbar > .sum-needs[hidden] { display: none; }
-.topbar > .crew-strip { flex: 0 1 auto; min-width: 0; overflow: hidden; }
 
 /* Nav: labels on wide windows, icons on narrow ones. */
 .nav-icon { display: none; }
@@ -82,7 +81,6 @@
   .topbar .layout-switch .btn { padding: 0 var(--s-2); }
   .topbar-limits { gap: var(--s-1); padding: 0 var(--s-1); }
   .topbar-limits .limits-agent-name { display: none; }
-  .topbar > .crew-strip .crew-strip-label { display: none; }
 }
 
 /* The same compact bar when the window is wider but the bar still does not fit (an account, several agents, the layout switch). topbar.ts sets .tight, then .tighter if it still overflows. */
@@ -99,8 +97,7 @@
 .topbar.tight .layout-switch .btn { padding: 0 var(--s-2); }
 .topbar.tight .topbar-limits { gap: var(--s-1); padding: 0 var(--s-1); }
 .topbar.tight .topbar-limits .limits-agent-name { display: none; }
-.topbar.tight > .crew-strip .crew-strip-label { display: none; }
-.topbar.tighter .topbar-limits, .topbar.tighter > .crew-strip { display: none; }
+.topbar.tighter .topbar-limits { display: none; }
 @media (max-width: 900px) {
   .topbar-limits { display: none; }
 }

@@ -1,5 +1,4 @@
-import { inScope } from '../shared/crew'
-import { visibleMembers } from '../shared/crewBuiltins'
+import { MISSION_WORKERS, resolveWorkers, workerPreset, type WorkerRole } from '../shared/missionWorkers'
 import { analyze, planImpact, sourceText, type Inventory } from '../shared/missionPlanning'
 import { allowedPath, validatePlan, type MissionView, type Plan } from '../shared/missions'
 import type { Settings } from '../shared/types'
@@ -110,9 +109,7 @@ export function missionWizard(
   error.setAttribute('role','alert')
   host.replaceChildren(wizard)
   const projects = settings.projects
-  const members = visibleMembers(settings.crew)
   const ids = new Set(projects.filter(p => existing?.plan.tasks.some(t => normalized(t.repo) === normalized(p.folder))).map(p => p.id))
-  const available = () => members.filter(m => projects.every(p => !ids.has(p.id) || inScope(m,p.name)))
   const plan: Plan = existing ? structuredClone(existing.plan) : {
     title:'', constraints:'Change only the listed files. Preserve existing behavior outside the goal.',
     tasks:[], workers:[], parallel:1, reserve:20, retries:1, autonomy:'step', allowSwitch:false
@@ -191,6 +188,7 @@ export function missionWizard(
         if (!plan.allowSwitch && plan.workers.filter(w => w.provider === plan.workers[0].provider).length < 2) {
           throw new Error('Choose two workers from your primary provider or allow provider switching.')
         }
+        resolveWorkers(plan.workers,!!plan.allowSwitch)
         validatePlan(plan)
         sourceText(JSON.stringify(plan))
         go(5)
@@ -212,7 +210,7 @@ export function missionWizard(
   }
 
   function sourcePage() {
-    wizard.append(node('h3','What should the crew deliver?'),
+    wizard.append(node('h3','What should this mission deliver?'),
       hint('Paste a goal or import a plan. Headings become milestones and unfinished list items become tasks. Review the extracted text before continuing.'),
       choice('Import from',[['document','Document'],['issue','GitHub issue or Azure work item'],['prior','Previous mission']],importMode,
         mode => { importMode = mode; go(0) }))
@@ -291,14 +289,13 @@ export function missionWizard(
       }
     }
     plan.bases = Object.fromEntries(repos.map(r => [r.root,r.head]))
-    const crew = available()
     if (!plan.workers.length && !existing) {
-      plan.workers = ['omar','sami'].flatMap(id => {
-        const member = crew.find(m => m.id === id)
-        return member ? [{id,provider:member.runner,model:member.model}] : []
+      plan.workers = ['claude-implementer','claude-reviewer'].flatMap(id => {
+        const preset = workerPreset(id)
+        return preset ? [{id,provider:preset.provider,model:preset.model}] : []
       })
     }
-    plan.workers = plan.workers.filter(w => crew.some(m => m.id === w.id && m.runner === w.provider))
+    plan.workers = plan.workers.filter(w => workerPreset(w.id,w.provider))
     go(2)
   }
 
@@ -353,18 +350,22 @@ export function missionWizard(
   }
 
   function workersPage() {
-    wizard.append(node('h3','Choose a crew for this mission'),
-      hint('Select the primary worker first and a second member to review. Only members available in every selected project appear here.'))
-    for (const member of available()) {
-      const selected = plan.workers.some(w => w.id === member.id)
-      const name = [member.name,member.role,member.runner,member.model].filter(Boolean).join(' · ')
-      wizard.append(toggle(name,selected,on => {
-        plan.workers = on ? [...plan.workers,{id:member.id,provider:member.runner,model:member.model}] :
-          plan.workers.filter(w => w.id !== member.id)
-        go(4)
-      }))
+    wizard.append(node('h3','Who works on this mission'),
+      hint('Pick at least two: one to do the work and a different one to review it. Each worker is a Claude or Codex session with a fixed job.'))
+    const groups: Array<[string,WorkerRole]> = [['Does the work','implement'],['Reviews it','review']]
+    for (const [title,role] of groups) {
+      wizard.append(node('h3',title))
+      for (const preset of MISSION_WORKERS.filter(p => p.role === role)) {
+        const selected = plan.workers.some(w => w.id === preset.id)
+        const name = [preset.name,preset.model].filter(Boolean).join(' · ')
+        wizard.append(toggle(name,selected,on => {
+          plan.workers = on ? [...plan.workers,{id:preset.id,provider:preset.provider,model:preset.model}] :
+            plan.workers.filter(w => w.id !== preset.id)
+          go(4)
+        }))
+      }
     }
-    const primary = members.find(m => m.id === plan.workers[0]?.id)
+    const primary = workerPreset(plan.workers[0]?.id ?? '')
     if (primary) wizard.append(hint('Primary worker · '+primary.name))
     wizard.append(row(numberField('Concurrent jobs',plan.parallel,plan.workers.length,v => { plan.parallel = v }),
       numberField('Quota reserve (%)',plan.reserve,99,v => { plan.reserve = v },0),
@@ -379,7 +380,7 @@ export function missionWizard(
     wizard.append(node('h3',plan.title),hint(plan.constraints))
     const count = plan.tasks.length
     const minutes = plan.tasks.reduce((sum,t) => sum+t.minutes,0)
-    const workers = plan.workers.map(w => members.find(m => m.id === w.id)?.name ?? w.id)
+    const workers = plan.workers.map(w => workerPreset(w.id)?.name ?? w.id)
     wizard.append(hint(count+' tasks · '+minutes+' estimated minutes · '+plan.parallel+' concurrent jobs'),
       hint(workers.join(', ')+' · '+plan.reserve+'% reserve · '+plan.retries+' retries'),
       hint((plan.autonomy === 'step' ? 'Pause after each assignment' : 'Continue while ready')+' · '+

@@ -1,5 +1,5 @@
 import { agentLimits, type AgentLimitStore } from '../../shared/agentLimits'
-import { crewMembers } from '../../shared/crewBuiltins'
+import { workerPreset } from '../../shared/missionWorkers'
 import type { MissionAction, MissionView, Worker } from '../../shared/missions'
 import { api } from '../api'
 import { h } from '../dom'
@@ -16,7 +16,7 @@ const note = (text: string) => h('p', { class: 'mission-help' }, text)
 const status = (text: string) => h('span', { class: 'mission-status', 'data-state': text }, text)
 const tabs = ['Tasks', 'Review', 'Activity', 'Shared state'] as const
 function workerName(worker: Worker) {
-  const name = crewMembers(store.state.settings.crew).find(member => member.id === worker.id)?.name
+  const name = workerPreset(worker.id)?.name
   return (name || worker.id) + ' · ' + (worker.model || worker.provider)
 }
 

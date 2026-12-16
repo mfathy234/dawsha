@@ -41,7 +41,7 @@ describe('maskSecrets', () => {
 
   it('leaves ordinary activity text alone', () => {
     expect(maskSecrets('npm test')).toBe('npm test')
-    expect(maskSecrets('run tests/unit/crew.test.ts in billing-api')).toBe('run tests/unit/crew.test.ts in billing-api')
+    expect(maskSecrets('run tests/unit/missions.test.ts in billing-api')).toBe('run tests/unit/missions.test.ts in billing-api')
     expect(maskSecrets('')).toBe('')
   })
 

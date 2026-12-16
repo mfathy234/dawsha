@@ -125,7 +125,7 @@ export function installMiniWindowSync(): void {
       const since = clockStart(shown, clock.since, memory)
       const log = logs[id]
       return miniSession({
-        paneId: id, agent: view.agent, identity: view.crew?.identity, title: view.title,
+        paneId: id, agent: view.agent, title: view.title,
         project: view.project?.name ?? '', status: view.status, attention: view.attention,
         tail, recap: note.recap, tool: note.tool, idleFor: formatTimeInState(state.now - clock.since),
         changed: view.info.changes?.files ?? null, todos: log?.todos ?? [],

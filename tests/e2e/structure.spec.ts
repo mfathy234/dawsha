@@ -83,7 +83,7 @@ test('nav: Board and other primary destinations, secondary pages in the brand me
   const { app, page } = await launchApp(sandbox)
   try {
     const labels = await page.locator('.topbar-nav .btn').allTextContents()
-    expect(labels.map((text) => text.replace(/\s+/g, ' ').trim())).toEqual(['Home', 'Board', 'Sessions', 'Agents', 'Files', 'Work', 'Skills', 'HTTP', 'Tools', 'Services'])
+    expect(labels.map((text) => text.replace(/\s+/g, ' ').trim())).toEqual(['Home', 'Board', 'Sessions', 'Missions', 'Files', 'Work', 'Skills', 'HTTP', 'Tools', 'Services'])
     await page.locator('#more-button').click()
     const items = await page.locator('.more-item').allTextContents()
     expect(items.map((text) => text.replace(/\s+/g, ' ').trim())).toEqual(expect.arrayContaining(['Projects', 'Usage', 'Agent tools']))
@@ -117,7 +117,7 @@ test('focus rings follow the keyboard: none on the nav after a mouse click, visi
   withTheme(sandbox, undefined)
   const { app, page } = await launchApp(sandbox)
   try {
-    await page.locator('#background-button').click()
+    await page.locator('#missions-button').click()
     await page.locator('#sessions-button').click()
     const sessions = page.locator('#sessions-button')
     await expect(sessions).toHaveAttribute('aria-pressed', 'true')
@@ -133,8 +133,8 @@ test('focus rings follow the keyboard: none on the nav after a mouse click, visi
     expect((await style(page, '#sessions-button', ['outline-style']))['outline-style']).toBe('none')
     // keyboard use brings the ring back
     await page.keyboard.press('Tab')
-    await expect.poll(() => page.evaluate(() => document.activeElement?.id)).toBe('background-button')
-    const ring = await style(page, '#background-button', ['outline-style', 'outline-width'])
+    await expect.poll(() => page.evaluate(() => document.activeElement?.id)).toBe('missions-button')
+    const ring = await style(page, '#missions-button', ['outline-style', 'outline-width'])
     expect(ring['outline-style']).toBe('solid')
     expect(ring['outline-width']).toBe('2px')
   } finally {
@@ -275,7 +275,7 @@ function seedRepo(sandbox: Sandbox): void {
 }
 
 for (const [mode, themeId] of THEMES) {
-  test(`${mode}: board, settings, Files, Agents and a menu`, async () => {
+  test(`${mode}: board, settings, Files, Missions and a menu`, async () => {
     test.setTimeout(120_000)
     const sandbox = createSandbox()
     withTheme(sandbox, themeId)
@@ -310,10 +310,9 @@ for (const [mode, themeId] of THEMES) {
       await shot(page, `${mode}-files`)
       await page.locator('#files-button').click()
 
-      await page.locator('#background-button').click()
-      await expect(page.locator('.crew-view')).toBeVisible()
-      await expect(page.locator('.crew-item').first()).toBeVisible({ timeout: 20_000 })
-      await shot(page, `${mode}-agents`)
+      await page.locator('#missions-button').click()
+      await expect(page.locator('.missions')).toBeVisible()
+      await shot(page, `${mode}-missions`)
       await page.locator('#sessions-button').click()
 
       await page.locator('#more-button').click()

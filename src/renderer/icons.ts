@@ -66,7 +66,7 @@ export const ICONS = {
   linkOff: svg(18, '<path d="M12 3v8"/><path d="M6.4 6.6a8 8 0 1 0 11.2 0"/>', 2),
   phone: svg(16, '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>'),
   navViews: svg(16, '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>'),
-  navAgents: svg(16, '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8 M18 14.3a6.5 6.5 0 0 1 3.5 5.7"/>'),
+  navMissions: svg(16, '<path d="M5 21V4"/><path d="M5 5h12l-2.5 4L17 13H5"/>'),
   navWork: svg(16, '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2 M3 13h18"/>'),
   chart: svg(16, '<path d="M4 20V10 M10 20V4 M16 20v-7 M21 20H3"/>'),
   timer: svg(16, '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5 M9 2h6"/>'),

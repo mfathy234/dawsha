@@ -19,15 +19,11 @@
 
 ## Features
 
-- **[Missions](docs/missions.md)** in Agents turns a document, issue, or goal into editable tasks. Select a crew, approve the scope and follow the work through independent review on local branches.
+- **[Missions](docs/missions.md)** turns a document, issue, or goal into editable tasks. Pick the workers, approve the scope and follow the work through independent review on local branches.
 - **Tools** opens the JWT decoder, JSON formatter and comparison, and encryption utilities directly from the main navigation. The command palette can open each tool by name.
 
 - **A grid of real terminals.** 1 to 6+ panes laid out automatically, each a full terminal (xterm.js on `node-pty`) with tabs for more agent sessions or a shell. Maximize any pane, zoom text per project.
 - **Two agents, one workflow.** Pick a project and its default agent starts in that folder without a prompt. Switch agent per session with the split **New session** button (Claude / Codex) or Tab in the quick-pick.
-- **Agents you keep.** The **Agents** tab is your crew. Each agent has a name, a role, a colour, its own instructions, prompt fields, a model, permissions and the projects it may work in. Eight ship built in (Maya the Lead, Sami, Tarek, Omar, Hana, Lina, Nour and Yara); duplicate one to change it or make your own. Run an agent in any project and pick the model for that run (Claude Fable, Opus, Sonnet or Haiku). Each agent opens as its own page with its purpose, model, last run and a Run button, plus a Live tab while it runs. Each run opens as a normal session titled with the agent's name, like "Sami · PR 8841", and starts lean, without your MCP servers, which was about 40% cheaper in our tests than the same instructions as a skill.
-- **Live state on every agent.** An agent's avatar breathes while it works, flashes when it needs you, flashes once when it is done and shows ✕ when it fails, always with a word too. The top bar shows who is on a job, and sessions, the sidebar, Waiting on you and notifications carry the agent's name and avatar.
-- **Maya, the Lead.** Give Maya a goal and a project. She proposes a plan (who does what, on which model, at what estimated cost), you approve it, and she runs the agents as normal sessions shown as lanes on a board. She asks you before pushing, merging, posting comments or deleting. Dawsha itself enforces her limits: how many agents run at once (2 by default), a budget per goal ($3 by default) and which agents she may use.
-- **Import, convert, hand over.** Import `~/.claude/agents`, your skills and your Codex prompts. In Skills, **Make an agent** turns a skill into an agent and says why for every choice. From **New session**, paste a correlation id with "on dev", a pull request link or a build link, and Dawsha suggests the agent with its fields filled in.
 - **A new look, one style.** Dawsha has a new type, colour and spacing system, with Geist and JetBrains Mono bundled so text looks the same on every computer. Buttons, tabs, menus, dialogs, toggles and dropdowns share one style, and the light theme keeps terminal text at least 4.5:1 against its background.
 - **Top bar with the pages in it.** Sessions, Agents, Files, Work and Skills sit in the top bar with the page you are on highlighted, next to one usage strip. **New session** sits at the right end with its agent menu and its Ctrl+N hint. The secondary pages are in the **Dawsha** menu.
 - **Two session grids.** **Calm focus** (the default) shows one large focused session with the rest beside it. **Mission control** shows equal tiles. Switch in **Settings > Appearance** or from the **Layouts** button beside Grid and Board.
@@ -50,7 +46,6 @@
 - **Work dashboard.** See the tickets and sessions you worked on today, this week or this month, per project, typed Feature, Bug, Other or Conversation, with exact active time, your own ticket names and links, and a Copy summary for standups.
 - **Remote Control (Beta).** Enable Remote Access in Settings to pair your own browser with this running Dawsha installation. The app creates a temporary Cloudflare Quick Tunnel; what a phone can do is a set of separate opt-in permissions, enforced on the PC, and paired phones can be removed at any time (the page asks first and names the phone).
 - **Remote Access you can read.** The page says plainly whether your phone can reach this PC, notices a dropped tunnel in about ten seconds, offers **Reconnect** and can reconnect on its own and tell you when the link changes. It also shows how to connect a phone, your phones, what a phone can do and a log of recent activity.
-- **Agents on your phone.** The phone app has an Agents tab: run one of your agents on your PC, and follow who is on a job and the goal Maya is working on. It sits behind a **Run agents** permission that is off by default. The phone app has real agent logos, filled cards, big buttons and a light theme.
 - **A project-tree sidebar.** Projects list their sessions by task name, with a Waiting on you block at the top that lists sessions blocked on you across projects. Projects with open sessions sit on their own cards, pinned projects come next, and projects without sessions fold into a quiet "No sessions · N" list with their branch. A project whose folder moved offers **Locate** instead of breaking. Drag a project to reorder, sort, filter (Ctrl+Shift+O), or use the narrow rail with its flyout.
 - **Limits and accounts.** The usage meter names its agent. Its popover lists Claude and Codex limits with how old each reading is, including Codex's 5-hour and weekly limits, and the signed-in email and plan under each agent (read from local files).
 - **Switch Claude accounts.** Save each Claude login once, then switch from the limits popover, Settings > Accounts or the command palette. Dawsha suggests a switch when the active account nears its limit (or switches by itself, if you choose), shows each account's last 5-hour and weekly readings, and can resume open Claude tabs on the new account. See [Claude accounts](#claude-accounts).
@@ -92,9 +87,9 @@
 |---|---|
 | ![Calm focus with one large Claude Code session, an approval card on the session that needs you and three smaller sessions](docs/screenshots/calm-focus.png) | ![Mission control with four equal session tiles and an approval card on one that needs you](docs/screenshots/mission-control.png) |
 
-| Agents, each on its own page | Settings in sections |
-|---|---|
-| ![The Agents page with Maya's goal box on top and the built-in agent cards, each with its purpose, model, last run and a Run button](docs/screenshots/agents-roster.png) | ![Settings open on Appearance with the sessions grid style and a search box](docs/screenshots/settings-appearance.png) |
+| Settings in sections |
+|---|
+| ![Settings open on Appearance with the sessions grid style and a search box](docs/screenshots/settings-appearance.png) |
 
 | Arabic in a Claude Code pane |
 |---|
@@ -116,17 +111,9 @@
 |---|
 | ![A maximized pane with the details panel open](docs/screenshots/focus-details.png) |
 
-| Agents | Maya's board |
-|---|---|
-| ![The Agents tab with the built-in agents, one of your own and a setup form](docs/screenshots/agents.png) | ![Maya's board with three lanes in different states and a question waiting for your answer](docs/screenshots/lead-board.png) |
-
-| Agents in the grid |
+| Remote Access |
 |---|
-| ![Four sessions titled with agent names, each with its avatar, and a strip in the top bar showing who is working](docs/screenshots/agent-panes.png) |
-
-| Remote Access | Agents on the phone |
-|---|---|
-| ![The Remote Access page, connected, with a pairing code and the phones that can reach this PC](docs/screenshots/remote-access.png) | ![The Agents tab on a phone with eight agents and the jobs running now](docs/screenshots/phone-agents.png) |
+| ![The Remote Access page, connected, with a pairing code and the phones that can reach this PC](docs/screenshots/remote-access.png) ) |
 
 | The projects view |
 |---|
@@ -420,9 +407,6 @@ The chart stacks both agents and switches between **Tokens** and **Cost**. **By 
 | `dawsha ls` | List projects with their default agent, folder and open session count |
 | `dawsha sessions [project]` | List earlier sessions: agent, title, last activity, short id |
 | `dawsha add <path> [--name <name>]` | Add a project |
-| `dawsha crew list` | List your agents and the fields each one asks for |
-| `dawsha crew run <agent> --project <name\|path> [--model <model>] [--field key=value]` | Run an agent in a new pane and print the run id (`--background` keeps the focus where it is) |
-| `dawsha crew status [run]` and `dawsha crew result <run>` | Print a run's state, and what it last said |
 | `dawsha agent list|start|prompt|wait|read|close|skill` | Let an agent in a Dawsha pane drive other panes; see [Agents controlling Dawsha](#agents-controlling-dawsha) |
 | `dawsha update-agents` | Update the installed agents in a visible shell tab |
 | `dawsha --help`, `dawsha --version` | Usage and version |

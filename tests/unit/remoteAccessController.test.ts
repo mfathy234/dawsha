@@ -169,7 +169,7 @@ describe('Remote Access controller', () => {
     const context = fixture()
     await context.controller.setAllowedEmail('new@example.com')
     const state = await context.controller.setPermissions({ capabilities: { messages: true } })
-    expect(state.permissions).toMatchObject({ allowedEmail: 'new@example.com', capabilities: { messages: true, sessions: false, commands: false, answers: false, crew: false, fullOutput: false } })
+    expect(state.permissions).toMatchObject({ allowedEmail: 'new@example.com', capabilities: { messages: true, sessions: false, commands: false, answers: false, fullOutput: false } })
     expect(context.settings().remoteAccess).toEqual(state.permissions)
   })
 

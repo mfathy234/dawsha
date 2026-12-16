@@ -42,7 +42,7 @@ describe('limit line length setting', () => {
     const envelope = buildEnvelope(loaded, '1.10.0', new Date())
     const parsed = parseTransfer(JSON.stringify(envelope))
     if (!parsed.ok) throw new Error(parsed.error)
-    const plan = planImport({ current: defaultSettings(), data: parsed.transfer.data, mode: 'merge', missingFolders: new Set(), newId: () => 'new', keepFullAccess: false })
+    const plan = planImport({ current: defaultSettings(), data: parsed.transfer.data, mode: 'merge', missingFolders: new Set(), newId: () => 'new' })
     expect(plan.patch.limitLineLength).toBe(true)
     expect(plan.summary.preferences).toContain('Limit line length in full screen')
     const sections = [{ id: 'general', label: 'General', lede: '' }]

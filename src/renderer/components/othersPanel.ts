@@ -9,7 +9,6 @@ import { timeInState } from '../stateClock'
 import { getTerminal } from '../terminals'
 import type { AppState } from '../state'
 import { agentMark } from './agentMark'
-import { crewSignature, identityMark } from './crewAvatar'
 import { stateIcon } from './stateIcon'
 import './othersPanel.css'
 
@@ -56,7 +55,7 @@ export class OthersPanelComponent {
     }
     const signature = JSON.stringify([
       collapsed,
-      this.others.map(({ view, state: s }) => [view.pane.id, view.pane.activeTabId, view.title, s, stateWord(s, timeInState(view.pane.id, s, view.now)), view.agent, view.project?.name ?? 'project', cardSummary(view), crewSignature(view)])
+      this.others.map(({ view, state: s }) => [view.pane.id, view.pane.activeTabId, view.title, s, stateWord(s, timeInState(view.pane.id, s, view.now)), view.agent, view.project?.name ?? 'project', cardSummary(view)])
     ])
     if (signature === this.signature) return
     this.signature = signature
@@ -120,7 +119,7 @@ export class OthersPanelComponent {
         'div',
         { class: 'others-card-head' },
         stateIcon(state),
-        identityMark(view),
+        agentMark(view.agent),
         h('span', { class: 'others-title' }, `${view.index + 1} · `, h('bdi', { dir: 'auto' }, view.title)),
         h('span', { class: `others-state state-${state}` }, word)
       ),
@@ -153,7 +152,7 @@ export class OthersPanelComponent {
             'aria-label': `${view.title} in ${project}, ${status}`,
             onClick: () => focusPane(view.pane.id)
           },
-          identityMark(view, RAIL_MARK_SIZE),
+          agentMark(view.agent),
           state === 'idle' || state === 'exited' ? null : h('span', { class: `others-dot state-${state}`, 'aria-hidden': 'true' })
         )
       )

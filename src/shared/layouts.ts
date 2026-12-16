@@ -1,6 +1,5 @@
 import type { SessionBaseline } from './gitStatus'
 import type { SessionTag } from './sessionTags'
-import type { CrewIdentity } from './crew'
 import type { ChatView } from './chatLog'
 import type { SessionCare } from './sessionCare'
 import { sanitizeSplits } from './splits'
@@ -18,7 +17,6 @@ export interface SnapshotTab {
   task?: unknown
   name?: string
   tag?: SessionTag
-  crew?: CrewIdentity
   view?: ChatView
 }
 
@@ -71,7 +69,6 @@ export function snapshotWorkspace(
           baseline: options.portable === true ? undefined : tab.baseline,
           name: tab.name,
           tag: tab.tag,
-          crew: tab.crew,
           view: tab.view
         }))
       }

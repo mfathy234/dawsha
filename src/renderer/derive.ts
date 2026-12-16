@@ -9,8 +9,6 @@ import { sumProcessMemory } from '../shared/paneMemory'
 import { formatDuration, sessionUsage } from '../shared/sessionCost'
 import { autoTag, autoTagSource, type SessionTag } from '../shared/sessionTags'
 import { pickWorkFolder } from '../shared/workFolder'
-import type { CrewIdentity } from '../shared/crew'
-import type { AvatarState } from '../shared/crewLive'
 import { activityDetection, lastOutputAt } from './ptyActivity'
 import { sessionActivityStatus } from '../shared/sessionState'
 import type { CodexSession, GitChanges, ModelFamily, Project, RateLimitWindow, SessionFile, StatusInfo, TabAgent } from '../shared/types'
@@ -93,8 +91,6 @@ export interface PaneView {
   live: StatusInfo | null
   detailsOpen: boolean
   timelineOpen: boolean
-  /** The crew member this pane runs as, with the live state of its avatar. */
-  crew: { identity: CrewIdentity; state: AvatarState } | null
   now: number
 }
 
@@ -342,7 +338,6 @@ export function derivePanes(state: AppState): PaneView[] {
     const opsLive = snapshot !== null && !snapshot.ended && status !== 'exited'
     const branch = folder ? (state.branches[folder] ?? null) : null
     const tagAuto = primary.tag ? null : autoTagSource(branch, named ? title : '')
-    const identity = (primary.crew ?? pane.tabs.find((t) => t.crew)?.crew) ?? null
     return {
       pane,
       project,
@@ -360,7 +355,6 @@ export function derivePanes(state: AppState): PaneView[] {
       opsLive,
       live: liveStatusFor(state, primary, matches),
       now: state.now,
-      crew: identity ? { identity, state: state.crewStates[pane.id] ?? 'idle' } : null,
       detailsOpen: state.detailsPaneId === pane.id,
       timelineOpen: state.timelinePaneId === pane.id && state.maximizedId === pane.id,
       branch,

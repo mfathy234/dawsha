@@ -8,8 +8,8 @@ import { markRead } from '../sessionCare'
 import { sendToSession } from '../sendToSession'
 import { store, type AppState } from '../state'
 import { isOverlayOpen } from '../overlayOpen'
-import { identityMark } from './crewAvatar'
 import { toast } from './toast'
+import { agentMark } from './agentMark'
 import './inbox.css'
 
 const DETAIL_MS = 3000
@@ -94,7 +94,7 @@ export class InboxViewComponent {
   private row(item: InboxItem): HTMLElement {
     const selected = item.paneId === this.selected
     return h('button', { class: `inbox-row${selected ? ' selected' : ''}`, type: 'button', role: 'option', 'aria-selected': String(selected), 'data-pane-id': item.paneId, onClick: () => this.select(item.paneId) },
-      h('span', { class: 'inbox-row-head' }, identityMark(item.view, 18), h('span', { class: 'inbox-name', dir: 'auto' }, item.view.title), h('span', { class: 'inbox-project' }, item.view.project?.name ?? ''), h('span', { class: 'inbox-spacer' }), h('span', { class: `inbox-state state-${item.state}` }, item.waitText)),
+      h('span', { class: 'inbox-row-head' }, agentMark(item.view.agent), h('span', { class: 'inbox-name', dir: 'auto' }, item.view.title), h('span', { class: 'inbox-project' }, item.view.project?.name ?? ''), h('span', { class: 'inbox-spacer' }), h('span', { class: `inbox-state state-${item.state}` }, item.waitText)),
       h('span', { class: 'inbox-line', dir: 'auto' }, item.line))
   }
 
@@ -102,7 +102,7 @@ export class InboxViewComponent {
     clear(this.detail)
     if (!item) return
     const meta = [item.view.project?.name, item.view.branch, item.waitText.toLowerCase()].filter(Boolean).join(' · ')
-    this.detail.append(h('div', { class: 'inbox-detail-head' }, identityMark(item.view, 22), h('span', { class: 'inbox-detail-name', dir: 'auto' }, item.view.title), h('span', { class: 'inbox-detail-meta' }, meta)))
+    this.detail.append(h('div', { class: 'inbox-detail-head' }, agentMark(item.view.agent), h('span', { class: 'inbox-detail-name', dir: 'auto' }, item.view.title), h('span', { class: 'inbox-detail-meta' }, meta)))
     if (item.note) this.detail.append(h('div', { class: 'inbox-note', dir: 'auto' }, noteLine(item.view.pane.care?.note)))
     if (detail?.asked) this.detail.append(h('div', { class: 'inbox-asked', dir: 'auto' }, 'You asked: ', h('span', {}, detail.asked)))
     const excerpt = detail && detail.reply.length > 0 ? detail.reply : item.state === 'needs' ? [] : [item.line]

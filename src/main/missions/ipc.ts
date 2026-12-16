@@ -1,8 +1,7 @@
 import { app, ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { existsSync, mkdirSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
-import { visibleMembers } from '../../shared/crewBuiltins'
-import { inScope } from '../../shared/crew'
+import { resolveWorkers, workerPreset } from '../../shared/missionWorkers'
 import type { KnownLimits } from '../../shared/agentLimits'
 import { sourceText } from '../../shared/missionPlanning'
 import { validatePlan, type MissionAction, type Plan } from '../../shared/missions'
@@ -30,15 +29,13 @@ export function registerMissions(window: () => BrowserWindow | null, settings: (
         const {claude,codex} = await knownLimits()
         return {claude:claude ?? undefined,codex:codex ?? undefined}
       },(worker,task,phase)=>{
-        const config = settings()
-        const member = visibleMembers(config.crew).find(m => m.id === worker.id && m.runner === worker.provider)
-        if (!member || (phase === 'work' && member.permissions === 'read')) return null
-        const project = config.projects.find(p => {
-          if (!inScope(member,p.name)) return false
+        const preset = workerPreset(worker.id,worker.provider)
+        if (!preset || (phase === 'work' && preset.role === 'review') || (worker.model ?? '') !== preset.model) return null
+        const project = settings().projects.find(p => {
           try { return realpathSync(p.folder) === task.repo } catch { return false }
         })
-        if (!project || worker.model !== member.model) return null
-        return {instructions:member.instructions,model:member.model}
+        if (!project) return null
+        return {instructions:preset.instructions,model:preset.model}
       },runMissionTask)
     }
     return {store,engine}
@@ -72,19 +69,7 @@ export function registerMissions(window: () => BrowserWindow | null, settings: (
       throw new Error('Repository changed. Analyze again.')
     }
     authorize(event)
-    const config = settings()
-    const members = visibleMembers(config.crew)
-    const selected = plan.workers.map(w => {
-      const member = members.find(member => member.id === w.id && member.runner === w.provider)
-      if (!member || !ids.every(id => config.projects.some(p => p.id === id && inScope(member,p.name)))) {
-        throw new Error('Choose active Crew members with access to each selected project.')
-      }
-      return member
-    })
-    if (!selected.some(m => m.permissions !== 'read' && (plan.allowSwitch || m.runner === selected[0].runner))) {
-      throw new Error('Choose a worker who can implement changes on the primary provider.')
-    }
-    plan = {...plan,workers:selected.map(member => ({id:member.id,provider:member.runner,model:member.model}))}
+    plan = {...plan,workers:resolveWorkers(plan.workers,!!plan.allowSwitch)}
     const {store} = service()
     if (existingId !== undefined) {
       if (typeof existingId !== 'string' || revision === undefined) throw new Error('Missing mission revision.')

@@ -1,6 +1,5 @@
 import { AGENTS, AGENT_NAMES, agentOf } from '../../shared/agents'
 import { newHttpRequest, openHttp, pasteCurlFromClipboard } from '../http/httpCommands'
-import { openHandDialog } from '../components/crewDialogs'
 import { bind, formatShortcut } from '../../shared/shortcuts'
 import { FILE_ASK_SHORTCUT, fileHistoryShortcut } from '../../shared/filesShortcuts'
 import {
@@ -410,8 +409,7 @@ export function installBuiltinCommands(): void {
     },
     { id: 'view.quickopen', title: 'Find a file…', group: 'Actions', keywords: 'quick open ctrl p files search project fuzzy', ...withKeys('Ctrl+P'), run: () => toggleQuickOpen() },
     { id: 'view.agents', title: 'Open Agent tools', group: 'Actions', keywords: 'agents install update cli', run: () => showView('agents') },
-    { id: 'view.crew', title: 'Open Agents', group: 'Actions', keywords: 'agents crew members run lead maya', ...withKeys('Ctrl+Shift+L'), run: () => showView('crew') },
-    { id: 'crew.hand', title: 'Hand a job to an agent…', group: 'Actions', keywords: 'crew paste run member job', run: () => openHandDialog() },
+    { id: 'view.missions', title: 'Open Missions', group: 'Actions', keywords: 'mission plan tasks workers review', run: () => showView('missions') },
     { id: 'view.skills', title: 'Open Skills', group: 'Actions', keywords: 'installed export copy agent', run: () => showView('skills') },
     { id: 'tools.jwt', title: 'JWT decoder', group: 'Actions', keywords: 'tools token bearer signature', run: () => store.patch({ view: 'tools', toolPage: 'jwt' }) },
     { id: 'tools.json', title: 'JSON tools', group: 'Actions', keywords: 'format compare diff minify', run: () => store.patch({ view: 'tools', toolPage: 'json' }) },

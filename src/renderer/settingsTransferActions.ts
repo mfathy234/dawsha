@@ -30,8 +30,8 @@ async function missingFolders(transfer: ParsedTransfer): Promise<Set<string>> {
   return new Set(checks.filter((folder): folder is string => folder !== null))
 }
 
-function planFor(transfer: ParsedTransfer, mode: TransferMode, missing: Set<string>, keepFullAccess: boolean): ImportPlan {
-  return planImport({ current: store.state.settings, data: transfer.data, mode, missingFolders: missing, newId, keepFullAccess })
+function planFor(transfer: ParsedTransfer, mode: TransferMode, missing: Set<string>): ImportPlan {
+  return planImport({ current: store.state.settings, data: transfer.data, mode, missingFolders: missing, newId })
 }
 
 async function applyPlan(plan: ImportPlan): Promise<void> {
@@ -53,10 +53,10 @@ export async function importSettingsFromUi(onSelectedPath?: (path: string) => vo
       return
     }
     const missing = await missingFolders(read.transfer)
-    const mergePlan = planFor(read.transfer, 'merge', missing, false)
+    const mergePlan = planFor(read.transfer, 'merge', missing)
     const choice = await chooseImportMode(mergePlan.summary, read.transfer)
     if (!choice) return
-    const plan = planFor(read.transfer, choice.mode, missing, choice.keepFullAccess)
+    const plan = planFor(read.transfer, choice.mode, missing)
     if (choice.mode === 'replace') {
       // Counted the way applyPlan closes them: a file without projects keeps the current ones.
       const kept = plan.patch.projects ?? store.state.settings.projects
