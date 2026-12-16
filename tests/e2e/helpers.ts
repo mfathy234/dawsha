@@ -71,6 +71,8 @@ export function createSandbox(options: { empty?: boolean; settings?: Record<stri
     lastSeenVersion: APP_VERSION,
     // A seeded profile is an existing user: no guided tour on launch, as no What's new dialog.
     tourSeen: true,
+    // Pip is on by default; specs that are not about it start with it off and already introduced.
+    companion: { enabled: false, introSeen: true, defaultedOn: true },
     // FILES_EDITOR=codemirror|monaco picks the Files editor for a whole run; a spec can still ask for one through `settings`.
     ...(process.env.FILES_EDITOR ? { filesEditor: process.env.FILES_EDITOR } : {}),
     ...options.settings,

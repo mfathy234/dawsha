@@ -8,9 +8,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ### Added
 
 - **Missions flow board:** the Missions workspace now reads as milestones. A progress strip per milestone, tasks grouped under their milestone with what each one is waiting for written out, one callout for the next action, and a details pane for the selected task that also holds the worker timeline and model capacity. Long task titles wrap instead of being cut, and a large plan stays readable at 1024 pixels wide.
+- **Companion:** Pip, a rounder chibi puppy with sparkle eyes and blush, is on by default. It never walks after the cursor; its eyes and head follow it anywhere in the window. It squishes and hearts when petted, rolls on a double click, perks up and bounces while you type (Enter is a hop with hearts, repeated Backspace tilts its head), nuzzles when the cursor rests on it, yawns and curls up asleep when you leave it, celebrates when a session finishes and shows a speech bubble when one needs you. Drag and drop has squash, stretch and a soft landing.
+- **Companion introduction:** a short first meeting plays once, the first time Pip appears: it peeks in, trots to its spot, waves and shows a four-step card. Esc, Skip or Got it ends it. **Replay introduction** is in Settings and in Pip's right-click menu.
 
 ### Changed
 
+- **Companion:** the Follow cursor mode and its menu item are gone, and the companion is on for existing profiles that never changed it (turn it off from its menu or Settings, and it stays off).
 - **Missions:** Missions take documents up to 64,000 characters, enough for a full multi-phase plan. Agent drafts and imports accept 128,000 UTF-8 bytes; constraints and each task's description and checks hold up to 16,000 characters. Markdown table rows now become tasks, and a "What counts as success" section goes to the constraints.
 
 ## [1.16.2] - 2026-12-16
