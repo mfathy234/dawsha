@@ -59,6 +59,7 @@ export class MissionsView {
       if (!missions.some(m => m.id === this.id)) this.id = missions[0].id
       this.render()
     } catch (error) {
+      if (this.wizard) return
       this.next = Infinity
       this.signature = ''
       this.el.replaceChildren(note(String(error)), button('Try again', () => void this.load()))
@@ -98,7 +99,7 @@ export class MissionsView {
       cancel: 'Stop the active worker and pause the mission? Unsaved output may be lost.',
       retry: 'Queue another attempt using the approved file list and workers?'
     }
-    const name = task ? task.title.trim() || task.id : m.plan.title
+    const name = task ? task.title.trim().split('\n')[0] || task.id : m.plan.title
     const labels = {
       pause: `Pause ${m.plan.title}`, approve: `Start ${m.plan.title}`, resume: `Resume ${m.plan.title}`,
       handoff: `Hand off ${name}`, recover: `Recover ${name}`, cancel: `Stop worker on ${name}`, retry: `Retry ${name}`

@@ -122,6 +122,43 @@ describe('database service with SQLite', () => {
   })
 })
 
+describe('SQL Server database contexts', () => {
+  it('discovers accessible databases and scopes browsing to an unsaved catalog context', async () => {
+    const requests: unknown[] = []
+    const svc = createDbService({
+      store: new ConnectionStore(join(dir, 'connections.json'), cipher),
+      host: { call: async (request) => {
+        requests.push(request)
+        if (request.op === 'databases') return { id: 1, ok: true, data: ['master', 'app_data'] }
+        if (request.op === 'query' || request.op === 'preview') return { id: 1, ok: true, data: { columns: [], rows: [], rowCount: 0, truncated: false, ms: 1 } }
+        return { id: 1, ok: true, data: ['dbo'] }
+      }, cancel() {}, dispose() {}, running: false } as ReturnType<typeof createHostClient>,
+      history: new QueryHistory(join(dir, 'history.json'), 60_000), listeningPorts: async () => [], containers: async () => []
+    })
+    const saved = await svc.save(input({ name: 'SQL', engine: 'sqlserver', file: '', host: 'localhost', port: 1433, database: 'master', user: 'sa', password: 'secret', readOnly: false }))
+    if (!saved.ok) throw new Error(saved.error)
+    expect(await svc.databases(saved.info.id)).toMatchObject({ ok: true, databases: ['master', 'app_data'] })
+    expect(await svc.schemas(saved.info.id, 'app_data')).toMatchObject({ ok: true, schemas: ['dbo'] })
+    expect(requests.at(-1)).toMatchObject({ op: 'schemas', conn: { database: 'app_data' } })
+    await svc.preview(saved.info.id, 'dbo', 'orders', 'app_data')
+    expect(requests.at(-1)).toMatchObject({ op: 'preview', conn: { database: 'app_data' } })
+    await svc.query(saved.info.id, 'SELECT * FROM dbo.orders', false, 'app_data')
+    expect(requests.at(-1)).toMatchObject({ op: 'query', conn: { database: 'app_data' } })
+    expect((await svc.list())[0].database).toBe('master')
+    const openedKeys = requests.filter((request) => typeof request === 'object' && request !== null && 'op' in request && ['databases', 'schemas', 'preview', 'query'].includes(String(request.op))).map((request) => (request as { key: string }).key)
+    expect(new Set(openedKeys).size).toBe(2)
+    await svc.remove(saved.info.id)
+    expect(requests.filter((request) => typeof request === 'object' && request !== null && 'op' in request && request.op === 'close').map((request) => (request as { key: string }).key)).toEqual(expect.arrayContaining([...new Set(openedKeys)]))
+  })
+
+  it('keeps write checks tied to the saved connection while a catalog is selected', async () => {
+    const svc = service()
+    const saved = await svc.save(input({ name: 'SQL read only', engine: 'sqlserver', file: '', host: 'localhost', port: 1433, database: 'master', user: 'sa', password: 'secret', readOnly: true }))
+    if (!saved.ok) throw new Error(saved.error)
+    expect(await svc.query(saved.info.id, 'DELETE FROM dbo.orders', true, 'app_data')).toMatchObject({ ok: false, code: 'read-only' })
+  })
+})
+
 describe('driver loading and friendly connection errors', () => {
   const base = { host: '127.0.0.1', port: 1, database: 'x', file: '', auth: 'password' as const, user: 'u', password: 'p', ssl: false, readOnly: true, connectionString: '' }
   it.each([

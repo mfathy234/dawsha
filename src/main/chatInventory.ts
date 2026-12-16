@@ -1,7 +1,9 @@
 /** Serves the "In this chat" inventory of a Claude or Codex session, read from its log as it grows. */
 import { ipcMain } from 'electron'
 import { EMPTY_INVENTORY, INVENTORY_IPC, inventoryAgent, type ChatInventory, type InventoryRequest, type InventoryResult } from '../shared/chatInventory'
+import { codexHelpers } from '../shared/codexAgents'
 import { createInventoryParser } from '../shared/inventoryParse'
+import { readCodexAgentPulls, readCodexAgents } from './codexAgents'
 import { mergeGitChanges } from '../shared/inventoryReduce'
 import { TODO_FEED_MAX } from '../shared/todoFeed'
 import { readHelperPulls, readHelpers } from './helperInventory'
@@ -52,14 +54,17 @@ export async function sessionInventory(raw: unknown, options: InventoryOptions =
   const result = await inventoryTail({ agent: request.agent, sessionId: request.sessionId, folder: request.folder }, options.background ? { missTtlMs: BACKGROUND_MISS_MS } : undefined)
   if (result.status !== 'ok') return result
   const helpers = options.helpers && request.agent === 'claude' ? await readHelpers(request.sessionId, request.folder, result.value.helperNotes) : { helpers: [], version: '', agents: [] }
+  const shown = options.helpers && request.agent === 'codex' ? codexHelpers(await readCodexAgents(request.sessionId)) : helpers.helpers
   // Files a script or a generator changed never show in the log; git sees them. Only the tab asks, never the background feeds.
   const git = options.helpers ? await gitChanges(result.value.activity, result.value.files) : { changes: [], signature: '' }
-  const helperPulls = options.helpers && request.agent === 'claude' ? await readHelperPulls(request.sessionId, request.folder, Date.now(), helpers.agents) : []
+  const helperPulls = !options.helpers ? [] : request.agent === 'claude' ? await readHelperPulls(request.sessionId, request.folder, Date.now(), helpers.agents) : await readCodexAgentPulls(request.sessionId)
   const pulls = await resolveInventoryPulls(result.value, Date.now(), helperPulls)
-  const version = `${result.version}|${helpers.version}|${helpers.helpers.map((helper) => helper.status).join('')}|${git.signature}|${JSON.stringify(pulls)}`
+  // Codex agents have no transcript version of their own, so what the card shows of them stands in for one.
+  const seen = request.agent === 'codex' ? JSON.stringify(shown) : `${helpers.version}|${shown.map((helper) => helper.status).join('')}`
+  const version = `${result.version}|${seen}|${git.signature}|${JSON.stringify(pulls)}`
   if (request.version !== undefined && request.version === version) return { status: 'unchanged' }
   const files = mergeGitChanges(result.value.files, git.changes, result.modifiedAt)
-  return { status: 'ok', inventory: { ...result.value, unresolvedPulls: undefined, files, pulls, helpers: helpers.helpers }, version, truncated: result.truncated, modifiedAt: result.modifiedAt }
+  return { status: 'ok', inventory: { ...result.value, unresolvedPulls: undefined, files, pulls, helpers: shown }, version, truncated: result.truncated, modifiedAt: result.modifiedAt }
 }
 
 export function registerInventoryIpc(): void {

@@ -27,6 +27,7 @@ const GONE = 'This connection no longer exists.'
 /** Everything the Services database views can ask of main. Input is checked here, at the boundary, before anything is opened. */
 export function createDbService(deps: DbServiceDeps) {
   const opened = new Map<string, Opened>()
+  const contextKeys = new Map<string, Set<string>>()
   let revision = 0
 
   async function open(id: unknown): Promise<Opened | string> {
@@ -42,7 +43,18 @@ export function createDbService(deps: DbServiceDeps) {
     } catch (error) { return (error as Error).message }
   }
 
-  const keyOf = (id: string, entry: Opened) => `${id}:${entry.rev}`
+  const scoped = (entry: Opened, database: unknown): ResolvedConnection | string => {
+    if (database === undefined) return entry.resolved
+    if (entry.info.engine !== 'sqlserver' || !name(database, 128) || !database.trim()) return 'Invalid database context.'
+    return { ...entry.resolved, database }
+  }
+  const keyOf = (id: string, entry: Opened, conn: ResolvedConnection) => {
+    const key = `${id}:${entry.rev}:${conn.database}`
+    let keys = contextKeys.get(id)
+    if (!keys) { keys = new Set(); contextKeys.set(id, keys) }
+    keys.add(key)
+    return key
+  }
 
   async function sqliteReady(conn: ResolvedConnection): Promise<string | null> {
     if (conn.engine !== 'sqlite') return null
@@ -51,18 +63,23 @@ export function createDbService(deps: DbServiceDeps) {
 
   const unwrap = <T extends HostData>(reply: HostReply): DbOutcome<{ data: T }> => (reply.ok ? { ok: true, data: reply.data as T } : { ok: false, error: reply.error })
 
-  async function ask<T extends HostData>(id: unknown, build: (key: string, conn: ResolvedConnection) => Parameters<typeof deps.host.call>[0]): Promise<DbOutcome<{ data: T }>> {
+  async function ask<T extends HostData>(id: unknown, database: unknown, build: (key: string, conn: ResolvedConnection) => Parameters<typeof deps.host.call>[0]): Promise<DbOutcome<{ data: T }>> {
     const entry = await open(id)
     if (typeof entry === 'string') return { ok: false, error: entry }
-    const missing = await sqliteReady(entry.resolved)
+    const conn = scoped(entry, database)
+    if (typeof conn === 'string') return { ok: false, error: conn }
+    const missing = await sqliteReady(conn)
     if (missing) return { ok: false, error: missing }
-    return unwrap<T>(await deps.host.call(build(keyOf(id as string, entry), entry.resolved)))
+    return unwrap<T>(await deps.host.call(build(keyOf(id as string, entry, conn), conn)))
   }
 
   async function forget(id: string): Promise<void> {
     const entry = opened.get(id)
     opened.delete(id)
-    if (entry) await deps.host.call({ op: 'close', key: keyOf(id, entry) })
+    const keys = contextKeys.get(id)
+    contextKeys.delete(id)
+    if (keys?.size) await Promise.all([...keys].map((key) => deps.host.call({ op: 'close', key })))
+    else if (entry) await deps.host.call({ op: 'close', key: `${id}:${entry.rev}:${entry.resolved.database}` })
   }
 
   return {
@@ -98,40 +115,50 @@ export function createDbService(deps: DbServiceDeps) {
       return removed
     },
 
-    async schemas(id: unknown): Promise<DbOutcome<{ schemas: string[] }>> {
-      const out = await ask<string[]>(id, (key, conn) => ({ op: 'schemas', key, conn }))
+    async databases(id: unknown): Promise<DbOutcome<{ databases: string[] }>> {
+      const entry = await open(id)
+      if (typeof entry === 'string') return { ok: false, error: entry }
+      if (entry.info.engine !== 'sqlserver') return { ok: false, error: 'Database switching is available for SQL Server connections.' }
+      const out = await ask<string[]>(id, undefined, (key, conn) => ({ op: 'databases', key, conn }))
+      return out.ok ? { ok: true, databases: out.data } : out
+    },
+
+    async schemas(id: unknown, database?: unknown): Promise<DbOutcome<{ schemas: string[] }>> {
+      const out = await ask<string[]>(id, database, (key, conn) => ({ op: 'schemas', key, conn }))
       return out.ok ? { ok: true, schemas: out.data } : out
     },
 
-    async tables(id: unknown, schema: unknown, filter: unknown): Promise<DbOutcome<{ list: DbTableList }>> {
+    async tables(id: unknown, schema: unknown, filter: unknown, database?: unknown): Promise<DbOutcome<{ list: DbTableList }>> {
       if (!name(schema) || !name(filter, 128)) return { ok: false, error: 'Invalid request.' }
-      const out = await ask<DbTableList>(id, (key, conn) => ({ op: 'tables', key, conn, schema, filter }))
+      const out = await ask<DbTableList>(id, database, (key, conn) => ({ op: 'tables', key, conn, schema, filter }))
       return out.ok ? { ok: true, list: out.data } : out
     },
 
-    async columns(id: unknown, schema: unknown, table: unknown): Promise<DbOutcome<{ columns: DbColumn[] }>> {
+    async columns(id: unknown, schema: unknown, table: unknown, database?: unknown): Promise<DbOutcome<{ columns: DbColumn[] }>> {
       if (!name(schema) || !name(table)) return { ok: false, error: 'Invalid request.' }
-      const out = await ask<DbColumn[]>(id, (key, conn) => ({ op: 'columns', key, conn, schema, table }))
+      const out = await ask<DbColumn[]>(id, database, (key, conn) => ({ op: 'columns', key, conn, schema, table }))
       return out.ok ? { ok: true, columns: out.data } : out
     },
 
-    async preview(id: unknown, schema: unknown, table: unknown): Promise<DbOutcome<{ result: DbQueryResult }>> {
+    async preview(id: unknown, schema: unknown, table: unknown, database?: unknown): Promise<DbOutcome<{ result: DbQueryResult }>> {
       if (!name(schema) || !name(table)) return { ok: false, error: 'Invalid request.' }
-      const out = await ask<DbQueryResult>(id, (key, conn) => ({ op: 'preview', key, conn, schema, table, rows: BROWSE_ROWS }))
+      const out = await ask<DbQueryResult>(id, database, (key, conn) => ({ op: 'preview', key, conn, schema, table, rows: BROWSE_ROWS }))
       return out.ok ? { ok: true, result: out.data } : out
     },
 
-    async query(id: unknown, sql: unknown, allowWrite: unknown): Promise<DbOutcome<{ result: DbQueryResult }>> {
+    async query(id: unknown, sql: unknown, allowWrite: unknown, database?: unknown): Promise<DbOutcome<{ result: DbQueryResult }>> {
       if (typeof sql !== 'string' || !sql.trim()) return { ok: false, error: 'Write a statement to run.' }
       if (sql.length > MAX_SQL_LENGTH || sql.includes('\0')) return { ok: false, error: 'The statement is too long to run.' }
       const entry = await open(id)
       if (typeof entry === 'string') return { ok: false, error: entry }
       if (entry.info.engine === 'mongodb') return { ok: false, error: 'MongoDB connections use the collection browser; SQL does not apply.' }
+      const conn = scoped(entry, database)
+      if (typeof conn === 'string') return { ok: false, error: conn }
       if (isWriteStatement(sql)) {
         if (entry.info.readOnly) return { ok: false, code: 'read-only', error: `${entry.info.name} is read only, so this statement was not run. Turn off read only on the connection to change data.` }
         if (allowWrite !== true) return { ok: false, code: 'confirm', error: 'This statement changes data and needs confirmation.' }
       }
-      const out = await ask<DbQueryResult>(id, (key, conn) => ({ op: 'query', key, conn, sql }))
+      const out = await ask<DbQueryResult>(id, database, (key, conn) => ({ op: 'query', key, conn, sql }))
       const record = (extra: Partial<HistoryEntry>) => deps.history.add({ connectionId: id as string, sql, at: Date.now(), ms: 0, rows: 0, ...extra })
       if (out.ok) { await record({ ms: out.data.ms, rows: out.data.rowCount }); return { ok: true, result: out.data } }
       await record({ error: out.error.slice(0, 300) })

@@ -39,6 +39,37 @@ test('an AES-GCM message encrypts, swaps into the input and decrypts back to the
   }
 })
 
+test('the workspace groups setup beside input and output, from 1024 to ultrawide', async () => {
+  const sandbox = createSandbox()
+  const { app, page } = await launchApp(sandbox)
+  try {
+    await page.setViewportSize({ width: 2457, height: 1313 })
+    await openEncrypt(page)
+    const box = async (selector: string) => (await page.locator(selector).boundingBox())!
+    await expect(page.locator('.hx-enc-setup #hx-enc-mode')).toBeVisible()
+    const setup = await box('.hx-enc-setup')
+    const input = await box('#hx-enc-in')
+    const output = await box('#hx-enc-out')
+    expect((await box('#hx-enc-key')).width).toBeLessThan(520)
+    expect(input.x).toBeGreaterThan(setup.x + setup.width)
+    expect(output.x).toBeGreaterThan(input.x + input.width)
+    expect(output.y).toBeCloseTo(input.y, 0)
+    expect(input.y + input.height).toBeGreaterThan(1313 - 140)
+
+    await page.setViewportSize({ width: 1024, height: 728 })
+    const overflow = await page.locator('.hx-enc').evaluate((el) => el.scrollWidth - el.clientWidth)
+    expect(overflow).toBeLessThanOrEqual(0)
+
+    const decrypt = page.locator('#hx-enc-mode button', { hasText: 'Decrypt' })
+    await decrypt.focus()
+    await page.keyboard.press('Enter')
+    await expect(decrypt).toHaveAttribute('aria-pressed', 'true')
+    await expect(decrypt).toBeFocused()
+  } finally {
+    await closeApp(app)
+  }
+})
+
 test('a wrong key, a short key and a one-way algorithm each show the mockup message', async () => {
   const sandbox = createSandbox()
   const { app, page } = await launchApp(sandbox)

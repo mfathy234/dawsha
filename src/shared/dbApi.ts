@@ -9,11 +9,12 @@ export interface DbApi {
   test(input: unknown): Promise<DbOutcome<{ message: string }>>
   remove(id: string): Promise<boolean>
   discover(): Promise<DbCandidate[]>
-  schemas(id: string): Promise<DbOutcome<{ schemas: string[] }>>
-  tables(id: string, schema: string, filter: string): Promise<DbOutcome<{ list: DbTableList }>>
-  columns(id: string, schema: string, table: string): Promise<DbOutcome<{ columns: DbColumn[] }>>
-  preview(id: string, schema: string, table: string): Promise<DbOutcome<{ result: DbQueryResult }>>
-  query(id: string, sql: string, allowWrite: boolean): Promise<DbOutcome<{ result: DbQueryResult }>>
+  databases(id: string): Promise<DbOutcome<{ databases: string[] }>>
+  schemas(id: string, database?: string): Promise<DbOutcome<{ schemas: string[] }>>
+  tables(id: string, schema: string, filter: string, database?: string): Promise<DbOutcome<{ list: DbTableList }>>
+  columns(id: string, schema: string, table: string, database?: string): Promise<DbOutcome<{ columns: DbColumn[] }>>
+  preview(id: string, schema: string, table: string, database?: string): Promise<DbOutcome<{ result: DbQueryResult }>>
+  query(id: string, sql: string, allowWrite: boolean, database?: string): Promise<DbOutcome<{ result: DbQueryResult }>>
   cancel(): Promise<void>
   history(id: string): Promise<DbHistoryEntry[]>
   clearHistory(id: string): Promise<void>

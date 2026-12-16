@@ -1,3 +1,4 @@
+import { proseText, readSections, sectionLines, type Section } from './missionImport'
 import { allowedPath, impacted, type Plan } from './missions'
 import type { MissionTask } from './missions'
 
@@ -60,41 +61,110 @@ function indexFiles(repos: Inventory[]) {
   return { index, tests }
 }
 
-export function analyze(source: string, repos: Inventory[]) {
-  let fenced = false
-  const lines = sourceText(source).split(/\r?\n/).map(s => s.trim()).filter(line => {
-    if (/^(\x60{3}|~~~)/.test(line)) { fenced = !fenced; return false }
-    return line && !fenced
+interface Draft {
+  /** The whole description: it is what the workers receive. */
+  text: string
+  /** The task's own words, used to match files. */
+  own: string
+  section: Section
+  tests: string[]
+  paths: string[]
+}
+
+const firstLine = (text: string) => text.split('\n')[0]
+
+
+function listDrafts(sections: Section[], questions: string[], context: string[]): Draft[] {
+  return sections.filter(s => s.kind === 'work').flatMap(section => {
+    const intro = proseText(section.prose)
+    if (!section.items.length) {
+      if (intro) context.push(section.heading ? section.heading + ': ' + intro : intro)
+      return []
+    }
+    return section.items.flatMap(item => {
+      const own = proseText(item.lines)
+      if (item.done || !own) return []
+      if (item.lines.length === 1 && own.endsWith('?')) { questions.push(own); return [] }
+      const full = intro ? own + '\n\n' + intro : own
+      if (full.length > 2000 && intro) context.push(intro)
+      return [{text: full.length > 2000 ? own : full, own, section, tests: item.tests, paths: item.paths}]
+    })
   })
+}
+
+function proseDrafts(sections: Section[], context: string[]): Draft[] {
+  const written = sections.filter(s => s.kind === 'work' && proseText(s.prose))
+  const headed = written.filter(s => s.heading)
+  const draft = (text: string, section: Section) => ({text, own: text, section, tests: [], paths: []})
+  if (!headed.length) return written.flatMap(s => s.prose.filter(Boolean).map(line => draft(line,s)))
+  return written.flatMap(section => {
+    const body = proseText(section.prose)
+    // Text above the sections, or under the document title, describes the whole plan.
+    if (!section.heading || (section.level === 1 && headed.length > 1)) {
+      context.push(body)
+      return []
+    }
+    return [draft(section.heading + '\n\n' + body,section)]
+  })
+}
+
+/** Criteria and file sections apply to the tasks under the same parent heading, or to all of them. */
+function shared(sections: Section[], draft: Draft, drafts: Draft[], kind: 'tests' | 'paths') {
+  return sections.filter(s => s.kind === kind).flatMap(s => {
+    const parent = s.trail.filter(p => p.kind === 'work').at(-1)
+    const under = (d: Draft) => !parent || d.section.trail.includes(parent)
+    return under(draft) || !drafts.some(under) ? sectionLines(s) : []
+  })
+}
+
+function namedPaths(lines: string[], questions: string[]) {
+  return [...new Set(lines.flatMap(line => {
+    const quoted = [...line.matchAll(/\x60([^\x60]+)\x60/g)].map(m => m[1])
+    const found = (quoted.length ? quoted : [line.split(/\s/)[0]])
+      .map(p => p.replace(/^\.\//,'').replace(/[,;:/]+$/,''))
+      .filter(p => /[./]/.test(p) && allowedPath(p))
+    if (!found.length) questions.push('Not a usable file path: ' + line)
+    return found
+  }))]
+}
+
+export function analyze(source: string, repos: Inventory[]) {
+  const {sections,questions} = readSections(sourceText(source))
   if (!repos.length || repos.length > 10) throw new Error('Choose one to ten repositories.')
-  const tasks: MissionTask[] = []
-  const questions: string[] = []
-  const hasList = lines.some(s => /^(?:[-*+]|\d+[.)])\s+/.test(s))
-  let milestone = 'Implementation'
+  const context: string[] = []
+  const hasList = sections.some(s => s.kind === 'work' && s.items.length)
+  const drafts = hasList ? listDrafts(sections,questions,context) : proseDrafts(sections,context)
+  if (!drafts.length) throw new Error('Add a goal or unfinished tasks.')
+  if (drafts.length > 250 || drafts.some(d => d.text.length > 2000)) throw new Error('Split this plan into smaller tasks.')
   const files = indexFiles(repos)
-  for (const line of lines) {
-    if (/^#+\s/.test(line)) { milestone = line.replace(/^#+\s+/,''); continue }
-    const plain = line.replace(/^(?:[-*+]|\d+[.)])\s+/,'')
-    if (/^\[x\]/i.test(plain)) continue
-    if (plain.endsWith('?')) { questions.push(plain); continue }
-    if (hasList && plain === line) continue
-    const title = plain.replace(/^\[ \]\s*/,'')
-    if (!title) continue
-    if (tasks.length >= 250 || title.length > 2000) throw new Error('Split this plan into smaller tasks.')
-    const words = new Set(title.toLowerCase().match(/[\w@./+-]+/g)?.map(s => s.replace(/\.$/,'')))
+  const tasks: MissionTask[] = []
+  for (const draft of drafts) {
+    const id = 't' + (tasks.length+1)
+    const milestone = draft.section.trail.filter(s => s.kind === 'work').at(-1)?.heading || 'Implementation'
+    const named = namedPaths([...draft.paths,...shared(sections,draft,drafts,'paths')],questions)
+    const words = new Set([...named,draft.own].join(' ').toLowerCase().match(/[\w@./+-]+/g)?.map(s => s.replace(/\.$/,'')))
     const find = (prefix: string) => [...words].flatMap(word => files.index.get(prefix + word) ?? [])
     const direct = find('path:')
-    const matches = direct.length ? direct : find('stem:')
-    const repo = new Set(matches.map(m => m.repo)).size === 1 ? matches[0].repo : undefined
-    const id = 't' + (tasks.length+1)
-    const paths = repo && matches.length <= 10 ? matches.map(m => m.path) : []
+    const matches = direct.length || named.length ? direct : find('stem:')
+    const found = new Set(matches.map(m => m.repo))
+    const repo = found.size === 1 ? matches[0].repo : named.length && repos.length === 1 ? repos[0] : undefined
+    // Paths written in the document win, including files that do not exist yet.
+    const paths = named.length ? named : repo && matches.length <= 10 ? matches.map(m => m.path) : []
     if (!paths.length) questions.push('Which repository and paths should ' + id + ' own?')
-    const tests = repo ? [...new Set(paths.flatMap(p => files.tests.get(repo)?.get(stem(p)) ?? []))].slice(0,50) : []
+    const written = [...draft.tests.map(t => t.trim()).filter(Boolean),...shared(sections,draft,drafts,'tests')]
+    const suites = written.length || !repo ? [] : paths.flatMap(p => files.tests.get(repo)?.get(stem(p)) ?? [])
+    const fallback = 'Reviewer confirms: ' + draft.own.split('\n\n')[0].replace(/\s+/g,' ').slice(0,1900)
+    const checks = [...new Set(written.length ? written : suites.length ? suites : [fallback])].slice(0,50)
     const previous = tasks.at(-1)?.milestone
     const needs = !previous ? [] : previous === milestone ? [...tasks.at(-1)!.needs] :
       tasks.filter(t => t.milestone === previous).map(t => t.id)
-    tasks.push({id,title,milestone,repo:repo?.root ?? '',paths,tests,needs,minutes:15 + paths.length * 15,quota:5})
+    tasks.push({id,title:draft.text,milestone,repo:repo?.root ?? '',paths,tests:checks,needs,minutes:15 + paths.length * 15,quota:5})
   }
-  if (!tasks.length) throw new Error('Add a goal or unfinished tasks.')
-  return {tasks,questions}
+  const limits = sections.filter(s => s.kind === 'constraints').flatMap(s => {
+    const lines = sectionLines(s)
+    return lines.length ? [s.heading + ': ' + lines.join('; ')] : []
+  })
+  const constraints = [...context,...limits].join('\n')
+  const title = sections.find(s => s.heading && s.level < 7 && s.kind === 'work')?.heading || firstLine(tasks[0].title)
+  return {tasks,questions,constraints,title:title.slice(0,200)}
 }

@@ -59,6 +59,7 @@ export const IPC = {
   dbTest: 'db:test',
   dbRemove: 'db:remove',
   dbDiscover: 'db:discover',
+  dbDatabases: 'db:databases',
   dbSchemas: 'db:schemas',
   dbTables: 'db:tables',
   dbColumns: 'db:columns',

@@ -26,9 +26,11 @@ export interface ExplorerHooks {
 export class DbExplorer {
   readonly el: HTMLElement
   private readonly picker = connectionPicker()
+  private readonly databaseSelect = h('select', { 'aria-label': 'Database', onChange: () => dbState.selectDatabase(this.databaseSelect.value) })
+  private readonly databaseBox = selectMenu(this.databaseSelect)
   private readonly schemaSelect = h('select', { 'aria-label': 'Schema', onChange: () => this.pickSchema(this.schemaSelect.value) })
   private readonly schemaBox = selectMenu(this.schemaSelect)
-  private readonly refresh = h('button', { type: 'button', class: 'icon-btn small', title: 'Refresh tables', 'aria-label': 'Refresh tables', onClick: () => dbState.refresh() }, icon(ICONS.refresh))
+  private readonly refresh = h('button', { type: 'button', class: 'icon-btn small', title: 'Refresh tables', 'aria-label': 'Refresh tables', onClick: () => { dbState.refresh(); void this.reload() } }, icon(ICONS.refresh))
   private readonly label = h('span', { class: 'db-label' })
   private readonly filter = h('input', { type: 'search', placeholder: 'Filter tables', 'aria-label': 'Filter tables', onInput: () => this.debounced() })
   private readonly list = h('div', { class: 'db-tables', role: 'tree', 'aria-label': 'Tables' })
@@ -37,16 +39,17 @@ export class DbExplorer {
   private readonly columns = new Map<string, DbColumn[] | string>()
   private timer: number | undefined
   private ticket = 0
+  private generation = 0
   private schemas: string[] = []
   private tables: DbTable[] = []
   private active = ''
 
   constructor(private readonly hooks: ExplorerHooks) {
-    this.el = h('aside', { class: 'db-side' }, this.picker.el, this.schemaBox,
+    this.el = h('aside', { class: 'db-side' }, this.picker.el, this.databaseBox, this.schemaBox,
       h('div', { class: 'db-side-head' }, this.label, this.refresh), this.filter, this.list, this.note)
   }
 
-  dispose(): void { window.clearTimeout(this.timer); this.ticket++; this.picker.dispose() }
+  dispose(): void { window.clearTimeout(this.timer); this.ticket++; this.generation++; this.picker.dispose() }
 
   /** Marks the table whose tab is on screen. */
   setActive(schema: string, table: string): void {
@@ -62,15 +65,27 @@ export class DbExplorer {
   /** Loads the schemas of the current connection. Called when the page opens or the connection changes. */
   async reload(): Promise<void> {
     const ticket = ++this.ticket
+    this.generation++
     const connection = dbState.current
     this.list.replaceChildren()
     this.expanded.clear()
     this.columns.clear()
     this.note.textContent = ''
-    if (!connection) { this.label.textContent = 'Tables'; this.schemaBox.hidden = true; return }
+    if (!connection) { this.label.textContent = 'Tables'; this.schemaBox.hidden = true; this.databaseBox.hidden = true; return }
     this.label.textContent = connection.engine === 'mongodb' ? 'Collections' : 'Tables'
     this.note.textContent = 'Loading…'
-    const out = await dbState.schemas(connection.id)
+    let database = ''
+    if (connection.engine === 'sqlserver') {
+      const catalogs = await dbState.databases(connection.id)
+      if (ticket !== this.ticket) return
+      if ('error' in catalogs) { this.note.textContent = catalogs.error; this.databaseBox.hidden = true; return }
+      this.databaseSelect.replaceChildren(...catalogs.databases.map((name) => h('option', { value: name }, name)))
+      this.databaseSelect.value = dbState.database
+      syncSelectMenu(this.databaseSelect)
+      this.databaseBox.hidden = catalogs.databases.length < 2
+      database = dbState.database
+    } else this.databaseBox.hidden = true
+    const out = await dbState.schemas(connection.id, database || undefined)
     if (ticket !== this.ticket) return
     if ('error' in out) { this.note.textContent = out.error; this.schemaBox.hidden = true; return }
     this.schemas = out.schemas
@@ -96,7 +111,8 @@ export class DbExplorer {
     const schema = dbState.selection.schema
     if (!connection || !schema) { this.list.replaceChildren(); this.note.textContent = this.schemas.length ? '' : 'No schemas found.'; return }
     const ticket = ++this.ticket
-    const out = await dbState.tables(connection.id, schema, this.filter.value.trim())
+    const database = connection.engine === 'sqlserver' ? dbState.database : undefined
+    const out = await dbState.tables(connection.id, schema, this.filter.value.trim(), database)
     if (ticket !== this.ticket) return
     if ('error' in out) { this.note.textContent = out.error; return }
     this.tables = out.list.tables
@@ -140,7 +156,10 @@ export class DbExplorer {
     this.paint()
     const connection = dbState.current
     if (!connection || this.columns.has(key)) return
-    const out = await dbState.columns(connection.id, schema, table)
+    const requestGeneration = this.generation
+    const database = connection.engine === 'sqlserver' ? dbState.database : undefined
+    const out = await dbState.columns(connection.id, schema, table, database)
+    if (this.generation !== requestGeneration) return
     this.columns.set(key, 'error' in out ? out.error : out.columns)
     if (this.expanded.has(key)) this.paint()
     this.focusRow(key)

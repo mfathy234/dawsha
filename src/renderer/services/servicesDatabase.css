@@ -3,6 +3,7 @@
 .db-toolbar { padding: 0; background: transparent; border: 0; }
 .db-picker { width: 100%; justify-content: flex-start; }
 .db-picker > .icon:last-child { margin-inline-start: auto; }
+.db-side .select-menu { flex: none; }
 .db-connection-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; min-width: 0; }
 .svc-db-body { display: grid; grid-template-columns: 260px minmax(0, 1fr); flex: 1; min-height: 0; }
 .svc-db-body > .svc-note, .svc-db-body > .db-empty { grid-column: 1 / -1; }
@@ -34,6 +35,10 @@ p.db-columns { padding-inline-start: 34px; font-size: var(--fs-status); }
 /* Tabs and documents */
 .db-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--chrome); }
 .db-doc-tabs[hidden] { display: none; }
+.db-doc-tabs { min-height: 40px; gap: 4px; padding: 4px 8px 0; align-items: stretch; }
+.db-doc-tabs .db-tab { min-width: 112px; max-width: min(280px, 34vw); min-height: 36px; padding: 0 10px; gap: 8px; border-radius: var(--r-control) var(--r-control) 0 0; }
+.db-doc-tabs .db-tab.preview .files-tab-name { font-style: normal; }
+.db-doc-tabs .db-tab.active { box-shadow: inset 0 2px var(--accent); }
 .db-tab .icon { color: var(--text-2); flex: none; }
 .db-tab.active { background: var(--bg); }
 .db-stage { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }

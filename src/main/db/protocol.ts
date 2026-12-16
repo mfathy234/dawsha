@@ -3,6 +3,7 @@ import type { DbColumn, DbQueryResult, DbTableList, ResolvedConnection } from '.
 /** Messages between the main process and the database utility process. Main only relays; the drivers live in the utility. */
 export type HostRequest =
   | { id: number; op: 'test'; key: string; conn: ResolvedConnection }
+  | { id: number; op: 'databases'; key: string; conn: ResolvedConnection }
   | { id: number; op: 'schemas'; key: string; conn: ResolvedConnection }
   | { id: number; op: 'tables'; key: string; conn: ResolvedConnection; schema: string; filter: string }
   | { id: number; op: 'columns'; key: string; conn: ResolvedConnection; schema: string; table: string }

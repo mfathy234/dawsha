@@ -3,9 +3,9 @@
 .missions h2 { font-size: 21px; letter-spacing: -.4px; font-weight: 600; margin-inline-end: auto; }
 .missions h3 { font-size: 16px; font-weight: 550; }
 .missions h4 { font-size: inherit; margin-top: 10px; }
-.missions :is(button, input:not([type=checkbox]), textarea, select) { font: inherit; color: inherit; background: var(--well); border-radius: var(--r-control); border: 1px solid var(--seam); padding: 8px 11px; min-width: 0; max-width: 100%; }
+.missions :is(button:not(.btn), input:not([type=checkbox]), textarea, select) { font: inherit; color: inherit; background: var(--well); border-radius: var(--r-control); border: 1px solid var(--seam); padding: 8px 11px; min-width: 0; max-width: 100%; }
 .missions :is(button,select,label:has(input[type=checkbox])) { cursor: pointer; }
-.missions :is(button,select):hover { border-color: var(--mi); }
+.missions :is(button:not(.btn),select):hover { border-color: var(--mi); }
 .missions :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .missions button.mission-primary { background: var(--accent); color: var(--on-accent,#101820); border-color: transparent; font-weight: 600; }
 .missions button.mission-primary:hover { filter: brightness(1.08); }
@@ -15,15 +15,43 @@
 .missions :is(time,code) { font: var(--fs-1)/1.55 var(--font-mono); }
 .missions :is(.mission-row,.mission-actions) { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .missions .mission-row small { margin-inline-start: auto; }
-.mission-wizard { margin: 0 auto; width: min(850px,100%); padding: 28px; display: grid; grid-template-columns: minmax(0,1fr); gap: 16px; }
-.mission-steps { margin: 0 0 8px; padding: 0; display: flex; flex-wrap: wrap; list-style: none; }
-.mission-steps li { flex: 1; font-size: var(--fs-ui); color: var(--muted); padding: 9px 9px 9px 0; border-bottom: 2px solid var(--seam); }
+.mission-wizard { --mw-pad: max(var(--sp-5), calc((100% - 960px) / 2)); height: 100%; min-height: 0; display: flex; flex-direction: column; }
+.mission-head { padding: var(--sp-4) var(--mw-pad) 0; display: grid; gap: var(--sp-3); border-bottom: 1px solid var(--seam); }
+.mission-body { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-4) var(--mw-pad); display: flex; flex-direction: column; gap: var(--sp-3); }
+.mission-body > * { flex-shrink: 0; }
+.mission-foot { padding: var(--sp-3) var(--mw-pad); display: grid; gap: var(--sp-2); border-top: 1px solid var(--seam); background: var(--pane); }
+.mission-steps { margin: 0; padding: 0; display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); gap: var(--sp-2); list-style: none; }
+.mission-steps li { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--fs-1); color: var(--muted); padding-bottom: var(--sp-2); border-bottom: 2px solid transparent; white-space: nowrap; overflow: hidden; }
 .mission-steps li.active { color: var(--mi); border-color: currentColor; }
-.mission-field { display: grid; gap: 6px; flex: 1; min-width: min(160px,100%); }
+.mission-steps li.done { color: var(--text); }
+.missions .mission-steps button { display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: none; }
+.mission-step-number { display: inline-grid; place-items: center; width: 18px; height: 18px; flex-shrink: 0; border-radius: var(--r-circle); box-shadow: var(--e-inset-ring); font-size: 11px; }
+.mission-field { display: grid; align-content: start; gap: 6px; flex: 1; min-width: min(160px,100%); }
+.mission-field input, .mission-field textarea { width: 100%; box-sizing: border-box; }
+.mission-group { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; align-items: stretch; }
+.mission-check { display: flex; align-items: center; gap: var(--sp-2); }
+.mission-check[hidden] { display: none; }
+.mission-check span { min-width: 0; overflow-wrap: anywhere; }
+.mission-check small { display: block; }
+.mission-repos { max-height: 260px; overflow: auto; border: 1px solid var(--seam); border-radius: var(--r-card); }
+.mission-repos .mission-check { padding: var(--sp-2) var(--sp-3); }
+.mission-repos .mission-check:hover { background: var(--row-hover); }
+.mission-summary { padding: var(--sp-3); border-radius: var(--r-card); background: var(--pane); box-shadow: var(--ring); }
+.mission-summary:empty { display: none; }
+.mission-summary ul { margin: var(--sp-2) 0 0; padding-inline-start: var(--sp-5); color: var(--muted); overflow-wrap: anywhere; }
+.mission-split { display: grid; grid-template-columns: minmax(200px,30%) minmax(0,1fr); gap: var(--sp-4); align-items: start; }
+.mission-tasks { display: flex; flex-direction: column; gap: 2px; max-height: 420px; overflow: auto; }
+.missions .mission-tasks button { flex-shrink: 0; display: grid; grid-template-columns: auto minmax(0,1fr); column-gap: var(--sp-2); text-align: start; background: none; border-color: transparent; }
+.mission-tasks span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mission-tasks small { grid-column: 2; }
+.mission-details h3 { white-space: pre-wrap; }
+.mission-task > span { max-height: 3em; overflow: hidden; }
 .mission-field textarea { resize: vertical; line-height: 1.55; }
 .missions input[type=checkbox], .missions progress { accent-color: var(--accent); }
 .mission-actions { padding-top: 14px; border-top: 1px solid var(--seam); }
 .mission-actions button:first-child { margin-inline-end: auto; }
+.mission-foot .mission-actions { padding: 0; border: 0; }
+.mission-foot .mission-error { max-height: 4.5em; overflow: auto; }
 .mission-wizard .mission-error { color: var(--danger); }
 .mission-error:empty { display: none; }
 .mission-card { background: var(--pane); border: 1px solid var(--seam); border-radius: var(--r-card); display: grid; gap: 12px; padding: 16px; overflow-wrap: anywhere; }
@@ -56,5 +84,7 @@
 }
 @container missions (max-width: 560px) {
   .mission-board { display: block; height: auto; }
-  .mission-wizard { padding: 15px; }
+  .mission-split { grid-template-columns: minmax(0,1fr); }
+  .mission-tasks { max-height: 180px; }
+  .mission-steps li:not(.active) { font-size: 0; }
 }

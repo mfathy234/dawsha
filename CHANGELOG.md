@@ -3,6 +3,25 @@
 All notable changes to Dawsha are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.16.2] - 2026-12-16
+
+### Added
+
+- **Missions imports:** start from multiple Markdown, text or selectable-text PDF files, a GitHub issue or Azure work item, or the unfinished tasks from another mission. Review and edit the extracted plan before saving a draft.
+- **Mission planning:** acceptance criteria in their own section or under a task become editable reviewer checks. File and out-of-scope sections inform ownership and constraints; criteria guide review and are not run as commands.
+- **Companion:** drag the puppy anywhere in the window and keep its position across launches, or choose **Follow cursor** from its menu. It turns toward you while you type. Reactions to session activity and short sounds remain optional.
+- **Codex helpers:** spawned sub-agents now appear in **In this chat → Helpers** with their state and activity, and in the chat background strip. The view follows their own session logs and the parent session's updates through completion.
+
+### Changed
+
+- **SQL Server databases:** switch the explorer to any online catalog the saved login can access, including catalogs beyond `master`. The selected catalog is a browsing context; it does not change saved connection settings. Existing tabs keep their catalog and show it in the tab name.
+- **Tools → Encrypt & decrypt:** setup controls now sit beside the input and output on wide windows and stack on narrower ones. Key actions are grouped beneath their fields, and the input and output panes use the available height.
+
+### Fixed
+
+- Mission planning now keeps prose bullets, nested details and inline acceptance criteria together when extracting tasks from a plan.
+- Encryption controls keep keyboard focus when the page redraws after an input change.
+
 ## [1.16.1] - 2026-12-16
 
 ### Added

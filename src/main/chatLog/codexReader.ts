@@ -4,6 +4,7 @@ import { CHAT_TARGET_MAX, type ChatItem } from '../../shared/chatLog'
 import { lineCount, parsePatch } from '../../shared/timelineParse'
 import { asTime, flat, isRecord, type Json } from '../../shared/transcript'
 import { CHAT_TEXT } from '../../shared/chatStrings'
+import { codexBackgroundTasks, createCodexAgentTracker, mergeCodexAgents } from '../../shared/codexAgents'
 import { ChatBuilder } from './builder'
 import { ImageCollector, type ImageEntry } from './imageTable'
 import type { ChatLineReader, ReaderStats } from './reader'
@@ -80,6 +81,7 @@ export class CodexChatReader implements ChatLineReader {
   private known = 0
   private counter = 0
   private limitHit = false
+  private readonly agents = createCodexAgentTracker()
   private unmatched: Record<MessageSource, string[]> = { event: [], item: [] }
 
   get stats(): ReaderStats {
@@ -94,9 +96,9 @@ export class CodexChatReader implements ChatLineReader {
     return this.builder.items()
   }
 
-  /** Codex logs hold no record of spawned agents, so there is no background work to show. */
+  /** The agents this session spawned, as far as its own log says; the chat service adds what their rollouts say. */
   background(): BackgroundTask[] {
-    return []
+    return codexBackgroundTasks(mergeCodexAgents(this.agents.snapshot(), [], Date.now()))
   }
 
   image(id: string): ImageEntry | undefined {
@@ -124,6 +126,7 @@ export class CodexChatReader implements ChatLineReader {
   private record(record: Json): void {
     this.lines += 1
     if (typeof record.type === 'string' && KNOWN.has(record.type)) this.known += 1
+    this.agents.record(record)
     if (record.type === 'response_item' && isRecord(record.payload)) return this.responseItem(record.payload)
     if (record.type !== 'event_msg' || !isRecord(record.payload)) return
     const payload = record.payload
