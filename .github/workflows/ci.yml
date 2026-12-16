@@ -10,54 +10,6 @@ permissions:
   contents: read
 
 jobs:
-  linux:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: xvfb-run -a npm run test:unit
-      - run: npm run package -- --linux --x64 --publish never
-      - name: Upload Linux test packages
-        uses: actions/upload-artifact@v7
-        with:
-          name: Dawsha-${{ github.event.pull_request.number || github.run_number }}-linux-x64-test-build
-          path: |
-            release/Dawsha-*-linux-x86_64.AppImage
-            release/Dawsha-*-linux-amd64.deb
-            release/latest-linux.yml
-          if-no-files-found: error
-          retention-days: 14
-  macos:
-    runs-on: macos-15
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: npm run build
-      - name: Package the macOS app without signing
-        run: npm run package -- --publish never -c.mac.identity=null -c.mac.hardenedRuntime=false
-      - name: Upload the Apple Silicon test build
-        uses: actions/upload-artifact@v7
-        with:
-          name: Dawsha-${{ github.event.pull_request.number || github.run_number }}-mac-arm64-test-build
-          path: |
-            release/Dawsha-*-mac-arm64.dmg
-            release/Dawsha-*-mac-arm64.zip
-            release/Dawsha-*-mac-arm64.zip.blockmap
-            release/latest-mac.yml
-          if-no-files-found: error
-          retention-days: 14
-      - name: Unit tests
-        run: npx vitest run
   # Windows runs a unit job and four end-to-end shards side by side, so a run takes minutes, not most of an hour.
   unit:
     runs-on: windows-latest
@@ -74,6 +26,17 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # Electron's download sometimes hits a locked cache zip (EBUSY) on the runner and leaves no binary. Retry it.
+      - name: Make sure Electron is installed
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            if [ -f node_modules/electron/path.txt ] && [ -d node_modules/electron/dist ]; then exit 0; fi
+            echo "Electron is missing, installing it again (attempt $attempt)"
+            sleep $((attempt * 5))
+            node node_modules/electron/install.js || true
+          done
+          test -f node_modules/electron/path.txt
       - run: npm run build
       - name: Unit tests
         run: npx vitest run
@@ -105,6 +68,17 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # Electron's download sometimes hits a locked cache zip (EBUSY) on the runner and leaves no binary. Retry it.
+      - name: Make sure Electron is installed
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            if [ -f node_modules/electron/path.txt ] && [ -d node_modules/electron/dist ]; then exit 0; fi
+            echo "Electron is missing, installing it again (attempt $attempt)"
+            sleep $((attempt * 5))
+            node node_modules/electron/install.js || true
+          done
+          test -f node_modules/electron/path.txt
       - run: npm run build
       - name: Install browser for website tests
         run: npx playwright install chromium

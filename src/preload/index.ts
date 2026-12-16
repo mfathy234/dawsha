@@ -64,6 +64,12 @@ const api: GridApi = {
   devops: createDevopsPreload(),
   cryptoTool: createCryptoToolPreload(),
   agentFeatures: createAgentFeaturesPreload(),
+  missions: {
+    inspect: ids => ipcRenderer.invoke('missions:inspect',ids),
+    save: (plan,ids,existingId,revision) => ipcRenderer.invoke('missions:save',plan,ids,existingId,revision),
+    command: (id,revision,action,taskId,workerId) => ipcRenderer.invoke('missions:command',id,revision,action,taskId,workerId),
+    list: () => ipcRenderer.invoke('missions:list')
+  },
   accounts: createAccountsPreload(),
   chat: createChatPreload(),
   inventory: createInventoryPreload(),
@@ -79,11 +85,6 @@ const api: GridApi = {
       setAllowedEmail: (email) => invokeRemote(IPC.remoteAccessEmail, email),
       revokeDevice: (id) => invokeRemote(IPC.remoteAccessRevoke, id),
       recordApproval: (terminalId, allowed, tail) => ipcRenderer.invoke(IPC.remoteApprovalAnswered, terminalId, allowed, tail)
-    },
-    remoteCrew: {
-      publish: (snapshot) => ipcRenderer.send(IPC.remoteCrewSnapshot, snapshot),
-      onRun: (listener) => subscribe<[string, { memberId: string; projectId: string; choice: string; fields: Record<string, string>; deadline: number }]>(IPC.remoteCrewRun, listener),
-      reply: (id, result) => ipcRenderer.send(IPC.remoteCrewRunResult, id, result)
     }
   } : {}),
   getLoginItem: () => ipcRenderer.invoke(IPC.loginItemGet),
@@ -245,8 +246,6 @@ const api: GridApi = {
   openSkill: (id) => ipcRenderer.invoke(IPC.skillsOpen, id),
   exportSkill: (id) => ipcRenderer.invoke(IPC.skillsExport, id),
   exportSkills: (ids) => ipcRenderer.invoke(IPC.skillsExportMany, ids),
-  crewSources: (ids) => ipcRenderer.invoke(IPC.crewSources, ids),
-  crewReadLinked: (path) => ipcRenderer.invoke(IPC.crewReadLinked, path),
   readClipboard: () => ipcRenderer.invoke(IPC.clipboardRead),
   writeClipboard: (text) => ipcRenderer.invoke(IPC.clipboardWrite, text),
   openExternal: (url) => ipcRenderer.invoke(IPC.openExternal, url),

@@ -546,7 +546,6 @@ aside.sidebar.rail { width: 64px; }
   border-radius: var(--r-control);
   font-size: var(--fs-1);
 }
-.kept-session-row .sess-row > .crew-id { flex: none; margin-top: 1px; }
 .kept-session-row .sess-row > .agent-mark svg { width: 14px; height: 14px; }
 .kept-session-row .sess-line { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; }
 .kept-session-row .sess-line .sess-name { flex: 1 1 auto; min-width: 0; font-size: var(--fs-2); font-weight: var(--w-medium); color: var(--text); }

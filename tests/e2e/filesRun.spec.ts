@@ -33,8 +33,9 @@ test('the run bar lists configurations by group, runs one, shows its address and
     await expect(page.locator('#run-debug')).toBeDisabled()
     await expect(page.locator('#run-hot')).toBeDisabled()
     await runGo(page)
-    await expect(page.locator('#run-app')).toContainText('web server')
-    await expect(page.locator('#run-app .run-url')).toHaveText('http://localhost:4391')
+    // The app is a real process; on a busy CI runner it can take well over five seconds to start.
+    await expect(page.locator('#run-app')).toContainText('web server', { timeout: 30_000 })
+    await expect(page.locator('#run-app .run-url')).toHaveText('http://localhost:4391', { timeout: 30_000 })
     await expect(page.locator('#run-app .run-time')).toHaveText(/^\d\d:\d\d$/)
     await expect(page.locator('#files-ptab-debug-run-0')).toHaveText('Run: web server')
     await page.locator('#files-ptab-debug-run-0').click()

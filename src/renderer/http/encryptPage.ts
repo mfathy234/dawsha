@@ -8,7 +8,7 @@ import { h, icon } from '../dom'
 import { HX } from './httpIcons'
 import { openMenu, type MenuEntry } from './menus'
 import { hxCheck, segment } from './ui'
-import { lazyToolPage, debounced } from './toolPage'
+import { debounced } from './toolPage'
 
 interface State {
   decrypt: boolean
@@ -319,4 +319,4 @@ function buildEncryptPage(): HTMLElement {
   return page
 }
 
-export const encryptPage = (): HTMLElement => lazyToolPage('encrypt', 'hx-encrypt-page', buildEncryptPage)
+export const encryptPage = (): HTMLElement => h('div', { class: 'hx-encrypt-page hx-sectioned' }, buildEncryptPage())

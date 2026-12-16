@@ -35,7 +35,7 @@ test('the site switches between Arabic RTL and English LTR with translated navig
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
   await expect(page.getByRole('heading', { level: 1 })).toContainText('وكلاء')
   await expect(page.locator('nav a[href="#features"]')).toContainText('المميزات')
-  await expect(page.locator('.hero [data-main-download]')).toContainText(/حمّل لويندوز|macOS|لينكس/)
+  await expect(page.locator('.hero [data-main-download]')).toContainText(/حمّل لويندوز/)
   await expect(page.locator('.hero-shot img')).toHaveAttribute('alt', /دوشة/)
   await expect(page.locator('#cli-h')).toHaveText(/أمر\s*dawsha\s*$/)
   await page.screenshot({ path: 'test-results/site-ar.png' })
@@ -60,44 +60,10 @@ test('English content and screenshots remain available without JavaScript', asyn
   await context.close()
 })
 
-test('resolves the Apple Silicon download when the latest release has a Mac DMG', async ({ page }) => {
-  await page.route('https://api.github.com/repos/mfathy234/dawsha/releases/latest', (route) => route.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    body: JSON.stringify({
-      tag_name: 'v0.3.0',
-      assets: [{
-        name: 'Dawsha-0.3.0-mac-arm64.dmg',
-        browser_download_url: 'https://github.com/mfathy234/dawsha/releases/download/v0.3.0/Dawsha-0.3.0-mac-arm64.dmg'
-      }]
-    })
-  }))
-  await page.goto(url)
-  const card = page.locator('[data-platform-card="mac"]')
-  await expect(card).toBeVisible()
-  await expect(card.locator('[data-dl="mac"]')).toHaveAttribute(
-    'href',
-    'https://github.com/mfathy234/dawsha/releases/download/v0.3.0/Dawsha-0.3.0-mac-arm64.dmg'
-  )
-})
-
-test('keeps platform choices linked to releases when assets are missing', async ({ page }) => {
-  await page.route('https://api.github.com/repos/mfathy234/dawsha/releases/latest', (route) => route.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    body: JSON.stringify({ tag_name: 'v0.2.1', assets: [] })
-  }))
-  await page.goto(url)
-  await expect(page.locator('[data-platform-card="mac"]')).toBeVisible()
-  await expect(page.locator('[data-platform-card="mac"] [data-dl="mac"]')).toHaveAttribute('href', 'https://github.com/mfathy234/dawsha/releases/latest')
-})
-
-test('the main download button offers the installer and the version, and the download section links every platform', async ({ page }) => {
+test('the main download button offers the installer and the version, and the download section links the installer and portable build', async ({ page }) => {
   const base = 'https://github.com/mfathy234/dawsha/releases/download/v0.3.0/'
   const packages = {
-    setup: 'Dawsha-Setup-0.3.0.exe', portable: 'Dawsha-Portable-0.3.0.exe',
-    mac: 'Dawsha-0.3.0-mac-arm64.dmg',
-    'linux-appimage': 'Dawsha-0.3.0-linux-x86_64.AppImage', 'linux-deb': 'Dawsha-0.3.0-linux-amd64.deb'
+    setup: 'Dawsha-Setup-0.3.0.exe', portable: 'Dawsha-Portable-0.3.0.exe'
   }
   await page.route('https://api.github.com/repos/mfathy234/dawsha/releases/latest', route => route.fulfill({
     json: { tag_name: 'v0.3.0', assets: Object.values(packages).map(name => ({ name, browser_download_url: base + name })) }
@@ -111,33 +77,12 @@ test('the main download button offers the installer and the version, and the dow
   for (const [key, name] of Object.entries(packages)) {
     await expect(page.locator(`#download [data-dl="${key}"]`)).toHaveAttribute('href', base + name)
   }
-  const link = page.locator('#download [data-dl="linux-appimage"]')
+  const link = page.locator('#download [data-dl="portable"]')
   await link.focus()
   await expect(link).toBeFocused()
 })
 
-test('a Mac visitor is offered the Mac download first, with Windows still in the download section', async ({ browser }) => {
-  const context = await browser.newContext({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36' })
-  const page = await context.newPage()
-  const dmg = 'https://github.com/mfathy234/dawsha/releases/download/v0.3.0/Dawsha-0.3.0-mac-arm64.dmg'
-  await page.route('https://api.github.com/repos/mfathy234/dawsha/releases/latest', route => route.fulfill({
-    json: { tag_name: 'v0.3.0', assets: [{ name: 'Dawsha-0.3.0-mac-arm64.dmg', browser_download_url: dmg }] }
-  }))
-  for (const address of [url, arabicUrl]) {
-    await page.goto(address)
-    const main = page.locator('.hero [data-main-download]')
-    await expect(main).toHaveAttribute('data-dl', 'mac')
-    await expect(main).toHaveAttribute('href', dmg)
-    await expect(main.locator('.apple-icon')).toHaveCount(1)
-    await expect(page.locator('.hero-copy .platform-icon')).toHaveCount(1)
-    await expect(page.locator('#windows-download [data-dl="setup"]')).toBeVisible()
-    await expect(page.locator('#mac-download [data-dl="mac"]')).toHaveAttribute('href', dmg)
-  }
-  await expect(page.locator('.hero [data-main-download]')).toContainText('macOS')
-  await context.close()
-})
-
-test('API failure retains working release links for every platform', async ({ page }) => {
+test('API failure retains working release links', async ({ page }) => {
   await page.route('https://api.github.com/repos/mfathy234/dawsha/releases/latest', route => route.fulfill({ status: 403, body: '{}' }))
   await page.goto(url)
   for (const link of await page.locator('[data-dl]').all()) {
@@ -151,9 +96,8 @@ test('download links stay usable on mobile without JavaScript', async ({ browser
   for (const address of [url, arabicUrl]) {
     await page.goto(address)
     await expect(page.locator('.hero [data-main-download]')).toHaveAttribute('data-dl', 'setup')
-    await expect(page.locator('#download [data-dl="linux-appimage"]')).toBeVisible()
-    await expect(page.locator('#download [data-dl="mac"]')).toBeVisible()
-    await expect(page.locator('#download .platform-download')).toHaveCount(5)
+    await expect(page.locator('#download [data-dl="portable"]')).toBeVisible()
+    await expect(page.locator('#download .platform-download')).toHaveCount(2)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   }
   await context.close()
@@ -265,11 +209,11 @@ test('the page has no em or en dashes, no uppercase labels and no decorative bad
   }
 })
 
-test('New in 1.15 leads the page with sized lazy screenshots and no run of three splits', async ({ page }) => {
+test('New in 1.16 leads the page with sized lazy screenshots and no run of three splits', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto(url)
-  await expect(page.locator('nav[aria-label="Primary"] a').first()).toHaveText('New in 1.15')
-  await expect(page.locator('#new-h')).toHaveText('New in 1.15')
+  await expect(page.locator('nav[aria-label="Primary"] a').first()).toHaveText('New in 1.16')
+  await expect(page.locator('#new-h')).toHaveText('New in 1.16')
   await expect(page.locator('#new #home h3')).toHaveText('Home: your day on one page')
   await expect(page.locator('#new #board h3')).toHaveText('The Board: what needs you, in one list')
   await expect(page.locator('#new #pr-review')).toContainText('side by side')

@@ -17,7 +17,7 @@ import { monogram } from '../../shared/sidebarModel'
 import { noteLine } from '../../shared/sessionCare'
 import type { AppState } from '../state'
 import { openContextMenu, type ContextItem } from './contextMenu'
-import { crewSignature, identityMark } from './crewAvatar'
+import { agentMark } from './agentMark'
 import './sessionTabs.css'
 
 const DRAG_REACH_Y = 40
@@ -43,7 +43,7 @@ export class SessionTabs {
     this.el.hidden = !shown
     if (!shown) return
     const facts = views.map((view) => this.facts(view, state, view.pane.id === selectedId))
-    const signature = JSON.stringify([views.map((v, i) => [v.pane.id, v.title, v.project?.name ?? '', v.fullTitle, v.status, v.agent, v.attention, isStarred(v.pane), crewSignature(v), JSON.stringify(paneTodo(v.pane.id)), facts[i].text, facts[i].strong, v.pane.care?.note?.text ?? '', progressForPane(v.pane)]), selectedId])
+    const signature = JSON.stringify([views.map((v, i) => [v.pane.id, v.title, v.project?.name ?? '', v.fullTitle, v.status, v.agent, v.attention, isStarred(v.pane), JSON.stringify(paneTodo(v.pane.id)), facts[i].text, facts[i].strong, v.pane.care?.note?.text ?? '', progressForPane(v.pane)]), selectedId])
     if (signature === this.signature || document.body.classList.contains('dragging-ui')) return
     this.signature = signature
     clear(this.el)
@@ -130,7 +130,7 @@ export class SessionTabs {
         onClick: () => focusPane(view.pane.id)
       },
       h('span', { class: 'strip-index' }, `${view.index + 1}`),
-      identityMark(view, 18),
+      agentMark(view.agent),
       h('bdi', { class: `strip-name${fact.strong ? ' strong' : ''}`, dir: 'auto' }, name),
       project ? h('span', { class: 'strip-project', 'aria-hidden': 'true' }, monogram(project)) : null,
       starred ? h('span', { class: 'strip-pin', role: 'img', 'aria-label': 'Pinned' }, icon(ICONS.pin)) : null,

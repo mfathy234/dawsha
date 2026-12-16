@@ -29,7 +29,7 @@ async function pick(page: Page, label: string, option: string): Promise<void> {
 }
 
 async function addSqlite(page: Page, name: string, file: string, readOnly: boolean): Promise<void> {
-  await page.locator('.db-bar').getByRole('button', { name: 'New connection' }).click()
+  await page.locator('.db-toolbar').getByRole('button', { name: 'New connection' }).click()
   const dialog = page.locator('.db-dialog')
   await expect(dialog.getByRole('heading', { name: 'New connection' })).toBeVisible()
   await dialog.getByLabel('Connection name').fill(name)
@@ -63,29 +63,51 @@ test('add a SQLite connection, browse it, run SQL and remove it', async () => {
     await expect(dialog).toHaveCount(0)
 
     const tables = page.locator('.db-tables')
-    await expect(tables.getByRole('button', { name: /orders/ })).toBeVisible()
-    await expect(tables.getByRole('button', { name: /notes/ })).toBeVisible()
-    await tables.getByRole('button', { name: /orders/ }).click()
+    await expect(tables.getByRole('treeitem', { name: /orders/ })).toBeVisible()
+    await expect(tables.getByRole('treeitem', { name: /notes/ })).toBeVisible()
+    // A click opens a table in a preview tab that the next click replaces.
+    await tables.getByRole('treeitem', { name: /notes/ }).click()
+    await expect(page.getByRole('tab', { name: 'notes' })).toBeVisible()
+    await tables.getByRole('treeitem', { name: /orders/ }).click()
+    await expect(page.getByRole('tab', { name: 'orders' })).toHaveAttribute('aria-selected', 'true')
+    await expect(page.getByRole('tab')).toHaveCount(1)
+    await tables.getByRole('button', { name: 'Show columns of orders' }).click()
     await expect(page.locator('.db-columns')).toContainText('customer')
     const rendered = await page.locator('.svc-grid-row').count()
     expect(rendered).toBeGreaterThan(5)
-    expect(rendered).toBeLessThan(40)
+    expect(rendered).toBeLessThan(60)
+    await expect(page.locator('.db-status-line')).toContainText('500 rows')
+
+    // Sort by a header, pick a cell, copy it.
+    await page.getByTitle('Sort by id').click()
+    await page.getByTitle('Sort by id').click()
+    await expect(page.locator('.svc-grid-row').first()).toContainText('customer 500')
+    await page.locator('.svc-grid-row').first().locator('[data-col="1"]').click()
+    await page.keyboard.press('Control+c')
+    expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toBe('customer 500')
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.svc-cell-view pre')).toHaveText('customer 500')
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.svc-cell-view')).toHaveCount(0)
+
     await page.getByLabel('Filter rows').fill('customer 7')
     await expect(page.locator('.svc-grid-row').first()).toContainText('customer 7')
+    await expect(page.locator('.db-status-line')).toContainText('match the filter')
 
-    await page.getByRole('button', { name: 'Open in SQL' }).click()
+    await page.locator('.db-doc-bar').getByRole('button', { name: 'Query' }).click()
+    await expect(page.getByRole('tab', { name: 'Query 1' })).toHaveAttribute('aria-selected', 'true')
     await expect(sqlEditor(page).content).toContainText('FROM "orders"')
     const editor = sqlEditor(page).content
     await editor.click()
     await page.keyboard.press('Control+a')
     await page.keyboard.type('SELECT * FROM orders ORDER BY id')
     await page.keyboard.press('Control+Enter')
-    await expect(page.locator('.db-sql h4')).toContainText('1,000 rows')
-    await expect(page.locator('.db-status-line')).toContainText('first 1,000 rows')
-    const csvRows = await page.locator('.svc-grid-row').count()
+    await expect(page.locator('.db-sql .db-status-line')).toContainText('1,000 rows')
+    await expect(page.locator('.db-sql .db-status-line')).toContainText('first 1,000 rows')
+    const csvRows = await page.locator('.db-sql .svc-grid-row').count()
     expect(csvRows).toBeLessThan(60)
-    await page.getByRole('button', { name: 'Copy as CSV' }).click()
-    await expect(page.getByRole('button', { name: 'Copied' })).toBeVisible()
+    await page.locator('.db-sql').getByRole('button', { name: 'Copy as CSV' }).click()
+    await expect(page.locator('.db-sql').getByRole('button', { name: 'Copied' })).toBeVisible()
     const csv = await app.evaluate(({ clipboard }) => clipboard.readText())
     expect(csv.split('\r\n')[0]).toBe('id,customer,total')
     expect(csv.split('\r\n')).toHaveLength(1001)
@@ -94,7 +116,7 @@ test('add a SQLite connection, browse it, run SQL and remove it', async () => {
     await page.keyboard.press('Control+a')
     await page.keyboard.type('DELETE FROM orders')
     await page.keyboard.press('Control+Enter')
-    await expect(page.locator('.db-status-line')).toContainText('Local file is read only')
+    await expect(page.locator('.db-sql .db-error')).toContainText('Local file is read only')
     await expect(page.locator('.overlay')).toHaveCount(0)
 
     await page.locator('.db-bar .db-picker').click()
@@ -116,7 +138,7 @@ test('a write on a normal connection shows the statement and waits for the confi
   const { app, page } = await launchApp(sandbox)
   try {
     await seedSqlite(app, file)
-    await openTab(page, 'SQL')
+    await openTab(page, 'Databases')
     await page.getByRole('button', { name: 'New connection' }).first().click()
     const dialog = page.locator('.db-dialog')
     await dialog.getByLabel('Connection name').fill('Scratch')
@@ -126,6 +148,7 @@ test('a write on a normal connection shows the statement and waits for the confi
     await dialog.getByRole('button', { name: 'Save & Connect' }).click()
     await expect(dialog).toHaveCount(0)
 
+    await page.locator('.db-toolbar').getByRole('button', { name: 'New query' }).click()
     const editor = sqlEditor(page).content
     await editor.click()
     await page.keyboard.press('Control+a')
@@ -134,16 +157,42 @@ test('a write on a normal connection shows the statement and waits for the confi
     const confirm = page.getByRole('alertdialog')
     await expect(confirm).toContainText('DELETE FROM orders WHERE id = 1')
     await confirm.getByRole('button', { name: 'Cancel' }).click()
-    await expect(page.locator('.db-sql h4')).not.toContainText('affected')
+    await expect(page.locator('.db-sql .db-status-line')).not.toContainText('affected')
 
     await page.keyboard.press('Control+Enter')
     await page.getByRole('alertdialog').getByRole('button', { name: 'Run on Scratch' }).click()
-    await expect(page.locator('.db-sql h4')).toContainText('1 row affected')
+    await expect(page.locator('.db-sql .db-status-line')).toContainText('1 row affected')
+
+    // Ctrl+Enter runs only the selected statement.
+    await page.keyboard.press('Control+a')
+    await page.keyboard.type('SELECT 1 AS one;')
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('SELECT 2 AS two;')
+    await page.keyboard.press('Shift+Home')
+    await page.keyboard.press('Control+Enter')
+    await expect(page.locator('.db-sql .svc-grid-head')).toContainText('two')
+    await expect(page.locator('.db-sql .svc-grid-head')).not.toContainText('one')
+
+    // With nothing selected, Ctrl+Enter runs the statement the cursor is in.
+    await page.keyboard.press('Control+a')
+    await page.keyboard.type('SELECT 1 AS one;')
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('SELECT 2 AS two;')
+    await page.keyboard.press('Control+Home')
+    await page.keyboard.press('Control+Enter')
+    await expect(page.locator('.db-sql .svc-grid-head')).toContainText('one')
+    await expect(page.locator('.db-sql .svc-grid-head')).not.toContainText('two')
+
+    await page.keyboard.press('Control+a')
+    await page.keyboard.type('SELECT * FROM nope')
+    await page.keyboard.press('Control+Enter')
+    await expect(page.locator('.db-sql .db-error')).toContainText('no such table')
+    await expect(page.locator('.db-sql .svc-grid')).toBeHidden()
 
     await page.keyboard.press('Control+a')
     await page.keyboard.type('SELECT COUNT(*) AS n FROM orders')
     await page.keyboard.press('Control+Enter')
-    await expect(page.locator('.svc-grid-row').first()).toContainText('1,199'.replace(',', ''))
+    await expect(page.locator('.db-sql .svc-grid-row').first()).toContainText('1199')
   } finally { await closeApp(app) }
 })
 

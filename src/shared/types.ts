@@ -6,8 +6,6 @@ import type { RecordingSettings } from './recordings'
 import type { RemoteActivityEntry } from './remoteActivity'
 import type { RemoteCapabilities } from './remoteCapabilities'
 import type { SessionTag } from './sessionTags'
-import type { CrewIdentity, CrewLaunch, CrewRun, CrewSettings } from './crew'
-import type { CrewGoal, LeadSettings } from './crewLead'
 import type { ChatView, SessionViews } from './chatLog'
 import type { SessionCare } from './sessionCare'
 export type AgentKind = 'claude' | 'codex'
@@ -91,7 +89,6 @@ export interface SavedTab {
   /** The user's own name for this session, shown instead of the one the agent reports. */
   name?: string
   tag?: SessionTag
-  crew?: CrewIdentity
   /** Terminal or Chat, once the user picked one for this session. */
   view?: ChatView
 }
@@ -207,6 +204,7 @@ export interface SessionInfoSettings {
 
 export interface Settings {
   version: 2
+  companion: import('./companion').CompanionSettings
   agentStatus: import('./settingsSchema').AgentStatusSettings
   http: import('./http/types').HttpSettings
   devops: import('./devops').DevopsSettings
@@ -320,18 +318,8 @@ export interface Settings {
   remoteAccess: RemoteAccessSettings
   highlights: HighlightSettings
   recordings: RecordingSettings
-  /** Your own crew members and which built-ins are hidden. */
-  crew: CrewSettings
-  /** The latest crew runs, newest first. */
-  crewRuns: CrewRun[]
-  /** Crew schedules that start runs while Dawsha is open. */
-  crewSchedules: import('./crewSchedules').Schedule[]
   /** Review comments on diffs, open and sent, newest last. */
   reviewDrafts: import('./reviewDrafts').ReviewDraft[]
-  /** How the Lead works: her rules, limits and which members she may use. */
-  lead: LeadSettings
-  /** The latest goals handed to the Lead, newest first. */
-  crewGoals: CrewGoal[]
   /** Saved ways to start a session; they name this PC's projects, so they are not exported. */
   presets: SessionPreset[]
   legacyModelCacheCleared: boolean
@@ -397,6 +385,8 @@ export interface SessionFile {
   updatedAt?: number
   procStart?: string | number
   permissionDenied?: boolean
+  /** Claude Code's own label: `interactive` for a terminal session; print and SDK runs say otherwise. */
+  kind?: string
 }
 
 export interface CodexSession {
@@ -410,6 +400,8 @@ export interface CodexSession {
   status: SessionStatus
   model?: string
   contextPercent?: number
+  /** A `codex exec` or sub-agent run, never the conversation in a terminal pane. */
+  headless?: boolean
 }
 
 export type ModelFamily = 'opus' | 'sonnet' | 'haiku' | 'fable' | 'codex' | 'other'
@@ -521,7 +513,6 @@ export interface SpawnRequest {
   fullAccess?: boolean
   desktopVisible?: boolean
   remoteManaged?: boolean
-  crew?: CrewLaunch
 }
 
 export interface RemoteSessionStarted {

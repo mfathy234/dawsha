@@ -1,3 +1,4 @@
+import { ACCESSORY_LABELS, PALETTE_LABELS, setCompanion } from './companion'
 import {
   disableBridge,
   leaveSettings,
@@ -244,6 +245,7 @@ export class SettingsViewComponent {
       state.settings.fullAccess,
       state.settings.presets,
       state.settings.sessionInfo,
+      { ...state.settings.companion, x: 0 },
       state.settings.warnUsageLimits,
       state.settings.accounts,
       state.settingsSection === 'connected-accounts' ? [state.settings.devops, state.settings.projects] : null,
@@ -481,9 +483,26 @@ export class SettingsViewComponent {
     const { appearance, sessionsLayout } = state.settings
     return [
       row('Panes', this.choice('appearance-panes', 'Panes', PANE_STYLE_LABELS, appearance.panes, (panes) => setAppearance({ panes })), h('p', { class: 'hint' }, 'Quiet: rounded panes, a calmer header, and one line that sums up the last reply with Review, Commit and Undo.')),
-      row('Frame', this.choice('appearance-frame', 'Frame', FRAME_STYLE_LABELS, appearance.frame, (frame) => setAppearance({ frame })), h('p', { class: 'hint' }, 'Sidebar: New session, Search and the Sessions, Agents, Files, Work and Skills tabs move into the sidebar, and the top bar goes away.')),
+      row('Frame', this.choice('appearance-frame', 'Frame', FRAME_STYLE_LABELS, appearance.frame, (frame) => setAppearance({ frame })), h('p', { class: 'hint' }, 'Sidebar: New session, Search and the Sessions, Missions, Files, Work and Skills tabs move into the sidebar, and the top bar goes away.')),
       row('Tone', this.choice('appearance-tone', 'Tone', TONE_LABELS, appearance.tone, (tone) => setAppearance({ tone })), h('p', { class: 'hint' }, "Warm: neutral greys instead of blue greys. Your theme's accent stays.")),
-      row('Layout when Dawsha opens', this.choice('appearance-layout', 'Layout when Dawsha opens', OPENING_LAYOUT_LABELS, sessionsLayout, setOpeningLayout), h('p', { class: 'hint' }, 'You can switch at any time from the View menu.'))
+      row('Layout when Dawsha opens', this.choice('appearance-layout', 'Layout when Dawsha opens', OPENING_LAYOUT_LABELS, sessionsLayout, setOpeningLayout), h('p', { class: 'hint' }, 'You can switch at any time from the View menu.')),
+      ...this.companionRows(state)
+    ]
+  }
+
+  private companionRows(state: AppState): HTMLElement[] {
+    const pet = state.settings.companion
+    const off = !pet.enabled
+    return [
+      row('Companion', checkbox('companion-toggle', 'Show the Dawsha puppy', pet.enabled, false, (enabled) => setCompanion({ enabled })),
+        h('p', { class: 'hint' }, 'A puppy on the bottom edge. It types while sessions work, waves when one needs you (click it to go there), cheers when one finishes and sleeps when nothing runs. Drag it along the edge, right-click it for options.')),
+      ...(off ? [] : [
+        row('Colour', this.choice('companion-palette', 'Companion colour', PALETTE_LABELS, pet.palette, (palette) => setCompanion({ palette }))),
+        row('Wearing', this.choice('companion-accessory', 'Companion accessory', ACCESSORY_LABELS, pet.accessory, (accessory) => setCompanion({ accessory }))),
+        row('Size', this.choice('companion-size', 'Companion size', { small: 'Small', medium: 'Medium', large: 'Large' } as const, pet.size, (size) => setCompanion({ size }))),
+        row('Reactions', checkbox('companion-reacts', 'React to sessions', pet.reacts, false, (reacts) => setCompanion({ reacts })), h('p', { class: 'hint' }, 'Off: it just sits there.')),
+        row('Companion sound', checkbox('companion-sound', 'Play a short sound when a session needs you or finishes', pet.sound, !pet.reacts, (sound) => setCompanion({ sound })))
+      ])
     ]
   }
 

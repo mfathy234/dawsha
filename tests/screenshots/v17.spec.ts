@@ -56,11 +56,6 @@ test('generates the Files view, quick open and tag colour screenshots from fake 
     await settle(page, 1500)
     writeFileSync(join(SITE, 'tag-colours.png'), await page.screenshot())
 
-    await page.locator('#layout-grid').click()
-    await page.locator('#background-button').click()
-    await expect(page.locator('.crew-view')).toBeVisible()
-    await settle(page, 1500)
-    writeFileSync(join(DOCS, 'agents-tab.png'), await page.screenshot())
   } finally {
     await closeApp(app)
   }

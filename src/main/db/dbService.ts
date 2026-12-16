@@ -1,6 +1,6 @@
 import { access } from 'node:fs/promises'
 import {
-  isDbId, isWriteStatement, MAX_SQL_LENGTH, PREVIEW_ROWS, resolveConnection, validateConnectionInput,
+  BROWSE_ROWS, isDbId, isWriteStatement, MAX_SQL_LENGTH, resolveConnection, validateConnectionInput,
   type DbCandidate, type DbColumn, type DbConnectionInfo, type DbOutcome, type DbQueryResult, type DbTableList, type ResolvedConnection
 } from '../../shared/dbConnections'
 import { mergeCandidates, parseDockerDatabases, type DockerRow } from '../../shared/dbDiscovery'
@@ -117,7 +117,7 @@ export function createDbService(deps: DbServiceDeps) {
 
     async preview(id: unknown, schema: unknown, table: unknown): Promise<DbOutcome<{ result: DbQueryResult }>> {
       if (!name(schema) || !name(table)) return { ok: false, error: 'Invalid request.' }
-      const out = await ask<DbQueryResult>(id, (key, conn) => ({ op: 'preview', key, conn, schema, table, rows: PREVIEW_ROWS }))
+      const out = await ask<DbQueryResult>(id, (key, conn) => ({ op: 'preview', key, conn, schema, table, rows: BROWSE_ROWS }))
       return out.ok ? { ok: true, result: out.data } : out
     },
 

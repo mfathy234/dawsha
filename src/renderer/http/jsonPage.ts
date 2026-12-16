@@ -4,7 +4,7 @@ import { h } from '../dom'
 import { codeEditor, type CodeEditor } from './codeEditor'
 import { currentResponse } from './httpState'
 import { startJsonJob, type RunningJob } from './jsonJobs'
-import { lazyToolPage, debounced } from './toolPage'
+import { debounced } from './toolPage'
 
 const ROW_HEIGHT = 28
 const VIRTUAL_FROM = 200
@@ -40,6 +40,7 @@ function diffTable(changes: readonly JsonChange[]): HTMLElement {
 function buildJsonPage(): HTMLElement {
   const sides = ['Original', 'Modified'] as const
   const errors = sides.map((side) => h('p', { class: 'hx-tool-error', 'data-side': side.toLowerCase(), role: 'alert' }))
+  const notes = sides.map((side) => h('span', { class: 'hx-tool-note hx-json-note', 'data-side': side.toLowerCase() }))
   const editors: CodeEditor[] = sides.map((side, index) => codeEditor({ text: '', kind: 'json', wrap: true, label: `${side} JSON`, placeholder: index === 0 ? 'Paste the original JSON' : 'Paste the modified JSON', onChange: () => { validateLater(); compareLater() } }))
   editors.forEach((editor) => editor.el.addEventListener('paste', () => window.setTimeout(() => {
     const text = editor.text()
@@ -67,11 +68,13 @@ function buildJsonPage(): HTMLElement {
   function validate(): void {
     editors.forEach((editor, index) => {
       const text = editor.text()
+      notes[index].textContent = ''
       if (text.length > WORKER_THRESHOLD) errors[index].textContent = text.length > MAX_JSON_BYTES ? 'This document is larger than 20 MB, so it is not processed.' : ''
       else if (text.trim() === '') errors[index].textContent = ''
       else {
         const parsed = parseJson(text)
         errors[index].textContent = parsed.ok ? '' : describeJsonError(parsed)
+        if (parsed.ok) notes[index].textContent = `Valid · ${editor.text().split('\n').length} lines`
       }
     })
   }
@@ -137,15 +140,15 @@ function buildJsonPage(): HTMLElement {
     else editors[1].focus()
   }
 
-  const column = (side: string, index: number): HTMLElement => h('div', { class: 'hx-tool-col' }, h('div', { class: 'hx-tool-sub' }, h('h3', {}, side)), h('div', { class: 'hx-tool-editor', 'data-side': side.toLowerCase() }, editors[index].el), errors[index])
+  const column = (side: string, index: number): HTMLElement => h('div', { class: 'hx-tool-col' }, h('div', { class: 'hx-tool-sub' }, h('h3', {}, side), notes[index]), h('div', { class: 'hx-tool-editor', 'data-side': side.toLowerCase() }, editors[index].el), errors[index])
 
   return h('div', { class: 'hx-tool hx-page' },
     h('div', { class: 'hx-page-head hx-tool-head' }, h('h2', {}, 'JSON tools'), h('span', { class: 'hx-muted hx-tool-sub-note' }, 'format two documents and compare their values by path'), h('span', { class: 'hx-grow' }),
-      h('button', { class: 'btn', type: 'button', id: 'hx-json-format', onClick: () => void rewrite('format') }, 'Format'),
-      h('button', { class: 'btn', type: 'button', id: 'hx-json-minify', onClick: () => void rewrite('minify') }, 'Minify'),
+      h('button', { class: 'btn', type: 'button', id: 'hx-json-format', onClick: () => void rewrite('format') }, 'Format both'),
+      h('button', { class: 'btn', type: 'button', id: 'hx-json-minify', onClick: () => void rewrite('minify') }, 'Minify both'),
       h('button', { class: 'btn', type: 'button', id: 'hx-json-last', onClick: withLastResponse }, 'Compare with last response'),
       h('button', { class: 'hx-primary', type: 'button', id: 'hx-json-compare', onClick: () => void runDiff() }, 'Compare')),
     h('div', { class: 'hx-page-body hx-tool-body' }, h('div', { class: 'hx-tool-two hx-json-cols' }, column('Original', 0), column('Modified', 1)), status, output))
 }
 
-export const jsonPage = (): HTMLElement => lazyToolPage('json', 'hx-json-page', buildJsonPage)
+export const jsonPage = (): HTMLElement => h('div', { class: 'hx-json-page hx-sectioned' }, buildJsonPage())

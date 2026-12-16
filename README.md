@@ -9,7 +9,7 @@
 <p align="center"><a href="https://dawsha.pages.dev/">Website</a> · <a href="https://github.com/mfathy234/dawsha">GitHub repository</a></p>
 
 <p align="center">
-  A desktop app for Windows and Apple Silicon Mac that puts Claude Code and OpenAI Codex CLI side by side in a grid of
+  A desktop app for Windows that puts Claude Code and OpenAI Codex CLI side by side in a grid of
   large, readable terminals, one per task, with live status, plan progress and needs-you alerts.
 </p>
 
@@ -19,12 +19,11 @@
 
 ## Features
 
+- **[Missions](docs/missions.md)** turns a document, issue, or goal into editable tasks. Pick the workers, approve the scope and follow the work through independent review on local branches.
+- **Tools** opens the JWT decoder, JSON formatter and comparison, and encryption utilities directly from the main navigation. The command palette can open each tool by name.
+
 - **A grid of real terminals.** 1 to 6+ panes laid out automatically, each a full terminal (xterm.js on `node-pty`) with tabs for more agent sessions or a shell. Maximize any pane, zoom text per project.
 - **Two agents, one workflow.** Pick a project and its default agent starts in that folder without a prompt. Switch agent per session with the split **New session** button (Claude / Codex) or Tab in the quick-pick.
-- **Agents you keep.** The **Agents** tab is your crew. Each agent has a name, a role, a colour, its own instructions, prompt fields, a model, permissions and the projects it may work in. Eight ship built in (Maya the Lead, Sami, Tarek, Omar, Hana, Lina, Nour and Yara); duplicate one to change it or make your own. Run an agent in any project and pick the model for that run (Claude Fable, Opus, Sonnet or Haiku). Each agent opens as its own page with its purpose, model, last run and a Run button, plus a Live tab while it runs. Each run opens as a normal session titled with the agent's name, like "Sami · PR 8841", and starts lean, without your MCP servers, which was about 40% cheaper in our tests than the same instructions as a skill.
-- **Live state on every agent.** An agent's avatar breathes while it works, flashes when it needs you, flashes once when it is done and shows ✕ when it fails, always with a word too. The top bar shows who is on a job, and sessions, the sidebar, Waiting on you and notifications carry the agent's name and avatar.
-- **Maya, the Lead.** Give Maya a goal and a project. She proposes a plan (who does what, on which model, at what estimated cost), you approve it, and she runs the agents as normal sessions shown as lanes on a board. She asks you before pushing, merging, posting comments or deleting. Dawsha itself enforces her limits: how many agents run at once (2 by default), a budget per goal ($3 by default) and which agents she may use.
-- **Import, convert, hand over.** Import `~/.claude/agents`, your skills and your Codex prompts. In Skills, **Make an agent** turns a skill into an agent and says why for every choice. From **New session**, paste a correlation id with "on dev", a pull request link or a build link, and Dawsha suggests the agent with its fields filled in.
 - **A new look, one style.** Dawsha has a new type, colour and spacing system, with Geist and JetBrains Mono bundled so text looks the same on every computer. Buttons, tabs, menus, dialogs, toggles and dropdowns share one style, and the light theme keeps terminal text at least 4.5:1 against its background.
 - **Top bar with the pages in it.** Sessions, Agents, Files, Work and Skills sit in the top bar with the page you are on highlighted, next to one usage strip. **New session** sits at the right end with its agent menu and its Ctrl+N hint. The secondary pages are in the **Dawsha** menu.
 - **Two session grids.** **Calm focus** (the default) shows one large focused session with the rest beside it. **Mission control** shows equal tiles. Switch in **Settings > Appearance** or from the **Layouts** button beside Grid and Board.
@@ -47,7 +46,6 @@
 - **Work dashboard.** See the tickets and sessions you worked on today, this week or this month, per project, typed Feature, Bug, Other or Conversation, with exact active time, your own ticket names and links, and a Copy summary for standups.
 - **Remote Control (Beta).** Enable Remote Access in Settings to pair your own browser with this running Dawsha installation. The app creates a temporary Cloudflare Quick Tunnel; what a phone can do is a set of separate opt-in permissions, enforced on the PC, and paired phones can be removed at any time (the page asks first and names the phone).
 - **Remote Access you can read.** The page says plainly whether your phone can reach this PC, notices a dropped tunnel in about ten seconds, offers **Reconnect** and can reconnect on its own and tell you when the link changes. It also shows how to connect a phone, your phones, what a phone can do and a log of recent activity.
-- **Agents on your phone.** The phone app has an Agents tab: run one of your agents on your PC, and follow who is on a job and the goal Maya is working on. It sits behind a **Run agents** permission that is off by default. The phone app has real agent logos, filled cards, big buttons and a light theme.
 - **A project-tree sidebar.** Projects list their sessions by task name, with a Waiting on you block at the top that lists sessions blocked on you across projects. Projects with open sessions sit on their own cards, pinned projects come next, and projects without sessions fold into a quiet "No sessions · N" list with their branch. A project whose folder moved offers **Locate** instead of breaking. Drag a project to reorder, sort, filter (Ctrl+Shift+O), or use the narrow rail with its flyout.
 - **Limits and accounts.** The usage meter names its agent. Its popover lists Claude and Codex limits with how old each reading is, including Codex's 5-hour and weekly limits, and the signed-in email and plan under each agent (read from local files).
 - **Switch Claude accounts.** Save each Claude login once, then switch from the limits popover, Settings > Accounts or the command palette. Dawsha suggests a switch when the active account nears its limit (or switches by itself, if you choose), shows each account's last 5-hour and weekly readings, and can resume open Claude tabs on the new account. See [Claude accounts](#claude-accounts).
@@ -89,9 +87,9 @@
 |---|---|
 | ![Calm focus with one large Claude Code session, an approval card on the session that needs you and three smaller sessions](docs/screenshots/calm-focus.png) | ![Mission control with four equal session tiles and an approval card on one that needs you](docs/screenshots/mission-control.png) |
 
-| Agents, each on its own page | Settings in sections |
-|---|---|
-| ![The Agents page with Maya's goal box on top and the built-in agent cards, each with its purpose, model, last run and a Run button](docs/screenshots/agents-roster.png) | ![Settings open on Appearance with the sessions grid style and a search box](docs/screenshots/settings-appearance.png) |
+| Settings in sections |
+|---|
+| ![Settings open on Appearance with the sessions grid style and a search box](docs/screenshots/settings-appearance.png) |
 
 | Arabic in a Claude Code pane |
 |---|
@@ -113,17 +111,9 @@
 |---|
 | ![A maximized pane with the details panel open](docs/screenshots/focus-details.png) |
 
-| Agents | Maya's board |
-|---|---|
-| ![The Agents tab with the built-in agents, one of your own and a setup form](docs/screenshots/agents.png) | ![Maya's board with three lanes in different states and a question waiting for your answer](docs/screenshots/lead-board.png) |
-
-| Agents in the grid |
+| Remote Access |
 |---|
-| ![Four sessions titled with agent names, each with its avatar, and a strip in the top bar showing who is working](docs/screenshots/agent-panes.png) |
-
-| Remote Access | Agents on the phone |
-|---|---|
-| ![The Remote Access page, connected, with a pairing code and the phones that can reach this PC](docs/screenshots/remote-access.png) | ![The Agents tab on a phone with eight agents and the jobs running now](docs/screenshots/phone-agents.png) |
+| ![The Remote Access page, connected, with a pairing code and the phones that can reach this PC](docs/screenshots/remote-access.png) ) |
 
 | The projects view |
 |---|
@@ -190,14 +180,12 @@ Dawsha only reads the agents' own folders and never writes to them.
 
 ## Install
 
-1. Choose your platform from the [website's Download menu](https://dawsha.pages.dev/): Windows installer or portable executable, Apple Silicon `.dmg`, or Linux x64 `.AppImage` / `.deb`. Linux packages will be available after the first release built with Linux support; unavailable downloads open the [latest release](https://github.com/mfathy234/dawsha/releases/latest).
-2. On Windows, run the installer. The builds are not code signed, so SmartScreen may show "Windows protected your PC": choose **More info**, then **Run anyway**.
-3. On an Apple Silicon Mac, open the `.dmg` and drag Dawsha to Applications. macOS builds are not signed unless the release workflow has Apple signing credentials configured; Gatekeeper may require you to approve the app in Privacy & Security.
+1. Download the Windows installer or portable executable from the [website](https://dawsha.pages.dev/) or the [latest release](https://github.com/mfathy234/dawsha/releases/latest).
+2. Run the installer. The builds are not code signed, so SmartScreen may show "Windows protected your PC": choose **More info**, then **Run anyway**.
 
-Requirements: Windows 10 or 11 (x64), or Apple Silicon Mac running macOS 13 Ventura or newer. Node.js 20+ is only needed to install Codex through the Agents view.
+Requirements: Windows 10 or 11 (x64). Node.js 20+ is only needed to install Codex through the Agents view.
 
-The Windows installer also puts the `dawsha` command on your user PATH and removes it again on uninstall. The portable build does not touch your PATH. The Mac `.dmg` installs the app bundle in Applications.
-On macOS and Linux, link the bundled `dawsha` command onto your PATH once: `ln -s /Applications/Dawsha.app/Contents/Resources/dawsha /usr/local/bin/dawsha` on a Mac, or `ln -s /opt/Dawsha/resources/dawsha ~/.local/bin/dawsha` for the Linux `.deb`.
+The Windows installer also puts the `dawsha` command on your user PATH and removes it again on uninstall. The portable build does not touch your PATH.
 
 ## Updates
 
@@ -209,7 +197,7 @@ The installed build (`Dawsha-Setup-<version>.exe`) updates itself from GitHub Re
 - The Theme popover has an **Updates** section: turn automatic checks off, see when Dawsha last checked, **Check now** and **What's new**.
 - After an update Dawsha shows **What's new** once, with the changes of every version since the one you had (read from the bundled `CHANGELOG.md`). A fresh install shows the setup instead.
 
-The portable build (`Dawsha-Portable-<version>.exe`) cannot replace itself: it tells you a new version exists and opens the release page. macOS in-app updates work for signed and notarized releases; unsigned builds must be replaced manually from the release page. Development runs never check.
+The portable build (`Dawsha-Portable-<version>.exe`) cannot replace itself: it tells you a new version exists and opens the release page.  Development runs never check.
 
 Updates are not code signed, like the installer itself. Dawsha verifies the downloaded file against the SHA-512 in the release's `latest.yml` and does not require a publisher signature.
 
@@ -419,9 +407,6 @@ The chart stacks both agents and switches between **Tokens** and **Cost**. **By 
 | `dawsha ls` | List projects with their default agent, folder and open session count |
 | `dawsha sessions [project]` | List earlier sessions: agent, title, last activity, short id |
 | `dawsha add <path> [--name <name>]` | Add a project |
-| `dawsha crew list` | List your agents and the fields each one asks for |
-| `dawsha crew run <agent> --project <name\|path> [--model <model>] [--field key=value]` | Run an agent in a new pane and print the run id (`--background` keeps the focus where it is) |
-| `dawsha crew status [run]` and `dawsha crew result <run>` | Print a run's state, and what it last said |
 | `dawsha agent list|start|prompt|wait|read|close|skill` | Let an agent in a Dawsha pane drive other panes; see [Agents controlling Dawsha](#agents-controlling-dawsha) |
 | `dawsha update-agents` | Update the installed agents in a visible shell tab |
 | `dawsha --help`, `dawsha --version` | Usage and version |
@@ -495,8 +480,8 @@ Settings > **Accounts** keeps several Claude logins so you can move between them
 - **Switching.** A switch first stores the live login under its own account (Claude refreshes tokens as it runs), then writes the other account's credential and replaces only the `oauthAccount` key of `~/.claude.json`. If any step fails the previous login is put back. Open Claude tabs can be resumed on the new account or left to pick it up with their next message (**Ask**, **Resume them** or **Leave running**).
 - **Limits for every account.** Every few minutes, and when you open the switcher, Dawsha asks Anthropic's usage endpoint (`api.anthropic.com/api/oauth/usage`, the one Claude Code's `/usage` reads) for each saved account's 5-hour and weekly usage, using that account's own login. Limits then show without Claude running and without the status-line bridge. The active account's login belongs to Claude Code and is only read, never renewed. A saved account whose access token has expired is renewed at `platform.claude.com` and the new login stored at once. A login Anthropic refuses is marked **Sign in again** and no more requests are sent for it. Turn it off with *Fetch limits for every account*.
 - **Near a limit.** Dawsha can do nothing, suggest a switch (the default) or switch automatically when the active account reaches 70, 80, 90 or 95% of its 5-hour or weekly limit, moving to the account with the most room or the next one in your list. Paused accounts are never picked.
-- **Where it is stored.** Logins are encrypted with your system keystore (Windows DPAPI, macOS Keychain, libsecret on Linux) in `accounts/` inside Dawsha's user-data folder. A login only ever goes to Anthropic, to read that account's usage (see above). Where no keystore is available Dawsha does not store logins. Settings export never includes them.
-- **Files it touches.** `~/.claude/.credentials.json` (or the `Claude Code-credentials` Keychain item on macOS) and the `oauthAccount` key of `~/.claude.json`; with `CLAUDE_CONFIG_DIR` set, both live in that folder. Never run `/logout` to change accounts: it can revoke the login you are leaving.
+- **Where it is stored.** Logins are encrypted with your system keystore (Windows DPAPI) in `accounts/` inside Dawsha's user-data folder. A login only ever goes to Anthropic, to read that account's usage (see above). Where no keystore is available Dawsha does not store logins. Settings export never includes them.
+- **Files it touches.** `~/.claude/.credentials.json` and the `oauthAccount` key of `~/.claude.json`; with `CLAUDE_CONFIG_DIR` set, both live in that folder. Never run `/logout` to change accounts: it can revoke the login you are leaving.
 
 ## Status-line bridge and ops feed (opt-in)
 
@@ -537,7 +522,7 @@ For local detection customisation, place `agent-rules.json` in Dawsha's user-dat
 
 Agents are `claude` or `codex`; states are `blocked`, `working` or `idle`. Regions are `title`, `recent`, `bottomLines(n)` (non-empty lines), and `afterLastRule` (after the last horizontal divider, or an optional `anchor` regex). Matchers are combined with AND; each supports `contains` (case-insensitive), `regex` with optional `flags` (`i`, `m`, `s`, `u`), nested `all`/`any` lists, and a `not` matcher. Regex defaults to `im`. `explainDetection(agent, screen, options)` in the shared engine returns the winning rule id, state, region and matching conditions. Local overrides apply while expanded detection is enabled.
 
-Everything is in the Electron user-data folder: `%APPDATA%\Dawsha` on Windows or `~/Library/Application Support/Dawsha` on macOS:
+Everything is in the Electron user-data folder: `%APPDATA%\Dawsha` on Windows:
 
 - `settings.json`: projects, theme, notification toggles, sidebar state, the open-panes workspace, saved layouts and the palette key.
 - `recordings\`: terminal recordings, only when recording is turned on in Settings.
@@ -552,12 +537,12 @@ Dawsha has no telemetry and makes no network calls except the Agents view lookin
 npm install
 npm run dev          # development with hot reload
 npm run build        # type-check and build into out/
-npm run package      # platform package: Windows exe or macOS dmg/zip in release/
+npm run package      # platform package: Windows exe in release/
 npm run icons        # regenerate build/icon.ico and build/icon.png from src/renderer/assets/logo.svg
 npm run screenshots  # regenerate docs/screenshots from fake demo projects
 ```
 
-Requirements: Windows, macOS or Linux, Node 24. The Electron binary downloads on first use. Windows packaging writes the Setup and Portable executables. macOS packaging writes a DMG and ZIP for the host architecture; unsigned local builds use `-c.mac.identity=null -c.mac.hardenedRuntime=false`. Signed macOS releases require Apple Developer ID certificate and notarization secrets in GitHub Actions. On Linux, `npm run package -- --linux --x64 --publish never` creates AppImage and Debian packages. Linux shells use `$SHELL`, falling back to `/bin/bash`; `DAWSHA_SHELL` overrides this choice. Linux package execution must be verified on a Linux host before release.
+Requirements: Windows and Node 24. The Electron binary downloads on first use. Packaging writes the Setup and Portable executables.
 
 ## Testing
 

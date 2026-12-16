@@ -1,3 +1,4 @@
+import { DEFAULT_COMPANION, sanitizeCompanion } from './companion'
 import { isProjectColor } from './projectColor'
 import { sanitizePendingWorktrees } from './terminalSetup'
 import { sanitizeTicketNotes } from './ticketNotes'
@@ -33,11 +34,7 @@ import { DEFAULT_SIDE_PANEL, sanitizeSidePanel } from './sidePanel'
 import { defaultHighlights, sanitizeHighlights } from './highlights'
 import { defaultRecordings, sanitizeRecordings } from './recordings'
 import { defaultCapabilities, sanitizeCapabilities } from './remoteCapabilities'
-import { BUILTIN_IDS } from './crewBuiltins'
-import { sanitizeSchedules } from './crewSchedules'
-import { defaultCrew, sanitizeCrew, sanitizeCrewRuns, sanitizeIdentity } from './crew'
 import { sanitizeDrafts } from './reviewDrafts'
-import { defaultLead, sanitizeGoals, sanitizeLead } from './crewLead'
 import { cleanSessionName, isSessionTag, SESSION_NAME_MAX } from './sessionTags'
 import { sanitizeCare } from './sessionCare'
 import { DEFAULT_HTTP_SETTINGS, HTTP_BODY_CAP_MAX_BYTES, HTTP_HISTORY_LIMIT_MAX, type HttpSettings } from './http/types'
@@ -200,6 +197,7 @@ export const defaultSettings = (): Settings => ({
   sidePanel: DEFAULT_SIDE_PANEL,
   gridStyle: DEFAULT_GRID_STYLE,
   focusMovesSelected: false,
+  companion: DEFAULT_COMPANION,
   sessionInfo: { notifications: true, sound: false },
   onboardingDismissed: false,
   tourSeen: false,
@@ -230,12 +228,7 @@ export const defaultSettings = (): Settings => ({
   remoteAccess: defaultRemoteAccess(),
   highlights: defaultHighlights(),
   recordings: defaultRecordings(),
-  crew: defaultCrew(),
-  crewRuns: [],
-  crewSchedules: [],
   reviewDrafts: [],
-  lead: defaultLead(),
-  crewGoals: [],
   presets: [],
   legacyModelCacheCleared: false,
   keybindings: {},
@@ -307,8 +300,6 @@ function sanitizeTab(value: unknown): SavedTab | null {
   const name = typeof value.name === 'string' ? cleanSessionName(value.name) : null
   if (name && agent !== 'shell') tab.name = name
   if (isSessionTag(value.tag) && agent !== 'shell') tab.tag = value.tag
-  const crew = sanitizeIdentity(value.crew)
-  if (crew && agent !== 'shell') tab.crew = crew
   if (isChatView(value.view) && (agent === 'claude' || agent === 'codex')) tab.view = value.view
   return tab
 }
@@ -643,6 +634,7 @@ export function migrateSettings(raw: unknown): Settings {
     sidePanel: sanitizeSidePanel(raw.sidePanel),
     gridStyle: isGridStyle(raw.gridStyle) ? raw.gridStyle : DEFAULT_GRID_STYLE,
     focusMovesSelected: raw.focusMovesSelected === true,
+    companion: sanitizeCompanion(raw.companion),
     sessionInfo: {
       notifications: typeof info.notifications === 'boolean' ? info.notifications : defaults.sessionInfo.notifications,
       sound: typeof info.sound === 'boolean' ? info.sound : defaults.sessionInfo.sound
@@ -678,12 +670,7 @@ export function migrateSettings(raw: unknown): Settings {
     remoteAccess: sanitizeRemoteAccess(raw.remoteAccess),
     highlights: sanitizeHighlights(raw.highlights),
     recordings: sanitizeRecordings(raw.recordings),
-    crew: sanitizeCrew(raw.crew, BUILTIN_IDS),
-    crewRuns: sanitizeCrewRuns(raw.crewRuns),
-    crewSchedules: sanitizeSchedules(raw.crewSchedules),
     reviewDrafts: sanitizeDrafts(raw.reviewDrafts),
-    lead: sanitizeLead(raw.lead),
-    crewGoals: sanitizeGoals(raw.crewGoals),
     presets: sanitizePresets(raw.presets, new Set(projects.map((p) => p.id))),
     legacyModelCacheCleared: raw.legacyModelCacheCleared === true,
     keybindings: sanitizeKeybindings(raw.keybindings),

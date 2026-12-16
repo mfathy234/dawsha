@@ -13,7 +13,6 @@ import { createTunnelHealthMonitor, probeTunnel, type HealthReason } from './tun
 import { startRemoteServer, type RemoteServerHandle, type RemoteServerOptions } from './remoteServer'
 import { startRemoteSession } from './remoteSessions'
 import { listClaudeSessions, listCodexSessions } from './projectSessions'
-import { createRemoteCrewHost, type RemoteCrewBridge, type RemoteCrewHost } from './remoteCrew'
 import { createRemoteChatHost } from './remoteChat'
 import { createRemotePromptGuard } from './promptGuard'
 import { agentRuleOverrides } from './agentRules'
@@ -57,8 +56,6 @@ const SAFE_REMOTE_PATHS = new Set([
   '/dawsha/api/approvals',
   '/dawsha/api/approvals/answer',
   '/dawsha/api/approvals/stream',
-  '/dawsha/api/crew',
-  '/dawsha/api/crew/run',
   '/dawsha/api/chat',
   '/dawsha/api/chat/send'
 ])
@@ -96,7 +93,6 @@ export interface RemoteAccessControllerOptions {
   settings: SettingsStoreLike
   ptys: RemotePtys
   getWindow(): HostWindow | null
-  crew?: RemoteCrewBridge
   idleSeconds?(): number
   tunnel?: ReturnType<typeof createCloudflareQuickTunnel>
   createServer?: (options: RemoteServerOptions) => Promise<RemoteServerHandle>
@@ -152,7 +148,6 @@ export function createRemoteAccessController(options: RemoteAccessControllerOpti
   let stoppingOperation: Promise<void> | null = null
   const remoteSessionIds = new Set<string>()
   const resumedSessions = new Map<string, string>()
-  const crewHost: RemoteCrewHost | undefined = options.crew ? createRemoteCrewHost({ settings: options.settings, bridge: options.crew }) : undefined
   const approvals: RemoteApprovals = createRemoteApprovals({
     terminals: {
       snapshot: (id) => options.ptys.remoteSnapshot(id),
@@ -494,7 +489,6 @@ export function createRemoteAccessController(options: RemoteAccessControllerOpti
           return true
         },
         approvals,
-        crew: crewHost,
         promptGuard,
         chat: chatHost,
         onActivity: (entry) => activity.record(entry),

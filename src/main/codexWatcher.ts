@@ -108,6 +108,7 @@ async function readOne(path: string, names: Map<string, string>, now: number): P
       firstPrompt: promptCache.get(path)?.prompt ?? undefined,
       nameSource: names.has(meta.sessionId) ? 'ai' : 'prompt',
       startedAt: meta.startedAt,
+      headless: meta.headless || undefined,
       updatedAt: Math.round(info.mtimeMs),
       status: codexStatusFromMarker(tail.marker, info.mtimeMs, now),
       ...tail.info

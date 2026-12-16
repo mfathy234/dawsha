@@ -1,4 +1,7 @@
-/* JWT decoder and JSON tools of the HTTP workspace. Flat surfaces, no coloured edges. */
+#tools-view { flex-direction: column; }
+.tools-nav { padding: var(--sp-2) var(--sp-4); background: var(--pane); border-bottom: 1px solid var(--seam); }
+.tools-nav .hx-tab { padding: 8px 14px; white-space: nowrap; }
+.tools-nav .hx-tab.on { color: var(--hx-green); background: var(--well); }
 .hx-tool { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .hx-tool-body { display: flex; flex-direction: column; gap: var(--sp-3); }
 .hx-tool-note { margin: 0; color: var(--text-3); font-size: var(--fs-1); }
@@ -22,7 +25,7 @@
 .hx-tool-actions { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .hx-tool-sub { display: flex; align-items: center; gap: var(--sp-2); }
 .hx-tool-sub h3 { margin: 0; font-size: var(--fs-2); font-weight: var(--w-medium); }
-.hx-tool-editor { min-height: 180px; height: 260px; display: flex; flex-direction: column; background: var(--well); border-radius: var(--r-control); overflow: hidden; }
+.hx-tool-editor { min-height: 180px; height: clamp(260px, calc(100vh - 380px), 720px); display: flex; flex-direction: column; background: var(--well); border-radius: var(--r-control); overflow: hidden; }
 .hx-tool-editor .hx-cm { flex: 1; min-height: 0; }
 .hx-tool-diff { background: var(--well); border-radius: var(--r-card); overflow: hidden; }
 .hx-tool-diff-head, .hx-tool-diff-row { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(120px, 2fr) minmax(120px, 2fr); gap: var(--sp-3); align-items: start; padding: 0 var(--sp-3); }
@@ -77,6 +80,8 @@
 .hx-enc-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4); align-items: start; margin-top: var(--sp-2); }
 .hx-enc-field { display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-1); font-weight: var(--w-medium); min-width: 0; }
 .hx-enc-input { width: 100%; height: 34px; box-sizing: border-box; padding: 0 var(--sp-3); border: 0; border-radius: var(--r-control); background: var(--well); box-shadow: var(--field-shadow); color: var(--text); font-size: var(--fs-2); }
+.hx-cell.hx-enc-input { background: var(--well); box-shadow: var(--field-shadow); padding: 0 var(--sp-3); height: 34px; border-radius: var(--r-control); }
+.hx-cell.hx-enc-input:focus { background: var(--well); }
 .hx-enc-input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .hx-enc-mono { font-family: var(--font-mono); }
 .hx-enc-pem { min-height: 150px; font-size: 11px; }
@@ -87,3 +92,12 @@
 .hx-enc-foot { margin-top: 0; }
 .hx-tool-warn { color: var(--hx-amber); }
 @container hx (max-width: 640px) { .hx-enc-pair { grid-template-columns: minmax(0, 1fr); } }
+
+/* JWT: one line says what the token is, then its two halves side by side, header narrower than the claims. */
+.hx-jwt-summary { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); }
+.hx-jwt-summary .hx-tool-times { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); margin: 0; color: var(--text-2); }
+.hx-jwt-summary .hx-tool-times dd { margin-inline-end: var(--sp-3); }
+.hx-jwt-alg { font: var(--fs-1) var(--font-mono); color: var(--text-2); background: var(--well); border-radius: var(--r-micro); padding: 1px 6px; }
+.hx-jwt-parts { display: grid; gap: var(--sp-3); grid-template-columns: minmax(200px, 1fr) minmax(0, 2fr); align-items: start; }
+@container hx (max-width: 760px) { .hx-jwt-parts { grid-template-columns: minmax(0, 1fr); } }
+.hx-json-note { margin-inline-start: auto; }

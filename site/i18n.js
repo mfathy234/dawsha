@@ -169,7 +169,7 @@
     "Run Claude Code and Codex side by side in large, readable terminals, one session per task.": "شغّل Claude Code وCodex و جنبًا إلى جنب في طرفيات واسعة وواضحة، مع مساحة مستقلة لكل مهمة.",
     "Download for Windows": "حمّل لويندوز",
     "Windows 10/11 · 64-bit installer": "ويندوز 10/11 · مثبّت 64 بت",
-    "Other platforms": "أنظمة أخرى",
+    "Download options": "خيارات التنزيل",
     "See it in 20 seconds": "شاهده في 20 ثانية",
     "Works with": "يعمل مع",
     "Your own installs and sign-ins. Dawsha never handles credentials.": "استخدم تثبيتاتك وحساباتك الحالية. دوشة لا تتعامل مع كلمات المرور.",
@@ -324,21 +324,13 @@
     "The installer adds it to your PATH. Open a new terminal and drive Dawsha from where you already work.": "يضيفه المثبّت إلى PATH. افتح طرفية جديدة وتحكم في دوشة من مكان عملك المعتاد.",
     "Download Dawsha": "حمّل دوشة",
     "Latest release": "أحدث إصدار",
-    ", Windows 10/11 x64, Apple Silicon Mac and Linux x64. Free under the MIT licence.": "، لويندوز 10/11 بمعمارية x64 وماك بمعالج Apple Silicon ولينكس x64. مجاني برخصة MIT.",
+    ", Windows 10/11 x64. Free under the MIT licence.": "، لويندوز 10/11 بمعمارية x64. مجاني برخصة MIT.",
     "Windows": "ويندوز",
     "Windows 10 or 11 · x64": "ويندوز 10 أو 11 · x64",
     "Download installer": "تنزيل المثبّت",
     ".exe · Recommended": ".exe · موصى به",
     "Download portable": "تنزيل النسخة المحمولة",
     ".exe": ".exe",
-    "macOS": "macOS",
-    "Apple Silicon · macOS 13 or later": "Apple Silicon · macOS 13 أو أحدث",
-    "Download for macOS": "تنزيل لنظام macOS",
-    "Linux": "لينكس",
-    "x64 · AppImage or Debian / Ubuntu": "x64 · AppImage أو ديبيان / أوبونتو",
-    "Download AppImage": "تنزيل AppImage",
-    "Download Debian / Ubuntu": "تنزيل ديبيان / أوبونتو",
-    "Linux packages appear here after the first Linux release. If a package is unavailable, the link opens the latest release.": "تظهر حزم لينكس هنا بعد نشر أول إصدار له. إذا لم تتوفر الحزمة، يفتح الرابط أحدث إصدار.",
     "SmartScreen.": "حماية ويندوز.",
     "The builds are not code signed, so Windows may show \"Windows protected your PC\". Choose": "الإصدارات غير موقّعة رقميًا، لذلك قد يعرض ويندوز تحذير حماية. اختر",
     "More info": "مزيد من المعلومات",
@@ -346,7 +338,7 @@
     "Run anyway": "تشغيل على أي حال",
     ".": ".",
     "Requirements.": "المتطلبات.",
-    "Windows 10 or 11 (x64), an Apple Silicon Mac with macOS 13 or later, or Linux (x64). Install the agent CLIs you want to use: Claude Code, Codex CLI. Node.js 20+ is only needed to install Codex from inside Dawsha.": "ويندوز 10 أو 11 بمعمارية x64، أو ماك بمعالج Apple Silicon وmacOS 13 أو أحدث، أو لينكس بمعمارية x64. ثبّت أدوات الوكلاء التي تريدها: Claude Code وCodex CLI و CLI. تحتاج Node.js 20+ فقط لتثبيت Codex و من داخل دوشة.",
+    "Windows 10 or 11 (x64). Install the agent CLIs you want to use: Claude Code, Codex CLI. Node.js 20+ is only needed to install Codex from inside Dawsha.": "ويندوز 10 أو 11 بمعمارية x64. ثبّت أدوات الوكلاء التي تريدها: Claude Code وCodex CLI و CLI. تحتاج Node.js 20+ فقط لتثبيت Codex و من داخل دوشة.",
     "Stop hunting for the right window.": "لا تبحث عن النافذة المناسبة بعد الآن.",
     "Put every agent where you can read it.": "ضع كل وكيل أمام عينيك.",
     "View on GitHub": "اعرضه على GitHub",
@@ -416,7 +408,7 @@
   const description = document.querySelector('meta[name="description"]');
   const englishDescription = description?.content;
   const arabicTitle = 'دوشة: كل وكلاء البرمجة في نافذة واحدة';
-  const arabicDescription = 'دوشة يجمع Claude Code وCodex و في نافذة واحدة على ويندوز وأجهزة Mac بمعالج Apple Silicon ولينكس. مجاني، محلي، وبدون حساب.';
+  const arabicDescription = 'دوشة يجمع Claude Code وCodex و في نافذة واحدة على ويندوز. مجاني، محلي، وبدون حساب.';
   const metadata = [
     ['meta[property="og:title"]', arabicTitle],
     ['meta[name="twitter:title"]', arabicTitle],

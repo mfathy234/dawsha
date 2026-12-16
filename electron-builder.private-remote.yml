@@ -27,7 +27,3 @@ nsis:
   artifactName: Dawsha-Remote-Private-Setup-${version}.${ext}
 portable:
   artifactName: Dawsha-Remote-Private-Portable-${version}.${ext}
-mac:
-  artifactName: Dawsha-Remote-Private-${version}-mac-${arch}.${ext}
-linux:
-  artifactName: Dawsha-Remote-Private-${version}-linux-${arch}.${ext}

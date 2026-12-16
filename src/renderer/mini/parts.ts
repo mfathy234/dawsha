@@ -2,7 +2,6 @@ import { planCountText } from '../../shared/miniDetail'
 import type { MiniSession } from '../../shared/miniWindow'
 import { h } from '../dom'
 import { agentMark } from '../components/agentMark'
-import { crewAvatar } from '../components/crewAvatar'
 
 export interface MiniHost {
   open(session: MiniSession): void
@@ -14,12 +13,12 @@ export interface MiniHost {
   unhide(): void
 }
 
-export function tile(session: Pick<MiniSession, 'identity' | 'agent'>, size = 36): HTMLElement {
-  const mark = session.identity ? crewAvatar(session.identity, 'idle', size) : agentMark(session.agent) ?? h('span', {}, '>_')
+export function tile(session: Pick<MiniSession, 'agent'>, size = 36): HTMLElement {
+  const mark = agentMark(session.agent) ?? h('span', {}, '>_')
   return h('span', { class: 'mini-tile', style: `--tile-size:${size}px` }, mark)
 }
 
-export const tileKey = (session: Pick<MiniSession, 'identity' | 'agent'>): string => JSON.stringify([session.agent, session.identity])
+export const tileKey = (session: Pick<MiniSession, 'agent'>): string => session.agent
 
 export function setText(element: HTMLElement, text: string): void {
   if (element.textContent !== text) element.textContent = text

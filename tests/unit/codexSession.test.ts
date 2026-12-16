@@ -23,8 +23,16 @@ describe('parseRolloutMeta', () => {
     expect(parseRolloutMeta(first)).toEqual({
       sessionId: ID,
       cwd: 'C:\\Work\\Example Project',
-      startedAt: Date.parse('2026-01-02T10:00:03.127Z')
+      startedAt: Date.parse('2026-01-02T10:00:03.127Z'),
+      headless: false
     })
+  })
+
+  it('marks codex exec and sub-agent rollouts as headless', () => {
+    const meta = (payload: Record<string, unknown>) => JSON.stringify({ type: 'session_meta', payload: { id: ID, cwd: 'C:\\A', timestamp: '2026-01-02T10:00:03.127Z', ...payload } })
+    expect(parseRolloutMeta(meta({ originator: 'codex_exec', source: 'exec' }))?.headless).toBe(true)
+    expect(parseRolloutMeta(meta({ source: { subagent: 'review' } }))?.headless).toBe(true)
+    expect(parseRolloutMeta(meta({ originator: 'codex_cli_rs', source: 'cli' }))?.headless).toBe(false)
   })
 
   it('rejects other lines, missing fields and junk', () => {
@@ -103,10 +111,17 @@ describe('matchCodexSessions', () => {
       { id: 't1', cwd: 'C:\\Work\\A', startedAt: 10_000 },
       { id: 't2', cwd: 'C:\\Work\\A', startedAt: 20_000 }
     ]
-    const result = matchCodexSessions(terms, [session('old', 1000), session('s1', 10_100), session('s2', 20_100)])
-    expect(result.get('t1')?.sessionId).toBe('s1')
-    expect(result.get('t2')?.sessionId).toBe('s2')
+    // Two waiting panes in one folder: a rollout has no pid, so neither is guessed (this is how one pane streamed another).
+    expect(matchCodexSessions(terms, [session('old', 1000), session('s1', 10_100), session('s2', 20_100)]).size).toBe(0)
+    expect(matchCodexSessions([terms[0]], [session('old', 1000), session('s1', 10_100)]).get('t1')?.sessionId).toBe('s1')
     expect(matchCodexSessions([terms[0]], [session('old', 1000)]).size).toBe(0)
+    expect(matchCodexSessions([terms[0]], [session('s1', 10_100), session('s2', 20_100)]).size).toBe(0)
+  })
+
+  it('never binds a pane to a codex exec run, and lets go of one bound earlier', () => {
+    const exec = { ...session('exec', 10_100), headless: true }
+    expect(matchCodexSessions([{ id: 't1', cwd: 'C:\\Work\\A', startedAt: 10_000 }], [exec]).size).toBe(0)
+    expect(matchCodexSessions([{ id: 't1', cwd: 'C:\\Work\\A', startedAt: 10_000, sessionId: 'exec' }], [exec]).size).toBe(0)
   })
 
   it('does not hand a tab-pinned session to another tab', () => {

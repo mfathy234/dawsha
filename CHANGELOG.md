@@ -3,6 +3,33 @@
 All notable changes to Dawsha are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.16.1] - 2026-12-16
+
+### Added
+
+- **Companion:** an optional puppy made from the Dawsha bubble sits on the bottom edge. It types while sessions work, waves when one needs you (click it to go there), cheers when one finishes and sleeps when nothing runs. Choose its colour, outfit, size and sound in **Settings → Appearance**, drag it along the edge, or right-click it to change it or turn it off. It is off until you turn it on and stays still with reduced motion.
+- **Agents → Missions** lets you import a plan or paste a goal, match tasks to committed files, edit dependencies and acceptance criteria, and save a draft before any worker runs.
+- Approved missions use local Git branches, separate implementation and review assignments, quota reserves, manual or automatic handoffs, and persistent checkpoints. Changes stay local for your review. Workers do not run project commands.
+
+### Changed
+
+- **Tools** now has its own place in the main navigation. Open JWT decoder, JSON tools or Encrypt & decrypt directly from Tools or search for them in the command palette. You can still read the current HTTP request or compare the last response.
+- **Services → Databases** is now one workspace. The SQL tab is gone. Pick a connection at the top of the table list and unfold a table to see its columns. Click a table to open it in a tab, or open a **New query** tab. The grid fills the page and loads up to 500 rows. Click a header to sort and drag its edge to resize. Click a cell to pick it, Ctrl+C copies it and Enter shows the whole value with JSON indented. Right-click a row to copy it as text or JSON. In a query, Ctrl+Enter runs the selected text, or the statement the cursor is in. A statement that fails shows its error where the results would be. Decimal values show as stored, without float noise such as 526.3199999999999. Drag the bar between the editor and the results to resize them.
+
+### Fixed
+
+- A pane could show another session's conversation. A Codex pane that hadn't sent its first message could take over a background `codex exec` run, or a sibling pane, in the same project, and kept it after a restart. Panes now match a session only when exactly one could fit. Background runs are never matched, and panes already linked to one are released.
+- Missions: if a reviewer can't run (missing CLI, timeout or an unreadable reply), the task stays in review and the mission pauses. Before, the task went back to the worker as if the review had failed. An interrupted review stays in review after Recover task.
+- Missions: edits to files with Windows line endings keep them. Before, the whitespace check rejected these edits.
+- Missions: Stop worker, Retry, Recover and Hand off name the task in their confirm. Remove task now asks first. Saving an edited plan names any finished task it would send back to the queue.
+- On narrower windows, the top bar no longer pushes **New session** and Settings off the edge. When it runs out of room it switches to icons, and if it still doesn't fit it hides the limit rings.
+- The folders in the Files path above the editor are plain text again, not grey boxes.
+- Tools: the Encrypt key and AAD fields have a visible box again. The JWT decoder shows its state, algorithm and dates on one line and decodes as you paste. JSON editors use the height of the window, say when a document is valid, and Format and Minify say they act on both sides.
+
+### Removed
+
+- macOS and Linux builds. Dawsha now ships for Windows only.
+
 ## [1.16.0] - 2026-12-15
 
 ### Added

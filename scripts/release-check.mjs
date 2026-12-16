@@ -18,11 +18,7 @@ export function expectedAssets(version) {
   return [
     `Dawsha-Setup-${version}.exe`,
     `Dawsha-Portable-${version}.exe`,
-    `Dawsha-${version}-mac-arm64.dmg`,
-    `Dawsha-${version}-mac-arm64.zip`,
-    `Dawsha-${version}-linux-x86_64.AppImage`,
-    `Dawsha-${version}-linux-amd64.deb`,
-    'latest.yml', 'latest-mac.yml', 'latest-linux.yml'
+    'latest.yml'
   ]
 }
 

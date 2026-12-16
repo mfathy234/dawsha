@@ -1,5 +1,4 @@
 import type { MiniWindowSettings } from './appearance'
-import type { CrewIdentity } from './crew'
 import { detectPermissionPrompt, parsePermissionDetail, permissionPromptText } from './permissionPrompt'
 import { cleanText } from './remoteChat'
 import { currentStepText, doneLine, filesLabel, MINI_SEND_MAX, nowLine, usageLine, type MiniChanges, type MiniLogRead, type MiniStep } from './miniDetail'
@@ -21,7 +20,6 @@ export interface MiniSessionInput extends SessionStateInput {
   agent: TabAgent
   title: string
   project: string
-  identity?: CrewIdentity | null
   tail: string
   recap: string
   tool: string
@@ -47,7 +45,6 @@ export interface MiniSessionInput extends SessionStateInput {
 export interface MiniSession {
   paneId: string
   agent: TabAgent
-  identity: CrewIdentity | null
   title: string
   project: string
   state: SessionState
@@ -149,7 +146,7 @@ export function miniSession(input: MiniSessionInput): MiniSession {
         : state === 'exited' ? 'Exited' : input.recap || input.tool || progress?.current || SESSION_STATE_LABELS[state]
   const line = pr !== '' && state === 'done' ? `${base}, ${pr}` : pr !== '' && state === 'idle' ? pr : base
   return {
-    paneId: input.paneId, agent: input.agent, identity: input.identity ?? null,
+    paneId: input.paneId, agent: input.agent,
     title: cleanText(input.title, 240), project: cleanText(input.project, 160), state, line: cleanText(line, 320),
     now: cleanText(nowLine({ state, ask, tool: input.tool, step: progress?.current ?? '', elapsed: input.elapsed ?? '' }), 320),
     asked: cleanText(input.asked ?? '', 420), reply: (input.reply ?? []).slice(0, 3).map(text => cleanText(text, 220)),

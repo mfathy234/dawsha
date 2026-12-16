@@ -247,7 +247,9 @@
 .files-crumb > .icon { opacity: .7; flex: none; }
 .files-crumb > .icon svg { width: 12px; height: 12px; }
 .files-crumb:has(.files-crumb-symbol) .files-crumb-symbol { flex: 0 3 auto; min-width: 0; }
-.files-crumb-part { min-width: 0; overflow: hidden; text-overflow: ellipsis; flex: 0 100 auto; }
+.files-crumb-part { min-width: 0; overflow: hidden; text-overflow: ellipsis; flex: 0 100 auto; padding: 1px var(--s-1); border: 0; border-radius: var(--r-micro); background: transparent; color: var(--muted); font: inherit; cursor: pointer; }
+.files-crumb-part:hover { background: var(--hover); color: var(--text); }
+.files-crumb-part:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .files-crumb-leaf { color: var(--text); font-weight: var(--w-medium); flex: 0 1 auto; min-width: 8ch; overflow: hidden; text-overflow: ellipsis; }
 .files-send-short { display: none; }
 .files-segment { display: inline-flex; padding: 2px; gap: 2px; border-radius: var(--r-card); background: var(--hover); flex: none; }

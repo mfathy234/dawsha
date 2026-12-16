@@ -69,7 +69,7 @@ The launcher connects to the desktop app. If it cannot connect, it attempts to s
 
 Starting or resuming an agent requires that agent to be installed and configured on this computer. Use Dawsha's **Agents** view to check installation status. The launcher itself uses the bundled executable and does not require a separate Node.js installation.
 
-The portable build does not add `dawsha` to PATH. These setup steps describe the Windows installer; the macOS package does not install the Windows command launcher.
+The portable build does not add `dawsha` to PATH. These setup steps describe the Windows installer.
 
 ## Available commands
 

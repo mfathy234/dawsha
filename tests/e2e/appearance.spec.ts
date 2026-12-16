@@ -126,14 +126,14 @@ test('the Sidebar frame still opens Agents, Files, Settings, Search and New sess
   const { app, page } = await launchApp(sandbox)
   try {
     const sidebar = page.locator('.sidebar')
-    for (const id of ['#new-session', '#search-button', '#sessions-button', '#background-button', '#files-button', '#work-button', '#skills-button', '#settings-button', '#more-button']) {
+    for (const id of ['#new-session', '#search-button', '#sessions-button', '#missions-button', '#files-button', '#work-button', '#skills-button', '#settings-button', '#more-button']) {
       await expect(sidebar.locator(id)).toBeVisible()
     }
     await expect(page.locator('.topbar')).toBeHidden()
 
-    await page.locator('#background-button').click()
-    await expect(page.locator('#background-button')).toHaveAttribute('aria-pressed', 'true')
-    await expect(page.locator('.crew-roster')).toBeVisible()
+    await page.locator('#missions-button').click()
+    await expect(page.locator('#missions-button')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('.missions')).toBeVisible()
 
     await page.locator('#files-button').click()
     await expect(page.locator('.files-view')).toBeVisible()

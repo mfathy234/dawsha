@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { columnWidths, ROW_HEIGHT, visibleRange } from '../../src/renderer/services/resultGrid'
+import { columnWidths, ROW_HEIGHT, visibleRange } from '../../src/renderer/services/gridData'
 
 describe('visibleRange', () => {
   it('builds only the rows on screen plus a few more', () => {

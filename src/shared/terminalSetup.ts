@@ -4,11 +4,10 @@ export interface TerminalSetupState {
 }
 
 export type TerminalSetupAction = 'retry' | 'start'
-import { INSTRUCTIONS_MAX, isCrewLaunch } from './crew'
 import type { SpawnRequest } from './types'
 
 
-export type PendingSetupLaunch = Pick<SpawnRequest, 'agent' | 'prompt' | 'initialInput' | 'command' | 'crew' | 'fullAccess'>
+export type PendingSetupLaunch = Pick<SpawnRequest, 'agent' | 'prompt' | 'initialInput' | 'command' | 'fullAccess'>
 export interface PendingWorktreeSetup {
   path: string
   repo: string
@@ -36,7 +35,6 @@ export function sanitizePendingWorktrees(value: unknown): PendingWorktreeSetup[]
         if (kept !== undefined) entry.launch[name] = kept
       }
       if (typeof launch.fullAccess === 'boolean') entry.launch.fullAccess = launch.fullAccess
-      if (isCrewLaunch(launch.crew)) entry.launch.crew = { ...launch.crew, instructions: launch.crew.instructions.slice(0, INSTRUCTIONS_MAX), model: launch.crew.model.slice(0, 200) }
     }
     result.push(entry)
     if (result.length === 500) break

@@ -1,3 +1,4 @@
+import { ToolsView } from './toolsView'
 import { ServicesView } from '../services/servicesView'
 import { derivePanes } from '../derive'
 import { h } from '../dom'
@@ -21,7 +22,7 @@ import { QuickPickComponent } from './quickpick'
 import { ResumePickerComponent } from './resumePicker'
 import { SettingsViewComponent } from './settingsView'
 import { SkillsViewComponent } from './skillsView'
-import { CrewViewComponent } from './crewView'
+import { MissionsView } from './missionsView'
 import { SidebarComponent } from './sidebar'
 import { SidebarFrame } from './sidebarFrame'
 import { panelDocked } from '../sessionsLayout'
@@ -61,7 +62,7 @@ export class AppShell {
   private readonly agents = new AgentsViewComponent()
   private readonly files = new FilesViewComponent()
   private readonly skills = new SkillsViewComponent()
-  private readonly crew = new CrewViewComponent()
+  private readonly missions = new MissionsView()
   private readonly usage = new UsageViewComponent()
   private readonly work = new WorkViewComponent()
   private readonly inbox = new InboxViewComponent()
@@ -69,6 +70,7 @@ export class AppShell {
   private readonly home = new HomeViewComponent()
   private readonly prReview = new PrReviewViewComponent()
   private readonly services = new ServicesView()
+  private readonly tools = new ToolsView()
   private readonly http = new HttpViewComponent()
   private readonly settings = new SettingsViewComponent()
   private readonly replay = new ReplayViewComponent()
@@ -89,7 +91,7 @@ export class AppShell {
   private autoTourStarted = false
 
   constructor() {
-    const main = h('div', { class: 'main' }, this.frame.bar, this.home.el, this.grid.el, this.board.el, this.projects.el, this.files.el, this.agents.el, this.crew.el, this.skills.el, this.usage.el, this.work.el, this.inbox.el, this.brief.el, this.prReview.el, this.http.el, this.services.el, this.settings.el, this.replay.el)
+    const main = h('div', { class: 'main' }, this.frame.bar, this.home.el, this.grid.el, this.board.el, this.projects.el, this.files.el, this.agents.el, this.missions.el, this.skills.el, this.usage.el, this.work.el, this.inbox.el, this.brief.el, this.prReview.el, this.http.el, this.tools.el, this.services.el, this.settings.el, this.replay.el)
     this.sidebarResize.addEventListener('pointerdown', this.onResizeStart)
     this.sidebarResize.addEventListener('pointermove', this.onResizeMove)
     this.sidebarResize.addEventListener('pointerup', this.onResizeEnd)
@@ -200,8 +202,10 @@ export class AppShell {
     this.files.update(state)
     this.agents.el.hidden = state.view !== 'agents'
     if (state.view === 'agents') this.agents.update(state)
-    this.crew.el.hidden = state.view !== 'crew'
-    if (state.view === 'crew') this.crew.update(state)
+    const missionsShown = state.view === 'missions'
+    if (missionsShown && this.lastView !== 'missions') this.missions.show(true)
+    else if (missionsShown) this.missions.refresh()
+    else this.missions.show(false)
     this.skills.el.hidden = state.view !== 'skills'
     if (state.view === 'skills' && this.lastView !== 'skills') this.skills.show()
     this.usage.el.hidden = state.view !== 'usage'
@@ -213,6 +217,7 @@ export class AppShell {
     this.home.update(state)
     this.prReview.update(state)
     this.http.update(state)
+    this.tools.update(state)
     this.services.update(state)
     this.settings.el.hidden = state.view !== 'settings'
     if (state.view === 'settings' && this.lastView !== 'settings') this.settings.show()

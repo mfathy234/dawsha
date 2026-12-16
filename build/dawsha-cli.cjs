@@ -83,7 +83,6 @@ if (args[0] === '--http-mcp') {
 } else answer({
   args,
   cwd: process.cwd(),
-  leadGoal: process.env.DAWSHA_CREW_GOAL || undefined,
   pane: isAgentCommand ? paneCredentials() : undefined,
   tty: isAgentCommand ? tty : undefined
 }).then((reply) => {

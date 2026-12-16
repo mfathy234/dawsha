@@ -301,12 +301,6 @@ export async function closeSettings(page: Page): Promise<void> {
 
 export type MoreMenuView = 'projects' | 'usage' | 'work' | 'agents' | 'skills' | 'layouts'
 
-/** Leaves an agent's page for the Agents roster (the breadcrumb). */
-export async function backToAgents(page: Page): Promise<void> {
-  await page.locator('.crew-crumb-link').click()
-  await expect(page.locator('.crew-roster')).toBeVisible()
-}
-
 /** Opens a view that lives under the top bar's More menu (Projects, Usage, Work, Agent tools, Skills, Layouts). */
 export async function openMore(page: Page, view: MoreMenuView): Promise<void> {
   if (view === 'skills' || view === 'work') {
@@ -349,7 +343,7 @@ export async function expectSidePanelFits(page: Page): Promise<void> {
   expect(inside((await page.locator('.side-panel-close').boundingBox())!, panelBox)).toBe(true)
 }
 
-const SERVICES_TABS = new Set(['Performance', 'Databases', 'SQL'])
+const SERVICES_TABS = new Set(['Performance', 'Databases'])
 
 /** Opens a Services page: Performance, Databases and SQL have tabs; the others sit in the More menu. */
 export async function openServicesPage(page: Page, name: string): Promise<void> {

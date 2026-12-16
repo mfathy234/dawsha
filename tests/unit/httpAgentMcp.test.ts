@@ -72,7 +72,6 @@ describe('HTTP MCP registration and stdio', () => {
       expect(codex.args.filter(arg => arg === '-c')).toHaveLength(6)
       expect(codex.args).toContain('mcp_servers.dawsha-http.args=["C:\\\\app\\\\resources\\\\dawsha-cli.cjs","--http-mcp"]')
       expect(attachments.prepare({ agent: 'shell', id: 'p4' })).toEqual({ args: [], env: {} })
-      expect(attachments.prepare({ agent: 'claude', id: 'p5', crew: { instructions: '', model: '', effort: '', permissions: 'full', startup: 'none' } as never }).args).toEqual([])
       enabled = false
       expect(attachments.prepare({ agent: 'claude', id: 'p6' })).toEqual({ args: [], env: {} })
       attachments.clear()

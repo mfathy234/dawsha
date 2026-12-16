@@ -22,7 +22,7 @@ test('top bar shows the brand and the split New session button picks the agent',
     await expect(newSession).toHaveAttribute('aria-expanded', 'false')
     await chevron.click()
     await expect(newSession).toHaveAttribute('aria-expanded', 'true')
-    await expect(page.getByRole('menuitem')).toHaveText([/Claude session$/, /Codex session$/, 'Resume a session…Ctrl+Shift+R', 'Ask two agents…Ctrl+Shift+A', 'Hand a job to an agent…'])
+    await expect(page.getByRole('menuitem')).toHaveText([/Claude session$/, /Codex session$/, 'Resume a session…Ctrl+Shift+R', 'Ask two agents…Ctrl+Shift+A'])
     await expect(page.getByRole('menuitem', { name: /Claude session/ })).toBeFocused()
 
     await page.keyboard.press('ArrowDown')
@@ -90,7 +90,6 @@ test('the top bar never pushes out its icons with the usage limits shown', async
     // Start with the full usage display before checking compact layouts.
     await page.setViewportSize({ width: 1600, height: 900 })
     await expect(page.locator('.topbar-limits')).toBeVisible({ timeout: 20_000 })
-    // The old running-agents badge on the Agents tab is gone: the crew strip replaces it.
     const navHeight = (await page.locator('#files-button').boundingBox())!.height
     for (const width of [1600, 1440, 1366, 1280, 1200, 1100, 1024, 960]) {
       await page.setViewportSize({ width, height: 900 })
@@ -98,9 +97,31 @@ test('the top bar never pushes out its icons with the usage limits shown', async
       expect(box.x + box.width).toBeLessThanOrEqual(width)
       await expect(page.getByRole('button', { name: 'Settings', exact: true })).toBeVisible()
       if (width >= 1280) await expect(page.locator('.topbar-limits')).toBeVisible()
-      expect((await page.locator('#background-button').boundingBox())!.height).toBeCloseTo(navHeight, 0)
+      expect((await page.locator('#missions-button').boundingBox())!.height).toBeCloseTo(navHeight, 0)
       expect(await page.locator('.topbar').evaluate((bar) => bar.scrollWidth <= bar.clientWidth), `top bar at ${width}px`).toBe(true)
     }
+  } finally {
+    await closeApp(app)
+  }
+})
+
+test('New session stays in the window when the bar holds more than its breakpoints expect', async () => {
+  const { app, page } = await launchApp(createSandbox())
+  try {
+    // Stand in for an account button, several agents' limits and the layout switch all at once.
+    await page.locator('.topbar-limits').evaluate((el) => { (el as HTMLElement).hidden = false; el.style.cssText = 'display:flex;min-width:380px' })
+    for (const width of [1500, 1300, 1200, 1100, 1000, 960]) {
+      await page.setViewportSize({ width, height: 800 })
+      await expect.poll(async () => {
+        const box = await page.locator('.topbar .split-main').boundingBox()
+        return box ? box.x + box.width <= width : false
+      }, { message: `New session at ${width}px` }).toBe(true)
+      await expect(page.getByRole('button', { name: 'Settings', exact: true })).toBeInViewport()
+    }
+    // With room again, the full bar comes back.
+    await page.locator('.topbar-limits').evaluate((el) => { el.style.cssText = '' })
+    await page.setViewportSize({ width: 1600, height: 800 })
+    await expect(page.locator('.topbar')).not.toHaveClass(/tight/)
   } finally {
     await closeApp(app)
   }

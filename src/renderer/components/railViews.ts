@@ -21,7 +21,7 @@ export const RAIL_VIEWS: readonly RailView[] = [
   { view: 'home', label: 'Home', svg: ICONS.navHome, keys: null },
   { view: 'brief', label: 'Board', svg: ICONS.navBrief, keys: null },
   { view: 'grid', label: 'Sessions', svg: ICONS.terminal, keys: 'Ctrl+Shift+S' },
-  { view: 'crew', label: 'Agents', svg: ICONS.navAgents, keys: 'Ctrl+Shift+L' },
+  { view: 'missions', label: 'Missions', svg: ICONS.navMissions, keys: null },
   { view: 'files', label: 'Files', svg: ICONS.folder, keys: 'Ctrl+Shift+E' },
   { view: 'work', label: 'Work', svg: ICONS.navWork, keys: 'Ctrl+Shift+W' },
   { view: 'skills', label: 'Skills', svg: ICONS.navSkills, keys: null },

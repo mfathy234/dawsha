@@ -39,10 +39,6 @@ import { store, type AppState } from '../state'
 import { bind, formatShortcut, parseShortcut } from '../../shared/shortcuts'
 import { NotificationBell } from './notificationBell'
 import { ClipboardButton } from './clipboardPanel'
-import { AVATAR_LABELS, compareAvatarStates, stripSummary, type AvatarState } from '../../shared/crewLive'
-import { acknowledgeRun, liveRuns } from '../crewLive'
-import { crewAvatar } from './crewAvatar'
-import { openHandDialog } from './crewDialogs'
 import { startTour } from './tour'
 import { TOUR_TEXT } from '../../shared/tourSteps'
 import { accountSwitcher } from './accountSwitcher'
@@ -58,7 +54,6 @@ const KNOWN_LIMITS_MS = 15_000
 const NARROW_QUERY = '(max-width: 1099px)'
 
 const NEEDS_KEY_HINT = formatShortcut(bind('Ctrl+Shift+J'))
-const AGENTS_KEY_HINT = formatShortcut(bind('Ctrl+Shift+L'))
 const FILES_KEY_HINT = formatShortcut(bind('Ctrl+Shift+E'))
 const SESSIONS_KEY_HINT = formatShortcut(bind('Ctrl+Shift+S'))
 const WORK_KEY_HINT = formatShortcut(bind('Ctrl+Shift+W'))
@@ -76,7 +71,6 @@ export interface FrameParts {
   limits: HTMLElement
   updatePill: HTMLElement
   view: HTMLElement
-  crew: HTMLElement
 }
 
 export class TopBarComponent {
@@ -120,12 +114,11 @@ export class TopBarComponent {
   private readonly home = navButton('home-button', 'Home', ICONS.navHome, null, () => showView('home'))
   private readonly brief = navButton('brief-button', 'Board', ICONS.navBrief, null, () => showView(this.brief.getAttribute('aria-pressed') === 'true' ? 'grid' : 'brief'))
   private readonly sessions = navButton('sessions-button', 'Sessions', ICONS.terminal, SESSIONS_KEY_HINT, () => showView('grid'))
-  private readonly background = navButton('background-button', 'Agents', ICONS.navAgents, AGENTS_KEY_HINT, () => showView(this.background.getAttribute('aria-pressed') === 'true' ? 'grid' : 'crew'))
-  private readonly crewStrip = h('div', { class: 'crew-strip', id: 'crew-strip', role: 'group', 'aria-label': 'Who is on a job', hidden: true })
-  private crewStripSignature = ''
+  private readonly missions = navButton('missions-button', 'Missions', ICONS.navMissions, null, () => showView(this.missions.getAttribute('aria-pressed') === 'true' ? 'grid' : 'missions'))
   private readonly files = navButton('files-button', 'Files', ICONS.folder, FILES_KEY_HINT, () => showView(this.files.getAttribute('aria-pressed') === 'true' ? 'grid' : 'files'))
   private readonly work = navButton('work-button', 'Work', ICONS.navWork, WORK_KEY_HINT, () => showView(this.work.getAttribute('aria-pressed') === 'true' ? 'grid' : 'work'))
   private readonly skills = navButton('skills-button', 'Skills', ICONS.navSkills, null, () => showView(this.skills.getAttribute('aria-pressed') === 'true' ? 'grid' : 'skills'))
+  private readonly toolNav = navButton('tools-button', 'Tools', ICONS.navTools, null, () => showView(store.state.view === 'tools' ? 'grid' : 'tools'))
   private readonly http = navButton('http-button', 'HTTP', ICONS.navHttp, null, () => showView(this.http.getAttribute('aria-pressed') === 'true' ? 'grid' : 'http'))
   private readonly services = navButton('services-button', 'Services', ICONS.layout, null, () => showView(this.services.getAttribute('aria-pressed') === 'true' ? 'grid' : 'services'))
   private readonly moreDot = h('span', { class: 'update-dot', hidden: true, title: 'Agent updates available' })
@@ -208,12 +201,13 @@ export class TopBarComponent {
       if (this.settings.getAttribute('aria-pressed') === 'true') showView('grid')
       else openSettings()
     })
-    this.nav.append(this.home, this.brief, this.sessions, this.background, this.files, this.work, this.skills, this.http, this.services)
+    this.nav.append(this.home, this.brief, this.sessions, this.missions, this.files, this.work, this.skills, this.http, this.toolNav, this.services)
     this.tools.append(this.search, this.clipboard.el, this.bell.el, this.settings)
     this.el = h('header', { class: 'topbar' })
     this.layOut()
     this.narrowQuery.addEventListener('change', () => this.onNarrowChange())
     this.onNarrowChange()
+    this.watchFit()
     onAccounts((report) => this.onAccountsChanged(report))
   }
 
@@ -256,25 +250,57 @@ export class TopBarComponent {
       clipboard: this.clipboard.el,
       newSession: this.newSession,
       search: this.search,
-      nav: [this.home, this.brief, this.sessions, this.background, this.files, this.work, this.skills, this.http, this.services],
+      nav: [this.home, this.brief, this.sessions, this.missions, this.files, this.work, this.skills, this.http, this.toolNav, this.services],
       settings: this.settings,
       account: this.accountButton.el,
       limits: this.limits,
       updatePill: this.updatePill,
-      view: this.viewMenu.el,
-      crew: this.crewStrip
+      view: this.viewMenu.el
     }
   }
 
   /** Puts every part back in the bar. The Sidebar frame calls this when it lets go of them. */
   layOut(): void {
-    this.nav.replaceChildren(this.home, this.brief, this.sessions, this.background, this.files, this.work, this.skills, this.http, this.services)
+    this.nav.replaceChildren(this.home, this.brief, this.sessions, this.missions, this.files, this.work, this.skills, this.http, this.toolNav, this.services)
     this.tools.replaceChildren(this.search, this.clipboard.el, this.bell.el, this.settings)
-    this.el.replaceChildren(this.more, this.nav, this.viewMenu.el, this.needsChip, this.crewStrip, this.updatePill, h('span', { class: 'spacer' }), this.limits, this.accountButton.el, this.tools, this.newSession)
+    this.el.replaceChildren(this.more, this.nav, this.viewMenu.el, this.needsChip, this.updatePill, h('span', { class: 'spacer' }), this.limits, this.accountButton.el, this.tools, this.newSession)
   }
 
   private get narrow(): boolean {
-    return this.narrowQuery.matches
+    return this.narrowQuery.matches || this.tightLevel > 0
+  }
+
+  private tightLevel = 0
+  private tightAt = 0
+  private fitFrame = 0
+
+  /** Watches the bar and the parts that change width, so New session and Settings never get pushed out of the window. */
+  private watchFit(): void {
+    const observer = new ResizeObserver(() => {
+      if (this.fitFrame) return
+      this.fitFrame = requestAnimationFrame(() => { this.fitFrame = 0; this.fit() })
+    })
+    for (const part of [this.el, this.nav, this.viewMenu.el, this.limits, this.accountButton.el, this.newSession]) observer.observe(part)
+  }
+
+  /** Compact first, then without the limit rings; back to full width only once the bar is clearly wider than where it ran out of room. */
+  private fit(): void {
+    if (!this.el.isConnected) return
+    const width = this.el.clientWidth
+    if (this.tightLevel && width > this.tightAt + 48) this.setTight(0)
+    const over = (): boolean => this.el.scrollWidth > this.el.clientWidth + 1
+    while (this.tightLevel < 2 && over()) {
+      if (!this.tightLevel) this.tightAt = width
+      this.setTight(this.tightLevel + 1)
+    }
+  }
+
+  private setTight(level: number): void {
+    const wasNarrow = this.narrow
+    this.tightLevel = level
+    this.el.classList.toggle('tight', level > 0)
+    this.el.classList.toggle('tighter', level > 1)
+    if (wasNarrow !== this.narrow) this.onNarrowChange()
   }
 
   private onNarrowChange(): void {
@@ -289,17 +315,17 @@ export class TopBarComponent {
     this.home.setAttribute('aria-pressed', String(state.view === 'home'))
     this.brief.setAttribute('aria-pressed', String(state.view === 'brief'))
     this.sessions.setAttribute('aria-pressed', String(state.view === 'grid'))
-    this.background.setAttribute('aria-pressed', String(state.view === 'crew'))
+    this.missions.setAttribute('aria-pressed', String(state.view === 'missions'))
     this.files.setAttribute('aria-pressed', String(state.view === 'files'))
     this.work.setAttribute('aria-pressed', String(state.view === 'work'))
     this.skills.setAttribute('aria-pressed', String(state.view === 'skills'))
+    this.toolNav.setAttribute('aria-pressed', String(state.view === 'tools'))
     this.http.setAttribute('aria-pressed', String(state.view === 'http'))
     this.services.setAttribute('aria-pressed', String(state.view === 'services'))
-    for (const [button, active] of [[this.home, state.view === 'home'], [this.brief, state.view === 'brief'], [this.sessions, state.view === 'grid'], [this.background, state.view === 'crew'], [this.files, state.view === 'files'], [this.work, state.view === 'work'], [this.skills, state.view === 'skills'], [this.http, state.view === 'http'], [this.services, state.view === 'services']] as const) {
+    for (const [button, active] of [[this.home, state.view === 'home'], [this.brief, state.view === 'brief'], [this.sessions, state.view === 'grid'], [this.missions, state.view === 'missions'], [this.files, state.view === 'files'], [this.work, state.view === 'work'], [this.skills, state.view === 'skills'], [this.http, state.view === 'http'], [this.toolNav, state.view === 'tools'], [this.services, state.view === 'services']] as const) {
       if (active) button.setAttribute('aria-current', 'page')
       else button.removeAttribute('aria-current')
     }
-    this.updateCrewStrip(state)
     this.searchKbd.textContent = formatShortcut(parseShortcut(state.settings.paletteShortcut) ?? bind('Ctrl+K'))
     this.settings.setAttribute('aria-pressed', String(state.view === 'settings'))
     this.agentUpdates = state.agents.report?.tools.some((tool) => toolState(tool) === 'update') === true
@@ -307,49 +333,6 @@ export class TopBarComponent {
     this.updatePillState(state)
     this.themeButton.setAttribute('aria-expanded', String(state.themePickerOpen))
     this.updateSummary(state, views)
-  }
-
-  private updateCrewStrip(state: AppState): void {
-    const byMember = new Map<string, { run: ReturnType<typeof liveRuns>[number]; states: AvatarState[] }>()
-    for (const run of liveRuns(state)) {
-      if (run.state === 'idle') continue
-      const key = run.tab.crew!.memberId
-      const known = byMember.get(key)
-      if (!known) {
-        byMember.set(key, { run, states: [run.state] })
-      } else {
-        known.states.push(run.state)
-        if (compareAvatarStates(run.state, known.run.state) < 0) known.run = run
-      }
-    }
-    const entries = [...byMember.values()].sort((a, b) => compareAvatarStates(a.run.state, b.run.state))
-    const signature = JSON.stringify(entries.map((e) => [e.run.tab.crew!.runId, e.run.pane.id, e.run.state, e.states]))
-    if (signature === this.crewStripSignature) return
-    this.crewStripSignature = signature
-    this.crewStrip.hidden = entries.length === 0
-    const label = h('span', { class: 'crew-strip-label', 'data-crew-summary': '' }, stripSummary(entries.flatMap((entry) => entry.states)))
-    this.crewStrip.replaceChildren(
-      label,
-      ...entries.map(({ run }) => {
-        const identity = run.tab.crew!
-        const button = h(
-          'button',
-          {
-            class: 'crew-strip-btn',
-            type: 'button',
-            'data-run': identity.runId,
-            'aria-label': `${identity.name}, ${AVATAR_LABELS[run.state]}. Go to its pane`,
-            title: `${identity.name} · ${AVATAR_LABELS[run.state]}`
-          },
-          crewAvatar(identity, run.state, 24)
-        )
-        button.addEventListener('click', () => {
-          acknowledgeRun(identity.runId, run.pane.id)
-          focusPane(run.pane.id)
-        })
-        return button
-      })
-    )
   }
 
   private updateMore(state: AppState): void {
@@ -461,21 +444,6 @@ export class TopBarComponent {
       'Ask two agents…',
       h('span', { class: 'kbd' }, formatShortcut(bind('Ctrl+Shift+A')))
     )
-    const crewItem = h(
-      'button',
-      {
-        class: 'menu-item',
-        type: 'button',
-        role: 'menuitem',
-        id: 'crew-hand-menu-item',
-        onClick: () => {
-          this.closeAgentMenu()
-          openHandDialog()
-        }
-      },
-      icon(ICONS.navAgents),
-      'Hand a job to an agent…'
-    )
     const presets = store.state.settings.presets.map((preset) =>
       h(
         'button',
@@ -495,8 +463,8 @@ export class TopBarComponent {
       )
     )
     const separator = (): HTMLElement => h('div', { class: 'menu-separator', role: 'separator' })
-    const groups = [items.slice(), presets, [resume, compare, crewItem]].filter((group) => group.length > 0)
-    items.push(...presets, resume, compare, crewItem)
+    const groups = [items.slice(), presets, [resume, compare]].filter((group) => group.length > 0)
+    items.push(...presets, resume, compare)
     this.agentMenu = h(
       'div',
       { class: 'popover menu floating new-session-menu', role: 'menu', 'aria-label': 'Choose agent' },

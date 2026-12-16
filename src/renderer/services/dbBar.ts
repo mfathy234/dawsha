@@ -5,11 +5,10 @@ import { addConnection, removeConnection } from './dbDialogs'
 import { dbState } from './dbState'
 import { SERVICE_ICONS } from './serviceIcons'
 
-/** The connection picker and New connection button shown above the Databases and SQL tabs. */
-export function connectionBar(): { el: HTMLElement; dispose(): void } {
+/** The connection picker at the top of the database explorer. Its menu also adds, discovers and removes connections. */
+export function connectionPicker(): { el: HTMLElement; dispose(): void } {
   const label = h('span', { class: 'db-connection-name' })
   const picker = h('button', { type: 'button', class: 'btn small db-picker', 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, icon(SERVICE_ICONS.database), label, icon(ICONS.chevronDown))
-  const add = h('button', { type: 'button', class: 'btn small', onClick: () => void addConnection('new') }, icon(ICONS.plus), 'New connection')
   let menu: HTMLElement | null = null
 
   const close = (): void => {
@@ -48,5 +47,5 @@ export function connectionBar(): { el: HTMLElement; dispose(): void } {
   }
   paint()
   const unlisten = dbState.listen(paint)
-  return { el: h('div', { class: 'svc-tools db-bar' }, picker, add), dispose() { close(); unlisten() } }
+  return { el: h('div', { class: 'db-bar' }, picker), dispose() { close(); unlisten() } }
 }

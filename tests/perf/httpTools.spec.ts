@@ -45,7 +45,7 @@ test('the heaviest Encrypt & decrypt work (scrypt, PBKDF2 at its limit, RSA key 
   const sandbox = createSandbox()
   const { app, page } = await launchApp(sandbox)
   try {
-    await page.locator('#http-button').click()
+    await page.locator('#tools-button').click()
     await page.locator('[data-rail="encrypt"]').click()
     const run = (alg: string, iterations: string) => page.evaluate(async ([id, count]) => {
       const tool = (window.gridApi as unknown as { cryptoTool: { run(request: object): Promise<{ ok: boolean }> } }).cryptoTool

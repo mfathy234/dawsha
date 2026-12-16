@@ -74,7 +74,7 @@ function drawHeader(session: MiniSession | undefined): void {
   const count = snapshot.sessions.length
   const needs = snapshot.sessions.filter(s => s.state === 'needs').length
   const key = JSON.stringify([snapshot.folded, snapshot.sound, starting, session?.paneId, count, needs,
-    (snapshot.folded ? snapshot.sessions.slice(0, 3) : session ? snapshot.sessions : []).map(s => [s.paneId, s.title, s.agent, s.identity])])
+    (snapshot.folded ? snapshot.sessions.slice(0, 3) : session ? snapshot.sessions : []).map(s => [s.paneId, s.title, s.agent])])
   if (key === headerKey) return
   headerKey = key
   const active = header.contains(document.activeElement) ? document.activeElement as HTMLElement : null

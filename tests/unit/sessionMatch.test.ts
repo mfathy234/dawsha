@@ -84,6 +84,12 @@ describe('matchSessions', () => {
     expect(matchSessions([term({ pid: 777 })], [denied]).size).toBe(0)
   })
 
+  it('never takes a print or SDK run of Claude in the same folder', () => {
+    const background = session({ pid: 70, sessionId: 'bg', kind: 'sdk-cli' })
+    expect(matchSessions([term({ pid: 777 })], [background]).size).toBe(0)
+    expect(matchSessions([term({ pid: 777 })], [{ ...background, kind: 'interactive' }]).size).toBe(1)
+  })
+
   it('does not let two terminals claim the same session', () => {
     const sessions = [session({ pid: 50, sessionId: 'only' })]
     const result = matchSessions([term({ id: 'a', pid: 1 }), term({ id: 'b', pid: 2 })], sessions)

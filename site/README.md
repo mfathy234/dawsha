@@ -4,9 +4,9 @@ The public website is [dawsha.pages.dev](https://dawsha.pages.dev/). Cloudflare 
 
 Both languages render without JavaScript. The language links switch between `/` and `/ar/`, which have separate canonical URLs and social metadata. `i18n.js` is the translation source used to regenerate the Arabic page with `node scripts/build-arabic-site.mjs`; commit the regenerated `ar/index.html` whenever the English content or translations change.
 
-The hero download button downloads the installer for the visitor's own platform (Windows by default), and a secondary button jumps to the Download section, which lists direct links for Windows, Apple Silicon macOS and Linux x64. `release.js` asks `api.github.com` for the newest release, resolves each available package, and fills in the version. Missing packages, disabled JavaScript and API failures retain a link to the latest release. Download controls have no motion effects.
+The hero download button downloads the Windows installer, and a secondary button jumps to the Download section, which lists direct links for the Windows installer and portable build. `release.js` asks `api.github.com` for the newest release, resolves each available package, and fills in the version. Missing packages, disabled JavaScript and API failures retain a link to the latest release. Download controls have no motion effects.
 
-Linux packages are built on Ubuntu in CI and uploaded to tagged GitHub releases by `release-linux`. Package filenames must match the patterns in `release.js`. To verify the site, run `node scripts/build-arabic-site.mjs` followed by `npx playwright test tests/e2e/site.spec.ts`.
+Windows packages are built in CI and published to tagged GitHub releases by the `release` workflow. Package filenames must match the patterns in `release.js`. To verify the site, run `node scripts/build-arabic-site.mjs` followed by `npx playwright test tests/e2e/site.spec.ts`.
 
 ## Hosting
 

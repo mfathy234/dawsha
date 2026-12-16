@@ -52,11 +52,13 @@ export function matchSessions(terms: TermRef[], sessions: SessionFile[]): Map<st
     claimed.add(hit.sessionId)
     if (isPidHitValid(hit, term)) result.set(term.id, hit)
   }
+  // The pid match is exact (claude.exe is launched directly) and corrects this within a second; the fallback only
+  // bridges the moment before a new session file is written. It never takes a print or SDK run.
   const pending = terms.filter((t) => !result.has(t.id)).sort((a, b) => a.startedAt - b.startedAt)
   for (const term of pending) {
     const cwd = normalizePath(term.cwd)
     const candidates = sessions
-      .filter((s) => !s.permissionDenied && !claimed.has(s.sessionId) && normalizePath(s.cwd) === cwd)
+      .filter((s) => !s.permissionDenied && (s.kind === undefined || s.kind === 'interactive') && !claimed.has(s.sessionId) && normalizePath(s.cwd) === cwd)
       .filter((s) => sessionTime(s) >= term.startedAt - FALLBACK_GRACE_MS)
       .sort((a, b) => Math.abs(sessionTime(a) - term.startedAt) - Math.abs(sessionTime(b) - term.startedAt))
     if (candidates.length > 0) {

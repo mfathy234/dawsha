@@ -1,0 +1,25 @@
+/* The companion sits on the bottom edge, above content but below menus and dialogs. */
+.companion { position: fixed; bottom: 2px; z-index: 40; width: var(--pet-size, 64px); height: var(--pet-size, 64px); padding: 0; border: 0; background: none; cursor: grab; touch-action: none; user-select: none; }
+.companion:active { cursor: grabbing; }
+.companion:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 12px; }
+.companion-art, .companion-acc { position: absolute; inset: 0; pointer-events: none; }
+.companion svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.companion-art { transform-origin: 50% 100%; animation: pet-breathe 3.2s ease-in-out infinite; }
+.companion .pet-tail { transform-box: fill-box; transform-origin: 0% 60%; }
+.companion[data-mood='idle'] .pet-tail, .companion[data-mood='done'] .pet-tail { animation: pet-wag 1.4s ease-in-out infinite; }
+.companion[data-mood='working'] .pet-tail { animation: pet-wag 0.5s ease-in-out infinite; }
+.companion[data-mood='working'] .pet-paws { animation: pet-type 0.35s steps(2) infinite; }
+.companion .pet-eyes { transform-box: fill-box; transform-origin: 50% 50%; animation: pet-blink 5s infinite; }
+.companion[data-mood='sleeping'] .companion-art { animation-duration: 5s; }
+.companion[data-mood='sleeping'] .pet-eyes, .companion[data-mood='done'] .pet-eyes { animation: none; }
+.companion[data-mood='waiting'] .companion-art { animation: pet-wave 1.2s ease-in-out infinite; }
+.companion.hop { animation: pet-hop 0.45s ease-out; }
+@keyframes pet-breathe { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(1.02, 0.97); } }
+@keyframes pet-wag { 0%, 100% { transform: rotate(-10deg); } 50% { transform: rotate(14deg); } }
+@keyframes pet-type { 0% { transform: translateY(0); } 100% { transform: translateY(-1.5px); } }
+@keyframes pet-blink { 0%, 94%, 100% { transform: scaleY(1); } 96% { transform: scaleY(0.1); } }
+@keyframes pet-wave { 0%, 100% { transform: rotate(0deg); } 25% { transform: rotate(-3deg); } 75% { transform: rotate(3deg); } }
+@keyframes pet-hop { 0% { transform: translateY(0); } 40% { transform: translateY(-14px); } 100% { transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) {
+  .companion, .companion *, .companion.hop { animation: none !important; }
+}

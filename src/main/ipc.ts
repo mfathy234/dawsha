@@ -1,5 +1,6 @@
 import { statSync } from 'node:fs'
 import { registerShellIpc } from './shellIpc'
+import { registerMissions } from './missions/ipc'
 import { registerLayoutSnapshots } from './layoutSnapshotsIpc'
 import { registerAgentRules } from './agentRulesIpc'
 import { homedir } from 'node:os'
@@ -68,7 +69,6 @@ import { bridgeDirs, claudeHome, claudeSettingsPath } from './paths'
 import { createAgentAccountsReader } from './agentAccounts'
 import { activeAccountLimits } from './accounts/accountsIpc'
 import { createCodexLimitsReader } from './codexLimits'
-import { readLinked, scanSources } from './crewSources'
 import { exportSkill, exportSkills, listSkills, resolveSkill, type SkillLocations } from './skillInventory'
 import { listAllSessions } from './sessionIndex'
 import { listClaudeSessions, listCodexSessions } from './projectSessions'
@@ -250,10 +250,6 @@ export function registerIpc(
     if (selected.canceled || !selected.filePaths[0]) return null
     return exportSkills(skillLocations(), ids, selected.filePaths[0])
   })
-  ipcMain.handle(IPC.crewSources, (_event, ids: unknown) =>
-    scanSources(skillLocations(), Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string').slice(0, 200) : undefined)
-  )
-  ipcMain.handle(IPC.crewReadLinked, (_event, path: unknown) => readLinked(skillLocations(), path))
   ipcMain.on(IPC.opsTrack, (_event, ids: unknown) => {
     ops.track(Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [])
   })
@@ -511,7 +507,12 @@ export function registerIpc(
     if (accounts.codex.kind !== 'account' || accounts.codex.plan) return accounts
     return { ...accounts, codex: { ...accounts.codex, plan: (await readCodexLimitsCached()).plan } }
   })
-  ipcMain.handle(IPC.knownLimits, async () => ({ claude: activeAccountLimits() === undefined ? usage.lastClaudeLimits() : activeAccountLimits() ?? null, codex: (await readCodexLimitsCached()).entry }))
+  const knownLimits = async () => {
+    const active = activeAccountLimits()
+    return { claude: active === undefined ? usage.lastClaudeLimits() : active, codex: (await readCodexLimitsCached()).entry }
+  }
+  ipcMain.handle(IPC.knownLimits, knownLimits)
+  registerMissions(getWindow, () => settings.get(), knownLimits)
   ipcMain.handle(IPC.usageSnapshot, () => usage.snapshot(settings.get().projects, settings.get().spendLimits))
   const work = new WorkService()
   ipcMain.handle(IPC.workGet, async (_event, period: unknown, offset: unknown) => {
