@@ -1,3 +1,4 @@
+import type { ApplyOutcome, DbChange, EditInfo } from './dbEdit'
 import type { DbCandidate, DbColumn, DbConnectionInfo, DbOutcome, DbQueryResult, DbTableList } from './dbConnections'
 
 export interface DbHistoryEntry { connectionId: string; sql: string; at: number; ms: number; rows: number; error?: string }
@@ -15,6 +16,8 @@ export interface DbApi {
   columns(id: string, schema: string, table: string, database?: string): Promise<DbOutcome<{ columns: DbColumn[] }>>
   preview(id: string, schema: string, table: string, database?: string): Promise<DbOutcome<{ result: DbQueryResult }>>
   query(id: string, sql: string, allowWrite: boolean, database?: string): Promise<DbOutcome<{ result: DbQueryResult }>>
+  editInfo(id: string, schema: string, table: string, database?: string): Promise<DbOutcome<{ info: EditInfo }>>
+  apply(id: string, schema: string, table: string, changes: DbChange[], database?: string): Promise<ApplyOutcome>
   cancel(): Promise<void>
   history(id: string): Promise<DbHistoryEntry[]>
   clearHistory(id: string): Promise<void>

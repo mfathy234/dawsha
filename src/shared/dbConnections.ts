@@ -65,6 +65,8 @@ export interface DbConnectionInfo {
 }
 
 export type DbCell = string | number | boolean | null
+/** Where a result's columns came from, when the driver can prove every one belongs to a single table. */
+export interface DbOrigin { schema: string; table: string; columns: (string | null)[] }
 export interface DbQueryResult {
   columns: string[]
   rows: DbCell[][]
@@ -72,6 +74,7 @@ export interface DbQueryResult {
   truncated: boolean
   ms: number
   affected?: number
+  origin?: DbOrigin
 }
 export interface DbTable { name: string; kind: 'table' | 'view' | 'collection' }
 /** One level of the explorer. `more` is true when the node held more than the cap and the filter box should narrow it. */

@@ -4,6 +4,7 @@ import { h, icon } from '../dom'
 import { ICONS } from '../icons'
 import { copyCsvButton, gridStatus, type DbDoc } from './dbDoc'
 import { dbState } from './dbState'
+import { GridEditor } from './gridEdit'
 import { ResultGrid } from './resultGrid'
 
 type Mode = 'data' | 'columns'
@@ -22,7 +23,9 @@ export class TableDoc implements DbDoc {
   private readonly dataTab = h('button', { type: 'button', class: 'btn small', 'aria-pressed': 'true', onClick: () => this.mode('data') }, 'Data')
   private readonly columnsTab = h('button', { type: 'button', class: 'btn small', 'aria-pressed': 'false', onClick: () => this.mode('columns') }, 'Columns')
   private current: Mode = 'data'
+  private readonly edits: GridEditor
   private summary = ''
+  private editNote = ''
   private loaded = false
   private ticket = 0
   private timer: number | undefined
@@ -34,22 +37,29 @@ export class TableDoc implements DbDoc {
     const query = h('button', { type: 'button', class: 'btn small', title: 'Write a query on this table' }, icon(ICONS.terminal), 'Query')
     query.addEventListener('click', onQuery)
     query.hidden = connection.engine === 'mongodb'
-    const refresh = h('button', { type: 'button', class: 'icon-btn small', title: 'Reload rows', 'aria-label': 'Reload rows', onClick: () => void this.load() }, icon(ICONS.refresh))
+    this.edits = new GridEditor(this.grid, connection, () => this.el.dispatchEvent(new Event('input', { bubbles: true })), () => void this.load())
+    const refresh = h('button', { type: 'button', class: 'icon-btn small', title: 'Reload rows', 'aria-label': 'Reload rows', onClick: () => void this.reload() }, icon(ICONS.refresh))
     this.grid.onChange = () => this.paintStatus()
     this.columnGrid.onChange = () => this.paintStatus()
     this.columnGrid.el.hidden = true
     this.el.append(
       h('div', { class: 'db-doc-bar' },
         h('div', { class: 'layout-switch db-modes', role: 'group', 'aria-label': 'Show' }, this.dataTab, this.columnsTab),
-        this.search, h('span', { class: 'spacer' }), refresh, query, copyCsvButton(this.grid, (m) => { this.status.textContent = m })),
-      this.grid.el, this.columnGrid.el, this.status)
+        this.search, h('span', { class: 'spacer' }), refresh, this.edits.addButton, query, copyCsvButton(this.grid, (m) => { this.status.textContent = m })),
+      this.edits.notice, this.grid.el, this.columnGrid.el, this.edits.panel, this.status)
   }
 
   show(visible: boolean): void {
     if (visible && !this.loaded) { this.loaded = true; void this.load() }
   }
 
-  dispose(): void { this.ticket++; window.clearTimeout(this.timer); this.grid.destroy(); this.columnGrid.destroy() }
+  dispose(): void { this.ticket++; window.clearTimeout(this.timer); this.edits.dispose(); this.grid.destroy(); this.columnGrid.destroy() }
+
+  confirmClose(): Promise<boolean> { return this.edits.confirmLeave('Close') }
+
+  private async reload(): Promise<void> {
+    if (await this.edits.confirmLeave('Reload')) void this.load()
+  }
 
   private debounced(): void {
     window.clearTimeout(this.timer)
@@ -68,6 +78,8 @@ export class TableDoc implements DbDoc {
 
   private async load(): Promise<void> {
     const ticket = ++this.ticket
+    this.edits.reset()
+    this.editNote = ''
     this.status.textContent = 'Loading rows…'
     const [rows, columns] = await Promise.all([
       api.db.preview(this.connection.id, this.schema, this.table, this.connection.engine === 'sqlserver' ? this.connection.database : undefined).catch(() => null),
@@ -79,12 +91,14 @@ export class TableDoc implements DbDoc {
     const { result } = rows
     this.grid.set(result.columns, result.rows)
     this.grid.filter(this.search.value)
+    void this.edits.attach({ columns: result.columns, rows: result.rows, origin: { schema: this.schema, table: this.table, columns: result.columns }, database: this.connection.engine === 'sqlserver' ? this.connection.database : undefined })
+      .then((note) => { if (ticket === this.ticket) { this.editNote = note; this.paintStatus() } })
     this.summary = !result.rowCount ? 'This table has no rows.'
       : `${result.rowCount.toLocaleString()} ${result.rowCount === 1 ? 'row' : 'rows'}${result.truncated || result.rowCount >= BROWSE_ROWS ? ' (the first ones; query the table to see others)' : ''} · ${formatDuration(result.ms)}`
     this.paintStatus()
   }
 
   private paintStatus(): void {
-    this.status.textContent = this.current === 'data' ? gridStatus(this.grid, this.summary) : gridStatus(this.columnGrid, `${this.columnGrid.total} columns`)
+    this.status.textContent = this.current === 'data' ? gridStatus(this.grid, [this.summary, this.editNote].filter(Boolean).join(' · ')) : gridStatus(this.columnGrid, `${this.columnGrid.total} columns`)
   }
 }

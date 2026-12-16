@@ -1,6 +1,8 @@
 import type { Connection, FieldPacket } from 'mysql2'
-import { MAX_NODE_ITEMS, previewSql, type DbQueryResult, type ResolvedConnection } from '../../shared/dbConnections'
+import { MAX_NODE_ITEMS, previewSql, type DbOrigin, type DbQueryResult, type ResolvedConnection } from '../../shared/dbConnections'
 import { finishResult } from '../../shared/dbPayload'
+import { readMysql } from './editMeta'
+import type { EditDriver } from './editApply'
 import { CONNECT_TIMEOUT_MS, catalogOf, exportsOf, type DbClient, type Dialect, type RunOptions } from './types'
 
 const loopback = (host: string): boolean => /^(?:localhost|127\.\d+\.\d+\.\d+|::1|\[::1\])$/i.test(host)
@@ -11,6 +13,16 @@ const dialect: Dialect = {
   columns: 'SELECT column_name, column_type, is_nullable, column_key FROM information_schema.columns WHERE table_schema = ? AND table_name = ? ORDER BY ordinal_position',
   tableArgs: (schema, filter) => [schema, filter, filter],
   columnArgs: (schema, table) => [schema, table]
+}
+
+type Field = FieldPacket & { orgTable?: string; orgName?: string; schema?: string; db?: string }
+
+function originOf(fields: FieldPacket[]): DbOrigin | undefined {
+  const list = fields as Field[]
+  const tables = new Set(list.filter((f) => f.orgTable).map((f) => `${f.schema ?? f.db}\0${f.orgTable}`))
+  if (tables.size !== 1) return undefined
+  const first = list.find((f) => f.orgTable)!
+  return { schema: String(first.schema ?? first.db ?? ''), table: String(first.orgTable), columns: list.map((f) => (f.orgTable ? f.orgName || null : null)) }
 }
 
 /** MySQL and MariaDB through `mysql2`. The statement streams row by row and the connection is dropped once the cap is passed. */
@@ -38,6 +50,26 @@ export async function openMysql(conn: ResolvedConnection, timeoutMs: number): Pr
 
   const exec = (live: Connection, sql: string) => new Promise<void>((resolve, reject) => live.query(sql, (error) => (error ? reject(error) : resolve())))
 
+  const mysqlEdit: EditDriver = {
+    engine: 'mysql',
+    info: (schema, table) => readMysql(rows, schema, table),
+    async transaction(work) {
+      const live = await ensure()
+      await exec(live, 'START TRANSACTION')
+      try {
+        const out = await work((sql, params) => new Promise<number>((resolve, reject) => {
+          const values = params.map((value) => (typeof value === 'boolean' ? (value ? 1 : 0) : value)) as never
+          live.execute(sql, values, (error, result) => (error ? reject(error) : resolve(Number((result as unknown as { affectedRows: unknown }).affectedRows))))
+        }))
+        await exec(live, 'COMMIT')
+        return out
+      } catch (error) {
+        await exec(live, 'ROLLBACK').catch(() => undefined)
+        throw error
+      }
+    }
+  }
+
   async function run(sql: string, options: RunOptions): Promise<DbQueryResult> {
     const live = await ensure()
     const started = performance.now()
@@ -47,15 +79,16 @@ export async function openMysql(conn: ResolvedConnection, timeoutMs: number): Pr
         const found: unknown[][] = []
         let columns: string[] = []
         let affected: number | undefined
+        let origin: DbOrigin | undefined
         let done = false
         const finish = () => {
           if (done) return
           done = true
-          resolve(finishResult({ columns, rows: found, ms: performance.now() - started, affected, maxRows: options.maxRows }))
+          resolve({ ...finishResult({ columns, rows: found, ms: performance.now() - started, affected, maxRows: options.maxRows }), ...(origin ? { origin } : {}) })
         }
         const query = live.query({ sql, rowsAsArray: true, timeout: options.timeoutMs })
         query.on('error', (error: Error) => { if (!done) { done = true; reject(error) } })
-        query.on('fields', (fields: FieldPacket[]) => { columns = (fields ?? []).map((field) => field.name) })
+        query.on('fields', (fields: FieldPacket[]) => { columns = (fields ?? []).map((field) => field.name); origin = options.readOnly ? undefined : originOf(fields ?? []) })
         query.on('result', (row: unknown) => {
           if (Array.isArray(row)) {
             found.push(row)
@@ -75,6 +108,7 @@ export async function openMysql(conn: ResolvedConnection, timeoutMs: number): Pr
   }
 
   return {
+    edit: mysqlEdit,
     ...catalogOf(rows, dialect),
     query: run,
     preview: (schema, table, count, options) => run(previewSql('mysql', schema, table, count), options),
