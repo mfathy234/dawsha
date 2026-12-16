@@ -4,7 +4,7 @@ import { toast } from '../components/toast'
 import { h } from '../dom'
 import { http } from './httpClient'
 import { currentResponse, currentTab, httpUi } from './httpState'
-import { lazyToolPage, debounced } from './toolPage'
+import { debounced } from './toolPage'
 
 const STATE_TEXT: Record<DecodedJwt['state'], string> = { expired: 'Expired', valid: 'Valid', 'not-yet-valid': 'Not valid yet', 'no-expiry': 'No expiry claim' }
 const CLAIM_LABEL = { exp: 'Expires', iat: 'Issued', nbf: 'Not before' } as const
@@ -123,4 +123,4 @@ function buildJwtPage(): HTMLElement {
     h('div', { class: 'hx-page-body hx-tool-body' }, input, error, result, verify))
 }
 
-export const jwtPage = (): HTMLElement => lazyToolPage('jwt', 'hx-jwt-page', buildJwtPage)
+export const jwtPage = (): HTMLElement => h('div', { class: 'hx-jwt-page hx-sectioned' }, buildJwtPage())

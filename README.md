@@ -19,6 +19,9 @@
 
 ## Features
 
+- **[Missions](docs/missions.md)** in Agents turns a document, issue, or goal into editable tasks. Select a crew, approve the scope and follow the work through independent review on local branches.
+- **Tools** opens the JWT decoder, JSON formatter and comparison, and encryption utilities directly from the main navigation. The command palette can open each tool by name.
+
 - **A grid of real terminals.** 1 to 6+ panes laid out automatically, each a full terminal (xterm.js on `node-pty`) with tabs for more agent sessions or a shell. Maximize any pane, zoom text per project.
 - **Two agents, one workflow.** Pick a project and its default agent starts in that folder without a prompt. Switch agent per session with the split **New session** button (Claude / Codex) or Tab in the quick-pick.
 - **Agents you keep.** The **Agents** tab is your crew. Each agent has a name, a role, a colour, its own instructions, prompt fields, a model, permissions and the projects it may work in. Eight ship built in (Maya the Lead, Sami, Tarek, Omar, Hana, Lina, Nour and Yara); duplicate one to change it or make your own. Run an agent in any project and pick the model for that run (Claude Fable, Opus, Sonnet or Haiku). Each agent opens as its own page with its purpose, model, last run and a Run button, plus a Live tab while it runs. Each run opens as a normal session titled with the agent's name, like "Sami · PR 8841", and starts lean, without your MCP servers, which was about 40% cheaper in our tests than the same instructions as a skill.

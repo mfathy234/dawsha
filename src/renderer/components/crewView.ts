@@ -1,3 +1,4 @@
+import { MissionsView } from './missionsView'
 import { crewMembers } from '../../shared/crewBuiltins'
 import { blankMember, matchesQuery, modelLabel, type CrewMember, type CrewRun } from '../../shared/crew'
 import { AVATAR_LABELS, formatCost, formatSpan, type AvatarState } from '../../shared/crewLive'
@@ -63,6 +64,7 @@ export class CrewViewComponent {
   private headSig = ''
   private bodySig = ''
   private shownLinked = ''
+  private readonly missions = new MissionsView()
   private readonly schedules = new CrewSchedules()
 
   constructor() {
@@ -73,21 +75,23 @@ export class CrewViewComponent {
     this.roster.append(this.goals.el, this.leadLine, this.list)
     const header = this.el.querySelector('header')!
     const nav = h('nav', { class: 'crew-tabs schedule-tabs', 'aria-label': 'Agent pages' })
-    for (const page of ['My agents', 'Schedules', 'Monitor'] as const) {
+    for (const page of ['My agents', 'Schedules', 'Monitor', 'Missions'] as const) {
       const tab = h('button', { type: 'button', class: 'crew-tab', 'aria-pressed': String(page === 'My agents') }, page)
       tab.addEventListener('click', () => {
         for (const item of nav.children) item.setAttribute('aria-pressed', String(item === tab))
         header.hidden = this.pageBody.hidden = page !== 'My agents'
-        this.schedules.show(page === 'My agents' ? null : page)
+        this.schedules.show(page === 'My agents' || page === 'Missions' ? null : page)
+        this.missions.show(page === 'Missions')
         if (page === 'My agents') this.showRoster()
       })
       nav.append(tab)
     }
     this.el.prepend(nav)
-    this.el.append(this.schedules.el)
+    this.el.append(this.schedules.el, this.missions.el)
   }
 
   update(state: AppState): void {
+    if (!this.missions.el.hidden) return this.missions.refresh()
     if (this.pageBody.hidden) return this.schedules.render(state)
     this.refresh(state, false)
   }

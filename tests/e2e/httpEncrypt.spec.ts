@@ -8,8 +8,8 @@ const MESSAGE = 'Order 10482 paid by Maya Chen · 84.00'
 const settled = (page: Page) => expect(page.locator('#hx-enc-out')).toHaveAttribute('data-busy', 'false')
 
 async function openEncrypt(page: Page): Promise<void> {
-  await page.locator('#http-button').click()
-  await expect(page.locator('#http-view')).toBeVisible()
+  await page.locator('#tools-button').click()
+  await expect(page.locator('#tools-view')).toBeVisible()
   await page.locator('[data-rail="encrypt"]').click()
   await expect(page.locator('#hx-enc-in')).toBeVisible()
 }

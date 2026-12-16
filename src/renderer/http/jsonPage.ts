@@ -4,7 +4,7 @@ import { h } from '../dom'
 import { codeEditor, type CodeEditor } from './codeEditor'
 import { currentResponse } from './httpState'
 import { startJsonJob, type RunningJob } from './jsonJobs'
-import { lazyToolPage, debounced } from './toolPage'
+import { debounced } from './toolPage'
 
 const ROW_HEIGHT = 28
 const VIRTUAL_FROM = 200
@@ -148,4 +148,4 @@ function buildJsonPage(): HTMLElement {
     h('div', { class: 'hx-page-body hx-tool-body' }, h('div', { class: 'hx-tool-two hx-json-cols' }, column('Original', 0), column('Modified', 1)), status, output))
 }
 
-export const jsonPage = (): HTMLElement => lazyToolPage('json', 'hx-json-page', buildJsonPage)
+export const jsonPage = (): HTMLElement => h('div', { class: 'hx-json-page hx-sectioned' }, buildJsonPage())

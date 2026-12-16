@@ -1,5 +1,6 @@
 import { statSync } from 'node:fs'
 import { registerShellIpc } from './shellIpc'
+import { registerMissions } from './missions/ipc'
 import { registerLayoutSnapshots } from './layoutSnapshotsIpc'
 import { registerAgentRules } from './agentRulesIpc'
 import { homedir } from 'node:os'
@@ -511,7 +512,12 @@ export function registerIpc(
     if (accounts.codex.kind !== 'account' || accounts.codex.plan) return accounts
     return { ...accounts, codex: { ...accounts.codex, plan: (await readCodexLimitsCached()).plan } }
   })
-  ipcMain.handle(IPC.knownLimits, async () => ({ claude: activeAccountLimits() === undefined ? usage.lastClaudeLimits() : activeAccountLimits() ?? null, codex: (await readCodexLimitsCached()).entry }))
+  const knownLimits = async () => {
+    const active = activeAccountLimits()
+    return { claude: active === undefined ? usage.lastClaudeLimits() : active, codex: (await readCodexLimitsCached()).entry }
+  }
+  ipcMain.handle(IPC.knownLimits, knownLimits)
+  registerMissions(getWindow, () => settings.get(), knownLimits)
   ipcMain.handle(IPC.usageSnapshot, () => usage.snapshot(settings.get().projects, settings.get().spendLimits))
   const work = new WorkService()
   ipcMain.handle(IPC.workGet, async (_event, period: unknown, offset: unknown) => {

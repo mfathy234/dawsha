@@ -3,6 +3,17 @@
 All notable changes to Dawsha are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.16.1] - 2026-12-16
+
+### Added
+
+- **Agents → Missions** lets you import a plan or paste a goal, match tasks to committed files, edit dependencies and acceptance criteria, and save a draft before any worker runs.
+- Approved missions use local Git branches, separate implementation and review assignments, quota reserves, manual or automatic handoffs, and persistent checkpoints. Changes stay local for your review. Workers do not run project commands.
+
+### Changed
+
+- **Tools** now has its own place in the main navigation. Open JWT decoder, JSON tools or Encrypt & decrypt directly from Tools or search for them in the command palette. You can still read the current HTTP request or compare the last response.
+
 ## [1.16.0] - 2026-12-15
 
 ### Added

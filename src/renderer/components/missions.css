@@ -1,0 +1,60 @@
+.missions { flex: 1; min-height: 0; overflow: auto; color: var(--text); font-size: var(--fs-2); background: var(--bg); container: missions / inline-size; --mi: var(--accent-ink,var(--accent)); }
+.missions :is(h2,h3,h4,p) { margin: 0; line-height: 1.5; }
+.missions h2 { font-size: 21px; letter-spacing: -.4px; font-weight: 600; margin-inline-end: auto; }
+.missions h3 { font-size: 16px; font-weight: 550; }
+.missions h4 { font-size: inherit; margin-top: 10px; }
+.missions :is(button, input:not([type=checkbox]), textarea, select) { font: inherit; color: inherit; background: var(--well); border-radius: var(--r-control); border: 1px solid var(--seam); padding: 8px 11px; min-width: 0; max-width: 100%; }
+.missions :is(button,select,label:has(input[type=checkbox])) { cursor: pointer; }
+.missions :is(button,select):hover { border-color: var(--mi); }
+.missions :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.missions button.mission-primary { background: var(--accent); color: var(--on-accent,#101820); border-color: transparent; font-weight: 600; }
+.missions button.mission-primary:hover { filter: brightness(1.08); }
+.missions button.selected { background: color-mix(in srgb,var(--mi) 10%,transparent); color: var(--mi); border-color: transparent; }
+.missions :is(p,small,time,code) { color: var(--muted); overflow-wrap: anywhere; }
+.missions :is(p,code) { user-select: text; white-space: pre-wrap; }
+.missions :is(time,code) { font: var(--fs-1)/1.55 var(--font-mono); }
+.missions :is(.mission-row,.mission-actions) { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.missions .mission-row small { margin-inline-start: auto; }
+.mission-wizard { margin: 0 auto; width: min(850px,100%); padding: 28px; display: grid; grid-template-columns: minmax(0,1fr); gap: 16px; }
+.mission-steps { margin: 0 0 8px; padding: 0; display: flex; flex-wrap: wrap; list-style: none; }
+.mission-steps li { flex: 1; font-size: var(--fs-ui); color: var(--muted); padding: 9px 9px 9px 0; border-bottom: 2px solid var(--seam); }
+.mission-steps li.active { color: var(--mi); border-color: currentColor; }
+.mission-field { display: grid; gap: 6px; flex: 1; min-width: min(160px,100%); }
+.mission-field textarea { resize: vertical; line-height: 1.55; }
+.missions input[type=checkbox], .missions progress { accent-color: var(--accent); }
+.mission-actions { padding-top: 14px; border-top: 1px solid var(--seam); }
+.mission-actions button:first-child { margin-inline-end: auto; }
+.mission-wizard .mission-error { color: var(--danger); }
+.mission-error:empty { display: none; }
+.mission-card { background: var(--pane); border: 1px solid var(--seam); border-radius: var(--r-card); display: grid; gap: 12px; padding: 16px; overflow-wrap: anywhere; }
+.mission-board { display: grid; grid-template-columns: minmax(168px,18%) minmax(0,1fr) minmax(244px,25%); height: 100%; }
+.mission-board > * { min-width: 0; overflow: auto; padding: 20px; overflow-wrap: anywhere; }
+.mission-board aside { display: flex; flex-direction: column; gap: 12px; background: var(--pane); }
+.mission-board aside > * { flex-shrink: 0; }
+.mission-side { border-inline-end: 1px solid var(--seam); }
+.mission-side section { margin-top: auto; display: grid; gap: 12px; }
+.mission-details { border-inline-start: 1px solid var(--seam); }
+.missions progress { width: 100%; height: 6px; display: block; }
+.mission-center > :is(p,progress,section,nav) { margin-block: 12px; }
+.mission-center nav { padding-bottom: 8px; border-bottom: 1px solid var(--seam); }
+.mission-center nav button { background: none; border-color: transparent; }
+.missions .mission-task { width: 100%; display: grid; grid-template-columns: minmax(46px,12%) 1fr auto; gap: 10px; align-items: center; text-align: start; padding: 12px; background: none; border-color: transparent; border-bottom-color: var(--seam); }
+.mission-task small { display: block; margin-top: 3px; }
+.mission-status { color: var(--muted); font-size: var(--fs-ui); }
+.mission-status::before { content: '●'; margin-inline-end: 6px; font-size: .75em; }
+.mission-status:is([data-state=running],[data-state=done],[data-state=complete]) { color: var(--mi); }
+.mission-status:is([data-state=work],[data-state=review]) { color: var(--st-working); }
+.mission-status:is([data-state=failed],[data-state=interrupted]) { color: var(--danger); }
+.mission-entry { display: grid; gap: 6px; padding: 12px 0; border-bottom: 1px solid var(--seam); }
+.mission-card time { background: color-mix(in srgb,var(--mi) 9%,transparent); padding: 5px 9px; border-radius: var(--r-control); color: var(--mi); }
+@container missions (max-width: 850px) {
+  .mission-board { grid-template-columns: minmax(0,1fr) minmax(210px,34%); grid-template-rows: auto minmax(0,1fr); }
+  .mission-board .mission-side { grid-column: 1/-1; flex-direction: row; padding: 8px; }
+  .mission-side section { display: flex; align-items: center; }
+  .mission-side section :is(progress,h3,p) { display: none; }
+  .mission-board > * { padding: 12px; }
+}
+@container missions (max-width: 560px) {
+  .mission-board { display: block; height: auto; }
+  .mission-wizard { padding: 15px; }
+}

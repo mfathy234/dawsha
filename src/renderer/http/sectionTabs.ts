@@ -8,10 +8,7 @@ const ITEMS: { id: string; label: string; svg: string; page: HttpPage; side?: Si
   { id: 'envs', label: 'Envs', svg: HX.env, page: 'env' },
   { id: 'history', label: 'History', svg: HX.hist, page: 'history' },
   { id: 'runner', label: 'Runner', svg: HX.run, page: 'runner' },
-  { id: 'mocks', label: 'Mocks', svg: HX.mock, page: 'mocks' },
-  { id: 'jwt', label: 'JWT', svg: HX.key, page: 'jwt' },
-  { id: 'json', label: 'JSON', svg: HX.braces, page: 'json' },
-  { id: 'encrypt', label: 'Encrypt', svg: HX.lock, page: 'encrypt' }
+  { id: 'mocks', label: 'Mocks', svg: HX.mock, page: 'mocks' }
 ]
 
 /** Where the one section tab row sits on a page; the HTTP view moves the row into the slot of the page it shows. */

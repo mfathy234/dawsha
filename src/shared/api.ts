@@ -94,6 +94,7 @@ export interface GridApi extends AreaApi {
   turn: import('./turnApi').TurnApi
   mcp: import('./mcp').McpApi
   agentFeatures: import('./agentFeatures').AgentFeaturesApi
+  missions: import('./missions').MissionsApi
   accounts: import('./accounts').AccountsApi
   chat: import('./chatLog').ChatApi
   /** What a session used: its to-do list, connectors, files and skills. */

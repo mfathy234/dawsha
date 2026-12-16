@@ -73,6 +73,7 @@ export const ICONS = {
   calendar: svg(16, '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18 M8 3v4 M16 3v4"/>'),
   navHome: svg(16, '<path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z"/>'),
   navBrief: svg(16, '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8m-8 4h8m-8 4h5"/>'),
+  navTools: svg(16, '<path d="M13 6a6 6 0 0 0-2 6l-7 7a1.8 1.8 0 0 0 3 3l7-7a6 6 0 0 0 7-8l-4 4-4-4 4-4a6 6 0 0 0-4 3Z"/>'),
   navHttp: svg(16, '<path d="M4 8h13l-3-3 M20 16H7l3 3"/>'),
   navSkills: svg(16, '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 16v4 M17 18h4"/>'),
   toolAgent: svg(14, '<rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 8V5 M9.5 13v1.5 M14.5 13v1.5"/><circle cx="12" cy="4" r="1"/>'),

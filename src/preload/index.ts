@@ -64,6 +64,12 @@ const api: GridApi = {
   devops: createDevopsPreload(),
   cryptoTool: createCryptoToolPreload(),
   agentFeatures: createAgentFeaturesPreload(),
+  missions: {
+    inspect: ids => ipcRenderer.invoke('missions:inspect',ids),
+    save: (plan,ids,existingId,revision) => ipcRenderer.invoke('missions:save',plan,ids,existingId,revision),
+    command: (id,revision,action,taskId,workerId) => ipcRenderer.invoke('missions:command',id,revision,action,taskId,workerId),
+    list: () => ipcRenderer.invoke('missions:list')
+  },
   accounts: createAccountsPreload(),
   chat: createChatPreload(),
   inventory: createInventoryPreload(),
