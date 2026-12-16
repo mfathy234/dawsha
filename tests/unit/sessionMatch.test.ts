@@ -39,32 +39,26 @@ describe('matchSessions', () => {
     expect(matchSessions([term({})], sessions).get('t1')?.sessionId).toBe('mine')
   })
 
-  it('falls back to the one new session in the same folder, and waits when there are two', () => {
-    const close = session({ pid: 50, sessionId: 'close', startedAt: 100_500, cwd: 'c:/work/acme-web/' })
-    expect(matchSessions([term({ pid: 777 })], [close]).get('t1')?.sessionId).toBe('close')
-    const far = session({ pid: 51, sessionId: 'far', startedAt: 160_000 })
-    expect(matchSessions([term({ pid: 777 })], [close, far]).size).toBe(0)
+  it('falls back to the session in the same folder that started closest to the terminal', () => {
+    const sessions = [
+      session({ pid: 50, sessionId: 'close', startedAt: 100_500, cwd: 'c:/work/acme-web/' }),
+      session({ pid: 51, sessionId: 'far', startedAt: 160_000 })
+    ]
+    expect(matchSessions([term({ pid: 777 })], sessions).get('t1')?.sessionId).toBe('close')
   })
 
-  it('never guesses between two waiting tabs in one folder; their pids settle it', () => {
+  it('gives two tabs in one folder their own session, oldest tab first', () => {
     const sessions = [
-      session({ pid: 61, sessionId: 'second', startedAt: 130_000, updatedAt: 130_000 }),
-      session({ pid: 60, sessionId: 'first', startedAt: 101_000, updatedAt: 101_000 })
+      session({ pid: 61, sessionId: 'second', startedAt: 130_000 }),
+      session({ pid: 60, sessionId: 'first', startedAt: 101_000 })
     ]
-    const waiting = [
+    const terms = [
       term({ id: 'later', pid: 801, startedAt: 129_000 }),
       term({ id: 'earlier', pid: 800, startedAt: 100_000 })
     ]
-    expect(matchSessions(waiting, sessions).size).toBe(0)
-    const result = matchSessions([term({ id: 'later', pid: 61, startedAt: 129_000 }), term({ id: 'earlier', pid: 60, startedAt: 100_000 })], sessions)
+    const result = matchSessions(terms, sessions)
     expect(result.get('earlier')?.sessionId).toBe('first')
     expect(result.get('later')?.sessionId).toBe('second')
-  })
-
-  it('never takes a print or SDK run of Claude in the same folder', () => {
-    const background = session({ pid: 70, sessionId: 'bg', kind: 'sdk-cli' })
-    expect(matchSessions([term({ pid: 777 })], [background]).size).toBe(0)
-    expect(matchSessions([term({ pid: 777 })], [{ ...background, kind: 'interactive' }]).size).toBe(1)
   })
 
   it('ignores a pid hit from an orphaned file of a reused pid', () => {
@@ -90,10 +84,16 @@ describe('matchSessions', () => {
     expect(matchSessions([term({ pid: 777 })], [denied]).size).toBe(0)
   })
 
+  it('never takes a print or SDK run of Claude in the same folder', () => {
+    const background = session({ pid: 70, sessionId: 'bg', kind: 'sdk-cli' })
+    expect(matchSessions([term({ pid: 777 })], [background]).size).toBe(0)
+    expect(matchSessions([term({ pid: 777 })], [{ ...background, kind: 'interactive' }]).size).toBe(1)
+  })
+
   it('does not let two terminals claim the same session', () => {
     const sessions = [session({ pid: 50, sessionId: 'only' })]
     const result = matchSessions([term({ id: 'a', pid: 1 }), term({ id: 'b', pid: 2 })], sessions)
-    expect(result.size).toBe(0)
+    expect(result.size).toBe(1)
   })
 
   it('does not claim a session another terminal matches by pid', () => {
