@@ -3,8 +3,9 @@ import { createServer, type Server, type Socket } from 'node:net'
 import { tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import type { CliReply, CliRequest } from '../shared/cli'
+import { MISSION_REQUEST_BYTES } from '../shared/missionLimits'
 
-const MAX_REQUEST_BYTES = 64 * 1024
+const MAX_REQUEST_BYTES = MISSION_REQUEST_BYTES
 const clients = new WeakMap<Server, Set<Socket>>()
 
 export async function stopCliServer(server: Server): Promise<void> {

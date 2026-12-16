@@ -1,7 +1,8 @@
 import { realpath } from 'node:fs/promises'
 import { RateLimiter } from '../../shared/agentControlRate'
 import type { CliReply, CliRequest } from '../../shared/cli'
-import { analyze, sourceText } from '../../shared/missionPlanning'
+import { MISSION_DOCUMENT_BYTES, MISSION_DOCUMENT_CHARS, MISSION_LABEL_CHARS } from '../../shared/missionLimits'
+import { analyze, screenText, sourceText } from '../../shared/missionPlanning'
 import { validatePlan, type MissionView, type Plan } from '../../shared/missions'
 import { resolveWorkers } from '../../shared/missionWorkers'
 import type { AgentKind, Project, Settings } from '../../shared/types'
@@ -22,8 +23,6 @@ interface Caller {
   cwd: string
 }
 
-const MAX_CHARS = 12_000
-const MAX_BYTES = 24_000
 const MAX_LISTED = 50
 const MAX_QUESTIONS = 20
 const LABEL_CHARS = 200
@@ -51,7 +50,7 @@ async function planning<T>(step: () => T | Promise<T>): Promise<T> {
 function hasSecret(text: string): boolean {
   if (MORE_SECRETS.test(text)) return true
   try {
-    sourceText(text.slice(0, 2000) || '-')
+    screenText(text.slice(0, MISSION_LABEL_CHARS) || '-')
     return false
   } catch {
     return true
@@ -178,8 +177,8 @@ export class MissionAgentBridge {
   }
 
   private async draft(request: CliRequest, caller: Caller, document: string) {
-    if (document.length > MAX_CHARS || Buffer.byteLength(document, 'utf8') > MAX_BYTES) {
-      fail('bad_request', 'The document is limited to 12,000 characters and 24,000 bytes.')
+    if (document.length > MISSION_DOCUMENT_CHARS || Buffer.byteLength(document, 'utf8') > MISSION_DOCUMENT_BYTES) {
+      fail('bad_request', `The document is limited to ${MISSION_DOCUMENT_CHARS.toLocaleString('en-US')} characters and ${MISSION_DOCUMENT_BYTES.toLocaleString('en-US')} bytes.`)
     }
     if (UNPLAIN.test(document) || MORE_SECRETS.test(document)) {
       fail('bad_request', 'Use plain text or Markdown without control characters or credentials.')

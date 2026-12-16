@@ -11,7 +11,7 @@ Open **Missions** in the top bar. The first visit opens a new plan. Saving a dra
    - Update README.md with the local test command
    ```
 2. Choose a project registered at a Git repository root. Dawsha reads committed filenames at the current revision. Unsaved files and local edits stay in your checkout.
-3. Review file suggestions and answer questions in the constraints. Headings and unfinished list items are used to find milestones and tasks. Acceptance criteria under a task, or in an acceptance-criteria section, become editable reviewer checks. A **Files** section can suggest ownership paths, and **Out of scope** text is added to the constraints. Check ambiguous paths manually; the planner cannot infer every dependency from prose.
+3. Review file suggestions and answer questions in the constraints. Headings and unfinished list items are used to find milestones and tasks. Acceptance criteria under a task, or in an acceptance-criteria section, become editable reviewer checks. A **Files** section can suggest ownership paths, and **Out of scope** text is added to the constraints. Markdown tables work too: each row becomes a task named by its first cell, with the other cells listed under their column headings. A **What counts as success** or **Success metrics** section goes to the constraints. Documents can be up to 64,000 characters and 128,000 UTF-8 bytes; the constraints and each task's description and checks can hold 16,000 characters. Check ambiguous paths manually; the planner cannot infer every dependency from prose.
 4. Edit each task. Use exact relative filenames, one per line. For example, set the criterion to “The README includes the command npm test in a code block.” A reviewer reads the changed files against each criterion. Workers cannot execute shell commands or run a test suite.
 5. Choose at least two workers from the list. One must do the work (Claude implementer or Codex implementer). A different worker must review the checkpoint. Keep two workers on the primary provider for manual routing. Select automatic switching only if the task data may go to the other selected providers.
 6. Review and save. Select **Approve and start** when the scope, provider access and quota estimates look right. The default pauses after each assignment. Resume to dispatch the next one, including reviews.
@@ -44,7 +44,7 @@ The activity tab shows the latest 100 recorded events. Shared state shows the co
 | `missions_status` | `id` | Shows one mission's status |
 | `missions_draft` | `document` | Saves an unapproved draft |
 
-`document` is inline plain text or Markdown, up to 12,000 characters and 24,000 UTF-8 bytes. It is not a file path.
+`document` is inline plain text or Markdown, up to 64,000 characters and 128,000 UTF-8 bytes, enough for a full multi-phase plan. It is not a file path.
 
 Agents cannot approve, start or run missions, or edit existing plans. The tools do not return secrets, raw logs or unrestricted paths. Review each draft in Missions before approving it.
 

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { resolveWorkers, workerPreset } from '../../shared/missionWorkers'
 import type { KnownLimits } from '../../shared/agentLimits'
-import { sourceText } from '../../shared/missionPlanning'
+import { screenText } from '../../shared/missionPlanning'
 import { validatePlan, type MissionAction, type Plan } from '../../shared/missions'
 import type { Settings } from '../../shared/types'
 import { readInventory } from './inventory'
@@ -63,7 +63,7 @@ export function registerMissions(window: () => BrowserWindow | null, settings: (
   ipcMain.handle('missions:save',async (event,plan:Plan,ids:string[],existingId?:string,revision?:number) => {
     authorize(event)
     validatePlan(plan)
-    sourceText(JSON.stringify(plan))
+    screenText(JSON.stringify(plan))
     const repos = await inspect(event,ids)
     if (plan.tasks.some(t => !repos.some(repo => repo.root === t.repo && repo.head === plan.bases?.[repo.root]))) {
       throw new Error('Repository changed. Analyze again.')

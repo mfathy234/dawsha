@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 import { HttpMcpAttachments } from '../../src/main/http/mcpAttach'
 import { startCliServer, stopCliServer } from '../../src/main/cliServer'
 import type { CliRequest } from '../../src/shared/cli'
+import { MISSION_DOCUMENT_BYTES, MISSION_DOCUMENT_CHARS, MISSION_REQUEST_BYTES } from '../../src/shared/missionLimits'
 
 const entry = { command: 'C:\\app\\dawsha.exe', cliFile: 'C:\\app\\resources\\dawsha-cli.cjs' }
 
@@ -108,14 +109,21 @@ describe('Missions MCP stdio', () => {
 
   it('passes documents at the character and byte limits', async () => {
     await withServer(async (pipe, seen) => {
-      // 12,000 characters, and 12,000 two-byte characters that make exactly 24,000 bytes.
-      const documents = ['a'.repeat(12000), 'é'.repeat(12000)]
+      // 64,000 characters, 64,000 two-byte characters that make exactly 128,000 bytes, and the worst JSON escaping of 6 bytes per character.
+      const documents = ['a'.repeat(64000), 'é'.repeat(64000), '\u0001'.repeat(64000)]
       for (const [index, document] of documents.entries()) {
         const [answer] = await talk([call(index, 'missions_draft', { document })], { DAWSHA_PIPE: pipe })
         expect(answer.error).toBeUndefined()
       }
       expect(seen.map(request => request.args[2])).toEqual(documents)
     })
+  })
+
+  it('uses the same limits as the app', () => {
+    const cli = readFileSync('build/dawsha-cli.cjs', 'utf8')
+    expect(cli).toContain(`const MISSION_DOCUMENT_MAX_CHARS = ${MISSION_DOCUMENT_CHARS}`)
+    expect(cli).toContain(`const MISSION_DOCUMENT_MAX_BYTES = ${MISSION_DOCUMENT_BYTES}`)
+    expect(cli).toContain(`const PIPE_REQUEST_MAX = ${MISSION_REQUEST_BYTES / 1024} * 1024`)
   })
 
   it('refuses unknown tools and malformed arguments before they reach the pipe', async () => {
@@ -131,11 +139,10 @@ describe('Missions MCP stdio', () => {
         call(8, 'missions_draft', { document: ' ' }),
         call(9, 'missions_draft', { document: ['x'] }),
         call(10, 'missions_draft', { document: 'x', projectIds: ['a'] }),
-        call(11, 'missions_draft', { document: 'a'.repeat(12001) }),
-        // Under the character limit, over 24,000 UTF-8 bytes.
-        call(12, 'missions_draft', { document: '€'.repeat(8001) }),
-        // Within both document limits, but JSON escaping takes it past the 64 KiB pipe limit.
-        call(13, 'missions_draft', { document: '\u0001'.repeat(11000) }),
+        call(11, 'missions_draft', { document: 'a'.repeat(64001) }),
+        // Under the character limit, over 128,000 UTF-8 bytes.
+        call(12, 'missions_draft', { document: '€'.repeat(42667) }),
+        call(13, 'missions_draft', { document: '' }),
         call(14, 'mission_list'),
         'null',
         '[1]',

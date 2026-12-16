@@ -3,6 +3,12 @@
 All notable changes to Dawsha are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.16.3] - Unreleased
+
+### Changed
+
+- **Missions:** Missions take documents up to 64,000 characters, enough for a full multi-phase plan. Agent drafts and imports accept 128,000 UTF-8 bytes; constraints and each task's description and checks hold up to 16,000 characters. Markdown table rows now become tasks, and a "What counts as success" section goes to the constraints.
+
 ## [1.16.2] - 2026-12-16
 
 ### Added

@@ -1,5 +1,6 @@
+import { MISSION_TEXT_CHARS } from '../shared/missionLimits'
 import { MISSION_WORKERS, resolveWorkers, workerPreset, type WorkerRole } from '../shared/missionWorkers'
-import { analyze, planImpact, sourceText, type Inventory } from '../shared/missionPlanning'
+import { analyze, planImpact, screenText, sourceText, type Inventory } from '../shared/missionPlanning'
 import { allowedPath, validatePlan, type MissionTask, type MissionView, type Plan } from '../shared/missions'
 import type { Settings } from '../shared/types'
 import { api as grid } from './api'
@@ -170,7 +171,7 @@ export function missionWizard(
       nextButton('Analyze',inspect)
     } else if (step === 2) {
       analysisPage()
-      nextButton('Edit milestones',() => { sourceText(plan.constraints); go(3) })
+      nextButton('Edit milestones',() => { screenText(plan.constraints); go(3) })
     } else if (step === 3) {
       taskPage()
       nextButton('Configure workers',checkTasks)
@@ -211,7 +212,7 @@ export function missionWizard(
     }
     resolveWorkers(plan.workers,!!plan.allowSwitch)
     validatePlan(plan)
-    sourceText(JSON.stringify(plan))
+    screenText(JSON.stringify(plan))
     go(5)
   }
 
@@ -336,7 +337,7 @@ export function missionWizard(
 
   async function inspect() {
     if (!ids.size || ids.size > 10) throw new Error('Choose one to ten repositories.')
-    sourceText(plan.constraints)
+    screenText(plan.constraints)
     repos = await api.inspect([...ids])
     if (new Set(repos.map(r => r.root)).size !== repos.length) throw new Error('Select each repository only once.')
     const fingerprint = JSON.stringify([source,repos.map(r => [r.root,r.head])])
@@ -368,11 +369,11 @@ export function missionWizard(
     go(2)
   }
 
-  /** Scope and background from the document travel to the workers as constraints (2,000 characters at most). */
+  /** Scope and background from the document travel to the workers as constraints (16,000 characters at most). */
   function addLimits(found: string) {
     const own = importedLimits ? plan.constraints.replace('\n' + importedLimits,'') : plan.constraints
     const merged = [own,found].filter(Boolean).join('\n')
-    const fits = merged.length <= 2000
+    const fits = merged.length <= MISSION_TEXT_CHARS
     plan.constraints = fits ? merged : own
     importedLimits = fits ? found : ''
     if (!fits) questions = [...questions,'The document scope is too long to copy. Summarize it in the constraints.']

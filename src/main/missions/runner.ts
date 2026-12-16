@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { mkdir, mkdtemp, rmdir } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
-import { sourceText } from '../../shared/missionPlanning'
+import { screenText } from '../../shared/missionPlanning'
 import { allowedPath, type MissionTask, type Worker } from '../../shared/missions'
 import { callProvider, QuotaError, workerEnvironment } from './provider'
 
@@ -85,7 +85,7 @@ async function prepare(job:MissionRun,cwd:string) {
 
 function checkText(value:string) {
   if (value.trim()) {
-    try { sourceText(value) } catch { throw new RunError('A file contains potential credentials, unsafe text or too much content.') }
+    try { screenText(value) } catch { throw new RunError('A file contains potential credentials, unsafe text or too much content.') }
   }
   if (value.length > 100_000 || value.includes('\0')) throw new RunError('Choose smaller plain text files.')
 }
