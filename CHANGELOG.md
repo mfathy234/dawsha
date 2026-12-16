@@ -7,6 +7,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Companion:** an optional puppy made from the Dawsha bubble sits on the bottom edge. It types while sessions work, waves when one needs you (click it to go there), cheers when one finishes and sleeps when nothing runs. Choose its colour, outfit, size and sound in **Settings → Appearance**, drag it along the edge, or right-click it to change it or turn it off. It is off until you turn it on and stays still with reduced motion.
 - **Agents → Missions** lets you import a plan or paste a goal, match tasks to committed files, edit dependencies and acceptance criteria, and save a draft before any worker runs.
 - Approved missions use local Git branches, separate implementation and review assignments, quota reserves, manual or automatic handoffs, and persistent checkpoints. Changes stay local for your review. Workers do not run project commands.
 

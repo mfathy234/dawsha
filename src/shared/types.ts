@@ -204,6 +204,7 @@ export interface SessionInfoSettings {
 
 export interface Settings {
   version: 2
+  companion: import('./companion').CompanionSettings
   agentStatus: import('./settingsSchema').AgentStatusSettings
   http: import('./http/types').HttpSettings
   devops: import('./devops').DevopsSettings

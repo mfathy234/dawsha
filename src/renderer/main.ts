@@ -36,6 +36,7 @@ import { guardWindowDrops } from './fileDrop'
 import { installOps } from './ops'
 import { installProcessActivity } from './processActivity'
 import { AppShell } from './components/appShell'
+import { Companion } from './components/companion'
 import { toast } from './components/toast'
 import { runCliCommand } from './cliHost'
 import { installMiniWindowSync } from './miniWindowSync'
@@ -118,7 +119,8 @@ async function boot(): Promise<void> {
   onThemeChange(applyBundleToAll)
 
   const shell = new AppShell()
-  document.getElementById('app')?.append(shell.el)
+  const companion = new Companion()
+  document.getElementById('app')?.append(shell.el, companion.el)
   const applyTagColors = (on: boolean): void => {
     if (on) delete document.documentElement.dataset.tagColors
     else document.documentElement.dataset.tagColors = 'off'
@@ -127,8 +129,10 @@ async function boot(): Promise<void> {
   store.subscribe((state) => {
     applyTagColors(state.settings.colorSessionsByTag)
     shell.render(state)
+    companion.update(state)
   })
   shell.render(store.state)
+  companion.update(store.state)
 
   setTerminalEvents({
     onZoom: (termId, direction) => {

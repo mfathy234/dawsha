@@ -49,6 +49,7 @@ export const SETTINGS_INDEX: Readonly<Record<string, readonly string[]>> = {
     'Recordings'
   ],
   appearance: [
+    'Companion puppy pet mascot dog colour accessory size sound reactions turn off',
     'Desktop app style Quiet panes Sidebar frame Warm tone',
     'Panes Classic Quiet rounded panes',
     'Frame Top bar Sidebar',

@@ -1,3 +1,4 @@
+import { DEFAULT_COMPANION, sanitizeCompanion } from './companion'
 import { isProjectColor } from './projectColor'
 import { sanitizePendingWorktrees } from './terminalSetup'
 import { sanitizeTicketNotes } from './ticketNotes'
@@ -196,6 +197,7 @@ export const defaultSettings = (): Settings => ({
   sidePanel: DEFAULT_SIDE_PANEL,
   gridStyle: DEFAULT_GRID_STYLE,
   focusMovesSelected: false,
+  companion: DEFAULT_COMPANION,
   sessionInfo: { notifications: true, sound: false },
   onboardingDismissed: false,
   tourSeen: false,
@@ -632,6 +634,7 @@ export function migrateSettings(raw: unknown): Settings {
     sidePanel: sanitizeSidePanel(raw.sidePanel),
     gridStyle: isGridStyle(raw.gridStyle) ? raw.gridStyle : DEFAULT_GRID_STYLE,
     focusMovesSelected: raw.focusMovesSelected === true,
+    companion: sanitizeCompanion(raw.companion),
     sessionInfo: {
       notifications: typeof info.notifications === 'boolean' ? info.notifications : defaults.sessionInfo.notifications,
       sound: typeof info.sound === 'boolean' ? info.sound : defaults.sessionInfo.sound
