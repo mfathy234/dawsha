@@ -78,4 +78,5 @@ export function registerMissions(window: () => BrowserWindow | null, settings: (
     }
     return store.create(plan)
   })
+  return { service }
 }

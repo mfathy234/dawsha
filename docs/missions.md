@@ -34,6 +34,20 @@ The scheduler runs while Dawsha is open. It checks dependencies, current worker 
 
 The activity tab shows the latest 100 recorded events. Shared state shows the constraints, base revisions and task checkpoints. Cross-repository prerequisites control ordering. Each repository keeps its own Git history.
 
+## Agent access from chats
+
+**Agent access to Missions**, at the top of the Missions workspace, is off by default. When on, regular Claude and Codex panes get the `dawsha-missions` MCP server for missions in their own project. Open a new pane after turning it on. Turning it off revokes access immediately, including for open panes. It is separate from the HTTP agent access setting and is not included in settings export.
+
+| Tool | Input | Result |
+| --- | --- | --- |
+| `missions_list` | none | Lists missions |
+| `missions_status` | `id` | Shows one mission's status |
+| `missions_draft` | `document` | Saves an unapproved draft |
+
+`document` is inline plain text or Markdown, up to 12,000 characters and 24,000 UTF-8 bytes. It is not a file path.
+
+Agents cannot approve, start or run missions, or edit existing plans. The tools do not return secrets, raw logs or unrestricted paths. Review each draft in Missions before approving it.
+
 ## SQL Server catalog browsing
 
 In **Services → Databases**, use the database selector in the explorer to switch among online catalogs available to your SQL Server login. The choice changes the current browsing and query context only; it does not rewrite the saved connection. Tabs opened from different catalogs keep their own context and include the catalog in the tab name.

@@ -207,6 +207,8 @@ export interface Settings {
   companion: import('./companion').CompanionSettings
   agentStatus: import('./settingsSchema').AgentStatusSettings
   http: import('./http/types').HttpSettings
+  /** Opt-in: regular Claude and Codex panes get the dawsha-missions MCP (read status, create unapproved drafts). Local to this PC. */
+  missionAgentAccess?: boolean
   devops: import('./devops').DevopsSettings
   projects: Project[]
   /** Most recently used projects for desktop launch actions, local to this PC. */

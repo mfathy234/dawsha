@@ -46,6 +46,7 @@ import { bridgeDirs, claudeSettingsPath, legacyUserDataDir, opsDirs } from './pa
 import { platformExecutableDirs, resolveExecutable } from './executables'
 import { migrateLegacyUserData } from './userDataMigration'
 import { CliRunner } from './cliRunner'
+import { MissionAgentBridge } from './missions/agentBridge'
 import { startCliServer, stopCliServer } from './cliServer'
 import { setupUpdates } from './updates'
 import { UsageService } from './usage'
@@ -308,7 +309,7 @@ app.whenReady().then(async () => {
   }
   registerImageProtocol(store)
   useDevPortRoots(() => ptys.activityRoots())
-  registerIpc(() => mainWindow, routeNotificationClick, store, ptys, statusWatcher, opsWatcher, usage, warning, remoteAccess, recordings)
+  const { missions } = registerIpc(() => mainWindow, routeNotificationClick, store, ptys, statusWatcher, opsWatcher, usage, warning, remoteAccess, recordings)
   const stopRunCommands = registerRunIpc(() => mainWindow, store)
   const closeBrowserPane = registerToolsIpc(() => mainWindow, store)
   const stopTurnChecks = registerTurnIpc(() => mainWindow, store)
@@ -347,6 +348,9 @@ app.whenReady().then(async () => {
   })
   paneRegistry.onRelease((identity) => agentControl.forgetPane(identity.paneId))
   cli.useAgentControl((request) => agentControl.handle(request))
+  const missionAgents = new MissionAgentBridge({ panes: paneRegistry, settings: () => store.get(), missions: missions.service })
+  cli.useMissions((request) => missionAgents.handle(request))
+  paneRegistry.onRelease((identity) => missionAgents.forgetPane(identity.paneId))
   const httpAgents = new HttpAgentBridge({
     api: http.service, panes: paneRegistry, settings: () => store.get().http,
     startRun: (config, caller) => http.service.startAgentRun(config, caller),

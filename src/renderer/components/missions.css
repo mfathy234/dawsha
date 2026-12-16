@@ -1,4 +1,8 @@
 .missions { flex: 1; min-height: 0; overflow: auto; color: var(--text); font-size: var(--fs-2); background: var(--bg); container: missions / inline-size; --mi: var(--accent-ink,var(--accent)); }
+.missions:not([hidden]) { display: flex; flex-direction: column; overflow: hidden; }
+.mission-access { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-4); padding: var(--sp-2) var(--sp-4); border-bottom: 1px solid var(--seam); background: var(--pane); }
+.mission-access p { flex: 1; min-width: min(260px,100%); font-size: var(--fs-1); }
+.mission-content { flex: 1; min-height: 0; overflow: auto; }
 .missions :is(h2,h3,h4,p) { margin: 0; line-height: 1.5; }
 .missions h2 { font-size: 21px; letter-spacing: -.4px; font-weight: 600; margin-inline-end: auto; }
 .missions h3 { font-size: 16px; font-weight: 550; }

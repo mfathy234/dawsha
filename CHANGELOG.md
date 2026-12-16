@@ -7,6 +7,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Missions agent access:** an opt-in switch in the Missions workspace gives new regular Claude and Codex panes the `dawsha-missions` tools `missions_list`, `missions_status` and `missions_draft`, limited to the same project. Drafts stay unapproved; agents cannot approve, start, run or edit plans. Drafts take up to 12,000 characters and 24,000 UTF-8 bytes. Off by default, and turning it off revokes access immediately.
 - **Missions imports:** start from multiple Markdown, text or selectable-text PDF files, a GitHub issue or Azure work item, or the unfinished tasks from another mission. Review and edit the extracted plan before saving a draft.
 - **Mission planning:** acceptance criteria in their own section or under a task become editable reviewer checks. File and out-of-scope sections inform ownership and constraints; criteria guide review and are not run as commands.
 - **Companion:** drag the puppy anywhere in the window and keep its position across launches, or choose **Follow cursor** from its menu. It turns toward you while you type. Reactions to session activity and short sounds remain optional.
