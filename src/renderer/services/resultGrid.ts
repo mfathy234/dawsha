@@ -132,8 +132,8 @@ export class ResultGrid {
         h('span', { class: 'svc-grid-num' }, String(index + 1)),
         ...row.map((cell, column) => h('span', {
           class: [cell === null ? 'null' : typeof cell === 'number' ? 'num' : '', column === picked ? 'cell-picked' : ''].join(' ').trim(),
-          'data-col': String(column), title: cell === null ? 'NULL' : String(cell).slice(0, 300)
-        }, cell === null ? 'NULL' : String(cell)))))
+          'data-col': String(column), title: cell === null ? 'NULL' : cellText(cell).slice(0, 300)
+        }, cell === null ? 'NULL' : cellText(cell)))))
     }
     this.layer.replaceChildren(...nodes)
   }

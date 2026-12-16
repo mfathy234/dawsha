@@ -116,7 +116,7 @@ test('add a SQLite connection, browse it, run SQL and remove it', async () => {
     await page.keyboard.press('Control+a')
     await page.keyboard.type('DELETE FROM orders')
     await page.keyboard.press('Control+Enter')
-    await expect(page.locator('.db-sql .db-status-line')).toContainText('Local file is read only')
+    await expect(page.locator('.db-sql .db-error')).toContainText('Local file is read only')
     await expect(page.locator('.overlay')).toHaveCount(0)
 
     await page.locator('.db-bar .db-picker').click()
@@ -172,6 +172,22 @@ test('a write on a normal connection shows the statement and waits for the confi
     await page.keyboard.press('Control+Enter')
     await expect(page.locator('.db-sql .svc-grid-head')).toContainText('two')
     await expect(page.locator('.db-sql .svc-grid-head')).not.toContainText('one')
+
+    // With nothing selected, Ctrl+Enter runs the statement the cursor is in.
+    await page.keyboard.press('Control+a')
+    await page.keyboard.type('SELECT 1 AS one;')
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('SELECT 2 AS two;')
+    await page.keyboard.press('Control+Home')
+    await page.keyboard.press('Control+Enter')
+    await expect(page.locator('.db-sql .svc-grid-head')).toContainText('one')
+    await expect(page.locator('.db-sql .svc-grid-head')).not.toContainText('two')
+
+    await page.keyboard.press('Control+a')
+    await page.keyboard.type('SELECT * FROM nope')
+    await page.keyboard.press('Control+Enter')
+    await expect(page.locator('.db-sql .db-error')).toContainText('no such table')
+    await expect(page.locator('.db-sql .svc-grid')).toBeHidden()
 
     await page.keyboard.press('Control+a')
     await page.keyboard.type('SELECT COUNT(*) AS n FROM orders')

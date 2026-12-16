@@ -14,6 +14,9 @@ describe('cell text and JSON', () => {
   it('copies NULL as empty and builds a row object', () => {
     expect(cellText(null)).toBe('')
     expect(cellText(4.5)).toBe('4.5')
+    expect(cellText(526.3199999999999)).toBe('526.32')
+    expect(cellText(0.1 + 0.2)).toBe('0.3')
+    expect(cellText(12345678901234567)).toBe('12345678901234568')
     expect(JSON.parse(rowAsJson(['id', 'note'], [1, null]))).toEqual({ id: 1, note: null })
   })
 

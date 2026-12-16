@@ -13,7 +13,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - **Tools** now has its own place in the main navigation. Open JWT decoder, JSON tools or Encrypt & decrypt directly from Tools or search for them in the command palette. You can still read the current HTTP request or compare the last response.
-- **Services → Databases** is now one workspace. The SQL tab is gone. Pick a connection at the top of the table list and unfold a table to see its columns. Click a table to open it in a tab, or open a **New query** tab. The grid fills the page and loads up to 500 rows. Click a header to sort and drag its edge to resize. Click a cell to pick it, Ctrl+C copies it and Enter shows the whole value with JSON indented. Right-click a row to copy it as text or JSON. In a query, Ctrl+Enter runs the selected text, or everything when nothing is selected. Drag the bar between the editor and the results to resize them.
+- **Services → Databases** is now one workspace. The SQL tab is gone. Pick a connection at the top of the table list and unfold a table to see its columns. Click a table to open it in a tab, or open a **New query** tab. The grid fills the page and loads up to 500 rows. Click a header to sort and drag its edge to resize. Click a cell to pick it, Ctrl+C copies it and Enter shows the whole value with JSON indented. Right-click a row to copy it as text or JSON. In a query, Ctrl+Enter runs the selected text, or the statement the cursor is in. A statement that fails shows its error where the results would be. Decimal values show as stored, without float noise such as 526.3199999999999. Drag the bar between the editor and the results to resize them.
 
 ### Fixed
 

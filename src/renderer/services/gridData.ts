@@ -27,7 +27,10 @@ export type SortState = { column: number; dir: 'asc' | 'desc' } | null
 
 /** The text a cell copies as: NULL stays empty so pasting into a sheet keeps it blank. */
 export function cellText(cell: DbCell): string {
-  return cell === null ? '' : String(cell)
+  if (cell === null) return ''
+  // Doubles like 526.3199999999999 read as the decimal that was stored.
+  if (typeof cell === 'number' && !Number.isInteger(cell)) return String(Number(cell.toPrecision(15)))
+  return String(cell)
 }
 
 /** Numbers compare as numbers, everything else as text with numeric runs in order; NULL sorts last. */
@@ -46,7 +49,7 @@ export function rowAsJson(columns: readonly string[], row: readonly DbCell[]): s
 /** A value shown whole: JSON is indented, anything else is returned as it is. */
 export function prettyValue(cell: DbCell): { text: string; json: boolean } {
   if (cell === null) return { text: 'NULL', json: false }
-  const text = String(cell)
+  const text = cellText(cell)
   const trimmed = text.trim()
   if ((trimmed.startsWith('{') && trimmed.endsWith('}')) || (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
     try { return { text: JSON.stringify(JSON.parse(trimmed), null, 2), json: true } } catch { /* not JSON: show it as written */ }

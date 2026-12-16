@@ -6,6 +6,7 @@ import { ICONS } from '../icons'
 import { copyCsvButton, gridStatus, type DbDoc } from './dbDoc'
 import { ResultGrid } from './resultGrid'
 import { sqlEditor, type SqlEditor } from './sqlEditor'
+import { statementAt } from './sqlStatements'
 
 const MIN_PANE = 90
 let editorHeight = 220
@@ -22,10 +23,11 @@ export class QueryDoc implements DbDoc {
   title: string
   private readonly editor: SqlEditor
   private readonly grid = new ResultGrid('Query results')
-  private readonly run = h('button', { type: 'button', class: 'btn primary small', title: 'Run the selection, or everything when nothing is selected (Ctrl+Enter)' })
+  private readonly run = h('button', { type: 'button', class: 'btn primary small', title: 'Run the selection, or the statement at the cursor (Ctrl+Enter)' })
   private readonly historyButton = h('button', { type: 'button', class: 'btn small', 'aria-haspopup': 'menu' }, icon(ICONS.history), 'History')
   private readonly copy: HTMLButtonElement
   private readonly status = h('p', { class: 'db-status-line', role: 'status' })
+  private readonly error = h('div', { class: 'db-error', role: 'alert', hidden: true })
   private readonly split = h('div', { class: 'db-split', role: 'separator', 'aria-orientation': 'horizontal', 'aria-label': 'Resize the editor', tabindex: 0 })
   private summary = 'Press Ctrl+Enter to run.'
   private running = false
@@ -46,7 +48,7 @@ export class QueryDoc implements DbDoc {
     this.paintRun()
     this.el.append(
       h('div', { class: 'db-doc-bar' }, this.run, this.historyButton, h('span', { class: 'db-access' }, connection.readOnly ? 'Read only: writes are refused' : 'Writes ask first'), h('span', { class: 'spacer' }), this.copy),
-      this.editor.el, this.split, this.grid.el, this.status)
+      this.editor.el, this.split, this.grid.el, this.error, this.status)
     this.paintStatus()
   }
 
@@ -87,7 +89,7 @@ export class QueryDoc implements DbDoc {
 
   private async execute(): Promise<void> {
     const connection = this.connection
-    const sql = (this.editor.selection() || this.editor.text()).trim()
+    const sql = (this.editor.selection() || statementAt(this.editor.text(), this.editor.cursor())).trim()
     if (this.running || !sql) return
     let allowWrite = false
     if (isWriteStatement(sql)) {
@@ -102,6 +104,7 @@ export class QueryDoc implements DbDoc {
       if (!allowWrite) return
     }
     this.running = true
+    this.showError(null)
     this.paintRun()
     this.summary = 'Running…'
     this.paintStatus()
@@ -109,6 +112,7 @@ export class QueryDoc implements DbDoc {
       const out = await api.db.query(connection.id, sql, allowWrite)
       if (!out.ok) return this.fail(out.error)
       const { result } = out
+      this.showError(null)
       this.grid.set(result.columns, result.rows)
       const rows = `${result.rowCount.toLocaleString()} ${result.rowCount === 1 ? 'row' : 'rows'}`
       this.summary = result.columns.length
@@ -125,8 +129,15 @@ export class QueryDoc implements DbDoc {
   private fail(message: string): void {
     this.grid.set([], [])
     this.copy.hidden = true
-    this.summary = message
+    this.showError(message)
+    this.summary = 'Not run'
     this.paintStatus()
+  }
+
+  private showError(message: string | null): void {
+    this.error.hidden = message === null
+    this.grid.el.hidden = message !== null
+    this.error.replaceChildren(...(message === null ? [] : [h('strong', {}, 'The statement did not run'), h('pre', {}, message)]))
   }
 
   private closeMenu(): void { this.menu?.remove(); this.menu = null }
