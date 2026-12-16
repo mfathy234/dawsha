@@ -23,6 +23,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Missions: Stop worker, Retry, Recover and Hand off name the task in their confirm. Remove task now asks first. Saving an edited plan names any finished task it would send back to the queue.
 - On narrower windows, the top bar no longer pushes **New session** and Settings off the edge. When it runs out of room it switches to icons, and if it still doesn't fit it hides the limit rings.
 - The folders in the Files path above the editor are plain text again, not grey boxes.
+- Tools: the Encrypt key and AAD fields have a visible box again. The JWT decoder shows its state, algorithm and dates on one line and decodes as you paste. JSON editors use the height of the window, say when a document is valid, and Format and Minify say they act on both sides.
 
 ### Removed
 

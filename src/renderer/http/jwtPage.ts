@@ -69,12 +69,15 @@ function buildJwtPage(): HTMLElement {
     decoded = outcome
     error.textContent = ''
     verify.hidden = false
+    const alg = typeof outcome.header.alg === 'string' ? outcome.header.alg : null
     result.replaceChildren(
-      h('p', { class: `hx-tool-state ${outcome.state}`, id: 'hx-jwt-state', 'data-state': outcome.state }, stateLine(outcome)),
-      h('div', { class: 'hx-tool-two' }, card('Header', 'header', outcome.header), card('Payload', 'payload', outcome.payload)),
-      ...(outcome.times.length > 0
-        ? [h('dl', { class: 'hx-tool-times', id: 'hx-jwt-times' }, ...outcome.times.flatMap((time) => [h('dt', {}, CLAIM_LABEL[time.claim]), h('dd', { 'data-claim': time.claim }, `${new Date(time.seconds * 1000).toUTCString()} (${time.relative})`)]))]
-        : []))
+      h('div', { class: 'hx-jwt-summary' },
+        h('p', { class: `hx-tool-state ${outcome.state}`, id: 'hx-jwt-state', 'data-state': outcome.state }, stateLine(outcome)),
+        ...(alg ? [h('span', { class: 'hx-jwt-alg' }, alg)] : []),
+        ...(outcome.times.length > 0
+          ? [h('dl', { class: 'hx-tool-times', id: 'hx-jwt-times' }, ...outcome.times.flatMap((time) => [h('dt', {}, CLAIM_LABEL[time.claim]), h('dd', { 'data-claim': time.claim, title: new Date(time.seconds * 1000).toUTCString() }, `${new Date(time.seconds * 1000).toLocaleString()} (${time.relative})`)]))]
+          : [])),
+      h('div', { class: 'hx-jwt-parts' }, card('Header', 'header', outcome.header), card('Payload', 'payload', outcome.payload)))
   }
   const later = debounced(render)
   input.addEventListener('input', () => {
@@ -118,8 +121,7 @@ function buildJwtPage(): HTMLElement {
     h('div', { class: 'hx-page-head hx-tool-head' }, h('h2', {}, 'JWT decoder'), h('span', { class: 'hx-muted hx-tool-sub-note' }, 'decoded here, nothing is sent anywhere'), h('span', { class: 'hx-grow' }),
       h('button', { class: 'btn', type: 'button', id: 'hx-jwt-from-request', onClick: () => void fromRequest() }, 'From request'),
       h('button', { class: 'btn', type: 'button', id: 'hx-jwt-from-response', onClick: fromResponse }, 'From response'),
-      h('button', { class: 'btn ghost', type: 'button', id: 'hx-jwt-clear', onClick: () => { key.value = ''; fill('') } }, 'Clear'),
-      h('button', { class: 'hx-primary', type: 'button', id: 'hx-jwt-decode', onClick: render }, 'Decode')),
+      h('button', { class: 'btn ghost', type: 'button', id: 'hx-jwt-clear', onClick: () => { key.value = ''; fill('') } }, 'Clear')),
     h('div', { class: 'hx-page-body hx-tool-body' }, input, error, result, verify))
 }
 
