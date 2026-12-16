@@ -14,6 +14,10 @@ export interface DbDoc {
   keep: boolean
   show(visible: boolean): void
   dispose(): void
+  /** Asked before the tab closes; false keeps it open, as when edits are waiting to be saved. */
+  confirmClose?(): Promise<boolean>
+  /** How many edits are waiting to be saved. */
+  pendingChanges?(): number
 }
 
 /** Copy as CSV for a grid: the shown rows in their shown order. */

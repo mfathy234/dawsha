@@ -1,4 +1,5 @@
 import { previewSql } from '../../shared/dbConnections'
+import { confirmDialog } from '../components/dialogs'
 import { h, icon } from '../dom'
 import { ICONS } from '../icons'
 import { addConnection } from './dbDialogs'
@@ -32,6 +33,7 @@ export class DatabasesTab {
   private connectionId = ''
   private explorerContext = ''
   private active = false
+  private switching = false
   private readonly unlisten: () => void
 
   constructor() {
@@ -76,10 +78,32 @@ export class DatabasesTab {
     if (!dbState.loaded) { this.body.replaceChildren(h('p', { class: 'svc-note', role: 'status' }, 'Loading connections…')); return }
     if (!connection) { this.reset(''); this.body.replaceChildren(empty(() => void addConnection('new'), () => void addConnection('discover'))); return }
     const context = connection.engine === 'sqlserver' ? dbState.database : connection.database
+    if (this.connectionId !== connection.id && this.holdsEdits()) { if (!this.switching) void this.confirmSwitch(connection.name); return }
     if (this.connectionId !== connection.id) { this.reset(connection.id); this.explorerContext = context; void this.explorer.reload() }
     else if (this.explorerContext !== context) { this.explorerContext = context; void this.explorer.reload() }
     if (this.body.firstElementChild !== this.explorer.el) this.body.replaceChildren(this.explorer.el, this.main)
     this.paint()
+  }
+
+  private holdsEdits(): boolean {
+    return !!this.connectionId && dbState.connections.some((c) => c.id === this.connectionId) && this.docs.some((d) => (d.pendingChanges?.() ?? 0) > 0)
+  }
+
+  /** Switching connection closes the tabs, so unsaved edits are asked about first; cancel puts the old connection back. */
+  private async confirmSwitch(next: string): Promise<void> {
+    const previous = this.connectionId
+    const dirty = this.docs.filter((d) => (d.pendingChanges?.() ?? 0) > 0)
+    const count = dirty.reduce((sum, d) => sum + (d.pendingChanges?.() ?? 0), 0)
+    const what = `${count} unsaved ${count === 1 ? 'change' : 'changes'}`
+    const where = dirty.length === 1 ? `the ${dirty[0].title} tab` : `${dirty.length} tabs (${dirty.map((d) => d.title).join(', ')})`
+    this.switching = true
+    const ok = await confirmDialog({
+      title: `Switch to ${next} and discard ${what}?`,
+      body: `${where} ${dirty.length === 1 ? 'has' : 'have'} ${what} that will be lost when its tabs close.`,
+      confirmLabel: `Discard ${what}`
+    })
+    this.switching = false
+    if (ok) { this.reset(''); this.build() } else dbState.select(previous)
   }
 
   /** Tabs belong to one connection: switching connection closes them. */
@@ -118,7 +142,10 @@ export class DatabasesTab {
     this.paint()
   }
 
-  private close(key: string): void {
+  private async close(key: string): Promise<void> {
+    const found = this.docs.find((d) => d.key === key)
+    if (!found) return
+    if (found.confirmClose && !(await found.confirmClose())) return
     const index = this.docs.findIndex((d) => d.key === key)
     if (index < 0) return
     this.docs[index].dispose()
@@ -133,10 +160,10 @@ export class DatabasesTab {
       const tab = h('div', {
         class: `files-tab db-tab${selected ? ' active' : ''}${doc.keep ? '' : ' preview'}`, role: 'tab', tabindex: selected ? 0 : -1, 'aria-selected': String(selected), title: doc.title
       }, icon(doc.kind === 'table' ? SERVICE_ICONS.table : ICONS.terminal), h('span', { class: 'files-tab-name' }, doc.title),
-      h('button', { type: 'button', class: 'files-tab-close', 'aria-label': `Close ${doc.title}`, title: `Close ${doc.title}`, onClick: (event: Event) => { event.stopPropagation(); this.close(doc.key) } }, icon(ICONS.closeSmall)))
+      h('button', { type: 'button', class: 'files-tab-close', 'aria-label': `Close ${doc.title}`, title: `Close ${doc.title}`, onClick: (event: Event) => { event.stopPropagation(); void this.close(doc.key) } }, icon(ICONS.closeSmall)))
       tab.addEventListener('click', () => this.activate(doc.key))
       tab.addEventListener('dblclick', () => { doc.keep = true; this.paint() })
-      tab.addEventListener('auxclick', (event) => { if (event.button === 1) this.close(doc.key) })
+      tab.addEventListener('auxclick', (event) => { if (event.button === 1) void this.close(doc.key) })
       return tab
     }))
     this.strip.hidden = !this.docs.length

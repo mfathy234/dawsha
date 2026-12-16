@@ -1,4 +1,4 @@
-/** The Dawsha companion: an opt-in puppy along the bottom of the window that reacts to sessions. */
+/** The Dawsha companion: Pip, a chibi puppy that sits in the window, watches the cursor and reacts to sessions. */
 export const COMPANION_PALETTES = ['mint', 'sky', 'peach', 'lilac', 'graphite'] as const
 export const COMPANION_ACCESSORIES = ['none', 'bow', 'cap', 'glasses', 'scarf', 'headphones', 'party-hat'] as const
 export const COMPANION_SIZES = ['small', 'medium', 'large'] as const
@@ -16,14 +16,16 @@ export interface CompanionSettings {
   sound: boolean
   /** Reacts to sessions: working, needs you, done and sleep. Off leaves it sitting. */
   reacts: boolean
-  /** Gently follows the cursor while the window is active. */
-  followCursor: boolean
+  /** Pip has introduced itself; Replay introduction turns this off again. */
+  introSeen: boolean
+  /** The one-time move to "on by default" has run, so an explicit off is never overridden again. */
+  defaultedOn: boolean
   /** Normalized position within the window, from top-left (0, 0) to bottom-right (1, 1). */
   x: number
   y: number
 }
 
-export const DEFAULT_COMPANION: CompanionSettings = { enabled: false, palette: 'mint', accessory: 'none', size: 'medium', sound: false, reacts: true, followCursor: false, x: 0.92, y: 0.92 }
+export const DEFAULT_COMPANION: CompanionSettings = { enabled: true, palette: 'mint', accessory: 'none', size: 'medium', sound: false, reacts: true, introSeen: false, defaultedOn: true, x: 0.92, y: 0.92 }
 
 export const COMPANION_PIXELS: Readonly<Record<CompanionSize, number>> = { small: 48, medium: 64, large: 88 }
 
@@ -50,7 +52,8 @@ export function sanitizeCompanion(raw: unknown): CompanionSettings {
     size: pick(COMPANION_SIZES, value.size, d.size),
     sound: typeof value.sound === 'boolean' ? value.sound : d.sound,
     reacts: typeof value.reacts === 'boolean' ? value.reacts : d.reacts,
-    followCursor: typeof value.followCursor === 'boolean' ? value.followCursor : d.followCursor,
+    introSeen: typeof value.introSeen === 'boolean' ? value.introSeen : d.introSeen,
+    defaultedOn: typeof value.defaultedOn === 'boolean' ? value.defaultedOn : d.defaultedOn,
     x,
     y
   }
@@ -81,18 +84,6 @@ export function normalizeCompanionPoint(pixels: CompanionPixels, viewport: Compa
   }
 }
 
-/** Places the companion near the pointer while leaving a clear gap for clicks. */
-export function companionCursorPosition(cursor: CompanionPoint, viewport: CompanionViewport, size: number, padding = 8, gap = 16): CompanionPixels {
-  const maxLeft = Math.max(padding, viewport.width - size - padding)
-  const maxTop = Math.max(padding, viewport.height - size - padding)
-  const leftCandidate = cursor.x + gap + size <= viewport.width - padding ? cursor.x + gap : cursor.x - size - gap
-  const topCandidate = cursor.y + gap + size <= viewport.height - padding ? cursor.y + gap : cursor.y - size - gap
-  return {
-    left: Math.min(maxLeft, Math.max(padding, Math.round(leftCandidate))),
-    top: Math.min(maxTop, Math.max(padding, Math.round(topCandidate)))
-  }
-}
-
 export interface CompanionSessionView { readonly id: string; readonly busy: boolean; readonly needsYou: boolean }
 
 /** Nothing has run for this long: it curls up. */
@@ -103,4 +94,22 @@ export function moodFor(sessions: readonly CompanionSessionView[], lastActiveAt:
   if (sessions.some((s) => s.needsYou)) return 'waiting'
   if (sessions.some((s) => s.busy)) return 'working'
   return now - lastActiveAt >= SLEEP_AFTER_MS ? 'sleeping' : 'idle'
+}
+
+const UNTOUCHED = ['palette', 'accessory', 'size', 'sound', 'reacts', 'x', 'y'] as const
+
+/**
+ * Turns the companion on once for a profile saved while it was off by default. A profile where anything about
+ * the companion was changed was set up by its owner, so an off there is kept. Runs on the raw file, before sanitizing.
+ */
+export function companionOnByDefault(raw: unknown): unknown {
+  if (typeof raw !== 'object' || raw === null) return raw
+  const data = raw as Record<string, unknown>
+  const saved = data.companion
+  if (typeof saved !== 'object' || saved === null) return raw
+  const companion = saved as Record<string, unknown>
+  if (companion.defaultedOn === true) return raw
+  const untouched = UNTOUCHED.every((key) => companion[key] === undefined || companion[key] === DEFAULT_COMPANION[key]) && (companion.followCursor === undefined || companion.followCursor === false)
+  const wasOn = companion.enabled === true
+  return { ...data, companion: { ...companion, defaultedOn: true, enabled: wasOn || untouched, introSeen: wasOn ? true : companion.introSeen } }
 }

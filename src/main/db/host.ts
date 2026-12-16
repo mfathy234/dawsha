@@ -1,4 +1,5 @@
 import { MAX_RESULT_ROWS, QUERY_TIMEOUT_MS, type ResolvedConnection } from '../../shared/dbConnections'
+import { applyChanges } from './editApply'
 import { friendlyDbError, isConnectionLoss } from './errors'
 import { openMongo } from './mongoClient'
 import { openMysql } from './mysqlClient'
@@ -23,11 +24,25 @@ export const openClient: Opener = (conn, timeoutMs) => {
   }
 }
 
+const editor = (client: DbClient) => {
+  if (!client.edit) throw new Error('Rows of this kind of connection cannot be edited here.')
+  return client.edit
+}
+
 interface Entry { client: Promise<DbClient>; timer?: ReturnType<typeof setTimeout> }
 
 /** Runs in the database utility process: one client per saved connection, closed after five idle minutes. */
 export function createHost(open: Opener = openClient, idleMs = CLIENT_IDLE_MS) {
   const entries = new Map<string, Entry>()
+  const lanes = new Map<string, Promise<unknown>>()
+
+  function inLane<T>(key: string, run: () => Promise<T>): Promise<T> {
+    const result = (lanes.get(key) ?? Promise.resolve()).then(run, run)
+    const tail = result.catch(() => undefined)
+    lanes.set(key, tail)
+    void tail.then(() => { if (lanes.get(key) === tail) lanes.delete(key) })
+    return result
+  }
 
   async function drop(key: string): Promise<void> {
     const entry = entries.get(key)
@@ -53,7 +68,12 @@ export function createHost(open: Opener = openClient, idleMs = CLIENT_IDLE_MS) {
 
   const optionsOf = (conn: ResolvedConnection): RunOptions => ({ maxRows: MAX_RESULT_ROWS, timeoutMs: QUERY_TIMEOUT_MS, readOnly: conn.readOnly })
 
-  async function handle(request: HostRequest): Promise<HostReply> {
+  function handle(request: HostRequest): Promise<HostReply> {
+    if (request.op === 'closeAll' || request.op === 'close') return handleNow(request)
+    return inLane(request.key, () => handleNow(request))
+  }
+
+  async function handleNow(request: HostRequest): Promise<HostReply> {
     if (request.op === 'closeAll') {
       await Promise.all([...entries.keys()].map(drop))
       return { id: request.id, ok: true, data: null }
@@ -72,6 +92,8 @@ export function createHost(open: Opener = openClient, idleMs = CLIENT_IDLE_MS) {
         case 'tables': return { id: request.id, ok: true, data: await client.tables(request.schema, request.filter) }
         case 'columns': return { id: request.id, ok: true, data: await client.columns(request.schema, request.table) }
         case 'preview': return { id: request.id, ok: true, data: await client.preview(request.schema, request.table, request.rows, optionsOf(conn)) }
+        case 'editinfo': return { id: request.id, ok: true, data: await editor(client).info(request.schema, request.table) }
+        case 'apply': return { id: request.id, ok: true, data: await applyChanges(editor(client), request.schema, request.table, request.changes) }
         case 'query': return { id: request.id, ok: true, data: await client.query(request.sql, optionsOf(conn)) }
       }
     } catch (error) {

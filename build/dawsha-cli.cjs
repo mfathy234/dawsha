@@ -140,10 +140,11 @@ function httpRequestArgs(name, input) {
   return ['http', ...args]
 }
 
-const MISSION_DOCUMENT_MAX_CHARS = 12000
-const MISSION_DOCUMENT_MAX_BYTES = 24000
+// These mirror src/shared/missionLimits.ts; a unit test keeps them equal.
+const MISSION_DOCUMENT_MAX_CHARS = 64000
+const MISSION_DOCUMENT_MAX_BYTES = 128000
 /** The CLI pipe refuses anything larger. */
-const PIPE_REQUEST_MAX = 64 * 1024
+const PIPE_REQUEST_MAX = 512 * 1024
 
 /** Agents may read missions and save drafts. Approving and running them stays with the person. */
 function missionTools() {
@@ -193,7 +194,7 @@ function startMcp(serverName, listTools, requestArgs) {
   lines.on('line', async line => {
     let request
     try {
-      if (Buffer.byteLength(line) > 64 * 1024) throw new Error('Request too large.')
+      if (Buffer.byteLength(line) > PIPE_REQUEST_MAX) throw new Error('Request too large.')
       request = JSON.parse(line)
       if (!isObject(request)) throw new Error('Invalid MCP request.')
       if (request.id === undefined) return

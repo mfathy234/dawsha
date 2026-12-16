@@ -1,5 +1,6 @@
 import { proseText, readSections, sectionLines, type Section } from './missionImport'
 import { allowedPath, impacted, type Plan } from './missions'
+import { MISSION_DOCUMENT_BYTES, MISSION_DOCUMENT_CHARS, MISSION_TEXT_CHARS } from './missionLimits'
 import type { MissionTask } from './missions'
 
 export interface Inventory {
@@ -8,14 +9,22 @@ export interface Inventory {
   files: string[]
 }
 
-export function sourceText(text: string) {
-  if (typeof text !== 'string' || text.length > 100000 || !text.trim() || /[\0\u202a-\u202e\u2066-\u2069]/.test(text)) {
-    throw new Error('Use plain text with 1 to 100,000 characters.')
+/** Rejects binary text, hidden direction marks and likely credentials, at any length. */
+export function screenText(text: string) {
+  if (typeof text !== 'string' || !text.trim() || /[\0\u202a-\u202e\u2066-\u2069]/.test(text)) {
+    throw new Error('Use plain text without control characters.')
   }
   if (/-----BEGIN [^-\n]*PRIVATE KEY|Bearer\s+\S+|(?:api[_-]?key|password|token|secret)["']?\s*[:=]\s*\S|(?:gh[pousr]_|github_pat_|sk-|AKIA)[\w-]{12,}|:\/\/[^/\s]+:[^/\s]+@/i.test(text)) {
     throw new Error('Remove possible credentials before planning.')
   }
   return text.trim()
+}
+
+export function sourceText(text: string) {
+  if (typeof text !== 'string' || text.length > MISSION_DOCUMENT_CHARS || new TextEncoder().encode(text).length > MISSION_DOCUMENT_BYTES) {
+    throw new Error(`Use plain text with 1 to ${MISSION_DOCUMENT_CHARS.toLocaleString('en-US')} characters and at most ${MISSION_DOCUMENT_BYTES.toLocaleString('en-US')} UTF-8 bytes.`)
+  }
+  return screenText(text)
 }
 
 function stem(path: string) {
@@ -86,8 +95,8 @@ function listDrafts(sections: Section[], questions: string[], context: string[])
       if (item.done || !own) return []
       if (item.lines.length === 1 && own.endsWith('?')) { questions.push(own); return [] }
       const full = intro ? own + '\n\n' + intro : own
-      if (full.length > 2000 && intro) context.push(intro)
-      return [{text: full.length > 2000 ? own : full, own, section, tests: item.tests, paths: item.paths}]
+      if (full.length > MISSION_TEXT_CHARS && intro) context.push(intro)
+      return [{text: full.length > MISSION_TEXT_CHARS ? own : full, own, section, tests: item.tests, paths: item.paths}]
     })
   })
 }
@@ -135,7 +144,7 @@ export function analyze(source: string, repos: Inventory[]) {
   const hasList = sections.some(s => s.kind === 'work' && s.items.length)
   const drafts = hasList ? listDrafts(sections,questions,context) : proseDrafts(sections,context)
   if (!drafts.length) throw new Error('Add a goal or unfinished tasks.')
-  if (drafts.length > 250 || drafts.some(d => d.text.length > 2000)) throw new Error('Split this plan into smaller tasks.')
+  if (drafts.length > 250 || drafts.some(d => d.text.length > MISSION_TEXT_CHARS)) throw new Error('Split this plan into smaller tasks.')
   const files = indexFiles(repos)
   const tasks: MissionTask[] = []
   for (const draft of drafts) {
@@ -153,7 +162,7 @@ export function analyze(source: string, repos: Inventory[]) {
     if (!paths.length) questions.push('Which repository and paths should ' + id + ' own?')
     const written = [...draft.tests.map(t => t.trim()).filter(Boolean),...shared(sections,draft,drafts,'tests')]
     const suites = written.length || !repo ? [] : paths.flatMap(p => files.tests.get(repo)?.get(stem(p)) ?? [])
-    const fallback = 'Reviewer confirms: ' + draft.own.split('\n\n')[0].replace(/\s+/g,' ').slice(0,1900)
+    const fallback = 'Reviewer confirms: ' + draft.own.split('\n\n')[0].replace(/\s+/g,' ').slice(0,MISSION_TEXT_CHARS - 100)
     const checks = [...new Set(written.length ? written : suites.length ? suites : [fallback])].slice(0,50)
     const previous = tasks.at(-1)?.milestone
     const needs = !previous ? [] : previous === milestone ? [...tasks.at(-1)!.needs] :

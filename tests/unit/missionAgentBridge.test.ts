@@ -1,8 +1,9 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CliRequest } from '../../src/shared/cli'
+import { MISSION_DOCUMENT_CHARS } from '../../src/shared/missionLimits'
 import type { Plan } from '../../src/shared/missions'
 import { MissionAgentBridge } from '../../src/main/missions/agentBridge'
 import { MissionStore } from '../../src/main/missions/store'
@@ -142,8 +143,22 @@ describe('mission agent access', () => {
     expect(store.list()[0].plan.workers.map(w => w.id)).toEqual(['codex-implementer', 'codex-reviewer'])
   })
 
+  it('drafts the whole native Rust port plan and rejects a document one character over the limit', async () => {
+    const plan = readFileSync('tests/fixtures/missions/native-rust-port.md', 'utf8') + '\n## Files\n\n- `src/a.ts`\n'
+    const result = await call(['draft', plan])
+    expect(result.body.ok).toBe(true)
+    const [mission] = store.list()
+    expect(result.body.result.tasks).toBe(mission.plan.tasks.length)
+    expect(mission.plan.tasks.length).toBeGreaterThan(15)
+    expect(mission.plan.title).toBe('Dawsha in native Rust')
+    expect(mission.plan.constraints.length).toBeGreaterThan(2000)
+    const over = await call(['draft', 'x'.repeat(MISSION_DOCUMENT_CHARS + 1)], pane('over', repo))
+    expect(over.body.error).toMatchObject({ code: 'bad_request', message: expect.stringContaining('64,000 characters') })
+    expect(store.list()).toHaveLength(1)
+  })
+
   it('rejects oversized, malformed, secret and incomplete documents', async () => {
-    const documents = ['', '   ', 'x'.repeat(12001), '€'.repeat(8001), 'a\0b', 'a\u001b[31m', 'a\u202eb',
+    const documents = ['', '   ', 'x'.repeat(64001), '€'.repeat(42667), 'a\0b', 'a\u001b[31m', 'a\u202eb',
       '- set api_key=abcdef123456 in `src/a.ts`', '- Do something with no file']
     for (const [i, text] of documents.entries()) {
       const result = await call(['draft', text], pane('p' + i, repo))

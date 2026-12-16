@@ -65,6 +65,8 @@ export const IPC = {
   dbColumns: 'db:columns',
   dbPreview: 'db:preview',
   dbQuery: 'db:query',
+  dbEditInfo: 'db:edit-info',
+  dbApply: 'db:apply',
   dbCancel: 'db:cancel',
   dbHistory: 'db:history',
   dbClearHistory: 'db:clear-history',

@@ -23,8 +23,10 @@ const FENCE = /^(\x60{3}|~~~)/
 const HEADINGS: [SectionKind, RegExp][] = [
   ['tests', /^(acceptance( (criteria|tests?|checks?))?|success criteria|definition of done|done when|verification|exit criteria)$/i],
   ['paths', /^(files|owned files|files to (change|touch|edit)|paths|file scope)$/i],
-  ['constraints', /^(out of scope|not in scope|non[- ]goals?|constraints|guardrails)$/i]
+  ['constraints', /^(what counts as success|success metrics|out of scope|not in scope|non[- ]goals?|constraints|guardrails)$/i]
 ]
+const ROW = /^\|.*\|$/
+const DIVIDER = /^\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?$/
 const LABEL = /^(?:\*\*|__)?(acceptance(?: criteria| tests?| checks?)?|done when|verify|tests?|files|owned files|paths)\s*(?:\*\*|__)?:(?:\*\*|__)?\s*(.*)$/i
 
 const headingText = (text: string) => text.replace(/\s+#+$/, '').replace(/\*\*|__/g, '').trim()
@@ -33,6 +35,7 @@ const kindOf = (heading: string) => {
   return HEADINGS.find(([, pattern]) => pattern.test(name))?.[0]
 }
 const labelKind = (name: string): SectionKind => /files|paths/i.test(name) ? 'paths' : 'tests'
+const cells = (row: string) => row.slice(1, -1).split(/(?<!\\)\|/).map(cell => cell.replace(/\\\|/g, '|').trim())
 const unbox = (text: string) => text.replace(/^\[[ xX]\]\s*/, '')
 const plainLine = (line: string) => unbox(line.trim().replace(LIST, '$3')).trim()
 
@@ -72,7 +75,9 @@ export function readSections(source: string): { sections: Section[]; questions: 
     } else (mode === 'paths' ? target.paths : target.tests).push(plainLine(line))
   }
 
-  for (const raw of text.split('\n')) {
+  let table: string[] | undefined
+  const rows = text.split('\n')
+  for (const [at, raw] of rows.entries()) {
     const line = raw.replace(/^\s*>\s?/, '').replace(/\t/g, '    ')
     const trimmed = line.trim()
     const depth = line.length - line.trimStart().length
@@ -83,6 +88,22 @@ export function readSections(source: string): { sections: Section[]; questions: 
     }
     if (fenced) {
       if (item && (depth > indent || !trimmed)) addToItem(item, line)
+      continue
+    }
+    if (table && ROW.test(trimmed)) {
+      const row = cells(trimmed)
+      if (!DIVIDER.test(trimmed) && row[0]) {
+        const rest = row.flatMap((cell, i) => i && cell ? [(table![i] ? table![i] + ': ' : '') + cell] : [])
+        item = undefined
+        section.items.push({ lines: [row[0], ...rest], tests: [], paths: [], done: false })
+      }
+      blank = false
+      continue
+    }
+    table = undefined
+    if (!item && ROW.test(trimmed) && DIVIDER.test(rows[at + 1]?.trim() ?? '')) {
+      table = cells(trimmed)
+      blank = false
       continue
     }
     if (!trimmed) {

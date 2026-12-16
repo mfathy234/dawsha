@@ -1,3 +1,4 @@
+import type { EditDriver } from './editApply'
 import { MAX_NODE_ITEMS, type DbColumn, type DbQueryResult, type DbTable, type DbTableList } from '../../shared/dbConnections'
 
 export interface RunOptions { maxRows: number; timeoutMs: number; readOnly: boolean }
@@ -10,6 +11,8 @@ export interface DbClient {
   columns(schema: string, table: string): Promise<DbColumn[]>
   query(sql: string, options: RunOptions): Promise<DbQueryResult>
   preview(schema: string, table: string, rows: number, options: RunOptions): Promise<DbQueryResult>
+  /** Present for the SQL engines: reads a table's editable shape and runs changes in one transaction. */
+  edit?: EditDriver
   close(): Promise<void>
 }
 

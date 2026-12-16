@@ -1,4 +1,4 @@
-import { ACCESSORY_LABELS, PALETTE_LABELS, setCompanion } from './companion'
+import { ACCESSORY_LABELS, PALETTE_LABELS, replayCompanionIntro, setCompanion } from './companion'
 import {
   disableBridge,
   leaveSettings,
@@ -495,7 +495,8 @@ export class SettingsViewComponent {
     const off = !pet.enabled
     return [
       row('Companion', checkbox('companion-toggle', 'Show the Dawsha puppy', pet.enabled, false, (enabled) => setCompanion({ enabled })),
-        h('p', { class: 'hint' }, 'A puppy on the bottom edge. It types while sessions work, waves when one needs you (click it to go there), cheers when one finishes and sleeps when nothing runs. Drag it along the edge, right-click it for options.')),
+        h('p', { class: 'hint' }, 'Pip, a puppy that sits in the window. Its eyes follow your cursor, it types while sessions work, barks when one needs you (click it to go there), cheers when one finishes and sleeps when nothing runs. Drag it anywhere, right-click it for options.')),
+      row('Introduction', h('button', { class: 'btn', type: 'button', id: 'companion-replay-intro', onClick: () => replayCompanionIntro() }, 'Replay introduction'), h('p', { class: 'hint' }, 'Pip says hello again and shows what it does. It plays once, the first time it appears.')),
       ...(off ? [] : [
         row('Colour', this.choice('companion-palette', 'Companion colour', PALETTE_LABELS, pet.palette, (palette) => setCompanion({ palette }))),
         row('Wearing', this.choice('companion-accessory', 'Companion accessory', ACCESSORY_LABELS, pet.accessory, (accessory) => setCompanion({ accessory }))),

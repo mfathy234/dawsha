@@ -1,4 +1,5 @@
 import type { AgentKind } from './types'
+import { MISSION_LABEL_CHARS, MISSION_PLAN_CHARS, MISSION_TEXT_CHARS } from './missionLimits'
 
 export interface MissionTask {
   id: string
@@ -61,9 +62,11 @@ function integer(n: number, min: number, max: number) {
   return Number.isInteger(n) && n >= min && n <= max
 }
 
-function label(s: string) {
-  return typeof s === 'string' && s.trim().length > 0 && s.length <= 2000 && !s.includes('\0')
+function label(s: string, max = MISSION_LABEL_CHARS) {
+  return typeof s === 'string' && s.trim().length > 0 && s.length <= max && !s.includes('\0')
 }
+
+const text = (s: string) => label(s, MISSION_TEXT_CHARS)
 
 export function allowedPath(path: string): boolean {
   return label(path) && path.split('/').every(part =>
@@ -80,20 +83,21 @@ function uniqueIds(rows: {id:string}[]) {
 }
 
 export function validatePlan(plan: Plan) {
-  if (!label(plan.title) || !label(plan.constraints) || !Array.isArray(plan.tasks) ||
+  if (!label(plan.title) || !text(plan.constraints) || !Array.isArray(plan.tasks) ||
       !integer(plan.tasks.length,1,250) || !Array.isArray(plan.workers) ||
       !integer(plan.workers.length,2,16) || !integer(plan.parallel,1,plan.workers.length) ||
       !integer(plan.reserve,0,99) || !integer(plan.retries,0,3) ||
       (plan.allowSwitch !== undefined && typeof plan.allowSwitch !== 'boolean') ||
       !['step','continuous'].includes(plan.autonomy)) throw new Error('Invalid mission settings.')
+  if (JSON.stringify(plan).length > MISSION_PLAN_CHARS) throw new Error('This plan is too large. Split it into smaller missions.')
   uniqueIds(plan.workers)
   if (plan.workers.some(w => !['claude','codex'].includes(w.provider))) throw new Error('Unknown provider.')
   const ids = uniqueIds(plan.tasks)
   for (const task of plan.tasks) {
-    if (![task.title,task.repo,task.milestone].every(label) ||
+    if (!text(task.title) || ![task.repo,task.milestone].every(s => label(s)) ||
         !Array.isArray(task.paths) || !integer(task.paths.length,1,100) || !task.paths.every(allowedPath) ||
         new Set(task.paths.map(path=>path.toLowerCase())).size !== task.paths.length ||
-        !Array.isArray(task.tests) || !integer(task.tests.length,1,50) || !task.tests.every(label) ||
+        !Array.isArray(task.tests) || !integer(task.tests.length,1,50) || !task.tests.every(text) ||
         !integer(task.minutes,1,10080) || !integer(task.quota,1,100-plan.reserve) ||
         !Array.isArray(task.needs) || task.needs.length > ids.size || task.needs.some(id => !ids.has(id))) {
       throw new Error('Check paths, tests, estimates and dependencies.')

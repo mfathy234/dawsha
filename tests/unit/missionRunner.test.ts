@@ -152,3 +152,11 @@ it('edits a CRLF file without rewriting every line, and an unreachable reviewer 
   const rejected = await runMissionTask({...crlfJob,token:randomUUID(),phase:'review',checkpoint:result.sha},async () => '{"passed":false,"checks":[false]}')
   expect(rejected.outcome).toBe('failed')
 },30000)
+
+it('refuses a task whose prompt is past the size cap, with a clear message', async () => {
+  const provider = vi.fn(async () => edit())
+  const result = await runMissionTask({...job,feedback:'x'.repeat(1_600_000)},provider)
+  expect(result.outcome).toBe('failed')
+  expect(result.summary).toContain('too large')
+  expect(provider).not.toHaveBeenCalled()
+},30000)

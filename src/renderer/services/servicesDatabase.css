@@ -157,3 +157,57 @@ p.db-columns { padding-inline-start: 34px; font-size: var(--fs-status); }
 .db-error { flex: 1 1 0; min-height: 120px; overflow: auto; padding: var(--sp-3) var(--sp-4); background: var(--well); border-radius: var(--r-card); }
 .db-error strong { display: block; margin-bottom: var(--sp-2); color: var(--danger); font-weight: var(--w-medium); }
 .db-error pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--fs-1) / 1.5 var(--font-mono); color: var(--text); user-select: text; }
+
+/* Edit in place: a changed cell is tinted, a new row is accent, a deleted row is struck out until Save. */
+.svc-grid-key { color: var(--accent-ink); font-size: 11px; margin-inline-end: 4px; flex: none; }
+.svc-grid-type { color: var(--text-3); font: 400 11px var(--font-mono); margin-inline-start: 6px; flex: none; }
+.svc-grid-sort .svc-grid-name { flex: none; overflow: visible; }
+.svc-grid-row .dflt { color: var(--text-3); }
+.svc-grid-row > span.chg { background: color-mix(in srgb, var(--st-needs) 16%, transparent); }
+.svc-grid-row > span.chg.cell-picked { background: color-mix(in srgb, var(--st-needs) 24%, transparent); }
+.svc-grid-row > span.bad { box-shadow: inset 0 0 0 1px var(--danger); }
+.svc-grid-row.newrow > span[data-col] { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.svc-grid-row.gone > span[data-col] { background: color-mix(in srgb, var(--danger) 9%, transparent); color: var(--text-3); }
+.svc-grid-row.gone > span[data-col] { text-decoration: line-through; }
+.svc-grid-row > span.svc-grid-act { position: sticky; inset-inline-end: 0; z-index: 1; background: var(--well); padding: 0 6px; text-align: end; overflow: visible; }
+.svc-grid-row:hover > span.svc-grid-act { background: color-mix(in srgb, var(--text) 4%, var(--well)); }
+.svc-grid-head > .svc-grid-act-head { position: sticky; inset-inline-end: 0; background: var(--sidebar); }
+.svc-grid-rowbtn { opacity: 0; background: none; border: 0; padding: 4px 6px; border-radius: 6px; color: var(--text-3); font: inherit; font-size: var(--fs-1); line-height: 1; cursor: pointer; transition: opacity var(--dur-2), color var(--dur-2), background var(--dur-2); }
+.svc-grid-row:hover .svc-grid-rowbtn, .svc-grid-rowbtn:focus-visible, .svc-grid-rowbtn.keep { opacity: 1; }
+.svc-grid-rowbtn:hover { color: var(--text); background: var(--hover); }
+.svc-grid-rowbtn.del:hover { color: var(--danger); }
+.svc-grid-edit { position: absolute; z-index: 4; }
+.svc-grid-edit[hidden] { display: none; }
+.svc-grid-edit .cell-in { position: absolute; inset: 0; width: 100%; height: 100%; box-sizing: border-box; background: var(--surface-pop); color: var(--text); border: 0; outline: none; padding: 0 12px; font: inherit; box-shadow: inset 0 0 0 1.5px var(--accent); }
+.svc-grid-edit .cell-in.bad { box-shadow: inset 0 0 0 1.5px var(--danger); }
+.svc-grid-edit .cell-in.num { text-align: end; }
+.svc-grid-edit .tip { position: absolute; z-index: 6; inset-inline-start: 0; top: 100%; margin-top: 4px; width: 300px; background: var(--surface-pop); color: var(--text); padding: 8px 11px; border-radius: var(--r-control); box-shadow: var(--shadow-pop); font-size: var(--fs-1); line-height: 1.45; white-space: normal; animation: db-pop var(--dur-2) var(--ease-out); }
+.svc-grid-edit.end .tip { inset-inline-start: auto; inset-inline-end: 0; }
+.svc-grid-edit.flip .tip { top: auto; bottom: 100%; margin: 0 0 4px; }
+.svc-grid-edit .tip.err { color: var(--danger); }
+.svc-grid-edit .tip small { display: block; color: var(--text-3); margin-top: 2px; }
+@keyframes db-pop { from { opacity: 0; transform: translateY(4px); } }
+.db-edit-notice { flex: none; background: color-mix(in srgb, var(--st-working) 10%, var(--well)); border-radius: var(--r-card); padding: var(--sp-3) var(--sp-4); color: var(--text-2); line-height: 1.5; }
+.db-edit-notice b { color: var(--text); font-weight: var(--w-medium); }
+.db-edit-notice[hidden], .db-edit-panel[hidden] { display: none; }
+.db-edit-panel { flex: none; display: flex; flex-direction: column; gap: var(--sp-2); max-height: 45%; overflow: auto; }
+.db-pend { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; background: var(--raised); border-radius: var(--r-card); padding: 10px 12px 10px 16px; box-shadow: var(--ring); }
+.db-pend .info { flex: 1; min-width: 200px; }
+.db-pend .info b { font-weight: var(--w-medium); }
+.db-pend.idle { background: transparent; box-shadow: none; padding-inline: 4px; color: var(--text-3); font-size: var(--fs-1); }
+.db-pend .chk { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; color: var(--text-2); }
+.db-pend .chk input { accent-color: var(--accent); }
+.db-kbd { font: 11px var(--font-mono); background: rgb(0 0 0 / .15); border-radius: 5px; padding: 1px 6px; margin-inline-start: 6px; color: var(--on-accent); }
+.db-spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid rgb(255 255 255 / .2); border-top-color: var(--accent); animation: db-rot .7s linear infinite; display: inline-block; vertical-align: -2px; margin-inline-end: 8px; }
+@keyframes db-rot { to { transform: rotate(360deg); } }
+.db-sqlprev { background: var(--well); border-radius: var(--r-card); padding: 12px 16px; font: 12px/1.7 var(--font-mono); color: var(--text-2); max-height: 170px; overflow: auto; user-select: text; }
+.db-sqlprev div { overflow-wrap: anywhere; }
+.db-sqlprev div.bad { color: var(--danger); }
+.db-sqlprev .k { color: var(--term-cmd, var(--accent-ink)); }
+.db-sqlprev .s { color: var(--accent-ink); }
+.db-sqlprev .n { color: var(--st-needs); }
+.db-save-err { background: color-mix(in srgb, var(--danger) 12%, var(--well)); border-radius: var(--r-card); padding: 12px 16px; }
+.db-save-err b { color: var(--danger); font-weight: var(--w-medium); }
+.db-save-err code { display: block; margin-top: 6px; color: var(--text-2); overflow-wrap: anywhere; line-height: 1.6; font: var(--fs-1) / 1.6 var(--font-mono); user-select: text; }
+.db-save-err .faint { margin-top: 6px; color: var(--text-3); }
+.db-save-ok { color: var(--accent-ink); padding-inline: 4px; }

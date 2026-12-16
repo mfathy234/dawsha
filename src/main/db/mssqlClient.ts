@@ -1,6 +1,8 @@
 import type { ConnectionPool, config as MssqlConfig } from 'mssql'
 import { MAX_NODE_ITEMS, previewSql, type DbQueryResult, type ResolvedConnection } from '../../shared/dbConnections'
 import { finishResult } from '../../shared/dbPayload'
+import { readSqlServer } from './editMeta'
+import type { EditDriver } from './editApply'
 import { CONNECT_TIMEOUT_MS, catalogOf, exportsOf, type DbClient, type RunOptions } from './types'
 
 const loopback = (host: string): boolean => /^(?:localhost|127\.\d+\.\d+\.\d+|::1|\[::1\])$/i.test(host)
@@ -41,6 +43,28 @@ export async function openSqlServer(conn: ResolvedConnection, timeoutMs: number)
     return (result.recordset ?? []) as unknown as unknown[][]
   }
 
+  const sqlServerEdit: EditDriver = {
+    engine: 'sqlserver',
+    info: (schema, table) => readSqlServer(rows, schema, table),
+    async transaction(work) {
+      const transaction = new mssql.Transaction(pool)
+      await transaction.begin()
+      try {
+        const out = await work(async (sql, params) => {
+          const request = new mssql.Request(transaction)
+          params.forEach((value, index) => request.input('p' + (index + 1), value))
+          const result = await request.query(`${sql}; SELECT @@ROWCOUNT AS affected`)
+          return Number((result.recordset as unknown as { affected?: number }[] | undefined)?.[0]?.affected ?? 0)
+        })
+        await transaction.commit()
+        return out
+      } catch (error) {
+        await transaction.rollback().catch(() => undefined)
+        throw error
+      }
+    }
+  }
+
   function run(sql: string, options: RunOptions): Promise<DbQueryResult> {
     const started = performance.now()
     return new Promise<DbQueryResult>((resolve, reject) => {
@@ -73,6 +97,7 @@ export async function openSqlServer(conn: ResolvedConnection, timeoutMs: number)
   }
 
   return {
+    edit: sqlServerEdit,
     async databases() {
       return (await rows("SELECT name FROM sys.databases WHERE state = 0 AND HAS_DBACCESS(name) = 1 ORDER BY name")).map((row) => String(row[0]))
     },
