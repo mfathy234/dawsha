@@ -5,6 +5,10 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ## [1.16.3] - Unreleased
 
+### Added
+
+- **Missions flow board:** the Missions workspace now reads as milestones. A progress strip per milestone, tasks grouped under their milestone with what each one is waiting for written out, one callout for the next action, and a details pane for the selected task that also holds the worker timeline and model capacity. Long task titles wrap instead of being cut, and a large plan stays readable at 1024 pixels wide.
+
 ### Changed
 
 - **Missions:** Missions take documents up to 64,000 characters, enough for a full multi-phase plan. Agent drafts and imports accept 128,000 UTF-8 bytes; constraints and each task's description and checks hold up to 16,000 characters. Markdown table rows now become tasks, and a "What counts as success" section goes to the constraints.
