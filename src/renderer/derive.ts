@@ -1,3 +1,4 @@
+import { AGENT_NAMES } from '../shared/agents'
 import { matchCodexSessions } from '../shared/codexSession'
 import type { SyncCounts } from '../shared/gitBranches'
 import type { Attention } from '../shared/attention'
@@ -373,7 +374,7 @@ export function derivePanes(state: AppState): PaneView[] {
         agent: tab.agent,
         active: tab.id === active.id,
         exited: tab.status === 'exited',
-        label: tab.agent === 'shell' ? tab.label : tab.id === primary.id && named ? title : tabTitle(tab, matches, index + 1, tab.label).title,
+        label: tab.agent === 'shell' ? tab.label : pane.relay ? AGENT_NAMES[tab.agent] : tab.id === primary.id && named ? title : tabTitle(tab, matches, index + 1, tab.label).title,
         fullTitle: tab.agent === 'shell' ? tab.label : tabTitle(tab, matches, index + 1, tab.label).fullTitle
       }))
     }

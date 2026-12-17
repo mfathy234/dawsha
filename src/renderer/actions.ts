@@ -1019,6 +1019,11 @@ export function toggleOthersPanel(): void {
   void saveSettings({ othersCollapsed })
 }
 
+export function setRelayInMenu(relayInMenu: boolean): void {
+  store.set((s) => ({ ...s, settings: { ...s.settings, relayInMenu } }))
+  void saveSettings({ relayInMenu })
+}
+
 export function setShowRecap(showRecap: boolean): void {
   store.set((s) => ({ ...s, settings: { ...s.settings, showRecap } }))
   void saveSettings({ showRecap })

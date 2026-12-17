@@ -1,6 +1,7 @@
 import type { BackgroundTask } from '../../shared/chatBackground'
 import type { ChatItem, ChatReadRequest } from '../../shared/chatLog'
 import { CHAT_TEXT } from '../../shared/chatStrings'
+import type { AgentKind } from '../../shared/types'
 import { api } from '../api'
 
 export const CHAT_POLL_MS = 1000
@@ -19,6 +20,8 @@ export interface FeedSnapshot {
   earlier: number
   reason: string
   background: readonly BackgroundTask[]
+  /** In a relay chat, the agents whose own log ends in a usage limit, with when it resets. */
+  limited?: Readonly<Partial<Record<AgentKind, number | null>>>
 }
 
 export const LOADING: FeedSnapshot = { state: 'loading', items: [], earlier: 0, reason: '', background: [] }

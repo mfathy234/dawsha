@@ -29,6 +29,7 @@ describe('mergeRelayThread', () => {
     expect(items.map((item) => item.id)).toEqual(['u1', 'a1', 'relay-switch-1', 'c0', 'u2', 'c1'])
     const divider = items[2]
     expect(divider.kind === 'notice' && divider.notice === 'switch' && divider.switched?.agent).toBe('codex')
+    expect(divider.kind === 'notice' && divider.detail?.startsWith('[Dawsha relay]')).toBe(true)
     expect(items[5]).toMatchObject({ agent: 'codex' })
   })
 
@@ -71,7 +72,7 @@ describe('mergeRelayThread', () => {
 
 describe('helpers', () => {
   it('splits a log at the relay prompts', () => {
-    expect(splitAtRelayPrompts([say('a', 'x'), prompt(), say('b', 'y')]).map((part) => part.map((item) => item.id))).toEqual([['a'], ['b']])
+    expect(splitAtRelayPrompts([say('a', 'x'), prompt(), say('b', 'y')]).map((part) => part.items.map((item) => item.id))).toEqual([['a'], ['b']])
   })
 
   it('returns what a thread holds after some turns', () => {

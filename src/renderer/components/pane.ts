@@ -109,6 +109,9 @@ import '../chat/chatMedia.css'
 import { MissingFolderNotice } from './missingFolder'
 import { AgentRequestBanner } from './agentRequestBanner'
 import { OpenedByChip } from './openedByChip'
+import { RelayChip } from './relayChip'
+import { sessionMark, relayAgents } from './relayMark'
+import { makeActive } from '../relayActions'
 
 const RESUMED_CHIP_MS = 60_000
 const RECAP_REFRESH_MS = 2_500
@@ -131,6 +134,8 @@ export class PaneComponent {
   private readonly compareChip = h('span', { class: 'chip chip-compare', hidden: true })
   private readonly fromChip = h('span', { class: 'chip chip-from', hidden: true })
   private readonly openedChip = new OpenedByChip()
+  private readonly relayChip: RelayChip
+  private readonly readOnlyBar = h('div', { class: 'relay-readonly', role: 'status', hidden: true })
   private readonly requests: AgentRequestBanner
   private readonly branch = h('button', {
     class: 'chip chip-branch',
@@ -203,6 +208,7 @@ export class PaneComponent {
 
   constructor(readonly paneId: string) {
     this.requests = new AgentRequestBanner(paneId)
+    this.relayChip = new RelayChip(paneId)
     this.drawer = new ShellDrawer(paneId)
     this.branch.append(icon(ICONS.branch), this.branchName, this.branchSync)
     this.titles.append(this.index, this.projectName, this.fresh)
@@ -211,6 +217,7 @@ export class PaneComponent {
       'div',
       { class: 'pane-header', 'data-tour': 'pane-header' },
       this.mark,
+      this.relayChip.el,
       this.titles,
       this.pin,
       this.tagHost,
@@ -277,7 +284,7 @@ export class PaneComponent {
       planChanged: () => this.updatePlan(),
       onScreen: () => this.el.offsetParent !== null
     })
-    this.body.append(this.hint, this.permission)
+    this.body.append(this.hint, this.permission, this.readOnlyBar)
     this.el = h('section', { class: 'pane', 'data-pane-id': paneId }, header, this.plan, this.recap, this.requests.el, content, this.reply.el, this.foot)
     // The chat can learn of a usage limit after the pane last rendered, so it tells the pane to update its pill.
     this.chat = new PaneChat({ ...chatHostFor(paneId, () => this.current), limitChanged: () => this.chatShown && this.showLimitState() }, this.permission)
@@ -370,6 +377,7 @@ export class PaneComponent {
     if (this.summary.isOpen && (this.chatShown || !chatCapable(view.agent))) this.summary.close()
     this.updateMaximizeButton(maximized)
     this.updateTabs(view)
+    this.updateRelay(view)
     this.updateTerminals(view, maximized && store.state.settings.limitLineLength ? TERMINAL_COLUMN_CAP : null)
     this.drawer.update()
     if (focused && this.lastActiveTab && this.lastActiveTab !== view.pane.activeTabId) {
@@ -952,12 +960,28 @@ export class PaneComponent {
   private markKey = ''
 
   private updateMark(view: PaneView): void {
-    const key = view.agent
+    const key = `${view.agent}|${view.pane.relay ? 'relay' : ''}`
     if (this.markKey === key) return
     this.markKey = key
     clear(this.mark)
-    const mark = agentMark(view.agent)
+    // A relay chat's header chip shows the active agent, so the plain mark would only repeat it.
+    const mark = view.pane.relay ? null : sessionMark(view.pane, view.agent)
     if (mark) this.mark.append(mark)
+  }
+
+  /** A relay chat's header chip, and the bar over the terminal of an agent that is not the active one. */
+  private updateRelay(view: PaneView): void {
+    this.relayChip.update(view)
+    const relay = view.pane.relay
+    const tab = view.pane.tabs.find((candidate) => candidate.id === view.pane.activeTabId)
+    const away = relay && tab && tab.agent !== 'shell' && tab.agent !== relay.active ? tab.agent : null
+    this.readOnlyBar.hidden = away === null
+    if (away === null) return
+    const signature = `${away}|${relay?.active}`
+    if (this.readOnlyBar.dataset.signature === signature) return
+    this.readOnlyBar.dataset.signature = signature
+    const button = h('button', { class: 'btn small primary', type: 'button', onClick: () => void makeActive(this.paneId, away) }, 'Make active')
+    this.readOnlyBar.replaceChildren(h('span', {}, `${AGENT_NAMES[away]} is read-only here. ${relay ? AGENT_NAMES[relay.active] : ''} is the active agent.`), button)
   }
 
   private inventoryOpen(): boolean {
@@ -981,7 +1005,7 @@ export class PaneComponent {
   private updateTabs(view: PaneView): void {
     const single = view.tabs.length === 1
     this.tabs.hidden = single
-    const signature = JSON.stringify([view.tabs, single, store.state.terminalProgress])
+    const signature = JSON.stringify([view.tabs, single, store.state.terminalProgress, view.pane.relay?.active, relayAgents(view.pane)])
     if (signature === this.tabSignature) return
     this.tabSignature = signature
     this.closeMenu()
@@ -1015,7 +1039,8 @@ export class PaneComponent {
       'div',
       { class: `tab${tab.active ? ' active' : ''}${tab.exited ? ' exited' : ''}`, 'data-tab-id': tab.id },
       agentMark(tab.agent),
-      label
+      label,
+      view.pane.relay && tab.agent !== 'shell' ? h('span', { class: 'tab-relay', 'data-state': tab.agent === view.pane.relay.active ? 'active' : 'read-only' }, tab.agent === view.pane.relay.active ? 'active' : 'read-only') : null
     )
     const progress = store.state.terminalProgress[tab.id]?.value
     if (progress) wrapper.append(h('span', { class: 'strip-bar terminal-progress', role: 'progressbar', 'aria-label': 'Terminal progress', 'aria-valuenow': String(progress.percent), 'data-state': String(progress.state) }, h('i', { style: `width: ${progress.state === 3 ? 100 : progress.percent}%` })))

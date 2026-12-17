@@ -50,6 +50,7 @@ export const ICONS = {
   bell: svg(14, '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>'),
   chevronUp: svg(14, '<polyline points="18 15 12 9 6 15"/>'),
   chevronDown: svg(14, '<polyline points="6 9 12 15 18 9"/>'),
+  relay: svg(14, '<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>'),
   compare: svg(14, '<rect x="3" y="4" width="7" height="16" rx="1.5"/><rect x="14" y="4" width="7" height="16" rx="1.5"/>'),
   dim: svg(16, '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/>'),
   bolt: svg(14, '<path d="M13 3L5 14h6l-1 7 8-11h-6z"/>'),

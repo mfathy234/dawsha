@@ -11,12 +11,18 @@ export interface MergedThread {
   limited: Partial<Record<AgentKind, number | null>>
 }
 
+export interface LogPart {
+  items: ChatItem[]
+  /** The text Dawsha handed the agent that opens this part; the first part has none. */
+  prompt?: string
+}
+
 /** An agent's log cut at the texts Dawsha handed it: part 0 is what came before the first, part N what followed the Nth. */
-export function splitAtRelayPrompts(items: readonly ChatItem[]): ChatItem[][] {
-  const parts: ChatItem[][] = [[]]
+export function splitAtRelayPrompts(items: readonly ChatItem[]): LogPart[] {
+  const parts: LogPart[] = [{ items: [] }]
   for (const item of items) {
-    if (item.kind === 'message' && item.role === 'user' && isRelayPrompt(item.text)) parts.push([])
-    else parts[parts.length - 1].push(item)
+    if (item.kind === 'message' && item.role === 'user' && isRelayPrompt(item.text)) parts.push({ items: [], prompt: item.text })
+    else parts[parts.length - 1].items.push(item)
   }
   return parts
 }
@@ -26,7 +32,7 @@ function tag(item: ChatItem, agent: AgentKind): ChatItem {
 }
 
 /** The parts of one agent's log that belong to each of its stretches in the chat. A stretch with nothing logged yet gets an empty part. */
-function stretchesOf(legs: readonly RelayLeg[], agent: AgentKind, log: readonly ChatItem[]): ChatItem[][] {
+function stretchesOf(legs: readonly RelayLeg[], agent: AgentKind, log: readonly ChatItem[]): LogPart[] {
   const own = legs.filter((leg) => leg.agent === agent)
   const parts = splitAtRelayPrompts(log)
   const startsWithPrompt = own[0]?.join.kind !== 'start'
@@ -34,7 +40,7 @@ function stretchesOf(legs: readonly RelayLeg[], agent: AgentKind, log: readonly 
   const shift = Math.max(0, expected - (parts.length - 1))
   return own.map((_, index) => {
     const at = index + (startsWithPrompt ? 1 : 0) - shift
-    return at >= 0 ? (parts[at] ?? []) : []
+    return at >= 0 ? (parts[at] ?? { items: [] }) : { items: [] }
   })
 }
 
@@ -50,11 +56,11 @@ export function mergeRelayThread(relay: Pick<RelayRecord, 'legs'>, logs: AgentLo
     const log = logs[leg.agent] ?? []
     const stretch = taken.get(leg.agent) ?? 0
     taken.set(leg.agent, stretch + 1)
-    const part = stretchesOf(relay.legs, leg.agent, log)[stretch] ?? []
+    const part = stretchesOf(relay.legs, leg.agent, log)[stretch] ?? { items: [] }
     if (index > 0) {
-      items.push({ kind: 'notice', id: `relay-switch-${index}`, notice: 'switch', text: switchNote(leg.agent, leg.join), at: leg.at, switched: { agent: leg.agent, join: leg.join } })
+      items.push({ kind: 'notice', id: `relay-switch-${index}`, notice: 'switch', text: switchNote(leg.agent, leg.join), at: leg.at, switched: { agent: leg.agent, join: leg.join }, ...(part.prompt ? { detail: part.prompt } : {}) })
     }
-    const tagged = part.map((item) => tag(item, leg.agent))
+    const tagged = part.items.map((item) => tag(item, leg.agent))
     items.push(...tagged)
     const last = tagged[tagged.length - 1]
     if (last?.kind === 'notice' && last.notice === 'limit') limited[leg.agent] = last.resetsAt ?? null
