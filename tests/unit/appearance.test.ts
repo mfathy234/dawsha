@@ -5,11 +5,11 @@ import { defaultSettings, migrateSettings as sanitizeSettings } from '../../src/
 describe('appearance settings', () => {
   it('starts everyone on Classic', () => {
     expect(defaultSettings().appearance).toEqual(DEFAULT_APPEARANCE)
-    expect(sanitizeSettings({}).appearance).toEqual({ panes: 'classic', frame: 'topbar', tone: 'cool' })
+    expect(sanitizeSettings({}).appearance).toEqual({ panes: 'classic', frame: 'topbar', tone: 'cool', accent: 'emerald' })
   })
 
   it('keeps valid choices and drops unknown ones', () => {
-    expect(sanitizeAppearance({ panes: 'quiet', frame: 'nope', tone: 'warm' })).toEqual({ panes: 'quiet', frame: 'topbar', tone: 'warm' })
+    expect(sanitizeAppearance({ panes: 'quiet', frame: 'nope', tone: 'warm' })).toEqual({ panes: 'quiet', frame: 'topbar', tone: 'warm', accent: 'emerald' })
     expect(sanitizeAppearance('quiet')).toEqual(DEFAULT_APPEARANCE)
   })
 
@@ -39,5 +39,17 @@ describe('mini window settings', () => {
     expect(sanitizeMiniWindow({ hidden: ['a|b', 4, '', 'c'] }).hidden).toEqual(['a|b', 'c'])
     expect(sanitizeMiniWindow({ bounds: { x: 1, y: 2, width: 0, height: 480 } }).bounds).toBeNull()
     expect(sanitizeMiniWindow({ bounds: { x: 'a', y: 2, width: 3, height: 4 } }).bounds).toBeNull()
+  })
+})
+
+describe('accent choice', () => {
+  it('defaults to Emerald and migrates old settings without one', () => {
+    expect(sanitizeSettings({ appearance: { panes: 'quiet', frame: 'topbar', tone: 'cool' } }).appearance.accent).toBe('emerald')
+    expect(sanitizeSettings({}).appearance.accent).toBe('emerald')
+  })
+
+  it('keeps Ember and drops unknown values', () => {
+    expect(sanitizeAppearance({ accent: 'ember' }).accent).toBe('ember')
+    expect(sanitizeAppearance({ accent: 'pink' }).accent).toBe('emerald')
   })
 })

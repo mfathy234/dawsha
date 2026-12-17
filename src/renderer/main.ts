@@ -75,9 +75,10 @@ import { installInputMode } from './inputMode'
 import { store } from './state'
 import { confirmQuitWithUnsavedFiles } from './files/filesActions'
 import { applyBundleToAll, connectPtyStreams, setTerminalEvents } from './terminals'
-import { applyTheme, onThemeChange, setTone } from './themeManager'
+import { applyTheme, onThemeChange, setAccentChoice, setTone } from './themeManager'
 import { removeLegacyModelCache } from './legacyModelCache'
 import './refine.css'
+import './board.css'
 
 const BRANCH_POLL_MS = 5000
 const GIT_CHANGES_POLL_MS = 10_000
@@ -119,6 +120,7 @@ async function boot(): Promise<void> {
   markStyle.setProperty('--codex-bg', CODEX_MARK.background)
   markStyle.setProperty('--codex-fg', CODEX_MARK.color)
   setTone(loaded.settings.appearance.tone)
+  setAccentChoice(loaded.settings.appearance.accent)
   applyTheme(loaded.settings.theme, true)
   onThemeChange(applyBundleToAll)
 

@@ -136,7 +136,7 @@ export class SessionTabs {
       project ? h('span', { class: 'strip-project', 'aria-hidden': 'true' }, monogram(project)) : null,
       starred ? h('span', { class: 'strip-pin', role: 'img', 'aria-label': 'Pinned' }, icon(ICONS.pin)) : null,
       fact.text ? h('span', { class: `strip-status state-${stateName}${fact.quiet ? ' quiet' : ''}` }, fact.text) : null,
-      plan ? h('span', { class: `strip-plan${plan.complete ? ' complete' : ''}`, title: todoTooltip(plan), 'data-todo': `${plan.done}/${plan.total}` }, todoChipText(plan)) : null
+      plan ? h('span', { class: `strip-plan${plan.complete ? ' complete' : ''}`, title: todoTooltip(plan), 'data-todo': `${plan.done}/${plan.total}`, style: `--plan-pct: ${Math.round(plan.percent)}%` }, todoChipText(plan)) : null
     )
     const close = iconButton(`Close ${name}`, ICONS.closeSmall, () => void closePane(view.pane.id), 'strip-close')
     const tab = h(
