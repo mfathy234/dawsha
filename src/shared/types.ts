@@ -463,6 +463,8 @@ export interface ResumeSession {
   firstPrompt?: string
   lastAssistant?: string
   matchExcerpt?: string
+  /** Set on the one entry that stands for a whole relay chat. */
+  relayId?: string
 }
 
 export interface ResumeQuery {

@@ -3,6 +3,8 @@ import { groupSessions, messageWord, sessionFacts, sessionSummary } from '../../
 import { formatAge } from '../../shared/statusLine'
 import type { AgentKind, KeptSession, ResumeQuery, ResumeSession } from '../../shared/types'
 import { primaryModifierPressed } from '../../shared/shortcuts'
+import { collapseRelaySessions } from '../../shared/relayResume'
+import { reopenRelay } from '../relayActions'
 import { clearClosedSessions, closeQuickPick, findOpenSession, openQuickPick, openSessionKeys, renameKeptSession, reopenKeptSessions, resumeInFocusedPane, resumeInNewPane, setQuickPickMode, tagKeptSession } from '../actions'
 import { confirmRemoveClosed } from '../closedActions'
 import { closedFor, closedRenameText, closedTitle, reopenAllLabel, reopenTargets } from '../../shared/resumeClosed'
@@ -167,7 +169,8 @@ export class ResumePickerComponent {
   }
 
   private visible(sessions: ResumeSession[]): ResumeSession[] {
-    return this.showAutomatic?.checked ? sessions : sessions.filter((session) => !isAutomaticSession(session.firstPrompt))
+    const shown = this.showAutomatic?.checked ? sessions : sessions.filter((session) => !isAutomaticSession(session.firstPrompt))
+    return this.latest ? collapseRelaySessions(shown, this.latest.settings.relays) : shown
   }
 
   private load(): void {
@@ -204,7 +207,8 @@ export class ResumePickerComponent {
 
   private choose(session: ResumeSession | undefined, here: boolean): void {
     if (!session) return
-    void (here ? resumeInFocusedPane(session) : resumeInNewPane(session))
+    if (session.relayId) void reopenRelay(session.relayId)
+    else void (here ? resumeInFocusedPane(session) : resumeInNewPane(session))
   }
 
   private onKey(event: KeyboardEvent): void {

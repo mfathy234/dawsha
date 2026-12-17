@@ -89,6 +89,10 @@ test('a relay switches agents, keeps one thread, and brings an agent back with a
     await expect(pane.locator('.relay-chip')).toContainText('Claude')
     await expect(chat.locator('.chat-switch').filter({ hasText: 'Switched back to Claude' })).toBeVisible({ timeout: 20_000 })
     await expect(chat.locator('.chat-switch').filter({ hasText: 'Switched back to Claude' })).toContainText('caught up on 1 turn')
+    await page.keyboard.press('Control+Shift+R')
+    await expect(page.locator('.resume-picker')).toBeVisible()
+    await expect(page.locator('.rp-row')).toHaveCount(1, { timeout: 20_000 })
+    await expect(page.locator('.rp-row')).toContainText('Build the parser')
   } finally {
     await closeApp(app)
   }

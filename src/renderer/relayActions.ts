@@ -7,6 +7,7 @@ import {
   lastSeenTurn,
   newRelay,
   relayTitle,
+  joinedAgents,
   sessionOf,
   withSession,
   withSwitch,
@@ -16,7 +17,7 @@ import { buildCatchUpText, buildJoinText, countTurns, deliveryOf, estimateTokens
 import { itemsAfterTurn, mergeRelayThread, type AgentLogs, type MergedThread } from '../shared/relayThread'
 import { sessionState } from '../shared/sessionState'
 import { DEFAULT_FONT_SIZE, clampFontSize, type AgentKind, type PaneWorktree } from '../shared/types'
-import { largeOf, launch, makeTerm, persistWorkspace, refreshAgentTools, refreshBranches, refreshGitChanges, saveSettings } from './actions'
+import { closeQuickPick, largeOf, launch, makeTerm, persistWorkspace, refreshAgentTools, refreshBranches, refreshGitChanges, saveSettings } from './actions'
 import { api } from './api'
 import { interruptAgent, paneViewOf, sendChatMessage } from './chat/chatActions'
 import { choiceDialog } from './components/dialogs'
@@ -117,6 +118,36 @@ export async function startRelay(request: RelayRequest): Promise<RelayResult> {
   void refreshGitChanges()
   void launch(pane.id, tab.id, false)
   return { ok: true }
+}
+
+/** Opens a relay chat's one pane again, resuming every agent that joined; if it is already open, brings it forward. */
+export async function reopenRelay(relayId: string): Promise<void> {
+  const record = relayRecord(relayId)
+  if (!record) return void toast('That relay chat is no longer saved.')
+  closeQuickPick()
+  const open = store.state.panes.find((pane) => pane.relay?.id === relayId)
+  if (open) {
+    store.set((state) => ({ ...state, focusedId: open.id, view: 'grid', quickPickOpen: false }))
+    return
+  }
+  const project = projectById(store.state, record.projectId)
+  if (!project) return void toast('The project of that relay chat no longer exists.')
+  const agents = joinedAgents(record)
+  const tabs: TermState[] = []
+  for (const agent of agents) tabs.push({ ...makeTerm(agent, tabs, sessionOf(record, agent)), name: record.title, fullAccess: record.fullAccess, view: 'chat', resumeChipAt: Date.now() })
+  const active = tabs.find((tab) => tab.agent === record.activeAgent) ?? tabs[0]
+  const pane: PaneState = {
+    id: newId(),
+    projectId: project.id,
+    tabs,
+    activeTabId: active.id,
+    fontSize: clampFontSize(project.fontSize ?? DEFAULT_FONT_SIZE),
+    ...(record.worktree ? { folder: record.worktree.path, worktree: record.worktree } : {}),
+    relay: { id: record.id, active: record.activeAgent }
+  }
+  store.set((s) => ({ ...s, largePaneId: largeOf(s), panes: [...s.panes, pane], focusedId: pane.id, maximizedId: s.maximizedId ? pane.id : null, detailsPaneId: null, view: 'grid', quickPickOpen: false, sidebarOverride: null }))
+  persistWorkspace()
+  for (const tab of tabs) void launch(pane.id, tab.id, true)
 }
 
 /** Each joined agent's own log, merged into the one chat. Null when a log cannot be read at all. */
