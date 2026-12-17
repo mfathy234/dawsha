@@ -9,7 +9,8 @@ import { openImportMenu } from './importMenu'
 import { openMenu } from './menus'
 import { region } from './region'
 import { sectionSlot } from './sectionTabs'
-import { hxCheck, hxGhost, hxIconButton } from './ui'
+import { envMatrixView } from './envMatrixView'
+import { hxCheck, hxGhost, hxIconButton, segment } from './ui'
 import type { VariableContext } from './variableEdit'
 import { variableField } from './variableField'
 
@@ -136,8 +137,17 @@ export function envBody(): HTMLElement {
     }
     if (!dirty) vars = [...((id === 'globals' ? workspace?.globals : environment?.variables) ?? [])]
     const isActive = environment !== null && environment.id === workspace?.activeEnvironmentId
+    const matrix = httpUi.state.envMode === 'matrix'
+    const mode = segment([{ id: 'editor', label: 'Editor' }, { id: 'matrix', label: 'Matrix' }] as const, httpUi.state.envMode, (id) => httpUi.set({ envMode: id }, 'page'))
+    mode.id = 'hx-env-mode'
+    mode.setAttribute('aria-label', 'Environment view')
+    if (matrix) {
+      return el.replaceChildren(
+        h('div', { class: 'hx-page-head' }, h('h2', {}, 'Variable matrix'), h('span', { class: 'hx-muted hx-env-sub' }, 'compare every environment side by side'), h('span', { class: 'hx-grow' }), mode),
+        h('div', { class: 'hx-page-body' }, envMatrixView(() => httpUi.set({}, 'page'))))
+    }
     el.replaceChildren(
-      h('div', { class: 'hx-page-head' }, h('h2', {}, environment?.name ?? 'Globals'), h('span', { class: 'hx-muted' }, environment ? `.dawsha/http/environments/${environment.name}.json` : 'available in every environment'), h('span', { class: 'hx-grow' }),
+      h('div', { class: 'hx-page-head' }, h('h2', {}, environment?.name ?? 'Globals'), h('span', { class: 'hx-muted hx-env-sub' }, environment ? `.dawsha/http/environments/${environment.name}.json` : 'available in every environment'), h('span', { class: 'hx-grow' }), mode,
         hxGhost([icon(HX.eye), reveal ? 'Hide secrets' : 'Show secrets'], () => void toggleReveal(), '', { id: 'hx-reveal' }),
         environment ? h('button', { class: 'btn', type: 'button', disabled: isActive, id: 'hx-make-active', onClick: () => void setActiveEnvironment(environment.id) }, isActive ? 'Active' : 'Make active') : null),
       h('div', { class: 'hx-page-body' }, h('div', { class: 'hx-card hx-table-card' }, table()), h('p', { class: 'hx-muted hx-env-note' }, 'Variables resolve in this order: local (set by a script), data file (runner), environment, collection, globals. Agents can read names and shared values, and can use secrets only by sending a request through Dawsha; they never see the value.'))

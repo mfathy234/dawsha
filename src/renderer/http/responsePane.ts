@@ -8,6 +8,8 @@ import { HX } from './httpIcons'
 import { currentResponse, currentTab, httpUi, type ResTab } from './httpState'
 import { effectiveSetting } from './requestModel'
 import { bodyTab } from './responseBody'
+import { diffTab } from './responseDiffView'
+import { responseDiffers } from '../../shared/http/diff'
 import { cookiesTab, headersTab, testsTab, timingTab } from './responseTabs'
 import { region } from './region'
 import { icon } from '../dom'
@@ -58,12 +60,19 @@ function errorView(code: SendFailureCode, message: string, ms: number): HTMLElem
 
 function doneView(response: HttpResponse): HTMLElement[] {
   const failed = response.tests.filter((test) => !test.passed).length
-  const tab = (id: ResTab, label: string, extra?: Node | null): HTMLElement => h('button', { class: `rp-tab${httpUi.state.resTab === id ? ' selected' : ''}`, type: 'button', role: 'tab', 'aria-selected': String(httpUi.state.resTab === id), 'data-res-tab': id, onClick: () => httpUi.set({ resTab: id }, 'response') }, label, extra)
+  const tab = (id: ResTab, label: string, extra?: Node | null): HTMLElement => h('button', { class: `rp-tab${resTab === id ? ' selected' : ''}`, type: 'button', role: 'tab', 'aria-selected': String(resTab === id), 'data-res-tab': id, onClick: () => httpUi.set({ resTab: id }, 'response') }, label, extra)
   const redraw = (): void => httpUi.set({}, 'response')
-  const content = { body: () => bodyTab(response), cookies: () => cookiesTab(response), headers: () => headersTab(response), tests: () => testsTab(response, redraw), timing: () => timingTab(response) }[httpUi.state.resTab]()
+  const active = currentTab()
+  const baseline = active ? httpUi.state.baselines[active.id] ?? null : null
+  const pinned = baseline !== null && baseline === response
+  const comparable = baseline !== null && !pinned
+  const resTab = httpUi.state.resTab === 'diff' && !comparable ? 'body' : httpUi.state.resTab
+  const pin = (): void => { if (active) httpUi.set((state) => ({ baselines: { ...state.baselines, [active.id]: response } }), 'response') }
+  const unpin = (): void => { if (active) httpUi.set((state) => ({ baselines: Object.fromEntries(Object.entries(state.baselines).filter(([id]) => id !== active.id)), resTab: state.resTab === 'diff' ? 'body' : state.resTab }), 'response') }
+  const content = { body: () => bodyTab(response), cookies: () => cookiesTab(response), headers: () => headersTab(response), tests: () => testsTab(response, redraw), timing: () => timingTab(response), diff: () => (baseline ? diffTab(baseline, response, redraw) : bodyTab(response)) }[resTab]()
   return [
-    h('div', { class: 'hx-res-meta' }, h('span', { class: `hx-status ${statusTone(response.status)}`, 'data-status': String(response.status) }, `${response.status} ${response.statusText}`), h('span', {}, formatMs(response.timing.totalMs)), h('span', {}, formatBytes(response.bodyBytes)), h('span', { class: 'hx-grow' }), h('button', { class: 'btn ghost small', type: 'button', onClick: () => void saveAsExample() }, icon(HX.save), 'Save as example')),
-    h('div', { class: 'rp-tabs hx-response-tabs', role: 'tablist' }, tab('body', 'Body'), tab('cookies', 'Cookies', response.cookies.length > 0 ? h('span', { class: 'hx-n' }, String(response.cookies.length)) : null), tab('headers', 'Headers', h('span', { class: 'hx-n' }, String(response.headers.length))), tab('tests', 'Test results', response.tests.length > 0 ? h('span', { class: `hx-n ${failed ? 'bad' : 'ok'}` }, `${response.tests.length - failed}/${response.tests.length}`) : null), tab('timing', 'Timing')),
+    h('div', { class: 'hx-res-meta' }, h('span', { class: `hx-status ${statusTone(response.status)}`, 'data-status': String(response.status) }, `${response.status} ${response.statusText}`), h('span', {}, formatMs(response.timing.totalMs)), h('span', {}, formatBytes(response.bodyBytes)), h('span', { class: 'hx-grow' }), baseline ? h('button', { class: 'btn ghost small', type: 'button', id: 'hx-unpin-baseline', title: 'Stop comparing with the pinned response', onClick: unpin }, 'Unpin baseline') : null, pinned ? null : h('button', { class: 'btn ghost small', type: 'button', id: 'hx-pin-baseline', title: 'Compare later responses of this request with this one', onClick: pin }, 'Pin as baseline'), h('button', { class: 'btn ghost small', type: 'button', onClick: () => void saveAsExample() }, icon(HX.save), 'Save as example')),
+    h('div', { class: 'rp-tabs hx-response-tabs', role: 'tablist' }, tab('body', 'Body'), tab('cookies', 'Cookies', response.cookies.length > 0 ? h('span', { class: 'hx-n' }, String(response.cookies.length)) : null), tab('headers', 'Headers', h('span', { class: 'hx-n' }, String(response.headers.length))), tab('tests', 'Test results', response.tests.length > 0 ? h('span', { class: `hx-n ${failed ? 'bad' : 'ok'}` }, `${response.tests.length - failed}/${response.tests.length}`) : null), tab('timing', 'Timing'), comparable ? tab('diff', 'Diff', responseDiffers(baseline, response) ? h('span', { class: 'hx-n bad', 'data-diff-badge': 'changed' }, 'changed') : h('span', { class: 'hx-n ok' }, 'same')) : null),
     content
   ]
 }

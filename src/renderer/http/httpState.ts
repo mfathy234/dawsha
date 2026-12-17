@@ -5,7 +5,7 @@ import type { ProjectTree } from './treeModel'
 export type HttpPage = 'workspace' | 'env' | 'runner' | 'mocks' | 'history'
 export type SideMode = 'collections'
 export type ReqTab = 'params' | 'auth' | 'headers' | 'body' | 'scripts' | 'settings' | 'history'
-export type ResTab = 'body' | 'cookies' | 'headers' | 'tests' | 'timing'
+export type ResTab = 'body' | 'cookies' | 'headers' | 'tests' | 'timing' | 'diff'
 export type ResMode = 'pretty' | 'raw' | 'preview'
 export type Layout = 'stack' | 'side'
 export type Scope = 'tabs' | 'side' | 'request' | 'response' | 'chrome' | 'page'
@@ -37,6 +37,9 @@ export interface HttpUi {
   loadError: string | null
   tabs: TabsState
   responses: Record<string, ResponseState>
+  /** The response pinned as the baseline of a tab, kept in memory for the Diff tab. */
+  baselines: Record<string, HttpResponse>
+  envMode: 'editor' | 'matrix'
   reqTab: ReqTab
   resTab: ResTab
   resMode: ResMode
@@ -112,6 +115,8 @@ export function initialUi(): HttpUi {
     loadError: null,
     tabs: emptyTabs,
     responses: {},
+    baselines: {},
+    envMode: 'editor',
     reqTab: 'params',
     resTab: 'body',
     resMode: 'pretty',
