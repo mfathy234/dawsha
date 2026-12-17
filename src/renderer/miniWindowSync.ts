@@ -20,6 +20,7 @@ import { prLineFor } from './prWatch'
 import { store, folderOfPane } from './state'
 import { sessionIdOf } from './transcriptActions'
 import { toast } from './components/toast'
+import { pipSnapshot } from './pipState'
 
 export function setMiniWindow(patch: Partial<MiniWindowSettings>): void {
   const miniWindow = { ...store.state.settings.miniWindow, ...patch }
@@ -177,7 +178,7 @@ export function installMiniWindowSync(): void {
     const now = Date.now()
     if (shown.some(session => session.state === 'working' || session.state === 'needs')) lastActiveAt = now
     const companion = state.settings.companion
-    const pip = companion.enabled ? { palette: companion.palette, accessory: companion.accessory, mood: miniPipMood(shown, lastActiveAt, now, companion.reacts) } : null
+    const pip = companion.enabled ? { palette: companion.palette, accessory: companion.accessory, mood: companion.reacts ? pipSnapshot(state, now).mood : miniPipMood(shown, lastActiveAt, now, false) } : null
     const { compact, idleOpen } = state.settings.miniWindow
     const snapshot: MiniSnapshot = { sessions: shown, compact, idleOpen, pip, hiddenCount: sessions.length - shownIds.size, folded: state.settings.miniWindow.folded, sound: state.settings.sessionInfo.sound, start: startOptions(), theme, kind: root.dataset.kind ?? 'dark' }
     if (gate.take(snapshot, Date.now())) api.miniWindow.publish(snapshot)
