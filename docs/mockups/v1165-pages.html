@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dawsha 1.16.5 pages in the Board design language</title>
+<meta name="claude:search" content="Design mockups of every Dawsha page (sessions, chat, files, HTTP, databases, services, missions, board, tools, projects, settings, usage, overlays) in the Board design language, light and dark, Emerald and Ember accents.">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--page:light-dark(#e9ebef,#07080a);--bg:light-dark(#f4f5f7,#0c0e12);--card:light-dark(#ffffff,#14161b);--card2:light-dark(#f7f8fa,#1b1f26);--line:light-dark(#e3e6eb,#232833);
+--ink:light-dark(#1a1d24,#e8ebf1);--ink2:light-dark(#414c5c,#aab3c3);--mut:light-dark(#596070,#8c96a8);
+--hero:light-dark(#14161b,#1b1f26);--heroInk:#e8ebf1;--heroMut:#9aa3b2;
+--ac:light-dark(#0f9d6b,#34d399);--acSoft:light-dark(#e3f5ed,#0f2a20);--ok:light-dark(#0f9d6b,#34d399);--okSoft:light-dark(#e3f5ed,#0f2a20);
+--need:light-dark(#b45309,#f5b544);--needSoft:light-dark(#fef3e2,#2a1f0a);
+--cl:#d97757;--cx:light-dark(#2b3340,#cfd5e1);--cxf:light-dark(#fff,#11151c);--ag:light-dark(#3b6fe0,#7aa2ff);
+--pet-body:#34d399;--pet-shade:#22b07f;--pet-accent:#1f9e74;--pet-ink:#06281c;--pet-cheek:#ff9fb2;--pet-acc:#fbbf24}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--page);color:var(--ink);font:14px/1.45 Geist,system-ui,sans-serif;overflow-x:clip}
+h1{font-size:clamp(28px,3.4vw,40px);line-height:1.05;margin:0 0 8px;letter-spacing:-.02em}
+h2{font-size:24px;line-height:1.15;margin:0 0 6px;letter-spacing:-.01em}
+p{margin:0 0 10px;max-width:72ch;color:var(--ink2)}
+header.top,section{max-width:1320px;margin:0 auto;padding:36px 20px}
+section{border-top:1px solid var(--line)}
+nav{position:sticky;top:0;z-index:9;background:color-mix(in srgb,var(--page) 88%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+nav .scroll{display:flex;gap:4px;max-width:1320px;margin:0 auto;padding:8px 20px;overflow-x:auto;align-items:center}
+nav a,nav button{flex:none;color:var(--ink2);text-decoration:none;padding:8px 12px;border-radius:9px;font:500 14px Geist;background:none;border:0;cursor:pointer}
+nav a:hover,nav button:hover{background:var(--card);color:var(--ink)}
+nav .sp{flex:1}
+.lbl{font-size:12.5px;color:var(--mut);margin:18px 0 8px}
+.note{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;font-size:13.5px;color:var(--ink2)}
+.note h3{margin:0 0 6px;font-size:14.5px;color:var(--ink)}.note ul{margin:0;padding-left:18px}.note li{margin:3px 0}
+.notes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:14px}
+/* app frame */
+.app{background:var(--bg);border-radius:22px;border:1px solid var(--line);box-shadow:0 30px 60px -30px rgb(0 0 0/.35);overflow:hidden;display:grid;grid-template-columns:56px minmax(0,1fr)}
+.rail{background:light-dark(#efe7e1,#0a0b0e);display:flex;flex-direction:column;align-items:center;gap:10px;padding:14px 0;border-right:1px solid var(--line)}
+.rail i{width:34px;height:34px;border-radius:10px;background:var(--card);display:grid;place-items:center;font:700 12px Geist;font-style:normal;color:var(--ink2)}
+.rail i.on{background:var(--ac);color:light-dark(#fff,#04140d)}
+.main{padding:18px;display:flex;flex-direction:column;gap:14px}
+.bar{display:flex;align-items:center;gap:10px}
+.bar .sp{flex:1}
+.seg{display:flex;gap:2px;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:3px}
+.seg span{padding:6px 14px;border-radius:999px;color:var(--ink2);font-weight:500}
+.seg span.on{background:var(--ac);color:light-dark(#fff,#04140d)}
+.btn{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;height:32px;line-height:1;padding:0 14px;font:500 13px Geist;display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:none;white-space:nowrap}
+.btn.dark{background:var(--hero);color:var(--heroInk);border-color:transparent}
+.btn.ac{background:var(--ac);border-color:var(--ac);color:light-dark(#fff,#04140d)}
+.m{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:6px;font:700 11px Geist;flex:none}
+.m.c{background:var(--cl);color:#1d0f09}.m.x{background:var(--cx);color:var(--cxf)}.m.a{background:var(--ag);color:#fff}
+/* grid */
+.board{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,1.15fr);gap:14px}
+.left{display:flex;flex-direction:column;gap:14px}
+.hero{background:radial-gradient(120% 140% at 0% 0%,#0f2a20 0,var(--hero) 55%);color:var(--heroInk);border-radius:20px;padding:18px 20px;display:flex;flex-direction:column;gap:14px;position:relative;overflow:hidden}
+.hero h2{color:var(--heroInk);font-size:30px;margin:0}
+.hero .row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.chipd{border:1px solid rgb(255 255 255/.14);background:rgb(255 255 255/.06);color:var(--heroInk);border-radius:999px;height:28px;line-height:1;padding:0 11px;font-size:12.5px;display:inline-flex;gap:6px;align-items:center;flex:none;white-space:nowrap}
+.dot{width:7px;height:7px;border-radius:50%;background:#4ade80;display:inline-block}
+.search{margin-left:auto;border:1px solid rgb(255 255 255/.14);border-radius:999px;padding:7px 14px;color:var(--heroMut);min-width:240px;display:flex;justify-content:space-between}
+.stat{display:grid;grid-template-columns:auto minmax(0,1fr);gap:18px;border:1px solid rgb(255 255 255/.1);background:rgb(255 255 255/.04);border-radius:16px;padding:14px 16px;align-items:center}
+.big{font-size:40px;font-weight:600;line-height:1}
+.big small{font-size:15px;color:var(--heroMut);font-weight:400}
+.stripe{height:22px;border-radius:999px;background:rgb(255 255 255/.08);overflow:hidden;position:relative}
+.stripe b{position:absolute;inset:0 auto 0 0;border-radius:999px;background:repeating-linear-gradient(-45deg,var(--ac) 0 6px,color-mix(in srgb,var(--ac) 70%,#fff) 6px 12px)}
+.facts{display:flex;gap:18px;flex-wrap:wrap;margin-top:8px;font-size:12.5px;color:var(--heroMut)}
+.facts b{color:var(--heroInk);font-weight:500;margin-left:6px}
+.peek{position:absolute;right:18px;bottom:-14px;width:84px;height:84px}
+.cols3{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.6fr);gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px 16px}
+.card .hd{display:flex;align-items:center;gap:8px;font-weight:600;min-height:30px}
+.card .hd .tag{margin-left:auto}
+.ico{width:30px;height:30px;border-radius:50%;border:1px solid var(--line);display:grid;place-items:center;color:var(--ac);flex:none}
+.tag{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;height:22px;line-height:1;white-space:nowrap;flex:none;align-self:center;vertical-align:middle;font-size:11.5px;border-radius:999px;padding:0 9px;background:var(--card2);color:var(--ink2);border:1px solid var(--line);font-weight:500}
+.tag.ok{background:var(--okSoft);color:var(--ok);border-color:transparent}
+.tag.ac{background:var(--acSoft);color:var(--ac);border-color:transparent}
+.tag.need{background:var(--needSoft);color:var(--need);border-color:transparent}
+.metric{font-size:28px;font-weight:600;margin:8px 0 0}
+.metric small{font-size:13px;color:var(--mut);font-weight:400}
+.mstripe{height:14px;border-radius:999px;background:var(--card2);border:1px solid var(--line);overflow:hidden;position:relative;margin-top:10px}
+.mstripe b{position:absolute;inset:0 auto 0 0;background:repeating-linear-gradient(-45deg,var(--ac) 0 5px,color-mix(in srgb,var(--ac) 70%,#fff) 5px 10px);border-radius:999px}
+.mcol{display:flex;flex-direction:column;gap:14px}
+/* timeline */
+.tl{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-top:12px;position:relative}
+.tl .h{text-align:center;font-size:11.5px;border:1px solid var(--line);border-radius:999px;padding:4px 0;color:var(--ink2);background:var(--card2)}
+.tl .h.now{background:var(--ac);color:light-dark(#fff,#04140d);border-color:var(--ac)}
+.lane{grid-column:1/-1;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;height:38px}
+.ph{border-radius:999px;background:repeating-linear-gradient(-45deg,var(--card2) 0 6px,transparent 6px 12px);border:1px solid var(--line)}
+.pill{border-radius:999px;display:flex;align-items:center;gap:8px;padding:0 8px 0 5px;font-size:12.5px;font-weight:500;white-space:nowrap;overflow:hidden}
+.pill .t{margin-left:auto;font-size:11px;border-radius:999px;padding:1px 8px;background:rgb(255 255 255/.85);color:#222}
+.p-done{background:light-dark(#0b6b4a,#14523b);color:#fff}
+.p-work{background:var(--ac);color:light-dark(#fff,#04140d)}
+.p-need{background:var(--needSoft);color:var(--ink);border:1px solid color-mix(in srgb,var(--need) 45%,transparent)}
+.p-idle{background:var(--card2);color:var(--ink);border:1px solid var(--line)}
+.p-dark{background:var(--hero);color:var(--heroInk)}
+.nowline{position:absolute;top:30px;bottom:0;border-left:2px dashed var(--ac);opacity:.7}
+/* right column */
+.rcol{display:flex;flex-direction:column;gap:14px}
+.need{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:14px;padding:10px;background:var(--card2)}
+.pr{border-radius:14px;padding:12px;background:linear-gradient(135deg,var(--acSoft),transparent);border:1px solid var(--line)}
+.steps{display:flex;align-items:center;gap:8px;margin-top:10px}
+.steps span{flex:1;height:6px;border-radius:999px;background:var(--line)}
+.steps span.ok{background:var(--ok)}.steps span.ac{background:repeating-linear-gradient(-45deg,var(--ac) 0 4px,transparent 4px 8px)}
+.slot{border:1px solid var(--line);border-radius:12px;padding:10px;background:var(--card2)}
+.slot b{font-size:16px}
+/* bottom */
+.bottom{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1.5fr);gap:14px}
+.pet{background:radial-gradient(90% 120% at 80% 20%,#1f3a30 0,#101614 60%);color:#eef7f2;border-radius:20px;padding:18px;position:relative;overflow:hidden;min-height:260px;display:flex;flex-direction:column}
+.pet .hd{display:flex;align-items:center;gap:10px;font-weight:600;font-size:18px}
+.pet .pip{position:absolute;right:10px;bottom:6px;width:170px;height:170px}
+.pet .say{position:absolute;right:150px;top:62px;background:#fff;color:#14231d;border-radius:14px 14px 4px 14px;padding:8px 12px;font-size:13px;max-width:200px;box-shadow:0 8px 20px -8px rgb(0 0 0/.5)}
+.pet .mood{font-size:12.5px;color:#a7c8bb;margin-top:auto}
+.pet .bigm{font-size:40px;font-weight:600;line-height:1}
+.pet .bigm small{font-size:14px;color:#a7c8bb;font-weight:400}
+.pet .tiles{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.pet .tiles div{border:1px solid rgb(255 255 255/.12);background:rgb(255 255 255/.05);border-radius:12px;padding:8px 12px;font-size:12px;color:#a7c8bb}
+.pet .tiles b{display:block;color:#eef7f2;font-size:14px}
+.bars{display:flex;align-items:flex-end;gap:8px;height:120px;margin-top:12px;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--card2)}
+.bars i{flex:1;border-radius:999px;background:var(--line);font-style:normal}
+.bars i.h{background:color-mix(in srgb,var(--ac) 45%,transparent)}.bars i.on{background:var(--ac)}
+.axis{display:flex;justify-content:space-between;font-size:11.5px;color:var(--mut);margin-top:6px;padding:0 12px}
+/* pip states */
+.states{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.st{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px;text-align:center}
+.st .art{width:96px;height:96px;margin:0 auto}
+.st b{display:block;margin-top:4px}
+.st span{font-size:12.5px;color:var(--mut)}
+/* mini window */
+.minis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;align-items:start}
+.mini{background:#161a21;color:#e8ebf1;border-radius:14px;border:1px solid #262b35;padding:10px;width:100%;max-width:340px;box-shadow:0 20px 40px -20px rgb(0 0 0/.6);font-size:13px}
+.mini .mh{display:flex;align-items:center;gap:8px;padding:4px 4px 8px;font-weight:600;font-size:15px}
+.mini .mh .sp{flex:1}.mini .mh s{text-decoration:none;color:#8c96a8;font-weight:400}
+.mini .mh .ic{color:#8c96a8;font-weight:400;font-size:13px}
+.mini .row{display:flex;gap:10px;align-items:center;background:#1e232c;border-radius:10px;padding:9px 10px;margin-top:6px}
+.mini .row .t{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mini .row .s{font-size:12px;color:#8c96a8}
+.mini .row .r{margin-left:auto;color:#8c96a8;font-size:12px;flex:none}
+.mini .row.need{background:#2a1f0a;border:1px solid #5c4413}
+.mini .row.need .s{color:#f5b544}
+.mini .pg{height:4px;border-radius:999px;background:#2b313c;margin-top:5px;overflow:hidden}.mini .pg b{display:block;height:100%;background:#34d399;border-radius:999px}
+.mini .pipbar{display:flex;align-items:center;gap:8px;background:#11241c;border-radius:10px;padding:6px 10px;margin-top:8px;color:#a7c8bb;font-size:12.5px}
+.mini .pipbar .art{width:40px;height:40px;flex:none}
+.mini .grp{font-size:11.5px;color:#8c96a8;margin:10px 4px 0}
+.mini .reply{display:flex;gap:6px;margin-top:6px}.mini .reply span{flex:1;background:#12151b;border:1px solid #2b313c;border-radius:8px;padding:5px 8px;color:#6b7386}
+.mini .reply b{background:#34d399;color:#04140d;border-radius:8px;padding:5px 10px;font-weight:600}
+.screen{background:linear-gradient(#2a3140,#1b2029);border-radius:12px;padding:10px;position:relative;height:300px;border:1px solid var(--line)}
+.screen .win{position:absolute;background:#161a21;border:1px solid #2b313c;border-radius:8px}
+.screen small{position:absolute;left:10px;top:8px;color:#aab3c3;font-size:11.5px}
+.ideas{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:14px}
+.idea{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.idea b{display:block;margin-bottom:2px}.idea span{color:var(--ink2);font-size:13px}
+.sample{font-size:12px;color:var(--mut);margin-top:10px}
+
+:root[data-accent=ember]{--ac:light-dark(#d9622b,#e2713a);--acSoft:light-dark(#fde6d9,#3a2117)}
+.tabs{display:flex;gap:4px;align-items:center;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:5px}
+.tab{display:flex;align-items:center;gap:7px;height:34px;box-sizing:border-box;padding:0 10px 0 8px;border-radius:999px;color:var(--ink2);font-weight:500;font-size:13px;white-space:nowrap;flex:0 1 auto;min-width:150px;max-width:240px}
+.tabs{overflow:hidden}
+.tab.on{flex:none;max-width:none}
+.tab .m,.tab .n,.tab .tag,.tab .x{flex:none}
+.tab .n{font-size:11.5px;color:var(--mut);width:14px;text-align:center}
+.tab .ttl{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.tab .acct{display:inline-flex;align-items:center;height:20px;line-height:1;font-size:11px;color:var(--mut);background:var(--card2);border:1px solid var(--line);border-radius:999px;padding:0 7px;flex:none}
+.tab .x{color:var(--mut);font-size:12px}
+.tab.on{background:var(--card);color:var(--ink);box-shadow:0 1px 2px rgb(0 0 0/.08),0 0 0 1px var(--line)}
+.tab .prog{display:inline-flex;align-items:center;height:20px;line-height:1;flex:none;gap:5px;font-size:11.5px;color:var(--ac)}
+.tab .prog i{width:34px;height:6px;border-radius:999px;background:repeating-linear-gradient(-45deg,var(--ac) 0 4px,color-mix(in srgb,var(--ac) 60%,transparent) 4px 8px);display:inline-block}
+.oldtabs{display:flex;gap:18px;align-items:center;background:#0c0e12;color:#aab3c3;border-radius:12px;padding:10px 14px;font-size:13px;flex-wrap:wrap}
+.oldtabs span{display:inline-flex;align-items:center;gap:6px}
+
+/* v1165-pages additions */
+.sp{flex:1}
+.fl{display:flex;align-items:center;gap:8px;min-width:0}.fl.w{flex-wrap:wrap}.fl.c{flex-direction:column;align-items:stretch}
+.g{display:grid;gap:12px;grid-template-columns:var(--c,minmax(0,1fr));align-items:start}
+.g.st2{align-items:stretch}
+.stack{display:flex;flex-direction:column;gap:12px;min-width:0}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace}
+.mut{color:var(--mut)}.ink2{color:var(--ink2)}.sm{font-size:12px}
+.seg{overflow-x:auto;max-width:100%}.seg span{white-space:nowrap}
+.seg span{flex:none}
+.seg.s span{padding:4px 11px;font-size:12.5px}
+.bar{flex-wrap:wrap}
+.btn.dng{background:#d23b3b;border-color:#d23b3b;color:#fff}
+.btn.sm{height:28px;padding:0 11px;font-size:12px}
+.btn.ghost{background:transparent}
+.ib{width:28px;height:28px;border-radius:50%;border:1px solid var(--line);background:var(--card);display:inline-grid;place-items:center;font-size:12px;line-height:1;color:var(--ink2);flex:none}
+.chip{display:inline-flex;align-items:center;gap:6px;height:28px;line-height:1;padding:0 11px;border-radius:999px;background:var(--card);border:1px solid var(--line);font-size:12.5px;font-weight:500;white-space:nowrap;flex:none;color:var(--ink2)}
+.chip.on{background:var(--acSoft);color:var(--ac);border-color:transparent}
+.tag.s{height:20px;font-size:11px;padding:0 8px}
+.kb{display:inline-flex;align-items:center;height:20px;line-height:1;padding:0 6px;border-radius:6px;border:1px solid var(--line);background:var(--card2);font:500 11px 'JetBrains Mono',monospace;color:var(--mut);flex:none}
+.ch{display:flex;align-items:center;gap:8px;min-height:30px;font-weight:600}
+.page-t{font-weight:600;font-size:18px}
+.ring{--p:50;position:relative;width:26px;height:26px;border-radius:50%;background:conic-gradient(var(--ac) calc(var(--p)*1%),var(--line) 0);display:inline-grid;place-items:center;flex:none}
+.ring::before{content:"";position:absolute;inset:4px;border-radius:50%;background:var(--card)}
+.ring b{position:relative;font:600 8.5px/1 Geist}
+.ring.need{background:conic-gradient(var(--need) calc(var(--p)*1%),var(--line) 0)}
+.hero .ring::before{background:var(--hero)}
+.lim{display:flex;align-items:center;gap:6px;flex:none}
+/* shell */
+.app.sb{grid-template-columns:56px 222px minmax(0,1fr)}
+.side{background:var(--bg);border-right:1px solid var(--line);padding:14px 12px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.srow{display:flex;align-items:center;gap:8px;padding:7px 9px;border-radius:12px;min-height:44px}
+.srow.on{background:var(--card);box-shadow:0 0 0 1px var(--line)}
+.srow .t{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.srow .s2{font-size:11.5px;color:var(--mut);display:flex;align-items:center;gap:6px;height:18px}
+.sgrp{display:flex;align-items:center;gap:8px;padding:8px 6px 2px;font-weight:600}
+.sgrp small{color:var(--mut);font-weight:400;font-size:12px}
+.srch{display:flex;align-items:center;gap:8px;height:34px;padding:0 12px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--mut);font-size:13px}
+.srch .kb{margin-left:auto}
+.waiting{border:1px solid color-mix(in srgb,var(--need) 45%,transparent);background:var(--needSoft);border-radius:14px;padding:10px}
+.rail i{position:relative}
+.rail i .bd{position:absolute;right:-3px;top:-3px;min-width:14px;height:14px;border-radius:999px;background:var(--need);color:#fff;font:700 9px/14px Geist;text-align:center}
+
+.tabmore{flex:none;display:inline-flex;align-items:center;height:26px;padding:0 10px;border-radius:999px;font-size:12px;color:var(--mut);background:var(--card2);border:1px solid var(--line);margin-left:auto}
+.rbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px;border-radius:999px;background:var(--bg);border:1px solid var(--line)}
+.rag{display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 12px 0 6px;border-radius:999px;font-size:13px;font-weight:500;color:var(--ink2)}
+.rag.on{background:var(--card);color:var(--ink);box-shadow:0 0 0 1px var(--line),0 1px 2px rgb(0 0 0/.08)}
+.rag .tag{height:20px}
+.term3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.tbox{border-radius:14px;border:1px solid var(--line);overflow:hidden;background:var(--card)}
+.tbox .th{display:flex;align-items:center;gap:8px;height:40px;padding:0 10px;font-size:12.5px;font-weight:500;border-bottom:1px solid var(--line);white-space:nowrap;min-width:0}
+.tbox .th .nm{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.tbox .th>*:not(.nm){flex:none}
+.tbox .well{border-radius:0;margin:0;min-height:96px;font-size:11.5px;padding:10px 12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.tbox.ro{opacity:.75}
+@media(max-width:900px){.term3{grid-template-columns:minmax(0,1fr)}}
+
+.dapp{background:var(--bg);border-radius:22px;border:1px solid var(--line);box-shadow:0 30px 60px -30px rgb(0 0 0/.35);overflow:hidden;display:grid;grid-template-columns:250px minmax(0,1fr) 270px;min-height:620px}
+.dside{background:light-dark(#eef0f3,#0a0b0e);border-right:1px solid var(--line);padding:14px 12px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.dnav{display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:12px;font-size:13px;font-weight:500;color:var(--ink2)}
+.dnav.on{background:var(--card);color:var(--ink);box-shadow:0 0 0 1px var(--line)}
+.dnav .sp{flex:1}.dnav .tag{height:20px}
+.dgrp{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);padding:12px 10px 4px;display:flex;align-items:center}
+.dgrp .sp{flex:1}
+.drow{display:flex;align-items:center;gap:9px;min-height:40px;padding:4px 10px;border-radius:12px;font-size:13px;min-width:0}
+.drow.on{background:var(--acSoft)}
+.drow .tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.drow .tx b{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.drow .tx span{font-size:11.5px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.drow .tag{height:20px;flex:none}
+.dmain{display:flex;flex-direction:column;min-width:0}
+.dtool{display:flex;align-items:center;gap:10px;height:56px;padding:0 16px;border-bottom:1px solid var(--line);flex:none}
+.dtool .sp{flex:1}
+.dbody{padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.dpanel{border-left:1px solid var(--line);background:var(--card);padding:14px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.dpanel .seg{align-self:flex-start}
+.ctxrow{display:flex;align-items:center;gap:8px;font-size:12.5px;min-height:28px}
+.ctxrow .sp{flex:1}
+.out{display:flex;align-items:center;gap:8px;min-height:34px;padding:0 10px;border-radius:10px;background:var(--bg);border:1px solid var(--line);font-size:12.5px}
+.qpane{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px 18px;display:flex;flex-direction:column;gap:12px}
+@media(max-width:1180px){.dapp{grid-template-columns:220px minmax(0,1fr)}.dpanel{display:none}}
+@media(max-width:760px){.dapp{grid-template-columns:minmax(0,1fr)}.dside{display:none}}
+/* panes + chat */
+.pane{background:var(--card);border:1px solid var(--line);border-radius:18px;display:flex;flex-direction:column;overflow:hidden}
+.pane.focus{border-color:color-mix(in srgb,var(--ac) 55%,transparent);box-shadow:0 0 0 3px var(--acSoft)}
+.pane.needs{border-color:color-mix(in srgb,var(--need) 55%,transparent)}
+.ph2{display:flex;align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid var(--line);min-height:52px}
+.ph2 .t{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ph2 .s2{font-size:12px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pane.focus .ph2{background:var(--hero);color:var(--heroInk);border-color:transparent}
+.pane.focus .ph2 .s2{color:var(--heroMut)}
+.pane.focus .ph2 .ib{background:rgb(255 255 255/.06);border-color:rgb(255 255 255/.14);color:var(--heroInk)}
+.pane.focus .ph2 .tag{background:rgb(255 255 255/.08);color:var(--heroInk);border-color:rgb(255 255 255/.12)}
+.pane.focus .ph2 .tag.ac{background:var(--ac);color:light-dark(#fff,#04140d);border-color:transparent}
+.pb{padding:12px;display:flex;flex-direction:column;gap:10px;flex:1;min-width:0}
+.foot{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px;border-top:1px solid var(--line);font-size:12px;color:var(--mut)}
+.msg{border-radius:14px;padding:9px 12px;max-width:90%}
+.msg.u{align-self:flex-end;background:var(--acSoft);color:var(--ink)}
+.msg.a{background:var(--card2);border:1px solid var(--line)}
+.tool{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:10px;padding:0 10px;height:30px;background:var(--card2);font-size:12px;color:var(--ink2);white-space:nowrap;overflow:hidden}
+.tool .mono{overflow:hidden;text-overflow:ellipsis}
+.tool .r{margin-left:auto;color:var(--mut);flex:none}
+.well{background:#0b0d11;color:#cfd6e3;border:1px solid #232833;border-radius:12px;padding:10px 12px;font:12px/1.65 'JetBrains Mono',ui-monospace,monospace;overflow:auto;white-space:pre;min-width:0}
+.well .k{color:#7aa2ff}.well .s{color:#34d399}.well .c{color:#6b7386}.well .n{color:#f5b544}.well .e{color:#ff8a8a}.well .p{color:#c4a1ff}
+.well .ln{color:#4a5262;display:inline-block;width:2.2em;user-select:none}
+.well .hl{background:#16251f;display:block;margin:0 -12px;padding:0 12px}
+.well .er{text-decoration:underline wavy #ff6b6b;text-underline-offset:3px}
+.cursor{display:inline-block;width:7px;height:14px;background:#34d399;vertical-align:-2px}
+.diff{border:1px solid #232833;border-radius:12px;overflow:hidden;font:12px/1.6 'JetBrains Mono',monospace;background:#0b0d11;color:#cfd6e3}
+.diff .h{display:flex;align-items:center;gap:8px;padding:0 10px;height:32px;background:#14181f;color:#aab3c3;font:500 12px Geist}
+.diff div.a{background:#0f2a20;color:#7be3b5}.diff div.r{background:#2b1216;color:#ff9a9a}
+.diff div{padding:0 10px;white-space:pre;overflow:hidden;text-overflow:ellipsis}
+.plan{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px 12px;min-height:44px}
+.plan .mstripe{flex:1;margin:0;height:12px}
+.apv{border:1px solid color-mix(in srgb,var(--need) 50%,transparent);background:var(--needSoft);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:10px}
+.relay{display:flex;align-items:center;gap:10px;color:var(--mut);font-size:12px}
+.relay::before,.relay::after{content:"";height:1px;background:var(--line);flex:1}
+.relay .mid{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink2);white-space:nowrap}
+.comp{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:12px;display:flex;flex-direction:column;gap:10px}
+.comp .in{min-height:56px;color:var(--mut);padding:4px 4px}
+/* lists, trees, tables */
+.tr{display:flex;align-items:center;gap:7px;height:28px;padding:0 8px;border-radius:9px;color:var(--ink2);font-size:13px;white-space:nowrap;overflow:hidden}
+.tr.on{background:var(--acSoft);color:var(--ink)}
+.tr .r{margin-left:auto;color:var(--mut);font-size:11.5px;flex:none}
+.meth{font:600 10px 'JetBrains Mono',monospace;width:36px;flex:none}
+.meth.GET{color:var(--ok)}.meth.POST{color:var(--ag)}.meth.PUT{color:var(--need)}.meth.DEL{color:#d23b3b}
+.badge{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:6px;font:700 10px/1 'JetBrains Mono',monospace;flex:none}
+.badge.M{background:var(--needSoft);color:var(--need)}.badge.A{background:var(--okSoft);color:var(--ok)}.badge.D{background:#fbe3e3;color:#c22}
+.scx{overflow-x:auto}.scx .tbl{min-width:560px}
+.tbl{border:1px solid var(--line);border-radius:12px;overflow:hidden;font-size:12.5px;background:var(--card)}
+.tbl .r{display:grid;grid-template-columns:var(--cols);align-items:center;min-height:32px;padding:0 10px;gap:8px;border-top:1px solid var(--line)}
+.tbl .r:first-child{border-top:0}
+.tbl .th{background:var(--card2);color:var(--mut);font-weight:500}
+.tbl .r>*{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tbl .r>.tag{overflow:visible;justify-self:start}
+.cell.ed{background:var(--acSoft);box-shadow:inset 0 0 0 1px var(--ac);border-radius:6px;padding:3px 6px}
+.logs{display:flex;flex-direction:column}
+.lg{display:flex;align-items:center;gap:8px;min-height:30px;padding:2px 10px;border-radius:8px;font:12px 'JetBrains Mono',monospace;color:#cfd6e3}
+.lg .tm{color:#6b7386;flex:none}.lg .msgt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.lg.er{background:#2b1216}
+.lv{display:inline-flex;align-items:center;justify-content:center;height:18px;line-height:1;padding:0 7px;border-radius:999px;font:600 10px Geist;flex:none;background:#232833;color:#aab3c3}
+.lv.er{background:#5a1d24;color:#ffb4b4}.lv.wn{background:#3d2e0d;color:#f5b544}.lv.ok{background:#12382a;color:#4ade9f}
+.sv{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid var(--line);border-radius:14px;background:var(--card2)}
+.sv.on{border-color:color-mix(in srgb,var(--ac) 45%,transparent);background:var(--acSoft)}
+.sv .t{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.dotp{width:8px;height:8px;border-radius:50%;background:var(--ok);flex:none}.dotp.off{background:var(--mut)}.dotp.er{background:#d23b3b}.dotp.wn{background:var(--need)}
+/* kanban + flow */
+.kan{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;align-items:start}
+.col{background:var(--card2);border:1px solid var(--line);border-radius:16px;padding:10px;display:flex;flex-direction:column;gap:8px}
+.col .ch{padding:0 2px}
+.kc{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px}
+.kc.need{border-color:color-mix(in srgb,var(--need) 45%,transparent);background:var(--needSoft)}
+.kc .t{font-weight:600}
+.hatch{border:1px dashed var(--line);border-radius:12px;height:44px;background:repeating-linear-gradient(-45deg,var(--card2) 0 6px,transparent 6px 12px)}
+.flow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;align-items:start;position:relative}
+.flow .stg{display:flex;flex-direction:column;gap:8px;background:var(--card2);border:1px solid var(--line);border-radius:16px;padding:10px;position:relative}
+.flow .stg::after{content:"›";position:absolute;right:-10px;top:50%;width:10px;text-align:center;color:var(--mut);font-size:18px;z-index:1}
+.flow .stg:last-child::after{display:none}
+.task{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:9px 10px;display:flex;flex-direction:column;gap:7px}
+.task.sel{border-color:var(--ac);box-shadow:0 0 0 3px var(--acSoft)}
+.task .t{font-weight:600;font-size:13px}
+.steps2{display:flex;flex-direction:column;gap:6px}
+.steps2 div{display:flex;align-items:center;gap:8px;min-height:26px;font-size:13px}
+.chk{width:18px;height:18px;border-radius:50%;display:inline-grid;place-items:center;font-size:10px;line-height:1;flex:none;border:1.5px solid var(--line);color:transparent}
+.chk.ok{background:var(--ok);border-color:var(--ok);color:#fff}
+.chk.now{border-color:var(--ac);background:repeating-linear-gradient(-45deg,var(--ac) 0 3px,transparent 3px 6px)}
+/* settings */
+.set{display:flex;align-items:center;gap:14px;padding:12px 0;border-top:1px solid var(--line)}
+.set:first-of-type{border-top:0}
+.set .l{flex:1}.set .l b{font-weight:600;display:block}.set .l span{color:var(--mut);font-size:12.5px}
+.sw{width:38px;height:22px;border-radius:999px;background:var(--line);position:relative;flex:none}
+.sw::after{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgb(0 0 0/.3)}
+.sw.on{background:var(--ac)}.sw.on::after{left:19px}
+.swatch{width:26px;height:26px;border-radius:50%;flex:none;border:2px solid var(--card);box-shadow:0 0 0 1px var(--line)}
+.swatch.sel{box-shadow:0 0 0 2px var(--ac)}
+.acc{display:flex;align-items:center;gap:8px;height:36px;padding:0 14px 0 8px;border-radius:999px;border:1px solid var(--line);background:var(--card);font-weight:500}
+.acc.sel{border-color:var(--ac);background:var(--acSoft)}
+.snav{display:flex;flex-direction:column;gap:2px}
+.snav span{display:flex;align-items:center;height:34px;padding:0 12px;border-radius:999px;color:var(--ink2);font-weight:500}
+.snav span.on{background:var(--card);box-shadow:0 0 0 1px var(--line);color:var(--ink)}
+.agc{display:flex;flex-direction:column;gap:10px}
+.agc .m{width:34px;height:34px;border-radius:10px;font-size:15px}
+.agc.off{background:repeating-linear-gradient(-45deg,var(--card) 0 10px,var(--card2) 10px 20px)}
+/* usage */
+.bigbars{display:flex;align-items:flex-end;gap:6px;height:150px;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--card2)}
+.bigbars i{flex:1;border-radius:999px;background:var(--line)}
+.bigbars i.h{background:color-mix(in srgb,var(--ac) 45%,transparent)}.bigbars i.on{background:var(--ac)}
+/* overlays */
+.stage{background:linear-gradient(135deg,#2a3140,#1b2029);border-radius:22px;border:1px solid var(--line);padding:22px;display:grid;gap:18px;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);align-items:start}
+.stage .wide{grid-column:1/-1}
+.pal,.menu,.dlg{background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:0 30px 60px -20px rgb(0 0 0/.55);color:var(--ink)}
+.pal{width:min(640px,100%);margin:0 auto;overflow:hidden}
+.pal .in{display:flex;align-items:center;gap:10px;padding:0 16px;height:52px;border-bottom:1px solid var(--line);font-size:15px}
+.pal .grp{padding:10px 16px 4px;font-size:11.5px;color:var(--mut);font-weight:500}
+.pal .it{display:flex;align-items:center;gap:10px;height:38px;margin:0 8px;padding:0 10px;border-radius:12px;color:var(--ink2)}
+.pal .it.on{background:var(--acSoft);color:var(--ink)}
+.pal .it .kb{margin-left:auto}
+.pal .ft{display:flex;gap:14px;padding:10px 16px;border-top:1px solid var(--line);font-size:12px;color:var(--mut);align-items:center}
+.menu{padding:6px;width:min(280px,100%)}
+.menu .it{display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:10px;color:var(--ink2)}
+.menu .it:first-child{background:var(--acSoft);color:var(--ink)}
+.menu .it .kb{margin-left:auto}
+.menu .it.d{color:#d23b3b}
+.menu hr{border:0;border-top:1px solid var(--line);margin:5px 4px}
+.dlg{padding:18px;width:min(460px,100%);display:flex;flex-direction:column;gap:12px}
+.dlg h3{margin:0;font-size:17px}
+.toast{display:flex;align-items:center;gap:10px;min-height:48px;padding:8px 10px 8px 12px;background:var(--hero);color:var(--heroInk);border-radius:16px;border:1px solid rgb(255 255 255/.1);box-shadow:0 14px 30px -14px rgb(0 0 0/.6);max-width:100%}
+.toast .ti{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:12px;line-height:1;flex:none;background:var(--ac);color:light-dark(#fff,#04140d)}
+.toast .ti.need{background:#f5b544;color:#2a1f0a}.toast .ti.er{background:#d23b3b;color:#fff}
+.toast .tx{flex:1;min-width:0}.toast .tx span{display:block;color:var(--heroMut);font-size:12px}
+.toast .btn{background:rgb(255 255 255/.1);border-color:rgb(255 255 255/.14);color:var(--heroInk);height:28px}
+.sw-s{display:grid;gap:0}
+.pgn{margin:0 0 6px;font-size:13.5px;color:var(--ink2)}
+section h2 .tag{margin-left:10px;vertical-align:middle}
+@media(max-width:1180px){.app.sb{grid-template-columns:56px minmax(0,1fr)}.app.sb .side.hide{display:none}}
+@media(max-width:1000px){
+.board,.cols3,.bottom,.notes,.minis,.states,.ideas,.stage{grid-template-columns:minmax(0,1fr)!important}
+.g{grid-template-columns:minmax(0,1fr)!important}
+.app,.app.sb{grid-template-columns:minmax(0,1fr)}.rail{display:none}.app.sb .side{border-right:0;border-bottom:1px solid var(--line)}
+.kan,.flow{grid-template-columns:repeat(2,minmax(0,1fr))}.flow .stg::after{display:none}
+
+}
+@media(max-width:640px){
+.kan,.flow{grid-template-columns:minmax(0,1fr)}
+.main{padding:12px}header.top,section{padding:28px 14px}
+.bar .seg{width:100%}
+.lim{flex-wrap:wrap}
+.msg{max-width:100%}
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>1.16.5 pages: every Dawsha page in the Board language</h1>
+  <p>Every page besides Home and the Mini window (those are in v1165.html), restyled with the approved Board look: soft 18px cards, round chips and buttons, one dark anchor per screen, striped progress, a segmented view switcher. Same structure, controls and labels as today. Use the Accent and light/dark buttons above to check both accents and both themes. Resize the window to see the 1024px and phone layouts.</p>
+</header>
+<nav><div class="scroll">
+<a href="#sessions">Sessions</a><a href="#desktop">Desktop style</a><a href="#relay">Relay chat</a><a href="#chat">Chat details</a><a href="#files">Files</a><a href="#http">HTTP</a><a href="#db">Databases</a><a href="#services">Services</a><a href="#missions">Missions</a><a href="#board">Board</a><a href="#tools">Tools</a><a href="#projects">Projects</a><a href="#settings">Settings</a><a href="#usage">Usage</a><a href="#overlays">Overlays</a>
+<span class="sp"></span><button id="accent">Accent: Emerald</button><button id="theme">Switch light / dark</button></div></nav>
+<main id="out"></main>
+<script>
+{
+const SEG=['Home','Sessions','Files','HTTP','Databases','Services','Missions','Board','Tools'];
+const ag=k=>`<span class="m ${k}">${k.toUpperCase()}</span>`;
+const tag=(t,c='',s='')=>`<span class="tag ${c} ${s}">${t}</span>`;
+const ring=(p,c='')=>`<span class="ring ${c}" style="--p:${p}"><b>${p}</b></span>`;
+const stripe=(p,st='')=>`<div class="mstripe" style="${st}"><b style="width:${p}%"></b></div>`;
+const ib=x=>`<span class="ib">${x}</span>`;
+const kb=x=>`<span class="kb">${x}</span>`;
+const btn=(t,c='')=>`<button class="btn ${c}">${t}</button>`;
+const rail=(on,bd)=>`<div class="rail">${['⌂','D','P','M'].map((x,i)=>`<i class="${i==on?'on':''}">${x}${bd&&i==2?`<span class="bd">1</span>`:''}</i>`).join('')}<span class="sp"></span><i>⚙</i></div>`;
+const limits=`<span class="lim"><span class="m c">C</span>${ring(62)}<span class="tag">5h · 1h 39m</span>${ring(18)}<span class="tag">week</span></span>`;
+const newBtn=btn('＋ New session','ac');
+const win=(act,body,o={})=>`<div class="app ${o.side?'sb':''}">${rail(o.rail??1,o.bd)}${o.side?`<aside class="side ${o.hideSide===false?'':'hide'}">${o.side}</aside>`:''}<div class="main"><div class="bar"><div class="seg">${SEG.map(s=>`<span class="${s==act?'on':''}">${s}</span>`).join('')}</div><span class="sp"></span>${o.right??(limits+newBtn)}</div>${body}</div></div>`;
+const sec=(id,title,note,inner,extra='')=>`<section id="${id}"><h2>${title}</h2><p class="pgn"><b>What changes:</b> ${note}</p>${inner}${extra}</section>`;
+const notes=a=>`<div class="notes">${a.map(([h,l])=>`<div class="note"><h3>${h}</h3><ul>${l.map(x=>`<li>${x}</li>`).join('')}</ul></div>`).join('')}</div>`;
+const srow=(a,t,st,c,on)=>`<div class="srow ${on?'on':''}">${ag(a)}<div style="flex:1"><span class="t">${t}</span><span class="s2">${tag(st,c,'s')}</span></div></div>`;
+const sideProjects=`<div class="srch">⌕ Find a session ${kb('Ctrl K')}</div>
+<div class="waiting"><div class="fl"><b style="color:var(--need)">Waiting on you</b><span class="sp"></span>${kb('Ctrl Shift J')}</div><div class="fl" style="margin-top:8px">${ag('x')}<div style="flex:1"><b>Platforms tests</b><div class="sm mut">Run npm test? · 2m</div></div></div></div>
+<div class="sgrp">Projects<span class="sp"></span><small>⇅ ＋ «</small></div>
+<div class="sgrp"><span>dawsha</span><small>main</small>${tag('2 live','ok','s')}</div>
+${srow('c','Add dark mode toggle','Working','ac',1)}${srow('c','Relay chat 1.16.4','idle 29m','')}
+<div class="sgrp"><span>Platforms</span><small>develop</small>${tag('needs you','need','s')}</div>
+${srow('x','Platforms tests','Needs you','need')}
+<div class="sgrp"><span>MessagingCenter</span><small>main</small></div>
+${srow('a','Messaging chat v2','Working','ac')}
+<span class="sp"></span><div class="fl"><span class="sm mut">＋ Add project</span><span class="sp"></span><span class="sm mut">Manage</span></div>`;
+
+/* 1 sessions */
+const chatPane=`<div class="pane focus"><div class="ph2">${ag('c')}<div style="flex:1;min-width:0"><div class="t">1 · Add dark mode toggle</div><div class="s2">dawsha · Claude · feature/dark-mode-toggle</div></div>${tag('feature')}${tag('Working','ac')}${ib('ⓘ')}${ib('⤢')}${ib('⋯')}</div>
+<div class="pb"><div class="msg u">Add a dark mode toggle to Settings and remember the choice.</div>
+<div class="msg a">I'll add a <b>ThemeToggle</b> and persist it in localStorage. First I'm reading how the theme context is set up.</div>
+<div class="tool"><span class="dotp"></span><span class="mono">Read</span><span class="mono ink2">src/context/theme.tsx</span><span class="r">0.2s</span></div>
+<div class="tool"><span class="dotp"></span><span class="mono">Edit</span><span class="mono ink2">src/components/Settings.tsx</span><span class="r">+9 −0</span></div>
+<div class="diff"><div class="h">src/context/theme.tsx ${tag('+18 −3','ok','s')}<span class="sp"></span><span>Review</span></div><div class="r">-  const [theme] = useState('light')</div><div class="a">+  const [theme, setTheme] = useState(readStored())</div><div class="a">+  useEffect(() => localStorage.setItem('theme', theme), [theme])</div></div>
+<div class="msg a">Running the test suite… <span class="mut">(esc to interrupt)</span>${stripe(62,'margin-top:8px;height:10px')}</div></div>
+<div class="foot"><span class="chip" style="height:24px">Opus 5.5</span>${ring(41)}<span>ctx</span><span class="mono">+44 −11</span><span class="sp"></span><span>Review 4 files</span><span class="mono">⎇ feature/dark-mode-toggle</span></div></div>`;
+const termPane=`<div class="pane"><div class="ph2"><span class="ib">›_</span><div style="flex:1;min-width:0"><div class="t">2 · dev server</div><div class="s2">dawsha · Terminal</div></div>${tag('Running','ok')}${ib('⤢')}${ib('⋯')}</div><div class="pb"><div class="well">$ npm run dev
+<span class="c">vite v6.0 ready in 412 ms</span>
+<span class="s">➜</span> Local: <span class="k">http://localhost:5173/</span>
+<span class="s">✓</span> HMR update src/context/theme.tsx<span class="cursor"></span></div></div></div>`;
+const codexPane=`<div class="pane needs"><div class="ph2">${ag('x')}<div style="flex:1;min-width:0"><div class="t">3 · Platforms tests</div><div class="s2">Platforms · Codex</div></div>${tag('Needs you','need')}${ib('⤢')}${ib('⋯')}</div><div class="pb"><div class="apv"><div class="fl"><b>Codex wants to run a command</b><span class="sp"></span>${tag('Requested action','need','s')}</div><div class="well" style="padding:6px 10px">npm test -- --filter Gateway</div><div class="fl">${btn('Deny','sm')}${btn('Allow','sm ac')}<span class="sp"></span>${kb('Enter')}</div></div></div></div>`;
+const tray=`<div class="tabs"><div class="tab on"><span class="n">1</span><span class="m c">C</span><span class="ttl">Add dark mode toggle</span><span class="prog"><i></i>3/6</span><span class="acct">DA</span><span class="x">✕</span></div><div class="tab"><span class="n">2</span>›_<span class="ttl">dev server</span>${tag('running','ok','s')}</div><div class="tab"><span class="n">3</span><span class="m x">X</span><span class="ttl">Platforms tests</span>${tag('needs you','need','s')}</div><div class="tab"><span class="n">4</span><span class="m a">A</span><span class="ttl">Messaging chat v2</span>${tag('working','ac','s')}</div><div class="tab"><span class="n">5</span><span style="color:var(--ac)">⇄</span><span class="m c">C</span><span class="ttl">Relay chat 1.16.4</span>${tag('idle 29m','','s')}</div><span class="tabmore">+2</span></div>`;
+const sessionsBody=`<div class="fl w"><div class="seg s"><span class="on">Grid</span><span>Board</span><span>Layouts</span></div><span class="sp"></span>${tag('1 needs you','need')}<span class="chip">A− 15px A+</span></div>
+${tray}
+<div class="plan"><b>Plan</b>${tag('3/6','ac')}${stripe(50)}<span class="mut sm">Running the test suite</span></div>
+<div class="g" style="--c:minmax(0,1.5fr) minmax(0,1fr)">${chatPane}<div class="stack">${termPane}${codexPane}</div></div>`;
+
+
+/* relay chat */
+const relayBody=`<div class="stack">
+<div class="rbar"><span class="sm mut" style="padding:0 6px">Answering now</span><span class="rag on">${ag('c')}Claude${tag('active','ac','s')}</span><span class="rag">${ag('x')}Codex${tag('joined 14:02','','s')}</span><span class="rag">${ag('a')}Antigravity${tag('quota out · 6d','need','s')}</span><span class="sp"></span>${btn('Switch to Codex ⇄','sm ac')}${btn('Terminals','sm')}</div>
+<div class="g" style="--c:minmax(0,1.5fr) minmax(0,1fr)">
+<div class="card stack"><div class="ch">${ag('c')}Relay chat 1.16.4<span class="sp"></span>${tag('one memory · 3 agents','','s')}</div>
+<div class="msg u">Plan the Relay chat feature: any installed agent can continue this conversation.</div>
+<div class="msg a"><div class="fl" style="margin-bottom:4px">${ag('c')}<b>Claude</b><span class="mut sm">13:40</span></div>Here's the plan: a relay keeps one transcript; the first time an agent joins it gets the whole conversation, after that its own session plus a catch-up.</div>
+<div class="relay"><span class="mid"><span style="color:var(--ac)">⇄</span>Handed to ${ag('x')} Codex · 14:02 · full conversation sent</span></div>
+<div class="msg a"><div class="fl" style="margin-bottom:4px">${ag('x')}<b>Codex</b><span class="mut sm">14:03</span></div>Second opinion: put long handovers in a file and send a short pointer, so the prompt stays small.</div>
+<div class="relay"><span class="mid"><span style="color:var(--ac)">⇄</span>Back to ${ag('c')} Claude · 14:10 · catch-up of 2 messages</span></div>
+<div class="msg a"><div class="fl" style="margin-bottom:4px">${ag('c')}<b>Claude</b><span class="mut sm">14:11</span></div>Agreed. Inline up to 6,000 characters, otherwise a file under relay/ with a pointer. Building it now.${stripe(62,'margin-top:8px;height:10px')}</div>
+<div class="comp"><div class="in">Message the relay… (Ctrl Shift M switches agent)</div><div class="fl w">${ib('＋')}<span class="chip">${ag('c')} Claude · Opus 5.5 ▾</span><span class="sp"></span>${ring(41)}${btn('Send ↵','ac')}</div></div></div>
+<div class="stack"><div class="card"><div class="ch">${ag('c')}Claude limit${tag('92% of 5h','need')}</div>${stripe(92,'margin-top:6px')}<div class="fl w" style="margin-top:10px"><span class="sm mut">Resets 22:40</span><span class="sp"></span>${btn('Continue with Codex','sm ac')}</div></div>
+<div class="card"><div class="ch">Handover</div><div class="sm mut" style="margin-top:6px">Codex gets its own session plus a catch-up of 2 messages. Long handovers go into a file with a short pointer.</div><div class="fl w" style="margin-top:10px">${tag('inline ≤ 6,000 chars','','s')}${tag('file + pointer','ac','s')}</div></div>
+<div class="card"><div class="ch">In this relay</div><div class="stack" style="gap:8px;margin-top:8px"><div class="fl">${ag('c')}Claude<span class="sp"></span>${tag('12 messages','','s')}</div><div class="fl">${ag('x')}Codex<span class="sp"></span>${tag('3 messages','','s')}</div><div class="fl">${ag('a')}Antigravity<span class="sp"></span>${tag('not joined','','s')}</div></div></div></div>
+</div>
+<div class="term3">
+<div class="tbox"><div class="th">${ag('c')}<span class="nm">Claude</span><span class="sp"></span>${tag('live','ac','s')}</div><div class="well">› Building relay handover…\n<span class="s">✓</span> src/shared/relay.ts</div></div>
+<div class="tbox ro"><div class="th">${ag('x')}<span class="nm">Codex</span><span class="sp"></span>${tag('read-only','','s')}${btn('Make active','sm')}</div><div class="well">codex › reviewed 0042_add_stock.sql</div></div>
+<div class="tbox ro"><div class="th">${ag('a')}<span class="nm">Antigravity</span><span class="sp"></span>${tag('quota out','need','s')}</div><div class="well">agy › RESOURCE_EXHAUSTED · resets in 6 days</div></div>
+</div></div>`;
+
+/* desktop app style */
+const dsrow=(k,t,sub,st,c,on)=>`<div class="drow ${on?'on':''}">${k==='t'?ib('›_'):ag(k)}<div class="tx"><b>${t}</b><span>${sub}</span></div>${tag(st,c,'s')}</div>`;
+const deskApp=(term)=>`<div class="dapp">
+<aside class="dside">
+<div class="fl" style="padding:2px 6px 8px"><b style="font-size:15px">Dawsha</b><span class="sp"></span>${ib('⌕')}${ib('«')}</div>
+${btn('＋ New session','ac')}
+<div class="dnav">⌂ Home</div><div class="dnav on">▦ Sessions<span class="sp"></span>${tag('1','need','s')}</div><div class="dnav">▤ Files</div><div class="dnav">⇄ HTTP</div><div class="dnav">⛁ Databases</div><div class="dnav">◎ Missions</div>
+<div class="dgrp">Needs you</div>
+${dsrow('x','Platforms tests','Run npm test?','needs you','need')}
+<div class="dgrp">Working</div>
+${dsrow('c','Add dark mode toggle','Running the test suite · 3/6','working','ac',1)}
+${dsrow('a','Messaging chat v2','Editing 3 files','working','ac')}
+<div class="dgrp">Idle<span class="sp"></span><span class="mut">2 ▸</span></div>
+${dsrow('t','dev server','npm run dev','running','ok')}
+<span class="sp" style="flex:1"></span>
+<div class="drow"><span class="m c">C</span><div class="tx"><b>Limits</b><span>5h 62% · week 18%</span></div>${ring(62)}</div>
+<div class="dnav">⚙ Settings</div>
+</aside>
+<div class="dmain">
+<div class="dtool"><b>${term?'2 · dev server':'1 · Add dark mode toggle'}</b>${tag('dawsha','','s')}${tag(term?'running':'working',term?'ok':'ac','s')}<span class="sp"></span><div class="seg s"><span>Grid</span><span class="on">Focus</span><span>Board</span></div><span class="lim">${ring(62)}<span class="tag">5h</span>${ring(18)}<span class="tag">W</span></span>${ib('◨')}</div>
+<div class="dbody">
+${term?`<div class="qpane"><div class="well" style="min-height:300px">$ npm run dev
+<span class="c">vite v6.0 ready in 412 ms</span>
+<span class="s">➜</span> Local: <span class="k">http://localhost:5173/</span>
+<span class="s">✓</span> HMR update src/context/theme.tsx
+<span class="s">✓</span> HMR update src/components/Settings.tsx<span class="cursor"></span></div><div class="fl w">${tag('Terminal','','s')}${tag('PowerShell','','s')}<span class="sp"></span>${btn('Restart','sm')}${btn('Stop','sm')}</div></div>`:`<div class="qpane">
+<div class="msg u">Add a dark mode toggle to Settings and remember the choice.</div>
+<div class="msg a">I'll add a <b>ThemeToggle</b> and persist the choice. Reading how the theme context is set up first.</div>
+<div class="tool"><span class="dotp"></span><span class="mono">Read</span><span class="mono ink2">src/context/theme.tsx</span><span class="r">0.2s</span></div>
+<div class="tool"><span class="dotp"></span><span class="mono">Edit</span><span class="mono ink2">src/components/Settings.tsx</span><span class="r">+9 −0</span></div>
+<div class="msg a">Running the test suite…${stripe(62,'margin-top:8px;height:10px')}</div>
+<div class="comp"><div class="in">Reply to Claude…</div><div class="fl w">${ib('＋')}<span class="chip">Opus 5.5 ▾</span><span class="sp"></span>${ring(41)}${btn('Send ↵','ac')}</div></div></div>`}
+</div></div>
+<aside class="dpanel">
+<div class="seg s"><span class="on">Session</span><span>Files</span><span>Git</span></div>
+<div class="card" style="padding:12px"><div class="ch">Context${tag('41%','ac','s')}</div>${stripe(41,'margin-top:8px')}<div class="ctxrow"><span class="mut">Messages</span><span class="sp"></span>38k</div><div class="ctxrow"><span class="mut">Files read</span><span class="sp"></span>12k</div><div class="ctxrow"><span class="mut">Tools</span><span class="sp"></span>4k</div></div>
+<div class="card" style="padding:12px"><div class="ch">Plan${tag('3/6','ac','s')}</div><div class="stack" style="gap:6px;margin-top:8px;font-size:12.5px"><span>✓ Read theme context</span><span>✓ Add ThemeToggle</span><span>✓ Persist choice</span><span style="color:var(--ac)">● Run tests</span><span class="mut">○ Update docs</span><span class="mut">○ Screenshot</span></div></div>
+<div class="card" style="padding:12px"><div class="ch">Outputs</div><div class="stack" style="gap:6px;margin-top:8px"><div class="out">${tag('+18 −3','ok','s')}<span class="mono">theme.tsx</span></div><div class="out">${tag('+9','ok','s')}<span class="mono">Settings.tsx</span></div><div class="out">⎇ <span class="mono">feature/dark-mode</span></div></div></div>
+</aside></div>`;
+/* 2 chat details */
+const chatMsgs=`<div class="card stack"><div class="ch">Conversation${tag('Claude · Opus 5.5','','s')}<span class="sp"></span>${tag('41% context','ac','s')}</div>
+<div class="msg u">Can Codex double-check the migration before we merge?</div>
+<div class="relay"><span class="mid"><span style="color:var(--ac)">⇄</span>Relay · ${ag('c')}→${ag('x')} Codex joined 14:02</span></div>
+<div class="msg a"><div class="fl" style="margin-bottom:4px">${ag('x')}<b>Codex</b><span class="mut sm">14:03</span></div>Reviewed <span class="mono">0042_add_stock.sql</span>. One note: the index is created before the backfill, so the lock lasts longer than needed.</div>
+<div class="diff"><div class="h">db/migrations/0042_add_stock.sql ${tag('+6 −2','ok','s')}</div><div class="r">-CREATE INDEX idx_stock ON stock(service_id);</div><div class="a">+INSERT INTO stock SELECT … FROM legacy_stock;</div><div class="a">+CREATE INDEX CONCURRENTLY idx_stock ON stock(service_id);</div></div>
+<div class="apv"><div class="fl"><b>Claude is asking to proceed</b><span class="sp"></span>${tag('Requested action','need','s')}</div><div class="well" style="padding:6px 10px">npm run migrate -- --env dev</div><div class="sm mut">in billing-api</div><div class="fl w">${btn('Allow','sm ac')}${btn('Always allow','sm')}<span class="sp"></span>${btn('Deny','sm')}${kb('Esc')}</div></div></div>`;
+const composer=`<div class="stack"><div class="comp"><div class="fl w">${tag('theme.tsx ✕','ac')}${tag('Settings.tsx ✕')}</div><div class="in">Message Claude… (@ for files, / for commands)</div><div class="fl w">${ib('＋')}<span class="chip">Opus 5.5 ▾</span><span class="chip">Effort: high ▾</span><span class="chip on">Plan mode</span><span class="sp"></span>${ring(41)}${btn('Send ↵','ac')}</div></div>
+<div class="card"><div class="ch">${ag('c')}Claude limit${tag('92% of 5h','need')}</div>${stripe(92,'margin-top:6px')}<div class="fl w" style="margin-top:10px"><span class="sm mut">Resets 22:40 · week 18%</span><span class="sp"></span>${btn('Hand off to Codex','sm')}${btn('Wait','sm ghost')}</div></div>
+<div class="card"><div class="ch">Model chip${tag('menu','','s')}</div><div class="fl w" style="margin-top:6px"><span class="chip on">Opus 5.5</span><span class="chip">Sonnet 5.5</span><span class="chip">Haiku 4.5</span></div></div></div>`;
+
+/* 3 files */
+const L=(n,t,c='')=>`<span class="${c}"><span class="ln">${n}</span>${t}</span>\n`;
+const editor=`<div class="card stack" style="padding:10px"><div class="tabs" style="border-radius:14px"><div class="tab on"><span class="mono sm">TSX</span><span class="ttl">ThemeToggle.tsx</span><span class="x">●</span></div><div class="tab"><span class="mono sm">TS</span><span class="ttl">theme.tsx</span><span class="x">✕</span></div><div class="tab"><span class="mono sm">TSX</span><span class="ttl">Settings.tsx</span><span class="x">✕</span></div></div>
+<div class="fl sm mut">src › components › ThemeToggle.tsx<span class="sp"></span>${tag('Ln 14, Col 8','','s')}${tag('2 problems','need','s')}</div>
+<div class="well" style="min-height:230px">${L(1,'<span class="k">import</span> { useTheme } <span class="k">from</span> <span class="s">\'../context/theme\'</span>')}${L(2,'')}${L(3,'<span class="k">export function</span> <span class="p">ThemeToggle</span>() {')}${L(4,'  <span class="k">const</span> { theme, setTheme } = useTheme()')}${L(5,'  <span class="k">return</span> (')}${L(6,'    &lt;<span class="k">button</span> <span class="n">aria-pressed</span>={theme === <span class="s">\'dark\'</span>}')}<span class="hl"><span class="ln">7</span>      <span class="n">onClick</span>={() =&gt; <span class="er">setTheme</span>(next(theme))}</span>${L(8,'    &gt;')}${L(9,'      {theme === <span class="s">\'dark\'</span> ? <span class="s">\'Light\'</span> : <span class="s">\'Dark\'</span>}')}${L(10,'    &lt;/<span class="k">button</span>&gt;')}${L(11,'  )')}${L(12,'}')}</div>
+<div class="fl"><div class="seg s"><span class="on">Problems 2</span><span>Output</span><span>Terminal</span></div></div>
+<div class="stack" style="gap:4px"><div class="tool"><span class="dotp er"></span><span class="mono">ThemeToggle.tsx:7</span><span>'next' is not defined</span><span class="r">ts(2304)</span></div><div class="tool"><span class="dotp wn"></span><span class="mono">Settings.tsx:31</span><span>Unused import 'useState'</span><span class="r">eslint</span></div></div></div>`;
+const gitPanel=`<div class="stack"><div class="card"><div class="ch">Git${tag('⎇ feature/dark-mode-toggle','ac','s')}</div><div class="fl" style="margin-top:6px">${tag('Changes 4')}${tag('↑2 ↓0','','s')}</div>
+<div class="stack" style="gap:2px;margin-top:8px"><div class="tr on"><span class="badge M">M</span>theme.tsx<span class="r">+18 −3</span></div><div class="tr"><span class="badge M">M</span>Settings.tsx<span class="r">+9</span></div><div class="tr"><span class="badge A">A</span>ThemeToggle.tsx<span class="r">+42</span></div><div class="tr"><span class="badge D">D</span>old-toggle.tsx<span class="r">−30</span></div></div>
+<div class="comp" style="margin-top:10px;padding:8px 10px"><div class="mut sm">Commit message</div></div><div class="fl" style="margin-top:8px">${btn('Commit','ac')}${btn('Push','')}</div></div>
+<div class="diff"><div class="h">Diff · theme.tsx</div><div class="r">-  useState('light')</div><div class="a">+  useState(readStored())</div></div></div>`;
+const filesBody=`<div class="fl w"><div class="seg s"><span class="on">Explorer</span><span>Search</span><span>Git</span><span>Run &amp; Debug</span></div><span class="sp"></span><span class="chip">⌘ Go to file ${kb('Ctrl P')}</span><span class="chip">Go to definition ${kb('F12')}</span></div>
+<div class="g" style="--c:190px minmax(0,1fr) 230px"><div class="card" style="padding:10px"><div class="ch" style="font-size:13px">dawsha${tag('main','','s')}</div><div class="tr">▾ src</div><div class="tr" style="padding-left:22px">▾ components</div><div class="tr on" style="padding-left:38px">ThemeToggle.tsx</div><div class="tr" style="padding-left:38px">Settings.tsx</div><div class="tr" style="padding-left:22px">▸ context</div><div class="tr">▸ tests</div><div class="tr">package.json</div><div class="tr">PRODUCT.md</div></div>${editor}${gitPanel}</div>`;
+
+/* 4 http */
+const httpBody=`<div class="fl w"><span class="chip on">Service stock</span><span class="sp"></span><span class="chip">local ▾</span><span class="chip">👁</span></div>
+<div class="g" style="--c:230px minmax(0,1fr)"><div class="card" style="padding:10px"><div class="fl" style="margin-bottom:6px"><b>Collections</b><span class="sp"></span>${ib('＋')}${btn('Import','sm')}</div><div class="srch" style="height:30px">⌕ Find requests</div>
+<div class="tr" style="margin-top:6px">▾ Service stock</div><div class="tr" style="padding-left:20px">▾ Stock</div><div class="tr on" style="padding-left:34px"><span class="meth GET">GET</span>List stock<span class="r">2 ex</span></div><div class="tr" style="padding-left:34px"><span class="meth GET">GET</span>Get one service</div><div class="tr" style="padding-left:34px"><span class="meth POST">POST</span>Purchase SMS<span class="r">1 ex</span></div><div class="tr" style="padding-left:34px"><span class="meth PUT">PUT</span>Update settings</div><div class="tr">▾ Auth</div><div class="tr" style="padding-left:20px"><span class="meth POST">POST</span>Get token</div></div>
+<div class="stack"><div class="tabs" style="border-radius:14px"><div class="tab on"><span class="meth GET" style="width:auto">GET</span><span class="ttl">List stock</span><span class="x">✕</span></div><div class="tab"><span class="meth POST" style="width:auto">POST</span><span class="ttl">Purchase SMS</span></div></div>
+<div class="fl"><span class="chip" style="height:36px;color:var(--ok)">GET ▾</span><div class="well" style="flex:1;height:36px;padding:0 12px;display:flex;align-items:center;border-radius:999px"><span class="s">{{baseUrl}}</span>/api/v1/service-stock</div>${btn('Send','ac')}${kb('Ctrl ↵')}</div>
+<div class="fl w"><div class="seg s"><span class="on">Params 3</span><span>Authorization</span><span>Headers 6</span><span>Body</span><span>Scripts 1</span></div><span class="sp"></span><span class="sm mut">Bulk edit</span></div>
+<div class="scx"><div class="tbl" style="--cols:28px 1fr 0.7fr 2fr"><div class="r th"><span></span><span>Key</span><span>Value</span><span>Description</span></div><div class="r"><span class="chk ok">✓</span><span class="mono">page</span><span class="mono">1</span><span>Page number</span></div><div class="r"><span class="chk ok">✓</span><span class="mono">pageSize</span><span class="mono">20</span><span></span></div><div class="r"><span class="chk"></span><span class="mono mut" style="text-decoration:line-through">serviceType</span><span class="mono mut">Sms</span><span class="mut">Ocr, Sms or WhatsApp</span></div></div></div>
+<div class="card" style="padding:12px"><div class="fl w">${tag('200 OK','ok')}${tag('142 ms')}${tag('1.2 KB')}<span class="sp"></span><div class="seg s"><span>Body</span><span>Headers 8</span><span>Tests 3</span><span class="on">Diff</span></div></div>
+<div class="fl sm mut" style="margin:8px 0 6px">Compared with the previous response (14:02)${tag('2 changes','ac','s')}</div>
+<div class="diff"><div>   "items": [</div><div class="r">-    { "serviceType": "Sms", "balance": 5 },</div><div class="a">+    { "serviceType": "Sms", "balance": 10 },</div><div>     { "serviceType": "Ocr", "balance": 0 }</div><div class="a">+  "updatedAt": "2026-12-17T14:03:00Z"</div></div></div></div></div>`;
+
+/* 5 databases */
+const dbBody=`<div class="g" style="--c:220px minmax(0,1fr)"><div class="card" style="padding:10px"><div class="fl" style="margin-bottom:6px"><b>Explorer</b><span class="sp"></span>${ib('＋')}</div>
+<div class="tr on"><span class="dotp"></span>local · PostgreSQL<span class="r">dev</span></div><div class="tr" style="padding-left:20px">▾ public</div><div class="tr" style="padding-left:34px">▾ Tables 12</div><div class="tr" style="padding-left:48px">stock</div><div class="tr" style="padding-left:48px">stock_movements</div><div class="tr" style="padding-left:48px">services</div><div class="tr" style="padding-left:34px">▸ Views 2</div><div class="tr"><span class="dotp off"></span>stage · SQL Server<span class="r">read-only</span></div><div class="tr"><span class="dotp off"></span>cache · Redis</div></div>
+<div class="stack"><div class="tabs" style="border-radius:14px"><div class="tab on"><span class="ttl">Query 1</span><span class="x">✕</span></div><div class="tab"><span class="ttl">stock</span>${tag('table','','s')}</div></div>
+<div class="well" style="min-height:92px"><span class="k">SELECT</span> id, service_type, balance, unit_cost
+<span class="k">FROM</span> stock
+<span class="k">WHERE</span> balance &lt; <span class="n">100</span> <span class="k">ORDER BY</span> balance;</div>
+<div class="fl w">${btn('▶ Run','ac')}${btn('Explain')}${btn('Saved ▾')}${btn('Export…')}<span class="sp"></span>${tag('4 rows · 12 ms','ok')}${kb('Ctrl ↵')}</div>
+<div class="scx"><div class="tbl" style="--cols:50px 1fr 1fr 1fr"><div class="r th"><span>id</span><span>service_type</span><span>balance</span><span>unit_cost</span></div><div class="r"><span class="mono">1</span><span class="mono">Ocr</span><span class="mono">0</span><span class="mono">0.40</span></div><div class="r"><span class="mono">2</span><span class="mono">Sms</span><span><span class="cell ed mono">10</span></span><span class="mono">2.50</span></div><div class="r"><span class="mono">3</span><span class="mono">WhatsApp</span><span class="mono">42</span><span><span class="cell ed mono">0.90</span></span></div><div class="r"><span class="mono">4</span><span class="mono">Ocr</span><span class="mono">88</span><span class="mono">0.40</span></div></div></div>
+<div class="fl w" style="background:var(--acSoft);border-radius:14px;padding:8px 12px">${tag('2 edited cells','ac')}<span class="sm ink2">Not saved yet. Changes run as UPDATE … WHERE id.</span><span class="sp"></span>${btn('Discard','sm')}${btn('Apply 2 edits','sm ac')}</div></div></div>`;
+
+/* 6 services */
+const lg=(t,l,c,m,a)=>`<div class="lg ${l=='er'?'er':''}"><span class="tm">${t}</span><span class="lv ${l}">${c}</span><span class="msgt">${m}</span>${a?`<button class="btn sm" style="background:var(--ac);border-color:var(--ac);color:light-dark(#fff,#04140d)">Ask agent</button>`:''}</div>`;
+const svBody=`<div class="g" style="--c:minmax(0,1fr) minmax(0,2.1fr)"><div class="stack"><div class="fl"><b>Services</b>${tag('3 running','ok','s')}<span class="sp"></span>${ib('＋')}</div>
+<div class="sv on"><span class="dotp"></span><div style="flex:1;min-width:0"><span class="t">MessagingCenter.Api</span><span class="sm mut">dotnet run · :2007 · 14m</span></div>${btn('Stop','sm')}</div>
+<div class="sv"><span class="dotp"></span><div style="flex:1;min-width:0"><span class="t">dawsha dev server</span><span class="sm mut">npm run dev · :5173</span></div>${btn('Stop','sm')}</div>
+<div class="sv"><span class="dotp er"></span><div style="flex:1;min-width:0"><span class="t">Platforms.Gateway</span><span class="sm mut">crashed · exit 1</span></div>${btn('Start','sm ac')}</div>
+<div class="sv"><span class="dotp off"></span><div style="flex:1;min-width:0"><span class="t">Worker</span><span class="sm mut">stopped</span></div>${btn('Start','sm')}</div></div>
+<div class="card stack"><div class="fl w"><b>Logs · MessagingCenter.Api</b><span class="sp"></span><span class="chip on">All</span><span class="chip">Errors 2</span><span class="chip">Warnings 5</span><span class="chip">⌕ Filter</span></div>
+<div class="well logs" style="padding:6px;white-space:normal">${lg('14:02:11','ok','INFO','Now listening on https://localhost:2007')}${lg('14:02:40','ok','INFO','GET /service-stock 200 38 ms')}${lg('14:03:05','wn','WARN','Slow query 812 ms on stock_movements')}${lg('14:03:19','er','ERROR','NullReferenceException in StockService.Purchase(…)',1)}${lg('14:03:19','er','ERROR','POST /service-stock/purchase 500 21 ms',1)}${lg('14:03:42','ok','INFO','GET /service-stock/movements 200 51 ms')}</div>
+<div class="fl w sm mut">Live · 6 lines ${tag('Following','ac','s')}<span class="sp"></span>Ask agent opens a session with the error and 20 lines around it.</div></div></div>`;
+
+/* 7 missions */
+const task=(a,t,s,c,x)=>`<div class="task ${x||''}"><div class="fl">${ag(a)}<span class="t">${t}</span></div><div class="fl w">${tag(s,c,'s')}<span class="sm mut">caps 6 files · 45m</span></div></div>`;
+const misBody=`<div class="pane focus"><div class="ph2"><span class="ib">◎</span><div style="flex:1;min-width:0"><div class="t">Native Rust port</div><div class="s2">dawsha · 4 stages · 9 tasks</div></div>${tag('Running','ac')}${btn('Pause','sm')}</div><div class="pb"><div class="fl w"><b style="font-size:26px">5 <small class="mut" style="font-size:13px;font-weight:400">/ 9 tasks done</small></b><span class="sp"></span>${tag('2 working')}${tag('1 needs you','need')}</div>${stripe(56)}</div></div>
+<div class="g" style="--c:minmax(0,2.3fr) minmax(0,1fr)"><div class="flow"><div class="stg"><div class="ch">Plan${tag('2/2','ok','s')}</div>${task('c','Audit pty bridge','done','ok')}${task('c','Draft crate layout','done','ok')}</div><div class="stg"><div class="ch">Build${tag('2/3','ac','s')}</div>${task('x','Port pty bridge','working','ac','sel')}${task('x','Port IPC types','done','ok')}<div class="hatch"></div></div><div class="stg"><div class="ch">Verify${tag('1/2','','s')}</div>${task('a','Run parity tests','needs you','need')}<div class="hatch"></div></div><div class="stg"><div class="ch">Ship${tag('0/2','','s')}</div><div class="hatch"></div><div class="hatch"></div></div></div>
+<div class="card stack"><div class="ch">Task details${tag('Build','','s')}</div><div class="fl"><span class="m x" style="width:34px;height:34px;border-radius:10px;font-size:15px">X</span><div><b>Port pty bridge</b><div class="sm mut">Codex · dawsha · started 14:20</div></div></div>
+${stripe(70,'margin:0')}<div class="steps2"><div><span class="chk ok">✓</span>Read src/main/pty.ts</div><div><span class="chk ok">✓</span>Create crates/pty</div><div><span class="chk now"></span>Wire napi bindings</div><div><span class="chk"></span>Run cargo test</div></div>
+<div class="fl w">${tag('caps: 6 files','','s')}${tag('45 min','','s')}${tag('no network','','s')}</div><div class="fl">${btn('Open session','ac')}${btn('Skip','')}</div></div></div>`;
+
+/* 8 board */
+const kc=(a,t,sub,chips,x)=>`<div class="kc ${x||''}"><div class="fl">${ag(a)}<span class="t" style="flex:1">${t}</span></div><div class="sm mut">${sub}</div><div class="fl w">${chips}</div></div>`;
+const boardBody=`<div class="fl w"><div class="seg s"><span>Sessions</span><span class="on">Pull requests</span></div><span class="sp"></span><span class="chip">All projects ▾</span></div>
+<div class="kan"><div class="col"><div class="ch">Needs you${tag('1','need','s')}</div>${kc('x','Platforms tests','Run npm test? · 2m',tag('Platforms','','s')+tag('Allow / Deny','need','s'),'need')}${kc('c','PR #81 review comments','MessagingCenter · 3 unresolved',tag('review','need','s'))}</div>
+<div class="col"><div class="ch">Working${tag('3','ac','s')}</div>${kc('c','Relay chat 1.16.4','Running tests · 12m',tag('dawsha','','s')+tag('3/6','ac','s')+stripe(50,'width:100%;height:10px;margin:0'))}${kc('a','Messaging chat v2','Editing 3 files · 4m',tag('MessagingCenter','','s'))}</div>
+<div class="col"><div class="ch">In review${tag('2','','s')}</div>${kc('c','#78 Release Dawsha 1.16.4','dawsha',tag('9 of 9 checks','ok','s')+tag('Merge when green','ac','s'))}${kc('x','#80 Gateway retries','Platforms',tag('7 of 9 checks','need','s'))}</div>
+<div class="col"><div class="ch">Done today${tag('7','ok','s')}</div>${kc('c','Keycloak OTP delivery','merged 11:20',tag('✓ merged','ok','s'))}<div class="hatch"></div></div></div>`;
+
+/* 9 tools */
+const toolsBody=`<div class="g" style="--c:170px minmax(0,1fr)"><div class="card" style="padding:10px"><div class="srch" style="height:30px">⌕ Find a tool</div><div class="stack" style="gap:2px;margin-top:8px"><div class="tr on">Regex tester</div><div class="tr">JSON</div><div class="tr">JWT</div><div class="tr">Base64</div><div class="tr">UUID</div><div class="tr">Cron</div><div class="tr">Timestamp</div></div></div>
+<div class="stack"><div class="g st2" style="--c:minmax(0,1fr) minmax(0,1fr)"><div class="card stack"><div class="ch">Regex tester${tag('3 matches','ok','s')}</div><div class="well" style="padding:6px 10px">/(\\d{3})-(\\d{4})/<span class="n">gm</span></div><div class="fl w">${tag('g','ac','s')}${tag('i','','s')}${tag('m','ac','s')}${tag('s','','s')}</div><div class="well">Call <span style="background:#14523b;color:#fff;border-radius:4px">555-0142</span> or <span style="background:#14523b;color:#fff;border-radius:4px">555-0199</span>
+Fax: <span style="background:#14523b;color:#fff;border-radius:4px">555-0107</span> (not 55-0107)</div><div class="fl w sm mut"><span>Group 1: 555</span><span>Group 2: 0142</span></div></div>
+<div class="card stack"><div class="ch">JSON${tag('valid','ok','s')}<span class="sp"></span>${btn('Format','sm')}${btn('Minify','sm')}</div><div class="well" style="min-height:150px">{
+  <span class="k">"name"</span>: <span class="s">"dawsha"</span>,
+  <span class="k">"version"</span>: <span class="s">"1.16.5"</span>,
+  <span class="k">"agents"</span>: [<span class="s">"claude"</span>, <span class="s">"codex"</span>],
+  <span class="k">"beta"</span>: <span class="n">false</span>
+}</div></div></div>
+<div class="card stack"><div class="ch">JWT${tag('Expires in 2h','ok','s')}<span class="sp"></span>${tag('HS256','','s')}</div><div class="g" style="--c:minmax(0,1fr) minmax(0,1fr)"><div class="well" style="white-space:normal;word-break:break-all"><span class="e">eyJhbGciOiJIUzI1NiJ9</span>.<span class="p">eyJzdWIiOiJtb2hhbWVkIiwiZXhwIjoxNzY2fQ</span>.<span class="s">kP3x…sig</span></div><div class="well">{ <span class="k">"alg"</span>: <span class="s">"HS256"</span> }
+{ <span class="k">"sub"</span>: <span class="s">"mohamed"</span>, <span class="k">"exp"</span>: <span class="n">1766000000</span> }</div></div></div></div></div>`;
+
+/* 10 projects */
+const sideFull=`<div class="app sb" style="grid-template-columns:56px 1fr">${rail(1,1)}<aside class="side" style="border-right:0">${sideProjects}</aside></div>`;
+const projBody=`<div class="g" style="--c:minmax(0,1fr) minmax(0,1fr)"><div><p class="lbl">Expanded sidebar</p>${sideFull}</div><div class="stack"><div><p class="lbl">Collapsed rail with badges</p><div class="app" style="grid-template-columns:56px 1fr;min-height:250px">${rail(2,1)}<div class="main" style="justify-content:center;align-items:center;color:var(--mut)">Sidebar collapsed · ${kb('Ctrl B')} to expand</div></div></div>
+<div class="card stack"><div class="ch">Manage projects${tag('3','','s')}<span class="sp"></span>${btn('＋ Add project','sm ac')}</div>
+<div class="sv"><span class="m" style="background:var(--ac);color:#fff;width:30px;height:30px">D</span><div style="flex:1"><span class="t">dawsha</span><span class="sm mut mono">C:\\Work\\dawsha · main</span></div>${tag('2 live','ok','s')}${ib('⋯')}</div>
+<div class="sv"><span class="m" style="background:var(--ag);color:#fff;width:30px;height:30px">P</span><div style="flex:1"><span class="t">Platforms</span><span class="sm mut mono">C:\\Work\\Platforms · develop</span></div>${tag('needs you','need','s')}${ib('⋯')}</div>
+<div class="sv"><span class="m" style="background:var(--cx);color:var(--cxf);width:30px;height:30px">M</span><div style="flex:1"><span class="t">MessagingCenter</span><span class="sm mut mono">C:\\Work\\MessagingCenter · main</span></div>${tag('Folder not found','need','s')}${btn('Locate…','sm')}</div></div></div></div>`;
+
+/* 11 settings */
+const setNav=a=>`<div class="snav">${['General','Appearance','Agents','Sessions','Files','Shortcuts','Remote','Advanced'].map(x=>`<span class="${x==a?'on':''}">${x}</span>`).join('')}</div>`;
+const setWin=(a,body)=>`<div class="app"><div class="rail"><i>⌂</i><i class="on">⚙</i></div><div class="main"><div class="bar"><span class="page-t">Settings</span><span class="sp"></span>${btn('Reset section','sm')}</div><div class="g" style="--c:170px minmax(0,1fr)">${setNav(a)}<div class="card">${body}</div></div></div></div>`;
+const appear=setWin('Appearance',`<div class="set"><div class="l"><b>Theme</b><span>Follows your system by default</span></div><div class="seg s"><span>Light</span><span class="on">Dark</span><span>System</span></div></div>
+<div class="set"><div class="l"><b>Accent</b><span>The colour for "now" and the main action. Needs-you stays amber.</span></div><div class="fl w"><span class="acc sel"><span class="swatch" style="background:#34d399"></span>Emerald</span><span class="acc"><span class="swatch" style="background:#e2713a"></span>Ember</span></div></div>
+<div class="set"><div class="l"><b>Density</b><span>Row height in sidebar, Files and Databases</span></div><div class="seg s"><span>Compact</span><span class="on">Comfortable</span></div></div>
+<div class="set"><div class="l"><b>Terminal font size</b><span>Monospace, 15px now</span></div><div class="fl">${ib('−')}${tag('15 px')}${ib('＋')}</div></div>
+<div class="set"><div class="l"><b>Pip, the companion</b><span>Walks on Home and cheers finished sessions</span></div><span class="sw on"></span></div>
+<div class="set"><div class="l"><b>Reduce motion</b><span>Stops stripe and Pip animation</span></div><span class="sw"></span></div>
+<div class="set"><div class="l"><b>Language</b><span>Arabic switches the layout to right-to-left</span></div><span class="chip">English ▾</span></div>`);
+const agentCard=(k,n,st,c,desc,b,x)=>`<div class="card agc ${x||''}"><div class="fl">${ag(k)}<div style="flex:1"><b>${n}</b><div class="sm mut">${desc}</div></div>${tag(st,c)}</div>${b}</div>`;
+const agentsWin=setWin('Agents',`<div class="g" style="--c:repeat(auto-fit,minmax(230px,1fr))">${agentCard('c','Claude Code','Connected','ok','v2.4 · account DA','<div class="fl sm mut">5h 62% · week 18%</div>'+stripe(62,'margin:0')+'<div class="fl">'+btn('Accounts','sm')+btn('Sign out','sm ghost')+'</div>')}${agentCard('x','Codex','Sign in','need','v0.9 · not signed in','<div class="sm mut">Sign in to use Codex sessions and relay.</div><div class="fl">'+btn('Sign in','sm ac')+btn('Docs','sm ghost')+'</div>','off')}${agentCard('a','Antigravity','Quota out','need','agy · account GA','<div class="fl sm mut">Quota</div>'+stripe(100,'margin:0')+'<div class="sm mut">Resets in 6 days</div><div class="fl">'+btn('Use another account','sm')+'</div>')}</div>
+<div class="set" style="margin-top:8px"><div class="l"><b>Default agent for new sessions</b><span>Pick per session in the New session menu</span></div><div class="fl">${ag('c')}<span class="chip">Claude ▾</span></div></div><div class="set"><div class="l"><b>Relay chats</b><span>Let sessions hand work to another agent</span></div><span class="sw on"></span></div>`);
+
+/* 12 usage */
+const bars=[20,28,22,45,60,72,92,55,30,24,20,35,48,66,40,28,52,76,58,34].map((h,i)=>`<i class="${i==6?'on':h>44?'h':''}" style="height:${h}%"></i>`).join('');
+const usageBody=`<div class="fl w"><div class="seg s"><span>Overview</span><span>Sessions</span><span>Pull requests</span><span class="on">Usage</span></div><span class="sp"></span><div class="seg s"><span>Day</span><span class="on">Week</span><span>Month</span></div><span class="chip">All agents ▾</span></div>
+<div class="g" style="--c:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr)"><div class="hero"><div class="fl w"><b>Tokens this week</b><span class="sp"></span><span class="chipd">Mon 14 – Sun 20</span></div><div class="big">9.4M <small>· $82.10</small></div><div class="stripe"><b style="width:68%"></b></div><div class="facts"><span>Claude<b>6.1M</b></span><span>Codex<b>2.8M</b></span><span>Antigravity<b>0.5M</b></span></div></div>
+<div class="card"><div class="ch">${ag('c')}Claude limits</div><div class="metric">62% <small>5h · resets 22:40</small></div>${stripe(62)}<div class="fl sm mut" style="margin-top:10px">Week 18% ${tag('On track','ok','s')}</div></div>
+<div class="card"><div class="ch">${ag('x')}Codex limits</div><div class="metric">18% <small>week · Mon</small></div>${stripe(18)}<div class="fl sm mut" style="margin-top:10px">${ag('a')} Antigravity quota out ${tag('6 days','need','s')}</div></div></div>
+<div class="card"><div class="ch">Daily tokens${tag('Peak Wed 17','ac','s')}</div><div class="bigbars" style="margin-top:8px">${bars}</div></div>
+<div class="scx"><div class="tbl" style="--cols:1.4fr 1fr 1fr 1fr 90px"><div class="r th"><span>Project</span><span>Claude</span><span>Codex</span><span>Antigravity</span><span>Cost</span></div><div class="r"><b>dawsha</b><span>4.2M</span><span>1.1M</span><span>0.2M</span><span>$51.30</span></div><div class="r"><b>Platforms</b><span>1.4M</span><span>1.5M</span><span>0</span><span>$22.80</span></div><div class="r"><b>MessagingCenter</b><span>0.5M</span><span>0.2M</span><span>0.3M</span><span>$8.00</span></div></div></div>`;
+
+/* 13 overlays */
+const pal=`<div class="pal wide"><div class="in">⌕ <span>relay</span><span class="cursor" style="background:var(--ac)"></span><span class="sp"></span>${kb('Esc')}</div><div class="fl w" style="padding:8px 16px"><span class="chip on">All</span><span class="chip">Sessions</span><span class="chip">Files</span><span class="chip">Commands</span></div>
+<div class="grp">Sessions</div><div class="it on">${ag('c')}Relay chat 1.16.4<span class="sp"></span>${tag('working','ac','s')}${kb('↵')}</div><div class="it">${ag('x')}Continue the relay handoff<span class="sp"></span>${tag('idle','','s')}</div>
+<div class="grp">Commands</div><div class="it">＋ New relay chat<span class="kb">Ctrl Alt N</span></div><div class="it">⇄ Hand off to another agent<span class="kb">Ctrl Shift H</span></div>
+<div class="ft"><span>${kb('↑↓')} move</span><span>${kb('↵')} open</span><span>${kb('Ctrl ↵')} open beside</span></div></div>`;
+const menu=`<div class="menu"><div class="it">⤢ Maximize<span class="kb">F11</span></div><div class="it">⎘ Duplicate session</div><div class="it">⇄ Hand off to…</div><div class="it">✎ Rename<span class="kb">F2</span></div><hr><div class="it">⎇ Open worktree</div><div class="it d">🗑 Delete session…</div></div>`;
+const dlg=`<div class="dlg"><div class="fl"><span class="ti" style="width:34px;height:34px;border-radius:50%;background:#fbe3e3;color:#d23b3b;display:grid;place-items:center">!</span><h3>Delete “Relay chat 1.16.4”?</h3></div><p style="margin:0">This removes the session and its transcript from dawsha. The branch <span class="mono">feature/relay</span> and its worktree stay on disk. You can't undo this.</p><div class="fl" style="justify-content:flex-end">${btn('Cancel')}${btn('Delete “Relay chat 1.16.4”','dng')}</div></div>`;
+const toasts=`<div class="stack"><div class="toast"><span class="ti">✓</span><div class="tx"><b>Relay chat 1.16.4 finished</b><span>42 min · 9 of 9 checks passed</span></div>${btn('Open')}</div><div class="toast"><span class="ti need">!</span><div class="tx"><b>Platforms needs you</b><span>Run npm test?</span></div>${btn('Go there')}</div><div class="toast"><span class="ti er">✕</span><div class="tx"><b>Could not push feature/relay</b><span>Authentication failed</span></div>${btn('Retry')}</div><div class="toast"><span class="ti">i</span><div class="tx"><b>Pip is napping</b><span>Nothing is running</span></div></div></div>`;
+const overBody=`<div class="stage">${pal}<div class="stack"><p class="lbl" style="color:#aab3c3;margin:0">Context menu</p>${menu}</div><div class="stack"><p class="lbl" style="color:#aab3c3;margin:0">Confirm dialog (names the item, on the button too)</p>${dlg}</div><div class="stack wide"><p class="lbl" style="color:#aab3c3;margin:0">Toasts</p>${toasts}</div></div>`;
+
+const sessionsExtra=notes([['Pane header',['The focused pane carries the one dark anchor header.','Title, project, agent and branch, then state chips and round icon buttons.']],['Tray and plan',['Session tabs sit in one rounded tray.','The plan bar shows the to-do list as a striped bar plus a 3/6 chip.']],['Rings',['Context % in each pane footer and the 5h and week limits in the top bar are small rings.','Over 90% a ring turns amber.']]]);
+const html=
+ sec('sessions','Sessions','the pane header, tab tray, plan bar and footers get chips and rings; the focused pane is the dark anchor.',win('Sessions',sessionsBody,{side:sideProjects,rail:1,bd:1}),sessionsExtra+'<p class="sample">Under 1180px the sidebar folds into the rail.</p>')+
+ sec('desktop','Desktop app style','the sidebar frame (Settings › Appearance › Desktop app style): views and sessions live in a left sidebar grouped Needs you / Working / Idle, one toolbar row above the pane holds the layout switch and the 5h and W rings, panes go quiet, and the side panel shows Context, Plan and Outputs. Chat session first, terminal session below.',deskApp(0)+'<div style="height:18px"></div>'+deskApp(1))+
+ sec('relay','Relay chat','one conversation any agent can answer: the agent bar on top, handover dividers in the chat, each agent\'s terminal below (inactive ones read-only).',win('Sessions',relayBody,{rail:1}))+
+ sec('chat','Chat view details','composer, model chip, limit card, relay divider and approval card become rounded cards with chips.',win('Sessions',`<div class="g" style="--c:minmax(0,1.4fr) minmax(0,1fr)">${chatMsgs}${composer}</div>`,{rail:1}))+
+ sec('files','Files','the IDE keeps its tree, editor tabs, Problems and Git panel; tabs and filters become round, code stays in a dark mono well.',win('Files',filesBody))+
+ sec('http','HTTP workspace','collection tree, request editor and response pane in cards; method colours stay, status and timing become chips, the Diff tab shows the change since the last response.',win('HTTP',httpBody))+
+ sec('db','Databases','explorer and query tabs in cards, Export…/Explain/Saved as round buttons, edited cells marked with the accent and a pending-changes bar.',win('Databases',dbBody))+
+ sec('services','Services and logs','service rows with status dots and chips; error log lines get an Ask agent button.',win('Services',svBody))+
+ sec('missions','Missions','a dark mission card, a flow board of stages with task cards and striped progress, and a details panel for the selected task.',win('Missions',misBody))+
+ sec('board','Board','the kanban of sessions and pull requests uses round chips and soft columns; needs-you cards are the only amber.',win('Board',boardBody))+
+ sec('tools','Tools','Regex tester, JSON and JWT as cards with chips; inputs and output stay in the dark mono well.',win('Tools',toolsBody))+
+ sec('projects','Projects and sidebar','the sidebar rows, the Waiting on you card and Manage projects share the chips and agent tiles.',projBody)+
+ sec('settings','Settings','Appearance gains the Accent setting (Emerald or Ember); Agents shows each agent as a card with its state.',appear+'<div style="height:18px"></div>'+agentsWin)+
+ sec('usage','Usage','tokens and limits use one dark anchor card, striped limit meters and a pill bar chart.',win('Home',usageBody,{right:newBtn}))+
+ sec('overlays','Command palette, menu, dialog and toasts','round, soft overlays; the delete dialog names the item in its message and on its button; toasts are small dark pills with one action.',overBody,'<p class="sample">Names, numbers and times are sample content.</p>');
+document.getElementById('out').innerHTML=html;
+document.getElementById('accent').addEventListener('click',e=>{const r=document.documentElement;const em=r.dataset.accent!=='ember';if(em)r.dataset.accent='ember';else delete r.dataset.accent;e.currentTarget.textContent='Accent: '+(em?'Ember':'Emerald')});
+document.getElementById('theme').addEventListener('click',()=>{const r=document.documentElement;const d=r.dataset.theme?r.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches;r.dataset.theme=d?'light':'dark'});
+}
+</script>
+</body>
+</html>
