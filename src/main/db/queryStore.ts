@@ -18,6 +18,7 @@ const ID = /^[A-Za-z0-9-]{1,64}$/
 export class SavedQueries {
   private entries: Stored[] | undefined
   private writing: Promise<unknown> = Promise.resolve()
+  private turn: Promise<unknown> = Promise.resolve()
   constructor(private readonly file: string, private readonly cipher?: SavedCipher, private readonly now: () => number = Date.now) {}
 
   private async load(): Promise<Stored[]> {
@@ -35,6 +36,12 @@ export class SavedQueries {
       this.entries = []
     }
     return this.entries
+  }
+
+  private serial<T>(work: () => Promise<T>): Promise<T> {
+    const run = this.turn.then(work, work)
+    this.turn = run.catch(() => undefined)
+    return run
   }
 
   private persist(entries: Stored[]): Promise<void> {
@@ -58,7 +65,11 @@ export class SavedQueries {
   }
 
   /** Adds a query, or replaces the one named by `idToUpdate`. A name already used by another query is refused. */
-  async save(connectionId: string, name: unknown, sql: unknown, idToUpdate?: unknown): Promise<DbOutcome<{ query: SavedQuery }>> {
+  save(connectionId: string, name: unknown, sql: unknown, idToUpdate?: unknown): Promise<DbOutcome<{ query: SavedQuery }>> {
+    return this.serial(() => this.saveNow(connectionId, name, sql, idToUpdate))
+  }
+
+  private async saveNow(connectionId: string, name: unknown, sql: unknown, idToUpdate?: unknown): Promise<DbOutcome<{ query: SavedQuery }>> {
     const label = typeof name === 'string' ? name.trim() : ''
     if (!label || label.length > SAVED_NAME_CHARS || /[\0\r\n]/.test(label)) return { ok: false, error: `Give the query a name of up to ${SAVED_NAME_CHARS} characters.` }
     if (typeof sql !== 'string' || !sql.trim() || sql.includes('\0')) return { ok: false, error: 'Write a statement to save.' }
@@ -80,7 +91,11 @@ export class SavedQueries {
     return { ok: true, query: { id: next.id, name: next.name, sql: next.sql, at: next.at } }
   }
 
-  async remove(connectionId: string, queryId: unknown): Promise<boolean> {
+  remove(connectionId: string, queryId: unknown): Promise<boolean> {
+    return this.serial(() => this.removeNow(connectionId, queryId))
+  }
+
+  private async removeNow(connectionId: string, queryId: unknown): Promise<boolean> {
     if (typeof queryId !== 'string' || !ID.test(queryId)) return false
     const entries = await this.load()
     if (!entries.some((e) => e.connectionId === connectionId && e.id === queryId)) return false
@@ -91,7 +106,11 @@ export class SavedQueries {
   }
 
   /** A removed connection takes its saved queries with it. */
-  async forget(connectionId: string): Promise<void> {
+  forget(connectionId: string): Promise<void> {
+    return this.serial(() => this.forgetNow(connectionId))
+  }
+
+  private async forgetNow(connectionId: string): Promise<void> {
     const entries = await this.load()
     if (!entries.some((e) => e.connectionId === connectionId)) return
     const updated = entries.filter((e) => e.connectionId !== connectionId)

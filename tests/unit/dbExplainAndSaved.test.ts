@@ -90,6 +90,17 @@ describe('explain through the service (SQLite)', () => {
 describe('SavedQueries', () => {
   const file = (): string => join(dir, 'saved.json')
 
+  it('keeps every write when saves overlap', async () => {
+    const store = new SavedQueries(file(), undefined, () => 5)
+    const results = await Promise.all(['a', 'b', 'c', 'd', 'e'].map((name) => store.save('c1', name, `SELECT '${name}'`)))
+    expect(results.every((result) => result.ok)).toBe(true)
+    expect((await new SavedQueries(file()).list('c1')).map((q) => q.name)).toEqual(['a', 'b', 'c', 'd', 'e'])
+    const first = results[0]
+    if (!first.ok) throw new Error('save failed')
+    await Promise.all([store.remove('c1', first.query.id), store.save('c1', 'f', 'SELECT 6'), store.forget('c2')])
+    expect((await new SavedQueries(file()).list('c1')).map((q) => q.name)).toEqual(['b', 'c', 'd', 'e', 'f'])
+  })
+
   it('saves, lists sorted by name, updates and removes per connection', async () => {
     const store = new SavedQueries(file(), undefined, () => 5)
     const b = await store.save('c1', 'Beta', 'SELECT 2')
