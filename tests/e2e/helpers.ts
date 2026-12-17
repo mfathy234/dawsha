@@ -124,7 +124,7 @@ export async function launchApp(
       DAWSHA_CLAUDE_COMMAND: 'cmd.exe',
       DAWSHA_CODEX_COMMAND: 'cmd.exe',
       DAWSHA_CODEX_HOME: sandbox.codexHome,
-      DAWSHA_AGY_COMMAND: 'cmd.exe',
+      DAWSHA_AGY_COMMAND: join(sandbox.root, 'no-agy.exe'),
       DAWSHA_AGY_HOME: sandbox.agyHome,
       DAWSHA_SHELL: 'cmd.exe',
       DAWSHA_SESSIONS_DIR: sandbox.sessionsDir,

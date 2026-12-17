@@ -166,10 +166,11 @@ async function inspectClaude(force: boolean, prefix: string | null): Promise<Too
 function signedIn(file: string): Promise<boolean | null> {
   return new Promise((resolve) => {
     try {
-      execFile(file, ['login', '--status'], { timeout: RUN_TIMEOUT_MS, windowsHide: true }, (error) => {
+      const child = execFile(file, ['login', '--status'], { timeout: RUN_TIMEOUT_MS, windowsHide: true }, (error) => {
         if (!error) return resolve(true)
         resolve(typeof (error as NodeJS.ErrnoException).code === 'number' ? false : null)
       })
+      child.stdin?.end()
     } catch {
       resolve(null)
     }

@@ -118,7 +118,7 @@ test('continues a session in another agent with an editable summary and a from c
 
     await page.keyboard.press('Control+k')
     await page.locator('#palette-input').fill('Continue in')
-    await expect(page.locator('.palette-row')).toHaveText([/Continue in Codex$/])
+    await expect(page.locator('.palette-row')).toHaveText([/Continue in Codex$/, /Continue in Antigravity$/])
     await page.locator('.palette-row', { hasText: 'Continue in Codex' }).click()
     const dialog = page.getByRole('dialog', { name: 'Continue in Codex' })
     await expect(dialog).toBeVisible()
@@ -182,7 +182,7 @@ test('continues a session in another agent with an editable summary and a from c
     await page.keyboard.press('Control+k')
     await expect(page.locator('#palette-input')).toBeFocused()
     await page.locator('#palette-input').fill('Continue in')
-    await expect(page.locator('.palette-row')).toHaveText([/Continue in Claude$/])
+    await expect(page.locator('.palette-row')).toHaveText([/Continue in Claude$/, /Continue in Antigravity$/])
     await page.locator('#palette-input').fill('continue in cla')
     await expect(page.locator('.palette-row')).toHaveText([/Continue in Claude$/])
     await page.keyboard.press('Enter')
