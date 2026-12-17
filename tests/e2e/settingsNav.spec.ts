@@ -35,12 +35,14 @@ test('Settings has a way back: the link, Escape and the Sessions row', async () 
   const { app, page } = await launchApp(sandbox)
   try {
     await openSettings(page, 'appearance')
+    const diag = async (at: string): Promise<void> => console.log('DIAG', at, JSON.stringify(await page.evaluate(() => ({ open: [...document.querySelectorAll('.overlay:not(.leaving):not([hidden]), .popover:not(.leaving):not([hidden])')].map(e => e.className + '#' + e.id + (e.closest('[hidden]') ? ' (in hidden)' : '')), active: document.activeElement?.className + '#' + document.activeElement?.id }))))
     await page.locator('#settings-back').click()
     await expect(page.locator('.settings-view')).toBeHidden()
 
     await page.locator('#settings-button').click()
     await expect(page.locator('.settings-view')).toBeVisible()
     await page.locator('.settings-tab.selected').focus()
+    await diag('esc')
     await page.keyboard.press('Escape')
     await expect(page.locator('.settings-view')).toBeHidden()
 
@@ -52,6 +54,7 @@ test('Settings has a way back: the link, Escape and the Sessions row', async () 
     await page.locator('#files-button').click()
     await page.locator('#settings-button').click()
     await page.locator('.settings-tab.selected').focus()
+    await diag('esc')
     await page.keyboard.press('Escape')
     await expect(page.locator('#files-button')).toHaveAttribute('aria-pressed', 'true')
   } finally {
