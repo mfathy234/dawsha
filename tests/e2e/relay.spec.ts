@@ -171,3 +171,26 @@ test('a relay hands the chat to Antigravity and back, and its menus list every o
     await closeApp(app)
   }
 })
+
+test('the Mini window shows a relay chat with its mark and switches its agent', async () => {
+  const sandbox = createSandbox()
+  const { app, page } = await launchApp(sandbox, agentEnv(sandbox))
+  try {
+    const pane = await startRelay(page, sandbox)
+    await expect(pane.locator('.relay-chip')).toContainText('Claude')
+    const opened = app.waitForEvent('window')
+    await page.getByRole('button', { name: 'View', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Mini window' }).click()
+    const mini = await opened
+    const card = mini.locator('.mini-card')
+    await expect(card.locator('.mini-relay-mark')).toBeVisible()
+    await expect(card.locator('.mini-chip-relay')).toContainText('Relay · Claude')
+    codexSession(sandbox)
+    await card.getByRole('button', { name: 'Switch agent to Codex' }).click()
+    await expect(pane.locator('.relay-chip')).toContainText('Codex', { timeout: 20_000 })
+    await expect(card.locator('.mini-chip-relay')).toContainText('Relay · Codex')
+    await expect(card.locator('.agent-mark')).toHaveClass(/codex/)
+  } finally {
+    await closeApp(app)
+  }
+})

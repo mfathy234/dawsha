@@ -47,7 +47,8 @@ const api: GridApi = {
     onAction: listener => subscribe(MINI_IPC.action, listener),
     onVisibility: listener => subscribe(MINI_IPC.visibility, listener),
     onBounds: listener => subscribe(MINI_IPC.bounds, listener),
-    plans: requests => ipcRenderer.invoke(MINI_IPC.plans, requests)
+    plans: requests => ipcRenderer.invoke(MINI_IPC.plans, requests),
+    pip: message => ipcRenderer.send(MINI_IPC.pip, message)
   },
   todoFeed: {
     watch: requests => ipcRenderer.send(TODO_FEED_IPC.watch, requests),

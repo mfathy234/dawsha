@@ -1,6 +1,9 @@
+import { AGENT_NAMES } from '../../shared/agents'
 import { planCountText } from '../../shared/miniDetail'
 import type { MiniSession } from '../../shared/miniWindow'
-import { h } from '../dom'
+import type { AgentKind } from '../../shared/types'
+import { h, icon } from '../dom'
+import { ICONS } from '../icons'
 import { agentMark } from '../components/agentMark'
 
 export interface MiniHost {
@@ -11,14 +14,39 @@ export interface MiniHost {
   send(session: MiniSession, text: string): void
   hide(session: MiniSession): void
   unhide(): void
+  switchAgent(session: MiniSession, agent: AgentKind): void
 }
 
-export function tile(session: Pick<MiniSession, 'agent'>, size = 36): HTMLElement {
+/** The agent's own tile (Claude, Codex, Antigravity colours), with a small relay mark on a relay chat. */
+export function tile(session: Pick<MiniSession, 'agent' | 'relay'>, size = 36): HTMLElement {
   const mark = agentMark(session.agent) ?? h('span', {}, '>_')
-  return h('span', { class: 'mini-tile', style: `--tile-size:${size}px` }, mark)
+  return h('span', { class: 'mini-tile', style: `--tile-size:${size}px` }, mark, session.relay ? h('span', { class: 'mini-relay-mark', title: 'Relay chat' }, icon(ICONS.relay)) : null)
 }
 
-export const tileKey = (session: Pick<MiniSession, 'agent'>): string => session.agent
+export const tileKey = (session: Pick<MiniSession, 'agent' | 'relay'>): string => `${session.agent}${session.relay ? '.relay' : ''}`
+
+/** A relay chat's row: the relay chip with the active agent, and one button per agent it can hand over to. */
+export class RelayRow {
+  readonly el = h('div', { class: 'mini-relay', hidden: true })
+  private key = ''
+
+  constructor(private readonly host: MiniHost, private readonly current: () => MiniSession) {}
+
+  update(session: MiniSession): void {
+    const relay = session.relay
+    const key = relay ? JSON.stringify(relay) : ''
+    if (key === this.key) return
+    this.key = key
+    this.el.hidden = !relay
+    if (!relay) { this.el.replaceChildren(); return }
+    this.el.replaceChildren(
+      h('span', { class: 'mini-chip mini-chip-relay' }, icon(ICONS.relay), `Relay · ${AGENT_NAMES[relay.active]}`),
+      ...relay.others.map(agent => h('button', {
+        type: 'button', class: 'mini-chip mini-chip-action mini-switch-agent', title: 'Switch agent', 'aria-label': `Switch agent to ${AGENT_NAMES[agent]}`,
+        onClick: () => this.host.switchAgent(this.current(), agent)
+      }, `Switch to ${AGENT_NAMES[agent]}`)))
+  }
+}
 
 export function setText(element: HTMLElement, text: string): void {
   if (element.textContent !== text) element.textContent = text

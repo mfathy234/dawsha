@@ -26,7 +26,7 @@ describe('appearance settings', () => {
 
 describe('mini window settings', () => {
   it('defaults to closed on minimize, unfolded, no saved spot', () => {
-    expect(sanitizeSettings({}).miniWindow).toEqual({ showOnMinimize: false, folded: false, bounds: null, hidden: [] })
+    expect(sanitizeSettings({}).miniWindow).toEqual({ showOnMinimize: false, folded: false, bounds: null, hidden: [], compact: false, idleOpen: false })
   })
 
   it('keeps whole-number bounds and drops broken ones', () => {
@@ -34,8 +34,11 @@ describe('mini window settings', () => {
       showOnMinimize: true,
       folded: false,
       bounds: { x: 10, y: 20, width: 360, height: 480 },
-      hidden: []
+      hidden: [],
+      compact: false,
+      idleOpen: false
     })
+    expect(sanitizeMiniWindow({ compact: true, idleOpen: true })).toMatchObject({ compact: true, idleOpen: true })
     expect(sanitizeMiniWindow({ hidden: ['a|b', 4, '', 'c'] }).hidden).toEqual(['a|b', 'c'])
     expect(sanitizeMiniWindow({ bounds: { x: 1, y: 2, width: 0, height: 480 } }).bounds).toBeNull()
     expect(sanitizeMiniWindow({ bounds: { x: 'a', y: 2, width: 3, height: 4 } }).bounds).toBeNull()
