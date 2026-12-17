@@ -34,7 +34,7 @@ test('focus view strip keeps long session names on one line and closes a session
     const tabs = strip.locator('.strip-tab')
     await expect(tabs).toHaveCount(NAMES.length)
     const stripBox = (await strip.boundingBox())!
-    expect(stripBox.height).toBeLessThanOrEqual(48)
+    expect(stripBox.height).toBeLessThanOrEqual(40)
     for (const tab of await tabs.all()) {
       const box = (await tab.boundingBox())!
       expect(box.height).toBeLessThanOrEqual(stripBox.height)

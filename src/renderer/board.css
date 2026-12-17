@@ -47,40 +47,27 @@
 .seg > .on, .seg > [aria-pressed='true'], .seg > [aria-selected='true'], .seg > [aria-checked='true'] { background: var(--accent); color: var(--on-accent); }
 .seg > .on:hover, .seg > [aria-pressed='true']:hover, .seg > [aria-selected='true']:hover, .seg > [aria-checked='true']:hover { background: var(--accent); color: var(--on-accent); }
 
-/* Top bar: the view switcher is one rounded tray, the active view filled with the accent. */
-.topbar .topbar-nav { gap: 2px; padding: 3px; margin-inline-start: var(--sp-2); border: 1px solid var(--line); border-radius: var(--r-pill); background: var(--surface); }
-.topbar .topbar-nav .btn { height: 28px; padding: 0 12px; border-radius: var(--r-pill); color: var(--text-2); font-weight: var(--w-medium); line-height: 1; }
-.topbar .topbar-nav .btn:hover { background: var(--hover); color: var(--text); }
+/* Top bar: same one row and same widths as before; only shapes and colours change. The active view is filled with the accent. */
+.topbar .topbar-nav .btn { border-radius: var(--r-pill); line-height: 1; }
 .topbar .topbar-nav .btn[aria-pressed='true'],
 .topbar .topbar-nav .btn[aria-pressed='true']:hover { background: var(--accent); box-shadow: none; color: var(--on-accent); font-weight: var(--w-medium); }
 .topbar .topbar-nav .btn[aria-pressed='true']::after { display: none; }
-@media (max-width: 1720px) { .topbar .topbar-nav .btn { padding: 0 var(--s-2); } }
-@media (max-width: 1460px) { .topbar .topbar-nav { gap: 0; } .topbar .topbar-nav .btn { padding: 0 6px; } }
-
-/* Top bar buttons are fully round. */
 .topbar .topbar-tools .btn,
 .topbar .topbar-view .layout-switch .btn,
 .topbar .view-button,
 .topbar .app-logo-menu,
 .topbar .sum-needs,
 .topbar .topbar-limits { border-radius: var(--r-pill); }
-.topbar .topbar-tools .btn { display: inline-flex; align-items: center; justify-content: center; height: 32px; line-height: 1; }
-.topbar .topbar-tools .zoom-control .zoom-button { width: 28px; height: 28px; min-height: 28px; border-radius: var(--r-pill); }
-.topbar .topbar-view .layout-switch { padding: 3px; border: 1px solid var(--line); border-radius: var(--r-pill); background: var(--surface); }
-.topbar .topbar-view .layout-switch .btn { height: 26px; padding: 0 var(--s-3); }
 .topbar .topbar-view .layout-switch .btn[aria-pressed='true'],
 .topbar .topbar-view .layout-switch .btn[aria-pressed='true']:hover { background: var(--accent); box-shadow: none; color: var(--on-accent); }
-.topbar .sum-needs { display: inline-flex; align-items: center; justify-content: center; height: 28px; padding: 0 12px; background: var(--needs-soft, color-mix(in srgb, var(--needs) 14%, transparent)); line-height: 1; }
+.topbar .sum-needs { background: var(--needs-soft, color-mix(in srgb, var(--needs) 14%, transparent)); line-height: 1; }
 .topbar .sum-needs:hover { background: color-mix(in srgb, var(--needs) 22%, var(--surface)); }
-.topbar .topbar-limits { border: 1px solid var(--line); background: var(--surface); min-height: 32px; }
-.topbar .topbar-limits:hover { background: var(--raised); }
 
-/* New session: a round accent split button. */
-.topbar .split { height: 32px; border-radius: var(--r-pill); }
-.topbar .split-main { display: inline-flex; align-items: center; justify-content: center; height: 32px; padding: 0 12px 0 14px; border-radius: var(--r-pill); box-shadow: none; line-height: 1; }
-.topbar .split-main .new-session-kbd { display: inline-flex; align-items: center; justify-content: center; height: 20px; padding: 0 7px; border-radius: var(--r-pill); background: color-mix(in srgb, var(--on-accent) 16%, transparent); line-height: 1; }
-.topbar .split-chevron { align-self: center; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin-inline: 2px -6px; border: 0; border-radius: var(--r-pill); background: color-mix(in srgb, var(--on-accent) 16%, transparent); }
-.topbar .split-chevron:hover, .topbar .split-chevron[aria-expanded='true'] { background: color-mix(in srgb, var(--on-accent) 28%, transparent); }
+/* New session: a round accent split button on one line. */
+.topbar .split, .topbar .split-main, .topbar .new-session-label { flex: none; white-space: nowrap; }
+.topbar .split-main { border-radius: var(--r-pill); box-shadow: none; line-height: 1; }
+.topbar .split-main .new-session-kbd { border-radius: var(--r-pill); background: color-mix(in srgb, var(--on-accent) 16%, transparent); line-height: 1; }
+.topbar .split-chevron { border-radius: var(--r-pill); }
 .topbar .split-main:hover { background: color-mix(in srgb, var(--accent) 88%, white); }
 
 /* Primary buttons everywhere are round. */
@@ -124,46 +111,34 @@
 .pane-header .state-pill.state-working, .pane-header[data-state='working'] .state-pill { background: var(--accent-soft, color-mix(in srgb, var(--accent) 14%, transparent)); }
 .pane-header .state-pill.state-needs, .pane-header[data-state='needs'] .state-pill { background: var(--needs-soft, color-mix(in srgb, var(--needs) 14%, transparent)); }
 
-/* Session tabs: one rounded tray, the open tab a raised card. */
-.pane-strip { height: 44px; padding: 4px; margin: var(--s-3) var(--s-3) 0; gap: 4px; border: 1px solid var(--line); border-radius: var(--r-pill); background: var(--sidebar); align-items: center; }
-.panes-quiet .pane-strip { margin: 8px 8px 0; }
-.pane-strip { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; box-sizing: border-box; }
-.pane-strip .strip-tab { flex: 0 0 auto; box-sizing: border-box; height: 34px; min-width: 150px; max-width: 240px; padding: 0 6px 0 10px; border-radius: var(--r-pill); color: var(--text-2); white-space: nowrap; }
-.pane-strip .strip-tab.selected { flex: none; max-width: none; }
-.pane-strip .strip-label { flex: 1 1 auto; min-width: 0; }
-.pane-strip .strip-index, .pane-strip .strip-label > .agent-mark, .pane-strip .strip-label > .relay-marks, .pane-strip .strip-pin, .pane-strip .strip-close { flex: none; }
-.pane-strip .strip-name { flex: 0 1 auto; min-width: 0; }
-
+/* Session tabs: a flat, compact one-line strip. The open tab is a soft card with a 2px accent underline; state is coloured text. */
+.pane-strip { height: 36px; padding: 0; gap: 2px; border: 0; border-radius: 0; background: transparent; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; box-sizing: border-box; align-items: center; }
+.pane-strip .strip-tab { position: relative; flex: none; box-sizing: border-box; height: 30px; min-width: 0; max-width: 220px; padding: 0 4px 0 10px; border-radius: 10px; color: var(--text-2); white-space: nowrap; }
 .pane-strip .strip-tab:hover { background: var(--hover); }
-.pane-strip .strip-tab.selected { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgb(var(--shadow-rgb) / .12), 0 0 0 1px var(--line); }
-.pane-strip .strip-label { gap: 8px; align-items: center; }
+.pane-strip .strip-tab.selected { max-width: none; background: var(--surface); color: var(--text); box-shadow: var(--ring); }
+.pane-strip .strip-tab.selected::after { content: ''; position: absolute; inset-inline: 10px; bottom: -3px; height: 2px; border-radius: 2px; background: var(--accent); pointer-events: none; }
+.pane-strip .strip-label { gap: 6px; align-items: center; flex: 1 1 auto; min-width: 0; }
+.pane-strip .strip-index, .pane-strip .strip-label > .agent-mark, .pane-strip .strip-label > .relay-marks, .pane-strip .strip-pin, .pane-strip .strip-close, .pane-strip .strip-status, .pane-strip .strip-plan, .pane-strip .strip-project { flex: none; }
 .pane-strip .strip-index { width: 14px; text-align: center; font-size: 11.5px; line-height: 1; }
-.pane-strip .strip-status,
-.pane-strip .strip-plan,
-.pane-strip .strip-project {
-  display: inline-flex; align-items: center; justify-content: center; align-self: center; flex: none;
-  height: 20px; padding: 0 8px; border-radius: var(--r-pill); font-size: 11px; font-weight: var(--w-medium); line-height: 1; white-space: nowrap;
-}
-.pane-strip .strip-status { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text-3); }
-.pane-strip .strip-status.state-working { background: var(--accent-soft, color-mix(in srgb, var(--accent) 14%, transparent)); color: var(--accent-ink, var(--accent)); }
-.pane-strip .strip-status.state-needs { background: var(--needs-soft, color-mix(in srgb, var(--needs) 14%, transparent)); color: var(--needs-ink, var(--needs)); }
-.pane-strip .strip-status.state-done { background: color-mix(in srgb, var(--st-done) 14%, transparent); color: var(--st-done); }
-.pane-strip .strip-status.state-exited { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
-.pane-strip .strip-status.quiet { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text-3); }
-.pane-strip .strip-project { padding: 0 6px; background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text-3); border: 1px solid var(--line); }
-.pane-strip .strip-plan { gap: 6px; padding: 0 8px 0 6px; background: transparent; color: var(--accent-ink, var(--accent)); }
-.pane-strip .strip-plan::before { content: ''; flex: none; display: block; width: 34px; height: 6px; border-radius: var(--r-pill); background: var(--stripe) 0 0 / var(--plan-pct, 0%) 100% no-repeat, color-mix(in srgb, var(--text) 10%, transparent); }
+.pane-strip .strip-name { flex: 0 1 auto; min-width: 0; max-width: 130px; }
+.pane-strip .strip-tab.selected .strip-name { max-width: 200px; }
+.pane-strip .strip-project { padding: 0; font-size: 10.5px; line-height: 1; color: var(--text-3); background: none; border: 0; }
+.pane-strip .strip-status { display: inline-flex; align-items: center; align-self: center; height: 20px; padding: 0; background: none; font-size: 12px; font-weight: var(--w-medium); line-height: 1; white-space: nowrap; color: var(--text-3); }
+.pane-strip .strip-status.state-working { color: var(--accent-ink, var(--accent)); }
+.pane-strip .strip-status.state-needs { color: var(--needs-ink, var(--needs)); }
+.pane-strip .strip-status.state-done { color: var(--st-done); }
+.pane-strip .strip-status.state-exited { color: var(--danger); }
+.pane-strip .strip-status.quiet { color: var(--text-3); font-weight: var(--w-regular); }
+.pane-strip .strip-plan { display: inline-flex; align-items: center; align-self: center; gap: 5px; height: 20px; padding: 0; background: transparent; color: var(--text-2); font-size: 11.5px; line-height: 1; }
+.pane-strip .strip-plan.complete { background: transparent; color: var(--accent-ink, var(--accent)); }
+.pane-strip .strip-plan::before { content: ''; flex: none; display: block; width: 30px; height: 6px; border-radius: var(--r-pill); background: var(--stripe) 0 0 / var(--plan-pct, 0%) 100% no-repeat, color-mix(in srgb, var(--text) 10%, transparent); }
 .pane-strip .strip-plan:dir(rtl)::before { background-position: 100% 0; }
-.pane-strip .strip-plan:not(.complete) { color: var(--text-2); }
 .pane-strip .strip-bar:not(.terminal-progress) { display: none; }
-.pane-strip .strip-bar { inset-inline: 14px; bottom: 2px; height: 3px; border-radius: var(--r-pill); }
-.pane-strip .strip-bar i { height: 3px; border-radius: var(--r-pill); background: var(--stripe); }
+.pane-strip .strip-bar i { background: var(--stripe); }
 .pane-strip .strip-close { width: 22px; height: 22px; border-radius: var(--r-pill); }
-.pane-strip .strip-more { height: 26px; align-self: center; padding: 0 10px; border-radius: var(--r-pill); background: var(--surface); box-shadow: 0 0 0 1px var(--line); line-height: 1; }
-.pane-strip .strip-more.needs { background: var(--needs-soft, var(--surface)); }
-.pane-strip .relay-marks { gap: 3px; padding: 0 4px 0 2px; }
+.pane-strip .strip-more { height: 26px; align-self: center; padding: 0 10px; border-radius: var(--r-pill); line-height: 1; }
+.pane-strip .relay-marks { gap: 3px; }
 .pane-strip .relay-marks > .icon { color: var(--accent-ink, var(--accent)); }
-.strip-drop { top: 8px; bottom: 8px; }
 
 /* Striped fills: plan bars, mission progress, limit bars. Limit rings stay rings. */
 .plan-prog { height: 6px; width: 64px; border-radius: var(--r-pill); }
@@ -207,3 +182,56 @@
 .frame-sidebar .frame-bar .topbar-view .layout-switch .btn[aria-pressed='true']:hover { background: var(--accent); box-shadow: none; color: var(--on-accent); }
 .frame-sidebar .frame-bar .topbar-limits { border: 1px solid var(--line); border-radius: var(--r-pill); background: var(--surface); }
 .frame-sidebar .grid-area:has(> .pane-strip:not([hidden])) { background: var(--chrome); }
+
+/* Sessions: panes are soft cards, the focused pane is the one dark anchor. */
+.pane { border-radius: var(--r-card); }
+.pane.focused .pane-header {
+  background: var(--anchor-bg);
+  color: var(--anchor-ink);
+  --text: var(--anchor-ink);
+  --text-2: var(--anchor-muted);
+  --text-3: var(--anchor-muted);
+  --muted: var(--anchor-muted);
+}
+.pane.focused .pane-header .pane-title { color: var(--anchor-ink); }
+.pane.focused .pane-header :is(.pane-tag, .pane-fresh, .chip-from, .chip-opened, .chip-resumed, .state-pill) { background: rgb(255 255 255 / .1); color: var(--anchor-ink); }
+.pane.focused .pane-header .state-pill.state-needs, .pane.focused .pane-header .chip-opened { background: rgb(255 165 79 / .22); color: #ffc58f; }
+.pane.focused .pane-header .icon-btn:hover { background: rgb(255 255 255 / .12); color: var(--anchor-ink); }
+.pane-foot { border-radius: 0 0 var(--r-card) var(--r-card); }
+.pane-foot .chip-branch { height: 22px; }
+
+/* Plan bar: a round row with a striped bar. */
+.plan-bar { border-radius: var(--r-tile); }
+.plan-bar .plan-count, .plan-bar b { font-variant-numeric: tabular-nums; }
+
+/* Chat: the composer is a round-cornered card, its chips are pills, cards and dividers are soft. */
+.chat-box { border-radius: var(--r-card); box-shadow: var(--shadow-soft); }
+.chat-pick, .chat-ctx { display: inline-flex; align-items: center; justify-content: center; height: 26px; padding: 0 10px; border-radius: var(--r-pill); background: color-mix(in srgb, var(--text) 7%, transparent); line-height: 1; white-space: nowrap; flex: none; }
+.chat-pick:hover, .chat-ctx:hover { background: color-mix(in srgb, var(--text) 13%, transparent); color: var(--text); }
+.chat-ask { border-radius: var(--r-card); border: 1px solid var(--line); background: var(--surface); }
+.chat-ask :is(.chat-btn, .btn) { border-radius: var(--r-pill); }
+.chat-limit { border-radius: var(--r-card); }
+.chat-switch-line { color: var(--accent-ink, var(--accent)); font-weight: var(--w-medium); }
+.chat-switch-line::before, .chat-switch-line::after { border-top-style: solid; border-color: var(--line); }
+.chat-switch-got { border-radius: var(--r-tile); }
+
+/* Relay: the agent chip is a round chip. */
+.relay-chip { height: 26px; border: 0; border-radius: var(--r-pill); background: var(--accent-soft, color-mix(in srgb, var(--accent) 14%, transparent)); line-height: 1; }
+.relay-chip:hover { background: color-mix(in srgb, var(--accent) 22%, var(--surface)); }
+.relay-readonly { border-radius: var(--r-tile); margin: 6px; inset-inline: 0; }
+.relay-card { border-radius: var(--r-card); }
+
+/* Sidebar groups: Needs you in amber, Working in the accent. */
+.needs-group { border-radius: var(--r-card); }
+.sidebar .needs-group { background: var(--needs-soft, transparent); }
+
+/* Overlays: menus, popovers, dialogs, palette and toasts share the card radius, round rows and a soft shadow. */
+.popover, .dialog, .palette, .toast, .context-menu, .menu { border-radius: var(--r-card); }
+.menu-item, .option { border-radius: var(--r-tile); }
+.menu-item:hover, .option:hover { background: var(--hover); }
+.option.selected { background: var(--accent-soft, var(--hover)); color: var(--accent-ink, var(--text)); }
+.palette-row { border-radius: var(--r-tile); }
+.palette-row.selected { background: var(--accent-soft, var(--raised)); }
+.palette-head { border-radius: var(--r-card) var(--r-card) 0 0; }
+.dialog-actions .btn { height: 32px; display: inline-flex; align-items: center; justify-content: center; line-height: 1; }
+.toast { border-radius: var(--r-card); box-shadow: var(--shadow-pop); }
