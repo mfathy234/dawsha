@@ -450,7 +450,7 @@ export function missionWizard(
 
   function workersPage() {
     body.append(node('h3','Who works on this mission'),
-      hint('Pick at least two: one to do the work and a different one to review it. Each worker is a Claude or Codex session with a fixed job.'))
+      hint('Pick at least two: one to do the work and a different one to review it. Each worker is a Claude, Codex or Antigravity session with a fixed job.'))
     const groups: Array<[string,WorkerRole]> = [['Does the work','implement'],['Reviews it','review']]
     for (const [title,role] of groups) {
       body.append(node('h3',title))

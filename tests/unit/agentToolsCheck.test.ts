@@ -13,7 +13,8 @@ const KEYS = [
   'LOCALAPPDATA',
   'npm_config_prefix',
   'DAWSHA_CLAUDE_COMMAND',
-  'DAWSHA_CODEX_COMMAND'
+  'DAWSHA_CODEX_COMMAND',
+  'DAWSHA_AGY_COMMAND'
 ]
 let saved: Record<string, string | undefined> = {}
 const dirs: string[] = []
@@ -38,6 +39,7 @@ function fake(installed: Parameters<typeof createFakeTools>[1]) {
   process.env.PATH = `${tools.pathEntry}${delimiter}${process.env.PATH ?? ''}`
   process.env.DAWSHA_CLAUDE_COMMAND = tools.commands.claude
   process.env.DAWSHA_CODEX_COMMAND = tools.commands.codex
+  process.env.DAWSHA_AGY_COMMAND = join(dir, 'no-agy.exe')
   return tools
 }
 
@@ -48,7 +50,7 @@ describe('checkAgentTools with fake commands', () => {
     const by = Object.fromEntries(report.tools.map((t) => [t.agent, t]))
     expect(by.claude).toMatchObject({ present: true, installed: '2.1.294', latest: '2.1.301', installKind: 'npm' })
     expect(by.codex).toMatchObject({ present: false, installed: null, latest: '0.156.1', installKind: null })
-    expect(report.tools.map(toolState)).toEqual(['update', 'missing'])
+    expect(report.tools.map(toolState)).toEqual(['update', 'missing', 'missing'])
     expect(report.node).toEqual({ node: '24.1.0', npm: '10.2.0' })
   })
 

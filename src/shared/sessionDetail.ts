@@ -1,4 +1,5 @@
 import { isAutomaticSession, realPrompt, realReply } from './sessionText'
+import { agyUserText } from './agySession'
 import type { AgentKind } from './types'
 
 export interface SessionDetail {
@@ -48,6 +49,7 @@ export function sessionEvidence(agent: AgentKind, text: string): SessionEvidence
   }
   for (const record of entries) {
     takeTime(record.timestamp)
+    if (agent === 'agy') takeTime(record.created_at)
     const payload = isRecord(record.payload) ? record.payload : {}
     if (agent === 'claude' && typeof record.gitBranch === 'string') evidence.branch = record.gitBranch || null
     if (agent === 'codex' && record.type === 'session_meta') {
@@ -181,6 +183,9 @@ export function contentMatch(agent: AgentKind, text: string, query: string): str
       if (record.type !== 'user' && record.type !== 'assistant') continue
       const message = isRecord(record.message) ? record.message : {}
       take(message.content)
+    } else if (agent === 'agy') {
+      if (record.type === 'USER_INPUT') take(agyUserText(record.content))
+      else if (record.type === 'PLANNER_RESPONSE') take(record.content)
     } else if (agent === 'codex') {
       const payload = isRecord(record.payload) ? record.payload : {}
       if (record.type === 'event_msg' && (payload.type === 'user_message' || payload.type === 'agent_message')) take(payload.message)

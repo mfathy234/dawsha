@@ -534,6 +534,7 @@ function projectCommands(state: AppState): Command[] {
       title: `Start ${AGENT_NAMES[agent]} in ${project.name}`,
       group: 'Projects',
       mark: agent,
+      keywords: agent === 'agy' ? 'agy antigravity gemini' : undefined,
       searchOnly: agent !== agentOf(project),
       run: () => void startSession(project.id, agent)
     }))

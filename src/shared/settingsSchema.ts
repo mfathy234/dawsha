@@ -82,7 +82,7 @@ const makeId = (): string => {
 
 export const DEFAULT_PALETTE_SHORTCUT = 'Ctrl+K'
 
-export const defaultFullAccess = (): FullAccess => ({ claude: true, codex: true })
+export const defaultFullAccess = (): FullAccess => ({ claude: true, codex: true, agy: true })
 export const defaultRemoteAccess = (): RemoteAccessSettings => ({
   allowedEmail: '',
   capabilities: defaultCapabilities(),
@@ -97,7 +97,7 @@ export const defaultRemoteAccess = (): RemoteAccessSettings => ({
 export const defaultImage = (): BackgroundImage => ({ enabled: false, path: null, dim: 60, blur: 0 })
 
 export const AGENT_STATUS_SETTINGS = [
-  { key: 'titleSpinner', label: "Use the agent's title spinner to tell when it is working", description: 'Claude and Codex show a spinner in the terminal title while they work. Reading it is faster and more exact than watching the screen.' },
+  { key: 'titleSpinner', label: "Use the agent's title spinner to tell when it is working", description: 'Claude, Codex and Antigravity show a spinner in the terminal title while they work. Reading it is faster and more exact than watching the screen.' },
   { key: 'enhancedDetection', label: 'Recognise more approval prompts (MCP, workflows, Codex trust and update)', description: 'MCP servers, workflows, and Codex trust and update prompts show Needs you instead of Working.' },
   { key: 'guardApproval', label: "Don't send text to an agent that is waiting for approval", description: 'Saved prompts, broadcasts and queued tasks wait instead of typing into an approval dialog by mistake.' },
   { key: 'promptStartNotice', label: "Tell me when a sent prompt doesn't start the agent", description: 'If an agent is still idle a few seconds after Dawsha sends it a prompt, you get a quiet notice to check the pane.' },
@@ -108,6 +108,7 @@ export const AGENT_STATUS_SETTINGS = [
   { key: 'agentControl', label: 'Let agents control Dawsha', description: 'Agents running in Dawsha panes can open panes, send prompts to other agents and wait for them, through the dawsha agent command. Off unless you turn it on.' },
   { key: 'agentControlClaude', label: 'Claude may control Dawsha', description: 'Claude sessions can use the dawsha agent command.' },
   { key: 'agentControlCodex', label: 'Codex may control Dawsha', description: 'Codex sessions can use the dawsha agent command.' },
+  { key: 'agentControlAgy', label: 'Antigravity may control Dawsha', description: 'Antigravity sessions can use the dawsha agent command.' },
   { key: 'agentControlAskOpen', label: 'Ask me before an agent opens a pane', description: 'Shows the agent, folder and command first.' },
   { key: 'agentControlAskPrompt', label: 'Ask me before an agent types into another agent', description: 'Shows both sessions and the exact text. Allow once, Always or Deny.' }
 ] as const
@@ -116,12 +117,12 @@ export type AgentStatusKey = typeof AGENT_STATUS_SETTINGS[number]['key']
 export type AgentStatusSettings = Record<AgentStatusKey, boolean>
 export const AGENT_STATUS_DEFAULT_OFF: readonly AgentStatusKey[] = ['agentControl']
 /** The options under the agent control switch; they have their own card, not a goal card. */
-export const AGENT_CONTROL_OPTION_KEYS: readonly AgentStatusKey[] = ['agentControlClaude', 'agentControlCodex', 'agentControlAskOpen', 'agentControlAskPrompt']
+export const AGENT_CONTROL_OPTION_KEYS: readonly AgentStatusKey[] = ['agentControlClaude', 'agentControlCodex', 'agentControlAgy', 'agentControlAskOpen', 'agentControlAskPrompt']
 export const defaultAgentStatus = (): AgentStatusSettings => ({
   titleSpinner: true, enhancedDetection: true, guardApproval: true,
   promptStartNotice: true, keepMissingFolders: true, layoutSnapshots: true,
   peekAgents: true, explainState: true, agentControl: false,
-  agentControlClaude: true, agentControlCodex: true, agentControlAskOpen: true, agentControlAskPrompt: true
+  agentControlClaude: true, agentControlCodex: true, agentControlAgy: true, agentControlAskOpen: true, agentControlAskPrompt: true
 })
 
 function sanitizeAgentStatus(raw: unknown): AgentStatusSettings {
@@ -177,7 +178,7 @@ export const defaultSettings = (): Settings => ({
   fontLigatures: false,
   readingOnScroll: false,
   limitLineLength: false,
-  sessionViews: { claude: DEFAULT_CHAT_VIEW, codex: DEFAULT_CHAT_VIEW },
+  sessionViews: { claude: DEFAULT_CHAT_VIEW, codex: DEFAULT_CHAT_VIEW, agy: DEFAULT_CHAT_VIEW },
   chatViews: {},
   savedPrompts: [],
   relays: [],
@@ -229,6 +230,7 @@ export const defaultSettings = (): Settings => ({
   autoUpdateCheck: true,
   paletteShortcut: DEFAULT_PALETTE_SHORTCUT,
   fullAccess: defaultFullAccess(),
+  agyPath: '',
   remoteAccess: defaultRemoteAccess(),
   highlights: defaultHighlights(),
   recordings: defaultRecordings(),
@@ -304,7 +306,7 @@ function sanitizeTab(value: unknown): SavedTab | null {
   const name = typeof value.name === 'string' ? cleanSessionName(value.name) : null
   if (name && agent !== 'shell') tab.name = name
   if (isSessionTag(value.tag) && agent !== 'shell') tab.tag = value.tag
-  if (isChatView(value.view) && (agent === 'claude' || agent === 'codex')) tab.view = value.view
+  if (isChatView(value.view) && agent !== 'shell') tab.view = value.view
   return tab
 }
 
@@ -449,7 +451,7 @@ function sanitizeFullAccess(value: unknown): FullAccess {
   const defaults = defaultFullAccess()
   if (!isRecord(value)) return defaults
   const pick = (agent: keyof FullAccess): boolean => (typeof value[agent] === 'boolean' ? (value[agent] as boolean) : defaults[agent])
-  return { claude: pick('claude'), codex: pick('codex') }
+  return { claude: pick('claude'), codex: pick('codex'), agy: pick('agy') }
 }
 
 export function clampAwayMinutes(value: unknown, fallback: number): number {
@@ -675,6 +677,7 @@ export function migrateSettings(raw: unknown): Settings {
     autoUpdateCheck: raw.autoUpdateCheck !== false,
     paletteShortcut: sanitizeShortcut(raw.paletteShortcut),
     fullAccess: sanitizeFullAccess(raw.fullAccess),
+    agyPath: typeof raw.agyPath === 'string' && raw.agyPath.length <= 1000 && !/[\r\n\0]/.test(raw.agyPath) ? raw.agyPath.trim() : '',
     remoteAccess: sanitizeRemoteAccess(raw.remoteAccess),
     highlights: sanitizeHighlights(raw.highlights),
     recordings: sanitizeRecordings(raw.recordings),

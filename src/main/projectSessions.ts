@@ -5,7 +5,9 @@ import { isSubagentRollout } from '../shared/codexAgents'
 import { parseRolloutMeta, parseSessionIndex, rolloutIdFromName } from '../shared/codexSession'
 import { claudeProjectSlug, sessionIdFromFile, sessionTitle } from '../shared/projectSessions'
 import type { ResumeEntry } from '../shared/types'
+import { agyTitle, parseAgyHistory } from '../shared/agySession'
 import { codexHome } from './agentLaunch'
+import { agyHome } from './agyInstall'
 import { claudeProjectsDir } from './paths'
 
 const MAX_ENTRIES = 15
@@ -98,6 +100,27 @@ export function listRolloutFilesShared(root: string, now: number = Date.now()): 
   listings.set(root, { at: now, files })
   void files.catch(() => listings.delete(root))
   return files
+}
+
+/** Antigravity conversations in a folder, newest first; the first prompt is the title. */
+export async function listAgySessions(folder: string, home: string = agyHome()): Promise<ResumeEntry[]> {
+  let history = ''
+  try {
+    history = await readFile(join(home, 'history.jsonl'), 'utf8')
+  } catch {
+    return []
+  }
+  const wanted = normalizePath(folder)
+  const entries: ResumeEntry[] = []
+  for (const item of parseAgyHistory(history).filter((entry) => normalizePath(entry.workspace) === wanted)) {
+    try {
+      const info = await stat(join(home, 'brain', item.conversationId, '.system_generated', 'logs', 'transcript.jsonl'))
+      entries.push({ id: item.conversationId, title: agyTitle(item.display), modifiedAt: Math.round(info.mtimeMs) })
+    } catch {
+      continue
+    }
+  }
+  return entries.sort((a, b) => b.modifiedAt - a.modifiedAt).slice(0, MAX_ENTRIES)
 }
 
 export async function listCodexSessions(folder: string, home: string = codexHome()): Promise<ResumeEntry[]> {

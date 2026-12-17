@@ -4,6 +4,7 @@ import { fuzzyMatch } from '../../shared/palette'
 import { CHAT_TEXT } from '../../shared/chatStrings'
 import { savedCompletionRows, type SavedPrompt } from '../../shared/savedPrompts'
 import { saveFromBox } from './chatSaved'
+import type { AgentKind } from '../../shared/types'
 import { api } from '../api'
 import { h } from '../dom'
 import { fileIndex, recentFiles, type FileIndex } from '../files/fileIndex'
@@ -19,7 +20,7 @@ export class ChatComplete {
   private token: CompletionToken | null = null
   private generation = 0
 
-  constructor(private readonly box: HTMLTextAreaElement, private readonly folder: () => string, private readonly agent: () => 'claude' | 'codex', private readonly prompts: () => readonly SavedPrompt[] = () => []) {
+  constructor(private readonly box: HTMLTextAreaElement, private readonly folder: () => string, private readonly agent: () => AgentKind, private readonly prompts: () => readonly SavedPrompt[] = () => []) {
     box.addEventListener('blur', () => window.setTimeout(() => this.close(), 0))
   }
 

@@ -2,7 +2,7 @@
  * The to-do progress of every open Claude and Codex session, read in the main process from each session's log and
  * pushed to the page, so tabs, sidebar rows, Board cards and notifications all show the same numbers.
  */
-import type { InventoryPlan } from './chatInventory'
+import type { InventoryAgent, InventoryPlan } from './chatInventory'
 import { currentStepText, planCountText } from './miniDetail'
 
 export const TODO_FEED_IPC = { watch: 'todo:watch', changes: 'todo:changes' } as const
@@ -14,7 +14,7 @@ export const TODO_FEED_MAX = 32
 
 export interface TodoFeedRequest {
   paneId: string
-  agent: 'claude' | 'codex'
+  agent: InventoryAgent
   sessionId: string
   folder: string
 }

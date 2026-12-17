@@ -1,5 +1,6 @@
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { delimiter, extname, isAbsolute, join } from 'node:path'
+import { claudeCommand, codexCommand } from './agentLaunch'
 import { AGENTS } from '../shared/agents'
 import { classifyClaudeInstall, type ClaudeInstall } from '../shared/claudeInstalls'
 import {
@@ -7,10 +8,11 @@ import {
   parseNodeVersion,
   parseVersion,
   type AgentsReport,
+  type NpmAgent,
   type ToolReport
 } from '../shared/agentTools'
 import type { AgentKind } from '../shared/types'
-import { agentCommand } from './agentLaunch'
+import { locateAgy } from './agyInstall'
 import { scanClaudeInstalls, splitPath } from './claudeInstalls'
 import { claudeFallbackDirs, platformExecutableDirs, resolveExecutable } from './executables'
 import { clearLoginShellPath, loginShellPath } from './loginShellPath'
@@ -65,8 +67,8 @@ function run(file: string, args: string[]): Promise<string | null> {
   })
 }
 
-function locate(agent: AgentKind): string | null {
-  return resolveExecutable(agentCommand(agent), platformExecutableDirs())
+function locate(agent: Exclude<AgentKind, 'agy'>): string | null {
+  return resolveExecutable(agent === 'claude' ? claudeCommand() : codexCommand(), platformExecutableDirs())
 }
 
 async function npmGlobalPrefix(): Promise<string | null> {
@@ -129,7 +131,7 @@ async function fromRegistry(pkg: string): Promise<string | null> {
   }
 }
 
-async function latestVersion(agent: AgentKind, force: boolean): Promise<string | null> {
+async function latestVersion(agent: NpmAgent, force: boolean): Promise<string | null> {
   const pkg = NPM_PACKAGES[agent]
   const cached = latestCache.get(pkg)
   if (!force && cached && Date.now() - cached.at < LATEST_TTL_MS) return cached.version
@@ -160,8 +162,40 @@ async function inspectClaude(force: boolean, prefix: string | null): Promise<Too
   }
 }
 
+/** `agy login --status` exits 0 when signed in and 1 when not; null when it could not be run. */
+function signedIn(file: string): Promise<boolean | null> {
+  return new Promise((resolve) => {
+    try {
+      const child = execFile(file, ['login', '--status'], { timeout: RUN_TIMEOUT_MS, windowsHide: true }, (error) => {
+        if (!error) return resolve(true)
+        resolve(typeof (error as NodeJS.ErrnoException).code === 'number' ? false : null)
+      })
+      child.stdin?.end()
+    } catch {
+      resolve(null)
+    }
+  })
+}
+
+async function inspectAgy(): Promise<ToolReport> {
+  const found = locateAgy()
+  const [output, signed] = found ? await Promise.all([run(found.file, ['--version']), signedIn(found.file)]) : [null, null]
+  return {
+    agent: 'agy',
+    present: found !== null,
+    installed: output ? parseVersion('agy', output) : null,
+    latest: null,
+    latestFailed: false,
+    installKind: null,
+    agyPath: found?.file ?? null,
+    onPath: found ? found.source !== 'install' : false,
+    signedIn: signed
+  }
+}
+
 async function inspect(agent: AgentKind, force: boolean, prefix: string | null): Promise<ToolReport> {
   if (agent === 'claude') return inspectClaude(force, prefix)
+  if (agent === 'agy') return inspectAgy()
   const path = locate(agent)
   const [output, latest] = await Promise.all([path ? run(path, ['--version']) : Promise.resolve(null), latestVersion(agent, force)])
   return {

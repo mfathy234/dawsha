@@ -21,8 +21,8 @@ describe('orderMiniProjects', () => {
 })
 
 describe('startAgents', () => {
-  it('offers both before the install check ran', () => {
-    expect(startAgents(null)).toEqual(['claude', 'codex'])
+  it('offers every agent before the install check ran', () => {
+    expect(startAgents(null)).toEqual(['claude', 'codex', 'agy'])
   })
 
   it('offers only the agents the check found', () => {

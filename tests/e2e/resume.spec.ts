@@ -80,6 +80,7 @@ test('the resume picker lists sessions of all agents, filters them and resumes i
     await expect(page.locator('.rp-row')).toHaveCount(2)
     await page.keyboard.press('Tab')
     await page.keyboard.press('Tab')
+    await page.keyboard.press('Tab')
     await expect(page.getByRole('button', { name: 'All', exact: true })).toHaveAttribute('aria-pressed', 'true')
 
     await page.keyboard.type('slow')

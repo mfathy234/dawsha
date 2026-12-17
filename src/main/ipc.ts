@@ -18,6 +18,7 @@ import type {
   WorktreeRemoval
 } from '../shared/types'
 import { readCodexSessions } from './codexWatcher'
+import { readAgySessions } from './agyWatcher'
 import { applyAttentionBadge, findSolution, notifyUser, openInVsCode, quickOpen, revealInFolder } from './desktop'
 import { migrateLegacyLimitWarnings } from './limitNotifications'
 import { readLoginItem, reconcileLoginItem, setLoginItem } from './loginItems'
@@ -69,9 +70,10 @@ import { bridgeDirs, claudeHome, claudeSettingsPath } from './paths'
 import { createAgentAccountsReader } from './agentAccounts'
 import { activeAccountLimits } from './accounts/accountsIpc'
 import { createCodexLimitsReader } from './codexLimits'
+import { createAgyLimitsReader } from './agyUsage'
 import { exportSkill, exportSkills, listSkills, resolveSkill, type SkillLocations } from './skillInventory'
 import { listAllSessions } from './sessionIndex'
-import { listClaudeSessions, listCodexSessions } from './projectSessions'
+import { listAgySessions, listClaudeSessions, listCodexSessions } from './projectSessions'
 import { validCommandsRequest } from '../shared/chatComplete'
 import { chatCommands } from './chatCommands'
 import { bridgePreview, bridgeStatus, installBridge, uninstallBridge, type BridgeLocations } from './statusBridge'
@@ -210,6 +212,7 @@ export function registerIpc(
   ipcMain.handle(IPC.projectGroups, async () => Object.fromEntries(await projectWorktreeGroups(settings.get().projects)))
   ipcMain.handle(IPC.sessionsList, () => readSessions())
   ipcMain.handle(IPC.codexList, () => readCodexSessions())
+  ipcMain.handle(IPC.agyList, () => readAgySessions())
   ipcMain.handle(IPC.statusList, () => status.current())
   ipcMain.handle(IPC.opsList, () => ops.current())
   ipcMain.handle(IPC.processActivityList, (_event, ids: unknown) => {
@@ -349,7 +352,7 @@ export function registerIpc(
   ipcMain.handle(IPC.gitUntrackedFolders, (_event, folder: unknown) => gated(folder, untrackedFolders))
   ipcMain.handle(IPC.gitIgnoreAdd, (_event, request: IgnoreAddRequest) => gated(request?.folder, () => addGitIgnore(request)))
   ipcMain.handle(IPC.resumeList, (_event, agent: AgentKind, folder: string) =>
-    agent === 'codex' ? listCodexSessions(folder) : listClaudeSessions(folder)
+    agent === 'codex' ? listCodexSessions(folder) : agent === 'agy' ? listAgySessions(folder) : listClaudeSessions(folder)
   )
   ipcMain.handle(IPC.resumeAll, (_event, query: ResumeQuery) => listAllSessions(settings.get().projects, query ?? {}))
   ipcMain.handle(IPC.quickOpen, (_event, kind: QuickOpenKind, folder: string) => quickOpen(kind, folder))
@@ -503,6 +506,7 @@ export function registerIpc(
   })
   const readAccounts = createAgentAccountsReader()
   const readCodexLimitsCached = createCodexLimitsReader()
+  const readAgyLimitsCached = createAgyLimitsReader()
   ipcMain.handle(IPC.agentAccounts, async (_event, fresh: unknown) => {
     const accounts = await readAccounts(fresh === true)
     if (accounts.codex.kind !== 'account' || accounts.codex.plan) return accounts
@@ -510,7 +514,7 @@ export function registerIpc(
   })
   const knownLimits = async () => {
     const active = activeAccountLimits()
-    return { claude: active === undefined ? usage.lastClaudeLimits() : active, codex: (await readCodexLimitsCached()).entry }
+    return { claude: active === undefined ? usage.lastClaudeLimits() : active, codex: (await readCodexLimitsCached()).entry, agy: await readAgyLimitsCached() }
   }
   ipcMain.handle(IPC.knownLimits, knownLimits)
   const missions = registerMissions(getWindow, () => settings.get(), knownLimits)

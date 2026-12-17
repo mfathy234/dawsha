@@ -10,7 +10,7 @@ export interface SkillEntry {
   id: string
   name: string
   kind: 'skill' | 'agent'
-  agent: AgentKind | 'shared'
+  agent: Extract<AgentKind, 'claude' | 'codex'> | 'shared'
   scope: 'user' | 'project'
   path: string
   project?: string

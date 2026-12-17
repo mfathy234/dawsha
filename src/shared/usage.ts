@@ -168,8 +168,26 @@ export function codexParser(): UsageParser {
   }
 }
 
+/** Antigravity: every planner step reports its input, cache-read and output tokens. The conversation id and folder come from the file's place and history.jsonl. */
+export function agyParser(): UsageParser {
+  const hours: Record<string, HourUsage> = {}
+  return {
+    push(line) {
+      if (!line.includes('PLANNER_RESPONSE')) return
+      const record = parseJson(line)
+      if (!record || record.type !== 'PLANNER_RESPONSE') return
+      const at = parseTime(record.created_at)
+      if (at === null) return
+      addHour(hours, at, count(record.input_tokens) + count(record.output_tokens), count(record.cache_read_tokens))
+    },
+    finish() {
+      return { agent: 'agy', sessionId: null, cwd: null, hours }
+    }
+  }
+}
+
 export function parserFor(agent: AgentKind): UsageParser {
-  return agent === 'claude' ? claudeParser() : codexParser()
+  return agent === 'claude' ? claudeParser() : agent === 'agy' ? agyParser() : codexParser()
 }
 
 export function parseUsageText(agent: AgentKind, text: string): UsageFile {
@@ -273,6 +291,7 @@ export interface UsageReport {
 const emptyAmounts = (): Record<AgentKind, AgentAmount> => ({
   claude: { tokens: 0, costUsd: null },
   codex: { tokens: 0, costUsd: null },
+  agy: { tokens: 0, costUsd: null },
 })
 
 const OTHER = 'Other'
@@ -326,7 +345,7 @@ export function buildUsageReport(input: UsageInput): UsageReport {
     const key = projectId ?? OTHER
     const existing = projects.get(key)
     if (existing) return existing
-    const created: ProjectTally = { sessions: 0, tokens: 0, costUsd: null, perAgent: { claude: 0, codex: 0 } }
+    const created: ProjectTally = { sessions: 0, tokens: 0, costUsd: null, perAgent: { claude: 0, codex: 0, agy: 0 } }
     projects.set(key, created)
     return created
   }

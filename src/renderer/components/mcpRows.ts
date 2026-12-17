@@ -1,4 +1,4 @@
-import { AGENT_MARKS, AGENT_NAMES, AGENTS } from '../../shared/agents'
+import { AGENT_MARKS, AGENT_NAMES, MCP_AGENTS } from '../../shared/agents'
 import { transportLine, MASK, type McpPublicEntry, type McpServer } from '../../shared/mcp'
 import type { McpStatusReport } from '../../shared/mcpStatus'
 import { api } from '../api'
@@ -43,7 +43,7 @@ export function statusView(server: McpServer, ctx: Pick<RowContext, 'status' | '
 const statusEl = (view: ReturnType<typeof statusView>): HTMLElement => h('span', { class: `mcp-st ${view.cls}` }, h('i', { 'aria-hidden': 'true' }), view.text)
 
 function onInMarks(server: McpServer, all: readonly McpServer[]): HTMLElement {
-  const marks = AGENTS.map((agent) => {
+  const marks = MCP_AGENTS.map((agent) => {
     const same = all.find((item) => item.agent === agent && item.name === server.name)
     const state = !same ? 'none' : same.enabled ? '' : 'off'
     const label = !same ? `Not set up in ${AGENT_NAMES[agent]}` : same.enabled ? `On in ${AGENT_NAMES[agent]}` : `Off in ${AGENT_NAMES[agent]}`

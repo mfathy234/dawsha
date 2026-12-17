@@ -1,11 +1,10 @@
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { SKILL_AGENTS, type SkillChange, type SkillInstallState, type SkillStatus } from '../shared/agentSkill'
+import { SKILL_AGENTS, type SkillAgent, type SkillChange, type SkillInstallState, type SkillStatus } from '../shared/agentSkill'
 import { DAWSHA_SKILL, SKILL_NAME } from '../shared/dawshaSkill'
-import type { AgentKind } from '../shared/types'
 
 /** Each agent's home folder: ~/.claude and ~/.codex, the same skill roots the skills page reads. */
-export type SkillHomes = Record<AgentKind, string>
+export type SkillHomes = Record<SkillAgent, string>
 
 export const skillFolder = (home: string): string => join(home, 'skills', SKILL_NAME)
 export const skillFile = (home: string): string => join(skillFolder(home), 'SKILL.md')
@@ -52,7 +51,7 @@ function removeSkill(home: string): void {
   if (readdirSync(folder).length === 0) rmdirSync(folder)
 }
 
-function apply(homes: SkillHomes, agents: readonly AgentKind[], change: (home: string) => void): SkillChange {
+function apply(homes: SkillHomes, agents: readonly SkillAgent[], change: (home: string) => void): SkillChange {
   const wanted = SKILL_AGENTS.filter((agent) => agents.includes(agent))
   try {
     for (const agent of wanted) change(homes[agent])
@@ -62,5 +61,5 @@ function apply(homes: SkillHomes, agents: readonly AgentKind[], change: (home: s
   }
 }
 
-export const installSkill = (homes: SkillHomes, agents: readonly AgentKind[] = SKILL_AGENTS): SkillChange => apply(homes, agents, writeSkill)
-export const removeInstalledSkill = (homes: SkillHomes, agents: readonly AgentKind[] = SKILL_AGENTS): SkillChange => apply(homes, agents, removeSkill)
+export const installSkill = (homes: SkillHomes, agents: readonly SkillAgent[] = SKILL_AGENTS): SkillChange => apply(homes, agents, writeSkill)
+export const removeInstalledSkill = (homes: SkillHomes, agents: readonly SkillAgent[] = SKILL_AGENTS): SkillChange => apply(homes, agents, removeSkill)

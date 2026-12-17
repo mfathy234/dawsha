@@ -1,4 +1,4 @@
-import type { AgentKind } from './types'
+import type { McpAgent } from './agents'
 
 export type McpDraftScope = 'user' | 'project' | 'shared'
 export type McpDraftTransport = 'stdio' | 'http' | 'sse'
@@ -13,7 +13,7 @@ export interface McpDraftPair {
 /** What the Add and Edit form sends: ids and validated fields, never a file path. */
 export interface McpDraft {
   name: string
-  agents: AgentKind[]
+  agents: McpAgent[]
   scope: McpDraftScope
   /** The Dawsha project a project or shared scope belongs to. */
   projectId: string | null
@@ -36,9 +36,9 @@ const HEADER_KEY = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/
 const RESERVED = new Set(['__proto__', 'constructor', 'prototype'])
 const LINE_BREAK = /[\r\n\0]/
 
-export const AGENT_LABEL: Record<AgentKind, string> = { claude: 'Claude Code', codex: 'Codex' }
+export const AGENT_LABEL: Record<McpAgent, string> = { claude: 'Claude Code', codex: 'Codex' }
 
-function nameError(name: string, agents: readonly AgentKind[]): string | null {
+function nameError(name: string, agents: readonly McpAgent[]): string | null {
   if (name.trim() === '') return 'Enter a name for the server.'
   if (name.length > LIMITS.name) return `Use ${LIMITS.name} characters or fewer.`
   if (RESERVED.has(name) || !NAME.test(name)) return 'Start with a letter or digit, then use letters, digits, spaces, dots, dashes and underscores.'
@@ -120,7 +120,7 @@ export function parseDraft(raw: unknown): McpDraft | null {
   const env = pairsOf(raw.env)
   const headers = pairsOf(raw.headers)
   const argList = Array.isArray(args) && args.length <= LIMITS.args && args.every((arg) => typeof arg === 'string' && arg.length <= LIMITS.arg) ? (args as string[]) : null
-  const agentList = Array.isArray(agents) && agents.length <= 3 && agents.every((agent) => typeof agent === 'string' && AGENTS.includes(agent)) ? ([...new Set(agents)] as AgentKind[]) : null
+  const agentList = Array.isArray(agents) && agents.length <= 3 && agents.every((agent) => typeof agent === 'string' && AGENTS.includes(agent)) ? ([...new Set(agents)] as McpAgent[]) : null
   const textOk = (value: unknown, max: number): value is string => typeof value === 'string' && value.length <= max
   const idOk = projectId === null || (typeof projectId === 'string' && projectId.length > 0 && projectId.length <= 200)
   if (!textOk(name, LIMITS.name) || !textOk(command, LIMITS.command) || !textOk(url, LIMITS.url) || !env || !headers || !argList || !agentList || !idOk) return null

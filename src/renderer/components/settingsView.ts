@@ -125,7 +125,7 @@ const LINKS = [
   { id: 'settings-link-license', label: 'License (MIT)', url: `${REPO_URL}/blob/main/LICENSE` }
 ]
 
-const CHAT_AGENTS: readonly ChatAgent[] = ['claude', 'codex']
+const CHAT_AGENTS: readonly ChatAgent[] = AGENTS
 
 function row(title: string, control: HTMLElement | null, ...notes: (HTMLElement | null)[]): HTMLElement {
   return h(

@@ -41,6 +41,8 @@ export const IPC = {
   sessionsUpdate: 'sessions:update',
   codexList: 'codex:list',
   codexUpdate: 'codex:update',
+  agyList: 'agy:list',
+  agyUpdate: 'agy:update',
   ptySpawn: 'pty:spawn',
   ptyWrite: 'pty:write',
   ptyResize: 'pty:resize',

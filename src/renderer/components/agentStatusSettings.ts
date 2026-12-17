@@ -1,7 +1,7 @@
 import './agentStatus.css'
 import { AGENT_STATUS_GROUPS, groupSummary } from '../../shared/agentStatusGroups'
 import { AGENT_STATUS_SETTINGS, type AgentStatusKey } from '../../shared/settingsSchema'
-import type { Settings } from '../../shared/types'
+import type { AgentKind, Settings } from '../../shared/types'
 import { requestAgentStatus, setAgentStatus } from '../agentStatusActions'
 import { h, icon } from '../dom'
 import { ICONS } from '../icons'
@@ -40,9 +40,10 @@ function goalCard(group: typeof AGENT_STATUS_GROUPS[number], settings: Settings)
 
 const skillBlock = new AgentSkillBlock()
 
-const AGENT_CHOICES: readonly { key: AgentStatusKey; label: string; kind: 'claude' | 'codex' }[] = [
+const AGENT_CHOICES: readonly { key: AgentStatusKey; label: string; kind: AgentKind }[] = [
   { key: 'agentControlClaude', label: 'Claude', kind: 'claude' },
   { key: 'agentControlCodex', label: 'Codex', kind: 'codex' },
+  { key: 'agentControlAgy', label: 'Antigravity', kind: 'agy' },
 ]
 
 function agentChips(settings: Settings): HTMLElement {

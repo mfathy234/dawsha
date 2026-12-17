@@ -1,4 +1,4 @@
-import type { AgentKind } from './types'
+import type { McpAgent } from './agents'
 import { isSecretConfig, secretValueShape } from './configSecrets'
 import type { McpDraft, McpDraftErrors } from './mcpDraft'
 import type { McpStatusReport } from './mcpStatus'
@@ -19,7 +19,7 @@ export interface McpEntry {
 /** A server as read from its file. Secret values are still in it, so it never leaves the main process. */
 export interface McpServerFull {
   id: string
-  agent: AgentKind
+  agent: McpAgent
   name: string
   scope: 'user' | 'project'
   scopeLabel: string
@@ -59,7 +59,7 @@ export type McpReport = {
   /** Dawsha's projects, for the project scopes of the form. */
   projects: McpProjectRef[]
   /** Whether Dawsha can write each agent's file right now. */
-  writable: Record<AgentKind, boolean>
+  writable: Record<McpAgent, boolean>
 }
 export type McpWriteResult = { ok: true; report: McpReport } | { ok: false; error: string; errors?: McpDraftErrors }
 export type McpActionResult = { ok: true; report: McpReport } | { ok: false; error: string }

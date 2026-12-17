@@ -1,4 +1,4 @@
-import type { AgentKind } from './types'
+import type { McpAgent } from './agents'
 import type { McpEntry, McpServerFull, McpTransport } from './mcp'
 
 type Json = Record<string, unknown>
@@ -58,7 +58,7 @@ function entriesOf(entry: Json): McpEntry[] {
 }
 
 interface Source {
-  agent: AgentKind
+  agent: McpAgent
   /** Part of the id: which map of which file. */
   key: string
   scope: McpServerFull['scope']

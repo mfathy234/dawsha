@@ -58,22 +58,22 @@ describe('remembered views', () => {
 
 describe('default view per agent', () => {
   it('uses the default stored for each agent', () => {
-    expect(sanitizeSessionViews({ claude: 'terminal', codex: 'chat' })).toEqual({ claude: 'terminal', codex: 'chat' })
+    expect(sanitizeSessionViews({ claude: 'terminal', codex: 'chat' })).toEqual({ claude: 'terminal', codex: 'chat', agy: 'terminal' })
   })
 
   it('moves an older single default to both agents', () => {
-    expect(sanitizeSessionViews(undefined, 'chat')).toEqual({ claude: 'chat', codex: 'chat' })
-    expect(sanitizeSessionViews({ codex: 'terminal' }, 'chat')).toEqual({ claude: 'chat', codex: 'terminal' })
+    expect(sanitizeSessionViews(undefined, 'chat')).toEqual({ claude: 'chat', codex: 'chat', agy: 'chat' })
+    expect(sanitizeSessionViews({ codex: 'terminal' }, 'chat')).toEqual({ claude: 'chat', codex: 'terminal', agy: 'chat' })
   })
 
   it('falls back to the terminal when nothing valid is stored', () => {
-    expect(sanitizeSessionViews(undefined)).toEqual({ claude: 'terminal', codex: 'terminal' })
-    expect(sanitizeSessionViews({ claude: 'maybe', codex: 7 }, 'nope')).toEqual({ claude: 'terminal', codex: 'terminal' })
-    expect(sanitizeSessionViews([], null)).toEqual({ claude: 'terminal', codex: 'terminal' })
+    expect(sanitizeSessionViews(undefined)).toEqual({ claude: 'terminal', codex: 'terminal', agy: 'terminal' })
+    expect(sanitizeSessionViews({ claude: 'maybe', codex: 7 }, 'nope')).toEqual({ claude: 'terminal', codex: 'terminal', agy: 'terminal' })
+    expect(sanitizeSessionViews([], null)).toEqual({ claude: 'terminal', codex: 'terminal', agy: 'terminal' })
   })
 
   it('has no default for a shell', () => {
-    const views = { claude: 'chat' as const, codex: 'chat' as const }
+    const views = { claude: 'chat' as const, codex: 'chat' as const, agy: 'chat' as const }
     expect(defaultViewFor(views, 'codex')).toBe('chat')
     expect(defaultViewFor(views, 'shell')).toBe('terminal')
   })

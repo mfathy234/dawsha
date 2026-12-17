@@ -15,6 +15,7 @@ export interface Sandbox {
   projectFolder: string
   sessionsDir: string
   codexHome: string
+  agyHome: string
   claudeHome: string
   openLog: string
   opsDir: string
@@ -65,7 +66,8 @@ export function createSandbox(options: { empty?: boolean; settings?: Record<stri
   const sessionsDir = join(root, 'sessions')
   const codexHome = join(root, 'codex-home')
   const claudeHome = join(root, 'claude-home')
-  for (const dir of [userData, projectFolder, sessionsDir, codexHome, claudeHome]) mkdirSync(dir, { recursive: true })
+  const agyHome = join(root, 'agy-home')
+  for (const dir of [userData, projectFolder, sessionsDir, codexHome, claudeHome, agyHome]) mkdirSync(dir, { recursive: true })
   const settings = {
     version: 2,
     lastSeenVersion: APP_VERSION,
@@ -88,6 +90,7 @@ export function createSandbox(options: { empty?: boolean; settings?: Record<stri
     projectFolder,
     sessionsDir,
     codexHome,
+    agyHome,
     claudeHome,
     openLog: join(root, 'open.log'),
     opsDir: join(root, 'ops'),
@@ -121,6 +124,8 @@ export async function launchApp(
       DAWSHA_CLAUDE_COMMAND: 'cmd.exe',
       DAWSHA_CODEX_COMMAND: 'cmd.exe',
       DAWSHA_CODEX_HOME: sandbox.codexHome,
+      DAWSHA_AGY_COMMAND: join(sandbox.root, 'no-agy.exe'),
+      DAWSHA_AGY_HOME: sandbox.agyHome,
       DAWSHA_SHELL: 'cmd.exe',
       DAWSHA_SESSIONS_DIR: sandbox.sessionsDir,
       DAWSHA_CLAUDE_HOME: sandbox.claudeHome,

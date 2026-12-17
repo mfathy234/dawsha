@@ -90,6 +90,7 @@
 
 .usage-panel .seg-claude { background: var(--ag-claude-bg); }
 .usage-panel .seg-codex { background: var(--text-2); }
+.usage-panel .seg-agy { background: var(--ag-agy-bg); }
 .usage-axis,
 .usage-x { color: var(--text-3); font-family: var(--font-mono); font-size: var(--fs-1); }
 .usage-x { font-variant-numeric: tabular-nums; }

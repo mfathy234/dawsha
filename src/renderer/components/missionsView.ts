@@ -84,7 +84,7 @@ export class MissionsView {
     try {
       const [missions, known] = await Promise.all([api.missions.list(), api.knownLimits().catch(() => null)])
       if (this.wizard) return
-      this.limits = { claude: known?.claude ?? undefined, codex: known?.codex ?? undefined }
+      this.limits = { claude: known?.claude ?? undefined, codex: known?.codex ?? undefined, agy: known?.agy ?? undefined }
       const signature = JSON.stringify([missions.map(m => [m.id, m.revision, m.waiting, m.tasks.map(t => [t.verifyStatus, t.mergedAt])]), this.limits])
       if (this.signature === signature) return
       this.signature = signature

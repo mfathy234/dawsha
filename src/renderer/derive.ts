@@ -98,7 +98,13 @@ export interface PaneView {
 interface Matches {
   claude: Map<string, SessionFile>
   codex: Map<string, CodexSession>
+  /** Antigravity conversations, matched the same way as Codex rollouts. */
+  agy: Map<string, CodexSession>
 }
+
+/** The Codex-shaped session of a Codex or Antigravity tab. */
+const sessionOfTab = (matches: Matches, tab: TermState): CodexSession | undefined =>
+  tab.agent === 'codex' ? matches.codex.get(tab.id) : tab.agent === 'agy' ? matches.agy.get(tab.id) : undefined
 
 function liveTabs(state: AppState, agent: TabAgent) {
   return state.panes.flatMap((pane) => {
@@ -135,9 +141,11 @@ function computeMatches(state: AppState): Matches {
     startedAt: tab.startedAt,
     sessionId: tab.sessionId
   }))
+  const agyRefs = liveTabs(state, 'agy').map(({ tab, cwd }) => ({ id: tab.id, cwd, startedAt: tab.startedAt, sessionId: tab.sessionId }))
   return {
     claude: matchSessions(claudeRefs, state.sessions),
     codex: matchCodexSessions(codexRefs, state.codexSessions),
+    agy: matchCodexSessions(agyRefs, state.agySessions)
   }
 }
 
@@ -157,28 +165,24 @@ export function workFolderOfPane(state: AppState, pane: PaneState, matches: Matc
   const liveCwd =
     tab.agent === 'claude'
       ? (liveStatusFor(state, tab, matches)?.cwd ?? matches.claude.get(tab.id)?.cwd)
-      : tab.agent === 'codex'
-        ? matches.codex.get(tab.id)?.cwd
-        : null
+      : sessionOfTab(matches, tab)?.cwd ?? null
   return pickWorkFolder(base, liveCwd)
 }
 
 function nameOf(tab: TermState, matches: Matches): string | null {
   if (tab.agent === 'claude') return sessionDisplayName(matches.claude.get(tab.id))
-  if (tab.agent === 'codex') return matches.codex.get(tab.id)?.name?.trim() || null
-  return null
+  return sessionOfTab(matches, tab)?.name?.trim() || null
 }
 
 function statusOf(tab: TermState, matches: Matches, now: number): PaneStatus {
   if (tab.status === 'exited') return 'exited'
   if (sessionActivityStatus('idle', activityDetection(tab.id, tab.agent)?.state) === 'busy') return 'busy'
   if (tab.agent === 'claude') return sessionStatus(matches.claude.get(tab.id)) ?? 'idle'
-  if (tab.agent === 'codex') return matches.codex.get(tab.id)?.status ?? 'idle'
-  return 'idle'
+  return sessionOfTab(matches, tab)?.status ?? 'idle'
 }
 
 function tabTitle(tab: TermState, matches: Matches, index: number, fallback?: string) {
-  const session = tab.agent === 'claude' ? matches.claude.get(tab.id) : tab.agent === 'codex' ? matches.codex.get(tab.id) : undefined
+  const session = tab.agent === 'claude' ? matches.claude.get(tab.id) : sessionOfTab(matches, tab)
   return resolveSessionTitle({ name: session?.name ?? nameOf(tab, matches) ?? tab.titleHint, nameSource: session?.nameSource,
     firstPrompt: session?.firstPrompt, renamed: tab.name, agent: tab.agent, fallback, index })
 }
@@ -266,9 +270,7 @@ export function sessionIdOf(tab: TermState, matches: Matches): string | null {
   const matched =
     tab.agent === 'claude'
       ? matches.claude.get(tab.id)?.sessionId
-      : tab.agent === 'codex'
-        ? matches.codex.get(tab.id)?.sessionId
-        : undefined
+      : sessionOfTab(matches, tab)?.sessionId
   return matched ?? tab.sessionId ?? null
 }
 
@@ -296,11 +298,11 @@ function baseInfoFor(
   const memoryBytes = sumProcessMemory((state.processActivity[tab.id] ?? []).filter((process) => process.alive).map((process) => ({ tabId: tab.id, bytes: process.memoryBytes })))[tab.id] ?? null
   const empty: PaneInfo = { agent: tab.agent, model: null, contextPercent: null, contextTokens: null, contextWindow: null, limits: [], limitsAt: null, costUsd: null, elapsed: null, tokens: null, ageMs: null, changes, ops: null, memoryBytes }
   if (tab.agent === 'claude') return claudeInfo(state, tab, matches, empty, snapshot, opsLive)
-  if (tab.agent === 'codex') {
-    const session = matches.codex.get(tab.id)
+  if (tab.agent === 'codex' || tab.agent === 'agy') {
+    const session = sessionOfTab(matches, tab)
     return {
       ...empty,
-      model: session?.model ? { label: session.model, family: 'codex' } : null,
+      model: session?.model ? { label: session.model, family: tab.agent === 'codex' ? 'codex' : 'other' } : null,
       contextPercent: session?.contextPercent ?? null,
       ageMs: session ? ageSince(state.now, session.updatedAt) : null
     }

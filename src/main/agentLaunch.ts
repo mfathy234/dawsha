@@ -3,6 +3,7 @@ import { homedir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { npmClaudeBinary, scanClaudeInstalls } from './claudeInstalls'
 import { claudeFallbackDirs, platformExecutableDirs, resolveExecutable, splitArgs } from './executables'
+import { agyCommand, locateAgy } from './agyInstall'
 import { AGENT_NAMES, FULL_ACCESS_FLAGS } from '../shared/agents'
 import { promptArgs } from '../shared/compare'
 import type { AgentKind, SpawnRequest } from '../shared/types'
@@ -26,7 +27,8 @@ export function shellCommand(platform = process.platform, env: NodeJS.ProcessEnv
 }
 
 export function agentCommand(agent: AgentKind, platform = process.platform): string {
-  return agent === 'claude' ? claudeCommand(platform) : codexCommand()
+  if (agent === 'claude') return claudeCommand(platform)
+  return agent === 'agy' ? agyCommand(platform) : codexCommand()
 }
 
 export function locateCodexBinary(pathDirs: string[]): string | null {
@@ -61,6 +63,7 @@ function resolveCodex(pathDirs: string[], platform = process.platform): LaunchSp
 function sessionArgs(request: Pick<SpawnRequest, 'agent' | 'resume' | 'sessionId'>): string[] {
   if (!request.resume) return []
   if (request.agent === 'claude') return request.sessionId ? ['-r', request.sessionId] : ['--continue']
+  if (request.agent === 'agy') return request.sessionId ? ['-r', request.sessionId] : ['-c']
   return request.sessionId ? ['resume', request.sessionId] : []
 }
 
@@ -102,6 +105,14 @@ export function launchSpec(input: SpawnRequest, platform = process.platform, loo
     return { file, args: [...shellArgs(file, request.command, platform), ...splitArgs(process.env.DAWSHA_SHELL_ARGS)] }
   }
   const pathDirs = (process.env.PATH ?? '').split(delimiter)
+  if (request.agent === 'agy') {
+    const found = locateAgy(platform)
+    if (!found) return `Could not find ${agyCommand(platform)}. Install Antigravity (agy), or set its path in Settings > Agents or DAWSHA_AGY_COMMAND.`
+    const overridden = Boolean(process.env.DAWSHA_AGY_COMMAND)
+    const initial = promptFor({ file: found.file, args: [] }, request)
+    if (typeof initial === 'string') return initial
+    return { file: found.file, args: [...splitArgs(process.env.DAWSHA_AGY_ARGS), ...agentArgs(request, overridden), ...initial] }
+  }
   if (request.agent === 'codex') {
     const base = resolveCodex(pathDirs, platform)
     if (!base) return `Could not find ${codexCommand()}. Install Codex CLI (npm i -g @openai/codex) or set DAWSHA_CODEX_COMMAND.`

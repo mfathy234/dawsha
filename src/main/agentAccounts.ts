@@ -1,7 +1,8 @@
 import { readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { claudeAccount, codexAccount, NO_ACCOUNT, type AgentAccount, type AgentAccounts } from '../shared/agentAccounts'
+import { agyAccount, claudeAccount, codexAccount, NO_ACCOUNT, type AgentAccount, type AgentAccounts } from '../shared/agentAccounts'
 import { codexHome } from './agentLaunch'
+import { agyHome } from './agyInstall'
 import { claudeHome } from './paths'
 
 const CACHE_MS = 60_000
@@ -41,11 +42,12 @@ export async function readClaudeAccount(): Promise<AgentAccount> {
 }
 
 export async function readAgentAccounts(): Promise<AgentAccounts> {
-  const [claude, codex] = await Promise.all([
+  const [claude, codex, agy] = await Promise.all([
     safe(readClaudeAccount),
-    safe(async () => codexAccount(await readJson(join(codexHome(), 'auth.json'))))
+    safe(async () => codexAccount(await readJson(join(codexHome(), 'auth.json')))),
+    safe(async () => agyAccount(await readJson(join(dirname(agyHome()), 'google_accounts.json'))))
   ])
-  return { claude, codex }
+  return { claude, codex, agy }
 }
 
 export function createAgentAccountsReader(read: () => Promise<AgentAccounts> = readAgentAccounts, now: () => number = Date.now): (fresh?: boolean) => Promise<AgentAccounts> {

@@ -597,7 +597,8 @@ export class TopBarComponent {
     void api.knownLimits().then((known) => {
       const next = recordLimits(this.limitStore, this.ownReadings([
         ...(known.claude ? [{ agent: 'claude' as const, windows: known.claude.windows, at: known.claude.at }] : []),
-        ...(known.codex ? [{ agent: 'codex' as const, windows: known.codex.windows, at: known.codex.at }] : [])
+        ...(known.codex ? [{ agent: 'codex' as const, windows: known.codex.windows, at: known.codex.at }] : []),
+        ...(known.agy ? [{ agent: 'agy' as const, windows: known.agy.windows, at: known.agy.at }] : [])
       ]))
       if (next === this.limitStore || !this.lastLimitsArgs) return
       this.limitStore = next
@@ -733,7 +734,7 @@ function limitsSection(entry: AgentLimits, focused: boolean, now: number, accoun
       h('span', { class: 'limits-agent-age' }, status)
     ),
     // With saved accounts the switcher lists who is signed in, so the plain account line would repeat it.
-    switcher?.querySelector('.acct-list') ? null : entry.agent === 'claude' || entry.agent === 'codex' ? accountLine(accounts?.[entry.agent] ?? null) : null,
+    switcher?.querySelector('.acct-list') ? null : accountLine(accounts?.[entry.agent] ?? null),
     ...windows,
     switcher
   )

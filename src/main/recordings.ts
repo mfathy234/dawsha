@@ -1,5 +1,6 @@
 import { mkdir, readdir, readFile, rm, rmdir, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { isAgent } from '../shared/agents'
 import {
   DAY_MS,
   MAX_READ_BYTES,
@@ -32,7 +33,7 @@ function readMeta(text: string, id: string): RecordingMeta | null {
       terminalId: raw.terminalId,
       projectId: typeof raw.projectId === 'string' ? raw.projectId : null,
       projectName: typeof raw.projectName === 'string' ? raw.projectName : '',
-      agent: raw.agent === 'claude' || raw.agent === 'codex' ? raw.agent : 'shell',
+      agent: isAgent(raw.agent) ? raw.agent : 'shell',
       title: typeof raw.title === 'string' ? raw.title : '',
       cwd: typeof raw.cwd === 'string' ? raw.cwd : '',
       startedAt: raw.startedAt,

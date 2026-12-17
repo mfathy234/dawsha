@@ -7,6 +7,7 @@ type MatchMap = ReadonlyMap<string, { sessionId: string }> | undefined
 export interface AgentMatches {
   claude?: MatchMap
   codex?: MatchMap
+  agy?: MatchMap
 }
 
 /**
