@@ -68,7 +68,10 @@ const api: GridApi = {
     inspect: ids => ipcRenderer.invoke('missions:inspect',ids),
     save: (plan,ids,existingId,revision) => ipcRenderer.invoke('missions:save',plan,ids,existingId,revision),
     command: (id,revision,action,taskId,workerId) => ipcRenderer.invoke('missions:command',id,revision,action,taskId,workerId),
-    list: () => ipcRenderer.invoke('missions:list')
+    list: () => ipcRenderer.invoke('missions:list'),
+    // Missions v2: task branch diff and merge-back
+    diff: (id,taskId) => ipcRenderer.invoke('missions:diff',id,taskId),
+    merge: (id,taskId) => ipcRenderer.invoke('missions:merge',id,taskId)
   },
   accounts: createAccountsPreload(),
   chat: createChatPreload(),
@@ -232,7 +235,13 @@ const api: GridApi = {
     apply: (id, schema, table, changes, database) => ipcRenderer.invoke(IPC.dbApply, id, schema, table, changes, database),
     cancel: () => ipcRenderer.invoke(IPC.dbCancel),
     history: (id) => ipcRenderer.invoke(IPC.dbHistory, id),
-    clearHistory: (id) => ipcRenderer.invoke(IPC.dbClearHistory, id)
+    clearHistory: (id) => ipcRenderer.invoke(IPC.dbClearHistory, id),
+    // Databases power-ups: explain, saved queries, export to file
+    explain: (id, sql, database) => ipcRenderer.invoke(IPC.dbExplain, id, sql, database),
+    savedList: (id) => ipcRenderer.invoke(IPC.dbSavedList, id),
+    savedSave: (id, name, sql, idToUpdate) => ipcRenderer.invoke(IPC.dbSavedSave, id, name, sql, idToUpdate),
+    savedRemove: (id, queryId) => ipcRenderer.invoke(IPC.dbSavedRemove, id, queryId),
+    exportFile: (suggestedName, format, text) => ipcRenderer.invoke(IPC.dbExportFile, suggestedName, format, text)
   },
   liveRequests: (pid, port, started) => ipcRenderer.invoke(IPC.liveRequests, pid, port, started),
   stopLiveRequests: () => ipcRenderer.invoke(IPC.stopLiveRequests),

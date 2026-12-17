@@ -10,6 +10,7 @@ import { readInventory } from './inventory'
 import { MissionStore } from './store'
 import { MissionEngine } from './engine'
 import { runMissionTask } from './runner'
+import { diffTask, mergeTask, type TaskRefs } from './merge'
 
 export function registerMissions(window: () => BrowserWindow | null, settings: () => Settings, knownLimits:()=>Promise<KnownLimits>) {
   let store: MissionStore | undefined
@@ -77,6 +78,33 @@ export function registerMissions(window: () => BrowserWindow | null, settings: (
       return existingId
     }
     return store.create(plan)
+  })
+  // Missions v2: task branch diff and merge-back.
+  function taskRefs(id:unknown,taskId:unknown,merging:boolean): TaskRefs {
+    if (typeof id !== 'string' || typeof taskId !== 'string') throw new Error('Choose a task.')
+    const {plan,progress} = service().store.read(id)
+    const index = progress.findIndex(p => p.id === taskId)
+    const task = plan.tasks[index]
+    const p = progress[index]
+    const base = task && plan.bases?.[task.repo]
+    if (!p || !task || !base || !p.branch || !p.checkpoint) throw new Error('This task has no branch yet.')
+    if (merging && (p.state !== 'done' || p.claim)) throw new Error('Merge a task only after the reviewer has accepted it.')
+    if (merging && p.mergedAt) throw new Error('This task is already merged.')
+    const known = settings().projects.some(project => {
+      try { return realpathSync(project.folder) === task.repo } catch { return false }
+    })
+    if (!known) throw new Error('The project for this task is no longer in Dawsha.')
+    return {repo:task.repo,base,checkpoint:p.checkpoint,branch:p.branch,taskId}
+  }
+  ipcMain.handle('missions:diff',(event,id:string,taskId:string)=>{
+    authorize(event)
+    return diffTask(taskRefs(id,taskId,false))
+  })
+  ipcMain.handle('missions:merge',async (event,id:string,taskId:string)=>{
+    authorize(event)
+    const result = await mergeTask(taskRefs(id,taskId,true))
+    service().store.merged(id,taskId)
+    return result
   })
   return { service }
 }

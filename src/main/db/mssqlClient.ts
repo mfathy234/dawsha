@@ -96,8 +96,30 @@ export async function openSqlServer(conn: ResolvedConnection, timeoutMs: number)
     })
   }
 
+  /** SHOWPLAN is a session setting that needs a batch of its own, so the three steps share one pinned connection. While it is on, the query is compiled but never run. */
+  async function explain(sql: string, options: RunOptions): Promise<DbQueryResult> {
+    const started = performance.now()
+    const transaction = new mssql.Transaction(pool)
+    await transaction.begin()
+    let on = false
+    try {
+      await new mssql.Request(transaction).batch('SET SHOWPLAN_TEXT ON')
+      on = true
+      const request = new mssql.Request(transaction)
+      request.arrayRowMode = true
+      const result = await request.batch(sql)
+      const sets = (result.recordsets ?? []) as unknown as unknown[][][]
+      const found = sets.flat().slice(0, options.maxRows)
+      return finishResult({ columns: ['Execution plan'], rows: found.map((row) => [row[0]]), ms: performance.now() - started, maxRows: options.maxRows })
+    } finally {
+      if (on) await new mssql.Request(transaction).batch('SET SHOWPLAN_TEXT OFF').catch(() => undefined)
+      await transaction.rollback().catch(() => undefined)
+    }
+  }
+
   return {
     edit: sqlServerEdit,
+    explain,
     async databases() {
       return (await rows("SELECT name FROM sys.databases WHERE state = 0 AND HAS_DBACCESS(name) = 1 ORDER BY name")).map((row) => String(row[0]))
     },

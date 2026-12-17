@@ -7,6 +7,7 @@ import { ConnectionStore, type Cipher } from '../../src/main/db/connectionStore'
 import { createDbService } from '../../src/main/db/dbService'
 import { createHost } from '../../src/main/db/host'
 import { QueryHistory } from '../../src/main/db/queryHistory'
+import { SavedQueries } from '../../src/main/db/queryStore'
 import { buildInfo, readMysql, readPostgres, readSqlServer } from '../../src/main/db/editMeta'
 import type { createHostClient } from '../../src/main/db/hostClient'
 import type { DbConnectionInput } from '../../src/shared/dbConnections'
@@ -27,6 +28,7 @@ const input = (patch: Partial<DbConnectionInput> = {}): DbConnectionInput => ({
 
 const service = () => createDbService({
   store: new ConnectionStore(join(dir, 'connections.json'), cipher), host: directHost(), history: new QueryHistory(join(dir, 'history.json'), 60_000),
+  saved: new SavedQueries(join(dir, 'saved.json')),
   listeningPorts: async () => [], containers: async () => []
 })
 

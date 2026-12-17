@@ -70,6 +70,12 @@ export const IPC = {
   dbCancel: 'db:cancel',
   dbHistory: 'db:history',
   dbClearHistory: 'db:clear-history',
+  // Databases power-ups: explain, saved queries, export to file
+  dbExplain: 'db:explain',
+  dbSavedList: 'db:saved-list',
+  dbSavedSave: 'db:saved-save',
+  dbSavedRemove: 'db:saved-remove',
+  dbExportFile: 'db:export-file',
   liveRequests: 'services:live-requests',
   stopLiveRequests: 'services:stop-live-requests',
   containerLog: 'services:container-log',

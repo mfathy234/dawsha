@@ -10,6 +10,7 @@ export type HostRequest =
   | { id: number; op: 'columns'; key: string; conn: ResolvedConnection; schema: string; table: string }
   | { id: number; op: 'preview'; key: string; conn: ResolvedConnection; schema: string; table: string; rows: number }
   | { id: number; op: 'query'; key: string; conn: ResolvedConnection; sql: string }
+  | { id: number; op: 'explain'; key: string; conn: ResolvedConnection; sql: string }
   | { id: number; op: 'editinfo'; key: string; conn: ResolvedConnection; schema: string; table: string }
   | { id: number; op: 'apply'; key: string; conn: ResolvedConnection; schema: string; table: string; changes: unknown }
   | { id: number; op: 'close'; key: string }
