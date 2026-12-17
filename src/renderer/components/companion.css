@@ -11,11 +11,21 @@
 .companion-shadow { position: absolute; left: 19%; width: 62%; height: max(6px, calc(var(--pet-size, 64px) * .1)); bottom: calc(max(6px, var(--pet-size, 64px) * .1) * -0.4); border-radius: 50%; background: rgb(0 0 0 / .3); filter: blur(3px); pointer-events: none; }
 
 .companion-layer { --wag: 1.4s; }
-.companion-layer .pet-tail { transform-box: fill-box; transform-origin: 0% 60%; animation: pet-wag var(--wag) ease-in-out infinite; }
-.companion-layer:has(.companion[data-mood='working']) { --wag: .5s; }
+.companion-layer .pet-tail, .pip-live .pet-tail { transform-box: fill-box; transform-origin: 0% 60%; animation: pet-wag var(--wag) ease-in-out infinite; }
+.pip-live { --wag: 2.2s; }
+.companion-layer:has(.companion[data-face^='happy']), .pip-live:has([data-face^='happy']), .pip-live .pet-cheer { --wag: .38s; }
+.companion-layer .pet-body, .pip-live .pet-body { transform-box: fill-box; transform-origin: 50% 100%; animation: pet-breathe 3.6s ease-in-out infinite; }
+.companion-layer .pet-head, .pip-live .pet-head { transform-box: fill-box; transform-origin: 50% 100%; animation: pet-bob 3.6s ease-in-out infinite; }
+.companion-layer .pet-ear-twitch, .pip-live .pet-ear-twitch { transform-box: fill-box; transform-origin: 80% 20%; animation: pet-twitch 7s ease-in-out infinite; }
+.companion-layer .pet-ear-twitch.r, .pip-live .pet-ear-twitch.r { transform-origin: 20% 20%; animation-name: pet-twitch-r; animation-delay: 3.4s; }
+.pip-live .pet-puzzled .pet-head { rotate: 7deg; }
+.pip-live .pet-cheer { transform-origin: 50% 100%; animation: pet-hop .7s ease-out 3; }
+.companion-layer:has(.companion[data-mood='working']) { --wag: .6s; }
 .companion-layer.hov, .companion-layer.hov:has(.companion[data-mood]) { --wag: .32s; }
-.companion-layer .pet-eyes { transform-box: fill-box; transform-origin: 50% 50%; translate: var(--lx, 0) var(--ly, 0); animation: pet-blink 5s infinite; }
+.companion-layer .pet-eyes { transform-box: fill-box; transform-origin: 50% 50%; translate: var(--lx, 0) var(--ly, 0); animation: pet-blink 5.5s infinite; }
+.pip-live .pet-eyes { transform-box: fill-box; transform-origin: 50% 50%; animation: pet-blink 5.5s infinite; }
 .companion[data-mood='sleeping'] .pet-eyes { animation: none; }
+.companion[data-mood='sleeping'] :is(.pet-body, .pet-head) { animation-duration: 5.5s; }
 .companion-layer .pet-ear-left, .companion-layer .pet-ear-right { transform-box: fill-box; transition: rotate 90ms linear; }
 .companion-layer .pet-ear-left { transform-origin: 90% 20%; rotate: var(--earL, 0deg); }
 .companion-layer .pet-ear-right { transform-origin: 10% 20%; rotate: var(--earR, 0deg); }
@@ -34,7 +44,12 @@
 .companion-layer.nuz .companion-lean { animation: pet-nuzzle 1.1s ease-in-out infinite; }
 .companion-layer.bark .companion-lean { animation: pet-bark .22s ease-in-out 6; }
 @keyframes pet-wag { 0%, 100% { transform: rotate(-10deg); } 50% { transform: rotate(14deg); } }
-@keyframes pet-blink { 0%, 94%, 100% { transform: scaleY(1); } 96% { transform: scaleY(.1); } }
+@keyframes pet-blink { 0%, 92%, 94.5%, 100% { transform: scaleY(1); } 93.2%, 97% { transform: scaleY(.1); } 96%, 98% { transform: scaleY(1); } }
+@keyframes pet-breathe { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(1.03, 1.035); } }
+@keyframes pet-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1.2px); } }
+@keyframes pet-twitch { 0%, 88%, 100% { transform: rotate(0); } 92% { transform: rotate(-9deg); } 96% { transform: rotate(3deg); } }
+@keyframes pet-twitch-r { 0%, 88%, 100% { transform: rotate(0); } 92% { transform: rotate(9deg); } 96% { transform: rotate(-3deg); } }
+@keyframes pet-hop { 0%, 100% { transform: translateY(0) scale(1); } 20% { transform: translateY(0) scale(1.05, .93); } 50% { transform: translateY(-14%) scale(.97, 1.05); } }
 @keyframes pet-trot { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
 @keyframes pet-tap { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
 @keyframes pet-flick-l { 0% { rotate: 0deg; } 35% { rotate: -22deg; } 100% { rotate: 0deg; } }
@@ -68,8 +83,8 @@
 @keyframes pet-zz { 0% { opacity: 0; transform: translate(0, 0) scale(.7); } 30% { opacity: 1; } 100% { opacity: 0; transform: translate(18px, -34px) scale(1.2); } }
 
 @media (prefers-reduced-motion: reduce) {
-  .companion-layer *, .companion-layer .companion-lean { animation: none !important; transition: none !important; }
+  .companion-layer *, .companion-layer .companion-lean, .pip-live * { animation: none !important; transition: none !important; }
   .companion-bubble { transition: opacity 200ms; transform: none; }
 }
-.companion-layer.reduced *, .companion-layer.reduced .companion-lean { animation: none !important; }
+.companion-layer.reduced *, .companion-layer.reduced .companion-lean, .pip-live.reduced * { animation: none !important; }
 .companion-layer.reduced .companion-fx-item { animation: none !important; }
