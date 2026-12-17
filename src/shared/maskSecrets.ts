@@ -12,8 +12,11 @@ const RULES: [RegExp, string][] = [
   [/\b(?=[A-Za-z0-9+/]*\d)(?=[A-Za-z0-9+/]*[A-Za-z])[A-Za-z0-9+/]{24,}={0,2}/g, MASK]
 ]
 
+/** Hides obvious secrets in any amount of text, without cutting it. */
+export const maskSecretsFull = (text: string): string => RULES.reduce((out, [pattern, replacement]) => out.replace(pattern, replacement), text)
+
 /** Hides obvious secrets in a line of activity text, then cuts it to MASK_MAX_LENGTH characters. */
 export function maskSecrets(text: string): string {
-  const masked = RULES.reduce((out, [pattern, replacement]) => out.replace(pattern, replacement), text)
+  const masked = maskSecretsFull(text)
   return masked.length > MASK_MAX_LENGTH ? `${masked.slice(0, MASK_MAX_LENGTH - 1)}…` : masked
 }

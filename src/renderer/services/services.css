@@ -76,6 +76,10 @@ button.svc-row { cursor: pointer; min-height: 50px; color: var(--text); font-var
   .svc-feed .svc-log-kind { max-width:18ch; }
 }
 .svc-line > :first-child { text-transform: uppercase; }
+.svc-line { position: relative; }
+.svc-line-ask { position: absolute; inset-inline-end: 8px; top: 3px; padding: 1px 8px; border-radius: var(--r-control); background: var(--raised); color: var(--text-2); font: 11px var(--font-ui, inherit); opacity: 0; }
+.svc-line:hover .svc-line-ask, .svc-line-ask:focus-visible { opacity: 1; }
+.svc-line-ask:hover { color: var(--text); }
 .svc-line[data-level=error] { background: color-mix(in srgb, var(--danger) 7%, transparent); color: var(--danger); }
 .svc-table { border-collapse: collapse; width: 100%; text-align: start; user-select: text; }
 .svc-table :is(th, td) { text-align: start; padding: 12px 18px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; min-width: 140px; }
