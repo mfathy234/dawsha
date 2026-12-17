@@ -3,6 +3,22 @@
 All notable changes to Dawsha are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.16.5] - 2026-12-17
+
+### Added
+
+- **Board look:** the whole app takes a softer design: rounder cards, fixed-height status chips, striped progress bars for plans, limits and missions, and segmented switches. The top bar and the session tab strip stay one compact row; the tab strip is flat, with the state as coloured text, a short striped plan bar and an accent underline on the open tab. Files, HTTP, Databases, Services, Missions, Board, Tools, Settings, Usage, menus, dialogs and toasts follow it, and code and logs stay in a monospace well.
+- **Accent:** Settings → Appearance → **Accent** picks **Emerald** (the default) or **Ember**, a warm orange. It applies live on top of any theme, in light and dark.
+- **Home Board:** a new default Home for profiles that never customised it. A dark Welcome card with today's progress, limits and the one thing that needs you; a card per agent's limit; **Your day**, a timeline of each session across the hours with a now line and scheduled runs; Needs you with Allow and Deny in place; the pull request steps; Up next; Tokens today; and a Pip card. It reflows to two columns, then one. Customised layouts stay as they are.
+- **Pip, more useful:** Pip walks to the pane that needs an answer and shows the question with Allow and Open, sums up what happened while you were away, and has a menu (click or right-click): go to what needs you, start a session, recap my day, a 25-minute focus timer that holds quiet toasts (needs-you, approvals and errors still show), pet, nap, customize and hide. Pip cheers when a pull request merges, a mission finishes or a relay hands over, suggests switching a relay when Claude reaches 80% of its five-hour limit, and naps during quiet hours you choose. **Customize Pip** picks the coat (or **Match accent**), accessory, size and each behaviour.
+- **Pip, cuter:** rounder, with bigger shiny eyes, softer ears and paws, and small signs of life (blinking, breathing, ear twitches, a tail wag and a hop). All of it stops with reduced motion.
+- **Mini window:** a Pip bar with a one-line summary that opens the session that needs you; sessions grouped into Needs you, Working and Idle (Idle folds and remembers it); a **Compact** mode with one line per session; each agent's own colour; relay chats with **Switch** to the next agent.
+- **Tray icon:** while Dawsha is hidden, the tray icon shows Pip's state: needs you, working or quiet.
+
+### Fixed
+
+- **Mini window size:** on smaller screens it opened far too big. It now takes at most about half the screen's height and a third of its width, a size saved on another monitor is fitted to the current one, long content scrolls, and the window is re-fitted when a monitor changes or is removed.
+
 ## [1.16.4] - 2026-12-17
 
 ### Added
