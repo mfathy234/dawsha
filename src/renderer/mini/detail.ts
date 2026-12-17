@@ -6,7 +6,7 @@ import { todoBody } from '../inventory/todoSection'
 import '../chat/chatMedia.css'
 import '../inventory/inventory.css'
 import { spinner } from './motion'
-import { PermissionBlock, setText, tile, tileKey, WaitingBlock, type MiniHost } from './parts'
+import { PermissionBlock, RelayRow, setText, tile, tileKey, WaitingBlock, type MiniHost } from './parts'
 
 const SEND_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19V5M6 11l6-6 6 6"/></svg>'
 const SENT_MS = 2000
@@ -104,6 +104,7 @@ export class DetailView {
     h('summary', { class: 'mini-terminal-label' }, icon(ICONS.terminal), h('span', {}, 'Terminal'), this.lastLine),
     this.output)
   private readonly composer: Composer
+  private readonly relay: RelayRow
   private tiles = ''
   private stepsKey = ''
 
@@ -112,10 +113,11 @@ export class DetailView {
     this.permission = new PermissionBlock(host)
     this.waiting = new WaitingBlock(host)
     this.composer = new Composer(() => this.session, host, session.paneId)
+    this.relay = new RelayRow(host, () => this.session)
     this.el.dataset.paneId = session.paneId
     this.el.append(
       h('div', { class: 'mini-detail-title' }, this.tileSlot, h('div', { class: 'mini-info' }, this.title, this.project)),
-      this.nowLine, this.permission.el, this.waiting.el, h('div', { class: 'mini-convo' }, this.asked.el, this.reply.el), this.changes, this.steps,
+      this.relay.el, this.nowLine, this.permission.el, this.waiting.el, h('div', { class: 'mini-convo' }, this.asked.el, this.reply.el), this.changes, this.steps,
       this.terminal, this.usage, this.composer.el)
     this.update(session)
   }
@@ -130,6 +132,7 @@ export class DetailView {
     this.project.hidden = session.project === ''
     setText(this.nowText, session.now)
     this.spin.hidden = session.state !== 'working'
+    this.relay.update(session)
     this.permission.update(session)
     this.waiting.update(session)
     this.fillBlock(this.asked, session.asked ? [session.asked] : [])

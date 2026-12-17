@@ -49,9 +49,13 @@ export interface MiniWindowSettings {
   bounds: { x: number; y: number; width: number; height: number } | null
   /** Sessions removed from the Mini list, as `paneId|sessionId` (see miniHidden). */
   hidden: string[]
+  /** One line per session. */
+  compact: boolean
+  /** The Idle group is open; it starts folded. */
+  idleOpen: boolean
 }
 
-export const DEFAULT_MINI_WINDOW: MiniWindowSettings = { showOnMinimize: false, folded: false, bounds: null, hidden: [] }
+export const DEFAULT_MINI_WINDOW: MiniWindowSettings = { showOnMinimize: false, folded: false, bounds: null, hidden: [], compact: false, idleOpen: false }
 
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
 
@@ -62,5 +66,5 @@ export function sanitizeMiniWindow(value: unknown): MiniWindowSettings {
     ? { x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) }
     : null
   const hidden = Array.isArray(raw.hidden) ? raw.hidden.filter((key): key is string => typeof key === 'string' && key.length > 0 && key.length <= 300).slice(-200) : []
-  return { showOnMinimize: raw.showOnMinimize === true, folded: raw.folded === true, bounds, hidden }
+  return { showOnMinimize: raw.showOnMinimize === true, folded: raw.folded === true, bounds, hidden, compact: raw.compact === true, idleOpen: raw.idleOpen === true }
 }

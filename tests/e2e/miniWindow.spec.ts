@@ -200,7 +200,8 @@ test('minimize preference opens Mini and restoring leaves it open, with live the
     const add = page.getByRole('button', { name: /^New (Claude|Codex) session in Smoke$/ })
     for (let n = 0; n < 12; n += 1) await add.click()
     await expect(mini.locator('.mini-card')).toHaveCount(12)
-    await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(w => w.getTitle() === 'Dawsha Mini')!.getBounds().height)).toBe(640)
+    const limit = await app.evaluate(({ screen }) => Math.min(640, Math.floor(screen.getPrimaryDisplay().workArea.height * 0.55)))
+    await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(w => w.getTitle() === 'Dawsha Mini')!.getBounds().height)).toBe(limit)
     await expect.poll(() => mini.locator('.mini-content').evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true)
     expect(await mini.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await mini.getByRole('button', { name: 'Fold', exact: true }).click()
@@ -287,7 +288,8 @@ test('the x hides a session from the Mini list only, Show brings it back, and a 
       await feedTerminal(page, target.termId, PERMISSION)
       await expect(card).toHaveAttribute('data-state', 'needs', { timeout: 1500 })
     }).toPass({ timeout: 20_000 })
-    await expect(mini.locator('.mini-card')).toHaveCount(2)
+    // The needs-you session is listed again; the other one is idle, so it waits in the folded Idle group.
+    await expect(mini.locator('.mini-card')).toHaveCount(1)
     await expect(mini.locator('.mini-hidden-line')).toHaveCount(0)
   } finally { await closeApp(app) }
 })

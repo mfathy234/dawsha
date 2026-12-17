@@ -8,11 +8,12 @@ import { outputLines } from './recap'
 import { miniWaiting, type MiniWaiting } from './miniWaiting'
 import { needsAsk } from './sessionLine'
 import { sessionState, SESSION_STATE_LABELS, type SessionStateInput, type SessionState } from './sessionState'
+import type { CompanionAccessory, CompanionMood, CompanionPalette } from './companion'
 import type { AgentKind, TabAgent } from './types'
 
 export const MINI_IPC = {
   toggle: 'mini:toggle', publish: 'mini:publish', snapshot: 'mini:snapshot', get: 'mini:get',
-  action: 'mini:action', resize: 'mini:resize', visibility: 'mini:visibility', bounds: 'mini:bounds', plans: 'mini:plans'
+  action: 'mini:action', resize: 'mini:resize', visibility: 'mini:visibility', bounds: 'mini:bounds', plans: 'mini:plans', pip: 'mini:pip'
 } as const
 
 export type MiniBounds = NonNullable<MiniWindowSettings['bounds']>
@@ -41,7 +42,11 @@ export interface MiniSessionInput extends SessionStateInput {
   pr?: string
   /** It finished while the owner was not looking and has not been viewed since. */
   unread?: boolean
+  /** Set when the pane is a relay chat: the agent holding it and the agents it could switch to. */
+  relay?: MiniRelay | null
 }
+
+export interface MiniRelay { active: AgentKind; others: AgentKind[] }
 
 export interface MiniSession {
   paneId: string
@@ -63,12 +68,21 @@ export interface MiniSession {
   /** What a needs-you session waits on when it is not an approval: a picker, a menu or a question. */
   waiting: MiniWaiting | null
   unread: boolean
+  relay: MiniRelay | null
   plan: { done: number; total: number; current: string; items: readonly MiniStep[] } | null
 }
+
+/** Pip as the Mini window draws it: the owner's palette and accessory, and the mood the sessions give. Null when the companion is off. */
+export interface MiniPip { palette: CompanionPalette; accessory: CompanionAccessory; mood: CompanionMood }
 
 export interface MiniSnapshot {
   sessions: MiniSession[]
   folded: boolean
+  /** One line per session. */
+  compact: boolean
+  /** The Idle group is open. */
+  idleOpen: boolean
+  pip: MiniPip | null
   sound: boolean
   /** What the start form offers. */
   start: MiniStartOptions
@@ -86,7 +100,8 @@ export type MiniAction =
   | { kind: 'send'; paneId: string; text: string }
   | { kind: 'hide'; paneId: string }
   | { kind: 'start'; projectId: string; agent: AgentKind; text: string }
-  | { kind: 'fold' | 'sound' | 'close' | 'new' | 'unhide' }
+  | { kind: 'switch'; paneId: string; agent: AgentKind }
+  | { kind: 'fold' | 'sound' | 'close' | 'new' | 'unhide' | 'compact' | 'idle' }
 
 export interface MiniApi {
   get(): Promise<MiniSnapshot | null>
@@ -102,6 +117,8 @@ export interface MiniHostApi {
   onVisibility(listener: (visible: boolean) => void): () => void
   onBounds(listener: (bounds: MiniBounds) => void): () => void
   plans(requests: MiniPlanRequest[]): Promise<Record<string, MiniLogRead>>
+  /** What Pip's face in the tray icon shows; null while the companion is off. */
+  pip(message: import('./trayPip').TrayPipMessage | null): void
 }
 
 export interface MiniPlanRequest { paneId: string; agent: InventoryAgent; sessionId: string; folder: string }
@@ -109,13 +126,14 @@ export interface MiniPlanRequest { paneId: string; agent: InventoryAgent; sessio
 export function isMiniAction(value: unknown): value is MiniAction {
   if (!value || typeof value !== 'object') return false
   const a = value as Record<string, unknown>
-  if (['fold', 'sound', 'close', 'new', 'unhide'].includes(String(a.kind))) return Object.keys(a).length === 1
+  if (['fold', 'sound', 'close', 'new', 'unhide', 'compact', 'idle'].includes(String(a.kind))) return Object.keys(a).length === 1
   if (a.kind === 'start') {
     return typeof a.projectId === 'string' && a.projectId.length > 0 && a.projectId.length <= 128 && isAgentKind(a.agent) &&
       typeof a.text === 'string' && a.text.length <= MINI_START_MAX && Object.keys(a).length === 4
   }
   if (typeof a.paneId !== 'string' || a.paneId.length < 1 || a.paneId.length > 128) return false
   if (a.kind === 'open' || a.kind === 'review' || a.kind === 'hide') return Object.keys(a).length === 2
+  if (a.kind === 'switch') return isAgentKind(a.agent) && Object.keys(a).length === 3
   if (a.kind === 'send') return typeof a.text === 'string' && a.text.trim().length > 0 && a.text.length <= MINI_SEND_MAX && Object.keys(a).length === 3
   return a.kind === 'answer' && typeof a.allow === 'boolean' && typeof a.prompt === 'string' && a.prompt.length <= 12000 && Object.keys(a).length === 4
 }
@@ -157,6 +175,7 @@ export function miniSession(input: MiniSessionInput): MiniSession {
     permission: asking ? { command: cleanText(detail.target, 2000), prompt: input.tail.slice(-12000) } : null,
     waiting,
     unread: input.unread === true,
+    relay: input.relay ? { active: input.relay.active, others: input.relay.others.filter(agent => agent !== input.relay!.active) } : null,
     plan: progress && progress.total > 0 ? { ...progress, items } : null
   }
 }
@@ -180,20 +199,58 @@ export function createMiniSnapshotGate(): { take(value: unknown, now: number): b
   } }
 }
 
-/** Place on a real work area, keeping the whole header reachable after monitor changes. */
+export const MINI_MIN_WIDTH = 300
+export const MINI_MIN_HEIGHT = 52
+export const MINI_FOLDED_HEIGHT = 58
+export const MINI_WIDTH_SHARE = 0.3
+export const MINI_HEIGHT_SHARE = 0.55
+const MINI_WIDTH_CAP = 480
+const MINI_HEIGHT_CAP = 640
+const MINI_HEIGHT_FLOOR = 240
+const MINI_DEFAULT_WIDTH = 360
+const MINI_DEFAULT_HEIGHT = 480
+const EDGE_GAP = 16
+
+export interface MiniLimits { minWidth: number; minHeight: number; maxWidth: number; maxHeight: number }
+
+/** What size the window may be on a work area: about 30% of its width and 55% of its height, never past the area. */
+export function miniLimits(area: MiniBounds): MiniLimits {
+  const maxWidth = Math.min(area.width, MINI_WIDTH_CAP, Math.max(MINI_MIN_WIDTH, Math.floor(area.width * MINI_WIDTH_SHARE)))
+  const maxHeight = Math.min(area.height, MINI_HEIGHT_CAP, Math.max(MINI_HEIGHT_FLOOR, Math.floor(area.height * MINI_HEIGHT_SHARE)))
+  return { minWidth: Math.min(MINI_MIN_WIDTH, maxWidth), minHeight: Math.min(MINI_MIN_HEIGHT, maxHeight), maxWidth, maxHeight }
+}
+
+const within = (value: number, low: number, high: number): number => Math.min(Math.max(value, low), high)
+
+/** Place on a real work area, keeping the whole header reachable after monitor changes. A saved size from another monitor is clamped to this one. */
 export function miniBounds(saved: MiniBounds | null, areas: readonly MiniBounds[], main: MiniBounds): MiniBounds {
   const area = saved && areas.find(a => saved.x < a.x + a.width && saved.x + saved.width > a.x && saved.y < a.y + a.height && saved.y + saved.height > a.y)
   const target = area || main
-  const width = Math.min(Math.max(300, area && saved ? saved.width : 360), target.width)
-  const height = Math.min(Math.max(52, area && saved ? saved.height : 480), 640, target.height)
-  const x = area && saved ? Math.min(Math.max(target.x, saved.x), target.x + target.width - width) : target.x + target.width - width - 16
-  const y = area && saved ? Math.min(Math.max(target.y, saved.y), target.y + target.height - height) : target.y + target.height - height - 16
+  const limits = miniLimits(target)
+  const width = within(saved ? saved.width : MINI_DEFAULT_WIDTH, limits.minWidth, limits.maxWidth)
+  const height = within(saved ? saved.height : MINI_DEFAULT_HEIGHT, limits.minHeight, limits.maxHeight)
+  const x = area && saved ? within(saved.x, target.x, target.x + target.width - width) : target.x + target.width - width - EDGE_GAP
+  const y = area && saved ? within(saved.y, target.y, target.y + target.height - height) : target.y + target.height - height - EDGE_GAP
   return { x: Math.max(target.x, x), y: Math.max(target.y, y), width, height }
 }
 
-/** Preserve the bottom anchor as content grows or folds, without moving off-screen test windows. */
+/** Fits a window that is already open to a work area after the display changed under it (resolution, scaling, removal). */
+export function miniClamp(current: MiniBounds, area: MiniBounds): MiniBounds {
+  const limits = miniLimits(area)
+  const width = within(current.width, limits.minWidth, limits.maxWidth)
+  const height = within(current.height, limits.minHeight, limits.maxHeight)
+  return {
+    x: within(current.x, area.x, Math.max(area.x, area.x + area.width - width)),
+    y: within(current.y, area.y, Math.max(area.y, area.y + area.height - height)),
+    width, height
+  }
+}
+
+/** Preserve the bottom anchor as content grows or folds, without moving off-screen test windows. Taller content scrolls inside the window. */
 export function miniContentBounds(previous: MiniBounds, contentHeight: number, area: MiniBounds, offscreen = false): MiniBounds {
-  const height = Math.min(640, area.height, Math.max(52, Math.ceil(contentHeight)))
-  const y = offscreen ? previous.y : Math.max(area.y, Math.min(previous.y + previous.height - height, area.y + area.height - height - 16))
-  return { ...previous, y, height }
+  const limits = miniLimits(area)
+  const height = Math.min(limits.maxHeight, Math.max(limits.minHeight, Math.ceil(contentHeight)))
+  const width = within(previous.width, limits.minWidth, limits.maxWidth)
+  const y = offscreen ? previous.y : Math.max(area.y, Math.min(previous.y + previous.height - height, area.y + area.height - height - EDGE_GAP))
+  return { ...previous, width, y, height }
 }

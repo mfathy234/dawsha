@@ -3,7 +3,9 @@ import type { MiniSession } from '../../shared/miniWindow'
 import { h, iconButton } from '../dom'
 import { ICONS } from '../icons'
 import { glow, spinner } from './motion'
-import { PermissionBlock, ProgressBar, setAttr, setText, tile, tileKey, type MiniHost } from './parts'
+import { PermissionBlock, ProgressBar, RelayRow, setAttr, setText, tile, tileKey, type MiniHost } from './parts'
+
+const COMPACT_LABELS: Record<MiniSession['state'], string> = { needs: 'needs you', working: 'working', done: 'done', idle: 'idle', exited: 'exited' }
 
 /** One session in the list. It lives as long as the session does, so its bar and spinner keep animating between updates. */
 export class CardView {
@@ -19,18 +21,22 @@ export class CardView {
   private readonly review: HTMLButtonElement
   private readonly ring = h('span', { class: 'mini-ring', 'aria-hidden': 'true' })
   private readonly permission: PermissionBlock
+  private readonly relay: RelayRow
+  private readonly stateChip = h('span', { class: 'mini-chip mini-state-chip' })
   private tiles = ''
   private state: MiniSession['state'] | null = null
   session!: MiniSession
 
   constructor(session: MiniSession, private readonly host: MiniHost) {
     this.permission = new PermissionBlock(host)
+    this.relay = new RelayRow(host, () => this.session)
     this.select = h('button', { type: 'button', class: 'mini-select', onClick: () => host.select(this.session.paneId) },
       this.tileSlot, h('span', { class: 'mini-info' }, this.title, h('span', { class: 'mini-line' }, this.spin, this.lineText), this.progress.el))
+    this.stateChip.setAttribute('aria-hidden', 'true')
     this.open = iconButton('Open in Dawsha', ICONS.maximize, () => host.open(this.session), 'mini-open')
     this.hide = iconButton('Hide from the Mini window', ICONS.close, () => host.hide(this.session), 'mini-hide')
     this.review = h('button', { type: 'button', class: 'mini-review', onClick: () => host.review(this.session) }, 'Review')
-    this.el.append(this.ring, h('div', { class: 'mini-card-row' }, this.select, this.open, this.hide), h('div', { class: 'mini-card-foot' }, this.review), this.permission.el)
+    this.el.append(this.ring, h('div', { class: 'mini-card-row' }, this.select, this.stateChip, this.open, this.hide), h('div', { class: 'mini-card-foot' }, this.review, this.relay.el), this.permission.el)
     this.el.dataset.paneId = session.paneId
     this.update(session, false)
   }
@@ -55,7 +61,9 @@ export class CardView {
     setAttr(this.hide, 'aria-label', `Hide ${session.title} from the Mini window`)
     setAttr(this.hide, 'title', 'Hide from the Mini window')
     this.review.hidden = !session.fresh
-    this.review.parentElement!.hidden = !session.fresh
+    this.relay.update(session)
+    this.review.parentElement!.hidden = !session.fresh && !session.relay
+    setText(this.stateChip, COMPACT_LABELS[session.state])
     this.permission.update(session)
   }
 }
