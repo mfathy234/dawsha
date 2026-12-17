@@ -244,6 +244,7 @@ async function promptFor(relay: RelayRecord, prepared: Prepared): Promise<string
 }
 
 const waiting = new Map<string, { to: AgentKind; pending: string | null }>()
+const switching = new Set<string>()
 
 export const pendingSwitch = (paneId: string): AgentKind | null => waiting.get(paneId)?.to ?? null
 
@@ -264,12 +265,26 @@ async function stopActive(paneId: string): Promise<boolean> {
 
 /** Does the switch: the chat is handed over, the pane's active agent changes and the new agent's terminal is shown. */
 async function performSwitch(paneId: string, to: AgentKind, pending: string | null): Promise<void> {
-  const found = relayOfPane(paneId)
-  if (!found || found.record.activeAgent === to) return
+  const start = relayOfPane(paneId)
+  if (!start || start.record.activeAgent === to) return
+  if (switching.has(paneId)) return toast('A switch is already under way in this chat.', 'info')
+  switching.add(paneId)
+  try {
+    await switchNow(paneId, to, pending, start.record.activeAgent)
+  } finally {
+    switching.delete(paneId)
+  }
+}
+
+async function switchNow(paneId: string, to: AgentKind, pending: string | null, from: AgentKind): Promise<void> {
   const prepared = await prepareHandover(paneId, to, pending)
   if (!prepared) return toast('The chat could not be read, so it was not handed over.')
-  const text = await promptFor(found.record, prepared)
+  const before = relayOfPane(paneId)
+  if (!before) return
+  const text = await promptFor(before.record, prepared)
   if (text === null) return
+  const found = relayOfPane(paneId)
+  if (!found || found.record.activeAgent !== from) return toast('The chat changed while it was being handed over, so it was not switched. Try again.', 'info')
   const next = withSwitch(found.record, to, prepared.handover.join, prepared.turns, Date.now())
   const existing = found.pane.tabs.find((tab) => tab.agent === to)
   const current = activeView(paneId)
@@ -316,6 +331,7 @@ export async function switchRelay(paneId: string, to: AgentKind, options: Switch
       store.set((state) => ({ ...state }))
       return
     }
+    if (!relayOfPane(paneId)) return
     if (!(await stopActive(paneId))) return toast(`${from} did not stop. Stop it in its terminal, then switch.`)
   }
   await performSwitch(paneId, to, pending)
