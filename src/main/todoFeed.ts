@@ -1,6 +1,7 @@
 /** Watches the to-do list of each open Claude and Codex session and pushes only what changed to the main window. */
 import { ipcMain, type BrowserWindow, type IpcMainEvent } from 'electron'
 import { TODO_FEED_IPC, TODO_FEED_MAX, TODO_POLL_MS, diffTodoFeed, todoProgress, type TodoChange, type TodoFeedRequest, type TodoProgress } from '../shared/todoFeed'
+import { inventoryAgent } from '../shared/chatInventory'
 import { sessionInventory } from './chatInventory'
 
 export type ReadInventory = typeof sessionInventory
@@ -13,7 +14,7 @@ export function validTodoRequests(raw: unknown): TodoFeedRequest[] {
     if (typeof item !== 'object' || item === null) continue
     const { paneId, agent, sessionId, folder } = item as Record<string, unknown>
     if (typeof paneId !== 'string' || paneId === '' || paneId.length > 128) continue
-    if (agent !== 'claude' && agent !== 'codex') continue
+    if (!inventoryAgent(agent)) continue
     if (typeof sessionId !== 'string' || typeof folder !== 'string') continue
     requests.push({ paneId, agent, sessionId, folder })
   }

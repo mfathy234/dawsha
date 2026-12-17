@@ -93,6 +93,23 @@ export function parseAgyUsage(output: string): AgyUsageRow[] {
   return rows
 }
 
+import type { SessionDetail } from './sessionDetail'
+
+/** First prompt, last answer, model and count from a transcript (or a sample of its head and tail). */
+export function agyDetail(text: string, scale = 1): SessionDetail {
+  const parsed = parseAgySession(text)
+  const turns = parsed.entries.filter((entry) => entry.kind !== 'tool')
+  const first = turns.find((entry) => entry.kind === 'user')
+  const last = [...turns].reverse().find((entry) => entry.kind === 'assistant')
+  return {
+    messages: Math.round(turns.length * scale),
+    ...(first && 'text' in first ? { firstPrompt: first.text } : {}),
+    ...(last && 'text' in last ? { lastAssistant: last.text.slice(0, 600) } : {}),
+    ...(parsed.model ? { model: parsed.model } : {}),
+    ...(parsed.startedAt !== undefined ? { startedAt: parsed.startedAt } : {})
+  }
+}
+
 /** Reads a transcript for the export and the handoff: prompts, answers and one line per tool call. */
 export function parseAgySession(text: string): ParsedSession {
   const entries: TranscriptEntry[] = []
@@ -181,3 +198,6 @@ export function agyLimitWindows(rows: readonly AgyUsageRow[]): RateLimitWindow[]
     return { key, label: rows.length > 1 ? `${short(row.name)} ${span}` : span, percent: Math.round(100 - row.remainingPct), resetsAt: row.resetsAt }
   })
 }
+
+/** A conversation's title in a list: its first prompt on one line, or a plain name when there is none. */
+export const agyTitle = (display: string): string => display.replace(/\s+/g, ' ').trim().slice(0, 80) || 'Antigravity session'

@@ -262,12 +262,12 @@ export const EMPTY_COMMANDS: CommandSummary = { count: 0, failed: 0, recent: [] 
 export const EMPTY_ACTIVITY: SessionActivity = { startedAt: 0, commits: [], runs: [], folders: [] }
 export const EMPTY_INVENTORY: ChatInventory = { plan: EMPTY_PLAN, connectors: [], files: [], skills: [], failedServers: [], artifacts: [], pulls: [], helperNotes: [], helpers: [], commands: EMPTY_COMMANDS, activity: EMPTY_ACTIVITY }
 
-export type InventoryAgent = 'claude' | 'codex'
+export type InventoryAgent = 'claude' | 'codex' | 'agy'
 
-export const inventoryAgent = (agent: unknown): agent is InventoryAgent => agent === 'claude' || agent === 'codex'
+export const inventoryAgent = (agent: unknown): agent is InventoryAgent => agent === 'claude' || agent === 'codex' || agent === 'agy'
 
 export interface InventoryRequest {
-  agent: 'claude' | 'codex' | 'shell'
+  agent: InventoryAgent | 'shell'
   sessionId: string
   folder: string
   /** The version the caller already holds; an unchanged log answers 'unchanged'. */

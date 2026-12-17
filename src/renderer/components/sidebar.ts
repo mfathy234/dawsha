@@ -1,4 +1,4 @@
-import { AGENT_NAMES, agentOf } from '../../shared/agents'
+import { AGENTS, AGENT_NAMES, agentOf } from '../../shared/agents'
 import { SIDEBAR_FILTER_EVENT, hideEmptyProjects, isFolded, railOrder, SIDEBAR_SORTS, sessionStatusLine, sidebarZones, sortProjects, waitingOnYou, type SidebarZones, type SidebarSort } from '../../shared/sidebarModel'
 import { canDropProject, canMoveProject, orderProjects, seedOrder } from '../../shared/projectOrder'
 import { projectStatus, type ProjectStatus } from '../../shared/projectStatus'
@@ -751,8 +751,7 @@ export class SidebarComponent {
     // The rows are rebuilt after these, so focus goes back to the project's name instead of being lost with the menu.
     const arrange = (label: string, run: () => void): HTMLElement => item(label, () => { this.focusAfterRender(`p:${projectId}`); run() })
     this.popup.open(key, [
-      agentItem('claude'),
-      agentItem('codex'),
+      ...AGENTS.map(agentItem),
       item(`Resume in ${project.name}…`, () => openResumePicker(projectId)),
       item('Open in Files', () => openFolderInFiles({ projectId, folder: project.folder })),
       item('Open terminal here', () => void startSession(projectId, 'shell')),

@@ -402,7 +402,7 @@ export class PaneChat {
   private undoReply(summary: TurnSummary): void {
     const input = this.input
     if (!input?.sessionId) return
-    const agentName = input.agent === 'claude' ? 'Claude' : 'Codex'
+    const agentName = AGENT_NAMES[input.agent]
     void undoReply({ folder: input.folder, sessionId: input.sessionId, agentName, working: input.working && !input.exited }, summary)
   }
 

@@ -1,3 +1,4 @@
+import { inventoryAgent } from '../shared/chatInventory'
 import { BrowserWindow, Menu, Tray, app, ipcMain, nativeImage, screen, type IpcMainEvent, type IpcMainInvokeEvent } from 'electron'
 import { join } from 'node:path'
 import { MINI_IPC, isMiniAction, miniBounds, miniContentBounds, type MiniSnapshot } from '../shared/miniWindow'
@@ -136,7 +137,7 @@ export function installMiniWindow(main: BrowserWindow, settings: SettingsStore):
   ipcMain.handle(MINI_IPC.plans, (event, requests: unknown) => {
     if (!trusted(event, main) || !mini?.isVisible() || !Array.isArray(requests)) return {}
     if (!requests.every((r): r is MiniPlanRequest => !!r && typeof r === 'object' && typeof r.paneId === 'string' &&
-      (r.agent === 'claude' || r.agent === 'codex') && typeof r.sessionId === 'string' && typeof r.folder === 'string')) return {}
+      inventoryAgent(r.agent) && typeof r.sessionId === 'string' && typeof r.folder === 'string')) return {}
     return plans.read(requests.slice(0, MAX_PLAN_REQUESTS))
   })
   const minimize = (): void => { if (settings.get().miniWindow.showOnMinimize) open() }

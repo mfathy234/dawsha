@@ -423,7 +423,7 @@ export async function restartTab(paneId: string, termId: string): Promise<void> 
 }
 
 export function canResume(tab: TermState): boolean {
-  return tab.agent === 'claude' || (tab.agent === 'codex' && Boolean(tab.sessionId))
+  return tab.agent === 'claude' || ((tab.agent === 'codex' || tab.agent === 'agy') && Boolean(tab.sessionId))
 }
 
 async function stopTerminal(termId: string): Promise<void> {
@@ -440,11 +440,11 @@ function keepClosedTabs(pane: PaneState, tabs: TermState[]): KeptSession[] {
     if (tab.agent === 'shell' || !state.settings.projects.some((project) => project.id === pane.projectId)) return []
     const sessionId = tab.sessionId || (tab.agent === 'claude' ? matches.claude.get(tab.id)?.sessionId
       : tab.agent === 'codex' ? matches.codex.get(tab.id)?.sessionId
-      : undefined)
+      : matches.agy.get(tab.id)?.sessionId)
     if (!sessionId) return []
     const observed = tab.agent === 'claude' ? sessionDisplayName(matches.claude.get(tab.id))
       : tab.agent === 'codex' ? matches.codex.get(tab.id)?.name
-      : undefined
+      : matches.agy.get(tab.id)?.name
     const kind = tab.agent
     const earlier = state.settings.keptSessions.find((item) => sameKept(item, { agent: kind, sessionId }))
     const own = tab.name ?? (earlier?.renamed ? earlier.title : undefined)

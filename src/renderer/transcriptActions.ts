@@ -11,6 +11,7 @@ export function sessionIdOf(tab: { id: string; agent: string; sessionId?: string
   const matches = matchAll(store.state)
   if (tab.agent === 'claude') return matches.claude.get(tab.id)?.sessionId
   if (tab.agent === 'codex') return matches.codex.get(tab.id)?.sessionId
+  if (tab.agent === 'agy') return matches.agy.get(tab.id)?.sessionId
   return undefined
 }
 

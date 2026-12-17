@@ -1,3 +1,4 @@
+import { inventoryAgent } from '../shared/chatInventory'
 import { createMiniSnapshotGate, miniSession, miniStateOf, orderMiniSessions, type MiniAction, type MiniSnapshot, type MiniPlanRequest } from '../shared/miniWindow'
 import { activeMoment, clockStart, elapsedSince, stepDoneMemory, type DoneMemory, type MiniLogRead } from '../shared/miniDetail'
 import type { MiniWindowSettings } from '../shared/appearance'
@@ -110,7 +111,7 @@ export function installMiniWindowSync(): void {
       const sessionId = sessionIdOf(tab)
       sessionIds.set(id, sessionId ?? '')
       const folder = folderOfPane(state, view.pane)
-      if (visible && sessionId && folder && (view.agent === 'claude' || view.agent === 'codex')) {
+      if (visible && sessionId && folder && inventoryAgent(view.agent)) {
         requests.push({ paneId: id, agent: view.agent, sessionId, folder })
       }
       const note = sessionNote(id)

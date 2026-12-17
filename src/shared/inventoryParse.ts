@@ -33,6 +33,7 @@ import { parseTaskNotifications, resultNote } from './inventoryHelpers'
 import { INVENTORY_MAX_PULLS, outputPullRefs, pullBatchText, pullCommand, pullConnectorCall, pullObservations, pullOutputFailed, pullOutputSession, pullText, ShellVariables, touchPull, type PullCall, type PullRef, type PullResolution } from './inventoryPulls'
 import { shellSegments, shellTouches, type ShellDialect } from './shellTouches'
 import { classifyTool, parsePatch, patchBody } from './timelineParse'
+import { agyToolCalls, agyUserText, type AgyToolCall } from './agySession'
 import { asTime, blockText, codexTool, flat, isRecord, parseJson, records, type Json } from './transcript'
 
 export interface InventoryParser {
@@ -661,12 +662,54 @@ function codexRecord(builder: InventoryBuilder, record: Json, hasItems: boolean)
   builder.call({ id: str(payload.call_id ?? payload.id), name, input: isRecord(input) ? input : typeof input === 'string' ? { input } : {}, at, byHelper: false })
 }
 
+/** An Antigravity tool call in the names the builder already understands: a shell command, a file written or read, a plan. */
+function agyCall(call: AgyToolCall): { name: string; input: Json } {
+  const { name, args } = call
+  const path = str(args.Path) || str(args.AbsolutePath) || str(args.TargetFile) || str(args.File)
+  if (name === 'run_command') return { name: 'Bash', input: { command: str(args.CommandLine), description: str(args.toolSummary) } }
+  if (name === 'update_steps') {
+    const steps = Array.isArray(args.steps) ? args.steps.filter(isRecord) : []
+    return { name: 'TodoWrite', input: { todos: steps.map((step) => ({ content: str(step.title), activeForm: str(step.title), status: str(step.status) })) } }
+  }
+  if (name === 'read_file') return { name: 'Read', input: { file_path: path } }
+  if (/write|create/i.test(name) && path !== '') return { name: 'Write', input: { file_path: path, content: str(args.Content) } }
+  if (/edit|replace|patch/i.test(name) && path !== '') return { name: 'Edit', input: { file_path: path, old_string: '', new_string: str(args.ReplacementContent) } }
+  return { name, input: args }
+}
+
+/** One Antigravity transcript step: a planner step carries the calls, and the steps after it carry their outputs in order. */
+function agyRecord(builder: InventoryBuilder, record: Json, waiting: string[]): void {
+  const at = asTime(record.created_at) ?? 0
+  const step = typeof record.step_index === 'number' ? record.step_index : 0
+  builder.noteTime(at)
+  if (record.type === 'USER_INPUT') return builder.pullsMentioned(agyUserText(record.content), at)
+  if (record.type === 'GENERIC') {
+    const id = waiting.shift()
+    if (id !== undefined) builder.result(id, record.status === 'ERROR', undefined, str(record.content), at)
+    return
+  }
+  if (record.type !== 'PLANNER_RESPONSE') return
+  builder.replied()
+  builder.pullsMentioned(str(record.content), at)
+  agyToolCalls(record).forEach((call, index) => {
+    const id = `c${step}.${index}`
+    const mapped = agyCall(call)
+    builder.call({ id, name: mapped.name, input: mapped.input, at, byHelper: false })
+    waiting.push(id)
+  })
+}
+
 export function createInventoryParser(agent: InventoryAgent): InventoryParser {
   const builder = new InventoryBuilder()
   let hasItems = false
+  const waiting: string[] = []
   return {
     feed(text) {
       const all = records(text)
+      if (agent === 'agy') {
+        for (const record of all) agyRecord(builder, record, waiting)
+        return
+      }
       if (agent === 'claude') {
         for (const record of all) claudeRecord(builder, record)
         return

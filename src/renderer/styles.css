@@ -157,6 +157,7 @@
   --t-surface: var(--dur-3);
   --ag-claude-bg: #d97757; --ag-claude-fg: #1d0f09;
   --ag-codex-bg: #cfd5e1; --ag-codex-fg: #11151c;
+  --ag-agy-bg: #7aa2ff; --ag-agy-fg: #0b1430;
   --codex-bg: var(--ag-codex-bg); --codex-fg: var(--ag-codex-fg);
   --qr-bg: #ffffff;
   --hover: color-mix(in srgb, var(--text) 7%, transparent);
@@ -170,6 +171,7 @@
   color-scheme: light;
   --ag-claude-bg: #b94b25; --ag-claude-fg: #ffffff;
   --ag-codex-bg: #2b3340; --ag-codex-fg: #f1f3f7;
+  --ag-agy-bg: #3b6fe0; --ag-agy-fg: #ffffff;
   --text-2: #414c5c;
   --text-3: #52607a;
   --line: rgb(21 27 35 / .12);
@@ -1573,6 +1575,7 @@ input[type='checkbox'] {
 }
 .agent-mark.claude { --bg-m: var(--ag-claude-bg); --fg-m: var(--ag-claude-fg); }
 .agent-mark.codex { --bg-m: var(--ag-codex-bg); --fg-m: var(--ag-codex-fg); }
+.agent-mark.agy { --bg-m: var(--ag-agy-bg); --fg-m: var(--ag-agy-fg); }
 
 .slot:empty {
   display: none;
@@ -1908,6 +1911,11 @@ input[type='checkbox'] {
 .tool-badge.codex {
   background: color-mix(in srgb, var(--codex-bg) 18%, transparent);
   color: var(--codex-bg);
+}
+
+.tool-badge.agy {
+  background: color-mix(in srgb, var(--ag-agy-bg) 18%, transparent);
+  color: var(--ag-agy-bg);
 }
 
 .tool-badge.brand svg {
@@ -3122,6 +3130,10 @@ input[type='checkbox'] {
 
 .seg-codex {
   background: var(--codex-bg);
+}
+
+.seg-agy {
+  background: var(--ag-agy-bg);
 }
 
 .usage-bars {

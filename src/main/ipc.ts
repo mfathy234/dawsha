@@ -73,7 +73,7 @@ import { createCodexLimitsReader } from './codexLimits'
 import { createAgyLimitsReader } from './agyUsage'
 import { exportSkill, exportSkills, listSkills, resolveSkill, type SkillLocations } from './skillInventory'
 import { listAllSessions } from './sessionIndex'
-import { listClaudeSessions, listCodexSessions } from './projectSessions'
+import { listAgySessions, listClaudeSessions, listCodexSessions } from './projectSessions'
 import { validCommandsRequest } from '../shared/chatComplete'
 import { chatCommands } from './chatCommands'
 import { bridgePreview, bridgeStatus, installBridge, uninstallBridge, type BridgeLocations } from './statusBridge'
@@ -351,7 +351,7 @@ export function registerIpc(
   ipcMain.handle(IPC.gitUntrackedFolders, (_event, folder: unknown) => gated(folder, untrackedFolders))
   ipcMain.handle(IPC.gitIgnoreAdd, (_event, request: IgnoreAddRequest) => gated(request?.folder, () => addGitIgnore(request)))
   ipcMain.handle(IPC.resumeList, (_event, agent: AgentKind, folder: string) =>
-    agent === 'codex' ? listCodexSessions(folder) : listClaudeSessions(folder)
+    agent === 'codex' ? listCodexSessions(folder) : agent === 'agy' ? listAgySessions(folder) : listClaudeSessions(folder)
   )
   ipcMain.handle(IPC.resumeAll, (_event, query: ResumeQuery) => listAllSessions(settings.get().projects, query ?? {}))
   ipcMain.handle(IPC.quickOpen, (_event, kind: QuickOpenKind, folder: string) => quickOpen(kind, folder))

@@ -10,7 +10,7 @@ export const LOG_MAX_BYTES = 8 * 1024 * 1024
 /** How long a log that was not found stays not found before looking again. */
 const MISS_TTL_MS = 15_000
 
-export type LogAgent = 'claude' | 'codex'
+export type LogAgent = 'claude' | 'codex' | 'agy'
 
 /** Reads log text fed in whole lines and keeps its state between pieces. */
 export interface LogParser<S> {
@@ -32,7 +32,7 @@ export type LogResult<S> =
 
 export interface LogTailOptions<S> {
   /** A fresh parser for an append-only line log. */
-  lines(agent: 'claude' | 'codex'): LogParser<S>
+  lines(agent: LogAgent): LogParser<S>
   /** What a log too big to read whole gives. */
   empty: S
   /** Finds a session's log file. */

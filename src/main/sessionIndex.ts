@@ -4,11 +4,13 @@ import { isSubagentRollout } from '../shared/codexAgents'
 import { parseRolloutMeta, parseSessionIndex } from '../shared/codexSession'
 import { claudeProjectSlug, sessionIdFromFile, sessionTitle, sessionTitleInfo } from '../shared/projectSessions'
 import { RESUME_LIMIT, matchesQuery } from '../shared/resumeIndex'
+import { agyDetail, parseAgyHistory } from '../shared/agySession'
 import { claudeDetail, codexDetail, contentMatch, modelLabel, type SessionDetail } from '../shared/sessionDetail'
 import { normalizePath } from '../shared/sessionMatch'
 import { sessionEvidence } from '../shared/sessionDetail'
 import type { AgentKind, Project, ResumeQuery, ResumeSession } from '../shared/types'
 import { codexHome } from './agentLaunch'
+import { agyHome } from './agyInstall'
 import { claudeProjectsDir } from './paths'
 import { listRolloutFiles, readRange } from './projectSessions'
 
@@ -38,9 +40,10 @@ const codexCwdCache = new Map<string, string | null>()
 export interface SessionHomes {
   claudeProjects: string
   codex: string
+  agy?: string
 }
 
-const defaultHomes = (): SessionHomes => ({ claudeProjects: claudeProjectsDir(), codex: codexHome() })
+const defaultHomes = (): SessionHomes => ({ claudeProjects: claudeProjectsDir(), codex: codexHome(), agy: agyHome() })
 
 async function sample(path: string, size: number): Promise<Sample> {
   if (size <= WHOLE_BYTES) return { text: await readFile(path, 'utf8'), scale: 1 }
@@ -108,6 +111,30 @@ async function codexCandidates(projects: Project[], home: string, since?: number
   return out
 }
 
+/** Antigravity conversations the history names for a project folder; each one's transcript is its log. */
+async function agyCandidates(projects: Project[], home: string, since?: number): Promise<Candidate[]> {
+  const byFolder = new Map(projects.map((p) => [normalizePath(p.folder), p.id]))
+  let history = ''
+  try {
+    history = await readFile(join(home, 'history.jsonl'), 'utf8')
+  } catch {
+    return []
+  }
+  const out: Candidate[] = []
+  for (const entry of parseAgyHistory(history)) {
+    const projectId = byFolder.get(normalizePath(entry.workspace))
+    if (!projectId) continue
+    const path = join(home, 'brain', entry.conversationId, '.system_generated', 'logs', 'transcript.jsonl')
+    try {
+      const info = await stat(path)
+      if (info.size > 0 && (since === undefined || info.mtimeMs >= since)) out.push({ agent: 'agy', id: entry.conversationId, path, projectId, modifiedAt: Math.round(info.mtimeMs), size: info.size })
+    } catch {
+      continue
+    }
+  }
+  return out
+}
+
 function build(candidate: Candidate, id: string, title: string, detail: SessionDetail, text: string): ResumeSession {
   const evidence = sessionEvidence(candidate.agent, text)
   return {
@@ -146,6 +173,13 @@ async function enrichCodex(candidate: Candidate, names: Map<string, string>): Pr
   return build(candidate, meta.sessionId, title, { ...detail, startedAt: meta.startedAt }, text)
 }
 
+async function enrichAgy(candidate: Candidate): Promise<ResumeSession | null> {
+  const { text, scale } = await sample(candidate.path, candidate.size)
+  const detail = agyDetail(text, scale)
+  if (!candidate.id || !detail.firstPrompt) return null
+  return build(candidate, candidate.id, detail.firstPrompt.replace(/\s+/g, ' ').slice(0, 80), detail, text)
+}
+
 async function enrich(candidate: Candidate, names: Map<string, string>): Promise<ResumeSession | null> {
   const key = `${candidate.projectId}:${candidate.modifiedAt}:${candidate.size}`
   const known = detailCache.get(candidate.path)
@@ -154,6 +188,7 @@ async function enrich(candidate: Candidate, names: Map<string, string>): Promise
   try {
     if (candidate.agent === 'claude') session = await enrichClaude(candidate)
     else if (candidate.agent === 'codex') session = await enrichCodex(candidate, names)
+    else if (candidate.agent === 'agy') session = await enrichAgy(candidate)
   } catch {
     session = null
   }
@@ -164,12 +199,13 @@ async function enrich(candidate: Candidate, names: Map<string, string>): Promise
 async function gather(projects: Project[], query: ResumeQuery, homes: SessionHomes, since?: number) {
   const scope = projects.filter((p) => !query.projectId || p.id === query.projectId)
   const wanted = (agent: AgentKind): boolean => !query.agent || query.agent === agent
-  const [claude, codex, names] = await Promise.all([
+  const [claude, codex, agy, names] = await Promise.all([
     wanted('claude') ? claudeCandidates(scope, homes.claudeProjects) : [],
     wanted('codex') ? codexCandidates(scope, homes.codex, since) : [],
+    wanted('agy') ? agyCandidates(scope, homes.agy ?? agyHome(), since) : [],
     readFile(join(homes.codex, 'session_index.jsonl'), 'utf8').then(parseSessionIndex, () => new Map<string, string>())
   ])
-  const sorted = [...claude, ...codex].filter(f => since === undefined || f.modifiedAt >= since).sort((a, b) => b.modifiedAt - a.modifiedAt)
+  const sorted = [...claude, ...codex, ...agy].filter(f => since === undefined || f.modifiedAt >= since).sort((a, b) => b.modifiedAt - a.modifiedAt)
   const candidates = since === undefined ? sorted.slice(0, MAX_SCANNED) : sorted
   return { scope, names, candidates }
 }

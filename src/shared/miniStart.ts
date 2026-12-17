@@ -1,3 +1,4 @@
+import { AGENTS as ALL_AGENTS } from './agents'
 import type { AgentKind, Project } from './types'
 
 export const MINI_START_MAX = 4000
@@ -20,7 +21,7 @@ export interface MiniStartRequest {
   text: string
 }
 
-const AGENTS: readonly AgentKind[] = ['claude', 'codex']
+const AGENTS: readonly AgentKind[] = ALL_AGENTS
 
 export const isAgentKind = (value: unknown): value is AgentKind => typeof value === 'string' && (AGENTS as readonly string[]).includes(value)
 
