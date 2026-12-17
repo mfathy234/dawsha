@@ -1,5 +1,6 @@
 import { agentLabel } from '../../shared/agents'
 import { type PullRequest, type ProjectDelivery } from '../../shared/devops'
+import { detectPermissionPrompt } from '../../shared/permissionPrompt'
 import { addHomeTodo, clearDoneHomeTodos, moveHomeTodo, removeHomeTodo, toggleHomeTodo, type HomeTodo } from '../../shared/homeTodos'
 import { colorOfProject } from '../../shared/projectColor'
 import { groupPullRequests, type PrLane } from '../../shared/prBoard'
@@ -13,8 +14,8 @@ import { formatRecapText, type WorkRecapData } from '../../shared/workRecap'
 import { activeMs, type WorkReport } from '../../shared/workDashboard'
 import { dailyActiveMs, dayBounds, dayKeyOf, daySummary, formatSpan, hourlyMinutes, projectShares, setHomeNote, standupText, streakDays, trendText } from '../../shared/homeStats'
 import { columnChart, countUp, donut, progressRing, sparkline } from './homeCharts'
-import type { WidgetId } from '../../shared/homeLayout'
-import { focusPane, openPalette, openQuickPick, openResumePicker, resumeInNewPane, saveSettings, showView, startSessionIn } from '../actions'
+import type { BoardWidgetId, WidgetId } from '../../shared/homeLayout'
+import { answerPermission, focusPane, openPalette, permissionTail, openQuickPick, openResumePicker, resumeInNewPane, saveSettings, showView, startSessionIn } from '../actions'
 import { api } from '../api'
 import { derivePanes, type PaneView } from '../derive'
 import { DeliveryFeed, deliveryNotice } from '../devops/deliveryFeed'
@@ -40,7 +41,7 @@ export interface HomeWidgetView {
 }
 
 /** Loads on a timer while someone is looking, and tells its widgets when the answer changes. */
-class Poll<T> {
+export class Poll<T> {
   data: T | null = null
   loading = false
   failed = false
@@ -82,14 +83,14 @@ class Poll<T> {
   }
 }
 
-const recapPoll = new Poll<WorkRecapData>(() => api.workRecap(), 60_000)
+export const recapPoll = new Poll<WorkRecapData>(() => api.workRecap(), 60_000)
 const usagePoll = new Poll<UsageReport>(() => api.usageReport('7d'), 5 * 60_000)
 const resumePoll = new Poll<ResumeSession[]>(() => api.listAllResumable({ limit: 8 }), 2 * 60_000)
 const yesterdayPoll = new Poll<WorkReport>(() => api.workReport('today', -1), 10 * 60_000)
 const weekPoll = new Poll<WorkReport>(() => api.workReport('week', 0), 5 * 60_000)
 const lastWeekPoll = new Poll<WorkReport>(() => api.workReport('week', -1), 30 * 60_000)
 
-const todayStart = (now: number): number => { const day = new Date(now); day.setHours(0, 0, 0, 0); return day.getTime() }
+export const todayStart = (now: number): number => { const day = new Date(now); day.setHours(0, 0, 0, 0); return day.getTime() }
 /** A report's active time up to the same point in its period as `now` is in the current one, for fair comparisons. */
 const elapsedTotal = (report: WorkReport | null, elapsed: number): number => {
   if (!report) return 0
@@ -99,20 +100,20 @@ const elapsedTotal = (report: WorkReport | null, elapsed: number): number => {
 const spendToday = (state: AppState): number | null =>
   Object.values(state.usage.projectsToday).reduce<number | null>((sum, project) => project.costUsd === null ? sum : (sum ?? 0) + project.costUsd, null)
 
-const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`
-const toolButton = (label: string, run: () => void, svg?: string): HTMLButtonElement =>
+export const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`
+export const toolButton = (label: string, run: () => void, svg?: string): HTMLButtonElement =>
   h('button', { type: 'button', class: 'btn ghost small hw-tool', onClick: run }, svg ? icon(svg) : null, label)
-const empty = (text: string): HTMLElement => h('p', { class: 'hw-empty', role: 'status' }, text)
+export const empty = (text: string): HTMLElement => h('p', { class: 'hw-empty', role: 'status' }, text)
 /** Placeholder rows the size of a short list while a poll answers, so the card does not jump when the data lands. */
-const loading = (label: string): HTMLElement => h('div', { class: 'hw-skeleton', role: 'status', 'aria-label': label }, h('span', {}), h('span', {}), h('span', {}))
+export const loading = (label: string): HTMLElement => h('div', { class: 'hw-skeleton', role: 'status', 'aria-label': label }, h('span', {}), h('span', {}), h('span', {}))
 /** A line of what went wrong, with a way to try again. */
-const failed = (text: string, retry: () => void): HTMLElement[] => [empty(text), h('button', { type: 'button', class: 'btn small', onClick: retry }, 'Try again')]
-const stateDot = (state: SessionState): HTMLElement => h('span', { class: `hw-dot st-${state}`, title: SESSION_STATE_LABELS[state], 'aria-hidden': 'true' })
-const projectName = (id: string): string => store.state.settings.projects.find(project => project.id === id)?.name ?? ''
-const paneState = (view: PaneView): SessionState => sessionState({ status: view.status, attention: view.attention })
+export const failed = (text: string, retry: () => void): HTMLElement[] => [empty(text), h('button', { type: 'button', class: 'btn small', onClick: retry }, 'Try again')]
+export const stateDot = (state: SessionState): HTMLElement => h('span', { class: `hw-dot st-${state}`, title: SESSION_STATE_LABELS[state], 'aria-hidden': 'true' })
+export const projectName = (id: string): string => store.state.settings.projects.find(project => project.id === id)?.name ?? ''
+export const paneState = (view: PaneView): SessionState => sessionState({ status: view.status, attention: view.attention })
 
 /** Base for widgets that paint from a signature: nothing is rebuilt while the signature holds. */
-abstract class Painted implements HomeWidgetView {
+export abstract class Painted implements HomeWidgetView {
   readonly body = h('div', { class: 'hw-body' })
   /** Where paint() output goes; a widget with parts that must survive a repaint (a text box) points it elsewhere. */
   protected content: HTMLElement = this.body
@@ -135,7 +136,7 @@ abstract class Painted implements HomeWidgetView {
 }
 
 /** A widget fed by a poll: holds it while shown, repaints when it answers. */
-abstract class Polled<T> extends Painted {
+export abstract class Polled<T> extends Painted {
   private held = false
   private readonly polls: Poll<unknown>[]
   constructor(protected readonly poll: Poll<T>, ...more: Poll<unknown>[]) {
@@ -182,7 +183,8 @@ class BriefWidget extends Polled<WorkRecapData> {
 }
 
 class NeedsWidget extends Painted {
-  override tools = [toolButton('Inbox', () => showView('inbox'))]
+  private readonly count = h('span', { class: 'chip needs', hidden: true })
+  override tools = [this.count, toolButton('Inbox', () => showView('inbox'))]
   protected key(state: AppState): string {
     return JSON.stringify(this.items(state).map(item => [item.paneId, item.state, item.line, item.question, item.choices, item.waitText]))
   }
@@ -191,13 +193,20 @@ class NeedsWidget extends Painted {
   }
   protected paint(state: AppState): Node[] {
     const items = this.items(state)
+    const waiting = items.filter(item => item.state === 'needs')
+    this.count.hidden = waiting.length === 0
+    this.count.textContent = `${waiting.length}${waiting[0] ? ` · ${waiting[0].waitText}` : ''}`
     if (items.length === 0) return [empty('Nothing needs you right now.')]
     return [h('ul', { class: 'hw-list' }, ...items.map(item => h('li', { class: 'hw-row hw-needs' },
       h('button', { type: 'button', class: 'hw-row-main', onClick: () => focusPane(item.paneId) },
         stateDot(item.state), agentMark(item.view.agent),
         h('span', { class: 'hw-row-text' }, h('strong', {}, item.view.title), h('span', { class: 'hw-sub' }, item.question || item.line)),
         h('span', { class: 'hw-meta' }, item.waitText)),
-      item.answerable ? h('div', { class: 'hw-choices' }, ...item.choices.map(choice => h('button', {
+      item.answerable && detectPermissionPrompt(permissionTail(item.paneId), item.view.agent)
+        ? h('div', { class: 'hw-choices hw-allow' },
+          h('button', { type: 'button', class: 'btn small', 'aria-label': `Deny for ${item.view.title}`, onClick: () => { if (!answerPermission(item.paneId, false)) toast('That question is no longer open.', 'info') } }, 'Deny'),
+          h('button', { type: 'button', class: 'btn small primary', 'aria-label': `Allow for ${item.view.title}`, onClick: () => { if (!answerPermission(item.paneId, true)) toast('That question is no longer open.', 'info') } }, 'Allow'))
+        : item.answerable ? h('div', { class: 'hw-choices' }, ...item.choices.map(choice => h('button', {
         type: 'button', class: 'btn small', title: choice.label,
         onClick: () => { if (!answerInbox(item.paneId, choice.number)) toast('That question is no longer open.', 'info') }
       }, `${choice.number}. ${choice.label}`))) : null)))]
@@ -671,7 +680,7 @@ class ActionsWidget extends Painted {
   }
 }
 
-export const WIDGET_FACTORY: Record<WidgetId, () => HomeWidgetView> = {
+export const WIDGET_FACTORY: Record<Exclude<WidgetId, BoardWidgetId>, () => HomeWidgetView> = {
   brief: () => new BriefWidget(),
   summary: () => new SummaryWidget(),
   week: () => new WeekWidget(),

@@ -41,6 +41,13 @@ export function replayCompanionIntro(): void {
   setCompanion({ enabled: true, introSeen: false })
 }
 
+let active: Companion | null = null
+
+/** On Home, Pip walks to its card: where its feet should stand (window pixels), or null to go back to its own spot. */
+export function setCompanionNest(rect: { left: number; top: number; width: number; height: number } | null): void {
+  active?.setNest(rect)
+}
+
 interface Drag { sx: number; sy: number; gx: number; gy: number; moved: boolean; lastAt: number; vx: number; vy: number }
 
 /**
@@ -105,6 +112,7 @@ export class Companion {
   private timedBubble = false
   private focusTimer: number | undefined
   private readonly pulses = new Map<string, number>()
+  private nest: MotionPoint | null = null
 
   constructor() {
     this.squash.append(this.lean)
@@ -112,6 +120,14 @@ export class Companion {
     this.button.append(this.squash)
     this.layer.append(this.shadow, this.button, this.bubble, this.fxLayer, this.intro.el)
     this.listen()
+    active = this
+  }
+
+  setNest(rect: { left: number; top: number; width: number; height: number } | null): void {
+    const next = rect ? { x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height) } : null
+    if (next?.x === this.nest?.x && next?.y === this.nest?.y) return
+    this.nest = next
+    this.wake()
   }
 
   private listen(): void {
@@ -287,7 +303,7 @@ export class Companion {
     if (normalized.x !== this.settings.x || normalized.y !== this.settings.y) setCompanion(normalized)
   }
 
-  private get target(): MotionPoint { return this.introSpot ?? this.home }
+  private get target(): MotionPoint { return this.introSpot ?? this.nest ?? this.home }
 
   /** Starts the frame loop if it is not already running. It stops itself once nothing moves. */
   private wake(): void {
