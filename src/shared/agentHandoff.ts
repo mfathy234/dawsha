@@ -11,7 +11,7 @@ export const HANDOFF_NOTE_CHARS = 1200
 
 const clip = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1)}…` : text)
 const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim()
-const safeLine = (text: string): string => clip(maskSecretsFull(text.replace(/\x1b\[[0-9;]*m/g, '').trimEnd()), HANDOFF_LINE_CHARS)
+const safeLine = (text: string): string => clip(maskSecretsFull(clip(text.replace(/\x1b\[[0-9;]*m/g, '').trimEnd(), HANDOFF_LINE_CHARS)), HANDOFF_LINE_CHARS)
 
 /** The last `max` non-empty lines, with colour codes removed and secrets masked. */
 export function tailLines(lines: readonly string[], max = HANDOFF_LOG_LINES): string[] {
