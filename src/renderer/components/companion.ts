@@ -1,19 +1,31 @@
 import {
-  COMPANION_ACCESSORIES, COMPANION_PALETTES, COMPANION_PIXELS, moodFor, normalizeCompanionPoint, positionCompanion, PALETTE_COLOURS,
+  COMPANION_PIXELS, moodFor, normalizeCompanionPoint, positionCompanion,
   type CompanionAccessory, type CompanionMood, type CompanionSessionView, type CompanionSettings
 } from '../../shared/companion'
+import { parsePermissionDetail } from '../../shared/permissionPrompt'
+import {
+  askText, buildRecap, FOCUS_MS, focusActive, focusLabel, focusLeft, focusProgress, inQuietHours, minuteOfDay, nudgeDue, nudgeText, pipMenu, RECAP_AWAY_MIN_MS, walkSpot,
+  type PipEvent, type PipMenuId, type StillWaiting
+} from '../../shared/pip'
 import {
   bodyMoving, clamp, easeLook, headTilt, hop, lookSettled, lookVector, newBody, settle, squashScale, squish, stepBody,
   type Body, type MotionPoint
 } from '../../shared/companionMotion'
-import { focusPaneFromNotification, openSettings, saveSettings } from '../actions'
+import { answerPermission, focusNextAttention, focusPaneFromNotification, openQuickPick, permissionTail, saveSettings } from '../actions'
+import { api } from '../api'
+import { openCustomizePip, paletteVars } from '../companionCustomize'
+import { CompanionNote } from '../companionNote'
 import { artFor, artKey, renderAccessory, renderPuppy, type ArtState } from '../companionArt'
 import { CompanionEffects } from '../companionFx'
 import { CompanionIntro, type IntroHost } from '../companionIntro'
 import { companionSounds } from '../companionSound'
 import { derivePanes } from '../derive'
+import { releaseHeld } from '../pipFocus'
+import { syncMissionWatch } from '../pipMissions'
+import { bumpPip, logPipEvent, onPipEvent, pipEvents, pipSnapshot, publishPipMood } from '../pipState'
+import { installedAgent, switchRelay } from '../relayActions'
 import { h } from '../dom'
-import { openMenu } from '../http/menus'
+import { openMenu, type MenuEntry } from '../http/menus'
 import { store, type AppState } from '../state'
 import './companion.css'
 
@@ -25,6 +37,12 @@ const YAWN_MS = 1800
 const TYPING_MS = 1800
 const INTRO_DELAY_MS = 1200
 const NUZZLE_AFTER_MS = 800
+const ASK_PRIORITY = 3
+const RECAP_PRIORITY = 2
+const NUDGE_PRIORITY = 1
+const RECAP_TTL_MS = 45_000
+const NUDGE_AGENT = 'codex'
+const DAY_MS = 24 * 60 * 60_000
 const DRAG_START_PX = 5
 const OVERLAYS = '.overlay, .whats-new-overlay, .tour-card, .onboarding, [role="dialog"]:not(#companion-intro), [role="alertdialog"]'
 export const ACCESSORY_LABELS: Readonly<Record<CompanionAccessory, string>> = { none: 'None', bow: 'Bow', cap: 'Cap', glasses: 'Glasses', scarf: 'Scarf', headphones: 'Headphones', 'party-hat': 'Party hat' }
@@ -65,6 +83,10 @@ export class Companion {
   private readonly shadow = h('span', { class: 'companion-shadow', 'aria-hidden': 'true' })
   private readonly bubble = h('button', { type: 'button', class: 'companion-bubble', id: 'companion-bubble', tabindex: -1 })
   private readonly fxLayer = h('span', { class: 'companion-fx', 'aria-hidden': 'true' })
+  private readonly note = new CompanionNote()
+  private readonly timer = h('div', { class: 'companion-timer', id: 'companion-timer', hidden: true, role: 'timer' })
+  private readonly timerLabel = h('span', { class: 'companion-timer-label' })
+  private readonly timerBar = h('i')
   private readonly effects = new CompanionEffects(this.fxLayer, () => this.size, () => this.reduce)
   private readonly intro = new CompanionIntro(this.introHost())
   private readonly motion = window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -112,13 +134,28 @@ export class Companion {
   private timedBubble = false
   private focusTimer: number | undefined
   private readonly pulses = new Map<string, number>()
+<<<<<<< HEAD
   private nest: MotionPoint | null = null
+=======
+  private walkAt: MotionPoint | null = null
+  private napping = false
+  private quiet = false
+  private focusTick: number | undefined
+  private awaySince: number | null = null
+  private readonly needSince = new Map<string, { since: number; name: string }>()
+  private readonly nudged = new Set<string>()
+  private askedFor: string | null = null
+  private askDetail: { text: string; canAllow: boolean } | null = null
+  private walkCheckedAt = 0
+  private askDismissed: string | null = null
+>>>>>>> feat/1165-companion
 
   constructor() {
+    this.timer.append(this.timerLabel, h('span', { class: 'companion-timer-bar stripe-bar' }, this.timerBar))
     this.squash.append(this.lean)
     this.lean.append(this.art, this.accessory)
     this.button.append(this.squash)
-    this.layer.append(this.shadow, this.button, this.bubble, this.fxLayer, this.intro.el)
+    this.layer.append(this.shadow, this.button, this.timer, this.note.el, this.bubble, this.fxLayer, this.intro.el)
     this.listen()
     active = this
   }
@@ -141,7 +178,7 @@ export class Companion {
     this.button.addEventListener('pointerenter', () => this.hover(true))
     this.button.addEventListener('pointerleave', () => this.hover(false))
     this.bubble.addEventListener('click', () => { if (this.waitingPane) focusPaneFromNotification(this.waitingPane) })
-    window.addEventListener('resize', () => { this.viewport = { width: window.innerWidth, height: window.innerHeight }; this.place(true) })
+    window.addEventListener('resize', () => { this.viewport = { width: window.innerWidth, height: window.innerHeight }; this.place(true); this.walkCheckedAt = 0; this.update(store.state) })
     document.addEventListener('keydown', (event) => this.onKey(event), true)
     document.addEventListener('pointermove', (event) => this.onPointer(event), { passive: true })
     document.addEventListener('pointerdown', () => this.onInput(), { passive: true, capture: true })
@@ -149,6 +186,9 @@ export class Companion {
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.stopFrames(); else this.wake() })
     this.motion.addEventListener('change', (event) => { this.reduce = event.matches; this.layer.classList.toggle('reduced', this.reduce); this.wake() })
     this.layer.classList.toggle('reduced', this.reduce)
+    new MutationObserver(() => this.update(store.state)).observe(document.documentElement, { attributes: true, attributeFilter: ['data-accent'] })
+    onPipEvent((event) => this.onPipEvent(event))
+    api.onAway((change) => this.onAway(change))
   }
 
   update(state: AppState): void {
@@ -158,9 +198,11 @@ export class Companion {
     if (!settings.enabled) return this.sleepSystems()
     this.tickTimer ??= window.setInterval(() => this.update(store.state), TICK_MS)
     this.size = COMPANION_PIXELS[settings.size]
-    const [body, shade, accent, ink, cheek] = PALETTE_COLOURS[settings.palette]
-    const vars: Record<string, string> = { '--pet-body': body, '--pet-shade': shade, '--pet-accent': accent, '--pet-ink': ink, '--pet-cheek': cheek, '--pet-acc': '#fbbf24', '--pet-size': `${this.size}px` }
+    const vars: Record<string, string> = { ...paletteVars(settings, document.documentElement.dataset.accent), '--pet-size': `${this.size}px` }
     for (const [name, value] of Object.entries(vars)) this.layer.style.setProperty(name, value)
+    this.quiet = inQuietHours(settings, minuteOfDay(new Date()))
+    syncMissionWatch()
+    this.syncFocus(settings)
     this.place(false)
     this.armNap()
     this.react(state, settings)
@@ -168,6 +210,11 @@ export class Companion {
   }
 
   private sleepSystems(): void {
+    window.clearInterval(this.focusTick)
+    this.focusTick = undefined
+    releaseHeld()
+    this.note.hide()
+    publishPipMood(null)
     window.clearInterval(this.tickTimer)
     this.tickTimer = undefined
     window.clearTimeout(this.napTimer)
@@ -195,25 +242,44 @@ export class Companion {
     const needing = new Set(sessions.filter((s) => s.needsYou).map((s) => s.id))
     const finished = new Set(views.filter((view) => view.attention === 'done').map((view) => view.pane.id))
     const newlyNeeding = [...needing].some((id) => !this.needing.has(id))
-    const newlyDone = [...finished].some((id) => !this.finished.has(id))
+    const doneNow = [...finished].filter((id) => !this.finished.has(id))
+    const newlyDone = doneNow.length > 0
+    this.trackWaits(views, needing, now)
+    for (const id of doneNow) {
+      const view = views.find((candidate) => candidate.pane.id === id)
+      if (view) logPipEvent({ type: 'finished', at: now, paneId: id, name: view.title, files: view.info.changes?.files ?? null })
+    }
     this.needing = needing
     this.finished = finished
     this.waitingPane = [...needing][0] ?? null
     this.waitingTitle = views.find((view) => view.pane.id === this.waitingPane)?.title ?? ''
+    if ((newlyNeeding || newlyDone) && this.napping) this.napping = false
+    this.syncAsk(settings)
     if (!settings.reacts) return this.show(now < this.focusedUntil ? 'focused' : 'idle', settings.accessory)
-    if (newlyDone) this.celebrate(now)
+    if (newlyDone && !this.quiet) this.celebrate(now)
     if (newlyNeeding) this.callOut()
-    if (settings.sound && newlyNeeding) companionSounds.needs()
-    else if (settings.sound && newlyDone) companionSounds.done()
+    if (settings.sound && !this.quiet && newlyNeeding) companionSounds.needs()
+    else if (settings.sound && !this.quiet && newlyDone) companionSounds.done()
+    if (settings.nudges && !this.quiet) this.maybeNudge(views)
     this.show(this.moodNow(moodFor(sessions, this.lastActiveAt, now), now), settings.accessory)
+  }
+
+  private trackWaits(views: readonly { pane: { id: string }; title: string }[], needing: ReadonlySet<string>, now: number): void {
+    for (const id of needing) if (!this.needSince.has(id)) this.needSince.set(id, { since: now, name: views.find((view) => view.pane.id === id)?.title ?? '' })
+    for (const [id, entry] of [...this.needSince]) {
+      if (needing.has(id)) continue
+      this.needSince.delete(id)
+      logPipEvent({ type: 'waited', at: now, paneId: id, name: entry.name, ms: now - entry.since })
+    }
   }
 
   private moodNow(lasting: CompanionMood, now: number): CompanionMood {
     if (this.drag?.moved) return 'held'
     if (lasting !== 'idle' && this.nap !== 'awake') { this.nap = 'awake'; this.stopZzz() }
-    if (lasting !== 'waiting' && now < this.doneUntil) return 'done'
+    if (lasting !== 'waiting' && now < this.doneUntil && !this.quiet) return 'done'
     if (lasting === 'waiting') return lasting
-    if (now < this.focusedUntil) return 'focused'
+    if (this.napping || this.quiet) return 'sleeping'
+    if (now < this.focusedUntil || (lasting === 'idle' && focusActive(this.settings?.focusUntil ?? 0, now))) return 'focused'
     return lasting === 'idle' && this.nap === 'asleep' ? 'sleeping' : lasting
   }
 
@@ -223,6 +289,7 @@ export class Companion {
     this.effects.confetti()
     this.effects.hearts(3)
     this.say('All green', 1800)
+    bumpPip('cheers')
     ;[0, 450, 900].forEach((delay) => window.setTimeout(() => this.jump(520, 0.2), this.reduce ? 0 : delay))
   }
 
@@ -242,6 +309,9 @@ export class Companion {
       this.accessory.innerHTML = renderAccessory(worn)
     }
     this.accessory.classList.toggle('asleep', mood === 'sleeping')
+    if (mood === 'sleeping') this.startZzz()
+    else if (this.nap !== 'asleep') this.stopZzz()
+    publishPipMood(mood)
     this.syncBubble(mood)
     const label = mood === 'waiting' ? 'Dawsha companion: a session needs you. Click to open it.' : `Dawsha companion: ${MOOD_TEXT[mood].toLowerCase()}. Right-click for options.`
     this.button.setAttribute('aria-label', label)
@@ -250,7 +320,10 @@ export class Companion {
   }
 
   private syncBubble(mood: CompanionMood): void {
-    if (mood === 'waiting' && this.waitingPane) {
+    if (mood === 'waiting' && this.waitingPane && this.note.id === 'ask') {
+      this.bubble.classList.remove('show')
+      this.bubble.tabIndex = -1
+    } else if (mood === 'waiting' && this.waitingPane) {
       this.bubble.textContent = this.waitingTitle ? `${this.waitingTitle} needs you` : 'A session needs you'
       this.bubble.tabIndex = 0
       this.bubble.classList.add('show')
@@ -297,13 +370,21 @@ export class Companion {
     this.home = { x: point.left + this.size / 2, y: point.top + this.size }
     if (snap || !this.placed) { this.body = newBody(this.home.x, this.home.y); this.placed = true }
     const normalized = normalizeCompanionPoint(point, this.viewport, this.size)
-    this.layer.classList.toggle('left', this.home.x < this.viewport.width / 2)
-    this.layer.classList.toggle('below', this.home.y < 220)
+    this.sideOf(this.home)
     this.wake()
     if (normalized.x !== this.settings.x || normalized.y !== this.settings.y) setCompanion(normalized)
   }
 
+<<<<<<< HEAD
   private get target(): MotionPoint { return this.introSpot ?? this.nest ?? this.home }
+=======
+  private sideOf(at: MotionPoint): void {
+    this.layer.classList.toggle('left', at.x < this.viewport.width / 2)
+    this.layer.classList.toggle('below', at.y < 220)
+  }
+
+  private get target(): MotionPoint { return this.introSpot ?? this.walkAt ?? this.home }
+>>>>>>> feat/1165-companion
 
   /** Starts the frame loop if it is not already running. It stops itself once nothing moves. */
   private wake(): void {
@@ -349,6 +430,7 @@ export class Companion {
     const speed = Math.hypot(body.vx, body.vy)
     this.layer.classList.toggle('trot', !this.reduce && speed > 70 && body.z < 2 && this.nap === 'awake' && !this.drag?.moved)
     this.layer.classList.toggle('moving', busy)
+    if (this.walkAt) this.sideOf(body)
   }
 
   private jump(velocity: number, squishAmount = 0): void {
@@ -415,9 +497,15 @@ export class Companion {
   private fallAsleep(): void {
     if (this.nap !== 'yawn') return
     this.nap = 'asleep'
+    bumpPip('naps')
+    this.startZzz()
+    this.update(store.state)
+  }
+
+  private startZzz(): void {
+    if (this.zzzTimer !== undefined) return
     this.effects.zzz()
     this.zzzTimer = window.setInterval(() => this.effects.zzz(), 1700)
-    this.update(store.state)
   }
 
   private stopZzz(): void {
@@ -428,13 +516,19 @@ export class Companion {
   private onClick(): void {
     if (this.suppressClick) { this.suppressClick = false; return }
     if (this.waitingPane) return focusPaneFromNotification(this.waitingPane)
+    this.menu()
+  }
+
+  private pet(): void {
     this.body = squish(this.body, 0.3, this.reduce)
     this.wake()
     this.effects.hearts(3)
     this.feel('happy', 800)
+    bumpPip('pets')
   }
 
   private onDoubleClick(): void {
+    bumpPip('pets')
     this.pulse('roll', 700)
     this.jump(420)
     this.effects.hearts(4)
@@ -595,17 +689,186 @@ export class Companion {
   private menu(): void {
     const settings = this.settings
     if (!settings) return
-    openMenu(this.button, [
-      { title: 'Colour' },
-      ...COMPANION_PALETTES.map((palette) => ({ id: `companion-palette-${palette}`, label: PALETTE_LABELS[palette], tick: settings.palette === palette, onSelect: () => setCompanion({ palette }) })),
-      { separator: true },
-      { title: 'Wearing' },
-      ...COMPANION_ACCESSORIES.map((accessory) => ({ id: `companion-acc-${accessory}`, label: ACCESSORY_LABELS[accessory], tick: settings.accessory === accessory, onSelect: () => setCompanion({ accessory }) })),
-      { separator: true },
-      { id: 'companion-sound', label: 'Sound', tick: settings.sound, onSelect: () => setCompanion({ sound: !settings.sound }) },
-      { id: 'companion-replay-intro', label: 'Replay introduction', onSelect: () => replayCompanionIntro() },
-      { id: 'companion-settings', label: 'Companion settings…', onSelect: () => openSettings('appearance') },
-      { id: 'companion-off', label: 'Turn off the companion', onSelect: () => setCompanion({ enabled: false }) }
-    ], 200)
+    const items = pipMenu({ needs: this.needing.size, focusActive: focusActive(settings.focusUntil, Date.now()), napping: this.napping })
+    const entries: MenuEntry[] = items.flatMap((item): MenuEntry[] => [
+      ...(item.separatorBefore ? [{ separator: true as const }] : []),
+      { id: `companion-${item.id}`, label: item.badge ? `${item.label}  (${item.badge})` : item.label, hint: item.hint, disabled: item.disabled, onSelect: () => this.runMenu(item.id) }
+    ])
+    openMenu(this.button, entries, 230)
+  }
+
+  private runMenu(id: PipMenuId): void {
+    const settings = this.settings
+    if (!settings) return
+    if (id === 'needs') focusNextAttention()
+    else if (id === 'start') openQuickPick()
+    else if (id === 'recap') this.showDayRecap()
+    else if (id === 'focus') this.toggleFocus()
+    else if (id === 'pet') this.pet()
+    else if (id === 'nap') this.toggleNap()
+    else if (id === 'customize') void openCustomizePip()
+    else setCompanion({ enabled: false })
+  }
+
+  private toggleNap(): void {
+    this.napping = !this.napping
+    if (this.napping) bumpPip('naps')
+    this.update(store.state)
+  }
+
+  private toggleFocus(): void {
+    if (focusActive(this.settings?.focusUntil ?? 0, Date.now())) {
+      setCompanion({ focusUntil: 0 })
+      releaseHeld()
+    } else setCompanion({ focusUntil: Date.now() + FOCUS_MS })
+  }
+
+  /** The timer chip and its one-second tick exist only while a focus timer runs. */
+  private syncFocus(settings: CompanionSettings): void {
+    const now = Date.now()
+    const active = focusActive(settings.focusUntil, now)
+    this.timer.hidden = !active
+    this.layer.classList.toggle('has-timer', active)
+    if (!active) {
+      window.clearInterval(this.focusTick)
+      this.focusTick = undefined
+      if (settings.focusUntil !== 0) this.endFocus(now - settings.focusUntil < 10_000)
+      return
+    }
+    this.paintTimer(settings.focusUntil, now)
+    this.focusTick ??= window.setInterval(() => this.tickFocus(), 1000)
+  }
+
+  private paintTimer(until: number, now: number): void {
+    const left = focusLeft(until, now)
+    this.timerLabel.textContent = `Focus · ${focusLabel(left)}`
+    this.timerBar.style.width = `${(focusProgress(left) * 100).toFixed(1)}%`
+  }
+
+  private tickFocus(): void {
+    const until = this.settings?.focusUntil ?? 0
+    const now = Date.now()
+    if (!focusActive(until, now)) return this.update(store.state)
+    this.paintTimer(until, now)
+  }
+
+  private endFocus(fresh: boolean): void {
+    setCompanion({ focusUntil: 0 })
+    const shown = releaseHeld()
+    if (this.quiet || !fresh) return
+    this.effects.hearts(3)
+    this.jump(420)
+    bumpPip('cheers')
+    this.say(shown > 0 ? `Focus done. ${shown} notice${shown === 1 ? '' : 's'} waited for you` : 'Focus done. Nice one', 3200)
+  }
+
+  private onPipEvent(event: PipEvent): void {
+    const settings = this.settings
+    if (!settings?.enabled || !settings.celebrates || this.quiet || event.type === 'finished' || event.type === 'waited') return
+    const text = event.type === 'merged' ? `PR #${event.number} merged!` : event.type === 'mission' ? 'Mission finished!' : 'Handed over cleanly'
+    this.effects.confetti()
+    this.effects.hearts(4)
+    this.jump(520, 0.2)
+    this.feel('happy', 1500)
+    this.say(text, 2800)
+    bumpPip('cheers')
+    if (settings.sound) companionSounds.done()
+  }
+
+  private onAway(change: { away: boolean; since: number }): void {
+    if (change.away) { this.awaySince = change.since; return }
+    const since = this.awaySince ?? change.since
+    this.awaySince = null
+    const settings = this.settings
+    const now = Date.now()
+    if (!settings?.enabled || !settings.recap || this.quiet || now - since < RECAP_AWAY_MIN_MS) return
+    const recap = buildRecap(pipEvents().filter((event) => event.at >= since), this.stillWaiting(), now - since, now)
+    if (recap.lines.length === 0) return
+    this.showRecap(recap, RECAP_TTL_MS)
+  }
+
+  private stillWaiting(): StillWaiting[] {
+    return [...this.needSince].map(([paneId, entry]) => ({ paneId, name: entry.name, since: entry.since }))
+  }
+
+  private showDayRecap(): void {
+    const now = Date.now()
+    const midnight = new Date(now)
+    midnight.setHours(0, 0, 0, 0)
+    const recap = buildRecap(pipEvents().filter((event) => event.at >= Math.max(midnight.getTime(), now - DAY_MS)), this.stillWaiting(), null, now)
+    const snapshot = pipSnapshot(store.state, now)
+    const counters = `Cheers ${snapshot.stats.cheers} · Pets ${snapshot.stats.pets} · Naps ${snapshot.stats.naps}${snapshot.streak > 1 ? ` · ${snapshot.streak}-day streak` : ''}`
+    this.showRecap({ ...recap, lines: [...(recap.lines.length > 0 ? recap.lines : ['Quiet so far. Ready when you are.']), counters] }, 20_000)
+  }
+
+  private showRecap(recap: { headline: string; lines: string[]; topPane: string | null; topName: string }, ttlMs: number): void {
+    const open = recap.topPane
+    this.note.show({
+      id: 'recap', priority: RECAP_PRIORITY, title: recap.headline, lines: recap.lines, ttlMs,
+      actions: [...(open ? [{ label: `Go to ${recap.topName || 'session'}`, primary: true, run: () => focusPaneFromNotification(open) }] : []), { label: 'Dismiss', run: () => undefined }]
+    })
+    this.jump(220)
+    this.refresh()
+  }
+
+  /** Needs-you: Pip walks to the bottom of that pane and asks, with Allow when the screen shows a permission prompt. */
+  private syncAsk(settings: CompanionSettings): void {
+    const pane = this.waitingPane
+    if (pane !== this.askDismissed) this.askDismissed = null
+    if (!pane || !settings.walks || !settings.reacts || pane === this.askDismissed) {
+      this.askedFor = null
+      this.askDetail = null
+      this.note.hide('ask')
+      this.stopWalking()
+      return
+    }
+    if (this.askedFor !== pane) {
+      this.askedFor = pane
+      const detail = parsePermissionDetail(permissionTail(pane))
+      this.askDetail = { text: askText(detail.tool, detail.target, this.waitingTitle), canAllow: detail.options.length > 0 }
+    }
+    this.note.show({
+      id: 'ask', priority: ASK_PRIORITY, lines: [this.askDetail?.text ?? ''],
+      actions: [...(this.askDetail?.canAllow ? [{ label: 'Allow', primary: true, run: () => { this.askDismissed = pane; answerPermission(pane, true); this.syncAsk(settings) } }] : []), { label: 'Open', primary: !this.askDetail?.canAllow, run: () => { this.askDismissed = pane; focusPaneFromNotification(pane) } }]
+    })
+    this.walkTo(pane)
+  }
+
+  private walkTo(paneId: string): void {
+    const now = performance.now()
+    if (this.walkAt && now - this.walkCheckedAt < 300) return
+    this.walkCheckedAt = now
+    const element = document.querySelector<HTMLElement>(`.pane[data-pane-id="${CSS.escape(paneId)}"]`)
+    const spot = element ? walkSpot(element.getBoundingClientRect(), this.viewport, this.size) : null
+    if (!spot) return this.stopWalking()
+    this.walkAt = spot
+    this.layer.classList.add('walking')
+    this.wake()
+  }
+
+  private stopWalking(): void {
+    if (!this.walkAt) return
+    this.walkAt = null
+    this.layer.classList.remove('walking')
+    this.sideOf(this.home)
+    this.wake()
+  }
+
+  private maybeNudge(views: ReturnType<typeof derivePanes>): void {
+    for (const view of views) {
+      const relay = view.pane.relay
+      const reading = view.info.limits.find((window) => window.key === 'five_hour')
+      if (!relay || relay.active !== 'claude' || !reading) continue
+      const { due, reset } = nudgeDue(reading.percent, this.nudged.has(view.pane.id))
+      if (reset) this.nudged.delete(view.pane.id)
+      if (!due || !installedAgent(NUDGE_AGENT)) continue
+      const paneId = view.pane.id
+      if (!this.note.show({
+        id: 'nudge', priority: NUDGE_PRIORITY, lines: [nudgeText('Claude', reading.percent, 'Codex')], ttlMs: 60_000,
+        actions: [{ label: 'Switch', primary: true, run: () => { void switchRelay(paneId, NUDGE_AGENT) } }, { label: 'Not now', run: () => undefined }]
+      })) continue
+      this.nudged.add(paneId)
+      return
+    }
   }
 }

@@ -8,6 +8,20 @@ export type CompanionAccessory = (typeof COMPANION_ACCESSORIES)[number]
 export type CompanionSize = (typeof COMPANION_SIZES)[number]
 export type CompanionMood = 'idle' | 'working' | 'waiting' | 'done' | 'sleeping' | 'held' | 'focused'
 
+/** Today's counters, kept with the settings so the floating Pip, Home and the Mini window read the same numbers. */
+export interface PipStats {
+  /** Local day the counters belong to, as YYYY-MM-DD; they restart on a new day. */
+  day: string
+  cheers: number
+  pets: number
+  naps: number
+  /** Days in a row with at least one cheer, up to lastCheerDay. */
+  streak: number
+  lastCheerDay: string
+}
+
+export const EMPTY_STATS: PipStats = { day: '', cheers: 0, pets: 0, naps: 0, streak: 0, lastCheerDay: '' }
+
 export interface CompanionSettings {
   enabled: boolean
   palette: CompanionPalette
@@ -20,12 +34,29 @@ export interface CompanionSettings {
   introSeen: boolean
   /** The one-time move to "on by default" has run, so an explicit off is never overridden again. */
   defaultedOn: boolean
+  /** Pip walks to the pane that needs an answer and offers Allow / Open. */
+  walks: boolean
+  /** A recap after the window was away for a while. */
+  recap: boolean
+  /** Hops and hearts for merged PRs, finished missions and relay handovers. */
+  celebrates: boolean
+  /** Suggestions such as switching a relay to another agent near a limit. */
+  nudges: boolean
+  /** The coat follows the accent (Emerald: mint, Ember: peach). */
+  matchAccent: boolean
+  /** Pip naps and stays quiet between these local times; only needs-you wakes it. */
+  quietHours: boolean
+  quietFrom: string
+  quietTo: string
+  /** End of the running focus timer, epoch ms; 0 when none runs. */
+  focusUntil: number
+  stats: PipStats
   /** Normalized position within the window, from top-left (0, 0) to bottom-right (1, 1). */
   x: number
   y: number
 }
 
-export const DEFAULT_COMPANION: CompanionSettings = { enabled: true, palette: 'mint', accessory: 'none', size: 'medium', sound: false, reacts: true, introSeen: false, defaultedOn: true, x: 0.92, y: 0.92 }
+export const DEFAULT_COMPANION: CompanionSettings = { enabled: true, palette: 'mint', accessory: 'none', size: 'medium', sound: false, reacts: true, introSeen: false, defaultedOn: true, walks: true, recap: true, celebrates: true, nudges: true, matchAccent: false, quietHours: false, quietFrom: '22:00', quietTo: '07:00', focusUntil: 0, stats: EMPTY_STATS, x: 0.92, y: 0.92 }
 
 export const COMPANION_PIXELS: Readonly<Record<CompanionSize, number>> = { small: 48, medium: 64, large: 88 }
 
@@ -39,6 +70,16 @@ export const PALETTE_COLOURS: Readonly<Record<CompanionPalette, readonly [string
 }
 
 const pick = <T extends string>(options: readonly T[], value: unknown, fallback: T): T => (options as readonly unknown[]).includes(value) ? value as T : fallback
+
+const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/
+const DAY = /^\d{4}-\d{2}-\d{2}$/
+const count = (value: unknown): number => typeof value === 'number' && Number.isFinite(value) ? Math.min(99_999, Math.max(0, Math.floor(value))) : 0
+
+function sanitizeStats(raw: unknown): PipStats {
+  const value = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {}
+  const day = (key: unknown): string => typeof key === 'string' && DAY.test(key) ? key : ''
+  return { day: day(value.day), cheers: count(value.cheers), pets: count(value.pets), naps: count(value.naps), streak: count(value.streak), lastCheerDay: day(value.lastCheerDay) }
+}
 
 export function sanitizeCompanion(raw: unknown): CompanionSettings {
   const value = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {}
@@ -54,6 +95,16 @@ export function sanitizeCompanion(raw: unknown): CompanionSettings {
     reacts: typeof value.reacts === 'boolean' ? value.reacts : d.reacts,
     introSeen: typeof value.introSeen === 'boolean' ? value.introSeen : d.introSeen,
     defaultedOn: typeof value.defaultedOn === 'boolean' ? value.defaultedOn : d.defaultedOn,
+    walks: typeof value.walks === 'boolean' ? value.walks : d.walks,
+    recap: typeof value.recap === 'boolean' ? value.recap : d.recap,
+    celebrates: typeof value.celebrates === 'boolean' ? value.celebrates : d.celebrates,
+    nudges: typeof value.nudges === 'boolean' ? value.nudges : d.nudges,
+    matchAccent: typeof value.matchAccent === 'boolean' ? value.matchAccent : d.matchAccent,
+    quietHours: typeof value.quietHours === 'boolean' ? value.quietHours : d.quietHours,
+    quietFrom: typeof value.quietFrom === 'string' && CLOCK.test(value.quietFrom) ? value.quietFrom : d.quietFrom,
+    quietTo: typeof value.quietTo === 'string' && CLOCK.test(value.quietTo) ? value.quietTo : d.quietTo,
+    focusUntil: typeof value.focusUntil === 'number' && Number.isFinite(value.focusUntil) && value.focusUntil > 0 ? Math.floor(value.focusUntil) : 0,
+    stats: sanitizeStats(value.stats),
     x,
     y
   }

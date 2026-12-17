@@ -1,3 +1,4 @@
+import { openCustomizePip } from '../companionCustomize'
 import { ACCESSORY_LABELS, PALETTE_LABELS, replayCompanionIntro, setCompanion } from './companion'
 import {
   disableBridge,
@@ -503,6 +504,13 @@ export class SettingsViewComponent {
         row('Wearing', this.choice('companion-accessory', 'Companion accessory', ACCESSORY_LABELS, pet.accessory, (accessory) => setCompanion({ accessory }))),
         row('Size', this.choice('companion-size', 'Companion size', { small: 'Small', medium: 'Medium', large: 'Large' } as const, pet.size, (size) => setCompanion({ size }))),
         row('Reactions', checkbox('companion-reacts', 'React to sessions', pet.reacts, false, (reacts) => setCompanion({ reacts })), h('p', { class: 'hint' }, 'Off: it just sits there.')),
+        row('Customize', h('button', { class: 'btn', type: 'button', id: 'companion-customize-open', onClick: () => { void openCustomizePip() } }, 'Customize Pip…'), h('p', { class: 'hint' }, 'Coat, accessory, behaviour and quiet hours in one place. Click Pip for its menu.')),
+        row('Coat', checkbox('companion-match-accent', 'Match the accent colour (mint for Emerald, peach for Ember)', pet.matchAccent, false, (matchAccent) => setCompanion({ matchAccent }))),
+        row('Walks to what needs you', checkbox('companion-walks', 'Walk to the pane that needs an answer and offer Allow or Open', pet.walks, !pet.reacts, (walks) => setCompanion({ walks }))),
+        row('Away recap', checkbox('companion-recap', 'Tell me what happened when I was away for 10 minutes or more', pet.recap, false, (recap) => setCompanion({ recap }))),
+        row('Celebrations', checkbox('companion-celebrates', 'Cheer for merged PRs, finished missions and relay handovers', pet.celebrates, false, (celebrates) => setCompanion({ celebrates }))),
+        row('Nudges', checkbox('companion-nudges', 'Suggest switching a relay to another agent near a usage limit', pet.nudges, !pet.reacts, (nudges) => setCompanion({ nudges }))),
+        row('Quiet hours', checkbox('companion-quiet', 'Nap and stay silent from ' + pet.quietFrom + ' to ' + pet.quietTo + '; only a session that needs you wakes Pip', pet.quietHours, false, (quietHours) => setCompanion({ quietHours })), h('p', { class: 'hint' }, 'Change the times in Customize Pip.')),
         row('Companion sound', checkbox('companion-sound', 'Play a short sound when a session needs you or finishes', pet.sound, !pet.reacts, (sound) => setCompanion({ sound })))
       ])
     ]
