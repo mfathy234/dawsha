@@ -79,6 +79,7 @@ import { applyTheme, onThemeChange, setAccentChoice, setTone } from './themeMana
 import { removeLegacyModelCache } from './legacyModelCache'
 import './refine.css'
 import './board.css'
+import './pagesBoard.css'
 
 const BRANCH_POLL_MS = 5000
 const GIT_CHANGES_POLL_MS = 10_000

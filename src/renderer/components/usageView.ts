@@ -307,6 +307,7 @@ export class UsageViewComponent {
         h('span', { class: 'usage-meter-label' }, meter.label),
         h('span', { class: 'usage-meter-percent' }, `${rounded}% used`)
       ),
+      h('div', { class: 'stripe-bar', 'aria-hidden': 'true' }, h('i', { style: `width:${Math.min(100, Math.max(0, percent))}%` })),
       h('div', { class: 'usage-meter-foot' }, h('span', {}, resetText(resetsAt, now)), pace ? h('span', { class: 'usage-meter-pace' }, pace) : null)
     )
   }
