@@ -13,6 +13,7 @@ import { h, icon } from '../dom'
 import { ICONS } from '../icons'
 import { store, type AppState } from '../state'
 import { DatabasesTab } from './databasesTab'
+import { askAgentAboutService, rowCanAsk } from './serviceAgent'
 import { PerformanceTab } from './performanceTab'
 import { ServiceFeed } from './serviceFeed'
 import { moreMenu } from './moreMenu'
@@ -58,6 +59,7 @@ export class ServicesView {
   private readonly toolSlot = h('div', { class: 'svc-slot' })
   private readonly body = h('div', { class: 'svc-body' })
   private readonly lines = h('div', { class: 'svc-lines', tabindex: 0, 'aria-label': 'Run command output' })
+  private readonly askLogs = h('button', { type: 'button', class: 'btn small', id: 'svc-ask-agent', title: 'Add the errors and warnings shown here to a session prompt', disabled: true, onClick: () => this.askAgent(this.askLogs) }, 'Send to agent')
   private readonly logs = h('section', { class: 'svc-logs' },
     this.feed.el,
     h('div', { class: 'svc-tools' }, this.search, selectMenu(this.level), selectMenu(this.source),
@@ -66,7 +68,7 @@ export class ServicesView {
         syncSelectMenu(this.level)
         syncSelectMenu(this.source)
         this.paintLogs()
-      })), this.lines)
+      }), this.askLogs), this.lines)
   private readonly runButton = button('Run commands', () => this.toggleRuns(), ICONS.play)
   readonly el = h('section', { class: 'services-view', hidden: true, 'aria-label': 'Services' },
     h('div', { class: 'svc-tools svc-head' }, h('h2', {}, 'Services'), this.tabs, this.toolSlot,
@@ -305,7 +307,15 @@ export class ServicesView {
   }
 
   private logRow(row: LogRow): HTMLElement {
-    return h('div', { class: 'svc-line', 'data-level': row.level }, h('span', {}, row.level), h('b', { title: row.name }, row.name), h('span', {}, row.message))
+    const ask = rowCanAsk(row) ? h('button', { type: 'button', class: 'svc-line-ask', title: 'Ask an agent about this line', 'aria-label': `Ask an agent about ${row.message.slice(0, 60)}`, onClick: (event: Event) => this.askAgent(event.currentTarget as HTMLElement, row) }, 'Ask agent') : null
+    return h('div', { class: 'svc-line', 'data-level': row.level }, h('span', {}, row.level), h('b', { title: row.name }, row.name), h('span', {}, row.message), ask)
+  }
+
+  private askAgent(anchor: HTMLElement, row?: LogRow): void {
+    const port = this.feed.port
+    const project = this.currentProject()
+    const name = this.feed.container?.name ?? port?.name ?? row?.name ?? 'the selected run'
+    askAgentAboutService(anchor, { name, port: port?.port, container: this.feed.container?.name, project: project && { name: project.name, folder: project.folder } }, this.shownRows, row)
   }
 
   /** New rows are appended and old ones trimmed from the front; only a different view of the logs rebuilds the list. */
@@ -324,6 +334,7 @@ export class ServicesView {
   }
 
   private noteLogs(text: string): void {
+    this.askLogs.disabled = true
     this.shownRows = []
     this.shownKey = ''
     this.lines.replaceChildren(note(text))
@@ -351,6 +362,7 @@ export class ServicesView {
         : selected ? 'Waiting for log output…' : 'Select a service or start a project command to see its output here.')
       return
     }
+    this.askLogs.disabled = false
     this.paintRows(rows, JSON.stringify([this.search.value, this.level.value, id, selected?.name, this.feed.custom]))
   }
 

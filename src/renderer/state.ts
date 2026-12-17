@@ -118,7 +118,7 @@ export interface AppState {
   maximizedId: string | null
   splits: GridSplits
   view: View
-  toolPage?: 'json' | 'jwt' | 'encrypt'
+  toolPage?: 'json' | 'jwt' | 'encrypt' | 'regex' | 'diff' | 'converter'
   pullRequestReview: { ref: import('../shared/devops').PrRef; returnView: View; externalUrl?: string } | null
   replay: ReplayRef | null
   replayPickerOpen: boolean
