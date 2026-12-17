@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
-import { closeApp, createSandbox, launchApp } from './helpers'
+import { CLASSIC_HOME, closeApp, createSandbox, launchApp } from './helpers'
 
 const readSettings = (userData: string): any => JSON.parse(readFileSync(join(userData, 'settings.json'), 'utf8'))
 const order = (page: import('@playwright/test').Page): Promise<string[]> =>
@@ -9,7 +9,7 @@ const order = (page: import('@playwright/test').Page): Promise<string[]> =>
 
 test('Home opens at start, keeps to-dos, and can be rearranged, resized and trimmed', async () => {
   test.setTimeout(120_000)
-  const sandbox = createSandbox()
+  const sandbox = createSandbox({ settings: { homeLayout: CLASSIC_HOME } })
   const { app, page } = await launchApp(sandbox, { DAWSHA_HOME_ON_START: '1' })
   try {
     const home = page.locator('.home-view')

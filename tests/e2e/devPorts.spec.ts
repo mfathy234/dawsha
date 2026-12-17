@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { join } from 'node:path'
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { closeApp, createSandbox, launchApp, type Sandbox } from './helpers'
+import { CLASSIC_HOME, closeApp, createSandbox, launchApp, type Sandbox } from './helpers'
 
 const SESSION_ID = '55555555-6666-4777-8888-999999999999'
 
@@ -59,7 +59,7 @@ async function chooseStop(page: Page, row: Locator, port: number): Promise<void>
 
 test('Dev ports lists servers on Home and in the session, and Stop asks first', async () => {
   test.setTimeout(180_000)
-  const sandbox = createSandbox()
+  const sandbox = createSandbox({ settings: { homeLayout: CLASSIC_HOME } })
   seedSession(sandbox)
   const script = join(sandbox.root, 'server.js')
   writeFileSync(script, "require('http').createServer((q, r) => r.end('ok')).listen(Number(process.argv[2]), '127.0.0.1')\n")
