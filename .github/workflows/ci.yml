@@ -1,16 +1,23 @@
 name: CI
 
+# A release PR is fully tested before it is squash-merged, so main is not tested again after the merge.
 on:
   push:
-    branches: [main, 'feat/**']
+    branches: ['feat/**']
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# A new push to the same PR or branch cancels the run that is still going.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  # Windows runs a unit job and four end-to-end shards side by side, so a run takes minutes, not most of an hour.
+  # Windows runs a unit job and eight end-to-end shards side by side, so a run takes minutes, not most of an hour.
   unit:
     runs-on: windows-latest
     timeout-minutes: 20
@@ -54,8 +61,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
-    name: e2e (${{ matrix.shard }}/4)
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    name: e2e (${{ matrix.shard }}/8)
     steps:
       - name: Keep temp files under the runner temp folder
         shell: bash
@@ -83,7 +90,7 @@ jobs:
       - name: Install browser for website tests
         run: npx playwright install chromium
       - name: End-to-end tests
-        run: npx playwright test --shard=${{ matrix.shard }}/4
+        run: npx playwright test --shard=${{ matrix.shard }}/8
       - name: Upload test artifacts
         if: failure()
         uses: actions/upload-artifact@v7
