@@ -184,7 +184,7 @@ export async function launch(paneId: string, termId: string, resume: boolean): P
     command: term.command,
     prompt: term.prompt,
     title: term.titleHint,
-    fullAccess: term.agent !== 'shell' && state.settings.fullAccess[term.agent],
+    fullAccess: term.agent !== 'shell' && (term.fullAccess ?? state.settings.fullAccess[term.agent]),
     cols: view?.cols ?? 120,
     rows: view?.rows ?? 30
   })
@@ -527,6 +527,16 @@ export function renameSession(paneId: string, raw: string): void {
   const name = cleanSessionName(raw)
   const tab = primaryAgentTab(paneId)
   if (!name || !tab || tab.agent === 'shell') return
+  const relay = paneById(store.state, paneId)?.relay
+  // A relay's tabs share one name, and its saved record carries it for the Resume list.
+  if (relay) {
+    store.set((s) => mapPane(s, paneId, (p) => ({ ...p, tabs: p.tabs.map((t) => (t.agent === 'shell' ? t : { ...t, name })) })))
+    const relays = store.state.settings.relays.map((item) => (item.id === relay.id ? { ...item, title: name } : item))
+    store.set((s) => ({ ...s, settings: { ...s.settings, relays } }))
+    void saveSettings({ relays })
+    persistWorkspace()
+    return
+  }
   store.set((s) => mapTerm(s, tab.id, (t) => ({ ...t, name })))
   persistWorkspace()
 }
@@ -1019,6 +1029,11 @@ export function toggleOthersPanel(): void {
   void saveSettings({ othersCollapsed })
 }
 
+export function setRelayInMenu(relayInMenu: boolean): void {
+  store.set((s) => ({ ...s, settings: { ...s.settings, relayInMenu } }))
+  void saveSettings({ relayInMenu })
+}
+
 export function setShowRecap(showRecap: boolean): void {
   store.set((s) => ({ ...s, settings: { ...s.settings, showRecap } }))
   void saveSettings({ showRecap })
@@ -1427,8 +1442,9 @@ export async function removeProject(projectId: string): Promise<void> {
 
 export function buildPane(saved: SavedPane, project: Project, paneId = newId()): PaneState {
   const tabs: TermState[] = []
+  const record = saved.relayId ? store.state.settings.relays.find((item) => item.id === saved.relayId) : undefined
   for (const tab of saved.tabs) {
-    tabs.push({ ...makeTerm(tab.agent, tabs, tab.sessionId), label: tab.label, titleHint: tab.titleHint, from: tab.from, baseline: tab.baseline, name: tab.name, tag: tab.tag, view: tab.view })
+    tabs.push({ ...makeTerm(tab.agent, tabs, tab.sessionId), label: tab.label, titleHint: tab.titleHint, from: tab.from, baseline: tab.baseline, name: tab.name, tag: tab.tag, view: tab.view, ...(record && tab.agent !== 'shell' ? { fullAccess: record.fullAccess } : {}) })
   }
   return {
     id: paneId,
@@ -1441,7 +1457,8 @@ export function buildPane(saved: SavedPane, project: Project, paneId = newId()):
     worktree: saved.worktree,
     pinned: saved.pinned === true ? true : undefined,
     starred: saved.starred === true ? true : undefined,
-    care: saved.care
+    care: saved.care,
+    ...(record ? { relay: { id: record.id, active: record.activeAgent } } : {})
   }
 }
 

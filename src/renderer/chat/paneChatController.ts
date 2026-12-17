@@ -4,6 +4,9 @@ import type { AgentKind } from '../../shared/types'
 import { api } from '../api'
 import { folderOfPane, store } from '../state'
 import { continueIn } from '../handoffActions'
+import { relayOfPane, relayRecord, switchRelay } from '../relayActions'
+import { AGENTS } from '../../shared/agents'
+import { sessionOf } from '../../shared/relay'
 import type { PaneView } from '../derive'
 import { timeInState } from '../stateClock'
 import { sessionNotesVersion, setSessionNote } from '../sessionNotes'
@@ -13,7 +16,7 @@ import { openReviewInFiles } from '../files/filesActions'
 import { sessionIdOf } from '../transcriptActions'
 import { answerMenu } from './menuActions'
 import { interruptAgent, paneViewOf, primaryTab, rememberPending, sendChatMessage, setPaneView } from './chatActions'
-import type { ChatHost, PaneChat } from './paneChat'
+import type { ChatHost, ChatInput, PaneChat } from './paneChat'
 import type { ViewSwitch } from './viewSwitch'
 
 const MENU_ROWS = 28
@@ -23,7 +26,7 @@ export function chatHostFor(paneId: string, current: () => PaneView | null): Cha
   const tabId = (): string => current()?.primaryTabId ?? ''
   return {
     showTerminal: () => setPaneView(paneId, 'terminal'),
-    continueIn: (to: AgentKind, message?: string | null) => void continueIn(paneId, to, message),
+    continueIn: (to: AgentKind, message?: string | null) => (relayOfPane(paneId) ? void switchRelay(paneId, to, { pending: message ?? null }) : void continueIn(paneId, to, message)),
     send: (text) => sendChatMessage(tabId(), current()?.agent ?? 'shell', text),
     interrupt: () => interruptAgent(tabId()),
     screenTail: () => getTerminal(tabId())?.tailText(MENU_ROWS) ?? '',
@@ -52,7 +55,8 @@ export function syncPaneChat(paneId: string, view: PaneView, state: SessionState
     return false
   }
   const chosen = paneViewOf(view)
-  header.update(chosen, (next) => setPaneView(paneId, next))
+  const away = view.pane.relay !== undefined && view.pane.activeTabId !== tab.id
+  header.update(away ? 'terminal' : chosen, (next) => setPaneView(paneId, next))
   rememberPending(view)
   const shown = chosen === 'chat' && view.pane.activeTabId === tab.id
   const pane = store.state.panes.find((candidate) => candidate.id === paneId)
@@ -77,9 +81,23 @@ export function syncPaneChat(paneId: string, view: PaneView, state: SessionState
           contextPercent: view.info.contextPercent,
           contextTokens: view.info.contextTokens,
           contextWindow: view.info.contextWindow,
-          ...(tab.triedFrom ? { triedFrom: tab.triedFrom } : {})
+          ...(tab.triedFrom ? { triedFrom: tab.triedFrom } : {}),
+          ...relayInput(view)
         }
       : null
   )
   return shown
+}
+
+/** A relay chat's legs and the CLI session of every agent that joined, for the merged thread. */
+function relayInput(view: PaneView): Pick<ChatInput, 'relay'> {
+  const record = relayRecord(view.pane.relay?.id)
+  if (!record) return {}
+  const sessions: Partial<Record<AgentKind, string>> = {}
+  for (const agent of AGENTS) {
+    const tab = view.pane.tabs.find((candidate) => candidate.agent === agent)
+    const id = sessionOf(record, agent) ?? (tab ? sessionIdOf(tab) : undefined)
+    if (id) sessions[agent] = id
+  }
+  return { relay: { id: record.id, legs: record.legs, sessions } }
 }

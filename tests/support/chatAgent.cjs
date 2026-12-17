@@ -4,7 +4,7 @@ const { dirname } = require('node:path')
 // A stand-in for Claude or Codex. It echoes what it is typed, and when a line is submitted it writes the
 // user's message and a reply into the session log, the reply in two pieces so a half-written line is seen.
 const kind = process.argv[2] || 'claude'
-const log = process.env.CHAT_LOG
+const log = process.env[`CHAT_LOG_${kind.toUpperCase()}`] || process.env.CHAT_LOG
 const stamp = () => new Date().toISOString()
 let typed = ''
 let n = 0
@@ -35,6 +35,8 @@ function writeLog(text) {
 }
 
 process.stdout.write(`READY ${kind}\r\n> \r\n  ? for shortcuts\r\n`)
+const first = process.argv.slice(3).find((arg) => arg.startsWith('[Dawsha relay]'))
+if (first && process.env.CHAT_LOG_PROMPT === '1') writeLog(first)
 if (process.stdin.isTTY) process.stdin.setRawMode(true)
 process.stdin.on('data', (chunk) => {
   const text = chunk.toString('utf8').replace(/\u001b\[20[01]~/g, '')

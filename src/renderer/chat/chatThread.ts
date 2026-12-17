@@ -1,7 +1,9 @@
 import { foldLines, textDirection, type ChatItem, type ChatMessage, type ChatNotice, type ChatPhase, type ChatTool } from '../../shared/chatLog'
 import type { BackgroundTask } from '../../shared/chatBackground'
 import { BACKGROUND_STATUS_TEXT } from './chatBackground'
+import { AGENT_NAMES } from '../../shared/agents'
 import type { AgentKind } from '../../shared/types'
+import { agentMark } from '../components/agentMark'
 import type { ToolKind } from '../../shared/chatKind'
 import { h, icon } from '../dom'
 import { ICONS } from '../icons'
@@ -28,6 +30,7 @@ import { groupRow, workedByReply, workedLine } from './chatGroupRow'
 import { bellButton, type BellView } from './chatBell'
 import { workedLabel } from '../../shared/chatTiming'
 import { limitCard, type LimitActions } from './chatLimitCard'
+import type { AgentChoice } from '../../shared/relayChoices'
 import type { LimitSituation } from '../../shared/chatLimit'
 import { decorateRewind, messageActions, type RewindView } from './chatRewindView'
 
@@ -54,8 +57,10 @@ export interface PendingView {
 
 export interface ThreadContext {
   agentName: string
-  otherAgent: AgentKind
-  otherName: string
+  /** The other agents a limit card offers. */
+  offers: readonly AgentChoice[]
+  /** The pane is a relay chat. */
+  relay?: boolean
   project: string
   branch: string
   phase: ChatPhase
@@ -225,6 +230,10 @@ export class ChatThread {
     const opened = this.open.has(`m:${item.id}`)
     const shown = opened || folded.hidden === 0 ? item.text : folded.head
     const body = h('div', { class: item.role === 'user' ? 'chat-you' : 'chat-say', dir: textDirection(item.text), 'data-role': item.role }, ...richText(shown))
+    if (item.role === 'agent' && item.agent && ctx.relay) {
+      body.dataset.agent = item.agent
+      body.prepend(h('span', { class: 'chat-who' }, agentMark(item.agent), AGENT_NAMES[item.agent]))
+    }
     if (folded.hidden > 0) body.append(this.toggle(`m:${item.id}`, opened ? CHAT_TEXT.showLess : CHAT_TEXT.showMore(folded.hidden), 'chat-more'))
     const pictures = imageStrip(item.images, ctx.session)
     if (pictures) body.append(pictures)
@@ -293,8 +302,21 @@ export class ChatThread {
   private notice(item: ChatNotice, last: boolean, ctx: ThreadContext): HTMLElement {
     if (item.notice === 'interrupted') return h('p', { class: 'chat-quiet' }, item.text)
     if (item.notice === 'compact') return this.compacted(item)
-    if (item.notice === 'limit' && last && ctx.phase === 'limit' && ctx.limit) return limitCard({ agentName: ctx.agentName, otherAgent: ctx.otherAgent, otherName: ctx.otherName, ...ctx.limit, actions: ctx.actions.limit })
+    if (item.notice === 'switch') return this.switched(item)
+    if (item.notice === 'limit' && last && ctx.phase === 'limit' && ctx.limit) return limitCard({ agentName: ctx.agentName, offers: ctx.offers, relay: ctx.relay === true, ...ctx.limit, actions: ctx.actions.limit })
     return h('div', { class: 'chat-notice' }, h('b', { dir: 'auto' }, item.text))
+  }
+
+  /** A relay chat's divider: who took over and what they were given, with the text itself folded away. */
+  private switched(item: ChatNotice): HTMLElement {
+    const key = `n:${item.id}`
+    const opened = this.open.has(key)
+    return h(
+      'div',
+      { class: 'chat-switch', role: 'separator', 'data-agent': item.switched?.agent },
+      h('p', { class: 'chat-switch-line' }, h('span', { dir: 'auto' }, item.text), item.detail ? this.toggle(key, opened ? CHAT_TEXT.hideGot : CHAT_TEXT.seeGot, 'chat-more') : null),
+      item.detail && opened ? h('pre', { class: 'chat-switch-got', dir: 'auto' }, item.detail) : null
+    )
   }
 
   /** A compaction: one quiet line, with the summary it left folded away. */

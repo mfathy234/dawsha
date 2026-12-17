@@ -5,7 +5,8 @@ import type { ChatDiff } from './chatDiff'
 import type { ChatPreviewRequest } from './chatAttach'
 import type { ChatImageActionRequest, ChatImageActionResult, ChatImageRef, ChatImageRequest, ChatImageResult } from './chatImage'
 import type { ToolKind } from './chatKind'
-import type { TabAgent } from './types'
+import type { RelayJoin } from './relay'
+import type { AgentKind, TabAgent } from './types'
 
 export type ChatView = 'terminal' | 'chat'
 
@@ -75,6 +76,8 @@ export interface ChatMessage {
   /** The message was longer than Chat keeps and was cut. */
   truncated?: boolean
   at?: number
+  /** In a relay chat, the agent that wrote or received this message. */
+  agent?: AgentKind
 }
 
 export interface ChatTool {
@@ -109,9 +112,11 @@ export interface ChatTool {
   /** The plan an ExitPlanMode call proposes, as markdown. */
   plan?: string
   at?: number
+  /** In a relay chat, the agent whose session ran this tool. */
+  agent?: AgentKind
 }
 
-export type ChatNoticeKind = 'limit' | 'error' | 'interrupted' | 'compact'
+export type ChatNoticeKind = 'limit' | 'error' | 'interrupted' | 'compact' | 'switch'
 
 export interface ChatNotice {
   kind: 'notice'
@@ -122,6 +127,8 @@ export interface ChatNotice {
   /** Text kept out of sight until asked for: the summary a compaction left. */
   detail?: string
   at?: number
+  /** A relay chat's divider: the agent that took over and what it was given. */
+  switched?: { agent: AgentKind; join: RelayJoin }
 }
 
 export type ChatItem = ChatMessage | ChatTool | ChatNotice

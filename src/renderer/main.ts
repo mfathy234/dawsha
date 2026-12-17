@@ -43,6 +43,8 @@ import { installMiniWindowSync } from './miniWindowSync'
 import { installTodoFeed } from './todoFeed'
 import { installBuiltinCommands } from './commands/builtin'
 import { installCompareCommands } from './commands/compare'
+import { installRelayCommands } from './commands/relay'
+import { installRelay } from './relayActions'
 import { installTurnChecksCommands } from './commands/turnChecks'
 import { installHandoffCommands } from './commands/handoff'
 import { installClosedSessionCommands } from './commands/closedSessions'
@@ -184,6 +186,8 @@ async function boot(): Promise<void> {
   installBroadcastQueue()
   installCatchUp()
   installCompareCommands()
+  installRelayCommands()
+  installRelay()
   installTurnChecksCommands()
   installHandoffCommands()
   installClosedSessionCommands()

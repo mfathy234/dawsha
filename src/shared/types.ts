@@ -108,6 +108,8 @@ export interface SavedPane {
   starred?: boolean
   /** Unread, a note, a snooze and a when-done rule; kept across restarts. */
   care?: SessionCare
+  /** The relay chat this pane is, by its id in Settings. */
+  relayId?: string
 }
 
 export interface GridSplit {
@@ -247,6 +249,9 @@ export interface Settings {
   chatViews: Record<string, ChatView>
   /** Prompts the person named and kept, offered first in the chat's / list. */
   savedPrompts: import('./savedPrompts').SavedPrompt[]
+  // Relay chat: the saved relays, and whether New session offers one.
+  relays: import('./relay').RelayRecord[]
+  relayInMenu: boolean
   colorSessionsByTag: boolean
   sidebarWidth: number
   othersCollapsed: boolean
@@ -458,6 +463,8 @@ export interface ResumeSession {
   firstPrompt?: string
   lastAssistant?: string
   matchExcerpt?: string
+  /** Set on the one entry that stands for a whole relay chat. */
+  relayId?: string
 }
 
 export interface ResumeQuery {

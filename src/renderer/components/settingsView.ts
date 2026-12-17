@@ -21,6 +21,7 @@ import {
   setInventoryDensity,
   setFocusMovesSelected,
   setShowRecap,
+  setRelayInMenu,
   setSleepHiddenTerminals,
   setShowTerminalImages,
   setFontLigatures,
@@ -659,6 +660,7 @@ export class SettingsViewComponent {
       row('Live activity', checkbox('live-activity-motion', 'Animate what the agent touches in In this chat', state.settings.liveActivityMotion, false, setLiveActivityMotion), h('p', { class: 'hint' }, 'New files, connectors and skills slide in, rows the agent reads or edits again glow, and counts tick up. Off keeps the tab still; reduced motion in Windows also turns it off.')),
       row('In this chat density', checkbox('inventory-compact', 'Compact rows in In this chat', state.settings.sidePanel.inventoryDensity === 'compact', false, (on: boolean) => setInventoryDensity(on ? 'compact' : 'comfortable')), h('p', { class: 'hint' }, 'Shorter rows fit more on small windows. The card menu switches it too.')),
       row('Open sessions as', null, this.sessionViewRows(state.settings.sessionViews), h('p', { class: 'hint' }, 'Shells always open as terminals. New session can override it, and each session remembers its own choice.')),
+      row('Relay chat', checkbox('relay-in-menu', 'Show Relay chat in the New session menu', state.settings.relayInMenu, false, setRelayInMenu), h('p', { class: 'hint' }, 'One chat that several agents take turns in. Ctrl+Shift+M and the command palette still start one when this is off.')),
       savedPromptsRow(state.settings.savedPrompts),
       row('Tag colours', checkbox('color-sessions-by-tag', 'Colour sessions by their tag (bug, feature, ...)', state.settings.colorSessionsByTag, false, setColorSessionsByTag), h('p', { class: 'hint' }, 'Use a tag colour on each session pane.')),
       row('Clipboard history', checkbox('clipboard-history', 'Keep text I copy in Dawsha', state.settings.clipboardHistory, false, (on: boolean) => {

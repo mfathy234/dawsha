@@ -21,6 +21,7 @@ import { parseMiniHiddenKey } from './miniHidden'
 import { sanitizePrSettings } from './prSettings'
 import { DEFAULT_GRID_STYLE, isGridStyle } from './gridStyle'
 import { sanitizeSavedPrompts } from './savedPrompts'
+import { sanitizeRelays } from './relay'
 import { isSidebarSort } from './sidebarModel'
 import { sanitizeBaseline } from './gitStatus'
 import { DEFAULT_THEME_ID, resolveThemeId } from './themes'
@@ -179,6 +180,8 @@ export const defaultSettings = (): Settings => ({
   sessionViews: { claude: DEFAULT_CHAT_VIEW, codex: DEFAULT_CHAT_VIEW },
   chatViews: {},
   savedPrompts: [],
+  relays: [],
+  relayInMenu: true,
   colorSessionsByTag: true,
   sidebarWidth: DEFAULT_SIDEBAR_WIDTH,
   othersCollapsed: false,
@@ -363,6 +366,7 @@ function sanitizePane(item: unknown): SavedPane | null {
   if (worktree) pane.worktree = worktree
   if (item.pinned === true) pane.pinned = true
   if (item.starred === true) pane.starred = true
+  if (typeof item.relayId === 'string' && /^[\w-]{1,64}$/.test(item.relayId)) pane.relayId = item.relayId
   const care = sanitizeCare(item.care)
   if (care) pane.care = care
   return pane
@@ -617,6 +621,8 @@ export function migrateSettings(raw: unknown): Settings {
     sessionViews: sanitizeSessionViews(raw.sessionViews, raw.sessionView),
     chatViews: sanitizeChatViews(raw.chatViews),
     savedPrompts: sanitizeSavedPrompts(raw.savedPrompts),
+    relays: sanitizeRelays(raw.relays, new Set(projects.map((project) => project.id))),
+    relayInMenu: raw.relayInMenu !== false,
     colorSessionsByTag: raw.colorSessionsByTag !== false,
     sidebarWidth: clampSidebarWidth(raw.sidebarWidth),
     othersCollapsed: raw.othersCollapsed === true,
