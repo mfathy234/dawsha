@@ -137,6 +137,7 @@ export class Companion {
   private askedFor: string | null = null
   private askDetail: { text: string; canAllow: boolean } | null = null
   private walkCheckedAt = 0
+  private askDismissed: string | null = null
 
   constructor() {
     this.timer.append(this.timerLabel, h('span', { class: 'companion-timer-bar stripe-bar' }, this.timerBar))
@@ -790,7 +791,8 @@ export class Companion {
   /** Needs-you: Pip walks to the bottom of that pane and asks, with Allow when the screen shows a permission prompt. */
   private syncAsk(settings: CompanionSettings): void {
     const pane = this.waitingPane
-    if (!pane || !settings.walks || !settings.reacts) {
+    if (pane !== this.askDismissed) this.askDismissed = null
+    if (!pane || !settings.walks || !settings.reacts || pane === this.askDismissed) {
       this.askedFor = null
       this.askDetail = null
       this.note.hide('ask')
@@ -804,7 +806,7 @@ export class Companion {
     }
     this.note.show({
       id: 'ask', priority: ASK_PRIORITY, lines: [this.askDetail?.text ?? ''],
-      actions: [...(this.askDetail?.canAllow ? [{ label: 'Allow', primary: true, run: () => { answerPermission(pane, true) } }] : []), { label: 'Open', primary: !this.askDetail?.canAllow, run: () => focusPaneFromNotification(pane) }]
+      actions: [...(this.askDetail?.canAllow ? [{ label: 'Allow', primary: true, run: () => { this.askDismissed = pane; answerPermission(pane, true); this.syncAsk(settings) } }] : []), { label: 'Open', primary: !this.askDetail?.canAllow, run: () => { this.askDismissed = pane; focusPaneFromNotification(pane) } }]
     })
     this.walkTo(pane)
   }
