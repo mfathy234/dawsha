@@ -299,6 +299,8 @@ test('switching connection asks before it drops unsaved edits, and cancel keeps 
   try {
     await run(app, file, SEED)
     await connect(page, file, false, 'Spare')
+    await expect(page.getByRole('button', { name: 'Connection: Spare' })).toBeVisible()
+    await expect(page.locator('.db-tables').getByRole('treeitem', { name: /customers/ })).toBeVisible()
     await connect(page, file, false, 'Shop', false)
     await openTable(page, /customers/)
     await editCell(page, 'Hannah Becker', 2, 'changed@x.example')

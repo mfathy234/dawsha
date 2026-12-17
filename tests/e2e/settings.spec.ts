@@ -197,7 +197,7 @@ test('full access toggles in Settings and the Agent tools view stay in sync', as
     await openSettings(page, 'agents')
     await expect(page.locator('#settings-full-access-claude')).toBeChecked()
     await page.locator('#settings-full-access-claude').click()
-    await expect.poll(() => readSettings(sandbox.userData).fullAccess, { timeout: 30_000 }).toEqual({ claude: false, codex: true })
+    await expect.poll(() => readSettings(sandbox.userData).fullAccess, { timeout: 30_000 }).toEqual({ claude: false, codex: true, agy: true })
 
     await page.locator('#settings-manage-agents').click()
     await expect(page.locator('.agents-view')).toBeVisible()

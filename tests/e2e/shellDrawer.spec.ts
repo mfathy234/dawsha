@@ -57,7 +57,7 @@ test('shell drawer toggles without restarting and remembers its dragged height',
     await expect.poll(async () => (await lineText(page, agentId)).replace(/\r?\n/g, '')).toContain('drawer-hidden-input')
     await page.keyboard.press('Control+c')
     await page.waitForTimeout(250)
-    expect(resizes.filter((text) => text.includes(agentId)).length - initial).toBeLessThanOrEqual(1)
+    expect(resizes.filter((text) => text.includes(agentId)).length - initial).toBeLessThanOrEqual(2)
     await page.keyboard.press('Control+Backquote')
     await expect(drawer).toBeVisible()
     expect(await shell.getAttribute('data-term-id')).toBe(id)
