@@ -39,7 +39,7 @@ import { PrReviewViewComponent } from './prReviewView'
 import { HttpViewComponent } from '../http/httpView'
 import { isSidebarCollapsed } from './sidebar'
 import { startTour } from './tour'
-import { currentTone, setTone } from '../themeManager'
+import { currentAccentChoice, currentTone, setAccentChoice, setTone } from '../themeManager'
 
 export class AppShell {
   readonly el: HTMLElement
@@ -102,10 +102,11 @@ export class AppShell {
 
   /** The three style options are classes on the root, so a change shows at once and Classic carries no extra rules. */
   private applyAppearance(state: AppState): void {
-    const { panes, frame, tone } = state.settings.appearance
+    const { panes, frame, tone, accent } = state.settings.appearance
     this.el.classList.toggle('panes-quiet', panes === 'quiet')
     this.el.classList.toggle('tone-warm', tone === 'warm')
     if (tone !== currentTone()) setTone(tone, state.settings.theme)
+    if (accent !== currentAccentChoice()) setAccentChoice(accent, state.settings.theme)
     const framed = frame === 'sidebar'
     this.el.classList.toggle('frame-sidebar', framed)
     if (framed !== this.framed) {

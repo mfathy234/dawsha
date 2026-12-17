@@ -5,7 +5,7 @@ import { findTheme, type Theme } from '../shared/themes'
 import { EDITOR_COLORS } from '../shared/syntaxPalette'
 import { needsColours } from '../shared/themeLadder'
 import type { ThemeSettings } from '../shared/types'
-import type { Tone } from '../shared/appearance'
+import type { AccentChoice, Tone } from '../shared/appearance'
 import { toneApp, toneTerminalBackground, warmTintKeep } from '../shared/tone'
 
 export interface ThemeBundle {
@@ -20,6 +20,7 @@ type Listener = (bundle: ThemeBundle) => void
 
 const listeners = new Set<Listener>()
 let tone: Tone = 'cool'
+let accentChoice: AccentChoice = 'emerald'
 let current: ThemeBundle = buildBundle({ id: 'grid-dark', image: { enabled: false, path: null, dim: 60, blur: 0 } })
 let imageVersion = 0
 
@@ -76,7 +77,7 @@ function toned(theme: Theme, tone: Tone): Theme {
 }
 
 function buildBundle(settings: ThemeSettings): ThemeBundle {
-  const theme = applyAccent(toned(foundationTheme(findTheme(settings.id)), tone), settings.accent ?? '')
+  const theme = applyAccent(toned(foundationTheme(findTheme(settings.id)), tone), accentChoice === 'ember' ? 'ember' : settings.accent ?? '')
   const { image } = settings
   const imageActive = image.enabled && image.path !== null
   const background = imageActive ? withAlpha(theme.term.background, image.dim / 100) : theme.term.background
@@ -137,6 +138,7 @@ function applyCss(bundle: ThemeBundle, settings: ThemeSettings): void {
   root.style.setProperty('--editor-bg', EDITOR_COLORS[bundle.theme.kind].background)
   root.dataset.theme = bundle.theme.id
   root.dataset.kind = bundle.theme.kind
+  root.dataset.accent = accentChoice
   root.style.setProperty('--term-bg', term.background)
   root.classList.toggle('has-image', bundle.imageActive)
   root.style.setProperty('--image-blur', `${settings.image.blur}px`)
@@ -158,6 +160,15 @@ export function setTone(next: Tone, settings?: ThemeSettings): void {
   tone = next
   if (settings) applyTheme(settings)
 }
+
+/** Switches Emerald/Ember and repaints at once, over whatever theme is on. */
+export function setAccentChoice(next: AccentChoice, settings?: ThemeSettings): void {
+  if (next === accentChoice && !settings) return
+  accentChoice = next
+  if (settings) applyTheme(settings)
+}
+
+export const currentAccentChoice = (): AccentChoice => accentChoice
 
 export const currentTone = (): Tone => tone
 

@@ -117,6 +117,15 @@
   --exited: #ff8080;
   --danger: #ff8080;
   --on-danger: #ffffff;
+  /* Board design language (1.16.5): soft tints follow the live accent, so Ember and every theme get them. */
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, var(--surface));
+  --needs-soft: color-mix(in srgb, var(--needs) 14%, var(--surface));
+  --stripe: repeating-linear-gradient(-45deg, var(--accent) 0 5px, color-mix(in srgb, var(--accent) 65%, #fff) 5px 10px);
+  --hatch: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--text) 9%, transparent) 0 5px, transparent 5px 10px);
+  --anchor-bg: radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--accent) 16%, #14161b) 0, #14161b 58%);
+  --anchor-ink: #e8ebf1;
+  --anchor-muted: #9aa3b2;
+  --shadow-soft: 0 1px 2px rgb(var(--shadow-rgb) / .06), 0 8px 24px -12px rgb(var(--shadow-rgb) / .18);
   --image-url: none;
   --image-blur: 0px;
   /* Tinted from the theme background (see themeManager), never pure black. */
@@ -126,7 +135,9 @@
   --shadow-pop: 0 0 0 1px rgb(255 255 255 / .08), 0 16px 40px rgb(0 0 0 / .5);
   --shadow-card: var(--shadow-hairline);
   --r-control: 8px;
-  --r-card: 12px;
+  --r-card: 18px;
+  --r-tile: 12px;
+  --r-pill: 999px;
   --r-pop: 14px;
   --sel-hl: inset 0 1px 0 rgb(255 255 255 / .08);
   --btn-hl: inset 0 1px 0 rgb(255 255 255 / .25);

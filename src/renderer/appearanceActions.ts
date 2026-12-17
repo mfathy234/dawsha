@@ -13,9 +13,9 @@ export function setAppearance(patch: Partial<AppearanceSettings>): void {
   api.updateSettings({ appearance }).catch((error: unknown) => toast((error as Error).message || 'Could not save settings.'))
 }
 
-export const useDesktopAppStyle = (): void => setAppearance({ ...DESKTOP_APP_STYLE })
+export const useDesktopAppStyle = (): void => setAppearance({ panes: DESKTOP_APP_STYLE.panes, frame: DESKTOP_APP_STYLE.frame, tone: DESKTOP_APP_STYLE.tone })
 
-export const backToClassic = (): void => setAppearance({ ...DEFAULT_APPEARANCE })
+export const backToClassic = (): void => setAppearance({ panes: DEFAULT_APPEARANCE.panes, frame: DEFAULT_APPEARANCE.frame, tone: DEFAULT_APPEARANCE.tone })
 
 /** The layout Dawsha opens in. Unlike the View menu it does not switch pages. */
 export function setOpeningLayout(sessionsLayout: SessionsLayout): void {

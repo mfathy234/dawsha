@@ -177,7 +177,7 @@ nav .sp{flex:1}
 .seg{overflow-x:auto;max-width:100%}.seg span{white-space:nowrap}
 .seg span{flex:none}
 .seg.s span{padding:4px 11px;font-size:12.5px}
-.bar{flex-wrap:wrap}
+.bar{flex-wrap:nowrap;min-width:0}.bar .seg{flex:0 1 auto;min-width:0;scrollbar-width:none}.bar>*{flex:none}.bar>.seg{flex:0 1 auto}
 .btn.dng{background:#d23b3b;border-color:#d23b3b;color:#fff}
 .btn.sm{height:28px;padding:0 11px;font-size:12px}
 .btn.ghost{background:transparent}
@@ -248,6 +248,17 @@ nav .sp{flex:1}
 .qpane{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px 18px;display:flex;flex-direction:column;gap:12px}
 @media(max-width:1180px){.dapp{grid-template-columns:220px minmax(0,1fr)}.dpanel{display:none}}
 @media(max-width:760px){.dapp{grid-template-columns:minmax(0,1fr)}.dside{display:none}}
+
+.tabs{background:none!important;border:0!important;border-radius:0!important;padding:0 2px!important;gap:2px!important;height:36px;border-bottom:1px solid var(--line)!important}
+.tab{height:30px!important;min-width:0!important;max-width:220px!important;padding:0 10px!important;gap:6px!important;font-size:12.5px!important;border-radius:10px!important}
+.tab.on{background:var(--card)!important;box-shadow:0 0 0 1px var(--line)!important;position:relative}
+.tab.on::after{content:"";position:absolute;left:10px;right:10px;bottom:-4px;height:2px;border-radius:2px;background:var(--ac)}
+.tab .m{width:18px;height:18px;font-size:9.5px}
+.tab .st{font-size:12px;flex:none}.tab .st.ac{color:var(--ac)}.tab .st.need{color:var(--need)}.tab .st.mut{color:var(--mut)}
+.tab .acct{height:18px!important;padding:0 5px!important;font-size:10.5px!important;background:none!important;border:0!important}
+.tab{flex:none!important}.tab .ttl{max-width:130px}.tab.on{max-width:none!important}.tab.on .ttl{max-width:200px}
+.tabs{overflow-x:auto!important;scrollbar-width:none}
+.vsep{width:1px;height:22px;background:var(--line);flex:none}
 /* panes + chat */
 .pane{background:var(--card);border:1px solid var(--line);border-radius:18px;display:flex;flex-direction:column;overflow:hidden}
 .pane.focus{border-color:color-mix(in srgb,var(--ac) 55%,transparent);box-shadow:0 0 0 3px var(--acSoft)}
@@ -419,7 +430,7 @@ const btn=(t,c='')=>`<button class="btn ${c}">${t}</button>`;
 const rail=(on,bd)=>`<div class="rail">${['⌂','D','P','M'].map((x,i)=>`<i class="${i==on?'on':''}">${x}${bd&&i==2?`<span class="bd">1</span>`:''}</i>`).join('')}<span class="sp"></span><i>⚙</i></div>`;
 const limits=`<span class="lim"><span class="m c">C</span>${ring(62)}<span class="tag">5h · 1h 39m</span>${ring(18)}<span class="tag">week</span></span>`;
 const newBtn=btn('＋ New session','ac');
-const win=(act,body,o={})=>`<div class="app ${o.side?'sb':''}">${rail(o.rail??1,o.bd)}${o.side?`<aside class="side ${o.hideSide===false?'':'hide'}">${o.side}</aside>`:''}<div class="main"><div class="bar"><div class="seg">${SEG.map(s=>`<span class="${s==act?'on':''}">${s}</span>`).join('')}</div><span class="sp"></span>${o.right??(limits+newBtn)}</div>${body}</div></div>`;
+const win=(act,body,o={})=>`<div class="app ${o.side?'sb':''}">${rail(o.rail??1,o.bd)}${o.side?`<aside class="side ${o.hideSide===false?'':'hide'}">${o.side}</aside>`:''}<div class="main"><div class="bar"><div class="seg">${SEG.map(s=>`<span class="${s==act?'on':''}">${s}</span>`).join('')}</div>${o.mid??''}<span class="sp"></span>${o.right??(limits+newBtn)}</div>${body}</div></div>`;
 const sec=(id,title,note,inner,extra='')=>`<section id="${id}"><h2>${title}</h2><p class="pgn"><b>What changes:</b> ${note}</p>${inner}${extra}</section>`;
 const notes=a=>`<div class="notes">${a.map(([h,l])=>`<div class="note"><h3>${h}</h3><ul>${l.map(x=>`<li>${x}</li>`).join('')}</ul></div>`).join('')}</div>`;
 const srow=(a,t,st,c,on)=>`<div class="srow ${on?'on':''}">${ag(a)}<div style="flex:1"><span class="t">${t}</span><span class="s2">${tag(st,c,'s')}</span></div></div>`;
@@ -448,9 +459,8 @@ const termPane=`<div class="pane"><div class="ph2"><span class="ib">›_</span><
 <span class="s">➜</span> Local: <span class="k">http://localhost:5173/</span>
 <span class="s">✓</span> HMR update src/context/theme.tsx<span class="cursor"></span></div></div></div>`;
 const codexPane=`<div class="pane needs"><div class="ph2">${ag('x')}<div style="flex:1;min-width:0"><div class="t">3 · Platforms tests</div><div class="s2">Platforms · Codex</div></div>${tag('Needs you','need')}${ib('⤢')}${ib('⋯')}</div><div class="pb"><div class="apv"><div class="fl"><b>Codex wants to run a command</b><span class="sp"></span>${tag('Requested action','need','s')}</div><div class="well" style="padding:6px 10px">npm test -- --filter Gateway</div><div class="fl">${btn('Deny','sm')}${btn('Allow','sm ac')}<span class="sp"></span>${kb('Enter')}</div></div></div></div>`;
-const tray=`<div class="tabs"><div class="tab on"><span class="n">1</span><span class="m c">C</span><span class="ttl">Add dark mode toggle</span><span class="prog"><i></i>3/6</span><span class="acct">DA</span><span class="x">✕</span></div><div class="tab"><span class="n">2</span>›_<span class="ttl">dev server</span>${tag('running','ok','s')}</div><div class="tab"><span class="n">3</span><span class="m x">X</span><span class="ttl">Platforms tests</span>${tag('needs you','need','s')}</div><div class="tab"><span class="n">4</span><span class="m a">A</span><span class="ttl">Messaging chat v2</span>${tag('working','ac','s')}</div><div class="tab"><span class="n">5</span><span style="color:var(--ac)">⇄</span><span class="m c">C</span><span class="ttl">Relay chat 1.16.4</span>${tag('idle 29m','','s')}</div><span class="tabmore">+2</span></div>`;
-const sessionsBody=`<div class="fl w"><div class="seg s"><span class="on">Grid</span><span>Board</span><span>Layouts</span></div><span class="sp"></span>${tag('1 needs you','need')}<span class="chip">A− 15px A+</span></div>
-${tray}
+const tray=`<div class="tabs"><div class="tab"><span class="n">1</span><span class="m c">C</span><span class="ttl">Envoy sidecar rollout</span><span class="acct">PL</span><span class="st mut">1h</span></div><div class="tab"><span class="n">2</span>›_<span class="ttl">dev server</span><span class="st ac">running</span></div><div class="tab on"><span class="n">3</span><span class="m c">C</span><span class="ttl">Add dark mode toggle</span><span class="acct">DA</span><span class="st ac">Working</span><span class="prog"><i></i>3/6</span><span class="x">✕</span></div><div class="tab"><span class="n">4</span><span class="m x">X</span><span class="ttl">Platforms tests</span><span class="st need">needs you</span></div><div class="tab"><span class="n">5</span><span style="color:var(--ac)">⇄</span><span class="m c">C</span><span class="ttl">Relay chat 1.16.4</span><span class="acct">GA</span><span class="st mut">29m</span></div></div>`;
+const sessionsBody=`${tray}
 <div class="plan"><b>Plan</b>${tag('3/6','ac')}${stripe(50)}<span class="mut sm">Running the test suite</span></div>
 <div class="g" style="--c:minmax(0,1.5fr) minmax(0,1fr)">${chatPane}<div class="stack">${termPane}${codexPane}</div></div>`;
 
@@ -647,7 +657,7 @@ const overBody=`<div class="stage">${pal}<div class="stack"><p class="lbl" style
 
 const sessionsExtra=notes([['Pane header',['The focused pane carries the one dark anchor header.','Title, project, agent and branch, then state chips and round icon buttons.']],['Tray and plan',['Session tabs sit in one rounded tray.','The plan bar shows the to-do list as a striped bar plus a 3/6 chip.']],['Rings',['Context % in each pane footer and the 5h and week limits in the top bar are small rings.','Over 90% a ring turns amber.']]]);
 const html=
- sec('sessions','Sessions','the pane header, tab tray, plan bar and footers get chips and rings; the focused pane is the dark anchor.',win('Sessions',sessionsBody,{side:sideProjects,rail:1,bd:1}),sessionsExtra+'<p class="sample">Under 1180px the sidebar folds into the rail.</p>')+
+ sec('sessions','Sessions','the pane header, tab tray, plan bar and footers get chips and rings; the focused pane is the dark anchor.',win('Sessions',sessionsBody,{side:sideProjects,rail:1,bd:1,mid:`<span class="vsep"></span><div class="seg s"><span class="on">Grid</span><span>Board</span><span>Side panel</span></div>`}),sessionsExtra+'<p class="sample">Under 1180px the sidebar folds into the rail.</p>')+
  sec('desktop','Desktop app style','the sidebar frame (Settings › Appearance › Desktop app style): views and sessions live in a left sidebar grouped Needs you / Working / Idle, one toolbar row above the pane holds the layout switch and the 5h and W rings, panes go quiet, and the side panel shows Context, Plan and Outputs. Chat session first, terminal session below.',deskApp(0)+'<div style="height:18px"></div>'+deskApp(1))+
  sec('relay','Relay chat','one conversation any agent can answer: the agent bar on top, handover dividers in the chat, each agent\'s terminal below (inactive ones read-only).',win('Sessions',relayBody,{rail:1}))+
  sec('chat','Chat view details','composer, model chip, limit card, relay divider and approval card become rounded cards with chips.',win('Sessions',`<div class="g" style="--c:minmax(0,1.4fr) minmax(0,1fr)">${chatMsgs}${composer}</div>`,{rail:1}))+
