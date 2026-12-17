@@ -1,4 +1,4 @@
-import { quoteIdentifier, toCsv, type DbCell, type DbEngine } from './dbConnections'
+import { MAX_CELL_CHARS, quoteIdentifier, toCsv, type DbCell, type DbEngine } from './dbConnections'
 
 /** Pure formatters that turn a result grid into text others can paste: CSV, JSON, a Markdown table or SQL INSERTs. */
 export const EXPORT_FORMATS = ['csv', 'json', 'markdown', 'sql'] as const
@@ -92,4 +92,23 @@ export function planText(columns: readonly string[], rows: readonly (readonly Db
   const widths = columns.map((name, index) => Math.min(60, Math.max(name.length, ...rows.map((row) => cell(row[index]).replace(/\s+/g, ' ').length))))
   const line = (values: string[]): string => values.map((value, index) => value.replace(/\s+/g, ' ').slice(0, 60).padEnd(widths[index])).join('  ').trimEnd()
   return [line([...columns]), line(widths.map((width) => '-'.repeat(width))), ...rows.map((row) => line(columns.map((_, index) => cell(row[index]))))].join('\n')
+}
+
+/** A cell the server sent only in part: text capped at 4 KB or JSON cut at 2,000 characters. */
+export const isCutCell = (cell: DbCell): boolean => typeof cell === 'string' && (cell.length > MAX_CELL_CHARS || (cell.length === 2001 && cell.endsWith('…')))
+
+export interface ExportClipping { cells: number; rowsCut: boolean }
+
+export function exportClipping(rows: readonly (readonly DbCell[])[], rowsCut: boolean): ExportClipping {
+  let cells = 0
+  for (const row of rows) for (const cell of row) if (isCutCell(cell)) cells += 1
+  return { cells, rowsCut }
+}
+
+/** What an export leaves out, in words; empty when nothing was clipped. */
+export function clippingNote(clipping: ExportClipping, rowCount: number): string {
+  const parts: string[] = []
+  if (clipping.rowsCut) parts.push(`only the first ${rowCount.toLocaleString()} rows of a larger result`)
+  if (clipping.cells > 0) parts.push(`${clipping.cells.toLocaleString()} long ${clipping.cells === 1 ? 'value is' : 'values are'} cut short`)
+  return parts.join(' and ')
 }

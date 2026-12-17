@@ -1,4 +1,5 @@
 import { MAX_CELL_CHARS, type DbCell, type DbConnectionInfo, type DbOrigin } from '../../shared/dbConnections'
+import { isCutCell } from '../../shared/dbExport'
 import { parseCell, type DbChange, type EditColumn, type EditInfo } from '../../shared/dbEdit'
 import { buildStatements, previewStatement, type SqlEngine } from '../../shared/dbEditSql'
 import { cellText } from './gridData'
@@ -17,7 +18,7 @@ const same = (kind: EditColumn['kind'], a: DbCell, b: DbCell): boolean => {
 }
 
 /** A cell the server sent only in part (capped text, cut JSON) must never be written back or used as a key. */
-export const isCut = (cell: DbCell): boolean => typeof cell === 'string' && (cell.length > MAX_CELL_CHARS || (cell.length === 2001 && cell.endsWith('…')))
+export const isCut = isCutCell
 
 export const NO_ORIGIN_SQLSERVER = 'SQL Server does not tell Dawsha which table a result column came from, so it cannot tell which row a line belongs to. Open the table itself to edit it.'
 export const NO_ORIGIN = 'This result is not the rows of one table, one for one: it joins tables, groups, repeats or computes rows, or it is not a plain SELECT. Open the table itself to edit it.'

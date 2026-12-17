@@ -33,6 +33,7 @@ export class QueryDoc implements DbDoc {
   private readonly copy: HTMLButtonElement
   private readonly edits: GridEditor
   private lastSql = ''
+  private rowsCut = false
   private lastOrigin: { schema: string; table: string } | undefined
   private editNote = ''
   private readonly status = h('p', { class: 'db-status-line', role: 'status' })
@@ -48,7 +49,7 @@ export class QueryDoc implements DbDoc {
     this.title = connection.engine === 'sqlserver' ? `Query ${index} · ${connection.database}` : `Query ${index}`
     this.editor = sqlEditor({ text, label: 'SQL query', onRun: () => void this.execute() })
     this.editor.el.style.height = `${editorHeight}px`
-    this.copy = exportButton(this.grid, () => ({ engine: connection.engine, schema: this.lastOrigin?.schema, table: this.lastOrigin?.table, name: this.lastOrigin?.table ?? this.title }), (m) => { this.notify(m) })
+    this.copy = exportButton(this.grid, () => ({ engine: connection.engine, schema: this.lastOrigin?.schema, table: this.lastOrigin?.table, name: this.lastOrigin?.table ?? this.title }), (m) => { this.notify(m) }, () => this.rowsCut)
     this.copy.hidden = true
     this.edits = new GridEditor(this.grid, connection, () => this.el.dispatchEvent(new Event('input', { bubbles: true })), () => void this.execute(this.lastSql))
     this.grid.onChange = () => this.paintStatus()
@@ -135,6 +136,7 @@ export class QueryDoc implements DbDoc {
       this.showError(null)
       this.edits.reset()
       this.grid.set(result.columns, result.rows)
+      this.rowsCut = result.truncated
       this.lastOrigin = result.origin ? { schema: result.origin.schema, table: result.origin.table } : undefined
       this.editNote = ''
       void this.edits.attach({ columns: result.columns, rows: result.rows, origin: result.origin, database: connection.engine === 'sqlserver' ? connection.database : undefined })

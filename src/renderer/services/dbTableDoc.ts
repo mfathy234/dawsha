@@ -25,6 +25,7 @@ export class TableDoc implements DbDoc {
   private current: Mode = 'data'
   private readonly edits: GridEditor
   private summary = ''
+  private rowsCut = false
   private editNote = ''
   private loaded = false
   private ticket = 0
@@ -45,7 +46,7 @@ export class TableDoc implements DbDoc {
     this.el.append(
       h('div', { class: 'db-doc-bar' },
         h('div', { class: 'layout-switch db-modes', role: 'group', 'aria-label': 'Show' }, this.dataTab, this.columnsTab),
-        this.search, h('span', { class: 'spacer' }), refresh, this.edits.addButton, query, exportButton(this.grid, () => ({ engine: connection.engine, schema: this.schema, table: this.table, name: this.table }), (m) => { this.notify(m) })),
+        this.search, h('span', { class: 'spacer' }), refresh, this.edits.addButton, query, exportButton(this.grid, () => ({ engine: connection.engine, schema: this.schema, table: this.table, name: this.table }), (m) => { this.notify(m) }, () => this.rowsCut)),
       this.edits.notice, this.grid.el, this.columnGrid.el, this.edits.panel, this.status)
   }
 
@@ -92,6 +93,7 @@ export class TableDoc implements DbDoc {
     if (!rows || !rows.ok) { this.grid.set([], []); this.summary = rows ? rows.error : 'Could not load rows.'; this.paintStatus(); return }
     const { result } = rows
     this.grid.set(result.columns, result.rows)
+    this.rowsCut = result.truncated || result.rowCount >= BROWSE_ROWS
     this.grid.filter(this.search.value)
     void this.edits.attach({ columns: result.columns, rows: result.rows, origin: { schema: this.schema, table: this.table, columns: result.columns }, database: this.connection.engine === 'sqlserver' ? this.connection.database : undefined })
       .then((note) => { if (ticket === this.ticket) { this.editNote = note; this.paintStatus() } })

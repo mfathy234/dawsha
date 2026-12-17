@@ -1,6 +1,7 @@
 import type { DbEngine } from '../../shared/dbConnections'
-import { EXPORT_FORMATS, EXPORT_LABELS, formatRows, type ExportFormat } from '../../shared/dbExport'
+import { EXPORT_FORMATS, EXPORT_LABELS, clippingNote, exportClipping, formatRows, type ExportFormat } from '../../shared/dbExport'
 import { api } from '../api'
+import { confirmDialog } from '../components/dialogs'
 import { h, icon, placeNearAnchor } from '../dom'
 import { ICONS } from '../icons'
 import type { ResultGrid } from './resultGrid'
@@ -46,23 +47,38 @@ const menuItem = (label: string, run: () => void): HTMLButtonElement =>
   h('button', { type: 'button', class: 'menu-item', role: 'menuitem', onClick: run }, label)
 
 /** Export for a grid: copy the shown rows as CSV, JSON, a Markdown table or SQL INSERTs, or save them to a file. */
-export function exportButton(grid: ResultGrid, context: () => ExportContext, onMessage: (message: string) => void): HTMLButtonElement {
+export function exportButton(grid: ResultGrid, context: () => ExportContext, onMessage: (message: string) => void, rowsCut: () => boolean = () => false): HTMLButtonElement {
   const button = h('button', { type: 'button', class: 'btn small', 'aria-haspopup': 'menu', title: 'Copy or save the rows shown' }, icon(ICONS.download), 'Export…')
   let close: (() => void) | null = null
   const text = (format: ExportFormat): string => {
     const where = context()
     return formatRows(format, { engine: where.engine, schema: where.schema, table: where.table, columns: grid.columnNames, rows: grid.visibleRows })
   }
+  const clipped = (): string => clippingNote(exportClipping(grid.visibleRows, rowsCut()), grid.visibleRows.length)
+  const allowed = async (format: ExportFormat): Promise<boolean> => {
+    const note = clipped()
+    if (format !== 'sql' || !note) return true
+    return confirmDialog({ title: 'This result is clipped', body: `The rows shown are not the whole result: ${note}. INSERT statements built from them would write incomplete data.`, confirmLabel: 'Export the clipped INSERTs' })
+  }
+  const withNote = (message: string): string => (clipped() ? `${message} Truncated: ${clipped()}.` : message)
   const copy = (format: ExportFormat): void => {
     close?.()
-    void api.writeClipboard(text(format)).then(() => onMessage(`Copied ${grid.visibleRows.length.toLocaleString()} rows as ${EXPORT_LABELS[format]}.`), () => onMessage('Could not copy the rows.'))
+    void allowed(format).then((ok) => {
+      if (!ok) return undefined
+      const done = withNote(`Copied ${grid.visibleRows.length.toLocaleString()} rows as ${EXPORT_LABELS[format]}.`)
+      return api.writeClipboard(text(format)).then(() => onMessage(done), () => onMessage('Could not copy the rows.'))
+    })
   }
   const save = (format: ExportFormat): void => {
     close?.()
-    void api.db.exportFile(context().name, format, text(format)).then(
-      (out) => onMessage(!out.ok ? out.error : out.canceled ? '' : `Saved ${grid.visibleRows.length.toLocaleString()} rows to ${out.path}`),
-      () => onMessage('Could not save the file.')
-    )
+    void allowed(format).then((ok) => {
+      if (!ok) return undefined
+      const done = (path: string): string => withNote(`Saved ${grid.visibleRows.length.toLocaleString()} rows to ${path}.`)
+      return api.db.exportFile(context().name, format, text(format)).then(
+        (out) => onMessage(!out.ok ? out.error : out.canceled ? '' : done(out.path ?? 'the file')),
+        () => onMessage('Could not save the file.')
+      )
+    })
   }
   button.addEventListener('click', () => {
     if (close) { close(); close = null; return }

@@ -91,3 +91,13 @@ describe('formatRows and helpers', () => {
     expect(table.split('\n')).toEqual(['id  type', '--  ------', '1   SIMPLE'])
   })
 })
+
+describe('export clipping', () => {
+  it('counts cut cells and says what was left out', async () => {
+    const { clippingNote, exportClipping } = await import('../../src/shared/dbExport')
+    const cut = 'x'.repeat(4096) + '…'
+    expect(clippingNote(exportClipping([['a', 1]], false), 1)).toBe('')
+    expect(clippingNote(exportClipping([[cut, 'b'], [cut, null]], false), 2)).toBe('2 long values are cut short')
+    expect(clippingNote(exportClipping([[cut]], true), 1000)).toBe('only the first 1,000 rows of a larger result and 1 long value is cut short')
+  })
+})
