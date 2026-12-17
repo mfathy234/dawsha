@@ -127,3 +127,6 @@
 .mission-log pre, .mission-patch { margin: 0; padding: 8px 10px; max-height: 280px; overflow: auto; font: var(--fs-1)/1.5 var(--font-mono); white-space: pre; background: var(--well); border-radius: var(--r-1); }
 .mission-diff { display: grid; gap: 8px; }
 .mission-merged { color: var(--text-2); }
+
+.mission-commands { margin: var(--s-2) 0 0; padding-left: var(--s-4); display: grid; gap: var(--s-1); text-align: start; }
+.mission-commands code { overflow-wrap: anywhere; }

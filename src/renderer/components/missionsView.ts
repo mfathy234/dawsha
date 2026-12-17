@@ -123,12 +123,12 @@ export class MissionsView {
 
   private async command(m: MissionView, action: MissionAction, worker?: Worker, index = this.index) {
     const task = m.plan.tasks[index]
+    const commands = action === 'approve' ? verifyCommands(m) : []
     const prompts = {
       pause: 'Pause new assignments? Active workers will finish their current assignment.',
       approve: 'Start the approved workers? They can send task details, constraints and the contents of owned files to ' +
         m.plan.workers.map(workerName).join(', ') + '. Changes stay on local task branches. Acceptance criteria are reviewed, not executed as commands.' +
-        (verifyCommands(m).length ? ' Verification commands will run on this computer in a clean checkout of each result: ' +
-          verifyCommands(m).map(v => v.id + ': ' + v.command).join('; ') + '.' : ''),
+        (commands.length ? ' These commands will run on this computer, in a clean checkout of each result:' : ''),
       resume: 'Allow the next eligible work or review to start using your saved settings?',
       handoff: 'Send the task and its available checkpoint to ' + (worker && workerName(worker)) + ' on its next run?',
       recover: 'Only recover if you have confirmed the previous worker has stopped. Unfinished changes may need review.',
@@ -137,11 +137,11 @@ export class MissionsView {
     }
     const name = task ? task.title.trim().split('\n')[0] || task.id : m.plan.title
     const labels = {
-      pause: `Pause ${m.plan.title}`, approve: `Start ${m.plan.title}`, resume: `Resume ${m.plan.title}`,
+      pause: `Pause ${m.plan.title}`, approve: commands.length ? `Start ${m.plan.title} and run ${commands.length} ${commands.length === 1 ? 'command' : 'commands'}` : `Start ${m.plan.title}`, resume: `Resume ${m.plan.title}`,
       handoff: `Hand off ${name}`, recover: `Recover ${name}`, cancel: `Stop worker on ${name}`, retry: `Retry ${name}`
     }
     const onTask = action === 'handoff' || action === 'recover' || action === 'cancel' || action === 'retry'
-    if (!await confirmDialog({ title: onTask ? `${name} · ${m.plan.title}` : m.plan.title, body: prompts[action], confirmLabel: labels[action], danger: action === 'cancel' })) return
+    if (!await confirmDialog({ title: onTask ? `${name} · ${m.plan.title}` : m.plan.title, body: prompts[action], content: commands.length ? h('ul', { class: 'mission-commands' }, ...commands.map(v => h('li', {}, h('b', {}, v.id + ': '), h('code', { dir: 'ltr' }, v.command)))) : undefined, confirmLabel: labels[action], danger: action === 'cancel' })) return
     try {
       await api.missions.command(m.id, m.revision, action, task?.id, worker?.id)
     } catch (error) { toast(String(error)) }
