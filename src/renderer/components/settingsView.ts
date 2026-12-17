@@ -77,7 +77,7 @@ import { AgentFeaturesPanel } from './agentFeaturesPanel'
 import { AGENT_FEATURES_TEXT } from '../../shared/agentFeatures'
 import { GRID_STYLE_LABELS, type GridStyle } from '../../shared/gridStyle'
 import { setGridStyle } from '../sessionsLayout'
-import { DEFAULT_APPEARANCE, FRAME_STYLE_LABELS, OPENING_LAYOUT_LABELS, PANE_STYLE_LABELS, TONE_LABELS, isDesktopAppStyle, sameAppearance } from '../../shared/appearance'
+import { ACCENT_CHOICE_LABELS, DEFAULT_APPEARANCE, FRAME_STYLE_LABELS, OPENING_LAYOUT_LABELS, PANE_STYLE_LABELS, TONE_LABELS, isDesktopAppStyle, sameAppearance } from '../../shared/appearance'
 import { backToClassic, setAppearance, setOpeningLayout, useDesktopAppStyle } from '../appearanceActions'
 import { setDefaultView } from '../chat/chatActions'
 import { ViewSwitch } from '../chat/viewSwitch'
@@ -475,7 +475,7 @@ export class SettingsViewComponent {
       ),
       h('div', { class: 'set-style-actions' },
         on ? h('span', { class: 'set-style-state', id: 'appearance-desktop-on', role: 'status' }, 'On') : h('button', { class: 'btn primary', type: 'button', id: 'appearance-use-desktop', onClick: () => useDesktopAppStyle() }, 'Use it'),
-        h('button', { class: 'btn', type: 'button', id: 'appearance-back-classic', disabled: sameAppearance(state.settings.appearance, DEFAULT_APPEARANCE), onClick: () => backToClassic() }, 'Back to Classic')
+        h('button', { class: 'btn', type: 'button', id: 'appearance-back-classic', disabled: sameAppearance(state.settings.appearance, { ...DEFAULT_APPEARANCE, accent: state.settings.appearance.accent }), onClick: () => backToClassic() }, 'Back to Classic')
       )
     )
   }
@@ -486,6 +486,7 @@ export class SettingsViewComponent {
       row('Panes', this.choice('appearance-panes', 'Panes', PANE_STYLE_LABELS, appearance.panes, (panes) => setAppearance({ panes })), h('p', { class: 'hint' }, 'Quiet: rounded panes, a calmer header, and one line that sums up the last reply with Review, Commit and Undo.')),
       row('Frame', this.choice('appearance-frame', 'Frame', FRAME_STYLE_LABELS, appearance.frame, (frame) => setAppearance({ frame })), h('p', { class: 'hint' }, 'Sidebar: New session, Search and the Sessions, Missions, Files, Work and Skills tabs move into the sidebar, and the top bar goes away.')),
       row('Tone', this.choice('appearance-tone', 'Tone', TONE_LABELS, appearance.tone, (tone) => setAppearance({ tone })), h('p', { class: 'hint' }, "Warm: neutral greys instead of blue greys. Your theme's accent stays.")),
+      row('Accent', this.choice('appearance-accent', 'Accent', ACCENT_CHOICE_LABELS, appearance.accent, (accent) => setAppearance({ accent })), h('p', { class: 'hint' }, "Emerald keeps your theme's colour. Ember paints orange over any theme, in light and dark.")),
       row('Layout when Dawsha opens', this.choice('appearance-layout', 'Layout when Dawsha opens', OPENING_LAYOUT_LABELS, sessionsLayout, setOpeningLayout), h('p', { class: 'hint' }, 'You can switch at any time from the View menu.')),
       ...this.companionRows(state)
     ]

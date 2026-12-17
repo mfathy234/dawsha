@@ -48,7 +48,7 @@ function writeSession(sandbox: Sandbox): void {
   writeFileSync(join(sandbox.sessionsDir, `${SESSION}.json`), JSON.stringify({ pid: process.pid, sessionId: SESSION, cwd: sandbox.projectFolder, name: 'Change a', nameSource: 'user', status: 'idle', startedAt: now, updatedAt: now }))
 }
 
-async function chooseAppearance(page: Page, group: 'Panes' | 'Frame' | 'Tone' | 'Layout when Dawsha opens', label: string): Promise<void> {
+async function chooseAppearance(page: Page, group: 'Panes' | 'Frame' | 'Tone' | 'Accent' | 'Layout when Dawsha opens', label: string): Promise<void> {
   await openSettings(page, 'appearance')
   await page.getByRole('group', { name: group, exact: true }).getByRole('button', { name: label, exact: true }).click()
 }
@@ -95,6 +95,26 @@ test('each option switches live and survives a restart', async () => {
   }
 })
 
+test('Ember paints the orange accent live and survives a restart', async () => {
+  const sandbox = createSandbox()
+  let { app, page } = await launchApp(sandbox)
+  try {
+    const emerald = await cssVar(page, '--accent')
+    await chooseAppearance(page, 'Accent', 'Ember')
+    await expect.poll(() => cssVar(page, '--accent')).toBe('#e2713a')
+    expect(emerald).not.toBe('#e2713a')
+    await expect(page.locator('html')).toHaveAttribute('data-accent', 'ember')
+    await expect.poll(() => settingsOf(sandbox).appearance?.accent).toBe('ember')
+    await closeApp(app)
+    ;({ app, page } = await launchApp(sandbox))
+    await expect.poll(() => cssVar(page, '--accent')).toBe('#e2713a')
+    await chooseAppearance(page, 'Accent', 'Emerald')
+    await expect.poll(() => cssVar(page, '--accent')).toBe(emerald)
+  } finally {
+    await closeApp(app)
+  }
+})
+
 test('Use it sets all three, and Back to Classic puts them back', async () => {
   const sandbox = createSandbox()
   const { app, page } = await launchApp(sandbox)
@@ -104,7 +124,7 @@ test('Use it sets all three, and Back to Classic puts them back', async () => {
     await expect(page.locator('.app')).toHaveClass(/panes-quiet/)
     await expect(page.locator('.app')).toHaveClass(/tone-warm/)
     await expect(page.locator('.app')).toHaveClass(/frame-sidebar/)
-    await expect.poll(() => settingsOf(sandbox).appearance).toEqual({ panes: 'quiet', frame: 'sidebar', tone: 'warm' })
+    await expect.poll(() => settingsOf(sandbox).appearance).toEqual({ panes: 'quiet', frame: 'sidebar', tone: 'warm', accent: 'emerald' })
     await expect(page.locator('#appearance-desktop-on')).toHaveText('On')
     await expect(page.locator('#appearance-use-desktop')).toHaveCount(0)
     await expect(page.getByRole('group', { name: 'Panes', exact: true }).getByRole('button', { name: 'Quiet' })).toHaveAttribute('aria-pressed', 'true')
@@ -112,7 +132,7 @@ test('Use it sets all three, and Back to Classic puts them back', async () => {
     await page.locator('#appearance-back-classic').click()
     await expect(page.locator('.app')).not.toHaveClass(/panes-quiet|frame-sidebar|tone-warm/)
     await expect(page.locator('.topbar')).toBeVisible()
-    await expect.poll(() => settingsOf(sandbox).appearance).toEqual({ panes: 'classic', frame: 'topbar', tone: 'cool' })
+    await expect.poll(() => settingsOf(sandbox).appearance).toEqual({ panes: 'classic', frame: 'topbar', tone: 'cool', accent: 'emerald' })
     await expect(page.locator('#new-session')).toBeVisible()
     await expect(page.locator('.topbar #settings-button')).toBeVisible()
   } finally {

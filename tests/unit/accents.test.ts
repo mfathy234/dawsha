@@ -57,3 +57,11 @@ describe('accent colours', () => {
     expect(resolveAccent(THEMES[0], 'nope')).toBeNull()
   })
 })
+
+describe.each(THEMES)('Ember on $name', (theme) => {
+  it('paints the Ember colours with a label that reads on them', () => {
+    const { app } = applyAccent(theme, 'ember')
+    expect(app.accent).toBe(theme.kind === 'dark' ? '#e2713a' : '#d9622b')
+    expect(contrastRatio(app.onAccent, app.accent)).toBeGreaterThanOrEqual(MIN)
+  })
+})
