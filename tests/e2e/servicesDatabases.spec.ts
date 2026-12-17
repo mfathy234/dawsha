@@ -106,11 +106,16 @@ test('add a SQLite connection, browse it, run SQL and remove it', async () => {
     await expect(page.locator('.db-sql .db-status-line')).toContainText('first 1,000 rows')
     const csvRows = await page.locator('.db-sql .svc-grid-row').count()
     expect(csvRows).toBeLessThan(60)
-    await page.locator('.db-sql').getByRole('button', { name: 'Copy as CSV' }).click()
-    await expect(page.locator('.db-sql').getByRole('button', { name: 'Copied' })).toBeVisible()
+    await page.locator('.db-sql').getByRole('button', { name: 'Export…' }).click()
+    await page.getByRole('menuitem', { name: 'CSV', exact: true }).click()
+    await expect(page.locator('.db-sql .db-status-line')).toContainText('Copied 1,000 rows as CSV')
     const csv = await app.evaluate(({ clipboard }) => clipboard.readText())
     expect(csv.split('\r\n')[0]).toBe('id,customer,total')
     expect(csv.split('\r\n')).toHaveLength(1001)
+
+    await page.locator('.db-sql').getByRole('button', { name: 'Explain' }).click()
+    await expect(page.locator('.db-sql .db-plan')).toContainText(/SCAN|SEARCH/)
+    await expect(page.locator('.db-sql .db-status-line')).toContainText('the query was not run')
 
     await editor.click()
     await page.keyboard.press('Control+a')
