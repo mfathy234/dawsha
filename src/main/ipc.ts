@@ -79,6 +79,7 @@ import type { OpsWatcher } from './opsWatcher'
 import type { StatusWatcher } from './statusWatcher'
 import { exportTranscript } from './transcriptExport'
 import { revealHandoff, writeHandoffTranscript } from './handoffTranscript'
+import { writeRelayText } from './relayFiles'
 import { exportSettings, readSettingsImport } from './settingsTransfer'
 import { refreshJumpList } from './desktopLaunch'
 import { exportTimeline, sessionTimeline } from './sessionTimeline'
@@ -525,6 +526,8 @@ export function registerIpc(
   ipcMain.handle(IPC.transcriptExport, (_event, request: TranscriptRequest) => exportTranscript(getWindow(), request))
   ipcMain.handle(IPC.handoffTranscript, (_event, request: unknown) => writeHandoffTranscript(settings.get().projects, join(app.getPath('userData'), 'handoffs'), request))
   ipcMain.handle(IPC.handoffReveal, (_event, path: unknown) => revealHandoff(join(app.getPath('userData'), 'handoffs'), path))
+  // Relay chat.
+  ipcMain.handle(IPC.relayText, (_event, request: unknown) => writeRelayText(join(app.getPath('userData'), 'relay'), request))
   ipcMain.handle(IPC.timelineSession, (_event, request: TimelineRequest) => sessionTimeline(request))
   ipcMain.handle(IPC.timelineExport, (_event, request: TimelineExportRequest) => exportTimeline(getWindow(), request))
   ipcMain.handle(IPC.timelineSearch, (_event, request: TimelineSearchRequest) => searchTimelines(request, settings.get().projects))

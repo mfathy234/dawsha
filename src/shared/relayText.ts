@@ -6,7 +6,9 @@ import type { AgentKind } from './types'
 /** The first line of every text Dawsha hands an agent in a relay; the thread uses it to tell those messages from the user's own. */
 export const RELAY_MARK = '[Dawsha relay]'
 /** What an agent is given on joining, in tokens (about four characters each). Far below any agent's window, so a switch never starts a chat full. */
-export const RELAY_BUDGET_TOKENS = 20_000
+export const RELAY_BUDGET_TOKENS = 30_000
+/** A first join up to this size goes in as the agent's first prompt; anything longer is saved to a file the prompt points at. */
+export const RELAY_INLINE_MAX = 6000
 export const RELAY_OUTPUT_CHARS = 600
 export const RELAY_OUTPUT_LINES = 12
 export const RELAY_REPLY_HEAD_CHARS = 700
@@ -183,6 +185,8 @@ export interface JoinInput {
   /** A message of the user that no agent has answered yet (for example one a usage limit stopped). */
   pending?: string | null
   budget?: number
+  /** Messages of the chat older than what was read; they are not in the text. */
+  earlier?: number
 }
 
 export interface Handover {
@@ -208,6 +212,7 @@ export function buildJoinText(input: JoinInput): Handover {
     `It has ${turns} turn${turns === 1 ? '' : 's'}${authors.length > 0 ? `, answered by ${authors.join(' and ')}` : ''}. You are now the active agent: the next message from the user is for you.`,
     'Below is the whole conversation: the user\'s messages in full, every answer, and the commands that ran and files that changed. Treat it as your own memory and do not redo finished work.',
     body.trimmed ? 'To fit, the oldest tool output was shortened or left out. The user\'s messages are all intact.' : '',
+    input.earlier ? `The ${input.earlier} oldest message${input.earlier === 1 ? '' : 's'} of the chat are not included.` : '',
     '',
     '--- conversation ---',
     body.text,
@@ -216,7 +221,7 @@ export function buildJoinText(input: JoinInput): Handover {
   ].filter((line, index, all) => line !== '' || all[index - 1] !== '')
   const tail = `${filesBlock(dedupe(files, input.files), 'Files changed in this chat (read them before you edit them):')}${input.pending?.trim() ? `The user's last message is still unanswered:\n${input.pending.trim()}` : ENDING}`
   const text = `${head.join('\n')}\n${tail}`
-  return { text, join: { kind: 'first', turns, tokens: estimateTokens(text), trimmed: body.trimmed } }
+  return { text, join: { kind: 'first', turns, tokens: estimateTokens(text), trimmed: body.trimmed || (input.earlier ?? 0) > 0 } }
 }
 
 export interface CatchUpInput {
@@ -273,4 +278,15 @@ export function switchHint(joined: boolean, active: boolean, tokens: number, mis
   if (active) return { kind: 'active', text: 'active' }
   if (joined) return { kind: 'back', text: missedTurns === 0 ? 'back: nothing missed' : `back: catch-up of ${missedTurns} turn${missedTurns === 1 ? '' : 's'}` }
   return { kind: 'join', text: `joins: reads ${formatTokens(tokens)} tokens` }
+}
+
+export type Delivery = 'inline' | 'file'
+
+/** How a handover reaches the agent: a first join that is short enough is its first prompt, everything else is a file it is told to read. */
+export const deliveryOf = (handover: Handover): Delivery => (handover.join.kind === 'first' && handover.text.length <= RELAY_INLINE_MAX ? 'inline' : 'file')
+
+/** The one line an agent is sent when its handover is a file. It starts with the marker so the thread does not show it as the user's. */
+export function pointerPrompt(join: RelayJoin, path: string): string {
+  const lead = join.kind === 'first' ? 'You are joining a chat that is already under way and you are now the active agent.' : 'You are the active agent again.'
+  return `${RELAY_MARK} ${lead} Read the file "${path}" first: it holds ${size(join)} of the chat and ends with what to do next. Then reply with one short line saying you are caught up, and wait for the user.`
 }

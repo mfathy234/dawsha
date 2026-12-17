@@ -196,6 +196,8 @@ export const IPC = {
   knownLimits: 'agents:known-limits',
   transcriptExport: 'transcript:export',
   handoffTranscript: 'handoff:transcript',
+  // Relay chat: the text a joining agent is told to read.
+  relayText: 'relay:text',
   handoffReveal: 'handoff:reveal',
   timelineSession: 'timeline:session',
   timelineExport: 'timeline:export',

@@ -134,3 +134,24 @@ describe('divider and hints', () => {
     expect(switchHint(false, false, 19_000, 0).text).toBe('joins: reads ~19k tokens')
   })
 })
+
+describe('delivery', () => {
+  it('sends a short first join inline and everything else as a file', async () => {
+    const { deliveryOf, pointerPrompt, RELAY_INLINE_MAX } = await import('../../src/shared/relayText')
+    const small = buildJoinText({ agent: 'codex', project: 'p', items: chat })
+    expect(deliveryOf(small)).toBe('inline')
+    expect(deliveryOf({ ...small, text: 'x'.repeat(RELAY_INLINE_MAX + 1) })).toBe('file')
+    expect(deliveryOf(buildCatchUpText({ agent: 'claude', missed: [], others: ['codex'] }))).toBe('file')
+    const line = pointerPrompt({ kind: 'return', turns: 2, tokens: 1200, trimmed: false }, '/tmp/relay/x.md')
+    expect(line.startsWith(RELAY_MARK)).toBe(true)
+    expect(line).not.toContain('\n')
+    expect(line).toContain('"/tmp/relay/x.md"')
+    expect(line).toContain('2 turns, ~1.2k tokens')
+  })
+
+  it('says so when older messages were not read', () => {
+    const { text, join } = buildJoinText({ agent: 'codex', project: 'p', items: chat, earlier: 12 })
+    expect(text).toContain('The 12 oldest messages of the chat are not included.')
+    expect(join.trimmed).toBe(true)
+  })
+})

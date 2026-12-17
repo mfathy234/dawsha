@@ -288,6 +288,8 @@ export interface GridApi extends AreaApi {
   exportTranscript(request: TranscriptRequest): Promise<TranscriptResult>
   writeHandoffTranscript(request: HandoffTranscriptRequest): Promise<HandoffTranscriptResult>
   revealHandoff(path: string): Promise<void>
+  // Relay chat.
+  writeRelayText(request: import('./relayFiles').RelayTextRequest): Promise<import('./relayFiles').RelayTextResult>
   sessionTimeline(request: TimelineRequest): Promise<TimelineResult>
   exportTimeline(request: TimelineExportRequest): Promise<TimelineExportResult>
   searchTimelines(request: TimelineSearchRequest): Promise<TimelineSearchResult>

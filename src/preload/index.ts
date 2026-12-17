@@ -279,6 +279,8 @@ const api: GridApi = {
   exportTranscript: (request) => ipcRenderer.invoke(IPC.transcriptExport, request),
   writeHandoffTranscript: (request) => ipcRenderer.invoke(IPC.handoffTranscript, request),
   revealHandoff: (path) => ipcRenderer.invoke(IPC.handoffReveal, path),
+  // Relay chat.
+  writeRelayText: (request) => ipcRenderer.invoke(IPC.relayText, request),
   sessionTimeline: (request) => ipcRenderer.invoke(IPC.timelineSession, request),
   exportTimeline: (request) => ipcRenderer.invoke(IPC.timelineExport, request),
   searchTimelines: (request) => ipcRenderer.invoke(IPC.timelineSearch, request),

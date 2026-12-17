@@ -141,6 +141,8 @@ function computeMatches(state: AppState): Matches {
 }
 
 export function primaryTab(pane: PaneState): TermState {
+  const relayTab = pane.relay ? pane.tabs.find((t) => t.agent === pane.relay?.active) : undefined
+  if (relayTab) return relayTab
   const active = pane.tabs.find((t) => t.id === pane.activeTabId) ?? pane.tabs[0]
   if (active.agent !== 'shell') return active
   return pane.tabs.find((t) => t.agent !== 'shell') ?? active
