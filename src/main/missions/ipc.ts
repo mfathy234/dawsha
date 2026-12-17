@@ -103,7 +103,8 @@ export function registerMissions(window: () => BrowserWindow | null, settings: (
   ipcMain.handle('missions:merge',async (event,id:string,taskId:string)=>{
     authorize(event)
     const result = await mergeTask(taskRefs(id,taskId,true))
-    service().store.merged(id,taskId)
+    // The merge is already in git; a failed note about it must not report the merge as failed.
+    try { service().store.merged(id,taskId) } catch (error) { console.warn('Could not record the merge of task',taskId,error) }
     return result
   })
   return { service }

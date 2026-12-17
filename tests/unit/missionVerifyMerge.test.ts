@@ -1,12 +1,12 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MissionEngine } from '../../src/main/missions/engine'
 import { diffTask, mergeTask, type TaskRefs } from '../../src/main/missions/merge'
 import { MissionStore } from '../../src/main/missions/store'
-import { runVerification } from '../../src/main/missions/verify'
+import { runVerification, sweepVerifyDirs } from '../../src/main/missions/verify'
 import { canInspect, canMerge, mergeConfirmation, verifyCommands, verifyWord } from '../../src/renderer/missionBoard'
 import { validatePlan, validVerifyCommand, type MissionView, type Plan } from '../../src/shared/missions'
 
@@ -266,4 +266,34 @@ describe('mission board helpers', () => {
     expect(text.body).toContain('main')
     expect(text.confirmLabel).toBe('Merge mission/m/a-t into main')
   })
+})
+
+describe('verification cleanup and recovery', () => {
+  it('sweeps stale verify folders and leaves other folders alone', async () => {
+    const root = join(dir, 'sweep')
+    mkdirSync(join(root, 'verify-old', 'checkout'), { recursive: true })
+    mkdirSync(join(root, 'job-keep'), { recursive: true })
+    expect(await sweepVerifyDirs(root, [repo])).toBe(1)
+    expect(readdirSync(root)).toEqual(['job-keep'])
+    expect(await sweepVerifyDirs(join(dir, 'missing'))).toBe(0)
+  })
+
+  it('clears a pending verification when the task is recovered', () => {
+    const store = new MissionStore(':memory:')
+    const id = store.create(plan('npm test'))
+    store.approve(id, 0)
+    const claim = store.claim(id, await0())!
+    store.checkpoint(id, claim.token, 'b'.repeat(40))
+    store.verification(id, claim.token, 'pending', '')
+    store.pause(id)
+    store.recover(id, claim.token)
+    expect(store.list()[0].tasks[0].verifyStatus).toBeUndefined()
+  })
+
+  it('does not suggest git merge --abort when no merge was started', async () => {
+    const refs = missionBranch(() => writeFileSync(join(repo, 'text.txt'), 'task version\n'))
+    writeFileSync(join(repo, 'text.txt'), 'main version\n')
+    git('commit', '-qam', 'main edit')
+    await expect(mergeTask(refs)).rejects.not.toThrow(/git merge --abort/)
+  }, 30000)
 })

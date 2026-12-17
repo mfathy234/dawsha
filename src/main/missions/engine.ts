@@ -1,7 +1,7 @@
 import type { AgentLimitStore } from '../../shared/agentLimits'
 import type { MissionAction, MissionTask, MissionView, Worker } from '../../shared/missions'
 import type { Claim, MissionStore } from './store'
-import { runVerification, type VerifyInput, type VerifyResult } from './verify'
+import { runVerification, sweepVerifyDirs, type VerifyInput, type VerifyResult } from './verify'
 
 type Permission = (worker:Worker,task:MissionTask,phase:Claim['phase']) => {instructions:string;model:string} | null
 type Execute = (input: Claim & {
@@ -36,6 +36,7 @@ export class MissionEngine {
     for (const m of store.list()) {
       if (m.status === 'running' && m.tasks.some(t => t.active)) store.pause(m.id)
     }
+    void sweepVerifyDirs(rootDir,[...new Set(store.list().flatMap(m => Object.keys(m.plan.bases ?? {})))]).catch(()=>undefined)
     this.interval = setInterval(()=>this.request(),30_000)
     this.interval.unref()
     this.request()

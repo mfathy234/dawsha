@@ -94,10 +94,11 @@ async function mergeNow(refs: TaskRefs): Promise<MissionMerge> {
     await runGit(repo, ['merge', '--no-ff', '--no-edit', '-m', 'merge: mission task ' + refs.taskId + ' from ' + branch, checkpoint], await identity(repo))
   } catch (error) {
     const conflicts = await runGit(repo, ['diff', '--name-only', '--diff-filter=U', '-z']).then(v => v.split('\0').filter(Boolean), () => [])
-    const aborted = await runGit(repo, ['merge', '--abort']).then(() => true, () => false)
+    const started = await runGit(repo, ['rev-parse', '-q', '--verify', 'MERGE_HEAD']).then(() => true, () => false)
+    const aborted = started && (await runGit(repo, ['merge', '--abort']).then(() => true, () => false))
     const why = conflicts.length ? 'Conflicts in ' + conflicts.slice(0, 5).join(', ') + '.' : (error instanceof GitError ? error.message : 'Git refused the merge.')
     throw new Error('Could not merge ' + branch + ' into ' + target + '. ' + why +
-      (aborted ? ' The merge was aborted and your project is unchanged.' : ' Run "git merge --abort" in the project to restore it.'))
+      (aborted ? ' The merge was aborted and your project is unchanged.' : started ? ' Run "git merge --abort" in the project to restore it.' : ' The merge did not start and your project is unchanged.'))
   }
   return { branch, target, commit: (await runGit(repo, ['rev-parse', 'HEAD'])).trim() }
 }

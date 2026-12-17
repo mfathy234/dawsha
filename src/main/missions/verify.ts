@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { mkdir, mkdtemp, rmdir } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import type { VerifyStatus } from '../../shared/missions'
 import { validVerifyCommand } from '../../shared/missions'
@@ -89,9 +89,31 @@ export async function runVerification(input: VerifyInput): Promise<VerifyResult>
     const reason = error instanceof GitError ? error.message : String(error instanceof Error ? error.message : error)
     return { status: 'error', output: 'Could not prepare a clean checkout: ' + reason }
   } finally {
-    if (dir) {
-      if (added) await runGit(repo, ['worktree', 'remove', '--force', cwd], {}, 30_000).catch(() => {})
-      await rmdir(dir).catch(() => {})
+    if (dir) await removeCheckout(repo, dir, cwd, added)
+  }
+}
+
+const REMOVE_ATTEMPTS = 3
+const REMOVE_WAIT_MS = 300
+const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
+
+/** Takes the throwaway checkout away: git first, a few times as a stopped process may still hold files, then by hand plus a prune so no registration is left behind. */
+async function removeCheckout(repo: string, dir: string, cwd: string, added: boolean): Promise<void> {
+  if (added) {
+    for (let attempt = 0; attempt < REMOVE_ATTEMPTS; attempt++) {
+      if (await runGit(repo, ['worktree', 'remove', '--force', cwd], {}, 30_000).then(() => true, () => false)) break
+      await pause(REMOVE_WAIT_MS)
     }
   }
+  await rm(dir, { recursive: true, force: true, maxRetries: REMOVE_ATTEMPTS, retryDelay: REMOVE_WAIT_MS }).catch(() => {})
+  if (added) await runGit(repo, ['worktree', 'prune'], {}, 30_000).catch(() => {})
+}
+
+/** Removes verify-* folders an earlier run left behind (a crash, a locked file), and prunes the repositories' registrations of them. */
+export async function sweepVerifyDirs(rootDir: string, repos: readonly string[] = []): Promise<number> {
+  let names: string[]
+  try { names = (await readdir(rootDir)).filter(name => name.startsWith('verify-')) } catch { return 0 }
+  for (const name of names) await rm(join(rootDir, name), { recursive: true, force: true, maxRetries: REMOVE_ATTEMPTS, retryDelay: REMOVE_WAIT_MS }).catch(() => {})
+  if (names.length > 0) for (const repo of repos) await runGit(repo, ['worktree', 'prune'], {}, 30_000).catch(() => {})
+  return names.length
 }

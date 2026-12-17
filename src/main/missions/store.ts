@@ -294,6 +294,7 @@ export class MissionStore {
       if ((outcome === 'quota' || outcome === 'unavailable') && phase === 'work') p.attempts--
       this.db.prepare('UPDATE reservations SET released=? WHERE token=?').run(now,token)
       delete p.claim
+      if (p.verifyStatus === 'pending') { delete p.verifyStatus; delete p.verifyOutput }
       if (outcome === 'passed') p.state = phase === 'review' ? 'done' : 'review'
       // A review that was interrupted or could not run is still waiting for a review, not more work.
       else if (outcome === 'unavailable' || (outcome === 'interrupted' && phase === 'review')) p.state = phase === 'review' ? 'review' : 'queued'
