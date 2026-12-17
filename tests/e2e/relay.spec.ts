@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { closeApp, createSandbox, launchApp, type Sandbox } from './helpers'
@@ -125,6 +125,48 @@ test('a switch while the agent is working asks first, and an inactive agent term
     await pane.locator('.relay-readonly').getByRole('button', { name: 'Make active' }).click()
     await expect(pane.locator('.relay-chip')).toContainText('Claude')
     await expect(pane.locator('.relay-readonly')).toBeHidden()
+  } finally {
+    await closeApp(app)
+  }
+})
+
+const AGY = resolve(__dirname, '../support/fakeAgy.cjs')
+const AGY_ID = '7c1d2e3f-4a50-4b61-9c72-83a4b5c6d7e8'
+const agyTranscript = (sandbox: Sandbox): string => join(sandbox.agyHome, 'brain', AGY_ID, '.system_generated', 'logs', 'transcript.jsonl')
+
+test('a relay hands the chat to Antigravity and back, and its menus list every other agent', async () => {
+  const sandbox = createSandbox()
+  const { app, page } = await launchApp(sandbox, { ...agentEnv(sandbox), DAWSHA_AGY_COMMAND: process.execPath, DAWSHA_AGY_ARGS: JSON.stringify([AGY]), FAKE_AGY_ID: AGY_ID })
+  try {
+    const pane = await startRelay(page, sandbox)
+    const chat = pane.locator('.chat')
+    await expect(chat.locator('.chat-you').first()).toContainText('Build the parser', { timeout: 20_000 })
+
+    await switchTo(page, pane, 'agy')
+    await expect(pane.locator('.relay-chip')).toContainText('Antigravity')
+    await expect(chat.locator('.chat-switch').first()).toContainText('Switched to Antigravity', { timeout: 20_000 })
+    await expect(chat.locator('.chat-thread')).not.toContainText('[Dawsha relay]')
+    await expect.poll(() => existsSync(agyTranscript(sandbox)) && readFileSync(agyTranscript(sandbox), 'utf8').includes('Echo:'), { timeout: 20_000 }).toBe(true)
+
+    await chat.getByLabel('Message').fill('Now add tests')
+    await chat.getByLabel('Message').press('Enter')
+    await expect(chat.locator('.chat-say').filter({ hasText: 'Echo: Now add tests' })).toBeVisible({ timeout: 20_000 })
+    await expect(chat.locator('.chat-say').filter({ hasText: 'Done.' }).last()).toBeVisible({ timeout: 20_000 })
+    await expect(pane.locator('.pane-state')).not.toContainText(/working/i, { timeout: 20_000 })
+
+    await pane.locator('.relay-chip').click()
+    await expect(page.locator('.relay-menu .relay-item')).toHaveCount(3)
+    await page.keyboard.press('Escape')
+    await pane.locator('.pane-actions-button, [aria-label="Pane actions"]').first().click()
+    await page.getByRole('menuitem', { name: 'New terminal' }).click()
+    await expect(page.getByRole('menuitem', { name: /Antigravity/ })).toHaveCount(0)
+    await expect(page.getByRole('menuitem', { name: /Claude/ })).toHaveCount(0)
+    await expect(page.getByRole('menuitem', { name: /Codex/ })).toHaveCount(1)
+    await page.keyboard.press('Escape')
+
+    await switchTo(page, pane, 'claude')
+    await expect(pane.locator('.relay-chip')).toContainText('Claude')
+    await expect(chat.locator('.chat-switch').filter({ hasText: 'Switched back to Claude' })).toBeVisible({ timeout: 20_000 })
   } finally {
     await closeApp(app)
   }
