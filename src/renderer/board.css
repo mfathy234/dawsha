@@ -108,6 +108,16 @@
 .pane-header > .icon-btn { width: 28px; height: 28px; border-radius: var(--r-pill); }
 .pane-header > .state-pill { align-self: center; height: 22px; padding: 0 10px; border-radius: var(--r-pill); background: color-mix(in srgb, var(--text) 7%, transparent); line-height: 1; }
 .pane-header .pane-titles { align-items: center; }
+.pane-header .pane-fresh, .pane-header .chip-resumed, .pane-header .chip-from, .pane-header .chip-opened, .pane-header .pane-tag { flex: none; overflow: visible; text-overflow: clip; white-space: nowrap; }
+.pane-header .pane-title { flex: 0 1 auto; min-width: 3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pane-header .pane-state, .pane-header .pane-state .state-pill { flex: none; }
+.pane-header .pane-state .state-pill { box-sizing: border-box; height: 22px; min-width: 22px; padding: 0 8px; justify-content: center; border-radius: var(--r-pill); }
+@container pane (max-width: 560px) {
+  .pane-header .pane-tag, .pane-header .pane-fresh, .pane-header .chip-from, .pane-header .chip-opened { display: none; }
+}
+@container pane (max-width: 460px) {
+  .pane-header .chip-resumed, .pane-header .chip-branch { display: none; }
+}
 .pane-header .state-pill.state-working, .pane-header[data-state='working'] .state-pill { background: var(--accent-soft, color-mix(in srgb, var(--accent) 14%, transparent)); }
 .pane-header .state-pill.state-needs, .pane-header[data-state='needs'] .state-pill { background: var(--needs-soft, color-mix(in srgb, var(--needs) 14%, transparent)); }
 

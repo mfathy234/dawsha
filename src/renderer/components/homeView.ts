@@ -82,7 +82,7 @@ export class HomeViewComponent {
     // The grid reflows to 6 columns, then 1, as the window narrows; widths scale with it.
     new ResizeObserver(([entry]) => {
       const width = entry.contentRect.width
-      const columns = width >= 1000 ? GRID_COLUMNS : width >= 640 ? 6 : 1
+      const columns = width >= 840 ? GRID_COLUMNS : width >= 640 ? 6 : 1
       if (columns === this.columns) return
       this.columns = columns
       this.grid.style.setProperty('--cols', String(columns))

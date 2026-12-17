@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { closeApp, createSandbox, launchApp } from './helpers'
 
-const BOARD = ['welcome', 'needs', 'pr', 'limits', 'day', 'upnext', 'pip', 'tokens']
+const BOARD = ['welcome', 'pip', 'limits', 'day', 'needs', 'pr', 'upnext', 'tokens']
 const order = (page: import('@playwright/test').Page): Promise<string[]> =>
   page.locator('.home-grid .home-card').evaluateAll(cards => cards.map(card => (card as HTMLElement).dataset.widget ?? ''))
 

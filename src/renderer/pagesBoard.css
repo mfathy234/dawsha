@@ -55,8 +55,10 @@
 .hx-reqtabs { padding: 8px 10px 0; gap: 2px; }
 .hx-rtab { align-items: center; padding: 7px 10px 8px; border-radius: var(--r-tile) var(--r-tile) 0 0; line-height: 1; }
 .hx-rtab.on { background: var(--surface); box-shadow: inset 0 -2px var(--accent); }
-.hx-tabs { flex-wrap: nowrap; }
-.hx-tab { align-items: center; justify-content: center; padding: 5px 10px; border-radius: var(--r-tile); line-height: 1; }
+.hx-tabs { flex-wrap: nowrap; gap: 0; }
+.hx-reqarea > .hx-tabs { padding-inline-end: 22px; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent); }
+[dir='rtl'] .hx-reqarea > .hx-tabs { -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 22px), transparent); mask-image: linear-gradient(to left, #000 calc(100% - 22px), transparent); }
+.hx-tab { flex: none; align-items: center; justify-content: center; padding: 5px 8px; border-radius: var(--r-tile); line-height: 1; }
 .hx-tab.on { background: var(--surface); color: var(--text); box-shadow: inset 0 -2px var(--accent); }
 .hx-chip-seg { padding: 2px; border-radius: var(--r-pill); background: color-mix(in srgb, var(--text) 6%, transparent); }
 .hx-chip-seg button { display: inline-flex; align-items: center; justify-content: center; height: 24px; padding: 0 10px; border-radius: var(--r-pill); }

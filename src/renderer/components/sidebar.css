@@ -497,6 +497,13 @@ aside.sidebar.rail { width: 64px; }
 .proj-missing-text {
   flex: 1;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.proj-missing-line > :not(.icon):not(.proj-missing-text) {
+  flex: none;
 }
 
 /* 1.8.0 review: the sidebar follows mockup direction A, a flat project tree.

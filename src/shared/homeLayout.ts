@@ -39,12 +39,12 @@ export const WIDGETS: Record<WidgetId, WidgetInfo> = {
   resume: { title: 'Pick up', description: 'Recent conversations to resume.', w: 6, h: 5, minW: 3, minH: 3 },
   scheduled: { title: 'Scheduled', description: 'Upcoming scheduled runs and the prompt queue.', w: 3, h: 5, minW: 2, minH: 3 },
   actions: { title: 'Quick actions', description: 'Start a session, resume, open the Board and more.', w: 3, h: 5, minW: 2, minH: 3 },
-  welcome: { title: 'Welcome', description: 'Your greeting, what is happening now, today’s progress, limits and the one thing that needs you.', w: 9, h: 4, minW: 6, minH: 4, narrow: { w: 6, h: 5 } },
+  welcome: { title: 'Welcome', description: 'Your greeting, what is happening now, today’s progress, limits and the one thing that needs you.', w: 7, h: 4, minW: 6, minH: 4, narrow: { w: 6, h: 4 } },
   limits: { title: 'Agent limits', description: 'One card per installed agent with how much of its limit is used and when it resets.', w: 3, h: 5, minW: 2, minH: 3, narrow: { w: 6, h: 3 }, bare: true },
   day: { title: 'Your day', description: 'Each session as a bar across the hours, coloured by state, with a line at now.', w: 6, h: 5, minW: 4, minH: 4, narrow: { w: 6, h: 5 } },
   pr: { title: 'Pull request', description: 'The pull request your sessions opened, from checks to review to merge.', w: 3, h: 3, minW: 3, minH: 3, narrow: { w: 3, h: 3 } },
   upnext: { title: 'Up next', description: 'Scheduled runs and when your limits reset.', w: 3, h: 3, minW: 2, minH: 3, narrow: { w: 3, h: 3 } },
-  pip: { title: 'Pip', description: 'Pip, big: what it is doing with your sessions, and its day of cheers, pets and naps.', w: 5, h: 5, minW: 4, minH: 4, narrow: { w: 6, h: 5 } },
+  pip: { title: 'Pip', description: 'Pip, big: what it is doing with your sessions, and its day of cheers, pets and naps.', w: 5, h: 4, minW: 4, minH: 4, narrow: { w: 6, h: 5 } },
   tokens: { title: 'Tokens today', description: 'Tokens by hour today, with the current hour highlighted.', w: 7, h: 5, minW: 4, minH: 3, narrow: { w: 6, h: 4 } },
   ports: { title: 'Dev ports', description: 'The dev servers listening on this computer, with their address, the session that started them and a way to stop them.', w: 4, h: 5, minW: 3, minH: 3 }
 }
@@ -72,7 +72,7 @@ const widget = (id: WidgetId, w = WIDGETS[id].w, h = WIDGETS[id].h): HomeWidget 
 
 /** Ready-made layouts the owner can start from; each fills its rows without holes on the 12-column grid. */
 export const HOME_PRESETS: { id: string; title: string; description: string; widgets: () => HomeWidget[] }[] = [
-  { id: 'board', title: 'Board', description: 'A welcome card, your limits, the day, Pip and what needs you.', widgets: () => [widget('welcome'), widget('needs', 3, 3), widget('pr'), widget('limits'), widget('day'), widget('upnext'), widget('pip'), widget('tokens')] },
+  { id: 'board', title: 'Board', description: 'A welcome card, your limits, the day, Pip and what needs you.', widgets: () => [widget('welcome'), widget('pip'), widget('limits', 3, 6), widget('day', 6, 6), widget('needs', 3, 3), widget('pr'), widget('upnext', 3, 4), widget('tokens', 9, 4)] },
   { id: 'overview', title: 'Overview', description: 'Everything, the day first.', widgets: () => (['brief', 'summary', 'needs', 'sessions', 'todo', 'week', 'focus', 'projects', 'recap', 'prs', 'usage', 'resume', 'scheduled', 'actions'] as const).map(id => widget(id)).concat(widget('ports', 12, 4)) },
   { id: 'focus', title: 'Focus', description: 'What needs you, your list and a timer.', widgets: () => [widget('brief'), widget('needs', 4, 4), widget('sessions', 5, 4), widget('focus', 3, 4), widget('todo', 8, 5), widget('actions', 4, 5)] },
   { id: 'review', title: 'Review', description: 'Pull requests and what changed today.', widgets: () => [widget('brief'), widget('prs', 7, 6), widget('needs', 5, 6), widget('recap', 7, 6), widget('resume', 5, 6)] },

@@ -8,7 +8,7 @@ const ids = (layout: { widgets: { id: string }[] }): string[] => layout.widgets.
 describe('home layout', () => {
   it('starts with the Board, opening on start, comfortable', () => {
     const layout = defaultHomeLayout()
-    expect(ids(layout)).toEqual(['welcome', 'needs', 'pr', 'limits', 'day', 'upnext', 'pip', 'tokens'])
+    expect(ids(layout)).toEqual(['welcome', 'pip', 'limits', 'day', 'needs', 'pr', 'upnext', 'tokens'])
     expect(WIDGET_IDS.length).toBeGreaterThan(ids(layout).length)
     expect(layout.openOnStart).toBe(true)
     expect(layout.density).toBe('comfortable')
@@ -26,12 +26,12 @@ describe('home layout', () => {
   })
 
   it('reflows the Board into two columns, then one', () => {
-    expect([spanFor(9, 6, 'welcome'), spanFor(3, 6, 'needs'), spanFor(3, 6, 'pr'), spanFor(6, 6, 'day'), spanFor(9, 1, 'welcome')]).toEqual([6, 2, 3, 6, 1])
-    expect(spanFor(9, 12, 'welcome')).toBe(9)
+    expect([spanFor(7, 6, 'welcome'), spanFor(3, 6, 'needs'), spanFor(3, 6, 'pr'), spanFor(6, 6, 'day'), spanFor(7, 1, 'welcome')]).toEqual([6, 2, 3, 6, 1])
+    expect(spanFor(7, 12, 'welcome')).toBe(7)
     expect(spanFor(5, 6, 'pip')).toBe(6)
-    expect(rowsFor('welcome', 9, 4, 6)).toBe(5)
-    expect(rowsFor('welcome', 9, 4, 12)).toBe(4)
-    expect(rowsFor('welcome', 6, 4, 6)).toBe(4)
+    expect(rowsFor('pip', 5, 4, 6)).toBe(5)
+    expect(rowsFor('welcome', 7, 4, 12)).toBe(4)
+    expect(rowsFor('welcome', 7, 4, 6)).toBe(4)
   })
 
   it('every preset fills whole rows of the 12-column grid', () => {

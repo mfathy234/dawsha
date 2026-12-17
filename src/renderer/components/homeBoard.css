@@ -38,6 +38,8 @@
 .home-view:not(.editing) .home-card.bare { overflow: visible; border-color: transparent; background: transparent; box-shadow: none; }
 .home-view:not(.editing) .home-card.bare > .home-card-head { display: none; }
 .home-view:not(.editing) .home-card.hw-card-welcome, .home-view:not(.editing) .home-card.hw-card-pip { overflow: hidden; background: var(--hb-anchor-bg); color: var(--hb-anchor-ink); }
+.home-view:not(.editing) .home-card.hw-card-welcome > .home-card-head, .home-view:not(.editing) .home-card.hw-card-pip > .home-card-head { display: none; }
+.home-view.editing .home-card.hw-card-welcome > .home-card-head, .home-view.editing .home-card.hw-card-pip > .home-card-head { color: var(--hb-anchor-ink); --text: var(--hb-anchor-ink); --text-2: var(--hb-anchor-muted); --text-3: var(--hb-anchor-muted); }
 .home-card.hw-card-welcome .hw-body, .home-card.hw-card-pip .hw-body { padding: 0; overflow: hidden; }
 .home-card.hw-card-limits .hw-body, .home-card.hw-card-day .hw-body, .home-card.hw-card-tokens .hw-body, .home-card.hw-card-welcome .hw-body, .home-card.hw-card-pip .hw-body { display: flex; flex-direction: column; }
 .home-card.hw-card-limits .hw-body { padding: 0; overflow: visible; }
@@ -45,15 +47,16 @@
 .home-card.hw-card-pr .hw-body, .home-card.hw-card-upnext .hw-body { padding: 0 var(--sp-4) var(--sp-3); }
 
 /* Welcome */
-.hb-welcome { position: relative; flex: 1; display: flex; flex-direction: column; gap: 14px; min-height: 0; padding: 18px 20px; }
+.hb-welcome { position: relative; flex: 1; display: flex; flex-direction: column; justify-content: space-between; gap: 12px; min-height: 0; padding: 16px 20px; color: var(--hb-anchor-ink); }
 .hb-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
 .hb-hello { margin: 0; color: inherit; font-size: 28px; font-weight: var(--w-semi); line-height: 1.1; letter-spacing: -.01em; }
 .hb-search { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-width: 240px; height: 34px; margin-inline-start: auto; padding: 0 8px 0 14px; border: 1px solid rgb(255 255 255 / .14); border-radius: var(--r-pill, 999px); background: transparent; color: var(--hb-anchor-muted); font: inherit; font-size: 13px; cursor: pointer; }
 .hb-search:hover { border-color: rgb(255 255 255 / .3); color: var(--hb-anchor-ink); }
-.hb-search kbd { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: var(--r-pill, 999px); background: rgb(255 255 255 / .08); font: inherit; font-size: 11px; }
+.hb-search kbd, .home-view .hb-search kbd { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border: 0; border-radius: var(--r-pill, 999px); background: rgb(255 255 255 / .1); box-shadow: none; color: var(--hb-anchor-ink); font: inherit; font-size: 11px; }
 .hb-stat { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 18px; align-items: center; padding: 14px 16px; border: 1px solid rgb(255 255 255 / .1); border-radius: var(--r-tile, 12px); background: rgb(255 255 255 / .04); }
 .hb-stat-sub { margin-top: 6px; color: var(--hb-anchor-muted); font-size: 12.5px; }
-.hb-stripe { height: 22px; border-color: rgb(255 255 255 / .1); background: rgb(255 255 255 / .08); }
+.home-view .hb-stripe { height: 22px; border-color: rgb(255 255 255 / .14); background: rgb(255 255 255 / .1); }
+.hb-stat-main, .hb-stat-limits { min-width: 0; }
 .hb-stripe-empty { border: 1px solid rgb(255 255 255 / .1); border-radius: var(--r-pill, 999px); background: var(--hb-hatch); }
 .hb-facts { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 8px; color: var(--hb-anchor-muted); font-size: 12.5px; }
 .hb-facts b { margin-inline-start: 6px; color: var(--hb-anchor-ink); font-weight: var(--w-medium); }
@@ -62,7 +65,7 @@
 .hb-go:hover { background: #e9ecf1; }
 .hb-peek { position: absolute; inset-inline-end: 16px; bottom: -14px; width: 84px; height: 84px; pointer-events: none; }
 .hb-peek svg { width: 100%; height: 100%; }
-@container hcard (max-width: 620px) {
+@container hcard (max-width: 520px) {
   .hb-stat { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .hb-search { margin-inline-start: 0; width: 100%; min-width: 0; }
 }
