@@ -290,6 +290,31 @@ export function isWriteStatement(sql: string): boolean {
   return false
 }
 
+export type ExplainOutcome = { ok: true; sql: string } | { ok: false; error: string }
+
+/**
+ * The statement that shows how a query would run, without running it. Only one plain SELECT, WITH, VALUES or TABLE
+ * statement is accepted, so a plan never touches data. SQL Server returns the query itself: its client wraps it in SHOWPLAN.
+ */
+export function explainSql(engine: DbEngine, sql: string): ExplainOutcome {
+  if (engine === 'mongodb') return { ok: false, error: 'Execution plans are available for SQL connections.' }
+  const body = sql.trim().replace(/[;\s]+$/, '')
+  if (!body) return { ok: false, error: 'Write a statement to explain.' }
+  const plain = body.replace(COMMENTS_AND_LITERALS, ' ')
+  if (plain.includes(';')) return { ok: false, error: 'Explain one statement at a time. Select a single statement, then try again.' }
+  const lead = /^[(\s]*([A-Za-z]+)/.exec(plain)?.[1]?.toUpperCase() ?? ''
+  if (lead === 'EXPLAIN') return { ok: false, error: 'This is already an EXPLAIN statement. Run it normally.' }
+  if (!['SELECT', 'WITH', 'VALUES', 'TABLE'].includes(lead) || isWriteStatement(body)) {
+    return { ok: false, error: 'Only a SELECT query can be explained, so the plan never changes data.' }
+  }
+  switch (engine) {
+    case 'postgres': return { ok: true, sql: `EXPLAIN (FORMAT TEXT) ${body}` }
+    case 'mysql': return { ok: true, sql: `EXPLAIN ${body}` }
+    case 'sqlite': return { ok: true, sql: `EXPLAIN QUERY PLAN ${body}` }
+    case 'sqlserver': return { ok: true, sql: body }
+  }
+}
+
 export function quoteIdentifier(engine: DbEngine, name: string): string {
   if (engine === 'mysql') return '`' + name.replace(/`/g, '``') + '`'
   if (engine === 'sqlserver') return '[' + name.replace(/\]/g, ']]') + ']'

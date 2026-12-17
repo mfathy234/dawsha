@@ -2,7 +2,7 @@ import { BROWSE_ROWS, formatDuration, type DbColumn, type DbConnectionInfo } fro
 import { api } from '../api'
 import { h, icon } from '../dom'
 import { ICONS } from '../icons'
-import { copyCsvButton, gridStatus, type DbDoc } from './dbDoc'
+import { exportButton, gridStatus, type DbDoc } from './dbDoc'
 import { dbState } from './dbState'
 import { GridEditor } from './gridEdit'
 import { ResultGrid } from './resultGrid'
@@ -45,7 +45,7 @@ export class TableDoc implements DbDoc {
     this.el.append(
       h('div', { class: 'db-doc-bar' },
         h('div', { class: 'layout-switch db-modes', role: 'group', 'aria-label': 'Show' }, this.dataTab, this.columnsTab),
-        this.search, h('span', { class: 'spacer' }), refresh, this.edits.addButton, query, copyCsvButton(this.grid, (m) => { this.status.textContent = m })),
+        this.search, h('span', { class: 'spacer' }), refresh, this.edits.addButton, query, exportButton(this.grid, () => ({ engine: connection.engine, schema: this.schema, table: this.table, name: this.table }), (m) => { this.notify(m) })),
       this.edits.notice, this.grid.el, this.columnGrid.el, this.edits.panel, this.status)
   }
 
@@ -98,6 +98,11 @@ export class TableDoc implements DbDoc {
     this.summary = !result.rowCount ? 'This table has no rows.'
       : `${result.rowCount.toLocaleString()} ${result.rowCount === 1 ? 'row' : 'rows'}${result.truncated || result.rowCount >= BROWSE_ROWS ? ' (the first ones; query the table to see others)' : ''} · ${formatDuration(result.ms)}`
     this.paintStatus()
+  }
+
+  private notify(message: string): void {
+    this.status.textContent = message
+    if (message) window.setTimeout(() => this.paintStatus(), 4000)
   }
 
   private paintStatus(): void {

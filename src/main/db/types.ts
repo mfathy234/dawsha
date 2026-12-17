@@ -11,6 +11,8 @@ export interface DbClient {
   columns(schema: string, table: string): Promise<DbColumn[]>
   query(sql: string, options: RunOptions): Promise<DbQueryResult>
   preview(schema: string, table: string, rows: number, options: RunOptions): Promise<DbQueryResult>
+  /** Engines whose plan cannot be read with an ordinary statement (SQL Server) supply their own; the others run the EXPLAIN statement as a query. */
+  explain?(sql: string, options: RunOptions): Promise<DbQueryResult>
   /** Present for the SQL engines: reads a table's editable shape and runs changes in one transaction. */
   edit?: EditDriver
   close(): Promise<void>
