@@ -1,4 +1,5 @@
 import { stripAnsi } from './handoff'
+import type { TabAgent } from './types'
 
 export type TranscriptFormat = 'md' | 'html'
 
@@ -421,7 +422,7 @@ export function transcriptFileName(input: {
 export const formatFromPath = (path: string): TranscriptFormat => (/\.html?$/i.test(path) ? 'html' : 'md')
 
 export interface TranscriptRequest {
-  agent: 'claude' | 'codex' | 'shell'
+  agent: TabAgent
   agentLabel: string
   sessionId?: string
   folder: string

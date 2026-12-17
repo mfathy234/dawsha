@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import type { AgentKind } from '../shared/types'
+import type { McpAgent } from '../shared/agents'
 import type { McpServerFull } from '../shared/mcp'
 import { AGENT_LABEL, hasErrors, validateDraft, type McpDraft, type McpDraftErrors, type McpDraftScope } from '../shared/mcpDraft'
 import { jsonEntry, restoreSecrets } from '../shared/mcpEntry'
@@ -14,7 +14,7 @@ type Edited = { ok: true; text: string } | { ok: false; error: string }
 type Op = { type: 'add'; draft: McpDraft } | { type: 'replace'; from: string; draft: McpDraft } | { type: 'remove'; name: string }
 
 interface Target {
-  agent: AgentKind
+  agent: McpAgent
   file: string
   place: JsonPlace
   /** The start of the ids of every server in this file and map. */
@@ -22,7 +22,7 @@ interface Target {
   scopeLabel: string
 }
 
-function targetFor(agent: AgentKind, scope: McpDraftScope, project: McpProject | null, paths: McpPaths): Target | null {
+function targetFor(agent: McpAgent, scope: McpDraftScope, project: McpProject | null, paths: McpPaths): Target | null {
   if (agent === 'codex') return { agent, file: paths.codexToml, place: { kind: 'root' }, prefix: 'codex:user:', scopeLabel: 'User' }
   if (scope === 'user') return { agent, file: paths.claudeJson, place: { kind: 'root' }, prefix: 'claude:user:', scopeLabel: 'User' }
   if (!project) return null

@@ -135,6 +135,8 @@ export interface GridApi extends AreaApi {
   onSessions(listener: (sessions: SessionFile[]) => void): () => void
   listCodexSessions(): Promise<CodexSession[]>
   onCodexSessions(listener: (sessions: CodexSession[]) => void): () => void
+  listAgySessions(): Promise<CodexSession[]>
+  onAgySessions(listener: (sessions: CodexSession[]) => void): () => void
   listStatus(): Promise<StatusInfo[]>
   onStatus(listener: (infos: StatusInfo[]) => void): () => void
   listOps(): Promise<OpsSnapshot[]>

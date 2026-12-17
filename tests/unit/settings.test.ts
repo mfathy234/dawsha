@@ -16,9 +16,9 @@ describe('migrateSettings', () => {
       projects: [{ id: 'p', name: 'Project', folder: 'C:/p' }],
       tasks: [{ id: 't', projectId: 'p', title: 'Task', sessionKeys: ['claude:a', 'gemini:b'], events: [] }]
     })
-    expect(migrated.sessionViews).toEqual({ claude: 'chat', codex: 'terminal' })
+    expect(migrated.sessionViews).toEqual({ claude: 'chat', codex: 'terminal', agy: 'terminal' })
     expect(migrated.chatViews).toEqual({ 'claude:a': 'chat' })
-    expect(migrated.fullAccess).toEqual({ claude: true, codex: false })
+    expect(migrated.fullAccess).toEqual({ claude: true, codex: false, agy: true })
     expect(migrated.tasks[0].sessionKeys).toEqual(['claude:a'])
   })
   it('loads settings saved while Agents existed and drops their fields', () => {
@@ -43,9 +43,9 @@ describe('migrateSettings', () => {
   })
 
   it('moves the single session view default to each agent and keeps the new one when both exist', () => {
-    expect(migrateSettings({ sessionView: 'chat' }).sessionViews).toEqual({ claude: 'chat', codex: 'chat' })
-    expect(migrateSettings({ sessionView: 'chat', sessionViews: { claude: 'terminal', codex: 'chat' } }).sessionViews).toEqual({ claude: 'terminal', codex: 'chat' })
-    expect(migrateSettings({}).sessionViews).toEqual({ claude: 'terminal', codex: 'terminal' })
+    expect(migrateSettings({ sessionView: 'chat' }).sessionViews).toEqual({ claude: 'chat', codex: 'chat', agy: 'chat' })
+    expect(migrateSettings({ sessionView: 'chat', sessionViews: { claude: 'terminal', codex: 'chat' } }).sessionViews).toEqual({ claude: 'terminal', codex: 'chat', agy: 'chat' })
+    expect(migrateSettings({}).sessionViews).toEqual({ claude: 'terminal', codex: 'terminal', agy: 'terminal' })
     expect(migrateSettings({ sessionView: 'chat' })).not.toHaveProperty('sessionView')
   })
 
@@ -163,12 +163,13 @@ describe('migrateSettings', () => {
 
   it('keeps a valid palette shortcut in a normal form and falls back to Ctrl+K otherwise', () => {
     expect(migrateSettings({}).paletteShortcut).toBe('Ctrl+K')
-    expect(migrateSettings({}).fullAccess).toEqual({ claude: true, codex: true })
+    expect(migrateSettings({}).fullAccess).toEqual({ claude: true, codex: true, agy: true })
     expect(migrateSettings({ fullAccess: { codex: false, claude: 'yes' } }).fullAccess).toEqual({
       claude: true,
-      codex: false
+      codex: false,
+      agy: true
     })
-    expect(migrateSettings({ fullAccess: [] }).fullAccess).toEqual({ claude: true, codex: true })
+    expect(migrateSettings({ fullAccess: [] }).fullAccess).toEqual({ claude: true, codex: true, agy: true })
     const primaryModifier = navigator.platform.toLowerCase().includes('mac') ? 'Cmd' : 'Ctrl'
     expect(migrateSettings({ paletteShortcut: 'ctrl+alt+p' }).paletteShortcut).toBe(`${primaryModifier}+Alt+P`)
     expect(migrateSettings({ paletteShortcut: 'P' }).paletteShortcut).toBe('Ctrl+K')

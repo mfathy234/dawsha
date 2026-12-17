@@ -62,7 +62,7 @@ describe('staleness', () => {
 
   it('lists every agent in a fixed order with its state', () => {
     const store = recordLimits({}, [{ agent: 'claude', windows: [win(40)], at: NOW - 40 * 60_000 }])
-    expect(allAgentLimits(store, NOW).map((entry) => [entry.agent, entry.state])).toEqual([['claude', 'stale'], ['codex', 'none']])
+    expect(allAgentLimits(store, NOW).map((entry) => [entry.agent, entry.state])).toEqual([['claude', 'stale'], ['codex', 'none'], ['agy', 'none']])
   })
 
   it('words the age of a reading', () => {

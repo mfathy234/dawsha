@@ -99,7 +99,8 @@ describe('project labels', () => {
     costUsd: 1.84,
     perAgent: {
       claude: { tokens: 200_000, costUsd: 1.84 },
-      codex: { tokens: 112_000, costUsd: null }
+      codex: { tokens: 112_000, costUsd: null },
+      agy: { tokens: 0, costUsd: null }
     }
   }
 

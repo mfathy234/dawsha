@@ -47,6 +47,7 @@ export const CHAT_TEXT = {
   failedRead: "Dawsha couldn't read this session log. It will keep trying; the terminal still works.",
   interrupted: 'Stopped',
   codexLimit: 'Codex reached its usage limit.',
+  agyLimit: 'Antigravity reached its usage limit.',
   send: 'Send',
   stop: 'Stop',
   flattened: "Sent as one line. This terminal can't take line breaks.",

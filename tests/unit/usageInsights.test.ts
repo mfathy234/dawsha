@@ -81,7 +81,8 @@ const bucket = (key: string, tokens: number, cost: number | null = null): UsageB
   key,
   perAgent: {
     claude: { tokens, costUsd: cost },
-    codex: { tokens: 0, costUsd: null }
+    codex: { tokens: 0, costUsd: null },
+    agy: { tokens: 0, costUsd: null }
   }
 })
 

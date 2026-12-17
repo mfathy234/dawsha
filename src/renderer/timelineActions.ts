@@ -36,7 +36,7 @@ export function timelineRequest(paneId: string): TimelineRequest | null {
   const view = derivePanes(state).find((v) => v.pane.id === paneId)
   const tab = pane?.tabs.find((t) => t.id === view?.primaryTabId)
   const folder = pane ? folderOfPane(state, pane) : null
-  if (!pane || !tab || !folder || tab.agent === 'shell') return null
+  if (!pane || !tab || !folder || tab.agent === 'shell' || tab.agent === 'agy') return null
   return { agent: tab.agent, sessionId: sessionIdOf(tab), folder }
 }
 

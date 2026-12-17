@@ -127,6 +127,8 @@ export interface AppState {
   instructionsProject: string | null
   sessions: SessionFile[]
   codexSessions: CodexSession[]
+  /** Antigravity conversations, in the shape of a Codex session. */
+  agySessions: CodexSession[]
   
   branches: Record<string, string | null>
   /** Ids of projects whose folder no longer exists on disk. */
@@ -186,6 +188,7 @@ export const initialState = (): AppState => ({
   instructionsProject: null,
   sessions: [],
   codexSessions: [],
+  agySessions: [],
   branches: {},
   missingProjects: [],
   gitSync: {},

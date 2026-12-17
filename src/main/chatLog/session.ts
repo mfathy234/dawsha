@@ -1,6 +1,7 @@
 import type { ChatReadResult } from '../../shared/chatLog'
 import type { TabAgent } from '../../shared/types'
 import { CHAT_TEXT } from '../../shared/chatStrings'
+import { AgyChatReader } from './agyReader'
 import { CodexChatReader } from './codexReader'
 import { ClaudeChatReader } from './claudeReader'
 import { unrecognised, type ChatLineReader } from './reader'
@@ -8,6 +9,7 @@ import type { ImageEntry } from './imageTable'
 import { LogTail } from './tail'
 
 function createReader(agent: TabAgent, folder?: string): ChatLineReader {
+  if (agent === 'agy') return new AgyChatReader(folder)
   return agent === 'codex' ? new CodexChatReader(folder) : new ClaudeChatReader(folder)
 }
 

@@ -1,7 +1,7 @@
 import { Terminal } from '@xterm/xterm'
 import { loadTerminalUnicode } from '../../shared/terminalUnicode'
 import { FitAddon } from '@xterm/addon-fit'
-import { AGENTS, AGENT_MARKS, AGENT_NAMES } from '../../shared/agents'
+import { AGENT_MARKS, AGENT_NAMES, REMOTE_AGENTS } from '../../shared/agents'
 import { brandLogo } from '../brandLogo'
 import { deviceNameFromAgent, pairingCodeFromHash } from '../../shared/remotePairing'
 import { DEFAULT_THEME_ID, findTheme } from '../../shared/themes'
@@ -312,7 +312,7 @@ function showSessionDialog(projectId?: string): void {
     option.textContent = project.name
     return option
   }))
-  newSessionAgent.replaceChildren(...AGENTS.map((agent) => {
+  newSessionAgent.replaceChildren(...REMOTE_AGENTS.map((agent) => {
     const option = document.createElement('option')
     option.value = agent
     option.textContent = AGENT_NAMES[agent]
@@ -977,7 +977,7 @@ newSessionProject.addEventListener('change', () => {
 })
 newSessionForm.addEventListener('submit', (event) => {
   event.preventDefault()
-  if (!AGENTS.includes(newSessionAgent.value as AgentKind)) return
+  if (!REMOTE_AGENTS.includes(newSessionAgent.value as AgentKind)) return
   void createSession(newSessionProject.value, newSessionAgent.value as AgentKind)
 })
 document.querySelector<HTMLButtonElement>('#new-session-close')!.addEventListener('click', () => newSessionDialog.close())

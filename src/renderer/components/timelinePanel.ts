@@ -274,7 +274,7 @@ export class TimelinePanel {
   /** Shows a session that is not open in any pane, jumping to one of its events when given. */
   private openPast(session: ResumeSession, target: TimelineIntent['target']): void {
     const folder = store.state.settings.projects.find((entry) => entry.id === session.projectId)?.folder ?? ''
-    this.past = { session, folder, request: folder ? { agent: session.agent, sessionId: session.id, folder } : null }
+    this.past = { session, folder, request: folder && session.agent !== 'agy' ? { agent: session.agent, sessionId: session.id, folder } : null }
     this.pending = target ?? null
     this.filter = 'all'
     this.spotlight = null

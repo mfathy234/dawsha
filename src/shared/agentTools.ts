@@ -16,6 +16,11 @@ export interface ToolReport {
   /** npm's own global prefix, to aim `npm install -g` at the prefix that owns an existing install. */
   defaultNpmPrefix?: string | null
   platform?: string
+  /** Antigravity only: where agy was found, and whether a terminal would find it on PATH. */
+  agyPath?: string | null
+  onPath?: boolean
+  /** Antigravity only: true or false from `agy login --status`; null when it could not be asked. */
+  signedIn?: boolean | null
 }
 
 export interface NodeInfo {
@@ -41,7 +46,9 @@ export const MIN_NODE_MAJOR = 20
 export const NODE_DOWNLOAD_URL = 'https://nodejs.org/en/download'
 export const NODE_NOTE = `Needs Node.js ${MIN_NODE_MAJOR}+ - install from nodejs.org`
 
-export const NPM_PACKAGES: Record<AgentKind, string> = {
+export type NpmAgent = Exclude<AgentKind, 'agy'>
+
+export const NPM_PACKAGES: Record<NpmAgent, string> = {
   claude: '@anthropic-ai/claude-code',
   codex: '@openai/codex',
 }
@@ -49,6 +56,7 @@ export const NPM_PACKAGES: Record<AgentKind, string> = {
 export const TOOL_NAMES: Record<AgentKind, string> = {
   claude: 'Claude Code',
   codex: 'Codex CLI',
+  agy: 'Antigravity CLI',
 }
 
 export const CLAUDE_NATIVE_INSTALL = 'irm https://claude.ai/install.ps1 | iex'
@@ -58,6 +66,7 @@ const SEMVER = /(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/
 const PREFERRED: Record<AgentKind, RegExp> = {
   claude: /^\s*(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\s*\(Claude Code\)/m,
   codex: /codex(?:-cli)?\s+v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/i,
+  agy: /(\d+\.\d+\.\d+)/,
 }
 
 export function parseVersion(agent: AgentKind, output: string): string | null {
@@ -103,7 +112,28 @@ export const claudeNativeInstall = (platform: string | undefined): string =>
 export const claudeNativeLocation = (platform: string | undefined): string =>
   platform === 'darwin' || platform === 'linux' ? '~/.local/bin/claude' : '%USERPROFILE%\\.local\\bin\\claude.exe'
 
+export const AGY_DOWNLOAD_URL = 'https://antigravity.google/'
+
+export type AgyState = 'ready' | 'off-path' | 'signin' | 'missing'
+
+/** Where Antigravity stands: not installed, installed but off PATH, installed but signed out, or ready. */
+export function agyState(tool: ToolReport): AgyState {
+  if (!tool.present) return 'missing'
+  if (tool.signedIn === false) return 'signin'
+  return tool.onPath === false ? 'off-path' : 'ready'
+}
+
+export const AGY_STATE_LABELS: Record<AgyState, string> = { ready: 'Ready', 'off-path': 'Found, not on PATH', signin: 'Sign in needed', missing: 'Not installed' }
+
+function agyCommand(tool: ToolReport): ToolCommand {
+  if (!tool.present) return { action: 'install', text: '', needsNode: false, blocked: `Install Antigravity from ${AGY_DOWNLOAD_URL}, then check again.` }
+  if (agyState(tool) === 'signin') return { action: 'update', text: '', needsNode: false, blocked: 'Sign in: run agy login in a terminal, then check again.' }
+  if (tool.onPath === false) return { action: 'update', text: '', needsNode: false, blocked: `Found at ${tool.agyPath ?? 'its install folder'}, not on PATH. Run that file with install to add it.` }
+  return { action: 'update', text: 'agy update', needsNode: false }
+}
+
 export function toolCommand(tool: ToolReport): ToolCommand {
+  if (tool.agent === 'agy') return agyCommand(tool)
   const action = tool.present ? 'update' : 'install'
   const pkg = NPM_PACKAGES[tool.agent]
   const npm = `npm install -g ${pkg}@latest`
@@ -126,6 +156,7 @@ export function nodeProblem(info: NodeInfo): string | null {
 }
 
 export function sourceLine(tool: ToolReport): string {
+  if (tool.agent === 'agy') return tool.agyPath ? tool.agyPath : AGY_DOWNLOAD_URL
   if (tool.agent !== 'claude') return `npm ${NPM_PACKAGES[tool.agent]}`
   if (tool.installKind === 'npm') return `npm ${NPM_PACKAGES.claude}`
   return tool.present ? 'native installer · claude update' : 'native installer'

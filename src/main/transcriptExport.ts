@@ -2,6 +2,7 @@ import { readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { BrowserWindow, app, dialog } from 'electron'
 import { parseSessionIndex, rolloutIdFromName } from '../shared/codexSession'
+import { parseAgySession } from '../shared/agySession'
 import { claudeProjectSlug } from '../shared/projectSessions'
 import {
   TRANSCRIPT_MAX_BYTES,
@@ -17,6 +18,7 @@ import {
   type TranscriptResult
 } from '../shared/transcript'
 import { codexHome } from './agentLaunch'
+import { agyHome } from './agyInstall'
 import { diffStat } from './git'
 import { claudeProjectsDir } from './paths'
 import { listRolloutFilesShared } from './projectSessions'
@@ -60,6 +62,8 @@ async function findCodex(id: string): Promise<Found | null> {
   return path ? statFound(path) : null
 }
 
+export const agyTranscriptPath = (id: string): string => join(agyHome(), 'brain', id, '.system_generated', 'logs', 'transcript.jsonl')
+
 async function codexTitle(id: string): Promise<string | undefined> {
   try {
     return parseSessionIndex(await readFile(join(codexHome(), 'session_index.jsonl'), 'utf8')).get(id)
@@ -71,6 +75,7 @@ async function codexTitle(id: string): Promise<string | undefined> {
 export async function locateSession(request: Pick<TranscriptRequest, 'agent' | 'sessionId' | 'folder'>): Promise<Found | null> {
   const { agent, sessionId, folder } = request
   if (!sessionId || agent === 'shell' || !/^[\w-]+$/.test(sessionId)) return null
+  if (agent === 'agy') return statFound(agyTranscriptPath(sessionId))
   return agent === 'claude' ? findClaude(sessionId, folder) : findCodex(sessionId)
 }
 
@@ -81,8 +86,7 @@ async function loadSession(request: TranscriptRequest): Promise<{ parsed: Parsed
   try {
     if ((await stat(found.path)).size > TRANSCRIPT_MAX_BYTES) return null
     const text = await readFile(found.path, 'utf8')
-    const parsed =
-      agent === 'claude' ? parseClaudeSession(text) : parseCodexSession(text)
+    const parsed = agent === 'claude' ? parseClaudeSession(text) : agent === 'agy' ? parseAgySession(text) : parseCodexSession(text)
     if (agent === 'codex' && !parsed.title) parsed.title = await codexTitle(sessionId)
     return { parsed, found }
   } catch {

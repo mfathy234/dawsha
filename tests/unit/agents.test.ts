@@ -22,7 +22,8 @@ describe('agent helpers', () => {
     expect(agentOf({ defaultAgent: 'claude' })).toBe('claude')
     expect(agentOf(undefined)).toBe('claude')
     expect(nextAgent('claude')).toBe('codex')
-    expect(nextAgent('codex')).toBe('claude')
+    expect(nextAgent('codex')).toBe('agy')
+    expect(nextAgent('agy')).toBe('claude')
   })
 
   it('labels agents', () => {

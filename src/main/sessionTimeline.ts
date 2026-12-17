@@ -1,3 +1,4 @@
+import type { AgentKind } from '../shared/types'
 import { writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { BrowserWindow, app, dialog } from 'electron'
@@ -64,7 +65,8 @@ export async function exportTimeline(window: BrowserWindow | null, request: Time
 }
 
 /** Parses a whole log file in one go (the last TIMELINE_MAX_BYTES of a big one), for searching past sessions. */
-export async function parseLogFile(agent: 'claude' | 'codex', path: string, size: number): Promise<TimelineEvent[]> {
+export async function parseLogFile(agent: AgentKind, path: string, size: number): Promise<TimelineEvent[]> {
+  if (agent === 'agy') return []
   const parser = createLineParser(agent)
   const { offset } = await startOffset(path, size)
   const { text } = await readLines(path, offset, size)

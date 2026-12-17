@@ -7,6 +7,7 @@ import { AgentControl } from './agentControl'
 import { cliLauncherPath } from './cliLauncher'
 import { PaneRegistry } from './paneRegistry'
 import { CodexWatcher } from './codexWatcher'
+import { AgyWatcher } from './agyWatcher'
 import { registerIpc } from './ipc'
 import { areaShutdowns } from './areaShutdown'
 import { lspService } from './lsp/instance'
@@ -284,6 +285,8 @@ app.whenReady().then(async () => {
   }, paneRegistry)
   const watcher = new SessionsWatcher((sessions) => { send(IPC.sessionsUpdate, sessions); refreshAgentFiles() })
   const codexWatcher = new CodexWatcher((sessions) => { send(IPC.codexUpdate, sessions); refreshAgentFiles() })
+  // Antigravity (agy) conversations, shaped like Codex sessions.
+  const agyWatcher = new AgyWatcher((sessions) => { send(IPC.agyUpdate, sessions); refreshAgentFiles() })
   const usage = new UsageService(join(userData, 'usage-history.json'))
   usage.load()
   const statusWatcher = new StatusWatcher(bridgeDirs(app.getPath('userData')).statusDir, (infos) => {
@@ -373,6 +376,7 @@ app.whenReady().then(async () => {
   mainWindow.webContents.once('did-finish-load', () => {
     watcher.start()
     codexWatcher.start()
+    agyWatcher.start()
     statusWatcher.start()
     opsWatcher.start()
   })
@@ -385,7 +389,7 @@ app.whenReady().then(async () => {
       ['saved crypto keys', stopCryptoTool],
       ['code navigation', stopCodeNavigation], ['browser pane', closeBrowserPane], ['pull request watch', stopPrWatch], ['devops', devops.stop],
       ['sessions watcher', () => watcher.stop()], ['agent files', closeAgentFiles],
-      ['Codex watcher', () => codexWatcher.stop()],
+      ['Codex watcher', () => codexWatcher.stop()], ['Antigravity watcher', () => agyWatcher.stop()],
       ['status watcher', () => statusWatcher.stop()], ['ops watcher', () => opsWatcher.stop()],
       ['updates', () => updates?.stop()], ['usage', () => usage.flush()],
       ['recording schedule', () => recordings.stopSchedule()],

@@ -68,8 +68,8 @@ describe('where a new pane goes', () => {
 describe('agent control settings', () => {
   it('defaults: control off, Claude and Codex allowed, both questions on', () => {
     const status = defaultSettings().agentStatus
-    expect(status).toMatchObject({ agentControl: false, agentControlClaude: true, agentControlCodex: true, agentControlAskOpen: true, agentControlAskPrompt: true })
-    expect(AGENT_CONTROL_OPTION_KEYS).toHaveLength(4)
+    expect(status).toMatchObject({ agentControl: false, agentControlClaude: true, agentControlCodex: true, agentControlAgy: true, agentControlAskOpen: true, agentControlAskPrompt: true })
+    expect(AGENT_CONTROL_OPTION_KEYS).toHaveLength(5)
   })
 
   it('keeps the questions on unless explicitly false', () => {

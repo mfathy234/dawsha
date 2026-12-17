@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { setAgyPathOverride } from './agyInstall'
 import { LayoutSnapshotStore } from './layoutSnapshots'
 import type { LayoutSnapshot } from '../shared/layoutSnapshots'
 import { companionOnByDefault } from '../shared/companion'
@@ -75,6 +76,7 @@ export class SettingsStore {
     try {
       const text = readFileSync(this.filePath, 'utf8')
       this.settings = migrateSettings(companionOnByDefault(withoutShippedCatchUp(withoutShippedLineLimit(JSON.parse(text)))))
+      setAgyPathOverride(this.settings.agyPath)
     } catch (error) {
       this.settings = defaultSettings()
       this.warning = this.handleLoadError(error)
@@ -93,6 +95,7 @@ export class SettingsStore {
 
   update(patch: Partial<Settings>): Settings {
     this.settings = migrateSettings({ ...this.settings, ...patch })
+    setAgyPathOverride(this.settings.agyPath)
     this.save()
     if (patch.workspace) this.captureLayoutSnapshot()
     for (const listener of this.listeners) listener(this.settings)

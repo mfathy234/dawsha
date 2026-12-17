@@ -1,18 +1,27 @@
 import type { AgentKind, Project, TabAgent } from './types'
 
-export const AGENTS: AgentKind[] = ['claude', 'codex']
+/** Agents whose MCP config Dawsha reads and writes: Antigravity manages its own through `agy mcp`. */
+export type McpAgent = Extract<AgentKind, 'claude' | 'codex'>
+export const MCP_AGENTS: readonly McpAgent[] = ['claude', 'codex']
+
+/** Agents the phone remote can start and list: Antigravity is not part of it. */
+export const REMOTE_AGENTS: readonly AgentKind[] = ['claude', 'codex']
+
+export const AGENTS: AgentKind[] = ['claude', 'codex', 'agy']
 
 export const AGENT_NAMES: Record<TabAgent, string> = {
   claude: 'Claude',
   codex: 'Codex',
+  agy: 'Antigravity',
   shell: 'Shell'
 }
 
-export const AGENT_MARKS: Record<AgentKind, string> = { claude: 'C', codex: 'X' }
+export const AGENT_MARKS: Record<AgentKind, string> = { claude: 'C', codex: 'X', agy: 'A' }
 
 export const FULL_ACCESS_FLAGS: Record<AgentKind, string> = {
   claude: '--dangerously-skip-permissions',
   codex: '--dangerously-bypass-approvals-and-sandbox',
+  agy: '--dangerously-skip-permissions'
 }
 
 export const CODEX_MARK = { background: '#7e57e0', color: '#ffffff' } as const

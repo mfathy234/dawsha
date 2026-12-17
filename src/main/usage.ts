@@ -25,6 +25,9 @@ import type { AgentLimitEntry } from '../shared/agentLimits'
 import { buildUsageSnapshot, type UsageSnapshot } from '../shared/sessionCost'
 import { spendProjects, spendTotals, type SpendLimit } from '../shared/spendLimits'
 import { codexHome } from './agentLaunch'
+import { agyTranscript } from './agyWatcher'
+import { agyHome } from './agyInstall'
+import { parseAgyHistory } from '../shared/agySession'
 import { claudeProjectsDir } from './paths'
 import { listRolloutFiles } from './projectSessions'
 
@@ -43,6 +46,7 @@ export interface Candidate {
   mtimeMs: number
   size: number
   cwd?: string | null
+  sessionId?: string
 }
 
 const cache = new Map<string, Cached>()
@@ -70,7 +74,8 @@ async function parseFile(candidate: Candidate): Promise<UsageFile | null> {
     return null
   }
   const parsed = parser.finish()
-  return candidate.cwd ? { ...parsed, cwd: parsed.cwd ?? candidate.cwd } : parsed
+  const withId = candidate.sessionId ? { ...parsed, sessionId: parsed.sessionId ?? candidate.sessionId } : parsed
+  return candidate.cwd ? { ...withId, cwd: withId.cwd ?? candidate.cwd } : withId
 }
 
 async function usageOf(candidate: Candidate): Promise<UsageFile | null> {
@@ -116,6 +121,22 @@ async function codexCandidates(home: string, since: number): Promise<{ found: bo
   return { found: true, list }
 }
 
+async function agyCandidates(since: number): Promise<{ found: boolean; list: Candidate[] }> {
+  let history = ''
+  try {
+    history = await readFile(join(agyHome(), 'history.jsonl'), 'utf8')
+  } catch {
+    return { found: false, list: [] }
+  }
+  const list: Candidate[] = []
+  for (const entry of parseAgyHistory(history)) {
+    const path = agyTranscript(entry.conversationId)
+    const info = await statOf(path)
+    if (info && info.mtimeMs >= since) list.push({ agent: 'agy', path, ...info, cwd: entry.workspace, sessionId: entry.conversationId })
+  }
+  return { found: true, list }
+}
+
 async function projectFolder(home: string, slug: string): Promise<string | null> {
   const marker = join(home, 'tmp', slug, PROJECT_MARKER)
   if (markerCache.has(marker)) return markerCache.get(marker) ?? null
@@ -143,16 +164,17 @@ export async function usageCandidates(since: number): Promise<Candidate[]> {
 export async function scanUsage(since: number): Promise<UsageScan> {
   const found = {
     claude: await claudeCandidates(claudeProjectsDir(), since),
-    codex: await codexCandidates(codexHome(), since)
+    codex: await codexCandidates(codexHome(), since),
+    agy: await agyCandidates(since)
   }
   const files: UsageFile[] = []
-  for (const agent of ['claude', 'codex'] as const) {
+  for (const agent of ['claude', 'codex', 'agy'] as const) {
     for (const candidate of found[agent].list) {
       const file = await usageOf(candidate)
       if (file) files.push(file)
     }
   }
-  const sources = (['claude', 'codex'] as const).map(
+  const sources = (['claude', 'codex', 'agy'] as const).map(
     (agent): UsageSource => ({ agent, found: found[agent].found, files: found[agent].list.length })
   )
   return { files, sources }

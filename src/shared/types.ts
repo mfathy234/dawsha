@@ -8,7 +8,7 @@ import type { RemoteCapabilities } from './remoteCapabilities'
 import type { SessionTag } from './sessionTags'
 import type { ChatView, SessionViews } from './chatLog'
 import type { SessionCare } from './sessionCare'
-export type AgentKind = 'claude' | 'codex'
+export type AgentKind = 'claude' | 'codex' | 'agy'
 export type TabAgent = AgentKind | 'shell'
 export type SessionStatus = 'busy' | 'idle'
 
@@ -317,6 +317,8 @@ export interface Settings {
   autoUpdateCheck: boolean
   paletteShortcut: string
   fullAccess: FullAccess
+  /** Where the owner says agy lives; empty means look on PATH and in its install folder. */
+  agyPath: string
   remoteAccess: RemoteAccessSettings
   highlights: HighlightSettings
   recordings: RecordingSettings
