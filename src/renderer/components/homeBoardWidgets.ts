@@ -1,7 +1,5 @@
 import { agentLabel, AGENTS } from '../../shared/agents'
 import { agentLimits, recordLimits, type AgentLimitStore, type KnownLimits } from '../../shared/agentLimits'
-import { PALETTE_COLOURS } from '../../shared/companion'
-import { isBestCheerDay, pipStreak, pipToday } from '../../shared/companionStats'
 import {
   axisLabels, axisPercent, dayAxis, dayBarState, DAY_STATE_LABEL, dayFooter, footerText, layoutLanes, leadWindow, pipLine, prSteps, resetText, tokenHours,
   type DayPlan, type DaySession, type PrStepState
@@ -14,9 +12,11 @@ import type { AgentKind } from '../../shared/types'
 import { formatTokens, formatUsd, type UsageReport } from '../../shared/usage'
 import { visibleLimitAgents } from '../../shared/visibleAgents'
 import type { WorkRecapData } from '../../shared/workRecap'
-import { focusPane, openPalette, openSettings, showView } from '../actions'
+import { focusPane, openPalette, showView } from '../actions'
 import { api } from '../api'
 import { artFor, renderAccessory, renderPuppy } from '../companionArt'
+import { openCustomizePip, paletteVars } from '../companionCustomize'
+import { bumpPip, pipSnapshot, subscribePip } from '../pipState'
 import { derivePanes, primaryTab } from '../derive'
 import { h } from '../dom'
 import { openMenu } from '../http/menus'
@@ -26,7 +26,7 @@ import { store, type AppState } from '../state'
 import { agentMark } from './agentMark'
 import { columnChart } from './homeCharts'
 import './homeBoard.css'
-import { companionMood, petCompanion, setCompanionNest } from './companion'
+import { setCompanionNest } from './companion'
 import { empty, failed, loading, paneState, Painted, Poll, Polled, projectName, recapPoll, todayStart, type HomeWidgetView } from './homeWidgets'
 
 const limitsPoll = new Poll<KnownLimits>(() => api.knownLimits(), 60_000)
@@ -144,10 +144,7 @@ class WelcomeWidget extends Polled<WorkRecapData> {
   }
 }
 
-function petVars(state: AppState): Record<string, string> {
-  const [body, shade, accent, ink, cheek] = PALETTE_COLOURS[state.settings.companion.palette]
-  return { '--pet-body': body, '--pet-shade': shade, '--pet-accent': accent, '--pet-ink': ink, '--pet-cheek': cheek, '--pet-acc': '#fbbf24' }
-}
+const petVars = (state: AppState): Record<string, string> => paletteVars(state.settings.companion, document.documentElement.dataset.accent)
 
 class LimitsWidget extends Polled<KnownLimits> {
   constructor() { super(limitsPoll) }
@@ -295,6 +292,7 @@ class PipWidget extends Painted {
   private scroller: HTMLElement | null = null
   private watching = false
   private readonly onScroll = (): void => this.sync()
+  private unsubscribe: (() => void) | null = null
   constructor() {
     super()
     this.content = this.content2
@@ -303,7 +301,7 @@ class PipWidget extends Painted {
   }
   protected key(state: AppState): string {
     const views = derivePanes(state).filter(view => view.agent !== 'shell')
-    return JSON.stringify([views.map(view => [view.pane.id, view.title, paneState(view)]), companionMood(), state.settings.companion, Math.floor(state.now / 60_000)])
+    return JSON.stringify([views.map(view => [view.pane.id, view.title, paneState(view)]), pipSnapshot(state).mood, state.settings.companion, Math.floor(state.now / 60_000)])
   }
   protected paint(state: AppState): Node[] {
     const settings = state.settings.companion
@@ -311,12 +309,13 @@ class PipWidget extends Painted {
     const states = views.map(view => ({ view, state: paneState(view) }))
     const pick = (wanted: string): { title: string; paneId: string }[] => states.filter(item => item.state === wanted).map(item => ({ title: item.view.title, paneId: item.view.pane.id }))
     const line = pipLine({ needs: pick('needs'), working: pick('working'), done: pick('done'), total: views.length })
-    const mood = companionMood() ?? (pick('needs').length ? 'waiting' : pick('working').length ? 'working' : 'idle')
+    const snapshot = pipSnapshot(state)
+    const mood = snapshot.mood
     const counts = countSessionStates(states.map(item => item.state))
-    const today = pipToday(settings.stats, state.now)
-    const streak = pipStreak(settings.stats, state.now)
+    const today = snapshot.stats
+    const streak = snapshot.streak
     for (const [name, value] of Object.entries(petVars(state))) this.body.style.setProperty(name, value)
-    const art = h('button', { type: 'button', class: 'hb-pip-art', 'aria-label': 'Pet Pip', title: 'Pet Pip', onClick: () => { petCompanion(); this.stale() } }) as HTMLButtonElement
+    const art = h('button', { type: 'button', class: 'hb-pip-art pip-live', 'aria-label': 'Pet Pip', title: 'Pet Pip', onClick: () => bumpPip('pets') }) as HTMLButtonElement
     art.innerHTML = renderPuppy(artFor({ mood, yawning: false, happy: false, confused: false, barking: false, waving: null }))
     const worn = h('span', { class: 'hb-pip-acc', 'aria-hidden': 'true' })
     worn.innerHTML = renderAccessory(settings.accessory)
@@ -326,9 +325,9 @@ class PipWidget extends Painted {
       h('div', { class: 'hb-pip-head' }, h('span', { class: 'hb-pip-heart', 'aria-hidden': 'true' }, '♥'), h('strong', {}, 'Pip'),
         chip(`${MOOD_CHIP[mood]}${counts.working ? ` · ${counts.working} agent${counts.working === 1 ? '' : 's'} working` : ''}`, 'on-dark')),
       h('div', { class: 'hb-pip-label' }, 'Sessions Pip cheered today'),
-      h('div', { class: 'hb-big' }, String(today.cheers), isBestCheerDay(settings.stats, state.now) ? h('small', {}, ' · best day this week') : null),
+      h('div', { class: 'hb-big' }, String(today.cheers)),
       h('div', { class: 'hb-tiles' }, tile('Pets', String(today.pets)), tile('Naps', String(today.naps)), tile('Streak', streak === 1 ? '1 day' : `${streak} days`)),
-      h('div', { class: 'hb-pip-foot' }, `${settings.palette[0].toUpperCase()}${settings.palette.slice(1)}${settings.accessory === 'none' ? '' : ` · ${settings.accessory.replace('-', ' ')}`} · `, h('button', { type: 'button', class: 'hb-link', onClick: () => openSettings('appearance') }, 'Customize Pip')),
+      h('div', { class: 'hb-pip-foot' }, `${settings.palette[0].toUpperCase()}${settings.palette.slice(1)}${settings.accessory === 'none' ? '' : ` · ${settings.accessory.replace('-', ' ')}`} · `, h('button', { type: 'button', class: 'hb-link', onClick: () => void openCustomizePip() }, 'Customize Pip')),
       h('button', { type: 'button', class: `hb-say${line.paneId ? '' : ' plain'}`, disabled: line.paneId === null, onClick: () => { if (line.paneId) focusPane(line.paneId) } }, line.text),
       art]
   }
@@ -341,6 +340,7 @@ class PipWidget extends Painted {
     if (on === this.watching) return
     this.watching = on
     if (on) {
+      this.unsubscribe = subscribePip(() => this.stale())
       this.scroller = this.body.closest<HTMLElement>('.home-view')
       this.scroller?.addEventListener('scroll', this.onScroll, { passive: true })
       this.observer = new ResizeObserver(() => this.sync())
@@ -348,6 +348,8 @@ class PipWidget extends Painted {
       window.addEventListener('resize', this.onScroll)
       requestAnimationFrame(() => this.sync())
     } else {
+      this.unsubscribe?.()
+      this.unsubscribe = null
       this.scroller?.removeEventListener('scroll', this.onScroll)
       window.removeEventListener('resize', this.onScroll)
       this.observer?.disconnect()

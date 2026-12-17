@@ -134,9 +134,7 @@ export class Companion {
   private timedBubble = false
   private focusTimer: number | undefined
   private readonly pulses = new Map<string, number>()
-<<<<<<< HEAD
   private nest: MotionPoint | null = null
-=======
   private walkAt: MotionPoint | null = null
   private napping = false
   private quiet = false
@@ -148,7 +146,6 @@ export class Companion {
   private askDetail: { text: string; canAllow: boolean } | null = null
   private walkCheckedAt = 0
   private askDismissed: string | null = null
->>>>>>> feat/1165-companion
 
   constructor() {
     this.timer.append(this.timerLabel, h('span', { class: 'companion-timer-bar stripe-bar' }, this.timerBar))
@@ -375,16 +372,12 @@ export class Companion {
     if (normalized.x !== this.settings.x || normalized.y !== this.settings.y) setCompanion(normalized)
   }
 
-<<<<<<< HEAD
-  private get target(): MotionPoint { return this.introSpot ?? this.nest ?? this.home }
-=======
   private sideOf(at: MotionPoint): void {
     this.layer.classList.toggle('left', at.x < this.viewport.width / 2)
     this.layer.classList.toggle('below', at.y < 220)
   }
 
-  private get target(): MotionPoint { return this.introSpot ?? this.walkAt ?? this.home }
->>>>>>> feat/1165-companion
+  private get target(): MotionPoint { return this.introSpot ?? this.walkAt ?? this.nest ?? this.home }
 
   /** Starts the frame loop if it is not already running. It stops itself once nothing moves. */
   private wake(): void {

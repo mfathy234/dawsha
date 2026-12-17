@@ -79,7 +79,7 @@ test('Pip walks into its card on Home and its counters are saved in settings', a
     await card.locator('.hb-pip-art').click()
     await card.locator('.hb-pip-art').click()
     await expect(card.locator('.hb-tile', { hasText: 'Pets' }).locator('b')).toHaveText('2')
-    await expect.poll(() => JSON.parse(readFileSync(join(sandbox.userData, 'settings.json'), 'utf8')).companion?.stats).toMatchObject({ [new Date().toLocaleDateString('en-CA')]: { pets: 2 } })
+    await expect.poll(() => JSON.parse(readFileSync(join(sandbox.userData, 'settings.json'), 'utf8')).companion?.stats?.pets).toBe(2)
   } finally {
     await closeApp(app)
   }

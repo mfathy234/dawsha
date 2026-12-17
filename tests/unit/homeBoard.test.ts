@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import { axisLabels, axisPercent, dayAxis, dayBarState, dayFooter, layoutLanes, leadWindow, pipLine, prSteps, resetText, tokenHours, type DaySession } from '../../src/shared/homeBoard'
-import { bumpPipStat, isBestCheerDay, pipStreak, pipToday, sanitizePipHistory } from '../../src/shared/companionStats'
 
 const at = (hour: number, minute = 0): number => new Date(2026, 11, 17, hour, minute).getTime()
 const midnight = at(0)
@@ -81,27 +80,3 @@ describe('limits, tokens, pull request and Pip', () => {
   })
 })
 
-describe('Pip counters', () => {
-  const now = at(12)
-  it('counts per day and reads today, the streak and the best day', () => {
-    let history = bumpPipStat({}, 'cheers', now)
-    history = bumpPipStat(bumpPipStat(history, 'pets', now), 'naps', now)
-    expect(pipToday(history, now)).toEqual({ cheers: 1, pets: 1, naps: 1 })
-    expect(isBestCheerDay(history, now)).toBe(true)
-    const day = 86_400_000
-    history = bumpPipStat(bumpPipStat(history, 'pets', now - day), 'cheers', now - 2 * day)
-    expect(pipStreak(history, now)).toBe(3)
-    expect(pipStreak(history, now + 2 * day)).toBe(0)
-    expect(isBestCheerDay(bumpPipStat(history, 'cheers', now - day), now)).toBe(true)
-    expect(isBestCheerDay(bumpPipStat(bumpPipStat(history, 'cheers', now - day), 'cheers', now - day), now)).toBe(false)
-  })
-
-  it('keeps the newest 30 days and drops broken entries', () => {
-    const raw = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`2026-10-${String(i + 1).padStart(2, '0')}`, { cheers: i }]))
-    const history = sanitizePipHistory({ ...raw, nope: { cheers: 1 }, '2026-11-01': 'x' })
-    expect(Object.keys(history)).toHaveLength(30)
-    expect(history['2026-10-01']).toBeUndefined()
-    expect(history['2026-10-40']).toBeDefined()
-    expect(sanitizePipHistory(null)).toEqual({})
-  })
-})
