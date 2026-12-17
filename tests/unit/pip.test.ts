@@ -42,6 +42,7 @@ describe('focus timer', () => {
     expect(holdToast(true, 'info', 'app')).toBe(true)
     expect(holdToast(true, 'info', undefined)).toBe(true)
     expect(holdToast(true, 'info', 'needs')).toBe(false)
+    expect(holdToast(true, 'info', 'http')).toBe(false)
     expect(holdToast(true, 'error', 'app')).toBe(false)
     expect(holdToast(false, 'info', 'app')).toBe(false)
   })

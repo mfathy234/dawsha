@@ -192,13 +192,13 @@ export class Companion {
     const settings = state.settings.companion
     this.settings = settings
     this.layer.hidden = !settings.enabled
+    syncMissionWatch()
     if (!settings.enabled) return this.sleepSystems()
     this.tickTimer ??= window.setInterval(() => this.update(store.state), TICK_MS)
     this.size = COMPANION_PIXELS[settings.size]
     const vars: Record<string, string> = { ...paletteVars(settings, document.documentElement.dataset.accent), '--pet-size': `${this.size}px` }
     for (const [name, value] of Object.entries(vars)) this.layer.style.setProperty(name, value)
     this.quiet = inQuietHours(settings, minuteOfDay(new Date()))
-    syncMissionWatch()
     this.syncFocus(settings)
     this.place(false)
     this.armNap()

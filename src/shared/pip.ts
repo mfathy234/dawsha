@@ -69,8 +69,11 @@ export const focusProgress = (left: number, total = FOCUS_MS): number => Math.mi
 
 /** While a focus timer runs only quiet notices wait; anything that needs the owner, and errors, still show. */
 export function holdToast(active: boolean, kind: 'info' | 'error', source: string | undefined): boolean {
-  return active && kind === 'info' && source !== 'needs'
+  return active && kind === 'info' && !PASS_THROUGH.has(source ?? '')
 }
+
+/** Sources that ask the owner for something (needs-you, an HTTP request waiting for approval) are never held. */
+const PASS_THROUGH: ReadonlySet<string> = new Set(['needs', 'http'])
 
 export interface PipSessionLine { readonly needsYou: boolean; readonly busy: boolean }
 

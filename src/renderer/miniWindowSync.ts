@@ -21,6 +21,7 @@ import { store, folderOfPane } from './state'
 import { sessionIdOf } from './transcriptActions'
 import { toast } from './components/toast'
 import { pipSnapshot } from './pipState'
+import { effectivePalette } from '../shared/pip'
 
 export function setMiniWindow(patch: Partial<MiniWindowSettings>): void {
   const miniWindow = { ...store.state.settings.miniWindow, ...patch }
@@ -178,7 +179,7 @@ export function installMiniWindowSync(): void {
     const now = Date.now()
     if (shown.some(session => session.state === 'working' || session.state === 'needs')) lastActiveAt = now
     const companion = state.settings.companion
-    const pip = companion.enabled ? { palette: companion.palette, accessory: companion.accessory, mood: companion.reacts ? pipSnapshot(state, now).mood : miniPipMood(shown, lastActiveAt, now, false) } : null
+    const pip = companion.enabled ? { palette: effectivePalette(companion, document.documentElement.dataset.accent), accessory: companion.accessory, mood: companion.reacts ? pipSnapshot(state, now).mood : miniPipMood(shown, lastActiveAt, now, false) } : null
     const { compact, idleOpen } = state.settings.miniWindow
     const snapshot: MiniSnapshot = { sessions: shown, compact, idleOpen, pip, hiddenCount: sessions.length - shownIds.size, folded: state.settings.miniWindow.folded, sound: state.settings.sessionInfo.sound, start: startOptions(), theme, kind: root.dataset.kind ?? 'dark' }
     if (gate.take(snapshot, Date.now())) api.miniWindow.publish(snapshot)
@@ -190,7 +191,7 @@ export function installMiniWindowSync(): void {
     if (!state.ready) return
     const companion = state.settings.companion
     const views = derivePanes(state).filter(view => view.agent !== 'shell' && !view.snoozed)
-    const tray = companion.enabled ? { state: trayPipState(views.filter(view => view.attention === 'needs').length, views.filter(view => view.status === 'busy').length), palette: companion.palette } : null
+    const tray = companion.enabled ? { state: trayPipState(views.filter(view => view.attention === 'needs').length, views.filter(view => view.status === 'busy').length), palette: effectivePalette(companion, document.documentElement.dataset.accent) } : null
     const key = JSON.stringify(tray)
     if (key === trayKey) return
     trayKey = key
