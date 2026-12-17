@@ -41,6 +41,17 @@ const ESC = String.fromCharCode(27)
 const FOCUS_IN = `${ESC}[I`
 const FOCUS_OUT = `${ESC}[O`
 const lastInput = new Map<string, string>()
+// Relay chat: terminals of agents that are not the active one take no input, so typing there cannot split the chat's memory.
+const readOnly = new Set<string>()
+
+export function setTerminalReadOnly(id: string, on: boolean): void {
+  if (on === readOnly.has(id)) return
+  if (on) readOnly.add(id)
+  else readOnly.delete(id)
+  views.get(id)?.el.classList.toggle('read-only', on)
+}
+
+export const isTerminalReadOnly = (id: string): boolean => readOnly.has(id)
 const inputListeners = new Set<(id: string) => void>()
 
 /** Hears every key or paste the owner (or a send from Dawsha) types into a terminal, except focus reports. */
@@ -53,11 +64,12 @@ export function ensureTerminal(id: string, fontSize: number): TerminalView {
   const existing = views.get(id)
   if (existing) return existing
   const view = new TerminalView(id, fontSize, currentBundle(), {
-    canInsertText: () => terminalAgent(id) === undefined || terminalAgent(id) === 'shell' || allowSessionPrompt(id),
+    canInsertText: () => !readOnly.has(id) && (terminalAgent(id) === undefined || terminalAgent(id) === 'shell' || allowSessionPrompt(id)),
     osc: oscHost(id),
     shell: shellHost(id),
     onTitleChange: title => noteTitle(id, title),
     onInput: (data) => {
+      if (readOnly.has(id) && data !== FOCUS_IN && data !== FOCUS_OUT) return
       api.write(id, data)
       if (data !== FOCUS_IN && data !== FOCUS_OUT) {
         lastInput.set(id, data)
@@ -80,6 +92,7 @@ export function ensureTerminal(id: string, fontSize: number): TerminalView {
     blocks: blockCallbacks(id)
   })
   views.set(id, view)
+  view.el.classList.toggle('read-only', readOnly.has(id))
   void api.getTerminalSetup(id).then((state) => showSetup(id, state)).catch(() => undefined)
   for (const chunk of pending.take(id)) view.write(chunk)
   return view

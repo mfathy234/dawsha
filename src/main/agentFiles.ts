@@ -12,6 +12,7 @@ async function evidence(folder: string): Promise<SessionEvidence[]> {
   const out: SessionEvidence[] = []
   for (const source of sources) {
     const agent = source.session.agent
+    if (agent === 'agy') continue
     try {
       const info = await stat(source.path)
       out.push({ agent, sessionId: source.session.id, events: await parseLogFile(agent, source.path, info.size), truncated: info.size > 8 * 1024 * 1024 })

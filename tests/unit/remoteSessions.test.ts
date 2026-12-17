@@ -9,7 +9,7 @@ function setup() {
   const focusHost = vi.fn()
   const isKnownSession = vi.fn(async () => true)
   const authorizeStart = vi.fn(() => true)
-  return { spawn, focusHost, isKnownSession, authorizeStart, deps: { projects: [project], fullAccess: { claude: false, codex: true }, ptys: { spawn }, isKnownSession, focusHost, authorizeStart } }
+  return { spawn, focusHost, isKnownSession, authorizeStart, deps: { projects: [project], fullAccess: { claude: false, codex: true, agy: true }, ptys: { spawn }, isKnownSession, focusHost, authorizeStart } }
 }
 
 describe('remote session start/resume', () => {

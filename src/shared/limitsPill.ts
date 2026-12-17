@@ -3,7 +3,7 @@ import { meterLimits, type AgentLimitStore, type AgentLimits } from './agentLimi
 import { ringSpecs, type RingSpec } from './limitRings'
 import type { AgentKind, TabAgent } from './types'
 
-const PILL_AGENTS: readonly AgentKind[] = ['claude', 'codex']
+const PILL_AGENTS: readonly AgentKind[] = ['claude', 'codex', 'agy']
 
 export interface PillAgent {
   agent: AgentKind

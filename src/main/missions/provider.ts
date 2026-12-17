@@ -4,9 +4,12 @@ import { modelFits } from '../../shared/missionWorkers'
 import type { Worker } from '../../shared/missions'
 import { codexHome, locateCodexBinary, npmClaudeProgram } from '../agentLaunch'
 import { killProcessTree } from '../childProcesses'
+import { locateAgy } from '../agyInstall'
 import { claudeFallbackDirs, platformExecutableDirs, resolveExecutable } from '../executables'
 
 export class QuotaError extends Error {}
+
+const AGY_PROMPT_MAX = 30_000
 
 export function workerArgs(worker:Worker): string[] {
   const model = worker.model ?? ''
@@ -17,6 +20,9 @@ export function workerArgs(worker:Worker): string[] {
   if (worker.provider === 'claude') {
     return ['--print','--safe-mode','--strict-mcp-config','--tools','','--disable-slash-commands',
       '--no-session-persistence','--output-format','text',...choice]
+  }
+  if (worker.provider === 'agy') {
+    return ['--output-format','text','--mode','plan','--sandbox','--disable-slash-commands','--no-server',...choice]
   }
   if (worker.provider !== 'codex') throw new Error('Unsupported worker.')
   return ['exec','--skip-git-repo-check','--ignore-user-config','--ephemeral','--sandbox','read-only',
@@ -39,6 +45,11 @@ export function workerEnvironment(): NodeJS.ProcessEnv {
 }
 
 function workerBinary(worker:Worker) {
+  if (worker.provider === 'agy') {
+    const found = locateAgy(process.platform,process.env)
+    if (!found) throw new Error('Install the Antigravity CLI.')
+    return found.file
+  }
   const windows = process.platform === 'win32'
   const paths = (process.env.PATH ?? '').split(delimiter).filter(p => isAbsolute(p))
   const claude = worker.provider === 'claude'
@@ -50,7 +61,9 @@ function workerBinary(worker:Worker) {
 
 export async function callProvider(worker:Worker, prompt:string, cwd:string, signal:AbortSignal): Promise<string> {
   signal.throwIfAborted()
-  const child = spawn(workerBinary(worker),workerArgs(worker),{
+  if (worker.provider === 'agy' && prompt.length > AGY_PROMPT_MAX) throw new Error('This task is too long for the Antigravity worker.')
+  const args = worker.provider === 'agy' ? ['--print',prompt,...workerArgs(worker)] : workerArgs(worker)
+  const child = spawn(workerBinary(worker),args,{
     cwd, windowsHide:true, env:workerEnvironment(), detached:process.platform !== 'win32'
   })
   return new Promise((resolve,reject) => {
@@ -86,6 +99,6 @@ export async function callProvider(worker:Worker, prompt:string, cwd:string, sig
       } else reject(new Error('Worker did not complete.'))
     })
     child.stdin.on('error',stop)
-    child.stdin.end(prompt)
+    child.stdin.end(worker.provider === 'agy' ? undefined : prompt)
   })
 }

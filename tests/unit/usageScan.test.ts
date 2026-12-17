@@ -8,6 +8,7 @@ import { hourKey } from '../../src/shared/usage'
 
 const CLAUDE_ID = '11111111-2222-4333-8444-555555555555'
 const CODEX_ID = '019aaaaa-0000-7000-8000-0000000000aa'
+const AGY_ID = '33333333-4444-4555-8666-777777777777'
 const WORK = join(tmpdir(), 'dawsha-usage-work')
 
 const PROJECTS: Project[] = [
@@ -21,11 +22,12 @@ interface Homes {
   root: string
   claude: string
   codex: string
+  agy: string
 }
 
 function makeHomes(): Homes {
   const root = mkdtempSync(join(tmpdir(), 'dawsha-usage-'))
-  return { root, claude: join(root, 'claude'), codex: join(root, 'codex') }
+  return { root, claude: join(root, 'claude'), codex: join(root, 'codex'), agy: join(root, 'agy') }
 }
 
 function writeClaude(homes: Homes, usage: Record<string, number>, when = new Date()): string {
@@ -68,6 +70,16 @@ function writeCodex(homes: Homes, when = new Date()): void {
   )
 }
 
+function writeAgy(homes: Homes, when = new Date()): void {
+  const dir = join(homes.agy, 'brain', AGY_ID, '.system_generated', 'logs')
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'transcript.jsonl'), lines(
+    { step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', created_at: when.toISOString(), content: '<USER_REQUEST>\nhi\n</USER_REQUEST>' },
+    { step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', created_at: when.toISOString(), input_tokens: 700, cache_read_tokens: 200, output_tokens: 50, content: 'hello' }
+  ))
+  writeFileSync(join(homes.agy, 'history.jsonl'), lines({ display: 'hi', timestamp: when.getTime(), workspace: PROJECTS[0].folder, conversationId: AGY_ID }))
+}
+
 const saved = { ...process.env }
 
 beforeEach(() => {
@@ -81,6 +93,7 @@ afterEach(() => {
 function use(homes: Homes): void {
   process.env.DAWSHA_CLAUDE_HOME = homes.claude
   process.env.DAWSHA_CODEX_HOME = homes.codex
+  process.env.DAWSHA_AGY_HOME = homes.agy
 }
 
 describe('UsageService.report', () => {
@@ -94,11 +107,13 @@ describe('UsageService.report', () => {
     expect(report.hasTokens).toBe(true)
     expect(report.sources).toEqual([
       { agent: 'claude', found: true, files: 1 },
-      { agent: 'codex', found: true, files: 1 }
+      { agent: 'codex', found: true, files: 1 },
+      { agent: 'agy', found: false, files: 0 }
     ])
     expect(report.byAgent.map((row) => [row.agent, row.tokens, row.cacheRead])).toEqual([
       ['claude', 1000, 9000],
-      ['codex', 1300, 4000]
+      ['codex', 1300, 4000],
+      ['agy', 0, 0]
     ])
     expect(report.byProject.map((row) => [row.project, row.tokens, row.sessions])).toEqual([
       ['acme-web', 2300, 2]
@@ -108,6 +123,16 @@ describe('UsageService.report', () => {
     const today = report.buckets.at(-1)
     expect(today?.key).toBe(key.slice(0, 10))
     expect(today?.perAgent.claude.tokens).toBe(1000)
+  })
+
+  it('reads Antigravity conversations from history.jsonl and their transcripts', async () => {
+    const homes = makeHomes()
+    use(homes)
+    writeAgy(homes)
+    const report = await new UsageService(join(homes.root, 'usage-history.json')).report('7d', PROJECTS)
+    expect(report.sources).toContainEqual({ agent: 'agy', found: true, files: 1 })
+    expect(report.byAgent.find((row) => row.agent === 'agy')).toMatchObject({ tokens: 750, cacheRead: 200, sessions: 1 })
+    expect(report.byProject[0]).toMatchObject({ project: 'acme-web', tokens: 750 })
   })
 
   it('explains a missing agent folder and skips files older than the range', async () => {
@@ -120,7 +145,8 @@ describe('UsageService.report', () => {
     const week = await service.report('7d', PROJECTS)
     expect(week.sources).toEqual([
       { agent: 'claude', found: true, files: 0 },
-      { agent: 'codex', found: false, files: 0 }
+      { agent: 'codex', found: false, files: 0 },
+      { agent: 'agy', found: false, files: 0 }
     ])
     expect(week.hasTokens).toBe(false)
     const month = await service.report('30d', PROJECTS)

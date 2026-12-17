@@ -12,7 +12,7 @@ import { paneTodo } from '../todoFeed'
 import { stateSince } from '../stateClock'
 import type { AppState } from '../state'
 import { tagTooltip } from './sessionTagUi'
-import { agentMark } from './agentMark'
+import { sessionMark } from './relayMark'
 import { stateIcon } from './stateIcon'
 import { openedByLine } from './openedByChip'
 import { prLineFor } from '../prWatch'
@@ -98,7 +98,7 @@ Pinned in ${pinnedIn}` : facts.tooltip,
       'data-nav': key,
       onClick
     },
-    agentMark(view.agent),
+    sessionMark(view.pane, view.agent),
     h('span', { class: 'sess-body' }, h('span', { class: 'sess-name', dir: 'auto' }, sessionLabel(view)), lineTwo(facts, dimmed), dimmed ? null : openedByLine(view.pane.openedBy), dimmed ? null : planLine(view)),
     // No pin glyph here: the Pinned heading says it, and a glyph would take width from the title.
     facts.time && !dimmed ? h('span', { class: 'sess-age', 'aria-label': timeLabel(facts) }, facts.time) : null
@@ -135,7 +135,7 @@ export function waitingRowButton(view: PaneView, facts: RowFacts, projectName: s
       'data-nav': `n:${view.pane.id}`,
       onClick
     },
-    agentMark(view.agent),
+    sessionMark(view.pane, view.agent),
     h(
       'span',
       { class: 'sess-body' },

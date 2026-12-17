@@ -26,6 +26,7 @@ import type { SessionBaseline } from '../shared/gitStatus'
 import type { SessionTag } from '../shared/sessionTags'
 import type { ChatView } from '../shared/chatLog'
 import type { SessionCare } from '../shared/sessionCare'
+import type { RelayLink } from '../shared/relay'
 
 export interface TermState {
   id: string
@@ -50,6 +51,8 @@ export interface TermState {
   tag?: SessionTag
   /** Terminal or Chat, once the user picked one for this session; absent means the remembered view or the default. */
   view?: ChatView
+  /** Full access for this session whatever the agent's own setting says (a relay chat asks once for every agent). */
+  fullAccess?: boolean
   /** Set on a session started with Try another way: where it came from, until Dawsha restarts. */
   triedFrom?: { title: string; at?: number; number: number }
 }
@@ -64,6 +67,8 @@ export interface PaneState {
   /** The saved working folder is unavailable; retain the session until it is located or closed. */
   missingFolder?: string
   compare?: CompareLink
+  /** Set on a relay chat: one chat, one active agent at a time. */
+  relay?: RelayLink
   worktree?: PaneWorktree
   pinned?: boolean
   /** Pinned to the top of the sidebar and the session tabs; kept ahead of the other panes. */
@@ -118,7 +123,7 @@ export interface AppState {
   maximizedId: string | null
   splits: GridSplits
   view: View
-  toolPage?: 'json' | 'jwt' | 'encrypt'
+  toolPage?: 'json' | 'jwt' | 'encrypt' | 'regex' | 'diff' | 'converter'
   pullRequestReview: { ref: import('../shared/devops').PrRef; returnView: View; externalUrl?: string } | null
   replay: ReplayRef | null
   replayPickerOpen: boolean
@@ -127,6 +132,8 @@ export interface AppState {
   instructionsProject: string | null
   sessions: SessionFile[]
   codexSessions: CodexSession[]
+  /** Antigravity conversations, in the shape of a Codex session. */
+  agySessions: CodexSession[]
   
   branches: Record<string, string | null>
   /** Ids of projects whose folder no longer exists on disk. */
@@ -186,6 +193,7 @@ export const initialState = (): AppState => ({
   instructionsProject: null,
   sessions: [],
   codexSessions: [],
+  agySessions: [],
   branches: {},
   missingProjects: [],
   gitSync: {},

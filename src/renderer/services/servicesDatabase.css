@@ -211,3 +211,8 @@ p.db-columns { padding-inline-start: 34px; font-size: var(--fs-status); }
 .db-save-err code { display: block; margin-top: 6px; color: var(--text-2); overflow-wrap: anywhere; line-height: 1.6; font: var(--fs-1) / 1.6 var(--font-mono); user-select: text; }
 .db-save-err .faint { margin-top: 6px; color: var(--text-3); }
 .db-save-ok { color: var(--accent-ink); padding-inline: 4px; }
+
+.db-plan { flex: 1 1 0; min-height: 120px; overflow: auto; padding: var(--sp-3) var(--sp-4); background: var(--well); border-radius: var(--r-card); }
+.db-plan strong { display: block; margin-bottom: var(--sp-2); font-weight: var(--w-medium); }
+.db-plan pre { margin: 0; white-space: pre; font: var(--fs-1) / 1.5 var(--font-mono); color: var(--text); user-select: text; }
+.db-saved .db-menu-pick small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }

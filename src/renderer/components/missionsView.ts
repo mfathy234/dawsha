@@ -1,9 +1,9 @@
 import { agentLimits, type AgentLimitStore } from '../../shared/agentLimits'
 import { workerPreset } from '../../shared/missionWorkers'
-import type { MissionAction, MissionView, Worker } from '../../shared/missions'
+import type { MissionAction, MissionDiff, MissionView, Worker } from '../../shared/missions'
 import { api } from '../api'
 import { h } from '../dom'
-import { duration, milestoneLabel, milestones, nextAction, openNeeds, prerequisiteText, taskKey, taskWord } from '../missionBoard'
+import { canInspect, canMerge, duration, mergeConfirmation, milestoneLabel, milestones, nextAction, openNeeds, prerequisiteText, taskKey, taskWord, verifyCommands, verifyWord } from '../missionBoard'
 import { missionWizard } from '../missionWizard'
 import { store } from '../state'
 import { agentMark } from './agentMark'
@@ -48,6 +48,8 @@ export class MissionsView {
   private next = 0
   private limits: AgentLimitStore = {}
   private signature = ''
+  private readonly diffs = new Map<string, MissionDiff>()
+  private shownDiff = ''
 
   show(visible: boolean) {
     this.el.hidden = !visible
@@ -82,8 +84,8 @@ export class MissionsView {
     try {
       const [missions, known] = await Promise.all([api.missions.list(), api.knownLimits().catch(() => null)])
       if (this.wizard) return
-      this.limits = { claude: known?.claude ?? undefined, codex: known?.codex ?? undefined }
-      const signature = JSON.stringify([missions.map(m => [m.id, m.revision, m.waiting]), this.limits])
+      this.limits = { claude: known?.claude ?? undefined, codex: known?.codex ?? undefined, agy: known?.agy ?? undefined }
+      const signature = JSON.stringify([missions.map(m => [m.id, m.revision, m.waiting, m.tasks.map(t => [t.verifyStatus, t.mergedAt])]), this.limits])
       if (this.signature === signature) return
       this.signature = signature
       this.missions = missions
@@ -121,10 +123,12 @@ export class MissionsView {
 
   private async command(m: MissionView, action: MissionAction, worker?: Worker, index = this.index) {
     const task = m.plan.tasks[index]
+    const commands = action === 'approve' ? verifyCommands(m) : []
     const prompts = {
       pause: 'Pause new assignments? Active workers will finish their current assignment.',
       approve: 'Start the approved workers? They can send task details, constraints and the contents of owned files to ' +
-        m.plan.workers.map(workerName).join(', ') + '. Changes stay on local task branches. Acceptance criteria are reviewed, not executed as commands.',
+        m.plan.workers.map(workerName).join(', ') + '. Changes stay on local task branches. Acceptance criteria are reviewed, not executed as commands.' +
+        (commands.length ? ' These commands will run on this computer, in a clean checkout of each result:' : ''),
       resume: 'Allow the next eligible work or review to start using your saved settings?',
       handoff: 'Send the task and its available checkpoint to ' + (worker && workerName(worker)) + ' on its next run?',
       recover: 'Only recover if you have confirmed the previous worker has stopped. Unfinished changes may need review.',
@@ -133,11 +137,11 @@ export class MissionsView {
     }
     const name = task ? task.title.trim().split('\n')[0] || task.id : m.plan.title
     const labels = {
-      pause: `Pause ${m.plan.title}`, approve: `Start ${m.plan.title}`, resume: `Resume ${m.plan.title}`,
+      pause: `Pause ${m.plan.title}`, approve: commands.length ? `Start ${m.plan.title} and run ${commands.length} ${commands.length === 1 ? 'command' : 'commands'}` : `Start ${m.plan.title}`, resume: `Resume ${m.plan.title}`,
       handoff: `Hand off ${name}`, recover: `Recover ${name}`, cancel: `Stop worker on ${name}`, retry: `Retry ${name}`
     }
     const onTask = action === 'handoff' || action === 'recover' || action === 'cancel' || action === 'retry'
-    if (!await confirmDialog({ title: onTask ? `${name} · ${m.plan.title}` : m.plan.title, body: prompts[action], confirmLabel: labels[action], danger: action === 'cancel' })) return
+    if (!await confirmDialog({ title: onTask ? `${name} · ${m.plan.title}` : m.plan.title, body: prompts[action], content: commands.length ? h('ul', { class: 'mission-commands' }, ...commands.map(v => h('li', {}, h('b', {}, v.id + ': '), h('code', { dir: 'ltr' }, v.command)))) : undefined, confirmLabel: labels[action], danger: action === 'cancel' })) return
     try {
       await api.missions.command(m.id, m.revision, action, task?.id, worker?.id)
     } catch (error) { toast(String(error)) }
@@ -303,6 +307,73 @@ export class MissionsView {
       ...row('Depends on', needs))
   }
 
+  private verification(m: MissionView, i: number) {
+    const t = m.tasks[i]
+    const command = m.plan.tasks[i].verifyCommand
+    if (!command) return []
+    const nodes: HTMLElement[] = [h('h4', {}, 'Verification command'), h('code', { class: 'mission-verify-command' }, command)]
+    if (t.verifyStatus) nodes.push(h('p', { class: 'mission-verify', 'data-state': t.verifyStatus }, verifyWord(t.verifyStatus)))
+    else nodes.push(note('Runs after the worker saves its result.'))
+    if (t.verifyOutput) nodes.push(h('details', { class: 'mission-log' }, h('summary', {}, 'Output'), h('pre', {}, t.verifyOutput)))
+    return nodes
+  }
+
+  private branchTools(m: MissionView, i: number) {
+    if (!canInspect(m, i)) return []
+    const task = m.plan.tasks[i]
+    const t = m.tasks[i]
+    const key = m.id + '/' + task.id
+    const nodes: HTMLElement[] = [h('h4', {}, 'Changes on this branch')]
+    const row = h('div', { class: 'mission-row' }, button('Inspect diff', () => void this.inspect(m, i)))
+    if (t.mergedAt) nodes.push(h('p', { class: 'mission-merged' }, 'Merged into your project on ' + new Date(t.mergedAt).toLocaleString()))
+    else if (canMerge(m, i)) row.append(button('Merge into checkout', () => void this.merge(m, i), 'mission-primary'))
+    nodes.push(row)
+    if (!t.mergedAt && !canMerge(m, i)) nodes.push(note('Merge becomes available after the reviewer accepts this task.'))
+    const diff = this.diffs.get(key)
+    if (diff && this.shownDiff === key) nodes.push(this.diffView(diff))
+    return nodes
+  }
+
+  private diffView(diff: MissionDiff) {
+    const files = diff.files.map(f => h('details', { class: 'mission-log' },
+      h('summary', {}, f.path + ' (' + f.status + ')'), h('pre', { class: 'mission-patch' }, f.patch || 'No text changes.')))
+    return h('div', { class: 'mission-diff' }, h('pre', { class: 'mission-patch' }, diff.stat || 'No changes.'), ...files,
+      ...(diff.truncated ? [note('Large diffs are shortened here. Review the full change with git in your project.')] : []))
+  }
+
+  private async fetchDiff(m: MissionView, i: number, fresh = false) {
+    const task = m.plan.tasks[i]
+    const key = m.id + '/' + task.id
+    const cached = this.diffs.get(key)
+    if (cached && !fresh && cached.checkpoint === m.tasks[i].checkpoint) return cached
+    const diff = await api.missions.diff(m.id, task.id)
+    this.diffs.set(key, diff)
+    return diff
+  }
+
+  private async inspect(m: MissionView, i: number) {
+    try {
+      await this.fetchDiff(m, i, true)
+      this.shownDiff = m.id + '/' + m.plan.tasks[i].id
+      this.render()
+    } catch (error) { toast('Could not read the branch. ' + String(error)) }
+  }
+
+  private async merge(m: MissionView, i: number) {
+    const task = m.plan.tasks[i]
+    const name = taskHeading(task.title)
+    try {
+      const diff = await this.fetchDiff(m, i, true)
+      if (!diff.target) throw new Error('Check out a branch in the project first. It is on a detached HEAD.')
+      const text = mergeConfirmation(name, diff.branch, diff.target)
+      if (!await confirmDialog({ ...text, danger: false })) return
+      const result = await api.missions.merge(m.id, task.id)
+      toast('Merged ' + result.branch + ' into ' + result.target + '.')
+    } catch (error) { toast(String(error)) }
+    this.signature = ''
+    await this.load()
+  }
+
   private actions(m: MissionView, i: number) {
     const t = m.tasks[i]
     const nodes: HTMLElement[] = []
@@ -328,7 +399,7 @@ export class MissionsView {
       h('h4', {}, 'Acceptance tests, checked by a reviewer'), h('ul', { class: 'mission-list' }, ...task.tests.map(test => h('li', {}, test))),
       h('h4', {}, 'Owned files in ' + repo), h('div', { class: 'mission-chips' }, ...task.paths.map(path => h('code', {}, path))))
     if (t.branch || t.checkpoint) panel.append(note('Checkpoint ' + (t.checkpoint ?? '') + ' on ' + (t.branch ?? '')))
-    panel.append(...this.actions(m, i), this.timeline(m), this.capacity(m))
+    panel.append(...this.verification(m, i), ...this.branchTools(m, i), ...this.actions(m, i), this.timeline(m), this.capacity(m))
     return panel
   }
 }

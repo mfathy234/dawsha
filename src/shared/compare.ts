@@ -34,6 +34,7 @@ export function compareNames(folder: string, short: string): CompareNames {
 
 export function promptArgs(agent: AgentKind, prompt: string): string[] {
   if (prompt === '') return []
+  if (agent === 'agy') return ['-i', prompt]
   return prompt.startsWith('-') ? ['--', prompt] : [prompt]
 }
 

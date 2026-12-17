@@ -1,4 +1,4 @@
-import { agentLabel } from './agents'
+import { AGENTS, agentLabel } from './agents'
 import type { AgentKind } from './types'
 
 export const HANDOFF_MAX_FILES = 30
@@ -130,7 +130,7 @@ export function buildHandoff(input: HandoffInput): string {
 }
 
 export const HANDOFF_KEEP_FILES = 50
-const HANDOFF_AGENTS: readonly string[] = ['claude', 'codex']
+const HANDOFF_AGENTS: readonly string[] = AGENTS
 const SESSION_ID = /^[\w-]{1,128}$/
 
 export interface HandoffTranscriptRequest {

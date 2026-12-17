@@ -8,7 +8,7 @@ import type { RemoteCapabilities } from './remoteCapabilities'
 import type { SessionTag } from './sessionTags'
 import type { ChatView, SessionViews } from './chatLog'
 import type { SessionCare } from './sessionCare'
-export type AgentKind = 'claude' | 'codex'
+export type AgentKind = 'claude' | 'codex' | 'agy'
 export type TabAgent = AgentKind | 'shell'
 export type SessionStatus = 'busy' | 'idle'
 
@@ -108,6 +108,8 @@ export interface SavedPane {
   starred?: boolean
   /** Unread, a note, a snooze and a when-done rule; kept across restarts. */
   care?: SessionCare
+  /** The relay chat this pane is, by its id in Settings. */
+  relayId?: string
 }
 
 export interface GridSplit {
@@ -247,6 +249,9 @@ export interface Settings {
   chatViews: Record<string, ChatView>
   /** Prompts the person named and kept, offered first in the chat's / list. */
   savedPrompts: import('./savedPrompts').SavedPrompt[]
+  // Relay chat: the saved relays, and whether New session offers one.
+  relays: import('./relay').RelayRecord[]
+  relayInMenu: boolean
   colorSessionsByTag: boolean
   sidebarWidth: number
   othersCollapsed: boolean
@@ -317,6 +322,8 @@ export interface Settings {
   autoUpdateCheck: boolean
   paletteShortcut: string
   fullAccess: FullAccess
+  /** Where the owner says agy lives; empty means look on PATH and in its install folder. */
+  agyPath: string
   remoteAccess: RemoteAccessSettings
   highlights: HighlightSettings
   recordings: RecordingSettings
@@ -458,6 +465,8 @@ export interface ResumeSession {
   firstPrompt?: string
   lastAssistant?: string
   matchExcerpt?: string
+  /** Set on the one entry that stands for a whole relay chat. */
+  relayId?: string
 }
 
 export interface ResumeQuery {

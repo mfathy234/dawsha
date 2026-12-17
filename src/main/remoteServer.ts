@@ -3,7 +3,7 @@ import type { Duplex } from 'node:stream'
 import { readFile } from 'node:fs/promises'
 import { basename, resolve } from 'node:path'
 import { WebSocket, WebSocketServer } from 'ws'
-import { AGENTS, AGENT_NAMES } from '../shared/agents'
+import { AGENT_NAMES, REMOTE_AGENTS } from '../shared/agents'
 import type { AgentKind, Project, ResumeEntry } from '../shared/types'
 import type { RemoteAuth } from './remoteAuth'
 import { REMOTE_TOKEN_TTL_MS } from './remoteAuth'
@@ -310,7 +310,7 @@ export async function startRemoteServer(options: RemoteServerOptions): Promise<R
       }
       const projects = options.getProjects()
       const safeProjects = await Promise.all(projects.map(async (project) => {
-        const sessionsByAgent = await Promise.all(AGENTS.map(async (agent) =>
+        const sessionsByAgent = await Promise.all(REMOTE_AGENTS.map(async (agent) =>
           (await options.listSessions(project, agent)).map((session) => ({
             id: session.id,
             title: session.title,

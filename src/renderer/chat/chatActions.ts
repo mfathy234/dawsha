@@ -4,8 +4,8 @@ import type { TabAgent } from '../../shared/types'
 import { chatViewKey, defaultViewFor, rememberChatView, resolveChatView, type ChatAgent, type ChatView } from '../../shared/chatLog'
 import { persistWorkspace, saveSettings } from '../actions'
 import { api } from '../api'
-import type { PaneView } from '../derive'
-import { mapTerm, store, type TermState } from '../state'
+import { primaryTab as paneTab, type PaneView } from '../derive'
+import { mapPane, mapTerm, store, type TermState } from '../state'
 import { getTerminal } from '../terminals'
 import { sessionIdOf } from '../transcriptActions'
 import { allowSessionPrompt, notePromptSubmitted } from '../promptGuard'
@@ -35,9 +35,10 @@ function remember(key: string, next: ChatView): void {
 
 export function setPaneView(paneId: string, next: ChatView): void {
   const view = store.state.panes.find((pane) => pane.id === paneId)
-  const tab = view?.tabs.find((candidate) => candidate.agent !== 'shell')
+  // A relay chat's view belongs to its active agent, and either view brings that agent's tab forward.
+  const tab = view?.relay ? paneTab(view) : view?.tabs.find((candidate) => candidate.agent !== 'shell')
   if (!tab) return
-  store.set((state) => mapTerm(state, tab.id, (current) => ({ ...current, view: next })))
+  store.set((state) => mapPane(mapTerm(state, tab.id, (current) => ({ ...current, view: next })), paneId, (pane) => (pane.relay ? { ...pane, activeTabId: tab.id } : pane)))
   persistWorkspace()
   const key = sessionKey(tab)
   if (key) remember(key, next)

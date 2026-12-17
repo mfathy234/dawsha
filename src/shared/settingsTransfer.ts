@@ -55,7 +55,9 @@ export const INCLUDED_KEYS = [
   // Which Home widgets show and how wide: names no project, so it travels.
   'homeLayout',
   // Personal and portable: a prompt carries no ids from this PC.
-  'savedPrompts'
+  'savedPrompts',
+  // Whether New session offers Relay chat: a preference.
+  'relayInMenu'
 ] as const satisfies readonly (keyof Settings)[]
 
 export const EXCLUDED_KEYS = [
@@ -113,8 +115,12 @@ export const EXCLUDED_KEYS = [
   // Chat or terminal per session, keyed by this PC's session ids; the default view is a per-PC choice too.
   'sessionViews',
   'chatViews',
+  // Relay chats name this PC's folders and agent sessions.
+  'relays',
   // Never carried between PCs: a shared file must not be able to switch agents to skipping permission prompts.
-  'fullAccess'
+  'fullAccess',
+  // Where agy is installed on this PC.
+  'agyPath'
 ] as const satisfies readonly (keyof Settings)[]
 
 export type IncludedKey = (typeof INCLUDED_KEYS)[number]

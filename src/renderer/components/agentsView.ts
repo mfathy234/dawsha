@@ -1,10 +1,12 @@
-import { refreshAgentTools, runAgentTask, setFullAccess } from '../actions'
+import { refreshAgentTools, runAgentTask, setAgyPath, setFullAccess } from '../actions'
 import { api } from '../api'
 import { AGENTS, FULL_ACCESS_FLAGS } from '../../shared/agents'
 import {
   NODE_DOWNLOAD_URL,
   NODE_NOTE,
+  AGY_STATE_LABELS,
   TOOL_NAMES,
+  agyState,
   nodeProblem,
   sourceLine,
   toolCommand,
@@ -23,6 +25,7 @@ type NodeInfo = NonNullable<AppState['agents']['report']>['node']
 const DESCRIPTIONS: Record<AgentKind, string> = {
   claude: "Anthropic's coding agent for your terminal.",
   codex: "OpenAI's coding agent for your terminal.",
+  agy: "Google's Antigravity coding agent for your terminal."
 }
 
 export class AgentsViewComponent {
@@ -102,6 +105,7 @@ export class AgentsViewComponent {
       ),
       tool.present ? this.versions(tool) : h('p', { class: 'tool-desc' }, DESCRIPTIONS[tool.agent]),
       this.fullAccessToggle(tool.agent, fullAccess),
+      ...(tool.agent === 'agy' ? [this.pathField()] : []),
       ...this.conflict(tool),
       h('div', { class: 'tool-actions' }, this.action(tool, command, node), ...(command.blocked ? [] : [toggle]))
     )
@@ -131,8 +135,15 @@ export class AgentsViewComponent {
       'div',
       { class: 'tool-versions' },
       line('Installed', tool.installed ?? 'version unknown'),
-      line('Latest', tool.latest ?? h('span', { class: 'tool-flag muted' }, "couldn't check"))
+      ...(tool.agent === 'agy' ? [] : [line('Latest', tool.latest ?? h('span', { class: 'tool-flag muted' }, "couldn't check"))])
     )
+  }
+
+  private pathField(): HTMLElement {
+    const input = h('input', { type: 'text', id: 'agy-path', class: 'tool-path', spellcheck: 'false', placeholder: 'Path to agy (optional)', 'aria-label': 'Path to agy' })
+    input.value = this.current?.settings.agyPath ?? ''
+    input.addEventListener('change', () => void setAgyPath(input.value))
+    return h('div', { class: 'tool-access' }, input, h('span', { class: 'hint' }, 'Only needed when agy is somewhere unusual. DAWSHA_AGY_COMMAND also works.'))
   }
 
   private fullAccessToggle(agent: AgentKind, checked: boolean): HTMLElement {
@@ -150,6 +161,10 @@ export class AgentsViewComponent {
 
   private status(tool: ToolReport): HTMLElement {
     const state = toolState(tool)
+    if (tool.agent === 'agy') {
+      const agy = agyState(tool)
+      return h('div', { class: 'tool-status', 'data-state': state }, h('span', { class: `tool-flag${agy === 'ready' ? ' current' : ' muted'}`, 'data-agy-state': agy }, AGY_STATE_LABELS[agy]))
+    }
     const flag =
       state === 'update'
         ? h('span', { class: 'tool-flag update' }, 'Update ready')
@@ -164,6 +179,7 @@ export class AgentsViewComponent {
   private action(tool: ToolReport, command: ReturnType<typeof toolCommand>, node: NodeInfo): HTMLElement {
     const state = toolState(tool)
     const name = TOOL_NAMES[tool.agent]
+    if (command.blocked && tool.agent === 'agy') return h('span', { class: 'hint', role: 'note' }, command.blocked)
     if (command.blocked) {
       return h('button', { class: 'btn ghost', type: 'button', disabled: '', 'aria-label': `${command.action === 'install' ? 'Install' : 'Update'} ${name}` }, 'Resolve duplicate installs first')
     }

@@ -184,7 +184,7 @@ export async function launch(paneId: string, termId: string, resume: boolean): P
     command: term.command,
     prompt: term.prompt,
     title: term.titleHint,
-    fullAccess: term.agent !== 'shell' && state.settings.fullAccess[term.agent],
+    fullAccess: term.agent !== 'shell' && (term.fullAccess ?? state.settings.fullAccess[term.agent]),
     cols: view?.cols ?? 120,
     rows: view?.rows ?? 30
   })
@@ -423,7 +423,7 @@ export async function restartTab(paneId: string, termId: string): Promise<void> 
 }
 
 export function canResume(tab: TermState): boolean {
-  return tab.agent === 'claude' || (tab.agent === 'codex' && Boolean(tab.sessionId))
+  return tab.agent === 'claude' || ((tab.agent === 'codex' || tab.agent === 'agy') && Boolean(tab.sessionId))
 }
 
 async function stopTerminal(termId: string): Promise<void> {
@@ -433,6 +433,7 @@ async function stopTerminal(termId: string): Promise<void> {
 }
 
 function keepClosedTabs(pane: PaneState, tabs: TermState[]): KeptSession[] {
+  if (pane.relay) return []
   const state = store.state
   const view = derivePanes(state).find((item) => item.pane.id === pane.id)
   const matches = matchAll(state)
@@ -440,11 +441,11 @@ function keepClosedTabs(pane: PaneState, tabs: TermState[]): KeptSession[] {
     if (tab.agent === 'shell' || !state.settings.projects.some((project) => project.id === pane.projectId)) return []
     const sessionId = tab.sessionId || (tab.agent === 'claude' ? matches.claude.get(tab.id)?.sessionId
       : tab.agent === 'codex' ? matches.codex.get(tab.id)?.sessionId
-      : undefined)
+      : matches.agy.get(tab.id)?.sessionId)
     if (!sessionId) return []
     const observed = tab.agent === 'claude' ? sessionDisplayName(matches.claude.get(tab.id))
       : tab.agent === 'codex' ? matches.codex.get(tab.id)?.name
-      : undefined
+      : matches.agy.get(tab.id)?.name
     const kind = tab.agent
     const earlier = state.settings.keptSessions.find((item) => sameKept(item, { agent: kind, sessionId }))
     const own = tab.name ?? (earlier?.renamed ? earlier.title : undefined)
@@ -527,6 +528,16 @@ export function renameSession(paneId: string, raw: string): void {
   const name = cleanSessionName(raw)
   const tab = primaryAgentTab(paneId)
   if (!name || !tab || tab.agent === 'shell') return
+  const relay = paneById(store.state, paneId)?.relay
+  // A relay's tabs share one name, and its saved record carries it for the Resume list.
+  if (relay) {
+    store.set((s) => mapPane(s, paneId, (p) => ({ ...p, tabs: p.tabs.map((t) => (t.agent === 'shell' ? t : { ...t, name })) })))
+    const relays = store.state.settings.relays.map((item) => (item.id === relay.id ? { ...item, title: name } : item))
+    store.set((s) => ({ ...s, settings: { ...s.settings, relays } }))
+    void saveSettings({ relays })
+    persistWorkspace()
+    return
+  }
   store.set((s) => mapTerm(s, tab.id, (t) => ({ ...t, name })))
   persistWorkspace()
 }
@@ -636,8 +647,10 @@ export async function closePane(paneId: string): Promise<void> {
 
 export async function closeAndOffer(paneId: string, name: string): Promise<void> {
   const index = store.state.panes.findIndex((p) => p.id === paneId)
+  const relayId = store.state.panes[index]?.relay?.id
   const kept = await discardPane(paneId)
-  offerReopen(name, kept, () => reopenPane(kept, index))
+  if (relayId) toast(`Closed ${name}`, 'info', { label: 'Reopen', run: () => void import('./relayActions').then((module) => module.reopenRelay(relayId)) })
+  else offerReopen(name, kept, () => reopenPane(kept, index))
 }
 
 export async function discardPane(paneId: string): Promise<KeptSession[]> {
@@ -1019,6 +1032,11 @@ export function toggleOthersPanel(): void {
   void saveSettings({ othersCollapsed })
 }
 
+export function setRelayInMenu(relayInMenu: boolean): void {
+  store.set((s) => ({ ...s, settings: { ...s.settings, relayInMenu } }))
+  void saveSettings({ relayInMenu })
+}
+
 export function setShowRecap(showRecap: boolean): void {
   store.set((s) => ({ ...s, settings: { ...s.settings, showRecap } }))
   void saveSettings({ showRecap })
@@ -1211,6 +1229,13 @@ export function setFullAccess(agent: AgentKind, value: boolean): void {
   const fullAccess = { ...store.state.settings.fullAccess, [agent]: value }
   store.set((s) => ({ ...s, settings: { ...s.settings, fullAccess } }))
   void saveSettings({ fullAccess })
+}
+
+export async function setAgyPath(path: string): Promise<void> {
+  const agyPath = path.trim()
+  store.set((s) => ({ ...s, settings: { ...s.settings, agyPath } }))
+  await saveSettings({ agyPath })
+  await refreshAgentTools(true)
 }
 
 export function setAutoUpdateCheck(value: boolean): void {
@@ -1427,8 +1452,9 @@ export async function removeProject(projectId: string): Promise<void> {
 
 export function buildPane(saved: SavedPane, project: Project, paneId = newId()): PaneState {
   const tabs: TermState[] = []
+  const record = saved.relayId ? store.state.settings.relays.find((item) => item.id === saved.relayId) : undefined
   for (const tab of saved.tabs) {
-    tabs.push({ ...makeTerm(tab.agent, tabs, tab.sessionId), label: tab.label, titleHint: tab.titleHint, from: tab.from, baseline: tab.baseline, name: tab.name, tag: tab.tag, view: tab.view })
+    tabs.push({ ...makeTerm(tab.agent, tabs, tab.sessionId), label: tab.label, titleHint: tab.titleHint, from: tab.from, baseline: tab.baseline, name: tab.name, tag: tab.tag, view: tab.view, ...(record && tab.agent !== 'shell' ? { fullAccess: record.fullAccess } : {}) })
   }
   return {
     id: paneId,
@@ -1441,7 +1467,8 @@ export function buildPane(saved: SavedPane, project: Project, paneId = newId()):
     worktree: saved.worktree,
     pinned: saved.pinned === true ? true : undefined,
     starred: saved.starred === true ? true : undefined,
-    care: saved.care
+    care: saved.care,
+    ...(record ? { relay: { id: record.id, active: record.activeAgent } } : {})
   }
 }
 
@@ -1495,6 +1522,25 @@ export function setClaudeSessions(sessions: AppState['sessions']): void {
 
 export function setCodexSessions(codexSessions: CodexSession[]): void {
   store.set((state) => adoptCodexIds({ ...state, codexSessions }))
+}
+
+export function setAgySessions(agySessions: CodexSession[]): void {
+  store.set((state) => adoptAgyIds({ ...state, agySessions }))
+}
+
+/** A new agy pane learns its conversation id once its first message creates the conversation, so Restore and Resume can find it. */
+function adoptAgyIds(state: AppState): AppState {
+  const matched = matchAll(state).agy
+  const adopted = new Map<string, string>()
+  for (const pane of state.panes) {
+    for (const tab of pane.tabs) {
+      const hit = tab.agent === 'agy' && !tab.sessionId ? matched.get(tab.id) : undefined
+      if (hit) adopted.set(tab.id, hit.sessionId)
+    }
+  }
+  if (adopted.size === 0) return state
+  queueMicrotask(persistWorkspace)
+  return { ...state, panes: state.panes.map((pane) => ({ ...pane, tabs: pane.tabs.map((tab) => (adopted.has(tab.id) ? { ...tab, sessionId: adopted.get(tab.id) } : tab)) })) }
 }
 
 function adoptCodexIds(state: AppState): AppState {
@@ -1695,7 +1741,7 @@ export interface OpenSession {
 }
 
 export function findOpenSession(state: AppState, agent: AgentKind, sessionId: string): OpenSession | null {
-  const matched = matchAll(state)[agent] as Map<string, { sessionId: string }>
+  const matched = (agent === 'claude' ? matchAll(state).claude : agent === 'codex' ? matchAll(state).codex : matchAll(state).agy) as Map<string, { sessionId: string }>
   for (const [index, pane] of state.panes.entries()) {
     for (const tab of pane.tabs) {
       if (tab.agent !== agent || tab.status === 'exited') continue

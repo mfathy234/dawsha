@@ -23,7 +23,7 @@ export function blameMarkEl(blame: LineBlame): HTMLElement {
   const mark = document.createElement('span')
   mark.className = 'cm-blame-mark'
   const agent = blame.agent
-  const logo = agent === 'claude' || agent === 'codex' ? agentMark(agent) : null
+  const logo = agent === 'claude' || agent === 'codex' || agent === 'agy' ? agentMark(agent) : null
   if (logo) mark.append(logo)
   else mark.textContent = blame.label.trim().slice(0, 1).toUpperCase() || '?'
   const when = blame.at > 0 ? ` at ${formatClock(blame.at)}` : ''

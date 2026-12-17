@@ -226,7 +226,7 @@ describe('buildUsageReport', () => {
 
   it('totals each agent including cache reads and counts the files that had any use', () => {
     const rows = report('7d').byAgent
-    expect(rows.map((row) => row.agent)).toEqual(['claude', 'codex'])
+    expect(rows.map((row) => row.agent)).toEqual(['claude', 'codex', 'agy'])
     expect(rows[0]).toMatchObject({ tokens: 1540, cacheRead: 9000, sessions: 2, costUsd: 5.75 })
     expect(rows[1]).toMatchObject({ tokens: 1000, cacheRead: 50, sessions: 2, costUsd: null })
   })

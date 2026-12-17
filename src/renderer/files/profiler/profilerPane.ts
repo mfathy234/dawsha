@@ -1,6 +1,7 @@
 import { api } from '../../api'
 import { PROFILER_TOOLS, type HeapInfo, type ProfilerProcess, type ProfilerStatus, type ProfilerToolName, type TraceInfo } from '../../../shared/profilerIpc'
 import type { FlameData } from '../../../shared/speedscope'
+import type { HeapDiff } from '../../../shared/gcdumpReport'
 import { confirmDialog } from '../../components/dialogs'
 import { selectMenu, syncSelectMenu } from '../../components/selectMenu'
 import { toast } from '../../components/toast'
@@ -13,6 +14,8 @@ import { FlameView } from './flameView'
 import { clock, elapsed } from './format'
 import { HeapView } from './heapView'
 import { HotView } from './hotView'
+import { askAgentAboutProfile } from './profilerAgent'
+import { profilerPromptFor } from '../../../shared/agentHandoff'
 import './profiler.css'
 
 type Tab = 'counters' | 'flame' | 'hot' | 'heap'
@@ -30,6 +33,8 @@ export class ProfilerPane implements SideView {
   private readonly stage = h('div', { class: 'prof-stage', id: 'files-prof-stage' })
   private readonly stageTitle = h('h1', { id: 'files-prof-title' }, 'Profiler')
   private readonly stageSub = h('p', { class: 'prof-muted', id: 'files-prof-sub' })
+  private readonly ask = h('button', { class: 'btn small', type: 'button', id: 'files-prof-ask', title: 'Add what is on screen to a session prompt', disabled: true, onClick: () => this.askAgent() }, 'Ask agent')
+  private heapDiff: HeapDiff | null = null
   private readonly recCard = h('div', { class: 'prof-rec-card', id: 'files-prof-reccard', hidden: true })
   private unmount: (() => void) | null = null
   private readonly target = h('select', { class: 'files-tool-select', id: 'files-prof-target', 'aria-label': 'Process to profile', onChange: () => this.onTarget() })
@@ -67,7 +72,7 @@ export class ProfilerPane implements SideView {
   constructor(private readonly host: SideViewHost) {
     this.counters.pause.addEventListener('click', () => this.togglePause())
     this.stage.append(
-      h('div', { class: 'prof-stage-head' }, h('div', { class: 'prof-stage-titles' }, this.stageTitle, this.stageSub), h('button', { class: 'btn small', type: 'button', id: 'files-prof-close', onClick: () => this.closeStage() }, 'Close')),
+      h('div', { class: 'prof-stage-head' }, h('div', { class: 'prof-stage-titles' }, this.stageTitle, this.stageSub), this.ask, h('button', { class: 'btn small', type: 'button', id: 'files-prof-close', onClick: () => this.closeStage() }, 'Close')),
       this.tabs, this.message, this.recCard, this.body)
     this.el.append(h('div', { class: 'sh prof-sh' }, h('b', {}, 'Profiler')), this.bar, this.notice, this.side)
     this.body.append(this.counters.el, this.flame.el, this.hot.el, this.heap.el)
@@ -254,8 +259,23 @@ export class ProfilerPane implements SideView {
     }
   }
 
+  private promptNow(): string | null {
+    const name = this.processes.find((p) => p.pid === this.pid)?.name ?? 'this .NET process'
+    return profilerPromptFor(this.tab, name, this.flameData, this.heapDiff)
+  }
+
+  private askAgent(): void {
+    askAgentAboutProfile(this.ask, this.folder, this.promptNow())
+  }
+
+  private syncAsk(): void {
+    this.ask.hidden = this.tab === 'counters'
+    this.ask.disabled = this.promptNow() === null
+  }
+
   private setTab(tab: Tab): void {
     this.tab = tab
+    this.syncAsk()
     this.renderTabs()
     this.renderViews()
     if (tab !== 'counters' && this.counting) {
@@ -281,6 +301,7 @@ export class ProfilerPane implements SideView {
     if (!this.traces.some((trace) => trace.id === id)) this.traces = [opened.trace, ...this.traces]
     this.flame.setData(opened.flame)
     this.hot.setData(opened.flame)
+    this.syncAsk()
     this.renderTabs()
     this.renderBar()
     this.relayout()
@@ -327,6 +348,7 @@ export class ProfilerPane implements SideView {
     this.flameData = done.flame
     this.flame.setData(done.flame)
     this.hot.setData(done.flame)
+    this.syncAsk()
     this.renderTabs()
     this.renderBar()
     this.relayout()
@@ -384,9 +406,11 @@ export class ProfilerPane implements SideView {
   private async compare(before: string, after: string): Promise<void> {
     this.heapShown = true
     const result = await api.profiler.heapDiff({ before, after })
-    if (!result.ok) { this.heap.setDiff(null, result.error); return }
+    if (!result.ok) { this.heapDiff = null; this.syncAsk(); this.heap.setDiff(null, result.error); return }
+    this.heapDiff = result.diff
     this.heap.setSnapshots(this.heaps, { before, after })
     this.heap.setDiff(result.diff)
+    this.syncAsk()
   }
 
   private async install(tool: ProfilerToolName): Promise<void> {

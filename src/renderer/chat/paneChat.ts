@@ -8,7 +8,11 @@ import { hasFiles, droppedPaths } from '../fileDrop'
 import { api } from '../api'
 import { store } from '../state'
 import { ChatAttachments } from './chatAttachments'
-import { ChatFeed, LOADING, type FeedSnapshot } from './chatFeed'
+import { LOADING, type FeedSnapshot } from './chatFeed'
+import { ThreadFeed, type RelaySource } from './threadFeed'
+import { limitChoices } from '../../shared/relayChoices'
+import { availabilityFor } from '../relayActions'
+import type { RelayLeg } from '../../shared/relay'
 import { BackgroundStrip } from './chatBackground'
 import { ChatThread, type PendingView } from './chatThread'
 import { ChatPlanBar } from './chatPlanBar'
@@ -78,7 +82,12 @@ export interface ChatInput {
   contextWindow: number | null
   /** Set on a session started with Try another way. */
   triedFrom?: { title: string; at?: number; number: number }
+  /** Set on a relay chat: the thread is every joined agent's log in one, and the box talks to the active agent. */
+  relay?: { id: string; legs: RelayLeg[]; sessions: Partial<Record<AgentKind, string>> }
 }
+
+/** What the feed needs to read every joined agent's log, from what the pane knows. */
+const relaySource = (input: ChatInput, relay: NonNullable<ChatInput['relay']>): RelaySource => ({ legs: relay.legs, sessions: relay.sessions, active: input.agent, folder: input.folder })
 
 const NEAR_BOTTOM_PX = 96
 const MENU_CHECK_MS = 400
@@ -86,13 +95,11 @@ const WATCH_MS = 500
 const COMPOSER_MAX_PX = 140
 const LONG_HINT_MIN_PX = 380
 
-const other = (agent: AgentKind): AgentKind => (agent === 'claude' ? 'codex' : 'claude')
-
 /** One pane's Chat view: the session log drawn as a conversation, with a box that types into the same terminal. */
 export class PaneChat {
   readonly el: HTMLElement
   private readonly scroller = h('div', { class: 'chat-scroll' })
-  private readonly feed: ChatFeed
+  private readonly feed: ThreadFeed
   private readonly thread: ChatThread
   private readonly box = h('textarea', { class: 'chat-input', rows: 1, 'aria-label': 'Message', dir: 'auto', spellcheck: 'false' })
   private readonly sendButton = h('button', { class: 'chat-btn', type: 'button', hidden: true }, CHAT_TEXT.send)
@@ -136,7 +143,7 @@ export class PaneChat {
 
   constructor(private readonly host: ChatHost, private readonly permission: HTMLElement) {
     this.thread = new ChatThread(() => this.render(true))
-    this.feed = new ChatFeed(
+    this.feed = new ThreadFeed(
       (snapshot) => {
         this.snapshot = snapshot
         void this.refreshCheckpoints()
@@ -221,7 +228,8 @@ export class PaneChat {
     this.loadHistory(input.sessionId)
     this.refreshBar(input)
     this.attachments.setSession(input.sessionId ? { agent: input.agent, sessionId: input.sessionId } : null)
-    if (input.sessionId) this.feed.start({ agent: input.agent, sessionId: input.sessionId, folder: input.folder })
+    if (input.relay) this.feed.start({ agent: input.agent, sessionId: input.sessionId ?? '', folder: input.folder }, relaySource(input, input.relay))
+    else if (input.sessionId) this.feed.start({ agent: input.agent, sessionId: input.sessionId, folder: input.folder })
     else this.feed.stop()
     if (!wasActive) this.stickBottom = true
     this.render(false)
@@ -254,7 +262,7 @@ export class PaneChat {
   }
 
   private currentSnapshot(): FeedSnapshot {
-    if (this.input?.sessionId) return this.snapshot
+    if (this.input?.sessionId || this.input?.relay) return this.snapshot
     return { state: 'empty', items: [], earlier: 0, reason: '', background: [] }
   }
 
@@ -295,8 +303,8 @@ export class PaneChat {
     const wasNear = this.nearBottom()
     this.thread.render(snapshot, {
       agentName: AGENT_NAMES[input.agent],
-      otherAgent: other(input.agent),
-      otherName: AGENT_NAMES[other(input.agent)],
+      offers: limitChoices(input.agent, availabilityFor(snapshot.limited)),
+      relay: input.relay !== undefined,
       project: input.project,
       branch: input.branch,
       phase,
@@ -313,7 +321,7 @@ export class PaneChat {
       fileScope: input.tabId,
       checkpointRefs: this.checkpointRefs,
       turns: this.turns,
-      rewind: this.rewind.view(),
+      rewind: input.relay ? undefined : this.rewind.view(),
       session: input.sessionId ? { agent: input.agent, sessionId: input.sessionId } : null,
       actions: {
         showTerminal: () => this.host.showTerminal(),
@@ -402,7 +410,7 @@ export class PaneChat {
   private undoReply(summary: TurnSummary): void {
     const input = this.input
     if (!input?.sessionId) return
-    const agentName = input.agent === 'claude' ? 'Claude' : 'Codex'
+    const agentName = AGENT_NAMES[input.agent]
     void undoReply({ folder: input.folder, sessionId: input.sessionId, agentName, working: input.working && !input.exited }, summary)
   }
 
@@ -499,7 +507,9 @@ export class PaneChat {
     this.updateSendButton()
     if (wasBlocked && !this.box.disabled && this.active && this.focusIsFree()) this.focusComposer()
     const roomy = this.box.clientWidth >= LONG_HINT_MIN_PX
-    this.box.placeholder = blocked || (this.starting ? CHAT_TEXT.composerStarting(name) : roomy ? CHAT_TEXT.messagePlaceholderLong(name) : CHAT_TEXT.messagePlaceholder(name))
+    this.box.placeholder = blocked || (this.starting ? CHAT_TEXT.composerStarting(name) : input.relay ? CHAT_TEXT.replyTo(name) : roomy ? CHAT_TEXT.messagePlaceholderLong(name) : CHAT_TEXT.messagePlaceholder(name))
+    this.el.dataset.relayAgent = input.relay ? input.agent : ''
+    this.el.style.setProperty('--relay-edge', input.relay ? `var(--ag-${input.agent}-bg)` : 'transparent')
     this.box.title = blocked || CHAT_TEXT.messageHint
   }
 

@@ -245,7 +245,7 @@ test('the default and each session remember their view across a relaunch, and Ne
     await expect(session.page.locator('#default-view-claude').getByRole('button', { name: 'Terminal' })).toHaveAttribute('aria-pressed', 'true')
     await expect(session.page.locator('#default-view-codex').getByRole('button', { name: 'Terminal' })).toHaveAttribute('aria-pressed', 'true')
     await session.page.locator('#default-view-claude').getByRole('button', { name: 'Chat' }).click()
-    await expect.poll(() => readSettings(sandbox).sessionViews).toEqual({ claude: 'chat', codex: 'terminal' })
+    await expect.poll(() => readSettings(sandbox).sessionViews).toMatchObject({ claude: 'chat', codex: 'terminal' })
     await session.page.locator('#sessions-button').click()
 
     const first = await startClaude(session.page, sandbox)
@@ -325,7 +325,7 @@ test('each agent opens in its own default and a remembered choice beats the defa
     await codex.getByRole('button', { name: 'Chat' }).click()
     await expect(codex.getByRole('button', { name: 'Chat' })).toHaveAttribute('aria-pressed', 'true')
     await expect(claude.getByRole('button', { name: 'Terminal' })).toHaveAttribute('aria-pressed', 'true')
-    await expect.poll(() => readSettings(sandbox).sessionViews).toEqual({ claude: 'terminal', codex: 'chat' })
+    await expect.poll(() => readSettings(sandbox).sessionViews).toMatchObject({ claude: 'terminal', codex: 'chat' })
     await session.page.locator('#sessions-button').click()
 
     const first = await startClaude(session.page, sandbox)

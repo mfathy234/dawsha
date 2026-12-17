@@ -14,6 +14,8 @@ import { pillLabel, showUpdatePill } from '../../shared/updates'
 import { AGENTS, AGENT_NAMES, agentLabel } from '../../shared/agents'
 import type { AgentKind } from '../../shared/types'
 import { openCompareDialog } from '../compareActions'
+import { openRelayDialog } from '../relayActions'
+import { RELAY_SHORTCUT } from '../../shared/relay'
 import { startPreset } from '../presetActions'
 import { presetSummary } from '../../shared/sessionPresets'
 import { ICONS } from '../icons'
@@ -428,6 +430,22 @@ export class TopBarComponent {
       'Resume a session…',
       h('span', { class: 'kbd' }, formatShortcut(bind('Ctrl+Shift+R')))
     )
+    const relay = h(
+      'button',
+      {
+        class: 'menu-item',
+        type: 'button',
+        role: 'menuitem',
+        id: 'relay-menu-item',
+        onClick: () => {
+          this.closeAgentMenu()
+          openRelayDialog()
+        }
+      },
+      icon(ICONS.relay),
+      'Relay chat…',
+      h('span', { class: 'kbd' }, formatShortcut(bind(RELAY_SHORTCUT)))
+    )
     const compare = h(
       'button',
       {
@@ -463,8 +481,9 @@ export class TopBarComponent {
       )
     )
     const separator = (): HTMLElement => h('div', { class: 'menu-separator', role: 'separator' })
-    const groups = [items.slice(), presets, [resume, compare]].filter((group) => group.length > 0)
-    items.push(...presets, resume, compare)
+    const tail = store.state.settings.relayInMenu ? [resume, relay, compare] : [resume, compare]
+    const groups = [items.slice(), presets, tail].filter((group) => group.length > 0)
+    items.push(...presets, ...tail)
     this.agentMenu = h(
       'div',
       { class: 'popover menu floating new-session-menu', role: 'menu', 'aria-label': 'Choose agent' },
@@ -578,7 +597,8 @@ export class TopBarComponent {
     void api.knownLimits().then((known) => {
       const next = recordLimits(this.limitStore, this.ownReadings([
         ...(known.claude ? [{ agent: 'claude' as const, windows: known.claude.windows, at: known.claude.at }] : []),
-        ...(known.codex ? [{ agent: 'codex' as const, windows: known.codex.windows, at: known.codex.at }] : [])
+        ...(known.codex ? [{ agent: 'codex' as const, windows: known.codex.windows, at: known.codex.at }] : []),
+        ...(known.agy ? [{ agent: 'agy' as const, windows: known.agy.windows, at: known.agy.at }] : [])
       ]))
       if (next === this.limitStore || !this.lastLimitsArgs) return
       this.limitStore = next
@@ -714,7 +734,7 @@ function limitsSection(entry: AgentLimits, focused: boolean, now: number, accoun
       h('span', { class: 'limits-agent-age' }, status)
     ),
     // With saved accounts the switcher lists who is signed in, so the plain account line would repeat it.
-    switcher?.querySelector('.acct-list') ? null : entry.agent === 'claude' || entry.agent === 'codex' ? accountLine(accounts?.[entry.agent] ?? null) : null,
+    switcher?.querySelector('.acct-list') ? null : accountLine(accounts?.[entry.agent] ?? null),
     ...windows,
     switcher
   )

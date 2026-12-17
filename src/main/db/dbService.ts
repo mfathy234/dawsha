@@ -1,6 +1,6 @@
 import { access } from 'node:fs/promises'
 import {
-  BROWSE_ROWS, isDbId, isWriteStatement, MAX_SQL_LENGTH, resolveConnection, validateConnectionInput,
+  BROWSE_ROWS, explainSql, isDbId, isWriteStatement, MAX_SQL_LENGTH, resolveConnection, validateConnectionInput,
   type DbCandidate, type DbColumn, type DbConnectionInfo, type DbOutcome, type DbQueryResult, type DbTableList, type ResolvedConnection
 } from '../../shared/dbConnections'
 import { sanitizeChanges, type ApplyOutcome, type ApplyResult, type EditInfo } from '../../shared/dbEdit'
@@ -11,11 +11,14 @@ import type { createHostClient } from './hostClient'
 import type { HostData, HostReply } from './protocol'
 import type { DbHistoryEntry as HistoryEntry } from '../../shared/dbApi'
 import type { QueryHistory } from './queryHistory'
+import type { SavedQueries, SavedQuery } from './queryStore'
+import { planText } from '../../shared/dbExport'
 
 export interface DbServiceDeps {
   store: ConnectionStore
   host: ReturnType<typeof createHostClient>
   history: QueryHistory
+  saved: SavedQueries
   /** Ports the dev-ports reader already found listening; discovery never probes the network itself. */
   listeningPorts(): Promise<number[]>
   /** The rows the Containers tab already reads. */
@@ -113,7 +116,7 @@ export function createDbService(deps: DbServiceDeps) {
     async remove(id: unknown): Promise<boolean> {
       if (!isDbId(id)) return false
       const removed = await deps.store.remove(id)
-      if (removed) { await forget(id); await deps.history.forget(id) }
+      if (removed) { await forget(id); await deps.history.forget(id); await deps.saved.forget(id).catch(() => undefined) }
       return removed
     },
 
@@ -169,6 +172,34 @@ export function createDbService(deps: DbServiceDeps) {
       }
       await record({ error: out.error.slice(0, 300) })
       return out
+    },
+
+    /** The plan of one SELECT, never its rows: the statement is rewritten to EXPLAIN (or SHOWPLAN) and nothing else is accepted. */
+    async explain(id: unknown, sql: unknown, database?: unknown): Promise<DbOutcome<{ plan: string; ms: number }>> {
+      if (typeof sql !== 'string' || !sql.trim()) return { ok: false, error: 'Write a statement to explain.' }
+      if (sql.length > MAX_SQL_LENGTH || sql.includes('\0')) return { ok: false, error: 'The statement is too long to explain.' }
+      const entry = await open(id)
+      if (typeof entry === 'string') return { ok: false, error: entry }
+      const built = explainSql(entry.info.engine, sql)
+      if (!built.ok) return built
+      const out = await ask<DbQueryResult>(id, database, (key, conn) => ({ op: 'explain', key, conn, sql: built.sql }))
+      if (!out.ok) return out
+      return { ok: true, plan: planText(out.data.columns, out.data.rows) || 'The database returned no plan.', ms: out.data.ms }
+    },
+
+    async savedList(id: unknown): Promise<DbOutcome<{ queries: SavedQuery[] }>> {
+      if (!isDbId(id)) return { ok: false, error: GONE }
+      try { return { ok: true, queries: await deps.saved.list(id) } } catch (error) { return { ok: false, error: (error as Error).message } }
+    },
+
+    async savedSave(id: unknown, queryName: unknown, sql: unknown, idToUpdate?: unknown): Promise<DbOutcome<{ query: SavedQuery }>> {
+      if (!isDbId(id) || !(await deps.store.get(id).catch(() => null))) return { ok: false, error: GONE }
+      try { return await deps.saved.save(id, queryName, sql, idToUpdate) } catch (error) { return { ok: false, error: (error as Error).message } }
+    },
+
+    async savedRemove(id: unknown, queryId: unknown): Promise<DbOutcome<{ removed: boolean }>> {
+      if (!isDbId(id)) return { ok: false, error: GONE }
+      try { return { ok: true, removed: await deps.saved.remove(id, queryId) } } catch { return { ok: false, error: 'Dawsha could not update the saved queries on disk.' } }
     },
 
     async editInfo(id: unknown, schema: unknown, table: unknown, database?: unknown): Promise<DbOutcome<{ info: EditInfo }>> {

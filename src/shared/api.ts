@@ -135,6 +135,8 @@ export interface GridApi extends AreaApi {
   onSessions(listener: (sessions: SessionFile[]) => void): () => void
   listCodexSessions(): Promise<CodexSession[]>
   onCodexSessions(listener: (sessions: CodexSession[]) => void): () => void
+  listAgySessions(): Promise<CodexSession[]>
+  onAgySessions(listener: (sessions: CodexSession[]) => void): () => void
   listStatus(): Promise<StatusInfo[]>
   onStatus(listener: (infos: StatusInfo[]) => void): () => void
   listOps(): Promise<OpsSnapshot[]>
@@ -288,6 +290,8 @@ export interface GridApi extends AreaApi {
   exportTranscript(request: TranscriptRequest): Promise<TranscriptResult>
   writeHandoffTranscript(request: HandoffTranscriptRequest): Promise<HandoffTranscriptResult>
   revealHandoff(path: string): Promise<void>
+  // Relay chat.
+  writeRelayText(request: import('./relayFiles').RelayTextRequest): Promise<import('./relayFiles').RelayTextResult>
   sessionTimeline(request: TimelineRequest): Promise<TimelineResult>
   exportTimeline(request: TimelineExportRequest): Promise<TimelineExportResult>
   searchTimelines(request: TimelineSearchRequest): Promise<TimelineSearchResult>

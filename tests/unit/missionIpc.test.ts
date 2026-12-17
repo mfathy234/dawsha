@@ -19,7 +19,7 @@ it('allows only the main frame to plan with known workers and pins their preset 
   const webContents = {mainFrame:{}}
   const event = {sender:webContents,senderFrame:webContents.mainFrame}
   const settings = {projects:[{folder:dir,name:'Demo project',id:'p'}]}
-  registerMissions(()=>({webContents,isDestroyed:()=>false}) as never,()=>settings as never,async()=>({claude:null,codex:null}))
+  registerMissions(()=>({webContents,isDestroyed:()=>false}) as never,()=>settings as never,async()=>({claude:null,codex:null,agy:null}))
   const plan:Plan = {
     title:'Demo',constraints:'Offline',parallel:1,autonomy:'step',reserve:10,retries:0,
     bases:{[dir]:'b'.repeat(40)},workers:[{id:'claude-implementer',provider:'claude',model:'opus'},{id:'claude-reviewer',provider:'claude'}],

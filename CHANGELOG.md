@@ -3,6 +3,24 @@
 All notable changes to Dawsha are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.16.4] - 2026-12-17
+
+### Added
+
+- **Relay chat:** a new kind of session for one chat that you can pass between Claude Code, Codex and Antigravity at any time, to get a different idea or when a quota runs out. Start it from **New session → Relay chat…** (Ctrl+Shift+M) or the command palette. The agent chip in the header switches the active agent. An agent joining for the first time reads the whole conversation (old tool output is trimmed first, never your messages), and an agent you come back to resumes its own session with a catch-up of the turns it missed and the files changed since. Each switch leaves a divider that says what the agent was given, with **see what it got**. Only one agent works in the folder at a time: switching mid-turn asks whether to stop it or switch when it finishes. In Terminal, each agent that joined has its own tab; the inactive ones are read-only with **Make active**. A relay is one entry in Resume, and its tab and sidebar row carry a relay mark plus the agents that joined. A Settings switch hides it from the New session menu.
+- **Antigravity (agy):** Antigravity's CLI is a third agent next to Claude Code and Codex. Dawsha finds `agy` on PATH or in its default install folder (or a path you set), starts, resumes and restores its conversations, shows them in Chat view, reads its usage for the limit ring and warnings, turns its quota errors into the limit card, and detects when it is working or waiting for approval. **Antigravity session** is in the New session menus and the palette, Settings → Agents shows whether it is ready, not on PATH, not installed or needs sign-in, and Handoff, Ask two agents, the Mini window, the to-do bar and Missions workers can use it.
+- **Limit card:** when a quota runs out, the card offers every other installed agent, not only one.
+- **Missions, verification gates:** a task can carry a verification command. After a worker finishes, Dawsha runs it in a throwaway checkout of the worker's result (60 seconds, output capped); a failure goes back to the worker as feedback. The approval dialog lists every command that will run.
+- **Missions, merge back:** a reviewed task has **Inspect diff** and **Merge into checkout**. The merge asks first, naming the branch and the target, refuses a checkout with changes in the same files, and undoes itself on a conflict, naming the files.
+- **Databases:** **Export…** copies or saves results as CSV, JSON, Markdown or SQL INSERT statements (quoted per engine, with a note or a confirm when the result was clipped). **Explain** shows the query plan for a single read-only statement on PostgreSQL, MySQL, SQLite and SQL Server. **Saved** keeps named queries per connection, encrypted on disk.
+- **Ask agent:** send context to a session's agent from Services (a log selection, an error row or a live HTTP request), Databases (the schema of the open table or query) and the Profiler (hot spots and heap diff). Secrets are masked, and the text is typed into the prompt, never sent for you. With no live session it offers to start one.
+- **HTTP:** **Pin as baseline** keeps a response, and the **Diff** tab compares the next one with it: status, headers and the body line by line. Environments has a **Matrix** view that lines up every variable across environments and flags missing or differing ones, without showing secret values.
+- **Tools:** a **Regex tester** (flags, presets, groups, replace; a pattern that takes too long is stopped), **Text diff**, and a **Dev converter** for timestamps, cron, Base64, Base64URL, URL encoding and hex. All three are in the palette.
+
+### Changed
+
+- **CI:** end-to-end tests run in eight parallel shards, a new push cancels the older run of the same pull request, and a release no longer re-runs the tests that its pull request already passed.
+
 ## [1.16.3] - 2026-12-17
 
 ### Added

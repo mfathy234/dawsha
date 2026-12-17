@@ -31,6 +31,7 @@ export interface SnapshotPane {
   pinned?: boolean
   starred?: boolean
   care?: SessionCare
+  relay?: { id: string }
   tabs: SnapshotTab[]
 }
 
@@ -77,6 +78,7 @@ export function snapshotWorkspace(
         if (pane.folder) saved.folder = pane.folder
         if (pane.compare) saved.compare = pane.compare
         if (pane.worktree) saved.worktree = pane.worktree
+        if (pane.relay) saved.relayId = pane.relay.id
       }
       if (pane.pinned === true) saved.pinned = true
       if (pane.starred === true) saved.starred = true

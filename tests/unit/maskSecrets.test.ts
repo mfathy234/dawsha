@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { maskSecrets, MASK_MAX_LENGTH } from '../../src/shared/maskSecrets'
+import { maskSecrets, maskSecretsFull, MASK_MAX_LENGTH } from '../../src/shared/maskSecrets'
 
 describe('maskSecrets', () => {
   it.each([
@@ -57,5 +57,20 @@ describe('maskSecrets', () => {
   it('never lets a secret survive the truncation', () => {
     const out = maskSecrets(`${'a '.repeat(59)}password=hunter2`)
     expect(out).not.toContain('hunter2')
+  })
+})
+
+describe('maskSecretsFull forms and speed', () => {
+  it.each([
+    ['{"password":"hunter2"}', 'hunter2'],
+    ['api_key: abc123xyz', 'abc123xyz'],
+    ['token: xyzsecret', 'xyzsecret'],
+    ['Authorization: Basic dXNlcjpwYXNzd29yZA==', 'dXNlcjpwYXNzd29yZA']
+  ])('masks %s', (text, secret) => expect(maskSecretsFull(text)).not.toContain(secret))
+
+  it('does not backtrack on a long run of name parts', () => {
+    const started = Date.now()
+    maskSecretsFull('a_'.repeat(40) + '!')
+    expect(Date.now() - started).toBeLessThan(200)
   })
 })

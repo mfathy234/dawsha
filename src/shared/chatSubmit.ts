@@ -11,6 +11,7 @@ import type { TabAgent } from './types'
 const SUBMIT_DELAY_MS: Readonly<Record<TabAgent, number>> = {
   claude: 40,
   codex: 200,
+  agy: 100,
   shell: 40
 }
 

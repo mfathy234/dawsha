@@ -1,4 +1,4 @@
-import type { AgentKind } from './types'
+import type { McpAgent } from './agents'
 import { maskArgs, maskUrl, type McpServerFull } from './mcp'
 import type { McpDraft, McpDraftPair } from './mcpDraft'
 
@@ -75,4 +75,4 @@ export function restoreSecrets(draft: McpDraft, original: McpServerFull): McpDra
   return { ...draft, env, headers, args, url }
 }
 
-export const jsonAgent = (agent: AgentKind): 'claude' | null => (agent === 'codex' ? null : agent)
+export const jsonAgent = (agent: McpAgent): 'claude' | null => (agent === 'codex' ? null : agent)

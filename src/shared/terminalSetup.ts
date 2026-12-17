@@ -28,7 +28,7 @@ export function sanitizePendingWorktrees(value: unknown): PendingWorktreeSetup[]
     seen.add(key)
     const entry: PendingWorktreeSetup = { path: item.path, repo: item.repo }
     const launch = item.launch
-    if (launch && typeof launch === 'object' && ['claude', 'codex', 'shell'].includes(launch.agent)) {
+    if (launch && typeof launch === 'object' && ['claude', 'codex', 'agy', 'shell'].includes(launch.agent)) {
       entry.launch = { agent: launch.agent }
       for (const name of ['prompt', 'initialInput', 'command'] as const) {
         const kept = text(launch[name])

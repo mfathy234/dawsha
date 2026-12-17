@@ -2,6 +2,7 @@ import { previewSql } from '../../shared/dbConnections'
 import { confirmDialog } from '../components/dialogs'
 import { h, icon } from '../dom'
 import { ICONS } from '../icons'
+import { dbAskAgentButton } from './dbAskAgent'
 import { addConnection } from './dbDialogs'
 import type { DbDoc } from './dbDoc'
 import { connectionSummary, DbExplorer, empty } from './dbExplorer'
@@ -21,7 +22,8 @@ export class DatabasesTab {
   readonly el = h('div', { class: 'svc-db' })
   private readonly newQuery = h('button', { type: 'button', class: 'btn small', title: 'Open a new query tab' }, icon(ICONS.plus), 'New query')
   private readonly newConnection = h('button', { type: 'button', class: 'btn small', onClick: () => void addConnection('new') }, icon(ICONS.plus), 'New connection')
-  readonly toolbar = h('div', { class: 'svc-tools db-toolbar' }, this.newQuery, this.newConnection)
+  private readonly askAgent = dbAskAgentButton()
+  readonly toolbar = h('div', { class: 'svc-tools db-toolbar' }, this.newQuery, this.newConnection, this.askAgent.el)
   private readonly body = h('div', { class: 'svc-db-body' })
   private readonly strip = h('div', { class: 'files-tabs db-doc-tabs', role: 'tablist', 'aria-label': 'Open tables and queries' })
   private readonly stage = h('div', { class: 'db-stage' })
@@ -75,6 +77,7 @@ export class DatabasesTab {
   private build(): void {
     const connection = dbState.current
     this.newQuery.hidden = !connection || connection.engine === 'mongodb'
+    this.askAgent.sync()
     if (!dbState.loaded) { this.body.replaceChildren(h('p', { class: 'svc-note', role: 'status' }, 'Loading connections…')); return }
     if (!connection) { this.reset(''); this.body.replaceChildren(empty(() => void addConnection('new'), () => void addConnection('discover'))); return }
     const context = connection.engine === 'sqlserver' ? dbState.database : connection.database
@@ -155,6 +158,7 @@ export class DatabasesTab {
   }
 
   private paint(): void {
+    this.askAgent.sync()
     this.strip.replaceChildren(...this.docs.map((doc) => {
       const selected = doc.key === this.activeKey
       const tab = h('div', {

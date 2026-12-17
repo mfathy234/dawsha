@@ -1,8 +1,8 @@
-import { AGENT_NAMES, AGENTS } from '../../shared/agents'
+import { AGENT_NAMES, MCP_AGENTS } from '../../shared/agents'
 import { MASK, type McpReport, type McpServer } from '../../shared/mcp'
 import type { McpDraft, McpDraftErrors, McpDraftPair, McpDraftScope, McpDraftTransport } from '../../shared/mcpDraft'
 import { isSecretConfig } from '../../shared/configSecrets'
-import type { AgentKind } from '../../shared/types'
+import type { McpAgent } from '../../shared/agents'
 import { api } from '../api'
 import { h, icon } from '../dom'
 import { selectMenu } from './selectMenu'
@@ -14,7 +14,7 @@ export interface FormOptions {
   mode: 'add' | 'edit'
   report: McpReport
   /** The agent ticked first in Add. */
-  agent?: AgentKind
+  agent?: McpAgent
   /** The server being edited. */
   server?: McpServer
   /** Edit has a Remove button; it closes the form and asks this. */
@@ -27,7 +27,7 @@ interface Row extends McpDraftPair {
 
 interface State {
   name: string
-  agents: Set<AgentKind>
+  agents: Set<McpAgent>
   scope: McpDraftScope
   projectId: string | null
   transport: McpDraftTransport
@@ -132,7 +132,7 @@ function agentField(state: State, options: FormOptions, errors: McpDraftErrors, 
     return h('div', { class: 'mcp-fld' }, h('span', { class: 'mcp-lab' }, 'Agent and file'), h('div', { class: 'mcp-inline', style: 'display:flex;gap:8px;align-items:center' }, agentMark(agent), AGENT_NAMES[agent], h('span', { class: 'mcp-mono mcp-note' }, AGENT_FILES[agent])))
   }
   const chips = h('div', { class: 'mcp-chips', role: 'group', 'aria-label': 'Agents' })
-  for (const agent of AGENTS) {
+  for (const agent of MCP_AGENTS) {
     const on = state.agents.has(agent)
     chips.append(h('button', { class: 'mcp-chip', type: 'button', 'aria-pressed': String(on), onClick: () => (on ? state.agents.delete(agent) : state.agents.add(agent), redraw()) }, h('span', { class: 'mcp-ck' }, icon(ICONS.check)), agentMark(agent) ?? '', AGENT_NAMES[agent]))
   }

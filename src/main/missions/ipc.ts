@@ -10,6 +10,7 @@ import { readInventory } from './inventory'
 import { MissionStore } from './store'
 import { MissionEngine } from './engine'
 import { runMissionTask } from './runner'
+import { diffTask, mergeTask, type TaskRefs } from './merge'
 
 export function registerMissions(window: () => BrowserWindow | null, settings: () => Settings, knownLimits:()=>Promise<KnownLimits>) {
   let store: MissionStore | undefined
@@ -26,8 +27,8 @@ export function registerMissions(window: () => BrowserWindow | null, settings: (
       mkdirSync(dir,{recursive:true,mode:0o700})
       store = new MissionStore(join(dir,'missions.sqlite'))
       engine = new MissionEngine(store,dir,async()=>{
-        const {claude,codex} = await knownLimits()
-        return {claude:claude ?? undefined,codex:codex ?? undefined}
+        const {claude,codex,agy} = await knownLimits()
+        return {claude:claude ?? undefined,codex:codex ?? undefined,agy:agy ?? undefined}
       },(worker,task,phase)=>{
         const preset = workerPreset(worker.id,worker.provider)
         if (!preset || (phase === 'work' && preset.role === 'review') || (worker.model ?? '') !== preset.model) return null
@@ -77,6 +78,34 @@ export function registerMissions(window: () => BrowserWindow | null, settings: (
       return existingId
     }
     return store.create(plan)
+  })
+  // Missions v2: task branch diff and merge-back.
+  function taskRefs(id:unknown,taskId:unknown,merging:boolean): TaskRefs {
+    if (typeof id !== 'string' || typeof taskId !== 'string') throw new Error('Choose a task.')
+    const {plan,progress} = service().store.read(id)
+    const index = progress.findIndex(p => p.id === taskId)
+    const task = plan.tasks[index]
+    const p = progress[index]
+    const base = task && plan.bases?.[task.repo]
+    if (!p || !task || !base || !p.branch || !p.checkpoint) throw new Error('This task has no branch yet.')
+    if (merging && (p.state !== 'done' || p.claim)) throw new Error('Merge a task only after the reviewer has accepted it.')
+    if (merging && p.mergedAt) throw new Error('This task is already merged.')
+    const known = settings().projects.some(project => {
+      try { return realpathSync(project.folder) === task.repo } catch { return false }
+    })
+    if (!known) throw new Error('The project for this task is no longer in Dawsha.')
+    return {repo:task.repo,base,checkpoint:p.checkpoint,branch:p.branch,taskId}
+  }
+  ipcMain.handle('missions:diff',(event,id:string,taskId:string)=>{
+    authorize(event)
+    return diffTask(taskRefs(id,taskId,false))
+  })
+  ipcMain.handle('missions:merge',async (event,id:string,taskId:string)=>{
+    authorize(event)
+    const result = await mergeTask(taskRefs(id,taskId,true))
+    // The merge is already in git; a failed note about it must not report the merge as failed.
+    try { service().store.merged(id,taskId) } catch (error) { console.warn('Could not record the merge of task',taskId,error) }
+    return result
   })
   return { service }
 }

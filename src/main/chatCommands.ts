@@ -37,7 +37,7 @@ export function chatCommands(agent: AgentKind, folder: string, locations: SkillL
   const items = agent === 'claude'
     ? [...readCommands(join(folder, '.claude', 'commands'), 'project'), ...readCommands(join(locations.claude, 'commands'), 'user'),
       ...listSkills(locations).filter((skill) => skill.kind === 'skill' && (skill.agent === 'claude' || skill.agent === 'shared')).map((skill) => ({ name: skill.name, description: skill.description ?? '', kind: 'skill' as const }))]
-    : readCommands(join(locations.codex, 'prompts'), 'user')
+    : agent === 'codex' ? readCommands(join(locations.codex, 'prompts'), 'user') : []
   const safe = items.filter((item) => item.name && !item.name.includes('..'))
   cache.set(key, { at: Date.now(), items: safe })
   return safe

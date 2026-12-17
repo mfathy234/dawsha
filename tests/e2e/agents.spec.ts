@@ -91,7 +91,7 @@ test('full access starts on for Claude and Codex and the choice is saved', async
 
     await row(page, 'codex').getByLabel('Start with full access').uncheck()
     const settings = () => JSON.parse(readFileSync(join(sandbox.userData, 'settings.json'), 'utf8'))
-    await expect.poll(() => settings().fullAccess, { timeout: 30_000 }).toEqual({ claude: true, codex: false })
+    await expect.poll(() => settings().fullAccess, { timeout: 30_000 }).toEqual({ claude: true, codex: false, agy: true })
     await page.screenshot({ path: 'test-results/screens/40-agents-full-access.png' })
   } finally {
     await closeApp(app)

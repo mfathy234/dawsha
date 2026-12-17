@@ -97,7 +97,7 @@ export class UsageViewComponent {
 
   /** Agents listed per agent: installed ones, or (until the install check returns) those with history. The history itself stays. */
   private shownAgents(report: UsageReport): AgentKind[] {
-    return visibleLimitAgents({ report: this.state?.agents.report?.tools ?? null, withData: report.byAgent.map((row) => row.agent), signedIn: [], focused: null })
+    return visibleLimitAgents({ report: this.state?.agents.report?.tools ?? null, withData: report.byAgent.filter((row) => row.sessions > 0 || row.tokens > 0 || (row.costUsd ?? 0) > 0).map((row) => row.agent), signedIn: [], focused: null })
   }
 
   private async load(): Promise<void> {

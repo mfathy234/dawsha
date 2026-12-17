@@ -94,6 +94,7 @@ export function createHost(open: Opener = openClient, idleMs = CLIENT_IDLE_MS) {
         case 'preview': return { id: request.id, ok: true, data: await client.preview(request.schema, request.table, request.rows, optionsOf(conn)) }
         case 'editinfo': return { id: request.id, ok: true, data: await editor(client).info(request.schema, request.table) }
         case 'apply': return { id: request.id, ok: true, data: await applyChanges(editor(client), request.schema, request.table, request.changes) }
+        case 'explain': return { id: request.id, ok: true, data: await (client.explain ? client.explain(request.sql, optionsOf(conn)) : client.query(request.sql, optionsOf(conn))) }
         case 'query': return { id: request.id, ok: true, data: await client.query(request.sql, optionsOf(conn)) }
       }
     } catch (error) {

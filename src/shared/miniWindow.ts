@@ -1,3 +1,4 @@
+import type { InventoryAgent } from './chatInventory'
 import type { MiniWindowSettings } from './appearance'
 import { detectPermissionPrompt, parsePermissionDetail, permissionPromptText } from './permissionPrompt'
 import { cleanText } from './remoteChat'
@@ -103,7 +104,7 @@ export interface MiniHostApi {
   plans(requests: MiniPlanRequest[]): Promise<Record<string, MiniLogRead>>
 }
 
-export interface MiniPlanRequest { paneId: string; agent: 'claude' | 'codex'; sessionId: string; folder: string }
+export interface MiniPlanRequest { paneId: string; agent: InventoryAgent; sessionId: string; folder: string }
 
 export function isMiniAction(value: unknown): value is MiniAction {
   if (!value || typeof value !== 'object') return false

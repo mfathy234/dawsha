@@ -351,7 +351,7 @@ test('starts Codex from the quick-pick with Tab, shows the OpenAI mark and adds 
   }
 })
 
-test('cycles Claude and Codex with Tab in the quick-pick', async () => {
+test('cycles Claude, Codex and Antigravity with Tab in the quick-pick', async () => {
   const { app, page } = await launchApp(createSandbox())
   try {
     await page.keyboard.press('Control+n')
@@ -360,6 +360,8 @@ test('cycles Claude and Codex with Tab in the quick-pick', async () => {
     await expect(agent).toHaveText(/Claude$/)
     await page.keyboard.press('Tab')
     await expect(agent).toHaveText(/Codex$/)
+    await page.keyboard.press('Tab')
+    await expect(agent).toHaveText(/Antigravity$/)
     await page.keyboard.press('Tab')
     await expect(agent).toHaveText(/Claude$/)
     await page.keyboard.press('Escape')
@@ -378,7 +380,7 @@ test('project default agent is set in the Projects view and used by the sidebar'
     await more.click()
     const menu = first.page.getByRole('menu', { name: 'More for Smoke' })
     await expect(menu.getByRole('menuitemradio', { name: 'Claude' })).toHaveAttribute('aria-checked', 'true')
-    await expect(menu.getByRole('menuitemradio')).toHaveText([/Claude$/, /Codex$/])
+    await expect(menu.getByRole('menuitemradio')).toHaveText([/Claude$/, /Codex$/, /Antigravity$/])
     await menu.getByRole('menuitemradio', { name: 'Codex' }).click()
     await expect.poll(() => readSettings(sandbox.userData).projects[0].defaultAgent).toBe('codex')
     await more.click()

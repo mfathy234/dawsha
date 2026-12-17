@@ -13,6 +13,8 @@ export type AgentLimitStore = Readonly<Partial<Record<AgentKind, AgentLimitEntry
 export interface KnownLimits {
   claude: AgentLimitEntry | null
   codex: AgentLimitEntry | null
+  /** From `agy usage`; null when it cannot be read. */
+  agy: AgentLimitEntry | null
 }
 
 export interface LimitObservation {

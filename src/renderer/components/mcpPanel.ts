@@ -1,7 +1,7 @@
-import { AGENT_NAMES, AGENTS } from '../../shared/agents'
+import { AGENT_NAMES, MCP_AGENTS } from '../../shared/agents'
 import type { McpReport, McpServer, McpWriteResult } from '../../shared/mcp'
 import type { McpStatusReport } from '../../shared/mcpStatus'
-import type { AgentKind } from '../../shared/types'
+import type { McpAgent } from '../../shared/agents'
 import { api } from '../api'
 import { h, icon } from '../dom'
 import { ICONS } from '../icons'
@@ -67,20 +67,20 @@ export class McpServersPanel {
   private render(): void {
     const loading = this.state === 'loading'
     if (!this.report) {
-      this.el.replaceChildren(this.toolbar(true), h('div', { class: 'sr-only', role: 'status', 'aria-live': 'polite' }, this.state === 'failed' ? 'The MCP servers could not be read.' : 'Reading the MCP files of your agents'), ...(this.state === 'failed' ? [this.failed()] : AGENTS.map((agent) => this.skeleton(agent))))
+      this.el.replaceChildren(this.toolbar(true), h('div', { class: 'sr-only', role: 'status', 'aria-live': 'polite' }, this.state === 'failed' ? 'The MCP servers could not be read.' : 'Reading the MCP files of your agents'), ...(this.state === 'failed' ? [this.failed()] : MCP_AGENTS.map((agent) => this.skeleton(agent))))
       return
     }
     const report = this.report
     const visible = report.servers.filter((server) => matches(server, this.query.trim().toLowerCase()))
     const head = h('div', { class: 'mcp-colhead', 'aria-hidden': 'true' }, h('span', {}, `${report.servers.length} server${report.servers.length === 1 ? '' : 's'}`), h('span', {}, 'On in'))
-    this.el.replaceChildren(this.toolbar(loading), head, ...AGENTS.map((agent) => this.agentSection(agent, report, visible.filter((server) => server.agent === agent))))
+    this.el.replaceChildren(this.toolbar(loading), head, ...MCP_AGENTS.map((agent) => this.agentSection(agent, report, visible.filter((server) => server.agent === agent))))
   }
 
   private failed(): HTMLElement {
     return h('div', { class: 'mcp-notice err', role: 'alert' }, icon(ICONS.circleAlert), h('span', { class: 'mcp-grow' }, 'The MCP servers could not be read.'), h('button', { class: 'btn small', type: 'button', onClick: () => void this.load(true) }, 'Try again'))
   }
 
-  private skeleton(agent: AgentKind): HTMLElement {
+  private skeleton(agent: McpAgent): HTMLElement {
     const head = h('div', { class: 'mcp-agent-head' }, agentMark(agent), h('h3', {}, AGENT_NAMES[agent]), h('span', { class: 'mcp-path', dir: 'ltr' }, AGENT_FILES[agent]))
     return h('section', { class: 'mcp-agent' }, head, h('div', { class: 'mcp-skel' }), agent === 'claude' ? h('div', { class: 'mcp-skel' }) : null)
   }
@@ -98,7 +98,7 @@ export class McpServersPanel {
     return h('div', { class: 'mcp-tools' }, h('div', { class: 'mcp-filter' }, icon(ICONS.search), filter), h('span', { class: 'mcp-grow' }), h('span', { class: 'mcp-note' }, checked), refresh, add)
   }
 
-  private agentSection(agent: AgentKind, report: McpReport, servers: McpServer[]): HTMLElement {
+  private agentSection(agent: McpAgent, report: McpReport, servers: McpServer[]): HTMLElement {
     const locked = !report.writable[agent]
     const all = report.servers.filter((server) => server.agent === agent)
     const count = all.length > 0 ? `${all.length} server${all.length === 1 ? '' : 's'}` : ''
@@ -109,13 +109,13 @@ export class McpServersPanel {
     return h('section', { class: 'mcp-agent', 'aria-label': AGENT_NAMES[agent] }, head, locked ? this.lockedNotice(agent, all[0]) : null, ...body)
   }
 
-  private lockedNotice(agent: AgentKind, first: McpServer | undefined): HTMLElement {
+  private lockedNotice(agent: McpAgent, first: McpServer | undefined): HTMLElement {
     const open = first ? h('button', { class: 'btn small', type: 'button', onClick: () => void this.openFile(first) }, 'Open file') : null
     const text = `Dawsha cannot write ${AGENT_FILES[agent]}. It is read-only, or another program has it open. Switches and edits are paused for ${AGENT_NAMES[agent]}.`
     return h('div', { class: 'mcp-notice err', role: 'alert', style: 'margin-bottom:6px' }, icon(ICONS.circleAlert), h('span', { class: 'mcp-grow' }, text), open, h('button', { class: 'btn small', type: 'button', onClick: () => void this.load(false) }, 'Try again'))
   }
 
-  private empty(agent: AgentKind, locked: boolean): HTMLElement {
+  private empty(agent: McpAgent, locked: boolean): HTMLElement {
     const add = h('button', { class: 'btn small primary', type: 'button', disabled: locked, onClick: () => void this.add(agent) }, icon(ICONS.plus), 'Add server')
     return h('div', { class: 'mcp-empty' }, h('span', {}, h('b', {}, `No MCP servers for ${AGENT_NAMES[agent]}`), ' in ', h('span', { class: 'mcp-mono' }, AGENT_FILES[agent])), h('span', {}, 'Add one here.'), h('span', { class: 'mcp-empty-actions' }, add))
   }
@@ -131,7 +131,7 @@ export class McpServersPanel {
     return false
   }
 
-  private async add(agent: AgentKind): Promise<void> {
+  private async add(agent: McpAgent): Promise<void> {
     if (!this.report) return
     const report = await openMcpForm({ mode: 'add', report: this.report, agent })
     if (report) this.apply({ ok: true, report }, '')

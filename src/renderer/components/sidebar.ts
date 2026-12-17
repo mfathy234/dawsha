@@ -1,4 +1,4 @@
-import { AGENT_NAMES, agentOf } from '../../shared/agents'
+import { AGENTS, AGENT_NAMES, agentOf } from '../../shared/agents'
 import { SIDEBAR_FILTER_EVENT, hideEmptyProjects, isFolded, railOrder, SIDEBAR_SORTS, sessionStatusLine, sidebarZones, sortProjects, waitingOnYou, type SidebarZones, type SidebarSort } from '../../shared/sidebarModel'
 import { canDropProject, canMoveProject, orderProjects, seedOrder } from '../../shared/projectOrder'
 import { projectStatus, type ProjectStatus } from '../../shared/projectStatus'
@@ -17,6 +17,7 @@ import { clear, h, icon, iconButton } from '../dom'
 import { enableDrag } from '../drag'
 import { ICONS } from '../icons'
 import { agentMark } from './agentMark'
+import { relayKey, sessionMark } from './relayMark'
 import { projectActivity, SORT_ICON, viewActivity } from './sidebarActivity'
 import { projectState, rowFacts, sessionLabel, sessionRowButton, viewState, waitingRowButton, type RowFacts } from './sidebarRows'
 import { sessionNotesVersion } from '../sessionNotes'
@@ -257,7 +258,7 @@ export class SidebarComponent {
       state.settings.sidebarHideEmpty,
       state.settings.railShowEmpty,
       hiddenEmpty,
-      views.map((v) => [isUnread(v.pane.id), v.pane.id, v.pane.projectId, v.title, v.fullTitle, v.renameTitle, v.status, v.agent, v.attention, v.tag, v.tagAuto, v.branch, this.facts.get(v.pane.id)?.line, this.facts.get(v.pane.id)?.time]),
+      views.map((v) => [isUnread(v.pane.id), v.pane.id, v.pane.projectId, v.title, v.fullTitle, v.renameTitle, v.status, v.agent, relayKey(v.pane), v.attention, v.tag, v.tagAuto, v.branch, this.facts.get(v.pane.id)?.line, this.facts.get(v.pane.id)?.time]),
       this.edit?.key,
       views.map((v) => [v.pane.id, v.unread, v.pane.care?.note?.text ?? '']),
       this.snoozed.map((v) => [v.pane.id, v.title, v.pane.care?.snooze?.label ?? '']),
@@ -716,7 +717,7 @@ export class SidebarComponent {
       return h(
         'button',
         { class: 'menu-item fly-session', type: 'button', role: 'menuitem', title: `${view.title}\n${status}`, onClick: () => { this.popup.close(); peekSession(view.pane.id, 'sidebar') } },
-        agentMark(view.agent),
+        sessionMark(view.pane, view.agent),
         h('span', { class: 'fly-body' },
           h('span', { class: 'fly-title', dir: 'auto' }, sessionLabel(view)),
           h('span', { class: `sess-state state-${name}` }, stateIcon(name), h('span', { class: 'sess-state-word' }, status)))
@@ -751,8 +752,7 @@ export class SidebarComponent {
     // The rows are rebuilt after these, so focus goes back to the project's name instead of being lost with the menu.
     const arrange = (label: string, run: () => void): HTMLElement => item(label, () => { this.focusAfterRender(`p:${projectId}`); run() })
     this.popup.open(key, [
-      agentItem('claude'),
-      agentItem('codex'),
+      ...AGENTS.map(agentItem),
       item(`Resume in ${project.name}…`, () => openResumePicker(projectId)),
       item('Open in Files', () => openFolderInFiles({ projectId, folder: project.folder })),
       item('Open terminal here', () => void startSession(projectId, 'shell')),

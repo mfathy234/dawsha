@@ -31,9 +31,8 @@ jobs:
             exit 1
           fi
       - run: npm ci
+      # The release PR already passed the unit and e2e tests on this same tree, so they are not run again here.
       - run: npm run build
-      - name: Unit tests
-        run: npx vitest run
       - name: Package
         run: npm run package -- --publish never
       - name: Check the update manifest

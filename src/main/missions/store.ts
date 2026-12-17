@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
 import { agentLimits, type AgentLimitStore } from '../../shared/agentLimits'
-import { impacted, overlaps, validatePlan, type MissionTask, type Plan, type Worker } from '../../shared/missions'
+import { impacted, overlaps, validatePlan, type MissionTask, type Plan, type VerifyStatus, type Worker } from '../../shared/missions'
 
 export interface Claim {
   token: string
@@ -21,6 +21,9 @@ interface Progress {
   feedback?: string
   branch?: string
   previous?: string
+  verifyStatus?: VerifyStatus
+  verifyOutput?: string
+  mergedAt?: number
 }
 interface Mission {
   id: string
@@ -55,7 +58,8 @@ export class MissionStore {
       const tasks = m.progress.map(p => ({
         state:p.claim?.phase ?? p.state, attempts:p.attempts, worker:p.claim?.worker.id ?? p.next ?? p.previous,
         active:!!p.claim, orphaned:!!p.claim && !live.has(p.claim.token),
-        checkpoint:p.checkpoint, summary:p.summary, branch:p.branch
+        checkpoint:p.checkpoint, summary:p.summary, branch:p.branch,
+        verifyStatus:p.verifyStatus, verifyOutput:p.verifyOutput, mergedAt:p.mergedAt
       }))
       return {id:m.id,revision:m.revision,status:m.status,plan:m.plan,tasks,events}
     })
@@ -87,6 +91,27 @@ export class MissionStore {
       owner.checkpoint = sha
       this.db.prepare('INSERT INTO checkpoints VALUES (?,?,?,?)').run(id,m.revision+1,owner.id,sha)
       return 'Checkpoint for ' + owner.id
+    })
+  }
+
+  /** Records the verification gate's result. A failed gate becomes the next worker's feedback. */
+  verification(id: string, token: string, status: VerifyStatus, output: string) {
+    this.change(id,m => {
+      const owner = m.progress.find(p => p.claim?.token === token)
+      if (!owner) throw new Error('Stale task owner.')
+      owner.verifyStatus = status
+      owner.verifyOutput = output.slice(0,16_384)
+      if (status === 'failed') owner.feedback = ('The verification command failed on your last checkpoint. Fix the files so it passes.\n' + output).slice(0,4000)
+      return status === 'pending' ? 'Verification started for ' + owner.id : 'Verification ' + status + ' for ' + owner.id
+    })
+  }
+
+  merged(id: string, taskId: string, now = Date.now()) {
+    this.change(id,m => {
+      const p = m.progress.find(row => row.id === taskId)
+      if (!p || p.state !== 'done' || !p.branch) throw new Error('Only a finished task with a branch can be merged.')
+      p.mergedAt = now
+      return 'Merged ' + taskId + ' into the project checkout'
     })
   }
 
@@ -234,6 +259,9 @@ export class MissionStore {
           if (phase === 'work') {
             p.author = worker
             p.attempts++
+            delete p.verifyStatus
+            delete p.verifyOutput
+            delete p.mergedAt
           }
           result = p.claim = {token,task,worker,phase}
           if (m.plan.autonomy === 'step') m.status = 'paused'
@@ -266,6 +294,7 @@ export class MissionStore {
       if ((outcome === 'quota' || outcome === 'unavailable') && phase === 'work') p.attempts--
       this.db.prepare('UPDATE reservations SET released=? WHERE token=?').run(now,token)
       delete p.claim
+      if (p.verifyStatus === 'pending') { delete p.verifyStatus; delete p.verifyOutput }
       if (outcome === 'passed') p.state = phase === 'review' ? 'done' : 'review'
       // A review that was interrupted or could not run is still waiting for a review, not more work.
       else if (outcome === 'unavailable' || (outcome === 'interrupted' && phase === 'review')) p.state = phase === 'review' ? 'review' : 'queued'

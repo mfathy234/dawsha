@@ -22,6 +22,7 @@ import {
   setClaudeSessions,
   saveSettings,
   setCodexSessions,
+  setAgySessions,
   setStatusInfos,
   setUpdateState,
   showView,
@@ -43,6 +44,8 @@ import { installMiniWindowSync } from './miniWindowSync'
 import { installTodoFeed } from './todoFeed'
 import { installBuiltinCommands } from './commands/builtin'
 import { installCompareCommands } from './commands/compare'
+import { installRelayCommands } from './commands/relay'
+import { installRelay } from './relayActions'
 import { installTurnChecksCommands } from './commands/turnChecks'
 import { installHandoffCommands } from './commands/handoff'
 import { installClosedSessionCommands } from './commands/closedSessions'
@@ -101,15 +104,16 @@ async function boot(): Promise<void> {
   // Listen before asking, so a change while boot awaits (an update found at start) is not lost.
   // A change before the first answer is already in that answer, so it is applied only once the store is ready.
   api.onUpdateState((next) => { if (store.state.ready) setUpdateState(next) })
-  const [loaded, info, sessions, codexSessions, statusInfos, update] = await Promise.all([
+  const [loaded, info, sessions, codexSessions, agySessions, statusInfos, update] = await Promise.all([
     api.getSettings(),
     api.appInfo(),
     api.listSessions(),
     api.listCodexSessions(),
+    api.listAgySessions(),
     api.listStatus(),
     api.getUpdateState()
   ])
-  store.patch({ settings: loaded.settings, info, sessions, codexSessions, update, ready: true })
+  store.patch({ settings: loaded.settings, info, sessions, codexSessions, agySessions, update, ready: true })
   installAgentDetection(loaded.agentRules)
   const markStyle = document.documentElement.style
   markStyle.setProperty('--codex-bg', CODEX_MARK.background)
@@ -156,6 +160,7 @@ async function boot(): Promise<void> {
   void refreshAgentTools(false)
   api.onStatus(setStatusInfos)
   api.onCodexSessions(setCodexSessions)
+  api.onAgySessions(setAgySessions)
   setInterval(pollBranches, BRANCH_POLL_MS)
   setInterval(() => void refreshGitChanges(), GIT_CHANGES_POLL_MS)
   document.addEventListener('visibilitychange', () => {
@@ -184,6 +189,8 @@ async function boot(): Promise<void> {
   installBroadcastQueue()
   installCatchUp()
   installCompareCommands()
+  installRelayCommands()
+  installRelay()
   installTurnChecksCommands()
   installHandoffCommands()
   installClosedSessionCommands()

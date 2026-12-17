@@ -50,6 +50,12 @@ export interface PermissionDetail {
 
 const ANSI = /\u001b\[[0-9;?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)|\u001b[@-Z\\-_]/g
 const OPTION = /^[❯›>▸▶●◉]?\s*([1-9])[.)]\s+(.+)$/
+const AGY_ASKS: [RegExp, string][] = [
+  [/^Run this command\?$/i, 'Bash'],
+  [/^Allow creation of this file\?$/i, 'Write'],
+  [/^Allow access to this URL\?$/i, 'WebFetch'],
+  [/^Allow calling this tool\?$/i, 'Requested action']
+]
 const INLINE_CALL = /\b(Bash|Read|Edit|Write|Glob|Grep|NotebookEdit|WebFetch|WebSearch)\((.+)\)/
 const HEADER_TOOLS: [RegExp, string][] = [
   [/^Bash command$/i, 'Bash'],
@@ -63,7 +69,7 @@ const CODEX_TOOLS: [RegExp, string][] = [
   [/would you like to run the following command/i, 'Bash'],
   [/would you like to make the following edits/i, 'Edit']
 ]
-const ALWAYS_LABEL = /don'?t ask again|do not ask again|this session|from now on|always|for these files|for commands that start/i
+const ALWAYS_LABEL = /don'?t ask again|allow for this task|do not ask again|this session|from now on|always|for these files|for commands that start/i
 const DENY_LABEL = /^No\b|tell (?:Claude|Codex)/i
 const FILE_LINE = /^(.+?)\s*\(\+\d+\s+-\d+\)$/
 
@@ -102,6 +108,15 @@ function optionsOf(lines: string[]): PermissionOption[] {
   })
 }
 
+/** Antigravity asks in words with unnumbered choices, so the card names the action and leaves the answer to its own menu. */
+function agyDetail(lines: string[]): PermissionDetail | null {
+  const ask = lines.findLastIndex((line) => AGY_ASKS.some(([pattern]) => pattern.test(line)))
+  if (ask < 0) return null
+  const tool = AGY_ASKS.find(([pattern]) => pattern.test(lines[ask]))?.[1] ?? 'Requested action'
+  const target = lines.slice(ask + 1).find((line) => !/^[>❯]?\s*(?:Yes|No)\b/.test(line) && !/Navigate|enter\b/i.test(line)) ?? ''
+  return { tool, target, options: [] }
+}
+
 function headerAt(lines: string[], question: number): { tool: string; target: string } | null {
   const head = lines.slice(0, Math.max(0, question))
   const index = head.findLastIndex((line) => HEADER_TOOLS.some(([pattern]) => pattern.test(line)))
@@ -125,6 +140,8 @@ function headerAt(lines: string[], question: number): { tool: string; target: st
  */
 export function parsePermissionDetail(tail: string): PermissionDetail {
   const lines = cleanTail(tail)
+  const agy = agyDetail(lines)
+  if (agy) return agy
   const question = lines.findLastIndex((line) => ASKS.test(line))
   const options = optionsOf(lines)
   const header = question >= 0 ? headerAt(lines, question) : null

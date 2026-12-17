@@ -1,10 +1,11 @@
 import { claudeRules } from './claude'
+import { agyRules } from './agy'
 import { codexRules } from './codex'
 import type { AgentRule, Detection, DetectionEvidence, DetectionOptions, DetectionScreen, Matcher } from './types'
 import type { TabAgent } from '../types'
 export { validateRuleOverrides } from './validation'
 
-const RULES = [...claudeRules, ...codexRules]
+const RULES = [...claudeRules, ...codexRules, ...agyRules]
 const ANSI = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g
 
 const MAX_LINE_CHARS = 500

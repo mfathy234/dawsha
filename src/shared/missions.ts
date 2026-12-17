@@ -1,3 +1,4 @@
+import { AGENTS } from './agents'
 import type { AgentKind } from './types'
 import { MISSION_LABEL_CHARS, MISSION_PLAN_CHARS, MISSION_TEXT_CHARS } from './missionLimits'
 
@@ -11,6 +12,7 @@ export interface MissionTask {
   tests: string[]
   minutes: number
   quota: number
+  verifyCommand?: string
 }
 export interface Worker {
   id: string
@@ -30,6 +32,29 @@ export interface Plan {
   allowSwitch?: boolean
 }
 
+export type VerifyStatus = 'pending' | 'passed' | 'failed' | 'error'
+
+export interface MissionDiffFile {
+  path: string
+  status: string
+  patch: string
+}
+export interface MissionDiff {
+  branch: string
+  /** The project's current branch, which a merge would change. Empty when HEAD is detached. */
+  target: string
+  base: string
+  checkpoint: string
+  stat: string
+  files: MissionDiffFile[]
+  truncated: boolean
+}
+export interface MissionMerge {
+  branch: string
+  target: string
+  commit: string
+}
+
 export interface MissionView {
   id: string
   revision: number
@@ -44,6 +69,9 @@ export interface MissionView {
     checkpoint?: string
     branch?: string
     summary?: string
+    verifyStatus?: VerifyStatus
+    verifyOutput?: string
+    mergedAt?: number
   }[]
   waiting?: string
   events: { at:number; action:string }[]
@@ -56,6 +84,8 @@ export interface MissionsApi {
   save(plan:Plan,ids:string[],existingId?:string,revision?:number): Promise<string>
   command(id:string, revision:number, action:MissionAction, taskId?:string, workerId?:string): Promise<void>
   list(): Promise<MissionView[]>
+  diff(id:string, taskId:string): Promise<MissionDiff>
+  merge(id:string, taskId:string): Promise<MissionMerge>
 }
 
 function integer(n: number, min: number, max: number) {
@@ -67,6 +97,13 @@ function label(s: string, max = MISSION_LABEL_CHARS) {
 }
 
 const text = (s: string) => label(s, MISSION_TEXT_CHARS)
+
+export const VERIFY_COMMAND_CHARS = 300
+
+export function validVerifyCommand(command: unknown): command is string {
+  return typeof command === 'string' && command.trim().length > 0 && command.length <= VERIFY_COMMAND_CHARS &&
+    !/[\0\r\n]/.test(command)
+}
 
 export function allowedPath(path: string): boolean {
   return label(path) && path.split('/').every(part =>
@@ -91,7 +128,7 @@ export function validatePlan(plan: Plan) {
       !['step','continuous'].includes(plan.autonomy)) throw new Error('Invalid mission settings.')
   if (JSON.stringify(plan).length > MISSION_PLAN_CHARS) throw new Error('This plan is too large. Split it into smaller missions.')
   uniqueIds(plan.workers)
-  if (plan.workers.some(w => !['claude','codex'].includes(w.provider))) throw new Error('Unknown provider.')
+  if (plan.workers.some(w => !(AGENTS as readonly string[]).includes(w.provider))) throw new Error('Unknown provider.')
   const ids = uniqueIds(plan.tasks)
   for (const task of plan.tasks) {
     if (!text(task.title) || ![task.repo,task.milestone].every(s => label(s)) ||
@@ -99,6 +136,7 @@ export function validatePlan(plan: Plan) {
         new Set(task.paths.map(path=>path.toLowerCase())).size !== task.paths.length ||
         !Array.isArray(task.tests) || !integer(task.tests.length,1,50) || !task.tests.every(text) ||
         !integer(task.minutes,1,10080) || !integer(task.quota,1,100-plan.reserve) ||
+        (task.verifyCommand !== undefined && !validVerifyCommand(task.verifyCommand)) ||
         !Array.isArray(task.needs) || task.needs.length > ids.size || task.needs.some(id => !ids.has(id))) {
       throw new Error('Check paths, tests, estimates and dependencies.')
     }

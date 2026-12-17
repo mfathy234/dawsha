@@ -54,7 +54,7 @@ export function switchProject(projectDir: string | null): void {
     return
   }
   rememberProject(projectDir)
-  httpUi.set({ tabs: { tabs: [], activeId: null }, responses: {}, allProjects: false, everything: null })
+  httpUi.set({ tabs: { tabs: [], activeId: null }, responses: {}, baselines: {}, allProjects: false, everything: null })
   void loadWorkspace(projectDir)
 }
 
@@ -80,7 +80,7 @@ export async function showAllProjects(): Promise<void> {
 export async function openFromProject(projectDir: string | null, collectionId: string, requestId: string): Promise<void> {
   if (projectDir !== httpUi.state.projectDir) {
     rememberProject(projectDir)
-    httpUi.set({ tabs: emptyTabs, responses: {} })
+    httpUi.set({ tabs: emptyTabs, responses: {}, baselines: {} })
     await loadWorkspace(projectDir, { blankTab: false })
   }
   openSaved(collectionId, requestId)

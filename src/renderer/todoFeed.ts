@@ -1,3 +1,4 @@
+import { inventoryAgent } from '../shared/chatInventory'
 import { recordPaneNotice } from './notificationHistory'
 import { api } from './api'
 import { paneVisible } from './attention'
@@ -35,10 +36,10 @@ export function paneTodo(paneId: string): TodoDisplay | null {
   return plan ? { ...plan, current: note.planNow, complete: false } : null
 }
 
-const watchable = (view: PaneView): boolean => view.agent === 'claude' || view.agent === 'codex'
+const watchable = (view: PaneView): boolean => inventoryAgent(view.agent)
 
 function requestFor(state: AppState, view: PaneView): TodoFeedRequest | null {
-  if (view.agent !== 'claude' && view.agent !== 'codex') return null
+  if (!inventoryAgent(view.agent)) return null
   const sessionId = sessionIdOf(primaryTab(view.pane))
   const folder = folderOfPane(state, view.pane)
   return sessionId && folder ? { paneId: view.pane.id, agent: view.agent, sessionId, folder } : null

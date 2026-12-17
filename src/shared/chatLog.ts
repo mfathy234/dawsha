@@ -5,7 +5,9 @@ import type { ChatDiff } from './chatDiff'
 import type { ChatPreviewRequest } from './chatAttach'
 import type { ChatImageActionRequest, ChatImageActionResult, ChatImageRef, ChatImageRequest, ChatImageResult } from './chatImage'
 import type { ToolKind } from './chatKind'
-import type { TabAgent } from './types'
+import type { RelayJoin } from './relay'
+import { AGENTS } from './agents'
+import type { AgentKind, TabAgent } from './types'
 
 export type ChatView = 'terminal' | 'chat'
 
@@ -17,11 +19,11 @@ export const CHAT_OUTPUT_MAX = 6_000
 export const CHAT_OUTPUT_LINES = 80
 export const CHAT_TARGET_MAX = 240
 
-const CHAT_AGENTS: readonly TabAgent[] = ['claude', 'codex']
+const CHAT_AGENTS: readonly TabAgent[] = AGENTS
 
 export const isChatView = (value: unknown): value is ChatView => value === 'terminal' || value === 'chat'
 
-/** Only Claude and Codex have a reader for their session log; shells stay terminals. */
+/** Every agent has a reader for its session log (Claude, Codex, Antigravity); shells stay terminals. */
 export const chatCapable = (agent: TabAgent | null | undefined): boolean => agent !== null && agent !== undefined && CHAT_AGENTS.includes(agent)
 
 export const chatViewKey = (agent: TabAgent, sessionId: string): string => `${agent}:${sessionId}`
@@ -39,23 +41,23 @@ export function resolveChatView(choice: ChatViewChoice): ChatView {
   return choice.tabView ?? choice.remembered ?? choice.fallback
 }
 
-export type ChatAgent = 'claude' | 'codex'
+export type ChatAgent = AgentKind
 export type SessionViews = Record<ChatAgent, ChatView>
 
 /** The view new sessions of an agent open in; shells have no chat to open in. */
-export const defaultViewFor = (views: SessionViews, agent: TabAgent): ChatView => (agent === 'claude' || agent === 'codex' ? views[agent] : DEFAULT_CHAT_VIEW)
+export const defaultViewFor = (views: SessionViews, agent: TabAgent): ChatView => (agent === 'shell' ? DEFAULT_CHAT_VIEW : views[agent])
 
 /** Each agent's default view; an older single default fills any agent that has none of its own. */
 export function sanitizeSessionViews(value: unknown, legacy?: unknown): SessionViews {
   const own = typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {}
   const pick = (agent: ChatAgent): ChatView => (isChatView(own[agent]) ? own[agent] : isChatView(legacy) ? legacy : DEFAULT_CHAT_VIEW)
-  return { claude: pick('claude'), codex: pick('codex') }
+  return { claude: pick('claude'), codex: pick('codex'), agy: pick('agy') }
 }
 
 export function sanitizeChatViews(value: unknown): Record<string, ChatView> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return {}
   const entries = Object.entries(value as Record<string, unknown>).filter(
-    (entry): entry is [string, ChatView] => /^(claude|codex):[\w-]{1,100}$/.test(entry[0]) && isChatView(entry[1])
+    (entry): entry is [string, ChatView] => /^(claude|codex|agy):[\w-]{1,100}$/.test(entry[0]) && isChatView(entry[1])
   )
   return Object.fromEntries(entries.slice(-CHAT_VIEWS_MAX))
 }
@@ -75,6 +77,8 @@ export interface ChatMessage {
   /** The message was longer than Chat keeps and was cut. */
   truncated?: boolean
   at?: number
+  /** In a relay chat, the agent that wrote or received this message. */
+  agent?: AgentKind
 }
 
 export interface ChatTool {
@@ -109,9 +113,11 @@ export interface ChatTool {
   /** The plan an ExitPlanMode call proposes, as markdown. */
   plan?: string
   at?: number
+  /** In a relay chat, the agent whose session ran this tool. */
+  agent?: AgentKind
 }
 
-export type ChatNoticeKind = 'limit' | 'error' | 'interrupted' | 'compact'
+export type ChatNoticeKind = 'limit' | 'error' | 'interrupted' | 'compact' | 'switch'
 
 export interface ChatNotice {
   kind: 'notice'
@@ -122,6 +128,8 @@ export interface ChatNotice {
   /** Text kept out of sight until asked for: the summary a compaction left. */
   detail?: string
   at?: number
+  /** A relay chat's divider: the agent that took over and what it was given. */
+  switched?: { agent: AgentKind; join: RelayJoin }
 }
 
 export type ChatItem = ChatMessage | ChatTool | ChatNotice

@@ -6,6 +6,7 @@ import { ConnectionStore, type Cipher } from '../../src/main/db/connectionStore'
 import { createDbService } from '../../src/main/db/dbService'
 import { createHost, openClient } from '../../src/main/db/host'
 import { QueryHistory } from '../../src/main/db/queryHistory'
+import { SavedQueries } from '../../src/main/db/queryStore'
 import type { createHostClient } from '../../src/main/db/hostClient'
 import type { DbConnectionInput, DbEngine, ResolvedConnection } from '../../src/shared/dbConnections'
 
@@ -59,7 +60,7 @@ describe.skipIf(!enabled)('real database servers', () => {
   for (const t of targets) {
     describe(t.engine, () => {
       const store = new ConnectionStore(join(dir, `${t.engine}.json`), cipher)
-      const svc = createDbService({ store, host: direct(), history: new QueryHistory(join(dir, `${t.engine}-history.json`), 60_000), listeningPorts: async () => [], containers: async () => [] })
+      const svc = createDbService({ store, host: direct(), history: new QueryHistory(join(dir, `${t.engine}-history.json`), 60_000), saved: new SavedQueries(join(dir, `${t.engine}-saved.json`)), listeningPorts: async () => [], containers: async () => [] })
       let writable = ''
       let readonly = ''
 
@@ -136,7 +137,7 @@ describe.skipIf(!enabled)('real database servers', () => {
 
   describe('mongodb', () => {
     const store = new ConnectionStore(join(tmpdir(), `dawsha-real-mongo-${process.pid}.json`), cipher)
-    const svc = createDbService({ store, host: direct(), history: new QueryHistory(join(tmpdir(), `dawsha-real-mongo-h-${process.pid}.json`), 60_000), listeningPorts: async () => [], containers: async () => [] })
+    const svc = createDbService({ store, host: direct(), history: new QueryHistory(join(tmpdir(), `dawsha-real-mongo-h-${process.pid}.json`), 60_000), saved: new SavedQueries(join(tmpdir(), `dawsha-real-mongo-s-${process.pid}.json`)), listeningPorts: async () => [], containers: async () => [] })
     let id = ''
     const base = { name: 'mongo real', engine: 'mongodb' as const, mode: 'details' as const, host: '127.0.0.1', port: 57017, database: 'dwtest', file: '', auth: 'password' as const, user: '', password: '', connectionString: '', ssl: false, readOnly: true }
 

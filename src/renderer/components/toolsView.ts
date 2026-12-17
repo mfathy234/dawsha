@@ -4,12 +4,18 @@ import { HX } from '../http/httpIcons'
 import { encryptPage } from '../http/encryptPage'
 import { jsonPage } from '../http/jsonPage'
 import { jwtPage } from '../http/jwtPage'
+import { regexPage } from '../http/regexPage'
+import { diffPage } from '../http/diffPage'
+import { converterPage } from '../http/converterPage'
 import '../http/toolPages.css'
 
 const tools = [
   { id: 'jwt', label: 'JWT decoder', svg: HX.key, build: jwtPage },
   { id: 'json', label: 'JSON tools', svg: HX.braces, build: jsonPage },
-  { id: 'encrypt', label: 'Encrypt & decrypt', svg: HX.lock, build: encryptPage }
+  { id: 'encrypt', label: 'Encrypt & decrypt', svg: HX.lock, build: encryptPage },
+  { id: 'regex', label: 'Regex tester', svg: HX.search, build: regexPage },
+  { id: 'diff', label: 'Text diff', svg: HX.swap, build: diffPage },
+  { id: 'converter', label: 'Dev converter', svg: HX.term, build: converterPage }
 ] as const
 
 export class ToolsView {

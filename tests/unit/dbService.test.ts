@@ -7,6 +7,7 @@ import { ConnectionStore, type Cipher } from '../../src/main/db/connectionStore'
 import { createDbService } from '../../src/main/db/dbService'
 import { createHost } from '../../src/main/db/host'
 import { QueryHistory } from '../../src/main/db/queryHistory'
+import { SavedQueries } from '../../src/main/db/queryStore'
 import type { createHostClient } from '../../src/main/db/hostClient'
 import type { DbConnectionInput } from '../../src/shared/dbConnections'
 
@@ -29,7 +30,7 @@ const input = (patch: Partial<DbConnectionInput> = {}): DbConnectionInput => ({
 function service() {
   return createDbService({
     store: new ConnectionStore(join(dir, 'connections.json'), cipher), host: directHost(),
-    history: new QueryHistory(join(dir, 'history.json'), 60_000),
+    history: new QueryHistory(join(dir, 'history.json'), 60_000), saved: new SavedQueries(join(dir, 'saved.json')),
     listeningPorts: async () => [5432, 1433], containers: async () => [{ name: 'shop', image: 'mysql:8', ports: '0.0.0.0:3306->3306/tcp' }]
   })
 }
@@ -133,7 +134,7 @@ describe('SQL Server database contexts', () => {
         if (request.op === 'query' || request.op === 'preview') return { id: 1, ok: true, data: { columns: [], rows: [], rowCount: 0, truncated: false, ms: 1 } }
         return { id: 1, ok: true, data: ['dbo'] }
       }, cancel() {}, dispose() {}, running: false } as ReturnType<typeof createHostClient>,
-      history: new QueryHistory(join(dir, 'history.json'), 60_000), listeningPorts: async () => [], containers: async () => []
+      history: new QueryHistory(join(dir, 'history.json'), 60_000), saved: new SavedQueries(join(dir, 'saved.json')), listeningPorts: async () => [], containers: async () => []
     })
     const saved = await svc.save(input({ name: 'SQL', engine: 'sqlserver', file: '', host: 'localhost', port: 1433, database: 'master', user: 'sa', password: 'secret', readOnly: false }))
     if (!saved.ok) throw new Error(saved.error)

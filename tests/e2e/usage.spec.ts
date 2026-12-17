@@ -1,6 +1,8 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { delimiter, join } from 'node:path'
 import { expect, test } from '@playwright/test'
+import { createFakeTools } from '../support/fakeTools'
 import { closeApp, createSandbox, launchApp, type Sandbox, QUIT_BUDGET_MS, openMore } from './helpers'
 
 const SCREENS = 'test-results/screens'
@@ -129,7 +131,12 @@ test('the usage view totals tokens and cost per day, project and agent from loca
 
 test('explains empty and partial data instead of showing blank charts', async () => {
   const sandbox = createSandbox()
-  const { app, page } = await launchApp(sandbox)
+  const tools = createFakeTools(mkdtempSync(join(tmpdir(), 'dawsha-usage-')), { claude: '2.1.301', codex: '0.156.1' }, { claude: '2.1.301', codex: '0.156.1' })
+  const { app, page } = await launchApp(sandbox, {
+    PATH: `${tools.pathEntry}${delimiter}${process.env.PATH ?? ''}`,
+    DAWSHA_CLAUDE_COMMAND: tools.commands.claude,
+    DAWSHA_CODEX_COMMAND: tools.commands.codex
+  })
   try {
     await page.keyboard.press('Control+k')
     await expect(page.locator('#palette-input')).toBeFocused()
@@ -138,6 +145,8 @@ test('explains empty and partial data instead of showing blank charts', async ()
     await expect(page.locator('.usage-view')).toBeVisible()
     await expect(page.locator('#usage-chart-empty')).toHaveText('No usage found in this range.')
     await expect(page.locator('#usage-limits-empty')).toContainText('No limit readings yet')
+    await expect(page.locator('#usage-by-agent tbody tr')).toHaveCount(2, { timeout: 20_000 })
+    await expect(page.locator('#usage-by-agent tbody tr[data-agent="agy"]')).toHaveCount(0)
     await expect(page.locator('.usage-notes')).toContainText('No Claude Code history found')
     await expect(page.locator('.usage-notes')).toContainText('No Codex history found')
     await expect(page.locator('.usage-notes')).toContainText('Cost appears for Claude Code sessions')

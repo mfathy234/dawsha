@@ -9,6 +9,7 @@ export interface AgentAccount {
 export interface AgentAccounts {
   claude: AgentAccount
   codex: AgentAccount
+  agy: AgentAccount
 }
 
 export const NO_ACCOUNT: AgentAccount = { email: null, plan: null, kind: 'none' }
@@ -61,6 +62,12 @@ export function claudeAccount(config: unknown): AgentAccount {
   const email = text(oauth?.emailAddress)
   if (!oauth || !email) return NO_ACCOUNT
   return { email, plan: claudePlan(oauth), kind: 'account' }
+}
+
+/** The signed-in Google account Antigravity uses: google_accounts.json names it as `active`. */
+export function agyAccount(accounts: unknown): AgentAccount {
+  const email = text(asRecord(accounts)?.active)
+  return email ? { email, plan: null, kind: 'account' } : NO_ACCOUNT
 }
 
 export function codexAccount(auth: unknown): AgentAccount {
