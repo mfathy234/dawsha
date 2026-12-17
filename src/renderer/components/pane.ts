@@ -1082,9 +1082,10 @@ export class PaneComponent {
     }
     const item = (text: string, agent: TabAgent): HTMLElement =>
       h('button', { class: 'menu-item', type: 'button', role: 'menuitem', onClick: () => choose(agent) }, agentMark(agent), text)
-    const [first, ...agentItems] = AGENTS.map((agent) => item(sessionLabel(agent), agent))
-    this.menu = h('div', { class: 'popover menu', role: 'menu' }, first, ...agentItems, item('Shell', 'shell'))
     const view = this.current
+    const joined = new Set(view?.pane.relay ? view.pane.tabs.map((tab) => tab.agent) : [])
+    const [first, ...agentItems] = [...AGENTS.filter((agent) => !joined.has(agent)).map((agent) => item(sessionLabel(agent), agent)), item('Shell', 'shell')]
+    this.menu = h('div', { class: 'popover menu', role: 'menu' }, first, ...agentItems)
     const folder = view && terminalDirectory(view.pane.activeTabId)
     if (view && folder) this.menu.append(h('button', { class: 'menu-item', type: 'button', role: 'menuitem', onClick: () => {
       this.closeMenu()

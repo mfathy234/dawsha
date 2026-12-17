@@ -433,6 +433,7 @@ async function stopTerminal(termId: string): Promise<void> {
 }
 
 function keepClosedTabs(pane: PaneState, tabs: TermState[]): KeptSession[] {
+  if (pane.relay) return []
   const state = store.state
   const view = derivePanes(state).find((item) => item.pane.id === pane.id)
   const matches = matchAll(state)
@@ -646,8 +647,10 @@ export async function closePane(paneId: string): Promise<void> {
 
 export async function closeAndOffer(paneId: string, name: string): Promise<void> {
   const index = store.state.panes.findIndex((p) => p.id === paneId)
+  const relayId = store.state.panes[index]?.relay?.id
   const kept = await discardPane(paneId)
-  offerReopen(name, kept, () => reopenPane(kept, index))
+  if (relayId) toast(`Closed ${name}`, 'info', { label: 'Reopen', run: () => void import('./relayActions').then((module) => module.reopenRelay(relayId)) })
+  else offerReopen(name, kept, () => reopenPane(kept, index))
 }
 
 export async function discardPane(paneId: string): Promise<KeptSession[]> {

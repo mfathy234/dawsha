@@ -47,7 +47,7 @@ export async function closeById(id: string): Promise<void> {
   }
   if (httpUi.state.responses[id]?.kind === 'sending') void http().cancel(httpUi.state.projectDir, tab.draft.id).catch(() => undefined)
   if (tab.draft.kind === 'websocket') void closeSocket(tab.draft.id)
-  httpUi.set((state) => ({ tabs: closeTab(state.tabs, id), responses: omitKey(state.responses, id) }), 'tabs', 'request', 'response', 'chrome')
+  httpUi.set((state) => ({ tabs: closeTab(state.tabs, id), responses: omitKey(state.responses, id), baselines: omitKey(state.baselines, id) }), 'tabs', 'request', 'response', 'chrome')
   if (httpUi.state.tabs.tabs.length === 0) openBlankTab()
 }
 
@@ -72,7 +72,8 @@ export async function saveActive(): Promise<void> {
 
 function markActiveSaved(tabId: string, collectionId: string, parentId: string | null, request: HttpRequest): void {
   const moved = httpUi.state.responses[tabId]
-  httpUi.set((state) => ({ tabs: markSaved(state.tabs, tabId, collectionId, parentId, request), responses: moved ? { ...state.responses, [savedTabId(collectionId, request.id)]: moved } : state.responses }), 'tabs', 'request', 'response', 'chrome')
+  const pinned = httpUi.state.baselines[tabId]
+  httpUi.set((state) => ({ tabs: markSaved(state.tabs, tabId, collectionId, parentId, request), responses: moved ? { ...state.responses, [savedTabId(collectionId, request.id)]: moved } : state.responses, baselines: pinned ? { ...omitKey(state.baselines, tabId), [savedTabId(collectionId, request.id)]: pinned } : state.baselines }), 'tabs', 'request', 'response', 'chrome')
 }
 
 export async function pasteCurl(text: string): Promise<boolean> {
