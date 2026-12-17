@@ -1,4 +1,5 @@
-import { REGEX_ALLOWED_FLAGS, REGEX_PRESETS, evaluateRegex, type RegexEvalResult, type RegexMatch } from '../../shared/devTools'
+import { startRegexJob, type RunningRegex } from './regexJobs'
+import { REGEX_ALLOWED_FLAGS, REGEX_PRESETS, type RegexEvalResult, type RegexMatch } from '../../shared/devTools'
 import { h } from '../dom'
 import { copyToClipboard } from './toolCopy'
 import { debounced } from './toolPage'
@@ -66,10 +67,13 @@ function buildRegexPage(): HTMLElement {
     replaced.textContent = result.replaced ?? ''
   }
 
+  let running: RunningRegex | null = null
   function run(): void {
     const text = input.value
-    const result = evaluateRegex(pattern.value, [...flags].join(''), text, replacement.value === '' ? undefined : replacement.value)
-    show(result, text)
+    running?.cancel()
+    const job = startRegexJob({ pattern: pattern.value, flags: [...flags].join(''), input: text, replacement: replacement.value === '' ? undefined : replacement.value })
+    running = job
+    void job.result.then((result) => { if (running === job) show(result, text) })
   }
   const later = debounced(run, 100)
   for (const el of [pattern, input, replacement]) el.addEventListener('input', later)
