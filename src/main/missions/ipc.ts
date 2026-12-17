@@ -26,8 +26,8 @@ export function registerMissions(window: () => BrowserWindow | null, settings: (
       mkdirSync(dir,{recursive:true,mode:0o700})
       store = new MissionStore(join(dir,'missions.sqlite'))
       engine = new MissionEngine(store,dir,async()=>{
-        const {claude,codex} = await knownLimits()
-        return {claude:claude ?? undefined,codex:codex ?? undefined}
+        const {claude,codex,agy} = await knownLimits()
+        return {claude:claude ?? undefined,codex:codex ?? undefined,agy:agy ?? undefined}
       },(worker,task,phase)=>{
         const preset = workerPreset(worker.id,worker.provider)
         if (!preset || (phase === 'work' && preset.role === 'review') || (worker.model ?? '') !== preset.model) return null

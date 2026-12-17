@@ -20,7 +20,9 @@ export const MISSION_WORKERS: readonly MissionWorkerPreset[] = [
   { id: 'claude-implementer', name: 'Claude implementer', role: 'implement', provider: 'claude', model: 'sonnet', instructions: IMPLEMENT },
   { id: 'claude-reviewer', name: 'Claude reviewer', role: 'review', provider: 'claude', model: 'sonnet', instructions: REVIEW },
   { id: 'codex-implementer', name: 'Codex implementer', role: 'implement', provider: 'codex', model: '', instructions: IMPLEMENT },
-  { id: 'codex-reviewer', name: 'Codex reviewer', role: 'review', provider: 'codex', model: '', instructions: REVIEW }
+  { id: 'codex-reviewer', name: 'Codex reviewer', role: 'review', provider: 'codex', model: '', instructions: REVIEW },
+  { id: 'agy-implementer', name: 'Antigravity implementer', role: 'implement', provider: 'agy', model: '', instructions: IMPLEMENT },
+  { id: 'agy-reviewer', name: 'Antigravity reviewer', role: 'review', provider: 'agy', model: '', instructions: REVIEW }
 ]
 
 export function workerPreset(id: string, provider?: AgentKind): MissionWorkerPreset | undefined {

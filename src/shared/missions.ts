@@ -1,3 +1,4 @@
+import { AGENTS } from './agents'
 import type { AgentKind } from './types'
 import { MISSION_LABEL_CHARS, MISSION_PLAN_CHARS, MISSION_TEXT_CHARS } from './missionLimits'
 
@@ -91,7 +92,7 @@ export function validatePlan(plan: Plan) {
       !['step','continuous'].includes(plan.autonomy)) throw new Error('Invalid mission settings.')
   if (JSON.stringify(plan).length > MISSION_PLAN_CHARS) throw new Error('This plan is too large. Split it into smaller missions.')
   uniqueIds(plan.workers)
-  if (plan.workers.some(w => !['claude','codex'].includes(w.provider))) throw new Error('Unknown provider.')
+  if (plan.workers.some(w => !(AGENTS as readonly string[]).includes(w.provider))) throw new Error('Unknown provider.')
   const ids = uniqueIds(plan.tasks)
   for (const task of plan.tasks) {
     if (!text(task.title) || ![task.repo,task.milestone].every(s => label(s)) ||
