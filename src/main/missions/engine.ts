@@ -1,6 +1,7 @@
 import type { AgentLimitStore } from '../../shared/agentLimits'
 import type { MissionAction, MissionTask, MissionView, Worker } from '../../shared/missions'
 import type { Claim, MissionStore } from './store'
+import { runVerification, type VerifyInput, type VerifyResult } from './verify'
 
 type Permission = (worker:Worker,task:MissionTask,phase:Claim['phase']) => {instructions:string;model:string} | null
 type Execute = (input: Claim & {
@@ -28,7 +29,8 @@ export class MissionEngine {
     private readonly rootDir:string,
     private readonly limits:()=>Promise<AgentLimitStore>,
     private readonly permission:Permission,
-    private readonly execute:Execute
+    private readonly execute:Execute,
+    private readonly verify:(input:VerifyInput)=>Promise<VerifyResult> = runVerification
   ) {
     // Never attach a second writer to an interrupted worktree on startup.
     for (const m of store.list()) {
@@ -158,11 +160,26 @@ export class MissionEngine {
       if (signal.aborted) { this.store.recover(id,token); return }
       if (result.sha && phase === 'work') this.store.checkpoint(id,token,result.sha)
       if (phase === 'work' && result.outcome === 'passed' && !result.sha) throw new Error('Missing checkpoint.')
-      this.store.finish(id,token,result.outcome,Date.now(),result.summary,result.branch)
+      const gate = phase === 'work' && result.outcome === 'passed' && result.sha && task.verifyCommand
+        ? await this.gate(id,token,task.repo,result.sha,task.verifyCommand,signal) : null
+      if (this.closed) return
+      if (signal.aborted) { this.store.recover(id,token); return }
+      this.store.finish(id,token,gate?.outcome ?? result.outcome,Date.now(),gate?.summary ?? result.summary,result.branch)
     } catch {
       if (this.closed) return
       if (signal.aborted) this.store.recover(id,claim.token)
       else this.store.finish(id,claim.token,'unavailable',Date.now(),'Worker could not start. Check the CLI installation and repository, then resume.')
     }
+  }
+
+  /** Runs the task's verification command on the checkpoint. A failed gate sends the task back to the worker; a gate that could not run pauses the mission. */
+  private async gate(id:string,token:string,repo:string,sha:string,command:string,signal:AbortSignal) {
+    this.store.verification(id,token,'pending','')
+    const verdict = await this.verify({repo,sha,command,rootDir:this.rootDir,signal})
+    if (this.closed || signal.aborted) return null
+    this.store.verification(id,token,verdict.status,verdict.output)
+    if (verdict.status === 'passed') return {outcome:'passed' as const,summary:'Checkpoint saved. Verification command passed. Awaiting independent review.'}
+    if (verdict.status === 'failed') return {outcome:'failed' as const,summary:'Verification command failed. The worker will see the output on its next attempt.'}
+    return {outcome:'unavailable' as const,summary:'Verification could not run. Check the project, then resume.'}
   }
 }

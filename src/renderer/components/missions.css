@@ -117,3 +117,13 @@
   .mission-tasks { max-height: 180px; }
   .mission-steps li:not(.active) { font-size: 0; }
 }
+
+.mission-verify-command { display: block; overflow-wrap: anywhere; }
+.mission-verify { font-size: var(--fs-2); color: var(--text-2); }
+.mission-verify[data-state='passed'] { color: var(--text); }
+.mission-verify[data-state='failed'], .mission-verify[data-state='error'] { color: var(--danger); }
+.mission-log { display: grid; gap: 6px; }
+.mission-log summary { cursor: pointer; color: var(--text-2); overflow-wrap: anywhere; }
+.mission-log pre, .mission-patch { margin: 0; padding: 8px 10px; max-height: 280px; overflow: auto; font: var(--fs-1)/1.5 var(--font-mono); white-space: pre; background: var(--well); border-radius: var(--r-1); }
+.mission-diff { display: grid; gap: 8px; }
+.mission-merged { color: var(--text-2); }

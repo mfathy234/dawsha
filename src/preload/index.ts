@@ -68,7 +68,10 @@ const api: GridApi = {
     inspect: ids => ipcRenderer.invoke('missions:inspect',ids),
     save: (plan,ids,existingId,revision) => ipcRenderer.invoke('missions:save',plan,ids,existingId,revision),
     command: (id,revision,action,taskId,workerId) => ipcRenderer.invoke('missions:command',id,revision,action,taskId,workerId),
-    list: () => ipcRenderer.invoke('missions:list')
+    list: () => ipcRenderer.invoke('missions:list'),
+    // Missions v2: task branch diff and merge-back
+    diff: (id,taskId) => ipcRenderer.invoke('missions:diff',id,taskId),
+    merge: (id,taskId) => ipcRenderer.invoke('missions:merge',id,taskId)
   },
   accounts: createAccountsPreload(),
   chat: createChatPreload(),

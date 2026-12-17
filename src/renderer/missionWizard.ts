@@ -441,6 +441,8 @@ export function missionWizard(
       hint('List exact paths relative to the repository, one per line. Include any new files.'),
       edit('Acceptance tests',task.tests.join('\n'),v => { task.tests = lines(v) },4),
       hint('Give the reviewer a check per line. These are criteria, not shell commands.'),
+      edit('Verification command (optional)',task.verifyCommand ?? '',v => { setVerifyCommand(task,v) }),
+      hint('Runs on this computer after the worker saves its result, in a clean checkout of that result without installed dependencies. If it fails, the worker sees the output and tries again. 60 second limit.'),
       edit('Depends on task IDs',task.needs.join(', '),v => { task.needs = [...new Set(split(v))] }),
       row(numberField('Estimated minutes',task.minutes,10080,v => { task.minutes = v }),
         numberField('Estimated quota (%)',task.quota,100,v => { task.quota = v })))
@@ -491,12 +493,19 @@ export function missionWizard(
     for (const t of plan.tasks) {
       body.append(box('mission-card',node('h4',t.id+' · '+t.milestone),hint(t.title),hint(t.repo+' · '+t.paths.join(', ')),
         hint('Checks · '+t.tests.join(' / ')),
+        ...(t.verifyCommand ? [hint('Verification command · '+t.verifyCommand)] : []),
         hint((t.needs.length ? 'After '+t.needs.join(', ') : 'Ready')+' · '+t.minutes+' min · '+t.quota+'% estimated quota')))
     }
     body.append(hint('Saving a draft starts no workers. Approve separately after reviewing the plan.'))
   }
 
   go(step)
+}
+
+function setVerifyCommand(task: MissionTask, value: string) {
+  const command = value.trim()
+  if (command) task.verifyCommand = command
+  else delete task.verifyCommand
 }
 
 /** An unfinished task written back as a list item that the importer reads whole. */

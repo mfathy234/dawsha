@@ -1,4 +1,4 @@
-import type { MissionView } from '../shared/missions'
+import type { MissionView, VerifyStatus } from '../shared/missions'
 
 export type TaskKey = 'queued' | 'work' | 'review' | 'done' | 'failed' | 'interrupted'
 
@@ -66,4 +66,38 @@ export function nextAction(m: MissionView): { text: string; bad: boolean } | nul
   if (m.waiting) return { text: m.waiting, bad: false }
   if (m.status === 'draft') return { text: 'Waiting for your approval. No worker has started and nothing has left this machine.', bad: false }
   return null
+}
+
+const VERIFY_WORDS: Record<VerifyStatus, string> = {
+  pending: 'Verifying', passed: 'Verification passed', failed: 'Verification failed', error: 'Verification could not run'
+}
+
+export function verifyWord(status: VerifyStatus | undefined): string {
+  return status ? VERIFY_WORDS[status] : ''
+}
+
+/** Plans whose approval will run commands on this computer. */
+export function verifyCommands(m: MissionView): { id: string; command: string }[] {
+  return m.plan.tasks.flatMap(t => t.verifyCommand ? [{ id: t.id, command: t.verifyCommand }] : [])
+}
+
+/** A branch can be inspected once a worker has saved a checkpoint on it. */
+export function canInspect(m: MissionView, i: number): boolean {
+  const t = m.tasks[i]
+  return !!t.branch && !!t.checkpoint && !t.active
+}
+
+/** Only work the reviewer accepted, and that is not merged yet, is offered for merging. */
+export function canMerge(m: MissionView, i: number): boolean {
+  const t = m.tasks[i]
+  return canInspect(m, i) && t.state === 'done' && !t.mergedAt
+}
+
+export function mergeConfirmation(task: string, branch: string, target: string): { title: string; body: string; confirmLabel: string } {
+  return {
+    title: 'Merge ' + task + '?',
+    body: 'Merge ' + branch + ' into ' + (target ? target : 'the current checkout') + ' in your project? This creates a merge commit on ' +
+      (target ? target : 'the checked-out branch') + '. If anything conflicts or you have uncommitted changes in these files, nothing is changed.',
+    confirmLabel: 'Merge ' + branch + ' into ' + (target || 'checkout')
+  }
 }
