@@ -88,3 +88,42 @@
 }
 .companion-layer.reduced *, .companion-layer.reduced .companion-lean, .pip-live.reduced * { animation: none !important; }
 .companion-layer.reduced .companion-fx-item { animation: none !important; }
+
+/* Notes: Pip's question, recap and nudge. */
+.companion-note { position: absolute; bottom: calc(100% + 8px); right: 0; width: 270px; max-width: calc(100vw - 24px); padding: 12px 14px; border-radius: var(--r-card, 18px); background: var(--surface-pop); color: var(--text); box-shadow: var(--shadow-pop); pointer-events: auto; font-size: var(--fs-2); }
+.companion-note[hidden] { display: none; }
+.companion-layer.left .companion-note { right: auto; left: 0; }
+.companion-layer.below .companion-note { bottom: auto; top: calc(100% + 8px); }
+.companion-layer.has-timer .companion-note, .companion-layer.has-timer .companion-bubble { bottom: calc(100% + 44px); }
+.companion-layer.has-timer.below .companion-note, .companion-layer.has-timer.below .companion-bubble { bottom: auto; top: calc(100% + 8px); }
+.companion-note-title { display: block; margin-bottom: 6px; }
+.companion-note-lines { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; line-height: 1.4; }
+.companion-note-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+
+/* Focus timer: a small chip above Pip with a striped progress bar. */
+.companion-timer { position: absolute; bottom: calc(100% + 4px); right: 0; display: flex; flex-direction: column; gap: 5px; min-width: 124px; padding: 7px 11px 8px; border-radius: var(--r-tile, 12px); background: var(--surface-pop); color: var(--text); box-shadow: var(--shadow-pop); font-size: var(--fs-2); font-variant-numeric: tabular-nums; pointer-events: none; }
+.companion-timer[hidden] { display: none; }
+.companion-layer.left .companion-timer { right: auto; left: 0; }
+.companion-layer.below .companion-timer { bottom: auto; top: calc(100% + 4px); }
+.companion-timer-bar { display: block; height: 6px; border-radius: 999px; overflow: hidden; background: var(--hatch, color-mix(in srgb, var(--text) 10%, transparent)); }
+.companion-timer-bar > i { display: block; height: 100%; border-radius: inherit; background: var(--stripe, var(--accent)); transition: width 1s linear; }
+
+/* Customize Pip */
+.pip-customize { width: min(640px, calc(100vw - 32px)); }
+.pip-customize-grid { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 18px; margin: 12px 0; align-items: start; }
+.pip-stage { position: relative; width: 140px; height: 140px; margin: 10px auto; border-radius: var(--r-card, 18px); background: var(--accent-soft, color-mix(in srgb, var(--accent) 14%, transparent)); }
+.pip-stage-art, .pip-stage-acc { position: absolute; inset: 14px; }
+.pip-stage svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.pip-options { display: grid; gap: 8px; min-width: 0; }
+.pip-options > b { margin-top: 6px; font-size: var(--fs-2); }
+.pip-swatches { display: flex; gap: 8px; }
+.pip-swatch { width: 26px; height: 26px; padding: 0; border: 2px solid transparent; border-radius: 999px; cursor: pointer; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .15); }
+.pip-swatch.on { border-color: var(--accent); outline: 2px solid var(--surface-pop, transparent); outline-offset: -4px; }
+.pip-options .seg { display: flex; flex-wrap: wrap; gap: 4px; }
+.pip-options .seg button { padding: 3px 10px; border: 0; border-radius: 999px; background: var(--hover, color-mix(in srgb, var(--text) 8%, transparent)); color: var(--text); font: inherit; font-size: var(--fs-2); cursor: pointer; }
+.pip-options .seg button.on { background: var(--accent); color: var(--on-accent, #fff); }
+.pip-toggles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 4px 12px; }
+.pip-toggle, .pip-time { display: flex; align-items: center; gap: 8px; font-size: var(--fs-2); }
+.pip-quiet { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; }
+@media (max-width: 560px) { .pip-customize-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: reduce) { .companion-timer-bar > i { transition: none; } }

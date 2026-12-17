@@ -31,6 +31,7 @@ import { derivePanes, primaryTab, type PaneView } from './derive'
 import { folderOfPane, store } from './state'
 import { getTerminal } from './terminals'
 import { fakeWatchedPr, usingFakeDevops } from './devops/client'
+import { logPipEvent } from './pipState'
 
 const TICK_MS = 2_000
 const TAIL_ROWS = 60
@@ -255,6 +256,7 @@ function onUpdate(key: string, state: PrWatchState | null): void {
   }
   if (state.state === 'OPEN') seenOpen.add(key)
   const notice = before ? prNotice(phases.get(key) ?? null, state) : null
+  if (before && state.phase === 'merged' && phases.get(key) !== 'merged') logPipEvent({ type: 'merged', at: Date.now(), number: state.number, name: viewOf(key)?.title ?? '' })
   phases.set(key, state.phase)
   store.patch({ prWatch: { ...known, [key]: state } })
   if (!notice) return
