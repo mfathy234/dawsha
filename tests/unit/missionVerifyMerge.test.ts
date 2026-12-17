@@ -75,9 +75,9 @@ function await0() {
 }
 
 describe('engine verification gate', () => {
-  const run = async (verify: (...args: never[]) => Promise<{ status: 'passed' | 'failed' | 'error'; output: string }>, command: string | undefined = 'npm test') => {
+  const run = async (verify: (...args: never[]) => Promise<{ status: 'passed' | 'failed' | 'error'; output: string }>, command: string | null = 'npm test') => {
     const store = new MissionStore(':memory:')
-    const id = store.create(plan(command))
+    const id = store.create(plan(command ?? undefined))
     const seen: unknown[] = []
     const engine = new MissionEngine(store, '/tmp', limits, authorized, async job => {
       seen.push(job)
@@ -116,7 +116,7 @@ describe('engine verification gate', () => {
 
   it('does not run a gate for tasks without a command', async () => {
     const verify = vi.fn()
-    const { id, engine } = await run(verify as never, undefined)
+    const { id, engine } = await run(verify as never, null)
     try {
       engine.command(id, 0, 'approve')
       await vi.waitFor(() => expect(engine.list()[0].status).toBe('complete'))
