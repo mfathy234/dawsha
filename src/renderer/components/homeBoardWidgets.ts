@@ -345,6 +345,7 @@ class PipWidget extends Painted {
       this.scroller?.addEventListener('scroll', this.onScroll, { passive: true })
       this.observer = new ResizeObserver(() => this.sync())
       this.observer.observe(this.perch)
+      if (this.scroller) this.observer.observe(this.scroller)
       window.addEventListener('resize', this.onScroll)
       requestAnimationFrame(() => this.sync())
     } else {

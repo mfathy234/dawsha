@@ -60,9 +60,11 @@ export function replayCompanionIntro(): void {
 }
 
 let active: Companion | null = null
+let pendingNest: { left: number; top: number; width: number; height: number } | null = null
 
 /** On Home, Pip walks to its card: where its feet should stand (window pixels), or null to go back to its own spot. */
 export function setCompanionNest(rect: { left: number; top: number; width: number; height: number } | null): void {
+  pendingNest = rect
   active?.setNest(rect)
 }
 
@@ -155,6 +157,7 @@ export class Companion {
     this.layer.append(this.shadow, this.button, this.timer, this.note.el, this.bubble, this.fxLayer, this.intro.el)
     this.listen()
     active = this
+    if (pendingNest) this.setNest(pendingNest)
   }
 
   setNest(rect: { left: number; top: number; width: number; height: number } | null): void {
