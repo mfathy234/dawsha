@@ -81,8 +81,8 @@
 .work-toolbar .work-search { flex: 0 1 240px; max-width: 240px; }
 .work-toolbar .work-filters > .select-menu { flex: 0 0 200px; width: 200px; }
 .usage-table.work-table { table-layout: fixed; width: 100%; }
-.usage-table.work-table th:first-child, .usage-table.work-table td:first-child { width: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.usage-table.work-table th.num, .usage-table.work-table td.num { width: 112px; }
+.usage-table.work-table th:first-child, .usage-table.work-table td:first-child { width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.usage-table.work-table th.num, .usage-table.work-table td.num { width: 88px; }
 
 /* Today card: one quiet row per session, numbers in a steady column, no charts. */
 .work-today { margin-bottom: var(--s-5); }

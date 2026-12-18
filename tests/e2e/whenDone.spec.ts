@@ -37,7 +37,7 @@ test('a when-done rule runs the checks after a turn, sends a failure back, and s
     const pane = page.locator(`.pane[data-pane-id="${paneId}"]`)
     const termId = (await pane.locator('.term-host').first().getAttribute('data-term-id')) ?? ''
 
-    await pane.locator('.pane-header').click({ position: { x: 4, y: 4 } })
+    await pane.locator('.pane-header').click({ position: { x: 60, y: 4 } })
     await expect(pane).toHaveClass(/focused/)
     await page.keyboard.press('Control+k')
     await page.locator('#palette-input').fill('When this session is done')

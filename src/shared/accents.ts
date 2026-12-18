@@ -20,6 +20,9 @@ export const ACCENTS: readonly AccentSwatch[] = [
   { id: 'teal', name: 'Teal', dark: '#54d5dc', light: '#00727b' }
 ]
 
+/** The Ember accent of Settings > Appearance. Kept out of the swatch row; its colours are used as they are, with the label colour chosen for contrast. */
+export const EMBER: AccentSwatch = { id: 'ember', name: 'Ember', dark: '#e2713a', light: '#d9622b' }
+
 const MIN_TEXT = 4.5
 const DARK_INK = '#07130f'
 const LIGHT_INK = '#ffffff'
@@ -29,7 +32,7 @@ export function resolveAccentId(value: unknown): string {
   return typeof value === 'string' && ACCENTS.some((accent) => accent.id === value) ? value : ''
 }
 
-export const findAccent = (id: string): AccentSwatch | undefined => ACCENTS.find((accent) => accent.id === id)
+export const findAccent = (id: string): AccentSwatch | undefined => (id === EMBER.id ? EMBER : ACCENTS.find((accent) => accent.id === id))
 
 const surfacesOf = (theme: Theme): string[] => {
   const { background, sidebar, surface, raised, overlay, well } = theme.app
@@ -70,7 +73,8 @@ function selectionFor(accent: string, term: Theme['term']): string {
 export function resolveAccent(theme: Theme, accentId: string): ResolvedAccent | null {
   const swatch = findAccent(accentId)
   if (!swatch) return null
-  const accent = readable(theme.kind === 'dark' ? swatch.dark : swatch.light, theme.kind, surfacesOf(theme))
+  const base = theme.kind === 'dark' ? swatch.dark : swatch.light
+  const accent = swatch.id === EMBER.id ? base : readable(base, theme.kind, surfacesOf(theme))
   // A dark terminal inside a light app (or the reverse) needs its own shade for the cursor.
   const termKind: ThemeKind = luminance(theme.term.background) > 0.4 ? 'light' : 'dark'
   const cursor = readable(termKind === 'dark' ? swatch.dark : swatch.light, termKind, [theme.term.background])

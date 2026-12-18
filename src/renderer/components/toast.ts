@@ -1,5 +1,6 @@
 import { h, icon, iconButton } from '../dom'
 import { ICONS } from '../icons'
+import { holdIfFocused } from '../pipFocus'
 import { consumeNotificationAction, recordNotification } from '../notificationHistory'
 import type { NotificationMeta } from '../../shared/notifications'
 import { countLabel, pushToast, removeToast, splitToast, toastKey, type ToastEntry, type ToastKind } from '../../shared/toastStack'
@@ -91,6 +92,7 @@ function buildToast(id: number, message: string, kind: ToastKind, action: ToastA
 }
 
 export function toast(message: string, kind: ToastKind = 'error', action?: ToastAction, meta?: NotificationMeta): void {
+  if (holdIfFocused(kind, meta?.source, () => toast(message, kind, action, meta))) return
   // Every toast is also kept in the notification history, so one that vanished can still be found.
   const recorded = recordNotification(message, kind, action, undefined, meta)
   const id = nextId

@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dawsha 1.16.5 mockups</title>
+<meta name="claude:search" content="Design mockups for a desktop coding app's Home dashboard in a board style with a dark welcome card, agent limit cards, a day timeline of coding sessions and a companion puppy card, plus a small floating sessions window with the puppy and a size fix. Light and dark versions.">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--page:light-dark(#e9ebef,#07080a);--bg:light-dark(#f4f5f7,#0c0e12);--card:light-dark(#ffffff,#14161b);--card2:light-dark(#f7f8fa,#1b1f26);--line:light-dark(#e3e6eb,#232833);
+--ink:light-dark(#1a1d24,#e8ebf1);--ink2:light-dark(#414c5c,#aab3c3);--mut:light-dark(#596070,#8c96a8);
+--hero:light-dark(#14161b,#1b1f26);--heroInk:#e8ebf1;--heroMut:#9aa3b2;
+--ac:light-dark(#0f9d6b,#34d399);--acSoft:light-dark(#e3f5ed,#0f2a20);--ok:light-dark(#0f9d6b,#34d399);--okSoft:light-dark(#e3f5ed,#0f2a20);
+--need:light-dark(#b45309,#f5b544);--needSoft:light-dark(#fef3e2,#2a1f0a);
+--cl:#d97757;--cx:light-dark(#2b3340,#cfd5e1);--cxf:light-dark(#fff,#11151c);--ag:light-dark(#3b6fe0,#7aa2ff);
+--pet-body:#34d399;--pet-shade:#22b07f;--pet-accent:#1f9e74;--pet-ink:#06281c;--pet-cheek:#ff9fb2;--pet-acc:#fbbf24}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--page);color:var(--ink);font:14px/1.45 Geist,system-ui,sans-serif;overflow-x:clip}
+h1{font-size:clamp(28px,3.4vw,40px);line-height:1.05;margin:0 0 8px;letter-spacing:-.02em}
+h2{font-size:24px;line-height:1.15;margin:0 0 6px;letter-spacing:-.01em}
+p{margin:0 0 10px;max-width:72ch;color:var(--ink2)}
+header.top,section{max-width:1320px;margin:0 auto;padding:36px 20px}
+section{border-top:1px solid var(--line)}
+nav{position:sticky;top:0;z-index:9;background:color-mix(in srgb,var(--page) 88%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+nav .scroll{display:flex;gap:4px;max-width:1320px;margin:0 auto;padding:8px 20px;overflow-x:auto;align-items:center}
+nav a,nav button{flex:none;color:var(--ink2);text-decoration:none;padding:8px 12px;border-radius:9px;font:500 14px Geist;background:none;border:0;cursor:pointer}
+nav a:hover,nav button:hover{background:var(--card);color:var(--ink)}
+nav .sp{flex:1}
+.lbl{font-size:12.5px;color:var(--mut);margin:18px 0 8px}
+.note{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;font-size:13.5px;color:var(--ink2)}
+.note h3{margin:0 0 6px;font-size:14.5px;color:var(--ink)}.note ul{margin:0;padding-left:18px}.note li{margin:3px 0}
+.notes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:14px}
+/* app frame */
+.app{background:var(--bg);border-radius:22px;border:1px solid var(--line);box-shadow:0 30px 60px -30px rgb(0 0 0/.35);overflow:hidden;display:grid;grid-template-columns:56px minmax(0,1fr)}
+.rail{background:light-dark(#efe7e1,#0a0b0e);display:flex;flex-direction:column;align-items:center;gap:10px;padding:14px 0;border-right:1px solid var(--line)}
+.rail i{width:34px;height:34px;border-radius:10px;background:var(--card);display:grid;place-items:center;font:700 12px Geist;font-style:normal;color:var(--ink2)}
+.rail i.on{background:var(--ac);color:light-dark(#fff,#04140d)}
+.main{padding:18px;display:flex;flex-direction:column;gap:14px}
+.bar{display:flex;align-items:center;gap:10px}
+.bar .sp{flex:1}
+.seg{display:flex;gap:2px;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:3px}
+.seg span{padding:6px 14px;border-radius:999px;color:var(--ink2);font-weight:500}
+.seg span.on{background:var(--ac);color:light-dark(#fff,#04140d)}
+.btn{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;height:32px;line-height:1;padding:0 14px;font:500 13px Geist;display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:none;white-space:nowrap}
+.btn.dark{background:var(--hero);color:var(--heroInk);border-color:transparent}
+.btn.ac{background:var(--ac);border-color:var(--ac);color:light-dark(#fff,#04140d)}
+.m{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:6px;font:700 11px Geist;flex:none}
+.m.c{background:var(--cl);color:#1d0f09}.m.x{background:var(--cx);color:var(--cxf)}.m.a{background:var(--ag);color:#fff}
+/* grid */
+.board{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,1.15fr);gap:14px}
+.left{display:flex;flex-direction:column;gap:14px}
+.hero{background:radial-gradient(120% 140% at 0% 0%,#0f2a20 0,var(--hero) 55%);color:var(--heroInk);border-radius:20px;padding:18px 20px;display:flex;flex-direction:column;gap:14px;position:relative;overflow:hidden}
+.hero h2{color:var(--heroInk);font-size:30px;margin:0}
+.hero .row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.chipd{border:1px solid rgb(255 255 255/.14);background:rgb(255 255 255/.06);color:var(--heroInk);border-radius:999px;height:28px;line-height:1;padding:0 11px;font-size:12.5px;display:inline-flex;gap:6px;align-items:center;flex:none;white-space:nowrap}
+.dot{width:7px;height:7px;border-radius:50%;background:#4ade80;display:inline-block}
+.search{margin-left:auto;border:1px solid rgb(255 255 255/.14);border-radius:999px;padding:7px 14px;color:var(--heroMut);min-width:240px;display:flex;justify-content:space-between}
+.stat{display:grid;grid-template-columns:auto minmax(0,1fr);gap:18px;border:1px solid rgb(255 255 255/.1);background:rgb(255 255 255/.04);border-radius:16px;padding:14px 16px;align-items:center}
+.big{font-size:40px;font-weight:600;line-height:1}
+.big small{font-size:15px;color:var(--heroMut);font-weight:400}
+.stripe{height:22px;border-radius:999px;background:rgb(255 255 255/.08);overflow:hidden;position:relative}
+.stripe b{position:absolute;inset:0 auto 0 0;border-radius:999px;background:repeating-linear-gradient(-45deg,var(--ac) 0 6px,color-mix(in srgb,var(--ac) 70%,#fff) 6px 12px)}
+.facts{display:flex;gap:18px;flex-wrap:wrap;margin-top:8px;font-size:12.5px;color:var(--heroMut)}
+.facts b{color:var(--heroInk);font-weight:500;margin-left:6px}
+.peek{position:absolute;right:18px;bottom:-14px;width:84px;height:84px}
+.cols3{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.6fr);gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px 16px}
+.card .hd{display:flex;align-items:center;gap:8px;font-weight:600;min-height:30px}
+.card .hd .tag{margin-left:auto}
+.ico{width:30px;height:30px;border-radius:50%;border:1px solid var(--line);display:grid;place-items:center;color:var(--ac);flex:none}
+.tag{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;height:22px;line-height:1;white-space:nowrap;flex:none;align-self:center;vertical-align:middle;font-size:11.5px;border-radius:999px;padding:0 9px;background:var(--card2);color:var(--ink2);border:1px solid var(--line);font-weight:500}
+.tag.ok{background:var(--okSoft);color:var(--ok);border-color:transparent}
+.tag.ac{background:var(--acSoft);color:var(--ac);border-color:transparent}
+.tag.need{background:var(--needSoft);color:var(--need);border-color:transparent}
+.metric{font-size:28px;font-weight:600;margin:8px 0 0}
+.metric small{font-size:13px;color:var(--mut);font-weight:400}
+.mstripe{height:14px;border-radius:999px;background:var(--card2);border:1px solid var(--line);overflow:hidden;position:relative;margin-top:10px}
+.mstripe b{position:absolute;inset:0 auto 0 0;background:repeating-linear-gradient(-45deg,var(--ac) 0 5px,color-mix(in srgb,var(--ac) 70%,#fff) 5px 10px);border-radius:999px}
+.mcol{display:flex;flex-direction:column;gap:14px}
+/* timeline */
+.tl{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-top:12px;position:relative}
+.tl .h{text-align:center;font-size:11.5px;border:1px solid var(--line);border-radius:999px;padding:4px 0;color:var(--ink2);background:var(--card2)}
+.tl .h.now{background:var(--ac);color:light-dark(#fff,#04140d);border-color:var(--ac)}
+.lane{grid-column:1/-1;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;height:38px}
+.ph{border-radius:999px;background:repeating-linear-gradient(-45deg,var(--card2) 0 6px,transparent 6px 12px);border:1px solid var(--line)}
+.pill{border-radius:999px;display:flex;align-items:center;gap:8px;padding:0 8px 0 5px;font-size:12.5px;font-weight:500;white-space:nowrap;overflow:hidden}
+.pill .t{margin-left:auto;font-size:11px;border-radius:999px;padding:1px 8px;background:rgb(255 255 255/.85);color:#222}
+.p-done{background:light-dark(#0b6b4a,#14523b);color:#fff}
+.p-work{background:var(--ac);color:light-dark(#fff,#04140d)}
+.p-need{background:var(--needSoft);color:var(--ink);border:1px solid color-mix(in srgb,var(--need) 45%,transparent)}
+.p-idle{background:var(--card);color:var(--ink);box-shadow:0 0 0 1px var(--line)}
+.p-dark{background:var(--hero);color:var(--heroInk)}
+.nowline{position:absolute;top:30px;bottom:0;border-left:2px dashed var(--ac);opacity:.7}
+/* right column */
+.rcol{display:flex;flex-direction:column;gap:14px}
+.need{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:14px;padding:10px;background:var(--card2)}
+.pr{border-radius:14px;padding:12px;background:linear-gradient(135deg,var(--acSoft),transparent);border:1px solid var(--line)}
+.steps{display:flex;align-items:center;gap:8px;margin-top:10px}
+.steps span{flex:1;height:6px;border-radius:999px;background:var(--line)}
+.steps span.ok{background:var(--ok)}.steps span.ac{background:repeating-linear-gradient(-45deg,var(--ac) 0 4px,transparent 4px 8px)}
+.slot{border:1px solid var(--line);border-radius:12px;padding:10px;background:var(--card2)}
+.slot b{font-size:16px}
+/* bottom */
+.bottom{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1.5fr);gap:14px}
+.pet{background:radial-gradient(90% 120% at 80% 20%,#1f3a30 0,#101614 60%);color:#eef7f2;border-radius:20px;padding:18px;position:relative;overflow:hidden;min-height:260px;display:flex;flex-direction:column}
+.pet .hd{display:flex;align-items:center;gap:10px;font-weight:600;font-size:18px}
+.pet .pip{position:absolute;right:10px;bottom:6px;width:150px;height:150px}
+.pet>div:not(.pip):not(.say){max-width:calc(100% - 200px)}
+.pet .hd{max-width:none !important}
+.pet .say{position:absolute;right:18px;top:58px;background:#fff;color:#14231d;border-radius:14px 14px 4px 14px;padding:8px 12px;font-size:13px;max-width:200px;box-shadow:0 8px 20px -8px rgb(0 0 0/.5)}
+.pet .mood{font-size:12.5px;color:#a7c8bb;margin-top:auto}
+.pet .bigm{font-size:40px;font-weight:600;line-height:1}
+.pet .bigm small{font-size:14px;color:#a7c8bb;font-weight:400}
+.pet .tiles{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.pet .tiles div{border:1px solid rgb(255 255 255/.12);background:rgb(255 255 255/.05);border-radius:12px;padding:8px 12px;font-size:12px;color:#a7c8bb}
+.pet .tiles b{display:block;color:#eef7f2;font-size:14px}
+.bars{display:flex;align-items:flex-end;gap:8px;height:120px;margin-top:12px;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--card2)}
+.bars i{flex:1;border-radius:999px;background:var(--line);font-style:normal}
+.bars i.h{background:color-mix(in srgb,var(--ac) 45%,transparent)}.bars i.on{background:var(--ac)}
+.axis{display:flex;justify-content:space-between;font-size:11.5px;color:var(--mut);margin-top:6px;padding:0 12px}
+/* pip states */
+.states{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.st{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px;text-align:center}
+.st .art{width:96px;height:96px;margin:0 auto}
+.st b{display:block;margin-top:4px}
+.st span{font-size:12.5px;color:var(--mut)}
+/* mini window */
+.minis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;align-items:start}
+.mini{background:#161a21;color:#e8ebf1;border-radius:14px;border:1px solid #262b35;padding:10px;width:100%;max-width:340px;box-shadow:0 20px 40px -20px rgb(0 0 0/.6);font-size:13px}
+.mini .mh{display:flex;align-items:center;gap:8px;padding:4px 4px 8px;font-weight:600;font-size:15px}
+.mini .mh .sp{flex:1}.mini .mh s{text-decoration:none;color:#8c96a8;font-weight:400}
+.mini .mh .ic{color:#8c96a8;font-weight:400;font-size:13px}
+.mini .row{display:flex;gap:10px;align-items:center;background:#1e232c;border-radius:10px;padding:9px 10px;margin-top:6px}
+.mini .row .t{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mini .row .s{font-size:12px;color:#8c96a8}
+.mini .row .r{margin-left:auto;color:#8c96a8;font-size:12px;flex:none}
+.mini .row.need{background:#2a1f0a;border:1px solid #5c4413}
+.mini .row.need .s{color:#f5b544}
+.mini .pg{height:4px;border-radius:999px;background:#2b313c;margin-top:5px;overflow:hidden}.mini .pg b{display:block;height:100%;background:#34d399;border-radius:999px}
+.mini .pipbar{display:flex;align-items:center;gap:8px;background:#11241c;border-radius:10px;padding:6px 10px;margin-top:8px;color:#a7c8bb;font-size:12.5px}
+.mini .pipbar .art{width:40px;height:40px;flex:none}
+.mini .grp{font-size:11.5px;color:#8c96a8;margin:10px 4px 0}
+.mini .reply{display:flex;gap:6px;margin-top:6px}.mini .reply span{flex:1;background:#12151b;border:1px solid #2b313c;border-radius:8px;padding:5px 8px;color:#6b7386}
+.mini .reply b{background:#34d399;color:#04140d;border-radius:8px;padding:5px 10px;font-weight:600}
+.screen{background:linear-gradient(#2a3140,#1b2029);border-radius:12px;padding:10px;position:relative;height:300px;border:1px solid var(--line)}
+.screen .win{position:absolute;background:#161a21;border:1px solid #2b313c;border-radius:8px}
+.screen small{position:absolute;left:10px;top:8px;color:#aab3c3;font-size:11.5px}
+.ideas{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:14px}
+.idea{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.idea b{display:block;margin-bottom:2px}.idea span{color:var(--ink2);font-size:13px}
+.sample{font-size:12px;color:var(--mut);margin-top:10px}
+
+:root[data-accent=ember]{--ac:light-dark(#d9622b,#e2713a);--acSoft:light-dark(#fde6d9,#3a2117)}
+.tabs{display:flex;gap:6px;align-items:center;flex-wrap:wrap;background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:5px}
+.tab{display:flex;align-items:center;gap:8px;padding:5px 8px 5px 6px;border-radius:999px;color:var(--ink2);font-weight:500;font-size:13px;white-space:nowrap;max-width:300px}
+.tab .n{font-size:11.5px;color:var(--mut);width:14px;text-align:center}
+.tab .ttl{overflow:hidden;text-overflow:ellipsis}
+.tab .acct{display:inline-flex;align-items:center;height:20px;line-height:1;font-size:11px;color:var(--mut);background:var(--card2);border:1px solid var(--line);border-radius:999px;padding:0 7px;flex:none}
+.tab .x{color:var(--mut);font-size:12px}
+.tab.on{background:var(--card);color:var(--ink);box-shadow:0 1px 2px rgb(0 0 0/.08),0 0 0 1px var(--line)}
+.tab .prog{display:inline-flex;align-items:center;height:20px;line-height:1;flex:none;gap:5px;font-size:11.5px;color:var(--ac)}
+.tab .prog i{width:34px;height:6px;border-radius:999px;background:repeating-linear-gradient(-45deg,var(--ac) 0 4px,color-mix(in srgb,var(--ac) 60%,transparent) 4px 8px);display:inline-block}
+.oldtabs{display:flex;gap:18px;align-items:center;background:#0c0e12;color:#aab3c3;border-radius:12px;padding:10px 14px;font-size:13px;flex-wrap:wrap}
+.oldtabs span{display:inline-flex;align-items:center;gap:6px}
+
+.cmp{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:14px}
+.studio{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;display:grid;grid-template-columns:200px minmax(0,1fr);gap:16px;align-items:center}
+.stage{height:200px;border-radius:16px;background:radial-gradient(80% 80% at 50% 60%,var(--acSoft),transparent);display:grid;place-items:center}
+.stage .art{width:170px;height:170px}
+.opt{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0 12px}
+.sw{width:28px;height:28px;border-radius:50%;border:2px solid var(--card);box-shadow:0 0 0 1px var(--line);flex:none}
+.sw.on{box-shadow:0 0 0 2px var(--ac)}
+.feat{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px 16px;display:flex;gap:12px;align-items:flex-start}
+.feat .art{width:56px;height:56px;flex:none}
+.feat b{display:block;margin-bottom:2px}.feat span{color:var(--ink2);font-size:13px}
+.feats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px}
+.panebox{position:relative;height:190px;border-radius:16px;background:var(--bg);border:1px solid var(--line);overflow:hidden}
+.panebox .p{position:absolute;top:12px;bottom:70px;border-radius:12px;background:var(--card);border:1px solid var(--line);padding:8px;font-size:12px;color:var(--mut)}
+.panebox .p.need{box-shadow:0 0 0 2px color-mix(in srgb,var(--need) 60%,transparent)}
+.panebox .walk{position:absolute;width:62px;height:62px}
+.bub{position:absolute;background:var(--card);border:1px solid var(--line);border-radius:12px 12px 12px 4px;padding:6px 10px;font-size:12px;box-shadow:0 8px 18px -10px rgb(0 0 0/.4);white-space:nowrap}
+.menu2{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:6px;width:230px;box-shadow:0 18px 40px -14px rgb(0 0 0/.4)}
+.menu2 div{padding:7px 10px;border-radius:8px;display:flex;justify-content:space-between;align-items:center}
+.menu2 div:first-child{background:var(--acSoft)}
+.menu2 hr{border:0;border-top:1px solid var(--line);margin:5px 0}
+@media(max-width:1000px){.cmp,.feats,.studio{grid-template-columns:minmax(0,1fr)}}
+
+.tl2{display:flex;flex-direction:column;gap:10px;margin-top:12px;height:calc(100% - 42px)}
+.hours{position:relative;height:24px;margin:0 14px}
+.hours span{position:absolute;transform:translateX(-50%);}
+.hours span:first-child{transform:none}.hours span:last-child{transform:translateX(-100%)}
+.hours span{display:inline-flex;align-items:center;height:24px;padding:0 9px;border-radius:999px;font-size:11.5px;line-height:1;color:var(--mut)}
+.hours span.now{background:var(--ac);color:light-dark(#fff,#04140d);font-weight:600}
+.lanes{position:relative;display:flex;flex-direction:column;gap:10px;flex:1;justify-content:space-around}
+.tk{position:relative;height:40px;border-radius:999px;background:repeating-linear-gradient(-45deg,transparent 0 6px,color-mix(in srgb,var(--line) 70%,transparent) 6px 7px);border:1px solid var(--line)}
+.nowline2{position:absolute;top:-6px;bottom:-6px;border-left:2px dashed color-mix(in srgb,var(--ac) 70%,transparent);z-index:0;margin-left:0}
+.pl{position:absolute;top:4px;bottom:4px;z-index:1;border-radius:999px;display:flex;align-items:center;gap:8px;padding:0 6px 0 5px;font-size:12.5px;font-weight:500;overflow:hidden;min-width:0}
+.pl .ttl{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pl .tag{height:20px;flex:none}
+.pl .m{width:20px;height:20px;font-size:10px}
+.tag.on{background:rgb(255 255 255/.92);color:#0b2a1f;border-color:transparent}
+.p-plan{background:var(--hero);color:var(--heroInk);justify-content:center;padding:0 10px}
+.tlfoot{display:flex;align-items:center;gap:14px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:10px;font-size:12.5px;color:var(--mut)}
+.tlfoot b{color:var(--ink);font-weight:600}
+.tlfoot .sp{flex:1}
+.lg{display:inline-flex;align-items:center;gap:6px}
+.lg i{width:10px;height:10px;border-radius:50%;display:inline-block}
+.d-done{background:light-dark(#0b6b4a,#14523b)}.d-work{background:var(--ac)}.d-need{background:var(--need)}.d-idle{background:var(--card2);border:1px solid var(--line)}
+
+.tlrow{display:grid;grid-template-columns:minmax(110px,30%) minmax(0,1fr);gap:10px;align-items:center}
+.tlname{display:flex;align-items:center;gap:8px;min-width:0;font-weight:500;font-size:12.5px}
+.tlname .ttl{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tlname .m{width:20px;height:20px;font-size:10px}
+.tk .pl{justify-content:center;padding:0 6px;min-width:max-content}
+.tk .pl .tag{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.tk .nowline2{top:-5px;bottom:-5px}
+.tlfoot .lg{white-space:nowrap}
+.d-idle{background:var(--mut) !important;border:0 !important}
+@media(max-width:1000px){.board,.cols3,.bottom,.notes,.minis,.states,.ideas{grid-template-columns:minmax(0,1fr)}.app{grid-template-columns:minmax(0,1fr)}.rail{display:none}}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>1.16.5: a board-style Home with Pip at the centre, and a better Mini window</h1>
+  <p>Home borrows the board layout you shared: a dark welcome card, small metric cards, a day timeline in the middle, action cards on the right and a big companion card. It uses Dawsha's own data and Pip. The Mini window gets Pip, a size fix for small screens, and a few smaller upgrades.</p>
+</header>
+<nav><div class="scroll"><a href="#home">Home</a><a href="#lang">Design language</a><a href="#tabs">Session tabs</a><a href="#companion">Companion</a><a href="#pip">Pip states</a><a href="#mini">Mini window</a><a href="#size">Size fix</a><a href="#more">More ideas</a><span class="sp"></span><button id="accent">Accent: Emerald</button><button id="theme">Switch light / dark</button></div></nav>
+
+<section id="home">
+  <h2>Home · Board</h2>
+  <p>Same layout and design language as your reference, in Dawsha's own colours, filled with Dawsha's own things: sessions, limits, pull requests, scheduled runs and usage. Each block is still a Home widget, so Customize, presets and density keep working. It becomes the default Home layout (a <strong>Board</strong> preset).</p>
+  <div class="app">
+    <div class="rail"><i class="on">⌂</i><i>D</i><i>P</i><i>M</i><i>B</i></div>
+    <div class="main">
+      <div class="bar">
+        <div class="seg"><span class="on">Overview</span><span>Sessions</span><span>Pull requests</span><span>Usage</span></div>
+        <span class="sp"></span>
+        <button class="btn">Customize</button><button class="btn ac">＋ New session</button>
+      </div>
+      <div class="board">
+        <div class="left">
+          <div class="hero">
+            <div class="row"><h2>Good evening, Mohamed</h2><span class="chipd"><span class="dot"></span>3 working · 1 needs you</span><span class="search">Search sessions, files, commands <span>Ctrl K</span></span></div>
+            <div class="stat">
+              <div><div class="big">7 <small>/ 9 done today</small></div><div style="color:var(--heroMut);font-size:12.5px;margin-top:6px">5 sessions · 2 PRs merged</div></div>
+              <div>
+                <div class="stripe"><b style="width:72%"></b></div>
+                <div class="facts"><span>Claude 5h<b>72% · resets 22:40</b></span><span>Codex week<b>18%</b></span><span>Next run<b>Nightly review · 02:00</b></span></div>
+              </div>
+            </div>
+            <div class="row"><span class="chipd">Today ▾</span><span class="chipd">All projects ▾</span><span class="sp" style="flex:1"></span><span class="chipd"><span class="dot" style="background:#f5b544"></span>Needs you: Platforms · approve npm test</span><button class="btn" style="background:#fff;color:#1d1a17;border:0">Go there</button></div>
+            <div class="peek" id="peek"></div>
+          </div>
+          <div class="cols3">
+            <div class="mcol">
+              <div class="card"><div class="hd"><span class="m c">C</span>Claude Code<span class="tag ac">5h</span></div><div class="metric">72% <small>used · 22:40</small></div><div class="mstripe"><b style="width:72%"></b></div></div>
+              <div class="card"><div class="hd"><span class="m x">X</span>Codex<span class="tag ok">Week</span></div><div class="metric">18% <small>used · Mon</small></div><div class="mstripe"><b style="width:18%"></b></div></div>
+              <div class="card"><div class="hd"><span class="m a">A</span>Antigravity<span class="tag">Quota</span></div><div class="metric">Out <small>· 6 days</small></div><div class="mstripe"><b style="width:100%"></b></div></div>
+            </div>
+            <div class="card" style="display:flex;flex-direction:column">
+              <div class="hd">Your day<span class="tag">Wed 17 · Today</span><span class="tag" style="margin-left:6px">All agents ▾</span></div>
+              <div class="tl2">
+                <div class="tlrow"><span class="tlname"></span><div class="hours"><span style="left:0%">08</span><span style="left:28.6%">12</span><span style="left:57.1%">16</span><span class="now" style="left:67.9%">17:30</span><span style="left:100%">22</span></div></div>
+                <div class="lanes">
+                  <div class="tlrow"><span class="tlname"><span class="m c">C</span><span class="ttl">Keycloak OTP delivery</span></span><div class="tk"><div class="nowline2" style="left:67.9%"></div><div class="pl p-done" style="left:3%;width:38%"><span class="tag ok">done · 5h</span></div></div></div>
+                  <div class="tlrow"><span class="tlname"><span class="m x">X</span><span class="ttl">Messaging chat v2</span></span><div class="tk"><div class="nowline2" style="left:67.9%"></div><div class="pl p-idle" style="left:12%;width:34%"><span class="tag">idle · 2 PRs</span></div></div></div>
+                  <div class="tlrow"><span class="tlname"><span class="m c">C</span><span class="ttl">Relay chat 1.16.4</span></span><div class="tk"><div class="nowline2" style="left:67.9%"></div><div class="pl p-work" style="left:30%;width:37.9%"><span class="tag on">working · 2h 40m</span></div><div class="pl p-plan" style="right:2px;width:auto" title="Nightly review at 02:00"><span class="ttl">02:00 →</span></div></div></div>
+                  <div class="tlrow"><span class="tlname"><span class="m a">A</span><span class="ttl">Platforms tests</span></span><div class="tk"><div class="nowline2" style="left:67.9%"></div><div class="pl p-need" style="left:44%;width:23.9%"><span class="tag need">needs you</span></div></div></div>
+                </div>
+                <div class="tlfoot"><span><b>4</b> sessions</span><span><b>6h 40m</b> active</span><span><b>1</b> waiting · 2 min</span><span class="sp"></span><span style="display:inline-flex;gap:12px;flex-wrap:nowrap"><span class="lg"><i class="d-done"></i>Done</span><span class="lg"><i class="d-work"></i>Working</span><span class="lg"><i class="d-need"></i>Needs you</span><span class="lg"><i class="d-idle"></i>Idle</span></span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="rcol">
+          <div class="card"><div class="hd"><span class="ico" style="color:var(--need)">!</span>Needs you<span class="tag need">1 · 2 min</span></div>
+            <div class="need" style="margin-top:10px"><span class="m a">A</span><div><b>Platforms tests</b><div style="color:var(--mut);font-size:12.5px">Run npm test?</div></div><span style="margin-left:auto;display:flex;gap:6px"><button class="btn">Deny</button><button class="btn dark">Allow</button></span></div>
+          </div>
+          <div class="card"><div class="hd"><span class="ico">⇡</span>Pull request<span class="tag">#78</span></div>
+            <div class="pr" style="margin-top:10px"><b>Release Dawsha 1.16.4</b><div style="color:var(--mut);font-size:12.5px">dawsha · 9 of 9 checks passed</div><div class="steps"><span class="ok"></span><span class="ok"></span><span class="ac"></span></div><div style="display:flex;justify-content:space-between;font-size:12px;color:var(--mut);margin-top:4px"><span>Checks</span><span>Review</span><span>Merge</span></div></div>
+            <div style="display:flex;gap:8px;margin-top:10px"><button class="btn">Open</button><button class="btn dark">Merge when green</button></div>
+          </div>
+          <div class="card"><div class="hd"><span class="ico">◷</span>Up next<span class="tag ok">On track</span></div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">
+              <div class="slot" style="border-color:color-mix(in srgb,var(--ac) 40%,transparent)"><b>02:00</b><div class="tag ok" style="display:inline-block;margin-left:6px">Next</div><div style="margin-top:8px">Nightly review</div><div style="color:var(--mut);font-size:12px">dawsha · Claude</div></div>
+              <div class="slot"><b>Fri</b><div style="margin-top:8px">Codex resets</div><div style="color:var(--mut);font-size:12px">weekly limit</div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="bottom">
+        <div class="pet">
+          <div class="hd"><span style="width:30px;height:30px;border-radius:50%;border:1px solid rgb(255 255 255/.2);display:grid;place-items:center">♥</span>Pip<span class="chipd" style="margin-left:auto">Cheering · 3 agents working</span></div>
+          <div style="margin-top:14px;color:#a7c8bb;font-size:12.5px">Sessions Pip cheered today</div>
+          <div class="bigm">12 <small>· best day this week</small></div>
+          <div class="tiles"><div>Pets<b>34</b></div><div>Naps<b>2</b></div><div>Streak<b>5 days</b></div></div>
+          <div class="mood">Mint · headphones · <u>Customize Pip</u></div>
+          <div class="say">Relay chat is almost done! Platforms needs you.</div>
+          <div class="pip" id="bigpip"></div>
+        </div>
+        <div class="card">
+          <div class="hd"><span class="ico">⚡</span>Tokens today<span class="tag" style="margin-left:auto">All agents ▾</span></div>
+          <div style="display:flex;align-items:baseline;gap:10px;margin-top:6px"><span class="metric" style="margin:0">1.8M</span><span class="tag ok">↑ 12%</span><span style="color:var(--mut)">$14.20 · peak 17:00</span></div>
+          <div class="bars"><i style="height:20%"></i><i style="height:28%"></i><i style="height:22%"></i><i class="h" style="height:45%"></i><i class="h" style="height:60%"></i><i class="h" style="height:72%"></i><i class="on" style="height:92%"></i><i class="h" style="height:55%"></i><i style="height:30%"></i><i style="height:24%"></i><i style="height:20%"></i></div>
+          <div class="axis"><span>08</span><span>11</span><span>14</span><span style="color:var(--ac);font-weight:600">17</span><span>20</span><span>23</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="notes">
+    <div class="note"><h3>What's where</h3><ul><li><b>Welcome card:</b> greeting, live state, today's progress, limits, next scheduled run, the one thing that needs you.</li><li><b>Left:</b> a limit card per agent (Claude, Codex, Antigravity).</li><li><b>Middle:</b> Your day: each session as a bar across the hours, coloured by state, a dashed line at now.</li></ul></div>
+    <div class="note"><h3>Right column</h3><ul><li><b>Needs you</b> with Allow / Deny in place.</li><li><b>Pull request</b> with checks → review → merge steps.</li><li><b>Up next:</b> scheduled runs and limit resets.</li></ul></div>
+    <div class="note"><h3>Pip in charge</h3><ul><li>Pip gets the big card: what it's doing, a speech bubble that sums up your sessions, and its day (cheers, pets, naps, streak).</li><li>It also peeks from the welcome card's corner.</li><li>The floating Pip stays; on Home it walks into its card instead of overlapping widgets.</li></ul></div>
+  </div>
+  <p class="sample">Names, numbers and times are sample content.</p>
+</section>
+
+<section id="lang">
+  <h2>The design language, across Dawsha</h2>
+  <p>What we'd take from your reference and use everywhere, not only on Home. It becomes the look of the whole app in light and dark, with Emerald or Ember as the accent.</p>
+  <div class="ideas" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+    <div class="idea"><b>Soft, big radii</b><span>Cards 18–20 px, inner blocks 12–14 px, buttons and chips fully round. Dawsha's grey ground and white cards (dark: #0c0e12 and #14161b), hairline borders, very soft shadow.</span><div style="display:flex;gap:8px;margin-top:10px"><div style="width:60px;height:40px;border-radius:18px;background:var(--card);border:1px solid var(--line)"></div><div style="width:60px;height:40px;border-radius:12px;background:var(--card2);border:1px solid var(--line)"></div><button class="btn">Button</button></div></div>
+    <div class="idea"><b>One dark anchor</b><span>A single dark card per screen carries the main state (Home's welcome card, a pane's header in focus, the Mini window's Pip bar). Everything else stays light.</span><div style="margin-top:10px;height:40px;border-radius:14px;background:var(--hero)"></div></div>
+    <div class="idea"><b>One accent: Emerald or Ember</b><span>Emerald (default) or Ember, the orange from your reference, chosen in Appearance. The accent marks "now" and the main action (active tab, current hour, primary button, progress). Amber is only for needs you. Agent tiles keep their own colours. Try the Accent button at the top.</span><div style="display:flex;align-items:center;gap:8px;margin-top:10px"><span class="tag ac">now</span><span class="tag ok">passed</span><span class="tag">idle</span><button class="btn ac">Primary</button></div></div>
+    <div class="idea"><b>Striped progress</b><span>Limits, plans and mission progress use the diagonal striped fill; empty slots use faint hatching.</span><div class="mstripe"><b style="width:64%"></b></div></div>
+    <div class="idea"><b>Status chips</b><span>Small round chips with a soft fill for state and counts (needs you, 3 working, 9 of 9 checks), next to titles, never as decoration.</span><div style="display:flex;align-items:center;gap:6px;margin-top:10px"><span class="tag need">needs you</span><span class="tag">3 working</span><span class="tag ok">9 of 9</span></div></div>
+    <div class="idea"><b>Segmented top tabs</b><span>The view switcher (Home, Sessions, Files, HTTP…) as one rounded segmented bar with the active tab filled in the accent.</span><div class="seg" style="margin-top:10px;display:inline-flex"><span class="on">Home</span><span>Sessions</span><span>Files</span></div></div>
+  </div>
+  <p class="lbl">Where it would show first in 1.16.5: Home, the Mini window, the top bar's view tabs, chips in session tabs and the sidebar, and progress bars (limits, plans, Missions). Terminals and code stay as they are.</p>
+</section>
+
+<section id="tabs">
+  <h2>Session tabs</h2>
+  <p>The tab row becomes one rounded tray. The active tab is a raised card. Status, plan progress and the account become small chips, so a tab reads at a glance: agent, title, state.</p>
+  <p class="lbl">Now</p>
+  <div class="oldtabs"><span>3 <span class="m c">C</span><b style="color:#e8ebf1">Unified chat …</b> DA <span style="background:#14402d;color:#4ade9f;border-radius:4px;padding:0 5px">5/5</span> ×</span><span>4 <span class="m c">C</span>Sha2 El Za7m… GA 29m</span><span>5 ⇄<span class="m c">C</span>Continu… GA <span style="color:#72b4ff">Working</span></span></div>
+  <p class="lbl">After</p>
+  <div class="tabs">
+    <div class="tab on"><span class="n">3</span><span class="m c">C</span><span class="ttl">Unified chat with Agy</span><span class="prog"><i></i>5/5</span><span class="acct">DA</span><span class="x">✕</span></div>
+    <div class="tab"><span class="n">4</span><span class="m c">C</span><span class="ttl">Sha2 El Za7ma</span><span class="tag">idle 29m</span><span class="acct">GA</span></div>
+    <div class="tab"><span class="n">5</span><span class="relay" style="color:var(--ac)">⇄</span><span class="m c">C</span><span class="m x" style="width:16px;height:16px;font-size:9px">X</span><span class="ttl">Continue the task</span><span class="tag ac">working</span><span class="acct">GA</span></div>
+    <div class="tab"><span class="n">6</span><span class="m a">A</span><span class="ttl">Platforms tests</span><span class="tag need">needs you</span></div>
+  </div>
+  <div class="notes">
+    <div class="note"><h3>States</h3><ul><li>Working: a soft accent chip.</li><li>Needs you: an amber chip (it's also the only amber on screen).</li><li>Idle: a grey chip with how long.</li><li>Plan progress: a short striped bar plus "5/5".</li></ul></div>
+    <div class="note"><h3>Relay chats</h3><ul><li>The relay mark plus each joined agent's tile, the active one first.</li></ul></div>
+    <div class="note"><h3>Same language everywhere</h3><ul><li>Sidebar rows, the pane header, the Mini window rows and the Board's session pills use the same chips and tiles.</li></ul></div>
+  </div>
+</section>
+
+<section id="companion">
+  <h2>Companion: Pip does more than sit there</h2>
+  <p>Pip becomes useful as well as cute. It walks to the session that needs you, tells you what happened while you were away, and gives quick actions from its menu. All of it has settings, and reduced motion makes Pip still.</p>
+  <div class="cmp">
+    <div>
+      <p class="lbl">1 · Pip walks to the pane that needs you and points at it</p>
+      <div class="panebox">
+        <div class="p" style="left:12px;width:30%">Relay chat · working</div>
+        <div class="p need" style="left:35%;width:30%;padding-top:10px">Platforms tests · needs you</div>
+        <div class="p" style="left:68%;width:29%">Messaging · idle</div>
+        <div class="walk" data-pip="wait" style="left:44%;bottom:6px"></div>
+        <div class="bub" style="left:52%;bottom:66px;z-index:2">Run npm test? <u>Allow</u> · <u>Open</u></div>
+      </div>
+      <p class="lbl">2 · "While you were away": Pip's recap when you come back</p>
+      <div class="feat"><div class="art" data-pip="happy"></div><div><b>Welcome back! 42 minutes away.</b><span>Relay chat finished (8 files, tests passed) · PR #78 merged · Platforms waited 6 min for you. <u>Go to Platforms</u></span></div></div>
+    </div>
+    <div>
+      <p class="lbl">3 · Pip's menu (right-click or click Pip)</p>
+      <div class="menu2"><div>Go to what needs me <span class="tag need">1</span></div><div>Start a session <span class="tag">Ctrl N</span></div><div>Recap my day</div><div>Focus timer 25 min</div><hr><div>Pet Pip ♥</div><div>Nap until something happens</div><div>Customize Pip…</div><div>Hide Pip</div></div>
+      <p class="lbl">4 · Focus timer with Pip</p>
+      <div class="feat"><div class="art" data-pip="work"></div><div><b>Focus · 18:42 left</b><span>Pip sits on the timer, keeps quiet and holds non-urgent toasts until it ends. Needs-you still gets through.</span><div class="stripe-mini" style="margin-top:8px;height:8px;border-radius:999px;background:var(--card2);overflow:hidden"><i style="display:block;height:100%;width:25%;background:repeating-linear-gradient(-45deg,var(--ac) 0 5px,color-mix(in srgb,var(--ac) 65%,#fff) 5px 10px)"></i></div></div></div>
+    </div>
+  </div>
+  <p class="lbl">5 · Customize Pip (Settings › Companion, also from Pip's menu)</p>
+  <div class="studio">
+    <div class="stage"><div class="art" data-pip="happy"></div></div>
+    <div>
+      <b>Coat</b>
+      <div class="opt"><span class="sw on" style="background:#34d399"></span><span class="sw" style="background:#60a5fa"></span><span class="sw" style="background:#fdba74"></span><span class="sw" style="background:#c4b5fd"></span><span class="sw" style="background:#9ca3af"></span><span class="tag">Match accent</span></div>
+      <b>Accessory</b>
+      <div class="opt"><span class="tag">None</span><span class="tag ac">Headphones</span><span class="tag">Bow</span><span class="tag">Cap</span><span class="tag">Glasses</span><span class="tag">Scarf</span><span class="tag">Party hat</span></div>
+      <b>Behaviour</b>
+      <div class="opt"><span class="tag ac">Walks to what needs you</span><span class="tag ac">Away recap</span><span class="tag">Sounds</span><span class="tag ac">Celebrates merges</span><span class="tag">Size: Medium</span></div>
+    </div>
+  </div>
+  <div class="feats">
+    <div class="feat"><div class="art" data-pip="happy"></div><div><b>Celebrations</b><span>A short hop and hearts when a PR merges, a mission finishes or a relay hands over cleanly.</span></div></div>
+    <div class="feat"><div class="art" data-pip="wait"></div><div><b>Gentle nudges</b><span>"Claude is at 80% of its 5-hour limit. Switch this relay to Codex?" with a one-click switch.</span></div></div>
+    <div class="feat"><div class="art" data-pip="sleep"></div><div><b>Pip sleeps with your PC</b><span>Quiet hours: Pip naps, sounds stop, and only needs-you wakes it.</span></div></div>
+    <div class="feat"><div class="art" data-pip="sit"></div><div><b>Pip everywhere you look</b><span>Home card, Mini window bar, tray icon and the floating Pip all share one mood and one set of counters.</span></div></div>
+  </div>
+</section>
+
+<section id="pip">
+  <h2>Pip's card follows your sessions</h2>
+  <p>The card's text, colour and Pip's face change with the overall state. Clicking Pip pets it; clicking the bubble goes to the session it's talking about.</p>
+  <div class="states">
+    <div class="st"><div class="art" data-pip="work"></div><b>Working</b><span>"3 agents on it. I'm watching."</span></div>
+    <div class="st"><div class="art" data-pip="wait"></div><b>Needs you</b><span>"Platforms wants an answer!" · Go there</span></div>
+    <div class="st"><div class="art" data-pip="happy"></div><b>Done</b><span>"Relay chat finished in 42 min."</span></div>
+    <div class="st"><div class="art" data-pip="sleep"></div><b>All quiet</b><span>"Nothing running. Nap time."</span></div>
+  </div>
+</section>
+
+<section id="mini">
+  <h2>Mini window</h2>
+  <p>Left is today's window. The middle adds Pip and groups by what needs you. The right is a compact mode for many sessions.</p>
+  <div class="minis">
+    <div><p class="lbl">Now</p>
+      <div class="mini"><div class="mh">Sessions <s>7</s><span class="sp"></span><span class="ic">＋ 🔈 ˄ ✕</span></div>
+        <div class="row"><span class="m c">C</span><div><div class="t">Continue this task. Hando…</div><div class="s">◌ main ✻ claude Opus 5.5</div></div><span class="r">⤢ ✕</span></div>
+        <div class="row"><span class="m c">C</span><div><div class="t">Envoy sidecar routing and…</div><div class="s">Idle</div></div><span class="r">⤢ ✕</span></div>
+        <div class="row"><span class="m c">C</span><div><div class="t">Clear-Site-Data header in…</div><div class="s">Idle</div></div><span class="r">⤢ ✕</span></div>
+        <div class="row"><span class="m c">C</span><div style="flex:1"><div class="t">Unified chat with Agy sup…</div><div class="s">Idle</div><div class="pg"><b style="width:100%"></b></div></div><span class="r">⤢ ✕</span></div>
+      </div>
+    </div>
+    <div><p class="lbl">With Pip, grouped</p>
+      <div class="mini"><div class="mh">Sessions <s>7</s><span class="sp"></span><span class="ic">＋ 🔈 ˄ ✕</span></div>
+        <div class="pipbar"><div class="art" data-pip="wait"></div><span><b style="color:#eef7f2">Platforms needs you.</b><br>2 working · 4 idle</span></div>
+        <div class="grp">Needs you</div>
+        <div class="row need" style="flex-wrap:wrap"><span class="m a">A</span><div style="flex:1"><div class="t">Platforms tests</div><div class="s">Run npm test? · 2m</div></div><span class="r">⤢ ✕</span><div class="reply" style="width:100%"><span>Reply…</span><b>Allow</b></div></div>
+        <div class="grp">Working</div>
+        <div class="row"><span class="m c">C</span><div style="flex:1"><div class="t">Relay chat 1.16.4</div><div class="s">Running tests · 12m</div><div class="pg"><b style="width:60%"></b></div></div><span class="r">⤢</span></div>
+        <div class="row"><span class="m x">X</span><div style="flex:1"><div class="t">Messaging chat v2</div><div class="s">Editing 3 files · 4m</div></div><span class="r">⤢</span></div>
+        <div class="grp">Idle · 4 <u>show</u></div>
+      </div>
+    </div>
+    <div><p class="lbl">Compact (one line per session)</p>
+      <div class="mini"><div class="mh"><span style="width:22px;height:22px" data-pip="sit" class="art"></span>Sessions <s>7</s><span class="sp"></span><span class="ic">＋ ˄ ✕</span></div>
+        <div class="row" style="padding:6px 10px"><span class="m a">A</span><span class="t">Platforms tests</span><span class="r" style="color:#f5b544">needs you</span></div>
+        <div class="row" style="padding:6px 10px"><span class="m c">C</span><span class="t">Relay chat 1.16.4</span><span class="r">12m ●</span></div>
+        <div class="row" style="padding:6px 10px"><span class="m x">X</span><span class="t">Messaging chat v2</span><span class="r">4m ●</span></div>
+        <div class="row" style="padding:6px 10px"><span class="m c">C</span><span class="t">Envoy sidecar routing</span><span class="r">idle</span></div>
+        <div class="row" style="padding:6px 10px"><span class="m c">C</span><span class="t">Clear-Site-Data header</span><span class="r">idle</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="size">
+  <h2>Size fix: the Mini window opens too big on small screens</h2>
+  <p>Today the window may be up to 640 px tall and keeps a size saved on a bigger monitor. On a 1366×768 laptop at 125% scaling, the usable height is about 580 px, so it covers almost the whole screen.</p>
+  <div class="minis">
+    <div><p class="lbl">Now on a small laptop</p><div class="screen"><small>1366×768 at 125%</small><div class="win" style="right:10px;top:26px;width:46%;bottom:10px"></div></div></div>
+    <div><p class="lbl">After</p><div class="screen"><small>1366×768 at 125%</small><div class="win" style="right:14px;bottom:14px;width:30%;height:52%"></div></div></div>
+    <div class="note"><h3>Rules</h3><ul><li>Height is at most about 55% of the screen's usable height, and width at most about 30% of its width.</li><li>A size saved on another monitor is scaled to fit the current one.</li><li>When the content is taller than the window, it scrolls instead of the window growing.</li><li>The same rules apply after a monitor or scaling change while it's open.</li></ul></div>
+  </div>
+</section>
+
+<section id="more">
+  <h2>What else could go into 1.16.5</h2>
+  <div class="ideas">
+    <div class="idea"><b>Agent colours in the Mini window</b><span>Use each agent's own mark (C orange, X grey, A blue) instead of all orange tiles.</span></div>
+    <div class="idea"><b>Relay chats in the Mini window</b><span>Show the relay mark and the active agent, with a Switch agent action.</span></div>
+    <div class="idea"><b>Remember fold and group state</b><span>Folded groups and compact mode stay as you left them.</span></div>
+    <div class="idea"><b>Pip on the taskbar badge</b><span>When the main window is hidden, Pip's face in the tray icon shows needs you / working / quiet.</span></div>
+    <div class="idea"><b>Pip moments on Home</b><span>A short celebration when a PR merges or a mission finishes, off with reduced motion.</span></div>
+    <div class="idea"><b>Home on small windows</b><span>At 1024 wide the board becomes two columns, then one; nothing clips.</span></div>
+  </div>
+</section>
+<script>
+{
+const PIP = {"sit":"<svg viewBox=\"0 0 128 128\" aria-hidden=\"true\"><g class=\"pet-tail\"><path d=\"M84 106C104 108 114 98 108 90C104 87 102 98 86 98Z\" fill=\"var(--pet-accent)\"/></g><path d=\"M44 102Q44 90 64 90Q84 90 84 102V110Q84 120 64 120Q44 120 44 110Z\" fill=\"var(--pet-body)\"/><path d=\"M46 108Q64 118 82 108Q82 120 64 120Q46 120 46 108Z\" fill=\"var(--pet-shade)\" opacity=\".6\"/><ellipse cx=\"64\" cy=\"64\" rx=\"47\" ry=\"42\" fill=\"var(--pet-body)\"/><path d=\"M19 72Q29 106 64 107Q99 106 109 72Q103 94 64 100Q25 94 19 72Z\" fill=\"var(--pet-shade)\" opacity=\".5\"/>\n<g class=\"pet-ear-left\"><path d=\"M26 40C8 34 2 62 12 82C18 92 30 80 34 58Z\" fill=\"var(--pet-accent)\"/></g><g class=\"pet-ear-right\"><path d=\"M102 40C120 34 126 62 116 82C110 92 98 80 94 58Z\" fill=\"var(--pet-accent)\"/></g>\n<path d=\"M58 22Q64 12 70 22Q64 20 58 22Z\" fill=\"var(--pet-accent)\"/>\n<g class=\"pet-eyes\"><ellipse cx=\"46\" cy=\"66\" rx=\"9\" ry=\"10.5\" fill=\"var(--pet-ink)\"/><circle cx=\"42.8\" cy=\"61.5\" r=\"3.8\" fill=\"#fff\"/><circle cx=\"49.6\" cy=\"71\" r=\"1.9\" fill=\"#fff\"/><ellipse cx=\"82\" cy=\"66\" rx=\"9\" ry=\"10.5\" fill=\"var(--pet-ink)\"/><circle cx=\"78.8\" cy=\"61.5\" r=\"3.8\" fill=\"#fff\"/><circle cx=\"85.6\" cy=\"71\" r=\"1.9\" fill=\"#fff\"/></g>\n<ellipse class=\"pet-cheek\" cx=\"27\" cy=\"82\" rx=\"8\" ry=\"4.6\" fill=\"var(--pet-cheek)\"/><ellipse class=\"pet-cheek\" cx=\"101\" cy=\"82\" rx=\"8\" ry=\"4.6\" fill=\"var(--pet-cheek)\"/>\n<ellipse cx=\"64\" cy=\"84\" rx=\"13\" ry=\"9\" fill=\"#fff\" opacity=\".16\"/><path d=\"M59 78Q64 75 69 78Q69 82 64 84Q59 82 59 78Z\" fill=\"var(--pet-ink)\"/><g class=\"pet-mouth\"><path d=\"M58 87q3 4 6 0q3 4 6 0\" fill=\"none\" stroke=\"var(--pet-ink)\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g><g class=\"pet-paws\"><ellipse class=\"pet-paw-l\" cx=\"49\" cy=\"119\" rx=\"10\" ry=\"6.5\" fill=\"var(--pet-accent)\"/><ellipse class=\"pet-paw-r\" cx=\"79\" cy=\"119\" rx=\"10\" ry=\"6.5\" fill=\"var(--pet-accent)\"/></g></svg>","happy":"<svg viewBox=\"0 0 128 128\" aria-hidden=\"true\"><g class=\"pet-tail\"><path d=\"M84 104C106 98 114 82 104 78C98 77 102 92 84 96Z\" fill=\"var(--pet-accent)\"/></g><path d=\"M44 102Q44 90 64 90Q84 90 84 102V110Q84 120 64 120Q44 120 44 110Z\" fill=\"var(--pet-body)\"/><path d=\"M46 108Q64 118 82 108Q82 120 64 120Q46 120 46 108Z\" fill=\"var(--pet-shade)\" opacity=\".6\"/><ellipse cx=\"64\" cy=\"64\" rx=\"47\" ry=\"42\" fill=\"var(--pet-body)\"/><path d=\"M19 72Q29 106 64 107Q99 106 109 72Q103 94 64 100Q25 94 19 72Z\" fill=\"var(--pet-shade)\" opacity=\".5\"/>\n<g class=\"pet-ear-left\"><path d=\"M26 40C8 34 2 62 12 82C18 92 30 80 34 58Z\" fill=\"var(--pet-accent)\"/></g><g class=\"pet-ear-right\"><path d=\"M102 40C120 34 126 62 116 82C110 92 98 80 94 58Z\" fill=\"var(--pet-accent)\"/></g>\n<path d=\"M58 22Q64 12 70 22Q64 20 58 22Z\" fill=\"var(--pet-accent)\"/>\n<g class=\"pet-eyes\"><path d=\"M37 69q9 -11 18 0M73 69q9 -11 18 0\" fill=\"none\" stroke=\"var(--pet-ink)\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g>\n<ellipse class=\"pet-cheek\" cx=\"27\" cy=\"82\" rx=\"8\" ry=\"4.6\" fill=\"var(--pet-cheek)\"/><ellipse class=\"pet-cheek\" cx=\"101\" cy=\"82\" rx=\"8\" ry=\"4.6\" fill=\"var(--pet-cheek)\"/>\n<ellipse cx=\"64\" cy=\"84\" rx=\"13\" ry=\"9\" fill=\"#fff\" opacity=\".16\"/><path d=\"M59 78Q64 75 69 78Q69 82 64 84Q59 82 59 78Z\" fill=\"var(--pet-ink)\"/><g class=\"pet-mouth\"><path d=\"M57 86Q64 88 71 86Q70 98 64 98Q58 98 57 86Z\" fill=\"var(--pet-ink)\"/><ellipse cx=\"64\" cy=\"94\" rx=\"3.5\" ry=\"2.5\" fill=\"var(--pet-cheek)\"/></g><g class=\"pet-paws\"><ellipse class=\"pet-paw-l\" cx=\"49\" cy=\"119\" rx=\"10\" ry=\"6.5\" fill=\"var(--pet-accent)\"/><ellipse class=\"pet-paw-r\" cx=\"79\" cy=\"119\" rx=\"10\" ry=\"6.5\" fill=\"var(--pet-accent)\"/></g><path d=\"M14 22L16.5 29 23 31.5 16.5 34 14 41 11.5 34 5 31.5 11.5 29ZM112 18L114 23 119 25 114 27 112 32 110 27 105 25 110 23Z\" fill=\"var(--pet-cheek)\"/></svg>","work":"<svg viewBox=\"0 0 128 128\" aria-hidden=\"true\"><g class=\"pet-tail\"><path d=\"M84 106C104 108 114 98 108 90C104 87 102 98 86 98Z\" fill=\"var(--pet-accent)\"/></g><path d=\"M44 102Q44 90 64 90Q84 90 84 102V110Q84 120 64 120Q44 120 44 110Z\" fill=\"var(--pet-body)\"/><path d=\"M46 108Q64 118 82 108Q82 120 64 120Q46 120 46 108Z\" fill=\"var(--pet-shade)\" opacity=\".6\"/><ellipse cx=\"64\" cy=\"64\" rx=\"47\" ry=\"42\" fill=\"var(--pet-body)\"/><path d=\"M19 72Q29 106 64 107Q99 106 109 72Q103 94 64 100Q25 94 19 72Z\" fill=\"var(--pet-shade)\" opacity=\".5\"/>\n<g class=\"pet-ear-left\"><path d=\"M26 40C8 34 2 62 12 82C18 92 30 80 34 58Z\" fill=\"var(--pet-accent)\"/></g><g class=\"pet-ear-right\"><path d=\"M102 40C120 34 126 62 116 82C110 92 98 80 94 58Z\" fill=\"var(--pet-accent)\"/></g>\n<path d=\"M58 22Q64 12 70 22Q64 20 58 22Z\" fill=\"var(--pet-accent)\"/>\n<g class=\"pet-eyes\"><ellipse cx=\"46\" cy=\"66\" rx=\"9\" ry=\"10\" fill=\"var(--pet-ink)\"/><circle cx=\"42.8\" cy=\"61.5\" r=\"3.8\" fill=\"#fff\"/><circle cx=\"49.6\" cy=\"71\" r=\"1.9\" fill=\"#fff\"/><ellipse cx=\"82\" cy=\"66\" rx=\"9\" ry=\"10\" fill=\"var(--pet-ink)\"/><circle cx=\"78.8\" cy=\"61.5\" r=\"3.8\" fill=\"#fff\"/><circle cx=\"85.6\" cy=\"71\" r=\"1.9\" fill=\"#fff\"/></g>\n<ellipse class=\"pet-cheek\" cx=\"27\" cy=\"82\" rx=\"8\" ry=\"4.6\" fill=\"var(--pet-cheek)\"/><ellipse class=\"pet-cheek\" cx=\"101\" cy=\"82\" rx=\"8\" ry=\"4.6\" fill=\"var(--pet-cheek)\"/>\n<ellipse cx=\"64\" cy=\"84\" rx=\"13\" ry=\"9\" fill=\"#fff\" opacity=\".16\"/><path d=\"M59 78Q64 75 69 78Q69 82 64 84Q59 82 59 78Z\" fill=\"var(--pet-ink)\"/><g class=\"pet-mouth\"><path d=\"M58 86Q64 90 70 86Z\" fill=\"var(--pet-ink)\"/><path d=\"M61 88h6v7Q64 100 61 95Z\" fill=\"var(--pet-cheek)\"/></g><g class=\"pet-paws\"><ellipse class=\"pet-paw-l\" cx=\"49\" cy=\"119\" rx=\"10\" ry=\"6.5\" fill=\"var(--pet-accent)\"/><ellipse class=\"pet-paw-r\" cx=\"79\" cy=\"119\" rx=\"10\" ry=\"6.5\" fill=\"var(--pet-accent)\"/></g></svg>","wait":"<svg viewBox=\"0 0 128 128\" aria-hidden=\"true\"><g class=\"pet-tail\"><path d=\"M84 106C104 108 114 98 108 90C104 87 102 98 86 98Z\" fill=\"var(--pet-accent)\"/></g><path d=\"M44 102Q44 90 64 90Q84 90 84 102V110Q84 120 64 120Q44 120 44 110Z\" fill=\"var(--pet-body)\"/><path d=\"M46 108Q64 118 82 108Q82 120 64 120Q46 120 46 108Z\" fill=\"var(--pet-shade)\" opacity=\".6\"/><ellipse cx=\"64\" cy=\"64\" rx=\"47\" ry=\"42\" fill=\"var(--pet-body)\"/><path d=\"M19 72Q29 106 64 107Q99 106 109 72Q103 94 64 100Q25 94 19 72Z\" fill=\"var(--pet-shade)\" opacity=\".5\"/>\n<g class=\"pet-ear-left\"><path d=\"M26 40C8 34 2 62 12 82C18 92 30 80 34 58Z\" fill=\"var(--pet-accent)\"/></g><g class=\"pet-ear-right\"><path d=\"M102 40C120 34 126 62 116 82C110 92 98 80 94 58Z\" fill=\"var(--pet-accent)\"/></g>\n<path d=\"M58 22Q64 12 70 22Q64 20 58 22Z\" fill=\"var(--pet-accent)\"/>\n<g class=\"pet-eyes\"><ellipse cx=\"46\" cy=\"66\" rx=\"9\" ry=\"11.5\" fill=\"var(--pet-ink)\"/><circle cx=\"42.8\" cy=\"61.5\" r=\"3.8\" fill=\"#fff\"/><circle cx=\"49.6\" cy=\"71\" r=\"1.9\" fill=\"#fff\"/><path d=\"M52 55l1.2 3 3 1.2-3 1.2-1.2 3-1.2-3-3-1.2 3-1.2Z\" fill=\"#fff\" opacity=\".9\"/><ellipse cx=\"82\" cy=\"66\" rx=\"9\" ry=\"11.5\" fill=\"var(--pet-ink)\"/><circle cx=\"78.8\" cy=\"61.5\" r=\"3.8\" fill=\"#fff\"/><circle cx=\"85.6\" cy=\"71\" r=\"1.9\" fill=\"#fff\"/><path d=\"M88 55l1.2 3 3 1.2-3 1.2-1.2 3-1.2-3-3-1.2 3-1.2Z\" fill=\"#fff\" opacity=\".9\"/></g>\n<ellipse class=\"pet-cheek\" cx=\"27\" cy=\"82\" rx=\"8\" ry=\"4.6\" fill=\"var(--pet-cheek)\"/><ellipse class=\"pet-cheek\" cx=\"101\" cy=\"82\" rx=\"8\" ry=\"4.6\" fill=\"var(--pet-cheek)\"/>\n<ellipse cx=\"64\" cy=\"84\" rx=\"13\" ry=\"9\" fill=\"#fff\" opacity=\".16\"/><path d=\"M59 78Q64 75 69 78Q69 82 64 84Q59 82 59 78Z\" fill=\"var(--pet-ink)\"/><g class=\"pet-mouth\"><path d=\"M57 86Q64 88 71 86Q70 98 64 98Q58 98 57 86Z\" fill=\"var(--pet-ink)\"/><ellipse cx=\"64\" cy=\"94\" rx=\"3.5\" ry=\"2.5\" fill=\"var(--pet-cheek)\"/></g><g class=\"pet-paws\"><ellipse class=\"pet-paw-l\" cx=\"49\" cy=\"119\" rx=\"10\" ry=\"6.5\" fill=\"var(--pet-accent)\"/><ellipse class=\"pet-paw-r\" cx=\"79\" cy=\"119\" rx=\"10\" ry=\"6.5\" fill=\"var(--pet-accent)\"/></g></svg>","sleep":"<svg viewBox=\"0 0 128 128\" aria-hidden=\"true\"><g class=\"pet-tail\"><path d=\"M88 112C112 112 120 94 108 88C100 85 100 94 106 97C108 102 98 106 88 104Z\" fill=\"var(--pet-accent)\"/></g><g transform=\"translate(0 26) scale(1 .8)\"><ellipse cx=\"64\" cy=\"64\" rx=\"47\" ry=\"42\" fill=\"var(--pet-body)\"/><path d=\"M19 72Q29 106 64 107Q99 106 109 72Q103 94 64 100Q25 94 19 72Z\" fill=\"var(--pet-shade)\" opacity=\".5\"/>\n<g class=\"pet-ear-left\"><path d=\"M26 40C8 34 2 62 12 82C18 92 30 80 34 58Z\" fill=\"var(--pet-accent)\"/></g><g class=\"pet-ear-right\"><path d=\"M102 40C120 34 126 62 116 82C110 92 98 80 94 58Z\" fill=\"var(--pet-accent)\"/></g>\n<path d=\"M58 22Q64 12 70 22Q64 20 58 22Z\" fill=\"var(--pet-accent)\"/>\n<g class=\"pet-eyes\"><path d=\"M37 66q9 8 18 0M73 66q9 8 18 0\" fill=\"none\" stroke=\"var(--pet-ink)\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g>\n<ellipse class=\"pet-cheek\" cx=\"27\" cy=\"82\" rx=\"8\" ry=\"4.6\" fill=\"var(--pet-cheek)\"/><ellipse class=\"pet-cheek\" cx=\"101\" cy=\"82\" rx=\"8\" ry=\"4.6\" fill=\"var(--pet-cheek)\"/>\n<ellipse cx=\"64\" cy=\"84\" rx=\"13\" ry=\"9\" fill=\"#fff\" opacity=\".16\"/><path d=\"M59 78Q64 75 69 78Q69 82 64 84Q59 82 59 78Z\" fill=\"var(--pet-ink)\"/><g class=\"pet-mouth\"><path d=\"M59 90h10\" fill=\"none\" stroke=\"var(--pet-ink)\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></g></g>\n<g class=\"pet-paws\"><ellipse class=\"pet-paw-l\" cx=\"46\" cy=\"118\" rx=\"12\" ry=\"6\" fill=\"var(--pet-accent)\"/><ellipse class=\"pet-paw-r\" cx=\"70\" cy=\"119\" rx=\"10\" ry=\"5\" fill=\"var(--pet-accent)\"/></g></svg>"};
+const put = (el, k) => { el.innerHTML = PIP[k] || ''; const s = el.querySelector('svg'); if (s) { s.style.width = '100%'; s.style.height = '100%'; } };
+document.querySelectorAll('[data-pip]').forEach(el => put(el, el.dataset.pip));
+put(document.getElementById('bigpip'), 'happy');
+put(document.getElementById('peek'), 'sit');
+document.getElementById('accent').addEventListener('click', e => { const r = document.documentElement; const ember = r.dataset.accent !== 'ember'; if (ember) r.dataset.accent = 'ember'; else delete r.dataset.accent; e.currentTarget.textContent = 'Accent: ' + (ember ? 'Ember' : 'Emerald'); });
+document.getElementById('theme').addEventListener('click', () => {
+  const r = document.documentElement;
+  const dark = r.dataset.theme ? r.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+  r.dataset.theme = dark ? 'light' : 'dark';
+});
+}
+</script>
+</body>
+</html>

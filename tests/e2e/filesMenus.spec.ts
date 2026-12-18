@@ -195,7 +195,7 @@ test('the menu stays inside a short window', async () => {
     const last = row(page, 'README.md')
     await last.scrollIntoViewIfNeeded()
     const box = (await last.boundingBox())!
-    await page.mouse.click(box.x + box.width - 4, box.y + box.height - 2, { button: 'right' })
+    await page.mouse.click(box.x + box.width - 16, box.y + box.height - 6, { button: 'right' })
     const menu = page.locator('.ctx-menu:not(.leaving)')
     await expect(menu).toBeVisible()
     const placed = (await menu.boundingBox())!

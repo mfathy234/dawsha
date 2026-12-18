@@ -1,7 +1,10 @@
 import { inventoryAgent } from '../shared/chatInventory'
+import { miniPipMood, trayPipState } from '../shared/miniPip'
+import { isAgent } from '../shared/agents'
 import { createMiniSnapshotGate, miniSession, miniStateOf, orderMiniSessions, type MiniAction, type MiniSnapshot, type MiniPlanRequest } from '../shared/miniWindow'
 import { activeMoment, clockStart, elapsedSince, stepDoneMemory, type DoneMemory, type MiniLogRead } from '../shared/miniDetail'
 import type { MiniWindowSettings } from '../shared/appearance'
+import type { AgentKind } from '../shared/types'
 import { hideMiniSession, reconcileMiniHidden, splitMiniHidden } from '../shared/miniHidden'
 import { miniStartRefusal, orderMiniProjects, startAgents, type MiniStartOptions } from '../shared/miniStart'
 import { detectPermissionPrompt } from '../shared/permissionPrompt'
@@ -9,6 +12,7 @@ import { formatTimeInState, stepStateClock, type StateClock } from '../shared/se
 import { api } from './api'
 import { answerPermission, focusPane, openQuickPick, permissionTail, saveSettings, setSessionInfo, showView, startPromptSession } from './actions'
 import { sendToSession } from './sendToSession'
+import { installedAgent, relayOfPane, switchRelay } from './relayActions'
 import { openReviewInFiles } from './files/filesActions'
 import { derivePanes, primaryTab } from './derive'
 import { sessionNote } from './sessionNotes'
@@ -16,6 +20,8 @@ import { prLineFor } from './prWatch'
 import { store, folderOfPane } from './state'
 import { sessionIdOf } from './transcriptActions'
 import { toast } from './components/toast'
+import { pipSnapshot } from './pipState'
+import { effectivePalette } from '../shared/pip'
 
 export function setMiniWindow(patch: Partial<MiniWindowSettings>): void {
   const miniWindow = { ...store.state.settings.miniWindow, ...patch }
@@ -27,6 +33,9 @@ export const toggleMiniWindow = (): void => api.miniWindow.toggle()
 
 function act(action: MiniAction): void {
   if (action.kind === 'fold') setMiniWindow({ folded: !store.state.settings.miniWindow.folded })
+  else if (action.kind === 'compact') setMiniWindow({ compact: !store.state.settings.miniWindow.compact })
+  else if (action.kind === 'idle') setMiniWindow({ idleOpen: !store.state.settings.miniWindow.idleOpen })
+  else if (action.kind === 'switch') switchAgent(action.paneId, action.agent)
   else if (action.kind === 'sound') setSessionInfo({ sound: !store.state.settings.sessionInfo.sound })
   else if (action.kind === 'new') { showView('grid'); openQuickPick() }
   else if (action.kind === 'open') { showView('grid'); focusPane(action.paneId) }
@@ -42,6 +51,13 @@ function act(action: MiniAction): void {
       toast('That request changed. Open the session to review it.')
     }
   }
+}
+
+/** Relay chats only: hands the chat to another installed agent through the same switch the chat header uses. */
+function switchAgent(paneId: string, agent: AgentKind): void {
+  const found = relayOfPane(paneId)
+  if (!found || !isAgent(agent) || found.record.activeAgent === agent || !installedAgent(agent)) { toast('That chat cannot switch right now.'); return }
+  void switchRelay(paneId, agent)
 }
 
 export function startOptions(): MiniStartOptions {
@@ -96,6 +112,7 @@ export function installMiniWindowSync(): void {
   let planReadAt = -Infinity
   let generation = 0
   let visible = false
+  let lastActiveAt = Date.now()
   let themeKey = ''
   let theme: Record<string, string> = {}
   const tick = (): void => {
@@ -133,6 +150,7 @@ export function installMiniWindowSync(): void {
         elapsed: elapsedSince(since, state.now), asked: log?.asked ?? '', reply: log?.reply ?? [],
         changes: view.info.changes, context: view.info.contextPercent, costUsd: view.info.costUsd,
         moment: activeMoment(memory, state.now), pr: prLineFor(id), unread: view.unread,
+        relay: view.pane.relay ? { active: view.pane.relay.active, others: startOptions().agents.filter(agent => agent !== view.pane.relay!.active) } : null,
         plan: view.snapshot?.plan ? { ...view.snapshot.plan, current: view.snapshot.plan.title ?? '' }
           : planNote ? { done: Number(planNote[1]), total: Number(planNote[2]), current: note.planNow } : null
       })
@@ -157,9 +175,29 @@ export function installMiniWindowSync(): void {
       const css = getComputedStyle(root)
       theme = Object.fromEntries(Array.from(css).filter(name => name.startsWith('--')).map(name => [name, css.getPropertyValue(name).trim()]))
     }
-    const snapshot: MiniSnapshot = { sessions: orderMiniSessions(sessions.filter(session => shownIds.has(session.paneId))), hiddenCount: sessions.length - shownIds.size, folded: state.settings.miniWindow.folded, sound: state.settings.sessionInfo.sound, start: startOptions(), theme, kind: root.dataset.kind ?? 'dark' }
+    const shown = orderMiniSessions(sessions.filter(session => shownIds.has(session.paneId)))
+    const now = Date.now()
+    if (shown.some(session => session.state === 'working' || session.state === 'needs')) lastActiveAt = now
+    const companion = state.settings.companion
+    const pip = companion.enabled ? { palette: effectivePalette(companion, document.documentElement.dataset.accent), accessory: companion.accessory, mood: companion.reacts ? pipSnapshot(state, now).mood : miniPipMood(shown, lastActiveAt, now, false) } : null
+    const { compact, idleOpen } = state.settings.miniWindow
+    const snapshot: MiniSnapshot = { sessions: shown, compact, idleOpen, pip, hiddenCount: sessions.length - shownIds.size, folded: state.settings.miniWindow.folded, sound: state.settings.sessionInfo.sound, start: startOptions(), theme, kind: root.dataset.kind ?? 'dark' }
     if (gate.take(snapshot, Date.now())) api.miniWindow.publish(snapshot)
   }
+  // Pip's face in the tray icon needs no open Mini window, so it has its own light loop over the panes.
+  let trayKey = ''
+  const trayTick = (): void => {
+    const state = store.state
+    if (!state.ready) return
+    const companion = state.settings.companion
+    const views = derivePanes(state).filter(view => view.agent !== 'shell' && !view.snoozed)
+    const tray = companion.enabled ? { state: trayPipState(views.filter(view => view.attention === 'needs').length, views.filter(view => view.status === 'busy').length), palette: effectivePalette(companion, document.documentElement.dataset.accent) } : null
+    const key = JSON.stringify(tray)
+    if (key === trayKey) return
+    trayKey = key
+    api.miniWindow.pip(tray)
+  }
+  window.setInterval(trayTick, 1000)
   api.miniWindow.onAction(act)
   api.miniWindow.onVisibility(value => {
     visible = value

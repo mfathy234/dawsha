@@ -143,3 +143,75 @@ body.mini-window { margin: 0; background: var(--chrome); color: var(--text); ove
 .mini-plan { margin: 12px 4px 0; display: flex; flex-direction: column; gap: 8px; }
 .mini-plan[hidden] { display: none; }
 .mini-progress-line b { flex: none; }
+
+/* 1.16.5: the Board look. Rounded rows, fixed-height chips, a dark Pip bar, striped plan bars, groups and a compact mode. */
+#mini { position: relative; gap: 8px; }
+.mini-chip { display: inline-flex; align-items: center; justify-content: center; gap: 4px; flex: none; box-sizing: border-box; height: 20px; min-width: 20px; padding: 0 8px; border-radius: var(--r-pill, 999px); font-size: 11px; font-weight: 600; line-height: 1; white-space: nowrap; background: var(--accent-soft, color-mix(in srgb, var(--accent) 14%, transparent)); color: var(--accent-ink, var(--accent)); }
+.mini-chip .icon { display: inline-grid; place-items: center; width: 12px; height: 12px; }
+.mini-chip .icon svg { width: 12px; height: 12px; }
+.mini-chip.mini-count { margin: 0; font-size: 11px; background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text-2); }
+.mini-chip.mini-needs { flex: none; background: var(--needs-soft, color-mix(in srgb, var(--needs) 14%, transparent)); color: var(--needs); font-size: 11px; }
+.mini-window button.mini-chip { height: 22px; padding: 0 10px; border-radius: var(--r-pill, 999px); background: var(--accent-soft, color-mix(in srgb, var(--accent) 14%, transparent)); color: var(--accent-ink, var(--accent)); }
+.mini-window button.mini-chip:hover { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+.mini-chip-relay { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text-2); }
+
+.mini-card { border-radius: var(--r-tile, 12px) ; padding: 10px 12px; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 7%, transparent); }
+.mini-card[data-state="needs"] { background: var(--needs-soft, color-mix(in srgb, var(--needs) 10%, var(--pane))); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--needs-ring) 75%, transparent); }
+.mini-tile { position: relative; }
+.mini-tile > .agent-mark { border-radius: calc(var(--tile-size) / 3); }
+.mini-tile .agent-mark.claude { --bg-m: var(--ag-claude-bg, #d97757); --fg-m: var(--ag-claude-fg, #1d0f09); }
+.mini-tile .agent-mark.codex { --bg-m: var(--ag-codex-bg, #cfd5e1); --fg-m: var(--ag-codex-fg, #11151c); }
+.mini-tile .agent-mark.agy { --bg-m: var(--ag-agy-bg, #7aa2ff); --fg-m: var(--ag-agy-fg, #0b1430); }
+.mini-relay-mark { position: absolute; inset-inline-end: -4px; bottom: -4px; width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center; background: var(--pane); color: var(--text); box-shadow: 0 0 0 1.5px var(--chrome); }
+.mini-relay-mark .icon, .mini-relay-mark svg { width: 10px; height: 10px; display: grid; place-items: center; }
+.mini-stacked .mini-relay-mark, .mini-switch .mini-relay-mark, .mini-compact .mini-relay-mark { display: none; }
+.mini-card-foot { gap: 6px; flex-wrap: wrap; align-items: center; }
+.mini-card-foot[hidden], .mini-relay[hidden] { display: none; }
+.mini-relay { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.mini-detail .mini-relay { padding: 10px 4px 0; }
+
+.mini-track { height: 6px; border-radius: var(--r-pill, 999px); margin-top: 6px; background-color: color-mix(in srgb, var(--text) 8%, transparent); background-image: var(--hatch, repeating-linear-gradient(-45deg, color-mix(in srgb, var(--text) 10%, transparent) 0 4px, transparent 4px 8px)); }
+.mini-track i { height: 6px; transform: none; width: calc(var(--p, 0) * 100%); background: var(--stripe, repeating-linear-gradient(-45deg, var(--accent) 0 5px, color-mix(in srgb, var(--accent) 65%, #fff) 5px 10px)); transition: width var(--dur-4) var(--ease-out); }
+
+.mini-group { flex: none; display: flex; align-items: center; gap: 6px; margin: 4px 4px 0; font-size: 11.5px; font-weight: 500; line-height: 20px; color: var(--text-2); }
+.mini-group[data-group="needs"] .mini-group-name { color: var(--needs); }
+.mini-group .mini-chip { height: 18px; min-width: 18px; padding: 0 6px; font-size: 10.5px; background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text-2); }
+.mini-window .mini-group-toggle { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 20px; padding: 0; border-radius: 8px; background: transparent; color: inherit; font: inherit; text-align: start; }
+.mini-window .mini-group-toggle:hover { background: transparent; color: var(--text); }
+.mini-window .mini-group-toggle:disabled { cursor: default; }
+.mini-group-caret { width: 10px; }
+.mini-group-action { margin-inline-start: auto; text-decoration: underline; text-underline-offset: 2px; }
+
+.mini-window button.mini-pipbar { -webkit-app-region: no-drag; flex: none; display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 12px 6px 8px; border-radius: var(--r-tile, 12px); text-align: start; color: var(--anchor-ink, #e8f3ee); background-color: var(--anchor-bg, #12201b); background-image: radial-gradient(120% 160% at 0% 0%, color-mix(in srgb, var(--accent) 24%, transparent), transparent 62%); }
+.mini-window button.mini-pipbar:hover:not(:disabled) { background-color: var(--anchor-bg, #12201b); filter: brightness(1.12); }
+.mini-window button.mini-pipbar:disabled { cursor: default; }
+.mini-pipbar[data-mood="waiting"] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--needs) 55%, transparent); }
+.mini-pipbar-text { display: flex; flex-direction: column; min-width: 0; line-height: 18px; }
+.mini-pipbar-text strong { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.mini-pipbar-text span { font-size: 12px; color: var(--anchor-muted, #a7c8bb); }
+.mini-pipbar-text span[hidden] { display: none; }
+.mini-pip { position: relative; display: block; flex: none; width: var(--pip-size); height: var(--pip-size); }
+.mini-pip[hidden] { display: none; }
+.mini-pip > span { position: absolute; inset: 0; }
+.mini-pip svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.mini-pip[data-mood="working"] .mini-pip-body { animation: mini-pip-bob 1.6s ease-in-out infinite; }
+.mini-pip[data-mood="waiting"] .mini-pip-body { animation: mini-pip-hop 1.1s ease-in-out infinite; }
+@keyframes mini-pip-bob { 50% { transform: translateY(-1.5px); } }
+@keyframes mini-pip-hop { 0%, 60%, 100% { transform: none; } 30% { transform: translateY(-3px); } }
+.mini-window button.mini-tiny-pip { flex: none; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border-radius: 50%; background: transparent; }
+
+.mini-compact .mini-card { padding: 6px 10px; }
+.mini-compact .mini-line, .mini-compact .mini-progress, .mini-compact .mini-card-foot, .mini-compact .mini-permission, .mini-compact .mini-open, .mini-compact .mini-hide, .mini-compact [data-group="needs"], .mini-compact [data-group="working"] { display: none; }
+.mini-compact .mini-card .mini-tile { --tile-size: 22px !important; }
+.mini-compact .mini-select { align-items: center; }
+.mini-compact .mini-info strong { font-size: 13px; line-height: 20px; }
+.mini-card-row { align-items: center; }
+.mini-state-chip { display: none; }
+.mini-compact .mini-state-chip { display: inline-flex; background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text-2); }
+.mini-compact .mini-card[data-state="needs"] .mini-state-chip { background: var(--needs-soft, color-mix(in srgb, var(--needs) 14%, transparent)); color: var(--needs); }
+.mini-compact .mini-card[data-state="working"] .mini-state-chip { background: var(--accent-soft, color-mix(in srgb, var(--accent) 14%, transparent)); color: var(--accent-ink, var(--accent)); }
+
+.mini-menu { position: absolute; top: 46px; inset-inline-end: 10px; z-index: 5; min-width: 190px; padding: 6px; display: flex; flex-direction: column; gap: 2px; border-radius: var(--r-tile, 12px); background: var(--raised); box-shadow: 0 12px 28px -8px rgb(0 0 0 / .45), inset 0 0 0 1px color-mix(in srgb, var(--text) 10%, transparent); -webkit-app-region: no-drag; }
+.mini-window button.mini-menu-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 10px; border-radius: 8px; background: transparent; text-align: start; }
+.mini-window button.mini-menu-item:hover { background: color-mix(in srgb, var(--text) 10%, transparent); }
+.mini-menu-check { width: 14px; text-align: center; color: var(--accent-ink, var(--accent)); }

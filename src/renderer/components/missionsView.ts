@@ -191,14 +191,13 @@ export class MissionsView {
     const mode = m.plan.autonomy === 'step' ? 'pauses after each dispatch' : 'continuous'
     const workers = m.status === 'draft' ? m.plan.parallel + (m.plan.parallel === 1 ? ' worker' : ' workers') + ' at a time once started' : active + (active === 1 ? ' worker running' : ' workers running')
     const word = m.tasks.some(t => t.state === 'failed') ? 'paused' : m.status
-    return [
+    return [h('div', { class: 'mission-hero' },
       h('div', { class: 'mission-head' }, h('h2', { dir: 'auto' }, m.plan.title), actions),
       h('p', { class: 'mission-meta' }, status(sentence(word), word), ', ' + done + ' of ' + m.tasks.length + ' tasks done, ' + workers + ', ' + mode),
       h('div', { class: 'mission-ring' }, ...milestones(m).map(g => h('div', { class: 'mission-seg' },
         h('div', { class: 'mission-bar', role: 'img', 'aria-label': g.indexes.length ? (g.segments.done ?? 0) + ' of ' + g.indexes.length + ' done' : 'No tasks' }, ...(['done', 'review', 'work', 'failed'] as const).filter(k => g.segments[k]).map(k =>
           h('i', { class: 'seg-' + k, style: 'width:' + (g.segments[k] / g.indexes.length * 100) + '%' }))),
-        h('span', {}, milestoneLabel(g.name)))))
-    ]
+        h('span', {}, milestoneLabel(g.name))))))]
   }
 
   private callout(m: MissionView) {

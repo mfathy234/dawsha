@@ -1,10 +1,11 @@
-import { addWidget, applyPreset, clampSize, defaultHomeLayout, GRID_COLUMNS, hiddenWidgets, HOME_PRESETS, moveWidget, removeWidget, resizeWidget, spanFor, WIDGETS, type HomeLayout, type WidgetId } from '../../shared/homeLayout'
+import { addWidget, applyPreset, BOARD_WIDGET_IDS, clampSize, defaultHomeLayout, GRID_COLUMNS, hiddenWidgets, HOME_PRESETS, moveWidget, removeWidget, resizeWidget, rowsFor, spanFor, WIDGETS, type BoardWidgetId, type HomeLayout, type WidgetId } from '../../shared/homeLayout'
 import { countSessionStates, sessionState } from '../../shared/sessionState'
 import { saveSettings } from '../actions'
 import { derivePanes } from '../derive'
 import { h, icon } from '../dom'
 import { ICONS } from '../icons'
 import { store, type AppState } from '../state'
+import { BOARD_FACTORY } from './homeBoardWidgets'
 import { WIDGET_FACTORY, type HomeWidgetView } from './homeWidgets'
 import { toast } from './toast'
 import './homeView.css'
@@ -14,7 +15,8 @@ const ROW_PX = { comfortable: 64, compact: 52 } as const
 const GAP_PX = { comfortable: 16, compact: 10 } as const
 const WIDGET_ICON: Record<WidgetId, string> = {
   brief: ICONS.layout, summary: ICONS.navBrief, week: ICONS.chart, focus: ICONS.timer, needs: ICONS.bell, sessions: ICONS.terminal, projects: ICONS.folder,
-  todo: ICONS.circleCheck, recap: ICONS.history, prs: ICONS.prOpen, usage: ICONS.bolt, resume: ICONS.replay, scheduled: ICONS.calendar, actions: ICONS.navViews, ports: ICONS.plug
+  todo: ICONS.circleCheck, recap: ICONS.history, prs: ICONS.prOpen, usage: ICONS.bolt, resume: ICONS.replay, scheduled: ICONS.calendar, actions: ICONS.navViews, ports: ICONS.plug,
+  welcome: ICONS.layout, limits: ICONS.bolt, day: ICONS.timer, pr: ICONS.prOpen, upnext: ICONS.calendar, pip: ICONS.circleCheck, tokens: ICONS.chart
 }
 
 interface Card {
@@ -80,7 +82,7 @@ export class HomeViewComponent {
     // The grid reflows to 6 columns, then 1, as the window narrows; widths scale with it.
     new ResizeObserver(([entry]) => {
       const width = entry.contentRect.width
-      const columns = width >= 1000 ? GRID_COLUMNS : width >= 600 ? 6 : 1
+      const columns = width >= 840 ? GRID_COLUMNS : width >= 640 ? 6 : 1
       if (columns === this.columns) return
       this.columns = columns
       this.grid.style.setProperty('--cols', String(columns))
@@ -175,8 +177,8 @@ export class HomeViewComponent {
     for (const [index, { id, w, h: rows }] of layout.widgets.entries()) {
       const card = this.cards.get(id)
       if (!card) continue
-      card.el.style.gridColumn = `span ${spanFor(w, this.columns)}`
-      card.el.style.gridRow = `span ${rows}`
+      card.el.style.gridColumn = `span ${spanFor(w, this.columns, id)}`
+      card.el.style.gridRow = `span ${rowsFor(id, w, rows, this.columns)}`
       card.el.style.setProperty('--i', String(index))
       card.el.dataset.w = String(w)
       card.el.dataset.h = String(rows)
@@ -193,11 +195,11 @@ export class HomeViewComponent {
   }
 
   private createCard(id: WidgetId): Card {
-    const view = WIDGET_FACTORY[id]()
+    const view = (BOARD_WIDGET_IDS as readonly string[]).includes(id) ? BOARD_FACTORY[id as BoardWidgetId]() : WIDGET_FACTORY[id as Exclude<WidgetId, BoardWidgetId>]()
     const head = h('header', { class: 'home-card-head' })
     const size = h('span', { class: 'home-size-badge', 'aria-hidden': 'true' })
     const corner = h('span', { class: 'home-resize', title: 'Drag to resize', 'aria-hidden': 'true' })
-    const el = h('section', { class: `home-card hw-card-${id}`, 'data-widget': id, 'aria-label': WIDGETS[id].title }, head, view.body, size, corner)
+    const el = h('section', { class: `home-card hw-card-${id}${WIDGETS[id].bare ? ' bare' : ''}`, 'data-widget': id, 'aria-label': WIDGETS[id].title }, head, view.body, size, corner)
     el.addEventListener('pointerdown', event => this.startDrag(id, el, event))
     corner.addEventListener('pointerdown', event => this.startResize(id, event))
     view.body.inert = this.editing

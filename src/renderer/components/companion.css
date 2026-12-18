@@ -11,11 +11,21 @@
 .companion-shadow { position: absolute; left: 19%; width: 62%; height: max(6px, calc(var(--pet-size, 64px) * .1)); bottom: calc(max(6px, var(--pet-size, 64px) * .1) * -0.4); border-radius: 50%; background: rgb(0 0 0 / .3); filter: blur(3px); pointer-events: none; }
 
 .companion-layer { --wag: 1.4s; }
-.companion-layer .pet-tail { transform-box: fill-box; transform-origin: 0% 60%; animation: pet-wag var(--wag) ease-in-out infinite; }
-.companion-layer:has(.companion[data-mood='working']) { --wag: .5s; }
+.companion-layer .pet-tail, .pip-live .pet-tail { transform-box: fill-box; transform-origin: 0% 60%; animation: pet-wag var(--wag) ease-in-out infinite; }
+.pip-live { --wag: 2.2s; }
+.companion-layer:has(.companion[data-face^='happy']), .pip-live:has([data-face^='happy']), .pip-live .pet-cheer { --wag: .38s; }
+.companion-layer .pet-body, .pip-live .pet-body { transform-box: fill-box; transform-origin: 50% 100%; animation: pet-breathe 3.6s ease-in-out infinite; }
+.companion-layer .pet-head, .pip-live .pet-head { transform-box: fill-box; transform-origin: 50% 100%; animation: pet-bob 3.6s ease-in-out infinite; }
+.companion-layer .pet-ear-twitch, .pip-live .pet-ear-twitch { transform-box: fill-box; transform-origin: 80% 20%; animation: pet-twitch 7s ease-in-out infinite; }
+.companion-layer .pet-ear-twitch.r, .pip-live .pet-ear-twitch.r { transform-origin: 20% 20%; animation-name: pet-twitch-r; animation-delay: 3.4s; }
+.pip-live .pet-puzzled .pet-head { rotate: 7deg; }
+.pip-live .pet-cheer { transform-origin: 50% 100%; animation: pet-hop .7s ease-out 3; }
+.companion-layer:has(.companion[data-mood='working']) { --wag: .6s; }
 .companion-layer.hov, .companion-layer.hov:has(.companion[data-mood]) { --wag: .32s; }
-.companion-layer .pet-eyes { transform-box: fill-box; transform-origin: 50% 50%; translate: var(--lx, 0) var(--ly, 0); animation: pet-blink 5s infinite; }
+.companion-layer .pet-eyes { transform-box: fill-box; transform-origin: 50% 50%; translate: var(--lx, 0) var(--ly, 0); animation: pet-blink 5.5s infinite; }
+.pip-live .pet-eyes { transform-box: fill-box; transform-origin: 50% 50%; animation: pet-blink 5.5s infinite; }
 .companion[data-mood='sleeping'] .pet-eyes { animation: none; }
+.companion[data-mood='sleeping'] :is(.pet-body, .pet-head) { animation-duration: 5.5s; }
 .companion-layer .pet-ear-left, .companion-layer .pet-ear-right { transform-box: fill-box; transition: rotate 90ms linear; }
 .companion-layer .pet-ear-left { transform-origin: 90% 20%; rotate: var(--earL, 0deg); }
 .companion-layer .pet-ear-right { transform-origin: 10% 20%; rotate: var(--earR, 0deg); }
@@ -34,7 +44,12 @@
 .companion-layer.nuz .companion-lean { animation: pet-nuzzle 1.1s ease-in-out infinite; }
 .companion-layer.bark .companion-lean { animation: pet-bark .22s ease-in-out 6; }
 @keyframes pet-wag { 0%, 100% { transform: rotate(-10deg); } 50% { transform: rotate(14deg); } }
-@keyframes pet-blink { 0%, 94%, 100% { transform: scaleY(1); } 96% { transform: scaleY(.1); } }
+@keyframes pet-blink { 0%, 92%, 94.5%, 100% { transform: scaleY(1); } 93.2%, 97% { transform: scaleY(.1); } 96%, 98% { transform: scaleY(1); } }
+@keyframes pet-breathe { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(1.03, 1.035); } }
+@keyframes pet-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1.2px); } }
+@keyframes pet-twitch { 0%, 88%, 100% { transform: rotate(0); } 92% { transform: rotate(-9deg); } 96% { transform: rotate(3deg); } }
+@keyframes pet-twitch-r { 0%, 88%, 100% { transform: rotate(0); } 92% { transform: rotate(9deg); } 96% { transform: rotate(-3deg); } }
+@keyframes pet-hop { 0%, 100% { transform: translateY(0) scale(1); } 20% { transform: translateY(0) scale(1.05, .93); } 50% { transform: translateY(-14%) scale(.97, 1.05); } }
 @keyframes pet-trot { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
 @keyframes pet-tap { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
 @keyframes pet-flick-l { 0% { rotate: 0deg; } 35% { rotate: -22deg; } 100% { rotate: 0deg; } }
@@ -68,8 +83,47 @@
 @keyframes pet-zz { 0% { opacity: 0; transform: translate(0, 0) scale(.7); } 30% { opacity: 1; } 100% { opacity: 0; transform: translate(18px, -34px) scale(1.2); } }
 
 @media (prefers-reduced-motion: reduce) {
-  .companion-layer *, .companion-layer .companion-lean { animation: none !important; transition: none !important; }
+  .companion-layer *, .companion-layer .companion-lean, .pip-live * { animation: none !important; transition: none !important; }
   .companion-bubble { transition: opacity 200ms; transform: none; }
 }
-.companion-layer.reduced *, .companion-layer.reduced .companion-lean { animation: none !important; }
+.companion-layer.reduced *, .companion-layer.reduced .companion-lean, .pip-live.reduced * { animation: none !important; }
 .companion-layer.reduced .companion-fx-item { animation: none !important; }
+
+/* Notes: Pip's question, recap and nudge. */
+.companion-note { position: absolute; bottom: calc(100% + 8px); right: 0; width: 270px; max-width: calc(100vw - 24px); padding: 12px 14px; border-radius: var(--r-card, 18px); background: var(--surface-pop); color: var(--text); box-shadow: var(--shadow-pop); pointer-events: auto; font-size: var(--fs-2); }
+.companion-note[hidden] { display: none; }
+.companion-layer.left .companion-note { right: auto; left: 0; }
+.companion-layer.below .companion-note { bottom: auto; top: calc(100% + 8px); }
+.companion-layer.has-timer .companion-note, .companion-layer.has-timer .companion-bubble { bottom: calc(100% + 44px); }
+.companion-layer.has-timer.below .companion-note, .companion-layer.has-timer.below .companion-bubble { bottom: auto; top: calc(100% + 8px); }
+.companion-note-title { display: block; margin-bottom: 6px; }
+.companion-note-lines { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; line-height: 1.4; }
+.companion-note-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+
+/* Focus timer: a small chip above Pip with a striped progress bar. */
+.companion-timer { position: absolute; bottom: calc(100% + 4px); right: 0; display: flex; flex-direction: column; gap: 5px; min-width: 124px; padding: 7px 11px 8px; border-radius: var(--r-tile, 12px); background: var(--surface-pop); color: var(--text); box-shadow: var(--shadow-pop); font-size: var(--fs-2); font-variant-numeric: tabular-nums; pointer-events: none; }
+.companion-timer[hidden] { display: none; }
+.companion-layer.left .companion-timer { right: auto; left: 0; }
+.companion-layer.below .companion-timer { bottom: auto; top: calc(100% + 4px); }
+.companion-timer-bar { display: block; height: 6px; border-radius: 999px; overflow: hidden; background: var(--hatch, color-mix(in srgb, var(--text) 10%, transparent)); }
+.companion-timer-bar > i { display: block; height: 100%; border-radius: inherit; background: var(--stripe, var(--accent)); transition: width 1s linear; }
+
+/* Customize Pip */
+.pip-customize { width: min(640px, calc(100vw - 32px)); }
+.pip-customize-grid { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 18px; margin: 12px 0; align-items: start; }
+.pip-stage { position: relative; width: 140px; height: 140px; margin: 10px auto; border-radius: var(--r-card, 18px); background: var(--accent-soft, color-mix(in srgb, var(--accent) 14%, transparent)); }
+.pip-stage-art, .pip-stage-acc { position: absolute; inset: 14px; }
+.pip-stage svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.pip-options { display: grid; gap: 8px; min-width: 0; }
+.pip-options > b { margin-top: 6px; font-size: var(--fs-2); }
+.pip-swatches { display: flex; gap: 8px; }
+.pip-swatch { width: 26px; height: 26px; padding: 0; border: 2px solid transparent; border-radius: 999px; cursor: pointer; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .15); }
+.pip-swatch.on { border-color: var(--accent); outline: 2px solid var(--surface-pop, transparent); outline-offset: -4px; }
+.pip-options .seg { display: flex; flex-wrap: wrap; gap: 4px; }
+.pip-options .seg button { padding: 3px 10px; border: 0; border-radius: 999px; background: var(--hover, color-mix(in srgb, var(--text) 8%, transparent)); color: var(--text); font: inherit; font-size: var(--fs-2); cursor: pointer; }
+.pip-options .seg button.on { background: var(--accent); color: var(--on-accent, #fff); }
+.pip-toggles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 4px 12px; }
+.pip-toggle, .pip-time { display: flex; align-items: center; gap: 8px; font-size: var(--fs-2); }
+.pip-quiet { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; }
+@media (max-width: 560px) { .pip-customize-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: reduce) { .companion-timer-bar > i { transition: none; } }

@@ -27,6 +27,7 @@ import { derivePanes } from './derive'
 import { folderOfPane, mapPane, mapTerm, newId, paneById, projectById, store, type PaneState, type TermState } from './state'
 import { getTerminal, setTerminalReadOnly } from './terminals'
 import { sessionIdOf } from './transcriptActions'
+import { logPipEvent } from './pipState'
 
 export interface RelayRequest {
   projectId: string
@@ -271,6 +272,8 @@ async function performSwitch(paneId: string, to: AgentKind, pending: string | nu
   switching.add(paneId)
   try {
     await switchNow(paneId, to, pending, start.record.activeAgent)
+    const after = relayOfPane(paneId)
+    if (after?.record.activeAgent === to) logPipEvent({ type: 'handover', at: Date.now(), name: after.record.title, to: AGENT_NAMES[to] })
   } finally {
     switching.delete(paneId)
   }

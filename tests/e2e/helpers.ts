@@ -59,6 +59,12 @@ interface GridHook {
   selectAll(id: string): void
 }
 
+/** Home as it was before the Board: every classic widget, saved by 1.16.5 so it stays. */
+export const CLASSIC_HOME = {
+  version: 2, openOnStart: true, density: 'comfortable',
+  widgets: ['brief', 'summary', 'needs', 'sessions', 'todo', 'week', 'focus', 'projects', 'recap', 'prs', 'usage', 'resume', 'scheduled', 'actions', 'ports'].map(id => ({ id }))
+}
+
 export function createSandbox(options: { empty?: boolean; settings?: Record<string, unknown> } = {}): Sandbox {
   const root = mkdtempSync(join(tmpdir(), 'dawsha-e2e-'))
   const userData = join(root, 'userData')

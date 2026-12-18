@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { APP_VERSION, closeApp, closeSettings, createSandbox, feedTerminal, launchApp, openMore, openSettings, type Sandbox } from './helpers'
 import { editorOf } from './support/editorPage'
 
@@ -95,14 +95,9 @@ test('nav: Board and other primary destinations, secondary pages in the brand me
     await expect(page.locator('#more-button .app-title')).toHaveText('Dawsha')
     await page.locator('#sessions-button').click()
     await page.mouse.move(700, 500)
-    // 1.8.4: the selected tab has no fill; a thin accent underline marks it instead.
-    await expect.poll(async () => (await style(page, '#sessions-button', ['background-color']))['background-color']).toBe('rgba(0, 0, 0, 0)')
-    const underline = await page.locator('#sessions-button').evaluate((el) => {
-      const after = getComputedStyle(el, '::after')
-      return { content: after.content, height: after.height }
-    })
-    expect(underline.content).not.toBe('none')
-    expect(parseFloat(underline.height)).toBeGreaterThan(0)
+    // 1.16.5: the selected tab is a round pill filled with the accent; no underline.
+    await expect.poll(async () => (await style(page, '#sessions-button', ['background-color']))['background-color']).toBe(rgb(await cssVar(page, '--accent')))
+    expect((await style(page, '#sessions-button', ['border-top-left-radius']))['border-top-left-radius']).not.toBe('0px')
     const active = await style(page, '#sessions-button', ['font-weight', 'border-bottom-style', 'outline-style'])
     expect(Number(active['font-weight'])).toBe(500)
     expect(active['border-bottom-style']).toBe('none')
@@ -168,8 +163,10 @@ for (const [mode, themeId] of THEMES) {
       expect(await idle.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('none')
       expect(await idle.evaluate((el) => getComputedStyle(el).boxShadow)).not.toContain('rgba(255, 255, 255, 0.24)')
 
-      const header = await focused.locator('.pane-header').evaluate((el) => getComputedStyle(el).backgroundColor)
-      expect(header).toBe(rgb(mode === 'dark' ? '#20252d' : '#edf0f4'))
+      // 1.16.5: the focused pane header is the dark anchor (a gradient), the others stay plain.
+      const headerFill = (pane: Locator) => pane.locator('.pane-header').evaluate((el) => getComputedStyle(el).backgroundImage)
+      expect(await headerFill(focused)).toContain('gradient')
+      expect(await headerFill(idle)).toBe('none')
       expect(await focused.locator('.pane-title').evaluate((el) => getComputedStyle(el).fontWeight)).toBe('600')
       expect(await idle.locator('.pane-title').evaluate((el) => getComputedStyle(el).fontWeight)).toBe('500')
       expect(await focused.locator('.pane-title').evaluate((el) => getComputedStyle(el, '::before').content)).toBe('none')
@@ -289,7 +286,7 @@ for (const [mode, themeId] of THEMES) {
       const card = page.locator('.board-card.attention').first()
       await expect(card).toBeVisible()
       expect(await card.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('solid')
-      expect(await page.locator('.board-col').first().evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)')
+      expect(await page.locator('.board-col').first().evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
       await shot(page, `${mode}-board`)
       await page.locator('#layout-grid').click()
 
@@ -298,7 +295,7 @@ for (const [mode, themeId] of THEMES) {
       const nav = await style(page, '.settings-rail', ['background-color'])
       expect(nav['background-color']).toBe('rgba(0, 0, 0, 0)')
       expect((await style(page, '.settings-view', ['background-color']))['background-color']).toBe('rgba(0, 0, 0, 0)')
-      expect(await page.getByRole('switch').first().evaluate((el) => getComputedStyle(el).width)).toBe('36px')
+      expect(await page.getByRole('switch').first().evaluate((el) => getComputedStyle(el).width)).toBe('38px')
       await shot(page, `${mode}-settings`)
       await page.locator('#settings-button').click()
 

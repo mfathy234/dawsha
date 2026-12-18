@@ -1,17 +1,37 @@
 import { describe, expect, it } from 'vitest'
-import { addWidget, applyPreset, defaultHomeLayout, GRID_COLUMNS, hiddenWidgets, HOME_PRESETS, MAX_ROWS, moveWidget, removeWidget, resizeWidget, sanitizeHomeLayout, spanFor, WIDGET_IDS, WIDGETS } from '../../src/shared/homeLayout'
+import { addWidget, applyPreset, defaultHomeLayout, GRID_COLUMNS, hiddenWidgets, HOME_PRESETS, MAX_ROWS, moveWidget, removeWidget, resizeWidget, rowsFor, sanitizeHomeLayout, spanFor, WIDGET_IDS, WIDGETS } from '../../src/shared/homeLayout'
 import { addHomeTodo, clearDoneHomeTodos, moveHomeTodo, removeHomeTodo, sanitizeHomeTodos, toggleHomeTodo } from '../../src/shared/homeTodos'
 import { defaultSettings, migrateSettings } from '../../src/shared/settingsSchema'
 
 const ids = (layout: { widgets: { id: string }[] }): string[] => layout.widgets.map(widget => widget.id)
 
 describe('home layout', () => {
-  it('starts with every widget, opening on start, comfortable', () => {
+  it('starts with the Board, opening on start, comfortable', () => {
     const layout = defaultHomeLayout()
-    expect(new Set(ids(layout))).toEqual(new Set(WIDGET_IDS))
+    expect(ids(layout)).toEqual(['welcome', 'pip', 'limits', 'day', 'needs', 'pr', 'upnext', 'tokens'])
+    expect(WIDGET_IDS.length).toBeGreaterThan(ids(layout).length)
     expect(layout.openOnStart).toBe(true)
     expect(layout.density).toBe('comfortable')
-    expect(hiddenWidgets(layout)).toEqual([])
+    expect(hiddenWidgets(layout)).toContain('todo')
+  })
+
+  it('moves a profile that never customised Home to the Board and keeps customised ones', () => {
+    const overview = HOME_PRESETS.find(preset => preset.id === 'overview')?.widgets() ?? []
+    expect(ids(sanitizeHomeLayout({ widgets: overview, density: 'comfortable', openOnStart: true }))).toEqual(ids(defaultHomeLayout()))
+    expect(sanitizeHomeLayout({ widgets: overview, openOnStart: false }).openOnStart).toBe(false)
+    expect(ids(sanitizeHomeLayout({ widgets: [...overview].reverse() }))).toEqual(ids({ widgets: [...overview].reverse() }))
+    expect(ids(sanitizeHomeLayout({ widgets: overview, density: 'compact' }))).toEqual(ids({ widgets: overview }))
+    // Saved by 1.16.5 or later, Overview is a choice.
+    expect(ids(sanitizeHomeLayout({ widgets: overview, version: 2 }))).toEqual(ids({ widgets: overview }))
+  })
+
+  it('reflows the Board into two columns, then one', () => {
+    expect([spanFor(7, 6, 'welcome'), spanFor(3, 6, 'needs'), spanFor(3, 6, 'pr'), spanFor(6, 6, 'day'), spanFor(7, 1, 'welcome')]).toEqual([6, 2, 3, 6, 1])
+    expect(spanFor(7, 12, 'welcome')).toBe(7)
+    expect(spanFor(5, 6, 'pip')).toBe(6)
+    expect(rowsFor('pip', 5, 4, 6)).toBe(5)
+    expect(rowsFor('welcome', 7, 4, 12)).toBe(4)
+    expect(rowsFor('welcome', 7, 4, 6)).toBe(4)
   })
 
   it('every preset fills whole rows of the 12-column grid', () => {
@@ -33,7 +53,7 @@ describe('home layout', () => {
 
   it('drops unknown and repeated widgets, clamps sizes, reads old named widths, keeps an emptied dashboard empty', () => {
     const layout = sanitizeHomeLayout({ widgets: [{ id: 'todo', w: 7, h: 99 }, { id: 'todo', w: 2 }, { id: 'nope' }, { id: 'prs', size: 'l' }, { id: 'focus', w: 0, h: 0 }, 'x'], openOnStart: false, density: 'compact' })
-    expect(layout).toEqual({ widgets: [{ id: 'todo', w: 7, h: MAX_ROWS }, { id: 'prs', w: 9, h: WIDGETS.prs.h }, { id: 'focus', w: WIDGETS.focus.minW, h: WIDGETS.focus.minH }], openOnStart: false, density: 'compact' })
+    expect(layout).toEqual({ widgets: [{ id: 'todo', w: 7, h: MAX_ROWS }, { id: 'prs', w: 9, h: WIDGETS.prs.h }, { id: 'focus', w: WIDGETS.focus.minW, h: WIDGETS.focus.minH }], openOnStart: false, density: 'compact', version: 2 })
     expect(sanitizeHomeLayout({ widgets: [] }).widgets).toEqual([])
     expect(sanitizeHomeLayout(null)).toEqual(defaultHomeLayout())
     // Only the start choice saved: default widgets, the choice kept.
@@ -71,7 +91,7 @@ describe('home layout', () => {
     expect(defaultSettings().homeLayout).toEqual(defaultHomeLayout())
     const settings = migrateSettings({ version: 2, projects: [{ id: 'p', name: 'P', folder: 'C:/p' }], homeLayout: { widgets: [{ id: 'todo' }], openOnStart: false },
       homeTodos: [{ id: 'a', text: 'Ship', projectId: 'p' }, { id: 'b', text: 'Other', projectId: 'gone' }] })
-    expect(settings.homeLayout).toEqual({ widgets: [{ id: 'todo', w: WIDGETS.todo.w, h: WIDGETS.todo.h }], openOnStart: false, density: 'comfortable' })
+    expect(settings.homeLayout).toEqual({ widgets: [{ id: 'todo', w: WIDGETS.todo.w, h: WIDGETS.todo.h }], openOnStart: false, density: 'comfortable', version: 2 })
     expect(settings.homeTodos.map(todo => [todo.id, todo.projectId])).toEqual([['a', 'p'], ['b', null]])
   })
 })

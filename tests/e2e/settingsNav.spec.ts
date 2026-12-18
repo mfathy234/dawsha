@@ -6,7 +6,7 @@ import { APP_VERSION, closeApp, createSandbox, launchApp, openSettings, type San
 const fixture = readFileSync(join(__dirname, '../unit/fixtures/statusline-payload.json'), 'utf8')
 
 function seed(sandbox: Sandbox, extra: Record<string, unknown>): void {
-  const settings = { version: 2, lastSeenVersion: APP_VERSION, projects: [{ id: 'smoke', name: 'Smoke', folder: sandbox.projectFolder }], ...extra }
+  const settings = { version: 2, lastSeenVersion: APP_VERSION, projects: [{ id: 'smoke', name: 'Smoke', folder: sandbox.projectFolder }], companion: { introSeen: true }, ...extra }
   writeFileSync(join(sandbox.userData, 'settings.json'), JSON.stringify(settings), 'utf8')
 }
 
@@ -52,6 +52,7 @@ test('Settings has a way back: the link, Escape and the Sessions row', async () 
     await page.locator('#files-button').click()
     await page.locator('#settings-button').click()
     await page.locator('.settings-tab.selected').focus()
+    await expect(page.locator('.settings-tab.selected')).toBeFocused()
     await page.keyboard.press('Escape')
     await expect(page.locator('#files-button')).toHaveAttribute('aria-pressed', 'true')
   } finally {
