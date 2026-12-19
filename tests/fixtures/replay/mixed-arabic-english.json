@@ -1,0 +1,22 @@
+{
+  "name": "mixed-arabic-english",
+  "cols": 40,
+  "rows": 6,
+  "steps": [
+    {
+      "write": "$ echo hi\r\nhi\r\nمرحبا بالعالم hello 123\r\n$ "
+    }
+  ],
+  "expect": {
+    "lines": [
+      "$ echo hi",
+      "hi",
+      "مرحبا بالعالم hello 123",
+      "$ "
+    ],
+    "cursor": {
+      "row": 3,
+      "col": 2
+    }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "name": "wide-and-emoji",
+  "cols": 20,
+  "rows": 4,
+  "steps": [
+    {
+      "write": "你好 ok\r\n😀✅ done\r\né combining"
+    }
+  ],
+  "expect": {
+    "lines": [
+      "你好 ok",
+      "😀✅ done",
+      "é combining"
+    ],
+    "cursor": {
+      "row": 2,
+      "col": 11
+    }
+  }
+}

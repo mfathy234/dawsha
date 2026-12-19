@@ -38,7 +38,7 @@ export function writeChatLog(sandbox: Sandbox, folder: string, sessionId: string
   return file
 }
 
-export function seedLoad(sandbox: Sandbox, options: { chat: boolean; chatView: boolean }): LoadSetup {
+export function seedLoad(sandbox: Sandbox, options: { chat: boolean; chatView: boolean; panes?: number }): LoadSetup {
   const folders = Array.from({ length: PROJECTS }, (_, i) => join(sandbox.root, `Project ${String(i + 1).padStart(2, '0')}`))
   for (const folder of folders) mkdirSync(folder, { recursive: true })
   const chatSessionId = '11111111-2222-4333-8444-555555555555'
@@ -51,7 +51,7 @@ export function seedLoad(sandbox: Sandbox, options: { chat: boolean; chatView: b
     workspace: {
       focusedIndex: 0,
       maximizedIndex: 0,
-      panes: Array.from({ length: PANES }, (_, i) => ({
+      panes: Array.from({ length: options.panes ?? PANES }, (_, i) => ({
         projectId: `p${i}`,
         activeIndex: 0,
         tabs: [{ agent: 'claude', label: 'claude', ...(i === 0 && options.chat ? { sessionId: chatSessionId } : {}), ...(i === 0 && options.chatView ? { view: 'chat' } : {}) }]

@@ -1,0 +1,25 @@
+{
+  "name": "alternate-screen",
+  "cols": 30,
+  "rows": 5,
+  "steps": [
+    {
+      "write": "shell prompt $ "
+    },
+    {
+      "write": "\u001b[?1049h\u001b[2J\u001b[Hfull screen app"
+    },
+    {
+      "write": "\u001b[?1049l"
+    }
+  ],
+  "expect": {
+    "lines": [
+      "shell prompt $ "
+    ],
+    "cursor": {
+      "row": 0,
+      "col": 15
+    }
+  }
+}

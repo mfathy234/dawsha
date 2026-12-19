@@ -1,0 +1,20 @@
+{
+  "name": "colors-and-cursor-moves",
+  "cols": 30,
+  "rows": 5,
+  "steps": [
+    {
+      "write": "\u001b[31mred\u001b[0m plain\r\n\u001b[1;32mbold green\u001b[0m\u001b[2;20Hright\u001b[1;1Hx"
+    }
+  ],
+  "expect": {
+    "lines": [
+      "xed plain",
+      "bold green         right"
+    ],
+    "cursor": {
+      "row": 0,
+      "col": 1
+    }
+  }
+}
