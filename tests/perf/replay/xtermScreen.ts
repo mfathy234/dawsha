@@ -9,7 +9,8 @@ export async function screenAfter(fixture: Fixture): Promise<Screen> {
     cols: fixture.cols,
     rows: fixture.rows,
     allowProposedApi: true,
-    scrollback: 0,
+    // Same as the app (src/renderer/terminalView.ts), so a shrink moves rows into history exactly as it does there.
+    scrollback: 10000,
   })
 
   try {

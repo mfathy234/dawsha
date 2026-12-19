@@ -1,0 +1,44 @@
+name: Native
+
+# The Rust preview in native/. Runs only when native code changes, so the Electron CI stays as it is.
+on:
+  push:
+    branches: ['feat/**', 'native/**']
+    paths: ['native/**', 'tests/fixtures/replay/**', '.github/workflows/native.yml']
+  pull_request:
+    branches: [main]
+    paths: ['native/**', 'tests/fixtures/replay/**', '.github/workflows/native.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: native
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native
+      - run: cargo fmt --all --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test --all
+      - name: Build the preview installer
+        shell: pwsh
+        run: pwsh packaging/build.ps1 -Version "0.1.0-ci.${{ github.run_number }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dawsha-native-preview
+          path: native/target/dist/*
+          retention-days: 14

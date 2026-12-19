@@ -1,0 +1,273 @@
+//! The supervisor loop: admits one window at a time and streams session screens to it.
+//! A newer window revokes the older one; sessions keep running while no window is connected.
+
+use crate::session::{Session, SpawnSpec};
+use dawsha_core::conn::Conn;
+use dawsha_core::handshake::{Credential, Gate};
+use dawsha_core::ids::{IdGen, SessionId};
+use dawsha_core::message::Message;
+use interprocess::local_socket::prelude::*;
+use interprocess::local_socket::{GenericNamespaced, ListenerOptions, Stream};
+use std::collections::BTreeMap;
+use std::io;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::time::{Duration, Instant};
+
+/// One end of a connection. Both ends share the stream: `&Stream` reads and writes, so the reader
+/// thread and the writer can each hold one.
+pub struct Half(std::sync::Arc<Stream>);
+
+impl io::Read for Half {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        (&*self.0).read(buf)
+    }
+}
+
+impl io::Write for Half {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        (&*self.0).write(buf)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        (&*self.0).flush()
+    }
+}
+
+/// The reading and writing ends of a window's connection, and the generation it was given.
+pub type Connection = (Conn<Half, io::Sink>, Conn<io::Empty, Half>, u64);
+
+fn halves(stream: Stream) -> (Half, Half) {
+    let shared = std::sync::Arc::new(stream);
+    (Half(shared.clone()), Half(shared))
+}
+
+/// Largest frame either side accepts (a full screen snapshot fits easily).
+pub const MAX_FRAME: usize = 4 * 1024 * 1024;
+/// Protocol version spoken by this build.
+pub const PROTOCOL: u16 = 1;
+const TICK: Duration = Duration::from_millis(16);
+
+enum Event {
+    Client(u64, Conn<io::Empty, Half>),
+    Msg(u64, Message),
+    Gone(u64),
+}
+
+/// Runs the supervisor until every session has exited and no window has been connected for `idle_exit`.
+pub fn serve(name: &str, credential: Credential, idle_exit: Duration) -> io::Result<()> {
+    let listener = ListenerOptions::new()
+        .name(name.to_ns_name::<GenericNamespaced>()?)
+        .create_sync()?;
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || accept_loop(listener, Gate::new(credential, PROTOCOL), tx));
+    Supervisor::default().run(rx, idle_exit);
+    Ok(())
+}
+
+fn accept_loop(listener: interprocess::local_socket::Listener, mut gate: Gate, tx: Sender<Event>) {
+    for stream in listener.incoming().filter_map(Result::ok) {
+        let (recv, send) = halves(stream);
+        let mut reader = Conn::new(recv, io::sink(), MAX_FRAME);
+        let writer = Conn::new(io::empty(), send, MAX_FRAME);
+        let generation = match reader.recv() {
+            Ok(Some(Message::Hello {
+                version,
+                credential,
+            })) => gate.admit(version, &credential),
+            _ => continue,
+        };
+        let Ok(generation) = generation else { continue };
+        if tx.send(Event::Client(generation, writer)).is_err() {
+            return;
+        }
+        let tx = tx.clone();
+        std::thread::spawn(move || read_loop(generation, reader, tx));
+    }
+}
+
+fn read_loop(generation: u64, mut reader: Conn<Half, io::Sink>, tx: Sender<Event>) {
+    while let Ok(Some(message)) = reader.recv() {
+        if tx.send(Event::Msg(generation, message)).is_err() {
+            return;
+        }
+    }
+    let _ = tx.send(Event::Gone(generation));
+}
+
+#[derive(Default)]
+struct Supervisor {
+    sessions: BTreeMap<SessionId, Session>,
+    ids: IdGenHolder,
+    client: Option<(u64, Conn<io::Empty, Half>)>,
+}
+
+struct IdGenHolder(IdGen);
+impl Default for IdGenHolder {
+    fn default() -> Self {
+        Self(IdGen::starting_after(0))
+    }
+}
+
+impl Supervisor {
+    fn run(mut self, rx: Receiver<Event>, idle_exit: Duration) {
+        let mut alone_since = Instant::now();
+        loop {
+            match rx.recv_timeout(TICK) {
+                Ok(event) => self.handle(event),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return,
+            }
+            while let Ok(event) = rx.try_recv() {
+                self.handle(event);
+            }
+            self.tick();
+            if self.client.is_some() || !self.sessions.is_empty() {
+                alone_since = Instant::now();
+            } else if alone_since.elapsed() >= idle_exit {
+                return;
+            }
+        }
+    }
+
+    fn handle(&mut self, event: Event) {
+        match event {
+            Event::Client(generation, writer) => self.attach(generation, writer),
+            Event::Gone(generation) if self.live() == Some(generation) => self.client = None,
+            Event::Gone(_) => {}
+            Event::Msg(generation, message) if self.live() == Some(generation) => {
+                self.on_message(message)
+            }
+            Event::Msg(..) => {}
+        }
+    }
+
+    fn live(&self) -> Option<u64> {
+        self.client.as_ref().map(|(g, _)| *g)
+    }
+
+    fn attach(&mut self, generation: u64, writer: Conn<io::Empty, Half>) {
+        if let Some((_, mut old)) = self.client.take() {
+            let _ = old.send(&Message::Bye);
+        }
+        self.client = Some((generation, writer));
+        let mut out = vec![Message::Welcome { generation }];
+        for session in self.sessions.values_mut() {
+            session.pump();
+            out.push(Message::Snapshot(session.snapshot(generation)));
+        }
+        self.send_all(out);
+    }
+
+    fn on_message(&mut self, message: Message) {
+        let generation = self.live().unwrap_or(0);
+        match message {
+            Message::Input { session, bytes } => {
+                if let Some(s) = self.sessions.get_mut(&session) {
+                    let _ = s.write_input(&bytes);
+                }
+            }
+            Message::Resize {
+                session,
+                cols,
+                rows,
+            } => {
+                if let Some(s) = self.sessions.get_mut(&session) {
+                    let _ = s.resize(cols, rows);
+                }
+            }
+            Message::Spawn {
+                program,
+                args,
+                cols,
+                rows,
+            } => self.spawn(generation, program, args, cols, rows),
+            Message::Kill { session } => {
+                if let Some(s) = self.sessions.get_mut(&session) {
+                    s.kill();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn spawn(&mut self, generation: u64, program: String, args: Vec<String>, cols: u16, rows: u16) {
+        let id = self.ids.0.next_id();
+        let spec = SpawnSpec {
+            program,
+            args,
+            cwd: None,
+            env: vec![],
+            cols,
+            rows,
+        };
+        match Session::spawn(id, &spec) {
+            Ok(mut session) => {
+                let snapshot = session.snapshot(generation);
+                self.sessions.insert(id, session);
+                self.send_all(vec![Message::Snapshot(snapshot)]);
+            }
+            Err(_) => self.send_all(vec![Message::Exit {
+                session: id,
+                code: None,
+            }]),
+        }
+    }
+
+    fn tick(&mut self) {
+        let generation = self.live().unwrap_or(0);
+        let mut out = Vec::new();
+        let mut ended = Vec::new();
+        for (id, session) in self.sessions.iter_mut() {
+            session.pump();
+            if let Some(delta) = session.take_delta(generation) {
+                out.push(Message::Delta(delta));
+            }
+            if let Some(code) = session.exit_code() {
+                session.pump();
+                if let Some(delta) = session.take_delta(generation) {
+                    out.push(Message::Delta(delta));
+                }
+                out.push(Message::Exit { session: *id, code });
+                ended.push(*id);
+            }
+        }
+        for id in ended {
+            self.sessions.remove(&id);
+        }
+        if self.client.is_some() {
+            self.send_all(out);
+        }
+    }
+
+    fn send_all(&mut self, messages: Vec<Message>) {
+        let Some((_, writer)) = self.client.as_mut() else {
+            return;
+        };
+        for message in messages {
+            if writer.send(&message).is_err() {
+                self.client = None;
+                return;
+            }
+        }
+    }
+}
+
+/// Connects to a running supervisor and completes the handshake.
+pub fn connect(name: &str, credential: Credential) -> io::Result<Connection> {
+    let stream = Stream::connect(name.to_ns_name::<GenericNamespaced>()?)?;
+    let (recv, send) = halves(stream);
+    let mut reader = Conn::new(recv, io::sink(), MAX_FRAME);
+    let mut writer = Conn::new(io::empty(), send, MAX_FRAME);
+    writer
+        .send(&Message::Hello {
+            version: PROTOCOL,
+            credential,
+        })
+        .map_err(io::Error::other)?;
+    match reader.recv().map_err(io::Error::other)? {
+        Some(Message::Welcome { generation }) => Ok((reader, writer, generation)),
+        _ => Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "supervisor refused the connection",
+        )),
+    }
+}

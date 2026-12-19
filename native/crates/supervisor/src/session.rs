@@ -1,0 +1,220 @@
+//! One running program in a pseudo-terminal, with the screen it draws and the changes since the last look.
+
+use std::error::Error;
+use std::fmt;
+use std::io::{Read, Write};
+use std::path::PathBuf;
+use std::sync::mpsc;
+use std::thread;
+
+use dawsha_core::{
+    diff::diff_rows,
+    ids::SessionId,
+    snapshot::{Delta, Snapshot},
+};
+use dawsha_terminal::screen::Screen;
+use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
+
+#[derive(Debug)]
+pub enum SessionError {
+    Pty(String),
+    Io(std::io::Error),
+}
+
+impl fmt::Display for SessionError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            SessionError::Pty(s) => write!(f, "PTY error: {}", s),
+            SessionError::Io(e) => write!(f, "IO error: {}", e),
+        }
+    }
+}
+
+impl Error for SessionError {}
+
+impl From<std::io::Error> for SessionError {
+    fn from(e: std::io::Error) -> Self {
+        SessionError::Io(e)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct SpawnSpec {
+    pub program: String,
+    pub args: Vec<String>,
+    pub cwd: Option<PathBuf>,
+    pub env: Vec<(String, String)>,
+    pub cols: u16,
+    pub rows: u16,
+}
+
+pub struct Session {
+    id: SessionId,
+    screen: Screen,
+    master: Box<dyn MasterPty + Send>,
+    writer: Box<dyn Write + Send>,
+    child: Box<dyn Child + Send + Sync>,
+    output: mpsc::Receiver<Vec<u8>>,
+    last_lines: Vec<String>,
+    seq: u64,
+    exit: Option<Option<i32>>,
+}
+
+impl Session {
+    pub fn spawn(id: SessionId, spec: &SpawnSpec) -> Result<Self, SessionError> {
+        let system = native_pty_system();
+        let size = PtySize {
+            rows: spec.rows,
+            cols: spec.cols,
+            pixel_width: 0,
+            pixel_height: 0,
+        };
+
+        let pair = system
+            .openpty(size)
+            .map_err(|e| SessionError::Pty(e.to_string()))?;
+        let mut builder = CommandBuilder::new(spec.program.clone());
+        for arg in &spec.args {
+            builder.arg(arg.clone());
+        }
+        for (key, val) in &spec.env {
+            builder.env(key.clone(), val.clone());
+        }
+        if let Some(ref cwd) = spec.cwd {
+            builder.cwd(cwd.clone());
+        }
+
+        let slave = pair.slave;
+        let child = slave
+            .spawn_command(builder)
+            .map_err(|e| SessionError::Pty(e.to_string()))?;
+        drop(slave);
+
+        let master = pair.master;
+        let mut reader = master
+            .try_clone_reader()
+            .map_err(|e| SessionError::Pty(e.to_string()))?;
+        let writer = master
+            .take_writer()
+            .map_err(|e| SessionError::Pty(e.to_string()))?;
+
+        let (tx, rx) = mpsc::channel();
+        thread::spawn(move || {
+            let mut buf = [0u8; 8192];
+            loop {
+                match reader.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        if tx.send(buf[..n].to_vec()).is_err() {
+                            break;
+                        }
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+
+        Ok(Self {
+            id,
+            screen: Screen::new(spec.cols, spec.rows),
+            master,
+            writer,
+            child,
+            output: rx,
+            last_lines: Vec::new(),
+            seq: 0,
+            exit: None,
+        })
+    }
+
+    pub fn id(&self) -> SessionId {
+        self.id
+    }
+
+    pub fn write_input(&mut self, bytes: &[u8]) -> Result<(), SessionError> {
+        self.writer.write_all(bytes)?;
+        self.writer.flush()?;
+        Ok(())
+    }
+
+    pub fn resize(&mut self, cols: u16, rows: u16) -> Result<(), SessionError> {
+        let size = PtySize {
+            rows,
+            cols,
+            pixel_width: 0,
+            pixel_height: 0,
+        };
+        self.master
+            .resize(size)
+            .map_err(|e| SessionError::Pty(e.to_string()))?;
+        self.screen.resize(cols, rows);
+        Ok(())
+    }
+
+    pub fn pump(&mut self) -> usize {
+        let mut total = 0;
+        while let Ok(chunk) = self.output.try_recv() {
+            self.screen.feed(&chunk);
+            total += chunk.len();
+        }
+        let replies = self.screen.take_replies();
+        if !replies.is_empty() {
+            // A program that asked for the cursor position waits for this; a write error means it exited.
+            let _ = self.write_input(&replies);
+        }
+        total
+    }
+
+    pub fn take_delta(&mut self, generation: u64) -> Option<Delta> {
+        let lines = self.screen.lines();
+        let rows = diff_rows(&self.last_lines, &lines);
+        if rows.is_empty() {
+            None
+        } else {
+            self.seq = self.seq.wrapping_add(1);
+            self.last_lines = lines;
+            Some(Delta {
+                session: self.id,
+                generation,
+                seq: self.seq,
+                rows,
+                cursor: self.screen.cursor(),
+            })
+        }
+    }
+
+    pub fn lines(&self) -> Vec<String> {
+        self.screen.lines()
+    }
+
+    pub fn snapshot(&mut self, generation: u64) -> Snapshot {
+        let lines = self.screen.lines();
+        if !diff_rows(&self.last_lines, &lines).is_empty() {
+            self.seq = self.seq.wrapping_add(1);
+        }
+        self.last_lines = lines;
+        self.screen.snapshot(self.id, generation, self.seq)
+    }
+
+    pub fn exit_code(&mut self) -> Option<Option<i32>> {
+        if let Some(val) = self.exit {
+            return Some(val);
+        }
+        match self.child.try_wait() {
+            Ok(Some(status)) => {
+                let code = Some(i32::try_from(status.exit_code()).unwrap_or(i32::MAX));
+                self.exit = Some(code);
+                Some(code)
+            }
+            Ok(None) => None,
+            Err(_) => {
+                self.exit = Some(None);
+                Some(None)
+            }
+        }
+    }
+
+    pub fn kill(&mut self) {
+        let _ = self.child.kill();
+    }
+}

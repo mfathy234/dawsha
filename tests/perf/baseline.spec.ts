@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { closeApp, createSandbox, launchApp } from '../e2e/helpers'
@@ -11,6 +11,7 @@ import { summarize } from './baseline/stats'
 
 // Electron baseline for the native port (docs/plans/2026-12-15-native-rust-port.md, milestone 0).
 // npm run build && npx playwright test -c playwright.perf.config.ts baseline
+const ECHO_CAP_MS = 10_000
 const STREAM = resolve(__dirname, '../support/streamAgent.cjs')
 const OUT = process.env.PERF_OUT ?? resolve(__dirname, 'out')
 const SECONDS = Number(process.env.BASELINE_SECONDS ?? 60)
@@ -37,11 +38,17 @@ async function typeAndTime(page: Page): Promise<number[]> {
   await host.click()
   const id = (await host.getAttribute('data-term-id')) ?? ''
   const times: number[] = []
+  // The stream agent answers every input chunk with @@KEY<n>@@, so an echo is the counter going up.
+  const lastEcho = () => page.evaluate((term) => {
+    const text = (window as unknown as { __grid: { viewportText(id: string, n: number): string } }).__grid.viewportText(term, 80)
+    return Math.max(0, ...[...text.matchAll(/@@KEY(\d+)@@/g)].map((m) => Number(m[1])))
+  }, id)
   for (let i = 1; i <= KEYS; i += 1) {
-    const marker = `k${i}q`
+    const before = await lastEcho()
     const started = Date.now()
-    await page.keyboard.type(marker)
-    await expect.poll(() => page.evaluate(([term, text]) => (window as unknown as { __grid: { viewportText(id: string, n: number): string } }).__grid.viewportText(term, 80).includes(text), [id, marker]), { timeout: 3000, intervals: [5] }).toBe(true)
+    await page.keyboard.press('x')
+    // A slow echo is a measurement, not a failure: wait up to ECHO_CAP_MS and record what it took.
+    while ((await lastEcho()) <= before && Date.now() - started < ECHO_CAP_MS) await page.waitForTimeout(5)
     times.push(Date.now() - started)
     await page.waitForTimeout(Math.floor((SECONDS * 1000) / KEYS / 2))
   }
@@ -79,6 +86,11 @@ test.afterAll(() => {
   const commit = execFileSync('git', ['rev-parse', '--short=8', 'HEAD'], { encoding: 'utf8' }).trim()
   const baseline: Baseline = { version: pkg.version, commit, createdAt: new Date().toISOString(), sizes: {}, scenarios: results }
   mkdirSync(OUT, { recursive: true })
-  writeFileSync(join(OUT, `baseline-${pkg.version}.json`), JSON.stringify(baseline, null, 2))
+  // Playwright starts a new worker after a failed test, so merge with scenarios an earlier worker wrote.
+  const file = join(OUT, `baseline-${pkg.version}.json`)
+  const earlier: Baseline | null = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as Baseline : null
+  const mine = new Set(results.map((r) => r.scenario))
+  baseline.scenarios = [...(earlier?.scenarios ?? []).filter((r) => !mine.has(r.scenario)), ...results]
+  writeFileSync(file, JSON.stringify(baseline, null, 2))
   writeFileSync(join(OUT, `baseline-${pkg.version}.md`), renderMarkdown(baseline))
 })

@@ -1,0 +1,140 @@
+use dawsha_desktop::layout::{grid, term_size, Rect};
+
+const AREA: Rect = Rect {
+    x: 0.0,
+    y: 0.0,
+    w: 1000.0,
+    h: 600.0,
+};
+
+#[test]
+fn one_pane_fills_the_area() {
+    assert_eq!(grid(1, AREA, 8.0), vec![AREA]);
+}
+
+#[test]
+fn zero_panes_is_empty() {
+    assert_eq!(grid(0, AREA, 8.0), vec![]);
+}
+
+#[test]
+fn two_panes_side_by_side_with_a_gap() {
+    assert_eq!(
+        grid(2, AREA, 10.0),
+        vec![
+            Rect {
+                x: 0.0,
+                y: 0.0,
+                w: 495.0,
+                h: 600.0
+            },
+            Rect {
+                x: 505.0,
+                y: 0.0,
+                w: 495.0,
+                h: 600.0
+            },
+        ]
+    );
+}
+
+#[test]
+fn four_panes_make_a_two_by_two_grid() {
+    let r = grid(4, AREA, 0.0);
+    assert_eq!(r.len(), 4);
+    assert_eq!(
+        r[0],
+        Rect {
+            x: 0.0,
+            y: 0.0,
+            w: 500.0,
+            h: 300.0
+        }
+    );
+    assert_eq!(
+        r[3],
+        Rect {
+            x: 500.0,
+            y: 300.0,
+            w: 500.0,
+            h: 300.0
+        }
+    );
+}
+
+#[test]
+fn nine_panes_make_three_by_three_in_row_order() {
+    let r = grid(
+        9,
+        Rect {
+            x: 10.0,
+            y: 20.0,
+            w: 900.0,
+            h: 300.0,
+        },
+        0.0,
+    );
+    assert_eq!(
+        r[1],
+        Rect {
+            x: 310.0,
+            y: 20.0,
+            w: 300.0,
+            h: 100.0
+        }
+    );
+    assert_eq!(
+        r[3],
+        Rect {
+            x: 10.0,
+            y: 120.0,
+            w: 300.0,
+            h: 100.0
+        }
+    );
+}
+
+#[test]
+fn a_short_last_row_stretches_to_full_width() {
+    let r = grid(3, AREA, 0.0);
+    assert_eq!(r[0].w, 500.0);
+    assert_eq!(
+        r[2],
+        Rect {
+            x: 0.0,
+            y: 300.0,
+            w: 1000.0,
+            h: 300.0
+        }
+    );
+}
+
+#[test]
+fn term_size_counts_whole_cells_inside_padding() {
+    let pane = Rect {
+        x: 0.0,
+        y: 0.0,
+        w: 400.0,
+        h: 200.0,
+    };
+    assert_eq!(term_size(pane, 8.0, 16.0, 10.0), (47, 11));
+}
+
+#[test]
+fn term_size_is_at_least_one_by_one() {
+    assert_eq!(
+        term_size(
+            Rect {
+                x: 0.0,
+                y: 0.0,
+                w: 5.0,
+                h: 5.0
+            },
+            8.0,
+            16.0,
+            10.0
+        ),
+        (1, 1)
+    );
+    assert_eq!(term_size(AREA, 0.0, 16.0, 0.0), (1, 37));
+}

@@ -1,0 +1,7 @@
+//! Session supervisor for the native Dawsha prototype (docs/plans/2026-12-15-native-rust-port.md).
+//! It owns the PTYs and terminal screens, so a window can close and reconnect while the shells and
+//! agents keep running.
+
+pub mod paths;
+pub mod server;
+pub mod session;

@@ -1,0 +1,313 @@
+//! Encoding and decoding of every supervisor/window protocol message.
+
+use crate::handshake::Credential;
+use crate::ids::SessionId;
+use crate::snapshot::{Cursor, Delta, Snapshot};
+use crate::wire::{Reader, WireError, Writer};
+use std::error::Error;
+use std::fmt;
+
+/// Most items reserved up front for a decoded list, so a hostile count cannot force a huge allocation.
+const PREALLOC: usize = 1024;
+
+/// Protocol messages for supervisor and window communication.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Message {
+    Hello {
+        version: u16,
+        credential: Credential,
+    },
+    Welcome {
+        generation: u64,
+    },
+    Input {
+        session: SessionId,
+        bytes: Vec<u8>,
+    },
+    Resize {
+        session: SessionId,
+        cols: u16,
+        rows: u16,
+    },
+    Snapshot(Snapshot),
+    Delta(Delta),
+    Exit {
+        session: SessionId,
+        code: Option<i32>,
+    },
+    Bye,
+    Spawn {
+        program: String,
+        args: Vec<String>,
+        cols: u16,
+        rows: u16,
+    },
+    Kill {
+        session: SessionId,
+    },
+}
+
+/// Errors encountered during message decoding.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MessageError {
+    UnknownTag(u8),
+    Malformed,
+}
+
+impl fmt::Display for MessageError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            MessageError::UnknownTag(tag) => write!(f, "Unknown tag: {}", tag),
+            MessageError::Malformed => write!(f, "Malformed message"),
+        }
+    }
+}
+
+impl Error for MessageError {}
+
+impl From<WireError> for MessageError {
+    fn from(_: WireError) -> Self {
+        MessageError::Malformed
+    }
+}
+
+/// Encodes a `Message` into a big-endian binary format.
+pub fn encode(message: &Message) -> Vec<u8> {
+    let mut w = Writer::new();
+    match message {
+        Message::Hello {
+            version,
+            credential,
+        } => {
+            w.u8(1);
+            w.u16(*version);
+            for b in credential.0 {
+                w.u8(b);
+            }
+        }
+        Message::Welcome { generation } => {
+            w.u8(2);
+            w.u64(*generation);
+        }
+        Message::Input { session, bytes } => {
+            w.u8(3);
+            w.u64(session.0);
+            w.bytes(bytes);
+        }
+        Message::Resize {
+            session,
+            cols,
+            rows,
+        } => {
+            w.u8(4);
+            w.u64(session.0);
+            w.u16(*cols);
+            w.u16(*rows);
+        }
+        Message::Snapshot(s) => {
+            w.u8(5);
+            write_snapshot(&mut w, s);
+        }
+        Message::Delta(d) => {
+            w.u8(6);
+            write_delta(&mut w, d);
+        }
+        Message::Exit { session, code } => {
+            w.u8(7);
+            w.u64(session.0);
+            match code {
+                Some(c) => {
+                    w.bool(true);
+                    w.u32(*c as u32);
+                }
+                None => w.bool(false),
+            }
+        }
+        Message::Bye => {
+            w.u8(8);
+        }
+        Message::Spawn {
+            program,
+            args,
+            cols,
+            rows,
+        } => {
+            w.u8(9);
+            w.str(program);
+            w.u32(u32::try_from(args.len()).unwrap_or(u32::MAX));
+            for arg in args {
+                w.str(arg);
+            }
+            w.u16(*cols);
+            w.u16(*rows);
+        }
+        Message::Kill { session } => {
+            w.u8(10);
+            w.u64(session.0);
+        }
+    }
+    w.finish()
+}
+
+/// Decodes a `Message` from a big-endian binary format.
+pub fn decode(bytes: &[u8]) -> Result<Message, MessageError> {
+    if bytes.is_empty() {
+        return Err(MessageError::Malformed);
+    }
+    let mut r = Reader::new(bytes);
+    let tag = match r.u8() {
+        Ok(t) => t,
+        Err(_) => return Err(MessageError::Malformed),
+    };
+
+    let msg = match tag {
+        1 => {
+            let version = r.u16()?;
+            let mut cred_bytes = [0u8; 32];
+            for b in cred_bytes.iter_mut() {
+                *b = r.u8()?;
+            }
+            Message::Hello {
+                version,
+                credential: Credential(cred_bytes),
+            }
+        }
+        2 => Message::Welcome {
+            generation: r.u64()?,
+        },
+        3 => Message::Input {
+            session: SessionId(r.u64()?),
+            bytes: r.bytes()?.to_vec(),
+        },
+        4 => Message::Resize {
+            session: SessionId(r.u64()?),
+            cols: r.u16()?,
+            rows: r.u16()?,
+        },
+        5 => Message::Snapshot(read_snapshot(&mut r)?),
+        6 => Message::Delta(read_delta(&mut r)?),
+        7 => {
+            let session = SessionId(r.u64()?);
+            let present = r.bool()?;
+            let code = if present { Some(r.u32()? as i32) } else { None };
+            Message::Exit { session, code }
+        }
+        8 => Message::Bye,
+        9 => {
+            let program = r.str()?.to_string();
+            let count = r.u32()?;
+            if count > 1_000_000 {
+                return Err(WireError::BadValue.into());
+            }
+            let mut args = Vec::with_capacity((count as usize).min(PREALLOC));
+            for _ in 0..count {
+                args.push(r.str()?.to_string());
+            }
+            let cols = r.u16()?;
+            let rows = r.u16()?;
+            Message::Spawn {
+                program,
+                args,
+                cols,
+                rows,
+            }
+        }
+        10 => Message::Kill {
+            session: SessionId(r.u64()?),
+        },
+        _ => return Err(MessageError::UnknownTag(tag)),
+    };
+
+    r.finish().map_err(|_| MessageError::Malformed)?;
+    Ok(msg)
+}
+
+fn write_cursor(w: &mut Writer, c: Cursor) {
+    w.u16(c.row);
+    w.u16(c.col);
+}
+
+fn read_cursor(r: &mut Reader) -> Result<Cursor, WireError> {
+    Ok(Cursor {
+        row: r.u16()?,
+        col: r.u16()?,
+    })
+}
+
+fn write_snapshot(w: &mut Writer, s: &Snapshot) {
+    w.u64(s.session.0);
+    w.u64(s.generation);
+    w.u64(s.seq);
+    w.u16(s.cols);
+    w.u16(s.rows);
+    w.u32(u32::try_from(s.lines.len()).unwrap_or(u32::MAX));
+    for line in &s.lines {
+        w.str(line);
+    }
+    write_cursor(w, s.cursor);
+}
+
+fn read_snapshot(r: &mut Reader) -> Result<Snapshot, WireError> {
+    let session = SessionId(r.u64()?);
+    let generation = r.u64()?;
+    let seq = r.u64()?;
+    let cols = r.u16()?;
+    let rows = r.u16()?;
+    let count = r.u32()?;
+    if count > 1_000_000 {
+        return Err(WireError::BadValue);
+    }
+    let mut lines = Vec::with_capacity((count as usize).min(PREALLOC));
+    for _ in 0..count {
+        lines.push(r.str()?.to_string());
+    }
+    if lines.len() != usize::from(rows) {
+        return Err(WireError::BadValue);
+    }
+    let cursor = read_cursor(r)?;
+    Ok(Snapshot {
+        session,
+        generation,
+        seq,
+        cols,
+        rows,
+        lines,
+        cursor,
+    })
+}
+
+fn write_delta(w: &mut Writer, d: &Delta) {
+    w.u64(d.session.0);
+    w.u64(d.generation);
+    w.u64(d.seq);
+    w.u32(u32::try_from(d.rows.len()).unwrap_or(u32::MAX));
+    for (idx, s) in &d.rows {
+        w.u16(*idx);
+        w.str(s);
+    }
+    write_cursor(w, d.cursor);
+}
+
+fn read_delta(r: &mut Reader) -> Result<Delta, WireError> {
+    let session = SessionId(r.u64()?);
+    let generation = r.u64()?;
+    let seq = r.u64()?;
+    let count = r.u32()?;
+    if count > 1_000_000 {
+        return Err(WireError::BadValue);
+    }
+    let mut rows = Vec::with_capacity((count as usize).min(PREALLOC));
+    for _ in 0..count {
+        let idx = r.u16()?;
+        let s = r.str()?;
+        rows.push((idx, s.to_string()));
+    }
+    let cursor = read_cursor(r)?;
+    Ok(Delta {
+        session,
+        generation,
+        seq,
+        rows,
+        cursor,
+    })
+}
