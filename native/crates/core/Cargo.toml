@@ -1,0 +1,9 @@
+[package]
+name = "dawsha-core"
+description = "Portable session logic for the native Dawsha prototype: frames, sequencing, scrollback, dirty rows and bounded queues."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[lints]
+workspace = true
