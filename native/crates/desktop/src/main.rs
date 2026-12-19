@@ -5,7 +5,7 @@
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
 use dawsha_core::snapshot::Snapshot;
-use dawsha_desktop::input::bytes_for;
+use dawsha_desktop::input::{bytes_for, is_paste, paste_bytes};
 use dawsha_desktop::layout::{grid, term_size, Rect};
 use dawsha_desktop::link::Link;
 use iced::widget::{button, column, container, rich_text, row, span, text, Column};
@@ -30,6 +30,11 @@ const AGENTS: [(&str, &str, &str); 4] = [
 
 struct Pane {
     snapshot: Snapshot,
+    /// Claude Code prints right-to-left text already laid out (visual order); its lines are turned
+    /// back into reading order before drawing, because the text shaper lays them out again.
+    visual_order: bool,
+    /// Set when the program ended: the pane stays, showing its last screen, until dismissed.
+    exit: Option<Option<i32>>,
 }
 
 struct App {
@@ -38,6 +43,7 @@ struct App {
     panes: Vec<Pane>,
     focused: usize,
     window: Size,
+    commands: std::collections::HashMap<SessionId, String>,
 }
 
 #[derive(Debug, Clone)]
@@ -46,6 +52,7 @@ enum Msg {
     Start(usize),
     Focus(usize),
     Key(keyboard::Event),
+    Paste(Option<String>),
     Resized(Size),
 }
 
@@ -61,31 +68,48 @@ fn boot() -> (App, Task<Msg>) {
             panes: Vec::new(),
             focused: 0,
             window: Size::new(1280.0, 800.0),
+            commands: std::collections::HashMap::new(),
         },
         Task::none(),
     )
 }
 
-fn update(app: &mut App, msg: Msg) {
+fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     match msg {
         Msg::Tick => drain(app),
         Msg::Start(i) => start(app, i),
         Msg::Focus(i) => app.focused = i,
+        Msg::Key(event) if is_paste(&event) => return iced::clipboard::read().map(Msg::Paste),
         Msg::Key(event) => {
-            let (Some(link), Some(pane)) = (app.link.as_ref(), app.panes.get(app.focused)) else {
-                return;
-            };
             if let Some(bytes) = bytes_for(&event) {
-                link.send(&Message::Input {
-                    session: pane.snapshot.session,
-                    bytes,
-                });
+                send_input(app, bytes);
             }
         }
+        Msg::Paste(Some(text)) => send_input(app, paste_bytes(&text)),
+        Msg::Paste(None) => {}
         Msg::Resized(size) => {
             app.window = size;
             resize_all(app);
         }
+    }
+    Task::none()
+}
+
+fn send_input(app: &mut App, bytes: Vec<u8>) {
+    // An ended pane takes no input: Enter or Escape dismisses it, other keys do nothing.
+    if app.panes.get(app.focused).is_some_and(|p| p.exit.is_some()) {
+        if bytes == b"\r" || bytes == b"\x1b" {
+            app.panes.remove(app.focused);
+            app.focused = app.focused.min(app.panes.len().saturating_sub(1));
+            resize_all(app);
+        }
+        return;
+    }
+    if let (Some(link), Some(pane)) = (app.link.as_ref(), app.panes.get(app.focused)) {
+        link.send(&Message::Input {
+            session: pane.snapshot.session,
+            bytes,
+        });
     }
 }
 
@@ -154,7 +178,7 @@ fn resize_all(app: &mut App) {
     let rects = grid(app.panes.len(), content_area(app.window), GAP);
     for (pane, rect) in app.panes.iter().zip(rects) {
         let (cols, rows) = term_size(rect, CELL_W, CELL_H, PAD);
-        if (cols, rows) != (pane.snapshot.cols, pane.snapshot.rows) {
+        if pane.exit.is_none() && (cols, rows) != (pane.snapshot.cols, pane.snapshot.rows) {
             link.send(&Message::Resize {
                 session: pane.snapshot.session,
                 cols,
@@ -183,7 +207,15 @@ fn apply(app: &mut App, message: Message) -> bool {
         Message::Snapshot(snapshot) => match position(app, snapshot.session) {
             Some(i) => app.panes[i].snapshot = snapshot,
             None => {
-                app.panes.push(Pane { snapshot });
+                let visual_order = app
+                    .commands
+                    .get(&snapshot.session)
+                    .is_some_and(|c| is_claude(c));
+                app.panes.push(Pane {
+                    snapshot,
+                    visual_order,
+                    exit: None,
+                });
                 app.focused = app.panes.len() - 1;
                 return true;
             }
@@ -197,12 +229,16 @@ fn apply(app: &mut App, message: Message) -> bool {
                 }
             }
         }
-        Message::Exit { session, .. } => {
+        Message::Exit { session, code } => {
             if let Some(i) = position(app, session) {
-                app.panes.remove(i);
-                app.focused = app.focused.min(app.panes.len().saturating_sub(1));
-                return true;
+                app.panes[i].exit = Some(code);
             }
+        }
+        Message::Info { session, command } => {
+            if let Some(i) = position(app, session) {
+                app.panes[i].visual_order = is_claude(&command);
+            }
+            app.commands.insert(session, command);
         }
         Message::Bye => {
             app.link = None;
@@ -211,6 +247,23 @@ fn apply(app: &mut App, message: Message) -> bool {
         _ => {}
     }
     false
+}
+
+/// Whether a session runs Claude Code, which prints Arabic in visual order. Only the program that
+/// is launched counts (after `cmd.exe /k` or `/c`), not folder names in its path.
+pub(crate) fn is_claude(command: &str) -> bool {
+    let stem = |t: &str| {
+        let name = t
+            .rsplit(['\\', '/'])
+            .next()
+            .unwrap_or(t)
+            .to_ascii_lowercase();
+        name.split('.').next().unwrap_or_default().to_string()
+    };
+    command
+        .split_whitespace()
+        .find(|t| !t.starts_with('/') && stem(t) != "cmd")
+        .is_some_and(|t| stem(t) == "claude")
 }
 
 fn position(app: &App, session: SessionId) -> Option<usize> {
@@ -257,17 +310,37 @@ fn pane_view(pane: &Pane, focused: bool, index: usize) -> Element<'_, Msg> {
     let snap = &pane.snapshot;
     let lines: Column<'_, Msg> =
         Column::with_children(snap.lines.iter().enumerate().map(|(row, line)| {
-            if focused && usize::from(snap.cursor.row) == row {
+            let line = display_line(line, pane.visual_order);
+            if focused
+                && pane.exit.is_none()
+                && usize::from(snap.cursor.row) == row
+                && !dawsha_terminal::bidi::has_arabic(&line)
+            {
                 cursor_line(line, usize::from(snap.cursor.col))
             } else {
-                text(line.clone())
+                text(line)
                     .font(Font::MONOSPACE)
                     .size(FONT_SIZE)
                     .line_height(iced::Pixels(CELL_H))
                     .into()
             }
         }));
-    let border = if focused {
+    let lines = match pane.exit {
+        Some(code) => Column::new()
+            .push(
+                text(match code {
+                    Some(c) => format!("Ended with code {c}. Press Enter to close."),
+                    None => "Ended. Press Enter to close.".to_string(),
+                })
+                .size(FONT_SIZE)
+                .color(Color::from_rgb8(0xd9, 0xb3, 0x6a)),
+            )
+            .push(lines),
+        None => lines,
+    };
+    let border = if pane.exit.is_some() {
+        Color::from_rgb8(0xb0, 0x8a, 0x3e)
+    } else if focused {
         Color::from_rgb8(0x2f, 0xb3, 0x80)
     } else {
         Color::from_rgb8(0x44, 0x44, 0x44)
@@ -296,7 +369,18 @@ fn pane_view(pane: &Pane, focused: bool, index: usize) -> Element<'_, Msg> {
     .into()
 }
 
-fn cursor_line(line: &str, col: usize) -> Element<'_, Msg> {
+/// The text to draw for one row. The text shaper applies the bidi algorithm, so a visual-order
+/// row (Claude Code lays out right-to-left text itself) is first put back into reading order; the
+/// shaper then draws it the way Claude did. Rows from other programs are already in reading order.
+fn display_line(line: &str, visual_order: bool) -> String {
+    if visual_order {
+        dawsha_terminal::bidi::logical_from_visual(line)
+    } else {
+        line.to_string()
+    }
+}
+
+fn cursor_line<'a>(line: String, col: usize) -> Element<'a, Msg> {
     let chars: Vec<char> = line.chars().collect();
     let before: String = chars.iter().take(col).collect();
     let at: String = chars.get(col).map_or(" ".to_string(), |c| c.to_string());
@@ -330,4 +414,34 @@ fn main() -> iced::Result {
         .window_size(Size::new(1280.0, 800.0))
         .theme(|_: &App| iced::Theme::Dark)
         .run()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{display_line, is_claude};
+
+    #[test]
+    fn claude_commands_are_recognised() {
+        assert!(is_claude("cmd.exe /k claude"));
+        assert!(is_claude("cmd.exe /k C:\\tools\\claude.cmd"));
+        assert!(is_claude("C:/x/claude.exe --resume"));
+        assert!(!is_claude("cmd.exe /k codex"));
+        assert!(!is_claude("cmd.exe /k claudette"));
+    }
+
+    #[test]
+    fn folders_named_claude_do_not_count() {
+        assert!(!is_claude("C:\\Temp\\claude\\s\\shell.cmd"));
+        assert!(!is_claude("cmd.exe /k C:\\Users\\me\\.claude\\codex.cmd"));
+        assert!(is_claude("cmd.exe /k C:\\Temp\\claude\\fake\\claude.cmd"));
+    }
+
+    #[test]
+    fn claude_rows_go_back_to_reading_order_for_the_shaper() {
+        let logical = "مرحبا بالعالم";
+        let visual = dawsha_terminal::bidi::visual_from_logical(logical);
+        assert_eq!(display_line(&visual, true), logical);
+        assert_eq!(display_line(logical, false), logical);
+        assert_eq!(display_line("plain", true), "plain");
+    }
 }

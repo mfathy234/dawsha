@@ -52,3 +52,18 @@ pub fn read_credential() -> io::Result<Credential> {
     std::fs::File::open(key_path())?.read_exact(&mut key)?;
     Ok(Credential(key))
 }
+
+/// Appends one line to `supervisor.log` in the data folder; logging must never stop the supervisor.
+pub fn log(line: &str) {
+    let path = data_dir().join("supervisor.log");
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        let _ = writeln!(f, "{secs} {line}");
+    }
+}

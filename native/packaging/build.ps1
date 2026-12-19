@@ -13,6 +13,9 @@ try {
   Compress-Archive -Force -Path target\release\dawsha-native.exe, target\release\dawsha-supervisor.exe -DestinationPath $zip
   $nsis = (Get-Command makensis -ErrorAction SilentlyContinue).Source
   if (-not $nsis) {
+    $nsis = @("${env:ProgramFiles(x86)}\NSIS\makensis.exe", "$env:ProgramFiles\NSIS\makensis.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+  }
+  if (-not $nsis) {
     $nsis = Get-ChildItem "$env:LOCALAPPDATA\electron-builder\Cache" -Recurse -Filter makensis.exe -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
   }
   if (-not $nsis) { throw "makensis not found (install NSIS)" }

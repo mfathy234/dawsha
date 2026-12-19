@@ -3,6 +3,23 @@
 use dawsha_terminal::keys::{encode_key, Key, Mods};
 use iced::keyboard::{key::Named, Event, Key as IcedKey};
 
+/// Ctrl+V, Ctrl+Shift+V or Shift+Insert: paste the clipboard instead of sending the key.
+pub fn is_paste(event: &Event) -> bool {
+    let Event::KeyPressed { key, modifiers, .. } = event else {
+        return false;
+    };
+    match key {
+        IcedKey::Character(c) => modifiers.control() && c.eq_ignore_ascii_case("v"),
+        IcedKey::Named(Named::Insert) => modifiers.shift() && !modifiers.control(),
+        _ => false,
+    }
+}
+
+/// Clipboard text as terminal input: line breaks become Enter (CR), as a terminal types them.
+pub fn paste_bytes(text: &str) -> Vec<u8> {
+    text.replace("\r\n", "\r").replace('\n', "\r").into_bytes()
+}
+
 /// Bytes to send to the focused session for one keyboard event, if any.
 pub fn bytes_for(event: &Event) -> Option<Vec<u8>> {
     let Event::KeyPressed {
