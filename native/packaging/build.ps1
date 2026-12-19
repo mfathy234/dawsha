@@ -1,0 +1,22 @@
+# Builds the Dawsha Native preview: release binaries, a portable zip and the per-user installer.
+# Usage (from native/): pwsh packaging/build.ps1 [-Version 0.1.0]
+param([string]$Version = "0.1.0")
+$ErrorActionPreference = "Stop"
+$native = Split-Path $PSScriptRoot -Parent
+Push-Location $native
+try {
+  cargo build --release -p dawsha-desktop -p dawsha-supervisor
+  if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
+  $dist = Join-Path $native "target\dist"
+  New-Item -ItemType Directory -Force $dist | Out-Null
+  $zip = Join-Path $dist "Dawsha-Native-Preview-$Version-portable.zip"
+  Compress-Archive -Force -Path target\release\dawsha-native.exe, target\release\dawsha-supervisor.exe -DestinationPath $zip
+  $nsis = (Get-Command makensis -ErrorAction SilentlyContinue).Source
+  if (-not $nsis) {
+    $nsis = Get-ChildItem "$env:LOCALAPPDATA\electron-builder\Cache" -Recurse -Filter makensis.exe -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+  }
+  if (-not $nsis) { throw "makensis not found (install NSIS)" }
+  & $nsis /V2 "/DVERSION=$Version" "/DOUTDIR=$dist" (Join-Path $PSScriptRoot "installer.nsi")
+  if ($LASTEXITCODE -ne 0) { throw "makensis failed" }
+  Get-ChildItem $dist | ForEach-Object { "{0}  {1:N1} MiB" -f $_.Name, ($_.Length / 1MB) }
+} finally { Pop-Location }

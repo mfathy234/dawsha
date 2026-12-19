@@ -1,0 +1,54 @@
+//! Where the supervisor listens and keeps its per-launch credential.
+
+use dawsha_core::handshake::Credential;
+use std::io::{self, Read, Write};
+use std::path::PathBuf;
+
+/// Per-user pipe name, so two Windows accounts never share a supervisor. `DAWSHA_NATIVE_PIPE`
+/// overrides it, so tests and a second copy never meet the installed supervisor.
+pub fn pipe_name() -> String {
+    if let Some(name) = std::env::var("DAWSHA_NATIVE_PIPE")
+        .ok()
+        .filter(|n| !n.is_empty())
+    {
+        return name;
+    }
+    let user = std::env::var("USERNAME")
+        .or_else(|_| std::env::var("USER"))
+        .unwrap_or_else(|_| "user".into());
+    let safe: String = user.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+    format!(
+        "dawsha-native-{}",
+        if safe.is_empty() { "user" } else { &safe }
+    )
+}
+
+/// Data folder of the native preview; separate from Electron Dawsha's profile.
+pub fn data_dir() -> PathBuf {
+    std::env::var_os("DAWSHA_NATIVE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("LOCALAPPDATA").map(|p| PathBuf::from(p).join("DawshaNative")))
+        .unwrap_or_else(|| std::env::temp_dir().join("DawshaNative"))
+}
+
+fn key_path() -> PathBuf {
+    data_dir().join("supervisor.key")
+}
+
+/// Creates a fresh random credential for this supervisor launch and stores it for windows to read.
+pub fn new_credential() -> io::Result<Credential> {
+    let mut key = [0u8; 32];
+    getrandom::fill(&mut key).map_err(|e| io::Error::other(e.to_string()))?;
+    std::fs::create_dir_all(data_dir())?;
+    let mut file = std::fs::File::create(key_path())?;
+    file.write_all(&key)?;
+    file.sync_all()?;
+    Ok(Credential(key))
+}
+
+/// Reads the credential the running supervisor wrote.
+pub fn read_credential() -> io::Result<Credential> {
+    let mut key = [0u8; 32];
+    std::fs::File::open(key_path())?.read_exact(&mut key)?;
+    Ok(Credential(key))
+}

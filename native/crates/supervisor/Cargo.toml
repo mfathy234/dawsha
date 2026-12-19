@@ -1,0 +1,20 @@
+[package]
+name = "dawsha-supervisor"
+description = "Session supervisor for the native Dawsha prototype: owns PTYs and screens so windows can restart while sessions keep running."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+dawsha-core = { path = "../core" }
+dawsha-terminal = { path = "../terminal" }
+portable-pty = "0.9"
+interprocess = "2.4"
+getrandom = "0.3"
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "dawsha-supervisor"
+path = "src/main.rs"

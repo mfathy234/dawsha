@@ -1,0 +1,21 @@
+[package]
+name = "dawsha-desktop"
+description = "Native Dawsha preview window: terminal panes drawn from the supervisor's snapshots."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+
+[dependencies]
+dawsha-core = { path = "../core" }
+dawsha-supervisor = { path = "../supervisor" }
+dawsha-terminal = { path = "../terminal" }
+iced = { version = "0.14", features = ["tokio"] }
+interprocess = "2.4"
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "dawsha-native"
+path = "src/main.rs"

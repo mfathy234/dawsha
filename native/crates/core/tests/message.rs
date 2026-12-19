@@ -1,0 +1,97 @@
+use dawsha_core::handshake::Credential;
+use dawsha_core::ids::SessionId;
+use dawsha_core::message::{decode, encode, Message, MessageError};
+use dawsha_core::snapshot::{Cursor, Delta, Snapshot};
+
+fn all() -> Vec<Message> {
+    vec![
+        Message::Hello {
+            version: 1,
+            credential: Credential([9u8; 32]),
+        },
+        Message::Welcome { generation: 4 },
+        Message::Input {
+            session: SessionId(3),
+            bytes: b"ls\r".to_vec(),
+        },
+        Message::Resize {
+            session: SessionId(3),
+            cols: 120,
+            rows: 40,
+        },
+        Message::Snapshot(Snapshot {
+            session: SessionId(3),
+            generation: 4,
+            seq: 0,
+            cols: 2,
+            rows: 2,
+            lines: vec!["مر".into(), String::new()],
+            cursor: Cursor { row: 1, col: 0 },
+        }),
+        Message::Delta(Delta {
+            session: SessionId(3),
+            generation: 4,
+            seq: 1,
+            rows: vec![(1, "x".into())],
+            cursor: Cursor { row: 1, col: 1 },
+        }),
+        Message::Exit {
+            session: SessionId(3),
+            code: Some(-1),
+        },
+        Message::Exit {
+            session: SessionId(3),
+            code: None,
+        },
+        Message::Bye,
+        Message::Spawn {
+            program: "cmd.exe".into(),
+            args: vec!["/q".into(), "مرحبا".into()],
+            cols: 80,
+            rows: 24,
+        },
+        Message::Kill {
+            session: SessionId(3),
+        },
+    ]
+}
+
+#[test]
+fn every_message_round_trips() {
+    for m in all() {
+        let bytes = encode(&m);
+        assert_eq!(decode(&bytes), Ok(m.clone()), "{m:?}");
+    }
+}
+
+#[test]
+fn each_kind_has_a_distinct_leading_tag() {
+    let tags: Vec<u8> = all().iter().map(|m| encode(m)[0]).collect();
+    assert_eq!(tags, vec![1, 2, 3, 4, 5, 6, 7, 7, 8, 9, 10]);
+}
+
+#[test]
+fn unknown_tag_truncation_and_trailing_bytes_are_errors() {
+    assert_eq!(decode(&[99]), Err(MessageError::UnknownTag(99)));
+    assert_eq!(decode(&[]), Err(MessageError::Malformed));
+    let mut bytes = encode(&Message::Welcome { generation: 1 });
+    bytes.pop();
+    assert_eq!(decode(&bytes), Err(MessageError::Malformed));
+    let mut bytes = encode(&Message::Bye);
+    bytes.push(0);
+    assert_eq!(decode(&bytes), Err(MessageError::Malformed));
+}
+
+#[test]
+fn snapshot_with_wrong_line_count_is_malformed() {
+    let m = Message::Snapshot(Snapshot {
+        session: SessionId(1),
+        generation: 1,
+        seq: 0,
+        cols: 2,
+        rows: 3,
+        lines: vec!["a".into()],
+        cursor: Cursor { row: 0, col: 0 },
+    });
+    assert_eq!(decode(&encode(&m)), Err(MessageError::Malformed));
+}

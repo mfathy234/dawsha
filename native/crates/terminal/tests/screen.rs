@@ -1,0 +1,88 @@
+use dawsha_core::ids::SessionId;
+use dawsha_core::snapshot::Cursor;
+use dawsha_terminal::screen::Screen;
+
+#[test]
+fn plain_text_and_newlines() {
+    let mut s = Screen::new(20, 5);
+    s.feed(b"hello\r\nworld");
+    assert_eq!(s.lines(), vec!["hello", "world"]);
+    assert_eq!(s.cursor(), Cursor { row: 1, col: 5 });
+}
+
+#[test]
+fn blank_screen_has_no_lines() {
+    let s = Screen::new(10, 3);
+    assert_eq!(s.lines(), Vec::<String>::new());
+    assert_eq!(s.cursor(), Cursor { row: 0, col: 0 });
+    assert_eq!(s.size(), (10, 3));
+}
+
+#[test]
+fn utf8_split_across_feeds_is_joined() {
+    let bytes = "مر".as_bytes();
+    let mut s = Screen::new(20, 3);
+    s.feed(&bytes[..3]);
+    s.feed(&bytes[3..]);
+    assert_eq!(s.lines(), vec!["مر"]);
+}
+
+#[test]
+fn wide_characters_take_two_cells_but_appear_once() {
+    let mut s = Screen::new(20, 3);
+    s.feed("你好".as_bytes());
+    assert_eq!(s.lines(), vec!["你好"]);
+    assert_eq!(s.cursor(), Cursor { row: 0, col: 4 });
+}
+
+#[test]
+fn combining_marks_stay_with_their_base() {
+    let mut s = Screen::new(20, 3);
+    s.feed("e\u{301}x".as_bytes());
+    assert_eq!(s.lines(), vec!["e\u{301}x"]);
+    assert_eq!(s.cursor(), Cursor { row: 0, col: 2 });
+}
+
+#[test]
+fn trailing_spaces_are_trimmed() {
+    let mut s = Screen::new(20, 3);
+    s.feed(b"ab   \r\n");
+    assert_eq!(s.lines(), vec!["ab"]);
+}
+
+#[test]
+fn resize_changes_size() {
+    let mut s = Screen::new(20, 5);
+    s.resize(10, 3);
+    assert_eq!(s.size(), (10, 3));
+    s.feed(b"abcdefghijkl");
+    assert_eq!(s.lines(), vec!["abcdefghij", "kl"]);
+}
+
+#[test]
+fn snapshot_pads_lines_to_the_row_count() {
+    let mut s = Screen::new(8, 3);
+    s.feed(b"hi");
+    let snap = s.snapshot(SessionId(5), 2, 9);
+    assert_eq!(snap.lines, vec!["hi", "", ""]);
+    assert_eq!(
+        (
+            snap.session,
+            snap.generation,
+            snap.seq,
+            snap.cols,
+            snap.rows
+        ),
+        (SessionId(5), 2, 9, 8, 3)
+    );
+    assert_eq!(snap.cursor, Cursor { row: 0, col: 2 });
+}
+
+#[test]
+fn answers_a_cursor_position_query() {
+    // Windows' console host sends ESC[6n at start and waits for this answer before any output.
+    let mut s = Screen::new(80, 24);
+    s.feed(b"ab\x1b[6n");
+    assert_eq!(s.take_replies(), b"\x1b[1;3R".to_vec());
+    assert!(s.take_replies().is_empty());
+}
