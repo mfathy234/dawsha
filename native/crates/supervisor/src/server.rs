@@ -179,7 +179,12 @@ impl Supervisor {
                 args,
                 cols,
                 rows,
-            } => self.spawn(generation, program, args, cols, rows),
+            } => {
+                crate::paths::log(&format!(
+                    "spawn from window {generation}: {program} {args:?} {cols}x{rows}"
+                ));
+                self.spawn(generation, program, args, cols, rows);
+            }
             Message::Kill { session } => {
                 if let Some(s) = self.sessions.get_mut(&session) {
                     s.kill();

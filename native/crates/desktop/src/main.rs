@@ -5,7 +5,7 @@
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
 use dawsha_core::snapshot::Snapshot;
-use dawsha_desktop::input::bytes_for;
+use dawsha_desktop::input::{bytes_for, is_paste, paste_bytes};
 use dawsha_desktop::layout::{grid, term_size, Rect};
 use dawsha_desktop::link::Link;
 use iced::widget::{button, column, container, rich_text, row, span, text, Column};
@@ -46,6 +46,7 @@ enum Msg {
     Start(usize),
     Focus(usize),
     Key(keyboard::Event),
+    Paste(Option<String>),
     Resized(Size),
 }
 
@@ -66,26 +67,33 @@ fn boot() -> (App, Task<Msg>) {
     )
 }
 
-fn update(app: &mut App, msg: Msg) {
+fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     match msg {
         Msg::Tick => drain(app),
         Msg::Start(i) => start(app, i),
         Msg::Focus(i) => app.focused = i,
+        Msg::Key(event) if is_paste(&event) => return iced::clipboard::read().map(Msg::Paste),
         Msg::Key(event) => {
-            let (Some(link), Some(pane)) = (app.link.as_ref(), app.panes.get(app.focused)) else {
-                return;
-            };
             if let Some(bytes) = bytes_for(&event) {
-                link.send(&Message::Input {
-                    session: pane.snapshot.session,
-                    bytes,
-                });
+                send_input(app, bytes);
             }
         }
+        Msg::Paste(Some(text)) => send_input(app, paste_bytes(&text)),
+        Msg::Paste(None) => {}
         Msg::Resized(size) => {
             app.window = size;
             resize_all(app);
         }
+    }
+    Task::none()
+}
+
+fn send_input(app: &App, bytes: Vec<u8>) {
+    if let (Some(link), Some(pane)) = (app.link.as_ref(), app.panes.get(app.focused)) {
+        link.send(&Message::Input {
+            session: pane.snapshot.session,
+            bytes,
+        });
     }
 }
 
