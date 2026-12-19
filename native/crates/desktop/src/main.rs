@@ -30,6 +30,9 @@ const AGENTS: [(&str, &str, &str); 4] = [
 
 struct Pane {
     snapshot: Snapshot,
+    /// Claude Code prints right-to-left text already laid out (visual order); its lines are turned
+    /// back into reading order before drawing, because the text shaper lays them out again.
+    visual_order: bool,
 }
 
 struct App {
@@ -38,6 +41,7 @@ struct App {
     panes: Vec<Pane>,
     focused: usize,
     window: Size,
+    commands: std::collections::HashMap<SessionId, String>,
 }
 
 #[derive(Debug, Clone)]
@@ -62,6 +66,7 @@ fn boot() -> (App, Task<Msg>) {
             panes: Vec::new(),
             focused: 0,
             window: Size::new(1280.0, 800.0),
+            commands: std::collections::HashMap::new(),
         },
         Task::none(),
     )
@@ -191,7 +196,14 @@ fn apply(app: &mut App, message: Message) -> bool {
         Message::Snapshot(snapshot) => match position(app, snapshot.session) {
             Some(i) => app.panes[i].snapshot = snapshot,
             None => {
-                app.panes.push(Pane { snapshot });
+                let visual_order = app
+                    .commands
+                    .get(&snapshot.session)
+                    .is_some_and(|c| is_claude(c));
+                app.panes.push(Pane {
+                    snapshot,
+                    visual_order,
+                });
                 app.focused = app.panes.len() - 1;
                 return true;
             }
@@ -212,6 +224,12 @@ fn apply(app: &mut App, message: Message) -> bool {
                 return true;
             }
         }
+        Message::Info { session, command } => {
+            if let Some(i) = position(app, session) {
+                app.panes[i].visual_order = is_claude(&command);
+            }
+            app.commands.insert(session, command);
+        }
         Message::Bye => {
             app.link = None;
             app.status = "This window was replaced by a newer Dawsha Native window.".into();
@@ -219,6 +237,17 @@ fn apply(app: &mut App, message: Message) -> bool {
         _ => {}
     }
     false
+}
+
+/// Whether a session runs Claude Code, which prints Arabic in visual order.
+fn is_claude(command: &str) -> bool {
+    command
+        .split(|c: char| c.is_whitespace() || c == '\\' || c == '/')
+        .any(|w| {
+            w.eq_ignore_ascii_case("claude")
+                || w.eq_ignore_ascii_case("claude.exe")
+                || w.eq_ignore_ascii_case("claude.cmd")
+        })
 }
 
 fn position(app: &App, session: SessionId) -> Option<usize> {
@@ -265,10 +294,14 @@ fn pane_view(pane: &Pane, focused: bool, index: usize) -> Element<'_, Msg> {
     let snap = &pane.snapshot;
     let lines: Column<'_, Msg> =
         Column::with_children(snap.lines.iter().enumerate().map(|(row, line)| {
-            if focused && usize::from(snap.cursor.row) == row {
+            let line = display_line(line, pane.visual_order);
+            if focused
+                && usize::from(snap.cursor.row) == row
+                && !dawsha_terminal::bidi::has_arabic(&line)
+            {
                 cursor_line(line, usize::from(snap.cursor.col))
             } else {
-                text(line.clone())
+                text(line)
                     .font(Font::MONOSPACE)
                     .size(FONT_SIZE)
                     .line_height(iced::Pixels(CELL_H))
@@ -304,7 +337,17 @@ fn pane_view(pane: &Pane, focused: bool, index: usize) -> Element<'_, Msg> {
     .into()
 }
 
-fn cursor_line(line: &str, col: usize) -> Element<'_, Msg> {
+/// The text to draw for one row. The shaper applies the bidi algorithm, so a visual-order row
+/// (Claude Code) is first put back into reading order; the shaper then lays it out as Claude did.
+fn display_line(line: &str, visual_order: bool) -> String {
+    if visual_order {
+        dawsha_terminal::bidi::logical_from_visual(line)
+    } else {
+        line.to_string()
+    }
+}
+
+fn cursor_line<'a>(line: String, col: usize) -> Element<'a, Msg> {
     let chars: Vec<char> = line.chars().collect();
     let before: String = chars.iter().take(col).collect();
     let at: String = chars.get(col).map_or(" ".to_string(), |c| c.to_string());

@@ -34,6 +34,9 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test --all
+      - name: Install NSIS when the runner lacks it
+        shell: pwsh
+        run: if (-not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) { choco install nsis -y --no-progress }
       - name: Build the preview installer
         shell: pwsh
         run: pwsh packaging/build.ps1 -Version "0.1.0-ci.${{ github.run_number }}"

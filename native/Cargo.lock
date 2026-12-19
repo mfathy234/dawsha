@@ -691,6 +691,8 @@ dependencies = [
  "base64",
  "dawsha-core",
  "serde_json",
+ "unicode-bidi",
+ "unicode-segmentation",
 ]
 
 [[package]]

@@ -95,3 +95,16 @@ fn snapshot_with_wrong_line_count_is_malformed() {
     });
     assert_eq!(decode(&encode(&m)), Err(MessageError::Malformed));
 }
+
+#[test]
+fn info_round_trips() {
+    use dawsha_core::ids::SessionId;
+    use dawsha_core::message::{decode, encode, Message};
+    let m = Message::Info {
+        session: SessionId(7),
+        command: "cmd.exe /k claude".into(),
+    };
+    let bytes = encode(&m);
+    assert_eq!(bytes[0], 11);
+    assert_eq!(decode(&bytes), Ok(m));
+}

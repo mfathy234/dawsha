@@ -45,6 +45,12 @@ pub enum Message {
     Kill {
         session: SessionId,
     },
+    /// The command a session runs, so a window can treat agents differently (for example the
+    /// visual-order Arabic that Claude Code prints).
+    Info {
+        session: SessionId,
+        command: String,
+    },
 }
 
 /// Errors encountered during message decoding.
@@ -145,6 +151,11 @@ pub fn encode(message: &Message) -> Vec<u8> {
             w.u8(10);
             w.u64(session.0);
         }
+        Message::Info { session, command } => {
+            w.u8(11);
+            w.u64(session.0);
+            w.str(command);
+        }
     }
     w.finish()
 }
@@ -214,6 +225,10 @@ pub fn decode(bytes: &[u8]) -> Result<Message, MessageError> {
         }
         10 => Message::Kill {
             session: SessionId(r.u64()?),
+        },
+        11 => Message::Info {
+            session: SessionId(r.u64()?),
+            command: r.str()?.to_string(),
         },
         _ => return Err(MessageError::UnknownTag(tag)),
     };

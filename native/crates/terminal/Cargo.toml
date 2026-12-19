@@ -7,6 +7,8 @@ version.workspace = true
 
 [dependencies]
 alacritty_terminal = "0.26"
+unicode-bidi = "0.3"
+unicode-segmentation = "1"
 dawsha-core = { path = "../core" }
 
 [dev-dependencies]

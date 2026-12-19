@@ -96,6 +96,7 @@ fn read_loop(generation: u64, mut reader: Conn<Half, io::Sink>, tx: Sender<Event
 #[derive(Default)]
 struct Supervisor {
     sessions: BTreeMap<SessionId, Session>,
+    commands: BTreeMap<SessionId, String>,
     ids: IdGenHolder,
     client: Option<(u64, Conn<io::Empty, Half>)>,
 }
@@ -150,8 +151,13 @@ impl Supervisor {
         }
         self.client = Some((generation, writer));
         let mut out = vec![Message::Welcome { generation }];
-        for session in self.sessions.values_mut() {
+        for (id, session) in &mut self.sessions {
             session.pump();
+            let command = self.commands.get(id).cloned().unwrap_or_default();
+            out.push(Message::Info {
+                session: *id,
+                command,
+            });
             out.push(Message::Snapshot(session.snapshot(generation)));
         }
         self.send_all(out);
@@ -196,6 +202,10 @@ impl Supervisor {
 
     fn spawn(&mut self, generation: u64, program: String, args: Vec<String>, cols: u16, rows: u16) {
         let id = self.ids.0.next_id();
+        let command = std::iter::once(program.as_str())
+            .chain(args.iter().map(String::as_str))
+            .collect::<Vec<_>>()
+            .join(" ");
         let spec = SpawnSpec {
             program,
             args,
@@ -208,7 +218,14 @@ impl Supervisor {
             Ok(mut session) => {
                 let snapshot = session.snapshot(generation);
                 self.sessions.insert(id, session);
-                self.send_all(vec![Message::Snapshot(snapshot)]);
+                self.commands.insert(id, command.clone());
+                self.send_all(vec![
+                    Message::Info {
+                        session: id,
+                        command,
+                    },
+                    Message::Snapshot(snapshot),
+                ]);
             }
             Err(_) => self.send_all(vec![Message::Exit {
                 session: id,
@@ -237,6 +254,7 @@ impl Supervisor {
         }
         for id in ended {
             self.sessions.remove(&id);
+            self.commands.remove(&id);
         }
         if self.client.is_some() {
             self.send_all(out);
