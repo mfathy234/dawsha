@@ -4,8 +4,15 @@ use dawsha_core::handshake::Credential;
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
 
-/// Per-user pipe name, so two Windows accounts never share a supervisor.
+/// Per-user pipe name, so two Windows accounts never share a supervisor. `DAWSHA_NATIVE_PIPE`
+/// overrides it, so tests and a second copy never meet the installed supervisor.
 pub fn pipe_name() -> String {
+    if let Some(name) = std::env::var("DAWSHA_NATIVE_PIPE")
+        .ok()
+        .filter(|n| !n.is_empty())
+    {
+        return name;
+    }
     let user = std::env::var("USERNAME")
         .or_else(|_| std::env::var("USER"))
         .unwrap_or_else(|_| "user".into());

@@ -22,7 +22,7 @@ const GAP: f32 = 6.0;
 const TOOLBAR_H: f32 = 44.0;
 
 const AGENTS: [(&str, &str, &str); 4] = [
-    ("Shell", "DAWSHA_NATIVE_SHELL", "pwsh.exe"),
+    ("Shell", "DAWSHA_NATIVE_SHELL", ""),
     ("Claude Code", "DAWSHA_NATIVE_CLAUDE", "claude"),
     ("Codex", "DAWSHA_NATIVE_CODEX", "codex"),
     ("Antigravity", "DAWSHA_NATIVE_AGY", "agy"),
@@ -94,7 +94,16 @@ fn start(app: &mut App, index: usize) {
         return;
     };
     let (_, var, default) = AGENTS[index];
-    let program = std::env::var(var).unwrap_or_else(|_| default.to_string());
+    let program = std::env::var(var)
+        .ok()
+        .filter(|p| !p.is_empty())
+        .unwrap_or_else(|| {
+            if default.is_empty() {
+                default_shell()
+            } else {
+                default.to_string()
+            }
+        });
     let (cols, rows) = next_size(app);
     let (program, args) = if index == 0 {
         (program, vec![])
@@ -107,6 +116,19 @@ fn start(app: &mut App, index: usize) {
         cols,
         rows,
     });
+}
+
+/// PowerShell 7 when it is installed, otherwise the Windows PowerShell every Windows has.
+fn default_shell() -> String {
+    let on_path = |exe: &str| {
+        std::env::var_os("PATH")
+            .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(exe).is_file()))
+    };
+    if on_path("pwsh.exe") {
+        "pwsh.exe".into()
+    } else {
+        "powershell.exe".into()
+    }
 }
 
 fn next_size(app: &App) -> (u16, u16) {
