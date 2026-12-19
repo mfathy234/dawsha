@@ -1,0 +1,30 @@
+{
+  "name": "resize-rewrap",
+  "cols": 20,
+  "rows": 5,
+  "steps": [
+    {
+      "write": "the quick brown fox jumps"
+    },
+    {
+      "resize": {
+        "cols": 10,
+        "rows": 5
+      }
+    },
+    {
+      "write": "\r\nafter"
+    }
+  ],
+  "expect": {
+    "lines": [
+      "the quick ",
+      "jumps",
+      "after"
+    ],
+    "cursor": {
+      "row": 2,
+      "col": 5
+    }
+  }
+}

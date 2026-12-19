@@ -1,0 +1,21 @@
+{
+  "name": "scroll-past-bottom",
+  "cols": 20,
+  "rows": 3,
+  "steps": [
+    {
+      "write": "one\r\ntwo\r\nthree\r\nfour\r\nfive"
+    }
+  ],
+  "expect": {
+    "lines": [
+      "three",
+      "four",
+      "five"
+    ],
+    "cursor": {
+      "row": 2,
+      "col": 4
+    }
+  }
+}

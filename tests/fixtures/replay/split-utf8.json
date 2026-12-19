@@ -1,0 +1,25 @@
+{
+  "name": "split-utf8",
+  "cols": 30,
+  "rows": 4,
+  "steps": [
+    {
+      "writeBase64": "2YXYsdg="
+    },
+    {
+      "writeBase64": "rdio2Kcg"
+    },
+    {
+      "writeBase64": "2KjYp9mE2LnYp9mE2YU="
+    }
+  ],
+  "expect": {
+    "lines": [
+      "مرحبا بالعالم"
+    ],
+    "cursor": {
+      "row": 0,
+      "col": 13
+    }
+  }
+}
