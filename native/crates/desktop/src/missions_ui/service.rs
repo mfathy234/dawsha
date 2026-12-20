@@ -11,10 +11,12 @@ use dawsha_missions::inventory::{read_inventory, ProjectRef};
 use dawsha_missions::paths::same_location;
 use dawsha_missions::planning::{analyze, screen_text, source_text};
 use dawsha_missions::provider::CliWorkers;
-use dawsha_missions::quota::LimitStore;
+use dawsha_missions::store::now_ms;
 use dawsha_missions::workers::{resolve_workers, worker_preset, Role};
-use dawsha_missions::{validate_plan, MissionStore, MissionTask, Phase, Worker, AGENTS};
+use dawsha_missions::{validate_plan, MissionStore, MissionTask, Phase, Plan, Worker};
 
+use super::locator::{locate, override_var, search_from_env};
+use super::quota::{snapshot, Readings};
 use super::wizard::{agent_workers, plan_for, validate, WizardDraft};
 use super::{Engine, Loaded};
 
@@ -66,22 +68,25 @@ pub fn find_on_path(name: &str, path: &OsStr, windows: bool) -> Option<PathBuf> 
         .find(|candidate| candidate.is_file())
 }
 
-/// The worker CLI for a worker's provider, found on PATH. Only the three agent providers are ever looked up.
+/// The worker CLI for a worker's provider: the override the window honours, else the native program on PATH or in the
+/// installer folders. Shims are never run.
 fn locate_worker(worker: &Worker) -> Result<PathBuf, String> {
-    if !AGENTS.contains(&worker.provider.as_str()) {
-        return Err("Choose Claude, Codex or Antigravity.".into());
-    }
     let path = std::env::var_os("PATH").unwrap_or_default();
-    find_on_path(&worker.provider, &path, cfg!(windows)).ok_or_else(|| {
-        format!(
-            "Could not find the {} command on this computer.",
-            worker.provider
-        )
-    })
+    let home = std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(PathBuf::from);
+    let lookup = |name: &str| std::env::var(name).ok();
+    let search = search_from_env(&path, &lookup, home.as_deref());
+    let override_value = override_var(&worker.provider).and_then(lookup);
+    locate(&worker.provider, override_value.as_deref(), &search)
 }
 
-/// Starts the engine over the store in `root`. No quota reading is known yet, so no worker starts until one is.
-pub fn start(root: &Path, folders: Arc<Mutex<Vec<String>>>) -> Result<MissionEngine, String> {
+/// Starts the engine over the store in `root`. Workers start only on a fresh quota reading from `readings`, as in Electron.
+pub fn start(
+    root: &Path,
+    folders: Arc<Mutex<Vec<String>>>,
+    readings: &Readings,
+) -> Result<MissionEngine, String> {
     std::fs::create_dir_all(root)
         .map_err(|e| format!("Could not create the missions folder: {e}"))?;
     let store = MissionStore::open(&root.join(STORE_FILE))?;
@@ -96,7 +101,10 @@ pub fn start(root: &Path, folders: Arc<Mutex<Vec<String>>>) -> Result<MissionEng
     MissionEngine::new(
         store,
         root.to_path_buf(),
-        Box::new(LimitStore::new),
+        Box::new({
+            let readings = readings.clone();
+            move || snapshot(&readings)
+        }),
         Arc::new(RecentPermit { folders }),
         Arc::new(RunnerExecutor {
             provider: Arc::new(provider),
@@ -110,20 +118,24 @@ pub fn ensure(
     existing: Option<Engine>,
     root: &Path,
     folders: Arc<Mutex<Vec<String>>>,
+    readings: &Readings,
 ) -> Result<Engine, String> {
     match existing {
         Some(engine) => Ok(engine),
-        None => start(root, folders).map(|engine| Engine(Arc::new(engine))),
+        None => start(root, folders, readings).map(|engine| Engine(Arc::new(engine))),
     }
 }
 
-/// Reads the missions through the engine, starting it first when no read has yet.
+/// Reads the missions through the engine, starting it first when no read has yet. The read also lets the engine dispatch, so a
+/// worker starts once a fresh quota reading is there.
 pub fn load(
     existing: Option<Engine>,
     root: &Path,
     folders: Arc<Mutex<Vec<String>>>,
+    readings: &Readings,
 ) -> Result<Loaded, String> {
-    let engine = ensure(existing, root, folders)?;
+    let engine = ensure(existing, root, folders, readings)?;
+    engine.0.tick();
     let missions = engine.0.list()?;
     Ok(Loaded { engine, missions })
 }
@@ -134,11 +146,39 @@ pub fn create_draft(
     existing: Option<Engine>,
     root: &Path,
     folders: Arc<Mutex<Vec<String>>>,
+    readings: &Readings,
     recent: &[String],
     draft: &WizardDraft,
 ) -> Result<(Engine, String), String> {
     validate(draft, recent)?;
-    let engine = ensure(existing, root, folders)?;
+    let engine = ensure(existing, root, folders, readings)?;
+    let plan = draft_plan(draft)?;
+    let mut store = MissionStore::open(&root.join(STORE_FILE))?;
+    let id = store.create(plan)?;
+    Ok((engine, id))
+}
+
+/// Saves an edited mission as a new plan for the same mission, the way the Electron save does: the plan is made from the goal
+/// as `create_draft` makes it, then stored over the mission's current revision. Nothing starts.
+pub fn replan_draft(
+    existing: Option<Engine>,
+    root: &Path,
+    folders: Arc<Mutex<Vec<String>>>,
+    readings: &Readings,
+    recent: &[String],
+    draft: &WizardDraft,
+    mission: (&str, i64),
+) -> Result<(Engine, String), String> {
+    validate(draft, recent)?;
+    let engine = ensure(existing, root, folders, readings)?;
+    let plan = draft_plan(draft)?;
+    let mut store = MissionStore::open(&root.join(STORE_FILE))?;
+    store.replan(mission.0, mission.1, plan)?;
+    Ok((engine, mission.0.to_string()))
+}
+
+/// The plan a draft makes: its goal is read against its repository, the workers are resolved and the plan is validated.
+fn draft_plan(draft: &WizardDraft) -> Result<Plan, String> {
     let folder = draft.folder.clone().unwrap_or_default();
     let project = ProjectRef {
         id: folder.clone(),
@@ -158,7 +198,11 @@ pub fn create_draft(
     validate_plan(&plan)?;
     let json = serde_json::to_string(&plan).map_err(|e| e.to_string())?;
     screen_text(&json)?;
+    Ok(plan)
+}
+
+/// Records a merged task in the store, after its merge has reached git. The merge itself is already done when this runs.
+pub fn record_merge(root: &Path, mission_id: &str, task_id: &str) -> Result<(), String> {
     let mut store = MissionStore::open(&root.join(STORE_FILE))?;
-    let id = store.create(plan)?;
-    Ok((engine, id))
+    store.merged(mission_id, task_id, now_ms())
 }

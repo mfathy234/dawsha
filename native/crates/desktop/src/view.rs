@@ -9,6 +9,7 @@ use iced::{window, Background, Border, Element, Length, Padding};
 mod accounts;
 mod chat;
 mod companion;
+mod delivery;
 mod dialogs;
 mod home;
 mod home_day;
@@ -35,6 +36,7 @@ mod terminal;
 mod top_bar;
 mod usage;
 mod widgets;
+mod worktrees;
 
 use self::companion::{pip, pip_for};
 use self::dialogs::{
@@ -78,6 +80,10 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     }
     if app.show_resume {
         layers = layers.push(resume_menu(app, p));
+    }
+    let now = crate::services_ui::now_millis();
+    for layer in delivery::delivery_dialogs(&app.delivery, now, p) {
+        layers = layers.push(layer);
     }
     if let Some(name) = confirm_name(app) {
         layers = layers.push(confirm_dialog(name, p));
@@ -127,6 +133,15 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
     }
     if app.layout == Layout::Services {
         return services::services_view(&app.services, p);
+    }
+    if app.layout == Layout::Delivery {
+        let project = app
+            .settings
+            .folder
+            .as_deref()
+            .map(crate::recent::label)
+            .unwrap_or_default();
+        return delivery::delivery_view(&app.delivery, project, p);
     }
     let mut layer = stack![].width(Length::Fill).height(Length::Fill);
     for (i, rect) in app.visible() {
