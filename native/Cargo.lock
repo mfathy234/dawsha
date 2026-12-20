@@ -1008,6 +1008,7 @@ name = "dawsha-supervisor"
 version = "0.1.0"
 dependencies = [
  "dawsha-core",
+ "dawsha-recordings",
  "dawsha-terminal",
  "getrandom 0.3.4",
  "interprocess",

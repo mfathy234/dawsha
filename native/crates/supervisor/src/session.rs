@@ -171,18 +171,20 @@ impl Session {
         Ok(())
     }
 
-    pub fn pump(&mut self) -> usize {
-        let mut total = 0;
+    /// Feeds the output waiting on the pty into the screen and returns those bytes, so a recording gets
+    /// exactly what the screen got.
+    pub fn pump(&mut self) -> Vec<u8> {
+        let mut out = Vec::new();
         while let Ok(chunk) = self.output.try_recv() {
             self.screen.feed(&chunk);
-            total += chunk.len();
+            out.extend_from_slice(&chunk);
         }
         let replies = self.screen.take_replies();
         if !replies.is_empty() {
             // A program that asked for the cursor position waits for this; a write error means it exited.
             let _ = self.write_input(&replies);
         }
-        total
+        out
     }
 
     /// The changes since the last delta or snapshot: rows whose text or style changed, and the
