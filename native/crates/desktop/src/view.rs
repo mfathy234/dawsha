@@ -32,6 +32,9 @@ pub fn view(app: &App) -> Element<'_, Msg> {
     if app.show_folders {
         layers = layers.push(folder_menu(app, p));
     }
+    if app.show_resume {
+        layers = layers.push(resume_menu(app, p));
+    }
     if let Some(name) = confirm_name(app) {
         layers = layers.push(confirm_dialog(name, p));
     }
@@ -63,6 +66,12 @@ fn top_bar(app: &App, p: Palette) -> Element<'_, Msg> {
         .padding(Padding::from([4.0, 11.0]))
         .style(move |_, status| control(p, status, app.show_folders))
         .on_press(Msg::ToggleFolders),
+    );
+    bar = bar.push(
+        button(text("Resume").size(13))
+            .padding(Padding::from([4.0, 11.0]))
+            .style(move |_, status| control(p, status, app.show_resume))
+            .on_press_maybe(app.link.as_ref().map(|_| Msg::ToggleResume)),
     );
     for (i, (kind, _, _)) in LAUNCHERS.iter().enumerate() {
         let label = row![mark_view(*kind, theme), text(kind.label()).size(13)]
@@ -539,6 +548,111 @@ fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
     .spacing(14)
     .width(Length::Fixed(440.0));
     modal(card, p)
+}
+
+/// The Resume menu: saved Claude Code and Codex sessions for the current folder.
+fn resume_menu(app: &App, p: Palette) -> Element<'_, Msg> {
+    let theme = app.settings.theme;
+    let folder = app
+        .settings
+        .folder
+        .as_deref()
+        .map_or("Home folder".to_string(), crate::recent::label);
+    let mut list = Column::new().spacing(2);
+    list = list.push(text(format!("Resume in {folder}")).size(11).color(p.text3));
+    match &app.resumable {
+        None => list = list.push(text("Looking for sessions…").size(12).color(p.text2)),
+        Some(found) if found.is_empty() => {
+            let hint = if app.settings.folder.is_some() {
+                "No Claude Code or Codex sessions were saved in this folder yet."
+            } else {
+                "Choose a folder first: sessions are listed per folder."
+            };
+            list = list.push(text(hint).size(12).color(p.text2));
+        }
+        Some(found) => {
+            for session in found {
+                let kind = match session.agent {
+                    dawsha_agents::scan::Agent::Claude => Kind::Claude,
+                    dawsha_agents::scan::Agent::Codex => Kind::Codex,
+                };
+                let item = row![
+                    mark_view(kind, theme),
+                    text(session.title.clone())
+                        .size(13)
+                        .color(p.text)
+                        .width(Length::Fill),
+                    text(ago(session.modified)).size(11).color(p.text3),
+                ]
+                .spacing(8)
+                .align_y(iced::Alignment::Center);
+                list = list.push(
+                    button(item)
+                        .width(Length::Fill)
+                        .padding(Padding::from([5.0, 8.0]))
+                        .style(move |_, status| row_style(p, status, false))
+                        .on_press(Msg::Resume(session.clone())),
+                );
+            }
+        }
+    }
+    popover(
+        list.width(Length::Fixed(460.0)),
+        196.0,
+        Msg::ToggleResume,
+        p,
+    )
+}
+
+/// "5 min ago", "3 h ago", "2 days ago".
+fn ago(when: std::time::SystemTime) -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(when)
+        .map_or(0, |d| d.as_secs());
+    match secs {
+        0..=59 => "just now".into(),
+        60..=3599 => format!("{} min ago", secs / 60),
+        3600..=86_399 => format!("{} h ago", secs / 3600),
+        86_400..=172_799 => "yesterday".into(),
+        _ => format!("{} days ago", secs / 86_400),
+    }
+}
+
+/// A menu card under the top bar at `left`; a click outside it sends `close`.
+fn popover<'a>(content: Column<'a, Msg>, left: f32, close: Msg, p: Palette) -> Element<'a, Msg> {
+    let card = container(content)
+        .padding(10)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(p.pop)),
+            text_color: Some(p.text),
+            border: Border {
+                color: p.line2,
+                width: 1.0,
+                radius: RADIUS_POP.into(),
+            },
+            shadow: iced::Shadow {
+                color: Color {
+                    a: 0.35,
+                    ..Color::BLACK
+                },
+                offset: iced::Vector::new(0.0, 8.0),
+                blur_radius: 22.0,
+            },
+            ..container::Style::default()
+        });
+    let backdrop = mouse_area(
+        container(Space::new())
+            .width(Length::Fill)
+            .height(Length::Fill),
+    )
+    .on_press(close);
+    let placed = container(card).padding(Padding {
+        top: TOP_BAR - 4.0,
+        left,
+        right: 0.0,
+        bottom: 0.0,
+    });
+    stack![backdrop, placed].into()
 }
 
 /// The folder menu: recent folders and the system picker, under the top bar's folder button.
