@@ -1,12 +1,6 @@
-//! Pull request validation and guarded merge command construction.
+//! Pull request input checks and the guarded merge command: plain gh flags only, never a repository override.
 
-/// A supported GitHub merge method.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum MergeMethod {
-    Squash,
-    Merge,
-    Rebase,
-}
+const MERGE_TOKEN_CHARS: &str = "._:=@/-";
 
 /// Validates a PR title according to the Electron UI limits.
 pub fn title_problem(title: &str) -> Option<&'static str> {
@@ -55,50 +49,80 @@ pub fn base_problem(base: &str) -> Option<&'static str> {
     }
 }
 
-/// Parses a confirmed merge command into safe `gh` arguments.
+/// Whether a value is a plausible pull request number.
+pub fn is_pr_number(number: u64) -> bool {
+    number > 0 && number < 1_000_000_000
+}
+
+/// Whether a value is a full 40-character commit id.
+pub fn is_commit_sha(value: &str) -> bool {
+    value.len() == 40 && value.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+fn is_merge_token(token: &str) -> bool {
+    !token.is_empty()
+        && token
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || MERGE_TOKEN_CHARS.contains(c))
+}
+
+/// Parses a project's merge command into `gh pr merge` arguments, and whether it asks for `--admin`.
+///
+/// The command runs without a shell, so only plain flags are accepted. The number in the command, if any, must be this pull request.
 pub fn parse_merge_command(
     command: &str,
-    number: u32,
+    number: u64,
     head_sha: &str,
 ) -> Result<(Vec<String>, bool), String> {
-    let words = if command.trim().is_empty() {
-        vec!["gh", "pr", "merge", "<n>", "--squash"]
+    let template = if command.trim().is_empty() {
+        "gh pr merge <n> --squash"
     } else {
-        command.split_whitespace().collect()
+        command.trim()
     };
-    if words.len() < 3 || words[0] != "gh" || words[1] != "pr" || words[2] != "merge" {
-        return Err("Use a plain gh pr merge command.".into());
+    let tokens: Vec<&str> = template.split_whitespace().collect();
+    if tokens.first() != Some(&"gh")
+        || tokens.get(1) != Some(&"pr")
+        || tokens.get(2) != Some(&"merge")
+    {
+        return Err("The merge command must start with \"gh pr merge\".".into());
     }
-    if number == 0 || number >= 1_000_000_000 {
+    if !is_pr_number(number) {
         return Err("That is not a pull request number.".into());
     }
-    let mut flags = Vec::new();
-    for word in words
-        .into_iter()
-        .skip(3)
-        .filter(|w| *w != "<n>" && *w != "{n}")
-    {
-        if !word.starts_with('-')
-            || !word
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '=' | '.'))
-        {
-            return Err(
-                "Use only plain flags in the merge command, like --squash or --admin.".into(),
-            );
-        }
-        if word.starts_with("--repo") || word.starts_with("-R") {
-            return Err("Leave out --repo: Dawsha merges the pull request of this session.".into());
-        }
-        flags.push(word.to_owned());
+    let flags: Vec<&str> = tokens[3..]
+        .iter()
+        .copied()
+        .filter(|token| *token != "<n>" && *token != "{n}")
+        .collect();
+    if flags.iter().any(|token| !is_merge_token(token)) {
+        return Err("Use only plain flags in the merge command, like --squash or --admin.".into());
     }
-    let admin = flags.iter().any(|flag| flag == "--admin");
-    let mut args = vec!["pr".into(), "merge".into(), number.to_string()];
-    args.extend(flags);
-    if head_sha.len() == 40
-        && head_sha.chars().all(|c| c.is_ascii_hexdigit())
-        && !args.iter().any(|a| a.starts_with("--match-head-commit"))
+    if flags
+        .iter()
+        .any(|token| token.starts_with("--repo") || token.starts_with("-R"))
     {
+        return Err("Leave out --repo: Dawsha merges the pull request of this session.".into());
+    }
+    let numbers: Vec<&str> = flags
+        .iter()
+        .copied()
+        .filter(|token| token.chars().all(|c| c.is_ascii_digit()) && !token.is_empty())
+        .collect();
+    if numbers.iter().any(|token| *token != number.to_string()) {
+        return Err("The merge command names a different pull request.".into());
+    }
+    let others: Vec<String> = flags
+        .iter()
+        .filter(|token| !numbers.contains(token))
+        .map(|token| (*token).to_owned())
+        .collect();
+    let admin = others.iter().any(|flag| flag == "--admin");
+    let has_head = others
+        .iter()
+        .any(|flag| flag.starts_with("--match-head-commit"));
+    let mut args = vec!["pr".to_owned(), "merge".to_owned(), number.to_string()];
+    args.extend(others);
+    if is_commit_sha(head_sha) && !has_head {
         args.push(format!("--match-head-commit={head_sha}"));
     }
     Ok((args, admin))
