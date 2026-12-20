@@ -8,6 +8,8 @@ pub mod chat_handover;
 pub mod chat_log;
 pub mod companion;
 pub mod format;
+pub mod home;
+pub mod home_data;
 pub mod http;
 pub mod input;
 pub mod layout;
