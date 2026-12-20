@@ -46,7 +46,7 @@ use self::skills::{
 #[cfg(windows)]
 use self::tray::tray_actions;
 use crate::input::paste_bytes;
-use crate::layout::{grid_min, term_size, Rect};
+use crate::layout::{grid_fit, term_size, Rect};
 use crate::link::Link;
 use crate::pane::{Kind, Pane};
 use crate::panel::{Confirm, Panel, PanelTab};
@@ -121,6 +121,9 @@ pub const RESUME_LIMIT: usize = 15;
 
 /// The fewest terminal columns a grid pane gets before the grid drops a column.
 pub const MIN_PANE_COLS: u16 = 50;
+
+/// The fewest terminal rows a grid pane aims for.
+pub const MIN_PANE_ROWS: u16 = 8;
 
 /// How long after start the window waits for the supervisor's existing sessions before it runs
 /// DAWSHA_NATIVE_AUTOSTART; if any session came back, the autostart list is skipped.
@@ -333,11 +336,12 @@ impl App {
     /// filling the area, in the focus layout.
     pub fn visible(&self) -> Vec<(usize, Rect)> {
         match self.layout {
-            Layout::Grid => grid_min(
+            Layout::Grid => grid_fit(
                 self.panes.len(),
                 self.grid_area(),
                 GAP,
                 self.min_pane_width(),
+                self.min_pane_height(),
             )
             .into_iter()
             .enumerate()
@@ -352,6 +356,12 @@ impl App {
     pub fn min_pane_width(&self) -> f32 {
         let (w, _) = self.cell();
         f32::from(MIN_PANE_COLS) * w + 2.0 * PANE_PAD
+    }
+
+    /// The shortest a grid pane should be: MIN_PANE_ROWS rows plus its header.
+    pub fn min_pane_height(&self) -> f32 {
+        let (_, h) = self.cell();
+        f32::from(MIN_PANE_ROWS) * h + 2.0 * PANE_PAD + PANE_HEADER
     }
 
     /// Terminal columns and rows that fit a pane rectangle.
