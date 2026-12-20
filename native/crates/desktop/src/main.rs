@@ -21,6 +21,12 @@ fn boot() -> (App, Task<Msg>) {
             .collect::<Vec<_>>()
             .join(" ");
     }
+    #[cfg(windows)]
+    if let Err(e) = dawsha_desktop::tray::install() {
+        if status.is_empty() {
+            status = e;
+        }
+    }
     let starts = std::env::var("DAWSHA_NATIVE_AUTOSTART")
         .map(|l| autostart(&l))
         .unwrap_or_default();

@@ -22,3 +22,6 @@ workspace = true
 [[bin]]
 name = "dawsha-native"
 path = "src/main.rs"
+
+[target.'cfg(windows)'.dependencies]
+tray-icon = "0.28"
