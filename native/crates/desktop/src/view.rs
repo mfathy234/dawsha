@@ -10,8 +10,10 @@ mod accounts;
 mod dialogs;
 mod menus;
 mod panel;
+mod session;
 mod settings;
 mod sidebar;
+mod skills;
 mod terminal;
 mod top_bar;
 mod usage;
@@ -56,6 +58,9 @@ pub fn view(app: &App) -> Element<'_, Msg> {
     }
     if let Some(confirm) = &app.panel.accounts.confirm {
         layers = layers.push(account_dialog(confirm, p));
+    }
+    if app.panel.skills.confirm_remove {
+        layers = layers.push(skills::remove_dialog(&app.panel.skills, p));
     }
     layers.into()
 }

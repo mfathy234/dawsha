@@ -1,0 +1,336 @@
+use dawsha_desktop::app::{update, App, Msg};
+use dawsha_desktop::panel::PanelTab;
+use dawsha_desktop::services::Locations;
+use dawsha_desktop::settings::Settings;
+use dawsha_desktop::skills_service::{change_dawsha_skill, load_skills, SkillOp, SkillsLocations};
+use dawsha_desktop::skills_view::{
+    empty_line, export_label, install_summary, meta_line, skill_current, skill_installed, visible,
+    SkillFilter, SkillKind,
+};
+use dawsha_skills::{InstallState, SkillEntry, SkillHomes, SkillLocations, SkillStatus};
+use std::path::{Path, PathBuf};
+
+fn window() -> App {
+    let mut app = App::new(None, String::new(), Settings::default());
+    app.window = iced::Size::new(1280.0, 800.0);
+    app.locations = Locations::default();
+    app
+}
+
+fn entry(name: &str, agent: &str, kind: &str, path: &str) -> SkillEntry {
+    SkillEntry {
+        id: format!("{name}-{agent}-{kind}"),
+        name: name.into(),
+        kind: kind.into(),
+        agent: agent.into(),
+        scope: "user".into(),
+        path: PathBuf::from(path),
+        project: None,
+        description: Some(format!("About {name}")),
+        linked: false,
+        link_target: None,
+    }
+}
+
+fn sample() -> Vec<SkillEntry> {
+    let mut project = entry(
+        "review",
+        "claude",
+        "skill",
+        "C:/work/app/.claude/skills/review",
+    );
+    project.project = Some(PathBuf::from("C:/work/app"));
+    let mut linked = entry(
+        "deploy",
+        "shared",
+        "skill",
+        "C:/Users/me/.agents/skills/deploy",
+    );
+    linked.linked = true;
+    linked.link_target = Some(PathBuf::from("D:/shared/deploy"));
+    vec![
+        entry(
+            "writer",
+            "codex",
+            "skill",
+            "C:/Users/me/.codex/skills/writer",
+        ),
+        project,
+        linked,
+        entry(
+            "planner",
+            "claude",
+            "agent",
+            "C:/Users/me/.claude/agents/planner.md",
+        ),
+    ]
+}
+
+fn scratch(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("dawsha-desktop-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("temp folder");
+    dir
+}
+
+fn skills_at(root: &Path) -> SkillsLocations {
+    SkillsLocations {
+        locations: SkillLocations {
+            claude: root.join("claude"),
+            codex: root.join("codex"),
+            shared: root.join("shared"),
+            projects: Vec::new(),
+        },
+        homes: SkillHomes {
+            claude: root.join("claude"),
+            codex: root.join("codex"),
+        },
+    }
+}
+
+#[test]
+fn selecting_the_skills_tab_scans_once_and_the_session_tab_reads() {
+    let mut app = window();
+    let _ = update(&mut app, Msg::TogglePanel);
+    let _ = update(&mut app, Msg::SelectTab(PanelTab::Skills));
+    assert_eq!(app.panel.tab, PanelTab::Skills);
+    assert!(
+        app.panel.skills.busy,
+        "opening the Skills tab starts a scan"
+    );
+    let _ = update(&mut app, Msg::SkillsLoaded(Err("stop".into())));
+    let _ = update(&mut app, Msg::SelectTab(PanelTab::Session));
+    assert_eq!(app.panel.tab, PanelTab::Session);
+    assert!(
+        app.panel.session.loading,
+        "opening the Session tab starts a read"
+    );
+    let _ = update(&mut app, Msg::SelectTab(PanelTab::Accounts));
+    assert_eq!(app.panel.tab, PanelTab::Accounts);
+    assert!(app.panel.open);
+}
+
+#[test]
+fn the_skills_scan_is_not_repeated_once_it_has_loaded() {
+    let mut app = window();
+    let _ = update(&mut app, Msg::TogglePanel);
+    let _ = update(&mut app, Msg::SelectTab(PanelTab::Skills));
+    let _ = update(
+        &mut app,
+        Msg::SkillsLoaded(Ok(dawsha_desktop::skills_service::SkillsUpdate {
+            entries: sample(),
+            status: unknown_status(),
+        })),
+    );
+    let _ = update(&mut app, Msg::SelectTab(PanelTab::Accounts));
+    let _ = update(&mut app, Msg::SelectTab(PanelTab::Skills));
+    assert!(
+        !app.panel.skills.busy,
+        "a loaded list is kept until Refresh"
+    );
+}
+
+fn unknown_status() -> SkillStatus {
+    SkillStatus {
+        claude: InstallState::Missing,
+        codex: InstallState::Missing,
+    }
+}
+
+#[test]
+fn the_list_splits_skills_from_agents_and_filters_by_provider() {
+    let items = sample();
+    let skills = visible(&items, SkillKind::Skill, SkillFilter::All, "");
+    assert_eq!(skills.len(), 3);
+    let agents = visible(&items, SkillKind::Agent, SkillFilter::All, "");
+    assert_eq!(agents.len(), 1);
+    let claude = visible(&items, SkillKind::Skill, SkillFilter::Claude, "");
+    assert_eq!(
+        claude.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(),
+        ["review"]
+    );
+    let shared = visible(&items, SkillKind::Skill, SkillFilter::Shared, "");
+    assert_eq!(shared.len(), 1);
+    assert_eq!(shared[0].name, "deploy");
+}
+
+#[test]
+fn the_search_matches_every_word_across_name_path_and_project() {
+    let items = sample();
+    let by_project = visible(&items, SkillKind::Skill, SkillFilter::All, "APP review");
+    assert_eq!(by_project.len(), 1);
+    assert_eq!(by_project[0].name, "review");
+    let by_path = visible(&items, SkillKind::Skill, SkillFilter::All, "codex writer");
+    assert_eq!(by_path.len(), 1);
+    let none = visible(&items, SkillKind::Skill, SkillFilter::All, "writer shared");
+    assert!(none.is_empty(), "every word must match");
+    assert_eq!(
+        empty_line(SkillKind::Skill, "writer shared"),
+        "No skills found for this search."
+    );
+    assert_eq!(
+        empty_line(SkillKind::Agent, "  "),
+        "No agents found for this filter."
+    );
+}
+
+#[test]
+fn an_arabic_search_term_matches_an_arabic_name() {
+    let mut items = sample();
+    items.push(entry(
+        "مراجعة",
+        "claude",
+        "skill",
+        "C:/Users/me/.claude/skills/مراجعة",
+    ));
+    let found = visible(&items, SkillKind::Skill, SkillFilter::All, "مراجعة");
+    assert_eq!(found.len(), 1);
+}
+
+#[test]
+fn export_labels_name_the_count_and_the_provider() {
+    assert_eq!(
+        export_label(0, SkillKind::Skill, SkillFilter::All),
+        "Export skills"
+    );
+    assert_eq!(
+        export_label(1, SkillKind::Agent, SkillFilter::All),
+        "Export all 1 agent"
+    );
+    assert_eq!(
+        export_label(3, SkillKind::Skill, SkillFilter::All),
+        "Export all 3 skills"
+    );
+    assert_eq!(
+        export_label(2, SkillKind::Skill, SkillFilter::Claude),
+        "Export 2 Claude skills"
+    );
+    assert_eq!(
+        export_label(2, SkillKind::Agent, SkillFilter::Shared),
+        "Export 2 shared agents"
+    );
+}
+
+#[test]
+fn rows_say_who_owns_the_item_and_where_it_lives() {
+    let items = sample();
+    assert_eq!(meta_line(&items[0]), "Codex · Your computer");
+    assert_eq!(meta_line(&items[1]), "Claude Code · C:/work/app");
+    assert_eq!(meta_line(&items[2]), "Shared · Your computer");
+}
+
+#[test]
+fn the_dawsha_skill_summary_uses_the_settings_words() {
+    let status = SkillStatus {
+        claude: InstallState::Installed,
+        codex: InstallState::Outdated,
+    };
+    assert_eq!(
+        install_summary(&status),
+        "Claude: installed. Codex: installed, an older copy."
+    );
+    assert!(skill_installed(&status));
+    assert!(!skill_current(&status));
+    assert!(!skill_installed(&unknown_status()));
+}
+
+#[test]
+fn asking_to_remove_the_dawsha_skill_waits_for_confirmation() {
+    let mut app = window();
+    let _ = update(&mut app, Msg::TogglePanel);
+    let _ = update(&mut app, Msg::SelectTab(PanelTab::Skills));
+    let _ = update(&mut app, Msg::SkillsLoaded(Err("stop".into())));
+    let _ = update(&mut app, Msg::AskRemoveSkill);
+    assert!(app.panel.skills.confirm_remove);
+    let _ = update(&mut app, Msg::CancelRemoveSkill);
+    assert!(!app.panel.skills.confirm_remove);
+    let _ = update(&mut app, Msg::ConfirmRemoveSkill);
+    assert!(!app.panel.skills.busy, "confirming nothing removes nothing");
+}
+
+#[test]
+fn a_confirmed_removal_runs_once_and_closes_the_question() {
+    let mut app = window();
+    let _ = update(&mut app, Msg::TogglePanel);
+    let _ = update(&mut app, Msg::SelectTab(PanelTab::Skills));
+    let _ = update(&mut app, Msg::SkillsLoaded(Err("stop".into())));
+    let _ = update(&mut app, Msg::AskRemoveSkill);
+    let _ = update(&mut app, Msg::ConfirmRemoveSkill);
+    assert!(!app.panel.skills.confirm_remove);
+    assert!(app.panel.skills.busy);
+}
+
+#[test]
+fn installing_needs_no_confirmation() {
+    let mut app = window();
+    let _ = update(&mut app, Msg::ChangeDawshaSkill(SkillOp::Install));
+    assert!(app.panel.skills.busy);
+    assert!(!app.panel.skills.confirm_remove);
+}
+
+#[test]
+fn a_failed_change_shows_its_reason_and_a_finished_one_says_what_happened() {
+    let mut app = window();
+    let _ = update(
+        &mut app,
+        Msg::SkillChanged(SkillOp::Remove, Err("locked".into())),
+    );
+    assert_eq!(app.panel.skills.error.as_deref(), Some("locked"));
+    let status = unknown_status();
+    let _ = update(
+        &mut app,
+        Msg::SkillChanged(
+            SkillOp::Install,
+            Ok(dawsha_desktop::skills_service::SkillsUpdate {
+                entries: Vec::new(),
+                status,
+            }),
+        ),
+    );
+    assert_eq!(
+        app.panel.skills.message.as_deref(),
+        Some("Installed the Dawsha skill")
+    );
+    assert!(app.panel.skills.error.is_none());
+}
+
+#[test]
+fn the_dawsha_skill_installs_into_temp_homes_and_removes_again() {
+    let root = scratch("skill-install");
+    let locations = skills_at(&root);
+    let installed = change_dawsha_skill(Some(&locations), &SkillOp::Install, &[]).expect("install");
+    let status = installed.status;
+    assert_eq!(status.claude, InstallState::Installed);
+    assert_eq!(status.codex, InstallState::Installed);
+    let removed = change_dawsha_skill(Some(&locations), &SkillOp::Remove, &[]).expect("remove");
+    assert_eq!(removed.status.claude, InstallState::Missing);
+    assert_eq!(removed.status.codex, InstallState::Missing);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_scan_reads_user_skills_from_temp_folders_with_their_descriptions() {
+    let root = scratch("skill-scan");
+    let folder = root.join("shared").join("skills").join("alpha");
+    std::fs::create_dir_all(&folder).expect("skill folder");
+    std::fs::write(
+        folder.join("SKILL.md"),
+        "---\ndescription: Checks the alpha thing\n---\n# Alpha\n",
+    )
+    .expect("skill file");
+    let update = load_skills(Some(&skills_at(&root)), &[]).expect("scan");
+    let alpha = update
+        .entries
+        .iter()
+        .find(|entry| entry.name == "alpha")
+        .expect("alpha is listed");
+    assert_eq!(alpha.agent, "shared");
+    assert_eq!(alpha.description.as_deref(), Some("Checks the alpha thing"));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn without_locations_nothing_is_read_or_changed() {
+    assert!(load_skills(None, &[]).is_err());
+    assert!(change_dawsha_skill(None, &SkillOp::Remove, &[]).is_err());
+}
