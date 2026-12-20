@@ -2,6 +2,7 @@
 
 pub mod agents;
 pub mod cipher;
+pub mod claude_config;
 pub mod login;
 pub mod rotation;
 pub mod service;
@@ -22,7 +23,8 @@ pub use cipher::ElectronCipher;
 pub use cipher::{local_state_path, Cipher};
 pub use login::{
     identity_of, login_paths, read_credentials, read_oauth_account, write_credentials,
-    write_oauth_account, CredentialStore, FileCredentialStore, Identity, LoginPaths,
+    write_oauth_account, write_oauth_account_observing, CredentialStore, FileCredentialStore,
+    Identity, LoginPaths,
 };
 pub use rotation::{
     decide_rotation, default_account_settings, pick_next_account, sanitize_account_settings,
