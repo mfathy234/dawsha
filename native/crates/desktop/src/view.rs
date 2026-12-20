@@ -1,12 +1,13 @@
 //! Drawing: the top bar, the session list, the pane grid and the dialogs, in Quiet Slate.
 
-use crate::app::{confirm_name, App, Msg};
+use crate::app::{confirm_name, App, Layout, Msg};
 use crate::pane::Pane;
 use crate::theme::{palette, Palette, GAP, PANE_HEADER, PANE_PAD, RADIUS_CONTROL};
 use iced::widget::{button, center, column, container, mouse_area, row, stack, text, Space};
 use iced::{Background, Border, Element, Length, Padding};
 
 mod accounts;
+mod chat;
 mod dialogs;
 mod menus;
 mod panel;
@@ -66,6 +67,9 @@ pub fn view(app: &App) -> Element<'_, Msg> {
 }
 
 fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
+    if app.layout == Layout::Chat {
+        return chat::chat_view(app, p);
+    }
     let mut layer = stack![].width(Length::Fill).height(Length::Fill);
     for (i, rect) in app.visible() {
         let Some(pane) = app.panes.get(i) else {
