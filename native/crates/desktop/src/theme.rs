@@ -94,6 +94,8 @@ pub const RADIUS_CONTROL: f32 = 8.0;
 pub const RADIUS_POP: f32 = 12.0;
 /// Height of the top bar.
 pub const TOP_BAR: f32 = 44.0;
+/// Width of the right side panel: the Electron side panel's default width.
+pub const PANEL_WIDTH: f32 = 380.0;
 /// Width of the session list.
 pub const SIDEBAR: f32 = 220.0;
 /// Height of a pane's header.

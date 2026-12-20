@@ -10,12 +10,16 @@ version.workspace = true
 dawsha-core = { path = "../core" }
 dawsha-supervisor = { path = "../supervisor" }
 dawsha-terminal = { path = "../terminal" }
+dawsha-accounts = { path = "../accounts" }
 dawsha-agents = { path = "../agents" }
 dawsha-status = { path = "../status" }
+dawsha-usage = { path = "../usage" }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 iced = { version = "0.14", features = ["tokio"] }
 interprocess = "2.4"
 rfd = "0.15"
 serde_json = "1"
+ureq = "2"
 
 [lints]
 workspace = true

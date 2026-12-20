@@ -1,0 +1,111 @@
+//! The Settings card: theme, font size, close confirmation, shell and the status bridge.
+
+use crate::app::{App, Msg};
+use crate::settings::Theme;
+use crate::theme::Palette;
+use iced::widget::{button, column, row, text};
+use iced::{Element, Length, Padding};
+
+use super::widgets::{bold, control, primary, segment};
+
+use super::dialogs::modal;
+
+/// The status bridge row: whether Claude Code reports session status to Dawsha, and a button to change it.
+pub(super) fn bridge_row(app: &App, p: Palette) -> Element<'_, Msg> {
+    use crate::bridge::BridgeAction;
+    let (state, action) = match &app.bridge {
+        Some(b) if b.error.is_some() => ("Settings file has a problem", None),
+        Some(b) if b.installed => ("Installed", Some(("Remove", BridgeAction::Remove))),
+        Some(_) => ("Not installed", Some(("Install", BridgeAction::Install))),
+        None => ("Claude Code folder not found", None),
+    };
+    let mut line = row![column![
+        text("Session status from Claude Code")
+            .size(13)
+            .color(p.text),
+        text(state).size(11).color(p.text3),
+    ]
+    .width(Length::Fill),]
+    .spacing(6)
+    .align_y(iced::Alignment::Center);
+    if let Some((label, act)) = action {
+        line = line.push(
+            button(text(label).size(13))
+                .padding(Padding::from([4.0, 11.0]))
+                .style(move |_, status| control(p, status, false))
+                .on_press(Msg::AskBridge(act)),
+        );
+    }
+    line.into()
+}
+
+pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
+    let s = &app.settings;
+    let theme_row = row![
+        text("Theme").size(13).color(p.text).width(Length::Fill),
+        segment(
+            "Dark",
+            s.theme == Theme::Dark,
+            Msg::SetTheme(Theme::Dark),
+            p
+        ),
+        segment(
+            "Light",
+            s.theme == Theme::Light,
+            Msg::SetTheme(Theme::Light),
+            p
+        ),
+    ]
+    .spacing(4)
+    .align_y(iced::Alignment::Center);
+    let font_row = row![
+        text("Font size").size(13).color(p.text).width(Length::Fill),
+        segment("−", false, Msg::FontSize(s.font_size - 1.0), p),
+        text(format!("{}", s.font_size)).size(13).color(p.text2),
+        segment("+", false, Msg::FontSize(s.font_size + 1.0), p),
+    ]
+    .spacing(6)
+    .align_y(iced::Alignment::Center);
+    let confirm_row = row![
+        text("Ask before closing a running session")
+            .size(13)
+            .color(p.text)
+            .width(Length::Fill),
+        segment("On", s.confirm_close, Msg::SetConfirmClose(true), p),
+        segment("Off", !s.confirm_close, Msg::SetConfirmClose(false), p),
+    ]
+    .spacing(4)
+    .align_y(iced::Alignment::Center);
+    let shell = s
+        .shell
+        .clone()
+        .unwrap_or_else(|| "PowerShell (default)".into());
+    let card = column![
+        row![
+            text("Settings")
+                .size(16)
+                .font(bold())
+                .color(p.text)
+                .width(Length::Fill),
+            button(text("Done").size(13))
+                .padding(Padding::from([4.0, 11.0]))
+                .style(move |_, status| primary(p, status))
+                .on_press(Msg::ToggleSettings),
+        ]
+        .align_y(iced::Alignment::Center),
+        theme_row,
+        font_row,
+        confirm_row,
+        row![
+            text("Shell").size(13).color(p.text).width(Length::Fill),
+            text(shell).size(13).color(p.text2)
+        ],
+        bridge_row(app, p),
+        text("Saved to settings.json in the Dawsha Native data folder.")
+            .size(11)
+            .color(p.text3),
+    ]
+    .spacing(14)
+    .width(Length::Fixed(440.0));
+    modal(card, p)
+}

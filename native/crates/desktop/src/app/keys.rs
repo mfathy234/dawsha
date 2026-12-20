@@ -1,0 +1,148 @@
+//! Keyboard handling: shortcuts, copy, paste, pane cycling and sending typed input to the focused session.
+
+use super::panes::{remove_pane, resize_all};
+use super::pointer::scroll_focused;
+use super::{Layout, Msg};
+use crate::app::App;
+use crate::input::{bytes_for, is_paste};
+use crate::pane::Pane;
+use dawsha_core::message::Message;
+use iced::keyboard::{self, key::Named, Key};
+use iced::Task;
+
+pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
+    if app.panel.accounts.confirm.is_some() {
+        if is_named(event, Named::Escape) {
+            app.panel.accounts.confirm = None;
+        }
+        return Task::none();
+    }
+    if app.confirm_close.is_some() {
+        // The dialog takes the keyboard: Escape cancels; closing needs the named button.
+        if is_named(event, Named::Escape) {
+            app.confirm_close = None;
+        }
+        return Task::none();
+    }
+    if is_copy(app, event) {
+        return copy_selection(app);
+    }
+    if is_paste(event) {
+        return iced::clipboard::read().map(Msg::Paste);
+    }
+    if let Some(forward) = cycle_key(event) {
+        cycle(app, forward);
+        return Task::none();
+    }
+    if let Some(lines) = page_scroll(event) {
+        scroll_focused(app, lines);
+        return Task::none();
+    }
+    if let Some(bytes) = bytes_for(event) {
+        if let Some(pane) = app.panes.get_mut(app.focused) {
+            pane.selection = None;
+        }
+        send_input(app, bytes);
+    }
+    Task::none()
+}
+
+fn is_named(event: &keyboard::Event, name: Named) -> bool {
+    matches!(event, keyboard::Event::KeyPressed { key: Key::Named(n), .. } if *n == name)
+}
+
+/// Ctrl+Shift+C always copies; Ctrl+C copies only while there is a selection (otherwise it is
+/// the interrupt key for the program).
+fn is_copy(app: &App, event: &keyboard::Event) -> bool {
+    let keyboard::Event::KeyPressed {
+        key: Key::Character(c),
+        modifiers,
+        ..
+    } = event
+    else {
+        return false;
+    };
+    if !modifiers.control() || !c.eq_ignore_ascii_case("c") {
+        return false;
+    }
+    modifiers.shift()
+        || app
+            .panes
+            .get(app.focused)
+            .is_some_and(|p| p.selection.is_some_and(|s| !s.is_empty()))
+}
+
+/// Ctrl+Tab focuses the next pane, Ctrl+Shift+Tab the previous one.
+fn cycle_key(event: &keyboard::Event) -> Option<bool> {
+    let keyboard::Event::KeyPressed {
+        key: Key::Named(Named::Tab),
+        modifiers,
+        ..
+    } = event
+    else {
+        return None;
+    };
+    modifiers.control().then_some(!modifiers.shift())
+}
+
+pub(super) fn cycle(app: &mut App, forward: bool) {
+    let n = app.panes.len();
+    if n < 2 {
+        return;
+    }
+    app.focused = if forward {
+        (app.focused + 1) % n
+    } else {
+        (app.focused + n - 1) % n
+    };
+    if app.layout == Layout::Focus {
+        resize_all(app);
+    }
+}
+
+/// Shift+PageUp / Shift+PageDown scroll the focused pane by a screen.
+fn page_scroll(event: &keyboard::Event) -> Option<i32> {
+    let keyboard::Event::KeyPressed {
+        key: Key::Named(n),
+        modifiers,
+        ..
+    } = event
+    else {
+        return None;
+    };
+    match n {
+        Named::PageUp if modifiers.shift() => Some(i32::MAX),
+        Named::PageDown if modifiers.shift() => Some(i32::MIN),
+        _ => None,
+    }
+}
+
+fn copy_selection(app: &mut App) -> Task<Msg> {
+    let Some(pane) = app.panes.get_mut(app.focused) else {
+        return Task::none();
+    };
+    let Some(selection) = pane.selection.take() else {
+        return Task::none();
+    };
+    let text = selection.text(&pane.reading_lines());
+    if text.is_empty() {
+        return Task::none();
+    }
+    iced::clipboard::write(text)
+}
+
+pub(super) fn send_input(app: &mut App, bytes: Vec<u8>) {
+    // An ended pane takes no input: Enter or Escape dismisses it, other keys do nothing.
+    if app.panes.get(app.focused).is_some_and(Pane::ended) {
+        if bytes == b"\r" || bytes == b"\x1b" {
+            remove_pane(app, app.focused);
+        }
+        return;
+    }
+    if let Some(pane) = app.panes.get(app.focused) {
+        app.send(Message::Input {
+            session: pane.snapshot.session,
+            bytes,
+        });
+    }
+}
