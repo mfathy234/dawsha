@@ -929,6 +929,7 @@ dependencies = [
  "interprocess",
  "rfd",
  "serde_json",
+ "sha2",
  "tauri-winrt-notification",
  "tray-icon",
  "ureq",

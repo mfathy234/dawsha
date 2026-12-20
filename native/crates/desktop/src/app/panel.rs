@@ -6,8 +6,9 @@ use super::recordings::recordings_show;
 use super::session::session_read;
 use super::skills::skills_show;
 use super::{App, Msg};
+use crate::accounts_worker::AccountsJob;
 use crate::panel::{Confirm, PanelTab};
-use crate::services::{load_usage, now_millis, run_accounts, AccountOp, AccountsUpdate};
+use crate::services::{load_usage, now_millis, AccountOp, AccountsUpdate};
 use crate::usage_view::UsageView;
 use iced::Task;
 use std::time::Instant;
@@ -33,7 +34,10 @@ pub(super) fn select_tab(app: &mut App, tab: PanelTab) -> Task<Msg> {
 
 fn show_tab(app: &mut App) -> Task<Msg> {
     match app.panel.tab {
-        PanelTab::Accounts => accounts_read(app),
+        PanelTab::Accounts => {
+            accounts_read(app);
+            Task::none()
+        }
         PanelTab::Usage => usage_read(app),
         PanelTab::Skills => skills_show(app),
         PanelTab::Session => session_read(app),
@@ -68,34 +72,49 @@ pub(super) fn usage_loaded(app: &mut App, result: Result<UsageView, String>) {
     }
 }
 
-fn accounts_read(app: &mut App) -> Task<Msg> {
+/// The Accounts tab opened: reads the accounts and fetches every limit that is due, as Electron does on open.
+fn accounts_read(app: &mut App) {
     if app.panel.accounts.busy {
-        return Task::none();
+        return;
     }
-    run_accounts_task(app, None)
+    accounts_refresh(app, true);
 }
 
-/// Runs one account change, or reads the accounts when `op` is None, off the window's thread. One runs at a time.
-pub(super) fn accounts_act(app: &mut App, op: AccountOp) -> Task<Msg> {
-    if app.panel.accounts.busy {
-        return Task::none();
-    }
-    run_accounts_task(app, Some(op))
+/// Asks the accounts worker to read the accounts and fetch the limits that are due. `force` is the open-tab fetch.
+fn accounts_refresh(app: &mut App, force: bool) {
+    app.panel.accounts.refreshed_at = Some(Instant::now());
+    submit_account(app, AccountsJob::Refresh { force });
 }
 
-fn run_accounts_task(app: &mut App, op: Option<AccountOp>) -> Task<Msg> {
-    app.panel.accounts.busy = true;
+/// Runs one account change through the accounts worker. One change waits for the one before it.
+pub(super) fn accounts_act(app: &mut App, op: AccountOp) {
+    if app.panel.accounts.busy {
+        return;
+    }
+    submit_account(app, AccountsJob::Change(op));
+}
+
+fn submit_account(app: &mut App, job: AccountsJob) {
     let locations = app.locations.accounts.clone();
-    let now = now_millis();
-    Task::perform(
-        async move { run_accounts(locations.as_ref(), op.as_ref(), now) },
-        Msg::AccountsUpdated,
-    )
+    if let Err(error) = app.accounts.submit(locations, job) {
+        app.panel.accounts.error = Some(error);
+    }
+    app.panel.accounts.busy = app.accounts.busy();
+}
+
+/// Collects the accounts worker's answers and, while the Accounts tab is open, asks for the limits once a minute.
+pub(super) fn accounts_tick(app: &mut App, now: Instant) {
+    for reply in app.accounts.poll() {
+        accounts_updated(app, reply);
+    }
+    app.panel.accounts.busy = app.accounts.busy();
+    if app.panel.limits_due(now) {
+        accounts_refresh(app, false);
+    }
 }
 
 pub(super) fn accounts_updated(app: &mut App, result: Result<AccountsUpdate, String>) {
     let accounts = &mut app.panel.accounts;
-    accounts.busy = false;
     match result {
         Ok(update) => {
             accounts.view = Some(update.view);
@@ -117,12 +136,12 @@ pub(super) fn cancel_account(app: &mut App) {
 }
 
 /// Runs the confirmed change. While a read or another change is running the question stays open, so it can be confirmed then.
-pub(super) fn confirm_account(app: &mut App) -> Task<Msg> {
+pub(super) fn confirm_account(app: &mut App) {
     if app.panel.accounts.busy || app.panel.accounts.confirm.is_none() {
-        return Task::none();
+        return;
     }
     let Some(confirm) = app.panel.accounts.confirm.take() else {
-        return Task::none();
+        return;
     };
-    accounts_act(app, confirm.op)
+    accounts_act(app, confirm.op);
 }

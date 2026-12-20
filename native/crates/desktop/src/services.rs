@@ -17,9 +17,10 @@ use dawsha_usage::scan::Homes;
 use dawsha_usage::service::UsageService;
 use dawsha_usage::window::UsageRange;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// The sentence shown when the home folder cannot be found.
-const NO_HOME: &str = "Could not find your home folder.";
+pub(crate) const NO_HOME: &str = "Could not find your home folder.";
 /// The sentence shown when the Dawsha data folder cannot be found.
 const NO_DATA_FOLDER: &str = "Could not find the Dawsha data folder.";
 /// The account vault's folder inside the Dawsha data folder.
@@ -159,13 +160,21 @@ pub fn usage_projects(folders: &[String]) -> Vec<dawsha_usage::agent::Project> {
         .collect()
 }
 
+/// The clock the accounts service and its views read, in Unix milliseconds.
+pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
+
+/// The clock that reads the system time.
+pub fn system_clock() -> Clock {
+    Arc::new(now_millis)
+}
+
 /// Reads the saved accounts and the login Claude Code is using, with `http` for limit fetches.
 pub fn load_accounts<H: HttpSend>(
     loc: &AccountsLocations,
     http: H,
     now: i64,
 ) -> Result<AccountsView, String> {
-    let mut service = open_accounts(loc, http, now);
+    let mut service = open_accounts(loc, http, Arc::new(move || now));
     service.init()?;
     let report = service.report()?;
     Ok(AccountsView::build(&report, now))
@@ -178,7 +187,16 @@ pub fn run_account<H: HttpSend>(
     op: &AccountOp,
     now: i64,
 ) -> Result<AccountsUpdate, String> {
-    let mut service = open_accounts(loc, http, now);
+    let mut service = open_accounts(loc, http, Arc::new(move || now));
+    change_accounts(&mut service, op, now)
+}
+
+/// Applies one account change through a service that stays open, then reads the accounts again.
+pub fn change_accounts<C: Cipher, H: HttpSend>(
+    service: &mut AccountsService<C, H>,
+    op: &AccountOp,
+    now: i64,
+) -> Result<AccountsUpdate, String> {
     service.init()?;
     let changed = match op {
         AccountOp::Save => service.save_current()?,
@@ -188,6 +206,21 @@ pub fn run_account<H: HttpSend>(
     Ok(AccountsUpdate {
         view: AccountsView::build(&changed.report, now),
         message: changed.message,
+    })
+}
+
+/// Reads the accounts through a service that stays open, first fetching the limits that are due (all of them when `force`).
+pub fn refresh_accounts<C: Cipher, H: HttpSend>(
+    service: &mut AccountsService<C, H>,
+    force: bool,
+    now: i64,
+) -> Result<AccountsUpdate, String> {
+    service.init()?;
+    service.refresh_limits(force)?;
+    let report = service.report()?;
+    Ok(AccountsUpdate {
+        view: AccountsView::build(&report, now),
+        message: None,
     })
 }
 
@@ -207,10 +240,11 @@ pub fn run_accounts(
     }
 }
 
-fn open_accounts<H: HttpSend>(
+/// An accounts service for these locations that reads its clock from `now`. Nothing is read until it is first used.
+pub fn open_accounts<H: HttpSend>(
     loc: &AccountsLocations,
     http: H,
-    now: i64,
+    now: Clock,
 ) -> AccountsService<Keystore, H> {
     let deps = AccountsServiceDeps {
         vault: AccountVault::new(
@@ -222,7 +256,7 @@ fn open_accounts<H: HttpSend>(
         unsupported: None,
         usage: Some(http),
         api_base: loc.api_base.clone(),
-        now: Box::new(move || now),
+        now: Box::new(move || now()),
     };
     AccountsService::new(deps)
 }

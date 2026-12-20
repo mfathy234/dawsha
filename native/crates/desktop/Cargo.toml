@@ -25,6 +25,7 @@ iced = { version = "0.14", features = ["tokio", "canvas"] }
 interprocess = "2.4"
 rfd = "0.15"
 serde_json = "1"
+sha2 = "0.10"
 ureq = "2"
 
 [lints]
