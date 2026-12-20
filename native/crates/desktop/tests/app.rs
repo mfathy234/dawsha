@@ -264,3 +264,13 @@ fn store_placeholders_are_not_programs() {
     )));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn bridge_changes_wait_for_confirmation() {
+    use dawsha_desktop::bridge::BridgeAction;
+    let mut app = app_with(&[]);
+    let _ = update(&mut app, Msg::AskBridge(BridgeAction::Install));
+    assert_eq!(app.confirm_bridge, Some(BridgeAction::Install));
+    let _ = update(&mut app, Msg::CancelBridge);
+    assert_eq!(app.confirm_bridge, None, "cancel changes nothing");
+}

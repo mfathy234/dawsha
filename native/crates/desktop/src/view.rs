@@ -38,6 +38,9 @@ pub fn view(app: &App) -> Element<'_, Msg> {
     if let Some(name) = confirm_name(app) {
         layers = layers.push(confirm_dialog(name, p));
     }
+    if let Some(action) = app.confirm_bridge {
+        layers = layers.push(bridge_dialog(action, p));
+    }
     layers.into()
 }
 
@@ -480,6 +483,78 @@ fn confirm_dialog<'a>(name: String, p: Palette) -> Element<'a, Msg> {
     modal(card, p)
 }
 
+/// The status bridge row: whether Claude Code reports session status to Dawsha, and a button to change it.
+fn bridge_row(app: &App, p: Palette) -> Element<'_, Msg> {
+    use crate::bridge::BridgeAction;
+    let (state, action) = match &app.bridge {
+        Some(b) if b.error.is_some() => ("Settings file has a problem", None),
+        Some(b) if b.installed => ("Installed", Some(("Remove", BridgeAction::Remove))),
+        Some(_) => ("Not installed", Some(("Install", BridgeAction::Install))),
+        None => ("Claude Code folder not found", None),
+    };
+    let mut line = row![column![
+        text("Session status from Claude Code")
+            .size(13)
+            .color(p.text),
+        text(state).size(11).color(p.text3),
+    ]
+    .width(Length::Fill),]
+    .spacing(6)
+    .align_y(iced::Alignment::Center);
+    if let Some((label, act)) = action {
+        line = line.push(
+            button(text(label).size(13))
+                .padding(Padding::from([4.0, 11.0]))
+                .style(move |_, status| control(p, status, false))
+                .on_press(Msg::AskBridge(act)),
+        );
+    }
+    line.into()
+}
+
+/// Confirms an edit of Claude Code's settings.json, naming the file on the message and the button.
+fn bridge_dialog<'a>(action: crate::bridge::BridgeAction, p: Palette) -> Element<'a, Msg> {
+    let path = crate::bridge::claude_settings_path().map_or_else(
+        || "settings.json".to_string(),
+        |path| path.display().to_string(),
+    );
+    let (title, body, confirm) = match action {
+        crate::bridge::BridgeAction::Install => (
+            "Edit Claude Code's settings.json?".to_string(),
+            format!(
+                "Dawsha will set the status line in {path} so Claude Code reports each session's status. \
+                 Your current status line keeps working: Dawsha passes its input on. \
+                 A copy of the file is saved next to it as settings.json.dawsha-backup."
+            ),
+            "Edit settings.json",
+        ),
+        crate::bridge::BridgeAction::Remove => (
+            "Remove the status bridge from settings.json?".to_string(),
+            format!("Dawsha will put back the status line {path} had before. Session status will stop updating."),
+            "Remove from settings.json",
+        ),
+    };
+    let card = column![
+        text(title).size(16).font(bold()).color(p.text),
+        text(body).size(13).color(p.text2),
+        row![
+            Space::new().width(Length::Fill),
+            button(text("Cancel").size(13))
+                .padding(Padding::from([5.0, 12.0]))
+                .style(move |_, status| control(p, status, false))
+                .on_press(Msg::CancelBridge),
+            button(text(confirm).size(13).font(bold()))
+                .padding(Padding::from([5.0, 12.0]))
+                .style(move |_, status| primary(p, status))
+                .on_press(Msg::ConfirmBridge),
+        ]
+        .spacing(8),
+    ]
+    .spacing(12)
+    .width(Length::Fixed(460.0));
+    modal(card, p)
+}
+
 fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
     let s = &app.settings;
     let theme_row = row![
@@ -541,6 +616,7 @@ fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
             text("Shell").size(13).color(p.text).width(Length::Fill),
             text(shell).size(13).color(p.text2)
         ],
+        bridge_row(app, p),
         text("Saved to settings.json in the Dawsha Native data folder.")
             .size(11)
             .color(p.text3),

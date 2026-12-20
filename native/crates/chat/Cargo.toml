@@ -1,0 +1,12 @@
+[package]
+name = "dawsha-chat"
+description = "Chat transcript, command, todo, and image file helpers."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+serde_json = "1"
+
+[lints]
+workspace = true

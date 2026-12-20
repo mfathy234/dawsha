@@ -1,0 +1,262 @@
+//! Reads Claude and Codex JSONL session files into plain chat turns.
+
+use crate::Turn;
+use serde_json::Value;
+use std::fs;
+use std::io;
+use std::path::Path;
+
+/// Reads the first and last portions of a large transcript using the Electron 8 MiB window.
+pub fn read_file(agent: &str, path: &Path, max_bytes: usize) -> io::Result<Vec<Turn>> {
+    let bytes = fs::read(path)?;
+    let text = if bytes.len() <= max_bytes {
+        String::from_utf8_lossy(&bytes).into_owned()
+    } else {
+        let half = max_bytes / 2;
+        let head_end = bytes[..half]
+            .iter()
+            .rposition(|b| *b == b'\n')
+            .map_or(0, |i| i + 1);
+        let tail_start = bytes[bytes.len() - half..]
+            .iter()
+            .position(|b| *b == b'\n')
+            .map_or(bytes.len(), |i| bytes.len() - half + i + 1);
+        format!(
+            "{}\n{}",
+            String::from_utf8_lossy(&bytes[..head_end]),
+            String::from_utf8_lossy(&bytes[tail_start..])
+        )
+    };
+    Ok(parse(agent, &text))
+}
+
+/// Parses supported agent records into user, assistant, and tool turns.
+pub fn parse(agent: &str, text: &str) -> Vec<Turn> {
+    let mut turns = Vec::new();
+    let mut event_messages: Vec<(String, String)> = Vec::new();
+    let mut item_messages: Vec<(String, String)> = Vec::new();
+    for line in text.lines().filter(|line| line.starts_with('{')) {
+        let Ok(record) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        if agent == "claude" {
+            claude_record(&record, &mut turns);
+        } else if agent == "codex" {
+            codex_record(&record, &mut turns, &mut event_messages, &mut item_messages);
+        }
+    }
+    turns
+}
+
+fn clean(text: String) -> String {
+    let mut value = text;
+    for tag in [
+        "system-reminder",
+        "local-command-caveat",
+        "local-command-stdout",
+        "local-command-stderr",
+        "bash-input",
+        "bash-stdout",
+        "bash-stderr",
+        "task-notification",
+        "user-prompt-submit-hook",
+        "environment_context",
+        "ide_opened_file",
+        "ide_selection",
+        "ide_diagnostics",
+        "command-message",
+        "user_instructions",
+        "INSTRUCTIONS",
+    ] {
+        let open = format!("<{tag}");
+        while let Some(start) = value.find(&open) {
+            let end = value[start..]
+                .find(&format!("</{tag}>"))
+                .map(|offset| start + offset + tag.len() + 3)
+                .unwrap_or(value.len());
+            value.replace_range(start..end, " ");
+        }
+    }
+    value.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn push(out: &mut Vec<Turn>, role: &str, text: String) {
+    let text = clean(text);
+    if !text.trim().is_empty() {
+        out.push(Turn {
+            role: role.into(),
+            text,
+        });
+    }
+}
+
+fn content_text(value: &Value) -> String {
+    if let Some(text) = value.as_str() {
+        return text.to_string();
+    }
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|part| part.get("text").and_then(Value::as_str))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn claude_record(record: &Value, out: &mut Vec<Turn>) {
+    if record.get("isSidechain").and_then(Value::as_bool) == Some(true) {
+        return;
+    }
+    let kind = record.get("type").and_then(Value::as_str).unwrap_or("");
+    let message = record.get("message").unwrap_or(&Value::Null);
+    let content = message.get("content").unwrap_or(&Value::Null);
+    if kind == "user" && record.get("isMeta").and_then(Value::as_bool) != Some(true) {
+        let text = content_text(content);
+        if !text.trim().starts_with('<') && !text.trim().starts_with("[Request interrupted") {
+            push(out, "user", text.trim().into());
+        }
+        if let Some(parts) = content.as_array() {
+            for part in parts {
+                if part.get("type").and_then(Value::as_str) == Some("tool_result") {
+                    let output = content_text(part.get("content").unwrap_or(&Value::Null));
+                    push(out, "tool", output);
+                }
+            }
+        }
+    } else if kind == "assistant" {
+        if let Some(parts) = content.as_array() {
+            for part in parts {
+                match part.get("type").and_then(Value::as_str) {
+                    Some("text") => push(
+                        out,
+                        "assistant",
+                        part.get("text")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_string(),
+                    ),
+                    Some("tool_use") => push(
+                        out,
+                        "tool",
+                        part.get("input")
+                            .and_then(|v| v.get("command"))
+                            .and_then(Value::as_str)
+                            .unwrap_or(part.get("name").and_then(Value::as_str).unwrap_or("tool"))
+                            .to_string(),
+                    ),
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
+fn codex_record(
+    record: &Value,
+    out: &mut Vec<Turn>,
+    events: &mut Vec<(String, String)>,
+    items: &mut Vec<(String, String)>,
+) {
+    let kind = record.get("type").and_then(Value::as_str).unwrap_or("");
+    let payload = record.get("payload").unwrap_or(&Value::Null);
+    if kind == "event_msg" {
+        match payload.get("type").and_then(Value::as_str).unwrap_or("") {
+            "user_message" | "agent_message" => {
+                let role = if payload.get("type").and_then(Value::as_str) == Some("user_message") {
+                    "user"
+                } else {
+                    "assistant"
+                };
+                say(
+                    out,
+                    events,
+                    items,
+                    true,
+                    role,
+                    payload
+                        .get("message")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string(),
+                );
+            }
+            "item_completed" => codex_item(
+                payload.get("item").unwrap_or(&Value::Null),
+                out,
+                events,
+                items,
+            ),
+            _ => {}
+        }
+    }
+}
+
+fn say(
+    out: &mut Vec<Turn>,
+    events: &mut Vec<(String, String)>,
+    items: &mut Vec<(String, String)>,
+    event: bool,
+    role: &str,
+    text: String,
+) {
+    let key = (role.to_string(), text.trim().to_string());
+    if event {
+        if let Some(index) = items.iter().position(|item| *item == key) {
+            items.remove(index);
+            return;
+        }
+        events.push(key);
+    } else {
+        if let Some(index) = events.iter().position(|item| *item == key) {
+            events.remove(index);
+            return;
+        }
+        items.push(key);
+    }
+    push(out, role, text);
+}
+
+fn codex_item(
+    item: &Value,
+    out: &mut Vec<Turn>,
+    events: &mut Vec<(String, String)>,
+    items: &mut Vec<(String, String)>,
+) {
+    let kind = item.get("type").and_then(Value::as_str).unwrap_or("");
+    match kind {
+        "UserMessage" => say(
+            out,
+            events,
+            items,
+            false,
+            "user",
+            content_text(item.get("content").unwrap_or(&Value::Null)),
+        ),
+        "AgentMessage" => say(
+            out,
+            events,
+            items,
+            false,
+            "assistant",
+            content_text(item.get("content").unwrap_or(&Value::Null)),
+        ),
+        "CommandExecution" => {
+            let command = item
+                .get("command")
+                .and_then(Value::as_str)
+                .or_else(|| {
+                    item.get("command")
+                        .and_then(Value::as_array)
+                        .and_then(|a| a.last())
+                        .and_then(Value::as_str)
+                })
+                .unwrap_or("");
+            let output = item
+                .get("aggregated_output")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            push(out, "tool", format!("{command}\n{output}").trim().into());
+        }
+        _ => {}
+    }
+}

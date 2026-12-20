@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/core", "crates/terminal", "crates/supervisor", "crates/desktop", "crates/agents", "crates/recordings", "crates/skills", "crates/status", "crates/store"]
+members = ["crates/core", "crates/terminal", "crates/supervisor", "crates/desktop", "crates/agents", "crates/chat", "crates/recordings", "crates/skills", "crates/status", "crates/store", "crates/usage"]
 
 [workspace.package]
 edition = "2021"
@@ -12,3 +12,4 @@ unsafe_code = "forbid"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+

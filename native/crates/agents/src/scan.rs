@@ -40,22 +40,23 @@ pub fn resume_args(agent: Agent, id: &str) -> Vec<String> {
     }
 }
 
-/// Claude Code's projects folder: `CLAUDE_CONFIG_DIR\projects`, else `%USERPROFILE%\.claude\projects`.
+/// Claude Code's projects folder: `DAWSHA_CLAUDE_HOME\projects`, else `%USERPROFILE%\.claude\projects`
+/// (the same rule as the Electron app).
 pub fn claude_projects_dir() -> Option<PathBuf> {
-    std::env::var_os("CLAUDE_CONFIG_DIR")
+    std::env::var_os("DAWSHA_CLAUDE_HOME")
         .map(PathBuf::from)
         .or_else(|| home().map(|h| h.join(".claude")))
         .map(|dir| dir.join("projects"))
 }
 
-/// Codex's home folder: `CODEX_HOME`, else `%USERPROFILE%\.codex`.
+/// Codex's home folder: `DAWSHA_CODEX_HOME`, else `%USERPROFILE%\.codex` (the same rule as the Electron app).
 pub fn codex_home() -> Option<PathBuf> {
-    std::env::var_os("CODEX_HOME")
+    std::env::var_os("DAWSHA_CODEX_HOME")
         .map(PathBuf::from)
         .or_else(|| home().map(|h| h.join(".codex")))
 }
 
-/// Antigravity's session home: `DAWSHA_AGY_HOME`, else `%USERPROFILE%\\.gemini\\antigravity-cli`.
+/// Antigravity's session home: `DAWSHA_AGY_HOME`, else `%USERPROFILE%\.gemini\antigravity-cli`.
 pub fn agy_home() -> Option<PathBuf> {
     std::env::var_os("DAWSHA_AGY_HOME")
         .map(PathBuf::from)
