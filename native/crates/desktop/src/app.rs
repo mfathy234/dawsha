@@ -11,6 +11,8 @@ mod panes;
 mod pointer;
 mod prefs;
 mod resume;
+mod session;
+mod skills;
 mod status;
 #[cfg(windows)]
 mod tray;
@@ -34,6 +36,11 @@ use self::panes::{ask_close, confirm_close, resize_all};
 use self::pointer::{hover, press, select_word, wheel};
 use self::prefs::change_settings;
 use self::resume::{load_resumable, resume};
+use self::session::{session_loaded, session_read};
+use self::skills::{
+    ask_remove, cancel_remove, change_skill, confirm_remove, copy_path, export_skill,
+    export_skills, skill_changed, skills_exported, skills_loaded, skills_read,
+};
 #[cfg(windows)]
 use self::tray::tray_actions;
 use crate::input::paste_bytes;
@@ -43,7 +50,10 @@ use crate::pane::{Kind, Pane};
 use crate::panel::{Confirm, Panel, PanelTab};
 use crate::selection::Point;
 use crate::services::{AccountOp, AccountsUpdate, Locations};
+use crate::session_outputs::SessionOutput;
 use crate::settings::{Settings, Theme};
+use crate::skills_service::{SkillExport, SkillOp, SkillsUpdate};
+use crate::skills_view::{SkillFilter, SkillKind};
 use crate::theme::{GAP, PANEL_WIDTH, PANE_HEADER, PANE_PAD, SIDEBAR, TOP_BAR};
 use crate::usage_view::UsageView;
 use dawsha_agents::scan::Resumable;
@@ -186,6 +196,34 @@ pub enum Msg {
     AskAccount(Confirm),
     CancelAccount,
     ConfirmAccount,
+    /// Show the installed skills or agents.
+    SetSkillKind(SkillKind),
+    /// Show only one provider's skills or agents.
+    SetSkillFilter(SkillFilter),
+    /// The skills search text changed.
+    SearchSkills(String),
+    /// Scan the installed skills and agents again.
+    ReadSkills,
+    /// The scan finished: the skills and the Dawsha skill's state, or why it failed.
+    SkillsLoaded(Result<SkillsUpdate, String>),
+    /// Install or update the Dawsha skill for Claude and Codex.
+    ChangeDawshaSkill(SkillOp),
+    /// The Dawsha skill change finished.
+    SkillChanged(SkillOp, Result<SkillsUpdate, String>),
+    /// Ask the user to confirm removing the Dawsha skill.
+    AskRemoveSkill,
+    CancelRemoveSkill,
+    ConfirmRemoveSkill,
+    /// Export one skill or agent into a folder the user picks.
+    ExportSkill(String),
+    /// Export the listed skills or agents into a folder the user picks.
+    ExportSkills(Vec<String>),
+    /// The export finished, or the picker was cancelled (None).
+    SkillsExported(Result<Option<SkillExport>, String>),
+    /// Copy a skill's folder path to the clipboard.
+    CopySkillPath(String),
+    /// The focused session's log was read: the files it wrote, or why it could not be read.
+    SessionLoaded(Result<Vec<SessionOutput>, String>),
 }
 
 impl App {
@@ -281,8 +319,11 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Tick => {
             drain(app);
             scan_status(app);
-            let refresh = if app.panel.usage_due(std::time::Instant::now()) {
+            let now = std::time::Instant::now();
+            let refresh = if app.panel.usage_due(now) {
                 usage_read(app)
+            } else if app.panel.session_due(now) {
+                session_read(app)
             } else {
                 Task::none()
             };
@@ -299,6 +340,21 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::AskAccount(confirm) => ask_account(app, confirm),
         Msg::CancelAccount => cancel_account(app),
         Msg::ConfirmAccount => return confirm_account(app),
+        Msg::SetSkillKind(kind) => app.panel.skills.kind = kind,
+        Msg::SetSkillFilter(filter) => app.panel.skills.filter = filter,
+        Msg::SearchSkills(text) => app.panel.skills.search = text,
+        Msg::ReadSkills => return skills_read(app),
+        Msg::SkillsLoaded(result) => skills_loaded(app, result),
+        Msg::ChangeDawshaSkill(op) => return change_skill(app, op),
+        Msg::SkillChanged(op, result) => skill_changed(app, op, result),
+        Msg::AskRemoveSkill => ask_remove(app),
+        Msg::CancelRemoveSkill => cancel_remove(app),
+        Msg::ConfirmRemoveSkill => return confirm_remove(app),
+        Msg::ExportSkill(id) => return export_skill(app, id),
+        Msg::ExportSkills(ids) => return export_skills(app, ids),
+        Msg::SkillsExported(result) => skills_exported(app, result),
+        Msg::CopySkillPath(path) => return copy_path(app, path),
+        Msg::SessionLoaded(result) => session_loaded(app, result),
         Msg::Start(i) => start(app, i),
         Msg::Focus(i) if i < app.panes.len() => {
             app.focused = i;

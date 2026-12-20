@@ -4,11 +4,14 @@
 use crate::accounts_view::AccountsView;
 use crate::bridge::user_data_dir;
 use crate::http::UreqSend;
+use crate::skills_service::SkillsLocations;
 use crate::usage_view::UsageView;
 use dawsha_accounts::{
     api_base_from_env, login_paths, AccountVault, AccountsService, AccountsServiceDeps, Cipher,
     FileCredentialStore, HttpSend, LoginPaths,
 };
+use dawsha_sessions::SessionHomes;
+use dawsha_skills::{SkillHomes, SkillLocations};
 use dawsha_usage::report::UsageReport;
 use dawsha_usage::scan::Homes;
 use dawsha_usage::service::UsageService;
@@ -29,6 +32,10 @@ const CLAUDE_HOME_VAR: &str = "DAWSHA_CLAUDE_HOME";
 const CLAUDE_CONFIG_VAR: &str = "CLAUDE_CONFIG_DIR";
 /// The environment variable that overrides the Claude API address.
 const API_BASE_VAR: &str = "DAWSHA_CLAUDE_API_BASE";
+/// The environment variable that overrides the Codex home folder.
+const CODEX_HOME_VAR: &str = "DAWSHA_CODEX_HOME";
+/// The environment variable that overrides the shared agents folder.
+const SHARED_HOME_VAR: &str = "DAWSHA_SHARED_HOME";
 
 /// Where the usage data lives: the agents' folders and the usage history.
 #[derive(Clone, Debug)]
@@ -57,6 +64,10 @@ pub struct Locations {
     pub usage: Option<UsageLocations>,
     /// Accounts data, or None when the home or data folder is unknown.
     pub accounts: Option<AccountsLocations>,
+    /// Skill folders, or None when the home folder is unknown.
+    pub skills: Option<SkillsLocations>,
+    /// Where the agents keep their session logs, or None when the home folder is unknown.
+    pub sessions: Option<SessionHomes>,
 }
 
 impl Locations {
@@ -68,6 +79,7 @@ impl Locations {
             homes: Homes::from_env(),
             history: dir.join(USAGE_HISTORY_FILE),
         });
+        let skills = home.as_deref().map(skills_locations);
         let accounts = match (home, data) {
             (Some(home), Some(user_data)) => Some(AccountsLocations {
                 login: login_paths(
@@ -80,7 +92,13 @@ impl Locations {
             }),
             _ => None,
         };
-        Self { usage, accounts }
+        let sessions = SessionHomes::from_env();
+        Self {
+            usage,
+            accounts,
+            skills,
+            sessions,
+        }
     }
 }
 
@@ -220,6 +238,21 @@ impl Cipher for Keystore {
             .as_ref()
             .ok_or_else(|| dawsha_accounts::service::NO_KEYSTORE.to_string())?
             .decrypt(ciphertext)
+    }
+}
+
+fn skills_locations(home: &Path) -> SkillsLocations {
+    let claude = env_path(CLAUDE_HOME_VAR).unwrap_or_else(|| home.join(".claude"));
+    let codex = env_path(CODEX_HOME_VAR).unwrap_or_else(|| home.join(".codex"));
+    let shared = env_path(SHARED_HOME_VAR).unwrap_or_else(|| home.join(".agents"));
+    SkillsLocations {
+        locations: SkillLocations {
+            claude: claude.clone(),
+            codex: codex.clone(),
+            shared,
+            projects: Vec::new(),
+        },
+        homes: SkillHomes { claude, codex },
     }
 }
 

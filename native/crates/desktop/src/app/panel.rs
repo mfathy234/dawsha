@@ -2,6 +2,8 @@
 //! confirming account changes.
 
 use super::panes::resize_all;
+use super::session::session_read;
+use super::skills::skills_show;
 use super::{App, Msg};
 use crate::panel::{Confirm, PanelTab};
 use crate::services::{load_usage, now_millis, run_accounts, AccountOp, AccountsUpdate};
@@ -32,6 +34,8 @@ fn show_tab(app: &mut App) -> Task<Msg> {
     match app.panel.tab {
         PanelTab::Accounts => accounts_read(app),
         PanelTab::Usage => usage_read(app),
+        PanelTab::Skills => skills_show(app),
+        PanelTab::Session => session_read(app),
     }
 }
 
