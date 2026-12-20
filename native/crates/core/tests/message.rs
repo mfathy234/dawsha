@@ -196,3 +196,87 @@ fn notices_round_trip() {
     };
     assert_eq!(decode(&encode(&m)), Ok(m));
 }
+
+#[test]
+fn recording_control_messages_round_trip() {
+    let messages = [
+        Message::SetRecording {
+            enabled: true,
+            folder: "C:\\Users\\أحمد\\AppData\\Roaming\\Dawsha\\recordings".into(),
+        },
+        Message::SetRecording {
+            enabled: false,
+            folder: String::new(),
+        },
+        Message::ListRecordings,
+        Message::DeleteRecordings {
+            ids: vec!["2026-12-20/abc-1f".into(), "2026-12-19/xyz".into()],
+        },
+        Message::DeleteRecordings { ids: vec![] },
+        Message::Deleted { removed: 2 },
+    ];
+    for m in messages {
+        assert_eq!(decode(&encode(&m)), Ok(m.clone()), "{m:?}");
+    }
+    assert_eq!(encode(&Message::ListRecordings), vec![16]);
+}
+
+#[test]
+fn recording_tags_are_distinct_and_follow_the_existing_ones() {
+    let tags: Vec<u8> = [
+        Message::SetRecording {
+            enabled: true,
+            folder: String::new(),
+        },
+        Message::ListRecordings,
+        Message::Recordings { entries: vec![] },
+        Message::DeleteRecordings { ids: vec![] },
+        Message::Deleted { removed: 0 },
+    ]
+    .iter()
+    .map(|m| encode(m)[0])
+    .collect();
+    assert_eq!(tags, vec![15, 16, 17, 18, 19]);
+}
+
+#[test]
+fn recordings_list_round_trips_with_open_and_finished_entries() {
+    use dawsha_core::recording::RecordingEntry;
+    let entries = vec![
+        RecordingEntry {
+            id: "2026-12-20/s1-1a".into(),
+            title: "مشروع الفاتورة".into(),
+            project_name: "Dawsha".into(),
+            agent: "claude".into(),
+            cwd: "C:\\Work\\dawsha".into(),
+            started_at: 1_766_200_000_000,
+            ended_at: None,
+            bytes: 4096,
+            live: true,
+        },
+        RecordingEntry {
+            id: "2026-12-19/s2-0".into(),
+            title: String::new(),
+            project_name: String::new(),
+            agent: "shell".into(),
+            cwd: String::new(),
+            started_at: -5,
+            ended_at: Some(0),
+            bytes: 0,
+            live: false,
+        },
+    ];
+    let m = Message::Recordings { entries };
+    assert_eq!(decode(&encode(&m)), Ok(m.clone()));
+    let mut bytes = encode(&m);
+    bytes.pop();
+    assert_eq!(decode(&bytes), Err(MessageError::Malformed));
+}
+
+#[test]
+fn recordings_list_with_a_hostile_count_is_rejected() {
+    let bytes = vec![17, 0xff, 0xff, 0xff, 0xff];
+    assert_eq!(decode(&bytes), Err(MessageError::Malformed));
+    let bytes = vec![18, 0xff, 0xff, 0xff, 0xff];
+    assert_eq!(decode(&bytes), Err(MessageError::Malformed));
+}

@@ -1,15 +1,19 @@
 //! The supervisor loop: admits one window at a time and streams session screens to it.
 //! A newer window revokes the older one; sessions keep running while no window is connected.
 
+use crate::recording;
 use crate::session::{Session, SpawnSpec};
 use dawsha_core::conn::Conn;
 use dawsha_core::handshake::{Credential, Gate};
 use dawsha_core::ids::{IdGen, SessionId};
 use dawsha_core::message::Message;
+use dawsha_core::recording::RecordingEntry;
+use dawsha_recordings::Recorder;
 use interprocess::local_socket::prelude::*;
 use interprocess::local_socket::{GenericNamespaced, ListenerOptions, Stream};
 use std::collections::BTreeMap;
 use std::io;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
@@ -59,7 +63,7 @@ pub fn serve(name: &str, credential: Credential, idle_exit: Duration) -> io::Res
         .create_sync()?;
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || accept_loop(listener, Gate::new(credential, PROTOCOL), tx));
-    Supervisor::default().run(rx, idle_exit);
+    Supervisor::new().run(rx, idle_exit);
     Ok(())
 }
 
@@ -103,12 +107,13 @@ fn read_loop(generation: u64, mut reader: Conn<Half, io::Sink>, tx: Sender<Event
     let _ = tx.send(Event::Gone(generation));
 }
 
-#[derive(Default)]
 struct Supervisor {
     sessions: BTreeMap<SessionId, Session>,
     commands: BTreeMap<SessionId, String>,
     ids: IdGenHolder,
     client: Option<(u64, Conn<io::Empty, Half>)>,
+    recorder: Recorder,
+    recording_folder: PathBuf,
 }
 
 struct IdGenHolder(IdGen);
@@ -119,7 +124,24 @@ impl Default for IdGenHolder {
 }
 
 impl Supervisor {
+    fn new() -> Self {
+        let folder = recording::default_folder();
+        Self {
+            sessions: BTreeMap::new(),
+            commands: BTreeMap::new(),
+            ids: IdGenHolder::default(),
+            client: None,
+            recorder: recording::new_recorder(folder.clone()),
+            recording_folder: folder,
+        }
+    }
+
     fn run(mut self, rx: Receiver<Event>, idle_exit: Duration) {
+        self.run_until_idle(rx, idle_exit);
+        recording::note(self.recorder.close_all());
+    }
+
+    fn run_until_idle(&mut self, rx: Receiver<Event>, idle_exit: Duration) {
         let mut alone_since = Instant::now();
         loop {
             match rx.recv_timeout(TICK) {
@@ -162,7 +184,8 @@ impl Supervisor {
         self.client = Some((generation, writer));
         let mut out = vec![Message::Welcome { generation }];
         for (id, session) in &mut self.sessions {
-            session.pump();
+            let bytes = session.pump();
+            recording::note(self.recorder.output(&recording::key(*id), &bytes));
             let command = self.commands.get(id).cloned().unwrap_or_default();
             out.push(Message::Info {
                 session: *id,
@@ -185,6 +208,8 @@ impl Supervisor {
                         self.send_all(vec![Message::Scrolled { session, offset: 0 }]);
                     }
                 }
+                let typed = String::from_utf8_lossy(&bytes);
+                recording::note(self.recorder.input(&recording::key(session), &typed));
             }
             Message::Scroll { session, lines } => {
                 if let Some(s) = self.sessions.get_mut(&session) {
@@ -199,7 +224,13 @@ impl Supervisor {
                 rows,
             } => {
                 if let Some(s) = self.sessions.get_mut(&session) {
-                    let _ = s.resize(cols, rows);
+                    if s.resize(cols, rows).is_ok() {
+                        recording::note(self.recorder.resize(
+                            &recording::key(session),
+                            u32::from(cols),
+                            u32::from(rows),
+                        ));
+                    }
                 }
             }
             Message::Spawn {
@@ -227,8 +258,50 @@ impl Supervisor {
                     s.kill();
                 }
             }
+            Message::SetRecording { enabled, folder } => self.set_recording(enabled, &folder),
+            Message::ListRecordings => {
+                let entries = self.recording_entries();
+                self.send_all(vec![Message::Recordings { entries }]);
+            }
+            Message::DeleteRecordings { ids } => {
+                let removed =
+                    recording::delete(&self.recording_folder, &self.live_recordings(), &ids);
+                self.send_all(vec![Message::Deleted { removed }]);
+            }
             _ => {}
         }
+    }
+
+    fn set_recording(&mut self, enabled: bool, folder: &str) {
+        let root = if folder.is_empty() {
+            recording::default_folder()
+        } else {
+            PathBuf::from(folder)
+        };
+        if !root.is_absolute() {
+            let text = format!(
+                "The recordings folder {folder} is not a full path, so recording was not changed."
+            );
+            self.send_all(vec![Message::Notice { text }]);
+            return;
+        }
+        if root != self.recording_folder {
+            recording::note(self.recorder.close_all());
+            self.recorder = recording::new_recorder(root.clone());
+            self.recording_folder = root;
+        }
+        if !enabled {
+            recording::note(self.recorder.close_all());
+        }
+        self.recorder.set_enabled(enabled);
+    }
+
+    fn live_recordings(&self) -> std::collections::HashSet<String> {
+        self.recorder.active_ids()
+    }
+
+    fn recording_entries(&self) -> Vec<RecordingEntry> {
+        recording::list(Path::new(&self.recording_folder), &self.live_recordings())
     }
 
     fn spawn(&mut self, generation: u64, spec: SpawnSpec, cwd: &str) {
@@ -253,6 +326,8 @@ impl Supervisor {
         match Session::spawn(id, &spec) {
             Ok(mut session) => {
                 let snapshot = session.snapshot(generation);
+                let cwd_text = cwd.to_string();
+                recording::start(&mut self.recorder, id, &spec, &command, &cwd_text);
                 self.sessions.insert(id, session);
                 self.commands.insert(id, command.clone());
                 self.send_all(vec![
@@ -279,19 +354,26 @@ impl Supervisor {
         let mut out = Vec::new();
         let mut ended = Vec::new();
         for (id, session) in self.sessions.iter_mut() {
-            session.pump();
+            let bytes = session.pump();
+            recording::note(self.recorder.output(&recording::key(*id), &bytes));
             if let Some(delta) = session.take_delta(generation) {
                 out.push(Message::Delta(delta));
             }
             if let Some(code) = session.exit_code() {
-                session.pump();
+                let bytes = session.pump();
+                recording::note(self.recorder.output(&recording::key(*id), &bytes));
                 if let Some(delta) = session.take_delta(generation) {
                     out.push(Message::Delta(delta));
                 }
+                recording::note(
+                    self.recorder
+                        .stop(&recording::key(*id), code.map(i64::from)),
+                );
                 out.push(Message::Exit { session: *id, code });
                 ended.push(*id);
             }
         }
+        recording::note(self.recorder.flush());
         for id in ended {
             self.sessions.remove(&id);
             self.commands.remove(&id);

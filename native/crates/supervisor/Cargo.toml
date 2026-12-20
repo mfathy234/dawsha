@@ -8,6 +8,7 @@ version.workspace = true
 [dependencies]
 dawsha-core = { path = "../core" }
 dawsha-terminal = { path = "../terminal" }
+dawsha-recordings = { path = "../recordings" }
 portable-pty = "0.9"
 interprocess = "2.4"
 getrandom = "0.3"

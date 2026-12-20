@@ -2,6 +2,7 @@
 
 use crate::handshake::Credential;
 use crate::ids::SessionId;
+use crate::recording::{read_entry, write_entry, RecordingEntry};
 use crate::snapshot::{Cursor, Delta, Snapshot};
 use crate::style::{Color, Look, Run};
 use crate::wire::{Reader, WireError, Writer};
@@ -67,6 +68,27 @@ pub enum Message {
     /// Supervisor to window: something the user should know, such as a program that would not start.
     Notice {
         text: String,
+    },
+    /// Window to supervisor: turn session recording on or off. Sessions started while it is on are recorded
+    /// to `folder`; an empty folder means the Electron recordings folder. Turning it off ends open recordings.
+    SetRecording {
+        enabled: bool,
+        folder: String,
+    },
+    /// Window to supervisor: list the recordings in the recordings folder.
+    ListRecordings,
+    /// Supervisor to window: the recordings found, newest first.
+    Recordings {
+        entries: Vec<RecordingEntry>,
+    },
+    /// Window to supervisor: delete these recordings. Ids outside the recordings folder, and recordings
+    /// still being written, are skipped.
+    DeleteRecordings {
+        ids: Vec<String>,
+    },
+    /// Supervisor to window: how many recordings were deleted.
+    Deleted {
+        removed: u32,
     },
 }
 
@@ -189,6 +211,30 @@ pub fn encode(message: &Message) -> Vec<u8> {
             w.u64(session.0);
             w.u32(*offset);
         }
+        Message::SetRecording { enabled, folder } => {
+            w.u8(15);
+            w.bool(*enabled);
+            w.str(folder);
+        }
+        Message::ListRecordings => w.u8(16),
+        Message::Recordings { entries } => {
+            w.u8(17);
+            w.u32(u32::try_from(entries.len()).unwrap_or(u32::MAX));
+            for entry in entries {
+                write_entry(&mut w, entry);
+            }
+        }
+        Message::DeleteRecordings { ids } => {
+            w.u8(18);
+            w.u32(u32::try_from(ids.len()).unwrap_or(u32::MAX));
+            for id in ids {
+                w.str(id);
+            }
+        }
+        Message::Deleted { removed } => {
+            w.u8(19);
+            w.u32(*removed);
+        }
     }
     w.finish()
 }
@@ -276,6 +322,34 @@ pub fn decode(bytes: &[u8]) -> Result<Message, MessageError> {
             session: SessionId(r.u64()?),
             offset: r.u32()?,
         },
+        15 => Message::SetRecording {
+            enabled: r.bool()?,
+            folder: r.str()?.to_string(),
+        },
+        16 => Message::ListRecordings,
+        17 => {
+            let count = r.u32()?;
+            if count > 1_000_000 {
+                return Err(WireError::BadValue.into());
+            }
+            let mut entries = Vec::with_capacity((count as usize).min(PREALLOC));
+            for _ in 0..count {
+                entries.push(read_entry(&mut r)?);
+            }
+            Message::Recordings { entries }
+        }
+        18 => {
+            let count = r.u32()?;
+            if count > 1_000_000 {
+                return Err(WireError::BadValue.into());
+            }
+            let mut ids = Vec::with_capacity((count as usize).min(PREALLOC));
+            for _ in 0..count {
+                ids.push(r.str()?.to_string());
+            }
+            Message::DeleteRecordings { ids }
+        }
+        19 => Message::Deleted { removed: r.u32()? },
         _ => return Err(MessageError::UnknownTag(tag)),
     };
 

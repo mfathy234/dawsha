@@ -9,6 +9,7 @@ pub mod handshake;
 pub mod ids;
 pub mod message;
 pub mod queue;
+pub mod recording;
 pub mod scrollback;
 pub mod seq;
 pub mod snapshot;
