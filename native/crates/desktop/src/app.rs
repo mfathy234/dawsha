@@ -473,6 +473,7 @@ fn resume(app: &mut App, session: &Resumable) {
     let index = match session.agent {
         Agent::Claude => 1,
         Agent::Codex => 2,
+        Agent::Agy => 3,
     };
     start_with(app, index, resume_args(session.agent, &session.id));
 }

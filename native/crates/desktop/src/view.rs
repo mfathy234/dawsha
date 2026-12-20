@@ -564,7 +564,7 @@ fn resume_menu(app: &App, p: Palette) -> Element<'_, Msg> {
         None => list = list.push(text("Looking for sessions…").size(12).color(p.text2)),
         Some(found) if found.is_empty() => {
             let hint = if app.settings.folder.is_some() {
-                "No Claude Code or Codex sessions were saved in this folder yet."
+                "No Claude Code, Codex or Antigravity sessions were saved in this folder yet."
             } else {
                 "Choose a folder first: sessions are listed per folder."
             };
@@ -575,6 +575,7 @@ fn resume_menu(app: &App, p: Palette) -> Element<'_, Msg> {
                 let kind = match session.agent {
                     dawsha_agents::scan::Agent::Claude => Kind::Claude,
                     dawsha_agents::scan::Agent::Codex => Kind::Codex,
+                    dawsha_agents::scan::Agent::Agy => Kind::Antigravity,
                 };
                 let item = row![
                     mark_view(kind, theme),
