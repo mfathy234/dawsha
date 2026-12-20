@@ -74,6 +74,10 @@ pub struct App {
     pub resumable: Option<Vec<Resumable>>,
     /// The session waiting for the user to confirm closing it.
     pub confirm_close: Option<SessionId>,
+    /// The bridge change waiting for the user's confirmation.
+    pub confirm_bridge: Option<crate::bridge::BridgeAction>,
+    /// Whether the status bridge is installed, read when Settings opens.
+    pub bridge: Option<dawsha_status::BridgeStatus>,
     pub layout: Layout,
     commands: HashMap<SessionId, String>,
     /// Messages that had no connection to go to, newest last (at most [`UNSENT_CAP`]).
@@ -113,6 +117,9 @@ pub enum Msg {
     ToggleFolders,
     DismissStatus,
     ToggleResume,
+    AskBridge(crate::bridge::BridgeAction),
+    CancelBridge,
+    ConfirmBridge,
     /// The saved sessions for the current folder, newest first.
     ResumeList(Vec<Resumable>),
     Resume(Resumable),
@@ -139,6 +146,8 @@ impl App {
             show_resume: false,
             resumable: None,
             confirm_close: None,
+            confirm_bridge: None,
+            bridge: None,
             layout: Layout::Grid,
             commands: HashMap::new(),
             unsent: Vec::new(),
@@ -234,10 +243,16 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Wheel(i, delta) => wheel(app, i, delta),
         Msg::AskClose(i) => ask_close(app, i),
         Msg::CancelClose => app.confirm_close = None,
+        Msg::AskBridge(action) => app.confirm_bridge = Some(action),
+        Msg::CancelBridge => app.confirm_bridge = None,
+        Msg::ConfirmBridge => confirm_bridge(app),
         Msg::ConfirmClose => confirm_close(app),
         Msg::ToggleSettings => {
             app.show_settings = !app.show_settings;
             app.show_folders = false;
+            if app.show_settings {
+                app.bridge = crate::bridge::locations().map(|at| dawsha_status::bridge_status(&at));
+            }
         }
         Msg::SetLayout(layout) => {
             app.layout = layout;
@@ -465,6 +480,26 @@ fn tray_actions() -> Task<Msg> {
         })
         .collect();
     Task::batch(tasks)
+}
+
+/// Runs the bridge change the user confirmed, then reads the bridge state again.
+fn confirm_bridge(app: &mut App) {
+    let Some(action) = app.confirm_bridge.take() else {
+        return;
+    };
+    let Some(at) = crate::bridge::locations() else {
+        app.status = "Could not find the Claude Code settings folder.".into();
+        return;
+    };
+    let result = match action {
+        crate::bridge::BridgeAction::Install => dawsha_status::install_bridge(&at),
+        crate::bridge::BridgeAction::Remove => dawsha_status::uninstall_bridge(&at),
+    };
+    app.status = match result {
+        dawsha_status::BridgeResult::Ok { note } => note.unwrap_or_default(),
+        dawsha_status::BridgeResult::Err { error } => error,
+    };
+    app.bridge = Some(dawsha_status::bridge_status(&at));
 }
 
 /// Resumes a saved session in a new pane.

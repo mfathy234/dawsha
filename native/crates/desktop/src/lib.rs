@@ -1,5 +1,6 @@
 //! The native Dawsha window: state, drawing and the pieces they use.
 pub mod app;
+pub mod bridge;
 pub mod input;
 pub mod layout;
 pub mod link;
