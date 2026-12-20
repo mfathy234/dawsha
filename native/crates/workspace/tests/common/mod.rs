@@ -96,3 +96,48 @@ pub fn link_dir(target: &Path, link: &Path) {
         assert!(status.success(), "mklink /J failed");
     }
 }
+
+/// Writes a file in `cwd` and commits it, with the file name in the message.
+pub fn commit_file(cwd: &Path, name: &str, text: &str) {
+    fs::write(cwd.join(name), text).expect("file should be written");
+    git(cwd, &["add", "."]);
+    git(cwd, &["commit", "-q", "-m", &format!("add {name}")]);
+}
+
+/// A repository with one commit on `main`, pushed to a bare `origin` whose default branch is set. Returns (repo, origin).
+pub fn repo_with_origin(name: &str) -> (PathBuf, PathBuf) {
+    let root = temp_folder(name);
+    let origin = root.join("origin.git");
+    let repo = root.join("repo");
+    fs::create_dir_all(&origin).expect("origin folder should be created");
+    fs::create_dir_all(&repo).expect("repo folder should be created");
+    git(&origin, &["init", "-q", "--bare", "-b", "main"]);
+    git(&repo, &["init", "-q", "-b", "main"]);
+    fs::write(repo.join(".gitignore"), "node_modules\nbuild\ndata\n").expect("write .gitignore");
+    commit_file(&repo, "a.txt", "one\n");
+    let origin_text = origin.to_string_lossy().into_owned();
+    git(&repo, &["remote", "add", "origin", &origin_text]);
+    git(&repo, &["push", "-q", "-u", "origin", "main"]);
+    git(&repo, &["remote", "set-head", "origin", "main"]);
+    (repo, origin)
+}
+
+/// Adds a linked worktree `repo-<name>` on a new branch `feature/<name>` from HEAD, and returns its folder.
+pub fn add_worktree(repo: &Path, name: &str) -> PathBuf {
+    let tree = repo
+        .parent()
+        .expect("repo has a parent")
+        .join(format!("repo-{name}"));
+    let branch = format!("feature/{name}");
+    let tree_text = tree.to_string_lossy().into_owned();
+    git(
+        repo,
+        &["worktree", "add", "-q", "-b", &branch, &tree_text, "HEAD"],
+    );
+    tree
+}
+
+/// The local branch names of a repository, one per line.
+pub fn branch_names(repo: &Path) -> String {
+    git(repo, &["branch", "--format=%(refname:short)"])
+}

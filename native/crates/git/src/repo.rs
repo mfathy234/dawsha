@@ -30,9 +30,9 @@ pub fn repo_root(folder: &str) -> Option<String> {
 }
 
 /// Whether the repository at `root` has a commit to compare against.
-pub(crate) fn has_head(root: &str) -> bool {
+pub fn has_head<P: AsRef<Path>>(root: P) -> bool {
     run_git(
-        Path::new(root),
+        root.as_ref(),
         &["rev-parse", "--verify", "-q", "HEAD"],
         QUICK_TIMEOUT,
     )

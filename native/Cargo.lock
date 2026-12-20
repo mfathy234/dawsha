@@ -1076,6 +1076,8 @@ name = "dawsha-workspace"
 version = "0.1.0"
 dependencies = [
  "dawsha-git",
+ "serde_json",
+ "unicode-normalization",
 ]
 
 [[package]]

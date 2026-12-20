@@ -1,8 +1,7 @@
 //! Checks a project file path and resolves it to its real location, refusing anything that leaves the project.
 
 use crate::containment::contains_project_path;
-use crate::paths::{fold_case, inside_root, real_path};
-use dawsha_git::{normalize_lexically, repo_root};
+use dawsha_git::{fold_case, inside_root, normalize_lexically, real_path, repo_root};
 use std::path::{Path, PathBuf};
 
 const NO_FOLDER: &str = "No project folder.";
