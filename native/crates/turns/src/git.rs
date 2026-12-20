@@ -23,6 +23,17 @@ pub struct Outcome {
 
 /// Runs `git` in `root`. `literal` turns on literal pathspecs, so a path with glob characters matches only itself.
 pub fn git(root: &Path, args: &[&str], timeout: Duration, literal: bool) -> Outcome {
+    git_with_env(root, args, timeout, literal, &[])
+}
+
+/// Like `git`, with extra environment variables for this call only, such as a throwaway `GIT_INDEX_FILE`.
+pub fn git_with_env(
+    root: &Path,
+    args: &[&str],
+    timeout: Duration,
+    literal: bool,
+    env: &[(&str, &str)],
+) -> Outcome {
     let mut full: Vec<&str> = Vec::new();
     if literal {
         full.push("--literal-pathspecs");
@@ -35,6 +46,7 @@ pub fn git(root: &Path, args: &[&str], timeout: Duration, literal: bool) -> Outc
         .current_dir(root)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_EDITOR", "true")
+        .envs(env.iter().copied())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

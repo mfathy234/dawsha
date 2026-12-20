@@ -1,5 +1,6 @@
 //! What happens after an agent reply: its checks, the files it changed, and the handoff notes for the next agent.
 
+pub mod checkpoint_store;
 pub mod checkpoints;
 pub mod checks;
 pub mod files;
