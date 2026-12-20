@@ -1,0 +1,423 @@
+//! Which agent session each agent pane runs. Claude Code is matched by its process id and session files, Codex and
+//! Antigravity by folder and start time, the way the Electron app matches them. A pane with no match gets no session:
+//! nothing is guessed.
+
+use crate::pane::{Kind, Pane};
+use dawsha_agents::agy;
+use dawsha_agents::codex;
+use dawsha_agents::scan::{agy_home, codex_home, list_files, read_range};
+use dawsha_core::ids::SessionId;
+use serde_json::Value;
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+use std::time::SystemTime;
+
+/// A Claude process that started this close to a pane's launch is that pane's process.
+const PID_START_TOLERANCE_MS: i64 = 30_000;
+/// A session that began this long before a pane launched can still be the pane's.
+const FALLBACK_GRACE_MS: i64 = 5_000;
+/// Codex and Antigravity sessions last written longer ago than this are not matched.
+const RECENT_MS: i64 = 3 * 24 * 60 * 60 * 1000;
+/// Antigravity conversations considered, newest first.
+const HISTORY_LIMIT: usize = 200;
+/// How much of a Codex rollout is read to find its first line.
+const META_LINE_BYTES: u64 = 512 * 1024;
+/// How deep the Codex sessions folder is searched (`sessions/YYYY/MM/DD`).
+const CODEX_DEPTH: u32 = 3;
+/// Windows file times (100 ns ticks since 1601) above this are read as ticks, not Unix milliseconds.
+const FILETIME_MIN_TICKS: u64 = 1_000_000_000_000_000;
+const FILETIME_EPOCH_OFFSET_MS: i64 = 11_644_473_600_000;
+const UNIX_MS_MIN: u64 = 1_000_000_000_000;
+const UNIX_MS_MAX: u64 = 100_000_000_000_000;
+
+/// A pane that may run an agent session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Term {
+    pub id: SessionId,
+    pub kind: Kind,
+    /// The folder the pane was started in.
+    pub cwd: String,
+    /// The pane's process id; 0 when unknown.
+    pub pid: u32,
+    /// When the pane's program started, Unix milliseconds.
+    pub started_at: i64,
+    /// The session this pane was matched to before, kept until a new match replaces it.
+    pub session: Option<String>,
+}
+
+/// A Claude Code session file (`sessions/<pid>.json`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClaudeFile {
+    pub pid: u32,
+    pub session_id: String,
+    pub cwd: String,
+    pub started_at: Option<i64>,
+    pub updated_at: Option<i64>,
+    /// When the process started, from its `procStart` ticks, in Unix milliseconds.
+    pub proc_start: Option<i64>,
+    /// False for sessions Claude Code started as something other than an interactive terminal session.
+    pub interactive: bool,
+}
+
+/// A Codex rollout or an Antigravity conversation: its id, folder, start time and whether it ran on its own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rollout {
+    pub id: String,
+    pub cwd: String,
+    pub started_at: i64,
+    pub headless: bool,
+}
+
+/// Where the agents keep their session files.
+pub struct Homes {
+    pub claude_sessions: Option<PathBuf>,
+    pub codex: Option<PathBuf>,
+    pub agy: Option<PathBuf>,
+}
+
+impl Homes {
+    /// The folders from the environment, the same way the Electron app finds them.
+    pub fn from_env() -> Self {
+        Self {
+            claude_sessions: claude_sessions_dir(),
+            codex: codex_home(),
+            agy: agy_home(),
+        }
+    }
+}
+
+/// Claude Code's sessions folder: `DAWSHA_SESSIONS_DIR`, else `%USERPROFILE%\.claude\sessions`.
+pub fn claude_sessions_dir() -> Option<PathBuf> {
+    std::env::var_os("DAWSHA_SESSIONS_DIR")
+        .map(PathBuf::from)
+        .or_else(|| home().map(|h| h.join(".claude").join("sessions")))
+}
+
+fn home() -> Option<PathBuf> {
+    std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(PathBuf::from)
+}
+
+/// The panes that can run an agent session now: agent panes whose program is still running and whose start is known.
+pub fn terms_of(panes: &[Pane]) -> Vec<Term> {
+    panes
+        .iter()
+        .filter(|pane| !pane.ended() && pane.kind.agent().is_some())
+        .filter_map(|pane| {
+            let launch = pane.launch.as_ref()?;
+            Some(Term {
+                id: pane.snapshot.session,
+                kind: pane.kind,
+                cwd: launch.cwd.clone(),
+                pid: launch.pid,
+                started_at: i64::try_from(launch.started_at).ok()?,
+                session: pane.agent_session.clone(),
+            })
+        })
+        .collect()
+}
+
+/// The session each term runs, for the terms that have a match now. A term without a match is left out and keeps
+/// whatever session it had.
+pub fn resolve(terms: &[Term], homes: &Homes, now_ms: i64) -> Vec<(SessionId, String)> {
+    let of_kind =
+        |kind: Kind| -> Vec<Term> { terms.iter().filter(|t| t.kind == kind).cloned().collect() };
+    let claude_files = homes
+        .claude_sessions
+        .as_deref()
+        .map(read_claude_files)
+        .unwrap_or_default();
+    let mut found = match_claude(&of_kind(Kind::Claude), &claude_files);
+    let mut cache = std::mem::take(&mut *shared_cache().lock().unwrap_or_else(|e| e.into_inner()));
+    if let Some(home) = homes.codex.as_deref() {
+        let rollouts = read_codex_rollouts(home, now_ms, &mut cache);
+        found.extend(match_rollouts(&of_kind(Kind::Codex), &rollouts));
+    }
+    if let Some(home) = homes.agy.as_deref() {
+        let rollouts = read_agy_rollouts(home, now_ms, &mut cache);
+        found.extend(match_rollouts(&of_kind(Kind::Antigravity), &rollouts));
+    }
+    *shared_cache().lock().unwrap_or_else(|e| e.into_inner()) = cache;
+    found.into_iter().collect()
+}
+
+/// Matches Claude panes: the session file of the pane's process first, then a session in the same folder that began
+/// around the pane's start, each file used once.
+pub fn match_claude(terms: &[Term], files: &[ClaudeFile]) -> HashMap<SessionId, String> {
+    let mut result = HashMap::new();
+    let mut claimed: HashSet<String> = HashSet::new();
+    for term in terms {
+        let Some(hit) = files
+            .iter()
+            .find(|file| term.pid != 0 && file.pid == term.pid)
+        else {
+            continue;
+        };
+        claimed.insert(hit.session_id.clone());
+        if pid_hit_is_valid(hit, term) {
+            result.insert(term.id, hit.session_id.clone());
+        }
+    }
+    let mut pending: Vec<&Term> = terms
+        .iter()
+        .filter(|term| !result.contains_key(&term.id))
+        .collect();
+    pending.sort_by_key(|term| term.started_at);
+    for term in pending {
+        let best = files
+            .iter()
+            .filter(|file| {
+                file.interactive
+                    && !claimed.contains(&file.session_id)
+                    && codex::same_folder(&file.cwd, &term.cwd)
+                    && session_time(file) >= term.started_at - FALLBACK_GRACE_MS
+            })
+            .min_by_key(|file| (session_time(file) - term.started_at).abs());
+        if let Some(file) = best {
+            result.insert(term.id, file.session_id.clone());
+            claimed.insert(file.session_id.clone());
+        }
+    }
+    result
+}
+
+fn pid_hit_is_valid(file: &ClaudeFile, term: &Term) -> bool {
+    if let Some(started) = file.proc_start {
+        return (started - term.started_at).abs() <= PID_START_TOLERANCE_MS;
+    }
+    let seen = file.updated_at.or(file.started_at);
+    seen.is_some_and(|seen| seen >= term.started_at - FALLBACK_GRACE_MS)
+}
+
+fn session_time(file: &ClaudeFile) -> i64 {
+    file.started_at.or(file.updated_at).unwrap_or(0)
+}
+
+/// Matches Codex or Antigravity panes. A pane keeps the session it had. A pane without one takes a session only when it
+/// is the only such pane in its folder and only one new interactive session is in that folder too.
+pub fn match_rollouts(terms: &[Term], rollouts: &[Rollout]) -> HashMap<SessionId, String> {
+    let mut result = HashMap::new();
+    let mut claimed: HashSet<String> = HashSet::new();
+    for term in terms {
+        let Some(known) = term.session.as_ref() else {
+            continue;
+        };
+        claimed.insert(known.clone());
+        if rollouts.iter().any(|r| &r.id == known && !r.headless) {
+            result.insert(term.id, known.clone());
+        }
+    }
+    let pending: Vec<&Term> = terms.iter().filter(|t| t.session.is_none()).collect();
+    for term in &pending {
+        let same_folder_panes = pending
+            .iter()
+            .filter(|other| codex::same_folder(&other.cwd, &term.cwd))
+            .count();
+        if same_folder_panes != 1 {
+            continue;
+        }
+        let candidates: Vec<&Rollout> = rollouts
+            .iter()
+            .filter(|r| {
+                !r.headless
+                    && !claimed.contains(&r.id)
+                    && codex::same_folder(&r.cwd, &term.cwd)
+                    && r.started_at >= term.started_at - FALLBACK_GRACE_MS
+            })
+            .collect();
+        if let [only] = candidates.as_slice() {
+            result.insert(term.id, only.id.clone());
+            claimed.insert(only.id.clone());
+        }
+    }
+    result
+}
+
+/// Reads every Claude Code session file in `dir`. A file that does not parse is skipped.
+pub fn read_claude_files(dir: &Path) -> Vec<ClaudeFile> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().and_then(|e| e.to_str()) == Some("json"))
+        .filter_map(|path| fs::read_to_string(path).ok())
+        .filter_map(|text| parse_claude_file(&text))
+        .collect()
+}
+
+/// Parses one Claude Code session file; None when it lacks a pid or a folder.
+pub fn parse_claude_file(text: &str) -> Option<ClaudeFile> {
+    let raw: Value = serde_json::from_str(text).ok()?;
+    let pid = u32::try_from(raw.get("pid")?.as_u64()?).ok()?;
+    let cwd = raw.get("cwd")?.as_str()?.to_string();
+    let session_id = raw
+        .get("sessionId")
+        .and_then(Value::as_str)
+        .map_or_else(|| pid.to_string(), str::to_string);
+    let kind = raw.get("kind").and_then(Value::as_str);
+    Some(ClaudeFile {
+        pid,
+        session_id,
+        cwd,
+        started_at: raw.get("startedAt").and_then(millis),
+        updated_at: raw.get("updatedAt").and_then(millis),
+        proc_start: raw.get("procStart").and_then(proc_start_ms),
+        interactive: kind.is_none() || kind == Some("interactive"),
+    })
+}
+
+fn millis(value: &Value) -> Option<i64> {
+    value.as_f64().filter(|n| n.is_finite()).map(|n| n as i64)
+}
+
+/// The process start time from `procStart`, a number or a digit string of Windows ticks or Unix milliseconds.
+fn proc_start_ms(value: &Value) -> Option<i64> {
+    let ticks = match value {
+        Value::Number(n) => n.as_u64().filter(|t| *t > 0)?,
+        Value::String(s) => {
+            let text = s.trim();
+            if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            text.parse::<u64>().ok()?
+        }
+        _ => return None,
+    };
+    if ticks > FILETIME_MIN_TICKS {
+        i64::try_from(ticks / 10_000)
+            .ok()?
+            .checked_sub(FILETIME_EPOCH_OFFSET_MS)
+    } else if (UNIX_MS_MIN..=UNIX_MS_MAX).contains(&ticks) {
+        i64::try_from(ticks).ok()
+    } else {
+        None
+    }
+}
+
+type RolloutCache = HashMap<PathBuf, Rollout>;
+
+/// Rollout facts that never change once written, kept between two scans so a 2-second scan does not reopen every file.
+fn shared_cache() -> &'static Mutex<RolloutCache> {
+    static CACHE: OnceLock<Mutex<RolloutCache>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn recent(modified: SystemTime, now_ms: i64) -> bool {
+    let modified_ms = modified
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .ok()
+        .and_then(|d| i64::try_from(d.as_millis()).ok())
+        .unwrap_or(0);
+    now_ms - modified_ms <= RECENT_MS
+}
+
+/// The Codex rollouts written in the last three days, in their folder's first line order.
+pub fn read_codex_rollouts(home: &Path, now_ms: i64, cache: &mut RolloutCache) -> Vec<Rollout> {
+    let files = list_files(&home.join("sessions"), CODEX_DEPTH, |name| {
+        codex::rollout_id(name).is_some()
+    });
+    let mut seen = HashSet::new();
+    let rollouts: Vec<Rollout> = files
+        .into_iter()
+        .filter(|(_, modified, _)| recent(*modified, now_ms))
+        .filter_map(|(path, _, size)| {
+            seen.insert(path.clone());
+            if let Some(known) = cache.get(&path) {
+                return Some(known.clone());
+            }
+            let head = read_range(&path, 0, META_LINE_BYTES.min(size)).ok()?;
+            let rollout = codex_rollout(head.lines().next()?)?;
+            cache.insert(path, rollout.clone());
+            Some(rollout)
+        })
+        .collect();
+    cache.retain(|path, _| seen.contains(path));
+    rollouts
+}
+
+fn codex_rollout(first_line: &str) -> Option<Rollout> {
+    let meta = codex::parse_meta(first_line)?;
+    let raw: Value = serde_json::from_str(first_line).ok()?;
+    let started = raw.get("payload")?.get("timestamp")?.as_str()?;
+    let started_at = chrono::DateTime::parse_from_rfc3339(started)
+        .ok()?
+        .timestamp_millis();
+    Some(Rollout {
+        id: meta.session_id,
+        cwd: meta.cwd,
+        started_at,
+        headless: meta.headless || meta.subagent,
+    })
+}
+
+/// The Antigravity conversations in the last `HISTORY_LIMIT` history entries whose transcript was written recently.
+pub fn read_agy_rollouts(home: &Path, now_ms: i64, cache: &mut RolloutCache) -> Vec<Rollout> {
+    let Ok(text) = fs::read_to_string(home.join("history.jsonl")) else {
+        return Vec::new();
+    };
+    let entries = agy::parse_history(&text);
+    let start = entries.len().saturating_sub(HISTORY_LIMIT);
+    let mut seen = HashSet::new();
+    let rollouts: Vec<Rollout> = entries[start..]
+        .iter()
+        .filter_map(|entry| {
+            let path = home
+                .join("brain")
+                .join(&entry.conversation_id)
+                .join(".system_generated")
+                .join("logs")
+                .join("transcript.jsonl");
+            seen.insert(path.clone());
+            if let Some(known) = cache.get(&path) {
+                return Some(known.clone());
+            }
+            let rollout = agy_rollout(&path, entry, now_ms)?;
+            cache.insert(path, rollout.clone());
+            Some(rollout)
+        })
+        .collect();
+    cache.retain(|path, _| seen.contains(path));
+    rollouts
+}
+
+fn agy_rollout(path: &Path, entry: &agy::HistoryEntry, now_ms: i64) -> Option<Rollout> {
+    let metadata = fs::metadata(path).ok().filter(|m| m.is_file())?;
+    let modified = metadata.modified().ok()?;
+    if !recent(modified, now_ms) {
+        return None;
+    }
+    let size = metadata.len();
+    let head = read_range(path, 0, size.min(META_LINE_BYTES)).ok()?;
+    let first: Option<Value> = head
+        .lines()
+        .find_map(|line| serde_json::from_str::<Value>(line).ok());
+    let headless = first.as_ref().is_some_and(|record| {
+        let user = record.get("type").and_then(Value::as_str) == Some("USER_INPUT");
+        let explicit = record.get("source").and_then(Value::as_str) == Some("USER_EXPLICIT");
+        !(user && explicit)
+    });
+    let started_at = first
+        .as_ref()
+        .and_then(|record| record.get("created_at"))
+        .and_then(Value::as_str)
+        .and_then(|text| chrono::DateTime::parse_from_rfc3339(text).ok())
+        .map(|at| at.timestamp_millis())
+        .or_else(|| {
+            metadata
+                .created()
+                .ok()
+                .and_then(|c| c.duration_since(SystemTime::UNIX_EPOCH).ok())
+                .and_then(|d| i64::try_from(d.as_millis()).ok())
+        })?;
+    Some(Rollout {
+        id: entry.conversation_id.clone(),
+        cwd: entry.workspace.clone(),
+        started_at,
+        headless,
+    })
+}

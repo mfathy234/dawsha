@@ -4,6 +4,7 @@ use super::panes::resize_all;
 use super::{position, App};
 use crate::pane::{kind_of, name_panes, Kind, Pane};
 use dawsha_core::message::Message;
+use dawsha_supervisor::pane_env::Launch;
 
 pub(super) fn drain(app: &mut App) {
     let Some(link) = app.link.as_ref() else {
@@ -30,7 +31,10 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                     .commands
                     .get(&snapshot.session)
                     .map_or(Kind::Shell, |c| kind_of(c));
-                app.panes.push(Pane::new(snapshot, kind));
+                let launch = app.launches.remove(&snapshot.session);
+                let mut pane = Pane::new(snapshot, kind);
+                pane.launch = launch;
+                app.panes.push(pane);
                 app.focused = app.panes.len() - 1;
                 return true;
             }
@@ -54,6 +58,24 @@ pub fn apply(app: &mut App, message: Message) -> bool {
             }
             app.commands.insert(session, command);
             return true;
+        }
+        Message::Started {
+            session,
+            pid,
+            started_at,
+            cwd,
+        } => {
+            let launch = Launch {
+                pid,
+                started_at,
+                cwd,
+            };
+            match position(app, session) {
+                Some(i) => app.panes[i].launch = Some(launch),
+                None => {
+                    app.launches.insert(session, launch);
+                }
+            }
         }
         Message::Scrolled { session, offset } => {
             if let Some(i) = position(app, session) {

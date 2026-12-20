@@ -1,0 +1,46 @@
+//! The environment a pane's program starts with: Dawsha's own markers, without the markers of an agent session that
+//! started Dawsha itself, and the pane id the status bridge and the window refer to.
+
+use dawsha_core::ids::SessionId;
+
+/// Variables a parent agent session sets for its children. They are dropped from every session Dawsha starts, so
+/// Claude Code does not treat a new pane as a sub-session and stop saving its transcript.
+pub const INHERITED_SESSION_VARS: &[&str] = &[
+    "CLAUDECODE",
+    "CLAUDE_PID",
+    "CLAUDE_CODE_CHILD_SESSION",
+    "CLAUDE_CODE_CHILD_NOTES_DIR",
+    "CLAUDE_CODE_SESSION_ID",
+    "CLAUDE_CODE_SESSION_ATTENDED",
+    "CLAUDE_CODE_ENTRYPOINT",
+    "CLAUDE_CODE_EXECPATH",
+    "CLAUDE_CODE_MESSAGING_SOCKET",
+    "CLAUDE_CODE_MESSAGING_TOKEN",
+    "ELECTRON_RUN_AS_NODE",
+    "DAWSHA_ENV",
+    "DAWSHA_PANE_ID",
+    "DAWSHA_PANE_TOKEN",
+    "DAWSHA_CLI",
+];
+
+/// The pane id of a session: its number in decimal.
+pub fn pane_id(session: SessionId) -> String {
+    session.0.to_string()
+}
+
+/// The variables a new session is started with: it runs in Dawsha, and its pane id is its session number.
+pub fn pane_environment(session: SessionId) -> Vec<(String, String)> {
+    vec![
+        ("DAWSHA_ENV".to_string(), "1".to_string()),
+        ("DAWSHA_PANE_ID".to_string(), pane_id(session)),
+    ]
+}
+
+/// What the window needs to find the agent session behind a pane: the process id (0 when unknown), the start time in
+/// Unix milliseconds and the folder the session was started in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Launch {
+    pub pid: u32,
+    pub started_at: u64,
+    pub cwd: String,
+}

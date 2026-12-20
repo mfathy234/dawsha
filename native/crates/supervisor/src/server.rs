@@ -1,6 +1,7 @@
 //! The supervisor loop: admits one window at a time and streams session screens to it.
 //! A newer window revokes the older one; sessions keep running while no window is connected.
 
+use crate::pane_env::{pane_environment, Launch};
 use crate::recording;
 use crate::session::{Session, SpawnSpec};
 use dawsha_core::conn::Conn;
@@ -15,7 +16,7 @@ use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 /// One end of a connection. Both ends share the stream: `&Stream` reads and writes, so the reader
 /// thread and the writer can each hold one.
@@ -110,6 +111,7 @@ fn read_loop(generation: u64, mut reader: Conn<Half, io::Sink>, tx: Sender<Event
 struct Supervisor {
     sessions: BTreeMap<SessionId, Session>,
     commands: BTreeMap<SessionId, String>,
+    launches: BTreeMap<SessionId, Launch>,
     ids: IdGenHolder,
     client: Option<(u64, Conn<io::Empty, Half>)>,
     recorder: Recorder,
@@ -123,12 +125,28 @@ impl Default for IdGenHolder {
     }
 }
 
+fn started_message(session: SessionId, launch: &Launch) -> Message {
+    Message::Started {
+        session,
+        pid: launch.pid,
+        started_at: launch.started_at,
+        cwd: launch.cwd.clone(),
+    }
+}
+
+fn unix_millis() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+}
+
 impl Supervisor {
     fn new() -> Self {
         let folder = recording::default_folder();
         Self {
             sessions: BTreeMap::new(),
             commands: BTreeMap::new(),
+            launches: BTreeMap::new(),
             ids: IdGenHolder::default(),
             client: None,
             recorder: recording::new_recorder(folder.clone()),
@@ -191,6 +209,9 @@ impl Supervisor {
                 session: *id,
                 command,
             });
+            if let Some(launch) = self.launches.get(id) {
+                out.push(started_message(*id, launch));
+            }
             out.push(Message::Snapshot(session.snapshot(generation)));
         }
         self.send_all(out);
@@ -314,11 +335,12 @@ impl Supervisor {
             self.send_all(vec![Message::Notice { text }]);
             return;
         }
+        let id = self.ids.0.next_id();
         let spec = SpawnSpec {
             cwd: folder,
+            env: pane_environment(id),
             ..spec
         };
-        let id = self.ids.0.next_id();
         let command = std::iter::once(spec.program.as_str())
             .chain(spec.args.iter().map(String::as_str))
             .collect::<Vec<_>>()
@@ -328,13 +350,21 @@ impl Supervisor {
                 let snapshot = session.snapshot(generation);
                 let cwd_text = cwd.to_string();
                 recording::start(&mut self.recorder, id, &spec, &command, &cwd_text);
+                let launch = Launch {
+                    pid: session.process_id().unwrap_or(0),
+                    started_at: unix_millis(),
+                    cwd: cwd.to_string(),
+                };
+                let started = started_message(id, &launch);
                 self.sessions.insert(id, session);
                 self.commands.insert(id, command.clone());
+                self.launches.insert(id, launch);
                 self.send_all(vec![
                     Message::Info {
                         session: id,
                         command,
                     },
+                    started,
                     Message::Snapshot(snapshot),
                 ]);
             }
@@ -377,6 +407,7 @@ impl Supervisor {
         for id in ended {
             self.sessions.remove(&id);
             self.commands.remove(&id);
+            self.launches.remove(&id);
         }
         if self.client.is_some() {
             self.send_all(out);

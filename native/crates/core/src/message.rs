@@ -55,6 +55,15 @@ pub enum Message {
         session: SessionId,
         command: String,
     },
+    /// The process a session runs and when the supervisor started it, so a window can find the agent session
+    /// behind a pane. `pid` is 0 when the process id is not known; `started_at` is Unix milliseconds and `cwd`
+    /// the folder the session was started in ("" when none was given).
+    Started {
+        session: SessionId,
+        pid: u32,
+        started_at: u64,
+        cwd: String,
+    },
     /// Window to supervisor: scroll a session's view; positive `lines` go back into the history.
     Scroll {
         session: SessionId,
@@ -201,6 +210,18 @@ pub fn encode(message: &Message) -> Vec<u8> {
             w.u64(session.0);
             w.str(command);
         }
+        Message::Started {
+            session,
+            pid,
+            started_at,
+            cwd,
+        } => {
+            w.u8(20);
+            w.u64(session.0);
+            w.u32(*pid);
+            w.u64(*started_at);
+            w.str(cwd);
+        }
         Message::Scroll { session, lines } => {
             w.u8(12);
             w.u64(session.0);
@@ -313,6 +334,12 @@ pub fn decode(bytes: &[u8]) -> Result<Message, MessageError> {
         11 => Message::Info {
             session: SessionId(r.u64()?),
             command: r.str()?.to_string(),
+        },
+        20 => Message::Started {
+            session: SessionId(r.u64()?),
+            pid: r.u32()?,
+            started_at: r.u64()?,
+            cwd: r.str()?.to_string(),
         },
         12 => Message::Scroll {
             session: SessionId(r.u64()?),

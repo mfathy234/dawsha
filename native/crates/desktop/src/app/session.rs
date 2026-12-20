@@ -2,9 +2,10 @@
 //! thread, and a read that is still running is not started again.
 
 use super::{App, Msg};
+use crate::pane::Kind;
 use crate::session_outputs::SessionOutput;
 use crate::session_service::load_outputs;
-use dawsha_timeline::log_tail::LogRequest;
+use dawsha_timeline::log_tail::{LogAgent, LogRequest};
 use iced::Task;
 use std::time::Instant;
 
@@ -37,8 +38,20 @@ pub(super) fn session_loaded(app: &mut App, result: Result<Vec<SessionOutput>, S
     }
 }
 
-/// The log the focused pane's session is written to. The window does not yet learn which agent session a pane runs, so
-/// there is no log to read and the tab lists nothing until it does.
-fn focused_request(_app: &App) -> Option<LogRequest> {
-    None
+/// The log the focused pane's agent session is written to: the session the pane was matched to, in the folder it started in.
+/// A shell, or a pane not matched yet, has no log, so the tab lists nothing for it.
+fn focused_request(app: &App) -> Option<LogRequest> {
+    let pane = app.panes.get(app.focused)?;
+    let agent = match pane.kind {
+        Kind::Shell => return None,
+        Kind::Claude => LogAgent::Claude,
+        Kind::Codex => LogAgent::Codex,
+        Kind::Antigravity => LogAgent::Agy,
+    };
+    Some(LogRequest {
+        agent,
+        session_id: Some(pane.agent_session.clone()?),
+        folder: pane.launch.as_ref()?.cwd.clone(),
+        version: None,
+    })
 }
