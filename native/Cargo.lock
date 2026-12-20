@@ -1059,6 +1059,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "dawsha-workspace"
+version = "0.1.0"
+dependencies = [
+ "dawsha-git",
+]
+
+[[package]]
 name = "deranged"
 version = "0.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
