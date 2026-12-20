@@ -104,3 +104,39 @@ fn scrolls_back_into_history_and_returns() {
     assert_eq!(s.display_offset(), 0);
     assert_eq!(s.lines(), vec!["three", "four", "five"]);
 }
+
+#[test]
+fn colours_and_attributes_become_style_runs() {
+    use dawsha_core::style::{look_at, Color, BOLD, INVERSE};
+    let mut s = Screen::new(30, 3);
+    s.feed(b"plain \x1b[31mred\x1b[0m \x1b[1;38;2;1;2;3mrgb\x1b[0m \x1b[7m inv \x1b[0m");
+    let styles = s.styles();
+    let row = &styles[0];
+    assert_eq!(look_at(row, 0).fg, Color::Default);
+    assert_eq!(look_at(row, 6).fg, Color::Indexed(1));
+    assert_eq!(look_at(row, 8).fg, Color::Indexed(1));
+    assert_eq!(look_at(row, 9).fg, Color::Default);
+    let rgb = look_at(row, 10);
+    assert_eq!(rgb.fg, Color::Rgb(1, 2, 3));
+    assert_eq!(rgb.flags & BOLD, BOLD);
+    assert_eq!(look_at(row, 14).flags & INVERSE, INVERSE);
+    assert_eq!(
+        look_at(row, 18).flags & INVERSE,
+        INVERSE,
+        "a coloured trailing space keeps its look"
+    );
+    assert_eq!(look_at(row, 19).flags, 0);
+}
+
+#[test]
+fn style_runs_count_characters_like_the_text() {
+    use dawsha_core::style::{look_at, Color};
+    let mut s = Screen::new(20, 2);
+    // A wide character takes two cells but is one character of text.
+    s.feed("中\x1b[32mgo\x1b[0m".as_bytes());
+    assert_eq!(s.lines()[0], "中go");
+    let row = &s.styles()[0];
+    assert_eq!(look_at(row, 0).fg, Color::Default);
+    assert_eq!(look_at(row, 1).fg, Color::Indexed(2));
+    assert_eq!(look_at(row, 2).fg, Color::Indexed(2));
+}

@@ -20,6 +20,7 @@ fn snap(id: u64, lines: &[&str]) -> Snapshot {
             .chain(std::iter::repeat(String::new()))
             .take(4)
             .collect(),
+        styles: vec![],
         cursor: Cursor { row: 0, col: 0 },
     }
 }
@@ -164,4 +165,17 @@ fn settings_changes_are_clamped_and_saved() {
     let (read_back, warnings) = dawsha_desktop::settings::parse(&saved);
     assert!(warnings.is_empty());
     assert_eq!(read_back, app.settings);
+}
+
+#[test]
+fn autostart_names_map_to_launchers() {
+    use dawsha_desktop::app::autostart;
+    let starts: Vec<usize> = autostart("shell, Claude,agy,nope,")
+        .into_iter()
+        .map(|m| match m {
+            Msg::Start(i) => i,
+            other => panic!("unexpected {other:?}"),
+        })
+        .collect();
+    assert_eq!(starts, vec![0, 1, 3]);
 }

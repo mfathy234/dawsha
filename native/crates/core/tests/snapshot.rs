@@ -9,6 +9,7 @@ fn snap() -> Snapshot {
         cols: 10,
         rows: 3,
         lines: vec!["a".into(), "b".into(), "c".into()],
+        styles: vec![],
         cursor: Cursor { row: 2, col: 1 },
     }
 }
@@ -19,6 +20,7 @@ fn delta(seq: u64, rows: Vec<(u16, &str)>) -> Delta {
         generation: 3,
         seq,
         rows: rows.into_iter().map(|(i, t)| (i, t.to_string())).collect(),
+        styles: vec![],
         cursor: Cursor { row: 0, col: 4 },
     }
 }
@@ -92,4 +94,27 @@ fn blank_builds_empty_lines() {
         (2, 0, Cursor { row: 0, col: 0 })
     );
     assert!(s.lines.iter().all(|l| l.is_empty()));
+}
+
+#[test]
+fn deltas_carry_row_styles() {
+    use dawsha_core::style::{Color, Look, Run};
+    let run = Run {
+        len: 1,
+        look: Look {
+            fg: Color::Indexed(2),
+            ..Look::default()
+        },
+    };
+    let mut d = delta(11, vec![(1, "B")]);
+    d.styles = vec![vec![run]];
+    let after = snap().apply(&d).expect("applies");
+    assert_eq!(after.styles.len(), 3);
+    assert_eq!(after.styles[1], vec![run]);
+    assert!(after.styles[0].is_empty());
+    let cleared = after.apply(&delta(12, vec![(1, "B")])).expect("applies");
+    assert!(
+        cleared.styles[1].is_empty(),
+        "a row sent without runs becomes plain"
+    );
 }

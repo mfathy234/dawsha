@@ -4,7 +4,7 @@ use std::error::Error;
 use std::fmt;
 
 /// Version byte at the start of every frame.
-pub const PROTOCOL_VERSION: u8 = 1;
+pub const PROTOCOL_VERSION: u8 = 2;
 /// Version byte plus a big-endian u32 payload length.
 pub const HEADER_LEN: usize = 5;
 

@@ -1,6 +1,7 @@
 //! Drawing: the top bar, the session list, the pane grid and the dialogs, in Quiet Slate.
 
 use crate::app::{confirm_name, App, Msg, LAUNCHERS};
+use crate::paint::paint;
 use crate::pane::{Kind, Pane};
 use crate::selection::Point;
 use crate::settings::Theme;
@@ -8,6 +9,7 @@ use crate::theme::{
     mark, palette, Palette, GAP, PANE_HEADER, PANE_PAD, RADIUS_CONTROL, RADIUS_POP, SIDEBAR,
     TOP_BAR,
 };
+use dawsha_core::style::{is_plain, look_at, Look, Run};
 use iced::widget::text::Span;
 use iced::widget::{
     button, center, column, container, mouse_area, opaque, rich_text, row, span, stack, text,
@@ -287,27 +289,48 @@ fn pane_header<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Elemen
 fn terminal_text<'a>(app: &'a App, pane: &'a Pane, focused: bool, p: Palette) -> Element<'a, Msg> {
     let (_, cell_h) = app.cell();
     let size = app.settings.font_size;
+    let dark = app.settings.theme == Theme::Dark;
     let cursor = (focused && !pane.ended() && pane.offset == 0).then_some(pane.snapshot.cursor);
     let rows = pane.snapshot.lines.iter().enumerate().map(|(r, raw)| {
         let line = pane.display_line(raw);
-        let chars: Vec<char> = line.chars().collect();
-        let selected: Vec<bool> = (0..chars.len().max(1))
-            .map(|c| {
-                pane.selection
-                    .is_some_and(|s| s.contains(Point { row: r, col: c }))
-            })
-            .collect();
+        let runs = pane.snapshot.styles.get(r).map_or(&[][..], Vec::as_slice);
+        let selected = pane.selection.filter(|s| {
+            let (a, b) = s.ordered();
+            !s.is_empty() && (a.row..=b.row).contains(&r)
+        });
         let cursor_col = cursor
             .filter(|c| usize::from(c.row) == r && !dawsha_terminal::bidi::has_arabic(&line))
             .map(|c| usize::from(c.col));
-        if cursor_col.is_none() && !selected.contains(&true) {
+        // Plain rows (most of them) skip the per-character work.
+        if cursor_col.is_none() && selected.is_none() && is_plain(runs) {
             return text(line)
                 .font(Font::MONOSPACE)
                 .size(size)
                 .line_height(iced::Pixels(cell_h))
                 .into();
         }
-        let spans = styled_spans(&chars, &selected, cursor_col, p);
+        // Visual-order rows were turned back into reading order, so their runs no longer line up
+        // character by character; they keep only the row's first look.
+        let runs: Vec<Run> =
+            if pane.kind.prints_visual_order() && dawsha_terminal::bidi::has_arabic(raw) {
+                runs.first()
+                    .map(|r| {
+                        vec![Run {
+                            len: u16::MAX,
+                            look: r.look,
+                        }]
+                    })
+                    .unwrap_or_default()
+            } else {
+                runs.to_vec()
+            };
+        let chars: Vec<char> = line.chars().collect();
+        let cell = |c: usize| Cell {
+            look: look_at(&runs, c),
+            selected: selected.is_some_and(|s| s.contains(Point { row: r, col: c })),
+            cursor: Some(c) == cursor_col,
+        };
+        let spans = row_spans(&chars, &runs, cursor_col, cell, &p, dark);
         rich_text(spans)
             .size(size)
             .line_height(iced::Pixels(cell_h))
@@ -316,43 +339,61 @@ fn terminal_text<'a>(app: &'a App, pane: &'a Pane, focused: bool, p: Palette) ->
     Column::with_children(rows).width(Length::Fill).into()
 }
 
-/// Splits a row into runs that share a look: plain, selected, or under the cursor.
-fn styled_spans<'a>(
+/// What decides how one character is drawn.
+#[derive(Clone, Copy, PartialEq)]
+struct Cell {
+    look: Look,
+    selected: bool,
+    cursor: bool,
+}
+
+/// Splits a row into spans of characters that are drawn the same way. The row runs as far as its
+/// text, its styled cells (a coloured background can reach past the last character) and the cursor.
+fn row_spans<'a>(
     chars: &[char],
-    selected: &[bool],
+    runs: &[Run],
     cursor: Option<usize>,
-    p: Palette,
+    cell: impl Fn(usize) -> Cell,
+    p: &Palette,
+    dark: bool,
 ) -> Vec<Span<'a, (), Font>> {
-    let len = chars.len().max(cursor.map_or(0, |c| c + 1));
-    let look = |i: usize| -> u8 {
-        if Some(i) == cursor {
-            2
-        } else if selected.get(i).copied().unwrap_or(false) {
-            1
-        } else {
-            0
-        }
-    };
+    let styled: usize = runs.iter().map(|r| usize::from(r.len)).sum();
+    let len = chars
+        .len()
+        .max(styled.min(4096))
+        .max(cursor.map_or(0, |c| c + 1));
     let mut spans = Vec::new();
     let mut start = 0;
     while start < len {
-        let kind = look(start);
+        let kind = cell(start);
         let mut end = start + 1;
-        while end < len && look(end) == kind {
+        while end < len && cell(end) == kind {
             end += 1;
         }
         let piece: String = (start..end)
             .map(|i| chars.get(i).copied().unwrap_or(' '))
             .collect();
-        let s = span(piece).font(Font::MONOSPACE);
-        spans.push(match kind {
-            2 => s.background(p.accent).color(p.on_accent),
-            1 => s.background(p.selection),
-            _ => s,
-        });
+        spans.push(cell_span(piece, kind, p, dark));
         start = end;
     }
     spans
+}
+
+fn cell_span<'a>(piece: String, cell: Cell, p: &Palette, dark: bool) -> Span<'a, (), Font> {
+    let look = paint(cell.look, p, dark);
+    let s = span(piece)
+        .font(look.font)
+        .underline(look.underline)
+        .strikethrough(look.strike);
+    if cell.cursor {
+        return s.background(p.accent).color(p.on_accent);
+    }
+    let s = s.color(look.fg);
+    match (cell.selected, look.bg) {
+        (true, _) => s.background(p.selection),
+        (false, Some(bg)) => s.background(bg),
+        (false, None) => s,
+    }
 }
 
 fn confirm_dialog<'a>(name: String, p: Palette) -> Element<'a, Msg> {

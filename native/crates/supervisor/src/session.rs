@@ -8,7 +8,7 @@ use std::sync::mpsc;
 use std::thread;
 
 use dawsha_core::{
-    diff::diff_rows,
+    diff::diff_styled,
     ids::SessionId,
     snapshot::{Delta, Snapshot},
 };
@@ -56,6 +56,8 @@ pub struct Session {
     child: Box<dyn Child + Send + Sync>,
     output: mpsc::Receiver<Vec<u8>>,
     last_lines: Vec<String>,
+    last_styles: Vec<Vec<dawsha_core::style::Run>>,
+    last_cursor: Option<dawsha_core::snapshot::Cursor>,
     seq: u64,
     exit: Option<Option<i32>>,
 }
@@ -122,6 +124,8 @@ impl Session {
             child,
             output: rx,
             last_lines: Vec::new(),
+            last_styles: Vec::new(),
+            last_cursor: None,
             seq: 0,
             exit: None,
         })
@@ -181,35 +185,45 @@ impl Session {
         total
     }
 
+    /// The changes since the last delta or snapshot: rows whose text or style changed, and the
+    /// cursor. None when nothing changed.
     pub fn take_delta(&mut self, generation: u64) -> Option<Delta> {
         let lines = self.screen.lines();
-        let rows = diff_rows(&self.last_lines, &lines);
-        if rows.is_empty() {
-            None
-        } else {
-            self.seq = self.seq.wrapping_add(1);
-            self.last_lines = lines;
-            Some(Delta {
-                session: self.id,
-                generation,
-                seq: self.seq,
-                rows,
-                cursor: self.screen.cursor(),
-            })
+        let styles = self.screen.styles();
+        let cursor = self.screen.cursor();
+        let (rows, row_styles) =
+            diff_styled((&self.last_lines, &self.last_styles), (&lines, &styles));
+        if rows.is_empty() && self.last_cursor == Some(cursor) {
+            return None;
         }
+        self.seq = self.seq.wrapping_add(1);
+        self.last_lines = lines;
+        self.last_styles = styles;
+        self.last_cursor = Some(cursor);
+        Some(Delta {
+            session: self.id,
+            generation,
+            seq: self.seq,
+            rows,
+            styles: row_styles,
+            cursor,
+        })
     }
 
     pub fn lines(&self) -> Vec<String> {
         self.screen.lines()
     }
 
+    /// The whole screen; later deltas are relative to it.
     pub fn snapshot(&mut self, generation: u64) -> Snapshot {
-        let lines = self.screen.lines();
-        if !diff_rows(&self.last_lines, &lines).is_empty() {
-            self.seq = self.seq.wrapping_add(1);
-        }
-        self.last_lines = lines;
-        self.screen.snapshot(self.id, generation, self.seq)
+        let snapshot = self
+            .screen
+            .snapshot(self.id, generation, self.seq.wrapping_add(1));
+        self.seq = snapshot.seq;
+        self.last_lines = self.screen.lines();
+        self.last_styles = self.screen.styles();
+        self.last_cursor = Some(snapshot.cursor);
+        snapshot
     }
 
     pub fn exit_code(&mut self) -> Option<Option<i32>> {

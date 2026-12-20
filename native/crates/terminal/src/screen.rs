@@ -9,8 +9,13 @@ use alacritty_terminal::term::Config;
 use alacritty_terminal::vte::ansi::Processor;
 use alacritty_terminal::Term;
 
+use alacritty_terminal::term::cell::Cell;
+use alacritty_terminal::vte::ansi::{Color as TermColor, NamedColor};
 use dawsha_core::ids::SessionId;
 use dawsha_core::snapshot::{Cursor, Snapshot};
+use dawsha_core::style::{
+    runs_from_looks, Color, Look, Run, BOLD, DIM, INVERSE, ITALIC, STRIKE, UNDERLINE,
+};
 use std::sync::{Arc, Mutex};
 
 /// Collects what the terminal wants to write back to the program, such as the answer to a cursor
@@ -130,6 +135,8 @@ impl Screen {
         while lines.len() < rows as usize {
             lines.push(String::new());
         }
+        let mut styles = self.styles();
+        styles.resize(usize::from(rows), Vec::new());
         Snapshot {
             session,
             generation,
@@ -137,15 +144,23 @@ impl Screen {
             cols: self.size().0,
             rows,
             lines,
+            styles,
             cursor: self.cursor(),
         }
     }
 
     fn row_text(&self, y: usize) -> String {
+        self.row(y).0.trim_end_matches(' ').to_string()
+    }
+
+    /// One row's characters and the look of each one, wide-character spacers skipped and
+    /// combining marks kept (each mark takes its base character's look).
+    fn row(&self, y: usize) -> (String, Vec<Look>) {
         let (cols, _) = self.size();
-        let mut s = String::new();
-        for x in 0..cols as usize {
-            let line = Line(i32::try_from(y).unwrap_or(i32::MAX) - self.offset());
+        let line = Line(i32::try_from(y).unwrap_or(i32::MAX) - self.offset());
+        let mut text = String::new();
+        let mut looks = Vec::with_capacity(usize::from(cols));
+        for x in 0..usize::from(cols) {
             let cell = &self.term.grid()[line][Column(x)];
             if cell
                 .flags
@@ -153,13 +168,77 @@ impl Screen {
             {
                 continue;
             }
-            s.push(cell.c);
-            if let Some(chars) = cell.zerowidth() {
-                for c in chars {
-                    s.push(*c);
-                }
+            let look = look_of(cell);
+            text.push(cell.c);
+            looks.push(look);
+            for c in cell.zerowidth().into_iter().flatten() {
+                text.push(*c);
+                looks.push(look);
             }
         }
-        s.trim_end_matches(' ').to_string()
+        (text, looks)
     }
+
+    /// The style runs of every row on screen (as many rows as [`Screen::lines`] returns).
+    pub fn styles(&self) -> Vec<Vec<Run>> {
+        let count = self.lines().len();
+        (0..count)
+            .map(|y| runs_from_looks(&self.row(y).1))
+            .collect()
+    }
+}
+
+/// How a cell looks, in the protocol's terms.
+fn look_of(cell: &Cell) -> Look {
+    let pairs = [
+        (Flags::BOLD, BOLD),
+        (Flags::ITALIC, ITALIC),
+        (Flags::ALL_UNDERLINES, UNDERLINE),
+        (Flags::INVERSE, INVERSE),
+        (Flags::DIM, DIM),
+        (Flags::STRIKEOUT, STRIKE),
+    ];
+    let flags = pairs
+        .iter()
+        .filter(|(f, _)| cell.flags.intersects(*f))
+        .fold(0, |acc, (_, bit)| acc | bit);
+    Look {
+        fg: color_of(cell.fg),
+        bg: color_of(cell.bg),
+        flags,
+    }
+}
+
+fn color_of(color: TermColor) -> Color {
+    match color {
+        TermColor::Spec(rgb) => Color::Rgb(rgb.r, rgb.g, rgb.b),
+        TermColor::Indexed(i) => Color::Indexed(i),
+        TermColor::Named(named) => named_index(named).map_or(Color::Default, Color::Indexed),
+    }
+}
+
+/// The palette index of a named colour; the dim variants use their normal colour (the DIM flag
+/// carries the dimming). Foreground, background and cursor are the theme's defaults.
+fn named_index(named: NamedColor) -> Option<u8> {
+    use NamedColor::*;
+    let index = match named {
+        Black | DimBlack => 0,
+        Red | DimRed => 1,
+        Green | DimGreen => 2,
+        Yellow | DimYellow => 3,
+        Blue | DimBlue => 4,
+        Magenta | DimMagenta => 5,
+        Cyan | DimCyan => 6,
+        White | DimWhite => 7,
+        BrightBlack => 8,
+        BrightRed => 9,
+        BrightGreen => 10,
+        BrightYellow => 11,
+        BrightBlue => 12,
+        BrightMagenta => 13,
+        BrightCyan => 14,
+        BrightWhite => 15,
+        Foreground | Background | Cursor | BrightForeground | DimForeground => return None,
+    };
+    Some(index)
 }

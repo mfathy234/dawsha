@@ -23,6 +23,21 @@ pub const LAUNCHERS: [(Kind, &str, &str); 4] = [
     (Kind::Antigravity, "DAWSHA_NATIVE_AGY", "agy"),
 ];
 
+/// The launchers named in `list` (comma separated: shell, claude, codex, agy), as `Start`
+/// messages, for starting sessions when the window opens (`DAWSHA_NATIVE_AUTOSTART`).
+pub fn autostart(list: &str) -> Vec<Msg> {
+    list.split(',')
+        .filter_map(|name| match name.trim().to_ascii_lowercase().as_str() {
+            "shell" => Some(0),
+            "claude" => Some(1),
+            "codex" => Some(2),
+            "agy" | "antigravity" => Some(3),
+            _ => None,
+        })
+        .map(Msg::Start)
+        .collect()
+}
+
 /// Lines moved per mouse-wheel notch.
 const WHEEL_LINES: f32 = 3.0;
 

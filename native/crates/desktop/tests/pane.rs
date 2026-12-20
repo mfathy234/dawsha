@@ -10,6 +10,7 @@ fn snap(id: u64) -> Snapshot {
         cols: 10,
         rows: 1,
         lines: vec![String::new()],
+        styles: vec![],
         cursor: Cursor { row: 0, col: 0 },
     }
 }

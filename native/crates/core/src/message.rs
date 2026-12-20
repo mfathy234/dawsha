@@ -3,6 +3,7 @@
 use crate::handshake::Credential;
 use crate::ids::SessionId;
 use crate::snapshot::{Cursor, Delta, Snapshot};
+use crate::style::{Color, Look, Run};
 use crate::wire::{Reader, WireError, Writer};
 use std::error::Error;
 use std::fmt;
@@ -287,6 +288,7 @@ fn write_snapshot(w: &mut Writer, s: &Snapshot) {
     for line in &s.lines {
         w.str(line);
     }
+    write_styles(w, &s.styles);
     write_cursor(w, s.cursor);
 }
 
@@ -307,6 +309,7 @@ fn read_snapshot(r: &mut Reader) -> Result<Snapshot, WireError> {
     if lines.len() != usize::from(rows) {
         return Err(WireError::BadValue);
     }
+    let styles = read_styles(r, lines.len())?;
     let cursor = read_cursor(r)?;
     Ok(Snapshot {
         session,
@@ -315,6 +318,7 @@ fn read_snapshot(r: &mut Reader) -> Result<Snapshot, WireError> {
         cols,
         rows,
         lines,
+        styles,
         cursor,
     })
 }
@@ -328,6 +332,7 @@ fn write_delta(w: &mut Writer, d: &Delta) {
         w.u16(*idx);
         w.str(s);
     }
+    write_styles(w, &d.styles);
     write_cursor(w, d.cursor);
 }
 
@@ -345,12 +350,53 @@ fn read_delta(r: &mut Reader) -> Result<Delta, WireError> {
         let s = r.str()?;
         rows.push((idx, s.to_string()));
     }
+    let styles = read_styles(r, rows.len())?;
     let cursor = read_cursor(r)?;
     Ok(Delta {
         session,
         generation,
         seq,
         rows,
+        styles,
         cursor,
     })
+}
+
+/// Style runs per row: a row count, then for each row a run count and its runs.
+fn write_styles(w: &mut Writer, styles: &[Vec<Run>]) {
+    w.u32(u32::try_from(styles.len()).unwrap_or(u32::MAX));
+    for runs in styles {
+        w.u16(u16::try_from(runs.len()).unwrap_or(u16::MAX));
+        for run in runs.iter().take(usize::from(u16::MAX)) {
+            w.u16(run.len);
+            w.u32(run.look.fg.to_u32());
+            w.u32(run.look.bg.to_u32());
+            w.u8(run.look.flags);
+        }
+    }
+}
+
+/// Reads what [`write_styles`] wrote; there are never more style rows than text rows.
+fn read_styles(r: &mut Reader, max_rows: usize) -> Result<Vec<Vec<Run>>, WireError> {
+    let count = usize::try_from(r.u32()?).map_err(|_| WireError::BadValue)?;
+    if count > max_rows {
+        return Err(WireError::BadValue);
+    }
+    let mut styles = Vec::with_capacity(count.min(PREALLOC));
+    for _ in 0..count {
+        let runs = usize::from(r.u16()?);
+        let mut row = Vec::with_capacity(runs.min(PREALLOC));
+        for _ in 0..runs {
+            let len = r.u16()?;
+            let fg = Color::from_u32(r.u32()?).ok_or(WireError::BadValue)?;
+            let bg = Color::from_u32(r.u32()?).ok_or(WireError::BadValue)?;
+            let flags = r.u8()?;
+            row.push(Run {
+                len,
+                look: Look { fg, bg, flags },
+            });
+        }
+        styles.push(row);
+    }
+    Ok(styles)
 }

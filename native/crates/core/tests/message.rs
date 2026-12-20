@@ -26,6 +26,7 @@ fn all() -> Vec<Message> {
             cols: 2,
             rows: 2,
             lines: vec!["مر".into(), String::new()],
+            styles: vec![],
             cursor: Cursor { row: 1, col: 0 },
         }),
         Message::Delta(Delta {
@@ -33,6 +34,7 @@ fn all() -> Vec<Message> {
             generation: 4,
             seq: 1,
             rows: vec![(1, "x".into())],
+            styles: vec![],
             cursor: Cursor { row: 1, col: 1 },
         }),
         Message::Exit {
@@ -91,6 +93,7 @@ fn snapshot_with_wrong_line_count_is_malformed() {
         cols: 2,
         rows: 3,
         lines: vec!["a".into()],
+        styles: vec![],
         cursor: Cursor { row: 0, col: 0 },
     });
     assert_eq!(decode(&encode(&m)), Err(MessageError::Malformed));
@@ -129,4 +132,57 @@ fn scroll_messages_round_trip_including_negative_lines() {
     ] {
         assert_eq!(decode(&encode(&m)), Ok(m));
     }
+}
+
+#[test]
+fn styles_travel_with_snapshots_and_deltas() {
+    use dawsha_core::ids::SessionId;
+    use dawsha_core::message::{decode, encode, Message};
+    use dawsha_core::snapshot::{Cursor, Delta, Snapshot};
+    use dawsha_core::style::{Color, Look, Run, BOLD};
+    let red = Run {
+        len: 3,
+        look: Look {
+            fg: Color::Indexed(1),
+            bg: Color::Rgb(1, 2, 3),
+            flags: BOLD,
+        },
+    };
+    let snap = Snapshot {
+        session: SessionId(1),
+        generation: 2,
+        seq: 3,
+        cols: 10,
+        rows: 2,
+        lines: vec!["abc".into(), "d".into()],
+        styles: vec![vec![red], vec![]],
+        cursor: Cursor { row: 0, col: 0 },
+    };
+    let m = Message::Snapshot(snap);
+    assert_eq!(decode(&encode(&m)), Ok(m));
+    let d = Message::Delta(Delta {
+        session: SessionId(1),
+        generation: 2,
+        seq: 4,
+        rows: vec![(1, "xyz".into())],
+        styles: vec![vec![red]],
+        cursor: Cursor { row: 1, col: 3 },
+    });
+    assert_eq!(decode(&encode(&d)), Ok(d));
+}
+
+#[test]
+fn more_style_rows_than_text_rows_are_rejected() {
+    use dawsha_core::ids::SessionId;
+    use dawsha_core::message::{decode, encode, Message};
+    use dawsha_core::snapshot::{Cursor, Delta};
+    let d = Message::Delta(Delta {
+        session: SessionId(1),
+        generation: 2,
+        seq: 4,
+        rows: vec![],
+        styles: vec![vec![], vec![]],
+        cursor: Cursor { row: 0, col: 0 },
+    });
+    assert!(decode(&encode(&d)).is_err());
 }
