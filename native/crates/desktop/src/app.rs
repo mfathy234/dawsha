@@ -6,6 +6,7 @@ mod bridge;
 mod chat;
 mod companion;
 mod folders;
+mod home;
 mod keys;
 mod launch;
 mod notify;
@@ -37,6 +38,7 @@ use self::apply::drain;
 use self::bridge::confirm_bridge;
 use self::companion::companion_tick;
 use self::folders::{pick_folder, use_folder};
+use self::home::{home_loaded, home_open, home_read, home_tick};
 use self::keys::{cycle, key, send_input};
 use self::launch::start;
 use self::notify::{needs_scan, notify_clicks};
@@ -70,6 +72,7 @@ use crate::accounts_worker::AccountsWorker;
 use crate::chat::ChatState;
 use crate::chat_log::LogRead;
 use crate::companion::Companion;
+use crate::home_data::{HomeLoad, HomeState};
 use crate::http::UreqSend;
 use crate::input::paste_bytes;
 use crate::layout::{grid_fit, term_size, Rect};
@@ -175,6 +178,8 @@ pub enum Layout {
     Focus,
     /// The chat of the active agent: its transcript and a composer; the terminals are not shown.
     Chat,
+    /// The Home board: the sessions by state, today's work, usage and Pip.
+    Home,
 }
 
 /// Everything the window knows.
@@ -251,6 +256,8 @@ pub struct App {
     pub needs: NeedsWatch,
     /// Start with Windows as Windows has it; None until it is first read.
     pub startup: Option<StartupState>,
+    /// Home's recap and usage, and when they were last loaded.
+    pub home: HomeState,
 }
 
 /// What can happen in the window.
@@ -398,6 +405,10 @@ pub enum Msg {
     },
     CancelDeleteRecording,
     ConfirmDeleteRecording,
+    /// Home's data was read (or failed to read).
+    HomeLoaded(HomeLoad),
+    /// A session card on Home was clicked: show this pane.
+    HomeOpen(usize),
 }
 
 impl App {
@@ -447,6 +458,7 @@ impl App {
             window_focused: true,
             needs: NeedsWatch::new(),
             startup: None,
+            home: HomeState::default(),
         };
         restore_recording(&mut app);
         app
@@ -485,7 +497,7 @@ impl App {
             .into_iter()
             .enumerate()
             .collect(),
-            Layout::Chat => Vec::new(),
+            Layout::Chat | Layout::Home => Vec::new(),
             Layout::Focus if self.panes.is_empty() => Vec::new(),
             Layout::Focus => vec![(self.focused.min(self.panes.len() - 1), self.grid_area())],
         }
@@ -544,6 +556,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             let chat = chat::refresh(app, now);
             accounts_tick(app, now);
             let updates = update::tick(app, now);
+            let home = home_tick(app);
             let refresh = if app.panel.usage_due(now) {
                 usage_read(app)
             } else if app.panel.session_due(now) {
@@ -557,17 +570,20 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 refresh,
                 sessions,
                 chat,
+                home,
                 alerts,
                 clicks,
                 updates,
             ]);
             #[cfg(not(windows))]
-            return Task::batch([refresh, sessions, chat, alerts, clicks, updates]);
+            return Task::batch([refresh, sessions, chat, alerts, clicks, updates, home]);
         }
         Msg::PaneSessions(found) => sessions_found(app, found),
         Msg::TogglePanel => return toggle_panel(app),
         Msg::SelectTab(tab) => return select_tab(app, tab),
         Msg::UsageLoaded(result) => usage_loaded(app, result),
+        Msg::HomeLoaded(load) => home_loaded(app, load),
+        Msg::HomeOpen(pane) => return home_open(app, pane),
         Msg::AccountsUpdated(result) => accounts_updated(app, result),
         Msg::SaveAccount => accounts_act(app, AccountOp::Save),
         Msg::AskAccount(confirm) => ask_account(app, confirm),
@@ -664,6 +680,9 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             resize_all(app);
             if layout == Layout::Chat {
                 return chat::open(app);
+            }
+            if layout == Layout::Home {
+                return home_read(app);
             }
         }
         Msg::Cycle(forward) => cycle(app, forward),

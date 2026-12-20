@@ -53,6 +53,12 @@ pub(super) fn top_bar(app: &App, p: Palette) -> Element<'_, Msg> {
     }
     bar = bar.push(Space::new().width(Length::Fill));
     bar = bar.push(segment(
+        "Home",
+        app.layout == Layout::Home,
+        Msg::SetLayout(Layout::Home),
+        p,
+    ));
+    bar = bar.push(segment(
         "Grid",
         app.layout == Layout::Grid,
         Msg::SetLayout(Layout::Grid),
