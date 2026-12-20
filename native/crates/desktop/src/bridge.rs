@@ -18,9 +18,9 @@ pub fn user_data_dir() -> Option<PathBuf> {
         .or_else(|| std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("Dawsha")))
 }
 
-/// Claude Code's settings file: `CLAUDE_CONFIG_DIR\settings.json`, else `~\.claude\settings.json`.
+/// Claude Code's settings file: `DAWSHA_CLAUDE_HOME\settings.json`, else `~\.claude\settings.json` (as Electron).
 pub fn claude_settings_path() -> Option<PathBuf> {
-    std::env::var_os("CLAUDE_CONFIG_DIR")
+    std::env::var_os("DAWSHA_CLAUDE_HOME")
         .map(PathBuf::from)
         .or_else(|| {
             std::env::var_os("USERPROFILE")
