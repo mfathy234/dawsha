@@ -28,8 +28,21 @@ pub enum PanelTab {
     Session,
 }
 
-/// Everything the side panel remembers.
+impl PanelTab {
+    /// The tab with this lower-case name (`accounts`, `usage`, `skills`, `session`).
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "accounts" => Some(Self::Accounts),
+            "usage" => Some(Self::Usage),
+            "skills" => Some(Self::Skills),
+            "session" => Some(Self::Session),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Default)]
+/// Everything the side panel remembers.
 pub struct Panel {
     /// Whether the panel is shown.
     pub open: bool,
