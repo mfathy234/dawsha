@@ -8,9 +8,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use regex::Regex;
-
 use crate::error::{ServiceError, ServiceResult};
+use crate::numeric::count_to_f64;
+use crate::patterns::LOG_FILE_NAME_RE;
 use crate::run_paths::plain_path;
 
 /// The most a read returns from the end of a file.
@@ -93,7 +93,12 @@ pub fn utf16le(sample: &[u8]) -> bool {
         .step_by(2)
         .filter(|b| **b == 0)
         .count();
-    (zeros as f64) > sample.len() as f64 / 5.0
+    count_to_f64(zeros) > count_to_f64(sample.len()) / 5.0
+}
+
+fn sample_len(size: u64) -> usize {
+    usize::try_from(size.min(u64::try_from(SAMPLE_BYTES).unwrap_or(u64::MAX)))
+        .unwrap_or(SAMPLE_BYTES)
 }
 
 fn read_at(file: &mut File, offset: u64, buffer: &mut [u8]) -> ServiceResult<usize> {
@@ -117,12 +122,12 @@ fn decode(bytes: &[u8], wide: bool) -> String {
 
 /// The last `TAIL_BYTES` of a file as text, starting on a character boundary and without a byte order mark.
 fn tail(file: &mut File, size: u64) -> ServiceResult<String> {
-    let mut sample = vec![0u8; size.min(SAMPLE_BYTES as u64) as usize];
+    let mut sample = vec![0u8; sample_len(size)];
     let header = read_at(file, 0, &mut sample)?;
     let wide = utf16le(&sample[..header]);
     let end = if wide { size - size % 2 } else { size };
     let start = end.saturating_sub(TAIL_BYTES);
-    let mut bytes = vec![0u8; (end - start) as usize];
+    let mut bytes = vec![0u8; usize::try_from(end - start).unwrap_or(0)];
     let read = read_at(file, start, &mut bytes)?;
     let mut offset = 0;
     if start > 0
@@ -190,10 +195,10 @@ pub fn read_from(path: &Path, offset: Option<u64>) -> ServiceResult<LogChunk> {
             reset: false,
         });
     }
-    let mut sample = vec![0u8; size.min(SAMPLE_BYTES as u64) as usize];
+    let mut sample = vec![0u8; sample_len(size)];
     let header = read_at(&mut file, 0, &mut sample)?;
     let wide = utf16le(&sample[..header]);
-    let mut bytes = vec![0u8; (size - from) as usize];
+    let mut bytes = vec![0u8; usize::try_from(size - from).unwrap_or(0)];
     let read = read_at(&mut file, from, &mut bytes)?;
     let usable = if wide { read - read % 2 } else { read };
     let chunk = &bytes[..usable];
@@ -203,7 +208,7 @@ pub fn read_from(path: &Path, offset: Option<u64>) -> ServiceResult<LogChunk> {
     };
     Ok(LogChunk {
         output: decode(&chunk[..keep], wide),
-        offset: from + keep as u64,
+        offset: from + u64::try_from(keep).unwrap_or(0),
         reset: false,
     })
 }
@@ -243,13 +248,9 @@ fn tokens(command: &str) -> Vec<String> {
     out
 }
 
-fn log_name_pattern() -> Regex {
-    Regex::new(r"(?i)(?:\.log$|^log.*\.txt$|^errorlog$)").expect("log name pattern")
-}
-
 fn millis(time: SystemTime) -> f64 {
     time.duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as f64)
+        .map(|d| (d.as_secs_f64() * 1000.0).round())
         .unwrap_or(0.0)
 }
 
@@ -263,7 +264,9 @@ fn newest_log_in(
     {
         return Ok(());
     }
-    let pattern = log_name_pattern();
+    let Some(pattern) = LOG_FILE_NAME_RE.as_ref() else {
+        return Ok(());
+    };
     let mut names: Vec<PathBuf> = fs::read_dir(folder)?
         .filter_map(Result::ok)
         .filter(|entry| {

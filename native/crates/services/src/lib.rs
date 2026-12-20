@@ -1,9 +1,20 @@
 //! Run commands, service logs and metrics, process sampling, Docker and dev ports for Dawsha Native.
 
 pub mod child_processes;
+pub mod deps_outdated;
+pub mod deps_parse;
+pub mod deps_scan;
+pub mod deps_service;
+pub mod dev_port_actions;
+pub mod dev_port_messages;
+pub mod dev_port_scan;
+pub mod dev_ports;
 pub mod error;
 pub mod known_folder;
+pub mod live_sampler;
 pub mod local_command;
+pub mod numeric;
+pub mod patterns;
 pub mod process_activity;
 pub mod process_sample;
 pub mod process_table;

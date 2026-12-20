@@ -37,7 +37,10 @@ fn absolute_executable(file: &str) -> ServiceResult<PathBuf> {
 fn read_limited(mut pipe: impl Read + Send + 'static) -> thread::JoinHandle<Vec<u8>> {
     thread::spawn(move || {
         let mut out = Vec::new();
-        let _ = pipe.by_ref().take(MAX_BUFFER as u64).read_to_end(&mut out);
+        let _ = pipe
+            .by_ref()
+            .take(u64::try_from(MAX_BUFFER).unwrap_or(u64::MAX))
+            .read_to_end(&mut out);
         out
     })
 }

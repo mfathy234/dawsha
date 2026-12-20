@@ -989,6 +989,7 @@ name = "dawsha-services"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "dawsha-winsafe",
  "regex",
  "serde_json",
  "sha2",

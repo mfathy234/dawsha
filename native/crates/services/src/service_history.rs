@@ -3,6 +3,7 @@
 use std::collections::{HashMap, VecDeque};
 
 use crate::error::{ServiceError, ServiceResult};
+use crate::numeric::count_to_f64;
 
 /// Milliseconds between resource samples.
 pub const SAMPLE_INTERVAL_MS: i64 = 2000;
@@ -95,7 +96,7 @@ struct Series {
 }
 
 fn mean(values: &[f64]) -> f64 {
-    values.iter().sum::<f64>() / values.len() as f64
+    values.iter().sum::<f64>() / count_to_f64(values.len())
 }
 
 fn new_series() -> ServiceResult<Series> {
@@ -166,7 +167,8 @@ impl ServiceHistory {
             return Vec::new();
         };
         let from = now - seconds * 1000;
-        let ring = if seconds > (SERIES_POINTS as i64 * SAMPLE_INTERVAL_MS) / 1000 {
+        let span_seconds = i64::try_from(SERIES_POINTS).unwrap_or(0) * SAMPLE_INTERVAL_MS / 1000;
+        let ring = if seconds > span_seconds {
             &entry.coarse
         } else {
             &entry.fine
@@ -191,7 +193,7 @@ pub fn series_stats(values: &[f64]) -> Option<SeriesStats> {
     Some(SeriesStats {
         latest,
         peak,
-        average: values.iter().sum::<f64>() / values.len() as f64,
+        average: values.iter().sum::<f64>() / count_to_f64(values.len()),
     })
 }
 
@@ -216,7 +218,7 @@ pub fn spark_points(
         return Vec::new();
     }
     let step_x = if slots > 1 {
-        width / (slots - 1) as f64
+        width / count_to_f64(slots - 1)
     } else {
         0.0
     };
@@ -225,7 +227,7 @@ pub fn spark_points(
         .iter()
         .enumerate()
         .map(|(index, value)| {
-            let x = (offset + index) as f64 * step_x;
+            let x = count_to_f64(offset + index) * step_x;
             let y = height - height * (value.max(0.0) / ceiling).min(1.0);
             (one_decimal(x), one_decimal(y))
         })

@@ -4,10 +4,9 @@ use std::fs::{self, File};
 use std::io::Read;
 use std::path::Path;
 
-use regex::Regex;
-
 use crate::error::{ServiceError, ServiceResult};
 use crate::local_command::{LocalCommands, DOCKER_HOST};
+use crate::patterns::{CONTAINER_ID_RE, DOTENV_LINE_RE, ENV_FILE_NAME_RE};
 
 /// Largest environment file read, in bytes.
 pub const MAX_CONFIG_BYTES: u64 = 512 * 1024;
@@ -153,8 +152,9 @@ pub fn parse_containers(output: &str) -> Vec<Container> {
 
 /// The recent log of a local container, or a sentence when the id is not a container id or Docker cannot read it.
 pub fn read_container_log(commands: &dyn LocalCommands, id: &str) -> Result<String, ServiceError> {
-    let valid = Regex::new(r"^(?:[a-f0-9]{12}|[a-f0-9]{64})$")
-        .map_err(|e| ServiceError::new(e.to_string()))?;
+    let valid = CONTAINER_ID_RE
+        .as_ref()
+        .ok_or_else(|| ServiceError::new("Select a local container."))?;
     if !valid.is_match(id) {
         return Err(ServiceError::new("Select a local container."));
     }
@@ -186,10 +186,9 @@ fn tail_chars(text: &str, max: usize) -> String {
 /// The variable names defined in dotenv text, first occurrence first.
 pub fn env_keys(text: &str) -> Vec<String> {
     let normalised = text.replace("\r\n", "\n").replace('\r', "\n");
-    let line = Regex::new(
-        r#"(?m)^\s*(?:export\s+)?([\w.-]+)(?:\s*=\s*?|:\s+?)(?:\s*'(?:\\'|[^'])*'|\s*"(?:\\"|[^"])*"|\s*`(?:\\`|[^`])*`|[^#\r\n]+)?\s*(?:#.*)?$"#,
-    )
-    .expect("dotenv pattern");
+    let Some(line) = DOTENV_LINE_RE.as_ref() else {
+        return Vec::new();
+    };
     let mut keys: Vec<String> = Vec::new();
     for captures in line.captures_iter(&normalised) {
         let key = captures[1].to_string();
@@ -218,9 +217,9 @@ fn read_keys(path: &Path) -> ServiceResult<Vec<String>> {
     if size > MAX_CONFIG_BYTES {
         return Err(ServiceError::new("Environment file changed"));
     }
-    let mut buffer = Vec::with_capacity(size as usize);
+    let mut buffer = Vec::with_capacity(usize::try_from(size).unwrap_or(0));
     file.by_ref().take(size).read_to_end(&mut buffer)?;
-    if buffer.len() as u64 != size {
+    if u64::try_from(buffer.len()).ok() != Some(size) {
         return Err(ServiceError::new("Incomplete environment file"));
     }
     Ok(env_keys(&String::from_utf8_lossy(&buffer))
@@ -250,7 +249,12 @@ pub fn environment_files(root: Option<&Path>) -> (Vec<EnvironmentFile>, Option<S
             Some("Could not read the project folder.".to_string()),
         );
     };
-    let pattern = Regex::new(r"^\.env(?:\..+)?$").expect("env name pattern");
+    let Some(pattern) = ENV_FILE_NAME_RE.as_ref() else {
+        return (
+            Vec::new(),
+            Some("Could not read the project folder.".to_string()),
+        );
+    };
     let mut names: Vec<String> = entries
         .filter_map(Result::ok)
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
