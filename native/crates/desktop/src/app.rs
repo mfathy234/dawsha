@@ -4,6 +4,7 @@
 mod apply;
 mod bridge;
 mod chat;
+mod companion;
 mod folders;
 mod keys;
 mod launch;
@@ -21,6 +22,7 @@ mod startup;
 mod status;
 #[cfg(windows)]
 mod tray;
+mod windows;
 
 pub use self::chat::composer_id;
 pub use apply::apply;
@@ -28,9 +30,11 @@ pub use launch::is_program;
 pub use panes::confirm_name;
 pub use prefs::{load_settings, settings_path};
 pub use status::{scan_status, STATUS_SCAN_EVERY};
+pub use windows::show_main;
 
 use self::apply::drain;
 use self::bridge::confirm_bridge;
+use self::companion::companion_tick;
 use self::folders::{pick_folder, use_folder};
 use self::keys::{cycle, key, send_input};
 use self::launch::start;
@@ -56,11 +60,14 @@ use self::skills::{
 use self::startup::{startup_loaded, startup_read, startup_set};
 #[cfg(windows)]
 use self::tray::tray_actions;
+use self::windows::{toggle_mini, window_event};
 use crate::chat::ChatState;
 use crate::chat_log::LogRead;
+use crate::companion::Companion;
 use crate::input::paste_bytes;
 use crate::layout::{grid_fit, term_size, Rect};
 use crate::link::Link;
+use crate::mini::{self, Pill};
 use crate::notify::NeedsWatch;
 use crate::pane::{Kind, Pane};
 use crate::panel::{Confirm, Panel, PanelTab};
@@ -78,8 +85,8 @@ use dawsha_chat::commands::Command;
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
 use dawsha_supervisor::pane_env::Launch;
-use iced::keyboard;
 use iced::mouse::ScrollDelta;
+use iced::{keyboard, window};
 use iced::{Size, Task};
 use std::collections::HashMap;
 
@@ -207,6 +214,14 @@ pub struct App {
     pub settings_file: Option<std::path::PathBuf>,
     /// The Chat view: the active agent, its thread and the composer.
     pub chat: ChatState,
+    /// The main window, once open.
+    pub main_window: Option<window::Id>,
+    /// The Mini window, while it is open.
+    pub mini_window: Option<window::Id>,
+    /// Pip, the companion: its mood and motion.
+    pub companion: Companion,
+    /// Whether Windows asks for reduced motion, which keeps Pip still.
+    pub reduced_motion: bool,
     /// Where the mouse is over a pane: (pane index, cell).
     hover: Option<(usize, Point)>,
     dragging: bool,
@@ -226,7 +241,16 @@ pub enum Msg {
     Focus(usize),
     Key(keyboard::Event),
     Paste(Option<String>),
-    Resized(Size),
+    /// A window event (moved, resized, close requested...) for the main or the Mini window.
+    Window(window::Id, window::Event),
+    /// Open or close the Mini window.
+    ToggleMini,
+    /// Focus this session's pane in the main window, from the Mini window's list.
+    MiniFocus(usize),
+    /// Pip was clicked: show the session that waits for the user.
+    PetPressed,
+    /// Show or hide Pip.
+    SetCompanion(bool),
     /// The mouse moved over a pane's text, in pixels from the text area's corner.
     Hover(usize, iced::Point),
     Press(usize),
@@ -372,6 +396,10 @@ impl App {
             unsent: Vec::new(),
             settings_file: Some(settings_path()),
             chat: ChatState::default(),
+            main_window: None,
+            mini_window: None,
+            companion: Companion::new(std::time::Instant::now()),
+            reduced_motion: false,
             hover: None,
             dragging: false,
             window_focused: true,
@@ -468,6 +496,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             scan_status(app);
             let alerts = needs_scan(app);
             let clicks = notify_clicks(app);
+            companion_tick(app);
             let sessions = scan_sessions(app);
             let now = std::time::Instant::now();
             let chat = chat::refresh(app, now);
@@ -479,7 +508,14 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 Task::none()
             };
             #[cfg(windows)]
-            return Task::batch([tray_actions(), refresh, sessions, chat, alerts, clicks]);
+            return Task::batch([
+                tray_actions(app.main_window),
+                refresh,
+                sessions,
+                chat,
+                alerts,
+                clicks,
+            ]);
             #[cfg(not(windows))]
             return Task::batch([refresh, sessions, chat, alerts, clicks]);
         }
@@ -537,10 +573,21 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Key(event) => return key(app, &event),
         Msg::Paste(Some(text)) => send_input(app, paste_bytes(&text)),
         Msg::Paste(None) => {}
-        Msg::Resized(size) => {
-            app.window = size;
-            resize_all(app);
+        Msg::Window(id, event) => return window_event(app, id, event),
+        Msg::ToggleMini => return toggle_mini(app),
+        Msg::MiniFocus(i) => {
+            let focus = update(app, Msg::Focus(i));
+            return Task::batch([focus, show_main(app.main_window)]);
         }
+        Msg::PetPressed => {
+            let waiting = mini::rows(&app.panes)
+                .into_iter()
+                .find(|row| row.pill == Pill::NeedsYou);
+            if let Some(row) = waiting {
+                return update(app, Msg::MiniFocus(row.pane));
+            }
+        }
+        Msg::SetCompanion(on) => change_settings(app, |s| s.companion = on),
         Msg::Hover(i, point) => hover(app, i, point),
         Msg::Press(i) => press(app, i),
         Msg::Release => app.dragging = false,

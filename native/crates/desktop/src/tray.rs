@@ -1,5 +1,5 @@
-//! The notification-area (tray) icon: Show Dawsha, Mini window, Quit, and a tooltip that says how
-//! many sessions are waiting for the user.
+//! The notification-area (tray) icon: Show Dawsha, Mini window (a check item), Quit, and a tooltip
+//! that says how many sessions are waiting for the user. A left click toggles the Mini window.
 
 use std::cell::RefCell;
 
@@ -61,15 +61,15 @@ pub fn icon_pixels(size: u32) -> Vec<u8> {
 
 thread_local! {
     static TRAY: RefCell<Option<tray_icon::TrayIcon>> = const { RefCell::new(None) };
+    static MINI_ITEM: RefCell<Option<tray_icon::menu::CheckMenuItem>> = const { RefCell::new(None) };
 }
 
 /// Puts the icon in the notification area. Call once, on the window's thread.
 pub fn install() -> Result<(), String> {
-    use tray_icon::menu::{Menu, MenuItem, PredefinedMenuItem};
+    use tray_icon::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
     let menu = Menu::new();
     let show = MenuItem::with_id(SHOW, "Show Dawsha", true, None);
-    // The Mini window is not part of the native build yet.
-    let mini = MenuItem::with_id(MINI, "Mini window", false, None);
+    let mini = CheckMenuItem::with_id(MINI, "Mini window", true, false, None);
     let quit = MenuItem::with_id(QUIT, "Quit", true, None);
     menu.append_items(&[&show, &mini, &PredefinedMenuItem::separator(), &quit])
         .map_err(|e| format!("Could not build the tray menu: {e}"))?;
@@ -83,10 +83,20 @@ pub fn install() -> Result<(), String> {
         .build()
         .map_err(|e| format!("Could not add the tray icon: {e}"))?;
     TRAY.with(|t| *t.borrow_mut() = Some(tray));
+    MINI_ITEM.with(|m| *m.borrow_mut() = Some(mini));
     Ok(())
 }
 
-/// What the user did with the icon since the last call. A left click on the icon shows Dawsha.
+/// Shows the Mini window's menu item as checked while the window is open.
+pub fn set_mini_checked(open: bool) {
+    MINI_ITEM.with(|m| {
+        if let Some(item) = m.borrow().as_ref() {
+            item.set_checked(open);
+        }
+    });
+}
+
+/// What the user did with the icon since the last call. A left click on the icon toggles the Mini window.
 pub fn poll() -> Vec<TrayAction> {
     let mut actions = Vec::new();
     while let Ok(event) = tray_icon::menu::MenuEvent::receiver().try_recv() {
@@ -99,7 +109,7 @@ pub fn poll() -> Vec<TrayAction> {
             ..
         } = event
         {
-            actions.push(TrayAction::Show);
+            actions.push(TrayAction::ToggleMini);
         }
     }
     actions

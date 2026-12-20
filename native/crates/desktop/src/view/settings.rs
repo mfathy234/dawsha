@@ -154,6 +154,16 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
     ]
     .spacing(4)
     .align_y(iced::Alignment::Center);
+    let pip_row = row![
+        text("Pip, the companion")
+            .size(13)
+            .color(p.text)
+            .width(Length::Fill),
+        segment("On", s.companion, Msg::SetCompanion(true), p),
+        segment("Off", !s.companion, Msg::SetCompanion(false), p),
+    ]
+    .spacing(4)
+    .align_y(iced::Alignment::Center);
     let shell = s
         .shell
         .clone()
@@ -177,6 +187,7 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
         notify_row(app, p),
         startup_row(app, p),
         record_row(app, p),
+        pip_row,
         row![
             text("Shell").size(13).color(p.text).width(Length::Fill),
             text(shell).size(13).color(p.text2)

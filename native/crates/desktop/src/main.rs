@@ -40,37 +40,47 @@ fn boot() -> (App, Task<Msg>) {
         starts.push(Msg::TogglePanel);
         starts.push(Msg::SelectTab(tab));
     }
-    (
-        {
-            let mut app = App::new(link, status, settings);
-            app.pending_autostart = pending;
-            app
-        },
-        Task::batch(starts.into_iter().map(Task::done)),
-    )
+    let (main, opened) = window::open(window::Settings {
+        size: Size::new(1280.0, 800.0),
+        exit_on_close_request: false,
+        ..window::Settings::default()
+    });
+    let mut app = App::new(link, status, settings);
+    app.pending_autostart = pending;
+    app.main_window = Some(main);
+    let tasks = std::iter::once(opened.discard())
+        .chain(starts.into_iter().map(Task::done))
+        .collect::<Vec<_>>();
+    (app, Task::batch(tasks))
 }
 
 fn subscription(_: &App) -> Subscription<Msg> {
     Subscription::batch([
         time::every(Duration::from_millis(16)).map(|_| Msg::Tick),
         keyboard::listen().map(Msg::Key),
-        window::resize_events().map(|(_, size)| Msg::Resized(size)),
-        window::events().filter_map(|(_, event)| match event {
-            window::Event::Focused => Some(Msg::WindowFocus(true)),
-            window::Event::Unfocused => Some(Msg::WindowFocus(false)),
-            _ => None,
-        }),
+        window::events().map(|(id, event)| Msg::Window(id, event)),
     ])
 }
 
+fn title(app: &App, window: window::Id) -> String {
+    if Some(window) == app.mini_window {
+        "Dawsha Mini".into()
+    } else {
+        "Dawsha Native (preview)".into()
+    }
+}
+
+fn theme(app: &App, _window: window::Id) -> iced::Theme {
+    match app.settings.theme {
+        dawsha_desktop::settings::Theme::Dark => iced::Theme::Dark,
+        dawsha_desktop::settings::Theme::Light => iced::Theme::Light,
+    }
+}
+
 fn main() -> iced::Result {
-    iced::application(boot, update, view)
+    iced::daemon(boot, update, view)
         .subscription(subscription)
-        .title("Dawsha Native (preview)")
-        .window_size(Size::new(1280.0, 800.0))
-        .theme(|app: &App| match app.settings.theme {
-            dawsha_desktop::settings::Theme::Dark => iced::Theme::Dark,
-            dawsha_desktop::settings::Theme::Light => iced::Theme::Light,
-        })
+        .title(title)
+        .theme(theme)
         .run()
 }

@@ -72,6 +72,7 @@ fn round_trips_through_json() {
         recent_folders: vec!["C:\\Work".into(), "D:\\".into()],
         notify_needs: false,
         record_sessions: true,
+        ..Settings::default()
     };
     assert_eq!(parse(&to_json(&s)), (s, vec![]));
     assert_eq!(
