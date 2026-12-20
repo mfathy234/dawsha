@@ -106,7 +106,8 @@ fn row(account: &Account, active_id: Option<&str>, now: i64) -> AccountRow {
     }
 }
 
-fn limit_bar(window: &LimitWindow, now: i64) -> LimitBar {
+/// One window as a bar, its reset sentence read at `now` (Unix milliseconds).
+pub fn limit_bar(window: &LimitWindow, now: i64) -> LimitBar {
     let label = WINDOW_NAMES
         .iter()
         .find(|(key, _)| *key == window.key)

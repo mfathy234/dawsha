@@ -1,14 +1,21 @@
-//! Home's limits widget: one card per saved account, leading with the limit window closest to its cap. Pure, so the bar
-//! values are tested without a window. Only names and percentages leave this module; no login or organization id does.
+//! Home's limits widget: one card per saved account, then one per agent whose limits are known (Codex, Antigravity), each leading
+//! with the limit window closest to its cap. Pure, so the bar values are tested without a window. Only names and percentages
+//! leave this module; no login or organization id does.
 
-use crate::accounts_view::{AccountRow, AccountsView, LimitBar};
+use crate::accounts_view::{limit_bar, AccountRow, AccountsView, LimitBar};
+use dawsha_accounts::LimitEntry;
+use dawsha_agents::other_limits::KnownLimits;
 
-/// One account's card: its name, whether Claude Code is signed in with it, and the window it leads with.
+/// Readings older than this are stale, as the Electron app treats them.
+pub const STALE_AFTER_MS: i64 = 30 * 60_000;
+
+/// One account's card: its name, whether Claude Code is signed in with it, the window it leads with, and whether its reading is stale.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LimitCard {
     pub name: String,
     pub active: bool,
     pub needs_login: bool,
+    pub stale: bool,
     pub lead: Option<LeadBar>,
 }
 
@@ -54,15 +61,61 @@ pub fn limit_cards(view: &AccountsView, now: i64) -> Vec<LimitCard> {
     view.rows.iter().map(|row| card(row, now)).collect()
 }
 
+/// The cards for Codex and Antigravity, in that order. An agent gets a card only when it has a reading with windows, as in Electron.
+pub fn agent_cards(known: Option<&KnownLimits>, now: i64) -> Vec<LimitCard> {
+    let Some(known) = known else {
+        return Vec::new();
+    };
+    [
+        ("Codex", known.codex.as_ref()),
+        ("Antigravity", known.agy.as_ref()),
+    ]
+    .into_iter()
+    .filter_map(|(name, entry)| agent_card(name, entry?, now))
+    .collect()
+}
+
+fn agent_card(name: &str, entry: &LimitEntry, now: i64) -> Option<LimitCard> {
+    if entry.windows.is_empty() {
+        return None;
+    }
+    let bars: Vec<LimitBar> = entry
+        .windows
+        .iter()
+        .map(|window| limit_bar(window, now))
+        .collect();
+    Some(LimitCard {
+        name: name.to_string(),
+        active: false,
+        needs_login: false,
+        stale: is_stale(entry, now),
+        lead: lead_card_bar(&bars, now),
+    })
+}
+
+/// Old by the clock, or every window with a known reset has already reset, so the percentages no longer describe now.
+pub fn is_stale(entry: &LimitEntry, now: i64) -> bool {
+    if now - entry.at > STALE_AFTER_MS {
+        return true;
+    }
+    let resets: Vec<i64> = entry.windows.iter().filter_map(|w| w.resets_at).collect();
+    !resets.is_empty() && resets.iter().all(|at| *at <= now)
+}
+
 fn card(row: &AccountRow, now: i64) -> LimitCard {
     LimitCard {
         name: row.name.clone(),
         active: row.active,
         needs_login: row.needs_login,
-        lead: lead_bar(&row.limits, now).map(|bar| LeadBar {
-            label: bar.label.clone(),
-            percent: whole_percent(bar.percent),
-            reset: bar.reset.clone(),
-        }),
+        stale: false,
+        lead: lead_card_bar(&row.limits, now),
     }
+}
+
+fn lead_card_bar(bars: &[LimitBar], now: i64) -> Option<LeadBar> {
+    lead_bar(bars, now).map(|bar| LeadBar {
+        label: bar.label.clone(),
+        percent: whole_percent(bar.percent),
+        reset: bar.reset.clone(),
+    })
 }

@@ -891,6 +891,8 @@ dependencies = [
 name = "dawsha-agents"
 version = "0.1.0"
 dependencies = [
+ "chrono",
+ "dawsha-accounts",
  "dawsha-timeline",
  "regex",
  "serde_json",

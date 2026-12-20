@@ -8,6 +8,8 @@ version.workspace = true
 [dependencies]
 regex = "1"
 serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+dawsha-accounts = { path = "../accounts" }
 dawsha-timeline = { path = "../timeline" }
 
 [lints]
