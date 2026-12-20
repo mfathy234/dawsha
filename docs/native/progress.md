@@ -27,6 +27,22 @@ What Dawsha Native covers so far, against [feature-ledger.md](feature-ledger.md)
 | `pickFolder` / `checkFolder` | wip | folder button: recent folders and the Windows picker; the supervisor refuses a missing folder | desktop `tests/recent.rs`, `tests/app.rs`, supervisor `tests/server.rs` |
 | layouts (Grid / Focus) | wip | Focus shows one session; Ctrl+Tab cycles | desktop `tests/app.rs` |
 | `listResumable` | wip | Resume menu: Claude Code and Codex sessions saved for the current folder, newest first, titles read the same way as the Electron app; a click resumes it in a new pane | agents `tests/claude.rs`, `tests/codex.rs`, `tests/scan.rs` |
+| `listAgySessions` | wip | Antigravity sessions in the Resume menu | agents `tests/agy.rs`, `tests/scan.rs` |
+| tray (no ledger row: inside miniWindow) | wip | tray icon: Show Dawsha, Quit; tooltip counts waiting sessions | desktop `tests/tray.rs` |
+| `bridgeInstall` / `bridgeStatus` / `bridgeUninstall` | wip | Settings row; same files as the Electron app; asks before editing settings.json | status `tests/bridge.rs`, desktop `tests/app.rs` |
 | Shell default (no ledger row) | done | PowerShell 7 only when a real `pwsh.exe` exists; the Microsoft Store placeholder is skipped | desktop `tests/app.rs` |
 
-Not started in milestone 2: agents (accounts, rules, bridge), companion, Mini window, tray, recordings, skills, Antigravity resume, shell history.
+Ported as library crates, not yet in the window (each has tests ported from the Electron ones):
+
+| Crate | Covers |
+|---|---|
+| `dawsha-store` | `shellHistory` / `addShellHistory`, `exportSettings` / `readSettingsImport`, `listLayoutSnapshots` |
+| `dawsha-recordings` | `listRecordings`, `readRecording`, `recordingStats`, `deleteAllRecordings`, `setRecordingPaused`, `setRecordingTitle` |
+| `dawsha-skills` | `listSkills`, `exportSkill(s)`, `openSkill`, `agentSkillInstall` / `Remove` / `Status` |
+| `dawsha-status` | status files, attention, `waitingSessionIds`, permission and menu prompts, busy/idle |
+| `dawsha-usage` | `usageReport`, `usageSnapshot`, `usageExport`, `usageExportReveal` |
+| `dawsha-chat` | `chatCommands`, `chat.read`, `chat.preview`, `chat.image*`, `todoFeed.*` |
+| `dawsha-accounts` (partial) | credential switching, limit warnings, the encrypted account vault |
+| desktop `updates` | update pill and status text |
+
+Not started in milestone 2: companion, Mini window, update download, notifications, start with Windows, git status, turn checks.

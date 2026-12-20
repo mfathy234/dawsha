@@ -1,5 +1,9 @@
 //! Status payload, session attention, and agent hook bridge behavior.
 
+pub mod activity;
+pub mod prompt;
+pub mod rules;
+
 use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
 use std::fs;

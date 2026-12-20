@@ -76,6 +76,10 @@ pub struct App {
     pub confirm_close: Option<SessionId>,
     /// The bridge change waiting for the user's confirmation.
     pub confirm_bridge: Option<crate::bridge::BridgeAction>,
+    /// When the panes' activity was last read from their screens.
+    pub last_status_scan: Option<std::time::Instant>,
+    /// Sessions waiting for the user at the last scan (shown in the tray tooltip).
+    pub waiting: usize,
     /// Whether the status bridge is installed, read when Settings opens.
     pub bridge: Option<dawsha_status::BridgeStatus>,
     pub layout: Layout,
@@ -147,6 +151,8 @@ impl App {
             resumable: None,
             confirm_close: None,
             confirm_bridge: None,
+            last_status_scan: None,
+            waiting: 0,
             bridge: None,
             layout: Layout::Grid,
             commands: HashMap::new(),
@@ -218,6 +224,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     match msg {
         Msg::Tick => {
             drain(app);
+            scan_status(app);
             #[cfg(windows)]
             return tray_actions();
         }
@@ -481,6 +488,30 @@ fn tray_actions() -> Task<Msg> {
         .collect();
     Task::batch(tasks)
 }
+
+/// About once a second, reads each agent pane's activity from its screen and updates the
+/// waiting count (and the tray tooltip when it changes).
+pub fn scan_status(app: &mut App) {
+    let due = app
+        .last_status_scan
+        .is_none_or(|t| t.elapsed() >= STATUS_SCAN_EVERY);
+    if !due {
+        return;
+    }
+    app.last_status_scan = Some(std::time::Instant::now());
+    for pane in &mut app.panes {
+        pane.activity = crate::pane::read_activity(pane);
+    }
+    let waiting = crate::pane::waiting_count(&app.panes);
+    if waiting != app.waiting {
+        app.waiting = waiting;
+        #[cfg(windows)]
+        crate::tray::set_waiting(waiting);
+    }
+}
+
+/// How often the panes' activity is read from their screens.
+pub const STATUS_SCAN_EVERY: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// Runs the bridge change the user confirmed, then reads the bridge state again.
 fn confirm_bridge(app: &mut App) {

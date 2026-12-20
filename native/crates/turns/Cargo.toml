@@ -1,0 +1,16 @@
+[package]
+name = "dawsha-turns"
+description = "Per-reply checks, changed files, and handoff notes for Dawsha's agent turns."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+dawsha-agents = { path = "../agents" }
+regex = "1"
+sha1 = "0.10"
+serde_json = "1"
+unicode-normalization = "0.1"
+
+[lints]
+workspace = true

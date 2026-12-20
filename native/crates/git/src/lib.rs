@@ -1,0 +1,25 @@
+//! Git status and repository helpers used by session views: git runs as a child process, its output is parsed by pure functions.
+
+mod head;
+mod known;
+mod linked;
+mod paths;
+mod process;
+mod repo;
+mod session;
+mod status;
+
+pub use head::{parse_gitdir_file, parse_head, read_head_branch};
+pub use known::{known_project_folder, ProjectFolder};
+pub use linked::{external_folders, linked_repos, LinkedRepo};
+pub use paths::{dedupe_roots, folder_name, is_absolute_path, normalize_lexically};
+pub use process::{run_git, QUICK_TIMEOUT};
+pub use repo::{repo_root, repo_status};
+pub use session::{
+    sanitize_baseline, session_baseline, session_status, SessionBaseline, SessionStatus,
+    MAX_BASELINE_UNTRACKED,
+};
+pub use status::{
+    parse_numstat_z, parse_status_v2, with_counts, GitFileEntry, GitStatusInfo, NumstatEntry,
+    RepoStatus,
+};

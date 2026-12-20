@@ -1,0 +1,12 @@
+[package]
+name = "dawsha-git"
+description = "Git status and repository helpers for Dawsha sessions."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+serde_json = "1"
+
+[lints]
+workspace = true
