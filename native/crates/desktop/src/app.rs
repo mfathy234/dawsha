@@ -38,7 +38,7 @@ use self::apply::drain;
 use self::bridge::confirm_bridge;
 use self::companion::companion_tick;
 use self::folders::{pick_folder, use_folder};
-use self::home::{home_loaded, home_open, home_read, home_tick};
+use self::home::{home_answer, home_loaded, home_open, home_show, home_tick, pr_loaded};
 use self::keys::{cycle, key, send_input};
 use self::launch::start;
 use self::notify::{needs_scan, notify_clicks};
@@ -409,6 +409,10 @@ pub enum Msg {
     HomeLoaded(HomeLoad),
     /// A session card on Home was clicked: show this pane.
     HomeOpen(usize),
+    /// A quick reply on Home was clicked: these bytes go to this pane.
+    HomeAnswer(usize, Vec<u8>),
+    /// The pull requests Home lists were read (or failed to read).
+    HomePrLoaded(crate::home_pr_load::PrLoad),
 }
 
 impl App {
@@ -584,6 +588,8 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::UsageLoaded(result) => usage_loaded(app, result),
         Msg::HomeLoaded(load) => home_loaded(app, load),
         Msg::HomeOpen(pane) => return home_open(app, pane),
+        Msg::HomeAnswer(pane, bytes) => return home_answer(app, pane, bytes),
+        Msg::HomePrLoaded(load) => pr_loaded(app, load),
         Msg::AccountsUpdated(result) => accounts_updated(app, result),
         Msg::SaveAccount => accounts_act(app, AccountOp::Save),
         Msg::AskAccount(confirm) => ask_account(app, confirm),
@@ -682,7 +688,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 return chat::open(app);
             }
             if layout == Layout::Home {
-                return home_read(app);
+                return home_show(app);
             }
         }
         Msg::Cycle(forward) => cycle(app, forward),

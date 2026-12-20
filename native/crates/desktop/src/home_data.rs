@@ -2,6 +2,9 @@
 //! error, so a failed recap never hides the usage and the other way round.
 
 use crate::home::RefreshGate;
+use crate::home_day::{recap_day, RecapDay};
+use crate::home_pr::PrGate;
+use crate::home_pr_load::PrLoad;
 use crate::services::{usage_projects, UsageLocations};
 use crate::usage_view::UsageView;
 use dawsha_recap::work_commits::work_commit_changes;
@@ -33,6 +36,8 @@ pub struct HomeUsage {
 #[derive(Debug, Clone)]
 pub struct HomeLoad {
     pub recap: Result<TodayRecap, String>,
+    /// Today's finished sessions, for the day timeline.
+    pub day: Result<Vec<RecapDay>, String>,
     pub usage: Result<HomeUsage, String>,
 }
 
@@ -43,6 +48,14 @@ pub struct HomeState {
     pub recap_error: Option<String>,
     pub usage: Option<HomeUsage>,
     pub usage_error: Option<String>,
+    /// Today's finished sessions, for the day timeline.
+    pub day: Vec<RecapDay>,
+    pub day_error: Option<String>,
+    /// The pull requests read last, or None before the first read finished.
+    pub pr: Option<PrLoad>,
+    /// Whether a pull request read is running.
+    pub pr_loading: bool,
+    pub pr_gate: PrGate,
     /// Whether a reload is running.
     pub loading: bool,
     pub gate: RefreshGate,
@@ -57,8 +70,13 @@ pub fn load_home(
     now: i64,
     folders: &[String],
 ) -> HomeLoad {
+    let (recap, day) = match read_recap(work, folders, now) {
+        Ok((recap, items)) => (Ok(recap), Ok(items)),
+        Err(error) => (Err(error.clone()), Err(error)),
+    };
     HomeLoad {
-        recap: read_recap(work, folders, now),
+        recap,
+        day,
         usage: read_usage(usage, now, folders),
     }
 }
@@ -72,7 +90,7 @@ fn read_recap(
     work: Option<&WorkService>,
     folders: &[String],
     now: i64,
-) -> Result<TodayRecap, String> {
+) -> Result<(TodayRecap, Vec<RecapDay>), String> {
     let service = work.ok_or_else(|| NO_SESSIONS.to_string())?;
     let projects: Vec<WorkProject> = usage_projects(folders)
         .into_iter()
@@ -85,7 +103,8 @@ fn read_recap(
     let data = service.recap_at(now, &projects, |folder, branch, start, end| {
         work_commit_changes(Path::new(folder), branch, start, end)
     })?;
-    Ok(build_today_recap(Some(&data), now, |_| None))
+    let day = data.report.items.iter().map(recap_day).collect();
+    Ok((build_today_recap(Some(&data), now, |_| None), day))
 }
 
 fn read_usage(

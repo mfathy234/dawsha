@@ -265,7 +265,7 @@ pub fn open_accounts<H: HttpSend>(
 pub struct Keystore(Option<Box<dyn Cipher>>);
 
 impl Keystore {
-    fn open(user_data: &Path) -> Self {
+    pub fn open(user_data: &Path) -> Self {
         #[cfg(windows)]
         {
             Self(
