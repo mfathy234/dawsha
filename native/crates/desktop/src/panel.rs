@@ -6,6 +6,7 @@ use crate::services::AccountOp;
 use crate::session_outputs::SessionOutput;
 use crate::skills_view::{SkillFilter, SkillKind};
 use crate::usage_view::UsageView;
+use dawsha_core::recording::RecordingEntry;
 use dawsha_skills::{SkillEntry, SkillStatus};
 use std::time::{Duration, Instant};
 
@@ -26,6 +27,8 @@ pub enum PanelTab {
     Skills,
     /// The focused session's context and the files it wrote.
     Session,
+    /// The sessions the supervisor has recorded.
+    Recordings,
 }
 
 impl PanelTab {
@@ -36,6 +39,7 @@ impl PanelTab {
             "usage" => Some(Self::Usage),
             "skills" => Some(Self::Skills),
             "session" => Some(Self::Session),
+            "recordings" => Some(Self::Recordings),
             _ => None,
         }
     }
@@ -56,6 +60,8 @@ pub struct Panel {
     pub skills: SkillsState,
     /// The Session tab's data.
     pub session: SessionState,
+    /// The Recordings tab's data.
+    pub recordings: RecordingsState,
 }
 
 /// What the Usage tab has loaded.
@@ -131,6 +137,24 @@ pub struct SessionState {
     pub loading: bool,
     /// When the last read finished.
     pub loaded_at: Option<Instant>,
+}
+
+/// What the Recordings tab has loaded and the delete waiting for confirmation.
+#[derive(Debug, Default)]
+pub struct RecordingsState {
+    /// The recordings the supervisor listed, newest first; None until the first list arrives.
+    pub entries: Option<Vec<RecordingEntry>>,
+    /// The recording the user asked to delete, until they confirm or cancel.
+    pub confirm: Option<RecordingDelete>,
+}
+
+/// A recording waiting to be deleted, with its title for the dialog's message and button.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecordingDelete {
+    /// The recording's id, as the supervisor lists it.
+    pub id: String,
+    /// The recording's title, shown in the dialog.
+    pub title: String,
 }
 
 impl Panel {

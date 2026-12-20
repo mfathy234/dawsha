@@ -55,6 +55,11 @@ fn subscription(_: &App) -> Subscription<Msg> {
         time::every(Duration::from_millis(16)).map(|_| Msg::Tick),
         keyboard::listen().map(Msg::Key),
         window::resize_events().map(|(_, size)| Msg::Resized(size)),
+        window::events().filter_map(|(_, event)| match event {
+            window::Event::Focused => Some(Msg::WindowFocus(true)),
+            window::Event::Unfocused => Some(Msg::WindowFocus(false)),
+            _ => None,
+        }),
     ])
 }
 

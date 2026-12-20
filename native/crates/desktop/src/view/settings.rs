@@ -7,6 +7,8 @@ use iced::widget::{button, column, row, text};
 use iced::{Element, Length, Padding};
 
 use super::widgets::{bold, control, primary, segment};
+use crate::recordings::{link_records, unavailable_note};
+use crate::startup::StartupState;
 
 use super::dialogs::modal;
 
@@ -37,6 +39,82 @@ pub(super) fn bridge_row(app: &App, p: Palette) -> Element<'_, Msg> {
         );
     }
     line.into()
+}
+
+/// The start-with-Windows row: On and Off once Windows has been read, a note for a development build.
+fn startup_row(app: &App, p: Palette) -> Element<'_, Msg> {
+    let choices: Element<'_, Msg> = match app.startup {
+        Some(StartupState {
+            supported: true,
+            enabled,
+        }) => row![
+            segment("On", enabled, Msg::SetStartWithWindows(true), p),
+            segment("Off", !enabled, Msg::SetStartWithWindows(false), p),
+        ]
+        .spacing(4)
+        .into(),
+        Some(_) => text("Installed build only").size(12).color(p.text2).into(),
+        None => text("Checking…").size(12).color(p.text2).into(),
+    };
+    row![
+        text("Start with Windows")
+            .size(13)
+            .color(p.text)
+            .width(Length::Fill),
+        choices,
+    ]
+    .spacing(6)
+    .align_y(iced::Alignment::Center)
+    .into()
+}
+
+/// The notification row: whether a session that needs the user shows a Windows notification.
+fn notify_row(app: &App, p: Palette) -> Element<'_, Msg> {
+    let on = app.settings.notify_needs;
+    row![
+        text("Notify when a session needs you")
+            .size(13)
+            .color(p.text)
+            .width(Length::Fill),
+        segment("On", on, Msg::SetNotifyNeeds(true), p),
+        segment("Off", !on, Msg::SetNotifyNeeds(false), p),
+    ]
+    .spacing(4)
+    .align_y(iced::Alignment::Center)
+    .into()
+}
+
+/// The recording row: On and Off, or the restart note when the running supervisor is an older build.
+fn record_row(app: &App, p: Palette) -> Element<'_, Msg> {
+    let on = app.settings.record_sessions;
+    let supported = link_records(app.link.as_ref());
+    let choices: Element<'_, Msg> = if supported {
+        row![
+            segment("On", on, Msg::SetRecordSessions(true), p),
+            segment("Off", !on, Msg::SetRecordSessions(false), p),
+        ]
+        .spacing(4)
+        .into()
+    } else {
+        text(if on { "On" } else { "Off" })
+            .size(12)
+            .color(p.text2)
+            .into()
+    };
+    let mut column_items = column![row![
+        text("Record sessions")
+            .size(13)
+            .color(p.text)
+            .width(Length::Fill),
+        choices,
+    ]
+    .spacing(6)
+    .align_y(iced::Alignment::Center)]
+    .spacing(4);
+    if let Some(note) = unavailable_note(supported) {
+        column_items = column_items.push(text(note).size(11).color(p.text3));
+    }
+    column_items.into()
 }
 
 pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
@@ -96,6 +174,9 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
         theme_row,
         font_row,
         confirm_row,
+        notify_row(app, p),
+        startup_row(app, p),
+        record_row(app, p),
         row![
             text("Shell").size(13).color(p.text).width(Length::Fill),
             text(shell).size(13).color(p.text2)

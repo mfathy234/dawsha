@@ -1,0 +1,47 @@
+//! Start with Windows in the Settings card: reading and changing the native preview's Run entry off the window's thread.
+
+use super::{App, Msg};
+use crate::startup::StartupState;
+use iced::Task;
+
+/// Reads the start-with-Windows state for the Settings card.
+pub(super) fn startup_read() -> Task<Msg> {
+    startup_task(None)
+}
+
+/// Turns start-with-Windows on or off, then reports what Windows will do.
+pub(super) fn startup_set(enabled: bool) -> Task<Msg> {
+    startup_task(Some(enabled))
+}
+
+pub(super) fn startup_loaded(app: &mut App, result: Result<StartupState, String>) {
+    match result {
+        Ok(state) => app.startup = Some(state),
+        Err(error) => app.status = error,
+    }
+}
+
+#[cfg(windows)]
+fn startup_task(change: Option<bool>) -> Task<Msg> {
+    use crate::startup::{is_supported, run};
+    use dawsha_system::WindowsRegistry;
+    let Ok(path) = std::env::current_exe() else {
+        return Task::done(Msg::StartupLoaded(Err(
+            "Windows startup settings could not be read.".into(),
+        )));
+    };
+    let supported = is_supported(true, &path);
+    let executable = path.to_string_lossy().into_owned();
+    Task::perform(
+        async move { run(&WindowsRegistry, &executable, supported, change) },
+        Msg::StartupLoaded,
+    )
+}
+
+#[cfg(not(windows))]
+fn startup_task(_change: Option<bool>) -> Task<Msg> {
+    Task::done(Msg::StartupLoaded(Ok(StartupState {
+        supported: false,
+        enabled: false,
+    })))
+}
