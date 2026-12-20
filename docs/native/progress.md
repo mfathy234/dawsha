@@ -31,18 +31,30 @@ What Dawsha Native covers so far, against [feature-ledger.md](feature-ledger.md)
 | tray (no ledger row: inside miniWindow) | wip | tray icon: Show Dawsha, Quit; tooltip counts waiting sessions | desktop `tests/tray.rs` |
 | `bridgeInstall` / `bridgeStatus` / `bridgeUninstall` | wip | Settings row; same files as the Electron app; asks before editing settings.json | status `tests/bridge.rs`, desktop `tests/app.rs` |
 | Shell default (no ledger row) | done | PowerShell 7 only when a real `pwsh.exe` exists; the Microsoft Store placeholder is skipped | desktop `tests/app.rs` |
+| status pills, waiting count | wip | each agent pane's last 24 rows read every second with the agent rules: Working, Needs you, Idle; tray tooltip | status `tests/rules.rs`, desktop `tests/pane.rs` |
+| pane to agent session | wip | supervisor gives each pane `DAWSHA_PANE_ID` and reports pid, start and folder (`Started`); the window matches Claude Code by `sessions/<pid>.json` (live processes only), Codex and Antigravity by their rollouts | supervisor `tests/pane_env.rs`, desktop `tests/pane_session.rs` |
+| side panel: Accounts | wip | saved Claude accounts from the Electron vault; Save current, Switch and Remove (both ask, naming the account) | desktop `tests/panel.rs`, `tests/services.rs` |
+| side panel: Usage | wip | today and this week, by agent and by project (recent folders) | desktop `tests/services.rs`, usage tests |
+| side panel: Skills | wip | installed skills and agents, filters, search, export, Dawsha skill install / update / remove | desktop `tests/skills_tab.rs` |
+| side panel: Session | wip | context and the files the focused session wrote | desktop `tests/session_tab.rs` |
+| Relay chat | wip | Chat layout: the session as turns, composer to the active agent, slash suggestions, to-dos, handover with catch-up | desktop `tests/chat*.rs` |
+| notifications | wip | a toast per waiting prompt while the window is unfocused; click focuses the pane; history in the native data folder | desktop `tests/notify.rs` |
+| start with Windows | wip | own Run value `io.github.mfathy234.dawsha.native`, never the Electron entry | desktop `tests/startup.rs` |
+| recordings | wip | supervisor records in the Electron format when on (default off); Recordings tab with confirmed delete | supervisor `tests/recording.rs`, desktop `tests/recordings.rs` |
+| Mini window, Pip | wip | always-on-top Mini window from the tray; Pip with moods, 60 fps cap, still under reduced motion | desktop `tests/mini.rs`, `tests/companion.rs` |
+
+Still open in milestone 2: live account limits and update download (in progress).
+
+## Milestone 3: workspace (library crates in progress)
 
 Ported as library crates, not yet in the window (each has tests ported from the Electron ones):
 
 | Crate | Covers |
 |---|---|
-| `dawsha-store` | `shellHistory` / `addShellHistory`, `exportSettings` / `readSettingsImport`, `listLayoutSnapshots` |
-| `dawsha-recordings` | `listRecordings`, `readRecording`, `recordingStats`, `deleteAllRecordings`, `setRecordingPaused`, `setRecordingTitle` |
-| `dawsha-skills` | `listSkills`, `exportSkill(s)`, `openSkill`, `agentSkillInstall` / `Remove` / `Status` |
-| `dawsha-status` | status files, attention, `waitingSessionIds`, permission and menu prompts, busy/idle |
-| `dawsha-usage` | `usageReport`, `usageSnapshot`, `usageExport`, `usageExportReveal` |
-| `dawsha-chat` | `chatCommands`, `chat.read`, `chat.preview`, `chat.image*`, `todoFeed.*` |
-| `dawsha-accounts` (partial) | credential switching, limit warnings, the encrypted account vault |
-| desktop `updates` | update pill and status text |
+| `dawsha-workspace` | project files, safe read and save with conflict check, diffs against base and session baseline, containment, worktree cleanup and safe remove, setup, environment copy, session and delivery worktrees |
+| `dawsha-missions` | the mission store (SQLite), planning, worker claims, runner, verification gates, merge-back with refusals, recovery, agent bridge |
+| `dawsha-devops` | GitHub and Azure DevOps providers, the PR flow, PR watcher with Fix CI and merge, DevOps tokens, a shell-free CLI runner |
+| `dawsha-services` (partial) | run commands, process trees, service resources and logs, Docker behind a trait (dev ports, deps and the live sampler still open) |
+| `dawsha-git`, `dawsha-turns`, `dawsha-timeline`, `dawsha-recap`, `dawsha-sessions` | git status, turn checks and checkpoints, the session timeline, transcript export and the work recap, the session index |
 
-Not started in milestone 2: companion, Mini window, update download, notifications, start with Windows, git status, turn checks.
+Library crates from milestone 2 also used by the window: `dawsha-store`, `dawsha-recordings`, `dawsha-skills`, `dawsha-status`, `dawsha-usage`, `dawsha-chat`, `dawsha-accounts`, `dawsha-system`, `dawsha-agents`.
