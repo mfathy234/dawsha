@@ -2,7 +2,7 @@
 
 use crate::fsutil::text_file;
 use crate::resolve::checked_relative;
-use dawsha_git::{repo_status, run_git, SessionBaseline, QUICK_TIMEOUT};
+use dawsha_git::{has_head, repo_status, run_git, SessionBaseline, QUICK_TIMEOUT};
 use std::path::Path;
 
 /// The most characters of a diff returned; a bigger one is cut here.
@@ -12,15 +12,6 @@ fn commit_exists(root: &Path, reference: &str) -> bool {
     run_git(
         root,
         &["cat-file", "-e", &format!("{reference}^{{commit}}")],
-        QUICK_TIMEOUT,
-    )
-    .is_ok()
-}
-
-fn has_head(root: &Path) -> bool {
-    run_git(
-        root,
-        &["rev-parse", "--verify", "-q", "HEAD"],
         QUICK_TIMEOUT,
     )
     .is_ok()
