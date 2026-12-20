@@ -64,6 +64,7 @@ pub struct App {
     pub window: Size,
     pub settings: Settings,
     pub show_settings: bool,
+    pub show_folders: bool,
     /// The session waiting for the user to confirm closing it.
     pub confirm_close: Option<SessionId>,
     pub layout: Layout,
@@ -102,6 +103,13 @@ pub enum Msg {
     SetLayout(Layout),
     /// Focus the next pane (true) or the previous one (false), wrapping around.
     Cycle(bool),
+    ToggleFolders,
+    /// Open the system folder picker.
+    PickFolder,
+    /// The picker closed: the chosen folder, or None when cancelled.
+    Picked(Option<String>),
+    /// New sessions start in this folder from now on.
+    UseFolder(String),
 }
 
 impl App {
@@ -115,6 +123,7 @@ impl App {
             window: Size::new(1280.0, 800.0),
             settings,
             show_settings: false,
+            show_folders: false,
             confirm_close: None,
             layout: Layout::Grid,
             commands: HashMap::new(),
@@ -208,12 +217,25 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::AskClose(i) => ask_close(app, i),
         Msg::CancelClose => app.confirm_close = None,
         Msg::ConfirmClose => confirm_close(app),
-        Msg::ToggleSettings => app.show_settings = !app.show_settings,
+        Msg::ToggleSettings => {
+            app.show_settings = !app.show_settings;
+            app.show_folders = false;
+        }
         Msg::SetLayout(layout) => {
             app.layout = layout;
             resize_all(app);
         }
         Msg::Cycle(forward) => cycle(app, forward),
+        Msg::ToggleFolders => {
+            app.show_folders = !app.show_folders;
+            app.show_settings = false;
+        }
+        Msg::PickFolder => {
+            app.show_folders = false;
+            return pick_folder(app.settings.folder.clone());
+        }
+        Msg::Picked(Some(folder)) | Msg::UseFolder(folder) => use_folder(app, &folder),
+        Msg::Picked(None) => {}
         Msg::SetTheme(theme) => change_settings(app, |s| s.theme = theme),
         Msg::FontSize(size) => {
             change_settings(app, |s| s.font_size = size.clamp(8.0, 32.0));
@@ -372,11 +394,13 @@ fn start(app: &mut App, index: usize) {
         // Agents are npm scripts or .cmd files on Windows; cmd.exe finds and runs either.
         _ => ("cmd.exe".to_string(), vec!["/k".to_string(), program]),
     };
+    let cwd = app.settings.folder.clone().unwrap_or_default();
     app.send(Message::Spawn {
         program,
         args,
         cols,
         rows,
+        cwd,
     });
 }
 
@@ -478,6 +502,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                 app.panes[i].offset = offset;
             }
         }
+        Message::Notice { text } => app.status = text,
         Message::Bye => {
             app.link = None;
             app.status = "This window was replaced by a newer Dawsha Native window.".into();
@@ -611,6 +636,37 @@ fn remove_pane(app: &mut App, i: usize) {
         name_panes(&mut app.panes);
         resize_all(app);
     }
+}
+
+fn pick_folder(start: Option<String>) -> Task<Msg> {
+    let dialog = rfd::AsyncFileDialog::new().set_title("Folder for new sessions");
+    let dialog = match start {
+        Some(dir) => dialog.set_directory(dir),
+        None => dialog,
+    };
+    Task::perform(dialog.pick_folder(), |picked| {
+        Msg::Picked(picked.map(|f| f.path().display().to_string()))
+    })
+}
+
+fn use_folder(app: &mut App, folder: &str) {
+    app.show_folders = false;
+    let Some(clean) = crate::recent::clean(folder) else {
+        return;
+    };
+    if !std::path::Path::new(&clean).is_dir() {
+        app.status = format!("The folder {clean} does not exist.");
+        app.settings = Settings {
+            recent_folders: crate::recent::remove(&app.settings.recent_folders, &clean),
+            ..app.settings.clone()
+        };
+        return;
+    }
+    change_settings(app, |s| {
+        s.recent_folders =
+            crate::recent::push(&s.recent_folders, &clean, crate::settings::RECENT_CAP);
+        s.folder = Some(clean.clone());
+    });
 }
 
 /// The name of the session waiting for confirmation, for the dialog.

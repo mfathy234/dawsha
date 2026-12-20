@@ -29,6 +29,9 @@ pub fn view(app: &App) -> Element<'_, Msg> {
     if app.show_settings {
         layers = layers.push(settings_panel(app, p));
     }
+    if app.show_folders {
+        layers = layers.push(folder_menu(app, p));
+    }
     if let Some(name) = confirm_name(app) {
         layers = layers.push(confirm_dialog(name, p));
     }
@@ -43,6 +46,24 @@ fn top_bar(app: &App, p: Palette) -> Element<'_, Msg> {
         .height(Length::Fixed(TOP_BAR))
         .align_y(iced::Alignment::Center);
     bar = bar.push(Space::new().width(Length::Fixed(8.0)));
+    let folder = app
+        .settings
+        .folder
+        .as_deref()
+        .map_or("Home folder".to_string(), crate::recent::label);
+    bar = bar.push(
+        button(
+            row![
+                text("Folder").size(12).color(p.text3),
+                text(folder).size(13),
+                text("▾").size(11).color(p.text3)
+            ]
+            .spacing(6),
+        )
+        .padding(Padding::from([4.0, 11.0]))
+        .style(move |_, status| control(p, status, app.show_folders))
+        .on_press(Msg::ToggleFolders),
+    );
     for (i, (kind, _, _)) in LAUNCHERS.iter().enumerate() {
         let label = row![mark_view(*kind, theme), text(kind.label()).size(13)]
             .spacing(7)
@@ -506,6 +527,71 @@ fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
     .spacing(14)
     .width(Length::Fixed(440.0));
     modal(card, p)
+}
+
+/// The folder menu: recent folders and the system picker, under the top bar's folder button.
+fn folder_menu(app: &App, p: Palette) -> Element<'_, Msg> {
+    let current = app.settings.folder.as_deref();
+    let mut list = Column::new().spacing(2);
+    list = list.push(text("New sessions start in").size(11).color(p.text3));
+    for folder in &app.settings.recent_folders {
+        let on = current.is_some_and(|c| crate::recent::same(c, folder));
+        let item = column![
+            text(crate::recent::label(folder)).size(13).color(p.text),
+            text(folder.clone()).size(11).color(p.text3),
+        ];
+        list = list.push(
+            button(item)
+                .width(Length::Fill)
+                .padding(Padding::from([4.0, 8.0]))
+                .style(move |_, status| row_style(p, status, on))
+                .on_press(Msg::UseFolder(folder.clone())),
+        );
+    }
+    if app.settings.recent_folders.is_empty() {
+        list = list.push(text("No folders yet.").size(12).color(p.text2));
+    }
+    list = list.push(
+        button(text("Choose a folder…").size(13))
+            .width(Length::Fill)
+            .padding(Padding::from([5.0, 8.0]))
+            .style(move |_, status| control(p, status, false))
+            .on_press(Msg::PickFolder),
+    );
+    let card = container(list.width(Length::Fixed(320.0)))
+        .padding(10)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(p.pop)),
+            text_color: Some(p.text),
+            border: Border {
+                color: p.line2,
+                width: 1.0,
+                radius: RADIUS_POP.into(),
+            },
+            shadow: iced::Shadow {
+                color: Color {
+                    a: 0.35,
+                    ..Color::BLACK
+                },
+                offset: iced::Vector::new(0.0, 8.0),
+                blur_radius: 22.0,
+            },
+            ..container::Style::default()
+        });
+    // A click outside the menu closes it.
+    let backdrop = mouse_area(
+        container(Space::new())
+            .width(Length::Fill)
+            .height(Length::Fill),
+    )
+    .on_press(Msg::ToggleFolders);
+    let placed = container(card).padding(Padding {
+        top: TOP_BAR - 4.0,
+        left: 96.0,
+        right: 0.0,
+        bottom: 0.0,
+    });
+    stack![backdrop, placed].into()
 }
 
 /// A centred card over a dimmed window; clicks outside the card do nothing.

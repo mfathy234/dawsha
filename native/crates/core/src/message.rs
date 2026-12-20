@@ -42,6 +42,8 @@ pub enum Message {
         args: Vec<String>,
         cols: u16,
         rows: u16,
+        /// The folder to start in; empty means the supervisor's own folder.
+        cwd: String,
     },
     Kill {
         session: SessionId,
@@ -61,6 +63,10 @@ pub enum Message {
     Scrolled {
         session: SessionId,
         offset: u32,
+    },
+    /// Supervisor to window: something the user should know, such as a program that would not start.
+    Notice {
+        text: String,
     },
 }
 
@@ -148,6 +154,7 @@ pub fn encode(message: &Message) -> Vec<u8> {
             args,
             cols,
             rows,
+            cwd,
         } => {
             w.u8(9);
             w.str(program);
@@ -157,6 +164,11 @@ pub fn encode(message: &Message) -> Vec<u8> {
             }
             w.u16(*cols);
             w.u16(*rows);
+            w.str(cwd);
+        }
+        Message::Notice { text } => {
+            w.u8(14);
+            w.str(text);
         }
         Message::Kill { session } => {
             w.u8(10);
@@ -237,13 +249,18 @@ pub fn decode(bytes: &[u8]) -> Result<Message, MessageError> {
             }
             let cols = r.u16()?;
             let rows = r.u16()?;
+            let cwd = r.str()?.to_string();
             Message::Spawn {
                 program,
                 args,
                 cols,
                 rows,
+                cwd,
             }
         }
+        14 => Message::Notice {
+            text: r.str()?.to_string(),
+        },
         10 => Message::Kill {
             session: SessionId(r.u64()?),
         },

@@ -5,6 +5,7 @@ pub mod layout;
 pub mod link;
 pub mod paint;
 pub mod pane;
+pub mod recent;
 pub mod selection;
 pub mod settings;
 pub mod theme;

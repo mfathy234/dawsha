@@ -222,3 +222,27 @@ fn focus_layout_shows_one_pane_and_cycling_moves_it() {
     assert_eq!(app.focused, 2);
     assert_eq!(app.visible()[0].0, 2);
 }
+
+#[test]
+fn a_chosen_folder_is_remembered_and_used_for_new_sessions() {
+    let dir = std::env::temp_dir();
+    let dir = dir.display().to_string();
+    let mut app = app_with(&[]);
+    let _ = update(&mut app, Msg::UseFolder(format!("{dir}\\")));
+    let clean = dawsha_desktop::recent::clean(&dir).expect("temp dir");
+    assert_eq!(app.settings.folder.as_deref(), Some(clean.as_str()));
+    assert_eq!(app.settings.recent_folders, vec![clean.clone()]);
+    let _ = update(&mut app, Msg::Start(0));
+    assert!(app
+        .unsent
+        .iter()
+        .any(|m| matches!(m, Message::Spawn { cwd, .. } if *cwd == clean)));
+
+    let _ = update(&mut app, Msg::UseFolder("C:\\no\\such\\folder".into()));
+    assert_eq!(
+        app.settings.folder.as_deref(),
+        Some(clean.as_str()),
+        "a missing folder is not used"
+    );
+    assert!(app.status.contains("does not exist"));
+}

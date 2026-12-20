@@ -51,6 +51,7 @@ fn all() -> Vec<Message> {
             args: vec!["/q".into(), "مرحبا".into()],
             cols: 80,
             rows: 24,
+            cwd: "C:\\Work\\مشروع".into(),
         },
         Message::Kill {
             session: SessionId(3),
@@ -185,4 +186,13 @@ fn more_style_rows_than_text_rows_are_rejected() {
         cursor: Cursor { row: 0, col: 0 },
     });
     assert!(decode(&encode(&d)).is_err());
+}
+
+#[test]
+fn notices_round_trip() {
+    use dawsha_core::message::{decode, encode, Message};
+    let m = Message::Notice {
+        text: "Could not start agy: المجلد غير موجود".into(),
+    };
+    assert_eq!(decode(&encode(&m)), Ok(m));
 }

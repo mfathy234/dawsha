@@ -12,6 +12,7 @@ dawsha-supervisor = { path = "../supervisor" }
 dawsha-terminal = { path = "../terminal" }
 iced = { version = "0.14", features = ["tokio"] }
 interprocess = "2.4"
+rfd = "0.15"
 serde_json = "1"
 
 [lints]
