@@ -285,13 +285,13 @@ export class TopBarComponent {
     for (const part of [this.el, this.nav, this.viewMenu.el, this.limits, this.accountButton.el, this.newSession]) observer.observe(part)
   }
 
-  /** Compact first, then without the limit rings; back to full width only once the bar is clearly wider than where it ran out of room. */
+  /** Compact first, then without the account name and agent letters, and only as a last resort without the limits; back to full width only once the bar is clearly wider than where it ran out of room. */
   private fit(): void {
     if (!this.el.isConnected) return
     const width = this.el.clientWidth
     if (this.tightLevel && width > this.tightAt + 48) this.setTight(0)
     const over = (): boolean => this.el.scrollWidth > this.el.clientWidth + 1
-    while (this.tightLevel < 2 && over()) {
+    while (this.tightLevel < 3 && over()) {
       if (!this.tightLevel) this.tightAt = width
       this.setTight(this.tightLevel + 1)
     }
@@ -302,6 +302,7 @@ export class TopBarComponent {
     this.tightLevel = level
     this.el.classList.toggle('tight', level > 0)
     this.el.classList.toggle('tighter', level > 1)
+    this.el.classList.toggle('tightest', level > 2)
     if (wasNarrow !== this.narrow) this.onNarrowChange()
   }
 

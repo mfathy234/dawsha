@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { choices, filterPullRequests, filterWorkItems, matchesQuery } from '../../src/shared/boardFilter'
+import { choices, filterPullRequests, filterWorkItems, matchesQuery, readItemFilter, readPrFilter } from '../../src/shared/boardFilter'
 import type { PullRequest, WorkItem } from '../../src/shared/devops'
 
 const pr = (patch: Partial<PullRequest>): PullRequest => ({
@@ -26,18 +26,18 @@ describe('linked ids in a search', () => {
     expect(filterWorkItems(items, { ...all, query: '5' }).map(i => i.id)).toEqual([101])
     expect(filterWorkItems(items, { ...all, query: '#15' }).map(i => i.id)).toEqual([100])
     const prs = [pr({ id: 7, workItems: [{ id: 12 }] }), pr({ id: 8, workItems: [{ id: 1 }] })]
-    expect(filterPullRequests(prs, { query: '1', show: 'all', author: '', project: '' }).map(p => p.id)).toEqual([8])
+    expect(filterPullRequests(prs, { query: '1', show: 'all', author: '', project: '', build: '' }).map(p => p.id)).toEqual([8])
   })
 })
 
 describe('filterPullRequests', () => {
   const prs = [pr({ id: 1, isMine: true, author: 'Me' }), pr({ id: 2, waitingOnMe: true }), pr({ id: 3, author: 'Maya', reviewers: [{ name: 'Me', vote: 'approve', isMe: true }] }), pr({ id: 4, author: 'Maya' })]
   it('keeps mine, review requests, or one author', () => {
-    expect(filterPullRequests(prs, { query: '', show: 'all', author: '', project: '' }).map(p => p.id)).toEqual([1, 2, 3, 4])
-    expect(filterPullRequests(prs, { query: '', show: 'mine', author: '', project: '' }).map(p => p.id)).toEqual([1])
-    expect(filterPullRequests(prs, { query: '', show: 'review', author: '', project: '' }).map(p => p.id)).toEqual([2, 3])
-    expect(filterPullRequests(prs, { query: '', show: 'all', author: 'Maya', project: '' }).map(p => p.id)).toEqual([3, 4])
-    expect(filterPullRequests(prs, { query: 'feature/retry #2', show: 'all', author: '', project: '' }).map(p => p.id)).toEqual([2])
+    expect(filterPullRequests(prs, { query: '', show: 'all', author: '', project: '', build: '' }).map(p => p.id)).toEqual([1, 2, 3, 4])
+    expect(filterPullRequests(prs, { query: '', show: 'mine', author: '', project: '', build: '' }).map(p => p.id)).toEqual([1])
+    expect(filterPullRequests(prs, { query: '', show: 'review', author: '', project: '', build: '' }).map(p => p.id)).toEqual([2, 3])
+    expect(filterPullRequests(prs, { query: '', show: 'all', author: 'Maya', project: '', build: '' }).map(p => p.id)).toEqual([3, 4])
+    expect(filterPullRequests(prs, { query: 'feature/retry #2', show: 'all', author: '', project: '', build: '' }).map(p => p.id)).toEqual([2])
   })
 })
 
@@ -58,13 +58,36 @@ describe('project filter', () => {
   it('keeps only pull requests from the chosen project', () => {
     const prs = [{ ...pr({ id: 1 }), projectId: 'a' }, { ...pr({ id: 2 }), projectId: 'b' }]
     const byProject = (p: { projectId: string }): string => p.projectId
-    expect(filterPullRequests(prs, { query: '', show: 'all', author: '', project: 'b' }, () => '', byProject).map(p => p.id)).toEqual([2])
-    expect(filterPullRequests(prs, { query: '', show: 'all', author: '', project: '' }, () => '', byProject).map(p => p.id)).toEqual([1, 2])
+    expect(filterPullRequests(prs, { query: '', show: 'all', author: '', project: 'b', build: '' }, () => '', byProject).map(p => p.id)).toEqual([2])
+    expect(filterPullRequests(prs, { query: '', show: 'all', author: '', project: '', build: '' }, () => '', byProject).map(p => p.id)).toEqual([1, 2])
   })
   it('keeps only stories and tasks from the chosen project', () => {
     const items = [{ ...item({ id: 1 }), projectId: 'a' }, { ...item({ id: 2 }), projectId: 'b' }]
     const byProject = (i: { projectId: string }): string => i.projectId
     expect(filterWorkItems(items, { query: '', person: 'everyone', type: '', project: 'a' }, byProject).map(i => i.id)).toEqual([1])
     expect(filterWorkItems(items, { query: '', person: 'everyone', type: '', project: '' }, byProject).map(i => i.id)).toEqual([1, 2])
+  })
+})
+
+describe('the build filter', () => {
+  const prs = [pr({ id: 1, pipeline: 'passed' }), pr({ id: 2, pipeline: 'failed' }), pr({ id: 3, pipeline: 'unknown' })]
+  const any = { query: '', show: 'all' as const, author: '', project: '', build: '' as const }
+  it('keeps one build state, and any build when empty', () => {
+    expect(filterPullRequests(prs, any).map(p => p.id)).toEqual([1, 2, 3])
+    expect(filterPullRequests(prs, { ...any, build: 'failed' }).map(p => p.id)).toEqual([2])
+    expect(filterPullRequests(prs, { ...any, build: 'unknown' }).map(p => p.id)).toEqual([3])
+  })
+})
+
+describe('saved filters', () => {
+  it('fill in what an older version never saved', () => {
+    expect(readPrFilter({ show: 'review', author: 'Maya', project: 'p1' })).toEqual({ query: '', show: 'review', author: 'Maya', project: 'p1', build: '' })
+  })
+  it('drop values that no longer fit', () => {
+    expect(readPrFilter({ show: 'nobody', build: 'exploded', author: 7 })).toEqual({ query: '', show: 'all', author: '', project: '', build: '' })
+    expect(readPrFilter(null).build).toBe('')
+    expect(readPrFilter({ build: 'passed', query: 'stale' })).toMatchObject({ build: 'passed', query: '' })
+    expect(readItemFilter({ person: 'Maya', type: 3 })).toEqual({ query: '', person: 'Maya', type: '', project: '' })
+    expect(readItemFilter('junk').person).toBe('me')
   })
 })

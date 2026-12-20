@@ -3,6 +3,23 @@
 All notable changes to Dawsha are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.16.6] - 2026-12-20
+
+### Changed
+
+- **Board (pull requests and stories):** one filter row with search (press `/` to jump to it), the switch, and filter pills that read "Author Any". A set pill turns green with an × to reset it, and **Clear all** resets every filter. A new **Build** filter. **Asked to review** shows how many pull requests wait on you. Rows are two lines: the title with the build state as coloured text, then the number, author, project and short review text with first names ("Omar approved", "waiting on Lina"). The only chip is **Your review**. Story rows show the type, sprint and linked pull request, with **Start a session** on hover. Projects that can't be read fold into one line with **Fix in Connected accounts**. Empty sections take one line.
+- **Top bar:** Grid, Board and Side panel are pills with an icon and a word, and the word drops on narrow windows. **New session** is one green pill with the ⌄ inside it.
+- **Usage numbers:** each limit ring shows its percentage next to it, coloured at 80% and 95%. They stay visible on narrow windows; only the agent marks drop.
+- **Pane header:** the focused pane has a flat dark header. "new session" is quiet text instead of a chip, the branch is plain text, and as a pane gets narrower the extras drop in order (new session, tags, branch), so the session name stays readable.
+- **Left rail:** the selected project is neutral again, without the green fill.
+- **Desktop style:** **New session** in the expanded sidebar is the same green pill, with the ⌄ inside it. The layout switch above the panes matches the top bar's.
+
+### Fixed
+
+- **Desktop style, collapsed sidebar:** the "New session" and "Search Ctrl+K" labels showed next to the icons in the narrow rail.
+- **Sidebar rows:** a long session name no longer shows through the ⋯ and × buttons on hover.
+- **Pane header:** the agent name now shrinks before the session name does.
+
 ## [1.16.5] - 2026-12-17
 
 ### Added

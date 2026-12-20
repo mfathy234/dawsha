@@ -1,0 +1,620 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dawsha 1.16.6 mockups</title>
+<style>
+:root{color-scheme:dark;
+--page:#07080a;--bg:#121419;--sidebar:#16191f;--surface:#1b1f26;--raised:#20252d;--pop:#272d37;--well:#0f1115;
+--text:#e8ebf1;--text2:#aab3c3;--text3:#8c96a8;--line:rgb(255 255 255/.08);--hover:rgb(232 235 241/.07);--press:rgb(232 235 241/.12);
+--ac:#34d399;--onac:#04261b;--acink:#4ade9f;--acsoft:color-mix(in srgb,#34d399 14%,#1b1f26);
+--needs:#ffa54f;--needsoft:color-mix(in srgb,#ffa54f 14%,#1b1f26);--done:#7aa2ff;--danger:#ff8080;
+--anchor:#262b34;--aink:#e8ebf1;--amut:#9aa3b2;
+--cl:#d97757;--stripe:repeating-linear-gradient(-45deg,var(--ac) 0 5px,color-mix(in srgb,var(--ac) 65%,#fff) 5px 10px);
+--ring:inset 0 0 0 1px rgb(255 255 255/.06);--mono:'Cascadia Mono',Consolas,monospace}
+:root[data-theme=light]{color-scheme:light;--anchor:#2a2f38;
+--page:#e9ebef;--bg:#f4f5f7;--sidebar:#eceef2;--surface:#ffffff;--raised:#f7f8fa;--pop:#ffffff;--well:#f1f3f6;
+--text:#1a1d24;--text2:#414c5c;--text3:#52607a;--line:rgb(21 27 35/.12);--hover:rgb(26 29 36/.06);--press:rgb(26 29 36/.1);
+--ac:#0f9d6b;--onac:#ffffff;--acink:#0b7a53;--acsoft:color-mix(in srgb,#0f9d6b 12%,#fff);--needs:#9a4a00;--needsoft:#fef3e2;
+--ring:inset 0 0 0 1px rgb(24 28 40/.10)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--page);color:var(--text);font:14px/1.45 'Segoe UI Variable','Segoe UI',system-ui,sans-serif}
+h1{font-size:34px;line-height:1.1;margin:0 0 8px;letter-spacing:-.02em}
+h2{font-size:22px;margin:0 0 6px;letter-spacing:-.01em}
+h3{font-size:14px;margin:0 0 8px;color:var(--text2);font-weight:600}
+p{margin:0 0 10px;max-width:76ch;color:var(--text2)}
+header.top,section{max-width:1320px;margin:0 auto;padding:32px 20px}
+section{border-top:1px solid var(--line)}
+nav.jump{position:sticky;top:0;z-index:9;background:color-mix(in srgb,var(--page) 90%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+nav.jump .in{display:flex;gap:4px;max-width:1320px;margin:0 auto;padding:8px 20px;overflow-x:auto;align-items:center}
+nav.jump a,nav.jump button{flex:none;color:var(--text2);text-decoration:none;padding:7px 12px;border-radius:999px;font:500 13px inherit;font-family:inherit;background:none;border:0;cursor:pointer}
+nav.jump a:hover,nav.jump button:hover{background:var(--hover);color:var(--text)}
+.sp{flex:1}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:14px}
+.pair.one{grid-template-columns:1fr}
+.lbl{font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--text3);margin:0 0 8px}
+.lbl.new{color:var(--acink)}
+.frame{background:var(--bg);border-radius:16px;box-shadow:0 0 0 1px var(--line),0 24px 50px -30px rgb(0 0 0/.5);overflow:hidden}
+.why{margin-top:10px;font-size:13px;color:var(--text2)}
+.why li{margin:3px 0}.why ul{margin:0;padding-left:18px}
+.mono{font-family:var(--mono)}
+svg{display:block;flex:none}
+/* ---------- shared controls ---------- */
+.ib{width:28px;height:28px;display:inline-grid;place-items:center;border-radius:999px;color:var(--text3);flex:none}
+.ib:hover{background:var(--hover);color:var(--text)}
+.m{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:5px;background:var(--cl);color:#1d0f09;font:700 10.5px inherit;font-family:inherit;flex:none}
+.m.x{background:#cfd5e1;color:#11151c}
+.chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 9px;border-radius:999px;background:rgb(232 235 241/.08);color:var(--text2);font-size:11.5px;font-weight:500;line-height:1;white-space:nowrap;flex:none}
+:root[data-theme=light] .chip{background:rgb(26 29 36/.07)}
+.chip.ac{background:var(--acsoft);color:var(--acink)}
+.chip.nd{background:var(--needsoft);color:var(--needs)}
+.chip.mono{font-family:var(--mono);font-size:11px}
+/* ---------- top bar ---------- */
+.tb{display:flex;align-items:center;gap:10px;height:48px;padding:0 12px;background:var(--sidebar);box-shadow:inset 0 -1px var(--line);white-space:nowrap}
+.logo{width:26px;height:26px;border-radius:7px;background:var(--ac);display:grid;place-items:center;color:var(--onac);font:700 11px var(--mono);flex:none}
+.nav{display:flex;align-items:center;gap:2px}
+.nav span{flex:none;display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 11px;border-radius:999px;color:var(--text3);font-weight:500;font-size:13px}
+.nav span.on{background:var(--ac);color:var(--onac)}
+.nav.tight{gap:0}.nav.tight span{padding:0 5px}
+.nav.icons span{padding:0 8px}
+.vsep{width:1px;height:20px;background:var(--line);flex:none}
+/* now: layout switch with solid pill */
+.lsw{display:inline-flex;gap:2px;padding:3px;border-radius:999px;background:var(--surface);box-shadow:var(--ring)}
+.lsw span{flex:none;display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 12px;border-radius:999px;color:var(--text2);font-size:13px;font-weight:500}
+.lsw.now span.on{background:var(--ac);color:var(--onac)}
+/* proposed: soft active segment so only one solid green sits in the bar */
+.lsw.new span.on{background:var(--acsoft);color:var(--acink)}
+.lsw.new{background:transparent;box-shadow:none;padding:0;gap:0}
+.lsw.new span{height:30px;padding:0 10px}
+.lsw.new span svg{opacity:.85}
+.view{display:inline-flex;align-items:center;gap:4px;color:var(--text2);font-size:13px;padding:0 8px;height:30px;border-radius:999px}
+.ring{width:18px;height:18px;border-radius:50%;border:2.5px solid #f5b544;border-right-color:rgb(255 255 255/.12);flex:none}
+.lim{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;border-radius:999px;font-size:12.5px;font-variant-numeric:tabular-nums;color:var(--text);flex:none;white-space:nowrap}
+.lim b{font-weight:600;color:var(--text2)}.lim .lsep{width:1px;height:14px;background:var(--line);margin:0 4px}
+.lim .hot{color:var(--needs)}
+.ring.l{width:20px;height:20px;display:inline-grid;place-items:center;font:600 8px var(--mono);color:var(--text2)}
+.ring.g{border-color:var(--ac);border-right-color:rgb(255 255 255/.12)}
+.acct{display:inline-flex;align-items:center;gap:7px;height:30px;padding:0 10px 0 4px;border-radius:999px;color:var(--text);font-size:13px}
+.av{width:22px;height:22px;border-radius:50%;background:#3b6fe0;color:#fff;display:grid;place-items:center;font:600 11px inherit;font-family:inherit}
+.bell{position:relative}
+.bell b{position:absolute;top:1px;right:-6px;font-size:10px;line-height:14px;padding:0 4px;border-radius:7px;background:var(--needs);color:#1b1204}
+/* new session: now = two separate green blobs */
+.ns-now{display:inline-flex;gap:3px;flex:none;white-space:nowrap}
+.ns-now i{display:inline-grid;place-items:center;height:32px;border-radius:999px;background:var(--ac);color:var(--onac);font-style:normal}
+.ns-now i:first-child{padding:0 12px;display:inline-flex;align-items:center;gap:4px}
+.ns-now{gap:0;border-radius:999px;background:var(--ac);padding-right:3px}
+.ns-now i:last-child{width:26px;height:26px;margin:auto 0;background:color-mix(in srgb,var(--ac) 82%,#000)}
+/* new session: proposed = one joined pill, the chevron is a quiet end cap inside it */
+.ns{display:inline-flex;align-items:stretch;height:32px;border-radius:999px;background:var(--ac);color:var(--onac);font-weight:600;font-size:13px;flex:none;overflow:hidden}
+.ns .main{display:inline-flex;align-items:center;gap:7px;padding:0 12px 0 11px}
+.ns .main kbd{font:500 11px inherit;font-family:inherit;opacity:.7}
+.ns .chev{display:inline-grid;place-items:center;width:26px;box-shadow:inset 1px 0 color-mix(in srgb,var(--onac) 22%,transparent)}
+.ns .chev:hover,.ns .main:hover{background:color-mix(in srgb,#fff 12%,transparent)}
+.ns.sm .main{padding:0 9px}
+.ns.full{width:100%;height:36px}.ns.full .main{flex:1}
+/* ---------- session area ---------- */
+.work{display:grid;grid-template-columns:64px minmax(0,1fr);min-height:330px}
+.work.norail{grid-template-columns:minmax(0,1fr)}
+.rail{background:var(--sidebar);display:flex;flex-direction:column;align-items:center;gap:10px;padding:12px 0;box-shadow:inset -1px 0 var(--line)}
+.rsep{width:32px;height:2px;border-radius:1px;background:var(--line)}
+.tile{position:relative;width:40px;height:40px;flex:none}
+.face{position:absolute;inset:0;display:grid;place-items:center;border-radius:50%;background:var(--raised);color:var(--text);font:600 13px inherit;font-family:inherit;box-shadow:inset 0 0 0 2px var(--tc,rgb(255 255 255/.1))}
+.face.img{background:var(--surface)}
+.face.img i{width:22px;height:22px;border-radius:6px;background:var(--ac);display:block}
+.tile .pill{position:absolute;left:-12px;top:50%;width:4px;height:0;border-radius:0 4px 4px 0;background:var(--text);transform:translateY(-50%)}
+.tile.sel .pill{height:32px}
+.tile.unread .pill{height:8px}
+.tile.now-sel .face{border-radius:12px;background:var(--ac);color:var(--onac);box-shadow:none}
+/* proposed rail selection: the tile turns into a rounded square on a soft accent fill; the indicator is the accent */
+.tile.new-sel .face{border-radius:12px}
+
+.tile .badge{position:absolute;right:-4px;bottom:-4px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--needs);color:#1b1204;font:700 10.5px/16px inherit;font-family:inherit;text-align:center;box-shadow:0 0 0 3px var(--sidebar)}
+.tile .wk{position:absolute;right:-2px;top:-2px;width:10px;height:10px;border-radius:50%;background:var(--ac);box-shadow:0 0 0 3px var(--sidebar)}
+.area{padding:0 12px 12px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.strip{display:flex;gap:2px;align-items:center;height:40px;white-space:nowrap;overflow:hidden}
+.stab{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;border-radius:10px;color:var(--text2);font-size:12.5px;position:relative;flex:none}
+.stab .ix{color:var(--text3);font-size:11.5px;width:12px;text-align:center}
+.stab .pj{font-size:10.5px;color:var(--text3)}
+.stab .st{font-size:12px;color:var(--text3)}
+.stab.on{background:var(--surface);color:var(--text);box-shadow:var(--ring)}
+.stab.on::after{content:'';position:absolute;left:10px;right:10px;bottom:-3px;height:2px;border-radius:2px;background:var(--ac)}
+.pane{border-radius:18px;background:var(--well);box-shadow:var(--ring);overflow:hidden;display:flex;flex-direction:column;min-height:240px}
+.ph{display:flex;align-items:center;gap:8px;height:44px;padding:0 8px 0 12px;background:var(--anchor);color:var(--aink);white-space:nowrap}
+.ph.grad{background:radial-gradient(120% 140% at 0% 0%,color-mix(in srgb,#34d399 16%,#14161b) 0,#14161b 58%)}
+.ph.quiet{background:var(--raised);color:var(--text)}
+.ph .tt{font-weight:600;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;flex:0 0 auto;max-width:45%}
+.ph .meta{color:var(--amut);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;flex:0 3 auto}
+.ph.quiet .meta{color:var(--text3)}
+.ph .chip{background:rgb(255 255 255/.1);color:var(--aink)}
+.ph .chip.ac{background:rgb(52 211 153/.18);color:#7ff0c3}
+.ph .chip.nd{background:rgb(255 165 79/.22);color:#ffc58f}
+.ph.quiet .chip{background:rgb(232 235 241/.08);color:var(--text2)}
+:root[data-theme=light] .ph .chip.ac{background:rgb(52 211 153/.18);color:#7ff0c3}
+.ph .chip.nd{background:rgb(255 165 79/.22);color:#ffc58f}
+.ph.quiet .chip{background:rgb(26 29 36/.07)}
+.ph .br{display:inline-flex;align-items:center;gap:5px;font:12px var(--mono);color:var(--amut);flex:0 1 auto;overflow:hidden;text-overflow:ellipsis}
+.ph.quiet .br{color:var(--text3)}
+.ph .ib{color:var(--amut)}.ph.quiet .ib{color:var(--text3)}
+.ph .ib:hover{background:rgb(255 255 255/.12);color:var(--aink)}
+.segm{display:inline-flex;gap:1px;padding:2px;border-radius:999px;background:rgb(255 255 255/.07);flex:none}
+.segm span{height:26px;padding:0 10px;display:inline-flex;align-items:center;border-radius:999px;font-size:12.5px;color:var(--amut)}
+.segm span.on{background:rgb(255 255 255/.14);color:var(--aink)}
+.ph.quiet .segm{background:rgb(232 235 241/.06)}.ph.quiet .segm span{color:var(--text3)}.ph.quiet .segm span.on{background:var(--pop);color:var(--text)}
+.tools{display:inline-flex;gap:2px;margin-inline-start:auto;flex:none;align-items:center}
+.term{padding:16px 18px;font:13px/1.6 var(--mono);color:var(--text2);flex:1}
+.term b{color:var(--text);font-weight:600}
+.term .cl{color:var(--cl)}
+.side{border-radius:18px;background:var(--surface);box-shadow:var(--ring);padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:12px}
+/* ---------- list layout ---------- */
+.list{border-radius:18px;background:var(--surface);box-shadow:var(--ring);overflow:hidden}
+.lgrp{display:flex;align-items:center;gap:8px;padding:12px 16px 6px;font-size:12px;font-weight:600;color:var(--text3)}
+.lgrp .cnt{font-weight:500}
+.lrow{display:grid;grid-template-columns:96px 20px minmax(140px,1.2fr) minmax(0,2.2fr) 110px 56px 72px;align-items:center;gap:12px;height:44px;padding:0 16px;border-radius:12px;margin:0 6px;white-space:nowrap}
+.lrow:hover{background:var(--hover)}
+.lrow > .chip{justify-self:start}
+.lrow.sel{background:var(--press)}
+.lrow .nm{font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis}
+.lrow .nm small{font-weight:400;color:var(--text3);margin-left:6px;font-size:12px}
+.lrow .tail{font:12px var(--mono);color:var(--text3);overflow:hidden;text-overflow:ellipsis}
+.lrow .tail.q{color:var(--needs)}
+.lrow .ago{color:var(--text3);font-size:12px;text-align:right}
+.lrow .act{display:flex;gap:6px;justify-content:flex-end}
+.pb{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--text2)}
+.pb i{display:block;width:44px;height:6px;border-radius:999px;background:var(--stripe) 0 0/var(--p) 100% no-repeat,rgb(232 235 241/.1)}
+.btn{display:inline-flex;align-items:center;justify-content:center;height:26px;padding:0 11px;border-radius:999px;font-size:12px;font-weight:500;background:rgb(232 235 241/.08);color:var(--text);flex:none}
+.btn.pri{background:var(--ac);color:var(--onac)}
+:root[data-theme=light] .btn{background:rgb(26 29 36/.07)}
+.peek{margin:2px 22px 8px 130px;padding:10px 14px;border-radius:12px;background:var(--well);font:12px/1.6 var(--mono);color:var(--text2)}
+.lfoot{display:flex;gap:16px;padding:10px 16px;color:var(--text3);font-size:12px;box-shadow:inset 0 1px var(--line)}
+/* ---------- desktop sidebar ---------- */
+.dsk{display:grid;grid-template-columns:260px minmax(0,1fr);min-height:460px}
+.dsk.rl{grid-template-columns:64px minmax(0,1fr)}
+.dside{background:var(--sidebar);box-shadow:inset -1px 0 var(--line);padding:10px;display:flex;flex-direction:column;gap:4px}
+.dhead{display:flex;align-items:center;gap:8px;height:36px;padding:0 4px;font-weight:600}
+.drow{display:flex;align-items:center;gap:10px;height:32px;padding:0 10px;border-radius:999px;color:var(--text2);font-size:13px}
+.drow.on{background:var(--ac);color:var(--onac);font-weight:500}
+.drow kbd{margin-left:auto;font:12px inherit;font-family:inherit;color:var(--text3)}
+.dbar{display:flex;align-items:center;gap:10px;height:48px;padding:0 12px}
+.dsess{display:flex;align-items:center;gap:8px;height:30px;padding:0 10px 0 26px;border-radius:10px;font-size:12.5px;color:var(--text2)}
+.dsess.on{background:var(--press);color:var(--text)}
+.dsess .chip{height:18px;padding:0 7px;font-size:10.5px;margin-left:auto}
+.rbtn{width:40px;height:40px;display:grid;place-items:center;border-radius:12px;color:var(--text2);flex:none}
+.rnew{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:var(--raised);box-shadow:var(--ring);color:var(--ac);flex:none}
+.rnew.new{border-radius:12px;background:var(--ac);color:var(--onac);box-shadow:none}
+.broken{font-size:12px;line-height:1.2;text-align:center;color:var(--text)}
+.broken.g{color:var(--ac)}
+.ideas{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:14px}
+.idea{background:var(--surface);border-radius:16px;box-shadow:var(--ring);padding:14px 16px}
+.idea h3{color:var(--text);margin:0 0 4px;font-size:14px}
+.idea p{font-size:13px;margin:0}
+.idea .tag{font-size:11.5px;color:var(--text3);margin-bottom:6px}
+.mini{transform-origin:0 0}
+
+/* ---------- board page ---------- */
+.bp{padding:18px 22px 22px;display:flex;flex-direction:column;gap:14px}
+.bph{display:flex;align-items:center;gap:18px}
+.bph h4{margin:0;font-size:20px}
+.utabs{display:flex;gap:4px}
+.utabs span{position:relative;display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 10px;color:var(--text3);font-weight:500}
+.utabs span.on{color:var(--text)}
+.utabs span.on::after{content:'';position:absolute;left:10px;right:10px;bottom:0;height:2px;border-radius:2px;background:var(--ac)}
+.utabs i{font-style:normal;font-size:11.5px;color:var(--text3);font-variant-numeric:tabular-nums}
+.fbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.srch{display:flex;align-items:center;gap:8px;height:34px;padding:0 14px;border-radius:999px;background:var(--surface);box-shadow:var(--ring);color:var(--text3);font-size:13px;flex:1 1 260px;max-width:420px}
+.srch kbd{margin-left:auto;font:12px inherit;font-family:inherit;color:var(--text3)}
+.fpill{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px 0 12px;border-radius:999px;background:rgb(232 235 241/.07);color:var(--text2);font-size:12.5px;font-weight:500;white-space:nowrap;flex:none}
+:root[data-theme=light] .fpill{background:rgb(26 29 36/.06)}
+.fpill b{color:var(--text);font-weight:600}
+.fpill.set{background:var(--acsoft);color:var(--acink)}.fpill.set b{color:var(--acink)}
+.fpill .xx{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;margin-left:2px}
+.fclear{font-size:12.5px;color:var(--text3);padding:0 6px}
+.bnote{display:flex;align-items:center;gap:10px;padding:9px 14px;border-radius:12px;background:var(--needsoft);color:var(--text);font-size:13px}
+.bnote b{color:var(--needs);font-weight:600}
+.bnote .sp+span{color:var(--text2);white-space:nowrap}
+.bsec{display:flex;align-items:center;gap:8px;padding:6px 4px 2px;font-weight:600;font-size:13.5px}
+.bsec .n{font-weight:500;color:var(--text3);font-size:12.5px}
+.bsec.empty{color:var(--text3);font-weight:500}
+.prow{display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:10px 12px;border-radius:12px}
+.prow:hover{background:var(--hover)}
+.prow.sel{background:var(--press)}
+.prow .av2{grid-row:span 2;width:28px;height:28px;border-radius:50%;background:var(--raised);display:grid;place-items:center;font:600 10.5px inherit;font-family:inherit;color:var(--text2)}
+.prow .t{font-weight:600;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.prow .t .new{font-weight:500;color:var(--acink);font-size:12px;margin-left:8px}
+.prow .rt{display:flex;gap:6px;justify-content:flex-end;align-items:center}
+.prow .ago{font-size:12px;color:var(--text3);font-variant-numeric:tabular-nums}
+.prow .mt{grid-column:2/4;display:flex;align-items:center;gap:6px;min-width:0;font-size:12.5px;color:var(--text3);white-space:nowrap;overflow:hidden}
+.prow .mt .dotsep{opacity:.6}
+.prow .mt .who{overflow:hidden;text-overflow:ellipsis}
+.prov{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:4px;background:#2a6fdb;color:#fff;font:700 9px inherit;font-family:inherit;flex:none}
+.prov.gh{background:#e8ebf1;color:#11151c}
+.wtype{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:6px;font-size:11px;font-weight:600;flex:none}
+.wtype.story{background:color-mix(in srgb,#7aa2ff 18%,transparent);color:#9db9ff}
+.wtype.bug{background:color-mix(in srgb,#ff8080 18%,transparent);color:#ff9d9d}
+.wtype.task{background:color-mix(in srgb,#f5b544 18%,transparent);color:#f5c46e}
+:root[data-theme=light] .wtype.story{color:#2b55c2}:root[data-theme=light] .wtype.bug{color:#b42323}:root[data-theme=light] .wtype.task{color:#8a5a00}
+.bst{font-size:12px;font-weight:500;color:var(--text3);white-space:nowrap}.bst.ok{color:var(--acink)}.bst.bad{color:var(--danger)}
+.wt{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}.wt::before{content:'';width:7px;height:7px;border-radius:2px;background:currentColor;opacity:.9}.wt.story::before{background:#7aa2ff}.wt.bug::before{background:#ff8080}.wt.task::before{background:#f5b544}
+.chip.bad{background:color-mix(in srgb,var(--danger) 16%,transparent);color:var(--danger)}
+.old .srchx{height:34px;border-radius:999px;background:var(--surface);color:var(--text3);display:flex;align-items:center;padding:0 14px;font-size:13px;width:340px}
+.old .dd{height:34px;border-radius:10px;box-shadow:inset 0 0 0 1px var(--line-strong,rgb(255 255 255/.18));display:flex;align-items:center;justify-content:space-between;padding:0 14px;font-size:13px;width:460px}
+.old .orow{padding:10px 12px;display:grid;grid-template-columns:30px 1fr auto;gap:4px 12px}
+.old .orow .mt{grid-column:2/4;font-size:12.5px;color:var(--text3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (max-width:1000px){.pair,.ideas{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+ <symbol id="plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"/></symbol>
+ <symbol id="chev" viewBox="0 0 16 16"><path d="M4.5 6.5 8 10l3.5-3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></symbol>
+ <symbol id="branch" viewBox="0 0 16 16"><g stroke="currentColor" stroke-width="1.4" fill="none"><circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="5.5" r="1.5"/><path d="M4.5 5v6M11.5 7c0 3-7 2-7 4"/></g></symbol>
+ <symbol id="x" viewBox="0 0 16 16"><path d="m4.5 4.5 7 7m0-7-7 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+ <symbol id="dots" viewBox="0 0 16 16"><g fill="currentColor"><circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></g></symbol>
+ <symbol id="min" viewBox="0 0 16 16"><path d="M9.5 2.5v4h4M6.5 13.5v-4h-4M9.5 6.5l4-4M6.5 9.5l-4 4" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round"/></symbol>
+ <symbol id="todo" viewBox="0 0 16 16"><path d="M7 4h7M7 8h7M7 12h7M2.5 4l1 1 1.5-2M2.5 8.5h2M2.5 12.5h2" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linecap="round"/></symbol>
+ <symbol id="grid" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1.2"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1.2"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1.2"/><rect x="9" y="9" width="4.5" height="4.5" rx="1.2"/></g></symbol>
+ <symbol id="board" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.5" y="2.5" width="3" height="11" rx="1"/><rect x="6.5" y="2.5" width="3" height="7" rx="1"/><rect x="10.5" y="2.5" width="3" height="9" rx="1"/></g></symbol>
+ <symbol id="panel" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="2.5" width="12" height="11" rx="1.6"/><path d="M10 2.5v11"/></g></symbol>
+ <symbol id="list" viewBox="0 0 16 16"><path d="M2.5 4h1M6 4h7.5M2.5 8h1M6 8h7.5M2.5 12h1M6 12h7.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+ <symbol id="search" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3" stroke-linecap="round"/></g></symbol>
+ <symbol id="bell" viewBox="0 0 16 16"><path d="M4 11V7a4 4 0 0 1 8 0v4l1 1.5H3zM6.5 14h3" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round"/></symbol>
+ <symbol id="gear" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.8M8 12.4v1.8M1.8 8h1.8M12.4 8h1.8M3.6 3.6l1.3 1.3M11.1 11.1l1.3 1.3M3.6 12.4l1.3-1.3M11.1 4.9l1.3-1.3"/></g></symbol>
+ <symbol id="home" viewBox="0 0 16 16"><path d="M2.5 7 8 2.5 13.5 7v6.5h-4v-4h-3v4h-4z" stroke="currentColor" stroke-width="1.4" fill="none" stroke-linejoin="round"/></symbol>
+ <symbol id="term" viewBox="0 0 16 16"><path d="m3 4.5 3.5 3.5L3 11.5M8 12h5" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+ <symbol id="clip" viewBox="0 0 16 16"><g fill="none" stroke="currentColor" stroke-width="1.4"><rect x="3.5" y="3" width="9" height="11" rx="1.5"/><path d="M6 3V2h4v1"/></g></symbol>
+</svg>
+
+<nav class="jump"><div class="in">
+ <a href="#topbar">Top bar</a><a href="#newsession">New session</a><a href="#pane">Pane header</a><a href="#rail">Rail</a><a href="#usage">Usage</a><a href="#desktop">Desktop style</a><a href="#prboard">Board</a><a href="#more">More for 1.16.6</a>
+ <span class="sp"></span><button onclick="document.documentElement.dataset.theme=document.documentElement.dataset.theme==='dark'?'light':'dark'">Light / dark</button>
+</div></nav>
+
+<header class="top">
+ <h1>1.16.6: the pills, refined</h1>
+ <p>The pills from 1.16.5 stay. They just stop competing: one solid green per area says "you are here", and the rest use the soft fill. Each spot you marked is shown as <b>Now</b> (taken from the real app) and <b>Proposed</b>. Also here: usage numbers that stay visible, and a fix for the broken narrow sidebar in Desktop style.</p>
+</header>
+
+<!-- ============ TOP BAR ============ -->
+<section id="topbar">
+ <h2>Top bar</h2>
+ <p>Right now Sessions, the active layout and New session are all solid green at once, so your eye doesn't know where to land. In the proposal, the page you're on (Sessions) and New session stay solid. The layout switch uses the soft fill, and each layout gets an icon so the compact bar can drop the words. The limit rings now always show their numbers.</p>
+ <div class="pair one">
+  <div><div class="lbl">Now · wide</div>
+   <div class="frame"><div class="tb">
+    <span class="logo">&gt;_</span>
+    <div class="nav"><span>Home</span><span>Board</span><span class="on">Sessions</span><span>Missions</span><span>Files</span><span>HTTP</span></div>
+    <div class="vsep"></div>
+    <div class="lsw now"><span class="on">Grid</span><span>Board</span><span>Side panel</span></div>
+    <span class="view">View <svg width="12" height="12"><use href="#chev"/></svg></span>
+    <span class="sp"></span>
+    <span class="ring"></span><span class="ring g"></span>
+    <span class="av">M</span>
+    <span class="ib"><svg width="16" height="16"><use href="#search"/></svg></span><span class="ib bell"><svg width="16" height="16"><use href="#bell"/></svg><b>9+</b></span><span class="ib"><svg width="16" height="16"><use href="#gear"/></svg></span>
+    <span class="ns-now"><i><svg width="14" height="14"><use href="#plus"/></svg>&nbsp; New session</i><i><svg width="14" height="14"><use href="#chev"/></svg></i></span>
+   </div></div>
+  </div>
+  <div><div class="lbl new">Proposed · wide</div>
+   <div class="frame"><div class="tb">
+    <span class="logo">&gt;_</span>
+    <div class="nav"><span>Home</span><span>Board</span><span class="on">Sessions</span><span>Missions</span><span>Files</span><span>HTTP</span></div>
+    <div class="vsep"></div>
+    <div class="lsw new"><span class="on"><svg width="15" height="15"><use href="#grid"/></svg>Grid</span><span><svg width="15" height="15"><use href="#board"/></svg>Board</span><span><svg width="15" height="15"><use href="#panel"/></svg>Side panel</span></div>
+    <span class="view">View <svg width="12" height="12"><use href="#chev"/></svg></span>
+    <span class="sp"></span>
+    <span class="lim"><span class="ring"></span><b>C</b> 42%<span class="lsep"></span><span class="ring g"></span><b>X</b> 18%</span>
+    <span class="av">M</span>
+    <span class="ib"><svg width="16" height="16"><use href="#search"/></svg></span><span class="ib bell"><svg width="16" height="16"><use href="#bell"/></svg><b>9+</b></span><span class="ib"><svg width="16" height="16"><use href="#gear"/></svg></span>
+    <span class="ns"><span class="main"><svg width="14" height="14"><use href="#plus"/></svg>New session <kbd>Ctrl+N</kbd></span><span class="chev"><svg width="14" height="14"><use href="#chev"/></svg></span></span>
+   </div></div>
+  </div>
+ </div>
+ <div class="pair">
+  <div><div class="lbl">Now · compact (your screenshot)</div>
+   <div class="frame"><div class="tb">
+    <span class="logo">&gt;_</span>
+    <div class="nav icons"><span><svg width="16" height="16"><use href="#home"/></svg></span><span class="on">Sessions</span><span><svg width="16" height="16"><use href="#clip"/></svg></span></div>
+    <div class="lsw now"><span>Grid</span><span>Board</span><span class="on">Side panel</span></div>
+    <span class="sp"></span><span class="ring"></span>
+    <span class="ns-now"><i><svg width="14" height="14"><use href="#plus"/></svg></i><i><svg width="14" height="14"><use href="#chev"/></svg></i></span>
+   </div></div>
+  </div>
+  <div><div class="lbl new">Proposed · compact</div>
+   <div class="frame"><div class="tb">
+    <span class="logo">&gt;_</span>
+    <div class="nav icons"><span><svg width="16" height="16"><use href="#home"/></svg></span><span class="on"><svg width="16" height="16"><use href="#term"/></svg>Sessions</span><span><svg width="16" height="16"><use href="#clip"/></svg></span></div>
+    <div class="lsw new"><span title="Grid"><svg width="15" height="15"><use href="#grid"/></svg></span><span title="Board"><svg width="15" height="15"><use href="#board"/></svg></span><span class="on" title="Side panel"><svg width="15" height="15"><use href="#panel"/></svg></span></div>
+    <span class="sp"></span><span class="lim"><span class="ring"></span>42%<span class="lsep"></span><span class="ring g"></span>18%</span>
+    <span class="ns sm"><span class="main"><svg width="14" height="14"><use href="#plus"/></svg></span><span class="chev"><svg width="14" height="14"><use href="#chev"/></svg></span></span>
+   </div></div>
+  </div>
+ </div>
+ <div class="why"><ul>
+  <li>The layout switch loses its tray. Its active segment is a soft green fill with green text, the same as the active Files rail button.</li>
+  <li>When the bar gets tight, the layouts turn into icons (with tooltips) before anything else hides. That frees room so the limit numbers never have to hide.</li>
+  <li>At 1180px the nav words ran together (Home Board Sessions Missions…). The compact tier keeps 2px between them and switches to icons sooner.</li>
+ </ul></div>
+</section>
+
+<!-- ============ NEW SESSION ============ -->
+<section id="newsession">
+ <h2>New session button</h2>
+ <p>Today the ⌄ is a darker circle inside the end of the pill, which reads as a second button stuck on. In Desktop style the ⌄ sits outside the pill, on its top-right corner. Proposed: one pill. The ⌄ is an end cap inside it with a hairline divider, and hovering lightens only the half under the pointer.</p>
+ <div class="pair">
+  <div><div class="lbl">Now (cropped from the app, dark)</div><div class="frame" style="padding:18px;display:flex;gap:18px;align-items:center;flex-wrap:wrap;background:#121419">
+   <img src="shots-1166/ns-wide.png" width="178" height="42" alt="Now: wide New session button">
+   <img src="shots-1166/ns-compact.png" width="118" height="42" alt="Now: compact New session button">
+   <img src="shots-1166/ns-sidebar.png" width="276" height="48" alt="Now: Desktop sidebar New session button">
+  </div></div>
+  <div><div class="lbl new">Proposed</div><div class="frame" style="padding:18px;display:flex;gap:18px;align-items:center;flex-wrap:wrap">
+   <span class="ns"><span class="main"><svg width="14" height="14"><use href="#plus"/></svg>New session <kbd>Ctrl+N</kbd></span><span class="chev"><svg width="14" height="14"><use href="#chev"/></svg></span></span>
+   <span class="ns sm"><span class="main"><svg width="14" height="14"><use href="#plus"/></svg></span><span class="chev"><svg width="14" height="14"><use href="#chev"/></svg></span></span>
+   <div style="width:250px"><span class="ns full"><span class="main"><svg width="14" height="14"><use href="#plus"/></svg>New session<kbd style="margin-left:auto">Ctrl+N</kbd></span><span class="chev" style="width:32px"><svg width="14" height="14"><use href="#chev"/></svg></span></span></div>
+  </div></div>
+ </div>
+ <div class="why">Wide, compact and Desktop-sidebar versions, left to right. Same height (32, or 36 in the sidebar), the same pill, and the same divider everywhere.</div>
+</section>
+
+<!-- ============ PANE HEADER ============ -->
+<section id="pane">
+ <h2>Pane header</h2>
+ <p>The focused header is now one flat colour: the green gradient is gone. The header is the busiest line in the app: name, agent, a "new session" chip, branch, state, Terminal/Chat and five buttons. Proposed: the name leads, and "Claude · new session" becomes one line of quiet text instead of a word plus a grey chip. The branch reads as plain monospace with its icon, and state is the only chip. When space runs out, the extras drop in a fixed order, and the name never runs under the buttons.</p>
+ <div class="pair">
+  <div><div class="lbl">Now · focused</div>
+   <div class="pane"><div class="ph grad"><span class="m">C</span><span class="tt">4 · dawsha</span><span class="meta">Claude</span><span class="chip">new session</span><span class="br"><svg width="12" height="12"><use href="#branch"/></svg>release/1.16.1</span>
+    <span class="tools"><span class="chip">○</span><span class="segm"><span class="on">Terminal</span><span>Chat</span></span><span class="ib"><svg width="15" height="15"><use href="#todo"/></svg></span><span class="ib"><svg width="15" height="15"><use href="#min"/></svg></span><span class="ib"><svg width="15" height="15"><use href="#dots"/></svg></span><span class="ib"><svg width="15" height="15"><use href="#x"/></svg></span></span></div>
+    <div class="term" style="min-height:70px"><b class="cl">Claude Code</b> v2.1.353<br>Opus 5.5 · Claude Max</div></div>
+  </div>
+  <div><div class="lbl new">Proposed · focused (half width)</div>
+   <div class="pane"><div class="ph"><span class="m">C</span><span class="tt">4 · dawsha</span><span class="meta">Claude</span><span class="br"><svg width="12" height="12"><use href="#branch"/></svg>release/1.16.6</span>
+    <span class="tools"><span class="chip ac">Working · 2m</span><span class="segm"><span class="on">Terminal</span><span>Chat</span></span><span class="ib"><svg width="15" height="15"><use href="#todo"/></svg></span><span class="ib"><svg width="15" height="15"><use href="#min"/></svg></span><span class="ib"><svg width="15" height="15"><use href="#dots"/></svg></span><span class="ib"><svg width="15" height="15"><use href="#x"/></svg></span></span></div>
+    <div class="term" style="min-height:70px"><b class="cl">Claude Code</b> v2.1.353<br>Opus 5.5 · Claude Max</div></div>
+  </div>
+ </div>
+ <div class="pair">
+  <div><div class="lbl">Now · a narrow pane in Grid</div>
+   <div class="pane" style="max-width:520px"><div class="ph quiet"><span class="m">C</span><span class="tt">3 · web-a…</span><span class="meta">Cl…</span><span class="chip" style="width:62px;overflow:hidden">new sess</span><span class="chip">○ Idle</span>
+    <span class="tools"><span class="segm"><span class="on">Terminal</span><span>Chat</span></span><span class="ib"><svg width="15" height="15"><use href="#todo"/></svg></span><span class="ib"><svg width="15" height="15"><use href="#min"/></svg></span><span class="ib"><svg width="15" height="15"><use href="#dots"/></svg></span><span class="ib"><svg width="15" height="15"><use href="#x"/></svg></span></span></div>
+    <div class="term" style="min-height:50px">C:\code\web-app&gt;</div></div>
+  </div>
+  <div><div class="lbl new">Proposed · a narrow pane in Grid</div>
+   <div class="pane" style="max-width:520px"><div class="ph quiet"><span class="m">C</span><span class="tt">3 · web-app</span><span class="tools"><span class="chip">Idle</span><span class="segm"><span class="on">Terminal</span><span>Chat</span></span><span class="ib"><svg width="15" height="15"><use href="#dots"/></svg></span><span class="ib"><svg width="15" height="15"><use href="#x"/></svg></span></span></div>
+    <div class="term" style="min-height:50px">C:\code\web-app&gt;</div></div>
+  </div>
+ </div>
+ <div class="why"><ul>
+  <li>At half width, as above, "new session" has already dropped and the branch shows in full. Drop order as the pane narrows: the "new session" text, then the agent name, then the branch, then to-dos and maximize (both stay in ⋯). The name and state stay put.</li>
+  <li>No clipped chips. Today "new session" gets cut to "new sess" because it was set not to shrink, while the name shrinks to "web-a…".</li>
+  <li>The state chip uses the same colours as the tab strip: green for working, amber for needs you, grey for idle.</li>
+ </ul></div>
+</section>
+
+<!-- ============ RAIL ============ -->
+<section id="rail">
+ <h2>Left rail</h2>
+ <p>Now, the open project turns into a solid green square, and a project with an image loses it under the fill. Proposed: back to how it was before 1.16.5. No green at all. The open project becomes a rounded square in its normal colours, with the white bar on the left edge. Unread and needs-you keep their small marks.</p>
+ <div class="pair">
+  <div><div class="lbl">Now</div>
+   <div class="frame" style="display:flex;justify-content:center;gap:40px;padding:18px">
+    <div class="rail" style="box-shadow:none;background:transparent;padding:0">
+     <div class="tile"><div class="face img" style="--tc:#f5b544"><i></i></div></div>
+     <div class="tile now-sel sel"><span class="pill"></span><div class="face">WA</div></div>
+     <div class="tile unread"><span class="pill"></span><div class="face" style="--tc:#7aa2ff">AG</div><span class="badge">2</span></div>
+     <div class="tile"><div class="face">WO</div></div>
+    </div>
+    <div class="rail" style="box-shadow:none;background:transparent;padding:0">
+     <div class="tile now-sel sel"><span class="pill"></span><div class="face img"><i style="background:var(--onac)"></i></div></div>
+     <div class="tile"><div class="face">WA</div></div>
+    </div>
+   </div>
+  </div>
+  <div><div class="lbl new">Proposed</div>
+   <div class="frame" style="display:flex;justify-content:center;gap:40px;padding:18px">
+    <div class="rail" style="box-shadow:none;background:transparent;padding:0">
+     <div class="tile"><div class="face img" style="--tc:#f5b544"><i></i></div></div>
+     <div class="tile new-sel sel"><span class="pill"></span><div class="face">WA</div></div>
+     <div class="tile unread"><span class="pill"></span><div class="face" style="--tc:#7aa2ff">AG</div><span class="badge">2</span></div>
+     <div class="tile"><div class="face">WO</div></div>
+    </div>
+    <div class="rail" style="box-shadow:none;background:transparent;padding:0">
+     <div class="tile new-sel sel"><span class="pill"></span><div class="face img"><i></i></div></div>
+     <div class="tile"><div class="face">WA</div></div>
+    </div>
+   </div>
+  </div>
+ </div>
+ <div class="why">Right column in each: a project with its own image, selected. Today the image disappears into the green; in the proposal it stays as it is.</div>
+</section>
+
+
+<section id="usage">
+ <h2>Usage numbers, always visible</h2>
+ <p>Today each ring has the agent's letter inside it, and the percentage only shows in its tooltip. When the bar runs out of room, the whole group hides: first when the bar overflows, and always below 900px. Proposed: the number sits beside each ring at every width, and the limits are the last thing to go. Near the limit (80% and over), the number turns amber.</p>
+ <div class="pair">
+  <div><div class="lbl">Now</div><div class="frame" style="padding:18px;display:flex;gap:6px;align-items:center"><span class="ring l">C</span><span class="ring g l">X</span><span class="ring l" style="border-color:#7aa2ff;border-right-color:rgb(255 255 255/.12)">A</span><span style="color:var(--text3);font-size:12.5px;margin-left:10px">hover for 42%, 18%, 7%</span></div></div>
+  <div><div class="lbl new">Proposed</div><div class="frame" style="padding:18px;display:flex;gap:18px;align-items:center;flex-wrap:wrap">
+   <span class="lim"><span class="ring"></span><b>C</b> 42%<span class="lsep"></span><span class="ring g"></span><b>X</b> 18%<span class="lsep"></span><span class="ring" style="border-color:#7aa2ff;border-right-color:rgb(255 255 255/.12)"></span><b>A</b> 7%</span>
+   <span class="lim"><span class="ring" style="border-color:var(--needs);border-right-color:rgb(255 255 255/.12)"></span><b>C</b> <span class="hot">86%</span><span style="color:var(--text3)">· resets 1h 20m</span></span>
+  </div></div>
+ </div>
+ <div class="pair one">
+  <div><div class="lbl">Now · 960px, three agents (the limits are hidden)</div>
+   <div class="frame" style="max-width:960px"><div class="tb">
+    <span class="logo">&gt;_</span>
+    <div class="nav icons"><span><svg width="16" height="16"><use href="#home"/></svg></span><span><svg width="16" height="16"><use href="#board"/></svg></span><span class="on">Sessions</span><span><svg width="16" height="16"><use href="#clip"/></svg></span><span><svg width="16" height="16"><use href="#search"/></svg></span></div>
+    <div class="lsw now"><span class="on">Grid</span><span>Board</span><span>Side panel</span></div><span class="view">View</span>
+    <span class="sp"></span>
+    <span class="acct"><span class="av">M</span>you</span>
+    <span class="ib"><svg width="16" height="16"><use href="#clip"/></svg></span><span class="ib bell"><svg width="16" height="16"><use href="#bell"/></svg><b>9+</b></span><span class="ib"><svg width="16" height="16"><use href="#gear"/></svg></span>
+    <span class="ns-now"><i><svg width="14" height="14"><use href="#plus"/></svg></i><i><svg width="14" height="14"><use href="#chev"/></svg></i></span>
+   </div></div>
+  </div>
+  <div><div class="lbl new">Proposed · 960px, three agents</div>
+   <div class="frame" style="max-width:960px"><div class="tb">
+    <span class="logo">&gt;_</span>
+    <div class="nav icons"><span><svg width="16" height="16"><use href="#home"/></svg></span><span><svg width="16" height="16"><use href="#board"/></svg></span><span class="on"><svg width="16" height="16"><use href="#term"/></svg>Sessions</span><span><svg width="16" height="16"><use href="#clip"/></svg></span><span><svg width="16" height="16"><use href="#search"/></svg></span></div>
+    <div class="lsw new"><span class="on" title="Grid"><svg width="15" height="15"><use href="#grid"/></svg></span><span title="Board"><svg width="15" height="15"><use href="#board"/></svg></span><span title="Side panel"><svg width="15" height="15"><use href="#panel"/></svg></span></div><span class="ib"><svg width="14" height="14"><use href="#chev"/></svg></span>
+    <span class="sp"></span>
+    <span class="lim"><span class="ring"></span>42%<span class="lsep"></span><span class="ring g"></span>18%<span class="lsep"></span><span class="ring" style="border-color:#7aa2ff;border-right-color:rgb(255 255 255/.12)"></span>7%</span>
+    <span class="av">M</span>
+    <span class="ib bell"><svg width="16" height="16"><use href="#bell"/></svg><b>9+</b></span><span class="ib"><svg width="16" height="16"><use href="#gear"/></svg></span>
+    <span class="ns sm"><span class="main"><svg width="14" height="14"><use href="#plus"/></svg></span><span class="chev"><svg width="14" height="14"><use href="#chev"/></svg></span></span>
+   </div></div>
+  </div>
+ </div>
+ <div class="why"><ul>
+  <li>What gives way, in order, so the numbers can stay: the account name (the avatar stays), the "View" word (it becomes a ⌄), the layout words (they become icons), and the clipboard button (it moves into the View menu). The agent letters drop before the numbers do, because the ring colours already tell agents apart.</li>
+  <li>Hovering a ring still shows the full tooltip: the five-hour and weekly limits and when each resets.</li>
+  <li>Below 900px, the numbers stay and only the third and later agents fold into a "+1".</li>
+ </ul></div>
+</section>
+
+<!-- ============ DESKTOP ============ -->
+<section id="desktop">
+ <h2>Desktop style</h2>
+ <p>Your second screenshot is a real bug. When 1.16.1 removed the old Agents strip, the line that hides the labels in the collapsed sidebar was deleted with it. So "New session", "Search Ctrl+K" and "Dawsha" now spill out of the 64px rail. The fix puts that line back. Then the collapsed rail gets the same refinements as the compact one, and the expanded sidebar gets the joined New session pill.</p>
+ <div class="pair">
+  <div><div class="lbl">Now · collapsed (from the app)</div>
+   <div class="frame"><div class="dsk rl" style="min-height:420px"><div class="dside" style="align-items:center;padding:10px 0;gap:8px">
+     <span class="logo">&gt;_</span><div class="broken" style="font-weight:600">Dawsha</div>
+     <div class="broken g">+<br>New<br>session</div><div class="broken">Search<br>Ctrl+K</div>
+     <div class="tile"><div class="face img" style="--tc:#f5b544"><i></i></div></div>
+     <div class="tile now-sel sel"><span class="pill"></span><div class="face">WA</div></div>
+     <div class="tile"><div class="face">WO</div></div><span class="sp"></span>
+     <div class="rbtn"><svg width="18" height="18"><use href="#gear"/></svg></div><div class="broken">Settings</div>
+    </div><div class="area" style="padding-top:10px"><div class="pane" style="flex:1"><div class="ph grad"><span class="m">C</span><span class="tt">3 · web-app</span><span class="meta">Claude</span><span class="chip">new session</span></div><div class="term">C:\code\web-app&gt;</div></div></div></div></div>
+  </div>
+  <div><div class="lbl new">Proposed · collapsed</div>
+   <div class="frame"><div class="dsk rl" style="min-height:420px"><div class="dside" style="align-items:center;padding:12px 0;gap:10px">
+     <span class="logo">&gt;_</span>
+     <div class="rnew"><svg width="18" height="18"><use href="#plus"/></svg></div>
+     <div class="rbtn"><svg width="18" height="18"><use href="#search"/></svg></div>
+     <div class="rsep"></div>
+     <div class="tile"><div class="face img" style="--tc:#f5b544"><i></i></div></div>
+     <div class="tile new-sel sel"><span class="pill"></span><div class="face">WA</div></div>
+     <div class="tile"><div class="face">WO</div></div><span class="sp"></span>
+     <div class="rbtn"><svg width="18" height="18"><use href="#gear"/></svg></div>
+    </div><div class="area" style="padding-top:10px"><div class="pane" style="flex:1"><div class="ph"><span class="m">C</span><span class="tt">3 · web-app</span><span class="meta">Claude · new session</span><span class="br"><svg width="12" height="12"><use href="#branch"/></svg>main</span><span class="tools"><span class="chip">Idle</span></span></div><div class="term">C:\code\web-app&gt;</div></div></div></div></div>
+  </div>
+ </div>
+ <div class="pair one">
+  <div><div class="lbl new">Proposed · expanded</div>
+   <div class="frame"><div class="dsk"><div class="dside">
+     <div class="dhead"><span class="logo">&gt;_</span>Dawsha<span class="sp"></span><span class="ib"><svg width="15" height="15"><use href="#bell"/></svg></span></div>
+     <span class="ns full"><span class="main"><svg width="14" height="14"><use href="#plus"/></svg>New session<kbd style="margin-left:auto">Ctrl+N</kbd></span><span class="chev" style="width:32px"><svg width="14" height="14"><use href="#chev"/></svg></span></span>
+     <div class="drow"><svg width="15" height="15"><use href="#search"/></svg>Search<kbd>Ctrl+K</kbd></div>
+     <div class="drow"><svg width="15" height="15"><use href="#home"/></svg>Home</div>
+     <div class="drow on"><svg width="15" height="15"><use href="#term"/></svg>Sessions</div>
+     <div class="drow"><svg width="15" height="15"><use href="#board"/></svg>Missions</div>
+     <div class="lgrp" style="padding:12px 8px 4px">Projects</div>
+     <div class="drow" style="color:var(--text);font-weight:600">dawsha</div>
+     <div class="dsess on"><span class="m">C</span>dawsha<span class="chip ac">Working</span></div>
+     <div class="dsess"><span class="m x">X</span>Rail tests<span class="chip ac">Working</span></div>
+     <div class="drow" style="color:var(--text);font-weight:600">api-gateway</div>
+     <div class="dsess"><span class="m">C</span>api-gateway<span class="chip nd">Needs you</span></div>
+    </div>
+    <div><div class="dbar"><div class="lsw new"><span class="on"><svg width="15" height="15"><use href="#grid"/></svg>Grid</span><span><svg width="15" height="15"><use href="#board"/></svg>Board</span><span><svg width="15" height="15"><use href="#panel"/></svg>Side panel</span></div><span class="view">View <svg width="12" height="12"><use href="#chev"/></svg></span><span class="sp"></span><span class="lim"><span class="ring"></span><b>C</b> 42%<span class="lsep"></span><span class="ring g"></span><b>X</b> 18%</span></div>
+     <div class="area"><div class="pane" style="min-height:330px"><div class="ph"><span class="m">C</span><span class="tt">4 · dawsha</span><span class="meta">Claude · new session</span><span class="br"><svg width="12" height="12"><use href="#branch"/></svg>release/1.16.6</span><span class="tools"><span class="chip ac">Working · 2m</span><span class="segm"><span class="on">Terminal</span><span>Chat</span></span><span class="ib"><svg width="15" height="15"><use href="#dots"/></svg></span><span class="ib"><svg width="15" height="15"><use href="#x"/></svg></span></span></div><div class="term"><b class="cl">Claude Code</b> v2.1.353<br>Opus 5.5 · Claude Max</div></div></div></div>
+   </div></div>
+  </div>
+ </div>
+ <div class="why"><ul>
+  <li>Collapsed: the logo, New session as the app's neutral circle with a green plus (no green fill, the same as the tiles), Search, then the projects. No text in the rail at all. Names show as tooltips.</li>
+  <li>Expanded: the ⌄ moves inside the New session pill, so it no longer sits on the corner.</li>
+ </ul></div>
+</section>
+
+<section id="prboard">
+ <h2>Board: pull requests and stories</h2>
+ <p>The toolbar was built as one wrapping row, but the two dropdowns now stretch to the full width and push each other onto new lines. So today the filters are scattered: the search on the left, the switch floating in the middle, and two full-width outlined boxes stacked under it. Each pull request is one long run-on line. Proposed: one filter row (search, then the switch, then small filter pills that say what they're set to, with × to clear). The access errors fold into one amber line. Each row gets a short first line and a second line that says whose turn it is in one chip and the rest in quiet text.</p>
+ <div class="pair one">
+  <div><div class="lbl">Now (your screenshot, names changed)</div>
+   <div class="frame old"><div class="bp">
+    <div style="display:flex;gap:18px;align-items:flex-start"><div class="srchx" style="margin-top:46px">Search by title, number, person or branch</div>
+     <div style="display:flex;flex-direction:column;gap:10px"><div class="lsw now" style="align-self:flex-start"><span class="on">Everything</span><span>Asked to review</span><span>Mine</span></div><div class="dd">Sara Adel <svg width="12" height="12"><use href="#chev"/></svg></div><div class="dd">Billing <svg width="12" height="12"><use href="#chev"/></svg></div></div></div>
+    <div style="font-size:13px;color:var(--text2)">Customers: Pull requests unavailable. Missing Code read permission. Customers: Deployment repositories unavailable. Missing Code read permission.</div>
+    <div class="bsec">Needs you <span class="n">2</span></div>
+    <div class="orow" style="background:var(--surface);border-radius:12px"><span class="av2" style="width:28px;height:28px;border-radius:50%;background:var(--raised);display:grid;place-items:center;font-size:10.5px;grid-row:span 2">SA</span><b>fix(tax-report): leave discounts out of the tax summary</b><span style="color:var(--text3);font-size:12.5px">No status</span><span class="mt">#1204 · Sara Adel · Billing · Azure DevOps · Your review is requested · Omar Nabil approved · waiting on Lina Farid, Karim Saad and Hana Ali · #412</span></div>
+   </div></div>
+  </div>
+ </div>
+ <div class="pair one">
+  <div><div class="lbl new">Proposed · Pull requests</div>
+   <div class="frame"><div class="bp">
+    <div class="bph"><h4>Board</h4><div class="utabs"><span class="on">Pull requests <i>3</i></span><span>Stories and tasks <i>12</i></span></div><span class="sp"></span><span class="btn">Back to dawsha</span><span class="btn">Refresh</span></div>
+    <div class="fbar">
+     <div class="srch"><svg width="14" height="14"><use href="#search"/></svg>Search by title, number, person or branch<kbd>/</kbd></div>
+     <div class="lsw new"><span class="on">Everything</span><span>Asked to review <i style="font-style:normal;color:var(--needs);margin-left:2px">2</i></span><span>Mine</span></div>
+     <span class="vsep"></span>
+     <span class="fpill set">Author <b>Sara Adel</b><span class="xx"><svg width="10" height="10"><use href="#x"/></svg></span></span>
+     <span class="fpill set">Project <b>Billing</b><span class="xx"><svg width="10" height="10"><use href="#x"/></svg></span></span>
+     <span class="fpill">Build <b>Any</b> <svg width="12" height="12"><use href="#chev"/></svg></span>
+     <span class="fclear">Clear all</span>
+    </div>
+    <div class="bnote"><b>1 project can't be read.</b> Customers needs Code read permission for pull requests and deployments.<span class="sp"></span><span>Fix in Connected accounts</span></div>
+    <div>
+     <div class="bsec"><svg width="12" height="12"><use href="#chev"/></svg> Needs you <span class="n">2</span></div>
+     <div class="prow sel"><span class="av2">SA</span><span class="t">fix(tax-report): leave discounts out of the tax summary<span class="new">3 new</span></span><span class="rt"><span class="bst">No build</span><span class="ago">2h</span></span>
+      <span class="mt"><span class="prov">A</span>#1204<span class="dotsep">·</span>Sara Adel<span class="dotsep">·</span>Billing<span class="dotsep">·</span><span class="chip nd" style="height:20px">Your review</span><span>Omar approved</span><span class="dotsep">·</span><span class="who">waiting on Lina, Karim and Hana</span><span class="dotsep">·</span><span class="wt story">Story 412</span></span></div>
+     <div class="prow"><span class="av2">SA</span><span class="t">fix(tax-report): show credit notes on the tax summary</span><span class="rt"><span class="bst ok">Build passed</span><span class="ago">5h</span></span>
+      <span class="mt"><span class="prov">A</span>#1198<span class="dotsep">·</span>Sara Adel<span class="dotsep">·</span>Billing<span class="dotsep">·</span><span class="chip nd" style="height:20px">Your review</span><span class="who">waiting on Lina, Karim and Hana</span><span class="dotsep">·</span><span class="wt story">Story 409</span></span></div>
+     <div class="bsec"><svg width="12" height="12"><use href="#chev"/></svg> Waiting on others <span class="n">1</span></div>
+     <div class="prow"><span class="av2">SA</span><span class="t">feat(orders): add the returned orders report</span><span class="rt"><span class="bst bad">Build failed</span><span class="ago">1d</span></span>
+      <span class="mt"><span class="prov">A</span>#1187<span class="dotsep">·</span>Sara Adel<span class="dotsep">·</span>Billing<span class="dotsep">·</span><span>Karim approved</span><span class="dotsep">·</span><span class="who">you're waiting on the author</span><span class="dotsep">·</span><span class="wt task">Task 388</span></span></div>
+     <div class="bsec empty"><svg width="12" height="12"><use href="#chev"/></svg> Ready to merge <span class="n">0</span> <span style="font-weight:400;margin-left:6px">Nothing is ready to merge yet.</span></div>
+    </div>
+   </div></div>
+  </div>
+ </div>
+ <div class="pair one">
+  <div><div class="lbl new">Proposed · Stories and tasks</div>
+   <div class="frame"><div class="bp">
+    <div class="bph"><h4>Board</h4><div class="utabs"><span>Pull requests <i>3</i></span><span class="on">Stories and tasks <i>12</i></span></div><span class="sp"></span><span class="btn">Refresh</span></div>
+    <div class="fbar">
+     <div class="srch"><svg width="14" height="14"><use href="#search"/></svg>Search by title, number or person<kbd>/</kbd></div>
+     <div class="lsw new"><span class="on">Current sprint</span><span>All open</span></div>
+     <span class="vsep"></span>
+     <span class="fpill">Assigned to <b>Me</b> <svg width="12" height="12"><use href="#chev"/></svg></span>
+     <span class="fpill set">Type <b>Bug</b><span class="xx"><svg width="10" height="10"><use href="#x"/></svg></span></span>
+     <span class="fpill">Project <b>All</b> <svg width="12" height="12"><use href="#chev"/></svg></span>
+     <span class="fclear">Clear all</span>
+    </div>
+    <div>
+     <div class="bsec"><svg width="12" height="12"><use href="#chev"/></svg> In progress <span class="n">2</span></div>
+     <div class="prow sel"><span class="av2">M</span><span class="t">Tax summary drops discount lines on credit notes</span><span class="rt"><span class="btn">Start a session</span><span class="bst ok">Active</span></span>
+      <span class="mt"><span class="wt bug">Bug 412</span>You<span class="dotsep">·</span>Billing<span class="dotsep">·</span>Sprint 42<span class="dotsep">·</span><span class="prov">A</span>PR #1204 in review</span></div>
+     <div class="prow"><span class="av2">M</span><span class="t">Returned orders total is off by a rounding cent</span><span class="rt"><span class="bst ok">Active</span></span>
+      <span class="mt"><span class="wt bug">Bug 415</span>You<span class="dotsep">·</span>Billing<span class="dotsep">·</span>Sprint 42<span class="dotsep">·</span>no pull request yet</span></div>
+     <div class="bsec"><svg width="12" height="12"><use href="#chev"/></svg> To do <span class="n">1</span></div>
+     <div class="prow"><span class="av2">M</span><span class="t">Payroll export shows the wrong month in the file name</span><span class="rt"><span class="bst">New</span></span>
+      <span class="mt"><span class="wt bug">Bug 421</span>You<span class="dotsep">·</span>HR<span class="dotsep">·</span>Sprint 42</span></div>
+     <div class="bsec empty"><svg width="12" height="12"><use href="#chev"/></svg> Resolved, waiting to close <span class="n">0</span></div>
+    </div>
+   </div></div>
+  </div>
+ </div>
+ <div class="why"><ul>
+  <li>Filter pills follow the same rule everywhere: grey when they're on the default ("Any", "All", "Me"), soft green with × once you've picked something, and "Clear all" only appears when a pill is set. Each opens the existing menu with type-to-filter.</li>
+  <li>The provider becomes a small icon (Azure DevOps or GitHub) instead of the words in every row. "No status" becomes "No build", and builds get colours: green passed, red failed, grey none.</li>
+  <li>Only one coloured chip per row: amber "Your review" when it's your turn. Approvals, who it's waiting on, the build and the linked story are quiet text. The build state is coloured text, like the tab strip's state.</li>
+  <li>Story rows show their type as a small coloured square before the number (Story, Bug, Task), plus the linked pull request's state. "Start a session" appears on hover and on the selected row.</li>
+  <li>An empty section stays one line with its empty note, so the page doesn't end in a big gap.</li>
+  <li><b>Optional extras</b>, new rather than restyled, so drop any you don't want: the Build filter, <span class="mono">/</span> to jump to search, the age on each row, first names only, and the count on "Asked to review".</li>
+ </ul></div>
+</section>
+
+<!-- ============ MORE ============ -->
+<section id="more">
+ <h2>More for 1.16.6</h2>
+ <p>Other things I found while taking these screenshots, plus a few small ideas that fit this release. Tell me which to keep.</p>
+ <div class="ideas">
+  <div class="idea"><div class="tag">Fix</div><h3>Look for other lost CSS lines</h3><p>The rail bug came from a removal that took a <span class="mono">display: none</span> with it. I'll check the 1.16.1 removals for other rules that lost their declarations the same way.</p></div>
+  <div class="idea"><div class="tag">Fix</div><h3>Desktop sessions overlap their buttons</h3><p>In the expanded sidebar, "Claude Code session 3" runs under its ⋯ and ×. The name should end before the buttons appear.</p></div>
+  <div class="idea"><div class="tag">Fix</div><h3>Compact nav words run together</h3><p>At about 1180px, Home Board Sessions Missions… lose their gaps before switching to icons. Switch to icons earlier.</p></div>
+  <div class="idea"><div class="tag">Small</div><h3>Ctrl+Alt+1…3 switch layouts</h3><p>Grid, Board and Side panel get keys. They're listed in the View menu and the palette.</p></div>
+  <div class="idea"><div class="tag">Small</div><h3>Each project remembers its layout</h3><p>Optional: when you switch projects in the rail, the layout you last used there comes back (Side panel for the big one, Grid for the small one).</p></div>
+  <div class="idea"><div class="tag">Small</div><h3>Tab strip tells you who needs you</h3><p>A tab that needs you shows the amber "Needs you" text even when it's scrolled out of view: a small amber count at the strip's edge jumps to it.</p></div>
+ </div>
+</section>
+</body>
+</html>
