@@ -1,0 +1,167 @@
+//! The window's behaviour without a window: messages in, state and supervisor messages out.
+use dawsha_core::ids::SessionId;
+use dawsha_core::message::Message;
+use dawsha_core::snapshot::{Cursor, Snapshot};
+use dawsha_desktop::app::{apply, confirm_name, update, App, Msg};
+use dawsha_desktop::pane::Kind;
+use dawsha_desktop::settings::Settings;
+use iced::mouse::ScrollDelta;
+
+fn snap(id: u64, lines: &[&str]) -> Snapshot {
+    Snapshot {
+        session: SessionId(id),
+        generation: 1,
+        seq: 0,
+        cols: 20,
+        rows: 4,
+        lines: lines
+            .iter()
+            .map(|l| l.to_string())
+            .chain(std::iter::repeat(String::new()))
+            .take(4)
+            .collect(),
+        cursor: Cursor { row: 0, col: 0 },
+    }
+}
+
+fn app_with(sessions: &[(u64, &str)]) -> App {
+    let mut app = App::new(None, String::new(), Settings::default());
+    app.settings_file = None;
+    for (id, command) in sessions {
+        apply(
+            &mut app,
+            Message::Info {
+                session: SessionId(*id),
+                command: command.to_string(),
+            },
+        );
+        apply(
+            &mut app,
+            Message::Snapshot(snap(*id, &["hello world", "second line"])),
+        );
+    }
+    app.unsent.clear();
+    app
+}
+
+#[test]
+fn panes_take_kind_and_name_from_the_command() {
+    let app = app_with(&[(1, "cmd.exe /k claude"), (2, "powershell.exe")]);
+    assert_eq!(app.panes[0].kind, Kind::Claude);
+    assert_eq!(app.panes[1].kind, Kind::Shell);
+    assert_eq!(app.focused, 1, "a new pane takes focus");
+}
+
+#[test]
+fn closing_a_running_session_asks_first_and_names_it() {
+    let mut app = app_with(&[(1, "cmd.exe /k claude"), (2, "cmd.exe /k claude")]);
+    dawsha_desktop::pane::name_panes(&mut app.panes);
+    let _ = update(&mut app, Msg::AskClose(1));
+    assert_eq!(confirm_name(&app).as_deref(), Some("Claude Code 2"));
+    assert!(
+        app.unsent.is_empty(),
+        "nothing is killed before the user confirms"
+    );
+    assert_eq!(app.panes.len(), 2);
+
+    let _ = update(&mut app, Msg::CancelClose);
+    assert!(app.confirm_close.is_none());
+    assert!(app.unsent.is_empty(), "cancel is a no-op");
+
+    let _ = update(&mut app, Msg::AskClose(1));
+    let _ = update(&mut app, Msg::ConfirmClose);
+    assert!(app.unsent.contains(&Message::Kill {
+        session: SessionId(2)
+    }));
+    assert_eq!(app.panes.len(), 1);
+    assert_eq!(app.panes[0].snapshot.session, SessionId(1));
+}
+
+#[test]
+fn closing_an_ended_session_needs_no_confirmation() {
+    let mut app = app_with(&[(1, "powershell.exe")]);
+    apply(
+        &mut app,
+        Message::Exit {
+            session: SessionId(1),
+            code: Some(0),
+        },
+    );
+    let _ = update(&mut app, Msg::AskClose(0));
+    assert!(app.confirm_close.is_none());
+    assert!(app.panes.is_empty());
+    assert!(
+        app.unsent.is_empty(),
+        "an ended program is not killed again"
+    );
+}
+
+#[test]
+fn confirmation_can_be_turned_off() {
+    let mut app = app_with(&[(1, "powershell.exe")]);
+    app.settings.confirm_close = false;
+    let _ = update(&mut app, Msg::AskClose(0));
+    assert!(app.confirm_close.is_none());
+    assert_eq!(
+        app.unsent,
+        vec![Message::Kill {
+            session: SessionId(1)
+        }]
+    );
+}
+
+#[test]
+fn the_wheel_scrolls_the_pane_under_the_mouse() {
+    let mut app = app_with(&[(1, "powershell.exe"), (2, "powershell.exe")]);
+    let _ = update(
+        &mut app,
+        Msg::Wheel(0, ScrollDelta::Lines { x: 0.0, y: 1.0 }),
+    );
+    assert_eq!(app.focused, 0);
+    assert_eq!(
+        app.unsent,
+        vec![Message::Scroll {
+            session: SessionId(1),
+            lines: 3
+        }]
+    );
+    apply(
+        &mut app,
+        Message::Scrolled {
+            session: SessionId(1),
+            offset: 3,
+        },
+    );
+    assert_eq!(app.panes[0].offset, 3);
+}
+
+#[test]
+fn selection_copies_reading_order_text() {
+    let mut app = app_with(&[(1, "powershell.exe")]);
+    let _ = update(
+        &mut app,
+        Msg::Hover(0, iced::Point::new(8.0 + 6.0 * 8.4 + 1.0, 9.0)),
+    );
+    let _ = update(&mut app, Msg::DoubleClick(0));
+    let selection = app.panes[0]
+        .selection
+        .expect("double click selects the word");
+    assert_eq!(selection.text(&app.panes[0].reading_lines()), "world");
+}
+
+#[test]
+fn settings_changes_are_clamped_and_saved() {
+    let file = std::env::temp_dir().join(format!(
+        "dawsha-native-settings-{}.json",
+        std::process::id()
+    ));
+    let mut app = app_with(&[]);
+    app.settings_file = Some(file.clone());
+    let _ = update(&mut app, Msg::FontSize(99.0));
+    assert_eq!(app.settings.font_size, 32.0);
+    let saved = std::fs::read_to_string(&file).expect("settings saved");
+    let _ = std::fs::remove_file(&file);
+    let (read_back, warnings) = dawsha_desktop::settings::parse(&saved);
+    assert!(warnings.is_empty());
+    assert_eq!(read_back, app.settings);
+}

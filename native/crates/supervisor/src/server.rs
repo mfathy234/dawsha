@@ -63,24 +63,34 @@ pub fn serve(name: &str, credential: Credential, idle_exit: Duration) -> io::Res
     Ok(())
 }
 
-fn accept_loop(listener: interprocess::local_socket::Listener, mut gate: Gate, tx: Sender<Event>) {
+fn accept_loop(listener: interprocess::local_socket::Listener, gate: Gate, tx: Sender<Event>) {
+    let gate = std::sync::Arc::new(std::sync::Mutex::new(gate));
     for stream in listener.incoming().filter_map(Result::ok) {
-        let (recv, send) = halves(stream);
-        let mut reader = Conn::new(recv, io::sink(), MAX_FRAME);
-        let writer = Conn::new(io::empty(), send, MAX_FRAME);
-        let generation = match reader.recv() {
-            Ok(Some(Message::Hello {
-                version,
-                credential,
-            })) => gate.admit(version, &credential),
-            _ => continue,
-        };
-        let Ok(generation) = generation else { continue };
-        if tx.send(Event::Client(generation, writer)).is_err() {
-            return;
-        }
-        let tx = tx.clone();
-        std::thread::spawn(move || read_loop(generation, reader, tx));
+        // Each handshake runs on its own thread, so a client that connects and never says hello
+        // cannot keep the next window from connecting.
+        let (gate, tx) = (gate.clone(), tx.clone());
+        std::thread::spawn(move || handshake(stream, &gate, tx));
+    }
+}
+
+fn handshake(stream: Stream, gate: &std::sync::Mutex<Gate>, tx: Sender<Event>) {
+    let (recv, send) = halves(stream);
+    let mut reader = Conn::new(recv, io::sink(), MAX_FRAME);
+    let writer = Conn::new(io::empty(), send, MAX_FRAME);
+    let Ok(Some(Message::Hello {
+        version,
+        credential,
+    })) = reader.recv()
+    else {
+        return;
+    };
+    let admitted = gate.lock().map(|mut g| g.admit(version, &credential));
+    let Ok(Ok(generation)) = admitted else {
+        crate::paths::log("refused a window: wrong version or credential");
+        return;
+    };
+    if tx.send(Event::Client(generation, writer)).is_ok() {
+        read_loop(generation, reader, tx);
     }
 }
 
@@ -168,7 +178,19 @@ impl Supervisor {
         match message {
             Message::Input { session, bytes } => {
                 if let Some(s) = self.sessions.get_mut(&session) {
-                    let _ = s.write_input(&bytes);
+                    let was_scrolled = s.display_offset() > 0;
+                    // A write error means the program has exited; tick reports that.
+                    let _ = s.type_input(&bytes);
+                    if was_scrolled {
+                        self.send_all(vec![Message::Scrolled { session, offset: 0 }]);
+                    }
+                }
+            }
+            Message::Scroll { session, lines } => {
+                if let Some(s) = self.sessions.get_mut(&session) {
+                    s.scroll(lines);
+                    let offset = u32::try_from(s.display_offset()).unwrap_or(u32::MAX);
+                    self.send_all(vec![Message::Scrolled { session, offset }]);
                 }
             }
             Message::Resize {

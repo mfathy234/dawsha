@@ -108,3 +108,25 @@ fn info_round_trips() {
     assert_eq!(bytes[0], 11);
     assert_eq!(decode(&bytes), Ok(m));
 }
+
+#[test]
+fn scroll_messages_round_trip_including_negative_lines() {
+    use dawsha_core::ids::SessionId;
+    use dawsha_core::message::{decode, encode, Message};
+    for m in [
+        Message::Scroll {
+            session: SessionId(3),
+            lines: -5,
+        },
+        Message::Scroll {
+            session: SessionId(3),
+            lines: 40,
+        },
+        Message::Scrolled {
+            session: SessionId(3),
+            offset: 120,
+        },
+    ] {
+        assert_eq!(decode(&encode(&m)), Ok(m));
+    }
+}

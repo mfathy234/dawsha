@@ -1,0 +1,603 @@
+//! Drawing: the top bar, the session list, the pane grid and the dialogs, in Quiet Slate.
+
+use crate::app::{confirm_name, App, Msg, LAUNCHERS};
+use crate::pane::{Kind, Pane};
+use crate::selection::Point;
+use crate::settings::Theme;
+use crate::theme::{
+    mark, palette, Palette, GAP, PANE_HEADER, PANE_PAD, RADIUS_CONTROL, RADIUS_POP, SIDEBAR,
+    TOP_BAR,
+};
+use iced::widget::text::Span;
+use iced::widget::{
+    button, center, column, container, mouse_area, opaque, rich_text, row, span, stack, text,
+    Column, Space,
+};
+use iced::{Background, Border, Color, Element, Font, Length, Padding};
+
+/// The whole window.
+pub fn view(app: &App) -> Element<'_, Msg> {
+    let p = palette(app.settings.theme);
+    let body = row![sidebar(app, p), grid(app, p)].height(Length::Fill);
+    let page = container(column![top_bar(app, p), body])
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(move |_| surface(p.bg, None));
+    let mut layers = stack![page];
+    if app.show_settings {
+        layers = layers.push(settings_panel(app, p));
+    }
+    if let Some(name) = confirm_name(app) {
+        layers = layers.push(confirm_dialog(name, p));
+    }
+    layers.into()
+}
+
+fn top_bar(app: &App, p: Palette) -> Element<'_, Msg> {
+    let theme = app.settings.theme;
+    let mut bar = row![text("Dawsha").size(14).font(bold()).color(p.text)]
+        .spacing(8)
+        .padding(Padding::from([0.0, 12.0]))
+        .height(Length::Fixed(TOP_BAR))
+        .align_y(iced::Alignment::Center);
+    bar = bar.push(Space::new().width(Length::Fixed(8.0)));
+    for (i, (kind, _, _)) in LAUNCHERS.iter().enumerate() {
+        let label = row![mark_view(*kind, theme), text(kind.label()).size(13)]
+            .spacing(7)
+            .align_y(iced::Alignment::Center);
+        bar = bar.push(
+            button(label)
+                .padding(Padding::from([4.0, 11.0]))
+                .style(move |_, status| control(p, status, false))
+                .on_press_maybe(app.link.as_ref().map(|_| Msg::Start(i))),
+        );
+    }
+    bar = bar.push(Space::new().width(Length::Fill));
+    if !app.status.is_empty() {
+        bar = bar.push(text(app.status.clone()).size(12).color(p.err));
+    }
+    bar = bar.push(
+        button(text("Settings").size(13))
+            .padding(Padding::from([4.0, 11.0]))
+            .style(move |_, status| control(p, status, app.show_settings))
+            .on_press(Msg::ToggleSettings),
+    );
+    container(bar)
+        .width(Length::Fill)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(p.chrome)),
+            border: Border {
+                color: p.line,
+                width: 1.0,
+                radius: 0.0.into(),
+            },
+            ..container::Style::default()
+        })
+        .into()
+}
+
+fn sidebar(app: &App, p: Palette) -> Element<'_, Msg> {
+    let mut list = Column::new().spacing(2).padding(Padding::from([10.0, 8.0]));
+    list = list.push(
+        container(text("SESSIONS").size(11).color(p.text3)).padding(Padding::from([0.0, 6.0])),
+    );
+    if app.panes.is_empty() {
+        list = list.push(
+            container(text("None running").size(12).color(p.text3))
+                .padding(Padding::from([6.0, 6.0])),
+        );
+    }
+    for (i, pane) in app.panes.iter().enumerate() {
+        list = list.push(session_row(app, pane, i, p));
+    }
+    container(list)
+        .width(Length::Fixed(SIDEBAR))
+        .height(Length::Fill)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(p.chrome)),
+            border: Border {
+                color: p.line,
+                width: 1.0,
+                radius: 0.0.into(),
+            },
+            ..container::Style::default()
+        })
+        .into()
+}
+
+fn session_row<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Element<'a, Msg> {
+    let focused = i == app.focused;
+    let content = row![
+        mark_view(pane.kind, app.settings.theme),
+        text(pane.name.clone())
+            .size(13)
+            .color(p.text)
+            .width(Length::Fill),
+        status_pill(pane, p),
+        close_button(i, p),
+    ]
+    .spacing(8)
+    .align_y(iced::Alignment::Center);
+    button(content)
+        .width(Length::Fill)
+        .padding(Padding::from([5.0, 6.0]))
+        .style(move |_, status| row_style(p, status, focused))
+        .on_press(Msg::Focus(i))
+        .into()
+}
+
+fn status_pill(pane: &Pane, p: Palette) -> Element<'_, Msg> {
+    let (label, color) = match pane.exit {
+        Some(Some(0)) => ("Done".to_string(), p.text3),
+        Some(Some(code)) => (format!("Exit {code}"), p.err),
+        Some(None) => ("Ended".to_string(), p.text3),
+        None if pane.offset > 0 => ("Scrolled".to_string(), p.needs),
+        None => ("Live".to_string(), p.accent),
+    };
+    container(text(label).size(11).color(color))
+        .padding(Padding::from([1.0, 7.0]))
+        .style(move |_| container::Style {
+            background: Some(Background::Color(Color { a: 0.15, ..color })),
+            border: Border {
+                radius: 999.0.into(),
+                ..Border::default()
+            },
+            ..container::Style::default()
+        })
+        .into()
+}
+
+fn close_button<'a>(i: usize, p: Palette) -> Element<'a, Msg> {
+    button(text("×").size(14).color(p.text3))
+        .padding(Padding::from([0.0, 6.0]))
+        .style(move |_, status| {
+            let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+            button::Style {
+                background: hovered.then_some(Background::Color(p.raised)),
+                text_color: if hovered { p.err } else { p.text3 },
+                border: Border {
+                    radius: (RADIUS_CONTROL - 2.0).into(),
+                    ..Border::default()
+                },
+                ..button::Style::default()
+            }
+        })
+        .on_press(Msg::AskClose(i))
+        .into()
+}
+
+fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
+    let mut layer = stack![].width(Length::Fill).height(Length::Fill);
+    for (i, (pane, rect)) in app.panes.iter().zip(app.pane_rects()).enumerate() {
+        let placed = container(pane_view(app, pane, i, rect.w, rect.h, p)).padding(Padding {
+            top: rect.y,
+            left: rect.x,
+            right: 0.0,
+            bottom: 0.0,
+        });
+        layer = layer.push(placed);
+    }
+    if app.panes.is_empty() {
+        layer = layer.push(empty_state(app, p));
+    }
+    container(layer)
+        .padding(GAP)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
+}
+
+fn empty_state(app: &App, p: Palette) -> Element<'_, Msg> {
+    let message = if app.link.is_some() {
+        "Start a shell or an agent from the bar above. Sessions keep running when this window closes."
+    } else {
+        "Not connected to the session supervisor."
+    };
+    center(text(message).size(14).color(p.text2)).into()
+}
+
+fn pane_view<'a>(
+    app: &'a App,
+    pane: &'a Pane,
+    i: usize,
+    w: f32,
+    h: f32,
+    p: Palette,
+) -> Element<'a, Msg> {
+    let focused = i == app.focused;
+    let header = pane_header(app, pane, i, p);
+    let body = mouse_area(terminal_text(app, pane, focused, p))
+        .on_move(move |point| Msg::Hover(i, point))
+        .on_press(Msg::Press(i))
+        .on_release(Msg::Release)
+        .on_double_click(Msg::DoubleClick(i))
+        .on_scroll(move |delta| Msg::Wheel(i, delta));
+    let border = if pane.ended() {
+        p.needs
+    } else if focused {
+        p.accent
+    } else {
+        p.line2
+    };
+    container(column![
+        header,
+        container(body).padding(PANE_PAD).height(Length::Fill)
+    ])
+    .width(Length::Fixed(w))
+    .height(Length::Fixed(h))
+    .clip(true)
+    .style(move |_| container::Style {
+        background: Some(Background::Color(p.well)),
+        text_color: Some(p.term_fg),
+        border: Border {
+            color: border,
+            width: 1.0,
+            radius: RADIUS_CONTROL.into(),
+        },
+        ..container::Style::default()
+    })
+    .into()
+}
+
+fn pane_header<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Element<'a, Msg> {
+    let mut bar = row![
+        mark_view(pane.kind, app.settings.theme),
+        text(pane.name.clone()).size(12).font(bold()).color(p.text),
+    ]
+    .spacing(8)
+    .padding(Padding::from([0.0, 8.0]))
+    .height(Length::Fixed(PANE_HEADER))
+    .align_y(iced::Alignment::Center);
+    if let Some(code) = pane.exit {
+        let note = match code {
+            Some(c) => format!("Ended with code {c}. Press Enter to close."),
+            None => "Ended. Press Enter to close.".to_string(),
+        };
+        bar = bar.push(text(note).size(12).color(p.needs));
+    } else if pane.offset > 0 {
+        bar = bar.push(
+            text(format!(
+                "{} lines back. Type or Shift+PageDown to return.",
+                pane.offset
+            ))
+            .size(12)
+            .color(p.needs),
+        );
+    }
+    bar = bar.push(Space::new().width(Length::Fill));
+    bar = bar.push(close_button(i, p));
+    let header = container(bar)
+        .width(Length::Fill)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(p.surface)),
+            border: Border {
+                color: p.line,
+                width: 0.0,
+                radius: RADIUS_CONTROL.into(),
+            },
+            ..container::Style::default()
+        });
+    button(header)
+        .padding(0)
+        .style(|_, _| button::Style::default())
+        .on_press(Msg::Focus(i))
+        .into()
+}
+
+fn terminal_text<'a>(app: &'a App, pane: &'a Pane, focused: bool, p: Palette) -> Element<'a, Msg> {
+    let (_, cell_h) = app.cell();
+    let size = app.settings.font_size;
+    let cursor = (focused && !pane.ended() && pane.offset == 0).then_some(pane.snapshot.cursor);
+    let rows = pane.snapshot.lines.iter().enumerate().map(|(r, raw)| {
+        let line = pane.display_line(raw);
+        let chars: Vec<char> = line.chars().collect();
+        let selected: Vec<bool> = (0..chars.len().max(1))
+            .map(|c| {
+                pane.selection
+                    .is_some_and(|s| s.contains(Point { row: r, col: c }))
+            })
+            .collect();
+        let cursor_col = cursor
+            .filter(|c| usize::from(c.row) == r && !dawsha_terminal::bidi::has_arabic(&line))
+            .map(|c| usize::from(c.col));
+        if cursor_col.is_none() && !selected.contains(&true) {
+            return text(line)
+                .font(Font::MONOSPACE)
+                .size(size)
+                .line_height(iced::Pixels(cell_h))
+                .into();
+        }
+        let spans = styled_spans(&chars, &selected, cursor_col, p);
+        rich_text(spans)
+            .size(size)
+            .line_height(iced::Pixels(cell_h))
+            .into()
+    });
+    Column::with_children(rows).width(Length::Fill).into()
+}
+
+/// Splits a row into runs that share a look: plain, selected, or under the cursor.
+fn styled_spans<'a>(
+    chars: &[char],
+    selected: &[bool],
+    cursor: Option<usize>,
+    p: Palette,
+) -> Vec<Span<'a, (), Font>> {
+    let len = chars.len().max(cursor.map_or(0, |c| c + 1));
+    let look = |i: usize| -> u8 {
+        if Some(i) == cursor {
+            2
+        } else if selected.get(i).copied().unwrap_or(false) {
+            1
+        } else {
+            0
+        }
+    };
+    let mut spans = Vec::new();
+    let mut start = 0;
+    while start < len {
+        let kind = look(start);
+        let mut end = start + 1;
+        while end < len && look(end) == kind {
+            end += 1;
+        }
+        let piece: String = (start..end)
+            .map(|i| chars.get(i).copied().unwrap_or(' '))
+            .collect();
+        let s = span(piece).font(Font::MONOSPACE);
+        spans.push(match kind {
+            2 => s.background(p.accent).color(p.on_accent),
+            1 => s.background(p.selection),
+            _ => s,
+        });
+        start = end;
+    }
+    spans
+}
+
+fn confirm_dialog<'a>(name: String, p: Palette) -> Element<'a, Msg> {
+    let card = column![
+        text(format!("Close {name}?")).size(16).font(bold()).color(p.text),
+        text(format!(
+            "{name} is still running. Closing it ends the program and everything it started. This cannot be undone."
+        ))
+        .size(13)
+        .color(p.text2),
+        row![
+            Space::new().width(Length::Fill),
+            button(text("Cancel").size(13))
+                .padding(Padding::from([5.0, 12.0]))
+                .style(move |_, status| control(p, status, false))
+                .on_press(Msg::CancelClose),
+            button(text(format!("Close {name}")).size(13).font(bold()))
+                .padding(Padding::from([5.0, 12.0]))
+                .style(move |_, status| danger(p, status))
+                .on_press(Msg::ConfirmClose),
+        ]
+        .spacing(8),
+    ]
+    .spacing(12)
+    .width(Length::Fixed(420.0));
+    modal(card, p)
+}
+
+fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
+    let s = &app.settings;
+    let theme_row = row![
+        text("Theme").size(13).color(p.text).width(Length::Fill),
+        segment(
+            "Dark",
+            s.theme == Theme::Dark,
+            Msg::SetTheme(Theme::Dark),
+            p
+        ),
+        segment(
+            "Light",
+            s.theme == Theme::Light,
+            Msg::SetTheme(Theme::Light),
+            p
+        ),
+    ]
+    .spacing(4)
+    .align_y(iced::Alignment::Center);
+    let font_row = row![
+        text("Font size").size(13).color(p.text).width(Length::Fill),
+        segment("−", false, Msg::FontSize(s.font_size - 1.0), p),
+        text(format!("{}", s.font_size)).size(13).color(p.text2),
+        segment("+", false, Msg::FontSize(s.font_size + 1.0), p),
+    ]
+    .spacing(6)
+    .align_y(iced::Alignment::Center);
+    let confirm_row = row![
+        text("Ask before closing a running session")
+            .size(13)
+            .color(p.text)
+            .width(Length::Fill),
+        segment("On", s.confirm_close, Msg::SetConfirmClose(true), p),
+        segment("Off", !s.confirm_close, Msg::SetConfirmClose(false), p),
+    ]
+    .spacing(4)
+    .align_y(iced::Alignment::Center);
+    let shell = s
+        .shell
+        .clone()
+        .unwrap_or_else(|| "PowerShell (default)".into());
+    let card = column![
+        row![
+            text("Settings")
+                .size(16)
+                .font(bold())
+                .color(p.text)
+                .width(Length::Fill),
+            button(text("Done").size(13))
+                .padding(Padding::from([4.0, 11.0]))
+                .style(move |_, status| primary(p, status))
+                .on_press(Msg::ToggleSettings),
+        ]
+        .align_y(iced::Alignment::Center),
+        theme_row,
+        font_row,
+        confirm_row,
+        row![
+            text("Shell").size(13).color(p.text).width(Length::Fill),
+            text(shell).size(13).color(p.text2)
+        ],
+        text("Saved to settings.json in the Dawsha Native data folder.")
+            .size(11)
+            .color(p.text3),
+    ]
+    .spacing(14)
+    .width(Length::Fixed(440.0));
+    modal(card, p)
+}
+
+/// A centred card over a dimmed window; clicks outside the card do nothing.
+fn modal<'a>(card: Column<'a, Msg>, p: Palette) -> Element<'a, Msg> {
+    let card = container(card)
+        .padding(20)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(p.pop)),
+            text_color: Some(p.text),
+            border: Border {
+                color: p.line2,
+                width: 1.0,
+                radius: RADIUS_POP.into(),
+            },
+            shadow: iced::Shadow {
+                color: Color {
+                    a: 0.4,
+                    ..Color::BLACK
+                },
+                offset: iced::Vector::new(0.0, 10.0),
+                blur_radius: 28.0,
+            },
+            ..container::Style::default()
+        });
+    opaque(center(card).style(move |_| surface(p.scrim, None)))
+}
+
+fn segment<'a>(label: &'a str, on: bool, msg: Msg, p: Palette) -> Element<'a, Msg> {
+    button(text(label).size(12))
+        .padding(Padding::from([3.0, 10.0]))
+        .style(move |_, status| control(p, status, on))
+        .on_press(msg)
+        .into()
+}
+
+fn mark_view<'a>(kind: Kind, theme: Theme) -> Element<'a, Msg> {
+    let (letter, bg, fg) = mark(kind, theme);
+    let line = palette(theme).line2;
+    container(
+        text(letter)
+            .size(11)
+            .font(Font {
+                weight: iced::font::Weight::Semibold,
+                ..Font::MONOSPACE
+            })
+            .color(fg),
+    )
+    .width(Length::Fixed(20.0))
+    .height(Length::Fixed(20.0))
+    .center_x(Length::Fixed(20.0))
+    .center_y(Length::Fixed(20.0))
+    .style(move |_| container::Style {
+        background: Some(Background::Color(bg)),
+        border: Border {
+            color: if kind == Kind::Shell {
+                line
+            } else {
+                Color::TRANSPARENT
+            },
+            width: 1.0,
+            radius: (RADIUS_CONTROL - 2.0).into(),
+        },
+        ..container::Style::default()
+    })
+    .into()
+}
+
+fn bold() -> Font {
+    Font {
+        weight: iced::font::Weight::Semibold,
+        ..Font::DEFAULT
+    }
+}
+
+fn surface(color: Color, border: Option<Border>) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(color)),
+        border: border.unwrap_or_default(),
+        ..container::Style::default()
+    }
+}
+
+fn control(p: Palette, status: button::Status, on: bool) -> button::Style {
+    let bg = match (on, status) {
+        (true, _) => p.pop,
+        (false, button::Status::Hovered | button::Status::Pressed) => p.pop,
+        (false, button::Status::Disabled) => p.surface,
+        (false, _) => p.raised,
+    };
+    button::Style {
+        background: Some(Background::Color(bg)),
+        text_color: if status == button::Status::Disabled {
+            p.text3
+        } else {
+            p.text
+        },
+        border: Border {
+            color: if on { p.accent } else { p.line2 },
+            width: 1.0,
+            radius: RADIUS_CONTROL.into(),
+        },
+        ..button::Style::default()
+    }
+}
+
+fn row_style(p: Palette, status: button::Status, focused: bool) -> button::Style {
+    let bg = match (focused, status) {
+        (true, _) => Some(p.raised),
+        (false, button::Status::Hovered | button::Status::Pressed) => Some(p.surface),
+        _ => None,
+    };
+    button::Style {
+        background: bg.map(Background::Color),
+        text_color: p.text,
+        border: Border {
+            radius: RADIUS_CONTROL.into(),
+            ..Border::default()
+        },
+        ..button::Style::default()
+    }
+}
+
+fn primary(p: Palette, _status: button::Status) -> button::Style {
+    button::Style {
+        background: Some(Background::Color(p.accent)),
+        text_color: p.on_accent,
+        border: Border {
+            color: p.accent,
+            width: 1.0,
+            radius: RADIUS_CONTROL.into(),
+        },
+        ..button::Style::default()
+    }
+}
+
+fn danger(p: Palette, status: button::Status) -> button::Style {
+    let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+    button::Style {
+        background: Some(Background::Color(if hovered {
+            p.err
+        } else {
+            Color { a: 0.9, ..p.err }
+        })),
+        text_color: p.bg,
+        border: Border {
+            color: p.err,
+            width: 1.0,
+            radius: RADIUS_CONTROL.into(),
+        },
+        ..button::Style::default()
+    }
+}

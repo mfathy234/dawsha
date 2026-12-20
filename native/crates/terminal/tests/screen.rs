@@ -86,3 +86,21 @@ fn answers_a_cursor_position_query() {
     assert_eq!(s.take_replies(), b"\x1b[1;3R".to_vec());
     assert!(s.take_replies().is_empty());
 }
+
+#[test]
+fn scrolls_back_into_history_and_returns() {
+    let mut s = Screen::new(20, 3);
+    s.feed(b"one\r\ntwo\r\nthree\r\nfour\r\nfive");
+    assert_eq!(s.lines(), vec!["three", "four", "five"]);
+    s.scroll(2);
+    assert_eq!(s.display_offset(), 2);
+    assert_eq!(s.lines(), vec!["one", "two", "three"]);
+    assert!(s.cursor().row < 3);
+    s.scroll(99);
+    assert_eq!(s.display_offset(), 2, "cannot scroll past the oldest line");
+    s.scroll(-1);
+    assert_eq!(s.lines(), vec!["two", "three", "four"]);
+    s.scroll_to_bottom();
+    assert_eq!(s.display_offset(), 0);
+    assert_eq!(s.lines(), vec!["three", "four", "five"]);
+}

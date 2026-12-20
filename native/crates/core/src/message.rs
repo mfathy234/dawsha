@@ -51,6 +51,16 @@ pub enum Message {
         session: SessionId,
         command: String,
     },
+    /// Window to supervisor: scroll a session's view; positive `lines` go back into the history.
+    Scroll {
+        session: SessionId,
+        lines: i32,
+    },
+    /// Supervisor to window: how many lines a session's view is scrolled back (0 is live).
+    Scrolled {
+        session: SessionId,
+        offset: u32,
+    },
 }
 
 /// Errors encountered during message decoding.
@@ -156,6 +166,16 @@ pub fn encode(message: &Message) -> Vec<u8> {
             w.u64(session.0);
             w.str(command);
         }
+        Message::Scroll { session, lines } => {
+            w.u8(12);
+            w.u64(session.0);
+            w.u32(u32::from_be_bytes(lines.to_be_bytes()));
+        }
+        Message::Scrolled { session, offset } => {
+            w.u8(13);
+            w.u64(session.0);
+            w.u32(*offset);
+        }
     }
     w.finish()
 }
@@ -229,6 +249,14 @@ pub fn decode(bytes: &[u8]) -> Result<Message, MessageError> {
         11 => Message::Info {
             session: SessionId(r.u64()?),
             command: r.str()?.to_string(),
+        },
+        12 => Message::Scroll {
+            session: SessionId(r.u64()?),
+            lines: i32::from_be_bytes(r.u32()?.to_be_bytes()),
+        },
+        13 => Message::Scrolled {
+            session: SessionId(r.u64()?),
+            offset: r.u32()?,
         },
         _ => return Err(MessageError::UnknownTag(tag)),
     };
