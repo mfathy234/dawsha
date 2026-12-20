@@ -46,8 +46,9 @@ pub(super) fn usage_read(app: &mut App) -> Task<Msg> {
     app.panel.usage.loading = true;
     let locations = app.locations.usage.clone();
     let now = now_millis();
+    let folders = app.settings.recent_folders.clone();
     Task::perform(
-        async move { load_usage(locations.as_ref(), now) },
+        async move { load_usage(locations.as_ref(), now, &folders) },
         Msg::UsageLoaded,
     )
 }

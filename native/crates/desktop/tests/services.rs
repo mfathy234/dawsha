@@ -83,7 +83,7 @@ fn a_fresh_folder_has_no_accounts_and_no_usage() {
 #[test]
 fn usage_reads_an_empty_folder_as_no_usage() {
     let dir = scratch("empty-usage");
-    let view = load_usage(Some(&usage_at(&dir)), 1_700_000_000_000).expect("reads");
+    let view = load_usage(Some(&usage_at(&dir)), 1_700_000_000_000, &[]).expect("reads");
     assert_eq!(view.today.tiles.len(), 4);
     assert_eq!(view.week.tiles[0].value, "–");
     assert!(view.week.empty.is_some());
@@ -92,7 +92,7 @@ fn usage_reads_an_empty_folder_as_no_usage() {
 
 #[test]
 fn missing_locations_are_reported_not_guessed() {
-    assert!(load_usage(None, 0).is_err());
+    assert!(load_usage(None, 0, &[]).is_err());
 }
 
 #[test]
@@ -247,4 +247,15 @@ fn an_hourly_range_names_the_busiest_hour() {
     assert_eq!(view.today.tiles[3].label, "Busiest hour");
     assert_eq!(view.today.tiles[3].value, "14:00");
     assert_eq!(view.today.tiles[0].value, "–");
+}
+
+#[test]
+fn usage_projects_are_named_after_their_folders() {
+    let projects = dawsha_desktop::services::usage_projects(&[
+        "C:\\Work\\dawsha".to_string(),
+        "C:\\Work\\مشروع\\".to_string(),
+        "  ".to_string(),
+    ]);
+    let names: Vec<_> = projects.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["dawsha", "مشروع"]);
 }

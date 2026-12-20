@@ -1,7 +1,7 @@
 //! The panes: their sizes in the window, closing them, and removing them from the list.
 
 use super::{position, App, Layout};
-use crate::layout::grid;
+use crate::layout::grid_min;
 use crate::pane::name_panes;
 use crate::theme::GAP;
 use dawsha_core::message::Message;
@@ -10,7 +10,12 @@ pub(super) fn next_size(app: &App) -> (u16, u16) {
     if app.layout == Layout::Focus {
         return app.cells_for(app.grid_area());
     }
-    let rects = grid(app.panes.len() + 1, app.grid_area(), GAP);
+    let rects = grid_min(
+        app.panes.len() + 1,
+        app.grid_area(),
+        GAP,
+        app.min_pane_width(),
+    );
     rects.last().map_or((80, 24), |r| app.cells_for(*r))
 }
 
