@@ -19,10 +19,11 @@ pub struct Supervisor {
 
 impl Supervisor {
     pub fn start() -> Self {
+        static COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let tag = format!(
             "{}-{}",
             std::process::id(),
-            Instant::now().elapsed().as_nanos()
+            COUNT.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
         );
         let home = std::env::temp_dir().join(format!("dawsha-native-e2e-{tag}"));
         let pipe = format!("dawsha-native-e2e-{tag}");

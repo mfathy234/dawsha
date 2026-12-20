@@ -1,0 +1,99 @@
+//! Session recording for the supervisor: the recorder that writes open sessions, the folder they go to, and the
+//! list and delete a window asks for. Recording is off until a window turns it on; sessions started after that
+//! are recorded, as in the Electron app.
+
+use crate::session::SpawnSpec;
+use dawsha_core::ids::SessionId;
+use dawsha_core::recording::RecordingEntry;
+use dawsha_recordings::{Clock, Recorder, RecordingStart, RecordingStore, Size, SystemClock};
+use std::collections::HashSet;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+/// The Electron recordings folder, so the native app lists the same files as Electron does.
+pub fn default_folder() -> PathBuf {
+    dawsha_recordings::paths::recordings_dir()
+}
+
+/// A recorder that writes into `root` with the system clock. It records nothing until it is enabled.
+pub fn new_recorder(root: PathBuf) -> Recorder {
+    let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
+    Recorder::new(root, clock)
+}
+
+/// The recorder's name for a session.
+pub fn key(session: SessionId) -> String {
+    session.0.to_string()
+}
+
+/// The agent a tab runs, named from its program as Electron names it: `claude`, `codex`, `agy` or `shell`.
+pub fn agent_for(program: &str) -> String {
+    let stem = Path::new(program)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    match stem.as_str() {
+        "claude" | "codex" | "agy" => stem,
+        _ => "shell".to_string(),
+    }
+}
+
+/// Logs a recorder error. Recording must never stop a session, so the error goes no further.
+pub fn note(result: io::Result<()>) {
+    if let Err(e) = result {
+        crate::paths::log(&format!("recording failed: {e}"));
+    }
+}
+
+/// Starts recording a session that was just spawned. Does nothing while recording is off.
+pub fn start(
+    recorder: &mut Recorder,
+    session: SessionId,
+    spec: &SpawnSpec,
+    command: &str,
+    cwd: &str,
+) {
+    let info = RecordingStart {
+        project_id: None,
+        project_name: String::new(),
+        agent: agent_for(&spec.program),
+        title: command.to_string(),
+        cwd: cwd.to_string(),
+    };
+    let size = Size {
+        cols: u32::from(spec.cols),
+        rows: u32::from(spec.rows),
+    };
+    note(recorder.start(&key(session), info, size).map(|_| ()));
+}
+
+/// The recordings in `folder`, newest first.
+pub fn list(folder: &Path, live: &HashSet<String>) -> Vec<RecordingEntry> {
+    RecordingStore::new(folder.to_path_buf())
+        .list(live)
+        .into_iter()
+        .map(|listed| RecordingEntry {
+            id: listed.meta.id,
+            title: listed.meta.title,
+            project_name: listed.meta.project_name,
+            agent: listed.meta.agent,
+            cwd: listed.meta.cwd,
+            started_at: listed.meta.started_at,
+            ended_at: listed.meta.ended_at,
+            bytes: listed.bytes,
+            live: listed.live,
+        })
+        .collect()
+}
+
+/// Deletes the named recordings from `folder`, skipping those still being written. Returns how many went.
+pub fn delete(folder: &Path, live: &HashSet<String>, ids: &[String]) -> u32 {
+    let closed: Vec<String> = ids
+        .iter()
+        .filter(|id| !live.contains(*id))
+        .cloned()
+        .collect();
+    u32::try_from(RecordingStore::new(folder.to_path_buf()).remove(&closed)).unwrap_or(u32::MAX)
+}
