@@ -1,0 +1,16 @@
+[package]
+name = "dawsha-missions"
+description = "Dawsha Missions: plans, a transactional task store, the dispatch engine, task runner, verification gate and merge-back."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+regex = "1"
+uuid = { version = "1", features = ["v4"] }
+
+[lints]
+workspace = true
