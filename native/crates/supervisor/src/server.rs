@@ -265,7 +265,10 @@ impl Supervisor {
             }
             Err(e) => {
                 crate::paths::log(&format!("could not start {}: {e}", spec.program));
-                let text = format!("Could not start {}: {e}", spec.program);
+                let text = format!(
+                    "Could not start {}. Check that it is installed, or pick another shell in Settings.",
+                    spec.program
+                );
                 self.send_all(vec![Message::Notice { text }]);
             }
         }

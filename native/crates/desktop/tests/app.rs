@@ -246,3 +246,21 @@ fn a_chosen_folder_is_remembered_and_used_for_new_sessions() {
     );
     assert!(app.status.contains("does not exist"));
 }
+
+#[test]
+fn store_placeholders_are_not_programs() {
+    use dawsha_desktop::app::is_program;
+    let dir = std::env::temp_dir().join(format!("dawsha-prog-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("dir");
+    let empty = dir.join("pwsh.exe");
+    std::fs::write(&empty, b"").expect("write");
+    assert!(
+        !is_program(&empty),
+        "an empty placeholder cannot be started"
+    );
+    assert!(!is_program(&dir.join("missing.exe")));
+    assert!(is_program(std::path::Path::new(
+        "C:\\Windows\\System32\\cmd.exe"
+    )));
+    let _ = std::fs::remove_dir_all(&dir);
+}
