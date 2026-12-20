@@ -12,4 +12,5 @@ pub mod queue;
 pub mod scrollback;
 pub mod seq;
 pub mod snapshot;
+pub mod style;
 pub mod wire;

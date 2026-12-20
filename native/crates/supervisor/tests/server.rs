@@ -26,6 +26,7 @@ fn sessions_survive_a_window_reconnect_and_old_windows_are_revoked() {
         args: vec!["/q".into(), "/k".into()],
         cols: 80,
         rows: 24,
+        cwd: String::new(),
     })
     .unwrap();
     let session = until(|| match r1.recv().unwrap() {
@@ -89,4 +90,51 @@ fn a_silent_client_does_not_block_the_next_window() {
         "the window waited for the silent client"
     );
     drop(silent);
+}
+
+#[test]
+fn sessions_start_in_the_chosen_folder_and_bad_folders_are_reported() {
+    let name = format!("dawsha-native-test-cwd-{}", std::process::id());
+    let key = Credential([7u8; 32]);
+    let serve_name = name.clone();
+    std::thread::spawn(move || serve(&serve_name, Credential([7u8; 32]), Duration::from_secs(30)));
+    let (mut reader, mut writer, _) = until(|| connect(&name, Credential(key.0)).ok());
+    let folder = std::env::temp_dir().join(format!("dawsha-cwd-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("make folder");
+    let spawn = |cwd: String| Message::Spawn {
+        program: "cmd.exe".into(),
+        args: vec!["/c".into(), "cd".into()],
+        cols: 120,
+        rows: 10,
+        cwd,
+    };
+    writer
+        .send(&spawn(folder.display().to_string()))
+        .expect("send");
+    let marker = format!("dawsha-cwd-{}", std::process::id());
+    let mut saw_folder = false;
+    let end = Instant::now() + Duration::from_secs(15);
+    while !saw_folder && Instant::now() < end {
+        let lines: Vec<String> = match reader.recv() {
+            Ok(Some(Message::Snapshot(s))) => s.lines,
+            Ok(Some(Message::Delta(d))) => d.rows.into_iter().map(|(_, t)| t).collect(),
+            Ok(Some(_)) => continue,
+            _ => break,
+        };
+        saw_folder = lines.iter().any(|l| l.contains(&marker));
+    }
+    assert!(saw_folder, "cd printed the chosen folder");
+
+    writer
+        .send(&spawn("C:\\no\\such\\folder\\here".into()))
+        .expect("send");
+    let end = Instant::now() + Duration::from_secs(10);
+    loop {
+        assert!(Instant::now() < end, "no notice for a missing folder");
+        if let Ok(Some(Message::Notice { text })) = reader.recv() {
+            assert!(text.contains("does not exist"), "{text}");
+            break;
+        }
+    }
+    let _ = std::fs::remove_dir_all(&folder);
 }

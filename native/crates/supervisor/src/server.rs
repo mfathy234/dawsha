@@ -207,11 +207,20 @@ impl Supervisor {
                 args,
                 cols,
                 rows,
+                cwd,
             } => {
                 crate::paths::log(&format!(
-                    "spawn from window {generation}: {program} {args:?} {cols}x{rows}"
+                    "spawn from window {generation}: {program} {args:?} {cols}x{rows} in {cwd:?}"
                 ));
-                self.spawn(generation, program, args, cols, rows);
+                let spec = SpawnSpec {
+                    program,
+                    args,
+                    cwd: None,
+                    env: vec![],
+                    cols,
+                    rows,
+                };
+                self.spawn(generation, spec, &cwd);
             }
             Message::Kill { session } => {
                 if let Some(s) = self.sessions.get_mut(&session) {
@@ -222,20 +231,25 @@ impl Supervisor {
         }
     }
 
-    fn spawn(&mut self, generation: u64, program: String, args: Vec<String>, cols: u16, rows: u16) {
+    fn spawn(&mut self, generation: u64, spec: SpawnSpec, cwd: &str) {
+        let folder = (!cwd.is_empty()).then(|| std::path::PathBuf::from(cwd));
+        if let Some(dir) = folder.as_ref().filter(|d| !d.is_dir()) {
+            let text = format!(
+                "The folder {} does not exist, so nothing was started.",
+                dir.display()
+            );
+            self.send_all(vec![Message::Notice { text }]);
+            return;
+        }
+        let spec = SpawnSpec {
+            cwd: folder,
+            ..spec
+        };
         let id = self.ids.0.next_id();
-        let command = std::iter::once(program.as_str())
-            .chain(args.iter().map(String::as_str))
+        let command = std::iter::once(spec.program.as_str())
+            .chain(spec.args.iter().map(String::as_str))
             .collect::<Vec<_>>()
             .join(" ");
-        let spec = SpawnSpec {
-            program,
-            args,
-            cwd: None,
-            env: vec![],
-            cols,
-            rows,
-        };
         match Session::spawn(id, &spec) {
             Ok(mut session) => {
                 let snapshot = session.snapshot(generation);
@@ -249,10 +263,11 @@ impl Supervisor {
                     Message::Snapshot(snapshot),
                 ]);
             }
-            Err(_) => self.send_all(vec![Message::Exit {
-                session: id,
-                code: None,
-            }]),
+            Err(e) => {
+                crate::paths::log(&format!("could not start {}: {e}", spec.program));
+                let text = format!("Could not start {}: {e}", spec.program);
+                self.send_all(vec![Message::Notice { text }]);
+            }
         }
     }
 

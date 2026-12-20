@@ -1,6 +1,7 @@
 //! Module for managing screen snapshots and row deltas.
 
 use crate::ids::SessionId;
+use crate::style::Run;
 use std::error::Error;
 use std::fmt;
 
@@ -20,6 +21,8 @@ pub struct Snapshot {
     pub cols: u16,
     pub rows: u16,
     pub lines: Vec<String>,
+    /// Style runs per row, in the same order as `lines`; a missing row is plain text.
+    pub styles: Vec<Vec<Run>>,
     pub cursor: Cursor,
 }
 
@@ -30,6 +33,8 @@ pub struct Delta {
     pub generation: u64,
     pub seq: u64,
     pub rows: Vec<(u16, String)>,
+    /// Style runs for each entry of `rows`, in the same order; a missing entry is plain text.
+    pub styles: Vec<Vec<Run>>,
     pub cursor: Cursor,
 }
 
@@ -74,6 +79,7 @@ impl Snapshot {
             cols,
             rows,
             lines: vec![String::new(); rows as usize],
+            styles: vec![Vec::new(); rows as usize],
             cursor: Cursor { row: 0, col: 0 },
         }
     }
@@ -106,9 +112,14 @@ impl Snapshot {
 
         let mut new_lines = self.lines.clone();
         new_lines.resize(usize::from(self.rows), String::new());
-        for (idx, content) in &delta.rows {
+        let mut new_styles = self.styles.clone();
+        new_styles.resize(usize::from(self.rows), Vec::new());
+        for (i, (idx, content)) in delta.rows.iter().enumerate() {
             if let Some(line) = new_lines.get_mut(usize::from(*idx)) {
                 line.clone_from(content);
+            }
+            if let Some(runs) = new_styles.get_mut(usize::from(*idx)) {
+                runs.clone_from(delta.styles.get(i).unwrap_or(&Vec::new()));
             }
         }
 
@@ -119,6 +130,7 @@ impl Snapshot {
             cols: self.cols,
             rows: self.rows,
             lines: new_lines,
+            styles: new_styles,
             cursor: delta.cursor,
         })
     }

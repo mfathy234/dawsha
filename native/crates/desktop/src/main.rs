@@ -2,7 +2,7 @@
 //! process that keeps sessions alive when this window closes.
 #![windows_subsystem = "windows"]
 
-use dawsha_desktop::app::{load_settings, update, App, Msg};
+use dawsha_desktop::app::{autostart, load_settings, update, App, Msg};
 use dawsha_desktop::link::Link;
 use dawsha_desktop::view::view;
 use iced::{keyboard, time, window, Size, Subscription, Task};
@@ -21,7 +21,13 @@ fn boot() -> (App, Task<Msg>) {
             .collect::<Vec<_>>()
             .join(" ");
     }
-    (App::new(link, status, settings), Task::none())
+    let starts = std::env::var("DAWSHA_NATIVE_AUTOSTART")
+        .map(|l| autostart(&l))
+        .unwrap_or_default();
+    (
+        App::new(link, status, settings),
+        Task::batch(starts.into_iter().map(Task::done)),
+    )
 }
 
 fn subscription(_: &App) -> Subscription<Msg> {

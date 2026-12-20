@@ -125,6 +125,7 @@ pub fn spawn(conn: &mut Client, command: &[&str]) {
         args: command[1..].iter().map(|a| a.to_string()).collect(),
         cols: 100,
         rows: 30,
+        cwd: String::new(),
     };
     conn.writer.send(&msg).expect("send spawn");
 }

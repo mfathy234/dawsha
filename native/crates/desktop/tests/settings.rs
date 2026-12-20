@@ -29,7 +29,8 @@ fn reads_known_keys_and_ignores_unknown_ones() {
             shell: Some("pwsh.exe".into()),
             font_size: 16.0,
             theme: Theme::Light,
-            confirm_close: false
+            confirm_close: false,
+            ..Settings::default()
         }
     );
 }
@@ -65,10 +66,34 @@ fn round_trips_through_json() {
         font_size: 12.0,
         theme: Theme::Light,
         confirm_close: false,
+        folder: Some("C:\\Work".into()),
+        recent_folders: vec!["C:\\Work".into(), "D:\\".into()],
     };
     assert_eq!(parse(&to_json(&s)), (s, vec![]));
     assert_eq!(
         parse(&to_json(&Settings::default())),
         (Settings::default(), vec![])
     );
+}
+
+#[test]
+fn folders_are_read_cleaned_and_written_back() {
+    let (s, warnings) = parse(
+        r#"{"folder": "C:/Work/dawsha/", "recentFolders": ["C:\\Work\\dawsha", "c:/work/DAWSHA", "D:\\x"]}"#,
+    );
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(s.folder.as_deref(), Some("C:\\Work\\dawsha"));
+    assert_eq!(
+        s.recent_folders,
+        vec!["C:\\Work\\dawsha".to_string(), "D:\\x".to_string()]
+    );
+    assert_eq!(parse(&to_json(&s)), (s.clone(), vec![]));
+}
+
+#[test]
+fn bad_folder_values_warn_and_keep_defaults() {
+    let (s, warnings) = parse(r#"{"folder": 5, "recentFolders": "C:\\x"}"#);
+    assert_eq!(s.folder, None);
+    assert!(s.recent_folders.is_empty());
+    assert_eq!(warnings.len(), 2);
 }

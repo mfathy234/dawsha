@@ -110,3 +110,59 @@ fn spawning_a_missing_program_is_an_error() {
     };
     assert!(Session::spawn(SessionId(6), &spec).is_err());
 }
+
+#[test]
+fn colours_and_a_moving_cursor_produce_deltas() {
+    use dawsha_core::style::{look_at, Color};
+    let spec = SpawnSpec {
+        program: "powershell.exe".into(),
+        args: [
+            "-NoProfile",
+            "-Command",
+            "Write-Host red-native -ForegroundColor Red; Start-Sleep 20",
+        ]
+        .iter()
+        .map(|a| a.to_string())
+        .collect(),
+        ..shell(&[])
+    };
+    let mut colour = Session::spawn(SessionId(7), &spec).unwrap();
+    assert!(wait_for(&mut colour, "red-native"));
+    let delta = colour.take_delta(1).expect("new output");
+    let row = delta
+        .rows
+        .iter()
+        .position(|(_, t)| t == "red-native")
+        .expect("printed row");
+    let fg = look_at(&delta.styles[row], 0).fg;
+    assert!(
+        matches!(fg, Color::Indexed(1 | 9) | Color::Rgb(..)),
+        "red, got {fg:?}"
+    );
+    assert!(colour.take_delta(1).is_none(), "nothing more changed");
+    colour.kill();
+
+    let mut s = Session::spawn(SessionId(8), &shell(&["/q", "/k"])).unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    s.pump();
+    let _ = s.snapshot(1);
+    // A cursor move with no text change still reaches the window.
+    s.write_input(b"x").unwrap();
+    let end = Instant::now() + Duration::from_secs(5);
+    while s.take_delta(1).is_none() {
+        assert!(Instant::now() < end, "typing produced no delta");
+        s.pump();
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    s.write_input(b"\x08 \x08").unwrap();
+    let end = Instant::now() + Duration::from_secs(5);
+    loop {
+        s.pump();
+        if let Some(d) = s.take_delta(1) {
+            assert!(d.cursor.col > 0);
+            break;
+        }
+        assert!(Instant::now() < end, "backspace produced no delta");
+        std::thread::sleep(Duration::from_millis(30));
+    }
+}

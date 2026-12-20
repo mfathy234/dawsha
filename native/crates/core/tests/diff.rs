@@ -46,3 +46,24 @@ fn rows_beyond_u16_are_ignored() {
     new[3] = "y".into();
     assert_eq!(diff_rows(&old, &new), vec![(3, "y".to_string())]);
 }
+
+#[test]
+fn a_style_change_alone_marks_the_row_changed() {
+    use dawsha_core::diff::diff_styled;
+    use dawsha_core::style::{Color, Look, Run};
+    let run = Run {
+        len: 2,
+        look: Look {
+            fg: Color::Indexed(1),
+            ..Look::default()
+        },
+    };
+    let lines = vec!["ab".to_string(), "cd".to_string()];
+    let before = vec![vec![], vec![]];
+    let after = vec![vec![run], vec![]];
+    let (rows, styles) = diff_styled((&lines, &before), (&lines, &after));
+    assert_eq!(rows, vec![(0, "ab".to_string())]);
+    assert_eq!(styles, vec![vec![run]]);
+    let (rows, _) = diff_styled((&lines, &after), (&lines, &after));
+    assert!(rows.is_empty());
+}

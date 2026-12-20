@@ -16,7 +16,14 @@ pub struct Settings {
     pub font_size: f32,
     pub theme: Theme,
     pub confirm_close: bool,
+    /// The folder new sessions start in; None is the supervisor's own folder.
+    pub folder: Option<String>,
+    /// Folders used before, most recent first (at most [`RECENT_CAP`]).
+    pub recent_folders: Vec<String>,
 }
+
+/// How many recent folders are kept.
+pub const RECENT_CAP: usize = 8;
 
 impl Default for Settings {
     fn default() -> Self {
@@ -25,6 +32,8 @@ impl Default for Settings {
             font_size: 14.0,
             theme: Theme::Dark,
             confirm_close: true,
+            folder: None,
+            recent_folders: Vec::new(),
         }
     }
 }
@@ -125,6 +134,30 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
 
+    if let Some(v) = obj.get("folder") {
+        match v {
+            Value::Null => settings.folder = None,
+            Value::String(s) => settings.folder = crate::recent::clean(s),
+            _ => warnings.push("folder must be a string".into()),
+        }
+    }
+
+    if let Some(v) = obj.get("recentFolders") {
+        match v.as_array() {
+            Some(items) => {
+                let names: Vec<&str> = items.iter().filter_map(Value::as_str).collect();
+                if names.len() != items.len() {
+                    warnings.push("recentFolders must only hold strings".into());
+                }
+                // Oldest first, so the first entry ends up most recent.
+                settings.recent_folders = names.iter().rev().fold(Vec::new(), |list, name| {
+                    crate::recent::push(&list, name, RECENT_CAP)
+                });
+            }
+            None => warnings.push("recentFolders must be a list".into()),
+        }
+    }
+
     (settings, warnings)
 }
 
@@ -139,7 +172,9 @@ pub fn to_json(settings: &Settings) -> String {
         "shell": settings.shell,
         "fontSize": settings.font_size,
         "theme": theme_str,
-        "confirmClose": settings.confirm_close
+        "confirmClose": settings.confirm_close,
+        "folder": settings.folder,
+        "recentFolders": settings.recent_folders
     });
 
     serde_json::to_string_pretty(&val).unwrap_or_default()
