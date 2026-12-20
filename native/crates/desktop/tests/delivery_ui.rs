@@ -1,8 +1,8 @@
 use dawsha_desktop::delivery_load::load_delivery;
 use dawsha_desktop::delivery_ui::{
-    armed_is_due, can_merge, item_rows, merge_ask, notice_text, pipeline_text, pr_rows,
-    provider_text, reviewers_text, source_line, vote_text, Armed, DeliveryItem, DeliveryPr, PrRow,
-    LOADING_TEXT, MERGE_TITLE,
+    armed_is_due, armed_still_open, can_merge, item_rows, merge_ask, notice_text, pipeline_text,
+    pr_rows, provider_text, reviewers_text, source_line, vote_text, Armed, DeliveryItem,
+    DeliveryPr, PrRow, LOADING_TEXT, MERGE_TITLE,
 };
 use dawsha_desktop::worktrees_ui::{
     folder_name, removal_copy, result_summary, risks_copy, CleanupAsk, CleanupState,
@@ -375,4 +375,28 @@ fn folder_names_come_from_windows_and_posix_paths() {
     assert_eq!(folder_name("C:\\Work\\dawsha-wt-a\\"), "dawsha-wt-a");
     assert_eq!(folder_name("/home/dev/dawsha-wt-b"), "dawsha-wt-b");
     assert_eq!(folder_name("C:\\"), "C:");
+}
+
+#[test]
+fn an_armed_merge_is_disarmed_when_its_pull_request_leaves_the_read() {
+    let open = vec![DeliveryPr {
+        folder: "C:/Work/app".into(),
+        project: "app".into(),
+        provider: Some(ProviderKind::Github),
+        pr: pr(12, PipelineStatus::Passed),
+    }];
+    let rows = pr_rows(&open);
+    let armed = Armed {
+        folder: "C:/Work/app".into(),
+        number: 12,
+        title: MERGE_TITLE.into(),
+        head_sha: HEAD.into(),
+    };
+    assert!(armed_still_open(&armed, &rows));
+    assert!(!armed_still_open(&armed, &[]));
+    let other = Armed {
+        number: 13,
+        ..armed.clone()
+    };
+    assert!(!armed_still_open(&other, &rows));
 }

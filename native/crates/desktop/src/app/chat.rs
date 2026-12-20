@@ -171,7 +171,7 @@ pub(super) fn send(app: &mut App) -> Task<Msg> {
 }
 
 /// Presses Enter in the agent's terminal after its delay; the delay lets the agent take the text as one message.
-fn submit_later(session: SessionId, kind: Kind) -> Task<Msg> {
+pub(super) fn submit_later(session: SessionId, kind: Kind) -> Task<Msg> {
     let delay = submit_delay(kind);
     Task::perform(
         async move {

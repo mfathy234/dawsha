@@ -16,6 +16,7 @@ mod pane_sessions;
 mod panel;
 mod panes;
 mod pointer;
+mod pr_watch;
 mod prefs;
 mod recordings;
 mod resume;
@@ -44,7 +45,7 @@ use self::delivery::{delivery_show, delivery_tick, delivery_update};
 use self::folders::{pick_folder, use_folder};
 use self::home::{home_answer, home_loaded, home_open, home_show, home_tick, pr_loaded};
 use self::keys::{cycle, key, send_input};
-use self::launch::start;
+use self::launch::{start, start_in_worktree, worktree_made};
 use self::missions::{
     ask_action, cancel_ask, cancel_wizard, command_done, confirm_ask, diff_read, edit_goal,
     edit_plan, edit_wizard, inspect_diff, merge_request, merged, missions_loaded, missions_read,
@@ -271,6 +272,10 @@ pub struct App {
     pub services: ServicesState,
     /// The Delivery layout: the last read of pull requests and work items, the merge confirm and the cleanup dialog.
     pub delivery: crate::delivery_ui::DeliveryState,
+    /// Whether the next agent starts in a new worktree of the chosen folder.
+    pub worktree_launch: bool,
+    /// The pull request watch of the agent sessions: the worker, the states and the armed merges.
+    pub pr_watch: crate::pr_watch_ui::PrWatchState,
     /// The main window, once open.
     pub main_window: Option<window::Id>,
     /// The Mini window, while it is open.
@@ -314,6 +319,12 @@ pub enum Msg {
     Services(crate::services_ui::Msg),
     /// A message of the Delivery layout and its dialogs.
     Delivery(crate::delivery_ui::DeliveryMsg),
+    /// A message of a pane header or the merge-when-green confirm.
+    PrWatch(crate::pr_watch_ui::PrWatchMsg),
+    /// The top bar's "In a new worktree" switch.
+    ToggleWorktreeLaunch,
+    /// A worktree for a launcher was made, or could not be.
+    WorktreeMade(usize, Result<dawsha_workspace::SessionWorktree, String>),
     /// The mouse moved over a pane's text, in pixels from the text area's corner.
     Hover(usize, iced::Point),
     Press(usize),
@@ -541,6 +552,8 @@ impl App {
             missions: MissionsState::default(),
             services: ServicesState::new(),
             delivery: crate::delivery_ui::DeliveryState::default(),
+            worktree_launch: false,
+            pr_watch: crate::pr_watch_ui::PrWatchState::default(),
             main_window: None,
             mini_window: None,
             companion: Companion::new(std::time::Instant::now()),
@@ -657,6 +670,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             let missions = missions_tick(app, now);
             let services = services_tick(app, now);
             let delivery = delivery_tick(app, now);
+            let watch = pr_watch::pr_watch_tick(app);
             let refresh = if app.panel.usage_due(now) {
                 usage_read(app)
             } else if app.panel.session_due(now) {
@@ -674,6 +688,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 missions,
                 services,
                 delivery,
+                watch,
                 alerts,
                 clicks,
                 updates,
@@ -681,11 +696,12 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             #[cfg(not(windows))]
             return Task::batch([
                 refresh, sessions, chat, alerts, clicks, updates, home, missions, services,
-                delivery,
+                delivery, watch,
             ]);
         }
         Msg::Services(message) => return services_update(app, message),
         Msg::Delivery(message) => return delivery_update(app, message),
+        Msg::PrWatch(message) => return pr_watch::pr_watch_update(app, message),
         Msg::PaneSessions(found) => sessions_found(app, found),
         Msg::TogglePanel => return toggle_panel(app),
         Msg::SelectTab(tab) => return select_tab(app, tab),
@@ -762,7 +778,14 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::CancelMissionAsk => cancel_ask(app),
         Msg::ConfirmMissionAsk => return confirm_ask(app),
         Msg::MissionCommanded(result) => return command_done(app, result),
-        Msg::Start(i) => start(app, i),
+        Msg::Start(i) => {
+            if app.worktree_launch {
+                return start_in_worktree(app, i);
+            }
+            start(app, i)
+        }
+        Msg::ToggleWorktreeLaunch => app.worktree_launch = !app.worktree_launch,
+        Msg::WorktreeMade(index, result) => worktree_made(app, index, result),
         Msg::Focus(i) if i < app.panes.len() => {
             app.focused = i;
             if app.layout == Layout::Focus {

@@ -197,6 +197,12 @@ pub fn armed_is_due(armed: &Armed, rows: &[PrRow]) -> bool {
     })
 }
 
+/// Whether an armed merge's pull request is still open in the read. One that closed or merged elsewhere is gone from it.
+pub fn armed_still_open(armed: &Armed, rows: &[PrRow]) -> bool {
+    rows.iter()
+        .any(|row| row.number == armed.number && row.folder == armed.folder)
+}
+
 /// The line under the heading: loading, the first read's error, or nothing.
 pub fn notice_text(loading: bool, has_rows: bool, error: Option<&str>) -> Option<String> {
     if loading && !has_rows {
@@ -217,6 +223,7 @@ pub struct DeliveryState {
     pub armed: Option<Armed>,
     pub merging: bool,
     pub cleanup: Option<crate::worktrees_ui::CleanupState>,
+    pub detail: Option<crate::delivery_detail::DetailPane>,
     pub read_at: Option<std::time::Instant>,
 }
 
@@ -243,4 +250,7 @@ pub enum DeliveryMsg {
     CleanupConfirmRisks,
     CleanupRemoved(Result<dawsha_workspace::CleanupOutcome, String>),
     CloseCleanup,
+    OpenDetail(usize),
+    DetailRead(Result<Box<dawsha_devops::model::PullRequestDetail>, String>),
+    CloseDetail,
 }

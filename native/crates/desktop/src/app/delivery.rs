@@ -7,13 +7,18 @@ use std::time::{Duration, Instant};
 use iced::Task;
 
 use super::{App, Layout, Msg};
+use crate::delivery_detail::{detail_view, DetailPane, DetailView};
 use crate::delivery_load::{
-    list_worktrees, load_delivery, merge_pull_request, remove_worktrees, DeliveryLoad,
+    list_worktrees, load_delivery, load_pull_request, merge_pull_request, remove_worktrees,
+    DeliveryLoad,
 };
+use crate::delivery_seen::{load_seen, save_seen, seen_path, unread_rows};
 use crate::delivery_ui::{self as ui, Armed, DeliveryMsg as Dm};
 use crate::recent;
 use crate::worktrees_ui::{self as wt, CleanupAsk, CleanupState};
+use dawsha_devops::model::PullRequestDetail;
 use dawsha_workspace::{CleanupItem, CleanupList, CleanupOutcome};
+use std::path::PathBuf;
 
 /// How often the Delivery layout reads again while a merge waits for its checks.
 const ARMED_EVERY: Duration = Duration::from_secs(60);
@@ -43,17 +48,22 @@ pub(super) fn delivery_tick(app: &mut App, now: Instant) -> Task<Msg> {
     Task::none()
 }
 
-fn refresh(app: &mut App) -> Task<Msg> {
-    if app.delivery.loading {
-        return Task::none();
-    }
-    app.delivery.loading = true;
+/// The data folder and recent folders the reads use.
+fn read_inputs(app: &App) -> (Option<PathBuf>, Vec<String>) {
     let user_data = app
         .locations
         .accounts
         .as_ref()
         .map(|locations| locations.user_data.clone());
-    let folders = app.settings.recent_folders.clone();
+    (user_data, app.settings.recent_folders.clone())
+}
+
+fn refresh(app: &mut App) -> Task<Msg> {
+    if app.delivery.loading {
+        return Task::none();
+    }
+    app.delivery.loading = true;
+    let (user_data, folders) = read_inputs(app);
     Task::perform(
         async move { load_delivery(user_data.as_deref(), &folders) },
         |load| wrap(Dm::Loaded(load)),
@@ -61,10 +71,22 @@ fn refresh(app: &mut App) -> Task<Msg> {
 }
 
 fn loaded(app: &mut App, load: DeliveryLoad) -> Task<Msg> {
+    let rows = unread_rows(ui::pr_rows(&load.prs), &load_seen(&seen_path()));
     let state = &mut app.delivery;
     state.loading = false;
     state.read_at = Some(Instant::now());
-    state.prs = ui::pr_rows(&load.prs);
+    let closed = state
+        .armed
+        .as_ref()
+        .filter(|armed| load.error.is_none() && !ui::armed_still_open(armed, &rows))
+        .map(|armed| armed.number);
+    if let Some(number) = closed {
+        state.armed = None;
+        state.notice = Some(format!(
+            "PR #{number} is no longer open, so its merge was cancelled."
+        ));
+    }
+    state.prs = rows;
     state.items = ui::item_rows(&load.items);
     state.error = load.error;
     armed_check(app)
@@ -311,6 +333,64 @@ pub(super) fn delivery_update(app: &mut App, message: Dm) -> Task<Msg> {
         Dm::CleanupConfirmRisks => return confirm_risks(app),
         Dm::CleanupRemoved(result) => removed(app, result),
         Dm::CloseCleanup => close_cleanup(app),
+        Dm::OpenDetail(index) => return open_detail(app, index),
+        Dm::DetailRead(result) => detail_read(app, result),
+        Dm::CloseDetail => app.delivery.detail = None,
     }
     Task::none()
+}
+
+fn open_detail(app: &mut App, index: usize) -> Task<Msg> {
+    let Some(row) = app.delivery.prs.get(index).cloned() else {
+        return Task::none();
+    };
+    app.delivery.detail = Some(DetailPane::loading(&row.folder, row.number, row.provider));
+    let (user_data, folders) = read_inputs(app);
+    let folder = row.folder;
+    let number = row.number;
+    Task::perform(
+        async move { load_pull_request(user_data.as_deref(), &folders, &folder, number).map(Box::new) },
+        |result| wrap(Dm::DetailRead(result)),
+    )
+}
+
+fn detail_read(app: &mut App, result: Result<Box<PullRequestDetail>, String>) {
+    match result {
+        Ok(detail) => {
+            let provider = app.delivery.detail.as_ref().and_then(|pane| pane.provider);
+            let view = detail_view(&detail, provider);
+            mark_reviewed(app, &view);
+            update_detail(app, |pane| {
+                pane.view = Some(view);
+                pane.error = None;
+            });
+        }
+        Err(error) => update_detail(app, |pane| pane.error = Some(error)),
+    }
+}
+
+fn update_detail(app: &mut App, change: impl FnOnce(&mut DetailPane)) {
+    if let Some(pane) = app.delivery.detail.as_mut() {
+        change(pane);
+    }
+}
+
+/// Records the pull request's comments as read, as Electron does when its review view shows, and clears the row's count.
+fn mark_reviewed(app: &mut App, view: &DetailView) {
+    let path = seen_path();
+    let mut seen = load_seen(&path);
+    seen.mark_read(&view.url, view.new_comments);
+    if let Err(error) = save_seen(&path, &seen) {
+        app.delivery.notice = Some(format!(
+            "Could not save the comments you have read: {error}"
+        ));
+    }
+    for row in app
+        .delivery
+        .prs
+        .iter_mut()
+        .filter(|row| row.url == view.url)
+    {
+        row.new_comments = 0;
+    }
 }
