@@ -4,23 +4,28 @@ use crate::app::{confirm_name, App, Msg};
 use crate::pane::Pane;
 use crate::theme::{palette, Palette, GAP, PANE_HEADER, PANE_PAD, RADIUS_CONTROL};
 use iced::widget::{button, center, column, container, mouse_area, row, stack, text, Space};
-use iced::{Background, Border, Element, Length, Padding};
+use iced::{window, Background, Border, Element, Length, Padding};
 
 mod accounts;
+mod companion;
 mod dialogs;
 mod menus;
+mod mini;
 mod panel;
 mod session;
 mod settings;
 mod sidebar;
 mod skills;
+mod svg_path;
 mod terminal;
 mod top_bar;
 mod usage;
 mod widgets;
 
+use self::companion::{pip, pip_for};
 use self::dialogs::{account_dialog, bridge_dialog, confirm_dialog};
 use self::menus::{folder_menu, resume_menu};
+use self::mini::mini_window;
 use self::panel::panel;
 use self::settings::settings_panel;
 use self::sidebar::close_button;
@@ -28,9 +33,17 @@ use self::sidebar::sidebar;
 use self::terminal::terminal_text;
 use self::top_bar::top_bar;
 use self::widgets::{bold, mark_view, surface};
+use crate::theme::COMPANION_SIZE;
 
-/// The whole window.
-pub fn view(app: &App) -> Element<'_, Msg> {
+/// The window `window`: the Mini window's contents for the Mini window, otherwise the main window.
+pub fn view(app: &App, window: window::Id) -> Element<'_, Msg> {
+    if Some(window) == app.mini_window {
+        return mini_window(app);
+    }
+    main_view(app)
+}
+
+fn main_view(app: &App) -> Element<'_, Msg> {
     let p = palette(app.settings.theme);
     let mut body = row![sidebar(app, p), grid(app, p)].height(Length::Fill);
     if app.panel.open {
@@ -56,6 +69,9 @@ pub fn view(app: &App) -> Element<'_, Msg> {
     if let Some(action) = app.confirm_bridge {
         layers = layers.push(bridge_dialog(action, p));
     }
+    if app.settings.companion {
+        layers = layers.push(companion_layer(app));
+    }
     if let Some(confirm) = &app.panel.accounts.confirm {
         layers = layers.push(account_dialog(confirm, p));
     }
@@ -63,6 +79,18 @@ pub fn view(app: &App) -> Element<'_, Msg> {
         layers = layers.push(skills::remove_dialog(&app.panel.skills, p));
     }
     layers.into()
+}
+
+/// Pip, in the bottom-right corner over the panes.
+fn companion_layer(app: &App) -> Element<'_, Msg> {
+    let picture = pip(pip_for(app, std::time::Instant::now()), COMPANION_SIZE);
+    container(picture)
+        .padding(16)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .align_x(iced::alignment::Horizontal::Right)
+        .align_y(iced::alignment::Vertical::Bottom)
+        .into()
 }
 
 fn grid(app: &App, p: Palette) -> Element<'_, Msg> {

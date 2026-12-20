@@ -20,6 +20,19 @@ pub struct Settings {
     pub folder: Option<String>,
     /// Folders used before, most recent first (at most [`RECENT_CAP`]).
     pub recent_folders: Vec<String>,
+    /// Whether Pip, the companion, is shown in the main window and the Mini window.
+    pub companion: bool,
+    /// Where the Mini window was last left, in window pixels; None uses the default place.
+    pub mini_bounds: Option<MiniBounds>,
+}
+
+/// A window's place and size in pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MiniBounds {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
 }
 
 /// How many recent folders are kept.
@@ -34,6 +47,8 @@ impl Default for Settings {
             confirm_close: true,
             folder: None,
             recent_folders: Vec::new(),
+            companion: true,
+            mini_bounds: None,
         }
     }
 }
@@ -158,7 +173,37 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
 
+    if let Some(v) = obj.get("companionEnabled") {
+        match v.as_bool() {
+            Some(b) => settings.companion = b,
+            None => warnings.push("companionEnabled must be a boolean".into()),
+        }
+    }
+
+    if let Some(v) = obj.get("miniBounds") {
+        match v {
+            Value::Null => settings.mini_bounds = None,
+            _ => match parse_bounds(v) {
+                Some(bounds) => settings.mini_bounds = Some(bounds),
+                None => warnings.push("miniBounds must hold x, y, width and height numbers".into()),
+            },
+        }
+    }
+
     (settings, warnings)
+}
+
+/// Reads a saved window place; the size must be positive and every number finite.
+fn parse_bounds(value: &Value) -> Option<MiniBounds> {
+    let read = |key: &str| value.get(key).and_then(Value::as_f64).map(|n| n as f32);
+    let (x, y, width, height) = (read("x")?, read("y")?, read("width")?, read("height")?);
+    let finite = [x, y, width, height].iter().all(|n| n.is_finite());
+    (finite && width > 0.0 && height > 0.0).then_some(MiniBounds {
+        x,
+        y,
+        width,
+        height,
+    })
 }
 
 /// Serializes the `Settings` struct into a pretty-printed JSON string.
@@ -174,7 +219,14 @@ pub fn to_json(settings: &Settings) -> String {
         "theme": theme_str,
         "confirmClose": settings.confirm_close,
         "folder": settings.folder,
-        "recentFolders": settings.recent_folders
+        "recentFolders": settings.recent_folders,
+        "companionEnabled": settings.companion,
+        "miniBounds": settings.mini_bounds.map(|b| json!({
+            "x": b.x,
+            "y": b.y,
+            "width": b.width,
+            "height": b.height
+        }))
     });
 
     serde_json::to_string_pretty(&val).unwrap_or_default()

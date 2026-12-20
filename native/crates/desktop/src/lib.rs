@@ -2,11 +2,13 @@
 pub mod accounts_view;
 pub mod app;
 pub mod bridge;
+pub mod companion;
 pub mod format;
 pub mod http;
 pub mod input;
 pub mod layout;
 pub mod link;
+pub mod mini;
 pub mod paint;
 pub mod pane;
 pub mod pane_session;

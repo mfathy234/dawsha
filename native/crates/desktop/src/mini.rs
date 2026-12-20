@@ -1,0 +1,149 @@
+//! The Mini window's view model: one row per session with its status pill, and the waiting count.
+//! Electron's Mini window lists sessions needing you first, then working ones, then the rest; the
+//! same order is used here. Pure, so it is tested without a window.
+
+use crate::pane::{Kind, Pane};
+use crate::settings::MiniBounds;
+use dawsha_status::rules::RuleState;
+use iced::window;
+use iced::{Point, Size};
+
+/// The Mini window's size when it has never been placed.
+pub const DEFAULT_SIZE: Size = Size::new(360.0, 480.0);
+/// The smallest and largest sizes the Mini window may take.
+pub const MIN_SIZE: Size = Size::new(300.0, 120.0);
+pub const MAX_SIZE: Size = Size::new(480.0, 640.0);
+
+/// The status shown beside a session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pill {
+    NeedsYou,
+    Working,
+    Idle,
+    Ended,
+}
+
+impl Pill {
+    /// The words on the pill.
+    pub fn label(self) -> &'static str {
+        match self {
+            Pill::NeedsYou => "Needs you",
+            Pill::Working => "Working",
+            Pill::Idle => "Idle",
+            Pill::Ended => "Ended",
+        }
+    }
+
+    /// Lower ranks come first in the list.
+    fn rank(self) -> u8 {
+        match self {
+            Pill::NeedsYou => 0,
+            Pill::Working => 1,
+            Pill::Idle | Pill::Ended => 2,
+        }
+    }
+}
+
+/// The status pill for a pane: an ended program is Ended; otherwise the screen's activity decides.
+/// A shell has no activity and reads as Idle.
+pub fn pill_for(pane: &Pane) -> Pill {
+    if pane.ended() {
+        return Pill::Ended;
+    }
+    match pane.activity {
+        Some(RuleState::Blocked) => Pill::NeedsYou,
+        Some(RuleState::Working) => Pill::Working,
+        Some(RuleState::Idle) | None => Pill::Idle,
+    }
+}
+
+/// One session in the Mini window's list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Row {
+    /// The index of the pane in the window's pane list, for focusing it.
+    pub pane: usize,
+    pub title: String,
+    pub kind: Kind,
+    pub pill: Pill,
+}
+
+/// The sessions as the Mini window lists them: needs you, then working, then idle and ended.
+/// Sessions with the same status keep the order of the panes.
+pub fn rows(panes: &[Pane]) -> Vec<Row> {
+    let mut rows: Vec<Row> = panes
+        .iter()
+        .enumerate()
+        .map(|(pane, p)| Row {
+            pane,
+            title: p.name.clone(),
+            kind: p.kind,
+            pill: pill_for(p),
+        })
+        .collect();
+    rows.sort_by_key(|row| row.pill.rank());
+    rows
+}
+
+/// How many sessions wait for the user.
+pub fn waiting(rows: &[Row]) -> usize {
+    rows.iter().filter(|row| row.pill == Pill::NeedsYou).count()
+}
+
+/// The line under the Mini window's title: how many sessions, and how many need you.
+pub fn summary(rows: &[Row]) -> String {
+    let total = rows.len();
+    let needs = waiting(rows);
+    let sessions = match total {
+        0 => "No sessions".to_string(),
+        1 => "1 session".to_string(),
+        n => format!("{n} sessions"),
+    };
+    match needs {
+        0 => sessions,
+        n => format!("{sessions}, {n} needs you"),
+    }
+}
+
+/// The settings a new Mini window opens with: the saved place and size, or the default size at
+/// the window manager's choice of place. It stays on top and out of the taskbar, as Electron's does.
+pub fn window_settings(saved: Option<MiniBounds>) -> window::Settings {
+    let (size, position) = match saved {
+        Some(b) => (
+            clamp_size(Size::new(b.width, b.height)),
+            window::Position::Specific(Point::new(b.x, b.y)),
+        ),
+        None => (DEFAULT_SIZE, window::Position::Default),
+    };
+    window::Settings {
+        size,
+        position,
+        min_size: Some(MIN_SIZE),
+        max_size: Some(MAX_SIZE),
+        decorations: false,
+        level: window::Level::AlwaysOnTop,
+        exit_on_close_request: false,
+        platform_specific: window::settings::PlatformSpecific {
+            skip_taskbar: true,
+            ..Default::default()
+        },
+        ..window::Settings::default()
+    }
+}
+
+/// The saved place for a window that was just moved or resized.
+pub fn bounds_of(position: Point, size: Size) -> MiniBounds {
+    MiniBounds {
+        x: position.x,
+        y: position.y,
+        width: size.width,
+        height: size.height,
+    }
+}
+
+/// A size kept within the Mini window's limits.
+fn clamp_size(size: Size) -> Size {
+    Size::new(
+        size.width.clamp(MIN_SIZE.width, MAX_SIZE.width),
+        size.height.clamp(MIN_SIZE.height, MAX_SIZE.height),
+    )
+}
