@@ -13,20 +13,50 @@ pub fn grid(n: usize, area: Rect, gap: f32) -> Vec<Rect> {
     grid_min(n, area, gap, 0.0)
 }
 
-/// Like [`grid`], but uses fewer columns (and more rows) when panes would be narrower than
-/// `min_w`. One column is always allowed, however narrow the area.
+/// Like [`grid`], but picks the column count from 1 up to the square layout that keeps panes
+/// closest to `min_w` x `min_h`: for each count it takes the worse of the width and height ratios
+/// and keeps the count where that is best. With no minimums it is the square layout.
 pub fn grid_min(n: usize, area: Rect, gap: f32, min_w: f32) -> Vec<Rect> {
+    grid_fit(n, area, gap, min_w, 0.0)
+}
+
+/// [`grid_min`] with a minimum height as well.
+pub fn grid_fit(n: usize, area: Rect, gap: f32, min_w: f32, min_h: f32) -> Vec<Rect> {
     if n == 0 {
         return Vec::new();
     }
-
     let square = (n as f32).sqrt().ceil() as usize;
-    let fit = if min_w > 0.0 {
-        (((area.w + gap) / (min_w + gap)).floor() as usize).max(1)
-    } else {
+    let cols = if min_w <= 0.0 && min_h <= 0.0 {
         square
+    } else {
+        best_columns(n, area, gap, min_w, min_h, square)
     };
-    let cols = square.min(fit);
+    tile(n, area, gap, cols)
+}
+
+fn best_columns(n: usize, area: Rect, gap: f32, min_w: f32, min_h: f32, square: usize) -> usize {
+    let ratio = |size: f32, min: f32| if min > 0.0 { size / min } else { f32::INFINITY };
+    let score = |cols: usize| {
+        let rows = n.div_ceil(cols);
+        let w = (area.w - gap * (cols as f32 - 1.0)) / cols as f32;
+        let h = (area.h - gap * (rows as f32 - 1.0)) / rows as f32;
+        ratio(w, min_w).min(ratio(h, min_h)).min(1.0)
+    };
+    // Ties go to more columns (the square layout), so roomy windows keep their usual grid.
+    (1..=square)
+        .rev()
+        .fold((square, f32::MIN), |(best, best_score), cols| {
+            let s = score(cols);
+            if s > best_score + f32::EPSILON {
+                (cols, s)
+            } else {
+                (best, best_score)
+            }
+        })
+        .0
+}
+
+fn tile(n: usize, area: Rect, gap: f32, cols: usize) -> Vec<Rect> {
     let rows = ((n as f32 / cols as f32).ceil()) as usize;
     let h = (area.h - gap * (rows as f32 - 1.0)) / rows as f32;
 

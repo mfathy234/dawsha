@@ -170,3 +170,31 @@ fn grid_drops_columns_when_panes_would_be_too_narrow() {
         1
     );
 }
+
+#[test]
+fn grid_balances_width_and_height_when_both_are_tight() {
+    use dawsha_desktop::layout::{grid_fit, Rect};
+    // Six panes in a narrow, tall area: one column would make panes 1/6 high.
+    let area = Rect {
+        x: 0.0,
+        y: 0.0,
+        w: 660.0,
+        h: 740.0,
+    };
+    let rects = grid_fit(6, area, 8.0, 560.0, 200.0);
+    let per_row = rects.iter().filter(|r| r.y == 0.0).count();
+    assert_eq!(per_row, 2, "two columns of three beat one column of six");
+    // Roomy windows keep the square layout.
+    let wide = Rect {
+        w: 2400.0,
+        h: 1400.0,
+        ..area
+    };
+    assert_eq!(
+        grid_fit(9, wide, 8.0, 560.0, 200.0)
+            .iter()
+            .filter(|r| r.y == 0.0)
+            .count(),
+        3
+    );
+}
