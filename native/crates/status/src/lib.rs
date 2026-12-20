@@ -2,6 +2,7 @@
 
 pub mod activity;
 pub mod prompt;
+pub mod rules;
 
 use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
