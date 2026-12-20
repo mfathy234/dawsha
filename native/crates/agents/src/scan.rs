@@ -1,7 +1,6 @@
-//! Finding resumable sessions on disk: Claude Code's `~/.claude/projects` and Codex's
-//! `~/.codex/sessions`, newest first, for one project folder.
+//! Finding Claude Code, Codex, and Antigravity sessions on disk, newest first, for one folder.
 
-use crate::{claude, codex};
+use crate::{agy, claude, codex};
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -20,6 +19,7 @@ const MAX_SCANNED: usize = 320;
 pub enum Agent {
     Claude,
     Codex,
+    Agy,
 }
 
 /// A session that can be resumed.
@@ -36,6 +36,7 @@ pub fn resume_args(agent: Agent, id: &str) -> Vec<String> {
     match agent {
         Agent::Claude => vec!["-r".into(), id.into()],
         Agent::Codex => vec!["resume".into(), id.into()],
+        Agent::Agy => vec!["-r".into(), id.into()],
     }
 }
 
@@ -52,6 +53,13 @@ pub fn codex_home() -> Option<PathBuf> {
     std::env::var_os("CODEX_HOME")
         .map(PathBuf::from)
         .or_else(|| home().map(|h| h.join(".codex")))
+}
+
+/// Antigravity's session home: `DAWSHA_AGY_HOME`, else `%USERPROFILE%\\.gemini\\antigravity-cli`.
+pub fn agy_home() -> Option<PathBuf> {
+    std::env::var_os("DAWSHA_AGY_HOME")
+        .map(PathBuf::from)
+        .or_else(|| home().map(|h| h.join(".gemini").join("antigravity-cli")))
 }
 
 fn home() -> Option<PathBuf> {
@@ -122,6 +130,40 @@ pub fn codex_sessions(home: &Path, folder: &str, limit: usize) -> Vec<Resumable>
         })
         .take(limit)
         .collect()
+}
+
+/// Antigravity sessions for `folder`, newest transcript first, at most `limit`.
+pub fn agy_sessions(home: &Path, folder: &str, limit: usize) -> Vec<Resumable> {
+    let Ok(history) = fs::read_to_string(home.join("history.jsonl")) else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    for item in agy::parse_history(&history) {
+        if !codex::same_folder(&item.workspace, folder) {
+            continue;
+        }
+        let path = home
+            .join("brain")
+            .join(&item.conversation_id)
+            .join(".system_generated")
+            .join("logs")
+            .join("transcript.jsonl");
+        let Ok(metadata) = fs::metadata(path) else {
+            continue;
+        };
+        if !metadata.is_file() {
+            continue;
+        }
+        found.push(Resumable {
+            agent: Agent::Agy,
+            id: item.conversation_id,
+            title: agy::title(&item.display),
+            modified: metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+        });
+    }
+    found.sort_by_key(|session| std::cmp::Reverse(session.modified));
+    found.truncate(limit);
+    found
 }
 
 /// Files under `dir` (going `depth` folders down) whose names pass `keep`, with their modified
