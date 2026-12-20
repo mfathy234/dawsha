@@ -11,7 +11,7 @@ pub fn temp_folder(name: &str) -> PathBuf {
         std::env::temp_dir().join(format!("dawsha-workspace-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&folder);
     fs::create_dir_all(&folder).expect("temp folder should be created");
-    folder
+    long_path(folder)
 }
 
 /// Runs git with a test identity and returns its trimmed stdout; a failing command fails the test.
@@ -140,4 +140,15 @@ pub fn add_worktree(repo: &Path, name: &str) -> PathBuf {
 /// The local branch names of a repository, one per line.
 pub fn branch_names(repo: &Path) -> String {
     git(repo, &["branch", "--format=%(refname:short)"])
+}
+
+/// The folder's real long path: CI temp folders can be 8.3 short names (RUNNER~1), which
+/// git and canonical-path checks report in their long form.
+fn long_path(path: std::path::PathBuf) -> std::path::PathBuf {
+    let real = std::fs::canonicalize(&path).expect("the folder's real path");
+    let text = real.to_string_lossy();
+    match text.strip_prefix(r"\\?\") {
+        Some(plain) => std::path::PathBuf::from(plain),
+        None => real.clone(),
+    }
 }

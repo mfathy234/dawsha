@@ -35,6 +35,8 @@ fn repo(name: &str) -> Repo {
     let base =
         std::env::temp_dir().join(format!("dawsha-turns-files-{}-{name}", std::process::id()));
     let _ = fs::remove_dir_all(&base);
+    fs::create_dir_all(&base).expect("base");
+    let base = long_path(base);
     let root = base.join("repo");
     fs::create_dir_all(root.join("src")).expect("dirs");
     git(&root, &["init", "-q"]);
@@ -156,4 +158,15 @@ fn added_and_removed_diffs_list_every_line() {
         as_added_diff("e.txt", ""),
         "--- /dev/null\n+++ b/e.txt\n@@ -0,0 +1,0 @@"
     );
+}
+
+/// The folder's real long path: CI temp folders can be 8.3 short names (RUNNER~1), which
+/// git and canonical-path checks report in their long form.
+fn long_path(path: std::path::PathBuf) -> std::path::PathBuf {
+    let real = std::fs::canonicalize(&path).expect("the folder's real path");
+    let text = real.to_string_lossy();
+    match text.strip_prefix(r"\\?\") {
+        Some(plain) => std::path::PathBuf::from(plain),
+        None => real.clone(),
+    }
 }
