@@ -19,6 +19,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - **Desktop style, collapsed sidebar:** the "New session" and "Search Ctrl+K" labels showed next to the icons in the narrow rail.
 - **Sidebar rows:** a long session name no longer shows through the ⋯ and × buttons on hover.
 - **Pane header:** the agent name now shrinks before the session name does.
+- **Terminal links:** Ctrl+click on a link opened it twice in the browser when the agent printed it as a hyperlink.
 
 ## [1.16.5] - 2026-12-17
 
