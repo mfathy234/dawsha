@@ -855,6 +855,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "dawsha-git"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "dawsha-recordings"
 version = "0.1.0"
 dependencies = [
