@@ -934,8 +934,10 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "dawsha-agents",
+ "dawsha-git",
  "dawsha-turns",
  "dawsha-usage",
+ "regex",
  "serde_json",
 ]
 
