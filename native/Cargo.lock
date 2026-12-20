@@ -924,6 +924,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "dawsha-devops"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "chrono",
+ "dawsha-git",
+ "regex",
+ "serde",
+ "serde_json",
+ "url",
+]
+
+[[package]]
 name = "dawsha-git"
 version = "0.1.0"
 dependencies = [
