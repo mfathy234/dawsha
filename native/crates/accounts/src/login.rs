@@ -1,6 +1,7 @@
 //! Claude Code's live login: the credential file, the `oauthAccount` block of its config, and who is signed in.
 
 use crate::agents::claude_plan;
+use crate::claude_config::{read_snapshot, save_atomically};
 use serde_json::{Map, Value};
 use std::fs;
 use std::io::Write;
@@ -175,46 +176,85 @@ pub fn read_oauth_account(config_json: &Path) -> Option<Map<String, Value>> {
         .cloned()
 }
 
+const CONFIG_SAVE_ATTEMPTS: u64 = 6;
+const CONFIG_LEFT_ALONE: &str = "Claude’s config file could not be read, so it was left alone.";
+const CONFIG_KEPT_CHANGING: &str =
+    "Claude kept changing its config file, so the switch was not finished.";
+
 /// Replaces only the `oauthAccount` key of Claude's config (or removes it when `oauth` is None). Every other key stays.
+/// Claude Code writes this file often, so a save that loses the race is read and tried again.
 pub fn write_oauth_account(
     config_json: &Path,
     oauth: Option<&Map<String, Value>>,
 ) -> Result<(), String> {
-    let mut config = match fs::read_to_string(config_json) {
-        Ok(text) => serde_json::from_str::<Value>(&text)
-            .map_err(|_| "Claude's config file is not valid JSON.".to_string())?
-            .as_object()
-            .cloned()
-            .ok_or_else(|| "Claude's config file is not an object.".to_string())?,
+    write_oauth_account_observing(config_json, oauth, &mut |_| {})
+}
+
+/// Same as `write_oauth_account`, but `after_read` runs with the attempt number once the config is read and before it is
+/// saved, so a caller can stand in for Claude Code writing the file in between.
+pub fn write_oauth_account_observing(
+    config_json: &Path,
+    oauth: Option<&Map<String, Value>>,
+    after_read: &mut dyn FnMut(u64),
+) -> Result<(), String> {
+    for attempt in 0..CONFIG_SAVE_ATTEMPTS {
+        if save_oauth_once(config_json, oauth, attempt, after_read)? {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(60 * (attempt + 1)));
+    }
+    Err(CONFIG_KEPT_CHANGING.to_string())
+}
+
+/// One read-merge-save pass. Ok(false) means the file changed before the save and the caller should try again.
+fn save_oauth_once(
+    config_json: &Path,
+    oauth: Option<&Map<String, Value>>,
+    attempt: u64,
+    after_read: &mut dyn FnMut(u64),
+) -> Result<bool, String> {
+    match fs::metadata(config_json) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            if oauth.is_none() {
-                return Ok(());
+            if let Some(value) = oauth {
+                create_config(config_json, value)?;
             }
-            Map::new()
+            return Ok(true);
         }
-        Err(_) => {
-            return Err("Claude's config file could not be read, so it was left alone.".to_string())
-        }
-    };
+        Err(_) => return Err(CONFIG_LEFT_ALONE.to_string()),
+        Ok(_) => {}
+    }
+    let snapshot = read_snapshot(config_json).ok_or_else(|| CONFIG_LEFT_ALONE.to_string())?;
+    after_read(attempt);
+    let mut config = parse_config(&snapshot.text)?;
     match oauth {
         Some(value) => {
             config.insert("oauthAccount".into(), Value::Object(value.clone()));
         }
         None => {
-            config.remove("oauthAccount");
+            config.shift_remove("oauthAccount");
         }
     }
-    let parent = config_json
-        .parent()
-        .ok_or_else(|| "The config path has no parent folder.".to_string())?;
-    fs::create_dir_all(parent)
-        .map_err(|_| "The config folder could not be created.".to_string())?;
-    let bytes = serde_json::to_vec_pretty(&Value::Object(config))
+    let text = serde_json::to_string_pretty(&Value::Object(config))
         .map_err(|_| "Claude's config could not be serialized.".to_string())?;
-    let temp = config_json.with_extension("json.dawsha-tmp");
-    fs::write(&temp, bytes).map_err(|_| "Claude's config could not be written.".to_string())?;
-    fs::rename(&temp, config_json).map_err(|_| {
-        let _ = fs::remove_file(&temp);
-        "Claude's config could not be replaced.".to_string()
-    })
+    Ok(save_atomically(config_json, &text, &snapshot).is_ok())
+}
+
+fn parse_config(text: &str) -> Result<Map<String, Value>, String> {
+    serde_json::from_str::<Value>(text)
+        .map_err(|_| CONFIG_LEFT_ALONE.to_string())?
+        .as_object()
+        .cloned()
+        .ok_or_else(|| "Claude's config file is not an object.".to_string())
+}
+
+fn create_config(config_json: &Path, oauth: &Map<String, Value>) -> Result<(), String> {
+    if let Some(parent) = config_json.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|_| "The config folder could not be created.".to_string())?;
+    }
+    let mut config = Map::new();
+    config.insert("oauthAccount".into(), Value::Object(oauth.clone()));
+    let text = serde_json::to_string_pretty(&Value::Object(config))
+        .map_err(|_| "Claude's config could not be serialized.".to_string())?;
+    fs::write(config_json, text).map_err(|_| "Claude's config could not be written.".to_string())
 }
