@@ -2,7 +2,7 @@
 //! thread, and a read that is still running is not started again.
 
 use super::{App, Msg};
-use crate::pane::Kind;
+use crate::pane::{Kind, Pane};
 use crate::session_outputs::SessionOutput;
 use crate::session_service::load_outputs;
 use dawsha_timeline::log_tail::{LogAgent, LogRequest};
@@ -41,7 +41,11 @@ pub(super) fn session_loaded(app: &mut App, result: Result<Vec<SessionOutput>, S
 /// The log the focused pane's agent session is written to: the session the pane was matched to, in the folder it started in.
 /// A shell, or a pane not matched yet, has no log, so the tab lists nothing for it.
 fn focused_request(app: &App) -> Option<LogRequest> {
-    let pane = app.panes.get(app.focused)?;
+    request_for(app.panes.get(app.focused)?)
+}
+
+/// The log request of one pane, as [`focused_request`] builds it; the Chat view reads the same logs.
+pub(super) fn request_for(pane: &Pane) -> Option<LogRequest> {
     let agent = match pane.kind {
         Kind::Shell => return None,
         Kind::Claude => LogAgent::Claude,

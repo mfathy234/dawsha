@@ -3,6 +3,7 @@
 
 mod apply;
 mod bridge;
+mod chat;
 mod folders;
 mod keys;
 mod launch;
@@ -18,6 +19,7 @@ mod status;
 #[cfg(windows)]
 mod tray;
 
+pub use self::chat::composer_id;
 pub use apply::apply;
 pub use launch::is_program;
 pub use panes::confirm_name;
@@ -45,6 +47,8 @@ use self::skills::{
 };
 #[cfg(windows)]
 use self::tray::tray_actions;
+use crate::chat::ChatState;
+use crate::chat_log::LogRead;
 use crate::input::paste_bytes;
 use crate::layout::{grid_min, term_size, Rect};
 use crate::link::Link;
@@ -59,6 +63,7 @@ use crate::skills_view::{SkillFilter, SkillKind};
 use crate::theme::{GAP, PANEL_WIDTH, PANE_HEADER, PANE_PAD, SIDEBAR, TOP_BAR};
 use crate::usage_view::UsageView;
 use dawsha_agents::scan::Resumable;
+use dawsha_chat::commands::Command;
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
 use dawsha_supervisor::pane_env::Launch;
@@ -137,6 +142,8 @@ pub enum Layout {
     Grid,
     /// One pane fills the area; the session list switches between them.
     Focus,
+    /// The chat of the active agent: its transcript and a composer; the terminals are not shown.
+    Chat,
 }
 
 /// Everything the window knows.
@@ -184,6 +191,8 @@ pub struct App {
     pub unsent: Vec<Message>,
     /// Where settings are saved; `None` keeps changes in memory only.
     pub settings_file: Option<std::path::PathBuf>,
+    /// The Chat view: the active agent, its thread and the composer.
+    pub chat: ChatState,
     /// Where the mouse is over a pane: (pane index, cell).
     hover: Option<(usize, Point)>,
     dragging: bool,
@@ -273,6 +282,22 @@ pub enum Msg {
     CopySkillPath(String),
     /// The focused session's log was read: the files it wrote, or why it could not be read.
     SessionLoaded(Result<Vec<SessionOutput>, String>),
+    /// The composer's text changed.
+    ChatDraft(String),
+    /// Send the composer's text to the active agent.
+    ChatSend,
+    /// Press Enter in this agent's terminal, once the delay after the text has passed.
+    ChatSubmit(SessionId),
+    /// A slash command was picked from the suggestions.
+    ChatPick(String),
+    /// The active agent's log was read: its part of the chat, or why it could not be read.
+    ChatRead(SessionId, Result<LogRead, String>),
+    /// The slash commands and skills the active agent offers.
+    ChatCommands(Vec<Command>),
+    /// Hand the chat over to this agent pane.
+    ChatSwitch(SessionId),
+    /// The agent taking over was read: its handover is typed in and the chat moves to it.
+    ChatSwitched(SessionId, Result<LogRead, String>),
 }
 
 impl App {
@@ -305,6 +330,7 @@ impl App {
             commands: HashMap::new(),
             unsent: Vec::new(),
             settings_file: Some(settings_path()),
+            chat: ChatState::default(),
             hover: None,
             dragging: false,
         }
@@ -342,6 +368,7 @@ impl App {
             .into_iter()
             .enumerate()
             .collect(),
+            Layout::Chat => Vec::new(),
             Layout::Focus if self.panes.is_empty() => Vec::new(),
             Layout::Focus => vec![(self.focused.min(self.panes.len() - 1), self.grid_area())],
         }
@@ -388,6 +415,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             scan_status(app);
             let sessions = scan_sessions(app);
             let now = std::time::Instant::now();
+            let chat = chat::refresh(app, now);
             let refresh = if app.panel.usage_due(now) {
                 usage_read(app)
             } else if app.panel.session_due(now) {
@@ -396,9 +424,9 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 Task::none()
             };
             #[cfg(windows)]
-            return Task::batch([tray_actions(), refresh, sessions]);
+            return Task::batch([tray_actions(), refresh, sessions, chat]);
             #[cfg(not(windows))]
-            return Task::batch([refresh, sessions]);
+            return Task::batch([refresh, sessions, chat]);
         }
         Msg::PaneSessions(found) => sessions_found(app, found),
         Msg::TogglePanel => return toggle_panel(app),
@@ -424,6 +452,14 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::SkillsExported(result) => skills_exported(app, result),
         Msg::CopySkillPath(path) => return copy_path(app, path),
         Msg::SessionLoaded(result) => session_loaded(app, result),
+        Msg::ChatDraft(text) => chat::draft(app, text),
+        Msg::ChatPick(name) => chat::pick(app, &name),
+        Msg::ChatSend => return chat::send(app),
+        Msg::ChatSubmit(session) => chat::submit(app, session),
+        Msg::ChatRead(session, result) => chat::read_done(app, session, result),
+        Msg::ChatCommands(commands) => app.chat.commands = commands,
+        Msg::ChatSwitch(to) => return chat::begin_switch(app, to),
+        Msg::ChatSwitched(to, result) => return chat::finish_switch(app, to, result),
         Msg::Start(i) => start(app, i),
         Msg::Focus(i) if i < app.panes.len() => {
             app.focused = i;
@@ -460,6 +496,9 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::SetLayout(layout) => {
             app.layout = layout;
             resize_all(app);
+            if layout == Layout::Chat {
+                return chat::open(app);
+            }
         }
         Msg::Cycle(forward) => cycle(app, forward),
         Msg::DismissStatus => app.status.clear(),

@@ -1,0 +1,154 @@
+//! The handover text an agent is given when the chat moves to it: the whole chat on a first join, the turns it missed on a
+//! return, the budget, the divider line and the file it is written to when it is long.
+use dawsha_desktop::chat::{Row, RowKind, RELAY_MARK};
+use dawsha_desktop::chat_handover::{
+    catch_up_handover, delivery, divider_text, estimate_tokens, format_tokens, join_handover,
+    pointer_prompt, write_handover, Delivery, BUDGET_TOKENS, INLINE_MAX,
+};
+use std::path::Path;
+
+fn row(kind: RowKind, who: &str, text: &str) -> Row {
+    Row {
+        kind,
+        who: who.into(),
+        text: text.into(),
+    }
+}
+
+fn user(text: &str) -> Row {
+    row(RowKind::User, "You", text)
+}
+
+fn reply(who: &str, text: &str) -> Row {
+    row(RowKind::Reply, who, text)
+}
+
+const ENDING: &str = "Reply with one short line saying you are caught up, then wait for the user.";
+
+#[test]
+fn a_first_join_gets_the_whole_chat_and_names_who_answered() {
+    let rows = [user("hi"), reply("Claude Code", "hello"), user("عربي")];
+    let handover = join_handover("demo", &rows);
+    assert!(handover.text.starts_with(&format!(
+        "{RELAY_MARK} You are joining a chat that is already under way in demo."
+    )));
+    assert!(handover
+        .text
+        .contains("It has 2 turns, answered by Claude Code."));
+    assert!(handover
+        .text
+        .contains("User: hi\nClaude Code: hello\nUser: عربي"));
+    assert!(handover.text.ends_with(ENDING));
+    assert_eq!(
+        (handover.turns, handover.joined, handover.trimmed),
+        (2, true, false)
+    );
+    assert_eq!(handover.tokens, estimate_tokens(&handover.text));
+}
+
+#[test]
+fn a_return_gets_only_what_it_missed_and_who_handled_it() {
+    let missed = [user("two"), reply("Codex", "b")];
+    let handover = catch_up_handover(&missed, &["Codex".to_string()]);
+    assert!(handover.text.starts_with(&format!(
+        "{RELAY_MARK} You are the active agent again. While you were away Codex handled 1 turn"
+    )));
+    assert!(handover
+        .text
+        .contains("--- what you missed ---\nUser: two\nCodex: b\n--- end ---"));
+    assert!(handover.text.ends_with(ENDING));
+    assert!(!handover.joined);
+}
+
+#[test]
+fn a_return_with_nothing_missed_says_so() {
+    let handover = catch_up_handover(&[], &[]);
+    assert!(handover
+        .text
+        .contains("Nothing was said while you were away."));
+    assert!(!handover.text.contains("--- what you missed ---"));
+    assert_eq!(
+        divider_text("Claude Code", &handover),
+        "Switched back to Claude Code · nothing missed"
+    );
+}
+
+#[test]
+fn the_divider_names_the_agent_and_what_it_was_given() {
+    let join = join_handover("demo", &[user("hi")]);
+    let line = divider_text("Codex", &join);
+    assert!(line.starts_with("Switched to Codex · got the whole chat: 1 turn, "));
+    assert!(line.ends_with("tokens, nothing trimmed"));
+    let back = catch_up_handover(&[user("two")], &["Codex".to_string()]);
+    assert!(divider_text("Claude Code", &back)
+        .starts_with("Switched back to Claude Code · caught up on 1 turn, "));
+}
+
+#[test]
+fn a_short_first_join_is_typed_in_and_everything_else_is_a_file() {
+    let short = join_handover("demo", &[user("hi")]);
+    assert_eq!(delivery(&short), Delivery::Inline);
+    let long = join_handover("demo", &[user(&"x".repeat(INLINE_MAX + 100))]);
+    assert!(long.text.chars().count() > INLINE_MAX);
+    assert_eq!(delivery(&long), Delivery::File);
+    assert_eq!(
+        delivery(&catch_up_handover(&[user("two")], &[])),
+        Delivery::File
+    );
+}
+
+#[test]
+fn over_the_budget_the_oldest_tool_rows_go_and_the_user_is_never_cut() {
+    let mut rows = vec![user("keep me")];
+    rows.extend((0..1000).map(|n| {
+        row(
+            RowKind::Tool,
+            "Tool",
+            &format!("cargo test {n} {}", "y".repeat(280)),
+        )
+    }));
+    rows.push(user("and me"));
+    let handover = join_handover("demo", &rows);
+    assert!(handover.trimmed);
+    assert!(handover.text.contains("User: keep me"));
+    assert!(handover.text.contains("User: and me"));
+    assert!(handover.text.chars().count() < BUDGET_TOKENS * 4 + 2_000);
+}
+
+#[test]
+fn over_the_budget_long_replies_are_shortened_when_the_tools_are_not_enough() {
+    let rows = [user("keep me"), reply("Codex", &"z".repeat(200_000))];
+    let handover = join_handover("demo", &rows);
+    assert!(handover.trimmed);
+    assert!(handover.text.contains("Codex: "));
+    assert!(handover.text.contains(" [shortened]"));
+    assert!(handover.text.contains("User: keep me"));
+    assert!(handover.text.chars().count() < BUDGET_TOKENS * 4);
+}
+
+#[test]
+fn the_pointer_message_names_the_file_and_the_marker() {
+    let handover = join_handover("demo", &[user("hi")]);
+    let prompt = pointer_prompt(&handover, Path::new("C:/temp/dawsha-relay/handover-1.md"));
+    assert!(prompt.starts_with(RELAY_MARK));
+    assert!(prompt.contains("Read the file \"C:/temp/dawsha-relay/handover-1.md\" first"));
+    assert!(prompt.contains("1 turn of the chat"));
+}
+
+#[test]
+fn token_counts_read_like_the_chat_shows_them() {
+    assert_eq!(estimate_tokens("abcd"), 1);
+    assert_eq!(estimate_tokens("abcde"), 2);
+    assert_eq!(format_tokens(340), "~340");
+    assert_eq!(format_tokens(1200), "~1.2k");
+    assert_eq!(format_tokens(18000), "~18k");
+}
+
+#[test]
+fn a_handover_file_is_written_into_its_folder_and_read_back() {
+    let dir = std::env::temp_dir().join(format!("dawsha-chat-handover-{}", std::process::id()));
+    let text = "Привет · مرحبا";
+    let path = write_handover(&dir, "handover-test.md", text).unwrap_or_default();
+    assert_eq!(std::fs::read_to_string(&path).unwrap_or_default(), text);
+    let _ = std::fs::remove_dir_all(&dir);
+}
