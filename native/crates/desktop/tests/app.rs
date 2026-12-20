@@ -179,3 +179,46 @@ fn autostart_names_map_to_launchers() {
         .collect();
     assert_eq!(starts, vec![0, 1, 3]);
 }
+
+#[test]
+fn focus_layout_shows_one_pane_and_cycling_moves_it() {
+    use dawsha_desktop::app::Layout;
+    let mut app = app_with(&[
+        (1, "powershell.exe"),
+        (2, "powershell.exe"),
+        (3, "powershell.exe"),
+    ]);
+    assert_eq!(app.visible().len(), 3);
+    let _ = update(&mut app, Msg::SetLayout(Layout::Focus));
+    let shown = app.visible();
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].0, app.focused);
+    assert_eq!(
+        shown[0].1,
+        app.grid_area(),
+        "the focused pane fills the area"
+    );
+    assert!(app.unsent.iter().any(|m| matches!(
+        m,
+        Message::Resize {
+            session: SessionId(3),
+            ..
+        }
+    )));
+    assert!(
+        !app.unsent.iter().any(|m| matches!(
+            m,
+            Message::Resize {
+                session: SessionId(1),
+                ..
+            }
+        )),
+        "hidden panes are not resized"
+    );
+
+    let _ = update(&mut app, Msg::Cycle(true));
+    assert_eq!(app.focused, 0, "wraps from the last to the first");
+    let _ = update(&mut app, Msg::Cycle(false));
+    assert_eq!(app.focused, 2);
+    assert_eq!(app.visible()[0].0, 2);
+}

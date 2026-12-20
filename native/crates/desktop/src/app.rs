@@ -44,6 +44,16 @@ const WHEEL_LINES: f32 = 3.0;
 /// How many unsendable messages are kept.
 pub const UNSENT_CAP: usize = 64;
 
+/// How panes are arranged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Layout {
+    /// Every pane at once, in a grid.
+    #[default]
+    Grid,
+    /// One pane fills the area; the session list switches between them.
+    Focus,
+}
+
 /// Everything the window knows.
 pub struct App {
     pub link: Option<Link>,
@@ -56,6 +66,7 @@ pub struct App {
     pub show_settings: bool,
     /// The session waiting for the user to confirm closing it.
     pub confirm_close: Option<SessionId>,
+    pub layout: Layout,
     commands: HashMap<SessionId, String>,
     /// Messages that had no connection to go to, newest last (at most [`UNSENT_CAP`]).
     pub unsent: Vec<Message>,
@@ -88,6 +99,9 @@ pub enum Msg {
     SetTheme(Theme),
     FontSize(f32),
     SetConfirmClose(bool),
+    SetLayout(Layout),
+    /// Focus the next pane (true) or the previous one (false), wrapping around.
+    Cycle(bool),
 }
 
 impl App {
@@ -102,6 +116,7 @@ impl App {
             settings,
             show_settings: false,
             confirm_close: None,
+            layout: Layout::Grid,
             commands: HashMap::new(),
             unsent: Vec::new(),
             settings_file: Some(settings_path()),
@@ -128,9 +143,17 @@ impl App {
         }
     }
 
-    /// Where each pane sits in the grid.
-    pub fn pane_rects(&self) -> Vec<Rect> {
-        grid(self.panes.len(), self.grid_area(), GAP)
+    /// The panes on screen and where each sits: all of them in a grid, or only the focused one,
+    /// filling the area, in the focus layout.
+    pub fn visible(&self) -> Vec<(usize, Rect)> {
+        match self.layout {
+            Layout::Grid => grid(self.panes.len(), self.grid_area(), GAP)
+                .into_iter()
+                .enumerate()
+                .collect(),
+            Layout::Focus if self.panes.is_empty() => Vec::new(),
+            Layout::Focus => vec![(self.focused.min(self.panes.len() - 1), self.grid_area())],
+        }
     }
 
     /// Terminal columns and rows that fit a pane rectangle.
@@ -163,7 +186,12 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     match msg {
         Msg::Tick => drain(app),
         Msg::Start(i) => start(app, i),
-        Msg::Focus(i) if i < app.panes.len() => app.focused = i,
+        Msg::Focus(i) if i < app.panes.len() => {
+            app.focused = i;
+            if app.layout == Layout::Focus {
+                resize_all(app);
+            }
+        }
         Msg::Focus(_) => {}
         Msg::Key(event) => return key(app, &event),
         Msg::Paste(Some(text)) => send_input(app, paste_bytes(&text)),
@@ -181,6 +209,11 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::CancelClose => app.confirm_close = None,
         Msg::ConfirmClose => confirm_close(app),
         Msg::ToggleSettings => app.show_settings = !app.show_settings,
+        Msg::SetLayout(layout) => {
+            app.layout = layout;
+            resize_all(app);
+        }
+        Msg::Cycle(forward) => cycle(app, forward),
         Msg::SetTheme(theme) => change_settings(app, |s| s.theme = theme),
         Msg::FontSize(size) => {
             change_settings(app, |s| s.font_size = size.clamp(8.0, 32.0));
@@ -204,6 +237,10 @@ fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
     }
     if is_paste(event) {
         return iced::clipboard::read().map(Msg::Paste);
+    }
+    if let Some(forward) = cycle_key(event) {
+        cycle(app, forward);
+        return Task::none();
     }
     if let Some(lines) = page_scroll(event) {
         scroll_focused(app, lines);
@@ -241,6 +278,34 @@ fn is_copy(app: &App, event: &keyboard::Event) -> bool {
             .panes
             .get(app.focused)
             .is_some_and(|p| p.selection.is_some_and(|s| !s.is_empty()))
+}
+
+/// Ctrl+Tab focuses the next pane, Ctrl+Shift+Tab the previous one.
+fn cycle_key(event: &keyboard::Event) -> Option<bool> {
+    let keyboard::Event::KeyPressed {
+        key: Key::Named(Named::Tab),
+        modifiers,
+        ..
+    } = event
+    else {
+        return None;
+    };
+    modifiers.control().then_some(!modifiers.shift())
+}
+
+fn cycle(app: &mut App, forward: bool) {
+    let n = app.panes.len();
+    if n < 2 {
+        return;
+    }
+    app.focused = if forward {
+        (app.focused + 1) % n
+    } else {
+        (app.focused + n - 1) % n
+    };
+    if app.layout == Layout::Focus {
+        resize_all(app);
+    }
 }
 
 /// Shift+PageUp / Shift+PageDown scroll the focused pane by a screen.
@@ -329,15 +394,19 @@ fn default_shell() -> String {
 }
 
 fn next_size(app: &App) -> (u16, u16) {
+    if app.layout == Layout::Focus {
+        return app.cells_for(app.grid_area());
+    }
     let rects = grid(app.panes.len() + 1, app.grid_area(), GAP);
     rects.last().map_or((80, 24), |r| app.cells_for(*r))
 }
 
 fn resize_all(app: &mut App) {
+    // Hidden panes (focus layout) keep their size until they are shown again.
     let changes: Vec<Message> = app
-        .panes
-        .iter()
-        .zip(app.pane_rects())
+        .visible()
+        .into_iter()
+        .filter_map(|(i, rect)| app.panes.get(i).map(|pane| (pane, rect)))
         .filter(|(pane, _)| !pane.ended())
         .filter_map(|(pane, rect)| {
             let (cols, rows) = app.cells_for(rect);

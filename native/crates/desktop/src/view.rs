@@ -1,6 +1,6 @@
 //! Drawing: the top bar, the session list, the pane grid and the dialogs, in Quiet Slate.
 
-use crate::app::{confirm_name, App, Msg, LAUNCHERS};
+use crate::app::{confirm_name, App, Layout, Msg, LAUNCHERS};
 use crate::paint::paint;
 use crate::pane::{Kind, Pane};
 use crate::selection::Point;
@@ -55,6 +55,19 @@ fn top_bar(app: &App, p: Palette) -> Element<'_, Msg> {
         );
     }
     bar = bar.push(Space::new().width(Length::Fill));
+    bar = bar.push(segment(
+        "Grid",
+        app.layout == Layout::Grid,
+        Msg::SetLayout(Layout::Grid),
+        p,
+    ));
+    bar = bar.push(segment(
+        "Focus",
+        app.layout == Layout::Focus,
+        Msg::SetLayout(Layout::Focus),
+        p,
+    ));
+    bar = bar.push(Space::new().width(Length::Fixed(8.0)));
     if !app.status.is_empty() {
         bar = bar.push(text(app.status.clone()).size(12).color(p.err));
     }
@@ -170,7 +183,10 @@ fn close_button<'a>(i: usize, p: Palette) -> Element<'a, Msg> {
 
 fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
     let mut layer = stack![].width(Length::Fill).height(Length::Fill);
-    for (i, (pane, rect)) in app.panes.iter().zip(app.pane_rects()).enumerate() {
+    for (i, rect) in app.visible() {
+        let Some(pane) = app.panes.get(i) else {
+            continue;
+        };
         let placed = container(pane_view(app, pane, i, rect.w, rect.h, p)).padding(Padding {
             top: rect.y,
             left: rect.x,
