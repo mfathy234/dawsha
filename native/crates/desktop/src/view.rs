@@ -25,7 +25,9 @@ mod usage;
 mod widgets;
 
 use self::companion::{pip, pip_for};
-use self::dialogs::{account_dialog, bridge_dialog, confirm_dialog, recording_dialog};
+use self::dialogs::{
+    account_dialog, bridge_dialog, confirm_dialog, recording_dialog, update_dialog,
+};
 use self::menus::{folder_menu, resume_menu};
 use self::mini::mini_window;
 use self::panel::panel;
@@ -82,6 +84,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     }
     if let Some(delete) = &app.panel.recordings.confirm {
         layers = layers.push(recording_dialog(delete, p));
+    }
+    if let (true, Some(version)) = (app.update_confirm, app.update.version.as_deref()) {
+        layers = layers.push(update_dialog(version, p));
     }
     layers.into()
 }

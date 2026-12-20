@@ -22,6 +22,7 @@ mod startup;
 mod status;
 #[cfg(windows)]
 mod tray;
+mod update;
 mod windows;
 
 pub use self::chat::composer_id;
@@ -41,8 +42,8 @@ use self::launch::start;
 use self::notify::{needs_scan, notify_clicks};
 use self::pane_sessions::{scan_sessions, sessions_found, without_open};
 use self::panel::{
-    accounts_act, accounts_updated, ask_account, cancel_account, confirm_account, select_tab,
-    toggle as toggle_panel, usage_loaded, usage_read,
+    accounts_act, accounts_tick, accounts_updated, ask_account, cancel_account, confirm_account,
+    select_tab, toggle as toggle_panel, usage_loaded, usage_read,
 };
 use self::panes::{ask_close, confirm_close, resize_all};
 use self::pointer::{hover, press, select_word, wheel};
@@ -60,10 +61,16 @@ use self::skills::{
 use self::startup::{startup_loaded, startup_read, startup_set};
 #[cfg(windows)]
 use self::tray::tray_actions;
+use self::update::{
+    ask_restart, cancel_restart, check, checked, confirm_restart, downloaded, first_check_at,
+    pill_pressed,
+};
 use self::windows::{toggle_mini, window_event};
+use crate::accounts_worker::AccountsWorker;
 use crate::chat::ChatState;
 use crate::chat_log::LogRead;
 use crate::companion::Companion;
+use crate::http::UreqSend;
 use crate::input::paste_bytes;
 use crate::layout::{grid_fit, term_size, Rect};
 use crate::link::Link;
@@ -72,13 +79,15 @@ use crate::notify::NeedsWatch;
 use crate::pane::{Kind, Pane};
 use crate::panel::{Confirm, Panel, PanelTab};
 use crate::selection::Point;
-use crate::services::{AccountOp, AccountsUpdate, Locations};
+use crate::services::{open_accounts, system_clock, AccountOp, AccountsUpdate, Locations};
 use crate::session_outputs::SessionOutput;
 use crate::settings::{Settings, Theme};
 use crate::skills_service::{SkillExport, SkillOp, SkillsUpdate};
 use crate::skills_view::{SkillFilter, SkillKind};
 use crate::startup::StartupState;
 use crate::theme::{GAP, PANEL_WIDTH, PANE_HEADER, PANE_PAD, SIDEBAR, TOP_BAR};
+use crate::update_check::Offer;
+use crate::updates::UpdateState;
 use crate::usage_view::UsageView;
 use dawsha_agents::scan::Resumable;
 use dawsha_chat::commands::Command;
@@ -89,6 +98,7 @@ use iced::mouse::ScrollDelta;
 use iced::{keyboard, window};
 use iced::{Size, Task};
 use std::collections::HashMap;
+use std::path::PathBuf;
 
 /// The programs the top bar can start: (kind, environment override, default command).
 pub const LAUNCHERS: [(Kind, &str, &str); 4] = [
@@ -207,6 +217,16 @@ pub struct App {
     pub panel: Panel,
     /// Where the side panel's data lives.
     pub locations: Locations,
+    /// The accounts worker: the one thread that runs every account read and change, in order.
+    pub accounts: AccountsWorker,
+    /// The native preview's update state: whether one is ready, downloading or failed.
+    pub update: UpdateState,
+    /// The downloaded installer, once its checksum matched.
+    pub update_file: Option<PathBuf>,
+    /// When the next automatic update check is due; None while one is running or none is scheduled.
+    pub update_check_at: Option<std::time::Instant>,
+    /// True while the restart question for the ready update is open.
+    pub update_confirm: bool,
     commands: HashMap<SessionId, String>,
     /// Messages that had no connection to go to, newest last (at most [`UNSENT_CAP`]).
     pub unsent: Vec<Message>,
@@ -298,6 +318,21 @@ pub enum Msg {
     AskAccount(Confirm),
     CancelAccount,
     ConfirmAccount,
+    /// Check GitHub for a newer native preview now (the Settings button).
+    CheckUpdates,
+    /// The check finished: a release to download, or nothing newer, or why it failed. `manual` is a check the user asked for.
+    UpdateChecked {
+        manual: bool,
+        result: Result<Option<Offer>, String>,
+    },
+    /// The installer was downloaded and checked, or why it was not.
+    UpdateDownloaded(Result<PathBuf, String>),
+    /// The update pill was pressed.
+    UpdatePressed,
+    /// Ask the user to confirm restarting into the ready update.
+    AskRestartUpdate,
+    CancelRestartUpdate,
+    ConfirmRestartUpdate,
     /// Show the installed skills or agents.
     SetSkillKind(SkillKind),
     /// Show only one provider's skills or agents.
@@ -392,6 +427,13 @@ impl App {
             layout: Layout::Grid,
             panel: Panel::default(),
             locations: Locations::from_env(),
+            accounts: AccountsWorker::spawn(system_clock(), |loc, clock| {
+                open_accounts(loc, UreqSend, clock)
+            }),
+            update: update::initial_state(),
+            update_file: None,
+            update_check_at: Some(first_check_at(std::time::Instant::now())),
+            update_confirm: false,
             commands: HashMap::new(),
             unsent: Vec::new(),
             settings_file: Some(settings_path()),
@@ -500,6 +542,8 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             let sessions = scan_sessions(app);
             let now = std::time::Instant::now();
             let chat = chat::refresh(app, now);
+            accounts_tick(app, now);
+            let updates = update::tick(app, now);
             let refresh = if app.panel.usage_due(now) {
                 usage_read(app)
             } else if app.panel.session_due(now) {
@@ -515,19 +559,27 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 chat,
                 alerts,
                 clicks,
+                updates,
             ]);
             #[cfg(not(windows))]
-            return Task::batch([refresh, sessions, chat, alerts, clicks]);
+            return Task::batch([refresh, sessions, chat, alerts, clicks, updates]);
         }
         Msg::PaneSessions(found) => sessions_found(app, found),
         Msg::TogglePanel => return toggle_panel(app),
         Msg::SelectTab(tab) => return select_tab(app, tab),
         Msg::UsageLoaded(result) => usage_loaded(app, result),
         Msg::AccountsUpdated(result) => accounts_updated(app, result),
-        Msg::SaveAccount => return accounts_act(app, AccountOp::Save),
+        Msg::SaveAccount => accounts_act(app, AccountOp::Save),
         Msg::AskAccount(confirm) => ask_account(app, confirm),
         Msg::CancelAccount => cancel_account(app),
-        Msg::ConfirmAccount => return confirm_account(app),
+        Msg::ConfirmAccount => confirm_account(app),
+        Msg::CheckUpdates => return check(app, true),
+        Msg::UpdateChecked { manual, result } => return checked(app, manual, result),
+        Msg::UpdateDownloaded(result) => downloaded(app, result),
+        Msg::UpdatePressed => return pill_pressed(app),
+        Msg::AskRestartUpdate => ask_restart(app),
+        Msg::CancelRestartUpdate => cancel_restart(app),
+        Msg::ConfirmRestartUpdate => return confirm_restart(app),
         Msg::SetSkillKind(kind) => app.panel.skills.kind = kind,
         Msg::SetSkillFilter(filter) => app.panel.skills.filter = filter,
         Msg::SearchSkills(text) => app.panel.skills.search = text,

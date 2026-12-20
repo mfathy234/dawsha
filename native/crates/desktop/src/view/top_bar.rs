@@ -2,6 +2,7 @@
 
 use crate::app::{App, Layout, Msg, LAUNCHERS};
 use crate::theme::{Palette, TOP_BAR};
+use crate::updates::{pill_label, show_pill, UpdateStatus};
 use iced::widget::{button, container, row, text, Space};
 use iced::{Background, Border, Element, Length, Padding};
 
@@ -84,6 +85,16 @@ pub(super) fn top_bar(app: &App, p: Palette) -> Element<'_, Msg> {
         .spacing(4)
         .align_y(iced::Alignment::Center);
         bar = bar.push(container(note).max_width(520.0).clip(true));
+    }
+    if show_pill(&app.update) {
+        let action = matches!(app.update.status, UpdateStatus::Ready | UpdateStatus::Error)
+            .then_some(Msg::UpdatePressed);
+        bar = bar.push(
+            button(text(pill_label(&app.update)).size(13))
+                .padding(Padding::from([4.0, 11.0]))
+                .style(move |_, status| control(p, status, false))
+                .on_press_maybe(action),
+        );
     }
     bar = bar.push(
         button(text("Panel").size(13))

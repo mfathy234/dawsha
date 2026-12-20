@@ -190,3 +190,31 @@ pub(super) fn account_dialog<'a>(confirm: &Confirm, p: Palette) -> Element<'a, M
     .width(Length::Fixed(440.0));
     modal(card, p)
 }
+
+/// Confirms restarting into a ready update, naming its version on the message and on the button.
+pub(super) fn update_dialog<'a>(version: &str, p: Palette) -> Element<'a, Msg> {
+    let title = format!("Restart to update to {version}?");
+    let body = format!(
+        "Dawsha Native closes and installs {version}, then opens again. The installer stops the background service, so running sessions end; save any work in them first."
+    );
+    let action = format!("Install {version} and restart");
+    let card = column![
+        text(title).size(16).font(bold()).color(p.text),
+        text(body).size(13).color(p.text2),
+        row![
+            Space::new().width(Length::Fill),
+            button(text("Cancel").size(13))
+                .padding(Padding::from([5.0, 12.0]))
+                .style(move |_, status| control(p, status, false))
+                .on_press(Msg::CancelRestartUpdate),
+            button(text(action).size(13).font(bold()))
+                .padding(Padding::from([5.0, 12.0]))
+                .style(move |_, status| primary(p, status))
+                .on_press(Msg::ConfirmRestartUpdate),
+        ]
+        .spacing(8),
+    ]
+    .spacing(12)
+    .width(Length::Fixed(440.0));
+    modal(card, p)
+}

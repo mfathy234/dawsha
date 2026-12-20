@@ -1,5 +1,6 @@
 //! The native Dawsha window: state, drawing and the pieces they use.
 pub mod accounts_view;
+pub mod accounts_worker;
 pub mod app;
 pub mod bridge;
 pub mod chat;
@@ -31,6 +32,7 @@ pub mod startup;
 pub mod theme;
 #[cfg(windows)]
 pub mod tray;
+pub mod update_check;
 pub mod updates;
 pub mod usage_view;
 pub mod view;

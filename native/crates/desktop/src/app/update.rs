@@ -1,0 +1,198 @@
+//! The window's update check: looking for a newer native preview, downloading and checking its installer, and restarting
+//! into it once the user agrees. Network work runs off the window's thread and comes back as messages.
+
+use super::{App, Msg};
+use crate::http::UreqSend;
+use crate::services::now_millis;
+use crate::startup::is_supported;
+use crate::update_check::{download_offer, find_offer, Offer, UreqDownload, UPDATES_DIR};
+use crate::updates::{detect_mode, UpdateMode, UpdateState, UpdateStatus};
+use dawsha_supervisor::paths::data_dir;
+use iced::Task;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+/// How long after the window starts its first update check waits.
+pub const FIRST_CHECK_AFTER: Duration = Duration::from_secs(10);
+/// How long between the automatic update checks.
+pub const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+/// The environment variable that marks a portable build, as Electron reads it.
+const PORTABLE_VAR: &str = "PORTABLE_EXECUTABLE_DIR";
+
+/// The update state a window starts with: installed builds check for updates, development runs do not.
+pub fn initial_state() -> UpdateState {
+    let installed = std::env::current_exe().is_ok_and(|exe| is_supported(cfg!(windows), &exe));
+    let portable = std::env::var(PORTABLE_VAR).ok();
+    let mode = detect_mode(installed, portable.as_deref(), false);
+    UpdateState::new(env!("CARGO_PKG_VERSION"), mode)
+}
+
+/// Where downloaded installers wait: the updates folder inside the native data folder.
+pub fn installer_dir() -> PathBuf {
+    data_dir().join(UPDATES_DIR)
+}
+
+/// Whether the window should start an automatic check now: not for development runs, not while one is running.
+pub fn check_due(app: &App, now: Instant) -> bool {
+    app.update.mode != UpdateMode::Dev
+        && !is_busy(&app.update)
+        && app.update_check_at.is_some_and(|at| now >= at)
+}
+
+/// Starts the automatic check when one is due. Called on every tick.
+pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
+    if check_due(app, now) {
+        return check(app, false);
+    }
+    Task::none()
+}
+
+/// Looks for a newer release. A manual check reports its failures; an automatic one stays quiet about them.
+pub(super) fn check(app: &mut App, manual: bool) -> Task<Msg> {
+    if app.update.mode == UpdateMode::Dev || is_busy(&app.update) {
+        return Task::none();
+    }
+    app.update_check_at = None;
+    app.update.status = UpdateStatus::Checking;
+    app.update.error = None;
+    let current = app.update.current_version.clone();
+    Task::perform(
+        async move { find_offer(&UreqSend, &current) },
+        move |result| Msg::UpdateChecked { manual, result },
+    )
+}
+
+/// The check finished: nothing newer, a release to download, or why the check failed.
+pub(super) fn checked(
+    app: &mut App,
+    manual: bool,
+    result: Result<Option<Offer>, String>,
+) -> Task<Msg> {
+    app.update.checked_at = Some(now_ms());
+    schedule_next(app);
+    match result {
+        Ok(None) => {
+            app.update.status = UpdateStatus::Idle;
+            app.update.version = None;
+            Task::none()
+        }
+        Ok(Some(offer)) if app.update.mode == UpdateMode::Installed => {
+            app.update.status = UpdateStatus::Downloading;
+            app.update.version = Some(offer.version.clone());
+            app.update.percent = 0.0;
+            Task::perform(
+                async move { download_offer(&UreqDownload, &offer, &installer_dir()) },
+                Msg::UpdateDownloaded,
+            )
+        }
+        Ok(Some(_)) => {
+            app.update.status = UpdateStatus::Idle;
+            Task::none()
+        }
+        Err(error) => {
+            if manual {
+                fail(app, error);
+            } else {
+                app.update.status = UpdateStatus::Idle;
+            }
+            Task::none()
+        }
+    }
+}
+
+/// The installer download finished: it is ready to install once its checksum matched, or it failed.
+pub(super) fn downloaded(app: &mut App, result: Result<PathBuf, String>) {
+    match result {
+        Ok(path) => {
+            app.update.status = UpdateStatus::Ready;
+            app.update.percent = 100.0;
+            app.update.error = None;
+            app.update_file = Some(path);
+        }
+        Err(error) => fail(app, error),
+    }
+}
+
+/// The update pill was pressed: ready updates ask first, failed ones are checked again.
+pub(super) fn pill_pressed(app: &mut App) -> Task<Msg> {
+    match app.update.status {
+        UpdateStatus::Ready => {
+            ask_restart(app);
+            Task::none()
+        }
+        UpdateStatus::Error => check(app, true),
+        _ => Task::none(),
+    }
+}
+
+/// Opens the question about restarting into the ready update. Nothing happens unless an installed build has one ready.
+pub(super) fn ask_restart(app: &mut App) {
+    if can_restart(app) {
+        app.update_confirm = true;
+    }
+}
+
+pub(super) fn cancel_restart(app: &mut App) {
+    app.update_confirm = false;
+}
+
+/// Starts the installer and quits the window. The supervisor keeps the sessions running.
+pub(super) fn confirm_restart(app: &mut App) -> Task<Msg> {
+    if !app.update_confirm {
+        return Task::none();
+    }
+    app.update_confirm = false;
+    if !can_restart(app) {
+        return Task::none();
+    }
+    let Some(installer) = app.update_file.clone() else {
+        return Task::none();
+    };
+    match start_installer(&installer) {
+        Ok(()) => iced::exit(),
+        Err(error) => {
+            fail(app, error);
+            Task::none()
+        }
+    }
+}
+
+/// Runs the installer silently. The window does not wait for it: the installer runs on its own.
+fn start_installer(installer: &Path) -> Result<(), String> {
+    std::process::Command::new(installer)
+        .arg("/S")
+        .spawn()
+        .map(|_| ())
+        .map_err(|_| "The update could not be started. Try again later.".to_string())
+}
+
+fn can_restart(app: &App) -> bool {
+    app.update.status == UpdateStatus::Ready && app.update.mode == UpdateMode::Installed
+}
+
+fn is_busy(state: &UpdateState) -> bool {
+    matches!(
+        state.status,
+        UpdateStatus::Checking | UpdateStatus::Downloading
+    )
+}
+
+fn fail(app: &mut App, error: String) {
+    app.update.status = UpdateStatus::Error;
+    app.update.error = Some(error);
+    app.update.checked_at = Some(now_ms());
+}
+
+fn schedule_next(app: &mut App) {
+    app.update_check_at = Some(Instant::now() + CHECK_EVERY);
+}
+
+/// The first automatic check's time, measured from when the window started.
+pub fn first_check_at(started: Instant) -> Instant {
+    started + FIRST_CHECK_AFTER
+}
+
+/// Unix milliseconds for the update state's timestamps.
+pub fn now_ms() -> u64 {
+    u64::try_from(now_millis()).unwrap_or(0)
+}

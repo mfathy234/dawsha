@@ -21,5 +21,10 @@ try {
   if (-not $nsis) { throw "makensis not found (install NSIS)" }
   & $nsis /V2 "/DVERSION=$Version" "/DOUTDIR=$dist" (Join-Path $PSScriptRoot "installer.nsi")
   if ($LASTEXITCODE -ne 0) { throw "makensis failed" }
+  # The window's update check downloads <installer>.sha256 beside the installer and refuses a mismatch.
+  Get-ChildItem $dist -Filter *.exe | ForEach-Object {
+    $hash = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLowerInvariant()
+    Set-Content -NoNewline -Encoding ascii -Path "$($_.FullName).sha256" -Value "$hash  $($_.Name)"
+  }
   Get-ChildItem $dist | ForEach-Object { "{0}  {1:N1} MiB" -f $_.Name, ($_.Length / 1MB) }
 } finally { Pop-Location }
