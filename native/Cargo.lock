@@ -919,6 +919,7 @@ dependencies = [
  "dawsha-devops",
  "dawsha-missions",
  "dawsha-recap",
+ "dawsha-services",
  "dawsha-sessions",
  "dawsha-skills",
  "dawsha-status",

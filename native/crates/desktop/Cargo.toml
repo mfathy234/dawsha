@@ -22,6 +22,7 @@ dawsha-timeline = { path = "../timeline" }
 dawsha-status = { path = "../status" }
 dawsha-winsafe = { path = "../winsafe" }
 dawsha-usage = { path = "../usage" }
+dawsha-services = { path = "../services" }
 dawsha-system = { path = "../system" }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 iced = { version = "0.14", features = ["tokio", "canvas"] }
