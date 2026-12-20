@@ -13,7 +13,7 @@ What Dawsha Native covers so far, against [feature-ledger.md](feature-ledger.md)
 | `onExit` | wip | `Exit` message; ended panes stay until dismissed | `tests/session.rs` |
 | `listSessions` | wip | snapshots of every session on attach | `tests/server.rs` (reconnect) |
 
-## Milestone 2: daily driver (in progress)
+## Milestone 2: daily driver (done, in the window)
 
 | Ledger feature | Status | Native code | Test |
 |---|---|---|---|
@@ -43,7 +43,10 @@ What Dawsha Native covers so far, against [feature-ledger.md](feature-ledger.md)
 | recordings | wip | supervisor records in the Electron format when on (default off); Recordings tab with confirmed delete | supervisor `tests/recording.rs`, desktop `tests/recordings.rs` |
 | Mini window, Pip | wip | always-on-top Mini window from the tray; Pip with moods, 60 fps cap, still under reduced motion | desktop `tests/mini.rs`, `tests/companion.rs` |
 
-Still open in milestone 2: live account limits and update download (in progress).
+| live account limits | wip | one accounts service on its own thread; limits refreshed when the Accounts tab opens and every minute while open | desktop `tests/accounts_worker.rs` |
+| update download | wip | `native-v` releases only; installer and `.sha256` verified before the "Restart to update" pill; asks first, naming the version | desktop `tests/update_check.rs`, `tests/updates.rs` |
+
+Milestone 2 is complete in the window; every row above is `wip` until it has an acceptance test matching the Electron one.
 
 ## Milestone 3: workspace (library crates in progress)
 
