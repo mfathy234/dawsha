@@ -1,7 +1,7 @@
 //! A terminal screen that wraps alacritty_terminal and returns plain lines, the cursor and dawsha-core snapshots.
 
 use alacritty_terminal::event::{Event, EventListener};
-use alacritty_terminal::grid::Dimensions;
+use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::index::{Column, Line};
 use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::test::TermSize;
@@ -92,11 +92,33 @@ impl Screen {
         result
     }
 
+    /// Scrolls the view into the history: positive `lines` go back (up), negative come forward.
+    pub fn scroll(&mut self, lines: i32) {
+        self.term.scroll_display(Scroll::Delta(lines));
+    }
+
+    /// Returns to the live screen (the bottom of the history).
+    pub fn scroll_to_bottom(&mut self) {
+        self.term.scroll_display(Scroll::Bottom);
+    }
+
+    /// How many lines the view is scrolled back; 0 is the live screen.
+    pub fn display_offset(&self) -> usize {
+        self.term.grid().display_offset()
+    }
+
+    fn offset(&self) -> i32 {
+        i32::try_from(self.display_offset()).unwrap_or(i32::MAX)
+    }
+
     /// Returns the current cursor position.
     pub fn cursor(&self) -> Cursor {
         let point = self.term.grid().cursor.point;
+        let (_, rows) = self.size();
+        // While scrolled back the cursor's row moves down with the view; it is kept on the screen.
+        let row = (point.line.0 + self.offset()).clamp(0, i32::from(rows.max(1)) - 1);
         Cursor {
-            row: point.line.0.max(0) as u16,
+            row: u16::try_from(row).unwrap_or(0),
             col: u16::try_from(point.column.0).unwrap_or(u16::MAX),
         }
     }
@@ -123,7 +145,8 @@ impl Screen {
         let (cols, _) = self.size();
         let mut s = String::new();
         for x in 0..cols as usize {
-            let cell = &self.term.grid()[Line(y as i32)][Column(x)];
+            let line = Line(i32::try_from(y).unwrap_or(i32::MAX) - self.offset());
+            let cell = &self.term.grid()[line][Column(x)];
             if cell
                 .flags
                 .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)

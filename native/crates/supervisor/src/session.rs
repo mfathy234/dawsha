@@ -131,6 +131,22 @@ impl Session {
         self.id
     }
 
+    /// Scrolls the view back (positive) or forward (negative) through the history.
+    pub fn scroll(&mut self, lines: i32) {
+        self.screen.scroll(lines);
+    }
+
+    /// How many lines the view is scrolled back; 0 is live.
+    pub fn display_offset(&self) -> usize {
+        self.screen.display_offset()
+    }
+
+    /// Sends typed input to the program; the view returns to the live screen first.
+    pub fn type_input(&mut self, bytes: &[u8]) -> Result<(), SessionError> {
+        self.screen.scroll_to_bottom();
+        self.write_input(bytes)
+    }
+
     pub fn write_input(&mut self, bytes: &[u8]) -> Result<(), SessionError> {
         self.writer.write_all(bytes)?;
         self.writer.flush()?;
