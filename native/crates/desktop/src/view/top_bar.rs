@@ -88,6 +88,12 @@ pub(super) fn top_bar(app: &App, p: Palette) -> Element<'_, Msg> {
         Msg::SetLayout(Layout::Services),
         p,
     ));
+    bar = bar.push(segment(
+        "Delivery",
+        app.layout == Layout::Delivery,
+        Msg::SetLayout(Layout::Delivery),
+        p,
+    ));
     bar = bar.push(Space::new().width(Length::Fixed(8.0)));
     if !app.status.is_empty() {
         let note = row![
