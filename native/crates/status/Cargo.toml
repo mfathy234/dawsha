@@ -1,0 +1,13 @@
+[package]
+name = "dawsha-status"
+description = "Session status parsing, attention rules, and agent status bridge files."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+serde = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[lints]
+workspace = true

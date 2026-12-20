@@ -11,5 +11,6 @@ pub mod settings;
 pub mod theme;
 #[cfg(windows)]
 pub mod tray;
+pub mod updates;
 pub mod view;
 pub mod xterm;
