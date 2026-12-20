@@ -10,6 +10,7 @@ version.workspace = true
 dawsha-core = { path = "../core" }
 dawsha-supervisor = { path = "../supervisor" }
 dawsha-terminal = { path = "../terminal" }
+dawsha-agents = { path = "../agents" }
 iced = { version = "0.14", features = ["tokio"] }
 interprocess = "2.4"
 rfd = "0.15"

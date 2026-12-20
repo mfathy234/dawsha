@@ -8,6 +8,7 @@ use crate::pane::{kind_of, name_panes, Kind, Pane};
 use crate::selection::{word_at, Point, Selection};
 use crate::settings::{self, Settings, Theme};
 use crate::theme::{GAP, PANE_HEADER, PANE_PAD, SIDEBAR, TOP_BAR};
+use dawsha_agents::scan::{resume_args, Agent, Resumable};
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
 use iced::keyboard::{self, key::Named, Key};
@@ -38,6 +39,9 @@ pub fn autostart(list: &str) -> Vec<Msg> {
         .collect()
 }
 
+/// How many saved sessions the Resume menu lists.
+pub const RESUME_LIMIT: usize = 15;
+
 /// Lines moved per mouse-wheel notch.
 const WHEEL_LINES: f32 = 3.0;
 
@@ -65,6 +69,9 @@ pub struct App {
     pub settings: Settings,
     pub show_settings: bool,
     pub show_folders: bool,
+    pub show_resume: bool,
+    /// The saved sessions for the current folder, once listed; None while loading.
+    pub resumable: Option<Vec<Resumable>>,
     /// The session waiting for the user to confirm closing it.
     pub confirm_close: Option<SessionId>,
     pub layout: Layout,
@@ -105,6 +112,10 @@ pub enum Msg {
     Cycle(bool),
     ToggleFolders,
     DismissStatus,
+    ToggleResume,
+    /// The saved sessions for the current folder, newest first.
+    ResumeList(Vec<Resumable>),
+    Resume(Resumable),
     /// Open the system folder picker.
     PickFolder,
     /// The picker closed: the chosen folder, or None when cancelled.
@@ -125,6 +136,8 @@ impl App {
             settings,
             show_settings: false,
             show_folders: false,
+            show_resume: false,
+            resumable: None,
             confirm_close: None,
             layout: Layout::Grid,
             commands: HashMap::new(),
@@ -228,6 +241,17 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::Cycle(forward) => cycle(app, forward),
         Msg::DismissStatus => app.status.clear(),
+        Msg::ToggleResume => {
+            app.show_resume = !app.show_resume;
+            app.show_folders = false;
+            app.show_settings = false;
+            if app.show_resume {
+                app.resumable = None;
+                return load_resumable(app.settings.folder.clone());
+            }
+        }
+        Msg::ResumeList(list) => app.resumable = Some(list),
+        Msg::Resume(session) => resume(app, &session),
         Msg::ToggleFolders => {
             app.show_folders = !app.show_folders;
             app.show_settings = false;
@@ -380,6 +404,11 @@ fn send_input(app: &mut App, bytes: Vec<u8>) {
 }
 
 fn start(app: &mut App, index: usize) {
+    start_with(app, index, Vec::new());
+}
+
+/// Starts launcher `index` with `extra` arguments after the program (such as a resume flag).
+fn start_with(app: &mut App, index: usize, extra: Vec<String>) {
     let Some((kind, var, default)) = LAUNCHERS.get(index).copied() else {
         return;
     };
@@ -392,9 +421,15 @@ fn start(app: &mut App, index: usize) {
     };
     let (cols, rows) = next_size(app);
     let (program, args) = match kind {
-        Kind::Shell => (program, vec![]),
+        Kind::Shell => (program, extra),
         // Agents are npm scripts or .cmd files on Windows; cmd.exe finds and runs either.
-        _ => ("cmd.exe".to_string(), vec!["/k".to_string(), program]),
+        _ => (
+            "cmd.exe".to_string(),
+            ["/k".to_string(), program]
+                .into_iter()
+                .chain(extra)
+                .collect(),
+        ),
     };
     let cwd = app.settings.folder.clone().unwrap_or_default();
     app.send(Message::Spawn {
@@ -404,6 +439,46 @@ fn start(app: &mut App, index: usize) {
         rows,
         cwd,
     });
+}
+
+/// Resumes a saved session in a new pane.
+fn resume(app: &mut App, session: &Resumable) {
+    app.show_resume = false;
+    let index = match session.agent {
+        Agent::Claude => 1,
+        Agent::Codex => 2,
+    };
+    start_with(app, index, resume_args(session.agent, &session.id));
+}
+
+/// Lists the sessions saved for the current folder, off the window's thread.
+fn load_resumable(folder: Option<String>) -> Task<Msg> {
+    Task::perform(
+        async move {
+            let Some(folder) = folder else {
+                return Vec::new();
+            };
+            let mut all = Vec::new();
+            if let Some(dir) = dawsha_agents::scan::claude_projects_dir() {
+                all.extend(dawsha_agents::scan::claude_sessions(
+                    &dir,
+                    &folder,
+                    RESUME_LIMIT,
+                ));
+            }
+            if let Some(home) = dawsha_agents::scan::codex_home() {
+                all.extend(dawsha_agents::scan::codex_sessions(
+                    &home,
+                    &folder,
+                    RESUME_LIMIT,
+                ));
+            }
+            all.sort_by_key(|s| std::cmp::Reverse(s.modified));
+            all.truncate(RESUME_LIMIT);
+            all
+        },
+        Msg::ResumeList,
+    )
 }
 
 /// A real program file. The Microsoft Store puts empty placeholder files (app execution aliases)

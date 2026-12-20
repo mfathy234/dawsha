@@ -26,5 +26,7 @@ What Dawsha Native covers so far, against [feature-ledger.md](feature-ledger.md)
 | colours and attributes (no ledger row: inside xterm) | wip | style runs in snapshots and deltas; 16-colour theme, xterm 256, true colour | core `tests/style.rs`, terminal `tests/screen.rs`, desktop `tests/paint.rs` |
 | `pickFolder` / `checkFolder` | wip | folder button: recent folders and the Windows picker; the supervisor refuses a missing folder | desktop `tests/recent.rs`, `tests/app.rs`, supervisor `tests/server.rs` |
 | layouts (Grid / Focus) | wip | Focus shows one session; Ctrl+Tab cycles | desktop `tests/app.rs` |
+| `listResumable` | wip | Resume menu: Claude Code and Codex sessions saved for the current folder, newest first, titles read the same way as the Electron app; a click resumes it in a new pane | agents `tests/claude.rs`, `tests/codex.rs`, `tests/scan.rs` |
+| Shell default (no ledger row) | done | PowerShell 7 only when a real `pwsh.exe` exists; the Microsoft Store placeholder is skipped | desktop `tests/app.rs` |
 
-Not started in milestone 2: agents (accounts, rules, bridge), companion, Mini window, tray, layouts, recordings, skills, resumable sessions, shell history.
+Not started in milestone 2: agents (accounts, rules, bridge), companion, Mini window, tray, recordings, skills, Antigravity resume, shell history.

@@ -1,0 +1,12 @@
+[package]
+name = "dawsha-agents"
+description = "What Dawsha knows about the coding agents: their saved sessions and how to resume them."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+serde_json = "1"
+
+[lints]
+workspace = true
