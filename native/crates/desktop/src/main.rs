@@ -2,7 +2,7 @@
 //! process that keeps sessions alive when this window closes.
 #![windows_subsystem = "windows"]
 
-use dawsha_desktop::app::{autostart, load_settings, update, App, Msg};
+use dawsha_desktop::app::{autostart_indexes, load_settings, update, App, Msg};
 use dawsha_desktop::link::Link;
 use dawsha_desktop::view::view;
 use iced::{keyboard, time, window, Size, Subscription, Task};
@@ -27,9 +27,10 @@ fn boot() -> (App, Task<Msg>) {
             status = e;
         }
     }
-    let mut starts = std::env::var("DAWSHA_NATIVE_AUTOSTART")
-        .map(|l| autostart(&l))
+    let pending = std::env::var("DAWSHA_NATIVE_AUTOSTART")
+        .map(|l| autostart_indexes(&l))
         .unwrap_or_default();
+    let mut starts = Vec::new();
     // DAWSHA_NATIVE_PANEL=accounts|usage|skills|session opens the side panel on that tab at start
     // (for screenshots and demos).
     if let Some(tab) = std::env::var("DAWSHA_NATIVE_PANEL")
@@ -40,7 +41,11 @@ fn boot() -> (App, Task<Msg>) {
         starts.push(Msg::SelectTab(tab));
     }
     (
-        App::new(link, status, settings),
+        {
+            let mut app = App::new(link, status, settings);
+            app.pending_autostart = pending;
+            app
+        },
         Task::batch(starts.into_iter().map(Task::done)),
     )
 }

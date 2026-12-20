@@ -138,3 +138,35 @@ fn term_size_is_at_least_one_by_one() {
     );
     assert_eq!(term_size(AREA, 0.0, 16.0, 0.0), (1, 37));
 }
+
+#[test]
+fn grid_drops_columns_when_panes_would_be_too_narrow() {
+    use dawsha_desktop::layout::{grid_min, Rect};
+    let area = Rect {
+        x: 0.0,
+        y: 0.0,
+        w: 1000.0,
+        h: 800.0,
+    };
+    // Nine panes are 3 x 3 when there is room...
+    assert_eq!(
+        grid_min(9, area, 8.0, 300.0)
+            .iter()
+            .filter(|r| r.y == 0.0)
+            .count(),
+        3
+    );
+    // ...but 2 per row when a pane must be at least 450 px wide.
+    let narrow = grid_min(9, area, 8.0, 450.0);
+    assert_eq!(narrow.len(), 9);
+    assert_eq!(narrow.iter().filter(|r| r.y == 0.0).count(), 2);
+    assert!(narrow.iter().all(|r| r.w >= 450.0));
+    // One column is always allowed.
+    assert_eq!(
+        grid_min(3, Rect { w: 100.0, ..area }, 8.0, 450.0)
+            .iter()
+            .filter(|r| r.y == 0.0)
+            .count(),
+        1
+    );
+}

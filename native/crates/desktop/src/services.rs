@@ -123,13 +123,40 @@ pub enum AccountOp {
 }
 
 /// Reads the usage for today and for the last 7 days.
-pub fn load_usage(locations: Option<&UsageLocations>, now: i64) -> Result<UsageView, String> {
+pub fn load_usage(
+    locations: Option<&UsageLocations>,
+    now: i64,
+    folders: &[String],
+) -> Result<UsageView, String> {
     let loc = locations.ok_or_else(|| NO_DATA_FOLDER.to_string())?;
+    let projects = usage_projects(folders);
     let mut service = UsageService::new(loc.history.clone());
     service.load();
-    let today: UsageReport = service.report(&loc.homes, UsageRange::Today, now, &[]);
-    let week: UsageReport = service.report(&loc.homes, UsageRange::Days7, now, &[]);
+    let today: UsageReport = service.report(&loc.homes, UsageRange::Today, now, &projects);
+    let week: UsageReport = service.report(&loc.homes, UsageRange::Days7, now, &projects);
     Ok(UsageView::build(&today, &week))
+}
+
+/// The usage report's projects: one per folder, named after its last path part. The window has
+/// no project list yet, so the recent folders stand in for it.
+pub fn usage_projects(folders: &[String]) -> Vec<dawsha_usage::agent::Project> {
+    folders
+        .iter()
+        .filter(|folder| !folder.trim().is_empty())
+        .map(|folder| {
+            let trimmed = folder.trim_end_matches(['\\', '/']);
+            let name = trimmed
+                .rsplit(['\\', '/'])
+                .next()
+                .filter(|n| !n.is_empty())
+                .unwrap_or(trimmed);
+            dawsha_usage::agent::Project {
+                id: folder.clone(),
+                name: name.to_string(),
+                folder: folder.clone(),
+            }
+        })
+        .collect()
 }
 
 /// Reads the saved accounts and the login Claude Code is using, with `http` for limit fetches.

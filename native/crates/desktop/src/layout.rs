@@ -10,11 +10,23 @@ pub struct Rect {
 
 /// Tiles n panes into a given area with a specified gap between them.
 pub fn grid(n: usize, area: Rect, gap: f32) -> Vec<Rect> {
+    grid_min(n, area, gap, 0.0)
+}
+
+/// Like [`grid`], but uses fewer columns (and more rows) when panes would be narrower than
+/// `min_w`. One column is always allowed, however narrow the area.
+pub fn grid_min(n: usize, area: Rect, gap: f32, min_w: f32) -> Vec<Rect> {
     if n == 0 {
         return Vec::new();
     }
 
-    let cols = (n as f32).sqrt().ceil() as usize;
+    let square = (n as f32).sqrt().ceil() as usize;
+    let fit = if min_w > 0.0 {
+        (((area.w + gap) / (min_w + gap)).floor() as usize).max(1)
+    } else {
+        square
+    };
+    let cols = square.min(fit);
     let rows = ((n as f32 / cols as f32).ceil()) as usize;
     let h = (area.h - gap * (rows as f32 - 1.0)) / rows as f32;
 

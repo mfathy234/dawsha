@@ -46,7 +46,7 @@ use self::skills::{
 #[cfg(windows)]
 use self::tray::tray_actions;
 use crate::input::paste_bytes;
-use crate::layout::{grid, term_size, Rect};
+use crate::layout::{grid_min, term_size, Rect};
 use crate::link::Link;
 use crate::pane::{Kind, Pane};
 use crate::panel::{Confirm, Panel, PanelTab};
@@ -77,6 +77,32 @@ pub const LAUNCHERS: [(Kind, &str, &str); 4] = [
 
 /// The launchers named in `list` (comma separated: shell, claude, codex, agy), as `Start`
 /// messages, for starting sessions when the window opens (`DAWSHA_NATIVE_AUTOSTART`).
+/// Runs the pending autostart launchers once AUTOSTART_WAIT has passed, unless the supervisor
+/// already gave the window sessions back (a reconnect), so a restart does not add more panes.
+pub fn run_autostart(app: &mut App) {
+    if app.pending_autostart.is_empty() || app.started.elapsed() < AUTOSTART_WAIT {
+        return;
+    }
+    let pending = std::mem::take(&mut app.pending_autostart);
+    if !app.panes.is_empty() {
+        return;
+    }
+    for index in pending {
+        start(app, index);
+    }
+}
+
+/// The launcher indexes named in a DAWSHA_NATIVE_AUTOSTART list.
+pub fn autostart_indexes(list: &str) -> Vec<usize> {
+    autostart(list)
+        .into_iter()
+        .filter_map(|msg| match msg {
+            Msg::Start(i) => Some(i),
+            _ => None,
+        })
+        .collect()
+}
+
 pub fn autostart(list: &str) -> Vec<Msg> {
     list.split(',')
         .filter_map(|name| match name.trim().to_ascii_lowercase().as_str() {
@@ -92,6 +118,13 @@ pub fn autostart(list: &str) -> Vec<Msg> {
 
 /// How many saved sessions the Resume menu lists.
 pub const RESUME_LIMIT: usize = 15;
+
+/// The fewest terminal columns a grid pane gets before the grid drops a column.
+pub const MIN_PANE_COLS: u16 = 50;
+
+/// How long after start the window waits for the supervisor's existing sessions before it runs
+/// DAWSHA_NATIVE_AUTOSTART; if any session came back, the autostart list is skipped.
+pub const AUTOSTART_WAIT: std::time::Duration = std::time::Duration::from_millis(1500);
 
 /// How many unsendable messages are kept.
 pub const UNSENT_CAP: usize = 64;
@@ -126,6 +159,11 @@ pub struct App {
     pub confirm_bridge: Option<crate::bridge::BridgeAction>,
     /// When the panes' activity was last read from their screens.
     pub last_status_scan: Option<std::time::Instant>,
+    /// Launchers DAWSHA_NATIVE_AUTOSTART asked for, run once the supervisor had time to send back
+    /// the sessions it already has (and skipped if it had any).
+    pub pending_autostart: Vec<usize>,
+    /// When the window started.
+    pub started: std::time::Instant,
     /// When the panes' agent sessions were last matched.
     pub last_session_scan: Option<std::time::Instant>,
     /// Whether a session match is running off the window's thread.
@@ -254,6 +292,8 @@ impl App {
             confirm_close: None,
             confirm_bridge: None,
             last_status_scan: None,
+            pending_autostart: Vec::new(),
+            started: std::time::Instant::now(),
             last_session_scan: None,
             session_scan_running: false,
             launches: HashMap::new(),
@@ -293,13 +333,25 @@ impl App {
     /// filling the area, in the focus layout.
     pub fn visible(&self) -> Vec<(usize, Rect)> {
         match self.layout {
-            Layout::Grid => grid(self.panes.len(), self.grid_area(), GAP)
-                .into_iter()
-                .enumerate()
-                .collect(),
+            Layout::Grid => grid_min(
+                self.panes.len(),
+                self.grid_area(),
+                GAP,
+                self.min_pane_width(),
+            )
+            .into_iter()
+            .enumerate()
+            .collect(),
             Layout::Focus if self.panes.is_empty() => Vec::new(),
             Layout::Focus => vec![(self.focused.min(self.panes.len() - 1), self.grid_area())],
         }
+    }
+
+    /// The narrowest a grid pane may be: wide enough for MIN_PANE_COLS columns, below which
+    /// shells such as PowerShell print width warnings.
+    pub fn min_pane_width(&self) -> f32 {
+        let (w, _) = self.cell();
+        f32::from(MIN_PANE_COLS) * w + 2.0 * PANE_PAD
     }
 
     /// Terminal columns and rows that fit a pane rectangle.
@@ -332,6 +384,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     match msg {
         Msg::Tick => {
             drain(app);
+            run_autostart(app);
             scan_status(app);
             let sessions = scan_sessions(app);
             let now = std::time::Instant::now();
