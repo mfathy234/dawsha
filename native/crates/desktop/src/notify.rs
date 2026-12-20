@@ -1,0 +1,137 @@
+//! Sessions that need the user: when a pane starts waiting, the toast text, the once-per-prompt rule, and the
+//! notification history the Electron app keeps in its user-data folder.
+
+use dawsha_core::ids::SessionId;
+use dawsha_status::prompt::parse_permission_detail;
+use dawsha_system::{
+    load_notifications, notify_text, save_notifications, NotificationText, PermissionDetail,
+};
+use serde_json::{json, Value};
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+
+/// What one pane's waiting state asks for in this scan.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct NeedsEvents {
+    /// The pane just started waiting, so the history gets a line for it.
+    pub record: bool,
+    /// The pane is waiting, the window is in the background and this prompt has not been announced yet.
+    pub toast: bool,
+}
+
+/// Remembers which panes were waiting at the last scan, and which prompts were already announced.
+#[derive(Debug, Default)]
+pub struct NeedsWatch {
+    waiting: HashSet<SessionId>,
+    announced: HashSet<SessionId>,
+}
+
+impl NeedsWatch {
+    /// An empty watch: no pane is waiting and nothing was announced.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Reports one pane for this scan. `window_focused` is whether the window has focus, and `pane_focused` whether the
+    /// pane is the one the user is in. A prompt is announced once; the user looking at the pane again re-arms it.
+    pub fn observe(
+        &mut self,
+        session: SessionId,
+        waiting: bool,
+        window_focused: bool,
+        pane_focused: bool,
+    ) -> NeedsEvents {
+        if !waiting {
+            self.waiting.remove(&session);
+            self.announced.remove(&session);
+            return NeedsEvents::default();
+        }
+        let record = self.waiting.insert(session);
+        if window_focused && pane_focused {
+            self.announced.remove(&session);
+            return NeedsEvents {
+                record,
+                toast: false,
+            };
+        }
+        let toast = !window_focused && self.announced.insert(session);
+        NeedsEvents { record, toast }
+    }
+
+    /// Forgets the panes that are no longer open.
+    pub fn retain(&mut self, open: &[SessionId]) {
+        self.waiting.retain(|session| open.contains(session));
+        self.announced.retain(|session| open.contains(session));
+    }
+}
+
+/// The toast for a pane that needs the user: its title, what it asks for, and the project and agent line.
+pub fn needs_text(title: &str, project: Option<&str>, agent: &str, tail: &str) -> NotificationText {
+    let parsed = parse_permission_detail(tail);
+    let detail = (!parsed.target.is_empty()).then_some(PermissionDetail {
+        tool: parsed.tool,
+        target: parsed.target,
+    });
+    notify_text(title, true, project, agent, detail.as_ref(), None)
+}
+
+/// The history line for a pane that started waiting, in the Electron format (`kind` and `source` are `needs`).
+pub fn needs_entry(
+    id: i64,
+    title: &str,
+    project: Option<&str>,
+    session: SessionId,
+    at: i64,
+) -> Value {
+    let message = match project.filter(|name| !name.is_empty()) {
+        Some(name) => format!("{title} in {name} needs you"),
+        None => format!("{title} needs you"),
+    };
+    let mut entry = json!({
+        "id": id,
+        "message": message,
+        "kind": "needs",
+        "source": "needs",
+        "at": at,
+        "read": false,
+        "target": {"type": "pane", "paneId": session.0.to_string()}
+    });
+    if let Some(name) = project.filter(|name| !name.is_empty()) {
+        entry["group"] = json!(name);
+    }
+    entry
+}
+
+/// Adds one entry at the top of the saved history. The id is one more than the largest saved id.
+pub fn append_history(folder: &Path, entry_at: impl FnOnce(i64) -> Value) -> Result<(), String> {
+    let mut list = load_notifications(folder);
+    let next = list
+        .iter()
+        .filter_map(|item| item.get("id").and_then(Value::as_i64))
+        .max()
+        .unwrap_or(0)
+        + 1;
+    let mut entries = vec![entry_at(next)];
+    entries.append(&mut list);
+    save_notifications(folder, &Value::Array(entries))
+}
+
+/// The Electron user-data folder: `DAWSHA_USER_DATA` when set, otherwise `Dawsha` under `%APPDATA%`.
+pub fn user_data_dir(env: impl Fn(&str) -> Option<String>) -> PathBuf {
+    if let Some(dir) = env("DAWSHA_USER_DATA").filter(|dir| !dir.is_empty()) {
+        return PathBuf::from(dir);
+    }
+    let roaming = env("APPDATA")
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home_dir(&env).join("AppData").join("Roaming"));
+    roaming.join("Dawsha")
+}
+
+/// The user's home folder: `USERPROFILE`, falling back to `HOME`, then the current folder.
+pub fn home_dir(env: impl Fn(&str) -> Option<String>) -> PathBuf {
+    env("USERPROFILE")
+        .or_else(|| env("HOME"))
+        .filter(|dir| !dir.is_empty())
+        .map_or_else(|| PathBuf::from("."), PathBuf::from)
+}

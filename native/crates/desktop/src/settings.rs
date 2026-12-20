@@ -20,6 +20,10 @@ pub struct Settings {
     pub folder: Option<String>,
     /// Folders used before, most recent first (at most [`RECENT_CAP`]).
     pub recent_folders: Vec<String>,
+    /// Whether a session that needs the user shows a Windows notification.
+    pub notify_needs: bool,
+    /// Whether sessions started from now on are recorded by the supervisor.
+    pub record_sessions: bool,
 }
 
 /// How many recent folders are kept.
@@ -34,6 +38,8 @@ impl Default for Settings {
             confirm_close: true,
             folder: None,
             recent_folders: Vec::new(),
+            notify_needs: true,
+            record_sessions: false,
         }
     }
 }
@@ -142,6 +148,20 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
 
+    if let Some(v) = obj.get("notifyNeeds") {
+        match v.as_bool() {
+            Some(b) => settings.notify_needs = b,
+            None => warnings.push("notifyNeeds must be a boolean".into()),
+        }
+    }
+
+    if let Some(v) = obj.get("recordSessions") {
+        match v.as_bool() {
+            Some(b) => settings.record_sessions = b,
+            None => warnings.push("recordSessions must be a boolean".into()),
+        }
+    }
+
     if let Some(v) = obj.get("recentFolders") {
         match v.as_array() {
             Some(items) => {
@@ -174,7 +194,9 @@ pub fn to_json(settings: &Settings) -> String {
         "theme": theme_str,
         "confirmClose": settings.confirm_close,
         "folder": settings.folder,
-        "recentFolders": settings.recent_folders
+        "recentFolders": settings.recent_folders,
+        "notifyNeeds": settings.notify_needs,
+        "recordSessions": settings.record_sessions
     });
 
     serde_json::to_string_pretty(&val).unwrap_or_default()

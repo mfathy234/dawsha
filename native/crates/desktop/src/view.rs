@@ -10,6 +10,7 @@ mod accounts;
 mod dialogs;
 mod menus;
 mod panel;
+mod recordings;
 mod session;
 mod settings;
 mod sidebar;
@@ -19,7 +20,7 @@ mod top_bar;
 mod usage;
 mod widgets;
 
-use self::dialogs::{account_dialog, bridge_dialog, confirm_dialog};
+use self::dialogs::{account_dialog, bridge_dialog, confirm_dialog, recording_dialog};
 use self::menus::{folder_menu, resume_menu};
 use self::panel::panel;
 use self::settings::settings_panel;
@@ -61,6 +62,9 @@ pub fn view(app: &App) -> Element<'_, Msg> {
     }
     if app.panel.skills.confirm_remove {
         layers = layers.push(skills::remove_dialog(&app.panel.skills, p));
+    }
+    if let Some(delete) = &app.panel.recordings.confirm {
+        layers = layers.push(recording_dialog(delete, p));
     }
     layers.into()
 }

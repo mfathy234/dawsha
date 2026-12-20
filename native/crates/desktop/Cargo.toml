@@ -18,6 +18,7 @@ dawsha-timeline = { path = "../timeline" }
 dawsha-status = { path = "../status" }
 dawsha-winsafe = { path = "../winsafe" }
 dawsha-usage = { path = "../usage" }
+dawsha-system = { path = "../system" }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 iced = { version = "0.14", features = ["tokio"] }
 interprocess = "2.4"
@@ -33,4 +34,5 @@ name = "dawsha-native"
 path = "src/main.rs"
 
 [target.'cfg(windows)'.dependencies]
+tauri-winrt-notification = "0.8"
 tray-icon = "0.28"
