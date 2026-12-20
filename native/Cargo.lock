@@ -916,6 +916,7 @@ dependencies = [
  "dawsha-agents",
  "dawsha-chat",
  "dawsha-core",
+ "dawsha-devops",
  "dawsha-missions",
  "dawsha-recap",
  "dawsha-sessions",

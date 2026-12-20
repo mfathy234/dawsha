@@ -8,6 +8,7 @@ use crate::home::{
     SessionCard,
 };
 use crate::home_data::HomeUsage;
+use crate::home_peek::preview_lines;
 use crate::theme::{Palette, GAP, RADIUS_POP};
 use chrono::{Local, Timelike};
 use dawsha_agents::scan::Agent;
@@ -19,6 +20,11 @@ use iced::{Border, Color, Element, Length, Padding};
 use std::time::Instant;
 
 use super::companion::{pip, pip_for};
+use super::home_day::day_card;
+use super::home_limits::limits_card;
+use super::home_needs::needs_card;
+use super::home_pr::pr_card;
+use super::home_upnext::upnext_card;
 use super::panel::note;
 use super::widgets::{bold, mark_view, row_style, surface};
 
@@ -34,6 +40,17 @@ pub(super) fn home_view(app: &App, p: Palette) -> Element<'_, Msg> {
         row![
             sessions_card(app, &groups, p).width(Length::FillPortion(3)),
             pip_card(app, p).width(Length::FillPortion(2)),
+        ]
+        .spacing(GAP),
+        row![
+            limits_card(app, p).width(Length::FillPortion(3)),
+            upnext_card(app, p).width(Length::FillPortion(2)),
+        ]
+        .spacing(GAP),
+        day_card(app, p),
+        row![
+            needs_card(app, p).width(Length::FillPortion(3)),
+            pr_card(app, p).width(Length::FillPortion(2)),
         ]
         .spacing(GAP),
         row![
@@ -137,7 +154,8 @@ fn sessions_card(app: &App, groups: &CardGroups, p: Palette) -> Container<'stati
         );
         for card in cards {
             let kind = app.panes.get(card.pane).map(|pane| pane.kind);
-            list = list.push(session_button(kind, theme, card, p));
+            let peek = peek_lines(app, card, state);
+            list = list.push(session_button(kind, theme, card, &peek, p));
         }
         body = body.push(list);
     }
@@ -153,20 +171,52 @@ fn state_color(state: CardState, p: Palette) -> Color {
     }
 }
 
+/// The last lines a working session printed, shown under its card; other cards show none.
+fn peek_lines(app: &App, card: &SessionCard, state: CardState) -> Vec<String> {
+    if state != CardState::Working {
+        return Vec::new();
+    }
+    app.panes
+        .get(card.pane)
+        .map_or_else(Vec::new, |pane| preview_lines(&pane.reading_lines()))
+}
+
+/// The colour of a card's state, for the chips and the day timeline alike.
+pub(super) fn tone_of(state: CardState, p: Palette) -> Color {
+    state_color(state, p)
+}
+
+/// A small outlined label, such as a window's name or a state.
+pub(super) fn chip(label: String, color: Color, p: Palette) -> Element<'static, Msg> {
+    container(text(label).size(10).color(color))
+        .padding(Padding::from([1.0, 6.0]))
+        .style(move |_| surface(p.surface, Some(rounded(color))))
+        .into()
+}
+
 fn session_button(
     kind: Option<crate::pane::Kind>,
     theme: crate::settings::Theme,
     card: &SessionCard,
+    peek: &[String],
     p: Palette,
 ) -> Element<'static, Msg> {
     let marker = kind.map(|kind| mark_view(kind, theme));
-    let details = column![
+    let mut details = column![
         text(card.title.clone()).size(13).color(p.text),
         text(format!("{} · {}", card.agent, card.state.label()))
             .size(11)
             .color(state_color(card.state, p)),
     ]
     .width(Length::Fill);
+    for line in peek {
+        details = details.push(
+            text(line.clone())
+                .size(11)
+                .font(iced::Font::MONOSPACE)
+                .color(p.text3),
+        );
+    }
     let content = row![marker.unwrap_or_else(|| Space::new().into()), details]
         .spacing(8)
         .align_y(iced::Alignment::Center);
@@ -335,14 +385,18 @@ fn hourly_chart(values: &[f64], current: usize, p: Palette) -> Element<'static, 
         .into()
 }
 
-fn card(title: &'static str, body: Column<'static, Msg>, p: Palette) -> Container<'static, Msg> {
+pub(super) fn card(
+    title: &'static str,
+    body: Column<'static, Msg>,
+    p: Palette,
+) -> Container<'static, Msg> {
     container(column![text(title).size(13).font(bold()).color(p.text), body].spacing(12))
         .padding(14)
         .width(Length::Fill)
         .style(move |_| surface(p.surface, Some(rounded(p.line))))
 }
 
-fn rounded(color: Color) -> Border {
+pub(super) fn rounded(color: Color) -> Border {
     Border {
         color,
         width: 1.0,

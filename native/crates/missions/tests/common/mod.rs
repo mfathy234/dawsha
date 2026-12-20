@@ -5,13 +5,25 @@ use dawsha_missions::quota::{LimitEntry, LimitStore, LimitWindow};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-/// A fresh folder under the system temp folder, named with the process id so parallel runs do not collide.
+static NEXT_FOLDER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// A fresh folder under the system temp folder, named with the process id and a counter so parallel
+/// runs and parallel tests asking for the same name do not collide. Returned as its real long path
+/// (CI temp folders can be 8.3 short names).
 pub fn temp_folder(name: &str) -> PathBuf {
-    let folder =
-        std::env::temp_dir().join(format!("dawsha-missions-{name}-{}", std::process::id()));
+    let index = NEXT_FOLDER.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let folder = std::env::temp_dir().join(format!(
+        "dawsha-missions-{name}-{}-{index}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).expect("temp folder should be created");
-    folder
+    let real = std::fs::canonicalize(&folder).expect("the temp folder's real path");
+    let text = real.to_string_lossy();
+    match text.strip_prefix(r"\\?\") {
+        Some(plain) => PathBuf::from(plain),
+        None => real.clone(),
+    }
 }
 
 pub fn task(id: &str, path: &str, needs: &[&str]) -> MissionTask {

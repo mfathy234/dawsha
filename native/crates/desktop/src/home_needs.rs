@@ -1,0 +1,102 @@
+//! Home's "Needs you" widget: the sessions waiting for the user, what each one asks and the quick replies the window offers.
+//! A reply is typed into the session's pane only after the user clicks it; this module only says what each reply sends.
+
+use crate::pane::Kind;
+use dawsha_status::prompt::{parse_menu_prompt, permission_prompt_text};
+
+/// The sentence shown while a waiting session shows no question the window can read.
+pub const WAITING_TEXT: &str = "Waiting for your permission";
+/// The most numbered choices a waiting session offers as quick replies.
+pub const CHOICES_MAX: u32 = 9;
+
+/// One quick reply: Allow and Deny answer a permission prompt; a number picks a menu row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum QuickReply {
+    Allow,
+    Deny,
+    Choice { number: u32, label: String },
+}
+
+impl QuickReply {
+    /// The button's words: "Allow", "Deny" or "1. Yes", the way the Electron Home numbers a choice.
+    pub fn label(&self) -> String {
+        match self {
+            Self::Allow => "Allow".to_string(),
+            Self::Deny => "Deny".to_string(),
+            Self::Choice { number, label } => format!("{number}. {label}"),
+        }
+    }
+
+    /// The bytes typed into the pane: Enter for Allow, Escape for Deny, the digit for a menu row.
+    pub fn bytes(&self) -> Vec<u8> {
+        match self {
+            Self::Allow => b"\r".to_vec(),
+            Self::Deny => b"\x1b".to_vec(),
+            Self::Choice { number, .. } => number.to_string().into_bytes(),
+        }
+    }
+}
+
+/// A session that waits: its pane, its name, its kind, the question it shows and the quick replies.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NeedsItem {
+    pub pane: usize,
+    pub title: String,
+    pub kind: Kind,
+    pub prompt: String,
+    pub replies: Vec<QuickReply>,
+}
+
+/// A pane as the needs list reads it: whether it waits and the screen text at its bottom.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NeedsRow {
+    pub pane: usize,
+    pub title: String,
+    pub kind: Kind,
+    pub waiting: bool,
+    pub tail: String,
+}
+
+/// The line above a permission question, or the menu's question, or the waiting sentence when neither is readable.
+pub fn prompt_line(tail: &str) -> String {
+    let permission = permission_prompt_text(tail);
+    if !permission.is_empty() {
+        return permission;
+    }
+    parse_menu_prompt(tail)
+        .map(|menu| menu.question)
+        .filter(|question| !question.trim().is_empty())
+        .unwrap_or_else(|| WAITING_TEXT.to_string())
+}
+
+/// The quick replies a waiting screen offers: Allow and Deny for a permission prompt, the numbered rows for a menu,
+/// and none when the screen shows neither.
+pub fn quick_replies(tail: &str) -> Vec<QuickReply> {
+    if !permission_prompt_text(tail).is_empty() {
+        return vec![QuickReply::Allow, QuickReply::Deny];
+    }
+    parse_menu_prompt(tail).map_or_else(Vec::new, |menu| {
+        menu.options
+            .into_iter()
+            .filter(|option| option.number <= CHOICES_MAX)
+            .map(|option| QuickReply::Choice {
+                number: option.number,
+                label: option.label,
+            })
+            .collect()
+    })
+}
+
+/// The waiting sessions, in pane order.
+pub fn needs_items(rows: &[NeedsRow]) -> Vec<NeedsItem> {
+    rows.iter()
+        .filter(|row| row.waiting)
+        .map(|row| NeedsItem {
+            pane: row.pane,
+            title: row.title.clone(),
+            kind: row.kind,
+            prompt: prompt_line(&row.tail),
+            replies: quick_replies(&row.tail),
+        })
+        .collect()
+}

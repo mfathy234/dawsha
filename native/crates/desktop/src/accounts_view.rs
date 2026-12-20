@@ -16,6 +16,8 @@ pub struct LimitBar {
     pub percent: f64,
     /// The reset sentence, such as "Resets in 2h 15m".
     pub reset: String,
+    /// When the window resets, in Unix milliseconds, when the provider says.
+    pub resets_at: Option<i64>,
 }
 
 /// One saved account as the tab lists it.
@@ -113,5 +115,6 @@ fn limit_bar(window: &LimitWindow, now: i64) -> LimitBar {
         label,
         percent: window.percent.clamp(0.0, 100.0),
         reset: reset_text(window.resets_at, now),
+        resets_at: window.resets_at,
     }
 }

@@ -81,7 +81,7 @@ fn accounts_read(app: &mut App) {
 }
 
 /// Asks the accounts worker to read the accounts and fetch the limits that are due. `force` is the open-tab fetch.
-fn accounts_refresh(app: &mut App, force: bool) {
+pub(super) fn accounts_refresh(app: &mut App, force: bool) {
     app.panel.accounts.refreshed_at = Some(Instant::now());
     submit_account(app, AccountsJob::Refresh { force });
 }
