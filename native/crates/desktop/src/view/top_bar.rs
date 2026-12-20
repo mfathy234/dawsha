@@ -63,6 +63,12 @@ pub(super) fn top_bar(app: &App, p: Palette) -> Element<'_, Msg> {
         Msg::SetLayout(Layout::Focus),
         p,
     ));
+    bar = bar.push(segment(
+        "Chat",
+        app.layout == Layout::Chat,
+        Msg::SetLayout(Layout::Chat),
+        p,
+    ));
     bar = bar.push(Space::new().width(Length::Fixed(8.0)));
     if !app.status.is_empty() {
         let note = row![

@@ -24,6 +24,9 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
         }
         return Task::none();
     }
+    if app.layout == Layout::Chat {
+        return Task::none();
+    }
     if is_copy(app, event) {
         return copy_selection(app);
     }

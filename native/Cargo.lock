@@ -914,6 +914,7 @@ dependencies = [
  "chrono",
  "dawsha-accounts",
  "dawsha-agents",
+ "dawsha-chat",
  "dawsha-core",
  "dawsha-sessions",
  "dawsha-skills",

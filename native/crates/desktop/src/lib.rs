@@ -2,6 +2,9 @@
 pub mod accounts_view;
 pub mod app;
 pub mod bridge;
+pub mod chat;
+pub mod chat_handover;
+pub mod chat_log;
 pub mod format;
 pub mod http;
 pub mod input;
