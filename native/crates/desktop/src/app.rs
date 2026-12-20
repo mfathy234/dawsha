@@ -6,6 +6,7 @@ mod bridge;
 mod folders;
 mod keys;
 mod launch;
+mod pane_sessions;
 mod panel;
 mod panes;
 mod pointer;
@@ -28,6 +29,7 @@ use self::bridge::confirm_bridge;
 use self::folders::{pick_folder, use_folder};
 use self::keys::{cycle, key, send_input};
 use self::launch::start;
+use self::pane_sessions::{scan_sessions, sessions_found, without_open};
 use self::panel::{
     accounts_act, accounts_updated, ask_account, cancel_account, confirm_account, select_tab,
     toggle as toggle_panel, usage_loaded, usage_read,
@@ -59,6 +61,7 @@ use crate::usage_view::UsageView;
 use dawsha_agents::scan::Resumable;
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
+use dawsha_supervisor::pane_env::Launch;
 use iced::keyboard;
 use iced::mouse::ScrollDelta;
 use iced::{Size, Task};
@@ -123,6 +126,12 @@ pub struct App {
     pub confirm_bridge: Option<crate::bridge::BridgeAction>,
     /// When the panes' activity was last read from their screens.
     pub last_status_scan: Option<std::time::Instant>,
+    /// When the panes' agent sessions were last matched.
+    pub last_session_scan: Option<std::time::Instant>,
+    /// Whether a session match is running off the window's thread.
+    pub session_scan_running: bool,
+    /// Launch details of panes whose first snapshot has not arrived yet.
+    launches: HashMap<SessionId, Launch>,
     /// Sessions waiting for the user at the last scan (shown in the tray tooltip).
     pub waiting: usize,
     /// Whether the status bridge is installed, read when Settings opens.
@@ -175,6 +184,8 @@ pub enum Msg {
     ConfirmBridge,
     /// The saved sessions for the current folder, newest first.
     ResumeList(Vec<Resumable>),
+    /// The agent session of each pane that matched in the last scan.
+    PaneSessions(Vec<(SessionId, String)>),
     Resume(Resumable),
     /// Open the system folder picker.
     PickFolder,
@@ -243,6 +254,9 @@ impl App {
             confirm_close: None,
             confirm_bridge: None,
             last_status_scan: None,
+            last_session_scan: None,
+            session_scan_running: false,
+            launches: HashMap::new(),
             waiting: 0,
             bridge: None,
             layout: Layout::Grid,
@@ -319,6 +333,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Tick => {
             drain(app);
             scan_status(app);
+            let sessions = scan_sessions(app);
             let now = std::time::Instant::now();
             let refresh = if app.panel.usage_due(now) {
                 usage_read(app)
@@ -328,10 +343,11 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 Task::none()
             };
             #[cfg(windows)]
-            return Task::batch([tray_actions(), refresh]);
+            return Task::batch([tray_actions(), refresh, sessions]);
             #[cfg(not(windows))]
-            return refresh;
+            return Task::batch([refresh, sessions]);
         }
+        Msg::PaneSessions(found) => sessions_found(app, found),
         Msg::TogglePanel => return toggle_panel(app),
         Msg::SelectTab(tab) => return select_tab(app, tab),
         Msg::UsageLoaded(result) => usage_loaded(app, result),
@@ -403,7 +419,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 return load_resumable(app.settings.folder.clone());
             }
         }
-        Msg::ResumeList(list) => app.resumable = Some(list),
+        Msg::ResumeList(list) => app.resumable = Some(without_open(app, list)),
         Msg::Resume(session) => resume(app, &session),
         Msg::ToggleFolders => {
             app.show_folders = !app.show_folders;

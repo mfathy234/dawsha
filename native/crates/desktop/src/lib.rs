@@ -9,6 +9,7 @@ pub mod layout;
 pub mod link;
 pub mod paint;
 pub mod pane;
+pub mod pane_session;
 pub mod panel;
 pub mod recent;
 pub mod selection;
