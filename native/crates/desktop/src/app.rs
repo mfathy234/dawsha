@@ -104,6 +104,7 @@ pub enum Msg {
     /// Focus the next pane (true) or the previous one (false), wrapping around.
     Cycle(bool),
     ToggleFolders,
+    DismissStatus,
     /// Open the system folder picker.
     PickFolder,
     /// The picker closed: the chosen folder, or None when cancelled.
@@ -226,6 +227,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             resize_all(app);
         }
         Msg::Cycle(forward) => cycle(app, forward),
+        Msg::DismissStatus => app.status.clear(),
         Msg::ToggleFolders => {
             app.show_folders = !app.show_folders;
             app.show_settings = false;
@@ -404,11 +406,17 @@ fn start(app: &mut App, index: usize) {
     });
 }
 
+/// A real program file. The Microsoft Store puts empty placeholder files (app execution aliases)
+/// on PATH for apps that are not installed, such as `pwsh.exe`; those cannot be started.
+pub fn is_program(path: &std::path::Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() > 0)
+}
+
 /// PowerShell 7 when it is installed, otherwise the Windows PowerShell every Windows has.
 fn default_shell() -> String {
     let on_path = |exe: &str| {
         std::env::var_os("PATH")
-            .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(exe).is_file()))
+            .is_some_and(|p| std::env::split_paths(&p).any(|d| is_program(&d.join(exe))))
     };
     if on_path("pwsh.exe") {
         "pwsh.exe".into()

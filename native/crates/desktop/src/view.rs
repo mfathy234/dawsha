@@ -90,7 +90,19 @@ fn top_bar(app: &App, p: Palette) -> Element<'_, Msg> {
     ));
     bar = bar.push(Space::new().width(Length::Fixed(8.0)));
     if !app.status.is_empty() {
-        bar = bar.push(text(app.status.clone()).size(12).color(p.err));
+        let note = row![
+            text(app.status.clone())
+                .size(12)
+                .color(p.err)
+                .wrapping(iced::widget::text::Wrapping::None),
+            button(text("×").size(13).color(p.err))
+                .padding(Padding::from([0.0, 6.0]))
+                .style(|_, _| button::Style::default())
+                .on_press(Msg::DismissStatus),
+        ]
+        .spacing(4)
+        .align_y(iced::Alignment::Center);
+        bar = bar.push(container(note).max_width(520.0).clip(true));
     }
     bar = bar.push(
         button(text("Settings").size(13))
