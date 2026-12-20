@@ -85,7 +85,8 @@ fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("dawsha-worktree-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("a scratch folder");
-    dir
+    // CI temp folders can be 8.3 short names (RUNNER~1); git reports long ones.
+    dawsha_git::real_path(&dir).expect("the scratch folder's real path")
 }
 
 fn git(folder: &Path, args: &[&str]) {

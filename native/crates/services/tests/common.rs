@@ -24,7 +24,9 @@ impl TempTree {
         ));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).expect("create temp root");
-        Self { root }
+        Self {
+            root: long_path(root),
+        }
     }
 
     /// Creates a tree with the given relative files, each written with its text.
@@ -76,5 +78,16 @@ impl TempTree {
 impl Drop for TempTree {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+/// The folder's real long path: CI temp folders can be 8.3 short names (RUNNER~1), which
+/// git and canonical-path checks report in their long form.
+fn long_path(path: std::path::PathBuf) -> std::path::PathBuf {
+    let real = std::fs::canonicalize(&path).expect("the folder's real path");
+    let text = real.to_string_lossy();
+    match text.strip_prefix(r"\\?\") {
+        Some(plain) => std::path::PathBuf::from(plain),
+        None => real.clone(),
     }
 }
