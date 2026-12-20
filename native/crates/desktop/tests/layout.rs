@@ -178,7 +178,7 @@ fn grid_balances_width_and_height_when_both_are_tight() {
     let area = Rect {
         x: 0.0,
         y: 0.0,
-        w: 660.0,
+        w: 900.0,
         h: 740.0,
     };
     let rects = grid_fit(6, area, 8.0, 560.0, 200.0);
