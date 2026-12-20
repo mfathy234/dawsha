@@ -32,7 +32,18 @@ pub struct CliReply {
     pub message: String,
 }
 
+/// One program run: an argument vector (never a shell string), its environment additions, and optional stdin.
+#[derive(Clone, Debug)]
+pub struct CliCall<'a> {
+    pub cwd: &'a str,
+    pub program: &'a str,
+    pub args: &'a [String],
+    pub env: &'a [(String, String)],
+    pub stdin: Option<&'a str>,
+    pub timeout_ms: u64,
+}
+
 /// Runs a program using an argument vector rather than a shell command string.
 pub trait CliRunner {
-    fn run(&self, cwd: &str, program: &str, args: &[String]) -> CliReply;
+    fn run(&self, call: &CliCall<'_>) -> CliReply;
 }
