@@ -51,6 +51,12 @@ pub(super) fn top_bar(app: &App, p: Palette) -> Element<'_, Msg> {
                 .on_press_maybe(app.link.as_ref().map(|_| Msg::Start(i))),
         );
     }
+    bar = bar.push(
+        button(text("In a new worktree").size(13))
+            .padding(Padding::from([4.0, 11.0]))
+            .style(move |_, status| control(p, status, app.worktree_launch))
+            .on_press(Msg::ToggleWorktreeLaunch),
+    );
     bar = bar.push(Space::new().width(Length::Fill));
     bar = bar.push(segment(
         "Home",

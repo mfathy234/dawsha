@@ -8,6 +8,7 @@ use crate::services::{usage_projects, Keystore};
 use dawsha_devops::cli::Tools;
 use dawsha_devops::directory::{DevopsDirectory, ProjectEntry};
 use dawsha_devops::flow::{run_pr_flow, ActionResult, FlowReply, PrRequest};
+use dawsha_devops::model::PullRequestDetail;
 use dawsha_devops::prflow::MergeMethod;
 use dawsha_devops::real::RealCli;
 use dawsha_devops::tokens::DevopsTokens;
@@ -152,4 +153,41 @@ pub fn merge_pull_request(folder: &str, number: u64, head_sha: &str) -> Result<S
         FlowReply::Action(ActionResult::Refused { error }) => Err(error),
         FlowReply::Overview(_) => Err("Dawsha could not merge the pull request.".to_string()),
     }
+}
+
+/// Reads one pull request with its threads and pipelines from the provider of its folder.
+pub fn load_pull_request(
+    user_data: Option<&Path>,
+    folders: &[String],
+    folder: &str,
+    number: u64,
+) -> Result<PullRequestDetail, String> {
+    let Some(user_data) = user_data else {
+        return Err(NO_DATA_FOLDER.to_string());
+    };
+    with_directory(user_data, folders, |directory| {
+        read_pull_request(directory, folder, number)
+    })
+}
+
+fn read_pull_request(
+    directory: &DevopsDirectory<'_, Keystore>,
+    folder: &str,
+    number: u64,
+) -> Result<PullRequestDetail, String> {
+    let detected = directory
+        .list()
+        .into_iter()
+        .find(|detected| detected.project.folder == folder)
+        .ok_or_else(|| "This folder is not a project Dawsha knows.".to_string())?;
+    let detection = detected
+        .detection
+        .as_ref()
+        .ok_or_else(|| "This project has no pull request host to read from.".to_string())?;
+    let provider = directory
+        .provider(&detection.remote, folder)
+        .map_err(|error| error.message)?;
+    provider
+        .get_pull_request(number, false)
+        .map_err(|error| error.message)
 }
