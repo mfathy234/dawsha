@@ -48,16 +48,15 @@ What Dawsha Native covers so far, against [feature-ledger.md](feature-ledger.md)
 
 Milestone 2 is complete in the window; every row above is `wip` until it has an acceptance test matching the Electron one.
 
-## Milestone 3: workspace (library crates in progress)
+## Milestone 3: workspace (in progress, screens in the window)
 
-Ported as library crates, not yet in the window (each has tests ported from the Electron ones):
+| Area | Status | Native code | Test |
+|---|---|---|---|
+| Home board | wip | Home layout: counts, session cards, Pip, recap, usage, Limits (Claude, Codex, Antigravity), Up next, Day, Needs you with quick replies, pull requests | desktop `tests/home*.rs` |
+| Missions | wip | Missions layout: list, board, New mission, Start / Pause / Resume / Stop / Retry / Recover / Handoff / Edit plan / Inspect diff / Merge (each asks first); workers start with quota from all three agents | desktop `tests/missions_*.rs`, missions crate tests |
+| Services | wip | Services layout: run commands, Start / Stop / Restart, CPU and memory history, logs, dev ports with Free this port, outdated packages | desktop `tests/services_ui.rs`, services crate tests |
+| Delivery | wip | Delivery layout: pull requests and work items, PR details, unread comments, merge when green; PR state and Fix CI on agent panes; Clean up worktrees; sessions in a new worktree | desktop `tests/delivery*.rs`, `tests/pr_watch_ui.rs`, `tests/worktree_launch.rs` |
 
-| Crate | Covers |
-|---|---|
-| `dawsha-workspace` | project files, safe read and save with conflict check, diffs against base and session baseline, containment, worktree cleanup and safe remove, setup, environment copy, session and delivery worktrees |
-| `dawsha-missions` | the mission store (SQLite), planning, worker claims, runner, verification gates, merge-back with refusals, recovery, agent bridge |
-| `dawsha-devops` | GitHub and Azure DevOps providers, the PR flow, PR watcher with Fix CI and merge, DevOps tokens, a shell-free CLI runner |
-| `dawsha-services` (partial) | run commands, process trees, service resources and logs, Docker behind a trait (dev ports, deps and the live sampler still open) |
-| `dawsha-git`, `dawsha-turns`, `dawsha-timeline`, `dawsha-recap`, `dawsha-sessions` | git status, turn checks and checkpoints, the session timeline, transcript export and the work recap, the session index |
+In progress: branch picker and setup command, start session from a work item, PR notifications, containers / environments / performance pages, run-to-port attribution, Home ports widget.
 
-Library crates from milestone 2 also used by the window: `dawsha-store`, `dawsha-recordings`, `dawsha-skills`, `dawsha-status`, `dawsha-usage`, `dawsha-chat`, `dawsha-accounts`, `dawsha-system`, `dawsha-agents`.
+Library crates behind these screens (each with tests ported from the Electron ones): `dawsha-workspace`, `dawsha-missions`, `dawsha-devops`, `dawsha-services`, `dawsha-git`, `dawsha-turns`, `dawsha-timeline`, `dawsha-recap`, `dawsha-sessions`. From milestone 2: `dawsha-store`, `dawsha-recordings`, `dawsha-skills`, `dawsha-status`, `dawsha-usage`, `dawsha-chat`, `dawsha-accounts`, `dawsha-system`, `dawsha-agents`.
