@@ -14,6 +14,7 @@ dawsha-accounts = { path = "../accounts" }
 dawsha-recap = { path = "../recap" }
 dawsha-agents = { path = "../agents" }
 dawsha-chat = { path = "../chat" }
+dawsha-missions = { path = "../missions" }
 dawsha-sessions = { path = "../sessions" }
 dawsha-skills = { path = "../skills" }
 dawsha-timeline = { path = "../timeline" }

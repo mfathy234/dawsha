@@ -1,8 +1,6 @@
 //! Service log lines: filtering run output by name, text and severity, and planning how the pane updates its rows (shared/serviceLogs.ts).
 
-use std::sync::OnceLock;
-
-use regex::Regex;
+use crate::patterns::{matches, strip, ANSI_SGR_RE, ERROR_WORD_RE, WARN_WORD_RE};
 
 /// The output of one run, identified by the name shown in the logs.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,27 +25,10 @@ pub enum RowUpdate {
     Rebuild,
 }
 
-fn ansi() -> &'static Regex {
-    static PATTERN: OnceLock<Regex> = OnceLock::new();
-    PATTERN.get_or_init(|| Regex::new(r"\x1b\[[0-9;]*m").expect("ansi pattern"))
-}
-
-fn error_word() -> &'static Regex {
-    static PATTERN: OnceLock<Regex> = OnceLock::new();
-    PATTERN.get_or_init(|| {
-        Regex::new(r"(?i)\b(?:error|failed|fatal|exception|fail)\b").expect("error pattern")
-    })
-}
-
-fn warn_word() -> &'static Regex {
-    static PATTERN: OnceLock<Regex> = OnceLock::new();
-    PATTERN.get_or_init(|| Regex::new(r"(?i)\bwarn(?:ing)?\b").expect("warn pattern"))
-}
-
 fn level_of(message: &str) -> &'static str {
-    if error_word().is_match(message) {
+    if matches(&ERROR_WORD_RE, message) {
         "error"
-    } else if warn_word().is_match(message) {
+    } else if matches(&WARN_WORD_RE, message) {
         "warn"
     } else {
         "info"
@@ -68,7 +49,7 @@ pub fn service_lines(
             if rows.len() >= limit {
                 break;
             }
-            let plain = ansi().replace_all(raw, "");
+            let plain = strip(&ANSI_SGR_RE, raw);
             let message = plain.trim_end();
             if message.is_empty()
                 || !format!("{} {}", run.name, message)

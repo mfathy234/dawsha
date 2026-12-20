@@ -2,11 +2,10 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use regex::Regex;
-
 use crate::error::ServiceResult;
+use crate::numeric::trunc_to_i64;
+use crate::patterns::{ELAPSED_TIME_RE, PS_ELAPSED_ROW_RE};
 use crate::process_sample::TableRow;
-use std::sync::OnceLock;
 
 const MAX_RECORDS: usize = 4096;
 const MAX_PER_ROOT: usize = 128;
@@ -59,11 +58,7 @@ pub fn records_from_table(rows: &[TableRow]) -> Vec<ProcessRecord> {
 
 /// `[[dd-]hh:]mm:ss[.fraction]` as milliseconds, or `None` when minutes or seconds are out of range.
 fn elapsed_ms(value: &str) -> Option<f64> {
-    static PATTERN: OnceLock<Regex> = OnceLock::new();
-    let pattern = PATTERN.get_or_init(|| {
-        Regex::new(r"^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+(?:\.\d+)?)$").expect("elapsed pattern")
-    });
-    let captures = pattern.captures(value)?;
+    let captures = ELAPSED_TIME_RE.as_ref()?.captures(value)?;
     let field = |index: usize| {
         captures
             .get(index)
@@ -79,10 +74,9 @@ fn elapsed_ms(value: &str) -> Option<f64> {
 
 /// Reads `ps -axo pid=,ppid=,etime=,rss=,comm=` output, turning elapsed time into start times relative to `now`.
 pub fn parse_posix_processes(output: &str, now: i64) -> Vec<ProcessRecord> {
-    static PATTERN: OnceLock<Regex> = OnceLock::new();
-    let pattern = PATTERN.get_or_init(|| {
-        Regex::new(r"^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\d+)\s+(.+?)\s*$").expect("ps process pattern")
-    });
+    let Some(pattern) = PS_ELAPSED_ROW_RE.as_ref() else {
+        return Vec::new();
+    };
     let mut records = Vec::new();
     for line in output.lines() {
         let Some(captures) = pattern.captures(line) else {
@@ -95,7 +89,7 @@ pub fn parse_posix_processes(output: &str, now: i64) -> Vec<ProcessRecord> {
             pid: captures[1].parse().unwrap_or(0),
             parent_pid: captures[2].parse().ok(),
             name: captures[5].chars().take(MAX_NAME).collect(),
-            started_at: Some(now - elapsed as i64),
+            started_at: Some(now - trunc_to_i64(elapsed).unwrap_or(0)),
             memory_bytes: captures[4].parse::<f64>().unwrap_or(0.0) * 1024.0,
         });
         if records.len() >= MAX_RECORDS {

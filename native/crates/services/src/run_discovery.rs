@@ -31,6 +31,7 @@ pub(crate) const SKIP: [&str; 14] = [
     ".idea",
 ];
 const MAX_CONFIG_BYTES: usize = 262_144;
+const MAX_CONFIG_BYTES_U64: u64 = 262_144;
 const MAX_TOTAL_BYTES: usize = 4_000_000;
 const MAX_COMMANDS: usize = 150;
 const MAX_WARNINGS: usize = 60;
@@ -181,13 +182,13 @@ impl Discovery {
         let validated = run_path(&self.root, &relative, false)?;
         let mut handle = File::open(&validated)?;
         let metadata = handle.metadata()?;
-        if metadata.len() > MAX_CONFIG_BYTES as u64 || !metadata.is_file() {
+        if metadata.len() > MAX_CONFIG_BYTES_U64 || !metadata.is_file() {
             return Err(ServiceError::new("Configuration exceeds the size limit"));
         }
         let mut buffer = Vec::new();
         handle
             .by_ref()
-            .take(MAX_CONFIG_BYTES as u64 + 1)
+            .take(MAX_CONFIG_BYTES_U64 + 1)
             .read_to_end(&mut buffer)?;
         self.bytes += buffer.len();
         if buffer.len() > MAX_CONFIG_BYTES {

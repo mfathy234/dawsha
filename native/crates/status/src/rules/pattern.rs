@@ -120,6 +120,20 @@ pub fn region_text(rule: &AgentRule, title: &str, lines: &[String]) -> String {
 }
 
 /// Whether a matcher holds for a text. Missing parts pass; a regex without flags uses `im`.
+/// Compiles (and caches) every pattern in the matcher, so a rule's time budget measures matching
+/// only: the first compile can take longer than the budget on a slow machine or a debug build.
+pub fn prepare(matcher: &Matcher) {
+    if let Some(source) = &matcher.regex {
+        let _ = cached(source, matcher.flags.as_deref().unwrap_or(DEFAULT_FLAGS));
+    }
+    for child in matcher.all.iter().chain(matcher.any.iter()).flatten() {
+        prepare(child);
+    }
+    if let Some(inner) = &matcher.not {
+        prepare(inner);
+    }
+}
+
 pub fn matches(matcher: &Matcher, text: &str) -> bool {
     if let Some(needle) = &matcher.contains {
         if !text.to_lowercase().contains(&needle.to_lowercase()) {

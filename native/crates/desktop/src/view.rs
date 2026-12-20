@@ -13,6 +13,9 @@ mod dialogs;
 mod home;
 mod menus;
 mod mini;
+mod missions;
+mod missions_details;
+mod missions_wizard;
 mod panel;
 mod recordings;
 mod session;
@@ -110,6 +113,9 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
     }
     if app.layout == Layout::Home {
         return home::home_view(app, p);
+    }
+    if app.layout == Layout::Missions {
+        return missions::missions_view(app, p);
     }
     let mut layer = stack![].width(Length::Fill).height(Length::Fill);
     for (i, rect) in app.visible() {

@@ -1,10 +1,13 @@
 //! Parsers and maths for the shared process sampler: the process table rows, CPU percentages, live readings and Docker stats (shared/processSample.ts).
 
-use std::sync::OnceLock;
-
 use chrono::{Local, NaiveDateTime, TimeZone};
-use regex::Regex;
 use serde_json::Value;
+
+use crate::numeric::{span_to_f64, trunc_to_i64};
+use crate::patterns::{
+    CONTAINER_ID_LOOSE_RE, CSI_LETTER_RE, DOCKER_PERCENT_RE, DOCKER_USAGE_RE, ELAPSED_TIME_RE,
+    LIVE_LINE_RE, PS_TABLE_ROW_RE,
+};
 
 /// Most rows read from one process table.
 pub const MAX_TABLE_ROWS: usize = 4096;
@@ -50,6 +53,13 @@ fn non_negative(value: Option<&Value>) -> Option<f64> {
         .filter(|n| n.is_finite() && *n >= 0.0)
 }
 
+fn process_id(value: Option<&Value>) -> Option<u32> {
+    value
+        .and_then(Value::as_u64)
+        .and_then(|id| u32::try_from(id).ok())
+        .filter(|id| *id > 0)
+}
+
 /// Reads the Windows process table JSON (one object per process, cpu in milliseconds). Malformed rows are skipped.
 pub fn parse_windows_table(json: &str) -> Vec<TableRow> {
     let Ok(raw) = serde_json::from_str::<Value>(json) else {
@@ -61,26 +71,22 @@ pub fn parse_windows_table(json: &str) -> Vec<TableRow> {
     };
     let mut rows = Vec::new();
     for item in items {
-        let Some(pid) = item
-            .get("pid")
-            .and_then(Value::as_u64)
-            .filter(|pid| *pid > 0 && *pid <= u32::MAX as u64)
-        else {
+        let Some(pid) = process_id(item.get("pid")) else {
             continue;
         };
         let Some(ppid) = item
             .get("ppid")
             .and_then(Value::as_u64)
-            .filter(|ppid| *ppid <= u32::MAX as u64)
+            .and_then(|id| u32::try_from(id).ok())
         else {
             continue;
         };
         let started = non_negative(item.get("started"))
             .filter(|value| *value != 0.0)
-            .map(|value| value as i64);
+            .and_then(trunc_to_i64);
         rows.push(TableRow {
-            pid: pid as u32,
-            ppid: ppid as u32,
+            pid,
+            ppid,
             name: item
                 .get("name")
                 .and_then(Value::as_str)
@@ -102,16 +108,9 @@ pub fn parse_windows_table(json: &str) -> Vec<TableRow> {
     rows
 }
 
-fn ps_time_pattern() -> &'static Regex {
-    static PATTERN: OnceLock<Regex> = OnceLock::new();
-    PATTERN.get_or_init(|| {
-        Regex::new(r"^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+(?:\.\d+)?)$").expect("ps time pattern")
-    })
-}
-
 /// `ps` CPU time as `[[dd-]hh:]mm:ss` (fractions allowed), in milliseconds.
 pub fn cpu_time_ms(text: &str) -> Option<f64> {
-    let captures = ps_time_pattern().captures(text)?;
+    let captures = ELAPSED_TIME_RE.as_ref()?.captures(text)?;
     let field = |index: usize| {
         captures
             .get(index)
@@ -123,13 +122,6 @@ pub fn cpu_time_ms(text: &str) -> Option<f64> {
     let minutes = field(3);
     let seconds = field(4);
     Some((((days * 24.0 + hours) * 60.0 + minutes) * 60.0 + seconds) * 1000.0)
-}
-
-fn ps_row_pattern() -> &'static Regex {
-    static PATTERN: OnceLock<Regex> = OnceLock::new();
-    PATTERN.get_or_init(|| {
-        Regex::new(r"^\s*(\d+)\s+(\d+)\s+(\w{3}\s+\w{3}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\s+\d{4})\s+(\d+)\s+(\S+)\s+(.*)$").expect("ps row pattern")
-    })
 }
 
 /// Parses a `ps -axo pid=,ppid=,lstart=,rss=,time=,command=` date such as `Mon Jan  2 15:04:05 2006`, as local time, in milliseconds.
@@ -144,16 +136,22 @@ pub fn parse_lstart(text: &str) -> Option<i64> {
 
 /// Reads `ps` rows. Lines that do not match are ignored.
 pub fn parse_posix_table(text: &str) -> Vec<TableRow> {
+    let Some(pattern) = PS_TABLE_ROW_RE.as_ref() else {
+        return Vec::new();
+    };
     let mut rows = Vec::new();
     for line in text.lines() {
-        let Some(captures) = ps_row_pattern().captures(line) else {
+        let Some(captures) = pattern.captures(line) else {
             continue;
         };
         let command = captures[6].trim();
         let command = leading(command, MAX_COMMAND);
         let first = command.split_whitespace().next().unwrap_or_default();
+        let Ok(pid) = captures[1].parse::<u32>() else {
+            continue;
+        };
         rows.push(TableRow {
-            pid: captures[1].parse().unwrap_or(0),
+            pid,
             ppid: captures[2].parse().unwrap_or(0),
             name: first.rsplit('/').next().unwrap_or_default().to_string(),
             command,
@@ -175,15 +173,13 @@ pub fn cpu_percent(previous: Option<(f64, i64)>, cpu_ms: Option<f64>, at: i64) -
     if at <= previous_at || current < previous_ms {
         return None;
     }
-    Some(((current - previous_ms) / (at - previous_at) as f64 * 1000.0).round() / 10.0)
+    let elapsed = span_to_f64(at - previous_at)?;
+    Some(((current - previous_ms) / elapsed * 1000.0).round() / 10.0)
 }
 
 /// Reads one `pid workingSetKB cpuMs` line from the Windows live sampler.
 pub fn parse_live_line(line: &str) -> Option<LiveLine> {
-    static PATTERN: OnceLock<Regex> = OnceLock::new();
-    let pattern =
-        PATTERN.get_or_init(|| Regex::new(r"^(\d+) (\d+) (\d+)$").expect("live line pattern"));
-    let captures = pattern.captures(line.trim())?;
+    let captures = LIVE_LINE_RE.as_ref()?.captures(line.trim())?;
     Some(LiveLine {
         pid: captures[1].parse().ok()?,
         memory_kb: captures[2].parse().ok()?,
@@ -202,19 +198,25 @@ fn unit_megabytes(unit: &str) -> Option<f64> {
     }
 }
 
+fn docker_memory(usage: &str) -> Option<f64> {
+    let captures = DOCKER_USAGE_RE.as_ref()?.captures(usage)?;
+    let amount: f64 = captures[1].parse().ok()?;
+    Some((amount * unit_megabytes(&captures[2])?).round())
+}
+
+fn docker_cpu(cpu: &str) -> Option<f64> {
+    DOCKER_PERCENT_RE
+        .as_ref()?
+        .captures(cpu)
+        .and_then(|c| c[1].parse::<f64>().ok())
+}
+
 /// Reads `docker stats --format "{{.ID}}\t{{.CPUPerc}}\t{{.MemUsage}}"` lines, dropping terminal escapes first.
 pub fn parse_docker_stats(text: &str) -> Vec<LiveContainer> {
-    static ESCAPE: OnceLock<Regex> = OnceLock::new();
-    static ID: OnceLock<Regex> = OnceLock::new();
-    static USAGE: OnceLock<Regex> = OnceLock::new();
-    static PERCENT: OnceLock<Regex> = OnceLock::new();
-    let escape =
-        ESCAPE.get_or_init(|| Regex::new(r"\x1b\[[0-9;]*[A-Za-z]").expect("escape pattern"));
-    let id_pattern = ID.get_or_init(|| Regex::new(r"^[a-f0-9]{12,64}$").expect("id pattern"));
-    let usage_pattern =
-        USAGE.get_or_init(|| Regex::new(r"^([\d.]+)\s*([A-Za-z]+)").expect("usage pattern"));
-    let percent_pattern =
-        PERCENT.get_or_init(|| Regex::new(r"^([\d.]+)%$").expect("percent pattern"));
+    let (Some(escape), Some(id_pattern)) = (CSI_LETTER_RE.as_ref(), CONTAINER_ID_LOOSE_RE.as_ref())
+    else {
+        return Vec::new();
+    };
     let mut out = Vec::new();
     for line in text.lines() {
         let clean = escape.replace_all(line, "");
@@ -225,20 +227,10 @@ pub fn parse_docker_stats(text: &str) -> Vec<LiveContainer> {
         }
         let cpu = fields.next().unwrap_or_default().trim();
         let usage = fields.next().unwrap_or_default();
-        let cpu_value = percent_pattern
-            .captures(cpu)
-            .and_then(|c| c[1].parse::<f64>().ok());
-        let memory_mb = usage_pattern
-            .captures(usage)
-            .and_then(|c| {
-                let amount: f64 = c[1].parse().ok()?;
-                Some((amount * unit_megabytes(&c[2])?).round())
-            })
-            .unwrap_or(0.0);
         out.push(LiveContainer {
             id: id.to_string(),
-            memory_mb,
-            cpu: cpu_value,
+            memory_mb: docker_memory(usage).unwrap_or(0.0),
+            cpu: docker_cpu(cpu),
         });
     }
     out
