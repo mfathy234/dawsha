@@ -5,6 +5,7 @@ use super::dialogs::modal;
 use super::widgets::{bold, control, primary};
 use super::worktrees::{cleanup_ask, cleanup_dialog};
 use crate::app::Msg;
+use crate::delivery_detail::{CheckLine, DetailPane, DetailView, LOADING_DETAIL};
 use crate::delivery_ui::{self as ui, DeliveryMsg as Dm, DeliveryState, ItemRow, PrRow};
 use crate::theme::Palette;
 use dawsha_devops::model::PipelineStatus;
@@ -118,11 +119,17 @@ fn pr_action(
 }
 
 fn pr_line(state: &DeliveryState, index: usize, row: &PrRow, p: Palette) -> Element<'static, Msg> {
-    let title = column![
-        text(row.title.clone()).size(13).font(bold()).color(p.text),
-        text(row.source.clone()).size(11).color(p.text3),
-    ]
-    .width(Length::Fill);
+    let title = button(
+        column![
+            text(row.title.clone()).size(13).font(bold()).color(p.text),
+            text(row.source.clone()).size(11).color(p.text3),
+        ]
+        .width(Length::Fill),
+    )
+    .padding(0)
+    .style(button::text)
+    .width(Length::Fill)
+    .on_press(act(Dm::OpenDetail(index)));
     let pipeline = text(ui::pipeline_text(row.pipeline))
         .size(12)
         .color(pipeline_color(row.pipeline, p))
@@ -198,6 +205,9 @@ pub(super) fn delivery_view(
     project: String,
     p: Palette,
 ) -> Element<'_, Msg> {
+    if let Some(pane) = state.detail.as_ref() {
+        return detail_page(pane, p);
+    }
     let page = column![
         heading(project, p),
         notice(state, p),
@@ -252,4 +262,128 @@ pub(super) fn delivery_dialogs(
         layers.push(merge);
     }
     layers
+}
+
+fn detail_section(
+    title: &'static str,
+    body: Element<'static, Msg>,
+    p: Palette,
+) -> Element<'static, Msg> {
+    section(title, body, p)
+}
+
+fn description_body(view: &DetailView, p: Palette) -> Element<'static, Msg> {
+    let words = if view.description.trim().is_empty() {
+        "No description.".to_string()
+    } else {
+        view.description.clone()
+    };
+    text(words).size(12).color(p.text2).into()
+}
+
+fn check_line(check: &CheckLine, p: Palette) -> Element<'static, Msg> {
+    row![
+        text(check.name.clone())
+            .size(12)
+            .color(p.text)
+            .width(Length::Fill),
+        text(ui::pipeline_text(check.status))
+            .size(12)
+            .color(pipeline_color(check.status, p)),
+    ]
+    .spacing(10)
+    .into()
+}
+
+fn checks_body(view: &DetailView, p: Palette) -> Element<'static, Msg> {
+    if view.checks.is_empty() {
+        return text("No checks have run.").size(12).color(p.text2).into();
+    }
+    Column::with_children(view.checks.iter().map(|check| check_line(check, p)))
+        .spacing(8)
+        .into()
+}
+
+fn comment_block(author: &str, date: &str, body: &str, p: Palette) -> Element<'static, Msg> {
+    column![
+        row![
+            text(author.to_string()).size(12).font(bold()).color(p.text),
+            text(date.to_string()).size(11).color(p.text3),
+        ]
+        .spacing(8),
+        text(body.to_string()).size(12).color(p.text2),
+    ]
+    .spacing(3)
+    .into()
+}
+
+fn thread_block(thread: &crate::delivery_detail::ThreadBlock, p: Palette) -> Element<'static, Msg> {
+    let state = if thread.resolved { ", resolved" } else { "" };
+    let mut parts: Vec<Element<'static, Msg>> = vec![text(format!("{}{state}", thread.heading))
+        .size(12)
+        .color(p.text3)
+        .into()];
+    parts.extend(
+        thread
+            .comments
+            .iter()
+            .map(|comment| comment_block(&comment.author, &comment.date, &comment.text, p)),
+    );
+    Column::with_children(parts).spacing(8).into()
+}
+
+fn conversation_body(view: &DetailView, p: Palette) -> Element<'static, Msg> {
+    if view.threads.is_empty() {
+        return text("No comments yet.").size(12).color(p.text2).into();
+    }
+    Column::with_children(view.threads.iter().map(|thread| thread_block(thread, p)))
+        .spacing(14)
+        .into()
+}
+
+fn detail_body(view: &DetailView, p: Palette) -> Element<'static, Msg> {
+    let mut parts: Vec<Element<'static, Msg>> = vec![
+        text(view.title.clone())
+            .size(16)
+            .font(bold())
+            .color(p.text)
+            .into(),
+        text(view.byline.clone()).size(12).color(p.text2).into(),
+        row![
+            text(view.pipeline.clone())
+                .size(12)
+                .color(pipeline_color(view.pipeline_status, p)),
+            text(view.reviewers.clone()).size(12).color(p.text2),
+        ]
+        .spacing(14)
+        .into(),
+    ];
+    parts.extend(
+        view.notices
+            .iter()
+            .map(|notice| text(notice.clone()).size(12).color(p.text3).into()),
+    );
+    parts.push(detail_section("Description", description_body(view, p), p));
+    parts.push(detail_section("Checks", checks_body(view, p), p));
+    parts.push(detail_section("Comments", conversation_body(view, p), p));
+    Column::with_children(parts).spacing(18).into()
+}
+
+/// The pull request detail page a row opens: read only, with a way back to the list.
+fn detail_page(pane: &DetailPane, p: Palette) -> Element<'_, Msg> {
+    let back = button(text("Back to pull requests").size(12))
+        .padding(Padding::from([4.0, 11.0]))
+        .style(move |_, status| control(p, status, false))
+        .on_press(act(Dm::CloseDetail));
+    let body: Element<'static, Msg> = match (&pane.view, &pane.error) {
+        (Some(view), _) => detail_body(view, p),
+        (None, Some(error)) => text(error.clone()).size(12).color(p.err).into(),
+        (None, None) => text(LOADING_DETAIL).size(12).color(p.text2).into(),
+    };
+    let page = column![back, body].spacing(14);
+    container(scrollable(page).height(Length::Fill))
+        .padding(Padding::from([14.0, 18.0]))
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
 }

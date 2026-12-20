@@ -23,6 +23,7 @@ mod missions;
 mod missions_details;
 mod missions_wizard;
 mod panel;
+mod pr_watch;
 mod recordings;
 mod services;
 mod services_graph;
@@ -84,6 +85,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     let now = crate::services_ui::now_millis();
     for layer in delivery::delivery_dialogs(&app.delivery, now, p) {
         layers = layers.push(layer);
+    }
+    if let Some(merge) = pr_watch::merge_confirm(app, p) {
+        layers = layers.push(merge);
     }
     if let Some(name) = confirm_name(app) {
         layers = layers.push(confirm_dialog(name, p));
@@ -227,6 +231,9 @@ fn pane_header<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Elemen
     .padding(Padding::from([0.0, 8.0]))
     .height(Length::Fixed(PANE_HEADER))
     .align_y(iced::Alignment::Center);
+    for item in pr_watch::header_items(app, pane, p) {
+        bar = bar.push(item);
+    }
     if let Some(code) = pane.exit {
         let note = match code {
             Some(c) => format!("Ended with code {c}. Press Enter to close."),

@@ -1,0 +1,184 @@
+//! The pull request state of the agent sessions: the states the worker reported, which sessions have merge-when-green armed,
+//! the Fix CI and merge rules, and the words the pane headers and the merge confirm show. Pure, so the rules are tested
+//! without a window or a worker.
+
+use crate::pr_watch::{WatchCommand, WatchWorker};
+use dawsha_devops::watch::{WatchCheck, WatchState};
+use dawsha_devops::watcher::{WatchTarget, WatchUpdate};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// The merge command a session's merge runs, as Electron's default: squash, with the number and commit filled in.
+pub const MERGE_COMMAND: &str = "gh pr merge <n> --squash";
+/// The title of the merge-when-green confirm, as the Delivery page words it.
+pub const MERGE_TITLE: &str = "Merge when the checks pass?";
+/// The label of the Fix CI button on a pane header.
+pub const FIX_CI_LABEL: &str = "Fix CI";
+
+/// A session's merge the user agreed to. It runs once, when the pull request is ready.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Armed {
+    pub key: String,
+    pub folder: String,
+    pub number: u64,
+}
+
+/// The question the merge-when-green confirm asks, naming the pull request.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MergeAsk {
+    pub key: String,
+    pub folder: String,
+    pub number: u64,
+    pub body: String,
+    pub confirm_label: String,
+}
+
+/// The session pull request state the window keeps: the reported states, armed merges, and the work in flight.
+#[derive(Default)]
+pub struct PrWatchState {
+    pub worker: Option<WatchWorker>,
+    pub failure: Option<String>,
+    pub states: BTreeMap<String, WatchState>,
+    pub armed: BTreeMap<String, Armed>,
+    pub fixing: BTreeSet<String>,
+    pub ask: Option<MergeAsk>,
+    pub sent: Vec<WatchTarget>,
+}
+
+/// A message of the pane headers and the merge confirm.
+#[derive(Clone, Debug)]
+pub enum PrWatchMsg {
+    Fix(String),
+    AskMerge(String),
+    ConfirmMerge,
+    CancelAsk,
+    DisarmMerge(String),
+}
+
+/// Whether a provider is one the session watch leaves alone: Azure DevOps has no gh pull request to read.
+fn is_azure(state: &WatchState) -> bool {
+    state.provider.as_deref() == Some("azure")
+}
+
+/// The failed checks to send to the session, when the pull request has any and can be fixed from Dawsha.
+pub fn fix_failed(state: Option<&WatchState>) -> Option<Vec<WatchCheck>> {
+    let state = state?;
+    (state.failed_count > 0 && !is_azure(state) && !state.failed.is_empty())
+        .then(|| state.failed.clone())
+}
+
+/// Whether merge-when-green can be armed: the pull request is open and the provider is GitHub.
+pub fn can_merge(state: Option<&WatchState>) -> bool {
+    state.is_some_and(|state| state.state == "OPEN" && !is_azure(state))
+}
+
+/// The confirm copy for merge-when-green on a session's pull request.
+pub fn merge_ask(key: &str, folder: &str, state: &WatchState) -> MergeAsk {
+    let shown = MERGE_COMMAND.replace("<n>", &state.number.to_string());
+    MergeAsk {
+        key: key.to_string(),
+        folder: folder.to_string(),
+        number: state.number,
+        body: format!(
+            "Once every check passes and GitHub says it can be merged, Dawsha will run \"{shown}\" for PR #{} in {folder}. It never force-pushes.",
+            state.number
+        ),
+        confirm_label: format!("Merge PR #{} when green", state.number),
+    }
+}
+
+/// Whether an armed merge should run now: its pull request is open and ready on the commit it has now.
+pub fn merge_is_due(armed: &Armed, state: Option<&WatchState>) -> bool {
+    state.is_some_and(|state| {
+        state.number == armed.number && state.state == "OPEN" && state.phase == "ready"
+    })
+}
+
+/// Whether an armed merge must be disarmed: its pull request closed or merged elsewhere, or is gone from the watch.
+pub fn disarm_needed(armed: &Armed, state: Option<&WatchState>) -> bool {
+    state.is_none_or(|state| state.number != armed.number || state.state != "OPEN")
+}
+
+/// The watch target for a session: the folder it runs in, with the pull request found from its branch.
+pub fn target(key: &str, folder: &str) -> WatchTarget {
+    WatchTarget {
+        key: key.to_string(),
+        folder: folder.to_string(),
+        number: None,
+        branch: None,
+    }
+}
+
+/// The sentence for a merge that was disarmed because its pull request is no longer open.
+pub fn disarmed_text(number: u64) -> String {
+    format!("PR #{number} closed or merged elsewhere, so its merge was cancelled.")
+}
+
+/// Applies one update from the worker: the state of a session's pull request, or none when it has none now.
+/// Returns the armed merge it disarms, if the update closed its pull request.
+pub fn apply_update(state: &mut PrWatchState, update: WatchUpdate) -> Option<Armed> {
+    match update.state {
+        Some(next) => {
+            state.states.insert(update.key.clone(), next);
+        }
+        None => {
+            state.states.remove(&update.key);
+        }
+    }
+    let armed = state.armed.get(&update.key)?;
+    if disarm_needed(armed, state.states.get(&update.key)) {
+        return state.armed.remove(&update.key);
+    }
+    None
+}
+
+/// Forgets the states and armed merges of sessions that are gone, so a closed pane leaves nothing behind.
+pub fn forget_missing(state: &mut PrWatchState, alive: &BTreeSet<String>) {
+    state.states.retain(|key, _| alive.contains(key));
+    state.armed.retain(|key, _| alive.contains(key));
+    state.fixing.retain(|key| alive.contains(key));
+}
+
+/// Sends the watch targets when they changed since the last send. Returns false when the worker has stopped.
+pub fn sync_targets(state: &mut PrWatchState, targets: Vec<WatchTarget>) -> bool {
+    if state.sent == targets {
+        return true;
+    }
+    let sent = match state.worker.as_ref() {
+        Some(worker) => worker.send(WatchCommand::Sync(targets.clone())),
+        None => false,
+    };
+    state.sent = targets;
+    sent
+}
+
+/// The Fix CI command for a session, when its pull request has failed checks and no fix is already running.
+pub fn fix_command(state: &mut PrWatchState, key: &str, folder: &str) -> Option<WatchCommand> {
+    if state.fixing.contains(key) {
+        return None;
+    }
+    let watched = state.states.get(key);
+    let failed = fix_failed(watched)?;
+    let number = watched?.number;
+    state.fixing.insert(key.to_string());
+    Some(WatchCommand::Fix {
+        key: key.to_string(),
+        folder: folder.to_string(),
+        number,
+        failed,
+    })
+}
+
+/// The merge command for an armed session whose pull request is ready now, with the commit it has now.
+pub fn merge_command(armed: &Armed, state: Option<&WatchState>) -> Option<WatchCommand> {
+    if !merge_is_due(armed, state) {
+        return None;
+    }
+    let head_sha = state?.head_sha.clone();
+    Some(WatchCommand::Merge {
+        key: armed.key.clone(),
+        folder: armed.folder.clone(),
+        number: armed.number,
+        head_sha,
+        command: MERGE_COMMAND.to_string(),
+    })
+}
