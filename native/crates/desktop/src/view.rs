@@ -23,6 +23,9 @@ mod missions_details;
 mod missions_wizard;
 mod panel;
 mod recordings;
+mod services;
+mod services_graph;
+mod services_lists;
 mod session;
 mod settings;
 mod sidebar;
@@ -121,6 +124,9 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
     }
     if app.layout == Layout::Missions {
         return missions::missions_view(app, p);
+    }
+    if app.layout == Layout::Services {
+        return services::services_view(&app.services, p);
     }
     let mut layer = stack![].width(Length::Fill).height(Length::Fill);
     for (i, rect) in app.visible() {

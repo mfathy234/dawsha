@@ -33,6 +33,8 @@ pub mod recent;
 pub mod recordings;
 pub mod selection;
 pub mod services;
+pub mod services_ui;
+pub mod services_ui_runtime;
 pub mod session_outputs;
 pub mod session_service;
 pub mod settings;

@@ -18,6 +18,7 @@ mod pointer;
 mod prefs;
 mod recordings;
 mod resume;
+mod services_ui;
 mod session;
 mod skills;
 mod startup;
@@ -61,6 +62,7 @@ use self::recordings::{
     restore_recording, set_record_sessions,
 };
 use self::resume::{load_resumable, resume};
+use self::services_ui::{services_show, services_tick, services_update};
 use self::session::{session_loaded, session_read};
 use self::skills::{
     ask_remove, cancel_remove, change_skill, confirm_remove, copy_path, export_skill,
@@ -91,6 +93,7 @@ use crate::pane::{Kind, Pane};
 use crate::panel::{Confirm, Panel, PanelTab};
 use crate::selection::Point;
 use crate::services::{open_accounts, system_clock, AccountOp, AccountsUpdate, Locations};
+use crate::services_ui::ServicesState;
 use crate::session_outputs::SessionOutput;
 use crate::settings::{Settings, Theme};
 use crate::skills_service::{SkillExport, SkillOp, SkillsUpdate};
@@ -190,6 +193,8 @@ pub enum Layout {
     Home,
     /// The Missions list and the selected mission's board; the terminals are not shown.
     Missions,
+    /// The Services layout: the folder's run commands, dev ports and packages; the terminals are not shown.
+    Services,
 }
 
 /// Everything the window knows.
@@ -251,6 +256,8 @@ pub struct App {
     pub chat: ChatState,
     /// The Missions layout: the engine, the mission list and the New mission form.
     pub missions: MissionsState,
+    /// The Services layout: the folder's run commands, dev ports, resource history and packages.
+    pub services: ServicesState,
     /// The main window, once open.
     pub main_window: Option<window::Id>,
     /// The Mini window, while it is open.
@@ -290,6 +297,8 @@ pub enum Msg {
     PetPressed,
     /// Show or hide Pip.
     SetCompanion(bool),
+    /// A message of the Services layout.
+    Services(crate::services_ui::Msg),
     /// The mouse moved over a pane's text, in pixels from the text area's corner.
     Hover(usize, iced::Point),
     Press(usize),
@@ -500,6 +509,7 @@ impl App {
             settings_file: Some(settings_path()),
             chat: ChatState::default(),
             missions: MissionsState::default(),
+            services: ServicesState::new(),
             main_window: None,
             mini_window: None,
             companion: Companion::new(std::time::Instant::now()),
@@ -548,7 +558,7 @@ impl App {
             .into_iter()
             .enumerate()
             .collect(),
-            Layout::Chat | Layout::Home | Layout::Missions => Vec::new(),
+            Layout::Chat | Layout::Home | Layout::Missions | Layout::Services => Vec::new(),
             Layout::Focus if self.panes.is_empty() => Vec::new(),
             Layout::Focus => vec![(self.focused.min(self.panes.len() - 1), self.grid_area())],
         }
@@ -609,6 +619,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             let updates = update::tick(app, now);
             let home = home_tick(app);
             let missions = missions_tick(app, now);
+            let services = services_tick(app, now);
             let refresh = if app.panel.usage_due(now) {
                 usage_read(app)
             } else if app.panel.session_due(now) {
@@ -624,15 +635,17 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 chat,
                 home,
                 missions,
+                services,
                 alerts,
                 clicks,
                 updates,
             ]);
             #[cfg(not(windows))]
             return Task::batch([
-                refresh, sessions, chat, alerts, clicks, updates, home, missions,
+                refresh, sessions, chat, alerts, clicks, updates, home, missions, services,
             ]);
         }
+        Msg::Services(message) => return services_update(app, message),
         Msg::PaneSessions(found) => sessions_found(app, found),
         Msg::TogglePanel => return toggle_panel(app),
         Msg::SelectTab(tab) => return select_tab(app, tab),
@@ -760,6 +773,9 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             }
             if layout == Layout::Missions {
                 return missions_show(app);
+            }
+            if layout == Layout::Services {
+                return services_show(app);
             }
         }
         Msg::Cycle(forward) => cycle(app, forward),
