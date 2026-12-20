@@ -27,9 +27,18 @@ fn boot() -> (App, Task<Msg>) {
             status = e;
         }
     }
-    let starts = std::env::var("DAWSHA_NATIVE_AUTOSTART")
+    let mut starts = std::env::var("DAWSHA_NATIVE_AUTOSTART")
         .map(|l| autostart(&l))
         .unwrap_or_default();
+    // DAWSHA_NATIVE_PANEL=accounts|usage|skills|session opens the side panel on that tab at start
+    // (for screenshots and demos).
+    if let Some(tab) = std::env::var("DAWSHA_NATIVE_PANEL")
+        .ok()
+        .and_then(|t| dawsha_desktop::panel::PanelTab::from_name(&t))
+    {
+        starts.push(Msg::TogglePanel);
+        starts.push(Msg::SelectTab(tab));
+    }
     (
         App::new(link, status, settings),
         Task::batch(starts.into_iter().map(Task::done)),

@@ -19,8 +19,10 @@ impl CliRunner for RealCli {
 }
 
 fn run_program(call: &CliCall<'_>) -> CliReply {
-    let mut command = Command::new(call.program);
-    command.args(call.args);
+    let mut command = match build_command(call) {
+        Ok(command) => command,
+        Err(reply) => return reply,
+    };
     command.envs(
         call.env
             .iter()
@@ -123,3 +125,96 @@ fn hide_window(command: &mut Command) {
 
 #[cfg(not(windows))]
 fn hide_window(_command: &mut Command) {}
+
+/// Builds the command. `az` on Windows follows the Electron route: it is looked up on PATH and in
+/// the Azure CLI folder, and when it is a batch file it runs through `cmd` only for the fixed
+/// token arguments and only from a path without quotes, percent signs or line breaks.
+fn build_command(call: &CliCall<'_>) -> Result<Command, CliReply> {
+    if cfg!(windows) && call.program == "az" {
+        return az_command(call.args);
+    }
+    let mut command = Command::new(call.program);
+    command.args(call.args);
+    Ok(command)
+}
+
+fn az_command(args: &[String]) -> Result<Command, CliReply> {
+    let refused = CliReply {
+        ok: false,
+        missing: false,
+        stdout: String::new(),
+        message: String::new(),
+    };
+    let Some(file) = find_az() else {
+        return Err(CliReply {
+            missing: true,
+            ..refused
+        });
+    };
+    let shown = file.to_string_lossy().into_owned();
+    let batch = file
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat"));
+    if !batch {
+        let mut command = Command::new(&file);
+        command.args(args);
+        return Ok(command);
+    }
+    let token_only = args
+        .iter()
+        .map(String::as_str)
+        .eq(crate::azure_cli::TOKEN_ARGS);
+    if !token_only || shown.contains(['"', '%', '\r', '\n']) {
+        return Err(refused);
+    }
+    let shell = std::env::var("ComSpec").unwrap_or_else(|_| "cmd.exe".to_owned());
+    let mut command = Command::new(shell);
+    let line = format!(
+        "/d /s /c \"\"{shown}\" {}\"",
+        crate::azure_cli::TOKEN_ARGS.join(" ")
+    );
+    raw_arg(&mut command, &line);
+    Ok(command)
+}
+
+#[cfg(windows)]
+fn raw_arg(command: &mut Command, line: &str) {
+    use std::os::windows::process::CommandExt;
+    command.raw_arg(line);
+}
+
+#[cfg(not(windows))]
+fn raw_arg(command: &mut Command, line: &str) {
+    command.args(line.split(' '));
+}
+
+/// Finds `az`: PATH entries (bare name with each PATHEXT extension), then the Azure CLI `wbin`
+/// folders under Program Files.
+pub fn find_az() -> Option<std::path::PathBuf> {
+    let mut dirs: Vec<std::path::PathBuf> = std::env::var_os("PATH")
+        .map(|p| std::env::split_paths(&p).collect())
+        .unwrap_or_default();
+    for base in ["ProgramFiles", "ProgramFiles(x86)"] {
+        if let Some(root) = std::env::var_os(base) {
+            dirs.push(
+                std::path::Path::new(&root)
+                    .join("Microsoft SDKs")
+                    .join("Azure")
+                    .join("CLI2")
+                    .join("wbin"),
+            );
+        }
+    }
+    let exts: Vec<String> = std::env::var("PATHEXT")
+        .unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".to_owned())
+        .split(';')
+        .filter(|e| !e.is_empty())
+        .map(str::to_owned)
+        .collect();
+    dirs.iter().find_map(|dir| {
+        exts.iter()
+            .map(|ext| dir.join(format!("az{ext}")))
+            .find(|path| path.is_file())
+    })
+}
