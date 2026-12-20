@@ -169,7 +169,7 @@ pub fn agy_sessions(home: &Path, folder: &str, limit: usize) -> Vec<Resumable> {
 
 /// Files under `dir` (going `depth` folders down) whose names pass `keep`, with their modified
 /// time and size; empty files are skipped.
-fn list_files(
+pub fn list_files(
     dir: &Path,
     depth: u32,
     keep: impl Fn(&str) -> bool + Copy,
@@ -206,7 +206,7 @@ fn newest(mut files: Vec<(PathBuf, SystemTime, u64)>) -> Vec<(PathBuf, SystemTim
 }
 
 /// Up to `len` bytes from `start`, as text; a character cut at either end becomes U+FFFD.
-fn read_range(path: &Path, start: u64, len: u64) -> std::io::Result<String> {
+pub fn read_range(path: &Path, start: u64, len: u64) -> std::io::Result<String> {
     let mut file = File::open(path)?;
     file.seek(SeekFrom::Start(start))?;
     let mut bytes = Vec::new();

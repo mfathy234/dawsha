@@ -891,6 +891,8 @@ dependencies = [
 name = "dawsha-agents"
 version = "0.1.0"
 dependencies = [
+ "dawsha-timeline",
+ "regex",
  "serde_json",
 ]
 
@@ -947,6 +949,17 @@ version = "0.1.0"
 dependencies = [
  "serde_json",
  "time",
+]
+
+[[package]]
+name = "dawsha-sessions"
+version = "0.1.0"
+dependencies = [
+ "dawsha-agents",
+ "dawsha-recap",
+ "dawsha-timeline",
+ "regex",
+ "serde_json",
 ]
 
 [[package]]
