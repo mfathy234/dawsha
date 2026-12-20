@@ -1,7 +1,8 @@
-//! The Limits card on Home: each saved account's lead limit window as a bar, read from the accounts the window keeps.
+//! The Limits card on Home: each saved account's lead limit window as a bar, read from the accounts the window keeps, then Codex's
+//! and Antigravity's the same way once they have a reading.
 
 use crate::app::{App, Msg};
-use crate::home_limits::{limit_cards, LeadBar, LimitCard};
+use crate::home_limits::{agent_cards, limit_cards, LeadBar, LimitCard};
 use crate::services::now_millis;
 use crate::theme::Palette;
 use crate::view::panel::note;
@@ -18,6 +19,14 @@ pub(super) fn limits_card(app: &App, p: Palette) -> Container<'static, Msg> {
 }
 
 fn limits_body(app: &App, p: Palette) -> Column<'static, Msg> {
+    let agents = agent_cards(app.other_limits.known.as_ref(), now_millis());
+    agents.iter().fold(
+        Column::new().spacing(8).push(accounts_body(app, p)),
+        |list, item| list.push(account_card(item, p)),
+    )
+}
+
+fn accounts_body(app: &App, p: Palette) -> Column<'static, Msg> {
     let accounts = &app.panel.accounts;
     if let Some(error) = &accounts.error {
         return column![text(error.clone()).size(12).color(p.err)];
@@ -49,6 +58,9 @@ fn account_card(item: &LimitCard, p: Palette) -> Element<'static, Msg> {
     }
     if item.needs_login {
         head = head.push(chip("Sign in again".to_string(), p.err, p));
+    }
+    if item.stale {
+        head = head.push(chip("stale".to_string(), p.text3, p));
     }
     let body = match &item.lead {
         Some(lead) => lead_view(lead, p),

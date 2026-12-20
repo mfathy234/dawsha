@@ -55,7 +55,7 @@ use self::notify::{needs_scan, notify_clicks};
 use self::pane_sessions::{scan_sessions, sessions_found, without_open};
 use self::panel::{
     accounts_act, accounts_tick, accounts_updated, ask_account, cancel_account, confirm_account,
-    select_tab, toggle as toggle_panel, usage_loaded, usage_read,
+    other_limits_tick, select_tab, toggle as toggle_panel, usage_loaded, usage_read,
 };
 use self::panes::{ask_close, confirm_close, resize_all};
 use self::pointer::{hover, press, select_word, wheel};
@@ -87,6 +87,7 @@ use crate::home_data::{HomeLoad, HomeState};
 use crate::http::UreqSend;
 use crate::input::paste_bytes;
 use crate::layout::{grid_fit, term_size, Rect};
+use crate::limits_worker::OtherLimitsState;
 use crate::link::Link;
 use crate::mini::{self, Pill};
 use crate::missions_ui::gate::MissionAction;
@@ -247,6 +248,8 @@ pub struct App {
     pub locations: Locations,
     /// The accounts worker: the one thread that runs every account read and change, in order.
     pub accounts: AccountsWorker,
+    /// The Codex and Antigravity limit readings, read once a minute on a background thread.
+    pub other_limits: OtherLimitsState,
     /// The native preview's update state: whether one is ready, downloading or failed.
     pub update: UpdateState,
     /// The downloaded installer, once its checksum matched.
@@ -526,6 +529,7 @@ impl App {
             accounts: AccountsWorker::spawn(system_clock(), |loc, clock| {
                 open_accounts(loc, UreqSend, clock)
             }),
+            other_limits: OtherLimitsState::default(),
             update: update::initial_state(),
             update_file: None,
             update_check_at: Some(first_check_at(std::time::Instant::now())),
@@ -647,6 +651,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             let now = std::time::Instant::now();
             let chat = chat::refresh(app, now);
             accounts_tick(app, now);
+            other_limits_tick(app, now);
             let updates = update::tick(app, now);
             let home = home_tick(app);
             let missions = missions_tick(app, now);

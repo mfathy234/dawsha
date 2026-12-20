@@ -22,6 +22,7 @@ pub mod home_upnext;
 pub mod http;
 pub mod input;
 pub mod layout;
+pub mod limits_worker;
 pub mod link;
 pub mod mini;
 pub mod missions_ui;

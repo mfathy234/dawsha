@@ -114,6 +114,13 @@ pub(super) fn accounts_tick(app: &mut App, now: Instant) {
     }
 }
 
+/// Asks for the Codex and Antigravity readings once a minute and hands each new reading to Missions, which checks them before it starts a worker.
+pub(super) fn other_limits_tick(app: &mut App, now: Instant) {
+    if let Some(known) = app.other_limits.tick(now) {
+        quota::replace_other(&app.missions.readings, &known);
+    }
+}
+
 pub(super) fn accounts_updated(app: &mut App, result: Result<AccountsUpdate, String>) {
     let accounts = &mut app.panel.accounts;
     match result {
