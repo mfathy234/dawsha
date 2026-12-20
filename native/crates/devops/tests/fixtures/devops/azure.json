@@ -1,0 +1,13 @@
+{
+  "connection": { "authenticatedUser": { "id": "sam-id", "providerDisplayName": "Sam" } },
+  "threads": { "value": [{ "id": 7, "status": "active", "comments": [{ "id": 1, "content": "Cover retry", "publishedDate": "2026-12-11T10:00:00Z", "commentType": "text" }], "threadContext": { "filePath": "/src/app.ts", "rightFileStart": { "line": 4 } } }] },
+  "statuses": { "value": [{ "id": 2, "state": "failed", "context": { "name": "Validation" } }] },
+  "iterations": { "value": [{ "id": 2, "commonRefCommit": { "commitId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" } }] },
+  "changes": { "changeEntries": [{ "item": { "path": "/src/app.ts" }, "changeType": "edit" }] },
+  "before": { "content": "first\nsecond\nthird\nreturn randomId()\n" },
+  "after": { "content": "first\nsecond\nthird\nreturn request.id\n" },
+  "item": { "id": 19, "fields": { "System.Title": "Cover retry", "System.State": "Active", "System.Description": "<div>Fix the retry case.</div>", "Microsoft.VSTS.Common.AcceptanceCriteria": "<ul><li>Reuse the key.</li></ul>" } },
+  "pulls": { "value": [
+    { "pullRequestId": 42, "title": "Fix retry", "sourceRefName": "refs/heads/fix/retry", "targetRefName": "refs/heads/main", "createdBy": { "id": "alex-id", "displayName": "Alex" }, "reviewers": [{ "id": "sam-id", "displayName": "Sam", "vote": 0 }], "lastMergeSourceCommit": { "commitId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } }
+  ] }
+}

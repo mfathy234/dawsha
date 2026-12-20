@@ -1,11 +1,27 @@
 //! DevOps providers and pull request flows.
 
+pub mod azure;
+pub mod azure_builds;
+pub mod azure_cli;
+pub mod azure_files;
+pub mod azure_items;
+pub mod azure_review;
+pub mod azure_types;
 pub mod cli;
 pub mod diff;
+pub mod directory;
 pub mod flow;
+pub mod github;
+pub mod github_ops;
+pub mod github_types;
+pub mod links;
+pub mod model;
 pub mod pr;
 pub mod prflow;
+pub mod provider;
+pub mod real;
 pub mod remote;
+pub mod runtime;
 pub mod settings;
 pub mod tasks;
 pub mod tokens;

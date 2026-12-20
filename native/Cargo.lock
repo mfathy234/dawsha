@@ -934,7 +934,9 @@ dependencies = [
 name = "dawsha-devops"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "dawsha-accounts",
+ "serde",
  "serde_json",
  "sha2",
 ]
