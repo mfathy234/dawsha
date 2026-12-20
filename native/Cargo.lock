@@ -922,6 +922,7 @@ dependencies = [
  "dawsha-terminal",
  "dawsha-timeline",
  "dawsha-usage",
+ "dawsha-winsafe",
  "iced",
  "interprocess",
  "rfd",

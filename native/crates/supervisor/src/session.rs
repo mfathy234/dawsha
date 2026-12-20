@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::sync::mpsc;
 use std::thread;
 
+use crate::pane_env::INHERITED_SESSION_VARS;
 use dawsha_core::{
     diff::diff_styled,
     ids::SessionId,
@@ -79,6 +80,9 @@ impl Session {
         for arg in &spec.args {
             builder.arg(arg.clone());
         }
+        for name in INHERITED_SESSION_VARS {
+            builder.env_remove(name);
+        }
         for (key, val) in &spec.env {
             builder.env(key.clone(), val.clone());
         }
@@ -129,6 +133,11 @@ impl Session {
             seq: 0,
             exit: None,
         })
+    }
+
+    /// The process id of the program, or None when the platform does not report one.
+    pub fn process_id(&self) -> Option<u32> {
+        self.child.process_id()
     }
 
     pub fn id(&self) -> SessionId {

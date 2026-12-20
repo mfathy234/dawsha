@@ -2,6 +2,7 @@
 
 use crate::selection::Selection;
 use dawsha_core::snapshot::Snapshot;
+use dawsha_supervisor::pane_env::Launch;
 
 /// What runs in a pane, decided by the launched program's name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,6 +77,10 @@ pub struct Pane {
     pub name: String,
     /// What the agent is doing, read from its screen about once a second; None for shells.
     pub activity: Option<dawsha_status::rules::RuleState>,
+    /// The process and folder the supervisor started the pane's program with; None until it reports them.
+    pub launch: Option<Launch>,
+    /// The agent session the pane runs, once matched; None when nothing matches.
+    pub agent_session: Option<String>,
 }
 
 impl Pane {
@@ -89,6 +94,8 @@ impl Pane {
             selection: None,
             name: kind.label().to_string(),
             activity: None,
+            launch: None,
+            agent_session: None,
         }
     }
 

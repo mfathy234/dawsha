@@ -280,3 +280,45 @@ fn recordings_list_with_a_hostile_count_is_rejected() {
     let bytes = vec![18, 0xff, 0xff, 0xff, 0xff];
     assert_eq!(decode(&bytes), Err(MessageError::Malformed));
 }
+
+#[test]
+fn started_round_trips_with_its_pid_start_time_and_folder() {
+    use dawsha_core::ids::SessionId;
+    use dawsha_core::message::{decode, encode, Message};
+    for m in [
+        Message::Started {
+            session: SessionId(7),
+            pid: 4321,
+            started_at: 1_770_000_000_123,
+            cwd: "C:\\Work\\مشروع".into(),
+        },
+        Message::Started {
+            session: SessionId(8),
+            pid: 0,
+            started_at: 0,
+            cwd: String::new(),
+        },
+    ] {
+        let bytes = encode(&m);
+        assert_eq!(bytes[0], 20);
+        assert_eq!(decode(&bytes), Ok(m));
+    }
+}
+
+#[test]
+fn started_truncated_or_with_trailing_bytes_is_malformed() {
+    use dawsha_core::ids::SessionId;
+    use dawsha_core::message::{decode, encode, Message, MessageError};
+    let m = Message::Started {
+        session: SessionId(7),
+        pid: 9,
+        started_at: 5,
+        cwd: "C:\\x".into(),
+    };
+    let mut bytes = encode(&m);
+    bytes.pop();
+    assert_eq!(decode(&bytes), Err(MessageError::Malformed));
+    let mut bytes = encode(&m);
+    bytes.push(0);
+    assert_eq!(decode(&bytes), Err(MessageError::Malformed));
+}
