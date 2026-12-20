@@ -1,0 +1,27 @@
+//! Reads each agent pane's activity from its screen about once a second, for the waiting count.
+
+use super::App;
+
+/// About once a second, reads each agent pane's activity from its screen and updates the
+/// waiting count (and the tray tooltip when it changes).
+pub fn scan_status(app: &mut App) {
+    let due = app
+        .last_status_scan
+        .is_none_or(|t| t.elapsed() >= STATUS_SCAN_EVERY);
+    if !due {
+        return;
+    }
+    app.last_status_scan = Some(std::time::Instant::now());
+    for pane in &mut app.panes {
+        pane.activity = crate::pane::read_activity(pane);
+    }
+    let waiting = crate::pane::waiting_count(&app.panes);
+    if waiting != app.waiting {
+        app.waiting = waiting;
+        #[cfg(windows)]
+        crate::tray::set_waiting(waiting);
+    }
+}
+
+/// How often the panes' activity is read from their screens.
+pub const STATUS_SCAN_EVERY: std::time::Duration = std::time::Duration::from_secs(1);

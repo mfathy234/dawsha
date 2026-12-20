@@ -13,3 +13,7 @@ unsafe_code = "forbid"
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 
+
+# Test binaries without debug info: linking ~160 of them otherwise runs out of memory.
+[profile.test]
+debug = 0

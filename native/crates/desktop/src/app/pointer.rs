@@ -1,0 +1,100 @@
+//! Mouse input over the panes: hovering, selecting text, double clicks and the scroll wheel.
+
+use super::App;
+use crate::selection::{word_at, Point, Selection};
+use crate::theme::PANE_PAD;
+use dawsha_core::message::Message;
+use iced::mouse::ScrollDelta;
+
+/// Lines moved per mouse-wheel notch.
+const WHEEL_LINES: f32 = 3.0;
+
+fn cell_at(app: &App, point: iced::Point) -> Point {
+    let (w, h) = app.cell();
+    let col = ((point.x - PANE_PAD) / w).floor().max(0.0);
+    let row = ((point.y - PANE_PAD) / h).floor().max(0.0);
+    // Both are small non-negative whole numbers here.
+    Point {
+        row: row as usize,
+        col: col as usize,
+    }
+}
+
+pub(super) fn hover(app: &mut App, i: usize, point: iced::Point) {
+    let cell = cell_at(app, point);
+    app.hover = Some((i, cell));
+    if app.dragging && i == app.focused {
+        if let Some(pane) = app.panes.get_mut(i) {
+            pane.selection = pane.selection.map(|s| s.extended(cell));
+        }
+    }
+}
+
+pub(super) fn press(app: &mut App, i: usize) {
+    if i >= app.panes.len() {
+        return;
+    }
+    app.focused = i;
+    let cell = app.hover.filter(|(p, _)| *p == i).map(|(_, c)| c);
+    if let (Some(cell), Some(pane)) = (cell, app.panes.get_mut(i)) {
+        pane.selection = Some(Selection::new(cell));
+        app.dragging = true;
+    }
+}
+
+pub(super) fn select_word(app: &mut App, i: usize) {
+    let Some((_, cell)) = app.hover.filter(|(p, _)| *p == i) else {
+        return;
+    };
+    let Some(pane) = app.panes.get_mut(i) else {
+        return;
+    };
+    let lines = pane.reading_lines();
+    let Some(line) = lines.get(cell.row) else {
+        return;
+    };
+    if let Some((first, last)) = word_at(line, cell.col) {
+        let start = Point {
+            row: cell.row,
+            col: first,
+        };
+        pane.selection = Some(Selection::new(start).extended(Point {
+            row: cell.row,
+            col: last,
+        }));
+    }
+    app.dragging = false;
+}
+
+pub(super) fn wheel(app: &mut App, i: usize, delta: ScrollDelta) {
+    let (_, cell_h) = app.cell();
+    let lines = match delta {
+        ScrollDelta::Lines { y, .. } => y * WHEEL_LINES,
+        ScrollDelta::Pixels { y, .. } => y / cell_h,
+    };
+    let lines = lines.round();
+    if lines != 0.0 {
+        app.focused = i.min(app.panes.len().saturating_sub(1));
+        // A wheel notch is a few lines; the cast cannot overflow.
+        scroll_focused(app, lines as i32);
+    }
+}
+
+/// Scrolls the focused pane; i32::MAX / i32::MIN mean one screen up / down.
+pub(super) fn scroll_focused(app: &mut App, lines: i32) {
+    let Some(pane) = app.panes.get_mut(app.focused) else {
+        return;
+    };
+    if pane.ended() {
+        return;
+    }
+    let page = i32::from(pane.snapshot.rows.max(2)) - 1;
+    let lines = match lines {
+        i32::MAX => page,
+        i32::MIN => -page,
+        n => n,
+    };
+    pane.selection = None;
+    let session = pane.snapshot.session;
+    app.send(Message::Scroll { session, lines });
+}
