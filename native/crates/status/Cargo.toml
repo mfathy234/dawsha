@@ -6,6 +6,7 @@ license.workspace = true
 version.workspace = true
 
 [dependencies]
+regex = "1"
 serde = "1"
 serde_json = { version = "1", features = ["preserve_order"] }
 
