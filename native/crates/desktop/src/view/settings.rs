@@ -8,7 +8,9 @@ use iced::{Element, Length, Padding};
 
 use super::widgets::{bold, control, primary, segment};
 use crate::recordings::{link_records, unavailable_note};
+use crate::services::now_millis;
 use crate::startup::StartupState;
+use crate::updates::{status_line, UpdateMode, UpdateStatus};
 
 use super::dialogs::modal;
 
@@ -39,6 +41,31 @@ pub(super) fn bridge_row(app: &App, p: Palette) -> Element<'_, Msg> {
         );
     }
     line.into()
+}
+
+/// The updates row: the status line, and a button that checks GitHub now (off while a check or download runs).
+fn update_row(app: &App, p: Palette) -> Element<'_, Msg> {
+    let state = &app.update;
+    let busy = matches!(
+        state.status,
+        UpdateStatus::Checking | UpdateStatus::Downloading
+    );
+    let checkable = state.mode != UpdateMode::Dev && !busy;
+    let now = u64::try_from(now_millis()).unwrap_or(0);
+    column![
+        row![
+            text("Updates").size(13).color(p.text).width(Length::Fill),
+            button(text("Check now").size(13))
+                .padding(Padding::from([4.0, 11.0]))
+                .style(move |_, status| control(p, status, false))
+                .on_press_maybe(checkable.then_some(Msg::CheckUpdates)),
+        ]
+        .spacing(6)
+        .align_y(iced::Alignment::Center),
+        text(status_line(state, now)).size(11).color(p.text3),
+    ]
+    .spacing(4)
+    .into()
 }
 
 /// The start-with-Windows row: On and Off once Windows has been read, a note for a development build.
@@ -187,6 +214,7 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
         notify_row(app, p),
         startup_row(app, p),
         record_row(app, p),
+        update_row(app, p),
         pip_row,
         row![
             text("Shell").size(13).color(p.text).width(Length::Fill),

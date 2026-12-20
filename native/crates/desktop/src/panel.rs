@@ -14,6 +14,8 @@ use std::time::{Duration, Instant};
 pub const USAGE_REFRESH: Duration = Duration::from_secs(30);
 /// How long the Session tab waits before it reads the session log again while it is open (the Electron Session tab refreshes every 3 s).
 pub const SESSION_REFRESH: Duration = Duration::from_secs(3);
+/// How long the Accounts tab waits before it asks for the limits again while it is open (Electron's limits tick is a minute).
+pub const LIMITS_REFRESH: Duration = Duration::from_secs(60);
 
 /// The panel's two tabs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -90,6 +92,8 @@ pub struct AccountsState {
     pub busy: bool,
     /// The change waiting for the user's confirmation.
     pub confirm: Option<Confirm>,
+    /// When the accounts were last asked for, with the limits that are due fetched.
+    pub refreshed_at: Option<Instant>,
 }
 
 /// A switch or removal waiting for the user to confirm it, with the account's name for the dialog.
@@ -167,6 +171,17 @@ impl Panel {
                 .usage
                 .loaded_at
                 .is_none_or(|at| now.duration_since(at) >= USAGE_REFRESH)
+    }
+
+    /// True when the Accounts tab is open, idle, and its last refresh is older than [`LIMITS_REFRESH`] (or it has never run).
+    pub fn limits_due(&self, now: Instant) -> bool {
+        self.open
+            && self.tab == PanelTab::Accounts
+            && !self.accounts.busy
+            && self
+                .accounts
+                .refreshed_at
+                .is_none_or(|at| now.duration_since(at) >= LIMITS_REFRESH)
     }
 
     /// True when the Session tab is open and its last read is older than [`SESSION_REFRESH`] (or it has never been read).

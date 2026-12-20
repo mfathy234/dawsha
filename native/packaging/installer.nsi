@@ -37,6 +37,9 @@ Section "Install"
   WriteRegStr HKCU "${UNINST_KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKCU "${UNINST_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINST_KEY}" "NoRepair" 1
+  ; A silent install is an in-app update: open the window again afterwards.
+  IfSilent 0 +2
+  Exec '"$INSTDIR\dawsha-native.exe"'
 SectionEnd
 
 Section "Uninstall"
