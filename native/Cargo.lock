@@ -916,6 +916,7 @@ dependencies = [
  "dawsha-agents",
  "regex",
  "serde_json",
+ "sha1",
  "unicode-normalization",
 ]
 
@@ -3655,6 +3656,17 @@ dependencies = [
  "cfg-if",
  "libc",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "sha1"
+version = "0.10.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a978451301f4db1d02937a4ab3ccce137717b81826e79b7d49ffe3244a13c3b8"
+dependencies = [
+ "cfg-if",
+ "cpufeatures",
+ "digest",
 ]
 
 [[package]]
