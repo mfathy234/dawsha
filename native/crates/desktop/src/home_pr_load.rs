@@ -12,15 +12,15 @@ use std::path::Path;
 use std::time::Duration;
 
 /// The folder under the Dawsha data folder where the DevOps tokens are kept.
-const TOKEN_FOLDER: &str = "devops-tokens";
+pub const TOKEN_FOLDER: &str = "devops-tokens";
 /// The sentence shown when the Dawsha data folder cannot be found.
-const NO_DATA_FOLDER: &str = "Could not find the Dawsha data folder.";
+pub const NO_DATA_FOLDER: &str = "Could not find the Dawsha data folder.";
 
 /// How long one DevOps request may take before it is given up.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Sends the DevOps providers' requests with ureq; a request that gets no answer is an error the widget shows.
-struct PullRequestHttp;
+pub struct PullRequestHttp;
 
 impl HttpSend for PullRequestHttp {
     fn send(&self, request: HttpRequest) -> Result<HttpReply, String> {

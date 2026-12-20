@@ -5,6 +5,7 @@ mod apply;
 mod bridge;
 mod chat;
 mod companion;
+mod delivery;
 mod folders;
 mod home;
 mod keys;
@@ -39,6 +40,7 @@ pub use windows::show_main;
 use self::apply::drain;
 use self::bridge::confirm_bridge;
 use self::companion::companion_tick;
+use self::delivery::{delivery_show, delivery_tick, delivery_update};
 use self::folders::{pick_folder, use_folder};
 use self::home::{home_answer, home_loaded, home_open, home_show, home_tick, pr_loaded};
 use self::keys::{cycle, key, send_input};
@@ -195,6 +197,8 @@ pub enum Layout {
     Missions,
     /// The Services layout: the folder's run commands, dev ports and packages; the terminals are not shown.
     Services,
+    /// The Delivery layout: the pull requests and work items of the signed-in providers, and the worktree cleanup; the terminals are not shown.
+    Delivery,
 }
 
 /// Everything the window knows.
@@ -258,6 +262,8 @@ pub struct App {
     pub missions: MissionsState,
     /// The Services layout: the folder's run commands, dev ports, resource history and packages.
     pub services: ServicesState,
+    /// The Delivery layout: the last read of pull requests and work items, the merge confirm and the cleanup dialog.
+    pub delivery: crate::delivery_ui::DeliveryState,
     /// The main window, once open.
     pub main_window: Option<window::Id>,
     /// The Mini window, while it is open.
@@ -299,6 +305,8 @@ pub enum Msg {
     SetCompanion(bool),
     /// A message of the Services layout.
     Services(crate::services_ui::Msg),
+    /// A message of the Delivery layout and its dialogs.
+    Delivery(crate::delivery_ui::DeliveryMsg),
     /// The mouse moved over a pane's text, in pixels from the text area's corner.
     Hover(usize, iced::Point),
     Press(usize),
@@ -510,6 +518,7 @@ impl App {
             chat: ChatState::default(),
             missions: MissionsState::default(),
             services: ServicesState::new(),
+            delivery: crate::delivery_ui::DeliveryState::default(),
             main_window: None,
             mini_window: None,
             companion: Companion::new(std::time::Instant::now()),
@@ -558,7 +567,11 @@ impl App {
             .into_iter()
             .enumerate()
             .collect(),
-            Layout::Chat | Layout::Home | Layout::Missions | Layout::Services => Vec::new(),
+            Layout::Chat
+            | Layout::Home
+            | Layout::Missions
+            | Layout::Services
+            | Layout::Delivery => Vec::new(),
             Layout::Focus if self.panes.is_empty() => Vec::new(),
             Layout::Focus => vec![(self.focused.min(self.panes.len() - 1), self.grid_area())],
         }
@@ -620,6 +633,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             let home = home_tick(app);
             let missions = missions_tick(app, now);
             let services = services_tick(app, now);
+            let delivery = delivery_tick(app, now);
             let refresh = if app.panel.usage_due(now) {
                 usage_read(app)
             } else if app.panel.session_due(now) {
@@ -636,6 +650,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 home,
                 missions,
                 services,
+                delivery,
                 alerts,
                 clicks,
                 updates,
@@ -643,9 +658,11 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             #[cfg(not(windows))]
             return Task::batch([
                 refresh, sessions, chat, alerts, clicks, updates, home, missions, services,
+                delivery,
             ]);
         }
         Msg::Services(message) => return services_update(app, message),
+        Msg::Delivery(message) => return delivery_update(app, message),
         Msg::PaneSessions(found) => sessions_found(app, found),
         Msg::TogglePanel => return toggle_panel(app),
         Msg::SelectTab(tab) => return select_tab(app, tab),
@@ -776,6 +793,9 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             }
             if layout == Layout::Services {
                 return services_show(app);
+            }
+            if layout == Layout::Delivery {
+                return delivery_show(app);
             }
         }
         Msg::Cycle(forward) => cycle(app, forward),
