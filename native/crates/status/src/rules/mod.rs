@@ -10,7 +10,7 @@ pub use model::{
 };
 pub use validation::validate_rule_overrides;
 
-use pattern::{evidence_of, last_chars, matches, region_text, screen_lines};
+use pattern::{evidence_of, last_chars, matches, prepare, region_text, screen_lines};
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -158,8 +158,9 @@ fn detect(agent: &str, title: &str, text: &str, options: &DetectionOptions) -> O
         if lock(&DISABLED).contains(&rule_key) {
             continue;
         }
-        let started = Instant::now();
+        rule.matchers.iter().for_each(prepare);
         let scope = region_text(&rule, title, &lines);
+        let started = Instant::now();
         let matched = rule.matchers.iter().all(|matcher| matches(matcher, &scope));
         if started.elapsed() > RULE_BUDGET {
             lock(&DISABLED).insert(rule_key);
