@@ -1,4 +1,4 @@
-use dawsha_agents::scan::{claude_sessions, codex_sessions, resume_args, Agent};
+use dawsha_agents::scan::{agy_sessions, claude_sessions, codex_sessions, resume_args, Agent};
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
@@ -135,4 +135,58 @@ fn resume_arguments_match_each_cli() {
         resume_args(Agent::Codex, A),
         vec!["resume".to_string(), A.to_string()]
     );
+    assert_eq!(
+        resume_args(Agent::Agy, A),
+        vec!["-r".to_string(), A.to_string()]
+    );
+}
+
+#[test]
+fn agy_sessions_require_matching_workspace_and_transcript() {
+    let home = temp("agy");
+    let history = format!(
+        "{{\"conversationId\":\"{A}\",\"workspace\":\"c:/work/app/\",\"display\":\"Earlier\",\"timestamp\":1}}\n{{\"conversationId\":\"{B}\",\"workspace\":\"C:\\\\Other\",\"display\":\"Other\"}}\n{{\"conversationId\":\"{C}\",\"workspace\":\"C:\\\\Work\\\\App\",\"display\":\"Newest\\nArabic مرحبًا\"}}\n"
+    );
+    touch(&home.join("history.jsonl"), &history, 1);
+    touch(
+        &home
+            .join("brain")
+            .join(A)
+            .join(".system_generated/logs/transcript.jsonl"),
+        "{}",
+        100,
+    );
+    touch(
+        &home
+            .join("brain")
+            .join(C)
+            .join(".system_generated/logs/transcript.jsonl"),
+        "{}",
+        5,
+    );
+
+    let found = agy_sessions(&home, "C:\\Work\\App", 10);
+    assert_eq!(found.len(), 2);
+    assert_eq!(found[0].id, C);
+    assert_eq!(found[0].title, "Newest Arabic مرحبًا");
+    assert_eq!(found[0].agent, Agent::Agy);
+    assert_eq!(found[1].id, A);
+    assert_eq!(agy_sessions(&home, "C:\\Work\\App", 1).len(), 1);
+    assert!(agy_sessions(&home, "C:\\Missing", 10).is_empty());
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn agy_sessions_missing_history_or_transcript_is_empty() {
+    let home = temp("agy-missing");
+    assert!(agy_sessions(&home, "C:\\Work", 10).is_empty());
+    touch(
+        &home.join("history.jsonl"),
+        &format!(
+            "{{\"conversationId\":\"{A}\",\"workspace\":\"C:\\\\Work\",\"display\":\"Title\"}}"
+        ),
+        1,
+    );
+    assert!(agy_sessions(&home, "C:\\Work", 10).is_empty());
+    let _ = std::fs::remove_dir_all(&home);
 }

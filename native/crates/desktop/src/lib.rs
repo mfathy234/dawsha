@@ -9,5 +9,7 @@ pub mod recent;
 pub mod selection;
 pub mod settings;
 pub mod theme;
+#[cfg(windows)]
+pub mod tray;
 pub mod view;
 pub mod xterm;

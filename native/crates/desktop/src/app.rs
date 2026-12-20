@@ -207,7 +207,11 @@ impl App {
 /// Applies one message.
 pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     match msg {
-        Msg::Tick => drain(app),
+        Msg::Tick => {
+            drain(app);
+            #[cfg(windows)]
+            return tray_actions();
+        }
         Msg::Start(i) => start(app, i),
         Msg::Focus(i) if i < app.panes.len() => {
             app.focused = i;
@@ -441,12 +445,35 @@ fn start_with(app: &mut App, index: usize, extra: Vec<String>) {
     });
 }
 
+/// Acts on what the user did with the tray icon: show and focus the window, or quit.
+#[cfg(windows)]
+fn tray_actions() -> Task<Msg> {
+    use crate::tray::TrayAction;
+    let tasks: Vec<Task<Msg>> = crate::tray::poll()
+        .into_iter()
+        .map(|action| match action {
+            TrayAction::Show => iced::window::latest().then(|id| match id {
+                Some(id) => Task::batch([
+                    iced::window::set_mode(id, iced::window::Mode::Windowed),
+                    iced::window::minimize(id, false),
+                    iced::window::gain_focus(id),
+                ]),
+                None => Task::none(),
+            }),
+            TrayAction::Quit => iced::exit(),
+            TrayAction::ToggleMini => Task::none(),
+        })
+        .collect();
+    Task::batch(tasks)
+}
+
 /// Resumes a saved session in a new pane.
 fn resume(app: &mut App, session: &Resumable) {
     app.show_resume = false;
     let index = match session.agent {
         Agent::Claude => 1,
         Agent::Codex => 2,
+        Agent::Agy => 3,
     };
     start_with(app, index, resume_args(session.agent, &session.id));
 }

@@ -1,0 +1,12 @@
+[package]
+name = "dawsha-store"
+description = "Dawsha's small local files: shell command history, settings export and import, and saved layout snapshots."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+serde_json = "1"
+
+[lints]
+workspace = true
