@@ -109,7 +109,7 @@ fn is_real_prompt(record: &Value) -> Option<String> {
 }
 
 /// Collapses whitespace, trims, and truncates if longer than 80 characters.
-fn tidy(text: &str) -> String {
+pub fn tidy(text: &str) -> String {
     let mut collapsed = String::new();
     let mut last_was_whitespace = false;
     for c in text.chars() {
@@ -137,5 +137,91 @@ fn tidy(text: &str) -> String {
         result
     } else {
         trimmed
+    }
+}
+
+/// A session's name and where it came from, with the first real prompt, as the resume list shows them.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct TitleInfo {
+    /// The name as written: the user's own title, Claude's generated one, or the first prompt.
+    pub name: Option<String>,
+    /// `user`, `ai` or `prompt`; None when the file names nothing.
+    pub name_source: Option<&'static str>,
+    /// The first prompt a person typed, when the head of the file has one.
+    pub first_prompt: Option<String>,
+}
+
+/// The name and prompt metadata of a session from the head and tail of its file. A title the user set wins,
+/// then the one Claude generated, then the first real prompt.
+pub fn title_info(head: &str, tail: &str) -> TitleInfo {
+    let head_records = records(head);
+    let mut custom: Option<String> = None;
+    let mut generated: Option<String> = None;
+    for record in head_records.iter().chain(records(tail).iter()) {
+        if let Some(text) = string_field(record, "custom-title", "customTitle") {
+            custom = Some(text);
+        }
+        if let Some(text) = string_field(record, "ai-title", "aiTitle") {
+            generated = Some(text);
+        }
+    }
+    let first_prompt = head_records.iter().find_map(prompt_text);
+    let custom = custom
+        .map(|c| c.trim().to_string())
+        .filter(|c| !c.is_empty());
+    let generated = generated
+        .map(|g| g.trim().to_string())
+        .filter(|g| !g.is_empty());
+    let (name, name_source) = match (custom, generated, first_prompt.clone()) {
+        (Some(text), _, _) => (Some(text), Some("user")),
+        (None, Some(text), _) => (Some(text), Some("ai")),
+        (None, None, Some(prompt)) => (Some(prompt), Some("prompt")),
+        (None, None, None) => (None, None),
+    };
+    TitleInfo {
+        name,
+        name_source,
+        first_prompt,
+    }
+}
+
+fn records(text: &str) -> Vec<Value> {
+    dawsha_timeline::transcript::records(text)
+}
+
+fn string_field(record: &Value, kind: &str, key: &str) -> Option<String> {
+    if record.get("type").and_then(Value::as_str) != Some(kind) {
+        return None;
+    }
+    record.get(key).and_then(Value::as_str).map(str::to_string)
+}
+
+/// The first prompt of a user record: the text as typed, or the automatic-session label for those.
+fn prompt_text(record: &Value) -> Option<String> {
+    if record.get("type").and_then(Value::as_str) != Some("user") {
+        return None;
+    }
+    if record.get("isMeta").and_then(Value::as_bool) == Some(true) {
+        return None;
+    }
+    let content = record.get("message").and_then(|m| m.get("content"));
+    let raw = match content {
+        Some(Value::String(text)) => text.as_str(),
+        Some(Value::Array(blocks)) => blocks
+            .iter()
+            .find(|b| b.get("type").and_then(Value::as_str) == Some("text"))
+            .and_then(|b| b.get("text").and_then(Value::as_str))
+            .unwrap_or(""),
+        _ => "",
+    };
+    let text = raw.trim();
+    if text.is_empty() || text.starts_with('<') {
+        return None;
+    }
+    let real = crate::text::real_prompt(text)?;
+    if crate::text::is_automatic_session(Some(&real)) {
+        Some(real)
+    } else {
+        Some(text.to_string())
     }
 }
