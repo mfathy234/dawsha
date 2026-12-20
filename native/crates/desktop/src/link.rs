@@ -17,6 +17,8 @@ pub struct Link {
     writer: Arc<Mutex<Conn<io::Empty, Half>>>,
     /// The generation the supervisor gave this window.
     pub generation: u64,
+    /// True when this window started the supervisor, so it runs this window's build; an older supervisor may still be running.
+    pub started_by_window: bool,
 }
 
 impl Link {
@@ -29,7 +31,8 @@ impl Link {
         start_supervisor()?;
         let end = Instant::now() + Duration::from_secs(10);
         while Instant::now() < end {
-            if let Some(link) = Self::try_connect(&name) {
+            if let Some(mut link) = Self::try_connect(&name) {
+                link.started_by_window = true;
                 return Ok(link);
             }
             std::thread::sleep(Duration::from_millis(100));
@@ -55,6 +58,7 @@ impl Link {
             inbox,
             writer: Arc::new(Mutex::new(writer)),
             generation,
+            started_by_window: false,
         })
     }
 

@@ -2,6 +2,7 @@
 //! confirming account changes.
 
 use super::panes::resize_all;
+use super::recordings::recordings_show;
 use super::session::session_read;
 use super::skills::skills_show;
 use super::{App, Msg};
@@ -36,6 +37,7 @@ fn show_tab(app: &mut App) -> Task<Msg> {
         PanelTab::Usage => usage_read(app),
         PanelTab::Skills => skills_show(app),
         PanelTab::Session => session_read(app),
+        PanelTab::Recordings => recordings_show(app),
     }
 }
 

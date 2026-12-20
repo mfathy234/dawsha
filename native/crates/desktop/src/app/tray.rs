@@ -1,25 +1,20 @@
 //! The tray icon's clicks, turned into window actions (Windows only).
 
-use super::Msg;
+use super::{show_main, Msg};
+use iced::window;
 use iced::Task;
 
-/// Acts on what the user did with the tray icon: show and focus the window, or quit.
+/// Acts on what the user did with the tray icon: show the main window, toggle the Mini window
+/// (as Electron's tray does) or quit.
 #[cfg(windows)]
-pub(super) fn tray_actions() -> Task<Msg> {
+pub(super) fn tray_actions(main: Option<window::Id>) -> Task<Msg> {
     use crate::tray::TrayAction;
     let tasks: Vec<Task<Msg>> = crate::tray::poll()
         .into_iter()
         .map(|action| match action {
-            TrayAction::Show => iced::window::latest().then(|id| match id {
-                Some(id) => Task::batch([
-                    iced::window::set_mode(id, iced::window::Mode::Windowed),
-                    iced::window::minimize(id, false),
-                    iced::window::gain_focus(id),
-                ]),
-                None => Task::none(),
-            }),
+            TrayAction::Show => show_main(main),
             TrayAction::Quit => iced::exit(),
-            TrayAction::ToggleMini => Task::none(),
+            TrayAction::ToggleMini => Task::done(Msg::ToggleMini),
         })
         .collect();
     Task::batch(tasks)

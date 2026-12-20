@@ -6,7 +6,7 @@ use iced::widget::{button, center, column, container, opaque, row, text, Column,
 use iced::{Background, Border, Color, Element, Length, Padding};
 
 use super::widgets::{bold, control, danger, primary, surface};
-use crate::panel::Confirm;
+use crate::panel::{Confirm, RecordingDelete};
 use crate::services::AccountOp;
 
 pub(super) fn confirm_dialog<'a>(name: String, p: Palette) -> Element<'a, Msg> {
@@ -104,6 +104,35 @@ pub(super) fn modal<'a>(card: Column<'a, Msg>, p: Palette) -> Element<'a, Msg> {
             ..container::Style::default()
         });
     opaque(center(card).style(move |_| surface(p.scrim, None)))
+}
+
+/// Confirms the deletion of one recording, naming it in the message and on the button.
+pub(super) fn recording_dialog<'a>(delete: &RecordingDelete, p: Palette) -> Element<'a, Msg> {
+    let title = delete.title.clone();
+    let card = column![
+        text(format!("Delete the recording “{title}”?"))
+            .size(16)
+            .font(bold())
+            .color(p.text),
+        text("The recording file is removed from the recordings folder. This cannot be undone.")
+            .size(13)
+            .color(p.text2),
+        row![
+            Space::new().width(Length::Fill),
+            button(text("Cancel").size(13))
+                .padding(Padding::from([5.0, 12.0]))
+                .style(move |_, status| control(p, status, false))
+                .on_press(Msg::CancelDeleteRecording),
+            button(text(format!("Delete “{title}”")).size(13).font(bold()))
+                .padding(Padding::from([5.0, 12.0]))
+                .style(move |_, status| danger(p, status))
+                .on_press(Msg::ConfirmDeleteRecording),
+        ]
+        .spacing(8),
+    ]
+    .spacing(12)
+    .width(Length::Fixed(420.0));
+    modal(card, p)
 }
 
 /// Confirms a switch or a removal of a saved account, naming it in the message and on the button.

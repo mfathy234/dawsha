@@ -4,20 +4,25 @@
 mod apply;
 mod bridge;
 mod chat;
+mod companion;
 mod folders;
 mod keys;
 mod launch;
+mod notify;
 mod pane_sessions;
 mod panel;
 mod panes;
 mod pointer;
 mod prefs;
+mod recordings;
 mod resume;
 mod session;
 mod skills;
+mod startup;
 mod status;
 #[cfg(windows)]
 mod tray;
+mod windows;
 
 pub use self::chat::composer_id;
 pub use apply::apply;
@@ -25,12 +30,15 @@ pub use launch::is_program;
 pub use panes::confirm_name;
 pub use prefs::{load_settings, settings_path};
 pub use status::{scan_status, STATUS_SCAN_EVERY};
+pub use windows::show_main;
 
 use self::apply::drain;
 use self::bridge::confirm_bridge;
+use self::companion::companion_tick;
 use self::folders::{pick_folder, use_folder};
 use self::keys::{cycle, key, send_input};
 use self::launch::start;
+use self::notify::{needs_scan, notify_clicks};
 use self::pane_sessions::{scan_sessions, sessions_found, without_open};
 use self::panel::{
     accounts_act, accounts_updated, ask_account, cancel_account, confirm_account, select_tab,
@@ -39,19 +47,28 @@ use self::panel::{
 use self::panes::{ask_close, confirm_close, resize_all};
 use self::pointer::{hover, press, select_word, wheel};
 use self::prefs::change_settings;
+use self::recordings::{
+    ask_delete_recording, cancel_delete_recording, confirm_delete_recording, read_recordings,
+    restore_recording, set_record_sessions,
+};
 use self::resume::{load_resumable, resume};
 use self::session::{session_loaded, session_read};
 use self::skills::{
     ask_remove, cancel_remove, change_skill, confirm_remove, copy_path, export_skill,
     export_skills, skill_changed, skills_exported, skills_loaded, skills_read,
 };
+use self::startup::{startup_loaded, startup_read, startup_set};
 #[cfg(windows)]
 use self::tray::tray_actions;
+use self::windows::{toggle_mini, window_event};
 use crate::chat::ChatState;
 use crate::chat_log::LogRead;
+use crate::companion::Companion;
 use crate::input::paste_bytes;
 use crate::layout::{grid_fit, term_size, Rect};
 use crate::link::Link;
+use crate::mini::{self, Pill};
+use crate::notify::NeedsWatch;
 use crate::pane::{Kind, Pane};
 use crate::panel::{Confirm, Panel, PanelTab};
 use crate::selection::Point;
@@ -60,6 +77,7 @@ use crate::session_outputs::SessionOutput;
 use crate::settings::{Settings, Theme};
 use crate::skills_service::{SkillExport, SkillOp, SkillsUpdate};
 use crate::skills_view::{SkillFilter, SkillKind};
+use crate::startup::StartupState;
 use crate::theme::{GAP, PANEL_WIDTH, PANE_HEADER, PANE_PAD, SIDEBAR, TOP_BAR};
 use crate::usage_view::UsageView;
 use dawsha_agents::scan::Resumable;
@@ -67,8 +85,8 @@ use dawsha_chat::commands::Command;
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
 use dawsha_supervisor::pane_env::Launch;
-use iced::keyboard;
 use iced::mouse::ScrollDelta;
+use iced::{keyboard, window};
 use iced::{Size, Task};
 use std::collections::HashMap;
 
@@ -196,9 +214,23 @@ pub struct App {
     pub settings_file: Option<std::path::PathBuf>,
     /// The Chat view: the active agent, its thread and the composer.
     pub chat: ChatState,
+    /// The main window, once open.
+    pub main_window: Option<window::Id>,
+    /// The Mini window, while it is open.
+    pub mini_window: Option<window::Id>,
+    /// Pip, the companion: its mood and motion.
+    pub companion: Companion,
+    /// Whether Windows asks for reduced motion, which keeps Pip still.
+    pub reduced_motion: bool,
     /// Where the mouse is over a pane: (pane index, cell).
     hover: Option<(usize, Point)>,
     dragging: bool,
+    /// Whether the window has focus; a waiting session is only announced while it does not.
+    pub window_focused: bool,
+    /// Which panes were waiting at the last scan, and which of their prompts were announced.
+    pub needs: NeedsWatch,
+    /// Start with Windows as Windows has it; None until it is first read.
+    pub startup: Option<StartupState>,
 }
 
 /// What can happen in the window.
@@ -209,7 +241,16 @@ pub enum Msg {
     Focus(usize),
     Key(keyboard::Event),
     Paste(Option<String>),
-    Resized(Size),
+    /// A window event (moved, resized, close requested...) for the main or the Mini window.
+    Window(window::Id, window::Event),
+    /// Open or close the Mini window.
+    ToggleMini,
+    /// Focus this session's pane in the main window, from the Mini window's list.
+    MiniFocus(usize),
+    /// Pip was clicked: show the session that waits for the user.
+    PetPressed,
+    /// Show or hide Pip.
+    SetCompanion(bool),
     /// The mouse moved over a pane's text, in pixels from the text area's corner.
     Hover(usize, iced::Point),
     Press(usize),
@@ -301,12 +342,33 @@ pub enum Msg {
     ChatSwitch(SessionId),
     /// The agent taking over was read: its handover is typed in and the chat moves to it.
     ChatSwitched(SessionId, Result<LogRead, String>),
+    /// The window gained (true) or lost (false) focus.
+    WindowFocus(bool),
+    /// Notices were written to the history and shown, or why they were not.
+    Notified(Result<(), String>),
+    /// Show a Windows notification when a session needs the user.
+    SetNotifyNeeds(bool),
+    /// Start with Windows was read or changed.
+    StartupLoaded(Result<StartupState, String>),
+    /// Start the native preview with Windows, or not.
+    SetStartWithWindows(bool),
+    /// Record sessions started from now on, or stop recording.
+    SetRecordSessions(bool),
+    /// List the recordings again.
+    ReadRecordings,
+    /// Ask the user to confirm deleting one recording, named in the dialog.
+    AskDeleteRecording {
+        id: String,
+        title: String,
+    },
+    CancelDeleteRecording,
+    ConfirmDeleteRecording,
 }
 
 impl App {
     /// A window with these settings, connected through `link` (or showing `status` when not).
     pub fn new(link: Option<Link>, status: String, settings: Settings) -> Self {
-        Self {
+        let mut app = Self {
             link,
             status,
             panes: Vec::new(),
@@ -334,9 +396,18 @@ impl App {
             unsent: Vec::new(),
             settings_file: Some(settings_path()),
             chat: ChatState::default(),
+            main_window: None,
+            mini_window: None,
+            companion: Companion::new(std::time::Instant::now()),
+            reduced_motion: false,
             hover: None,
             dragging: false,
-        }
+            window_focused: true,
+            needs: NeedsWatch::new(),
+            startup: None,
+        };
+        restore_recording(&mut app);
+        app
     }
 
     /// Width and height of one terminal cell for the current font size.
@@ -423,6 +494,9 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             drain(app);
             run_autostart(app);
             scan_status(app);
+            let alerts = needs_scan(app);
+            let clicks = notify_clicks(app);
+            companion_tick(app);
             let sessions = scan_sessions(app);
             let now = std::time::Instant::now();
             let chat = chat::refresh(app, now);
@@ -434,9 +508,16 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 Task::none()
             };
             #[cfg(windows)]
-            return Task::batch([tray_actions(), refresh, sessions, chat]);
+            return Task::batch([
+                tray_actions(app.main_window),
+                refresh,
+                sessions,
+                chat,
+                alerts,
+                clicks,
+            ]);
             #[cfg(not(windows))]
-            return Task::batch([refresh, sessions, chat]);
+            return Task::batch([refresh, sessions, chat, alerts, clicks]);
         }
         Msg::PaneSessions(found) => sessions_found(app, found),
         Msg::TogglePanel => return toggle_panel(app),
@@ -470,6 +551,17 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::ChatCommands(commands) => app.chat.commands = commands,
         Msg::ChatSwitch(to) => return chat::begin_switch(app, to),
         Msg::ChatSwitched(to, result) => return chat::finish_switch(app, to, result),
+        Msg::WindowFocus(focused) => app.window_focused = focused,
+        Msg::Notified(Err(error)) => app.status = error,
+        Msg::Notified(Ok(())) => {}
+        Msg::SetNotifyNeeds(on) => change_settings(app, |s| s.notify_needs = on),
+        Msg::StartupLoaded(result) => startup_loaded(app, result),
+        Msg::SetStartWithWindows(on) => return startup_set(on),
+        Msg::SetRecordSessions(on) => set_record_sessions(app, on),
+        Msg::ReadRecordings => return read_recordings(app),
+        Msg::AskDeleteRecording { id, title } => ask_delete_recording(app, id, title),
+        Msg::CancelDeleteRecording => cancel_delete_recording(app),
+        Msg::ConfirmDeleteRecording => confirm_delete_recording(app),
         Msg::Start(i) => start(app, i),
         Msg::Focus(i) if i < app.panes.len() => {
             app.focused = i;
@@ -481,10 +573,21 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Key(event) => return key(app, &event),
         Msg::Paste(Some(text)) => send_input(app, paste_bytes(&text)),
         Msg::Paste(None) => {}
-        Msg::Resized(size) => {
-            app.window = size;
-            resize_all(app);
+        Msg::Window(id, event) => return window_event(app, id, event),
+        Msg::ToggleMini => return toggle_mini(app),
+        Msg::MiniFocus(i) => {
+            let focus = update(app, Msg::Focus(i));
+            return Task::batch([focus, show_main(app.main_window)]);
         }
+        Msg::PetPressed => {
+            let waiting = mini::rows(&app.panes)
+                .into_iter()
+                .find(|row| row.pill == Pill::NeedsYou);
+            if let Some(row) = waiting {
+                return update(app, Msg::MiniFocus(row.pane));
+            }
+        }
+        Msg::SetCompanion(on) => change_settings(app, |s| s.companion = on),
         Msg::Hover(i, point) => hover(app, i, point),
         Msg::Press(i) => press(app, i),
         Msg::Release => app.dragging = false,
@@ -501,6 +604,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             app.show_folders = false;
             if app.show_settings {
                 app.bridge = crate::bridge::locations().map(|at| dawsha_status::bridge_status(&at));
+                return startup_read();
             }
         }
         Msg::SetLayout(layout) => {

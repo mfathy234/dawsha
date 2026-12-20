@@ -104,6 +104,8 @@ pub const PANE_HEADER: f32 = 28.0;
 pub const GAP: f32 = 8.0;
 /// Padding inside a pane around the terminal text.
 pub const PANE_PAD: f32 = 8.0;
+/// Pip's size in the main window, in pixels: Electron's medium companion.
+pub const COMPANION_SIZE: f32 = 64.0;
 
 /// The colored letter mark for an agent kind, as (letter, background, foreground).
 pub fn mark(kind: crate::pane::Kind, theme: Theme) -> (&'static str, Color, Color) {

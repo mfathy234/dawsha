@@ -83,6 +83,8 @@ pub fn apply(app: &mut App, message: Message) -> bool {
             }
         }
         Message::Notice { text } => app.status = text,
+        Message::Recordings { entries } => app.panel.recordings.entries = Some(entries),
+        Message::Deleted { .. } => app.send(Message::ListRecordings),
         Message::Bye => {
             app.link = None;
             app.status = "This window was replaced by a newer Dawsha Native window.".into();
