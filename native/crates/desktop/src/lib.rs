@@ -1,5 +1,10 @@
-//! Native Dawsha preview window (docs/plans/2026-12-15-native-rust-port.md, milestone 1).
-
+//! The native Dawsha window: state, drawing and the pieces they use.
+pub mod app;
 pub mod input;
 pub mod layout;
 pub mod link;
+pub mod pane;
+pub mod selection;
+pub mod settings;
+pub mod theme;
+pub mod view;

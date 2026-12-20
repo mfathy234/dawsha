@@ -1,0 +1,74 @@
+use dawsha_desktop::settings::{parse, to_json, Settings, Theme};
+
+#[test]
+fn defaults() {
+    let d = Settings::default();
+    assert_eq!(d.shell, None);
+    assert_eq!(d.font_size, 14.0);
+    assert_eq!(d.theme, Theme::Dark);
+    assert!(d.confirm_close);
+}
+
+#[test]
+fn empty_or_broken_text_gives_defaults_and_a_warning_for_broken() {
+    assert_eq!(parse(""), (Settings::default(), vec![]));
+    let (s, warnings) = parse("{ not json");
+    assert_eq!(s, Settings::default());
+    assert_eq!(warnings.len(), 1);
+}
+
+#[test]
+fn reads_known_keys_and_ignores_unknown_ones() {
+    let (s, warnings) = parse(
+        r#"{"shell":"pwsh.exe","fontSize":16,"theme":"light","confirmClose":false,"extra":1}"#,
+    );
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(
+        s,
+        Settings {
+            shell: Some("pwsh.exe".into()),
+            font_size: 16.0,
+            theme: Theme::Light,
+            confirm_close: false
+        }
+    );
+}
+
+#[test]
+fn bad_values_fall_back_with_a_warning_each() {
+    let (s, warnings) =
+        parse(r#"{"shell":"","fontSize":99,"theme":"purple","confirmClose":"yes"}"#);
+    assert_eq!(s.shell, None);
+    assert_eq!(s.font_size, 32.0);
+    assert_eq!(s.theme, Theme::Dark);
+    assert!(s.confirm_close);
+    assert_eq!(warnings.len(), 4, "{warnings:?}");
+    assert!(warnings.iter().any(|w| w.contains("fontSize")));
+}
+
+#[test]
+fn small_font_is_raised_to_the_minimum() {
+    assert_eq!(parse(r#"{"fontSize":2}"#).0.font_size, 8.0);
+}
+
+#[test]
+fn a_non_object_is_a_warning() {
+    let (s, warnings) = parse("[1,2]");
+    assert_eq!(s, Settings::default());
+    assert_eq!(warnings.len(), 1);
+}
+
+#[test]
+fn round_trips_through_json() {
+    let s = Settings {
+        shell: Some("cmd.exe".into()),
+        font_size: 12.0,
+        theme: Theme::Light,
+        confirm_close: false,
+    };
+    assert_eq!(parse(&to_json(&s)), (s, vec![]));
+    assert_eq!(
+        parse(&to_json(&Settings::default())),
+        (Settings::default(), vec![])
+    );
+}

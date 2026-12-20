@@ -1,0 +1,27 @@
+# Native port progress
+
+What Dawsha Native covers so far, against [feature-ledger.md](feature-ledger.md) (generated, not edited by hand). `wip` means the native app has it but not yet everything the Electron call does; `parity` means an equivalent acceptance test passes on native.
+
+## Milestone 1: terminal core (done)
+
+| Ledger feature | Status | Native code | Test |
+|---|---|---|---|
+| `spawn` | wip | supervisor `Spawn` message, `session.rs` | supervisor `tests/agents.rs` (real shell, Claude Code, Codex, Antigravity) |
+| `write` | wip | `Input` message | `tests/server.rs`, `tests/agents.rs` |
+| `resize` | wip | `Resize` message, `layout.rs` | `tests/layout.rs` |
+| `onData` | wip | `Snapshot` and `Delta` messages | `core/tests/diff.rs`, terminal `tests/parity.rs` |
+| `onExit` | wip | `Exit` message; ended panes stay until dismissed | `tests/session.rs` |
+| `listSessions` | wip | snapshots of every session on attach | `tests/server.rs` (reconnect) |
+
+## Milestone 2: daily driver (in progress)
+
+| Ledger feature | Status | Native code | Test |
+|---|---|---|---|
+| `kill` | wip | `Kill` message; close asks first, naming the session on the message and the button | desktop `tests/app.rs` |
+| `onCloseCheck` | wip | the same confirmation, turned off in Settings | desktop `tests/app.rs` |
+| `writeClipboard` | wip | selection copy (Ctrl+Shift+C, or Ctrl+C while text is selected), Claude rows copied in reading order | desktop `tests/selection.rs`, `tests/app.rs` |
+| `getSettings` / `updateSettings` | wip | `settings.json` in the data folder: theme, font size, shell, close confirmation | desktop `tests/settings.rs`, `tests/app.rs` |
+| scrollback (no ledger row: inside xterm) | wip | `Scroll` / `Scrolled` messages, mouse wheel, Shift+PageUp/PageDown | terminal `tests/screen.rs`, desktop `tests/app.rs` |
+| programs end with the supervisor (no ledger row) | done | kill-on-close job object | supervisor `tests/jobs.rs` |
+
+Not started in milestone 2: agents (accounts, rules, bridge), companion, Mini window, tray, layouts, recordings, skills, resumable sessions, shell history.
