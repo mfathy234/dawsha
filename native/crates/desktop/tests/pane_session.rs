@@ -126,7 +126,7 @@ fn session_files_are_read_and_broken_ones_skipped() {
     fs::write(dir.join("broken.json"), "{ not json").expect("write");
     fs::write(dir.join("notes.txt"), "{}").expect("write");
     fs::write(dir.join("nopid.json"), r#"{"sessionId":"x","cwd":"C:\\a"}"#).expect("write");
-    let files = read_claude_files(&dir);
+    let files = dawsha_desktop::pane_session::read_claude_files_with(&dir, |_| true);
     assert_eq!(files.len(), 1, "{files:?}");
     assert_eq!(files[0].session_id, "abc");
     assert_eq!(files[0].proc_start, Some(LAUNCH + 100));
@@ -360,4 +360,21 @@ fn resolve_with_no_agent_homes_finds_nothing() {
         term(61, Kind::Shell, "C:\\Work\\app", 0, LAUNCH),
     ];
     assert!(resolve(&terms, &homes, LAUNCH).is_empty());
+}
+
+#[test]
+fn session_files_of_exited_processes_are_ignored() {
+    let dir = std::env::temp_dir().join(format!("dawsha-pane-live-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for (pid, id) in [(111u32, "alive-one"), (222u32, "gone-one")] {
+        std::fs::write(
+            dir.join(format!("{pid}.json")),
+            format!(r#"{{"pid":{pid},"sessionId":"{id}","cwd":"C:\\p","kind":"interactive"}}"#),
+        )
+        .unwrap();
+    }
+    let files = dawsha_desktop::pane_session::read_claude_files_with(&dir, |pid| pid == 111);
+    let ids: Vec<_> = files.iter().map(|f| f.session_id.as_str()).collect();
+    assert_eq!(ids, ["alive-one"]);
+    std::fs::remove_dir_all(&dir).unwrap();
 }

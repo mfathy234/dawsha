@@ -238,6 +238,15 @@ pub fn match_rollouts(terms: &[Term], rollouts: &[Rollout]) -> HashMap<SessionId
 
 /// Reads every Claude Code session file in `dir`. A file that does not parse is skipped.
 pub fn read_claude_files(dir: &Path) -> Vec<ClaudeFile> {
+    read_claude_files_with(dir, |pid| {
+        dawsha_winsafe::liveness(pid) != dawsha_winsafe::Liveness::Dead
+    })
+}
+
+/// Reads the session files whose process `running` says is still there. As in the Electron app,
+/// files of exited processes are ignored, and a process Windows will not let us inspect counts as
+/// running.
+pub fn read_claude_files_with(dir: &Path, running: impl Fn(u32) -> bool) -> Vec<ClaudeFile> {
     let Ok(entries) = fs::read_dir(dir) else {
         return Vec::new();
     };
@@ -247,6 +256,7 @@ pub fn read_claude_files(dir: &Path) -> Vec<ClaudeFile> {
         .filter(|path| path.extension().and_then(|e| e.to_str()) == Some("json"))
         .filter_map(|path| fs::read_to_string(path).ok())
         .filter_map(|text| parse_claude_file(&text))
+        .filter(|file| running(file.pid))
         .collect()
 }
 

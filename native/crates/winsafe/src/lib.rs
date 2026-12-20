@@ -66,3 +66,52 @@ fn dpapi(input: &[u8], protect: bool) -> Result<Vec<u8>, String> {
         Ok(bytes)
     }
 }
+
+/// Whether a process is running, as Node's `process.kill(pid, 0)` reports it on Windows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Liveness {
+    /// The process is running.
+    Alive,
+    /// Windows refused to open the process, so it exists but cannot be inspected.
+    Denied,
+    /// No such process, or it has exited.
+    Dead,
+}
+
+/// Reports whether process `pid` is running.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+pub fn liveness(pid: u32) -> Liveness {
+    use windows::Win32::Foundation::{CloseHandle, ERROR_ACCESS_DENIED, STILL_ACTIVE};
+    use windows::Win32::System::Threading::{
+        GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    if pid == 0 {
+        return Liveness::Dead;
+    }
+    // SAFETY: OpenProcess takes plain values. A handle it returns is used only for
+    // GetExitCodeProcess, which writes into a local u32, and is closed exactly once.
+    unsafe {
+        let handle = match OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
+            Ok(handle) => handle,
+            Err(error) if error.code() == ERROR_ACCESS_DENIED.to_hresult() => {
+                return Liveness::Denied
+            }
+            Err(_) => return Liveness::Dead,
+        };
+        let mut code = 0u32;
+        let read = GetExitCodeProcess(handle, &mut code);
+        let _ = CloseHandle(handle);
+        match read {
+            Ok(()) if code == STILL_ACTIVE.0 as u32 => Liveness::Alive,
+            Ok(()) => Liveness::Dead,
+            Err(_) => Liveness::Denied,
+        }
+    }
+}
+
+/// Outside Windows every process counts as running; the app ships on Windows only.
+#[cfg(not(windows))]
+pub fn liveness(_pid: u32) -> Liveness {
+    Liveness::Alive
+}
