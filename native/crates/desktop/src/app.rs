@@ -399,7 +399,7 @@ impl App {
             main_window: None,
             mini_window: None,
             companion: Companion::new(std::time::Instant::now()),
-            reduced_motion: false,
+            reduced_motion: dawsha_winsafe::reduced_motion(),
             hover: None,
             dragging: false,
             window_focused: true,

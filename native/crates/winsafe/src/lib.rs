@@ -115,3 +115,31 @@ pub fn liveness(pid: u32) -> Liveness {
 pub fn liveness(_pid: u32) -> Liveness {
     Liveness::Alive
 }
+
+/// Whether Windows asks apps to keep motion down ("Animation effects" off in Settings >
+/// Accessibility > Visual effects).
+#[cfg(windows)]
+#[allow(unsafe_code)]
+pub fn reduced_motion() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+    };
+    let mut animate = windows::core::BOOL(1);
+    // SAFETY: SPI_GETCLIENTAREAANIMATION writes one BOOL into the pointer we pass, which points
+    // at a live local of that type.
+    let read = unsafe {
+        SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            Some((&mut animate as *mut windows::core::BOOL).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    read.is_ok() && !animate.as_bool()
+}
+
+/// Outside Windows there is no setting to read.
+#[cfg(not(windows))]
+pub fn reduced_motion() -> bool {
+    false
+}
