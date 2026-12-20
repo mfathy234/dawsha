@@ -12,6 +12,9 @@ dawsha-supervisor = { path = "../supervisor" }
 dawsha-terminal = { path = "../terminal" }
 dawsha-accounts = { path = "../accounts" }
 dawsha-agents = { path = "../agents" }
+dawsha-sessions = { path = "../sessions" }
+dawsha-skills = { path = "../skills" }
+dawsha-timeline = { path = "../timeline" }
 dawsha-status = { path = "../status" }
 dawsha-usage = { path = "../usage" }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

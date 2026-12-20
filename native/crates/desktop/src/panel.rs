@@ -3,11 +3,16 @@
 
 use crate::accounts_view::AccountsView;
 use crate::services::AccountOp;
+use crate::session_outputs::SessionOutput;
+use crate::skills_view::{SkillFilter, SkillKind};
 use crate::usage_view::UsageView;
+use dawsha_skills::{SkillEntry, SkillStatus};
 use std::time::{Duration, Instant};
 
 /// How long the Usage tab waits before it reads the usage again while it is open (the Electron Usage view refreshes every 30 s).
 pub const USAGE_REFRESH: Duration = Duration::from_secs(30);
+/// How long the Session tab waits before it reads the session log again while it is open (the Electron Session tab refreshes every 3 s).
+pub const SESSION_REFRESH: Duration = Duration::from_secs(3);
 
 /// The panel's two tabs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -17,6 +22,10 @@ pub enum PanelTab {
     Accounts,
     /// Today's and this week's usage.
     Usage,
+    /// The installed skills and agents, and the Dawsha skill.
+    Skills,
+    /// The focused session's context and the files it wrote.
+    Session,
 }
 
 /// Everything the side panel remembers.
@@ -30,6 +39,10 @@ pub struct Panel {
     pub usage: UsageState,
     /// The Accounts tab's data.
     pub accounts: AccountsState,
+    /// The Skills tab's data.
+    pub skills: SkillsState,
+    /// The Session tab's data.
+    pub session: SessionState,
 }
 
 /// What the Usage tab has loaded.
@@ -69,6 +82,44 @@ pub struct Confirm {
     pub label: String,
 }
 
+/// What the Skills tab has loaded and what the user has picked in it.
+#[derive(Debug, Default)]
+pub struct SkillsState {
+    /// Every installed skill and agent, as last scanned; None until the first scan finishes.
+    pub entries: Option<Vec<SkillEntry>>,
+    /// The Dawsha skill's state for Claude and Codex, as last read.
+    pub status: Option<SkillStatus>,
+    /// Whether the list shows skills or agents.
+    pub kind: SkillKind,
+    /// Which provider's items the list shows.
+    pub filter: SkillFilter,
+    /// The search text, matched against names, paths and projects.
+    pub search: String,
+    /// Why the last scan or change failed, when it did.
+    pub error: Option<String>,
+    /// A sentence about the last change or export, such as what was exported.
+    pub message: Option<String>,
+    /// True while a scan, change or export is running.
+    pub busy: bool,
+    /// True while the Remove question for the Dawsha skill is open.
+    pub confirm_remove: bool,
+}
+
+/// What the Session tab has loaded for the focused pane.
+#[derive(Debug, Default)]
+pub struct SessionState {
+    /// The files the session wrote, newest first, as last read.
+    pub outputs: Vec<SessionOutput>,
+    /// True once a read has finished, so an empty list can say it has nothing to show.
+    pub loaded: bool,
+    /// Why the last read failed, when it did.
+    pub error: Option<String>,
+    /// True while a read is running.
+    pub loading: bool,
+    /// When the last read finished.
+    pub loaded_at: Option<Instant>,
+}
+
 impl Panel {
     /// True when the Usage tab is open and its last read is older than [`USAGE_REFRESH`] (or it has never been read).
     pub fn usage_due(&self, now: Instant) -> bool {
@@ -79,5 +130,16 @@ impl Panel {
                 .usage
                 .loaded_at
                 .is_none_or(|at| now.duration_since(at) >= USAGE_REFRESH)
+    }
+
+    /// True when the Session tab is open and its last read is older than [`SESSION_REFRESH`] (or it has never been read).
+    pub fn session_due(&self, now: Instant) -> bool {
+        self.open
+            && self.tab == PanelTab::Session
+            && !self.session.loading
+            && self
+                .session
+                .loaded_at
+                .is_none_or(|at| now.duration_since(at) >= SESSION_REFRESH)
     }
 }

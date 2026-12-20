@@ -13,7 +13,11 @@ pub mod panel;
 pub mod recent;
 pub mod selection;
 pub mod services;
+pub mod session_outputs;
+pub mod session_service;
 pub mod settings;
+pub mod skills_service;
+pub mod skills_view;
 pub mod theme;
 #[cfg(windows)]
 pub mod tray;

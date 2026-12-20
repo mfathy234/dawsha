@@ -1,6 +1,8 @@
 //! The right side panel: a header with the two tabs and a close button, and the open tab's content under them.
 
 use super::accounts::accounts_body;
+use super::session::session_body;
+use super::skills::skills_body;
 use super::usage::usage_body;
 use super::widgets::segment;
 use crate::app::{App, Msg};
@@ -28,6 +30,18 @@ pub(super) fn panel(app: &App, p: Palette) -> Element<'_, Msg> {
             Msg::SelectTab(PanelTab::Usage),
             p
         ),
+        segment(
+            "Skills",
+            app.panel.tab == PanelTab::Skills,
+            Msg::SelectTab(PanelTab::Skills),
+            p
+        ),
+        segment(
+            "Session",
+            app.panel.tab == PanelTab::Session,
+            Msg::SelectTab(PanelTab::Session),
+            p
+        ),
         Space::new().width(Length::Fill),
         button(text("×").size(14).color(p.text3))
             .padding(Padding::from([0.0, 6.0]))
@@ -39,6 +53,8 @@ pub(super) fn panel(app: &App, p: Palette) -> Element<'_, Msg> {
     let body = match app.panel.tab {
         PanelTab::Accounts => accounts_body(app, p),
         PanelTab::Usage => usage_body(app, p),
+        PanelTab::Skills => skills_body(app, p),
+        PanelTab::Session => session_body(app, p),
     };
     let content = container(
         column![header, scrollable(body).height(Length::Fill)]
