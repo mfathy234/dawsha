@@ -1,0 +1,16 @@
+[package]
+name = "dawsha-system"
+description = "Notifications, start with Windows and app info for Dawsha Native."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.55"
+
+[lints]
+workspace = true
