@@ -12,6 +12,7 @@ pub mod input;
 pub mod layout;
 pub mod link;
 pub mod mini;
+pub mod missions_ui;
 pub mod notify;
 pub mod notify_toast;
 pub mod paint;

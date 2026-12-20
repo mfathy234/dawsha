@@ -12,6 +12,9 @@ mod companion;
 mod dialogs;
 mod menus;
 mod mini;
+mod missions;
+mod missions_details;
+mod missions_wizard;
 mod panel;
 mod recordings;
 mod session;
@@ -101,6 +104,9 @@ fn companion_layer(app: &App) -> Element<'_, Msg> {
 fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
     if app.layout == Layout::Chat {
         return chat::chat_view(app, p);
+    }
+    if app.layout == Layout::Missions {
+        return missions::missions_view(app, p);
     }
     let mut layer = stack![].width(Length::Fill).height(Length::Fill);
     for (i, rect) in app.visible() {

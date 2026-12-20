@@ -8,6 +8,7 @@ mod companion;
 mod folders;
 mod keys;
 mod launch;
+mod missions;
 mod notify;
 mod pane_sessions;
 mod panel;
@@ -38,6 +39,11 @@ use self::companion::companion_tick;
 use self::folders::{pick_folder, use_folder};
 use self::keys::{cycle, key, send_input};
 use self::launch::start;
+use self::missions::{
+    ask_action, cancel_ask, cancel_wizard, command_done, confirm_ask, edit_wizard, missions_loaded,
+    missions_read, missions_show, missions_tick, open_wizard, save_wizard, select_mission,
+    select_task, set_tab, wizard_saved,
+};
 use self::notify::{needs_scan, notify_clicks};
 use self::pane_sessions::{scan_sessions, sessions_found, without_open};
 use self::panel::{
@@ -68,6 +74,8 @@ use crate::input::paste_bytes;
 use crate::layout::{grid_fit, term_size, Rect};
 use crate::link::Link;
 use crate::mini::{self, Pill};
+use crate::missions_ui::gate::MissionAction;
+use crate::missions_ui::{Engine, Loaded, MissionTab, MissionsState};
 use crate::notify::NeedsWatch;
 use crate::pane::{Kind, Pane};
 use crate::panel::{Confirm, Panel, PanelTab};
@@ -165,6 +173,8 @@ pub enum Layout {
     Focus,
     /// The chat of the active agent: its transcript and a composer; the terminals are not shown.
     Chat,
+    /// The Missions list and the selected mission's board; the terminals are not shown.
+    Missions,
 }
 
 /// Everything the window knows.
@@ -214,6 +224,8 @@ pub struct App {
     pub settings_file: Option<std::path::PathBuf>,
     /// The Chat view: the active agent, its thread and the composer.
     pub chat: ChatState,
+    /// The Missions layout: the engine, the mission list and the New mission form.
+    pub missions: MissionsState,
     /// The main window, once open.
     pub main_window: Option<window::Id>,
     /// The Mini window, while it is open.
@@ -363,6 +375,40 @@ pub enum Msg {
     },
     CancelDeleteRecording,
     ConfirmDeleteRecording,
+    /// Read the missions again now, unless a read runs or the New mission form is open.
+    MissionsRead,
+    /// The missions read finished: the engine and the list, or why they could not be read.
+    MissionsLoaded(Result<Loaded, String>),
+    /// Show this mission on the Missions board.
+    SelectMission(String),
+    /// Show this task's details on the Missions board.
+    SelectMissionTask(usize),
+    /// Show this tab under the mission's header.
+    SetMissionTab(MissionTab),
+    /// Open the New mission form.
+    NewMission,
+    /// Close the New mission form without saving.
+    CancelNewMission,
+    /// The goal text changed.
+    MissionGoal(String),
+    /// The repository folder changed.
+    MissionFolder(String),
+    /// The agent changed.
+    MissionAgent(String),
+    /// The number of workers that run at once changed.
+    MissionCap(i64),
+    /// Save the New mission form as a draft.
+    SaveNewMission,
+    /// The draft was saved (its id), or why it could not be.
+    MissionSaved(Result<(Engine, String), String>),
+    /// Ask the person to confirm a command on the selected mission (for a task, by its index).
+    AskMission(MissionAction, usize),
+    /// Dismiss the command waiting for confirmation.
+    CancelMissionAsk,
+    /// Run the command the person confirmed.
+    ConfirmMissionAsk,
+    /// The command finished, or why it did not run.
+    MissionCommanded(Result<(), String>),
 }
 
 impl App {
@@ -396,6 +442,7 @@ impl App {
             unsent: Vec::new(),
             settings_file: Some(settings_path()),
             chat: ChatState::default(),
+            missions: MissionsState::default(),
             main_window: None,
             mini_window: None,
             companion: Companion::new(std::time::Instant::now()),
@@ -443,7 +490,7 @@ impl App {
             .into_iter()
             .enumerate()
             .collect(),
-            Layout::Chat => Vec::new(),
+            Layout::Chat | Layout::Missions => Vec::new(),
             Layout::Focus if self.panes.is_empty() => Vec::new(),
             Layout::Focus => vec![(self.focused.min(self.panes.len() - 1), self.grid_area())],
         }
@@ -500,6 +547,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             let sessions = scan_sessions(app);
             let now = std::time::Instant::now();
             let chat = chat::refresh(app, now);
+            let missions = missions_tick(app, now);
             let refresh = if app.panel.usage_due(now) {
                 usage_read(app)
             } else if app.panel.session_due(now) {
@@ -513,11 +561,12 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 refresh,
                 sessions,
                 chat,
+                missions,
                 alerts,
                 clicks,
             ]);
             #[cfg(not(windows))]
-            return Task::batch([refresh, sessions, chat, alerts, clicks]);
+            return Task::batch([refresh, sessions, chat, missions, alerts, clicks]);
         }
         Msg::PaneSessions(found) => sessions_found(app, found),
         Msg::TogglePanel => return toggle_panel(app),
@@ -562,6 +611,23 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::AskDeleteRecording { id, title } => ask_delete_recording(app, id, title),
         Msg::CancelDeleteRecording => cancel_delete_recording(app),
         Msg::ConfirmDeleteRecording => confirm_delete_recording(app),
+        Msg::MissionsRead => return missions_read(app),
+        Msg::MissionsLoaded(result) => missions_loaded(app, result),
+        Msg::SelectMission(id) => select_mission(app, id),
+        Msg::SelectMissionTask(index) => select_task(app, index),
+        Msg::SetMissionTab(tab) => set_tab(app, tab),
+        Msg::NewMission => open_wizard(app),
+        Msg::CancelNewMission => cancel_wizard(app),
+        Msg::MissionGoal(text) => edit_wizard(app, |d| d.goal = text),
+        Msg::MissionFolder(folder) => edit_wizard(app, |d| d.folder = Some(folder)),
+        Msg::MissionAgent(agent) => edit_wizard(app, |d| d.agent = agent),
+        Msg::MissionCap(cap) => edit_wizard(app, |d| d.cap = cap),
+        Msg::SaveNewMission => return save_wizard(app),
+        Msg::MissionSaved(result) => return wizard_saved(app, result),
+        Msg::AskMission(action, index) => ask_action(app, action, index),
+        Msg::CancelMissionAsk => cancel_ask(app),
+        Msg::ConfirmMissionAsk => return confirm_ask(app),
+        Msg::MissionCommanded(result) => return command_done(app, result),
         Msg::Start(i) => start(app, i),
         Msg::Focus(i) if i < app.panes.len() => {
             app.focused = i;
@@ -612,6 +678,9 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             resize_all(app);
             if layout == Layout::Chat {
                 return chat::open(app);
+            }
+            if layout == Layout::Missions {
+                return missions_show(app);
             }
         }
         Msg::Cycle(forward) => cycle(app, forward),
