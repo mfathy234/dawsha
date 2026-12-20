@@ -192,7 +192,12 @@ fn status_pill(pane: &Pane, p: Palette) -> Element<'_, Msg> {
         Some(Some(code)) => (format!("Exit {code}"), p.err),
         Some(None) => ("Ended".to_string(), p.text3),
         None if pane.offset > 0 => ("Scrolled".to_string(), p.needs),
-        None => ("Live".to_string(), p.accent),
+        None => match pane.activity {
+            Some(dawsha_status::rules::RuleState::Blocked) => ("Needs you".to_string(), p.needs),
+            Some(dawsha_status::rules::RuleState::Working) => ("Working".to_string(), p.accent),
+            Some(dawsha_status::rules::RuleState::Idle) => ("Idle".to_string(), p.text3),
+            None => ("Live".to_string(), p.accent),
+        },
     };
     container(text(label).size(11).color(color))
         .padding(Padding::from([1.0, 7.0]))

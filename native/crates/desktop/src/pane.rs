@@ -13,6 +13,16 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// The agent name the status rules use, or None for a shell.
+    pub fn agent(self) -> Option<&'static str> {
+        match self {
+            Kind::Shell => None,
+            Kind::Claude => Some("claude"),
+            Kind::Codex => Some("codex"),
+            Kind::Antigravity => Some("agy"),
+        }
+    }
+
     /// The name shown for this kind.
     pub fn label(self) -> &'static str {
         match self {
@@ -64,6 +74,8 @@ pub struct Pane {
     pub selection: Option<Selection>,
     /// The name shown in the session list and the pane header, such as "Claude Code 2".
     pub name: String,
+    /// What the agent is doing, read from its screen about once a second; None for shells.
+    pub activity: Option<dawsha_status::rules::RuleState>,
 }
 
 impl Pane {
@@ -76,6 +88,7 @@ impl Pane {
             offset: 0,
             selection: None,
             name: kind.label().to_string(),
+            activity: None,
         }
     }
 
@@ -125,4 +138,38 @@ pub fn name_panes(panes: &mut [Pane]) {
             format!("{} {}", panes[i].kind.label(), n)
         };
     }
+}
+
+/// Rows from the bottom of the screen the status rules look at (the same as the Electron app).
+pub const STATUS_TAIL_ROWS: usize = 24;
+
+/// Reads what an agent pane is doing from the bottom of its screen. Shells and ended sessions
+/// have no activity.
+pub fn read_activity(pane: &Pane) -> Option<dawsha_status::rules::RuleState> {
+    let agent = pane.kind.agent()?;
+    if pane.exit.is_some() {
+        return None;
+    }
+    let lines = &pane.snapshot.lines;
+    let tail = lines
+        .iter()
+        .skip(lines.len().saturating_sub(STATUS_TAIL_ROWS));
+    let text = tail.map(String::as_str).collect::<Vec<_>>().join("\n");
+    let screen = dawsha_status::rules::Screen {
+        text: &text,
+        title: None,
+    };
+    dawsha_status::rules::activity_state(
+        agent,
+        screen,
+        &dawsha_status::rules::DetectionOptions::default(),
+    )
+}
+
+/// How many sessions are waiting for the user.
+pub fn waiting_count(panes: &[Pane]) -> usize {
+    panes
+        .iter()
+        .filter(|p| p.activity == Some(dawsha_status::rules::RuleState::Blocked))
+        .count()
 }
