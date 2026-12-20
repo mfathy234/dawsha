@@ -11,6 +11,7 @@ dawsha-core = { path = "../core" }
 dawsha-supervisor = { path = "../supervisor" }
 dawsha-terminal = { path = "../terminal" }
 dawsha-accounts = { path = "../accounts" }
+dawsha-recap = { path = "../recap" }
 dawsha-agents = { path = "../agents" }
 dawsha-chat = { path = "../chat" }
 dawsha-sessions = { path = "../sessions" }
