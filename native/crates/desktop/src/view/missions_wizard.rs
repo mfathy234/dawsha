@@ -7,27 +7,35 @@ use crate::missions_ui::WizardState;
 use crate::recent;
 use crate::theme::Palette;
 use dawsha_missions::AGENTS;
-use iced::widget::{button, column, container, row, scrollable, text, text_input, Column, Space};
+use iced::widget::{button, column, container, row, scrollable, text, text_editor, Column, Space};
 use iced::{Element, Length, Padding};
 
 /// The most workers an agent brings to a mission: its implementer and its reviewer.
 const MOST_WORKERS: i64 = 2;
 
-/// The New mission form in place of the board.
-pub(super) fn wizard_form(
+/// The New mission form in place of the board. The goal is edited through `goal`, which keeps the cursor and selection.
+pub(super) fn wizard_form<'a>(
     wizard: &WizardState,
+    goal: &'a text_editor::Content,
     recent: &[String],
     p: Palette,
-) -> Element<'static, Msg> {
+) -> Element<'a, Msg> {
     let draft = &wizard.draft;
+    let heading = if wizard.editing.is_some() {
+        "Replan this mission"
+    } else {
+        "What should this mission deliver?"
+    };
     let mut body = Column::new()
         .spacing(14)
-        .push(text("What should this mission deliver?").size(16).font(bold()).color(p.text))
+        .push(text(heading).size(16).font(bold()).color(p.text))
         .push(hint("Describe the goal. Headings become milestones, list items become tasks, and acceptance criteria and scope sections are read with them.", p))
         .push(field_label("Goal", p))
         .push(
-            text_input("Describe the goal", &draft.goal)
-                .on_input(Msg::MissionGoal)
+            text_editor(goal)
+                .placeholder("Describe the goal")
+                .on_action(Msg::MissionGoal)
+                .height(Length::Fixed(160.0))
                 .padding(Padding::from([6.0, 8.0])),
         )
         .push(field_label("Repository", p))
@@ -36,7 +44,7 @@ pub(super) fn wizard_form(
         .push(agent_choices(&draft.agent, p))
         .push(field_label("Concurrent jobs", p))
         .push(cap_choices(draft.cap, p))
-        .push(hint("Saving a draft starts no workers. Approve separately after reviewing the plan.", p));
+        .push(hint(save_hint(wizard), p));
     if recent.is_empty() {
         body = body.push(hint("Add a Git repository to Dawsha first.", p));
     }
@@ -62,6 +70,14 @@ pub(super) fn wizard_form(
         .width(Length::Fill)
         .height(Length::Fill)
         .into()
+}
+
+fn save_hint(wizard: &WizardState) -> &'static str {
+    if wizard.editing.is_some() {
+        "Saving replaces the plan. Saved work can be reset, so you confirm first."
+    } else {
+        "Saving a draft starts no workers. Approve separately after reviewing the plan."
+    }
 }
 
 fn hint(line: &str, p: Palette) -> Element<'static, Msg> {

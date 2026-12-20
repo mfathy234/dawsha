@@ -43,9 +43,10 @@ use self::home::{home_loaded, home_open, home_read, home_tick};
 use self::keys::{cycle, key, send_input};
 use self::launch::start;
 use self::missions::{
-    ask_action, cancel_ask, cancel_wizard, command_done, confirm_ask, edit_wizard, missions_loaded,
-    missions_read, missions_show, missions_tick, open_wizard, save_wizard, select_mission,
-    select_task, set_tab, wizard_saved,
+    ask_action, cancel_ask, cancel_wizard, command_done, confirm_ask, diff_read, edit_goal,
+    edit_plan, edit_wizard, inspect_diff, merge_request, merged, missions_loaded, missions_read,
+    missions_show, missions_tick, open_wizard, save_wizard, select_mission, select_task, set_tab,
+    wizard_saved,
 };
 use self::notify::{needs_scan, notify_clicks};
 use self::pane_sessions::{scan_sessions, sessions_found, without_open};
@@ -85,6 +86,7 @@ use crate::layout::{grid_fit, term_size, Rect};
 use crate::link::Link;
 use crate::mini::{self, Pill};
 use crate::missions_ui::gate::MissionAction;
+use crate::missions_ui::tasks::ShownDiff;
 use crate::missions_ui::{Engine, Loaded, MissionTab, MissionsState};
 use crate::notify::NeedsWatch;
 use crate::pane::{Kind, Pane};
@@ -104,8 +106,10 @@ use dawsha_agents::scan::Resumable;
 use dawsha_chat::commands::Command;
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
+use dawsha_missions::merge::{TaskMerge, TaskRefs};
 use dawsha_supervisor::pane_env::Launch;
 use iced::mouse::ScrollDelta;
+use iced::widget::text_editor;
 use iced::{keyboard, window};
 use iced::{Size, Task};
 use std::collections::HashMap;
@@ -435,8 +439,22 @@ pub enum Msg {
     NewMission,
     /// Close the New mission form without saving.
     CancelNewMission,
-    /// The goal text changed.
-    MissionGoal(String),
+    /// The goal editor was changed.
+    MissionGoal(text_editor::Action),
+    /// Open the New mission form on the selected mission to replan it.
+    EditMissionPlan,
+    /// Read the changes of this task's branch.
+    InspectMissionDiff(usize),
+    /// Ask to merge this task's branch into the project checkout.
+    MergeMissionTask(usize),
+    /// A task's changes were read: shown for an inspection, or the merge question is asked with them.
+    MissionDiffed {
+        merge: bool,
+        refs: TaskRefs,
+        shown: Result<ShownDiff, String>,
+    },
+    /// The merge finished: what it did and any note about recording it, or why it failed.
+    MissionMerged(Result<(TaskMerge, Option<String>), String>),
     /// The repository folder changed.
     MissionFolder(String),
     /// The agent changed.
@@ -688,7 +706,12 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::SetMissionTab(tab) => set_tab(app, tab),
         Msg::NewMission => open_wizard(app),
         Msg::CancelNewMission => cancel_wizard(app),
-        Msg::MissionGoal(text) => edit_wizard(app, |d| d.goal = text),
+        Msg::MissionGoal(action) => edit_goal(app, action),
+        Msg::EditMissionPlan => edit_plan(app),
+        Msg::InspectMissionDiff(index) => return inspect_diff(app, index),
+        Msg::MergeMissionTask(index) => return merge_request(app, index),
+        Msg::MissionDiffed { merge, refs, shown } => diff_read(app, merge, refs, shown),
+        Msg::MissionMerged(result) => return merged(app, result),
         Msg::MissionFolder(folder) => edit_wizard(app, |d| d.folder = Some(folder)),
         Msg::MissionAgent(agent) => edit_wizard(app, |d| d.agent = agent),
         Msg::MissionCap(cap) => edit_wizard(app, |d| d.cap = cap),

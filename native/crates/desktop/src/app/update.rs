@@ -149,7 +149,10 @@ pub(super) fn confirm_restart(app: &mut App) -> Task<Msg> {
         return Task::none();
     };
     match start_installer(&installer) {
-        Ok(()) => iced::exit(),
+        Ok(()) => {
+            super::missions::close_engine(app);
+            iced::exit()
+        }
         Err(error) => {
             fail(app, error);
             Task::none()

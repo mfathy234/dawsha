@@ -1,12 +1,24 @@
-//! The Missions layout's messages: the list read on a throttle, selection, the New mission form and the confirmed commands.
-//! The engine and file work runs off the window's thread; each read or save waits until the one before it has finished.
+//! The Missions layout's messages: the list read on a throttle, selection, the New mission form, the confirmed commands, and the
+//! diff and merge of a task's branch. The engine and file work runs off the window's thread; each read or save waits until the
+//! one before it has finished.
 
 use super::{App, Layout, Msg};
-use crate::missions_ui::gate::{self, MissionAction};
-use crate::missions_ui::service::{create_draft, load, missions_dir};
+use crate::accounts_worker::AccountsJob;
+use crate::missions_ui::gate::{self, Ask, Effect, MissionAction};
+use crate::missions_ui::service::{create_draft, load, missions_dir, record_merge, replan_draft};
+use crate::missions_ui::tasks::{self, ShownDiff};
 use crate::missions_ui::wizard::{validate, WizardDraft};
-use crate::missions_ui::{Engine, Loaded, MissionTab, MissionsState, WizardState, REFRESH_EVERY};
+use crate::missions_ui::{
+    Editing, Engine, Loaded, MissionTab, MissionsState, WizardState, REFRESH_EVERY,
+};
+use crate::panel::LIMITS_REFRESH;
+use dawsha_missions::engine::Command;
+use dawsha_missions::merge::{diff_task, merge_task, TaskMerge, TaskRefs};
+use dawsha_missions::paths::same_location;
+use dawsha_missions::AGENTS;
+use iced::widget::text_editor;
 use iced::Task;
+use std::path::Path;
 use std::time::Instant;
 
 /// Opens the Missions layout: the list is read at once.
@@ -23,7 +35,8 @@ pub(super) fn missions_tick(app: &mut App, now: Instant) -> Task<Msg> {
     missions_read(app)
 }
 
-/// Starts a read of the missions off the window's thread; none starts while another read or save runs.
+/// Starts a read of the missions off the window's thread; none starts while another read or save runs. The read also lets the
+/// engine dispatch, so a worker starts as soon as a fresh reading arrives.
 pub(super) fn missions_read(app: &mut App) -> Task<Msg> {
     if app.missions.busy {
         return Task::none();
@@ -31,12 +44,34 @@ pub(super) fn missions_read(app: &mut App) -> Task<Msg> {
     app.missions.busy = true;
     app.missions.next_refresh = Some(Instant::now() + REFRESH_EVERY);
     sync_folders(app);
+    refresh_readings(app);
     let existing = app.missions.engine.clone();
     let folders = app.missions.folders.clone();
+    let readings = app.missions.readings.clone();
     Task::perform(
-        async move { load(existing, &missions_dir(), folders) },
+        async move { load(existing, &missions_dir(), folders, &readings) },
         Msg::MissionsLoaded,
     )
+}
+
+/// Asks the accounts worker for the limits that are due, as the Accounts tab does, so the engine has a reading to check.
+fn refresh_readings(app: &mut App) {
+    let now = Instant::now();
+    let due = app
+        .missions
+        .readings_refreshed_at
+        .is_none_or(|at| now.duration_since(at) >= LIMITS_REFRESH);
+    if !due || app.accounts.busy() {
+        return;
+    }
+    app.missions.readings_refreshed_at = Some(now);
+    let locations = app.locations.accounts.clone();
+    if let Err(error) = app
+        .accounts
+        .submit(locations, AccountsJob::Refresh { force: false })
+    {
+        app.missions.notice = Some(error);
+    }
 }
 
 /// The read finished: the list is kept and the selection follows it. An empty list that has just changed opens the New mission form, as the Electron window does.
@@ -95,6 +130,7 @@ pub(super) fn open_wizard(app: &mut App) {
         .clone()
         .filter(|f| recent.contains(f))
         .or_else(|| recent.first().cloned());
+    app.missions.goal = text_editor::Content::new();
     app.missions.wizard = Some(WizardState {
         draft: WizardDraft {
             folder,
@@ -102,6 +138,50 @@ pub(super) fn open_wizard(app: &mut App) {
         },
         saving: false,
         error: None,
+        editing: None,
+    });
+}
+
+/// Opens the New mission form on the selected mission to replan it. The plan keeps no goal text, so the goal is typed again.
+pub(super) fn edit_plan(app: &mut App) {
+    let Some(m) = app.missions.current().cloned() else {
+        return;
+    };
+    if m.status == "running" || m.tasks.iter().any(|t| t.active) {
+        return;
+    }
+    let recent = app.settings.recent_folders.clone();
+    let folder = m
+        .plan
+        .tasks
+        .first()
+        .and_then(|t| {
+            recent
+                .iter()
+                .find(|f| same_location(Path::new(f), Path::new(&t.repo)))
+        })
+        .cloned()
+        .or_else(|| recent.first().cloned());
+    let agent = m
+        .plan
+        .workers
+        .first()
+        .map(|w| w.provider.clone())
+        .unwrap_or_else(|| AGENTS[0].into());
+    app.missions.goal = text_editor::Content::new();
+    app.missions.wizard = Some(WizardState {
+        draft: WizardDraft {
+            goal: String::new(),
+            folder,
+            agent,
+            cap: m.plan.parallel,
+        },
+        saving: false,
+        error: None,
+        editing: Some(Editing {
+            id: m.id.clone(),
+            revision: m.revision,
+        }),
     });
 }
 
@@ -118,7 +198,18 @@ pub(super) fn edit_wizard(app: &mut App, edit: impl FnOnce(&mut WizardDraft)) {
     }
 }
 
-/// Saves the draft off the window's thread. A form that does not pass its checks says why and stays open.
+/// Applies an edit to the goal editor and keeps the draft's goal in step with it, unless a save is running.
+pub(super) fn edit_goal(app: &mut App, action: text_editor::Action) {
+    if app.missions.wizard.as_ref().is_some_and(|w| w.saving) {
+        return;
+    }
+    app.missions.goal.perform(action);
+    let text = app.missions.goal.text();
+    edit_wizard(app, |draft| draft.goal = text);
+}
+
+/// Checks the form and saves it off the window's thread. A form that does not pass its checks says why and stays open. An edit
+/// that would reset saved work asks first.
 pub(super) fn save_wizard(app: &mut App) -> Task<Msg> {
     let recent = app.settings.recent_folders.clone();
     let Some(wizard) = app.missions.wizard.as_mut().filter(|w| !w.saving) else {
@@ -128,14 +219,60 @@ pub(super) fn save_wizard(app: &mut App) -> Task<Msg> {
         wizard.error = Some(error);
         return Task::none();
     }
+    if let Some(ask) = replan_question(app) {
+        gate::open(&mut app.missions.ask, ask);
+        return Task::none();
+    }
+    run_save(app)
+}
+
+/// The question an edit asks first: only when the mission has a checkpoint or a finished task the new plan may reset.
+fn replan_question(app: &App) -> Option<Ask> {
+    let editing = app.missions.wizard.as_ref()?.editing.as_ref()?;
+    let m = app.missions.missions.iter().find(|m| m.id == editing.id)?;
+    let saved_work = m
+        .tasks
+        .iter()
+        .any(|t| t.checkpoint.is_some() || t.state == "done");
+    saved_work.then(|| gate::replan_ask(m))
+}
+
+/// Makes the draft a new mission, or replans the mission being edited, off the window's thread.
+fn run_save(app: &mut App) -> Task<Msg> {
+    let recent = app.settings.recent_folders.clone();
+    let Some(wizard) = app.missions.wizard.as_mut().filter(|w| !w.saving) else {
+        return Task::none();
+    };
     wizard.saving = true;
     wizard.error = None;
     let draft = wizard.draft.clone();
+    let editing = wizard.editing.clone();
     sync_folders(app);
     let existing = app.missions.engine.clone();
     let folders = app.missions.folders.clone();
+    let readings = app.missions.readings.clone();
     Task::perform(
-        async move { create_draft(existing, &missions_dir(), folders, &recent, &draft) },
+        async move {
+            match editing {
+                Some(edit) => replan_draft(
+                    existing,
+                    &missions_dir(),
+                    folders,
+                    &readings,
+                    &recent,
+                    &draft,
+                    (&edit.id, edit.revision),
+                ),
+                None => create_draft(
+                    existing,
+                    &missions_dir(),
+                    folders,
+                    &readings,
+                    &recent,
+                    &draft,
+                ),
+            }
+        },
         Msg::MissionSaved,
     )
 }
@@ -176,17 +313,26 @@ pub(super) fn cancel_ask(app: &mut App) {
     gate::cancel(&mut app.missions.ask);
 }
 
-/// Sends the confirmed command to the engine off the window's thread.
+/// Runs the confirmed question's effect: an engine command, a merge, or the replan. Nothing runs without the confirmation.
 pub(super) fn confirm_ask(app: &mut App) -> Task<Msg> {
     let Some(ask) = gate::take_confirmed(&mut app.missions.ask) else {
         return Task::none();
     };
+    match ask.effect {
+        Effect::Command(command) => command_task(app, ask.mission_id, ask.revision, command),
+        Effect::Merge(refs) => merge_now(refs, ask.mission_id),
+        Effect::Replan => run_save(app),
+    }
+}
+
+/// Sends a confirmed command to the engine off the window's thread.
+fn command_task(app: &mut App, id: String, revision: i64, command: Command) -> Task<Msg> {
     let Some(engine) = app.missions.engine.clone() else {
         app.missions.notice = Some("The Missions engine is not running yet.".into());
         return Task::none();
     };
     Task::perform(
-        async move { engine.0.command(&ask.mission_id, ask.revision, ask.command) },
+        async move { engine.0.command(&id, revision, command) },
         Msg::MissionCommanded,
     )
 }
@@ -196,6 +342,111 @@ pub(super) fn command_done(app: &mut App, result: Result<(), String>) -> Task<Ms
     app.missions.notice = result.err();
     app.missions.next_refresh = None;
     missions_read(app)
+}
+
+/// Reads the diff of the task at this index for the details panel.
+pub(super) fn inspect_diff(app: &mut App, index: usize) -> Task<Msg> {
+    request_diff(app, index, false)
+}
+
+/// Reads the diff of the task at this index first, so the merge can be asked for with its target.
+pub(super) fn merge_request(app: &mut App, index: usize) -> Task<Msg> {
+    request_diff(app, index, true)
+}
+
+fn request_diff(app: &mut App, index: usize, merge: bool) -> Task<Msg> {
+    let Some(m) = app.missions.current().cloned() else {
+        return Task::none();
+    };
+    let recent = app.settings.recent_folders.clone();
+    let refs = match tasks::task_refs(&m, index, merge, &recent) {
+        Ok(refs) => refs,
+        Err(error) => {
+            app.missions.notice = Some(error);
+            return Task::none();
+        }
+    };
+    let mission_id = m.id.clone();
+    let read = refs.clone();
+    Task::perform(
+        async move {
+            diff_task(&read).map(|diff| ShownDiff {
+                mission_id,
+                index,
+                diff,
+            })
+        },
+        move |shown| Msg::MissionDiffed { merge, refs, shown },
+    )
+}
+
+/// The diff was read: it is shown, and for a merge the merge question is opened with its target.
+pub(super) fn diff_read(
+    app: &mut App,
+    merge: bool,
+    refs: TaskRefs,
+    shown: Result<ShownDiff, String>,
+) {
+    let shown = match shown {
+        Ok(shown) => shown,
+        Err(error) => {
+            app.missions.notice = Some(error);
+            return;
+        }
+    };
+    app.missions.diff = Some(shown.clone());
+    if !merge {
+        return;
+    }
+    if shown.diff.target.is_empty() {
+        app.missions.notice =
+            Some("Check out a branch in the project first. It is on a detached HEAD.".into());
+        return;
+    }
+    let Some(m) = app.missions.current().cloned() else {
+        return;
+    };
+    if m.id != shown.mission_id {
+        return;
+    }
+    let ask = gate::merge_ask(&m, shown.index, refs, &shown.diff.target);
+    gate::open(&mut app.missions.ask, ask);
+}
+
+fn merge_now(refs: TaskRefs, mission_id: String) -> Task<Msg> {
+    let root = missions_dir();
+    Task::perform(
+        async move {
+            let merged: TaskMerge = merge_task(&refs)?;
+            let note = record_merge(&root, &mission_id, &refs.task_id).err();
+            Ok((merged, note))
+        },
+        Msg::MissionMerged,
+    )
+}
+
+/// The merge finished: its result is shown, and the list is read again either way.
+pub(super) fn merged(
+    app: &mut App,
+    result: Result<(TaskMerge, Option<String>), String>,
+) -> Task<Msg> {
+    app.missions.notice = Some(match result {
+        Ok((merge, None)) => format!("Merged {} into {}.", merge.branch, merge.target),
+        Ok((merge, Some(note))) => format!(
+            "Merged {} into {}. The merge could not be recorded in Dawsha: {note}",
+            merge.branch, merge.target
+        ),
+        Err(error) => error,
+    });
+    app.missions.next_refresh = None;
+    missions_read(app)
+}
+
+/// Stops every running worker and refuses new work, as the window closes.
+pub(super) fn close_engine(app: &App) {
+    if let Some(engine) = &app.missions.engine {
+        engine.0.close();
+    }
 }
 
 fn sync_folders(app: &App) {

@@ -7,6 +7,7 @@ use super::session::session_read;
 use super::skills::skills_show;
 use super::{App, Msg};
 use crate::accounts_worker::AccountsJob;
+use crate::missions_ui::quota;
 use crate::panel::{Confirm, PanelTab};
 use crate::services::{load_usage, now_millis, AccountOp, AccountsUpdate};
 use crate::usage_view::UsageView;
@@ -117,6 +118,7 @@ pub(super) fn accounts_updated(app: &mut App, result: Result<AccountsUpdate, Str
     let accounts = &mut app.panel.accounts;
     match result {
         Ok(update) => {
+            quota::replace(&app.missions.readings, update.claude_limits.as_ref());
             accounts.view = Some(update.view);
             accounts.error = None;
             accounts.message = update.message;

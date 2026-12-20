@@ -1,15 +1,34 @@
 //! The confirmation gate in front of every mission command: what is asked, named on the message and the button, and the command that runs only after the person confirms.
 
 use dawsha_missions::engine::Command;
+use dawsha_missions::merge::TaskRefs;
 use dawsha_missions::view::MissionView;
 
-/// The commands the Missions window sends.
+use super::tasks::merge_text;
+use crate::missions_ui::board::{task_heading, worker_name};
+
+/// The actions the Missions window asks about. `Handoff` carries the index of the worker in the plan; the task is the index
+/// passed with the action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MissionAction {
     Start,
     Pause,
     Resume,
     Stop,
+    Retry,
+    Recover,
+    Handoff(usize),
+}
+
+/// What runs when the person confirms.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Effect {
+    /// A command for the engine.
+    Command(Command),
+    /// Merge a task's branch into the project checkout.
+    Merge(TaskRefs),
+    /// Replace the mission's plan with the New mission form's draft.
+    Replan,
 }
 
 /// A command waiting for the person to confirm it.
@@ -17,7 +36,7 @@ pub enum MissionAction {
 pub struct Ask {
     pub mission_id: String,
     pub revision: i64,
-    pub command: Command,
+    pub effect: Effect,
     pub title: String,
     pub body: String,
     pub label: String,
@@ -26,35 +45,56 @@ pub struct Ask {
     pub commands: Vec<(String, String)>,
 }
 
-/// Builds the question for an action on a mission (and, for Stop, on the task at `index`).
-/// Returns None when the action does not apply: a Stop with no running worker on that task.
-pub fn ask_for(m: &MissionView, action: MissionAction, index: usize) -> Option<Ask> {
-    let mission = m.plan.title.clone();
-    let base = |title: String, body: String, label: String, command: Command| Ask {
+/// The short name of the task at `index`: its title's first line, or its id when the title is empty.
+pub fn task_name(m: &MissionView, index: usize) -> String {
+    let Some(task) = m.plan.tasks.get(index) else {
+        return m.plan.title.clone();
+    };
+    let heading = task_heading(&task.title);
+    if heading.is_empty() {
+        task.id.clone()
+    } else {
+        heading.to_string()
+    }
+}
+
+fn plain(m: &MissionView, title: String, body: String, label: String, effect: Effect) -> Ask {
+    Ask {
         mission_id: m.id.clone(),
         revision: m.revision,
-        command,
+        effect,
         title,
         body,
         label,
         danger: false,
         commands: Vec::new(),
-    };
+    }
+}
+
+/// Builds the question for an action on a mission (and, for a task action, on the task at `index`).
+/// Returns None when the action does not apply, such as a Stop with no running worker on that task.
+pub fn ask_for(m: &MissionView, action: MissionAction, index: usize) -> Option<Ask> {
+    let mission = m.plan.title.clone();
     match action {
-        MissionAction::Pause => Some(base(
+        MissionAction::Pause => Some(plain(
+            m,
             mission.clone(),
             "Pause new assignments? Active workers will finish their current assignment.".into(),
             format!("Pause {mission}"),
-            Command::Pause,
+            Effect::Command(Command::Pause),
         )),
-        MissionAction::Resume => Some(base(
+        MissionAction::Resume => Some(plain(
+            m,
             mission.clone(),
             "Allow the next eligible work or review to start using your saved settings?".into(),
             format!("Resume {mission}"),
-            Command::Resume,
+            Effect::Command(Command::Resume),
         )),
         MissionAction::Start => Some(start_ask(m, &mission)),
         MissionAction::Stop => stop_ask(m, index),
+        MissionAction::Retry => retry_ask(m, index),
+        MissionAction::Recover => recover_ask(m, index),
+        MissionAction::Handoff(worker) => handoff_ask(m, index, worker),
     }
 }
 
@@ -65,12 +105,7 @@ fn start_ask(m: &MissionView, mission: &str) -> Ask {
         .iter()
         .filter_map(|t| t.verify_command.as_ref().map(|c| (t.id.clone(), c.clone())))
         .collect();
-    let workers: Vec<String> = m
-        .plan
-        .workers
-        .iter()
-        .map(crate::missions_ui::board::worker_name)
-        .collect();
+    let workers: Vec<String> = m.plan.workers.iter().map(worker_name).collect();
     let mut body = format!(
         "Start the approved workers? They can send task details, constraints and the contents of owned files to {}. Changes stay on local task branches. Acceptance criteria are reviewed, not executed as commands.",
         workers.join(", ")
@@ -88,7 +123,7 @@ fn start_ask(m: &MissionView, mission: &str) -> Ask {
     Ask {
         mission_id: m.id.clone(),
         revision: m.revision,
-        command: Command::Approve,
+        effect: Effect::Command(Command::Approve),
         title: mission.to_string(),
         body,
         label,
@@ -102,24 +137,102 @@ fn stop_ask(m: &MissionView, index: usize) -> Option<Ask> {
     if !m.tasks.get(index)?.active {
         return None;
     }
-    let name = crate::missions_ui::board::task_heading(&task.title);
-    let name = if name.is_empty() {
-        task.id.as_str()
-    } else {
-        name
-    };
+    let name = task_name(m, index);
     Some(Ask {
         mission_id: m.id.clone(),
         revision: m.revision,
-        command: Command::Cancel {
+        effect: Effect::Command(Command::Cancel {
             task: Some(task.id.clone()),
-        },
+        }),
         title: format!("{name} · {}", m.plan.title),
         body: "Stop the active worker and pause the mission? Unsaved output may be lost.".into(),
         label: format!("Stop worker on {name}"),
         danger: true,
         commands: Vec::new(),
     })
+}
+
+fn retry_ask(m: &MissionView, index: usize) -> Option<Ask> {
+    let task = m.plan.tasks.get(index)?;
+    if m.tasks.get(index)?.state != "failed" {
+        return None;
+    }
+    let name = task_name(m, index);
+    Some(plain(
+        m,
+        format!("{name} · {}", m.plan.title),
+        "Queue another attempt using the approved file list and workers?".into(),
+        format!("Retry {name}"),
+        Effect::Command(Command::Retry {
+            task: task.id.clone(),
+        }),
+    ))
+}
+
+fn recover_ask(m: &MissionView, index: usize) -> Option<Ask> {
+    let task = m.plan.tasks.get(index)?;
+    if !m.tasks.get(index)?.orphaned {
+        return None;
+    }
+    let name = task_name(m, index);
+    Some(plain(
+        m,
+        format!("{name} · {}", m.plan.title),
+        "Only recover if you have confirmed the previous worker has stopped. Unfinished changes may need review.".into(),
+        format!("Recover {name}"),
+        Effect::Command(Command::Recover {
+            task: task.id.clone(),
+        }),
+    ))
+}
+
+fn handoff_ask(m: &MissionView, index: usize, worker: usize) -> Option<Ask> {
+    let task = m.plan.tasks.get(index)?;
+    let member = m.plan.workers.get(worker)?;
+    let state = m.tasks.get(index)?;
+    if state.state == "done" || state.active || m.status == "draft" {
+        return None;
+    }
+    let name = task_name(m, index);
+    let who = worker_name(member);
+    Some(plain(
+        m,
+        format!("{name} · {}", m.plan.title),
+        format!("Send the task and its available checkpoint to {who} on its next run?"),
+        format!("Hand off {name}"),
+        Effect::Command(Command::Handoff {
+            task: task.id.clone(),
+            worker: member.id.clone(),
+        }),
+    ))
+}
+
+/// The question before a task's branch is merged into the project checkout. `target` and `branch` come from the diff read first.
+pub fn merge_ask(m: &MissionView, index: usize, refs: TaskRefs, target: &str) -> Ask {
+    let name = task_name(m, index);
+    let text = merge_text(&name, &refs.branch, target);
+    Ask {
+        mission_id: m.id.clone(),
+        revision: m.revision,
+        title: text.title,
+        body: text.body,
+        label: text.label,
+        danger: false,
+        commands: Vec::new(),
+        effect: Effect::Merge(refs),
+    }
+}
+
+/// The question before the edited draft replaces the mission's plan; tasks with saved work may be reset by it.
+pub fn replan_ask(m: &MissionView) -> Ask {
+    plain(
+        m,
+        m.plan.title.clone(),
+        "Replace this mission's plan? Tasks with saved checkpoints or finished work may be reset."
+            .into(),
+        format!("Replace plan for {}", m.plan.title),
+        Effect::Replan,
+    )
 }
 
 /// Opens the question; a new one replaces an older one still waiting.
@@ -132,7 +245,7 @@ pub fn cancel(slot: &mut Option<Ask>) {
     *slot = None;
 }
 
-/// Takes the waiting command when there is one. Only a confirmed question runs its command.
+/// Takes the waiting question when there is one. Only a confirmed question runs its effect.
 pub fn take_confirmed(slot: &mut Option<Ask>) -> Option<Ask> {
     slot.take()
 }

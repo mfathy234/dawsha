@@ -8,7 +8,7 @@ use crate::skills_service::SkillsLocations;
 use crate::usage_view::UsageView;
 use dawsha_accounts::{
     api_base_from_env, login_paths, AccountVault, AccountsService, AccountsServiceDeps, Cipher,
-    FileCredentialStore, HttpSend, LoginPaths,
+    FileCredentialStore, HttpSend, LimitEntry, LoginPaths,
 };
 use dawsha_sessions::SessionHomes;
 use dawsha_skills::{SkillHomes, SkillLocations};
@@ -110,6 +110,8 @@ pub struct AccountsUpdate {
     pub view: AccountsView,
     /// The sentence to show under the list, when there is one.
     pub message: Option<String>,
+    /// The active account's newest limit reading, which the Missions engine checks before it starts a worker.
+    pub claude_limits: Option<LimitEntry>,
 }
 
 /// A change to the saved accounts. Switch and Remove name the account by its id.
@@ -206,6 +208,7 @@ pub fn change_accounts<C: Cipher, H: HttpSend>(
     Ok(AccountsUpdate {
         view: AccountsView::build(&changed.report, now),
         message: changed.message,
+        claude_limits: service.current_limits(),
     })
 }
 
@@ -221,6 +224,7 @@ pub fn refresh_accounts<C: Cipher, H: HttpSend>(
     Ok(AccountsUpdate {
         view: AccountsView::build(&report, now),
         message: None,
+        claude_limits: service.current_limits(),
     })
 }
 
@@ -235,6 +239,7 @@ pub fn run_accounts(
         None => load_accounts(loc, UreqSend, now).map(|view| AccountsUpdate {
             view,
             message: None,
+            claude_limits: None,
         }),
         Some(op) => run_account(loc, UreqSend, op, now),
     }
