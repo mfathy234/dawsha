@@ -1,0 +1,15 @@
+[package]
+name = "dawsha-services"
+description = "Run commands, service logs and metrics, process sampling, Docker and dev ports for Dawsha Native."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+regex = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+serde_json = "1"
+sha2 = "0.10"
+
+[lints]
+workspace = true
