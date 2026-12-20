@@ -1,6 +1,7 @@
 //! The two windows: the main window's focus and size, and the Mini window opened, placed, remembered
 //! and closed. The Mini window's place is saved in the settings as the user moves or resizes it.
 
+use super::missions::close_engine;
 use super::panes::resize_all;
 use super::{prefs::change_settings, App, Msg};
 use crate::mini;
@@ -49,7 +50,10 @@ pub(super) fn window_event(app: &mut App, id: window::Id, event: window::Event) 
         return Task::none();
     }
     match event {
-        window::Event::CloseRequested => iced::exit(),
+        window::Event::CloseRequested => {
+            close_engine(app);
+            iced::exit()
+        }
         // Notifications are shown only while the main window is not focused.
         window::Event::Focused => {
             app.window_focused = true;

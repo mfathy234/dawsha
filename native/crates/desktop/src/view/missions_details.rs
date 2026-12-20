@@ -1,12 +1,14 @@
 //! The details panel beside the Missions board: the selected task's facts, its acceptance tests, owned files, verification, the
 //! stop control, the worker timeline and the model capacity.
 
-use super::widgets::{bold, danger, surface};
+use super::widgets::{bold, control, danger, primary, surface};
 use crate::app::Msg;
 use crate::missions_ui::board;
 use crate::missions_ui::gate::MissionAction;
+use crate::missions_ui::tasks;
 use crate::missions_ui::MissionsState;
 use crate::theme::{Palette, RADIUS_CONTROL};
+use dawsha_missions::merge::TaskDiff;
 use dawsha_missions::view::MissionView;
 use dawsha_missions::VerifyStatus;
 use iced::widget::{button, column, container, row, scrollable, text, Column, Space};
@@ -67,6 +69,8 @@ pub(super) fn details(state: &MissionsState, m: &MissionView, p: Palette) -> Ele
     panel = panel.push(checkpoint_note(m, i, p));
     panel = panel.push(verification(m, i, p));
     panel = panel.push(stop_control(m, i, p));
+    panel = panel.push(task_actions(m, i, p));
+    panel = panel.push(branch_tools(state, m, i, p));
     panel = panel.push(timeline(m, p));
     panel = panel.push(capacity(m, p));
     container(scrollable(panel).height(Length::Fill))
@@ -228,6 +232,125 @@ fn stop_control(m: &MissionView, i: usize, p: Palette) -> Element<'static, Msg> 
         .style(move |_, status| danger(p, status))
         .on_press(Msg::AskMission(MissionAction::Stop, i))
         .into()
+}
+
+/// The commands a task can take besides stopping: recover an interrupted task, or retry a failed one and hand the task to a worker.
+fn task_actions(m: &MissionView, i: usize, p: Palette) -> Element<'static, Msg> {
+    let Some(t) = m.tasks.get(i) else {
+        return Space::new().into();
+    };
+    let mut actions = Column::new().spacing(6);
+    if t.orphaned {
+        actions = actions.push(command_button("Recover task", MissionAction::Recover, i, p));
+    } else if !t.active && t.state != "done" && m.status != "draft" {
+        if t.state == "failed" {
+            actions = actions.push(command_button("Retry task", MissionAction::Retry, i, p));
+        }
+        for (w, member) in m.plan.workers.iter().enumerate() {
+            let label = format!("Hand off to {}", board::worker_name(member));
+            actions = actions.push(command_button(&label, MissionAction::Handoff(w), i, p));
+        }
+    }
+    actions.into()
+}
+
+fn command_button(
+    label: &str,
+    action: MissionAction,
+    i: usize,
+    p: Palette,
+) -> Element<'static, Msg> {
+    button(text(label.to_string()).size(13))
+        .padding(Padding::from([4.0, 11.0]))
+        .style(move |_, status| control(p, status, false))
+        .on_press(Msg::AskMission(action, i))
+        .into()
+}
+
+/// The branch tools of a task that has a branch: its diff, and the merge into the project once the reviewer accepted it.
+fn branch_tools(
+    state: &MissionsState,
+    m: &MissionView,
+    i: usize,
+    p: Palette,
+) -> Element<'static, Msg> {
+    if !tasks::can_inspect(m, i) {
+        return Space::new().into();
+    }
+    let merged_at = m.tasks.get(i).and_then(|t| t.merged_at);
+    let mut tools = Column::new()
+        .spacing(8)
+        .push(section("Changes on this branch", p));
+    if let Some(at) = merged_at {
+        tools = tools.push(
+            text(format!("Merged into your project on {}", when(at)))
+                .size(12)
+                .color(p.text2),
+        );
+    }
+    let mut row_buttons = row![button(text("Inspect diff").size(13))
+        .padding(Padding::from([4.0, 11.0]))
+        .style(move |_, status| control(p, status, false))
+        .on_press(Msg::InspectMissionDiff(i))]
+    .spacing(8);
+    if tasks::can_merge(m, i) {
+        row_buttons = row_buttons.push(
+            button(text("Merge into checkout").size(13))
+                .padding(Padding::from([4.0, 11.0]))
+                .style(move |_, status| primary(p, status))
+                .on_press(Msg::MergeMissionTask(i)),
+        );
+    } else if merged_at.is_none() {
+        tools = tools.push(
+            text("Merge becomes available after the reviewer accepts this task.")
+                .size(12)
+                .color(p.text3),
+        );
+    }
+    tools = tools.push(row_buttons);
+    if let Some(shown) = state
+        .diff
+        .as_ref()
+        .filter(|d| d.mission_id == m.id && d.index == i)
+    {
+        tools = tools.push(diff_view(&shown.diff, p));
+    }
+    tools.into()
+}
+
+/// The diff the branch tools read: the stat, then each changed file with its patch.
+fn diff_view(diff: &TaskDiff, p: Palette) -> Element<'static, Msg> {
+    let stat = if diff.stat.is_empty() {
+        "No changes.".to_string()
+    } else {
+        diff.stat.clone()
+    };
+    let mut view = Column::new()
+        .spacing(6)
+        .push(text(stat).size(12).font(Font::MONOSPACE).color(p.text));
+    for file in &diff.files {
+        view = view.push(
+            text(format!("{} ({})", file.path, file.status))
+                .size(12)
+                .color(p.text2),
+        );
+        let patch = if file.patch.is_empty() {
+            "No text changes.".to_string()
+        } else {
+            file.patch.clone()
+        };
+        view = view.push(text(patch).size(11).font(Font::MONOSPACE).color(p.text));
+    }
+    if diff.truncated {
+        view = view.push(
+            text(
+                "Large diffs are shortened here. Review the full change with git in your project.",
+            )
+            .size(12)
+            .color(p.text3),
+        );
+    }
+    view.into()
 }
 
 fn timeline(m: &MissionView, p: Palette) -> Element<'static, Msg> {

@@ -4,7 +4,10 @@
 
 pub mod board;
 pub mod gate;
+pub mod locator;
+pub mod quota;
 pub mod service;
+pub mod tasks;
 pub mod wizard;
 
 use std::fmt;
@@ -13,8 +16,11 @@ use std::time::{Duration, Instant};
 
 use dawsha_missions::engine::MissionEngine;
 use dawsha_missions::view::MissionView;
+use iced::widget::text_editor;
 
 use self::gate::Ask;
+use self::quota::Readings;
+use self::tasks::ShownDiff;
 use self::wizard::WizardDraft;
 
 /// How long the list stays as it is before it is read again, as the Electron window waits.
@@ -67,12 +73,20 @@ pub struct Loaded {
     pub missions: Vec<MissionView>,
 }
 
-/// The New mission form: what was typed, whether it is being saved, and why it could not be.
+/// The mission whose plan the New mission form replaces, with the revision the person saw.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Editing {
+    pub id: String,
+    pub revision: i64,
+}
+
+/// The New mission form: what was typed, whether it is being saved, why it could not be, and the mission it edits, if any.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WizardState {
     pub draft: WizardDraft,
     pub saving: bool,
     pub error: Option<String>,
+    pub editing: Option<Editing>,
 }
 
 /// Everything the Missions layout keeps between frames.
@@ -104,6 +118,14 @@ pub struct MissionsState {
     pub ask: Option<Ask>,
     /// The result of the last command, shown above the board.
     pub notice: Option<String>,
+    /// The account readings the engine checks before it starts a worker, shared with the engine.
+    pub readings: Readings,
+    /// When the account readings were last asked for; they are asked for again after `REFRESH_EVERY` while missions are open.
+    pub readings_refreshed_at: Option<Instant>,
+    /// The goal editor of the New mission form; the draft's goal is kept in step with it.
+    pub goal: text_editor::Content,
+    /// The changes of the task whose diff was read last.
+    pub diff: Option<ShownDiff>,
 }
 
 impl MissionsState {

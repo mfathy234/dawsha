@@ -18,7 +18,7 @@ use iced::{Border, Color, Element, Font, Length, Padding};
 /// The whole Missions layout, in place of the pane grid.
 pub(super) fn missions_view(app: &App, p: Palette) -> Element<'_, Msg> {
     let content = match &app.missions.wizard {
-        Some(wizard) => wizard_form(wizard, &app.settings.recent_folders, p),
+        Some(wizard) => wizard_form(wizard, &app.missions.goal, &app.settings.recent_folders, p),
         None => board_page(&app.missions, p),
     };
     let mut layers = stack![content];
@@ -101,11 +101,15 @@ fn board(m: &MissionView, state: &MissionsState, p: Palette) -> Element<'static,
 
 fn header(m: &MissionView, p: Palette) -> Element<'static, Msg> {
     let action = action_button(m, p);
+    let edit = edit_button(m, p);
     let title = text(m.plan.title.clone())
         .size(18)
         .font(bold())
         .color(p.text);
     let mut head = row![title, Space::new().width(Length::Fill)].spacing(8);
+    if let Some(button) = edit {
+        head = head.push(button);
+    }
     if let Some(button) = action {
         head = head.push(button);
     }
@@ -154,6 +158,20 @@ fn pill_border(p: Palette) -> Border {
 }
 
 /// The header's one command: Start for a draft, Pause while running, Resume when paused, nothing once complete.
+/// Opens the plan for editing while no worker runs on it, as the Electron header does.
+fn edit_button(m: &MissionView, p: Palette) -> Option<Element<'static, Msg>> {
+    if m.status == "running" || m.tasks.iter().any(|t| t.active) {
+        return None;
+    }
+    Some(
+        button(text("Edit plan").size(13))
+            .padding(Padding::from([4.0, 11.0]))
+            .style(move |_, status| control(p, status, false))
+            .on_press(Msg::EditMissionPlan)
+            .into(),
+    )
+}
+
 fn action_button(m: &MissionView, p: Palette) -> Option<Element<'static, Msg>> {
     let (label, action) = match m.status.as_str() {
         "draft" => ("Approve and start", MissionAction::Start),
