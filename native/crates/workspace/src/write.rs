@@ -1,9 +1,9 @@
 //! Saves project files: an existing file is checked against the time it was read, and a deleted one is written again.
 
 use crate::fsutil::{decode_text, mtime_ms};
-use crate::paths::real_path;
 use crate::read::{Unreadable, MAX_EDIT_BYTES};
 use crate::resolve::{child_of, in_scope, resolve_project_file, under, MissingFile, ResolvedFile};
+use dawsha_git::real_path;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;

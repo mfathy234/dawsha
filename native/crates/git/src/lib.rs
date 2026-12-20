@@ -12,9 +12,12 @@ mod status;
 pub use head::{parse_gitdir_file, parse_head, read_head_branch};
 pub use known::{known_project_folder, ProjectFolder};
 pub use linked::{external_folders, linked_repos, LinkedRepo};
-pub use paths::{dedupe_roots, folder_name, is_absolute_path, normalize_lexically};
+pub use paths::{
+    dedupe_roots, fold_case, folder_name, inside_root, is_absolute_path, normalize_lexically,
+    real_path,
+};
 pub use process::{run_git, QUICK_TIMEOUT};
-pub use repo::{repo_root, repo_status};
+pub use repo::{has_head, repo_root, repo_status};
 pub use session::{
     sanitize_baseline, session_baseline, session_status, SessionBaseline, SessionStatus,
     MAX_BASELINE_UNTRACKED,

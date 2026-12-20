@@ -2,7 +2,7 @@
 
 use crate::read::{read_resolved, Unreadable, MAX_READ_BYTES};
 use crate::resolve::{resolve_project_file, MissingFile};
-use dawsha_git::{repo_root, run_git, QUICK_TIMEOUT};
+use dawsha_git::{has_head, repo_root, run_git, QUICK_TIMEOUT};
 use std::path::Path;
 
 /// Why a file has no base text to compare with.
@@ -24,15 +24,6 @@ pub struct AgainstBase {
 }
 
 const NO_BASE_REFS: [&str; 3] = ["origin/main", "main", "master"];
-
-fn has_head(root: &Path) -> bool {
-    run_git(
-        root,
-        &["rev-parse", "--verify", "-q", "HEAD"],
-        QUICK_TIMEOUT,
-    )
-    .is_ok()
-}
 
 /// The commit where this branch left main, looked up in origin/main, main and master in that order. HEAD when none
 /// of them exists, and None when the repository has no commit yet.

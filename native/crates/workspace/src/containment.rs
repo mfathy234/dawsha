@@ -1,7 +1,6 @@
 //! Whether a file lies inside a project root, the check the Electron code runs before it touches a path.
 
-use crate::paths::fold_case;
-use dawsha_git::normalize_lexically;
+use dawsha_git::{fold_case, normalize_lexically};
 use std::path::{Component, Path};
 
 /// Whether `file` is the project root or lies inside it. Both are normalised and compared case-folded on Windows,
