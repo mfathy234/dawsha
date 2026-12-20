@@ -1,0 +1,16 @@
+[package]
+name = "dawsha-recap"
+description = "Work recap and dashboard numbers, transcript export and handoff transcript files for Dawsha."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+dawsha-agents = { path = "../agents" }
+dawsha-turns = { path = "../turns" }
+dawsha-usage = { path = "../usage" }
+serde_json = "1"
+
+[lints]
+workspace = true

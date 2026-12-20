@@ -929,6 +929,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "dawsha-recap"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "dawsha-agents",
+ "dawsha-turns",
+ "dawsha-usage",
+ "serde_json",
+]
+
+[[package]]
 name = "dawsha-recordings"
 version = "0.1.0"
 dependencies = [
@@ -991,6 +1002,15 @@ dependencies = [
  "serde_json",
  "unicode-bidi",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "dawsha-timeline"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "regex",
+ "serde_json",
 ]
 
 [[package]]
