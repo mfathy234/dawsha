@@ -259,8 +259,9 @@ fn pane_view<'a>(
 
 fn pane_header<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Element<'a, Msg> {
     use crate::ui::{self, Ink, Role, Tone};
-    let look = ui::Look::new(p);
     let focused = i == app.focused;
+    let base = ui::Look::new(p);
+    let look = if focused { base.on_anchor() } else { base };
     let mut lead: Vec<Element<'a, Msg>> = vec![
         home_marks::agent_mark(&look, pane.kind, app.settings.theme),
         ui::pane_title(&look, focused, format!("{} · {}", i + 1, pane.name)).into(),
