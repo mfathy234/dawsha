@@ -54,7 +54,6 @@ mod terminal;
 mod tools;
 mod top_bar;
 mod usage;
-mod widgets;
 mod worktrees;
 
 use self::companion::{pip, pip_for};
@@ -69,7 +68,6 @@ use self::sidebar::close_button;
 use self::sidebar::sidebar;
 use self::terminal::terminal_text;
 use self::top_bar::{new_session_menu, status_toast, top_bar};
-use self::widgets::surface;
 use crate::theme::COMPANION_SIZE;
 
 /// The window `window`: the Mini window's contents for the Mini window, otherwise the main window.
@@ -90,10 +88,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     if app.panel.open {
         body = body.push(panel(app, p));
     }
-    let page = container(column![top_bar(app, p), body])
+    let page = crate::ui::region(p.bg, column![top_bar(app, p), body])
         .width(Length::Fill)
-        .height(Length::Fill)
-        .style(move |_| surface(p.bg, None));
+        .height(Length::Fill);
     let mut layers = stack![page];
     // Pip floats over the terminals only: the other layouts have buttons in that corner (Home
     // shows Pip in its own card). Pushed first so menus and dialogs sit above it.

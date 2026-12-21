@@ -1,14 +1,13 @@
-//! Crypto controls and saved-key confirmation for the Tools screen.
+//! Design system controls for encryption settings and locally saved keys.
 
-use super::super::widgets::{control, danger, primary};
 use crate::app::{tools::ToolsMsg, App, Msg};
-use crate::theme::{Palette, GAP};
-use iced::widget::{button, column, row, text, text_input};
-use iced::{Element, Length, Padding};
+use crate::ui::{self, Kind, Look, Role};
+use iced::widget::{column, row};
+use iced::{Element, Length};
 
 /// Draws algorithm options, IV and AAD inputs, output format, RSA keys and saved keys.
-pub(super) fn crypto_controls(app: &App, p: Palette) -> Element<'static, Msg> {
-    let mut controls = column![].spacing(6);
+pub(super) fn crypto_controls(app: &App, look: &Look) -> Element<'static, Msg> {
+    let mut controls = column![].spacing(ui::tokens::SP3);
     if matches!(
         app.tools.operation.as_str(),
         "aes-256-gcm"
@@ -20,117 +19,132 @@ pub(super) fn crypto_controls(app: &App, p: Palette) -> Element<'static, Msg> {
             | "pbkdf2-gcm"
             | "scrypt-gcm"
     ) {
-        controls = controls.push(
-            text_input(
-                "Custom IV (hex, leave blank for random)",
-                &app.tools.crypto_iv,
-            )
-            .on_input(|value| Msg::Tools(ToolsMsg::CryptoField("iv", value))),
-        );
+        controls = controls.push(field(
+            look,
+            "Custom IV (hex, leave blank for random)",
+            &app.tools.crypto_iv,
+            "iv",
+        ));
         if !matches!(app.tools.operation.as_str(), "aes-256-cbc" | "aes-256-ctr") {
-            controls = controls.push(
-                text_input("AAD (optional)", &app.tools.crypto_aad)
-                    .on_input(|value| Msg::Tools(ToolsMsg::CryptoField("aad", value))),
-            );
+            controls = controls.push(field(look, "AAD (optional)", &app.tools.crypto_aad, "aad"));
         }
         controls = controls.push(
             row![
-                toggle(
+                setting_toggle(
+                    look,
                     "Combine IV + ciphertext + tag",
                     app.tools.crypto_combine,
-                    "combine",
-                    p
+                    "combine"
                 ),
-                toggle("Hex output", app.tools.crypto_hex_output, "hex", p),
+                setting_toggle(look, "Hex output", app.tools.crypto_hex_output, "hex"),
             ]
-            .spacing(GAP)
+            .spacing(ui::tokens::SP4)
             .wrap(),
         );
     }
     if app.tools.operation == "rsa-oaep" {
-        controls = controls.push(toggle("Hex output", app.tools.crypto_hex_output, "hex", p));
-        controls = controls.push(
-            text_input("RSA public key (PEM)", &app.tools.crypto_public_key)
-                .on_input(|value| Msg::Tools(ToolsMsg::CryptoField("public", value))),
-        );
-        controls = controls.push(
-            text_input("RSA private key (PEM)", &app.tools.crypto_private_key)
-                .on_input(|value| Msg::Tools(ToolsMsg::CryptoField("private", value))),
-        );
+        controls = controls
+            .push(setting_toggle(
+                look,
+                "Hex output",
+                app.tools.crypto_hex_output,
+                "hex",
+            ))
+            .push(field(
+                look,
+                "RSA public key (PEM)",
+                &app.tools.crypto_public_key,
+                "public",
+            ))
+            .push(field(
+                look,
+                "RSA private key (PEM)",
+                &app.tools.crypto_private_key,
+                "private",
+            ));
     }
     if matches!(app.tools.operation.as_str(), "pbkdf2-gcm" | "scrypt-gcm") {
-        controls = controls.push(
-            text_input("Salt (hex)", &app.tools.crypto_salt)
-                .on_input(|value| Msg::Tools(ToolsMsg::CryptoField("salt", value))),
-        );
+        controls = controls.push(field(look, "Salt (hex)", &app.tools.crypto_salt, "salt"));
         let label = if app.tools.operation == "scrypt-gcm" {
             "Cost N"
         } else {
             "PBKDF2 iterations"
         };
-        controls = controls.push(
-            text_input(label, &app.tools.crypto_iterations)
-                .on_input(|value| Msg::Tools(ToolsMsg::CryptoField("iterations", value))),
-        );
+        controls = controls.push(field(
+            look,
+            label,
+            &app.tools.crypto_iterations,
+            "iterations",
+        ));
     }
-    let mut saved = row![
-        text_input("Saved key name", &app.tools.crypto_key_name)
-            .on_input(|value| Msg::Tools(ToolsMsg::CryptoField("name", value)))
-            .width(Length::Fixed(190.0)),
-        button(text("Save key").size(12))
-            .padding(Padding::from([4.0, 10.0]))
-            .style(move |_, s| primary(p, s))
-            .on_press(Msg::Tools(ToolsMsg::SaveKey)),
-        button(text("Refresh saved keys").size(12))
-            .padding(Padding::from([4.0, 10.0]))
-            .style(move |_, s| control(p, s, false))
-            .on_press(Msg::Tools(ToolsMsg::RefreshKeys))
+    controls = controls.push(saved_keys(app, look));
+    controls.into()
+}
+
+fn field<'a>(
+    look: &Look,
+    label: &'static str,
+    value: &str,
+    name: &'static str,
+) -> Element<'a, Msg> {
+    ui::field(look, label, value)
+        .label(label)
+        .on_input(move |value| Msg::Tools(ToolsMsg::CryptoField(name, value)))
+        .into()
+}
+
+fn setting_toggle<'a>(
+    look: &Look,
+    label: &'static str,
+    active: bool,
+    name: &'static str,
+) -> Element<'a, Msg> {
+    row![
+        ui::toggle(look, active, move |value| {
+            Msg::Tools(ToolsMsg::CryptoField(name, value.to_string()))
+        }),
+        ui::t(look, Role::Label, label),
     ]
-    .spacing(5);
-    for (name, algorithm) in app.tools.crypto_saved_keys.iter() {
+    .spacing(ui::tokens::SP2)
+    .into()
+}
+
+fn saved_keys<'a>(app: &App, look: &Look) -> Element<'a, Msg> {
+    let mut rows = row![
+        ui::field(look, "Saved key name", &app.tools.crypto_key_name)
+            .label("Saved key name")
+            .width(Length::Fixed(220.0))
+            .on_input(|value| Msg::Tools(ToolsMsg::CryptoField("name", value))),
+        ui::btn(look, Kind::Default, "Save key").on_press(Msg::Tools(ToolsMsg::SaveKey)),
+        ui::btn(look, Kind::Default, "Refresh saved keys")
+            .on_press(Msg::Tools(ToolsMsg::RefreshKeys)),
+    ]
+    .spacing(ui::tokens::SP2);
+    for (name, algorithm) in &app.tools.crypto_saved_keys {
         let load_name = name.clone();
         let delete_name = name.clone();
-        saved = saved
+        rows = rows
             .push(
-                button(text(format!("{} · {}", name, algorithm)).size(12))
-                    .padding(Padding::from([4.0, 10.0]))
-                    .style(move |_, s| control(p, s, false))
+                ui::btn(look, Kind::Default, format!("{name} · {algorithm}"))
                     .on_press(Msg::Tools(ToolsMsg::PickKey(load_name))),
             )
             .push(
-                button(text(format!("Delete {name}")).size(12))
-                    .padding(Padding::from([4.0, 10.0]))
-                    .style(move |_, s| danger(p, s))
+                ui::btn(look, Kind::DangerQuiet, format!("Delete {name}"))
                     .on_press(Msg::Tools(ToolsMsg::AskDeleteKey(delete_name))),
             );
     }
-    controls.push(saved.spacing(6).wrap()).into()
+    ui::section(look, "Saved keys", None, rows.wrap())
 }
 
 /// Draws the required named deletion prompt with a matching confirmation button.
-pub(super) fn delete_confirmation(name: &str, p: Palette) -> Element<'static, Msg> {
-    let name = name.to_owned();
-    column![
-        text(format!("Delete {name}? The saved key will be removed from this computer. Anything encrypted with it can only be read if you have another copy.")),
-        row![
-            button(text(format!("Delete {name}")).size(12)).padding(Padding::from([4.0, 10.0])).style(move |_, s| danger(p, s)).on_press(Msg::Tools(ToolsMsg::ConfirmDeleteKey(true))),
-            button(text("Cancel").size(12)).padding(Padding::from([4.0, 10.0])).style(move |_, s| control(p, s, false)).on_press(Msg::Tools(ToolsMsg::ConfirmDeleteKey(false))),
-        ].spacing(6).wrap(),
-    ].spacing(5).into()
-}
-
-fn toggle(
-    label: &'static str,
-    active: bool,
-    field: &'static str,
-    p: Palette,
-) -> Element<'static, Msg> {
-    button(text(label).size(12))
-        .padding(Padding::from([4.0, 10.0]))
-        .style(move |_, status| control(p, status, active))
-        .on_press(Msg::Tools(ToolsMsg::CryptoField(
-            field,
-            (!active).to_string(),
-        )))
-        .into()
+pub(super) fn delete_confirmation(name: &str, look: &Look) -> Element<'static, Msg> {
+    ui::confirm(
+        look,
+        ui::Verb::Delete,
+        "saved key",
+        name,
+        "will be removed from this computer. Anything encrypted with it can only be read if you have another copy.",
+        Msg::Tools(ToolsMsg::ConfirmDeleteKey(true)),
+        Msg::Tools(ToolsMsg::ConfirmDeleteKey(false)),
+    )
 }
