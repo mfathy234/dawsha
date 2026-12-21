@@ -37,6 +37,8 @@ dawsha-db = { path = "../db" }
 dawsha-http = { path = "../http" }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 iced = { version = "0.14", features = ["tokio", "canvas", "svg", "advanced"] }
+fontdb = "0.23.0"
+ttf-parser = "0.25.1"
 png = "0.18"
 interprocess = "2.4"
 rfd = "0.15"

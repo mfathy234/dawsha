@@ -32,7 +32,7 @@ pub fn menu_item<'a, M: Clone + 'a>(
         content.push(container(line(&look, Role::Body, ink, label.into())).width(Length::Fill));
     if let Some(hint) = hint {
         content =
-            content.push(line(&look, Role::Caption, Ink::Text3, hint).font(super::fonts::MONO));
+            content.push(line(&look, Role::Caption, Ink::Text3, hint).font(super::fonts::mono()));
     }
     if checked {
         content = content.push(super::icon_sized(

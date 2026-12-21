@@ -179,6 +179,7 @@ pub struct Btn<'a, M> {
     hint: Option<String>,
     on_press: Option<M>,
     fill: bool,
+    font: Option<iced::Font>,
     _life: std::marker::PhantomData<&'a ()>,
 }
 
@@ -193,6 +194,7 @@ pub fn btn<'a, M>(look: &Look, kind: Kind, label: impl Into<String>) -> Btn<'a, 
         hint: None,
         on_press: None,
         fill: false,
+        font: None,
         _life: std::marker::PhantomData,
     }
 }
@@ -228,6 +230,11 @@ impl<'a, M: Clone + 'a> Btn<'a, M> {
         self.fill = true;
         self
     }
+    /// Uses a chosen typeface for the button label.
+    pub fn font(mut self, font: iced::Font) -> Self {
+        self.font = Some(font);
+        self
+    }
 }
 
 impl<'a, M: Clone + 'a> From<Btn<'a, M>> for Element<'a, M> {
@@ -241,7 +248,10 @@ impl<'a, M: Clone + 'a> From<Btn<'a, M>> for Element<'a, M> {
         if let Some(icon) = b.icon {
             content = content.push(super::icon_sized(icon, icon_size, ink_at_rest));
         }
-        content = content.push(super::typo::plain(Role::Label, b.label));
+        content = content.push(
+            super::typo::plain(Role::Label, b.label)
+                .font(b.font.unwrap_or_else(|| Role::Label.metrics().2)),
+        );
         if let Some(hint) = b.hint {
             content = content.push(key_hint(&look, hint, ink_at_rest));
         }

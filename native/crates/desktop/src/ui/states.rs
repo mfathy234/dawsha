@@ -16,7 +16,7 @@ pub fn empty<'a, M: 'a>(
     actions: Vec<Element<'a, M>>,
 ) -> Element<'a, M> {
     let mut col = column![
-        tc(look, Role::DialogTitle, Ink::Text, title.into()).font(super::fonts::UI_MEDIUM),
+        tc(look, Role::DialogTitle, Ink::Text, title.into()).font(super::fonts::ui_medium()),
         container(tc(look, Role::Body, Ink::Text3, sentence.into())).max_width(360.0),
     ]
     .spacing(SP1);
@@ -109,7 +109,7 @@ pub fn error_block<'a, M: 'a>(
     let mut col = column![
         row![
             super::icon_sized(icons::CIRCLE_ALERT, ICON_MD, look.p.err),
-            tc(look, Role::DialogTitle, Ink::Text, title.into()).font(super::fonts::UI_MEDIUM)
+            tc(look, Role::DialogTitle, Ink::Text, title.into()).font(super::fonts::ui_medium())
         ]
         .spacing(SP2)
         .align_y(Vertical::Center),

@@ -149,7 +149,7 @@ impl<'a, M: Clone + 'a> From<Chip<M>> for Element<'a, M> {
         }
         let label = line(&look, role, Ink::Text, c.label).color(ink);
         let label = if c.size == ChipSize::Md && !c.mono {
-            label.font(super::fonts::UI_MEDIUM)
+            label.font(super::fonts::ui_medium())
         } else {
             label
         };
@@ -223,7 +223,7 @@ pub fn mark<'a, M: 'a>(
     container(
         line(look, Role::Caption, Ink::Text, letter)
             .color(fg)
-            .font(super::fonts::UI_SEMI),
+            .font(super::fonts::ui_semi()),
     )
     .width(Length::Fixed(side))
     .height(Length::Fixed(side))

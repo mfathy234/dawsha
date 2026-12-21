@@ -11,6 +11,216 @@ use crate::updates::{status_line, UpdateMode, UpdateStatus};
 use iced::widget::{column, row};
 use iced::{Element, Length};
 
+fn font_values(app: &App, slot: ui::fonts::FontSlot) -> (String, Option<String>) {
+    let (saved, default) = match slot {
+        ui::fonts::FontSlot::Interface => (app.settings.ui_font.as_deref(), "Geist"),
+        ui::fonts::FontSlot::Code => (app.settings.code_font.as_deref(), "JetBrains Mono"),
+        ui::fonts::FontSlot::Arabic => (app.settings.arabic_font.as_deref(), "Dawsha Arabic"),
+    };
+    match app.font_families.as_deref() {
+        Some(families) => {
+            let resolved = crate::font_list::resolve_choice(saved, families, default);
+            (resolved.family, resolved.warning)
+        }
+        None => (saved.unwrap_or(default).to_string(), None),
+    }
+}
+
+fn font_row(
+    app: &App,
+    look: &Look,
+    slot: ui::fonts::FontSlot,
+    label: &'static str,
+    hint: &'static str,
+    sample: &'static str,
+) -> Element<'static, Msg> {
+    let (family, warning) = font_values(app, slot);
+    let selected = ui::select_button(
+        look,
+        &family,
+        app.font_menu == Some(slot),
+        Msg::FontMenu(slot),
+    );
+    let mut parts = vec![ui::setting_row(look, label, Some(hint.into()), selected)];
+    let actual = ui::select::actual_family(&family);
+    let preview = ui::sample(
+        look,
+        Role::Secondary,
+        ui::fonts::named_font(actual),
+        app.settings.font_size,
+        sample,
+    );
+    if slot == ui::fonts::FontSlot::Arabic {
+        parts.push(
+            iced::widget::container(preview)
+                .width(Length::Fill)
+                .align_x(iced::alignment::Horizontal::Right)
+                .into(),
+        );
+    } else {
+        parts.push(preview.into());
+    }
+    if let Some(message) = warning {
+        parts.push(ui::callout(
+            look,
+            crate::ui::Severity::Warning,
+            message,
+            None,
+        ));
+    }
+    iced::widget::column(parts).spacing(ui::tokens::SP1).into()
+}
+
+fn font_rows(app: &App, look: &Look) -> Element<'static, Msg> {
+    let rows = vec![
+        font_row(
+            app,
+            look,
+            ui::fonts::FontSlot::Interface,
+            "Interface font",
+            "Menus, buttons, cards and lists",
+            "Needs you · 3 sessions waiting",
+        ),
+        font_row(
+            app,
+            look,
+            ui::fonts::FontSlot::Code,
+            "Code and terminal font",
+            "Terminals, the editor and code views",
+            "PS> cargo test -p dawsha-desktop   ok 412",
+        ),
+        font_row(
+            app,
+            look,
+            ui::fonts::FontSlot::Arabic,
+            "Arabic font",
+            "Arabic text in the interface and in panes",
+            "مرحبا، هذه الجلسة تنتظر ردك على سؤال الصلاحيات",
+        ),
+    ];
+    let reset = ui::setting_row(
+        look,
+        "Fonts go back to the ones Dawsha ships with.",
+        None,
+        ui::btn(look, Kind::Default, "Reset fonts").on_press(Msg::ResetFonts),
+    );
+    ui::card_headed(
+        look,
+        "Fonts",
+        vec![],
+        column![font_rows_panel(look, rows), font_preview(app, look), reset,]
+            .spacing(ui::tokens::SP4),
+    )
+    .into()
+}
+
+fn font_rows_panel(look: &Look, rows: Vec<Element<'static, Msg>>) -> Element<'static, Msg> {
+    ui::panel(look, rows)
+}
+
+fn font_preview(app: &App, look: &Look) -> Element<'static, Msg> {
+    let (interface, _) = font_values(app, ui::fonts::FontSlot::Interface);
+    let (code, _) = font_values(app, ui::fonts::FontSlot::Code);
+    let (arabic, _) = font_values(app, ui::fonts::FontSlot::Arabic);
+    let size = app.settings.font_size;
+    let interface_font = ui::fonts::named_font(ui::select::actual_family(&interface));
+    let code_font = ui::fonts::named_font(ui::select::actual_family(&code));
+    let arabic_font = ui::fonts::named_font(ui::select::actual_family(&arabic));
+    let card = ui::card(
+        look,
+        column![
+            ui::sample(
+                look,
+                Role::CardTitle,
+                interface_font,
+                size,
+                "Good afternoon"
+            ),
+            ui::sample(
+                look,
+                Role::Secondary,
+                interface_font,
+                size,
+                "3 sessions need you · 2 pull requests ready"
+            ),
+            row![
+                ui::chip(look, ui::Tone::Accent, "Working"),
+                ui::chip(look, ui::Tone::Needs, "Needs you")
+            ]
+            .spacing(ui::tokens::SP1)
+            .wrap()
+        ]
+        .spacing(ui::tokens::SP2),
+    );
+    let terminal = ui::card(
+        look,
+        column![
+            ui::sample(
+                look,
+                Role::Mono,
+                code_font,
+                size,
+                "PS C:\\demo-project> cargo test -q"
+            ),
+            ui::sample(look, Role::Mono, code_font, size, "running 412 tests"),
+            ui::sample(
+                look,
+                Role::Mono,
+                code_font,
+                size,
+                "test result: ok. 412 passed; 0 failed"
+            )
+        ]
+        .spacing(ui::tokens::SP1),
+    );
+    let arabic_text = ui::sample(
+        look,
+        Role::Body,
+        arabic_font,
+        size,
+        "مرحبا، هذه الجلسة تنتظر ردك على سؤال الصلاحيات",
+    );
+    ui::card_headed(
+        look,
+        "Preview",
+        vec![],
+        column![
+            card,
+            terminal,
+            iced::widget::container(arabic_text)
+                .width(Length::Fill)
+                .align_x(iced::alignment::Horizontal::Right)
+        ]
+        .spacing(ui::tokens::SP3),
+    )
+    .into()
+}
+
+fn font_popup(app: &App, look: &Look, slot: ui::fonts::FontSlot) -> Element<'static, Msg> {
+    let (selected, _) = font_values(app, slot);
+    ui::popup_layer(
+        ui::select_menu(
+            look,
+            ui::select::MenuData {
+                slot,
+                families: app.font_families.as_deref(),
+                loading: app.font_families_loading,
+                query: &app.font_search,
+                selected: &selected,
+                show_all: app.show_all_fonts,
+            },
+            ui::select::MenuActions {
+                on_search: Box::new(Msg::FontSearch),
+                on_select: Box::new(move |name| Msg::PickFont(slot, name)),
+                on_show_all: Box::new(Msg::ShowAllFonts),
+                on_clear: Msg::FontSearch(String::new()),
+            },
+        ),
+        ui::Anchor::TopEnd(ui::tokens::SP4),
+        Msg::FontMenu(slot),
+    )
+}
+
 /// The status bridge row: whether Claude Code reports session status to Dawsha, and a button to change it.
 pub(super) fn bridge_row(app: &App, look: Look) -> Element<'static, Msg> {
     use crate::bridge::BridgeAction;
@@ -69,7 +279,7 @@ fn startup_row(app: &App, look: Look) -> Element<'static, Msg> {
             ],
         ),
         Some(_) => ui::t(&look, Role::Secondary, "Installed build only").into(),
-        None => ui::loading(&look, "Checking…"),
+        None => ui::loading(&look, "Checkingâ€¦"),
     };
     ui::setting_row(&look, "Start with Windows", None, control)
 }
@@ -116,22 +326,23 @@ fn record_row(app: &App, look: Look) -> Element<'static, Msg> {
 }
 
 fn theme_rows(app: &App, look: Look) -> Element<'static, Msg> {
-    let rows: Vec<Element<'static, Msg>> = Theme::ALL
-        .into_iter()
-        .map(|theme| {
-            let selected = app.settings.theme == theme;
-            let label = theme.name();
-            ui::list_row(&look, label)
-                .selected(selected)
-                .on_press(Msg::SetTheme(theme))
-                .into()
-        })
-        .collect();
+    let cards = Theme::ALL.into_iter().map(|theme| {
+        ui::theme_card::theme_card(
+            &look,
+            crate::theme::palette(theme, app.settings.accent),
+            theme.name(),
+            app.settings.theme == theme,
+            Msg::SetTheme(theme),
+        )
+    });
     ui::card_headed(
         &look,
         "Theme",
         vec![],
-        column(rows).spacing(ui::tokens::SP1),
+        iced::widget::Row::with_children(cards)
+            .spacing(ui::tokens::SP3)
+            .wrap()
+            .vertical_spacing(ui::tokens::SP3),
     )
     .into()
 }
@@ -203,7 +414,7 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
         "Font size",
         Some(format!("{}", s.font_size)),
         row![
-            ui::btn(&look, Kind::Ghost, "−").on_press(Msg::FontSize(s.font_size - 1.0)),
+            ui::btn(&look, Kind::Ghost, "âˆ’").on_press(Msg::FontSize(s.font_size - 1.0)),
             ui::btn(&look, Kind::Ghost, "+").on_press(Msg::FontSize(s.font_size + 1.0)),
         ]
         .spacing(ui::tokens::SP1),
@@ -242,6 +453,7 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
         .unwrap_or_else(|| "PowerShell (default)".into());
     let rows = vec![
         accent,
+        font_rows(app, &look),
         font,
         confirm,
         notify_row(app, look),
@@ -277,9 +489,14 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
         ui::page(&look, iced::widget::container(body).center_x(Length::Fill))
     ];
     // A full page under the top bar, on the app background, so nothing behind shows through.
+    let content: Element<'_, Msg> = if let Some(slot) = app.font_menu {
+        iced::widget::stack![page, font_popup(app, &look, slot)].into()
+    } else {
+        page.into()
+    };
     iced::widget::opaque(
         iced::widget::container(
-            ui::region(p.bg, page)
+            ui::region(p.bg, content)
                 .width(Length::Fill)
                 .height(Length::Fill),
         )
