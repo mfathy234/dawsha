@@ -30,6 +30,89 @@ pub struct RenamePreview {
     pub error: Option<String>,
 }
 
+/// One changed line in a rename preview; absent sides represent inserted or removed lines.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LineChange {
+    /// Original line, or `None` when the preview adds a line.
+    pub before: Option<String>,
+    /// Replacement line, or `None` when the preview removes a line.
+    pub after: Option<String>,
+}
+
+/// Returns each line whose text changed, including inserted and removed lines.
+pub fn changed_lines(before: &str, after: &str) -> Vec<LineChange> {
+    let before_lines: Vec<&str> = before.lines().collect();
+    let after_lines: Vec<&str> = after.lines().collect();
+    let Some(cells) = before_lines.len().checked_mul(after_lines.len()) else {
+        return changed_lines_by_position(&before_lines, &after_lines);
+    };
+    if cells > 1_000_000 {
+        return changed_lines_by_position(&before_lines, &after_lines);
+    }
+    let mut common = vec![vec![0; after_lines.len() + 1]; before_lines.len() + 1];
+    for old in (0..before_lines.len()).rev() {
+        for new in (0..after_lines.len()).rev() {
+            common[old][new] = if before_lines[old] == after_lines[new] {
+                common[old + 1][new + 1] + 1
+            } else {
+                common[old + 1][new].max(common[old][new + 1])
+            };
+        }
+    }
+    let mut changes = Vec::new();
+    let mut removed = Vec::new();
+    let mut added = Vec::new();
+    let (mut old, mut new) = (0, 0);
+    while old < before_lines.len() || new < after_lines.len() {
+        if old < before_lines.len()
+            && new < after_lines.len()
+            && before_lines[old] == after_lines[new]
+        {
+            flush_line_changes(&mut changes, &mut removed, &mut added);
+            old += 1;
+            new += 1;
+        } else if old < before_lines.len()
+            && (new == after_lines.len() || common[old + 1][new] >= common[old][new + 1])
+        {
+            removed.push(before_lines[old].to_string());
+            old += 1;
+        } else if new < after_lines.len() {
+            added.push(after_lines[new].to_string());
+            new += 1;
+        }
+    }
+    flush_line_changes(&mut changes, &mut removed, &mut added);
+    changes
+}
+
+fn changed_lines_by_position(before: &[&str], after: &[&str]) -> Vec<LineChange> {
+    (0..before.len().max(after.len()))
+        .filter_map(|index| {
+            let old = before.get(index).copied();
+            let new = after.get(index).copied();
+            (old != new).then(|| LineChange {
+                before: old.map(str::to_string),
+                after: new.map(str::to_string),
+            })
+        })
+        .collect()
+}
+
+fn flush_line_changes(
+    changes: &mut Vec<LineChange>,
+    removed: &mut Vec<String>,
+    added: &mut Vec<String>,
+) {
+    for index in 0..removed.len().max(added.len()) {
+        changes.push(LineChange {
+            before: removed.get(index).cloned(),
+            after: added.get(index).cloned(),
+        });
+    }
+    removed.clear();
+    added.clear();
+}
+
 /// Applies server edits to text by Unicode character offsets, refusing invalid or overlapping ranges.
 pub fn edited_text(text: &str, edits: &[TextEdit]) -> Result<String, String> {
     let buffer = Buffer::new(text);

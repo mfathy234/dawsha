@@ -176,6 +176,8 @@ pub struct FilesState {
     pub language_status: Option<String>,
     /// Code navigation results shown over the editor.
     pub nav_panel: Option<crate::app::files::nav::NavPanel>,
+    /// Back and forward locations created by code navigation jumps.
+    pub nav_history: crate::app::files::nav_history::History,
     /// Hover card text shown over the editor after a pointer rest.
     pub nav_hover: Option<(String, String)>,
     /// Last word under the pointer and when its hover delay started.
@@ -829,6 +831,10 @@ pub enum FilesMsg {
     NavigationHoverAt(String, usize),
     /// Open one code navigation result.
     NavigationOpen(String, usize),
+    /// Moves to the previous code navigation location.
+    NavigationBack,
+    /// Moves to the next code navigation location.
+    NavigationForward,
     /// Close the current navigation panel or hover card.
     NavigationDismiss,
     /// Start renaming the symbol under the caret.

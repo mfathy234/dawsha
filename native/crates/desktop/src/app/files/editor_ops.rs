@@ -83,7 +83,7 @@ pub(super) fn replace_all(state: &mut FilesState) {
     let _ = document.editor.apply(edit);
 }
 
-pub(super) fn pointer_pressed(app: &mut App) {
+pub(super) fn pointer_pressed(app: &mut App) -> bool {
     app.files.editor_focus = true;
     let point = app.files.editor_pointer;
     let font_size = app.settings.font_size;
@@ -98,7 +98,7 @@ pub(super) fn pointer_pressed(app: &mut App) {
             editor::map_pointer_offset(document.editor.buffer(), point, font_size, scroll_offset)
         })
     else {
-        return;
+        return false;
     };
     let now = std::time::Instant::now();
     let count = app
@@ -116,8 +116,15 @@ pub(super) fn pointer_pressed(app: &mut App) {
         _ => editor::PointerClick::Triple,
     };
     let Some(document) = editor::active_document_mut(&mut app.files) else {
-        return;
+        return false;
     };
+    if modifiers.control() && !modifiers.alt() && !modifiers.shift() {
+        document
+            .editor
+            .set_selections(dawsha_editor::Selections::at(offset));
+        app.files.editor_drag_anchor = None;
+        return true;
+    }
     let anchor = document.editor.selections().primary().anchor;
     document.pointer_click(offset, click, modifiers.alt(), modifiers.shift());
     app.files.editor_drag_anchor = if modifiers.alt() {
@@ -127,6 +134,7 @@ pub(super) fn pointer_pressed(app: &mut App) {
     } else {
         Some(document.editor.selections().primary().anchor)
     };
+    false
 }
 
 pub(super) fn pointer_moved(app: &mut App, point: iced::Point) {
@@ -164,6 +172,7 @@ pub(super) fn close_tab(app: &mut App, index: usize) {
     let path = tab.path.clone();
     app.files.close_tab(index);
     app.files.editors.remove(&path);
+    app.files.nav_history.forget(&path);
 }
 
 pub(super) fn close_choice(app: &mut App, choice: CloseChoice) -> Task<Msg> {
@@ -178,6 +187,7 @@ pub(super) fn close_choice(app: &mut App, choice: CloseChoice) -> Task<Msg> {
                 let path = tab.path.clone();
                 app.files.close_tab(index);
                 app.files.editors.remove(&path);
+                app.files.nav_history.forget(&path);
             }
             Task::none()
         }
@@ -224,6 +234,7 @@ pub(super) fn saved(app: &mut App, path: &str, result: Result<String, String>) -
                     let closing = tab.path.clone();
                     app.files.close_tab(index);
                     app.files.editors.remove(&closing);
+                    app.files.nav_history.forget(&closing);
                 }
             }
         }
