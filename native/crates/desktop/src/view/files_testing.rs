@@ -1,5 +1,6 @@
 //! The Files screen's test discovery, run controls, result tree and failure details.
 
+use super::widgets::{control, danger, primary};
 use crate::app::Msg;
 use crate::files_ui::TestingState;
 use crate::theme::Palette;
@@ -10,6 +11,8 @@ use iced::{Element, Length};
 /// Draws the discovered tests, their latest outcomes and failure messages.
 pub(super) fn testing_view(state: &TestingState, p: Palette) -> Element<'static, Msg> {
     let (passed, failed, skipped) = state.summary();
+    let coverage = state.coverage;
+    let running = state.running;
     let mut body = column![
         row![
             text("Tests").size(16),
@@ -20,8 +23,12 @@ pub(super) fn testing_view(state: &TestingState, p: Palette) -> Element<'static,
         ],
         row![
             button(text("Run all").size(12))
+                .padding(iced::Padding::from([4.0, 10.0]))
+                .style(move |_, s| primary(p, s))
                 .on_press(Msg::Files(crate::files_ui::FilesMsg::TestingRunAll)),
             button(text("Run failed").size(12))
+                .padding(iced::Padding::from([4.0, 10.0]))
+                .style(move |_, s| control(p, s, false))
                 .on_press(Msg::Files(crate::files_ui::FilesMsg::TestingRunFailed)),
             button(
                 text(if state.coverage {
@@ -31,17 +38,26 @@ pub(super) fn testing_view(state: &TestingState, p: Palette) -> Element<'static,
                 })
                 .size(12)
             )
+            .padding(iced::Padding::from([4.0, 10.0]))
+            .style(move |_, s| control(p, s, coverage))
             .on_press(Msg::Files(crate::files_ui::FilesMsg::TestingCoverage(
                 !state.coverage
             ))),
-            button(text(if state.running { "Stop" } else { "Refresh" }).size(12)).on_press(
-                Msg::Files(if state.running {
+            button(text(if running { "Stop" } else { "Refresh" }).size(12))
+                .padding(iced::Padding::from([4.0, 10.0]))
+                .style(move |_, s| if running {
+                    danger(p, s)
+                } else {
+                    control(p, s, false)
+                })
+                .on_press(Msg::Files(if state.running {
                     crate::files_ui::FilesMsg::TestingCancel
                 } else {
                     crate::files_ui::FilesMsg::TestingDiscover
-                })
-            ),
-        ],
+                })),
+        ]
+        .spacing(6)
+        .wrap(),
     ]
     .spacing(8);
     if let Some(message) = &state.message {
@@ -75,6 +91,8 @@ pub(super) fn testing_view(state: &TestingState, p: Palette) -> Element<'static,
                     .width(Length::Fill)
                     .size(12)
             )
+            .padding(iced::Padding::from([4.0, 10.0]))
+            .style(move |_, s| control(p, s, false))
             .on_press(Msg::Files(crate::files_ui::FilesMsg::TestingRunOne(
                 test.id.clone()
             ))),
@@ -95,9 +113,13 @@ pub(super) fn testing_view(state: &TestingState, p: Palette) -> Element<'static,
                     .and_then(|line| usize::try_from(line).ok())
                     .unwrap_or(1);
                 body = body.push(
-                    button(text(format!("Open {file}:{line}")).size(11)).on_press(Msg::Files(
-                        crate::files_ui::FilesMsg::Open(file.clone(), Some(line)),
-                    )),
+                    button(text(format!("Open {file}:{line}")).size(12))
+                        .padding(iced::Padding::from([4.0, 10.0]))
+                        .style(move |_, s| control(p, s, false))
+                        .on_press(Msg::Files(crate::files_ui::FilesMsg::Open(
+                            file.clone(),
+                            Some(line),
+                        ))),
                 );
             }
             if let Some(message) = &result.message {

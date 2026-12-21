@@ -1,19 +1,25 @@
 //! The Files source control panel and its file diffs.
 
+use super::widgets::{control, danger, primary};
 use crate::app::{App, Msg};
 use crate::files_ui::{FilesMsg, ScmAction, ScmDiff, SearchOption};
 use crate::theme::Palette;
-use iced::widget::{button, column, container, row, scrollable, text, text_input};
-use iced::{Element, Length};
+use iced::widget::{button, column, container, row, scrollable, text, text_input, Space};
+use iced::{Element, Length, Padding};
 
 /// Draws the Files source control panel.
 pub(super) fn source_control(app: &App, p: Palette) -> Element<'_, Msg> {
     let state = &app.files.scm;
     let mut body = column![row![
         text("Source control").size(16).color(p.text),
-        button(text("Refresh").size(12)).on_press(Msg::Files(FilesMsg::ScmRefresh)),
+        Space::new().width(Length::Fill),
+        button(text("Refresh").size(12))
+            .padding(Padding::from([4.0, 10.0]))
+            .style(move |_, s| control(p, s, false))
+            .on_press(Msg::Files(FilesMsg::ScmRefresh)),
     ]
-    .spacing(8),]
+    .spacing(6)
+    .wrap(),]
     .spacing(8);
     if let Some(notice) = &state.notice {
         body = body.push(text(notice).size(12).color(p.text2));
@@ -60,6 +66,8 @@ pub(super) fn source_control(app: &App, p: Palette) -> Element<'_, Msg> {
                 .size(12)
                 .color(if selected { p.accent } else { p.text }),
         )
+        .padding(Padding::from([4.0, 10.0]))
+        .style(move |_, status| control(p, status, selected))
         .on_press(Msg::Files(FilesMsg::ScmSelect(file.path.clone())));
         if staged {
             has_staged = true;
@@ -85,10 +93,15 @@ pub(super) fn source_control(app: &App, p: Palette) -> Element<'_, Msg> {
                                 p.text
                             })
                         )
+                        .padding(Padding::from([4.0, 10.0]))
+                        .style(move |_, status| control(p, status, selected))
                         .on_press(Msg::Files(FilesMsg::ScmSelect(file.path.clone()))),
-                        button(text("Unstage").size(11)).on_press(Msg::Files(FilesMsg::ScmAction(
-                            ScmAction::Unstage(file.path.clone())
-                        ))),
+                        button(text("Unstage").size(12))
+                            .padding(Padding::from([4.0, 10.0]))
+                            .style(move |_, s| control(p, s, false))
+                            .on_press(Msg::Files(FilesMsg::ScmAction(ScmAction::Unstage(
+                                file.path.clone()
+                            )))),
                     ]
                     .spacing(4),
                 )
@@ -103,14 +116,21 @@ pub(super) fn source_control(app: &App, p: Palette) -> Element<'_, Msg> {
                     column![
                         title,
                         row![
-                            button(text("Stage").size(11)).on_press(Msg::Files(
-                                FilesMsg::ScmAction(ScmAction::Stage(file.path.clone()))
-                            )),
-                            button(text("Discard…").size(11)).on_press(Msg::Files(
-                                FilesMsg::ScmAction(ScmAction::Discard(file.path.clone()))
-                            )),
+                            button(text("Stage").size(12))
+                                .padding(Padding::from([4.0, 10.0]))
+                                .style(move |_, s| control(p, s, false))
+                                .on_press(Msg::Files(FilesMsg::ScmAction(ScmAction::Stage(
+                                    file.path.clone()
+                                )))),
+                            button(text("Discard…").size(12))
+                                .padding(Padding::from([4.0, 10.0]))
+                                .style(move |_, s| danger(p, s))
+                                .on_press(Msg::Files(FilesMsg::ScmAction(ScmAction::Discard(
+                                    file.path.clone()
+                                )))),
                         ]
-                        .spacing(5),
+                        .spacing(6)
+                        .wrap(),
                     ]
                     .spacing(4),
                 )
@@ -129,17 +149,25 @@ pub(super) fn source_control(app: &App, p: Palette) -> Element<'_, Msg> {
     let list = column![
         row![
             text("Staged").size(13).color(p.text),
-            button(text("Unstage all").size(11))
+            Space::new().width(Length::Fill),
+            button(text("Unstage all").size(12))
+                .padding(Padding::from([4.0, 10.0]))
+                .style(move |_, s| control(p, s, false))
                 .on_press(Msg::Files(FilesMsg::ScmAction(ScmAction::UnstageAll)))
         ]
-        .spacing(8),
+        .spacing(6)
+        .wrap(),
         scrollable(staged_files).height(Length::Fixed(115.0)),
         row![
             text("Changes").size(13).color(p.text),
-            button(text("Stage all").size(11))
+            Space::new().width(Length::Fill),
+            button(text("Stage all").size(12))
+                .padding(Padding::from([4.0, 10.0]))
+                .style(move |_, s| control(p, s, false))
                 .on_press(Msg::Files(FilesMsg::ScmAction(ScmAction::StageAll)))
         ]
-        .spacing(8),
+        .spacing(6)
+        .wrap(),
         scrollable(changed_files).height(Length::Fixed(115.0)),
     ]
     .spacing(5);
@@ -166,11 +194,22 @@ pub(super) fn source_control(app: &App, p: Palette) -> Element<'_, Msg> {
         )
         .push(
             row![
-                search_toggle("Aa", app.files.search.match_case, SearchOption::MatchCase),
-                search_toggle("ab", app.files.search.whole_word, SearchOption::WholeWord),
-                search_toggle(".*", app.files.search.regex, SearchOption::Regex),
+                search_toggle(
+                    "Aa",
+                    app.files.search.match_case,
+                    SearchOption::MatchCase,
+                    p
+                ),
+                search_toggle(
+                    "ab",
+                    app.files.search.whole_word,
+                    SearchOption::WholeWord,
+                    p
+                ),
+                search_toggle(".*", app.files.search.regex, SearchOption::Regex, p),
             ]
-            .spacing(5),
+            .spacing(6)
+            .wrap(),
         )
         .push(
             text_input(
@@ -187,6 +226,8 @@ pub(super) fn source_control(app: &App, p: Palette) -> Element<'_, Msg> {
         )
         .push(
             button(text("Preview replacements").size(12))
+                .padding(Padding::from([4.0, 10.0]))
+                .style(move |_, s| primary(p, s))
                 .on_press(Msg::Files(FilesMsg::ScmReplacePreview)),
         );
     if let Some(preview) = &state.replace_preview {
@@ -219,23 +260,33 @@ pub(super) fn source_control(app: &App, p: Palette) -> Element<'_, Msg> {
             );
         } else {
             content = content.push(
-                button(text("Replace all").size(12)).on_press(Msg::Files(FilesMsg::ScmReplaceAll)),
+                button(text("Replace all").size(12))
+                    .padding(Padding::from([4.0, 10.0]))
+                    .style(move |_, s| primary(p, s))
+                    .on_press(Msg::Files(FilesMsg::ScmReplaceAll)),
             );
         }
     }
     content = content
         .push(
             button(text("Commit staged changes").size(12))
+                .padding(Padding::from([4.0, 10.0]))
+                .style(move |_, s| primary(p, s))
                 .on_press(Msg::Files(FilesMsg::ScmAction(ScmAction::Commit))),
         )
         .push(
             row![
                 button(text("Push").size(12))
+                    .padding(Padding::from([4.0, 10.0]))
+                    .style(move |_, s| control(p, s, false))
                     .on_press(Msg::Files(FilesMsg::ScmAction(ScmAction::Push))),
                 button(text("Pull").size(12))
+                    .padding(Padding::from([4.0, 10.0]))
+                    .style(move |_, s| control(p, s, false))
                     .on_press(Msg::Files(FilesMsg::ScmAction(ScmAction::Pull))),
             ]
-            .spacing(6),
+            .spacing(6)
+            .wrap(),
         )
         .push(
             button(
@@ -246,6 +297,8 @@ pub(super) fn source_control(app: &App, p: Palette) -> Element<'_, Msg> {
                 })
                 .size(12),
             )
+            .padding(Padding::from([4.0, 10.0]))
+            .style(move |_, s| control(p, s, false))
             .on_press(Msg::Files(FilesMsg::ScmLayout)),
         );
     if let Some(diff) = &state.diff {
@@ -270,6 +323,7 @@ fn search_toggle(
     label: &'static str,
     selected: bool,
     option: SearchOption,
+    p: Palette,
 ) -> Element<'static, Msg> {
     button(
         text(if selected {
@@ -277,9 +331,10 @@ fn search_toggle(
         } else {
             label.to_string()
         })
-        .size(11),
+        .size(12),
     )
     .on_press(Msg::Files(FilesMsg::SearchToggle(option)))
+    .style(move |_, status| control(p, status, selected))
     .into()
 }
 

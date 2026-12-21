@@ -1,34 +1,42 @@
 //! The Files screen's process picker, live counters, traces and heap comparisons.
 
+use super::widgets::{control, danger, primary};
 use crate::app::Msg;
 use crate::files_ui::ProfilerState;
 use crate::theme::Palette;
-use iced::widget::{button, column, row, scrollable, text};
-use iced::{Element, Length};
+use iced::widget::{button, column, row, scrollable, text, Space};
+use iced::{Element, Length, Padding};
 
 /// Draws profiler status and the available process and result controls.
 pub(super) fn profiler_view(state: &ProfilerState, p: Palette) -> Element<'static, Msg> {
     let mut body = column![
         text("Profiler").size(16),
         button(text("Refresh status and processes").size(12))
+            .padding(Padding::from([4.0, 10.0]))
+            .style(move |_, s| primary(p, s))
             .on_press(Msg::Files(crate::files_ui::FilesMsg::ProfilerRefresh)),
         row![
-            button(text("Install dotnet-trace").size(11)).on_press(Msg::Files(
-                crate::files_ui::FilesMsg::ProfilerInstall(
+            button(text("Install dotnet-trace").size(12))
+                .padding(Padding::from([4.0, 10.0]))
+                .style(move |_, s| control(p, s, false))
+                .on_press(Msg::Files(crate::files_ui::FilesMsg::ProfilerInstall(
                     dawsha_profiler::model::ProfilerToolName::DotnetTrace
-                )
-            )),
-            button(text("Install dotnet-counters").size(11)).on_press(Msg::Files(
-                crate::files_ui::FilesMsg::ProfilerInstall(
+                ))),
+            button(text("Install dotnet-counters").size(12))
+                .padding(Padding::from([4.0, 10.0]))
+                .style(move |_, s| control(p, s, false))
+                .on_press(Msg::Files(crate::files_ui::FilesMsg::ProfilerInstall(
                     dawsha_profiler::model::ProfilerToolName::DotnetCounters
-                )
-            )),
-            button(text("Install dotnet-gcdump").size(11)).on_press(Msg::Files(
-                crate::files_ui::FilesMsg::ProfilerInstall(
+                ))),
+            button(text("Install dotnet-gcdump").size(12))
+                .padding(Padding::from([4.0, 10.0]))
+                .style(move |_, s| control(p, s, false))
+                .on_press(Msg::Files(crate::files_ui::FilesMsg::ProfilerInstall(
                     dawsha_profiler::model::ProfilerToolName::DotnetGcdump
-                )
-            )),
-        ],
+                ))),
+        ]
+        .spacing(6)
+        .wrap(),
     ];
     if let Some(status) = &state.status {
         body = body.push(
@@ -93,23 +101,39 @@ pub(super) fn profiler_view(state: &ProfilerState, p: Palette) -> Element<'stati
                 ))
                 .size(12),
             )
+            .padding(Padding::from([4.0, 10.0]))
+            .style(move |_, status| control(p, status, selected))
             .on_press(Msg::Files(crate::files_ui::FilesMsg::ProfilerSelect(
                 process.pid,
             ))),
         );
     }
-    body = body.push(row![
-        button(text("Start counters").size(11))
-            .on_press(Msg::Files(crate::files_ui::FilesMsg::ProfilerCountersStart)),
-        button(text("Stop counters").size(11))
-            .on_press(Msg::Files(crate::files_ui::FilesMsg::ProfilerCountersStop)),
-        button(text("Record trace").size(11))
-            .on_press(Msg::Files(crate::files_ui::FilesMsg::ProfilerRecordStart)),
-        button(text("Stop recording").size(11))
-            .on_press(Msg::Files(crate::files_ui::FilesMsg::ProfilerRecordStop)),
-        button(text("Cancel recording").size(11))
-            .on_press(Msg::Files(crate::files_ui::FilesMsg::ProfilerRecordCancel)),
-    ]);
+    body = body.push(
+        row![
+            button(text("Start counters").size(12))
+                .padding(Padding::from([4.0, 10.0]))
+                .style(move |_, s| primary(p, s))
+                .on_press(Msg::Files(crate::files_ui::FilesMsg::ProfilerCountersStart)),
+            button(text("Stop counters").size(12))
+                .padding(Padding::from([4.0, 10.0]))
+                .style(move |_, s| danger(p, s))
+                .on_press(Msg::Files(crate::files_ui::FilesMsg::ProfilerCountersStop)),
+            button(text("Record trace").size(12))
+                .padding(Padding::from([4.0, 10.0]))
+                .style(move |_, s| control(p, s, false))
+                .on_press(Msg::Files(crate::files_ui::FilesMsg::ProfilerRecordStart)),
+            button(text("Stop recording").size(12))
+                .padding(Padding::from([4.0, 10.0]))
+                .style(move |_, s| danger(p, s))
+                .on_press(Msg::Files(crate::files_ui::FilesMsg::ProfilerRecordStop)),
+            button(text("Cancel recording").size(12))
+                .padding(Padding::from([4.0, 10.0]))
+                .style(move |_, s| control(p, s, false))
+                .on_press(Msg::Files(crate::files_ui::FilesMsg::ProfilerRecordCancel)),
+        ]
+        .spacing(6)
+        .wrap(),
+    );
     body = body
         .push(text("Live counters · refreshed every second while this panel is shown").size(13));
     if state.counter_samples.is_empty() {
@@ -132,19 +156,32 @@ pub(super) fn profiler_view(state: &ProfilerState, p: Palette) -> Element<'stati
     }
     body = body.push(text("Traces").size(14));
     for trace in &state.traces {
-        body = body.push(row![
-            button(text(format!("{} · {} bytes", trace.label, trace.bytes)).size(12)).on_press(
-                Msg::Files(crate::files_ui::FilesMsg::ProfilerOpenTrace(
-                    trace.id.clone()
-                ))
-            ),
-            button(text("Export trace").size(10)).on_press(Msg::Files(
-                crate::files_ui::FilesMsg::ProfilerExport(trace.id.clone(), false)
-            )),
-            button(text("Export hot paths").size(10)).on_press(Msg::Files(
-                crate::files_ui::FilesMsg::ProfilerExport(trace.id.clone(), true)
-            )),
-        ]);
+        body = body.push(
+            row![
+                button(text(format!("{} · {} bytes", trace.label, trace.bytes)).size(12))
+                    .padding(Padding::from([4.0, 10.0]))
+                    .style(move |_, s| control(p, s, false))
+                    .on_press(Msg::Files(crate::files_ui::FilesMsg::ProfilerOpenTrace(
+                        trace.id.clone()
+                    ))),
+                button(text("Export trace").size(12))
+                    .padding(Padding::from([4.0, 10.0]))
+                    .style(move |_, s| control(p, s, false))
+                    .on_press(Msg::Files(crate::files_ui::FilesMsg::ProfilerExport(
+                        trace.id.clone(),
+                        false
+                    ))),
+                button(text("Export hot paths").size(12))
+                    .padding(Padding::from([4.0, 10.0]))
+                    .style(move |_, s| control(p, s, false))
+                    .on_press(Msg::Files(crate::files_ui::FilesMsg::ProfilerExport(
+                        trace.id.clone(),
+                        true
+                    ))),
+            ]
+            .spacing(6)
+            .wrap(),
+        );
     }
     if let Some(id) = &state.opened_trace {
         body = body.push(text(format!("Flame chart · trace {id}")).size(13));
@@ -160,11 +197,18 @@ pub(super) fn profiler_view(state: &ProfilerState, p: Palette) -> Element<'stati
             body = body.push(text(path.clone()).size(11));
         }
     }
-    body = body.push(row![
-        text("Heap snapshots").size(14),
-        button(text("Take snapshot").size(11))
-            .on_press(Msg::Files(crate::files_ui::FilesMsg::ProfilerHeapTake)),
-    ]);
+    body = body.push(
+        row![
+            text("Heap snapshots").size(14),
+            Space::new().width(Length::Fill),
+            button(text("Take snapshot").size(12))
+                .padding(Padding::from([4.0, 10.0]))
+                .style(move |_, s| primary(p, s))
+                .on_press(Msg::Files(crate::files_ui::FilesMsg::ProfilerHeapTake)),
+        ]
+        .spacing(6)
+        .wrap(),
+    );
     for (index, heap) in state.heaps.iter().enumerate() {
         body = body.push(
             text(format!(
@@ -185,6 +229,8 @@ pub(super) fn profiler_view(state: &ProfilerState, p: Palette) -> Element<'stati
                     ))
                     .size(10),
                 )
+                .padding(Padding::from([4.0, 10.0]))
+                .style(move |_, s| control(p, s, false))
                 .on_press(Msg::Files(crate::files_ui::FilesMsg::ProfilerHeapDiff(
                     before.id.clone(),
                     heap.id.clone(),

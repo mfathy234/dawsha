@@ -30,7 +30,7 @@ fn actions(state: &FilesState, p: Palette) -> Element<'_, Msg> {
             .is_some_and(|listing| is_folder(&listing.files, &listing.ignored, path))
     });
     let chip = |label: &'static str, on: bool, msg: Option<Msg>| {
-        button(text(label).size(11))
+        button(text(label).size(12))
             .padding(Padding::from([3.0, 7.0]))
             .style(move |_, status| control(p, status, on))
             .on_press_maybe(msg)
@@ -138,6 +138,7 @@ pub(super) fn explorer(state: &FilesState, p: Palette) -> Element<'_, Msg> {
                 text(notice.clone()).size(11).color(p.text2),
                 button(text("×").size(12).color(p.text3))
                     .padding(Padding::from([2.0, 5.0]))
+                    .style(move |_, status| control(p, status, false))
                     .on_press(act(FilesMsg::DismissNotice)),
             ]
             .spacing(4),
@@ -167,7 +168,7 @@ fn search_toggle(
     option: SearchOption,
     p: Palette,
 ) -> Element<'static, Msg> {
-    button(text(label).size(11))
+    button(text(label).size(12))
         .padding(Padding::from([3.0, 7.0]))
         .style(move |_, status| control(p, status, on))
         .on_press(act(FilesMsg::SearchToggle(option)))
@@ -188,7 +189,8 @@ pub(super) fn search_box(state: &FilesState, p: Palette) -> Element<'_, Msg> {
             search_toggle("ab", form.whole_word, SearchOption::WholeWord, p),
             search_toggle(".*", form.regex, SearchOption::Regex, p),
         ]
-        .spacing(4),
+        .spacing(6)
+        .wrap(),
         text_input("Files to include, e.g. *.ts, src/**", &form.include)
             .on_input(|text| act(FilesMsg::SearchIncludeText(text)))
             .on_submit(act(FilesMsg::SearchSubmit))
