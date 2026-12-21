@@ -231,3 +231,72 @@ pub fn panel<'a, M: 'a>(look: &Look, rows: Vec<Element<'a, M>>) -> Element<'a, M
         .style(move |_| super::card::card_style(&look))
         .into()
 }
+
+/// A table header cell: 34 px, secondary medium text.
+pub fn head_cell<'a, M: 'a>(
+    look: &Look,
+    label: impl Into<String>,
+    width: Length,
+) -> Element<'a, M> {
+    let bg = super::look::mix(look.p.text, look.p.chrome, 5.0);
+    container(line(look, Role::Secondary, Ink::Text2, label.into()).font(super::fonts::UI_MEDIUM))
+        .width(width)
+        .height(Length::Fixed(34.0))
+        .padding(Padding::from([0.0, 10.0]))
+        .align_y(Vertical::Center)
+        .clip(true)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(bg)),
+            ..container::Style::default()
+        })
+        .into()
+}
+
+/// A data-grid cell: 36 px, mono text; pressing it (when editable) picks the cell. `null` shows as a quiet word.
+pub fn data_cell<'a, M: Clone + 'a>(
+    look: &Look,
+    value: impl Into<String>,
+    null: bool,
+    width: Length,
+    on_press: Option<M>,
+) -> Element<'a, M> {
+    let look = *look;
+    let ink = if null { Ink::Text3 } else { Ink::Text };
+    super::press::press(
+        container(line(&look, Role::MonoSm, ink, value.into()))
+            .height(Length::Fill)
+            .align_y(Vertical::Center)
+            .clip(true),
+    )
+    .width(width)
+    .height(Length::Fixed(36.0))
+    .padding(Padding::from([0.0, 10.0]))
+    .on_press_maybe(on_press)
+    .style(move |_, status| iced::widget::button::Style {
+        background: Some(Background::Color(match status {
+            iced::widget::button::Status::Hovered => look.hover,
+            iced::widget::button::Status::Pressed => look.press,
+            _ => Color::TRANSPARENT,
+        })),
+        text_color: look.p.text,
+        ..iced::widget::button::Style::default()
+    })
+    .into()
+}
+
+/// A bordered, rounded frame around a table.
+pub fn table_frame<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    let look = *look;
+    container(content)
+        .clip(true)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(look.p.surface)),
+            border: Border {
+                color: look.line,
+                width: 1.0,
+                radius: R_CARD.into(),
+            },
+            ..container::Style::default()
+        })
+        .into()
+}

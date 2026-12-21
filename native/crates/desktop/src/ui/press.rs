@@ -15,6 +15,8 @@ use iced::{
 };
 use std::time::Instant;
 
+type StyleFn<'a> = Box<dyn Fn(&Theme, Status) -> Style + 'a>;
+
 /// A pressable surface. Build with [`press`].
 pub struct Press<'a, M> {
     content: Element<'a, M>,
@@ -22,7 +24,7 @@ pub struct Press<'a, M> {
     width: Length,
     height: Length,
     padding: Padding,
-    style: Box<dyn Fn(&Theme, Status) -> Style + 'a>,
+    style: StyleFn<'a>,
 }
 
 /// A pressable surface around `content`, drop-in for iced's button.

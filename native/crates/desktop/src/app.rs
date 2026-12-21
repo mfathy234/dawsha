@@ -5,6 +5,7 @@ mod apply;
 mod bridge;
 mod chat;
 mod companion;
+pub(crate) mod db;
 mod delivery;
 pub mod files;
 mod folders;
@@ -226,6 +227,8 @@ pub enum Layout {
     Tools,
     /// The HTTP request workspace and collection runner.
     Http,
+    /// Database connections, explorer and query workspace.
+    Databases,
     /// The design system's component gallery (demo and screenshot builds only).
     Gallery,
 }
@@ -245,6 +248,7 @@ impl Layout {
             "tools" => Some(Layout::Tools),
             "http" => Some(Layout::Http),
             "gallery" => Some(Layout::Gallery),
+            "databases" => Some(Layout::Databases),
             _ => None,
         }
     }
@@ -290,6 +294,8 @@ pub struct App {
     pub layout: Layout,
     /// State for the local developer tools workspace.
     pub tools: tools::ToolsState,
+    /// State for the Databases workspace.
+    pub db: db::DbState,
     /// The right side panel: its tabs and what they have loaded.
     pub panel: Panel,
     /// Where the side panel's data lives.
@@ -438,6 +444,8 @@ pub enum Msg {
     SetLayout(Layout),
     /// A control or editor action in the Tools workspace.
     Tools(tools::ToolsMsg),
+    /// A control or worker result in the Databases workspace.
+    Databases(db::DbMsg),
     /// Focus the next pane (true) or the previous one (false), wrapping around.
     Cycle(bool),
     ToggleFolders,
@@ -651,6 +659,7 @@ impl App {
             bridge: None,
             layout: Layout::Grid,
             tools: tools::ToolsState::default(),
+            db: db::DbState::default(),
             panel: Panel::default(),
             locations: Locations::from_env(),
             accounts: AccountsWorker::spawn(system_clock(), |loc, clock| {
@@ -736,7 +745,8 @@ impl App {
             | Layout::Files
             | Layout::Tools
             | Layout::Http
-            | Layout::Gallery => Vec::new(),
+            | Layout::Gallery
+            | Layout::Databases => Vec::new(),
             Layout::Focus if self.panes.is_empty() => Vec::new(),
             Layout::Focus => vec![(self.focused.min(self.panes.len() - 1), self.grid_area())],
         }
@@ -998,11 +1008,15 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             if layout == Layout::Files {
                 return files_tick(app);
             }
+            if layout == Layout::Databases {
+                return db::run(app, db::DbOp::Load);
+            }
             if layout == Layout::Http && app.http.workspace.is_none() {
                 return http::update(app, http::HttpMsg::Load);
             }
         }
         Msg::Tools(message) => return tools::update(app, message),
+        Msg::Databases(message) => return db::update(app, message),
         Msg::Cycle(forward) => cycle(app, forward),
         Msg::DismissStatus => app.status.clear(),
         Msg::ToggleResume => {

@@ -1,0 +1,178 @@
+//! Database validation and engine operations used by background tasks.
+
+mod driver;
+pub(super) use driver::{
+    apply_cell, cancel_active, edit_info, explore, open_saved, table_result, test_connection,
+};
+
+use super::DbState;
+use dawsha_db::{
+    connection::{resolve_connection, ConnectionInput, ResolvedConnection},
+    connection_store::ConnectionStore,
+    query_history::QueryHistory,
+    query_store::SavedQueries,
+    sql_policy,
+    types::{Engine, QueryResult, RunOptions},
+};
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+
+pub(super) fn paths() -> (PathBuf, Vec<PathBuf>) {
+    let data = dawsha_supervisor::paths::data_dir();
+    let roots = std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(PathBuf::from)
+        .into_iter()
+        .chain(std::env::current_dir().ok())
+        .collect();
+    (data, roots)
+}
+
+fn safe_resolve(input: &ConnectionInput, roots: &[PathBuf]) -> Result<ResolvedConnection, String> {
+    let roots: Vec<_> = roots
+        .iter()
+        .filter_map(|root| root.canonicalize().ok())
+        .collect();
+    if input.engine != Engine::Sqlite {
+        return resolve_connection(input, &roots);
+    }
+    let path = PathBuf::from(&input.file);
+    if !path.is_absolute() {
+        return Err("Use the full path of the database file, such as C:\\Data\\store.db.".into());
+    }
+    let canonical = match path.canonicalize() {
+        Ok(path) => path,
+        Err(_) => {
+            let parent = path
+                .parent()
+                .ok_or_else(|| "The database file path is invalid.".to_owned())?;
+            let name = path
+                .file_name()
+                .ok_or_else(|| "The database file path is invalid.".to_owned())?;
+            parent
+                .canonicalize()
+                .map_err(|_| "The database file folder could not be opened.".to_owned())?
+                .join(name)
+        }
+    };
+    if !roots.iter().any(|root| canonical.starts_with(root)) {
+        return Err("The SQLite database file must be inside an allowed folder.".into());
+    }
+    let mut checked = input.clone();
+    checked.file = canonical.to_string_lossy().into_owned();
+    resolve_connection(&checked, &roots)
+}
+
+pub(super) fn store(data: &Path) -> ConnectionStore<crate::secrets::WindowsSecretStore> {
+    ConnectionStore::new(
+        data.join("database-connections.json"),
+        crate::secrets::WindowsSecretStore::new(data.join("secrets")),
+    )
+}
+
+pub(super) fn input(state: &DbState) -> Result<ConnectionInput, String> {
+    let engine = match state.engine.as_str() {
+        "postgres" => Engine::Postgres,
+        "mysql" => Engine::Mysql,
+        "sqlserver" => Engine::SqlServer,
+        "mongodb" => Engine::MongoDb,
+        "sqlite" => Engine::Sqlite,
+        _ => return Err("Choose SQLite, PostgreSQL, MySQL, SQL Server or MongoDB.".into()),
+    };
+    let port = if engine == Engine::Sqlite {
+        0
+    } else {
+        state
+            .port
+            .parse::<u16>()
+            .map_err(|_| "The port must be a number from 1 to 65535.".to_owned())?
+    };
+    Ok(ConnectionInput {
+        name: state.name.clone(),
+        engine,
+        mode_string: !state.connection_string.trim().is_empty(),
+        host: state.host.clone(),
+        port,
+        database: state.database.clone(),
+        file: state.file.clone(),
+        user: state.user.clone(),
+        password: state.password.clone(),
+        ssl: state.ssl,
+        read_only: state.read_only,
+        connection_string: state.connection_string.clone(),
+        auth_windows: state.auth_windows,
+    })
+}
+
+pub(super) fn record(state: &DbState) -> Value {
+    json!({"id":state.selected,"name":state.name,"engine":state.engine,"host":state.host,"port":state.port.parse::<u16>().ok(),"database":state.database,"file":state.file,"user":state.user,"password":state.password,"connectionString":state.connection_string,"mode":if state.connection_string.is_empty(){"details"}else{"string"},"readOnly":state.read_only,"ssl":state.ssl,"authWindows":state.auth_windows})
+}
+
+pub(super) fn resolved(value: &Value, roots: &[PathBuf]) -> Result<ResolvedConnection, String> {
+    let engine = match value["engine"].as_str().unwrap_or("sqlite") {
+        "postgres" => Engine::Postgres,
+        "mysql" => Engine::Mysql,
+        "sqlserver" => Engine::SqlServer,
+        "mongodb" => Engine::MongoDb,
+        "sqlite" => Engine::Sqlite,
+        _ => return Err("The saved connection has an unsupported database engine.".into()),
+    };
+    let input = ConnectionInput {
+        name: value["name"].as_str().unwrap_or("").into(),
+        engine,
+        mode_string: value["mode"].as_str() == Some("string"),
+        host: value["host"].as_str().unwrap_or("").into(),
+        port: value["port"]
+            .as_u64()
+            .and_then(|n| u16::try_from(n).ok())
+            .unwrap_or(0),
+        database: value["database"].as_str().unwrap_or("").into(),
+        file: value["file"].as_str().unwrap_or("").into(),
+        user: value["user"].as_str().unwrap_or("").into(),
+        password: value["password"].as_str().unwrap_or("").into(),
+        ssl: value["ssl"].as_bool().unwrap_or(false),
+        read_only: value["readOnly"].as_bool().unwrap_or(false),
+        connection_string: value["connectionString"].as_str().unwrap_or("").into(),
+        auth_windows: value["authWindows"].as_bool().unwrap_or(false),
+    };
+    safe_resolve(&input, roots)
+}
+
+pub(super) fn load_connection_store(
+    data: &Path,
+) -> ConnectionStore<crate::secrets::WindowsSecretStore> {
+    store(data)
+}
+pub(super) fn saved_queries(data: &Path) -> SavedQueries {
+    SavedQueries::new(data.join("database-queries.json"), None)
+}
+pub(super) fn query_history(data: &Path) -> QueryHistory {
+    QueryHistory::new(data.join("database-history.json"), None)
+}
+pub(super) fn write_test(state: &DbState, roots: &[PathBuf]) -> Result<ResolvedConnection, String> {
+    safe_resolve(&input(state)?, roots)
+}
+pub(super) fn saved_record(state: &DbState) -> Value {
+    record(state)
+}
+pub(super) fn explain(connection: &ResolvedConnection, sql: &str) -> Result<QueryResult, String> {
+    let sql = sql_policy::explain_sql(connection.engine, sql)?;
+    driver::with_driver(connection, |driver| driver.explain(&sql))
+}
+pub(super) fn run_query(connection: &ResolvedConnection, sql: &str) -> Result<QueryResult, String> {
+    if sql_policy::is_write_statement(sql) {
+        return Err(
+            "This statement changes data. The connection is read only in this workspace.".into(),
+        );
+    }
+    driver::with_driver(connection, |driver| {
+        driver.query(
+            sql,
+            RunOptions {
+                max_rows: 1000,
+                timeout_ms: 30_000,
+                read_only: true,
+            },
+        )
+    })
+}

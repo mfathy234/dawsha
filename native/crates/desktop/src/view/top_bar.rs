@@ -23,6 +23,7 @@ pub(super) fn top_bar(app: &App, p: Palette) -> Element<'_, Msg> {
         ("Work", Layout::Delivery),
         ("HTTP", Layout::Http),
         ("Tools", Layout::Tools),
+        ("Databases", Layout::Databases),
         ("Services", Layout::Services),
     ]
     .into_iter()

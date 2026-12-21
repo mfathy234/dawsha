@@ -10,6 +10,7 @@ mod accounts;
 mod branch_picker;
 mod chat;
 mod companion;
+mod db;
 mod delivery;
 mod dialogs;
 mod files_debug;
@@ -80,7 +81,7 @@ pub fn view(app: &App, window: window::Id) -> Element<'_, Msg> {
 
 fn main_view(app: &App) -> Element<'_, Msg> {
     let p = palette(app.settings.theme, app.settings.accent);
-    let mut body = if app.layout == Layout::Files {
+    let mut body = if matches!(app.layout, Layout::Files | Layout::Databases) {
         row![grid(app, p)].height(Length::Fill)
     } else {
         row![sidebar(app, p), grid(app, p)].height(Length::Fill)
@@ -165,6 +166,9 @@ fn companion_layer(app: &App) -> Element<'_, Msg> {
 }
 
 fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
+    if app.layout == Layout::Databases {
+        return db::databases_view(app, p);
+    }
     if app.layout == Layout::Tools {
         return tools::tools_view(app, p);
     }

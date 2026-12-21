@@ -87,5 +87,9 @@ pub fn line<'a>(look: &Look, role: Role, ink: Ink, content: impl IntoFragment<'a
 /// One line in `role` that takes its colour from the control it sits in, so it eases with the control's state.
 pub fn plain<'a>(role: Role, content: impl IntoFragment<'a>) -> Text<'a> {
     let (size, line, font) = role.metrics();
-    text(content).size(size).line_height(LineHeight::Absolute(Pixels(line))).font(font).wrapping(Wrapping::None)
+    text(content)
+        .size(size)
+        .line_height(LineHeight::Absolute(Pixels(line)))
+        .font(font)
+        .wrapping(Wrapping::None)
 }

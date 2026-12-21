@@ -5,7 +5,7 @@ use super::look::{alpha, mix, Ink, Look};
 use super::tokens::*;
 use super::typo::{t, tc, Role};
 use iced::alignment::Vertical;
-use iced::widget::{checkbox, column, container, stack, text_input, toggler, Id};
+use iced::widget::{checkbox, column, container, stack, text_editor, text_input, toggler, Id};
 use iced::{Background, Border, Color, Element, Length, Padding};
 
 /// A text field. Build with [`field`], then convert into an element.
@@ -281,6 +281,43 @@ pub fn check<'a, M: 'a>(
                     radius: R_MICRO.into(),
                 },
                 text_color: Some(look.p.text),
+            }
+        })
+        .into()
+}
+
+/// A multi-line code editor in a recessed well, `height` pixels tall, in the mono font.
+pub fn code_editor<'a, M: Clone + 'a>(
+    look: &Look,
+    content: &'a text_editor::Content,
+    on_action: impl Fn(text_editor::Action) -> M + 'a,
+    height: f32,
+) -> Element<'a, M> {
+    let look = *look;
+    let (size, line_px, font) = Role::Mono.metrics();
+    text_editor(content)
+        .on_action(on_action)
+        .font(font)
+        .size(size)
+        .line_height(iced::widget::text::LineHeight::Absolute(line_px.into()))
+        .height(Length::Fixed(height))
+        .padding(Padding::from([10.0, SP3]))
+        .style(move |_, status| {
+            let focused = matches!(status, text_editor::Status::Focused { .. });
+            text_editor::Style {
+                background: Background::Color(look.p.well),
+                border: Border {
+                    color: if focused {
+                        look.focus
+                    } else {
+                        look.line_strong
+                    },
+                    width: if focused { 2.0 } else { 1.0 },
+                    radius: R_TILE.into(),
+                },
+                placeholder: look.p.text3,
+                value: look.p.text,
+                selection: alpha(look.p.accent, 35.0),
             }
         })
         .into()

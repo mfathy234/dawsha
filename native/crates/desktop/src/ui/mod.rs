@@ -28,12 +28,14 @@ pub use button::{btn, icon_btn, split, tip_on, IconSize, Kind, Size};
 pub use card::{anchor, card, card_button, card_headed, seam, seam_v, tile, Tile};
 pub use chip::{chip, counter, mark, ChipSize, Tone};
 pub use dialog::{confirm, confirm_many, dialog_frame, modal, Verb};
-pub use field::{check, field, toggle};
+pub use field::{check, code_editor, field, toggle};
 pub use layout::{
     hero_header, logo, logo_button, page, page_header, scroll, section, side_panel, sidebar,
     top_bar, view_switch, View,
 };
-pub use list::{group_header, list_row, panel, setting_row, Lead};
+pub use list::{
+    data_cell, group_header, head_cell, list_row, panel, setting_row, table_frame, Lead,
+};
 pub use look::{Ink, Look};
 pub use menu::{menu, menu_group, menu_item, menu_separator, popup_layer, toast, Anchor};
 pub use segmented::{segment, segmented, SegStyle};
