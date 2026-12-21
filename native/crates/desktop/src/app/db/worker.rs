@@ -65,7 +65,7 @@ fn safe_resolve(input: &ConnectionInput, roots: &[PathBuf]) -> Result<ResolvedCo
 
 pub(super) fn store(data: &Path) -> ConnectionStore<crate::secrets::WindowsSecretStore> {
     ConnectionStore::new(
-        data.join("database-connections.json"),
+        data.join("db-connections.json"),
         crate::secrets::WindowsSecretStore::new(data.join("secrets")),
     )
 }
@@ -143,11 +143,17 @@ pub(super) fn load_connection_store(
 ) -> ConnectionStore<crate::secrets::WindowsSecretStore> {
     store(data)
 }
-pub(super) fn saved_queries(data: &Path) -> SavedQueries {
-    SavedQueries::new(data.join("database-queries.json"), None)
+pub(super) fn saved_queries(data: &Path) -> SavedQueries<crate::secrets::WindowsSecretStore> {
+    SavedQueries::encrypted(
+        data.join("db-saved-queries.json"),
+        crate::secrets::WindowsSecretStore::new(data.join("secrets")),
+    )
 }
 pub(super) fn query_history(data: &Path) -> QueryHistory {
-    QueryHistory::new(data.join("database-history.json"), None)
+    QueryHistory::encrypted(
+        data.join("db-query-history.json"),
+        crate::secrets::WindowsSecretStore::new(data.join("secrets")),
+    )
 }
 pub(super) fn write_test(state: &DbState, roots: &[PathBuf]) -> Result<ResolvedConnection, String> {
     safe_resolve(&input(state)?, roots)
@@ -159,11 +165,18 @@ pub(super) fn explain(connection: &ResolvedConnection, sql: &str) -> Result<Quer
     let sql = sql_policy::explain_sql(connection.engine, sql)?;
     driver::with_driver(connection, |driver| driver.explain(&sql))
 }
-pub(super) fn run_query(connection: &ResolvedConnection, sql: &str) -> Result<QueryResult, String> {
+pub(super) fn run_query(
+    connection: &ResolvedConnection,
+    sql: &str,
+    confirmed_write: bool,
+) -> Result<QueryResult, String> {
     if sql_policy::is_write_statement(sql) {
-        return Err(
-            "This statement changes data. The connection is read only in this workspace.".into(),
-        );
+        if connection.read_only {
+            return Err("This connection is read only, so this statement was not run.".into());
+        }
+        if !confirmed_write {
+            return Err("This statement changes data and needs confirmation.".into());
+        }
     }
     driver::with_driver(connection, |driver| {
         driver.query(
@@ -171,7 +184,7 @@ pub(super) fn run_query(connection: &ResolvedConnection, sql: &str) -> Result<Qu
             RunOptions {
                 max_rows: 1000,
                 timeout_ms: 30_000,
-                read_only: true,
+                read_only: connection.read_only,
             },
         )
     })

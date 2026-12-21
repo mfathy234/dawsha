@@ -135,6 +135,38 @@ pub fn is_write_statement(sql: &str) -> bool {
     false
 }
 
+/// Names the data or schema operation that caused the write policy to require confirmation.
+pub fn change_kind(sql: &str) -> String {
+    let Ok(plain) = scrub(sql) else {
+        return "Statement".into();
+    };
+    let tokens = words(&plain);
+    let Some(word) = tokens
+        .iter()
+        .find(|token| WRITES.contains(&token.as_str()))
+        .or_else(|| tokens.first())
+    else {
+        return "Statement".into();
+    };
+    match word.as_str() {
+        "INSERT" => "Insert",
+        "UPDATE" => "Update",
+        "DELETE" => "Delete",
+        "MERGE" => "Merge",
+        "CREATE" => "Create",
+        "ALTER" => "Alter",
+        "DROP" => "Drop",
+        "TRUNCATE" => "Truncate",
+        "GRANT" | "REVOKE" | "DENY" => "Permission change",
+        "EXEC" | "EXECUTE" | "CALL" => "Procedure call",
+        "INTO" => "Data change",
+        "SET" | "USE" | "PRAGMA" => "Database setting",
+        "SELECT" | "WITH" => "Data change",
+        value => value,
+    }
+    .into()
+}
+
 /// Produces the engine-specific plan statement only for one read statement.
 pub fn explain_sql(engine: Engine, sql: &str) -> Result<String, String> {
     if sql.len() > 200_000 || sql.contains('\0') {

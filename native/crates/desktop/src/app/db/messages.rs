@@ -2,6 +2,7 @@
 
 use super::{DbMsg, DbOp, DbPayload};
 use crate::app::{App, Msg};
+use dawsha_db::sql_policy;
 use iced::widget::text_editor;
 use serde_json::Value;
 
@@ -120,13 +121,114 @@ pub(crate) fn update(app: &mut App, message: DbMsg) -> iced::Task<Msg> {
             }
             iced::Task::none()
         }
+        DbMsg::ConfirmWrite(confirmed) => {
+            let pending = app.db.write_pending.take();
+            if confirmed {
+                if let Some((_, _, sql)) = pending {
+                    app.db.editor = text_editor::Content::with_text(&sql);
+                    app.db.write_confirmed = true;
+                    return super::run(app, DbOp::Query);
+                }
+            }
+            iced::Task::none()
+        }
+        DbMsg::PickCandidate(index) => {
+            if index == usize::MAX {
+                app.db.discovery_open = false;
+                return iced::Task::none();
+            }
+            if let Some(candidate) = app.db.candidates.get(index).cloned() {
+                app.db.engine = match candidate.engine {
+                    dawsha_db::types::Engine::SqlServer => "sqlserver",
+                    dawsha_db::types::Engine::Postgres => "postgres",
+                    dawsha_db::types::Engine::Mysql => "mysql",
+                    dawsha_db::types::Engine::MongoDb => "mongodb",
+                    dawsha_db::types::Engine::Sqlite => "sqlite",
+                }
+                .into();
+                app.db.name = candidate.name;
+                app.db.host = candidate.host;
+                app.db.port = candidate.port.to_string();
+                app.db.file = candidate
+                    .file
+                    .map_or_else(String::new, |path| path.to_string_lossy().into_owned());
+                app.db.database.clear();
+                app.db.selected.clear();
+                app.db.discovery_open = false;
+                app.db.status = "Candidate details filled in. Test and save to connect.".into();
+            }
+            iced::Task::none()
+        }
+        DbMsg::AskSavedRemove(id) => {
+            if let Some(query) = app.db.saved.iter().find(|query| query.id == id) {
+                app.db.saved_remove_pending = Some((id, query.name.clone()));
+            }
+            iced::Task::none()
+        }
+        DbMsg::ConfirmSavedRemove(confirmed) => {
+            if confirmed && app.db.saved_remove_pending.is_some() {
+                return super::run(app, DbOp::DeleteQuery);
+            }
+            app.db.saved_remove_pending = None;
+            iced::Task::none()
+        }
+        DbMsg::RenameSaved(id) => {
+            if let Some(query) = app.db.saved.iter().find(|query| query.id == id).cloned() {
+                app.db.query_name = query.name;
+                app.db.editor = text_editor::Content::with_text(&query.sql);
+                app.db.rename_saved = Some(id);
+                app.db.status = "Rename the query, then save it.".into();
+            }
+            iced::Task::none()
+        }
+        DbMsg::AskClearHistory => {
+            app.db.clear_history_pending = true;
+            iced::Task::none()
+        }
+        DbMsg::ConfirmClearHistory(confirmed) => {
+            app.db.clear_history_pending = false;
+            if confirmed {
+                return super::run(app, DbOp::ClearHistory);
+            }
+            iced::Task::none()
+        }
         DbMsg::Edit(action) => {
             app.db.editor.perform(action);
             iced::Task::none()
         }
+        DbMsg::Export(format) => super::export(app, format),
+        DbMsg::Run(DbOp::Query) => {
+            let sql = app.db.editor.text();
+            if sql_policy::is_write_statement(&sql) && !app.db.write_confirmed {
+                if app
+                    .db
+                    .connections
+                    .iter()
+                    .find(|value| value["id"].as_str() == Some(&app.db.selected))
+                    .is_some_and(|value| value["readOnly"].as_bool().unwrap_or(false))
+                {
+                    app.db.status =
+                        "This connection is read only, so this statement was not run.".into();
+                    return iced::Task::none();
+                }
+                let connection = app
+                    .db
+                    .connections
+                    .iter()
+                    .find(|value| value["id"].as_str() == Some(&app.db.selected))
+                    .and_then(|value| value["name"].as_str())
+                    .unwrap_or("connection")
+                    .to_owned();
+                let kind = sql_policy::change_kind(&sql);
+                app.db.write_pending = Some((connection, kind, sql));
+                return iced::Task::none();
+            }
+            super::run(app, DbOp::Query)
+        }
         DbMsg::Run(op) => super::run(app, op),
         DbMsg::Finished(result) => {
             app.db.busy = false;
+            app.db.write_confirmed = false;
             match result.result {
                 Ok(DbPayload::Connections(connections)) => {
                     app.db.connections = connections;
@@ -195,8 +297,14 @@ pub(crate) fn update(app: &mut App, message: DbMsg) -> iced::Task<Msg> {
                     return super::run(app, DbOp::Explore);
                 }
                 Ok(DbPayload::Query(query)) => {
+                    app.db.plan = None;
                     app.db.result = Some(query);
                     app.db.status = "Query completed.".into();
+                }
+                Ok(DbPayload::Plan(plan)) => {
+                    app.db.plan = Some(plan);
+                    app.db.result = None;
+                    app.db.status = "Execution plan ready.".into();
                 }
                 Ok(DbPayload::Status(status)) => {
                     app.db.busy = status == "Cancellation requested.";
@@ -204,8 +312,19 @@ pub(crate) fn update(app: &mut App, message: DbMsg) -> iced::Task<Msg> {
                 }
                 Ok(DbPayload::Saved(saved)) => {
                     app.db.saved = saved;
+                    app.db.saved_remove_pending = None;
+                    app.db.rename_saved = None;
                     app.db.status = "Query saved.".into();
                     return super::run(app, DbOp::LoadHistory);
+                }
+                Ok(DbPayload::Candidates(candidates)) => {
+                    app.db.candidates = candidates;
+                    app.db.discovery_open = true;
+                    app.db.status = if app.db.candidates.is_empty() {
+                        "No local databases found.".into()
+                    } else {
+                        "Choose a local database to fill in its details.".into()
+                    };
                 }
                 Ok(DbPayload::Connection(value)) => {
                     app.db.name = value["name"].as_str().unwrap_or("").into();
