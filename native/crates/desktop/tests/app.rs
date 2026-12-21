@@ -280,7 +280,19 @@ fn layouts_are_found_by_name_for_demos() {
     use dawsha_desktop::app::Layout;
     assert_eq!(Layout::from_name("Home"), Some(Layout::Home));
     assert_eq!(Layout::from_name(" delivery "), Some(Layout::Delivery));
+    assert_eq!(Layout::from_name("TOOLS"), Some(Layout::Tools));
     assert_eq!(Layout::from_name("nope"), None);
+}
+
+#[test]
+fn tools_layout_switches_without_creating_terminal_panes() {
+    use dawsha_desktop::app::Layout;
+    let mut app = app_with(&[]);
+
+    let _ = update(&mut app, Msg::SetLayout(Layout::Tools));
+
+    assert_eq!(app.layout, Layout::Tools);
+    assert!(app.panes.is_empty());
 }
 
 #[test]
