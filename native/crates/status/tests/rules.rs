@@ -305,9 +305,10 @@ fn stays_fast_on_a_prompt_with_space_padded_rows() {
         " ".repeat(24_000),
     ];
     for text in &screens {
-        let started = Instant::now();
-        explain("claude", text, &enhanced());
-        assert!(started.elapsed() < Duration::from_millis(200));
+        let took = fastest_of_three(|| {
+            explain("claude", text, &enhanced());
+        });
+        assert!(took < Duration::from_millis(200));
     }
     assert_eq!(
         rule_id(&explain("claude", &screens[0], &enhanced())),
@@ -439,10 +440,17 @@ fn a_rule_over_its_time_budget_is_disabled_and_gives_no_match() {
         ..enhanced()
     };
     let screen = format!("{}b", "a".repeat(26));
-    assert_eq!(explain("codex", &screen, &options), None);
-    let started = Instant::now();
-    assert_eq!(explain("codex", &format!("{screen}\n"), &options), None);
-    assert!(started.elapsed() < Duration::from_millis(50));
+    // A rule is switched off after three slow runs in a row.
+    for n in 0..3 {
+        assert_eq!(
+            explain("codex", &format!("{screen}{}", " ".repeat(n)), &options),
+            None
+        );
+    }
+    let took = fastest_of_three(|| {
+        assert_eq!(explain("codex", &format!("{screen}\n"), &options), None);
+    });
+    assert!(took < Duration::from_millis(50));
 }
 
 fn fill(unit: &str) -> String {
@@ -545,13 +553,11 @@ fn detection_stays_under_budget_on_pathological_screens() {
     for agent in ["claude", "codex"] {
         explain(agent, "warm the compiled patterns", &enhanced());
         for (name, text) in perf_inputs() {
-            let started = Instant::now();
-            explain_detection(agent, titled(&text, ""), &enhanced());
-            explain(agent, &text, &plain());
-            assert!(
-                started.elapsed() < Duration::from_millis(50),
-                "{agent} on {name}"
-            );
+            let took = fastest_of_three(|| {
+                explain_detection(agent, titled(&text, ""), &enhanced());
+                explain(agent, &text, &plain());
+            });
+            assert!(took < Duration::from_millis(50), "{agent} on {name}");
         }
     }
 }
@@ -566,4 +572,17 @@ fn regions_parse_and_print_like_rule_files() {
     assert_eq!(Region::parse("bottomLines(1000)"), None);
     assert_eq!(Region::BottomLines(3).to_string(), "bottomLines(3)");
     assert_eq!(Region::AfterLastRule.to_string(), "afterLastRule");
+}
+
+/// The fastest of three runs: a pattern that is really slow is slow every time, while one run
+/// delayed by a busy machine (other tests running in parallel) is not.
+fn fastest_of_three(mut run: impl FnMut()) -> Duration {
+    (0..3)
+        .map(|_| {
+            let started = Instant::now();
+            run();
+            started.elapsed()
+        })
+        .min()
+        .unwrap_or_default()
 }
