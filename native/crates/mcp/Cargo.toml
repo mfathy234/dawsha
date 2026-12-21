@@ -1,0 +1,13 @@
+[package]
+name = "dawsha-mcp"
+description = "Read and safely edit coding agent MCP configuration files."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+serde_json = "1"
+toml_edit = "0.22"
+
+[lints]
+workspace = true
