@@ -45,6 +45,32 @@ pub struct Statement {
     pub change: usize,
 }
 
+/// Formats a database server error with its native code where available.
+pub fn server_message(
+    engine: Engine,
+    message: &str,
+    code: Option<&str>,
+    number: Option<u32>,
+    level: Option<u8>,
+    state: Option<u8>,
+    detail: Option<&str>,
+) -> String {
+    crate::sql_policy::server_message(
+        match engine {
+            Engine::Postgres => crate::types::Engine::Postgres,
+            Engine::SqlServer => crate::types::Engine::SqlServer,
+            Engine::Mysql => crate::types::Engine::Mysql,
+            Engine::Sqlite => crate::types::Engine::Sqlite,
+        },
+        message,
+        code,
+        number,
+        level,
+        state,
+        detail,
+    )
+}
+
 /// Quotes one identifier according to the SQL dialect.
 pub fn quote_ident(engine: Engine, name: &str) -> String {
     match engine {
