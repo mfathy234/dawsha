@@ -6,7 +6,7 @@ mod bridge;
 mod chat;
 mod companion;
 mod delivery;
-mod files;
+pub mod files;
 mod folders;
 mod home;
 mod item_start;
