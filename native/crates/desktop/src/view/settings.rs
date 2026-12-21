@@ -1,21 +1,18 @@
-//! The Settings card: theme, font size, close confirmation, shell and the status bridge.
+//! Settings page rows for appearance, startup, notifications, recordings and worktree setup.
 
 use crate::app::{App, Msg};
-use crate::settings::{Accent, Theme};
-use crate::theme::{palette, Palette};
-use iced::widget::{button, column, row, text, text_editor};
-use iced::{Element, Length, Padding};
-
-use super::widgets::{bold, control, primary, segment};
 use crate::recordings::{link_records, unavailable_note};
 use crate::services::now_millis;
+use crate::settings::{Accent, Theme};
 use crate::startup::StartupState;
+use crate::theme::Palette;
+use crate::ui::{self, Ink, Kind, Look, Role, SegStyle};
 use crate::updates::{status_line, UpdateMode, UpdateStatus};
-
-use super::dialogs::modal;
+use iced::widget::{column, row};
+use iced::{Element, Length};
 
 /// The status bridge row: whether Claude Code reports session status to Dawsha, and a button to change it.
-pub(super) fn bridge_row(app: &App, p: Palette) -> Element<'_, Msg> {
+pub(super) fn bridge_row(app: &App, look: Look) -> Element<'static, Msg> {
     use crate::bridge::BridgeAction;
     let (state, action) = match &app.bridge {
         Some(b) if b.error.is_some() => ("Settings file has a problem", None),
@@ -23,28 +20,23 @@ pub(super) fn bridge_row(app: &App, p: Palette) -> Element<'_, Msg> {
         Some(_) => ("Not installed", Some(("Install", BridgeAction::Install))),
         None => ("Claude Code folder not found", None),
     };
-    let mut line = row![column![
-        text("Session status from Claude Code")
-            .size(13)
-            .color(p.text),
-        text(state).size(11).color(p.text3),
-    ]
-    .width(Length::Fill),]
-    .spacing(6)
-    .align_y(iced::Alignment::Center);
-    if let Some((label, act)) = action {
-        line = line.push(
-            button(text(label).size(13))
-                .padding(Padding::from([4.0, 11.0]))
-                .style(move |_, status| control(p, status, false))
-                .on_press(Msg::AskBridge(act)),
-        );
-    }
-    line.into()
+    let control: Element<'_, Msg> = if let Some((label, action)) = action {
+        ui::btn(&look, Kind::Default, label)
+            .size(ui::Size::Sm)
+            .on_press(Msg::AskBridge(action))
+            .into()
+    } else {
+        ui::t(&look, Role::Secondary, state).into()
+    };
+    ui::setting_row(
+        &look,
+        "Session status from Claude Code",
+        Some(state.to_string()),
+        control,
+    )
 }
 
-/// The updates row: the status line, and a button that checks GitHub now (off while a check or download runs).
-fn update_row(app: &App, p: Palette) -> Element<'_, Msg> {
+fn update_row(app: &App, look: Look) -> Element<'static, Msg> {
     let state = &app.update;
     let busy = matches!(
         state.status,
@@ -52,252 +44,240 @@ fn update_row(app: &App, p: Palette) -> Element<'_, Msg> {
     );
     let checkable = state.mode != UpdateMode::Dev && !busy;
     let now = u64::try_from(now_millis()).unwrap_or(0);
-    column![
-        row![
-            text("Updates").size(13).color(p.text).width(Length::Fill),
-            button(text("Check now").size(13))
-                .padding(Padding::from([4.0, 11.0]))
-                .style(move |_, status| control(p, status, false))
-                .on_press_maybe(checkable.then_some(Msg::CheckUpdates)),
-        ]
-        .spacing(6)
-        .align_y(iced::Alignment::Center),
-        text(status_line(state, now)).size(11).color(p.text3),
-    ]
-    .spacing(4)
-    .into()
+    ui::setting_row(
+        &look,
+        "Updates",
+        Some(status_line(state, now)),
+        ui::btn(&look, Kind::Default, "Check now")
+            .size(ui::Size::Sm)
+            .on_press_maybe(checkable.then_some(Msg::CheckUpdates)),
+    )
 }
 
-/// The start-with-Windows row: On and Off once Windows has been read, a note for a development build.
-fn startup_row(app: &App, p: Palette) -> Element<'_, Msg> {
-    let choices: Element<'_, Msg> = match app.startup {
+fn startup_row(app: &App, look: Look) -> Element<'static, Msg> {
+    let control: Element<'_, Msg> = match app.startup {
         Some(StartupState {
             supported: true,
             enabled,
-        }) => row![
-            segment("On", enabled, Msg::SetStartWithWindows(true), p),
-            segment("Off", !enabled, Msg::SetStartWithWindows(false), p),
-        ]
-        .spacing(4)
-        .into(),
-        Some(_) => text("Installed build only").size(12).color(p.text2).into(),
-        None => text("Checking…").size(12).color(p.text2).into(),
+        }) => ui::segmented(
+            &look,
+            SegStyle::Accent,
+            true,
+            vec![
+                ui::segment("On", enabled, Msg::SetStartWithWindows(true)),
+                ui::segment("Off", !enabled, Msg::SetStartWithWindows(false)),
+            ],
+        ),
+        Some(_) => ui::t(&look, Role::Secondary, "Installed build only").into(),
+        None => ui::loading(&look, "Checking…"),
     };
-    row![
-        text("Start with Windows")
-            .size(13)
-            .color(p.text)
-            .width(Length::Fill),
-        choices,
-    ]
-    .spacing(6)
-    .align_y(iced::Alignment::Center)
-    .into()
+    ui::setting_row(&look, "Start with Windows", None, control)
 }
 
-/// The notification row: whether a session that needs the user shows a Windows notification.
-fn notify_row(app: &App, p: Palette) -> Element<'_, Msg> {
-    let on = app.settings.notify_needs;
-    row![
-        text("Notify when a session needs you")
-            .size(13)
-            .color(p.text)
-            .width(Length::Fill),
-        segment("On", on, Msg::SetNotifyNeeds(true), p),
-        segment("Off", !on, Msg::SetNotifyNeeds(false), p),
-    ]
-    .spacing(4)
-    .align_y(iced::Alignment::Center)
-    .into()
+fn notify_row(app: &App, look: Look) -> Element<'static, Msg> {
+    let control = ui::segmented(
+        &look,
+        SegStyle::Accent,
+        true,
+        vec![
+            ui::segment("On", app.settings.notify_needs, Msg::SetNotifyNeeds(true)),
+            ui::segment(
+                "Off",
+                !app.settings.notify_needs,
+                Msg::SetNotifyNeeds(false),
+            ),
+        ],
+    );
+    ui::setting_row(&look, "Notify when a session needs you", None, control)
 }
 
-/// The recording row: On and Off, or the restart note when the running supervisor is an older build.
-fn record_row(app: &App, p: Palette) -> Element<'_, Msg> {
+fn record_row(app: &App, look: Look) -> Element<'static, Msg> {
     let on = app.settings.record_sessions;
     let supported = link_records(app.link.as_ref());
-    let choices: Element<'_, Msg> = if supported {
-        row![
-            segment("On", on, Msg::SetRecordSessions(true), p),
-            segment("Off", !on, Msg::SetRecordSessions(false), p),
-        ]
-        .spacing(4)
-        .into()
+    let control: Element<'_, Msg> = if supported {
+        ui::segmented(
+            &look,
+            SegStyle::Accent,
+            true,
+            vec![
+                ui::segment("On", on, Msg::SetRecordSessions(true)),
+                ui::segment("Off", !on, Msg::SetRecordSessions(false)),
+            ],
+        )
     } else {
-        text(if on { "On" } else { "Off" })
-            .size(12)
-            .color(p.text2)
-            .into()
+        ui::t(&look, Role::Secondary, if on { "On" } else { "Off" }).into()
     };
-    let mut column_items = column![row![
-        text("Record sessions")
-            .size(13)
-            .color(p.text)
-            .width(Length::Fill),
-        choices,
-    ]
-    .spacing(6)
-    .align_y(iced::Alignment::Center)]
-    .spacing(4);
-    if let Some(note) = unavailable_note(supported) {
-        column_items = column_items.push(text(note).size(11).color(p.text3));
+    ui::setting_row(
+        &look,
+        "Record sessions",
+        unavailable_note(supported).map(str::to_string),
+        control,
+    )
+}
+
+fn theme_rows(app: &App, look: Look) -> Element<'static, Msg> {
+    let rows: Vec<Element<'static, Msg>> = Theme::ALL
+        .into_iter()
+        .map(|theme| {
+            let selected = app.settings.theme == theme;
+            let label = theme.name();
+            ui::list_row(&look, label)
+                .selected(selected)
+                .on_press(Msg::SetTheme(theme))
+                .into()
+        })
+        .collect();
+    ui::card_headed(
+        &look,
+        "Theme",
+        vec![],
+        column(rows).spacing(ui::tokens::SP1),
+    )
+    .into()
+}
+
+fn setup_rows<'a>(app: &'a App, look: Look) -> Element<'a, Msg> {
+    let setup_folder = app.settings.folder.as_deref();
+    let mut suggestions = row![].spacing(ui::tokens::SP2);
+    for choice in &app.setup_commands {
+        suggestions = suggestions.push(
+            ui::btn(&look, Kind::Default, choice.command.clone())
+                .size(ui::Size::Sm)
+                .on_press(Msg::SetupCommandSuggestion(choice.command.clone())),
+        );
     }
-    column_items.into()
+    ui::card_headed(
+        &look,
+        "Worktree setup",
+        vec![],
+        column![
+            ui::t(&look, Role::Secondary, "New worktrees get their own copies of your local files. Setup runs in the session terminal before the agent starts."),
+            ui::code_editor(&look, &app.setup_patterns_editor, Msg::SetupPatternsEdit, 112.0),
+            ui::t(&look, Role::Secondary, "Saved in .worktreeinclude in the main checkout. Use .gitignore patterns, # comments and ! exclusions. Only ignored files inside the repository are copied, up to 50 MB."),
+            ui::btn(&look, Kind::Default, "Save local files")
+                .on_press_maybe(setup_folder.map(|_| Msg::SaveWorktreeInclude)),
+            ui::t(&look, Role::Label, "Setup command"),
+            ui::code_editor(&look, &app.setup_command_editor, Msg::SetupCommandEdit, 112.0),
+            suggestions.wrap(),
+            ui::t(&look, Role::Secondary, if setup_folder.is_some() {
+                "Type your commands, one per line. Commands run in Command Prompt. Clear this field to skip setup. This choice stays in Dawsha for this project."
+            } else {
+                "Choose a project folder to set its setup command."
+            }),
+            ui::t(&look, Role::Secondary, "Setup command must be 8,000 characters or fewer."),
+            ui::btn(&look, Kind::Default, "Save setup")
+                .on_press_maybe(setup_folder.map(|_| Msg::SaveSetupCommand)),
+        ]
+        .spacing(ui::tokens::SP3),
+    )
+    .into()
 }
 
 pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
+    let look = Look::new(p);
     let s = &app.settings;
-    let themes = Theme::ALL
-        .into_iter()
-        .fold(column![].spacing(3), |list, theme| {
-            let selected = s.theme == theme;
-            let swatch = palette(theme, Accent::Emerald).accent;
-            list.push(
-                button(
-                    row![
-                        text("●").size(13).color(swatch),
-                        text(theme.name()).size(12).color(p.text)
-                    ]
-                    .spacing(7)
-                    .align_y(iced::Alignment::Center),
-                )
-                .width(Length::Fill)
-                .padding(Padding::from([3.0, 7.0]))
-                .style(move |_, status| control(p, status, selected))
-                .on_press(Msg::SetTheme(theme)),
-            )
-        });
-    let theme_choices = column![text("Theme").size(13).color(p.text), themes].spacing(4);
-    let accent_row = row![
-        text("Accent").size(13).color(p.text).width(Length::Fill),
-        segment(
-            "Emerald",
-            s.accent == Accent::Emerald,
-            Msg::SetAccent(Accent::Emerald),
-            p
+    let accent = ui::setting_row(
+        &look,
+        "Accent",
+        None,
+        ui::segmented(
+            &look,
+            SegStyle::Accent,
+            true,
+            vec![
+                ui::segment(
+                    "Emerald",
+                    s.accent == Accent::Emerald,
+                    Msg::SetAccent(Accent::Emerald),
+                ),
+                ui::segment(
+                    "Ember",
+                    s.accent == Accent::Ember,
+                    Msg::SetAccent(Accent::Ember),
+                ),
+            ],
         ),
-        segment(
-            "Ember",
-            s.accent == Accent::Ember,
-            Msg::SetAccent(Accent::Ember),
-            p
+    );
+    let font = ui::setting_row(
+        &look,
+        "Font size",
+        Some(format!("{}", s.font_size)),
+        row![
+            ui::btn(&look, Kind::Ghost, "−").on_press(Msg::FontSize(s.font_size - 1.0)),
+            ui::btn(&look, Kind::Ghost, "+").on_press(Msg::FontSize(s.font_size + 1.0)),
+        ]
+        .spacing(ui::tokens::SP1),
+    );
+    let confirm = ui::setting_row(
+        &look,
+        "Ask before closing a running session",
+        None,
+        ui::segmented(
+            &look,
+            SegStyle::Accent,
+            true,
+            vec![
+                ui::segment("On", s.confirm_close, Msg::SetConfirmClose(true)),
+                ui::segment("Off", !s.confirm_close, Msg::SetConfirmClose(false)),
+            ],
         ),
-    ]
-    .spacing(4)
-    .align_y(iced::Alignment::Center);
-    let font_row = row![
-        text("Font size").size(13).color(p.text).width(Length::Fill),
-        segment("−", false, Msg::FontSize(s.font_size - 1.0), p),
-        text(format!("{}", s.font_size)).size(13).color(p.text2),
-        segment("+", false, Msg::FontSize(s.font_size + 1.0), p),
-    ]
-    .spacing(6)
-    .align_y(iced::Alignment::Center);
-    let confirm_row = row![
-        text("Ask before closing a running session")
-            .size(13)
-            .color(p.text)
-            .width(Length::Fill),
-        segment("On", s.confirm_close, Msg::SetConfirmClose(true), p),
-        segment("Off", !s.confirm_close, Msg::SetConfirmClose(false), p),
-    ]
-    .spacing(4)
-    .align_y(iced::Alignment::Center);
-    let pip_row = row![
-        text("Pip, the companion")
-            .size(13)
-            .color(p.text)
-            .width(Length::Fill),
-        segment("On", s.companion, Msg::SetCompanion(true), p),
-        segment("Off", !s.companion, Msg::SetCompanion(false), p),
-    ]
-    .spacing(4)
-    .align_y(iced::Alignment::Center);
+    );
+    let companion = ui::setting_row(
+        &look,
+        "Pip, the companion",
+        None,
+        ui::segmented(
+            &look,
+            SegStyle::Accent,
+            true,
+            vec![
+                ui::segment("On", s.companion, Msg::SetCompanion(true)),
+                ui::segment("Off", !s.companion, Msg::SetCompanion(false)),
+            ],
+        ),
+    );
     let shell = s
         .shell
         .clone()
         .unwrap_or_else(|| "PowerShell (default)".into());
-    let setup_folder = s.folder.as_deref();
-    let setup = column![
-        text("New worktrees get their own copies of your local files. Setup runs in the session terminal before the agent starts.")
-            .size(11)
-            .color(p.text3),
-        text("Local files to copy").size(13).color(p.text),
-        text_editor(&app.setup_patterns_editor)
-            .placeholder("One .gitignore pattern per line")
-            .on_action(Msg::SetupPatternsEdit)
-            .height(Length::Fixed(84.0))
-            .padding(Padding::from([6.0, 8.0])),
-        text("Saved in .worktreeinclude in the main checkout. Use .gitignore patterns, # comments and ! exclusions. Only ignored files inside the repository are copied, up to 50 MB.")
-            .size(11)
-            .color(p.text3),
-        button(text("Save local files").size(12))
-            .padding(Padding::from([4.0, 10.0]))
-            .style(move |_, status| primary(p, status))
-            .on_press_maybe(setup_folder.map(|_| Msg::SaveWorktreeInclude)),
-        text("Setup command").size(13).color(p.text),
-        text_editor(&app.setup_command_editor)
-            .placeholder("Commands to run in each new worktree")
-            .on_action(Msg::SetupCommandEdit)
-            .height(Length::Fixed(84.0))
-            .padding(Padding::from([6.0, 8.0])),
-        row![]
-            .spacing(4)
-            .extend(app.setup_commands.iter().map(|choice| {
-                button(text(choice.command.clone()).size(11))
-                    .padding(Padding::from([3.0, 7.0]))
-                    .style(move |_, status| control(p, status, false))
-                    .on_press(Msg::SetupCommandSuggestion(choice.command.clone()))
-                    .into()
-            })),
-        text(if setup_folder.is_some() {
-            "Type your commands, one per line. Commands run in Command Prompt. Clear this field to skip setup. This choice stays in Dawsha for this project."
-        } else {
-            "Choose a project folder to set its setup command."
-        })
-        .size(11)
-        .color(p.text3),
-        text("Setup command must be 8,000 characters or fewer.")
-            .size(11)
-            .color(p.text3),
-        button(text("Save setup").size(12))
-            .padding(Padding::from([4.0, 10.0]))
-            .style(move |_, status| primary(p, status))
-            .on_press_maybe(setup_folder.map(|_| Msg::SaveSetupCommand)),
+    let rows = vec![
+        accent,
+        font,
+        confirm,
+        notify_row(app, look),
+        startup_row(app, look),
+        record_row(app, look),
+        update_row(app, look),
+        companion,
+        ui::setting_row(&look, "Shell", None, ui::t(&look, Role::Secondary, shell)),
+        bridge_row(app, look),
+    ];
+    column![
+        ui::page_header(
+            &look,
+            "Settings",
+            Some("Preferences for Dawsha.".into()),
+            vec![ui::btn(&look, Kind::Primary, "Done")
+                .on_press(Msg::ToggleSettings)
+                .into()]
+        ),
+        ui::page(
+            &look,
+            column![
+                theme_rows(app, look),
+                ui::panel(&look, rows),
+                setup_rows(app, look)
+            ]
+            .spacing(ui::tokens::SP6)
+        ),
+        ui::tc(
+            &look,
+            Role::Caption,
+            Ink::Text3,
+            "Saved to settings.json in the Dawsha Native data folder."
+        )
     ]
-    .spacing(5);
-    let card = column![
-        row![
-            text("Settings")
-                .size(16)
-                .font(bold())
-                .color(p.text)
-                .width(Length::Fill),
-            button(text("Done").size(13))
-                .padding(Padding::from([4.0, 11.0]))
-                .style(move |_, status| primary(p, status))
-                .on_press(Msg::ToggleSettings),
-        ]
-        .align_y(iced::Alignment::Center),
-        theme_choices,
-        accent_row,
-        font_row,
-        confirm_row,
-        notify_row(app, p),
-        startup_row(app, p),
-        record_row(app, p),
-        update_row(app, p),
-        setup,
-        pip_row,
-        row![
-            text("Shell").size(13).color(p.text).width(Length::Fill),
-            text(shell).size(13).color(p.text2)
-        ],
-        bridge_row(app, p),
-        text("Saved to settings.json in the Dawsha Native data folder.")
-            .size(11)
-            .color(p.text3),
-    ]
-    .spacing(14)
-    .width(Length::Fixed(440.0));
-    modal(card, p)
+    .spacing(ui::tokens::SP4)
+    .width(Length::Fill)
+    .into()
 }

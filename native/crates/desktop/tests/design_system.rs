@@ -7,10 +7,8 @@ use std::path::{Path, PathBuf};
 
 /// Screens not yet rebuilt on the design system.
 const LEGACY: &[&str] = &[
-    "accounts.rs",
     "chat.rs",
     "companion.rs",
-    "delivery.rs",
     "files_debug.rs",
     "files_debug_run.rs",
     "files_explorer.rs",
@@ -22,7 +20,6 @@ const LEGACY: &[&str] = &[
     "files_view.rs",
     "files_viewer.rs",
     "http.rs",
-    "panel.rs",
     "pr_watch.rs",
     "recordings.rs",
     "session.rs",
@@ -31,7 +28,6 @@ const LEGACY: &[&str] = &[
     "services_lists.rs",
     "services_local.rs",
     "services_pages.rs",
-    "settings.rs",
     "skills.rs",
     "svg_path.rs",
     "terminal.rs",
