@@ -1,12 +1,12 @@
 use dawsha_core::style::{Color as Term, Look, BOLD, INVERSE};
 use dawsha_desktop::paint::paint;
-use dawsha_desktop::settings::Theme;
+use dawsha_desktop::settings::{Accent, Theme};
 use dawsha_desktop::theme::palette;
 use iced::Color;
 
 #[test]
 fn default_colours_come_from_the_theme() {
-    let p = palette(Theme::Dark);
+    let p = palette(Theme::Dark, Accent::Emerald);
     let out = paint(Look::default(), &p, true);
     assert_eq!(out.fg, p.term_fg);
     assert_eq!(out.bg, None);
@@ -14,12 +14,12 @@ fn default_colours_come_from_the_theme() {
 
 #[test]
 fn palette_indexes_follow_the_theme_and_the_xterm_table() {
-    let p = palette(Theme::Light);
+    let p = palette(Theme::Light, Accent::Emerald);
     let red = Look {
         fg: Term::Indexed(1),
         ..Look::default()
     };
-    assert_eq!(paint(red, &p, false).fg, Color::from_rgb8(0xb3, 0x26, 0x1e));
+    assert_eq!(paint(red, &p, false).fg, p.terminal.red);
     let orange = Look {
         fg: Term::Indexed(208),
         ..Look::default()
@@ -34,7 +34,7 @@ fn palette_indexes_follow_the_theme_and_the_xterm_table() {
 
 #[test]
 fn inverse_swaps_colours_even_when_they_are_defaults() {
-    let p = palette(Theme::Dark);
+    let p = palette(Theme::Dark, Accent::Emerald);
     let out = paint(
         Look {
             flags: INVERSE,
@@ -49,7 +49,7 @@ fn inverse_swaps_colours_even_when_they_are_defaults() {
 
 #[test]
 fn bold_uses_a_bold_monospace_font() {
-    let p = palette(Theme::Dark);
+    let p = palette(Theme::Dark, Accent::Emerald);
     let out = paint(
         Look {
             flags: BOLD,

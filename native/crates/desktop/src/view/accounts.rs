@@ -6,7 +6,6 @@ use crate::accounts_view::{AccountRow, AccountsView, LimitBar};
 use crate::app::{App, Msg};
 use crate::panel::Confirm;
 use crate::services::AccountOp;
-use crate::settings::Theme;
 use crate::theme::{Palette, RADIUS_CONTROL};
 use iced::widget::{button, column, container, row, text, Column, Space};
 use iced::{Background, Border, Color, Element, Length, Padding};
@@ -25,7 +24,7 @@ const ADD_HINT: &str = "Add an account in the Dawsha app for now.";
 pub(super) fn accounts_body(app: &App, p: Palette) -> Element<'_, Msg> {
     let accounts = &app.panel.accounts;
     let busy = accounts.busy;
-    let light = app.settings.theme == Theme::Light;
+    let light = app.settings.theme.is_light();
     let mut body = Column::new().spacing(12);
     if let Some(error) = &accounts.error {
         body = body.push(text(error.clone()).size(12).color(p.err));

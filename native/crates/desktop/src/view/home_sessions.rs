@@ -105,7 +105,7 @@ fn state_color(state: CardState, p: Palette) -> Color {
         CardState::Needs => p.needs,
         CardState::Working => p.working,
         CardState::Idle => p.text3,
-        CardState::Done => p.text2,
+        CardState::Done => p.done,
     }
 }
 
