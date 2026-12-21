@@ -25,6 +25,10 @@ pub struct TestingState {
     pub run_id: Option<String>,
     /// The percentage of covered executable lines, when available.
     pub covered_percent: Option<u64>,
+    /// Covered executable lines in the latest coverage report.
+    pub covered_lines: usize,
+    /// Executable lines in the latest coverage report.
+    pub total_lines: usize,
     pub(crate) service: Option<Arc<TestingService>>,
     pub(crate) events: Arc<Mutex<Vec<TestEvent>>>,
 }
@@ -90,6 +94,17 @@ impl TestingState {
             }
             counts
         })
+    }
+
+    /// Updates the visible coverage totals from per-file reports.
+    pub fn set_coverage_lines(&mut self, lines: &[dawsha_testing::model::TestCoverageLine]) {
+        self.total_lines = lines.len();
+        self.covered_lines = lines.iter().filter(|line| line.hits > 0).count();
+        self.covered_percent = (!lines.is_empty()).then(|| {
+            let covered = u128::try_from(self.covered_lines).unwrap_or(0);
+            let total = u128::try_from(self.total_lines).unwrap_or(1);
+            u64::try_from((covered * 100 + total / 2) / total).unwrap_or(0)
+        });
     }
 
     /// Applies one service event to the visible run state.

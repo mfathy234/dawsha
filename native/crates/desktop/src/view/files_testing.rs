@@ -47,6 +47,16 @@ pub(super) fn testing_view(state: &TestingState, p: Palette) -> Element<'static,
     if let Some(message) = &state.message {
         body = body.push(text(message.clone()).size(12).color(p.text2));
     }
+    if let Some(percent) = state.covered_percent {
+        body = body.push(
+            text(format!(
+                "Coverage: {percent}% ({}/{})",
+                state.covered_lines, state.total_lines
+            ))
+            .size(12)
+            .color(p.text2),
+        );
+    }
     if state.tests.is_empty() {
         body = body.push(text("No tests yet. Open a test file to see its tests here, or press Refresh to list them with the project's own runner.").size(12).color(p.text2));
     }
@@ -79,8 +89,36 @@ pub(super) fn testing_view(state: &TestingState, p: Palette) -> Element<'static,
             .get(&test.id)
             .filter(|result| result.outcome == TestOutcome::Fail)
         {
+            if let Some(file) = &result.file {
+                let line = result
+                    .line
+                    .and_then(|line| usize::try_from(line).ok())
+                    .unwrap_or(1);
+                body = body.push(
+                    button(text(format!("Open {file}:{line}")).size(11)).on_press(Msg::Files(
+                        crate::files_ui::FilesMsg::Open(file.clone(), Some(line)),
+                    )),
+                );
+            }
             if let Some(message) = &result.message {
-                body = body.push(text(message.clone()).size(11).color(p.err));
+                if let Some(first) = message.lines().next() {
+                    body = body.push(text(first.to_owned()).size(11).color(p.err));
+                }
+            }
+            if let Some(expected) = &result.expected {
+                body = body.push(
+                    text(format!("Expected: {expected}"))
+                        .size(11)
+                        .color(p.text2),
+                );
+            }
+            if let Some(actual) = &result.actual {
+                body = body.push(text(format!("Actual:   {actual}")).size(11).color(p.text2));
+            }
+            if let Some(stack) = &result.stack {
+                for line in stack.lines().take(4) {
+                    body = body.push(text(line.to_owned()).size(10).color(p.text2));
+                }
             }
         }
     }

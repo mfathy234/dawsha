@@ -8,6 +8,8 @@ pub mod editor;
 mod editor_ops;
 #[path = "files/ops.rs"]
 mod ops;
+#[path = "files/profiler.rs"]
+mod profiler;
 #[path = "files/scm.rs"]
 pub mod scm;
 use ops::{ask_new, confirm, set_dialog_text, written};
@@ -50,6 +52,13 @@ fn current_folder(app: &App) -> Option<String> {
 /// has not been listed, and reads it again when the watcher saw a change.
 pub(super) fn files_tick(app: &mut App) -> Task<Msg> {
     if app.layout != Layout::Files {
+        if app.files.profiler.counters_running {
+            app.files.profiler.counters_running = false;
+            app.files.profiler.counter_due = None;
+            if let Some(service) = &app.files.profiler.service {
+                service.counters_stop();
+            }
+        }
         return Task::none();
     }
     if app
@@ -83,6 +92,23 @@ pub(super) fn files_tick(app: &mut App) -> Task<Msg> {
         .unwrap_or_default();
     for event in events {
         app.files.testing.apply_event(event);
+    }
+    if app.files.mode == crate::files_ui::FilesMode::Profiler
+        && app.files.profiler.counters_running
+        && !app.files.profiler.counter_read_pending
+        && app
+            .files
+            .profiler
+            .counter_due
+            .is_some_and(|due| due <= std::time::Instant::now())
+    {
+        app.files.profiler.counter_read_pending = true;
+        app.files.profiler.counter_due = None;
+        let service = app.files.profiler.service();
+        let after = app.files.profiler.counter_seq;
+        return Task::perform(async move { service.counters_read(after) }, |read| {
+            wrap(FilesMsg::ProfilerCountersRead(read))
+        });
     }
     let Some(folder) = folder else {
         return Task::none();
@@ -149,6 +175,9 @@ pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
     if let Some(task) = debug::update(app, message.clone()) {
         return task;
     }
+    if let Some(task) = profiler::update(app, message.clone()) {
+        return task;
+    }
     match message {
         FilesMsg::ScmRefresh
         | FilesMsg::ScmDone(_)
@@ -181,7 +210,15 @@ pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
             return refresh(app);
         }
         FilesMsg::SetMode(mode) => {
+            let was_profiler = app.files.mode == crate::files_ui::FilesMode::Profiler;
             app.files.mode = mode;
+            if was_profiler && mode != crate::files_ui::FilesMode::Profiler {
+                app.files.profiler.counters_running = false;
+                app.files.profiler.counter_due = None;
+                if let Some(service) = &app.files.profiler.service {
+                    service.counters_stop();
+                }
+            }
             if mode == crate::files_ui::FilesMode::Debug {
                 return debug::update(app, FilesMsg::DebugRead).unwrap_or_else(Task::none);
             }
@@ -305,47 +342,33 @@ pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
                 Err(error) => app.files.testing.message = Some(error),
             }
         }
-        FilesMsg::TestingEvent(event) => app.files.testing.apply_event(event),
-        FilesMsg::ProfilerRefresh => return profiler_refresh(&mut app.files),
-        FilesMsg::ProfilerLoaded(status, processes, traces, heaps) => {
-            app.files.profiler.busy = false;
-            match status {
-                Ok(value) => app.files.profiler.status = Some(value),
-                Err(error) => app.files.profiler.message = Some(error),
+        FilesMsg::TestingEvent(event) => {
+            let load_coverage = event.done.as_ref().is_some_and(|done| done.coverage);
+            app.files.testing.apply_event(event);
+            if load_coverage {
+                return testing_coverage(&mut app.files);
             }
-            match processes {
-                Ok(value) => {
-                    app.files.profiler.processes = value;
-                    if app.files.profiler.selected_pid.is_some_and(|pid| {
-                        !app.files
-                            .profiler
-                            .processes
-                            .iter()
-                            .any(|process| process.pid == pid)
-                    }) {
-                        app.files.profiler.selected_pid = None;
-                    }
-                }
-                Err(error) => app.files.profiler.message = Some(error),
-            }
-            app.files.profiler.traces = traces;
-            app.files.profiler.heaps = heaps;
         }
-        FilesMsg::ProfilerInstall(tool) => {
-            let service = app.files.profiler.service();
-            app.files.profiler.busy = true;
-            return Task::perform(async move { service.install(tool) }, |result| {
-                wrap(FilesMsg::ProfilerInstalled(result))
-            });
-        }
-        FilesMsg::ProfilerSelect(pid) => app.files.profiler.selected_pid = Some(pid),
-        FilesMsg::ProfilerInstalled(result) => {
-            app.files.profiler.busy = false;
-            app.files.profiler.message = result
-                .err()
-                .or_else(|| Some("Profiler tool installed.".into()));
-            return profiler_refresh(&mut app.files);
-        }
+        FilesMsg::TestingCoverageLoaded(lines) => app.files.testing.set_coverage_lines(&lines),
+        FilesMsg::ProfilerRefresh
+        | FilesMsg::ProfilerLoaded(_, _, _, _)
+        | FilesMsg::ProfilerInstall(_)
+        | FilesMsg::ProfilerSelect(_)
+        | FilesMsg::ProfilerInstalled(_)
+        | FilesMsg::ProfilerCountersStart
+        | FilesMsg::ProfilerCountersStarted(_)
+        | FilesMsg::ProfilerCountersRead(_)
+        | FilesMsg::ProfilerCountersStop
+        | FilesMsg::ProfilerRecordStart
+        | FilesMsg::ProfilerRecordStop
+        | FilesMsg::ProfilerRecordCancel
+        | FilesMsg::ProfilerOpenTrace(_)
+        | FilesMsg::ProfilerTraceOpened(_)
+        | FilesMsg::ProfilerHeapTake
+        | FilesMsg::ProfilerHeapDiff(_, _)
+        | FilesMsg::ProfilerHeapDiffLoaded(_, _, _)
+        | FilesMsg::ProfilerExport(_, _)
+        | FilesMsg::ProfilerOperationDone(_) => {}
     }
     Task::none()
 }
@@ -365,6 +388,157 @@ fn profiler_refresh(state: &mut FilesState) -> Task<Msg> {
         |(status, processes, traces, heaps)| {
             wrap(FilesMsg::ProfilerLoaded(status, processes, traces, heaps))
         },
+    )
+}
+
+fn testing_coverage(state: &mut FilesState) -> Task<Msg> {
+    let service = state.testing.service();
+    let Some(folder) = state.folder.clone() else {
+        return Task::none();
+    };
+    let files: Vec<String> = state
+        .testing
+        .tests
+        .iter()
+        .filter_map(|test| test.file.clone())
+        .collect();
+    Task::perform(
+        async move {
+            let mut lines = Vec::new();
+            let mut seen = std::collections::HashSet::new();
+            for path in files {
+                if seen.insert(path.clone()) {
+                    if let Ok(report) = service.coverage(&folder, &path) {
+                        lines.extend(report.lines);
+                    }
+                }
+            }
+            lines
+        },
+        |lines| wrap(FilesMsg::TestingCoverageLoaded(lines)),
+    )
+}
+
+fn profiler_counters_start(state: &mut FilesState) -> Task<Msg> {
+    let Some(pid) = state.profiler.selected_pid else {
+        state.profiler.message = Some("Pick a process before starting counters.".into());
+        return Task::none();
+    };
+    let service = state.profiler.service();
+    state.profiler.message = None;
+    Task::perform(async move { service.counters_start(pid) }, |result| {
+        wrap(FilesMsg::ProfilerCountersStarted(result))
+    })
+}
+
+fn profiler_record_start(state: &mut FilesState) -> Task<Msg> {
+    let Some(process) = state
+        .profiler
+        .selected_pid
+        .and_then(|pid| {
+            state
+                .profiler
+                .processes
+                .iter()
+                .find(|process| process.pid == pid)
+        })
+        .cloned()
+    else {
+        state.profiler.message = Some("Pick a process before recording a trace.".into());
+        return Task::none();
+    };
+    let service = state.profiler.service();
+    state.profiler.busy = true;
+    Task::perform(
+        async move { service.record_start(process.pid, &process.name) },
+        |result| wrap(FilesMsg::ProfilerOperationDone(result)),
+    )
+}
+
+fn profiler_record_stop(state: &mut FilesState) -> Task<Msg> {
+    let service = state.profiler.service();
+    state.profiler.busy = true;
+    Task::perform(async move { service.record_stop() }, |result| {
+        wrap(FilesMsg::ProfilerTraceOpened(result))
+    })
+}
+
+fn profiler_open_trace(state: &mut FilesState, id: String) -> Task<Msg> {
+    let service = state.profiler.service();
+    state.profiler.message = Some("Reading trace…".into());
+    Task::perform(async move { service.open_trace(&id) }, |result| {
+        wrap(FilesMsg::ProfilerTraceOpened(result))
+    })
+}
+
+fn profiler_heap_take(state: &mut FilesState) -> Task<Msg> {
+    let Some(process) = state
+        .profiler
+        .selected_pid
+        .and_then(|pid| {
+            state
+                .profiler
+                .processes
+                .iter()
+                .find(|process| process.pid == pid)
+        })
+        .cloned()
+    else {
+        state.profiler.message = Some("Pick a process before taking a heap snapshot.".into());
+        return Task::none();
+    };
+    let service = state.profiler.service();
+    state.profiler.busy = true;
+    Task::perform(
+        async move { service.heap_take(process.pid, &process.name).map(|_| ()) },
+        |result| wrap(FilesMsg::ProfilerOperationDone(result)),
+    )
+}
+
+fn profiler_heap_diff(state: &mut FilesState, before: String, after: String) -> Task<Msg> {
+    let service = state.profiler.service();
+    let before_result = before.clone();
+    let after_result = after.clone();
+    Task::perform(
+        async move { service.heap_diff(&before, &after) },
+        move |result| {
+            wrap(FilesMsg::ProfilerHeapDiffLoaded(
+                before_result,
+                after_result,
+                result,
+            ))
+        },
+    )
+}
+
+fn profiler_export(state: &mut FilesState, id: String, hot: bool) -> Task<Msg> {
+    let service = state.profiler.service();
+    Task::perform(
+        async move {
+            let (title, file) = if hot {
+                ("Export hot paths", format!("{id}.csv"))
+            } else {
+                ("Export trace", format!("{id}.speedscope.json"))
+            };
+            let Some(target) = rfd::AsyncFileDialog::new()
+                .set_title(title)
+                .set_file_name(file)
+                .save_file()
+                .await
+            else {
+                return Ok(());
+            };
+            service.export_to(
+                &id,
+                if hot {
+                    dawsha_profiler::service::ExportKind::Hot
+                } else {
+                    dawsha_profiler::service::ExportKind::Trace
+                },
+                target.path(),
+            )
+        },
+        |result| wrap(FilesMsg::ProfilerOperationDone(result)),
     )
 }
 
