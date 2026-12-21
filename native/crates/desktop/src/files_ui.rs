@@ -174,6 +174,16 @@ pub struct FilesState {
     pub diagnostics: Vec<Diagnostic>,
     /// Language server text shown beside the active file's status.
     pub language_status: Option<String>,
+    /// Code navigation results shown over the editor.
+    pub nav_panel: Option<crate::app::files::nav::NavPanel>,
+    /// Hover card text shown over the editor after a pointer rest.
+    pub nav_hover: Option<(String, String)>,
+    /// Last word under the pointer and when its hover delay started.
+    pub nav_hover_due: Option<(String, usize, std::time::Instant)>,
+    /// Whether Ctrl+K is waiting for the hover shortcut's second key.
+    pub nav_ctrl_k: bool,
+    /// The active symbol rename prompt and its latest file preview.
+    pub nav_rename: Option<crate::app::files::nav_rename::RenamePreview>,
     /// Last text sent to the language server for each open editor tab.
     pub navigation_text: std::collections::HashMap<String, (String, i64)>,
     /// Run and Debug panel state for the selected project.
@@ -640,6 +650,28 @@ pub enum FilesMsg {
     NavigationDiagnostics(String, Vec<Diagnostic>),
     /// A language server changed its state for the active file.
     NavigationState(Option<String>),
+    /// Run code navigation at the active editor caret.
+    NavigationGo(dawsha_lsp::nav_client::NavQuery),
+    /// Show callers or callees for the active symbol.
+    NavigationCalls(dawsha_lsp::nav_extras::CallDirection),
+    /// Show hover documentation at the caret.
+    NavigationHover,
+    /// Show hover documentation at the pointer's editor offset.
+    NavigationHoverAt(String, usize),
+    /// Open one code navigation result.
+    NavigationOpen(String, usize),
+    /// Close the current navigation panel or hover card.
+    NavigationDismiss,
+    /// Start renaming the symbol under the caret.
+    NavigationRenameStart,
+    /// Change the proposed symbol name.
+    NavigationRenameName(String),
+    /// Build a language-server rename preview.
+    NavigationRenamePreview,
+    /// Apply the current rename preview.
+    NavigationRenameApply,
+    /// Close rename without applying edits.
+    NavigationRenameCancel,
     /// Discover tests in the current project.
     TestingDiscover,
     /// Run every discovered test.

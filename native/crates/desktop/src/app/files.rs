@@ -7,6 +7,7 @@ mod debug;
 pub mod editor;
 mod editor_ops;
 pub mod nav;
+pub mod nav_rename;
 #[path = "files/ops.rs"]
 mod ops;
 #[path = "files/profiler.rs"]
@@ -71,6 +72,14 @@ pub(super) fn files_tick(app: &mut App) -> Task<Msg> {
             document.editor.break_undo_group();
         }
         app.files.last_editor_input = None;
+    }
+    if let Some((path, offset, due)) = app.files.nav_hover_due.as_ref() {
+        if due.elapsed() >= std::time::Duration::from_millis(500) {
+            let path = path.clone();
+            let offset = *offset;
+            app.files.nav_hover_due = None;
+            return Task::done(wrap(FilesMsg::NavigationHoverAt(path, offset)));
+        }
     }
     let folder = current_folder(app);
     if app.files.folder != folder {
@@ -331,7 +340,26 @@ pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
         FilesMsg::FindReplace => editor_ops::replace_current(&mut app.files),
         FilesMsg::FindReplaceAll => editor_ops::replace_all(&mut app.files),
         FilesMsg::FindClose => app.files.find_open = false,
-        FilesMsg::EditorPointerMoved(point) => editor_ops::pointer_moved(app, point),
+        FilesMsg::EditorPointerMoved(point) => {
+            editor_ops::pointer_moved(app, point);
+            let Some(index) = app.files.active else {
+                return Task::none();
+            };
+            let Some(tab) = app.files.tabs.get(index) else {
+                return Task::none();
+            };
+            let Some(document) = app.files.editors.get(&tab.path) else {
+                return Task::none();
+            };
+            let offset = editor::map_pointer_offset(
+                document.editor.buffer(),
+                point,
+                app.settings.font_size,
+                app.files.editor_scroll_offset,
+            );
+            app.files.nav_hover_due = Some((tab.path.clone(), offset, std::time::Instant::now()));
+            app.files.nav_hover = None;
+        }
         FilesMsg::EditorPointerPressed => editor_ops::pointer_pressed(app),
         FilesMsg::EditorPointerReleased => app.files.editor_drag_anchor = None,
         FilesMsg::EditorScrolled(offset, height) => {
@@ -382,6 +410,27 @@ pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
             }
         }
         FilesMsg::NavigationState(status) => app.files.language_status = status,
+        FilesMsg::NavigationGo(kind) => return navigation_go(app, kind),
+        FilesMsg::NavigationCalls(direction) => return navigation_calls(app, direction),
+        FilesMsg::NavigationHover => return navigation_hover(app),
+        FilesMsg::NavigationHoverAt(path, offset) => {
+            return navigation_hover_at(app, &path, offset)
+        }
+        FilesMsg::NavigationOpen(path, line) => return open(app, &path, Some(line)),
+        FilesMsg::NavigationDismiss => {
+            app.files.nav_panel = None;
+            app.files.nav_hover = None;
+        }
+        FilesMsg::NavigationRenameStart => start_symbol_rename(&mut app.files),
+        FilesMsg::NavigationRenameName(name) => {
+            if let Some(rename) = &mut app.files.nav_rename {
+                rename.new_name = name;
+                rename.files = None;
+            }
+        }
+        FilesMsg::NavigationRenamePreview => preview_symbol_rename(&mut app.files),
+        FilesMsg::NavigationRenameApply => return apply_symbol_rename(&mut app.files),
+        FilesMsg::NavigationRenameCancel => app.files.nav_rename = None,
         FilesMsg::DebugRead
         | FilesMsg::DebugLoaded(_, _)
         | FilesMsg::DebugSelect(_)
@@ -453,6 +502,418 @@ pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
         | FilesMsg::ProfilerOperationDone(_) => {}
     }
     Task::none()
+}
+
+fn navigation_hover(app: &mut App) -> Task<Msg> {
+    let Some(folder) = app.files.folder.clone() else {
+        return Task::none();
+    };
+    let Some(index) = app.files.active else {
+        return Task::none();
+    };
+    let Some(tab) = app.files.tabs.get(index) else {
+        return Task::none();
+    };
+    let Some(document) = app.files.editors.get(&tab.path) else {
+        return Task::none();
+    };
+    let path = tab.path.clone();
+    let text = document.editor.text();
+    let offset = document.editor.selections().primary().head;
+    navigation_hover_for(app, &folder, &path, &text, offset)
+}
+
+fn navigation_hover_at(app: &mut App, path: &str, offset: usize) -> Task<Msg> {
+    let Some(folder) = app.files.folder.clone() else {
+        return Task::none();
+    };
+    let Some(document) = app.files.editors.get(path) else {
+        return Task::none();
+    };
+    let text = document.editor.text();
+    navigation_hover_for(app, &folder, path, &text, offset)
+}
+
+fn navigation_hover_for(
+    app: &mut App,
+    folder: &str,
+    path: &str,
+    text: &str,
+    offset: usize,
+) -> Task<Msg> {
+    let Some((symbol, line, column)) = nav::identifier_at(text, offset) else {
+        app.files.nav_hover = None;
+        return Task::none();
+    };
+    match nav::hover(
+        folder,
+        path,
+        text,
+        dawsha_lsp::nav_client::NavPosition { line, column },
+    ) {
+        Ok(tip) if !tip.display.is_empty() || !tip.documentation.is_empty() => {
+            app.files.nav_hover = Some((
+                if tip.display.is_empty() {
+                    symbol
+                } else {
+                    tip.display
+                },
+                tip.documentation,
+            ));
+        }
+        Ok(_) => app.files.nav_hover = None,
+        Err(error) => {
+            app.files.nav_hover = None;
+            app.files.notice = Some(error);
+        }
+    }
+    Task::none()
+}
+
+fn navigation_go(app: &mut App, kind: dawsha_lsp::nav_client::NavQuery) -> Task<Msg> {
+    use dawsha_lsp::nav_client::NavQuery;
+    let Some(folder) = app.files.folder.clone() else {
+        return Task::none();
+    };
+    let Some(index) = app.files.active else {
+        return Task::none();
+    };
+    let Some(tab) = app.files.tabs.get(index) else {
+        return Task::none();
+    };
+    let Some(document) = app.files.editors.get(&tab.path) else {
+        return Task::none();
+    };
+    let path = tab.path.clone();
+    let text = document.editor.text();
+    let found = nav::identifier_at(&text, document.editor.selections().primary().head);
+    let Some((symbol, line, column)) = found else {
+        app.files.notice = Some("Put the cursor on a name first.".to_string());
+        return Task::none();
+    };
+    let result = nav::query(
+        &folder,
+        &path,
+        &text,
+        dawsha_lsp::nav_client::NavPosition { line, column },
+        kind,
+    );
+    let title = match kind {
+        NavQuery::Definition => format!("Definitions of {symbol}"),
+        NavQuery::Implementation => format!("Implementations of {symbol}"),
+        NavQuery::References => format!("References to {symbol}"),
+    };
+    let Ok(locations) = result else {
+        app.files.notice = Some(
+            result
+                .err()
+                .unwrap_or_else(|| "Navigation failed.".to_string()),
+        );
+        return Task::none();
+    };
+    let outside = locations.iter().any(|location| location.outside);
+    let rows: Vec<nav::NavRow> = locations
+        .iter()
+        .filter_map(|location| {
+            let hit = nav::safe_hit(&folder, location)?;
+            Some(nav::NavRow {
+                label: format!("{}:{}", hit.path, hit.line),
+                detail: String::new(),
+                hit,
+            })
+        })
+        .collect();
+    if kind != NavQuery::References && rows.len() == 1 {
+        let hit = &rows[0].hit;
+        return open(app, &hit.path, Some(hit.line));
+    }
+    app.files.nav_panel = Some(nav::NavPanel {
+        title,
+        note: if rows.is_empty() {
+            if outside {
+                "Results were outside this project."
+            } else {
+                "Nothing found."
+            }
+            .to_string()
+        } else if outside {
+            "Some results outside this project were omitted.".to_string()
+        } else {
+            format!("{line}:{column} in {path}")
+        },
+        rows,
+    });
+    Task::none()
+}
+
+fn navigation_calls(app: &mut App, direction: dawsha_lsp::nav_extras::CallDirection) -> Task<Msg> {
+    let Some(folder) = app.files.folder.clone() else {
+        return Task::none();
+    };
+    let Some(index) = app.files.active else {
+        return Task::none();
+    };
+    let Some(tab) = app.files.tabs.get(index) else {
+        return Task::none();
+    };
+    let Some(document) = app.files.editors.get(&tab.path) else {
+        return Task::none();
+    };
+    let path = tab.path.clone();
+    let text = document.editor.text();
+    let Some((symbol, line, column)) =
+        nav::identifier_at(&text, document.editor.selections().primary().head)
+    else {
+        app.files.notice = Some("Put the cursor on a name first.".to_string());
+        return Task::none();
+    };
+    let position = dawsha_lsp::nav_client::NavPosition { line, column };
+    let calls = match nav::calls(&folder, &path, &text, position, direction) {
+        Ok(calls) => calls,
+        Err(error) => {
+            app.files.notice = Some(error);
+            return Task::none();
+        }
+    };
+    let mut rows = Vec::new();
+    for call in calls {
+        if let Some(hit) = nav::safe_hit(&folder, &call.symbol) {
+            rows.push(nav::NavRow {
+                label: call.name.clone(),
+                detail: format!("{}:{}", hit.path, hit.line),
+                hit,
+            });
+        }
+        for site in call.calls {
+            if let Some(hit) = nav::safe_hit(&folder, &site) {
+                rows.push(nav::NavRow {
+                    label: format!("  {}", call.name),
+                    detail: format!("{}:{}", hit.path, hit.line),
+                    hit,
+                });
+            }
+        }
+    }
+    let title = match direction {
+        dawsha_lsp::nav_extras::CallDirection::Incoming => format!("Callers of {symbol}"),
+        dawsha_lsp::nav_extras::CallDirection::Outgoing => format!("Calls made by {symbol}"),
+    };
+    let note = if rows.is_empty() {
+        "Nothing found.".to_string()
+    } else {
+        String::new()
+    };
+    app.files.nav_panel = Some(nav::NavPanel { title, rows, note });
+    Task::none()
+}
+
+fn start_symbol_rename(state: &mut FilesState) {
+    let Some((path, document)) = state
+        .active_path()
+        .and_then(|path| state.editors.get(path).map(|doc| (path.to_string(), doc)))
+    else {
+        return;
+    };
+    let Some((name, _, _)) = nav::identifier_at(
+        &document.editor.text(),
+        document.editor.selections().primary().head,
+    ) else {
+        state.notice = Some("Put the cursor on a name first, then press F2.".to_string());
+        return;
+    };
+    state.nav_rename = Some(nav_rename::RenamePreview {
+        old_name: name.clone(),
+        new_name: name,
+        files: None,
+        error: Some(format!(
+            "Previewing rename in {path} will show every changed file."
+        )),
+    });
+}
+
+fn preview_symbol_rename(state: &mut FilesState) {
+    let Some(folder) = state.folder.clone() else {
+        return;
+    };
+    let Some(rename) = state.nav_rename.as_ref() else {
+        return;
+    };
+    let new_name = rename.new_name.trim().to_string();
+    let old_name = rename.old_name.clone();
+    let Some(index) = state.active else { return };
+    let Some(tab) = state.tabs.get(index) else {
+        return;
+    };
+    let Some(document) = state.editors.get(&tab.path) else {
+        return;
+    };
+    let path = tab.path.clone();
+    let text = document.editor.text();
+    let Some((_, line, column)) =
+        nav::identifier_at(&text, document.editor.selections().primary().head)
+    else {
+        if let Some(rename) = &mut state.nav_rename {
+            rename.files = None;
+            rename.error =
+                Some("Put the cursor on a name before previewing the rename.".to_string());
+        }
+        return;
+    };
+    if new_name == old_name || !valid_identifier(&new_name) {
+        if let Some(rename) = &mut state.nav_rename {
+            rename.error = Some(
+                "Enter a different identifier made of letters, digits and underscores.".to_string(),
+            );
+            rename.files = None;
+        }
+        return;
+    }
+    let result = nav::rename(
+        &folder,
+        &path,
+        &text,
+        dawsha_lsp::nav_client::NavPosition { line, column },
+        &new_name,
+    )
+    .and_then(|groups| {
+        nav_rename::preview_files(&folder, &groups, |project_path| {
+            if let Some(document) = state.editors.get(project_path) {
+                Ok(document.editor.text())
+            } else {
+                nav_rename::read_project_file(&folder, project_path)
+            }
+        })
+    });
+    if let Some(rename) = &mut state.nav_rename {
+        match result {
+            Ok(files) => {
+                rename.new_name = new_name;
+                rename.files = Some(files);
+                rename.error = None;
+            }
+            Err(error) => {
+                rename.files = None;
+                rename.error = Some(error);
+            }
+        }
+    }
+}
+
+fn apply_symbol_rename(state: &mut FilesState) -> Task<Msg> {
+    let Some(folder) = state.folder.clone() else {
+        return Task::none();
+    };
+    let Some(files) = state
+        .nav_rename
+        .as_ref()
+        .and_then(|rename| rename.files.clone())
+    else {
+        return Task::none();
+    };
+    let mut external = Vec::new();
+    for file in &files {
+        if let Some(document) = state.editors.get(&file.path) {
+            if document.editor.text() != file.original {
+                state.notice = Some(
+                    "An open file changed after preview. Preview the rename again.".to_string(),
+                );
+                return Task::none();
+            }
+            continue;
+        }
+        let (full, kind) = match dawsha_files::existing_entry(&folder, &file.path) {
+            Ok(value) => value,
+            Err(error) => {
+                state.notice = Some(dawsha_files::describe(error, "Could not apply the rename."));
+                return Task::none();
+            }
+        };
+        if kind != dawsha_files::EntryKind::File {
+            state.notice = Some("A rename target is not a file.".to_string());
+            return Task::none();
+        }
+        let original_bytes = match std::fs::read(&full) {
+            Ok(bytes) => bytes,
+            Err(_) => {
+                state.notice = Some("Could not read a rename file.".to_string());
+                return Task::none();
+            }
+        };
+        let original = match String::from_utf8(original_bytes.clone()) {
+            Ok(text) => text,
+            Err(_) => {
+                state.notice = Some("A rename file is not UTF-8 text.".to_string());
+                return Task::none();
+            }
+        };
+        if original != file.original {
+            state.notice =
+                Some("A file changed after preview. Preview the rename again.".to_string());
+            return Task::none();
+        }
+        let rules = dawsha_files::editor_config(&folder, &file.path);
+        external.push((
+            full,
+            dawsha_files::save_with_rules(&file.text, &original, &rules),
+            original_bytes,
+        ));
+    }
+    let mut prepared = Vec::new();
+    for file in &files {
+        if let Some(document) = state.editors.get(&file.path) {
+            let mut editor = document.editor.clone();
+            let end = editor.text().chars().count();
+            let change = dawsha_editor::Change {
+                start: 0,
+                end,
+                text: file.text.clone(),
+            };
+            let edit = dawsha_editor::Edit::following(editor.selections(), vec![change]);
+            if let Err(error) = editor.apply(edit) {
+                state.notice = Some(error.to_string());
+                return Task::none();
+            }
+            prepared.push((file.path.clone(), editor));
+        }
+    }
+    let mut written: Vec<(std::path::PathBuf, Vec<u8>)> = Vec::new();
+    for (full, output, original) in external {
+        if std::fs::write(&full, output).is_err() {
+            let failed_target_restore = std::fs::write(&full, &original).is_err();
+            let rollback_failed = written
+                .into_iter()
+                .fold(failed_target_restore, |failed, (path, previous)| {
+                    std::fs::write(path, previous).is_err() || failed
+                });
+            state.notice = Some(if rollback_failed {
+                "The rename failed and a changed file could not be restored.".to_string()
+            } else {
+                "Could not apply the rename. No files were changed.".to_string()
+            });
+            return Task::none();
+        }
+        written.push((full, original));
+    }
+    for (path, editor) in prepared {
+        if let Some(document) = state.editors.get_mut(&path) {
+            document.editor = editor;
+        }
+    }
+    state.nav_rename = None;
+    state.notice =
+        Some("Rename applied. Open files show the edits as unsaved changes.".to_string());
+    state.changed.store(true, Ordering::SeqCst);
+    Task::none()
+}
+
+fn valid_identifier(name: &str) -> bool {
+    let mut chars = name.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    (first == '_' || first == '$' || first.is_alphabetic())
+        && chars
+            .all(|character| character == '_' || character == '$' || character.is_alphanumeric())
 }
 
 fn profiler_refresh(state: &mut FilesState) -> Task<Msg> {

@@ -86,13 +86,19 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
         if app.files.find_open {
             editor_column = editor_column.push(find_bar(&app.files, p));
         }
+        let viewer = files_viewer::viewer(
+            &app.files,
+            p,
+            app.settings.theme == crate::settings::Theme::Dark,
+            app.settings.font_size,
+        );
+        let viewer = if let Some(overlay) = super::files_nav::overlay(&app.files, p) {
+            iced::widget::stack![viewer, overlay].into()
+        } else {
+            viewer
+        };
         editor_column
-            .push(files_viewer::viewer(
-                &app.files,
-                p,
-                app.settings.theme == crate::settings::Theme::Dark,
-                app.settings.font_size,
-            ))
+            .push(viewer)
             .push(problems)
             .push(status)
             .into()
