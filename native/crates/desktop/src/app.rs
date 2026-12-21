@@ -7,6 +7,7 @@ mod chat;
 mod companion;
 pub(crate) mod db;
 mod delivery;
+mod dialog_keys;
 pub mod files;
 mod folders;
 mod home;
@@ -53,6 +54,7 @@ use self::apply::drain;
 use self::bridge::confirm_bridge;
 use self::companion::companion_tick;
 use self::delivery::{delivery_show, delivery_tick, delivery_update};
+use self::dialog_keys::dialog_key;
 use self::files::{files_tick, files_update};
 use self::folders::{pick_folder, use_folder};
 use self::home::{home_answer, home_loaded, home_open, home_show, home_tick, pr_loaded};
@@ -1019,6 +1021,9 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::Focus(_) => {}
         Msg::Key(event) => {
+            if let Some(task) = dialog_key(app, &event) {
+                return task;
+            }
             if app.font_menu.is_some()
                 && matches!(
                     event,

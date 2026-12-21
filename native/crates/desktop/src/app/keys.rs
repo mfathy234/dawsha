@@ -21,19 +21,6 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
         app.files.mode = crate::files_ui::FilesMode::Search;
         return Task::none();
     }
-    if app.panel.accounts.confirm.is_some() {
-        if is_named(event, Named::Escape) {
-            app.panel.accounts.confirm = None;
-        }
-        return Task::none();
-    }
-    if app.confirm_close.is_some() {
-        // The dialog takes the keyboard: Escape cancels; closing needs the named button.
-        if is_named(event, Named::Escape) {
-            app.confirm_close = None;
-        }
-        return Task::none();
-    }
     if app.layout == Layout::Chat {
         return Task::none();
     }
@@ -63,10 +50,6 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
 fn shortcut(event: &keyboard::Event, character: &str) -> bool {
     matches!(event, keyboard::Event::KeyPressed { key: Key::Character(value), modifiers, .. }
         if modifiers.control() && modifiers.shift() && value.eq_ignore_ascii_case(character))
-}
-
-fn is_named(event: &keyboard::Event, name: Named) -> bool {
-    matches!(event, keyboard::Event::KeyPressed { key: Key::Named(n), .. } if *n == name)
 }
 
 /// Ctrl+Shift+C always copies; Ctrl+C copies only while there is a selection (otherwise it is

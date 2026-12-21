@@ -4,11 +4,13 @@
 
 use dawsha_desktop::app::{autostart_indexes, load_settings, update, App, Msg};
 use dawsha_desktop::link::Link;
+use dawsha_desktop::ui::motion::{set_reduced, system_reduced_motion};
 use dawsha_desktop::view::view;
 use iced::{keyboard, time, window, Size, Subscription, Task};
 use std::time::Duration;
 
 fn boot() -> (App, Task<Msg>) {
+    set_reduced(system_reduced_motion());
     let (settings, warnings) = load_settings();
     let (link, mut status) = match Link::open() {
         Ok(link) => (Some(link), String::new()),

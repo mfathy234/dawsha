@@ -75,7 +75,7 @@ pub fn empty_page<'a, M: 'a>(
 /// A single value or button still loading: an inline mark and label.
 pub fn loading<'a, M: 'a>(look: &Look, label: impl Into<String>) -> Element<'a, M> {
     row![
-        super::icon_sized(icons::REFRESH, ICON_SM, look.p.text3),
+        super::spinner::spinner(look),
         line(look, Role::Secondary, Ink::Text3, label.into())
     ]
     .spacing(SP2)

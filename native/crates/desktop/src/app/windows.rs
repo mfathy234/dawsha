@@ -6,6 +6,7 @@ use super::panes::resize_all;
 use super::{prefs::change_settings, App, Msg};
 use crate::mini;
 use crate::settings::MiniBounds;
+use crate::ui::motion::{set_reduced, system_reduced_motion};
 use iced::window;
 use iced::{Point, Task};
 
@@ -54,6 +55,7 @@ pub(super) fn window_event(app: &mut App, id: window::Id, event: window::Event) 
         // Notifications are shown only while the main window is not focused.
         window::Event::Focused => {
             app.window_focused = true;
+            set_reduced(system_reduced_motion());
             Task::none()
         }
         window::Event::Unfocused => {
