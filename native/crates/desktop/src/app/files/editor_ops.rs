@@ -87,17 +87,46 @@ pub(super) fn pointer_pressed(app: &mut App) {
     app.files.editor_focus = true;
     let point = app.files.editor_pointer;
     let font_size = app.settings.font_size;
-    let offset = {
-        let Some(document) = editor::active_document_mut(&mut app.files) else {
-            return;
-        };
-        let offset = pointer_offset(document, point, font_size);
-        document
-            .editor
-            .set_selections(dawsha_editor::Selections::at(offset));
-        offset
+    let modifiers = app.files.editor_modifiers;
+    let scroll_offset = app.files.editor_scroll_offset;
+    let Some(offset) = app
+        .files
+        .active
+        .and_then(|index| app.files.tabs.get(index))
+        .and_then(|tab| app.files.editors.get(&tab.path))
+        .map(|document| {
+            editor::map_pointer_offset(document.editor.buffer(), point, font_size, scroll_offset)
+        })
+    else {
+        return;
     };
-    app.files.editor_drag_anchor = Some(offset);
+    let now = std::time::Instant::now();
+    let count = app
+        .files
+        .editor_last_click
+        .filter(|(last_offset, at, _)| {
+            *last_offset == offset
+                && now.duration_since(*at) <= std::time::Duration::from_millis(500)
+        })
+        .map_or(1, |(_, _, count)| count.saturating_add(1).min(3));
+    app.files.editor_last_click = Some((offset, now, count));
+    let click = match count {
+        1 => editor::PointerClick::Single,
+        2 => editor::PointerClick::Double,
+        _ => editor::PointerClick::Triple,
+    };
+    let Some(document) = editor::active_document_mut(&mut app.files) else {
+        return;
+    };
+    let anchor = document.editor.selections().primary().anchor;
+    document.pointer_click(offset, click, modifiers.alt(), modifiers.shift());
+    app.files.editor_drag_anchor = if modifiers.alt() {
+        None
+    } else if modifiers.shift() {
+        Some(anchor)
+    } else {
+        Some(document.editor.selections().primary().anchor)
+    };
 }
 
 pub(super) fn pointer_moved(app: &mut App, point: iced::Point) {
@@ -106,36 +135,17 @@ pub(super) fn pointer_moved(app: &mut App, point: iced::Point) {
         return;
     };
     let font_size = app.settings.font_size;
+    let scroll_offset = app.files.editor_scroll_offset;
     let Some(document) = editor::active_document_mut(&mut app.files) else {
         return;
     };
-    let head = pointer_offset(document, point, font_size);
+    let head =
+        editor::map_pointer_offset(document.editor.buffer(), point, font_size, scroll_offset);
     document
         .editor
         .set_selections(dawsha_editor::Selections::single(
             dawsha_editor::Selection { anchor, head },
         ));
-}
-
-fn pointer_offset(document: &editor::EditorDocument, point: iced::Point, font_size: f32) -> usize {
-    let buffer = document.editor.buffer();
-    let line_height = (font_size * 1.3).max(1.0);
-    let mut y = point.y.max(0.0);
-    let mut line = 0;
-    while y >= line_height && line + 1 < buffer.line_count() {
-        y -= line_height;
-        line += 1;
-    }
-    let text = buffer.line(line).unwrap_or_default();
-    let mut x = (point.x - 58.0).max(0.0);
-    let cell_width = (font_size * 0.6).max(1.0);
-    let mut cell = 0;
-    while x >= cell_width {
-        x -= cell_width;
-        cell += 1;
-    }
-    let column = dawsha_editor::bidi::column_at_cell(&text, cell);
-    buffer.offset_of(dawsha_editor::Position { line, column })
 }
 
 pub(super) fn close_tab(app: &mut App, index: usize) {
