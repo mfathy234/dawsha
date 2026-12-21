@@ -5,15 +5,18 @@
 mod common;
 
 use std::path::Path;
+use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use common::TempTree;
 use dawsha_services::run_commands::{RunCommand, RunTarget};
+use dawsha_services::run_launch::kill_run_tree;
 use dawsha_services::run_processes::{
     Changed, RunProcesses, RunSnapshot, RunStatus, MAX_OUTPUT_CHARS,
 };
+use dawsha_winsafe::{is_running, process_tree};
 
 fn registry() -> RunProcesses {
     let changed: Changed = Arc::new(|_runs: Vec<RunSnapshot>| {});
@@ -164,4 +167,37 @@ fn dispose_stops_owned_runs_and_refuses_new_ones() {
 fn stop_on_an_unknown_run_is_a_no_op() {
     let runs = registry();
     assert!(runs.stop("no-such-run").is_ok());
+}
+
+#[test]
+fn stopping_a_tree_whose_child_already_exited_succeeds() {
+    let mut root = Command::new("cmd")
+        .args([
+            "/c",
+            "ping -n 30 127.0.0.1 >nul & ping -n 30 127.0.0.1 >nul",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("start cmd");
+    let pid = root.id();
+    assert!(wait_until(Duration::from_secs(15), || process_tree(pid)
+        .len()
+        >= 2));
+    let first = process_tree(pid)[1];
+    let _ = Command::new("taskkill")
+        .args(["/PID", &first.pid.to_string(), "/F"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    assert!(wait_until(Duration::from_secs(15), || !is_running(&first)));
+    let outcome = kill_run_tree(pid);
+    let _ = root.wait();
+    assert!(
+        outcome.is_ok(),
+        "stop failed: {:?}",
+        outcome.err().map(|e| e.message().to_string())
+    );
+    assert!(process_tree(pid).iter().all(|process| !is_running(process)));
 }

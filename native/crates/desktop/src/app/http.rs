@@ -63,6 +63,8 @@ pub struct HttpState {
     pub mock_server: Option<dawsha_http::MockServer>,
     /// Manager that owns the active mock listener.
     pub mock_manager: Option<Arc<dawsha_http::MockServers>>,
+    /// The workspace files as last read or written.
+    pub disk: crate::files_load::WorkspaceGuard,
 }
 
 /// Actions available on the HTTP screen.
@@ -759,9 +761,12 @@ fn load(app: &mut super::App) -> Task<super::Msg> {
     app.http.loading = true;
     app.http.error = None;
     let (root, machine, secrets) = paths(app);
+    let guard = app.http.disk.clone();
     Task::perform(
         async move {
             let store = crate::secrets::WindowsSecretStore::new(secrets);
+            // Taken before the read: a change made meanwhile then refuses the next save instead of being missed.
+            guard.remember(&root);
             let workspace =
                 dawsha_http::load_workspace_with_secrets(&root, &machine, &store, &store)?;
             let machine_state = dawsha_http::load_machine_state(&machine, &store)?;
@@ -857,10 +862,15 @@ fn save_workspace(app: &mut super::App) -> Task<super::Msg> {
         return Task::none();
     };
     let (root, machine, secrets) = paths(app);
+    let guard = app.http.disk.clone();
     Task::perform(
         async move {
             let store = crate::secrets::WindowsSecretStore::new(secrets);
-            dawsha_http::save_workspace_with_secrets(&root, &workspace, &machine, &store, &store)
+            guard.save(&root, || {
+                dawsha_http::save_workspace_with_secrets(
+                    &root, &workspace, &machine, &store, &store,
+                )
+            })
         },
         |result| super::Msg::Http(HttpMsg::Saved(result)),
     )

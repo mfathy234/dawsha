@@ -1,9 +1,9 @@
 //! Editing, selection, find, save, and close actions for Files tabs.
 
-use super::editor;
+use super::editor::{self, DiskNotice};
 use crate::app::{App, Msg};
-use crate::files_load::save_editor;
-use crate::files_ui::{CloseChoice, FilesMsg, FilesState};
+use crate::files_load::{save_editor, DiskStamp, SaveFailure, Saved};
+use crate::files_ui::{CloseChoice, DiskDialog, FilesMsg, FilesState};
 use iced::Task;
 
 fn wrap(message: FilesMsg) -> Msg {
@@ -160,88 +160,132 @@ pub(super) fn close_tab(app: &mut App, index: usize) {
     let Some(tab) = app.files.tabs.get(index) else {
         return;
     };
+    let path = tab.path.clone();
     if app
         .files
         .editors
-        .get(&tab.path)
+        .get(&path)
         .is_some_and(|document| document.is_dirty())
     {
-        app.files.close_confirmation = Some(index);
+        app.files.close_confirmation = Some(path);
         return;
     }
-    let path = tab.path.clone();
+    close_path(app, &path);
+}
+
+fn close_path(app: &mut App, path: &str) {
+    let Some(index) = app.files.tabs.iter().position(|tab| tab.path == path) else {
+        return;
+    };
     app.files.close_tab(index);
-    app.files.editors.remove(&path);
-    app.files.nav_history.forget(&path);
+    app.files.editors.remove(path);
+    app.files.nav_history.forget(path);
 }
 
 pub(super) fn close_choice(app: &mut App, choice: CloseChoice) -> Task<Msg> {
-    let Some(index) = app.files.close_confirmation else {
+    let Some(path) = app.files.close_confirmation.take() else {
         return Task::none();
     };
-    app.files.close_confirmation = None;
     match choice {
         CloseChoice::Cancel => Task::none(),
         CloseChoice::Discard => {
-            if let Some(tab) = app.files.tabs.get(index) {
-                let path = tab.path.clone();
-                app.files.close_tab(index);
-                app.files.editors.remove(&path);
-                app.files.nav_history.forget(&path);
-            }
+            close_path(app, &path);
             Task::none()
         }
         CloseChoice::Save => {
-            app.files.close_after_save = Some(index);
-            save_index(app, index)
+            app.files.close_after_save = Some(path.clone());
+            let expected = app.files.editors.get(&path).map(|document| document.disk);
+            save_path(app, &path, expected)
         }
     }
 }
 
 pub(super) fn save_active(app: &mut App) -> Task<Msg> {
-    match app.files.active {
-        Some(index) => save_index(app, index),
-        None => Task::none(),
+    let Some(path) = app.files.active_path().map(str::to_string) else {
+        return Task::none();
+    };
+    match app.files.editors.get(&path) {
+        Some(document) if document.is_dirty() => {
+            let expected = Some(document.disk);
+            save_path(app, &path, expected)
+        }
+        _ => Task::none(),
     }
 }
 
-fn save_index(app: &mut App, index: usize) -> Task<Msg> {
-    let (Some(folder), Some(tab)) = (app.files.folder.clone(), app.files.tabs.get(index)) else {
+/// Starts writing the document over `expected`, unless a save of it is already running.
+pub(super) fn save_path(app: &mut App, path: &str, expected: Option<DiskStamp>) -> Task<Msg> {
+    let Some(folder) = app.files.folder.clone() else {
         return Task::none();
     };
-    let Some(document) = app.files.editors.get(&tab.path) else {
+    let Some(document) = app.files.editors.get_mut(path) else {
         return Task::none();
     };
-    let path = tab.path.clone();
+    if document.saving {
+        return Task::none();
+    }
+    document.saving = true;
+    let path = path.to_string();
     let result_path = path.clone();
     let bytes = document.editor.to_bytes();
+    let sent = bytes.clone();
     let original = document.saved_text.clone();
     Task::perform(
-        async move { save_editor(&folder, &path, &bytes, &original) },
-        move |result| wrap(FilesMsg::EditorSaved(result_path.clone(), result)),
+        async move { save_editor(&folder, &path, &bytes, &original, expected) },
+        move |result| {
+            wrap(FilesMsg::EditorSaved(
+                result_path.clone(),
+                sent.clone(),
+                result,
+            ))
+        },
     )
 }
 
-pub(super) fn saved(app: &mut App, path: &str, result: Result<String, String>) -> Task<Msg> {
+pub(super) fn saved(
+    app: &mut App,
+    path: &str,
+    sent: &[u8],
+    result: Result<Saved, SaveFailure>,
+) -> Task<Msg> {
+    let Some(document) = app
+        .files
+        .editors
+        .get_mut(path)
+        .filter(|document| document.saving)
+    else {
+        return Task::none();
+    };
+    document.saving = false;
+    let closing = app.files.close_after_save.as_deref() == Some(path);
+    if closing {
+        app.files.close_after_save = None;
+    }
     match result {
-        Ok(text) => {
-            if let Some(document) = app.files.editors.get_mut(path) {
-                document.saved_text = text;
+        Ok(saved) => {
+            document.saved_text = saved.text;
+            document.disk = saved.stamp;
+            document.notice = None;
+            if document.editor.to_bytes() != sent {
+                document.editor.mark_unsaved();
+            } else {
                 document.editor.mark_saved();
-            }
-            if let Some(index) = app.files.close_after_save.take() {
-                if let Some(tab) = app.files.tabs.get(index) {
-                    let closing = tab.path.clone();
-                    app.files.close_tab(index);
-                    app.files.editors.remove(&closing);
-                    app.files.nav_history.forget(&closing);
+                if closing {
+                    close_path(app, path);
                 }
             }
         }
-        Err(error) => {
-            app.files.close_after_save = None;
-            app.files.notice = Some(error);
+        Err(SaveFailure::Changed(seen)) => {
+            document.notice = Some(match seen {
+                Some(_) => DiskNotice::Changed,
+                None => DiskNotice::Deleted,
+            });
+            app.files.disk_dialog = Some(DiskDialog {
+                path: path.to_string(),
+                seen,
+            });
         }
+        Err(SaveFailure::Failed(error)) => app.files.notice = Some(error),
     }
     Task::none()
 }
