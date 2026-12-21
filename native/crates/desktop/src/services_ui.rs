@@ -19,9 +19,39 @@ use dawsha_services::service_history::{
     graph_ceiling, spark_points, Reading, ResourceSample, ServiceHistory,
 };
 use dawsha_services::service_logs::{service_lines, LogRow, ServiceOutput};
+use dawsha_services::service_resources::Container;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::services_ui_runtime::{Discovered, Runtime};
+
+/// The pages the Services layout shows, in the order of its tabs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Page {
+    #[default]
+    Overview,
+    Containers,
+    Environments,
+    Performance,
+}
+
+/// The pages with their tab labels, as Electron names them.
+pub const PAGES: [(Page, &str); 4] = [
+    (Page::Overview, "Overview"),
+    (Page::Containers, "Containers"),
+    (Page::Environments, "Environments"),
+    (Page::Performance, "Performance"),
+];
+
+/// How often the Docker containers are read again while a page that shows them is on screen.
+pub const CONTAINERS_EVERY: Duration = Duration::from_secs(5);
+
+/// The local command the person is writing, before it is saved.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LocalDraft {
+    pub name: String,
+    pub cwd: String,
+    pub shell: String,
+}
 
 /// How often the processes of the selected service are sampled while the layout is on screen.
 pub const SAMPLE_EVERY: Duration = Duration::from_secs(1);
@@ -44,6 +74,13 @@ pub enum Ask {
         target: StopTarget,
         name: String,
         port: u16,
+        title: String,
+        body: String,
+        confirm: String,
+    },
+    /// Removes one local command of the folder.
+    RemoveLocal {
+        id: String,
         title: String,
         body: String,
         confirm: String,
@@ -114,6 +151,28 @@ pub struct ServicesState {
     pub ask: Option<Ask>,
     /// The result of the last action: its text, and whether it failed.
     pub notice: Option<(String, bool)>,
+    /// The page the layout shows.
+    pub page: Page,
+    /// The Docker containers as they were last read.
+    pub containers: Vec<Container>,
+    /// Why Docker could not list the containers.
+    pub docker_error: Option<String>,
+    /// The earliest moment the containers are read again.
+    pub containers_next: Option<Instant>,
+    /// Whether a container read is running.
+    pub containers_busy: bool,
+    /// The container whose log is shown, by id.
+    pub container_id: Option<String>,
+    /// The log of the shown container, or why it could not be read.
+    pub container_log: Option<Result<String, String>>,
+    /// The page of environment keys shown.
+    pub env_page: usize,
+    /// The packages picked for the next update, by name.
+    pub picked: Vec<String>,
+    /// The local command being written.
+    pub draft: LocalDraft,
+    /// The Performance item selected, by key.
+    pub perf_selected: Option<String>,
 }
 
 impl ServicesState {
@@ -152,6 +211,17 @@ impl ServicesState {
             log_level: String::new(),
             ask: None,
             notice: None,
+            page: Page::Overview,
+            containers: Vec::new(),
+            docker_error: None,
+            containers_next: None,
+            containers_busy: false,
+            container_id: None,
+            container_log: None,
+            env_page: 0,
+            picked: Vec::new(),
+            draft: LocalDraft::default(),
+            perf_selected: None,
         }
     }
 
@@ -402,4 +472,33 @@ pub enum Msg {
     LogLevel(String),
     /// Read the dev ports now.
     Refresh,
+    /// Show this page.
+    Page(Page),
+    /// The Docker containers were read, or why they could not be.
+    Containers(Result<Vec<Container>, String>),
+    /// Show the log of this container.
+    ViewContainer(String),
+    /// The log of a container was read, or why it could not be.
+    ContainerLog {
+        id: String,
+        result: Result<String, String>,
+    },
+    /// Show this page of environment keys.
+    EnvPage(usize),
+    /// Pick a package for the next update, or drop the pick.
+    TogglePackage(String),
+    /// Select this Performance item.
+    PerfSelect(String),
+    /// The local command draft's name changed.
+    DraftName(String),
+    /// The local command draft's working folder changed.
+    DraftCwd(String),
+    /// The local command draft's shell command changed.
+    DraftShell(String),
+    /// Save the local command draft in the folder.
+    SaveLocal,
+    /// Local commands were saved, or why they could not be.
+    LocalSaved(Result<String, String>),
+    /// Ask to remove this local command.
+    AskRemoveLocal(String),
 }

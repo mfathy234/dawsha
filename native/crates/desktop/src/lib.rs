@@ -40,6 +40,8 @@ pub mod recent;
 pub mod recordings;
 pub mod selection;
 pub mod services;
+pub mod services_pages;
+pub mod services_run_store;
 pub mod services_ui;
 pub mod services_ui_runtime;
 pub mod session_outputs;

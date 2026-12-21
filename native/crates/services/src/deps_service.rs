@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
 
 use crate::deps_outdated::{
     check_command, display_command, manager_id, npm_outdated_error, parse_outdated,
@@ -29,10 +30,38 @@ pub struct RunOutcome {
     pub error: Option<String>,
 }
 
-/// Runs one command in a folder, handing each chunk of output to `on_data`.
+/// The longest an outdated check may run.
+pub const CHECK_TIMEOUT: Duration = Duration::from_secs(120);
+/// The longest a .NET outdated check may run.
+pub const DOTNET_CHECK_TIMEOUT: Duration = Duration::from_secs(300);
+/// The longest a package update command may run.
+pub const UPDATE_TIMEOUT: Duration = Duration::from_secs(900);
+
+/// How long a command may run: checks get two minutes (five for .NET), updates fifteen, as Electron's runner sets them.
+pub fn timeout_for(command: &DepsCommand) -> Duration {
+    let args: Vec<&str> = command.args.iter().map(String::as_str).collect();
+    let checking = args.first() == Some(&"outdated")
+        || args
+            .iter()
+            .any(|arg| *arg == "--outdated" || *arg == "--outdated=true")
+        || (args.contains(&"list") && args.contains(&"pip"));
+    match (checking, command.program) {
+        (false, _) => UPDATE_TIMEOUT,
+        (true, "dotnet") => DOTNET_CHECK_TIMEOUT,
+        (true, _) => CHECK_TIMEOUT,
+    }
+}
+
+/// Runs one command in a folder, handing each chunk of output to `on_data`; the run is ended once `timeout` has passed.
 pub trait DepsRunner {
-    /// Runs `command` in `cwd`.
-    fn run(&self, command: &DepsCommand, cwd: &Path, on_data: &mut dyn FnMut(&str)) -> RunOutcome;
+    /// Runs `command` in `cwd`, ending it after `timeout`.
+    fn run(
+        &self,
+        command: &DepsCommand,
+        cwd: &Path,
+        timeout: Duration,
+        on_data: &mut dyn FnMut(&str),
+    ) -> RunOutcome;
 }
 
 /// The packages a check found, and when it ran (epoch milliseconds).
@@ -121,11 +150,8 @@ impl DepsService {
         } else {
             root.join(&project.dir)
         };
-        let run = runner.run(
-            &check_command(project.manager, &project.file),
-            &cwd,
-            &mut |_| {},
-        );
+        let command = check_command(project.manager, &project.file);
+        let run = runner.run(&command, &cwd, timeout_for(&command), &mut |_| {});
         if let Some(error) = run.error {
             return Err(error);
         }
@@ -219,7 +245,7 @@ impl DepsService {
         };
         for command in &commands {
             send(&format!("$ {}\n", display_command(command)));
-            let run = runner.run(command, &cwd, &mut send);
+            let run = runner.run(command, &cwd, timeout_for(command), &mut send);
             if run.error.is_some() || run.code != Some(0) {
                 return Err(run
                     .error

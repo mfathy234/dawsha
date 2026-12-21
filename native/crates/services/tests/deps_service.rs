@@ -5,10 +5,14 @@ mod common;
 use std::cell::RefCell;
 use std::path::Path;
 use std::sync::Mutex;
+use std::time::Duration;
 
 use common::TempTree;
 use dawsha_services::deps_outdated::{display_command, DepsCommand, UpdateTarget};
-use dawsha_services::deps_service::{DepsRunner, DepsService, RunOutcome, GONE};
+use dawsha_services::deps_service::{
+    timeout_for, DepsRunner, DepsService, RunOutcome, CHECK_TIMEOUT, DOTNET_CHECK_TIMEOUT, GONE,
+    UPDATE_TIMEOUT,
+};
 
 struct FakeRunner {
     outcomes: Mutex<Vec<RunOutcome>>,
@@ -29,7 +33,13 @@ impl FakeRunner {
 }
 
 impl DepsRunner for FakeRunner {
-    fn run(&self, command: &DepsCommand, _cwd: &Path, on_data: &mut dyn FnMut(&str)) -> RunOutcome {
+    fn run(
+        &self,
+        command: &DepsCommand,
+        _cwd: &Path,
+        _timeout: Duration,
+        on_data: &mut dyn FnMut(&str),
+    ) -> RunOutcome {
         self.seen
             .lock()
             .expect("seen")
@@ -230,4 +240,42 @@ fn an_invalid_package_name_is_refused_before_any_command() {
         .expect_err("bad name");
     assert_eq!(error, "A package name or version is not valid.");
     assert!(runner.commands().is_empty());
+}
+
+fn command(program: &'static str, args: &[&str]) -> DepsCommand {
+    DepsCommand {
+        program,
+        args: args.iter().map(|arg| arg.to_string()).collect(),
+    }
+}
+
+#[test]
+fn checks_get_two_minutes_and_dotnet_checks_five() {
+    assert_eq!(
+        timeout_for(&command("npm", &["outdated", "--json"])),
+        CHECK_TIMEOUT
+    );
+    assert_eq!(CHECK_TIMEOUT, Duration::from_secs(120));
+    assert_eq!(
+        timeout_for(&command("pip", &["list", "--outdated", "--format=json"])),
+        CHECK_TIMEOUT
+    );
+    assert_eq!(
+        timeout_for(&command("dotnet", &["list", "package", "--outdated"])),
+        DOTNET_CHECK_TIMEOUT
+    );
+    assert_eq!(DOTNET_CHECK_TIMEOUT, Duration::from_secs(300));
+}
+
+#[test]
+fn updates_get_fifteen_minutes_whatever_the_program() {
+    assert_eq!(
+        timeout_for(&command("npm", &["install", "left-pad@1.3.0"])),
+        UPDATE_TIMEOUT
+    );
+    assert_eq!(
+        timeout_for(&command("dotnet", &["add", "package", "Serilog"])),
+        UPDATE_TIMEOUT
+    );
+    assert_eq!(timeout_for(&command("npm", &[])), Duration::from_secs(900));
 }

@@ -1,5 +1,6 @@
-//! The Services layout's messages: the folder read when the layout opens, the dev ports and the selected service sampled on a
-//! throttle, and the starts, stops, restarts, port frees and package checks and updates. Each one runs off the window's thread.
+//! The Services layout's messages: the folder read when the layout opens, the dev ports (also on Home), the selected service or
+//! the Performance items sampled on a throttle, and the starts, stops, restarts, port frees and package checks and updates. Each
+//! one runs off the window's thread.
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -10,8 +11,10 @@ use dawsha_services::run_commands::RunCommand;
 use dawsha_services::service_history::Reading;
 use iced::Task;
 
+use super::services_pages_ui as pages;
 use super::{App, Layout, Msg};
-use crate::services_ui::{self as ui, Ask, Msg as ServicesMsg};
+use crate::services_pages::{keep_picks, pane_roots, picked_packages, toggle_pick};
+use crate::services_ui::{self as ui, Ask, Msg as ServicesMsg, Page};
 use crate::services_ui_runtime::{Discovered, Runtime};
 
 /// The sentence shown when the Services layout has no folder to read.
@@ -20,12 +23,15 @@ const NO_FOLDER: &str = "Choose a folder to see its services.";
 const UPDATED: &str = "Packages updated. Press Check to see what is left.";
 
 /// Wraps a services message so it can be returned as a window message.
-fn wrap(message: ServicesMsg) -> Msg {
+pub(super) fn wrap(message: ServicesMsg) -> Msg {
     Msg::Services(message)
 }
 
 /// Opens the Services layout: the folder is read at once, and the ports and the selected service on the next ticks.
 pub(super) fn services_show(app: &mut App) -> Task<Msg> {
+    app.services
+        .runtime
+        .load_overrides(app.settings.run_commands.clone());
     let Some(folder) = app.settings.folder.clone() else {
         app.services.reset_for(None);
         app.services.error = Some(NO_FOLDER.to_string());
@@ -56,21 +62,40 @@ fn discover(app: &mut App, folder: String) -> Task<Msg> {
     )
 }
 
-/// Reads the dev ports and samples the selected service again when their throttles have passed.
+/// The terminal panes' shell processes, for the port scanner to attribute ports to.
+fn pane_pids(app: &App) -> Vec<(u64, u32)> {
+    app.panes
+        .iter()
+        .filter_map(|pane| {
+            pane.launch
+                .as_ref()
+                .map(|launch| (pane.snapshot.session.0, launch.pid))
+        })
+        .collect()
+}
+
+/// Reads the dev ports and samples the selected service again when their throttles have passed. Home reads the ports too.
 pub(super) fn services_tick(app: &mut App, now: Instant) -> Task<Msg> {
-    if app.layout != Layout::Services {
+    let on_services = app.layout == Layout::Services;
+    if !on_services && app.layout != Layout::Home {
         return Task::none();
     }
-    app.services.runs = app.services.runtime.runs();
+    app.services.runtime.set_panes(pane_roots(pane_pids(app)));
+    if on_services {
+        app.services.runs = app.services.runtime.runs();
+    }
     let mut tasks = Vec::new();
     if ui::due(app.services.ports_next, now, app.services.ports_busy) {
         app.services.ports_busy = true;
         app.services.ports_next = Some(now + ui::PORTS_EVERY);
         tasks.push(read_ports(app, false));
     }
-    if ui::due(app.services.sample_next, now, app.services.sample_busy) {
-        app.services.sample_next = Some(now + ui::SAMPLE_EVERY);
-        tasks.extend(sample(app));
+    if on_services {
+        if ui::due(app.services.sample_next, now, app.services.sample_busy) {
+            app.services.sample_next = Some(now + ui::SAMPLE_EVERY);
+            tasks.extend(sample(app));
+        }
+        tasks.push(pages::containers_tick(app, now));
     }
     Task::batch(tasks)
 }
@@ -82,8 +107,11 @@ fn read_ports(app: &App, force: bool) -> Task<Msg> {
     })
 }
 
-/// Samples the process of the selected run, when it has one that is alive.
+/// Samples the Performance items on that page, or else the process of the selected run when it has one that is alive.
 fn sample(app: &mut App) -> Option<Task<Msg>> {
+    if app.services.page == Page::Performance {
+        return pages::sample_performance(app);
+    }
     let run = app.services.selected_run()?.clone();
     let pid = app
         .services
@@ -97,7 +125,7 @@ fn sample(app: &mut App) -> Option<Task<Msg>> {
     let at = ui::now_millis();
     Some(Task::perform(
         async move {
-            let live = runtime.sample(&[pid]);
+            let live = runtime.sample(&[pid], &[]);
             ui::readings_for(&live, &run.id, pid)
         },
         move |readings| wrap(ServicesMsg::Sampled { at, readings }),
@@ -140,12 +168,47 @@ pub(super) fn services_update(app: &mut App, message: ServicesMsg) -> Task<Msg> 
             Task::none()
         }
         ServicesMsg::Refresh => refresh(app),
+        ServicesMsg::Page(page) => pages::page(app, page),
+        ServicesMsg::Containers(result) => pages::containers(app, result),
+        ServicesMsg::ViewContainer(id) => pages::view_container(app, id),
+        ServicesMsg::ContainerLog { id, result } => pages::container_log(app, &id, result),
+        ServicesMsg::EnvPage(page) => {
+            app.services.env_page = page;
+            Task::none()
+        }
+        ServicesMsg::TogglePackage(name) => {
+            app.services.picked = toggle_pick(&app.services.picked, &name);
+            Task::none()
+        }
+        ServicesMsg::PerfSelect(key) => {
+            app.services.perf_selected = Some(key);
+            Task::none()
+        }
+        ServicesMsg::DraftName(text) => {
+            app.services.draft.name = text;
+            Task::none()
+        }
+        ServicesMsg::DraftCwd(text) => {
+            app.services.draft.cwd = text;
+            Task::none()
+        }
+        ServicesMsg::DraftShell(text) => {
+            app.services.draft.shell = text;
+            Task::none()
+        }
+        ServicesMsg::SaveLocal => pages::save_local(app),
+        ServicesMsg::LocalSaved(result) => pages::local_saved(app, result),
+        ServicesMsg::AskRemoveLocal(id) => {
+            pages::ask_remove_local(app, &id);
+            Task::none()
+        }
     }
 }
 
-fn refresh(app: &mut App) -> Task<Msg> {
+pub(super) fn refresh(app: &mut App) -> Task<Msg> {
     app.services.ports_next = None;
     app.services.sample_next = None;
+    app.services.containers_next = None;
     match app.services.folder.clone() {
         Some(folder) if !app.services.discovering => discover(app, folder),
         _ => Task::none(),
@@ -188,12 +251,18 @@ fn ports_read(app: &mut App, result: Result<PortsSnapshot, String>) -> Task<Msg>
 
 fn sampled(app: &mut App, at: i64, readings: &[Reading]) -> Task<Msg> {
     app.services.sample_busy = false;
-    let tracked: Vec<String> = app
-        .services
-        .selected_run()
-        .map(|run| run.id.clone())
-        .into_iter()
-        .collect();
+    let tracked: Vec<String> = if app.services.page == Page::Performance {
+        pages::perf_list(&app.services)
+            .into_iter()
+            .map(|item| item.key)
+            .collect()
+    } else {
+        app.services
+            .selected_run()
+            .map(|run| run.id.clone())
+            .into_iter()
+            .collect()
+    };
     if app.services.history.record(at, readings, &tracked).is_err() {
         app.services.history.clear();
     }
@@ -214,6 +283,7 @@ fn checked(app: &mut App, result: Result<CheckedPackages, String>) -> Task<Msg> 
     app.services.deps_busy = false;
     match result {
         Ok(packages) => {
+            app.services.picked = keep_picks(&app.services.picked, &packages.packages);
             app.services.deps = Some(packages);
             app.services.deps_error = None;
         }
@@ -243,10 +313,11 @@ fn command_action(app: &mut App, id: String, action: Action) -> Task<Msg> {
         return Task::none();
     };
     let folder = found.folder.clone();
+    let selection = found.selection_id.clone();
     app.services.busy = true;
     let runtime = Arc::clone(&app.services.runtime);
     Task::perform(
-        async move { run_command(&runtime, &folder, &command, action) },
+        async move { run_command(&runtime, &folder, &selection, &command, action) },
         |result| wrap(ServicesMsg::Done(result)),
     )
 }
@@ -254,16 +325,17 @@ fn command_action(app: &mut App, id: String, action: Action) -> Task<Msg> {
 fn run_command(
     runtime: &Runtime,
     folder: &str,
+    selection: &str,
     command: &RunCommand,
     action: Action,
 ) -> Result<String, String> {
     match action {
         Action::Start => runtime
-            .start(folder, command)
+            .start(folder, selection, command)
             .map(|run| format!("Started {}.", run.name))
             .map_err(|error| error.message().to_string()),
         Action::Restart => runtime
-            .restart(folder, command)
+            .restart(folder, selection, command)
             .map(|run| format!("Restarted {}.", run.name))
             .map_err(|error| error.message().to_string()),
     }
@@ -317,13 +389,18 @@ fn ask_update(app: &mut App) -> Task<Msg> {
         .discovered
         .as_ref()
         .and_then(|found| found.projects.first().cloned());
-    let packages = app
+    let all = app
         .services
         .deps
         .as_ref()
         .map(|c| c.packages.clone())
         .unwrap_or_default();
-    match project.and_then(|project| ui::update_ask(&project, &packages)) {
+    let chosen = picked_packages(&all, &app.services.picked);
+    if chosen.is_empty() {
+        notice(app, "Pick at least one package to update.", true);
+        return Task::none();
+    }
+    match project.and_then(|project| ui::update_ask(&project, &chosen)) {
         Some(ask) => app.services.ask = Some(ask),
         None => notice(app, "Nothing to update.", false),
     }
@@ -335,6 +412,9 @@ fn confirm(app: &mut App) -> Task<Msg> {
     let Some(ask) = app.services.ask.take() else {
         return Task::none();
     };
+    if let Ask::RemoveLocal { id, .. } = &ask {
+        return pages::remove_local(app, id);
+    }
     let Some(folder) = app
         .services
         .discovered
@@ -359,11 +439,13 @@ fn confirm(app: &mut App) -> Task<Msg> {
             } => runtime
                 .update(&folder, &project_id, &packages)
                 .map(|_| UPDATED.to_string()),
+            Ask::RemoveLocal { .. } => Err("Nothing was removed.".to_string()),
         }
     };
     Task::perform(work, |result| wrap(ServicesMsg::Done(result)))
 }
 
-fn notice(app: &mut App, text: &str, failed: bool) {
+/// Shows a sentence under the layout; `failed` colours it as an error.
+pub(super) fn notice(app: &mut App, text: &str, failed: bool) {
     app.services.notice = Some((text.to_string(), failed));
 }

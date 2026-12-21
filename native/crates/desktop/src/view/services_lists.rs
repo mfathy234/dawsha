@@ -203,6 +203,7 @@ fn packages_list<'a>(
         let from = package.current.as_deref().unwrap_or("—");
         list = list.push(
             row![
+                pick_button(state, &package.name, p),
                 text(package.name.clone())
                     .size(12)
                     .font(bold())
@@ -215,13 +216,28 @@ fn packages_list<'a>(
             .spacing(12),
         );
     }
-    let count = packages.len();
+    let count = state.picked.len();
     let plural = if count == 1 { "package" } else { "packages" };
+    let label = if count == 0 {
+        "Update selected".to_string()
+    } else {
+        format!("Update {count} {plural}")
+    };
     let busy = state.busy || state.deps_busy;
     list.push(Space::new().height(Length::Fixed(4.0))).push(
-        button(text(format!("Update {count} {plural}")).size(12))
+        button(text(label).size(12))
             .padding(Padding::from([4.0, 10.0]))
             .style(move |_, status| control(p, status, false))
-            .on_press_maybe((!busy).then_some(act(ServicesMsg::AskUpdate))),
+            .on_press_maybe((!busy && count > 0).then_some(act(ServicesMsg::AskUpdate))),
     )
+}
+
+/// Picks a package for the next update, or drops the pick; the label shows which.
+fn pick_button<'a>(state: &ServicesState, name: &str, p: Palette) -> Element<'a, Msg> {
+    let picked = state.picked.iter().any(|item| item == name);
+    button(text(if picked { "Picked" } else { "Pick" }).size(11))
+        .padding(Padding::from([2.0, 8.0]))
+        .style(move |_, status| control(p, status, picked))
+        .on_press(act(ServicesMsg::TogglePackage(name.to_string())))
+        .into()
 }
