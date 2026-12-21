@@ -205,3 +205,38 @@ fn source_save_marks_only_debugged_apps_for_restart() {
     runs.file_saved(&folder, "src/Program.cs");
     assert!(runs.list().is_empty());
 }
+
+#[test]
+fn stop_marks_a_running_app_as_exited() {
+    let root = temp_folder("run-service-stop");
+    let folder = folder_text(&root);
+    let id = save_config(&folder, &custom("Stop target")).expect("save");
+    let runs = service(&root, Arc::new(Mutex::new(Vec::new())));
+    let app = match runs.run(&folder, &id, RunMode::Run, RunOptions::default()) {
+        RunOutcome::Ok(app) => app,
+        other => panic!("expected a started app, got {other:?}"),
+    };
+    runs.stop(&app.id).expect("stop");
+    assert!(runs
+        .list()
+        .iter()
+        .any(|item| item.id == app.id && item.status == AppStatus::Exited));
+}
+
+#[test]
+fn restart_starts_the_same_configuration_again() {
+    let root = temp_folder("run-service-restart");
+    let folder = folder_text(&root);
+    let id = save_config(&folder, &custom("Restart target")).expect("save");
+    let runs = service(&root, Arc::new(Mutex::new(Vec::new())));
+    let first = match runs.run(&folder, &id, RunMode::Run, RunOptions::default()) {
+        RunOutcome::Ok(app) => app,
+        other => panic!("expected a started app, got {other:?}"),
+    };
+    let restarted = match runs.restart(&first.id) {
+        RunOutcome::Ok(app) => app,
+        other => panic!("expected a restarted app, got {other:?}"),
+    };
+    assert_ne!(first.id, restarted.id);
+    assert_eq!(restarted.config_id, id);
+}

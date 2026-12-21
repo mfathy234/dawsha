@@ -109,16 +109,32 @@ impl RunService {
                 rec.app.mode,
                 rec.config.base.id.clone(),
                 rec.options.clone(),
+                rec.pid,
                 Arc::clone(&rec.exited),
             )
         });
-        let Some((folder, mode, config_id, options, exited)) = found else {
+        let Some((folder, mode, config_id, options, pid, exited)) = found else {
             return RunOutcome::Error("That app is no longer there.".to_string());
         };
-        if let Err(error) = self.stop(app_id) {
-            return RunOutcome::Error(error.message().to_string());
+        if self.stop(app_id).is_err() {
+            return RunOutcome::Error(STOP_FAILURE_MESSAGE.to_string());
         }
-        while !exited.wait_for(Duration::from_secs(60)) {}
+        if !exited.wait_for(RESTART_WAIT) {
+            let Some(pid) = pid else {
+                return RunOutcome::Error(STOP_FAILURE_MESSAGE.to_string());
+            };
+            if (self.inner.deps.killer)(pid).is_err() || !exited.wait_for(RESTART_WAIT) {
+                self.inner.find(app_id, |rec, events| {
+                    rec.append(
+                        &format!("\n{STOP_FAILURE_MESSAGE}\n"),
+                        OutputCategory::Stderr,
+                        events,
+                    );
+                });
+                self.inner.publish();
+                return RunOutcome::Error(STOP_FAILURE_MESSAGE.to_string());
+            }
+        }
         self.remove(app_id);
         self.run(&folder, &config_id, mode, options)
     }

@@ -41,6 +41,8 @@ use io::{spawn_app, Spawner};
 
 const HOT_READY: Duration = Duration::from_secs(120);
 const STOP_WAIT: Duration = Duration::from_secs(6);
+const RESTART_WAIT: Duration = Duration::from_secs(6);
+const STOP_FAILURE_MESSAGE: &str = "Could not stop this app. Try Stop again.";
 const SOURCE_EXTENSIONS: [&str; 14] = [
     ".cs", ".csproj", ".razor", ".cshtml", ".ts", ".tsx", ".js", ".mjs", ".cjs", ".jsx", ".py",
     ".json", ".props", ".targets",
