@@ -103,6 +103,38 @@ pub fn http_view(app: &App, p: Palette) -> Element<'_, Msg> {
             .wrap(),
         );
         main = main.push(request_tabs(request, &look));
+        main = main.push(
+            row![
+                ui::btn(
+                    &look,
+                    if state.script_phase {
+                        Kind::Primary
+                    } else {
+                        Kind::Default
+                    },
+                    "Pre-request"
+                )
+                .on_press(Msg::Http(HttpMsg::ScriptPhase(true))),
+                ui::btn(
+                    &look,
+                    if !state.script_phase {
+                        Kind::Primary
+                    } else {
+                        Kind::Default
+                    },
+                    "Post-response"
+                )
+                .on_press(Msg::Http(HttpMsg::ScriptPhase(false))),
+            ]
+            .spacing(ui::tokens::SP2)
+            .wrap(),
+        );
+        main = main.push(ui::code_editor(
+            &look,
+            &state.script_editor,
+            |action| Msg::Http(HttpMsg::ScriptEdit(action)),
+            140.0,
+        ));
         main = main.push(ui::code_editor(
             &look,
             &state.editor,
@@ -144,6 +176,7 @@ pub fn http_view(app: &App, p: Palette) -> Element<'_, Msg> {
         ));
     }
     main = main.push(runner_panel(state, &look));
+    main = main.push(mock_panel(state, &look));
     let content = row![side, ui::scroll(&look, main)]
         .spacing(ui::tokens::SP4)
         .height(Length::Fill);
@@ -266,6 +299,16 @@ fn response_panel(state: &crate::app::http::HttpState, look: &Look) -> Element<'
         |value| format!("Status: {value}"),
     );
     let formatted = serde_json::to_string_pretty(response).unwrap_or_else(|_| response.to_string());
+    let tests = response
+        .get("tests")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let passed = tests
+        .iter()
+        .filter(|test| test.get("passed").and_then(Value::as_bool) == Some(true))
+        .count();
+    let failed = tests.len().saturating_sub(passed);
     let request_id = state.request_id.clone().unwrap_or_default();
     let tabs = ui::tabs(
         look,
@@ -297,16 +340,29 @@ fn response_panel(state: &crate::app::http::HttpState, look: &Look) -> Element<'
     ui::card_headed(
         look,
         "Response",
-        vec![ui::chip(
-            look,
-            if response.get("status").is_some() {
-                ui::Tone::Done
-            } else {
-                ui::Tone::Error
-            },
-            status,
-        )
-        .into()],
+        vec![
+            ui::chip(
+                look,
+                if response.get("status").is_some() {
+                    ui::Tone::Done
+                } else {
+                    ui::Tone::Error
+                },
+                status,
+            )
+            .into(),
+            ui::chip(look, ui::Tone::Done, format!("{passed} passed")).into(),
+            ui::chip(
+                look,
+                if failed == 0 {
+                    ui::Tone::Muted
+                } else {
+                    ui::Tone::Error
+                },
+                format!("{failed} failed"),
+            )
+            .into(),
+        ],
         content,
     )
     .into()
@@ -343,4 +399,55 @@ fn runner_panel(state: &crate::app::http::HttpState, look: &Look) -> Element<'st
         .spacing(ui::tokens::SP2)
         .wrap(),
     )
+}
+
+fn mock_panel(state: &crate::app::http::HttpState, look: &Look) -> Element<'static, Msg> {
+    let control = if let Some(server) = &state.mock_server {
+        row![
+            ui::chip(look, ui::Tone::Done, format!("127.0.0.1:{}", server.port)),
+            ui::btn(look, Kind::Default, "Stop mock server").on_press(Msg::Http(HttpMsg::StopMock)),
+        ]
+        .spacing(ui::tokens::SP2)
+        .wrap()
+    } else {
+        row![ui::btn(look, Kind::Default, "Start mock server")
+            .on_press(Msg::Http(HttpMsg::StartMock))]
+        .wrap()
+    };
+    let mut rows = column![control].spacing(ui::tokens::SP2);
+    let hits = state
+        .mock_server
+        .as_ref()
+        .and_then(|server| {
+            state
+                .mock_manager
+                .as_ref()
+                .map(|manager| manager.log(&server.id))
+        })
+        .unwrap_or_default();
+    if hits.is_empty() {
+        rows = rows.push(ui::empty_line(
+            look,
+            if state.mock_server.is_some() {
+                "Waiting for the first call."
+            } else {
+                "Start the server to see calls."
+            },
+        ));
+    } else {
+        for hit in hits.into_iter().take(20) {
+            rows = rows.push(ui::list_row(
+                look,
+                format!(
+                    "{}  {}  {}  {}",
+                    hit.method,
+                    hit.path,
+                    hit.status,
+                    hit.example_name
+                        .unwrap_or_else(|| "no example matches".to_owned())
+                ),
+            ));
+        }
+    }
+    ui::section(look, "Mock server", None, rows)
 }

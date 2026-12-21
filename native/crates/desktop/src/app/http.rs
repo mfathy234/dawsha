@@ -22,6 +22,10 @@ pub struct HttpState {
     pub request_id: Option<String>,
     /// JSON editor for the selected request, including all supported auth and body kinds.
     pub editor: text_editor::Content,
+    /// JavaScript editor for the selected request's active script phase.
+    pub script_editor: text_editor::Content,
+    /// Whether the active script editor shows the pre-request or post-response phase.
+    pub script_phase: bool,
     /// Last request result.
     pub response: Option<Value>,
     /// Request is currently running.
@@ -38,6 +42,10 @@ pub struct HttpState {
     pub delete_request: Option<(String, Vec<String>)>,
     /// Destination folder id for Move, empty means the collection root.
     pub move_parent: String,
+    /// Active per-collection loopback server.
+    pub mock_server: Option<dawsha_http::MockServer>,
+    /// Manager that owns the active mock listener.
+    pub mock_manager: Option<Arc<dawsha_http::MockServers>>,
 }
 
 /// Actions available on the HTTP screen.
@@ -48,6 +56,8 @@ pub enum HttpMsg {
     SelectCollection(String),
     SelectRequest(String),
     Edit(text_editor::Action),
+    ScriptEdit(text_editor::Action),
+    ScriptPhase(bool),
     Save,
     Saved(Result<(), String>),
     AddCollection,
@@ -66,6 +76,8 @@ pub enum HttpMsg {
     RunProgress(dawsha_http::RunProgress),
     RunFinished(Result<Vec<dawsha_http::RunStep>, String>),
     CancelRun,
+    StartMock,
+    StopMock,
 }
 
 /// Handles an HTTP screen action.
@@ -103,6 +115,24 @@ pub fn update(app: &mut super::App, message: HttpMsg) -> Task<super::Msg> {
         }
         HttpMsg::Edit(action) => {
             app.http.editor.perform(action);
+            Task::none()
+        }
+        HttpMsg::ScriptEdit(action) => {
+            app.http.script_editor.perform(action);
+            Task::none()
+        }
+        HttpMsg::ScriptPhase(pre) => {
+            if let Ok(mut edited) = super::http_editor::edited_request(&app.http) {
+                let previous = if app.http.script_phase {
+                    "preRequest"
+                } else {
+                    "postResponse"
+                };
+                edited["scripts"][previous] = Value::String(app.http.script_editor.text());
+                app.http.editor = text_editor::Content::with_text(&edited.to_string());
+            }
+            app.http.script_phase = pre;
+            super::http_editor::select_script(&mut app.http);
             Task::none()
         }
         HttpMsg::Save => save(app),
@@ -187,7 +217,68 @@ pub fn update(app: &mut super::App, message: HttpMsg) -> Task<super::Msg> {
             }
             Task::none()
         }
+        HttpMsg::StartMock => start_mock(app),
+        HttpMsg::StopMock => {
+            if let (Some(manager), Some(server)) = (&app.http.mock_manager, &app.http.mock_server) {
+                let _ = manager.stop(&server.id);
+            }
+            app.http.mock_server = None;
+            app.http.mock_manager = None;
+            Task::none()
+        }
     }
+}
+
+fn start_mock(app: &mut super::App) -> Task<super::Msg> {
+    let Some(collection) = app
+        .http
+        .workspace
+        .as_ref()
+        .and_then(|workspace| workspace.get("collections"))
+        .and_then(Value::as_array)
+        .and_then(|items| {
+            items.iter().find(|item| {
+                item.get("id").and_then(Value::as_str) == app.http.collection_id.as_deref()
+            })
+        })
+        .cloned()
+    else {
+        return Task::none();
+    };
+    let id = format!("http-{}", std::process::id());
+    let collection_id = collection
+        .get("id")
+        .and_then(Value::as_str)
+        .unwrap_or("collection")
+        .to_owned();
+    let loader_collection_id = collection_id.clone();
+    let manager = Arc::new(dawsha_http::MockServers::new(
+        move |requested| {
+            if requested == loader_collection_id {
+                Ok(collection.clone())
+            } else {
+                Err("The selected collection is unavailable.".into())
+            }
+        },
+        |_, _| {},
+    ));
+    let mock = dawsha_http::MockServer {
+        id: id.clone(),
+        name: "Current collection mock".to_owned(),
+        collection_id,
+        port: 0,
+        delay_ms: 0,
+        running: false,
+    };
+    match manager.start(mock) {
+        Ok(started) => {
+            app.http.mock_server = Some(started);
+            app.http.mock_manager = Some(manager);
+            app.http.error = None;
+        }
+        Err(error) => app.http.error = Some(error),
+    }
+    Task::none()
 }
 
 fn paths(app: &super::App) -> (PathBuf, PathBuf, PathBuf) {
@@ -224,6 +315,12 @@ fn save(app: &mut super::App) -> Task<super::Msg> {
             return Task::none();
         }
     };
+    let script_key = if app.http.script_phase {
+        "preRequest"
+    } else {
+        "postResponse"
+    };
+    request["scripts"][script_key] = Value::String(app.http.script_editor.text());
     request["id"] = Value::String(request_id.to_owned());
     let mut workspace = workspace.clone();
     let Some(collection) = workspace
@@ -282,6 +379,7 @@ fn add_collection(app: &mut super::App) -> Task<super::Msg> {
         app.http.collection_id = Some(id);
         app.http.request_id = None;
         app.http.editor = text_editor::Content::new();
+        app.http.script_editor = text_editor::Content::new();
     }
     save_workspace(app)
 }
@@ -309,6 +407,7 @@ fn add_request(app: &mut super::App) -> Task<super::Msg> {
     }
     app.http.request_id = Some(id);
     app.http.editor = text_editor::Content::with_text(&request.to_string());
+    app.http.script_editor = text_editor::Content::new();
     save_workspace(app)
 }
 
