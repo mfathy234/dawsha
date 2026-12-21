@@ -25,6 +25,7 @@ const LEGACY: &[&str] = &[
     "panel.rs",
     "pr_watch.rs",
     "recordings.rs",
+    "session.rs",
     "services.rs",
     "services_graph.rs",
     "services_lists.rs",

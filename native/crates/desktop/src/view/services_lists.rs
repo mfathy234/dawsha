@@ -1,84 +1,83 @@
-//! The Services layout's lists: the selected service's CPU, memory and graph, the dev ports and the outdated packages.
+//! The Services overview lists: selected service metrics, dev ports and outdated packages.
 
 use super::services_graph::Graph;
-use super::widgets::{bold, control, surface};
 use crate::app::Msg;
-use crate::services_ui::{self as ui, Msg as ServicesMsg, ServicesState};
+use crate::services_ui::{self as service, Msg as ServicesMsg, ServicesState};
 use crate::theme::Palette;
+use crate::ui::{self, IconSize, Kind, Look, Role, Tone};
 use dawsha_services::dev_port_actions::{can_offer_stop, format_uptime, visible_ports};
 use dawsha_services::dev_port_scan::PortsSnapshot;
 use dawsha_services::dev_ports::DevPort;
-use iced::widget::{button, canvas, column, container, row, text, Column, Space};
-use iced::{Element, Length, Padding};
+use iced::widget::{canvas, column, row, Column};
+use iced::{Element, Length};
 
-/// The width of the graph in pixels; the points are scaled to this box.
 const GRAPH_WIDTH: f64 = 420.0;
-/// The height of the graph in pixels.
 const GRAPH_HEIGHT: f64 = 96.0;
-/// The most outdated packages listed at once.
 const PACKAGE_ROWS: usize = 200;
-
 fn act(message: ServicesMsg) -> Msg {
     Msg::Services(message)
 }
 
-/// A titled block of the layout.
+/// A titled Services block with design system spacing and typography.
 pub(super) fn section<'a>(title: &'a str, body: Column<'a, Msg>, p: Palette) -> Element<'a, Msg> {
-    column![
-        text(title).size(13).font(bold()).color(p.text2),
-        body.spacing(6)
-    ]
-    .spacing(8)
-    .into()
+    ui::section(&Look::new(p), title, None, body)
 }
 
-/// A line of muted text inside a section.
+/// A quiet status sentence inside a Services section.
 pub(super) fn note<'a>(message: impl Into<String>, p: Palette) -> Column<'a, Msg> {
-    Column::new().push(text(message.into()).size(12).color(p.text2))
+    Column::new().push(ui::empty_line(&Look::new(p), message))
 }
 
-/// The selected service: its status, CPU and memory now, and the graph of its recent samples.
+/// The selected service's status, current CPU and memory, and recent graph.
 pub(super) fn service_section(state: &ServicesState, p: Palette) -> Element<'_, Msg> {
-    let body = match (state.selected_command(), state.selected_run()) {
+    let look = Look::new(p);
+    let body: Element<'_, Msg> = match (state.selected_command(), state.selected_run()) {
         (None, _) => note(
             "Select a service or start a project command to see its output here.",
             p,
-        ),
-        (Some(_), None) => note("Not running. Start it to see its CPU and memory here.", p),
+        )
+        .into(),
+        (Some(_), None) => note("Not running. Start it to see its CPU and memory here.", p).into(),
         (Some(_), Some(run)) => {
-            let now = ui::now_millis();
-            let latest = ui::latest_reading(&state.history, &run.id, now);
+            let now = service::now_millis();
+            let latest = service::latest_reading(&state.history, &run.id, now);
             let cpu = latest
                 .and_then(|s| s.cpu)
                 .map_or("—".to_string(), |v| format!("{v:.1}%"));
             let memory = latest.map_or("—".to_string(), |s| format!("{:.0} MB", s.memory_mb));
-            let samples = state.history.window(&run.id, ui::GRAPH_SECONDS, now);
-            let lines = ui::graph_lines(&samples, GRAPH_WIDTH, GRAPH_HEIGHT);
-            let stats = row![
-                text(format!("{} · {}", run.name, ui::status_word(run.status)))
-                    .size(12)
-                    .width(Length::Fill),
-                text(format!("CPU {cpu}")).size(12).color(p.text2),
-                text(format!("Memory {memory}")).size(12).color(p.text2),
-            ]
-            .spacing(12);
+            let samples = state.history.window(&run.id, service::GRAPH_SECONDS, now);
             let graph = canvas(Graph {
-                lines,
-                cpu: p.accent,
-                memory: p.working,
+                lines: service::graph_lines(&samples, GRAPH_WIDTH, GRAPH_HEIGHT),
+                cpu: look.p.accent,
+                memory: look.p.working,
             })
-            .width(Length::Fixed(GRAPH_WIDTH as f32))
-            .height(Length::Fixed(GRAPH_HEIGHT as f32));
-            column![stats, graph].spacing(8)
+            .width(Length::Fill)
+            .height(Length::Fixed(96.0));
+            column![
+                row![
+                    ui::t(
+                        &look,
+                        Role::CardTitle,
+                        format!("{} · {}", run.name, service::status_word(run.status))
+                    )
+                    .width(Length::Fill),
+                    ui::t(&look, Role::Secondary, format!("CPU {cpu}")),
+                    ui::t(&look, Role::Secondary, format!("Memory {memory}"))
+                ]
+                .spacing(ui::tokens::SP3),
+                graph
+            ]
+            .spacing(ui::tokens::SP2)
+            .into()
         }
     };
-    section("Selected service", body, p)
+    ui::section(&look, "Selected service", None, body)
 }
 
-/// The dev ports that are listening, with who started them and whether they conflict. Free this port asks first.
+/// Dev ports and their owner, uptime and conflict state. Freeing a port asks first.
 pub(super) fn ports_section(state: &ServicesState, p: Palette) -> Element<'_, Msg> {
     let body = match (&state.ports, &state.ports_error) {
-        (Some(snapshot), _) => ports_rows(snapshot, ui::now_millis(), p),
+        (Some(snapshot), _) => ports_rows(snapshot, service::now_millis(), p),
         (None, Some(error)) => note(error.clone(), p),
         (None, None) => note("Looking for local services…", p),
     };
@@ -92,7 +91,7 @@ fn ports_rows(snapshot: &PortsSnapshot, now: i64, p: Palette) -> Column<'_, Msg>
     }
     ports
         .into_iter()
-        .fold(Column::new().spacing(4), |list, port| {
+        .fold(Column::new().spacing(ui::tokens::SP1), |list, port| {
             list.push(port_row(port, snapshot, now, p))
         })
 }
@@ -103,6 +102,7 @@ fn port_row<'a>(
     now: i64,
     p: Palette,
 ) -> Element<'a, Msg> {
+    let look = Look::new(p);
     let conflict = snapshot
         .conflicts
         .iter()
@@ -115,41 +115,30 @@ fn port_row<'a>(
     let uptime = port
         .started_at
         .map_or("—".to_string(), |at| format_uptime(now - at));
-    let (state, state_color) = if conflict {
-        ("Conflict", p.err)
-    } else {
-        ("Listening", p.working)
-    };
-    let mut line = row![
-        text(port.name.clone())
-            .size(12)
-            .font(bold())
-            .width(Length::Fill),
-        text(owner).size(12).color(p.text2),
-        text(format!("PID {}", port.pid)).size(12).color(p.text2),
-        text(uptime).size(12).color(p.text2),
-        text(state).size(12).color(state_color),
-        text(format!(":{}", port.port)).size(12),
-    ]
-    .spacing(12)
-    .align_y(iced::Alignment::Center);
+    let state = if conflict { "Conflict" } else { "Listening" };
+    let tone = if conflict { Tone::Error } else { Tone::Done };
+    let mut line = ui::list_row(&look, port.name.clone())
+        .secondary(format!(
+            "{owner} · PID {} · {uptime} · :{}",
+            port.pid, port.port
+        ))
+        .trailing(ui::chip(&look, tone, state));
     if can_offer_stop(port.noise, port.pid) {
-        line = line.push(
-            button(text("Free this port").size(12))
-                .padding(Padding::from([3.0, 9.0]))
-                .style(move |_, status| control(p, status, false))
-                .on_press(act(ServicesMsg::FreePort(port.clone()))),
-        );
+        line = line.trailing(ui::icon_btn(
+            &look,
+            ui::icons::CLOSE,
+            "Free this port",
+            IconSize::Sm,
+            false,
+            Some(act(ServicesMsg::FreePort(port.clone()))),
+        ));
     }
-    container(line)
-        .padding(Padding::from([6.0, 10.0]))
-        .width(Length::Fill)
-        .style(move |_| surface(p.surface, None))
-        .into()
+    line.into()
 }
 
-/// The package project's outdated packages, checked only when Check for updates is pressed. Update asks first.
+/// Outdated packages, checked on request; updates require the existing confirmation.
 pub(super) fn deps_section(state: &ServicesState, p: Palette) -> Element<'_, Msg> {
+    let look = Look::new(p);
     let Some(found) = state.discovered.as_ref() else {
         return section("Dependencies", note("Looking for package files…", p), p);
     };
@@ -163,22 +152,18 @@ pub(super) fn deps_section(state: &ServicesState, p: Palette) -> Element<'_, Msg
             p,
         );
     };
-    let check = button(
-        text(if state.deps_busy {
+    let check = ui::btn(
+        &look,
+        Kind::Default,
+        if state.deps_busy {
             "Checking…"
         } else {
             "Check for updates"
-        })
-        .size(12),
+        },
     )
-    .padding(Padding::from([4.0, 10.0]))
-    .style(move |_, status| control(p, status, false))
     .on_press_maybe((!state.deps_busy).then_some(act(ServicesMsg::CheckPackages)));
     let head = row![
-        text(project.label.clone())
-            .size(12)
-            .color(p.text2)
-            .width(Length::Fill),
+        ui::t(&look, Role::Secondary, project.label.clone()).width(Length::Fill),
         check
     ]
     .align_y(iced::Alignment::Center);
@@ -190,7 +175,7 @@ pub(super) fn deps_section(state: &ServicesState, p: Palette) -> Element<'_, Msg
         }
         (Some(checked), None) => packages_list(state, &checked.packages, p),
     };
-    column![head, body].spacing(6).into()
+    column![head, body].spacing(ui::tokens::SP2).into()
 }
 
 fn packages_list<'a>(
@@ -198,46 +183,44 @@ fn packages_list<'a>(
     packages: &'a [dawsha_services::deps_outdated::OutdatedPackage],
     p: Palette,
 ) -> Column<'a, Msg> {
-    let mut list = Column::new().spacing(4);
+    let look = Look::new(p);
+    let mut list = Column::new().spacing(ui::tokens::SP1);
     for package in packages.iter().take(PACKAGE_ROWS) {
         let from = package.current.as_deref().unwrap_or("—");
+        let picked = state.picked.iter().any(|item| item == &package.name);
         list = list.push(
-            row![
-                pick_button(state, &package.name, p),
-                text(package.name.clone())
-                    .size(12)
-                    .font(bold())
-                    .width(Length::Fill),
-                text(format!("{from} → {}", package.latest))
-                    .size(12)
-                    .color(p.text2),
-                text(ui::bump_label(package.change)).size(12).color(p.text3),
-            ]
-            .spacing(12),
+            ui::list_row(&look, package.name.clone())
+                .secondary(format!(
+                    "{from} → {} · {}",
+                    package.latest,
+                    service::bump_label(package.change)
+                ))
+                .trailing(ui::icon_btn(
+                    &look,
+                    if picked {
+                        ui::icons::CHECK
+                    } else {
+                        ui::icons::PLUS
+                    },
+                    if picked { "Picked" } else { "Pick" },
+                    IconSize::Sm,
+                    picked,
+                    Some(act(ServicesMsg::TogglePackage(package.name.clone()))),
+                )),
         );
     }
     let count = state.picked.len();
-    let plural = if count == 1 { "package" } else { "packages" };
     let label = if count == 0 {
         "Update selected".to_string()
     } else {
-        format!("Update {count} {plural}")
+        format!(
+            "Update {count} {}",
+            if count == 1 { "package" } else { "packages" }
+        )
     };
-    let busy = state.busy || state.deps_busy;
-    list.push(Space::new().height(Length::Fixed(4.0))).push(
-        button(text(label).size(12))
-            .padding(Padding::from([4.0, 10.0]))
-            .style(move |_, status| control(p, status, false))
-            .on_press_maybe((!busy && count > 0).then_some(act(ServicesMsg::AskUpdate))),
+    let enabled = !state.busy && !state.deps_busy && count > 0;
+    list.push(
+        ui::btn(&look, Kind::Primary, label)
+            .on_press_maybe(enabled.then_some(act(ServicesMsg::AskUpdate))),
     )
-}
-
-/// Picks a package for the next update, or drops the pick; the label shows which.
-fn pick_button<'a>(state: &ServicesState, name: &str, p: Palette) -> Element<'a, Msg> {
-    let picked = state.picked.iter().any(|item| item == name);
-    button(text(if picked { "Picked" } else { "Pick" }).size(11))
-        .padding(Padding::from([2.0, 8.0]))
-        .style(move |_, status| control(p, status, picked))
-        .on_press(act(ServicesMsg::TogglePackage(name.to_string())))
-        .into()
 }

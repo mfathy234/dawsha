@@ -1,5 +1,4 @@
-//! The Services graph: the CPU and memory lines of the selected service, drawn with the canvas from the points the services crate
-//! scales into the box (services/service_history.rs spark_points).
+//! The Services graph: CPU and memory lines from service history, coloured by the shared theme.
 
 use crate::services_ui::GraphLines;
 use iced::mouse;
@@ -10,9 +9,13 @@ use iced::{Color, Point, Rectangle, Renderer, Theme};
 const LINE_WIDTH: f32 = 1.5;
 
 /// The two lines of a service's resource history, in their colours.
+/// Canvas program drawing the sampled CPU and memory series.
 pub struct Graph {
+    /// The history points scaled into the canvas bounds.
     pub lines: GraphLines,
+    /// The theme accent used for CPU samples.
     pub cpu: Color,
+    /// The theme working colour used for memory samples.
     pub memory: Color,
 }
 
