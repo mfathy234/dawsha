@@ -217,6 +217,61 @@ impl<S: SecretStore> SavedQueries<S> {
         self.persist(&entries)?;
         Ok(true)
     }
+    /// Renames one saved query after validating its connection scope and name rules.
+    pub fn rename(
+        &self,
+        connection_id: &str,
+        id: &str,
+        name: &str,
+        at: i64,
+    ) -> Result<SavedQuery, String> {
+        let label = name.trim();
+        if label.is_empty()
+            || label.chars().count() > SAVED_NAME_CHARS
+            || label.chars().any(|c| c == '\0' || c == '\n' || c == '\r')
+        {
+            return Err(format!(
+                "Give the query a name of up to {SAVED_NAME_CHARS} characters."
+            ));
+        }
+        let mut entries = self.entries()?;
+        let Some(target) = entries.iter().find(|entry| {
+            entry.get("connectionId").and_then(Value::as_str) == Some(connection_id)
+                && entry.get("id").and_then(Value::as_str) == Some(id)
+        }) else {
+            return Err("This saved query no longer exists.".into());
+        };
+        if let Some(other) = entries.iter().find(|entry| {
+            entry.get("connectionId").and_then(Value::as_str) == Some(connection_id)
+                && entry.get("id").and_then(Value::as_str) != Some(id)
+                && entry
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .is_some_and(|value| value.eq_ignore_ascii_case(label))
+        }) {
+            return Err(format!(
+                "A saved query named \"{}\" already exists on this connection.",
+                other
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+            ));
+        }
+        let mut updated = target.clone();
+        if let Some(map) = updated.as_object_mut() {
+            map.insert("name".into(), json!(label));
+            map.insert("at".into(), json!(at));
+        }
+        let Some(index) = entries.iter().position(|entry| {
+            entry.get("connectionId").and_then(Value::as_str) == Some(connection_id)
+                && entry.get("id").and_then(Value::as_str) == Some(id)
+        }) else {
+            return Err("This saved query no longer exists.".into());
+        };
+        entries[index] = updated;
+        self.persist(&entries)?;
+        parse_query(&entries[index]).ok_or_else(|| "The saved query could not be updated.".into())
+    }
     /// Removes all saved statements for a removed connection.
     pub fn forget(&self, connection_id: &str) -> Result<(), String> {
         let mut entries = self.entries()?;

@@ -49,9 +49,8 @@ pub(super) fn databases_view(app: &App, p: Palette) -> Element<'_, Msg> {
         .into()
     };
     let screen: Element<'_, Msg> = column![header, body].into();
-    match state.remove_pending.as_ref() {
-        Some((_, name)) => {
-            let dialog = ui::confirm(
+    if let Some((_, name)) = state.remove_pending.as_ref() {
+        let dialog = ui::confirm(
                 &look,
                 Verb::Remove,
                 "connection",
@@ -60,10 +59,97 @@ pub(super) fn databases_view(app: &App, p: Palette) -> Element<'_, Msg> {
                 db(DbMsg::ConfirmRemove(true)),
                 db(DbMsg::ConfirmRemove(false)),
             );
-            ui::modal(&look, screen, dialog, db(DbMsg::ConfirmRemove(false)))
-        }
-        None => screen,
+        return ui::modal(&look, screen, dialog, db(DbMsg::ConfirmRemove(false)));
     }
+    if let Some((_, name, sql_kind)) = state.write_pending.as_ref() {
+        let title = format!("Run {sql_kind} on {name}?");
+        let message = ui::t(&look, Role::Body, format!("This {sql_kind} statement can change the database connected through {name}. It will run only after you confirm.")).into();
+        let actions = vec![
+            ui::btn(&look, Kind::Default, "Cancel")
+                .on_press(db(DbMsg::ConfirmWrite(false)))
+                .into(),
+            ui::btn(&look, Kind::Danger, format!("Run {sql_kind} on {name}"))
+                .on_press(db(DbMsg::ConfirmWrite(true)))
+                .into(),
+        ];
+        return ui::modal(
+            &look,
+            screen,
+            ui::dialog_frame(&look, title, message, actions),
+            db(DbMsg::ConfirmWrite(false)),
+        );
+    }
+    if let Some((_, name)) = state.saved_remove_pending.as_ref() {
+        let dialog = ui::confirm(
+            &look,
+            Verb::Delete,
+            "saved query",
+            name,
+            "is deleted from this connection's saved queries.",
+            db(DbMsg::ConfirmSavedRemove(true)),
+            db(DbMsg::ConfirmSavedRemove(false)),
+        );
+        return ui::modal(&look, screen, dialog, db(DbMsg::ConfirmSavedRemove(false)));
+    }
+    if state.clear_history_pending {
+        let connection = state
+            .connections
+            .iter()
+            .find(|value| value["id"].as_str() == Some(&state.selected))
+            .and_then(|value| value["name"].as_str())
+            .unwrap_or("connection");
+        let dialog = ui::dialog_frame(
+            &look,
+            format!("Clear history for {connection}?"),
+            ui::t(
+                &look,
+                Role::Body,
+                format!("Recent queries for {connection} will be removed."),
+            )
+            .into(),
+            vec![
+                ui::btn(&look, Kind::Default, "Cancel")
+                    .on_press(db(DbMsg::ConfirmClearHistory(false)))
+                    .into(),
+                ui::btn(
+                    &look,
+                    Kind::Danger,
+                    format!("Clear history for {connection}"),
+                )
+                .on_press(db(DbMsg::ConfirmClearHistory(true)))
+                .into(),
+            ],
+        );
+        return ui::modal(&look, screen, dialog, db(DbMsg::ConfirmClearHistory(false)));
+    }
+    if state.discovery_open {
+        let mut choices = row![].spacing(ui::tokens::SP2);
+        for (index, candidate) in state.candidates.iter().enumerate() {
+            let label = if candidate.file.is_some() {
+                format!(
+                    "{} · {}",
+                    candidate.name,
+                    candidate.file.as_deref().map_or_else(
+                        || "SQLite file".into(),
+                        |path| path.to_string_lossy().into_owned()
+                    )
+                )
+            } else {
+                format!("{} · {}:{}", candidate.name, candidate.host, candidate.port)
+            };
+            choices = choices.push(
+                ui::btn(&look, Kind::Default, label).on_press(db(DbMsg::PickCandidate(index))),
+            );
+        }
+        let content = column![ui::t(&look, Role::Body, "Choose a local service to fill in connection details. Dawsha will not connect until you test or save it."), choices.wrap(), ui::btn(&look, Kind::Ghost, "Cancel").on_press(db(DbMsg::PickCandidate(usize::MAX)))].spacing(ui::tokens::SP3);
+        return ui::modal(
+            &look,
+            screen,
+            ui::dialog_card(&look, 620.0, content),
+            db(DbMsg::PickCandidate(usize::MAX)),
+        );
+    }
+    screen
 }
 
 fn side<'a>(look: &Look, app: &'a App) -> Element<'a, Msg> {
@@ -138,14 +224,21 @@ fn side<'a>(look: &Look, app: &'a App) -> Element<'a, Msg> {
     }
     explorer = explorer.push(tables);
     let foot = row![
+        ui::btn(look, Kind::Ghost, "Discover local")
+            .size(Size::Sm)
+            .on_press(run(DbOp::Discover)),
         ui::btn(look, Kind::Ghost, "Saved queries")
             .size(Size::Sm)
             .on_press(run(DbOp::LoadSaved)),
         ui::btn(look, Kind::Ghost, "History")
             .size(Size::Sm)
-            .on_press(run(DbOp::LoadHistory))
+            .on_press(run(DbOp::LoadHistory)),
+        ui::btn(look, Kind::Ghost, "Clear history")
+            .size(Size::Sm)
+            .on_press(db(DbMsg::AskClearHistory))
     ]
-    .spacing(ui::tokens::SP1);
+    .spacing(ui::tokens::SP1)
+    .wrap();
     ui::sidebar(
         look,
         ui::t(look, Role::SectionTitle, "Data").into(),
@@ -235,9 +328,10 @@ fn query<'a>(look: &Look, app: &'a App) -> Element<'a, Msg> {
     ];
     let editor = ui::code_editor(look, &s.editor, |action| db(DbMsg::Edit(action)), 150.0);
     let mut picks = row![].spacing(ui::tokens::SP1);
-    for (name, sql) in &s.saved {
+    for query in &s.saved {
         picks = picks.push(
-            ui::chip(look, Tone::Neutral, name.clone()).on_press(db(DbMsg::SetQuery(sql.clone()))),
+            ui::chip(look, Tone::Neutral, query.name.clone())
+                .on_press(db(DbMsg::SetQuery(query.sql.clone()))),
         );
     }
     for sql in s.history.iter().take(8) {
@@ -247,6 +341,29 @@ fn query<'a>(look: &Look, app: &'a App) -> Element<'a, Msg> {
                 .on_press(db(DbMsg::SetQuery(sql.clone()))),
         );
     }
+    let saved_actions = s
+        .saved
+        .iter()
+        .fold(row![].spacing(ui::tokens::SP1), |line, query| {
+            line.push(
+                ui::list_row(look, query.name.clone()).light().trailing(
+                    row![
+                        ui::btn(look, Kind::Ghost, "Rename")
+                            .size(Size::Sm)
+                            .on_press(db(DbMsg::RenameSaved(query.id.clone()))),
+                        ui::icon_btn(
+                            look,
+                            icons::CLOSE,
+                            "Delete saved query",
+                            IconSize::Sm,
+                            false,
+                            Some(db(DbMsg::AskSavedRemove(query.id.clone())))
+                        ),
+                    ]
+                    .spacing(ui::tokens::SP1),
+                ),
+            )
+        });
     let save = row![
         ui::field(look, "Name this query", s.query_name.as_str())
             .compact()
@@ -255,10 +372,29 @@ fn query<'a>(look: &Look, app: &'a App) -> Element<'a, Msg> {
         ui::btn(look, Kind::Default, "Save query")
             .size(Size::Sm)
             .on_press(run(DbOp::SaveQuery)),
+        ui::btn(look, Kind::Ghost, "Export CSV")
+            .size(Size::Sm)
+            .on_press(db(DbMsg::Export(dawsha_db::export::ExportFormat::Csv))),
+        ui::btn(look, Kind::Ghost, "JSON")
+            .size(Size::Sm)
+            .on_press(db(DbMsg::Export(dawsha_db::export::ExportFormat::Json))),
+        ui::btn(look, Kind::Ghost, "Markdown")
+            .size(Size::Sm)
+            .on_press(db(DbMsg::Export(dawsha_db::export::ExportFormat::Markdown))),
+        ui::btn(look, Kind::Ghost, "SQL inserts")
+            .size(Size::Sm)
+            .on_press(db(DbMsg::Export(dawsha_db::export::ExportFormat::Sql))),
     ]
     .spacing(ui::tokens::SP2)
     .align_y(iced::Alignment::Center);
-    let mut col = column![editor, picks.wrap(), save, results(look, app)].spacing(ui::tokens::SP3);
+    let mut col = column![
+        editor,
+        picks.wrap(),
+        saved_actions.wrap(),
+        save.wrap(),
+        results(look, app)
+    ]
+    .spacing(ui::tokens::SP3);
     if let Some(_row) = s.edit_row {
         col = col.push(ui::card(
             look,
@@ -285,6 +421,14 @@ fn query<'a>(look: &Look, app: &'a App) -> Element<'a, Msg> {
 }
 
 fn results<'a>(look: &Look, app: &'a App) -> Element<'a, Msg> {
+    if let Some(plan) = app.db.plan.as_ref() {
+        return ui::card(
+            look,
+            iced::widget::scrollable(ui::t(look, Role::MonoSm, plan.clone()))
+                .height(Length::Fixed(260.0)),
+        )
+        .into();
+    }
     let Some(result) = app.db.result.as_ref() else {
         return ui::empty_line(look, "Run a query to see its rows here.");
     };

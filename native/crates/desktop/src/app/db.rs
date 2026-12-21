@@ -4,11 +4,13 @@ mod messages;
 mod operations;
 mod worker;
 pub(super) use messages::update;
-pub(super) use operations::run;
+pub(super) use operations::{export, run};
 
+use dawsha_db::{discovery::Candidate, query_store::SavedQuery};
 use dawsha_db::{edit_apply::EditInfo, types::QueryResult};
 use iced::widget::text_editor;
 use serde_json::Value;
+use std::path::PathBuf;
 
 /// State shown by the Databases workspace.
 #[derive(Debug, Clone)]
@@ -69,16 +71,34 @@ pub struct DbState {
     pub page: usize,
     /// Query output rows.
     pub result: Option<QueryResult>,
+    /// Readable execution plan returned by Explain.
+    pub plan: Option<String>,
     /// Most recent error or status.
     pub status: String,
     /// Whether a worker request is in progress.
     pub busy: bool,
     /// Saved query names and SQL.
-    pub saved: Vec<(String, String)>,
+    pub saved: Vec<SavedQuery>,
     /// Recent query history.
     pub history: Vec<String>,
     /// Connection awaiting explicit removal confirmation.
     pub remove_pending: Option<(String, String)>,
+    /// Write waiting for confirmation, with its connection and statement kind.
+    pub write_pending: Option<(String, String, String)>,
+    /// Whether the current query request has a one-shot write approval.
+    pub write_confirmed: bool,
+    /// Saved query waiting for delete confirmation.
+    pub saved_remove_pending: Option<(String, String)>,
+    /// Saved query selected for rename through the query name field.
+    pub rename_saved: Option<String>,
+    /// Whether the local discovery choices are open.
+    pub discovery_open: bool,
+    /// Local database candidates, not yet connected.
+    pub candidates: Vec<Candidate>,
+    /// Whether history clearing awaits confirmation.
+    pub clear_history_pending: bool,
+    /// Current project root for database file confinement and local discovery.
+    pub project_root: Option<PathBuf>,
 }
 
 impl Default for DbState {
@@ -112,11 +132,20 @@ impl Default for DbState {
             edit_value: String::new(),
             page: 0,
             result: None,
+            plan: None,
             status: "Loading connections…".into(),
             busy: false,
             saved: Vec::new(),
             history: Vec::new(),
             remove_pending: None,
+            write_pending: None,
+            write_confirmed: false,
+            saved_remove_pending: None,
+            rename_saved: None,
+            discovery_open: false,
+            candidates: Vec::new(),
+            clear_history_pending: false,
+            project_root: None,
         }
     }
 }
@@ -150,6 +179,22 @@ pub enum DbMsg {
     AskRemove(String),
     /// Confirm or cancel connection removal.
     ConfirmRemove(bool),
+    /// Ask before running a statement classified as a write.
+    ConfirmWrite(bool),
+    /// Select a local candidate to prefill the form.
+    PickCandidate(usize),
+    /// Ask before deleting a saved query.
+    AskSavedRemove(String),
+    /// Confirm or cancel saved query deletion.
+    ConfirmSavedRemove(bool),
+    /// Select a saved query for rename.
+    RenameSaved(String),
+    /// Ask before clearing this connection's history.
+    AskClearHistory,
+    /// Confirm or cancel history clearing.
+    ConfirmClearHistory(bool),
+    /// Save the current result grid in one of Electron's export formats.
+    Export(dawsha_db::export::ExportFormat),
     /// Change the query editor.
     Edit(text_editor::Action),
     /// Start a database operation off the UI thread.
@@ -191,6 +236,12 @@ pub enum DbOp {
     Preview,
     /// Apply a parameterized cell update.
     SaveCell,
+    /// Discover local database candidates without connecting.
+    Discover,
+    /// Delete a confirmed saved query.
+    DeleteQuery,
+    /// Clear confirmed connection history.
+    ClearHistory,
 }
 
 /// Result from one background database action.
@@ -202,12 +253,15 @@ pub struct DbResult {
 #[derive(Debug, Clone)]
 enum DbPayload {
     Connections(Vec<Value>),
-    Saved(Vec<(String, String)>),
+    Saved(Vec<SavedQuery>),
     Connection(Value),
     Explore(Vec<String>, Vec<String>),
     Columns(Vec<String>),
     History(Vec<String>),
     TableResult(QueryResult, EditInfo),
     Query(QueryResult),
+    /// Readable query plan.
+    Plan(String),
     Status(String),
+    Candidates(Vec<Candidate>),
 }

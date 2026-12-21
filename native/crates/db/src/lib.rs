@@ -2,9 +2,11 @@
 pub mod connection;
 mod connection_parse;
 pub mod connection_store;
+pub mod discovery;
 pub mod edit_apply;
 pub mod edit_meta;
 pub mod errors;
+pub mod export;
 pub mod mongo_client;
 pub mod mysql_client;
 mod mysql_values;
