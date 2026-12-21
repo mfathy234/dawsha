@@ -458,6 +458,8 @@ pub enum Msg {
     CancelClose,
     ConfirmClose,
     ToggleSettings,
+    /// Scrolls the Settings page to this height (the demo uses it to show the font rows).
+    SettingsScroll(f32),
     /// Open or close one searchable font picker.
     FontMenu(crate::ui::fonts::FontSlot),
     /// Update the open font picker's search query.
@@ -1059,6 +1061,15 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::CancelBridge => app.confirm_bridge = None,
         Msg::ConfirmBridge => confirm_bridge(app),
         Msg::ConfirmClose => confirm_close(app),
+        Msg::SettingsScroll(y) => {
+            return iced::widget::operation::scroll_to(
+                crate::view::settings::scroll_id(),
+                iced::widget::scrollable::AbsoluteOffset {
+                    x: None,
+                    y: Some(y),
+                },
+            );
+        }
         Msg::ToggleSettings => {
             app.show_settings = !app.show_settings;
             app.show_folders = false;
