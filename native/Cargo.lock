@@ -997,6 +997,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "dawsha-profiler"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "dawsha-recap"
 version = "0.1.0"
 dependencies = [
@@ -1095,6 +1104,15 @@ dependencies = [
  "serde_json",
  "unicode-bidi",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "dawsha-testing"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "serde_json",
+ "sha1",
 ]
 
 [[package]]
