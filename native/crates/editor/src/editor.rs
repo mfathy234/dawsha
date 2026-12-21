@@ -106,6 +106,11 @@ impl Editor {
         self.history.mark_saved();
     }
 
+    /// Marks the text as unsaved, when the disk holds something the history never did.
+    pub fn mark_unsaved(&mut self) {
+        self.history.mark_unsaved();
+    }
+
     /// True when the text differs from the last saved state.
     pub fn is_dirty(&self) -> bool {
         self.history.is_dirty()
