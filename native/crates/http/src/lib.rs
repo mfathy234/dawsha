@@ -2,7 +2,10 @@
 
 mod auth;
 mod cookies;
+mod deletion;
 mod files;
+mod machine;
+mod mutations;
 mod response_files;
 mod risk;
 mod runner;
@@ -11,11 +14,21 @@ mod transport;
 mod validation;
 mod variables;
 mod workspace;
+mod workspace_private;
 
 pub use auth::apply_auth;
 pub use cookies::{cookies_for, merge_cookies, Cookie};
+pub use deletion::{delete_folder_preview, delete_request_preview};
 pub use files::{atomic_json, read_json, slug, within};
-pub use response_files::redact_response_file;
+pub use machine::{load_machine_state, save_machine_state, MachineCipher};
+pub use mutations::{
+    add_environment, delete_environment, delete_folder, delete_request, duplicate_collection,
+    move_item, rename_collection, rename_environment, save_folder, save_request,
+};
+pub use response_files::{
+    prune_responses, read_response, redact_response_file, save_response, INLINE_BODY_LIMIT,
+    MAX_STORED_RESPONSE_BYTES,
+};
 pub use risk::{approval_risk, RequestRisk};
 pub use runner::{ordered_requests, run_collection, RunStep};
 pub use secrets::SecretProvider;
@@ -23,6 +36,7 @@ pub use transport::send_http;
 pub use validation::validate_http_request;
 pub use variables::{describe_variables, replace_variables};
 pub use workspace::{load_workspace, save_workspace, workspace_root};
+pub use workspace_private::{load_workspace_with_secrets, save_workspace_with_secrets};
 
 use serde_json::Value;
 
