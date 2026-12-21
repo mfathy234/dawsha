@@ -12,6 +12,9 @@ mod chat;
 mod companion;
 mod delivery;
 mod dialogs;
+mod files_explorer;
+mod files_view;
+mod files_viewer;
 mod home;
 mod home_day;
 mod home_limits;
@@ -68,7 +71,11 @@ pub fn view(app: &App, window: window::Id) -> Element<'_, Msg> {
 
 fn main_view(app: &App) -> Element<'_, Msg> {
     let p = palette(app.settings.theme);
-    let mut body = row![sidebar(app, p), grid(app, p)].height(Length::Fill);
+    let mut body = if app.layout == Layout::Files {
+        row![grid(app, p)].height(Length::Fill)
+    } else {
+        row![sidebar(app, p), grid(app, p)].height(Length::Fill)
+    };
     if app.panel.open {
         body = body.push(panel(app, p));
     }
@@ -110,6 +117,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     if let Some(confirm) = &app.panel.accounts.confirm {
         layers = layers.push(account_dialog(confirm, p));
     }
+    if let Some(dialog) = files_view::files_dialog(&app.files, p) {
+        layers = layers.push(dialog);
+    }
     if app.panel.skills.confirm_remove {
         layers = layers.push(skills::remove_dialog(&app.panel.skills, p));
     }
@@ -140,6 +150,9 @@ fn companion_layer(app: &App) -> Element<'_, Msg> {
 }
 
 fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
+    if app.layout == Layout::Files {
+        return files_view::files_view(app, p);
+    }
     if app.layout == Layout::Chat {
         return chat::chat_view(app, p);
     }

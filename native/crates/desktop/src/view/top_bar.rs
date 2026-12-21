@@ -106,6 +106,12 @@ pub(super) fn top_bar(app: &App, p: Palette) -> Element<'_, Msg> {
         Msg::SetLayout(Layout::Delivery),
         p,
     ));
+    views = views.push(segment(
+        "Files",
+        app.layout == Layout::Files,
+        Msg::SetLayout(Layout::Files),
+        p,
+    ));
     bar = bar.push(Space::new().width(Length::Fill));
     bar = bar.push(Space::new().width(Length::Fixed(8.0)));
     if !app.status.is_empty() {
