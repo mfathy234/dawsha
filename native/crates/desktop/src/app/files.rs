@@ -128,7 +128,12 @@ pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
                 app.files.active = Some(index);
             }
         }
-        FilesMsg::CloseTab(index) => app.files.close_tab(index),
+        FilesMsg::CloseTab(index) => {
+            if let Some(tab) = app.files.tabs.get(index) {
+                app.files.clear_diagnostics(&tab.path.clone());
+            }
+            app.files.close_tab(index);
+        }
         FilesMsg::Viewed(path, result) => return viewed(app, &path, result),
         FilesMsg::SearchText(text) => {
             app.files.search.query = text;
@@ -166,6 +171,12 @@ pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
         FilesMsg::DialogCancel => app.files.dialog = None,
         FilesMsg::Written(result) => return written(app, result),
         FilesMsg::DismissNotice => app.files.notice = None,
+        FilesMsg::NavigationDiagnostics(path, diagnostics) => {
+            if app.files.tabs.iter().any(|tab| tab.path == path) {
+                app.files.set_diagnostics(&path, diagnostics);
+            }
+        }
+        FilesMsg::NavigationState(status) => app.files.language_status = status,
     }
     Task::none()
 }

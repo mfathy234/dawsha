@@ -128,6 +128,42 @@ pub struct FilesState {
     pub watch_error: Arc<Mutex<Option<String>>>,
     /// True while an explorer write runs; the dialog waits for it.
     pub writing: bool,
+    /// Diagnostics reported for open source files by their language servers.
+    pub diagnostics: Vec<Diagnostic>,
+    /// Language server text shown beside the active file's status.
+    pub language_status: Option<String>,
+}
+
+impl FilesState {
+    /// Replaces diagnostics for one file, keeping other open files' diagnostics intact.
+    pub fn set_diagnostics(&mut self, path: &str, diagnostics: Vec<Diagnostic>) {
+        self.diagnostics
+            .retain(|diagnostic| diagnostic.path != path);
+        self.diagnostics
+            .extend(diagnostics.into_iter().map(|mut diagnostic| {
+                diagnostic.path = path.to_string();
+                diagnostic
+            }));
+    }
+
+    /// Removes diagnostics for a file whose tab was closed.
+    pub fn clear_diagnostics(&mut self, path: &str) {
+        self.diagnostics
+            .retain(|diagnostic| diagnostic.path != path);
+    }
+}
+
+/// Counts errors and warnings for the Files status bar.
+pub fn diagnostics_counts(diagnostics: &[Diagnostic]) -> (usize, usize) {
+    diagnostics
+        .iter()
+        .fold((0, 0), |(errors, warnings), diagnostic| {
+            match diagnostic.severity {
+                DiagnosticSeverity::Error => (errors + 1, warnings),
+                DiagnosticSeverity::Warning => (errors, warnings + 1),
+                DiagnosticSeverity::Information | DiagnosticSeverity::Hint => (errors, warnings),
+            }
+        })
 }
 
 impl FilesState {
@@ -340,4 +376,34 @@ pub enum FilesMsg {
     /// An explorer write finished, or was refused with the reason.
     Written(Result<Written, String>),
     DismissNotice,
+    /// A language server reported diagnostics for one open file.
+    NavigationDiagnostics(String, Vec<Diagnostic>),
+    /// A language server changed its state for the active file.
+    NavigationState(Option<String>),
+}
+
+/// One diagnostic shown in the Files Problems list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Diagnostic {
+    /// Project-relative file path.
+    pub path: String,
+    /// One-based source line.
+    pub line: usize,
+    /// Severity shown in the list.
+    pub severity: DiagnosticSeverity,
+    /// Message reported by the language server.
+    pub message: String,
+}
+
+/// The diagnostic severity displayed in the Files Problems list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiagnosticSeverity {
+    /// An error reported by a language server.
+    Error,
+    /// A warning reported by a language server.
+    Warning,
+    /// An informational report.
+    Information,
+    /// A hint reported by a language server.
+    Hint,
 }
