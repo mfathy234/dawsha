@@ -4,6 +4,7 @@
 //! The spec is `docs/native/design-system.md`.
 
 pub mod bar;
+pub mod blocks;
 pub mod button;
 pub mod card;
 pub mod chip;
@@ -27,6 +28,7 @@ pub mod tokens;
 pub mod typo;
 
 pub use bar::{bar, BarSize, Level};
+pub use blocks::{span, swatch};
 pub use button::{btn, icon_btn, split, tip_on, IconSize, Kind, Size};
 pub use card::{anchor, card, card_button, card_headed, seam, seam_v, speech, tile, Tile};
 pub use chip::{chip, counter, mark, tinted, ChipSize, Tone};

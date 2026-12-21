@@ -7,24 +7,25 @@ use crate::home::CardState;
 use crate::home_needs::{needs_items, NeedsItem, NeedsRow, QuickReply};
 use crate::pane::STATUS_TAIL_ROWS;
 use crate::theme::Palette;
-use crate::view::panel::note;
-use crate::view::widgets::{bold, control, mark_view, primary};
-use iced::widget::{button, column, row, text, Column, Container};
-use iced::{Element, Font};
+use crate::ui::{self, Ink, Kind, Look, Role};
+use iced::widget::{column, row, Column, Container};
+use iced::Element;
 
 use super::home::card;
+use super::home_marks::agent_mark;
 
 /// The most waiting sessions the card lists, as the Electron Home does.
 const LIST_MAX: usize = 6;
 
 pub(super) fn needs_card(app: &App, p: Palette) -> Container<'static, Msg> {
+    let look = Look::new(p);
     let items = needs_items(&needs_rows(app));
-    let mut body = Column::new().spacing(12);
+    let mut body = Column::new().spacing(ui::tokens::SP3);
     if items.is_empty() {
-        body = body.push(note("Nothing needs you right now.", p));
+        body = body.push(ui::empty_line(&look, "Nothing needs you right now."));
     }
     for item in items.iter().take(LIST_MAX) {
-        body = body.push(needs_item(item, app.settings.theme, p));
+        body = body.push(needs_item(&look, item, app.settings.theme));
     }
     card("Needs you", body, p)
 }
@@ -49,41 +50,35 @@ fn needs_rows(app: &App) -> Vec<NeedsRow> {
 }
 
 fn needs_item(
+    look: &Look,
     item: &NeedsItem,
     theme: crate::settings::Theme,
-    p: Palette,
 ) -> Element<'static, Msg> {
-    let replies = item.replies.iter().fold(row![].spacing(6), |list, reply| {
-        let is_allow = *reply == QuickReply::Allow;
-        let pane = item.pane;
-        let bytes = reply.bytes();
-        let label = reply.label();
-        list.push(
-            button(text(label).size(12))
-                .padding([4, 10])
-                .style(move |_, status| {
-                    if is_allow {
-                        primary(p, status)
-                    } else {
-                        control(p, status, false)
-                    }
-                })
-                .on_press(Msg::HomeAnswer(pane, bytes)),
-        )
-    });
+    let replies = item
+        .replies
+        .iter()
+        .fold(row![].spacing(ui::tokens::SP2), |list, reply| {
+            let kind = if *reply == QuickReply::Allow {
+                Kind::Primary
+            } else {
+                Kind::Default
+            };
+            list.push(
+                ui::btn(look, kind, reply.label())
+                    .size(ui::Size::Sm)
+                    .on_press(Msg::HomeAnswer(item.pane, reply.bytes())),
+            )
+        });
     column![
         row![
-            mark_view(item.kind, theme),
-            text(item.title.clone()).size(13).font(bold()).color(p.text),
+            agent_mark(look, item.kind, theme),
+            ui::t(look, Role::CardTitle, item.title.clone())
         ]
-        .spacing(8)
+        .spacing(ui::tokens::SP2)
         .align_y(iced::Alignment::Center),
-        text(item.prompt.clone())
-            .size(11)
-            .font(Font::MONOSPACE)
-            .color(p.text2),
+        ui::tc(look, Role::MonoSm, Ink::Text2, item.prompt.clone()),
         replies,
     ]
-    .spacing(6)
+    .spacing(ui::tokens::SP2)
     .into()
 }

@@ -3,7 +3,13 @@
 use super::*;
 use crate::home::{card_state, group_cards, CardState, SessionCard};
 use crate::home_peek::preview_lines;
+use crate::ui::{self, Ink, Look, Role};
 use iced::widget::column;
+
+/// A state colour, for chips, timeline spans and legend swatches.
+type Paint = iced::Color;
+
+use super::super::home_marks::agent_mark;
 
 pub(super) fn session_groups(app: &App) -> CardGroups {
     let cards = app
@@ -23,9 +29,13 @@ pub(super) fn session_groups(app: &App) -> CardGroups {
 
 pub(super) fn sessions_card(app: &App, groups: &CardGroups, p: Palette) -> Container<'static, Msg> {
     let theme = app.settings.theme;
-    let mut body = Column::new().spacing(12);
+    let look = Look::new(p);
+    let mut body = Column::new().spacing(ui::tokens::SP3);
     if groups.is_empty() {
-        body = body.push(note("No sessions open. Start one from the bar above.", p));
+        body = body.push(ui::empty_line(
+            &look,
+            "No agent sessions open. Start one with New session.",
+        ));
     }
     for state in [
         CardState::Needs,
@@ -37,11 +47,15 @@ pub(super) fn sessions_card(app: &App, groups: &CardGroups, p: Palette) -> Conta
         if cards.is_empty() {
             continue;
         }
-        let mut list = Column::new().spacing(4).push(
-            text(format!("{} · {}", state.label(), cards.len()))
-                .size(11)
-                .color(p.text3),
-        );
+        let mut list = Column::new().spacing(2).push(ui::group_header(
+            &look,
+            state.label(),
+            vec![ui::counter(
+                &look,
+                ui::Tone::Neutral,
+                cards.len().to_string(),
+            )],
+        ));
         for card in cards {
             let kind = app.panes.get(card.pane).map(|pane| pane.kind);
             let peek = peek_lines(app, card, state);
@@ -52,7 +66,7 @@ pub(super) fn sessions_card(app: &App, groups: &CardGroups, p: Palette) -> Conta
     card("Sessions", body, p)
 }
 
-fn state_color(state: CardState, p: Palette) -> Color {
+fn state_color(state: CardState, p: Palette) -> Paint {
     match state {
         CardState::Needs => p.needs,
         CardState::Working => p.working,
@@ -72,13 +86,8 @@ fn peek_lines(app: &App, card: &SessionCard, state: CardState) -> Vec<String> {
 }
 
 /// The colour of a card's state, for the chips and the day timeline alike.
-pub fn tone_of(state: CardState, p: Palette) -> Color {
+pub fn tone_of(state: CardState, p: Palette) -> Paint {
     state_color(state, p)
-}
-
-/// A small outlined label, such as a window's name or a state.
-pub fn chip(label: String, color: Color, p: Palette) -> Element<'static, Msg> {
-    crate::ui::tinted(&crate::ui::Look::new(p), color, label)
 }
 
 fn session_button(
@@ -88,29 +97,29 @@ fn session_button(
     peek: &[String],
     p: Palette,
 ) -> Element<'static, Msg> {
-    let marker = kind.map(|kind| mark_view(kind, theme));
-    let mut details = column![
-        text(card.title.clone()).size(13).color(p.text),
-        text(format!("{} · {}", card.agent, card.state.label()))
-            .size(11)
-            .color(state_color(card.state, p)),
-    ]
-    .width(Length::Fill);
+    let look = Look::new(p);
+    let tone = match card.state {
+        CardState::Needs => ui::Tone::Needs,
+        CardState::Working => ui::Tone::Accent,
+        CardState::Done => ui::Tone::Done,
+        CardState::Idle => ui::Tone::Muted,
+    };
+    let mut row = ui::list_row(&look, card.title.clone())
+        .secondary(card.agent.to_string())
+        .trailing(ui::chip(&look, tone, card.state.label()).size(ui::ChipSize::Sm))
+        .on_press(Msg::HomeOpen(card.pane));
+    if let Some(kind) = kind {
+        row = row.lead(ui::Lead::Element(agent_mark(&look, kind, theme)));
+    }
+    let mut item = column![row].spacing(2);
     for line in peek {
-        details = details.push(
-            text(line.clone())
-                .size(11)
-                .font(iced::Font::MONOSPACE)
-                .color(p.text3),
+        item = item.push(
+            iced::widget::container(ui::line(&look, Role::MonoSm, Ink::Text3, line.clone()))
+                .padding(iced::Padding {
+                    left: 40.0,
+                    ..iced::Padding::ZERO
+                }),
         );
     }
-    let content = row![marker.unwrap_or_else(|| Space::new().into()), details]
-        .spacing(8)
-        .align_y(iced::Alignment::Center);
-    button(content)
-        .width(Length::Fill)
-        .padding(Padding::from([5.0, 6.0]))
-        .style(move |_, status| row_style(p, status, false))
-        .on_press(Msg::HomeOpen(card.pane))
-        .into()
+    item.into()
 }
