@@ -2,6 +2,11 @@
 //! its results, and the explorer dialogs. Pure, so the changes are tested without a window; the reads and writes that
 //! feed them are in `app::files`.
 
+mod profiler;
+mod testing;
+pub use profiler::ProfilerState;
+pub use testing::TestingState;
+
 use crate::files_load::ViewFile;
 use crate::files_tree::{tree_rows, TreeRow};
 use dawsha_files::{EntryKind, ExplorerListing, ProjectWatch, SearchRequest, SearchResult};
@@ -27,6 +32,10 @@ pub enum FilesMode {
     Search,
     /// Run and Debug for the current project.
     Debug,
+    /// Discovered tests and their latest results.
+    Tests,
+    /// .NET counters, traces and heap snapshots.
+    Profiler,
 }
 
 /// What an open tab shows: the file while it loads, the file, or the reason it cannot be shown.
@@ -136,6 +145,10 @@ pub struct FilesState {
     pub language_status: Option<String>,
     /// Run and Debug panel state for the selected project.
     pub debug: FilesDebugState,
+    /// Discovered tests and their latest results.
+    pub testing: TestingState,
+    /// The .NET profiler tools and saved results.
+    pub profiler: ProfilerState,
 }
 
 impl FilesState {
@@ -480,6 +493,37 @@ pub enum FilesMsg {
     NavigationDiagnostics(String, Vec<Diagnostic>),
     /// A language server changed its state for the active file.
     NavigationState(Option<String>),
+    /// Discover tests in the current project.
+    TestingDiscover,
+    /// Run every discovered test.
+    TestingRunAll,
+    /// Run one discovered test.
+    TestingRunOne(String),
+    /// Run the tests that failed most recently.
+    TestingRunFailed,
+    /// Stop the active test run.
+    TestingCancel,
+    /// Include coverage in the next run.
+    TestingCoverage(bool),
+    /// A test discovery completed.
+    TestingDiscovered(Result<dawsha_testing::model::Discovery, String>),
+    /// A queued test result arrived.
+    TestingEvent(dawsha_testing::model::TestEvent),
+    /// Check profiler status, process list, traces and heaps.
+    ProfilerRefresh,
+    /// A profiler read completed.
+    ProfilerLoaded(
+        Result<dawsha_profiler::model::ProfilerStatus, String>,
+        Result<Vec<dawsha_profiler::model::ProfilerProcess>, String>,
+        Vec<dawsha_profiler::model::TraceInfo>,
+        Vec<dawsha_profiler::model::HeapInfo>,
+    ),
+    /// Install one diagnostics tool.
+    ProfilerInstall(dawsha_profiler::model::ProfilerToolName),
+    /// Select a running .NET process.
+    ProfilerSelect(u32),
+    /// A profiler tool installation completed.
+    ProfilerInstalled(Result<(), String>),
 }
 
 /// One diagnostic shown in the Files Problems list.
