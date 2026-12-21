@@ -40,7 +40,13 @@ fn boot() -> (App, Task<Msg>) {
         starts.push(Msg::TogglePanel);
         starts.push(Msg::SelectTab(tab));
     }
-    // DAWSHA_NATIVE_LAYOUT=home|missions|services|delivery|chat|focus|grid opens that layout at start.
+    // DAWSHA_NATIVE_FOLDER=<path> starts in that folder (for screenshots and demos).
+    if let Ok(folder) = std::env::var("DAWSHA_NATIVE_FOLDER") {
+        if !folder.trim().is_empty() {
+            starts.push(Msg::UseFolder(folder));
+        }
+    }
+    // DAWSHA_NATIVE_LAYOUT=home|missions|services|delivery|chat|focus|grid|files opens that layout at start.
     if let Some(layout) = std::env::var("DAWSHA_NATIVE_LAYOUT")
         .ok()
         .and_then(|name| dawsha_desktop::app::Layout::from_name(&name))
