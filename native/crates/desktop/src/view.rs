@@ -2,9 +2,9 @@
 
 use crate::app::{confirm_name, App, Layout, Msg};
 use crate::pane::Pane;
-use crate::theme::{palette, Palette, GAP, PANE_HEADER, PANE_PAD, RADIUS_CONTROL};
-use iced::widget::{button, center, column, container, mouse_area, row, stack, text, Space};
-use iced::{window, Background, Border, Element, Length, Padding};
+use crate::theme::{palette, Palette, GAP, PANE_PAD};
+use iced::widget::{center, column, container, mouse_area, row, stack, text};
+use iced::{window, Element, Length, Padding};
 
 mod accounts;
 mod branch_picker;
@@ -70,7 +70,7 @@ use self::sidebar::close_button;
 use self::sidebar::sidebar;
 use self::terminal::terminal_text;
 use self::top_bar::{new_session_menu, status_toast, top_bar};
-use self::widgets::{bold, mark_view, surface};
+use self::widgets::surface;
 use crate::theme::COMPANION_SIZE;
 
 /// The window `window`: the Mini window's contents for the Mini window, otherwise the main window.
@@ -252,77 +252,51 @@ fn pane_view<'a>(
         .on_release(Msg::Release)
         .on_double_click(Msg::DoubleClick(i))
         .on_scroll(move |delta| Msg::Wheel(i, delta));
-    let border = if pane.ended() {
-        p.needs
-    } else if focused {
-        p.accent
-    } else {
-        p.line2
-    };
-    container(column![
-        header,
-        container(body).padding(PANE_PAD).height(Length::Fill)
-    ])
-    .width(Length::Fixed(w))
-    .height(Length::Fixed(h))
-    .clip(true)
-    .style(move |_| container::Style {
-        background: Some(Background::Color(p.well)),
-        text_color: Some(p.term_fg),
-        border: Border {
-            color: border,
-            width: 1.0,
-            radius: RADIUS_CONTROL.into(),
-        },
-        ..container::Style::default()
-    })
-    .into()
+    let look = crate::ui::Look::new(p);
+    let body = container(body).padding(PANE_PAD).height(Length::Fill);
+    crate::ui::pane_frame(&look, focused, pane.ended(), header, body.into(), w, h)
 }
 
 fn pane_header<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Element<'a, Msg> {
-    let mut bar = row![
-        mark_view(pane.kind, app.settings.theme),
-        text(pane.name.clone()).size(12).font(bold()).color(p.text),
-    ]
-    .spacing(8)
-    .padding(Padding::from([0.0, 8.0]))
-    .height(Length::Fixed(PANE_HEADER))
-    .align_y(iced::Alignment::Center);
-    for item in pr_watch::header_items(app, pane, p) {
-        bar = bar.push(item);
-    }
+    use crate::ui::{self, Ink, Role, Tone};
+    let look = ui::Look::new(p);
+    let focused = i == app.focused;
+    let mut lead: Vec<Element<'a, Msg>> = vec![
+        home_marks::agent_mark(&look, pane.kind, app.settings.theme),
+        ui::pane_title(&look, focused, format!("{} · {}", i + 1, pane.name)).into(),
+    ];
+    lead.extend(pr_watch::header_items(app, pane, p));
+    let ink = if focused { Ink::Anchor } else { Ink::Needs };
     if let Some(code) = pane.exit {
         let note = match code {
             Some(c) => format!("Ended with code {c}. Press Enter to close."),
             None => "Ended. Press Enter to close.".to_string(),
         };
-        bar = bar.push(text(note).size(12).color(p.needs));
+        let tone = if focused {
+            Tone::NeedsOnDark
+        } else {
+            Tone::Needs
+        };
+        lead.push(ui::chip(&look, tone, note).into());
     } else if pane.offset > 0 {
-        bar = bar.push(
-            text(format!(
-                "{} lines back. Type or Shift+PageDown to return.",
-                pane.offset
-            ))
-            .size(12)
-            .color(p.needs),
+        lead.push(
+            ui::line(
+                &look,
+                Role::Secondary,
+                ink,
+                format!(
+                    "{} lines back. Type or Shift+PageDown to return.",
+                    pane.offset
+                ),
+            )
+            .into(),
         );
     }
-    bar = bar.push(Space::new().width(Length::Fill));
-    bar = bar.push(close_button(i, p));
-    let header = container(bar)
-        .width(Length::Fill)
-        .style(move |_| container::Style {
-            background: Some(Background::Color(p.surface)),
-            border: Border {
-                color: p.line,
-                width: 0.0,
-                radius: RADIUS_CONTROL.into(),
-            },
-            ..container::Style::default()
-        });
-    button(header)
-        .padding(0)
-        .style(|_, _| button::Style::default())
-        .on_press(Msg::Focus(i))
-        .into()
+    ui::pane_header(
+        &look,
+        focused,
+        lead,
+        vec![close_button(i, look)],
+        Msg::Focus(i),
+    )
 }

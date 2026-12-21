@@ -129,7 +129,7 @@ pub const PANEL_WIDTH: f32 = 380.0;
 /// Width of the session list.
 pub const SIDEBAR: f32 = crate::ui::tokens::SIDEBAR;
 /// Height of a pane's header.
-pub const PANE_HEADER: f32 = 28.0;
+pub const PANE_HEADER: f32 = crate::ui::pane::PANE_HEADER;
 /// Gap between panes and around the grid.
 pub const GAP: f32 = 8.0;
 /// Padding inside a pane around the terminal text.
