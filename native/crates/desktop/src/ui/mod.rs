@@ -8,6 +8,7 @@ pub mod blocks;
 pub mod button;
 pub mod card;
 pub mod chip;
+pub mod code_view;
 pub mod dialog;
 pub mod enter;
 pub mod field;
@@ -33,6 +34,7 @@ pub use blocks::{span, swatch};
 pub use button::{btn, icon_btn, split, tip_on, IconSize, Kind, Size};
 pub use card::{anchor, card, card_button, card_headed, region, seam, seam_v, speech, tile, Tile};
 pub use chip::{chip, counter, mark, tinted, ChipSize, Tone};
+pub use code_view::{editor as code_editor_view, file_lines as code_file_lines};
 pub use dialog::{confirm, confirm_many, dialog_card, dialog_frame, dialog_layer, modal, Verb};
 pub use field::{check, code_editor, field, toggle};
 pub use layout::{
