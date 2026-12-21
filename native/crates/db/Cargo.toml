@@ -8,6 +8,12 @@ version.workspace = true
 [dependencies]
 rusqlite = { version = "0.32", features = ["bundled"] }
 serde_json = "1"
+postgres = { version = "0.19", features = ["with-serde_json-1", "with-chrono-0_4"] }
+postgres-native-tls = "0.5"
+native-tls = "0.2"
+fallible-iterator = "0.2"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+mysql = { version = "26", default-features = false, features = ["minimal-rust", "native-tls"] }
 
 [lints]
 workspace = true
