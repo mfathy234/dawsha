@@ -109,9 +109,12 @@ fn usage_body(body: Column<'static, Msg>, usage: &HomeUsage, p: Palette) -> Colu
         );
     }
     let hour = Local::now().hour() as usize;
-    body.push(tiles)
-        .push(hourly_chart(&usage.hourly, hour, p))
-        .push(week_line(usage, p))
+    let chart = if usage.hourly.iter().any(|value| *value > 0.0) {
+        hourly_chart(&usage.hourly, hour, p)
+    } else {
+        ui::empty_line(&look, "No usage yet today.")
+    };
+    body.push(tiles).push(chart).push(week_line(usage, p))
 }
 
 fn week_line(usage: &HomeUsage, p: Palette) -> Element<'static, Msg> {
