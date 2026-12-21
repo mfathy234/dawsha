@@ -2,6 +2,8 @@
 //! explorer and search actions, and the reads and writes behind them. Each disk read and write runs off the window's
 //! thread; the state changes themselves are in `files_ui`.
 
+#[path = "files/debug.rs"]
+mod debug;
 #[path = "files/ops.rs"]
 mod ops;
 use ops::{ask_new, confirm, set_dialog_text, written};
@@ -47,6 +49,16 @@ pub(super) fn files_tick(app: &mut App) -> Task<Msg> {
     }
     let folder = current_folder(app);
     app.files.set_folder(folder.clone());
+    if app.files.mode == crate::files_ui::FilesMode::Debug
+        && !app.files.debug.loading
+        && app.files.debug.configs.is_empty()
+        && app.files.debug.error.is_none()
+    {
+        app.files.debug.loading = true;
+        if let Some(folder) = folder.clone() {
+            return debug::read(folder);
+        }
+    }
     let Some(folder) = folder else {
         return Task::none();
     };
@@ -109,6 +121,9 @@ fn refresh(app: &mut App) -> Task<Msg> {
 
 /// Applies one message of the Files layout.
 pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
+    if let Some(task) = debug::update(app, message.clone()) {
+        return task;
+    }
     match message {
         FilesMsg::Listed(folder, result) => listed(&mut app.files, &folder, result),
         FilesMsg::Refresh => return refresh(app),
@@ -122,7 +137,12 @@ pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
             app.files.toggle_ignored();
             return refresh(app);
         }
-        FilesMsg::SetMode(mode) => app.files.mode = mode,
+        FilesMsg::SetMode(mode) => {
+            app.files.mode = mode;
+            if mode == crate::files_ui::FilesMode::Debug {
+                return debug::update(app, FilesMsg::DebugRead).unwrap_or_else(Task::none);
+            }
+        }
         FilesMsg::ActivateTab(index) => {
             if index < app.files.tabs.len() {
                 app.files.active = Some(index);
@@ -177,6 +197,19 @@ pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
             }
         }
         FilesMsg::NavigationState(status) => app.files.language_status = status,
+        FilesMsg::DebugRead
+        | FilesMsg::DebugLoaded(_, _)
+        | FilesMsg::DebugSelect(_)
+        | FilesMsg::DebugAdd
+        | FilesMsg::DebugEdit
+        | FilesMsg::DebugAskRemove(_)
+        | FilesMsg::DebugConfirmRemove
+        | FilesMsg::DebugCancelRemove
+        | FilesMsg::DebugConfigField(_, _)
+        | FilesMsg::DebugSave
+        | FilesMsg::DebugToggleBreakpoint(_, _)
+        | FilesMsg::DebugRemoveBreakpoint(_, _)
+        | FilesMsg::DebugChanged(_, _) => {}
     }
     Task::none()
 }
