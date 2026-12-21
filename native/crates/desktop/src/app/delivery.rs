@@ -335,6 +335,8 @@ pub(super) fn delivery_update(app: &mut App, message: Dm) -> Task<Msg> {
         Dm::CleanupRemoved(result) => removed(app, result),
         Dm::CloseCleanup => close_cleanup(app),
         Dm::StartItem(index) => return super::item_start::start_item(app, index),
+        Dm::ChooseItemAgent(agent) => return super::item_start::choose_item_agent(app, agent),
+        Dm::CancelItemAgent => app.delivery.item_choice = None,
         Dm::OpenDetail(index) => return open_detail(app, index),
         Dm::DetailRead(result) => detail_read(app, result),
         Dm::CloseDetail => app.delivery.detail = None,
