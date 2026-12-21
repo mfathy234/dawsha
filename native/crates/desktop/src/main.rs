@@ -68,6 +68,13 @@ fn boot() -> (App, Task<Msg>) {
         .collect::<Vec<_>>();
     // A chosen code font sets the terminal cell width, so its metrics are read at start, not only
     // when Settings opens.
+    // DAWSHA_NATIVE_SETTINGS=fonts also scrolls Settings to the font rows once it has drawn.
+    if std::env::var("DAWSHA_NATIVE_SETTINGS").as_deref() == Ok("fonts") {
+        tasks.push(Task::perform(
+            tokio::time::sleep(std::time::Duration::from_millis(800)),
+            |()| Msg::SettingsScroll(480.0),
+        ));
+    }
     if app.settings.code_font.is_some() {
         app.font_families_loading = true;
         tasks.push(Task::perform(

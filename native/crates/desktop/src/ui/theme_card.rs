@@ -5,7 +5,7 @@
 use super::blocks::swatch;
 use super::look::{Ink, Look};
 use super::tokens::*;
-use super::typo::{line, Role};
+use super::typo::{tc, Role};
 use crate::theme::Palette;
 use iced::widget::{column, container, row, Space};
 use iced::{Background, Border, Color, Element, Length, Padding};
@@ -57,7 +57,7 @@ pub fn theme_card<'a, M: Clone + 'a>(
         .style(move |_| fill(theme.bg, 6.0));
     let body = column![
         mini,
-        container(line(&look, Role::Label, Ink::Text, name.into()))
+        container(tc(&look, Role::Label, Ink::Text, name.into()).width(Length::Fill))
             .padding(Padding::from([0.0, SP1]))
     ]
     .spacing(SP2);

@@ -32,7 +32,6 @@ fn font_row(
     slot: ui::fonts::FontSlot,
     label: &'static str,
     hint: &'static str,
-    sample: &'static str,
 ) -> Element<'static, Msg> {
     let (family, warning) = font_values(app, slot);
     let selected = ui::select_button(
@@ -42,24 +41,6 @@ fn font_row(
         Msg::FontMenu(slot),
     );
     let mut parts = vec![ui::setting_row(look, label, Some(hint.into()), selected)];
-    let actual = ui::select::actual_family(&family);
-    let preview = ui::sample(
-        look,
-        Role::Secondary,
-        ui::fonts::named_font(actual),
-        app.settings.font_size,
-        sample,
-    );
-    if slot == ui::fonts::FontSlot::Arabic {
-        parts.push(
-            iced::widget::container(preview)
-                .width(Length::Fill)
-                .align_x(iced::alignment::Horizontal::Right)
-                .into(),
-        );
-    } else {
-        parts.push(preview.into());
-    }
     if let Some(message) = warning {
         parts.push(ui::callout(
             look,
@@ -79,7 +60,6 @@ fn font_rows(app: &App, look: &Look) -> Element<'static, Msg> {
             ui::fonts::FontSlot::Interface,
             "Interface font",
             "Menus, buttons, cards and lists",
-            "Needs you · 3 sessions waiting",
         ),
         font_row(
             app,
@@ -87,7 +67,6 @@ fn font_rows(app: &App, look: &Look) -> Element<'static, Msg> {
             ui::fonts::FontSlot::Code,
             "Code and terminal font",
             "Terminals, the editor and code views",
-            "PS> cargo test -p dawsha-desktop   ok 412",
         ),
         font_row(
             app,
@@ -95,7 +74,6 @@ fn font_rows(app: &App, look: &Look) -> Element<'static, Msg> {
             ui::fonts::FontSlot::Arabic,
             "Arabic font",
             "Arabic text in the interface and in panes",
-            "مرحبا، هذه الجلسة تنتظر ردك على سؤال الصلاحيات",
         ),
     ];
     let reset = ui::setting_row(
@@ -453,7 +431,6 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
         .unwrap_or_else(|| "PowerShell (default)".into());
     let rows = vec![
         accent,
-        font_rows(app, &look),
         font,
         confirm,
         notify_row(app, look),
@@ -466,6 +443,7 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
     ];
     let body = column![
         theme_rows(app, look),
+        font_rows(app, &look),
         ui::panel(&look, rows),
         setup_rows(app, look),
         ui::tc(
@@ -486,7 +464,11 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
                 .on_press(Msg::ToggleSettings)
                 .into()]
         ),
-        ui::page(&look, iced::widget::container(body).center_x(Length::Fill))
+        ui::page_scroll(
+            &look,
+            Some(scroll_id()),
+            iced::widget::container(body).center_x(Length::Fill),
+        )
     ];
     // A full page under the top bar, on the app background, so nothing behind shows through.
     let content: Element<'_, Msg> = if let Some(slot) = app.font_menu {
@@ -505,4 +487,9 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
             ..iced::Padding::ZERO
         }),
     )
+}
+
+/// The Settings page's scroll area.
+pub fn scroll_id() -> iced::widget::Id {
+    iced::widget::Id::new("settings-page")
 }

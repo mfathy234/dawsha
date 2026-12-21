@@ -47,7 +47,7 @@ mod services_lists;
 mod services_local;
 mod services_pages;
 mod session;
-mod settings;
+pub(crate) mod settings;
 mod sidebar;
 mod skills;
 mod terminal;

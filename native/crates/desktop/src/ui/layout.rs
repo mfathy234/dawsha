@@ -216,6 +216,15 @@ pub fn section<'a, M: 'a>(
 
 /// A vertically scrolling page with the page padding; the scrollbar never covers content.
 pub fn page<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    page_scroll(look, None, content)
+}
+
+/// [`page`] with a scroll id, so the page can be scrolled from code.
+pub fn page_scroll<'a, M: 'a>(
+    look: &Look,
+    id: Option<iced::widget::Id>,
+    content: impl Into<Element<'a, M>>,
+) -> Element<'a, M> {
     let look = *look;
     scrollable(
         container(content)
@@ -227,6 +236,7 @@ pub fn page<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) -> Eleme
             })
             .width(Length::Fill),
     )
+    .id(id.unwrap_or_else(iced::widget::Id::unique))
     .direction(thin())
     .height(Length::Fill)
     .style(move |theme, status| scroll_style(&look, theme, status))
