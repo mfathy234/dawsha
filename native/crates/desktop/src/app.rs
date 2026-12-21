@@ -28,6 +28,7 @@ mod session;
 mod skills;
 mod startup;
 mod status;
+pub(super) mod tools;
 #[cfg(windows)]
 mod tray;
 mod update;
@@ -218,6 +219,8 @@ pub enum Layout {
     Delivery,
     /// The Files layout: the project tree, the open files and find in files; the terminals are not shown.
     Files,
+    /// Local developer utilities for text, encodings, time and cryptography.
+    Tools,
 }
 
 impl Layout {
@@ -232,6 +235,7 @@ impl Layout {
             "services" => Some(Layout::Services),
             "delivery" => Some(Layout::Delivery),
             "files" => Some(Layout::Files),
+            "tools" => Some(Layout::Tools),
             _ => None,
         }
     }
@@ -273,6 +277,8 @@ pub struct App {
     /// Whether the status bridge is installed, read when Settings opens.
     pub bridge: Option<dawsha_status::BridgeStatus>,
     pub layout: Layout,
+    /// State for the local developer tools workspace.
+    pub tools: tools::ToolsState,
     /// The right side panel: its tabs and what they have loaded.
     pub panel: Panel,
     /// Where the side panel's data lives.
@@ -413,6 +419,8 @@ pub enum Msg {
     /// Start the agent for a worktree whose setup failed.
     StartAnywayWorktreeSetup(String),
     SetLayout(Layout),
+    /// A control or editor action in the Tools workspace.
+    Tools(tools::ToolsMsg),
     /// Focus the next pane (true) or the previous one (false), wrapping around.
     Cycle(bool),
     ToggleFolders,
@@ -622,6 +630,7 @@ impl App {
             waiting: 0,
             bridge: None,
             layout: Layout::Grid,
+            tools: tools::ToolsState::default(),
             panel: Panel::default(),
             locations: Locations::from_env(),
             accounts: AccountsWorker::spawn(system_clock(), |loc, clock| {
@@ -703,7 +712,8 @@ impl App {
             | Layout::Missions
             | Layout::Services
             | Layout::Delivery
-            | Layout::Files => Vec::new(),
+            | Layout::Files
+            | Layout::Tools => Vec::new(),
             Layout::Focus if self.panes.is_empty() => Vec::new(),
             Layout::Focus => vec![(self.focused.min(self.panes.len() - 1), self.grid_area())],
         }
@@ -964,6 +974,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 return files_tick(app);
             }
         }
+        Msg::Tools(message) => return tools::update(app, message),
         Msg::Cycle(forward) => cycle(app, forward),
         Msg::DismissStatus => app.status.clear(),
         Msg::ToggleResume => {

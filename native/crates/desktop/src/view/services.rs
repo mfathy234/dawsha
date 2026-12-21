@@ -41,7 +41,7 @@ pub(super) fn services_view(state: &ServicesState, p: Palette) -> Element<'_, Ms
         page_body(state, p),
     ]
     .spacing(18);
-    let content = container(scrollable(page).height(Length::Fill))
+    let content = container(scrollable(page).height(Length::Fill).spacing(10.0))
         .padding(Padding::from([14.0, 18.0]))
         .width(Length::Fill)
         .height(Length::Fill);

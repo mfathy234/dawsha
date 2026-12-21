@@ -1,4 +1,4 @@
-﻿//! Encodes HTTP request bodies and resolves their file inputs.
+//! Encodes HTTP request bodies and resolves their file inputs.
 
 use serde_json::{json, Value};
 
@@ -24,7 +24,14 @@ pub(crate) fn encode_body(
             Ok((text.as_bytes().to_vec(), Some(content.into())))
         }
         "graphql" => {
-            let value = json!({"query":body.get("query").and_then(Value::as_str).unwrap_or(""),"variables":body.get("variables").and_then(Value::as_str).and_then(|text| serde_json::from_str::<Value>(text).ok()).unwrap_or(json!({}))});
+            let variables_text = body.get("variables").and_then(Value::as_str).unwrap_or("");
+            let variables = if variables_text.trim().is_empty() {
+                json!({})
+            } else {
+                serde_json::from_str::<Value>(variables_text)
+                    .map_err(|_| "The GraphQL variables are not valid JSON.".to_owned())?
+            };
+            let value = json!({"query":body.get("query").and_then(Value::as_str).unwrap_or(""),"variables":variables});
             Ok((
                 serde_json::to_vec(&value)
                     .map_err(|_| "The GraphQL body is invalid.".to_owned())?,
@@ -35,7 +42,7 @@ pub(crate) fn encode_body(
             let path = resolve_file(
                 body.get("file").and_then(Value::as_str).unwrap_or(""),
                 project_dir,
-            );
+            )?;
             Ok((
                 std::fs::read(path)
                     .map_err(|_| "The request body file could not be read.".to_owned())?,
@@ -80,7 +87,7 @@ pub(crate) fn encode_body(
                 }
                 bytes.extend_from_slice(b"\r\n\r\n");
                 if field.get("type").and_then(Value::as_str) == Some("file") {
-                    let path = resolve_file(value, project_dir);
+                    let path = resolve_file(value, project_dir)?;
                     bytes.extend_from_slice(
                         &std::fs::read(path).map_err(|_| {
                             "A multipart request file could not be read.".to_owned()
@@ -133,13 +140,18 @@ fn quote_form(value: &str) -> String {
         })
         .collect()
 }
-fn resolve_file(path: &str, project: Option<&str>) -> std::path::PathBuf {
-    let path = std::path::Path::new(path);
-    if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        std::path::Path::new(project.unwrap_or(".")).join(path)
+/// Resolves a request body file inside the project folder, following links before checking scope.
+pub fn resolve_file(path: &str, project: Option<&str>) -> Result<std::path::PathBuf, String> {
+    let project = project
+        .ok_or_else(|| "Request files can only be read inside a project folder.".to_owned())?;
+    let root = std::fs::canonicalize(project)
+        .map_err(|_| "The project folder could not be found.".to_owned())?;
+    let target = std::fs::canonicalize(root.join(path))
+        .map_err(|_| "That file does not exist inside the project folder.".to_owned())?;
+    if target == root || !target.starts_with(&root) {
+        return Err("Request files can only be read inside the project folder.".to_owned());
     }
+    Ok(target)
 }
 fn encode(value: &str) -> String {
     value

@@ -1,0 +1,71 @@
+//! Encrypts machine-local HTTP state before writing it outside the project workspace.
+
+use crate::{atomic_json, read_json};
+use serde_json::{json, Value};
+use std::path::Path;
+
+/// Encrypts and decrypts machine-local JSON through the host application's secure store.
+pub trait MachineCipher {
+    /// Encrypts serialized state bytes.
+    fn encrypt(&self, plaintext: &[u8]) -> Result<Vec<u8>, String>;
+    /// Decrypts bytes produced by `encrypt`.
+    fn decrypt(&self, ciphertext: &[u8]) -> Result<Vec<u8>, String>;
+}
+
+/// Loads encrypted state, returning an empty object when no state file exists.
+pub fn load_machine_state(path: &Path, cipher: &dyn MachineCipher) -> Result<Value, String> {
+    let saved: Value = read_json(path, Value::Null)?;
+    let Some(encoded) = saved.get("encrypted").and_then(Value::as_str) else {
+        return Ok(json!({}));
+    };
+    let bytes = decode_hex(encoded)?;
+    let plaintext = cipher.decrypt(&bytes)?;
+    serde_json::from_slice(&plaintext)
+        .map_err(|_| "The encrypted HTTP machine state is invalid.".to_owned())
+}
+
+/// Encrypts and atomically saves machine-local state.
+pub fn save_machine_state(
+    path: &Path,
+    state: &Value,
+    cipher: &dyn MachineCipher,
+) -> Result<(), String> {
+    let bytes = serde_json::to_vec(state)
+        .map_err(|_| "The HTTP machine state could not be encoded.".to_owned())?;
+    let encrypted = cipher.encrypt(&bytes)?;
+    atomic_json(path, &json!({"encrypted": encode_hex(&encrypted)}))
+}
+
+fn encode_hex(bytes: &[u8]) -> String {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    let mut output = String::with_capacity(bytes.len().saturating_mul(2));
+    for byte in bytes {
+        output.push(char::from(DIGITS[usize::from(byte >> 4)]));
+        output.push(char::from(DIGITS[usize::from(byte & 15)]));
+    }
+    output
+}
+
+fn decode_hex(text: &str) -> Result<Vec<u8>, String> {
+    let bytes = text.as_bytes();
+    if !bytes.len().is_multiple_of(2) {
+        return Err("The encrypted HTTP machine state is malformed.".to_owned());
+    }
+    bytes
+        .chunks(2)
+        .map(|pair| {
+            let high = hex_digit(pair[0])?;
+            let low = hex_digit(pair[1])?;
+            Ok((high << 4) | low)
+        })
+        .collect()
+}
+
+fn hex_digit(value: u8) -> Result<u8, String> {
+    match value {
+        b'0'..=b'9' => Ok(value - b'0'),
+        b'a'..=b'f' => Ok(value - b'a' + 10),
+        b'A'..=b'F' => Ok(value - b'A' + 10),
+        _ => Err("The encrypted HTTP machine state is malformed.".to_owned()),
+    }
+}

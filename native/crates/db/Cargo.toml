@@ -1,0 +1,13 @@
+[package]
+name = "dawsha-db"
+description = "Dawsha database types, saved queries, row edits, and the SQLite client."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde_json = "1"
+
+[lints]
+workspace = true

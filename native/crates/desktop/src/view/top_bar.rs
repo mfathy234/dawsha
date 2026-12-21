@@ -112,6 +112,12 @@ pub(super) fn top_bar(app: &App, p: Palette) -> Element<'_, Msg> {
         Msg::SetLayout(Layout::Files),
         p,
     ));
+    views = views.push(segment(
+        "Tools",
+        app.layout == Layout::Tools,
+        Msg::SetLayout(Layout::Tools),
+        p,
+    ));
     bar = bar.push(Space::new().width(Length::Fill));
     bar = bar.push(Space::new().width(Length::Fixed(8.0)));
     let failed_setup = app.setup_runs.iter().find(|run| run.failed);

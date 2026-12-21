@@ -1,6 +1,6 @@
 //! Direct HTTP request execution with timeouts and bounded response reads.
 
-use crate::{apply_auth, request_body::encode_body, validate_request};
+use crate::{apply_auth_for_request, digest_header, request_body::encode_body, validate_request};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::io::Read;
@@ -86,14 +86,19 @@ pub fn send_http_cancellable(
     } else {
         method
     };
-    let mut authenticated_url = destination.to_string();
-    apply_auth(
-        request.get("auth").unwrap_or(&Value::Null),
-        &mut authenticated_url,
-        &mut headers,
-    )?;
-    destination = url::Url::parse(&authenticated_url)
-        .map_err(|_| "The authenticated request URL is invalid.".to_owned())?;
+    let auth = request.get("auth").unwrap_or(&Value::Null);
+    if auth.get("type").and_then(Value::as_str) != Some("digest") {
+        let mut authenticated_url = destination.to_string();
+        apply_auth_for_request(
+            auth,
+            &mut authenticated_url,
+            &mut headers,
+            actual_method,
+            &body,
+        )?;
+        destination = url::Url::parse(&authenticated_url)
+            .map_err(|_| "The authenticated request URL is invalid.".to_owned())?;
+    }
     if !body.is_empty() {
         headers.insert("content-length".into(), body.len().to_string());
     }
@@ -140,7 +145,31 @@ pub fn send_http_cancellable(
         } else {
             call.send_bytes(&bytes)
         };
+        let mut sent_headers = sent_headers;
         let response = match result {
+            Err(ureq::Error::Status(401, response))
+                if auth.get("type").and_then(Value::as_str) == Some("digest") =>
+            {
+                let challenge = response
+                    .header("WWW-Authenticate")
+                    .ok_or("The server did not provide a Digest challenge.")?;
+                let authorization =
+                    digest_header(auth, challenge, &method, destination.as_str(), &bytes)?;
+                headers.insert("authorization".into(), authorization);
+                sent_headers.push(json!({"key":"authorization","value":headers.get("authorization"),"enabled":true}));
+                let mut retry = agent.request(&method, destination.as_str());
+                for (key, value) in &headers {
+                    retry = retry.set(key, value);
+                }
+                match if bytes.is_empty() {
+                    retry.call()
+                } else {
+                    retry.send_bytes(&bytes)
+                } {
+                    Ok(response) | Err(ureq::Error::Status(_, response)) => response,
+                    Err(ureq::Error::Transport(error)) => return Err(error.to_string()),
+                }
+            }
             Ok(response) | Err(ureq::Error::Status(_, response)) => response,
             Err(ureq::Error::Transport(error)) => return Err(error.to_string()),
         };

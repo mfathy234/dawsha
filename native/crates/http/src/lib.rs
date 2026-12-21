@@ -2,7 +2,10 @@
 
 mod auth;
 mod cookies;
+mod deletion;
 mod files;
+mod machine;
+mod mutations;
 mod request_body;
 mod response_files;
 mod risk;
@@ -13,11 +16,22 @@ mod transport;
 mod validation;
 mod variables;
 mod workspace;
+mod workspace_private;
 
-pub use auth::apply_auth;
+pub use auth::{apply_auth, apply_auth_for_request, digest_header};
 pub use cookies::{cookies_for, merge_cookies, Cookie};
+pub use deletion::{delete_folder_preview, delete_request_preview};
 pub use files::{atomic_json, read_json, slug, within};
-pub use response_files::redact_response_file;
+pub use machine::{load_machine_state, save_machine_state, MachineCipher};
+pub use mutations::{
+    add_environment, delete_environment, delete_folder, delete_request, duplicate_collection,
+    move_item, rename_collection, rename_environment, save_folder, save_request,
+};
+pub use request_body::resolve_file;
+pub use response_files::{
+    prune_responses, read_response, redact_response_file, save_response, INLINE_BODY_LIMIT,
+    MAX_STORED_RESPONSE_BYTES,
+};
 pub use risk::{approval_risk, RequestRisk};
 pub use runner::{
     ordered_requests, parse_data, run_collection, run_collection_controlled, RunContext,
@@ -26,8 +40,9 @@ pub use runner::{
 pub use secrets::SecretProvider;
 pub use transport::{send_http, send_http_cancellable};
 pub use validation::validate_http_request;
-pub use variables::{describe_variables, replace_variables};
+pub use variables::{describe_variables, replace_variables, resolve_variable};
 pub use workspace::{load_workspace, save_workspace, workspace_root};
+pub use workspace_private::{load_workspace_with_secrets, save_workspace_with_secrets};
 
 use serde_json::Value;
 
@@ -41,6 +56,26 @@ pub fn validate_request(method: &str, url: &str) -> Result<(), String> {
         return Err("Only absolute HTTP and HTTPS URLs are supported.".into());
     }
     Ok(())
+}
+
+/// Resolves request, folder, and collection authentication inheritance.
+pub fn resolve_auth<'a>(
+    request: &'a Value,
+    folder: Option<&'a Value>,
+    collection: Option<&'a Value>,
+) -> &'a Value {
+    let auth = |item: &'a Value| item.get("auth").unwrap_or(item);
+    let request_auth = auth(request);
+    if request_auth.get("type").and_then(Value::as_str) != Some("inherit") {
+        return request_auth;
+    }
+    if let Some(folder) = folder {
+        let folder_auth = auth(folder);
+        if folder_auth.get("type").and_then(Value::as_str) != Some("inherit") {
+            return folder_auth;
+        }
+    }
+    collection.map(auth).unwrap_or(request_auth)
 }
 
 /// Redacts secret strings from JSON string fields while preserving its shape.
