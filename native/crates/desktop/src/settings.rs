@@ -73,6 +73,26 @@ impl Default for Settings {
 /// How long a worktree setup command may be, in characters (the same limit as Electron's editor).
 pub const SETUP_COMMAND_MAX: usize = 8000;
 
+/// Saves the current folder's setup command, trimming it and removing the entry when it is blank.
+pub fn save_setup_command(
+    settings: &mut Settings,
+    folder: &str,
+    command: &str,
+) -> Result<(), String> {
+    let trimmed = command.trim();
+    if trimmed.chars().count() > SETUP_COMMAND_MAX {
+        return Err("Setup command must be 8,000 characters or fewer.".into());
+    }
+    if trimmed.is_empty() {
+        settings.worktree_setup.remove(folder);
+    } else {
+        settings
+            .worktree_setup
+            .insert(folder.to_string(), trimmed.to_string());
+    }
+    Ok(())
+}
+
 /// Parses a JSON string into a `Settings` struct, collecting warnings for invalid values.
 pub fn parse(text: &str) -> (Settings, Vec<String>) {
     let mut settings = Settings::default();

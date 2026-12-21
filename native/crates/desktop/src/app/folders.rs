@@ -33,4 +33,10 @@ pub(super) fn use_folder(app: &mut App, folder: &str) {
             crate::recent::push(&s.recent_folders, &clean, crate::settings::RECENT_CAP);
         s.folder = Some(clean.clone());
     });
+    let command = app
+        .settings
+        .worktree_setup
+        .get(&clean)
+        .map_or("", String::as_str);
+    app.setup_command_editor = iced::widget::text_editor::Content::with_text(command);
 }
