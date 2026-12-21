@@ -174,6 +174,8 @@ pub struct FilesState {
     pub diagnostics: Vec<Diagnostic>,
     /// Language server text shown beside the active file's status.
     pub language_status: Option<String>,
+    /// Last text sent to the language server for each open editor tab.
+    pub navigation_text: std::collections::HashMap<String, (String, i64)>,
     /// Run and Debug panel state for the selected project.
     pub debug: FilesDebugState,
     /// Discovered tests and their latest results.
