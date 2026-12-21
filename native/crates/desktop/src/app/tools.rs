@@ -43,6 +43,12 @@ pub struct ToolsState {
     pub regex_ranges: Vec<(usize, usize)>,
     /// Side-by-side line comparison for the Text diff page.
     pub diff_rows: Vec<dawsha_editor::SideRow>,
+    /// Selected JavaScript-style regex flags.
+    pub regex_flags: String,
+    /// Regex replacement preview text.
+    pub regex_replacement: String,
+    /// Whether the crypto page is in decrypt mode.
+    pub crypto_decrypt: bool,
     generation: u64,
 }
 
@@ -56,6 +62,9 @@ impl Default for ToolsState {
             operation: "base64".into(),
             regex_ranges: Vec::new(),
             diff_rows: Vec::new(),
+            regex_flags: "g".into(),
+            regex_replacement: String::new(),
+            crypto_decrypt: false,
             generation: 0,
         }
     }
@@ -68,6 +77,14 @@ pub enum ToolsMsg {
     Select(ToolPage),
     /// Change the selected local operation.
     Operation(String),
+    /// Toggle one supported regex flag.
+    RegexFlag(char),
+    /// Load a built-in regex preset.
+    RegexPreset(String),
+    /// Edit the regex replacement preview.
+    RegexReplacement(String),
+    /// Switch the crypto page between encrypt and decrypt.
+    CryptoMode(bool),
     /// Edit the primary text input.
     Left(text_editor::Action),
     /// Edit the secondary text input.
@@ -95,6 +112,34 @@ pub fn update(app: &mut App, message: ToolsMsg) -> Task<Msg> {
         ToolsMsg::Operation(operation) => {
             app.tools.operation = operation;
             app.tools.result = compute(&app.tools);
+        }
+        ToolsMsg::RegexFlag(flag) => {
+            if app.tools.regex_flags.contains(flag) {
+                app.tools.regex_flags.retain(|current| current != flag);
+            } else if "gimsu".contains(flag) {
+                app.tools.regex_flags.push(flag);
+            }
+            app.tools.result = compute(&app.tools);
+            return recompute(app);
+        }
+        ToolsMsg::RegexPreset(id) => {
+            if let Some(preset) = dawsha_devtools::regex_presets()
+                .iter()
+                .find(|preset| preset.id == id)
+            {
+                app.tools.left = text_editor::Content::with_text(preset.pattern);
+                app.tools.right = text_editor::Content::with_text(preset.sample);
+                app.tools.regex_flags = preset.flags.into();
+            }
+            return recompute(app);
+        }
+        ToolsMsg::RegexReplacement(value) => {
+            app.tools.regex_replacement = value;
+            return recompute(app);
+        }
+        ToolsMsg::CryptoMode(decrypt) => {
+            app.tools.crypto_decrypt = decrypt;
+            return recompute(app);
         }
         ToolsMsg::Left(action) => {
             app.tools.left.perform(action);
@@ -151,15 +196,20 @@ fn recompute(app: &mut App) -> Task<Msg> {
             tokio::time::sleep(std::time::Duration::from_millis(120)).await;
             let result = compute(&state);
             let ranges = if state.page == ToolPage::Regex {
-                evaluate_regex(&state.left.text(), "g", &state.right.text(), None)
-                    .map(|evaluation| {
-                        evaluation
-                            .matches
-                            .into_iter()
-                            .map(|item| (item.start, item.end))
-                            .collect()
-                    })
-                    .unwrap_or_default()
+                evaluate_regex(
+                    &state.left.text(),
+                    &state.regex_flags,
+                    &state.right.text(),
+                    None,
+                )
+                .map(|evaluation| {
+                    evaluation
+                        .matches
+                        .into_iter()
+                        .map(|item| (item.start, item.end))
+                        .collect()
+                })
+                .unwrap_or_default()
             } else {
                 Vec::new()
             };
@@ -189,8 +239,14 @@ fn compute(state: &ToolsState) -> String {
             )
         }),
         ToolPage::Json => json_tools(&left, &right, &state.operation),
-        ToolPage::Encrypt => crypto_tools(&left, &right, &state.operation),
-        ToolPage::Regex => evaluate_regex(&left, "g", &right, None).map(|found| {
+        ToolPage::Encrypt => crypto_tools(&left, &right, &state.operation, state.crypto_decrypt),
+        ToolPage::Regex => evaluate_regex(
+            &left,
+            &state.regex_flags,
+            &right,
+            (!state.regex_replacement.is_empty()).then_some(state.regex_replacement.as_str()),
+        )
+        .map(|found| {
             let details = found
                 .matches
                 .iter()
@@ -203,10 +259,13 @@ fn compute(state: &ToolsState) -> String {
                 .collect::<Vec<_>>()
                 .join("\n");
             format!(
-                "{} match(es){}\n{}",
+                "{} match(es){}\n{}{}",
                 found.matches.len(),
                 if found.truncated { "+" } else { "" },
-                details
+                details,
+                found.replaced.map_or_else(String::new, |replaced| format!(
+                    "\n\nReplace preview\n{replaced}"
+                ))
             )
         }),
         ToolPage::Diff => {
@@ -264,11 +323,22 @@ fn json_tools(left: &str, right: &str, operation: &str) -> Result<String, String
     }
 }
 
-fn crypto_tools(input: &str, key: &str, operation: &str) -> Result<String, String> {
+fn crypto_tools(input: &str, key: &str, operation: &str, decrypt: bool) -> Result<String, String> {
     if input.is_empty() {
         return Ok("Enter text to process.".into());
     }
     match operation {
+        "aes-256-gcm" | "aes-128-gcm" | "chacha20-poly1305" | "pbkdf2-gcm" => {
+            let mut request = dawsha_devtools::CryptoRequest::new(operation, input);
+            request.decrypt = decrypt;
+            if operation == "pbkdf2-gcm" {
+                request.passphrase = key.into();
+            } else {
+                request.key = key.into();
+            }
+            dawsha_devtools::encrypt(&request).map(|result| result.output)
+        }
+        "rsa-oaep" => Err("RSA requires public and private key inputs.".into()),
         "sha1" => digest(HashKind::Sha1, input, None),
         "sha256" => digest(HashKind::Sha256, input, None),
         "sha512" => digest(HashKind::Sha512, input, None),
@@ -295,7 +365,7 @@ fn converter_tools(input: &str, operation: &str) -> Result<String, String> {
         "cron" => describe_cron(input, chrono::Utc::now().timestamp_millis(), 5).map(|cron| {
             format!("{}\nUpcoming UTC runs\n{}", cron.description, cron.runs_ms.iter().map(|ms| ms.to_string()).collect::<Vec<_>>().join("\n"))
         }),
-        _ => crypto_tools(input, "", operation),
+        _ => crypto_tools(input, "", operation, false),
     }
 }
 
