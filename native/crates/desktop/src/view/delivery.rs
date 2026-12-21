@@ -227,7 +227,7 @@ pub(super) fn delivery_view(
         section("Assigned work items", items_body(state, p), p),
     ]
     .spacing(18);
-    container(scrollable(page).height(Length::Fill))
+    container(scrollable(page).height(Length::Fill).spacing(10.0))
         .padding(Padding::from([14.0, 18.0]))
         .width(Length::Fill)
         .height(Length::Fill)
@@ -447,7 +447,7 @@ fn detail_page(pane: &DetailPane, p: Palette) -> Element<'_, Msg> {
         (None, None) => text(LOADING_DETAIL).size(12).color(p.text2).into(),
     };
     let page = column![back, body].spacing(14);
-    container(scrollable(page).height(Length::Fill))
+    container(scrollable(page).height(Length::Fill).spacing(10.0))
         .padding(Padding::from([14.0, 18.0]))
         .width(Length::Fill)
         .height(Length::Fill)

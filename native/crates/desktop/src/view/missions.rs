@@ -94,6 +94,7 @@ fn board(m: &MissionView, state: &MissionsState, p: Palette) -> Element<'static,
     column = column.push(tabs(state.tab, p));
     column = column.push(tab_content(m, state.tab, state.task, p));
     scrollable(column)
+        .spacing(10.0)
         .height(Length::Fill)
         .width(Length::FillPortion(3))
         .into()

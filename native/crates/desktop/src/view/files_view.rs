@@ -36,6 +36,15 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
             p
         ),
         mode_button(
+            "Source control",
+            app.files.mode == FilesMode::SourceControl,
+            FilesMode::SourceControl,
+            p
+        ),
+    ]
+    .spacing(5);
+    let mode_row_2 = row![
+        mode_button(
             "Run & Debug",
             app.files.mode == FilesMode::Debug,
             FilesMode::Debug,
@@ -53,16 +62,12 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
             FilesMode::Profiler,
             p
         ),
-        mode_button(
-            "Source control",
-            app.files.mode == FilesMode::SourceControl,
-            FilesMode::SourceControl,
-            p
-        ),
     ]
-    .spacing(5)
-    .padding(Padding::from([8.0, 8.0]));
-    let left = container(column![mode_row, explorer].spacing(6))
+    .spacing(5);
+    let modes = column![mode_row, mode_row_2]
+        .spacing(5)
+        .padding(Padding::from([4.0, 4.0]));
+    let left = container(column![modes, explorer].spacing(6))
         .width(Length::Fixed(330.0))
         .height(Length::Fill)
         .padding(8)
@@ -86,13 +91,19 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
         if app.files.find_open {
             editor_column = editor_column.push(find_bar(&app.files, p));
         }
+        let viewer = files_viewer::viewer(
+            &app.files,
+            p,
+            app.settings.theme == crate::settings::Theme::Dark,
+            app.settings.font_size,
+        );
+        let viewer = if let Some(overlay) = super::files_nav::overlay(&app.files, p) {
+            iced::widget::stack![viewer, overlay].into()
+        } else {
+            viewer
+        };
         editor_column
-            .push(files_viewer::viewer(
-                &app.files,
-                p,
-                app.settings.theme == crate::settings::Theme::Dark,
-                app.settings.font_size,
-            ))
+            .push(viewer)
             .push(problems)
             .push(status)
             .into()
@@ -193,14 +204,7 @@ fn mode_button(
     mode: FilesMode,
     p: Palette,
 ) -> Element<'static, Msg> {
-    button(
-        text(label)
-            .size(12)
-            .color(if selected { p.text } else { p.text2 }),
-    )
-    .padding(Padding::from([4.0, 9.0]))
-    .on_press(Msg::Files(FilesMsg::SetMode(mode)))
-    .into()
+    super::widgets::segment(label, selected, Msg::Files(FilesMsg::SetMode(mode)), p)
 }
 
 fn panel_style(p: Palette) -> container::Style {
@@ -241,6 +245,16 @@ pub(super) fn files_dialog(state: &FilesState, p: Palette) -> Option<Element<'st
                     ))
                     .size(12)
                     .color(p.text2),
+                );
+                card = card.push(
+                    text(format!("Current:\n{}", mine.join("\n")))
+                        .size(11)
+                        .color(p.text),
+                );
+                card = card.push(
+                    text(format!("Incoming:\n{}", theirs.join("\n")))
+                        .size(11)
+                        .color(p.text),
                 );
                 card = card.push(
                     row![
