@@ -1,0 +1,9 @@
+
+  117,850,000  GC Heap bytes
+  70,000  GC Heap objects
+
+  Object Bytes      Count  Type
+     2,760,000     48,210  System.String
+       204,800      3,200  Shop.Orders.OrderLine
+     2,210,000        410  System.Byte[]
+        49,200        410  Shop.Api.OrderDto
