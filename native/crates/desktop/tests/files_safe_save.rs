@@ -373,3 +373,15 @@ fn a_workspace_changed_on_disk_is_not_overwritten() {
     );
     assert_eq!(guard.save(&folder, || Ok(())), Ok(()));
 }
+
+#[test]
+fn a_shorter_or_longer_save_leaves_exactly_the_new_text() {
+    let (folder, root) = project("lengths", b"a much longer first text\n");
+    let mut stamp = DiskStamp::of(b"a much longer first text\n");
+    for text in ["short\n", "now it is longer than it ever was before\n", ""] {
+        let saved = save_editor(&root, "note.txt", text.as_bytes(), "", Some(stamp))
+            .expect("the disk is as expected");
+        assert_eq!(disk(&folder), text);
+        stamp = saved.stamp;
+    }
+}

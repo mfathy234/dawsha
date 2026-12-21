@@ -348,11 +348,11 @@ mod tests {
     use iced::advanced::layout::{Limits, Node};
     use iced::advanced::renderer::Headless;
     use iced::advanced::widget::Tree;
-    use iced::{Font, Pixels, Size as Area};
+    use iced::{Pixels, Size as Area};
 
     fn lay_out(mut element: Element<'_, Msg>, width: f32) -> Node {
         let renderer = iced::futures::executor::block_on(<iced::Renderer as Headless>::new(
-            Font::DEFAULT,
+            Default::default(),
             Pixels(13.0),
             Some("tiny-skia"),
         ))
