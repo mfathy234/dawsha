@@ -3,7 +3,7 @@
 mod common;
 
 use std::fs;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
@@ -12,7 +12,8 @@ use common::temp_folder;
 use dawsha_debug::model::{DebugEvent, ToolchainId};
 use dawsha_debug::toolchain::archive::{entry_target, extract_archive};
 use dawsha_debug::toolchain::download::{
-    download_verified, install_artifact, FileFetcher, InstallOptions, MARKER,
+    download_verified, install_artifact, validate_redirect_target, Fetcher, FileFetcher,
+    HttpsFetcher, InstallOptions, MARKER,
 };
 use dawsha_debug::toolchain::manifest::{
     artifact_for, platform_key, spec_of, ArchiveKind, Artifact,
@@ -91,6 +92,12 @@ fn write_file(path: &Path, bytes: &[u8]) -> PathBuf {
     path.to_path_buf()
 }
 
+fn file_url(path: &Path) -> String {
+    url::Url::from_file_path(path)
+        .map(|value| value.to_string())
+        .unwrap_or_default()
+}
+
 #[test]
 fn entries_outside_the_root_are_never_written() {
     let dest = temp_folder("entry-target");
@@ -158,7 +165,7 @@ fn download_with_a_wrong_checksum_is_discarded() {
     let payload = zip_bytes(&[("SharpDbg.Cli.dll", b"x")]);
     let source = write_file(&root.join("source.zip"), &payload);
     let artifact = Artifact {
-        url: format!("file://{}", source.to_string_lossy()),
+        url: file_url(&source),
         sha256: "0".repeat(64),
         size: payload.len() as u64,
         kind: ArchiveKind::Zip,
@@ -176,7 +183,7 @@ fn download_with_a_wrong_checksum_is_discarded() {
 }
 
 #[test]
-fn https_downloads_are_refused_in_this_build() {
+fn file_fetcher_refuses_https_downloads() {
     let root = temp_folder("https-refused");
     let artifact = Artifact {
         url: "https://example.invalid/tool.zip".into(),
@@ -198,12 +205,42 @@ fn https_downloads_are_refused_in_this_build() {
 }
 
 #[test]
+fn https_fetcher_reads_a_local_file_url_fixture() {
+    let root = temp_folder("https-fetcher-file");
+    let source = write_file(&root.join("toolchain archive.zip"), b"local fixture");
+    let url = url::Url::from_file_path(&source)
+        .map(|value| value.to_string())
+        .expect("file URL");
+
+    let mut body = HttpsFetcher.fetch(&url).expect("read local fixture");
+    let mut contents = Vec::new();
+    body.reader
+        .read_to_end(&mut contents)
+        .expect("read fixture bytes");
+
+    assert_eq!(body.status, 200);
+    assert_eq!(contents, b"local fixture");
+}
+
+#[test]
+fn https_fetcher_refuses_non_https_urls_and_http_redirects() {
+    assert!(HttpsFetcher
+        .fetch("http://127.0.0.1:1/archive.zip")
+        .is_err());
+    let redirect = validate_redirect_target(
+        "https://example.test/archive.zip",
+        "http://127.0.0.1/archive.zip",
+    );
+    assert!(redirect.is_err());
+}
+
+#[test]
 fn cancelled_download_says_cancelled_and_leaves_nothing() {
     let root = temp_folder("cancel-download");
     let payload = zip_bytes(&[("a.dll", b"x")]);
     let source = write_file(&root.join("source.zip"), &payload);
     let artifact = Artifact {
-        url: format!("file://{}", source.to_string_lossy()),
+        url: file_url(&source),
         sha256: sha256_hex(&payload),
         size: payload.len() as u64,
         kind: ArchiveKind::Zip,
@@ -223,7 +260,7 @@ fn verified_install_is_marked_and_moved_into_place() {
     let payload = zip_bytes(&[("pkg/SharpDbg.Cli.dll", b"dll-bytes")]);
     let source = write_file(&root.join("source.zip"), &payload);
     let artifact = Artifact {
-        url: format!("file://{}", source.to_string_lossy()),
+        url: file_url(&source),
         sha256: sha256_hex(&payload),
         size: payload.len() as u64,
         kind: ArchiveKind::Zip,
