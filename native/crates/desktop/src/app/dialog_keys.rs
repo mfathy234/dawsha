@@ -1,0 +1,107 @@
+//! Keyboard rules while a dialog is open. The dialog takes the keyboard: Escape dismisses it the
+//! way its Cancel does, and every other key stops here, so shortcuts and terminal input never
+//! reach the screen behind the scrim.
+
+use super::{update, Msg};
+use crate::app::App;
+use crate::delivery_ui::DeliveryMsg;
+use crate::files_ui::{CloseChoice, FilesMsg};
+use crate::pr_watch_ui::PrWatchMsg;
+use crate::worktree_picker::BranchMsg;
+use iced::keyboard::{self, key::Named, Key};
+use iced::Task;
+
+/// Returns the task for a key while a dialog is open, or None when no dialog is open.
+pub(super) fn dialog_key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
+    let dismiss = dismiss_message(app)?;
+    let escape = matches!(
+        event,
+        keyboard::Event::KeyPressed {
+            key: Key::Named(Named::Escape),
+            ..
+        }
+    );
+    Some(if escape {
+        update(app, dismiss)
+    } else {
+        Task::none()
+    })
+}
+
+/// The message that cancels the open dialog, or None when no dialog is open.
+pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
+    let files = &app.files;
+    if files.scm.conflict.is_some() {
+        return Some(Msg::Files(FilesMsg::ScmCancelConflict));
+    }
+    if files.scm.discard.is_some() {
+        return Some(Msg::Files(FilesMsg::ScmDiscardConfirm(false)));
+    }
+    if files.close_confirmation.is_some() {
+        return Some(Msg::Files(FilesMsg::CloseChoice(CloseChoice::Cancel)));
+    }
+    if files.dialog.is_some() {
+        return Some(Msg::Files(FilesMsg::DialogCancel));
+    }
+    if app.confirm_close.is_some() {
+        return Some(Msg::CancelClose);
+    }
+    if app.confirm_bridge.is_some() {
+        return Some(Msg::CancelBridge);
+    }
+    if app.panel.accounts.confirm.is_some() {
+        return Some(Msg::CancelAccount);
+    }
+    if app.panel.skills.confirm_remove {
+        return Some(Msg::CancelRemoveSkill);
+    }
+    if app.panel.recordings.confirm.is_some() {
+        return Some(Msg::CancelDeleteRecording);
+    }
+    if app.update_confirm && app.update.version.is_some() {
+        return Some(Msg::CancelRestartUpdate);
+    }
+    if app.missions.ask.is_some() {
+        return Some(Msg::CancelMissionAsk);
+    }
+    if app.pr_watch.ask.is_some() {
+        return Some(Msg::PrWatch(PrWatchMsg::CancelAsk));
+    }
+    if app.delivery.ask.is_some()
+        || app
+            .delivery
+            .cleanup
+            .as_ref()
+            .is_some_and(|cleanup| cleanup.ask.is_some())
+    {
+        return Some(Msg::Delivery(DeliveryMsg::CancelAsk));
+    }
+    if app.branch_picker.is_some() {
+        return Some(Msg::BranchPicker(BranchMsg::Cancel));
+    }
+    if app.db.remove_pending.is_some() {
+        return Some(Msg::Databases(super::db::DbMsg::ConfirmRemove(false)));
+    }
+    if app.db.saved_remove_pending.is_some() {
+        return Some(Msg::Databases(super::db::DbMsg::ConfirmSavedRemove(false)));
+    }
+    if app.db.write_pending.is_some() {
+        return Some(Msg::Databases(super::db::DbMsg::ConfirmWrite(false)));
+    }
+    if app.db.discovery_open {
+        return Some(Msg::Databases(super::db::DbMsg::PickCandidate(usize::MAX)));
+    }
+    if app.db.clear_history_pending {
+        return Some(Msg::Databases(super::db::DbMsg::ConfirmClearHistory(false)));
+    }
+    if app.http.delete_request.is_some() {
+        return Some(Msg::Http(super::http::HttpMsg::CancelDelete));
+    }
+    if app.tools.crypto_delete_pending.is_some() {
+        return Some(Msg::Tools(super::tools::ToolsMsg::ConfirmDeleteKey(false)));
+    }
+    if app.services.ask.is_some() {
+        return Some(Msg::Services(crate::services_ui::Msg::Cancel));
+    }
+    None
+}
