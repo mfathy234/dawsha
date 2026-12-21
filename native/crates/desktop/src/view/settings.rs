@@ -1,5 +1,6 @@
-//! Settings page rows for appearance, startup, notifications, recordings and worktree setup.
+//! Settings page rows for appearance, startup, notifications, recordings, worktree setup and the MCP servers.
 
+use super::mcp::mcp_body;
 use crate::app::{App, Msg};
 use crate::recordings::{link_records, unavailable_note};
 use crate::services::now_millis;
@@ -388,6 +389,24 @@ fn setup_rows<'a>(app: &'a App, look: Look) -> Element<'a, Msg> {
     .into()
 }
 
+fn mcp_section(app: &App, p: Palette, look: Look) -> Element<'_, Msg> {
+    ui::card_headed(
+        &look,
+        "MCP",
+        vec![],
+        column![
+            ui::t(
+                &look,
+                Role::Secondary,
+                "The MCP servers each agent is set up with."
+            ),
+            mcp_body(app, p),
+        ]
+        .spacing(ui::tokens::SP3),
+    )
+    .into()
+}
+
 pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
     let s = &app.settings;
@@ -473,6 +492,7 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
         font_rows(app, &look),
         ui::panel(&look, rows),
         setup_rows(app, look),
+        mcp_section(app, p, look),
         ui::tc(
             &look,
             Role::Caption,

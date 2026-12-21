@@ -30,8 +30,6 @@ pub enum PanelTab {
     Usage,
     /// The installed skills and agents, and the Dawsha skill.
     Skills,
-    /// The MCP servers of Claude Code and Codex.
-    Mcp,
     /// The focused session's context and the files it wrote.
     Session,
     /// The sessions the supervisor has recorded.
@@ -45,7 +43,6 @@ impl PanelTab {
             "accounts" => Some(Self::Accounts),
             "usage" => Some(Self::Usage),
             "skills" => Some(Self::Skills),
-            "mcp" => Some(Self::Mcp),
             "session" => Some(Self::Session),
             "recordings" => Some(Self::Recordings),
             _ => None,
@@ -66,7 +63,7 @@ pub struct Panel {
     pub accounts: AccountsState,
     /// The Skills tab's data.
     pub skills: SkillsState,
-    /// The MCP tab's data.
+    /// The MCP servers section of Settings' data.
     pub mcp: McpState,
     /// The Session tab's data.
     pub session: SessionState,
@@ -136,7 +133,7 @@ pub struct SkillsState {
     pub confirm_remove: bool,
 }
 
-/// What the MCP tab has loaded, the form while it is open, and the Remove question waiting for confirmation.
+/// What the MCP section of Settings has loaded, the form while it is open, and the Remove question waiting for confirmation.
 #[derive(Debug, Default)]
 pub struct McpState {
     /// The servers as last read; None until the first read finishes.

@@ -66,8 +66,8 @@ use self::launch::start;
 use self::mcp::{
     ask_remove as ask_remove_mcp, cancel_remove as cancel_remove_mcp, close_form,
     confirm_remove as confirm_remove_mcp, edit_loaded, form_edit, form_saved, mcp_changed,
-    mcp_loaded, mcp_read, mcp_status_loaded, open_add, request_edit, reveal, revealed, save_form,
-    toggle as toggle_mcp_switch,
+    mcp_loaded, mcp_read, mcp_show, mcp_status_loaded, open_add, request_edit, reveal, revealed,
+    save_form, toggle as toggle_mcp_switch,
 };
 use self::missions::{
     ask_action, cancel_ask, cancel_wizard, command_done, confirm_ask, diff_read, edit_goal,
@@ -1166,6 +1166,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             if app.show_settings {
                 self::folders::refresh_setup(app);
                 app.bridge = crate::bridge::locations().map(|at| dawsha_status::bridge_status(&at));
+                let mcp = mcp_show(app);
                 if !app.font_families_loading {
                     app.font_families = None;
                     app.font_families_loading = true;
@@ -1173,9 +1174,9 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                         async { crate::font_list::load_system_families() },
                         Msg::FontsLoaded,
                     );
-                    return Task::batch([startup_read(), fonts]);
+                    return Task::batch([startup_read(), fonts, mcp]);
                 }
-                return startup_read();
+                return Task::batch([startup_read(), mcp]);
             }
             app.font_menu = None;
         }

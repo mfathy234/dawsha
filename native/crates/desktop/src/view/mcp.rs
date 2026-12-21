@@ -1,4 +1,5 @@
-//! The MCP tab: each agent's servers with their status, the switch, Edit, Reveal and Remove, and the Remove question.
+//! The MCP servers section of Settings: each agent's servers with their status, the switch, Edit, Reveal and Remove, and the
+//! Remove question.
 
 use crate::app::{App, Msg};
 use crate::mcp_service::{McpRow, McpSnapshot};
@@ -9,10 +10,10 @@ use dawsha_mcp::{McpHealth, McpStatusReport, Server};
 use iced::widget::{row, Column, Space};
 use iced::{Element, Length};
 
-/// The agents in the order the tab lists them, with the name each card carries.
+/// The agents in the order the section lists them, with the name each card carries.
 const AGENTS: [(&str, &str); 2] = [("claude", "Claude Code"), ("codex", "Codex")];
 
-/// The body of the MCP tab.
+/// The body of the MCP servers section.
 pub(super) fn mcp_body(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
     let state = &app.panel.mcp;

@@ -1,4 +1,4 @@
-//! The MCP tab through `update`: add, edit, switch and remove servers in fake config files in a temp folder. Every path comes
+//! The MCP servers section of Settings through `update`: add, edit, switch and remove servers in fake config files in a temp folder. Every path comes
 //! from the locations the test sets; nothing reads or writes the real home folder.
 
 use dawsha_desktop::app::{update, App, Msg};
@@ -70,8 +70,9 @@ fn app_with(locations: &McpLocations, projects: &Projects) -> App {
 }
 
 #[test]
-fn the_tab_is_part_of_the_side_panel_after_skills() {
-    assert_eq!(PanelTab::from_name("mcp"), Some(PanelTab::Mcp));
+fn the_side_panel_has_no_mcp_tab() {
+    assert_eq!(PanelTab::from_name("mcp"), None);
+    assert_eq!(PanelTab::from_name("skills"), Some(PanelTab::Skills));
 }
 
 #[test]
