@@ -16,6 +16,7 @@ mod files_debug;
 mod files_explorer;
 mod files_nav;
 mod files_profiler;
+mod files_profiler_chart;
 mod files_scm;
 mod files_testing;
 mod files_view;

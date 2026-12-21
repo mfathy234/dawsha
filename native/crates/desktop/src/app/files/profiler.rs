@@ -128,6 +128,35 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
                 Task::none()
             }
         },
+        FilesMsg::ProfilerFrameHovered(frame) => {
+            app.files.profiler.hovered_frame = frame.clone();
+            Task::none()
+        }
+        FilesMsg::ProfilerFrameSelected(frame) => {
+            let Some(folder) = app.files.folder.as_deref() else {
+                return Some(Task::none());
+            };
+            if let Some(source) =
+                dawsha_profiler::source::resolve_source(std::path::Path::new(folder), &frame)
+            {
+                let root = std::fs::canonicalize(folder);
+                let target = root
+                    .as_ref()
+                    .ok()
+                    .and_then(|root| std::fs::canonicalize(root.join(&source.path)).ok());
+                if let (Ok(root), Some(target)) = (root, target) {
+                    if target.starts_with(&root) && target.is_file() {
+                        if let Ok(relative) = target.strip_prefix(root) {
+                            return Some(Task::done(Msg::Files(FilesMsg::Open(
+                                relative.to_string_lossy().replace('\\', "/"),
+                                usize::try_from(source.line).ok(),
+                            ))));
+                        }
+                    }
+                }
+            }
+            Task::none()
+        }
         FilesMsg::ProfilerHeapTake => profiler_heap_take(&mut app.files),
         FilesMsg::ProfilerHeapDiff(before, after) => {
             profiler_heap_diff(&mut app.files, before, after)

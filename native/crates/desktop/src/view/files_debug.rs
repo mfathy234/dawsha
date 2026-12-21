@@ -36,7 +36,7 @@ pub(super) fn panel<'a>(
     body = body.push(run::prompts(state, p));
     if !state.apps.is_empty() {
         body = body.push(section_title("Output", p));
-        body = body.push(text(state.output.as_str()).size(11).color(p.text2));
+        body = body.push(run_output(state.output.as_str(), p));
     }
     body = body.push(config_form(state, p));
     body = body.push(remove_prompt(state, p));
@@ -166,6 +166,22 @@ pub(super) fn panel<'a>(
         .width(Length::Fill)
         .height(Length::Fill)
         .style(move |_| surface(p))
+        .into()
+}
+
+fn run_output(output: &str, p: Palette) -> Element<'static, Msg> {
+    let spans: Vec<_> = crate::run_output::parse_ansi(output)
+        .into_iter()
+        .map(|span| {
+            let color = span.color.map_or(p.text2, |rgb| {
+                iced::Color::from_rgb8(rgb[0], rgb[1], rgb[2])
+            });
+            iced::widget::text::Span::<()>::new(span.text).color(color)
+        })
+        .collect();
+    iced::widget::text::Rich::with_spans(spans)
+        .size(11)
+        .font(iced::Font::MONOSPACE)
         .into()
 }
 

@@ -147,7 +147,15 @@ pub(super) fn profiler_view(state: &ProfilerState, p: Palette) -> Element<'stati
         ]);
     }
     if let Some(id) = &state.opened_trace {
-        body = body.push(text(format!("Hot paths · trace {id} (flame drawing skipped)")).size(13));
+        body = body.push(text(format!("Flame chart · trace {id}")).size(13));
+        body = body.push(super::files_profiler_chart::chart(state));
+        if let Some((frame, milliseconds)) = &state.hovered_frame {
+            body = body.push(
+                text(format!("{frame} · {milliseconds:.2} ms total"))
+                    .size(11)
+                    .color(p.text2),
+            );
+        }
         for path in state.hot_paths.iter().take(40) {
             body = body.push(text(path.clone()).size(11));
         }
