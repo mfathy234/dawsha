@@ -1,6 +1,7 @@
 //! The editable text, saved text, and syntax language held by each open Files tab.
 
 use crate::app::{App, Msg};
+use crate::files_load::DiskStamp;
 use crate::files_ui::{FilesMsg, FilesState};
 use dawsha_editor::{Editor, Language, LoadError};
 use iced::keyboard::{self, key::Named, Key};
@@ -17,6 +18,13 @@ pub enum PointerClick {
     Triple,
 }
 
+/// What happened on disk to an open file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiskNotice {
+    Changed,
+    Deleted,
+}
+
 /// One loaded Files tab, with its original text for applying `.editorconfig` save rules.
 #[derive(Debug, Clone)]
 pub struct EditorDocument {
@@ -28,6 +36,12 @@ pub struct EditorDocument {
     pub saved_text: String,
     /// The syntax language selected from the file name.
     pub language: Language,
+    /// The file as it was last read or written.
+    pub disk: DiskStamp,
+    /// A change on disk the user has not settled.
+    pub notice: Option<DiskNotice>,
+    /// True while a save of this document runs.
+    pub saving: bool,
 }
 
 impl EditorDocument {
@@ -55,6 +69,9 @@ impl EditorDocument {
             editor,
             saved_text,
             language: dawsha_editor::language_for_path(path),
+            disk: DiskStamp::of(bytes),
+            notice: None,
+            saving: false,
         })
     }
 
