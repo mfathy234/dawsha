@@ -956,6 +956,7 @@ dependencies = [
  "dawsha-agents",
  "dawsha-chat",
  "dawsha-core",
+ "dawsha-debug",
  "dawsha-devops",
  "dawsha-editor",
  "dawsha-files",

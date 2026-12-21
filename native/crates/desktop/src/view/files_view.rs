@@ -1,6 +1,6 @@
 //! The Files screen: explorer and search beside the open file tabs and read-only viewer.
 
-use super::{files_explorer, files_viewer};
+use super::{files_debug, files_explorer, files_viewer};
 use crate::app::{App, Msg};
 use crate::files_ui::{Dialog, FilesMode, FilesMsg, FilesState};
 use crate::theme::Palette;
@@ -9,10 +9,10 @@ use iced::{Background, Border, Element, Length, Padding};
 
 /// Draws the native Files layout using the active theme's palette.
 pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
-    let explorer = if app.files.mode == FilesMode::Explorer {
-        files_explorer::explorer(&app.files, p)
-    } else {
+    let explorer = if app.files.mode == FilesMode::Search {
         files_explorer::search(&app.files, p)
+    } else {
+        files_explorer::explorer(&app.files, p)
     };
     let mode_row = row![
         mode_button(
@@ -27,6 +27,12 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
             FilesMode::Search,
             p
         ),
+        mode_button(
+            "Run & Debug",
+            app.files.mode == FilesMode::Debug,
+            FilesMode::Debug,
+            p
+        ),
     ]
     .spacing(5)
     .padding(Padding::from([8.0, 8.0]));
@@ -35,13 +41,19 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
         .height(Length::Fill)
         .padding(8)
         .style(move |_| panel_style(p));
-    let right = container(column![
-        files_viewer::tabs(&app.files, p),
-        files_viewer::viewer(&app.files, p)
-    ])
-    .width(Length::Fill)
-    .height(Length::Fill)
-    .style(move |_| panel_style(p));
+    let right_content = if app.files.mode == FilesMode::Debug {
+        files_debug::panel(&app.files.debug, app.files.active_path(), p)
+    } else {
+        column![
+            files_viewer::tabs(&app.files, p),
+            files_viewer::viewer(&app.files, p)
+        ]
+        .into()
+    };
+    let right = container(right_content)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(move |_| panel_style(p));
     container(row![left, right].spacing(8).padding(8))
         .width(Length::Fill)
         .height(Length::Fill)

@@ -12,6 +12,7 @@ mod chat;
 mod companion;
 mod delivery;
 mod dialogs;
+mod files_debug;
 mod files_explorer;
 mod files_view;
 mod files_viewer;

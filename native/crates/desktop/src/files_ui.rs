@@ -25,6 +25,8 @@ pub enum FilesMode {
     Explorer,
     /// Find in files.
     Search,
+    /// Run and Debug for the current project.
+    Debug,
 }
 
 /// What an open tab shows: the file while it loads, the file, or the reason it cannot be shown.
@@ -128,6 +130,68 @@ pub struct FilesState {
     pub watch_error: Arc<Mutex<Option<String>>>,
     /// True while an explorer write runs; the dialog waits for it.
     pub writing: bool,
+    /// Run and Debug panel state for the selected project.
+    pub debug: FilesDebugState,
+}
+
+/// State shown by the Files screen's Run and Debug panel.
+#[derive(Debug, Default)]
+pub struct FilesDebugState {
+    /// Detected and saved configurations for the current folder.
+    pub configs: Vec<dawsha_debug::model::RunConfig>,
+    /// The chosen configuration id.
+    pub selected: Option<String>,
+    /// Warnings returned while detecting configurations.
+    pub warnings: Vec<String>,
+    /// Breakpoints saved for the current folder.
+    pub breakpoints: Vec<(String, Vec<dawsha_debug::model::SourceBreakpoint>)>,
+    /// The user-facing error from a configuration read or edit.
+    pub error: Option<String>,
+    /// Configuration text while adding or editing.
+    pub config_name: String,
+    /// Command text while adding or editing.
+    pub config_command: String,
+    /// Arguments text while adding or editing.
+    pub config_args: String,
+    /// Working folder text while adding or editing.
+    pub config_cwd: String,
+    /// The id being edited, if any.
+    pub editing: Option<String>,
+    /// A named configuration awaiting removal confirmation.
+    pub removing: Option<(String, String)>,
+    /// Whether the panel is loading project configuration data.
+    pub loading: bool,
+}
+
+impl FilesDebugState {
+    /// Toggles a 1-based breakpoint line while preserving other lines and file paths.
+    pub fn toggle_breakpoint(&mut self, file: &str, line: usize) {
+        if line == 0 {
+            return;
+        }
+        let mut items = self
+            .breakpoints
+            .iter()
+            .find(|(path, _)| path == file)
+            .map(|(_, items)| items.clone())
+            .unwrap_or_default();
+        if items.iter().any(|item| item.line == line) {
+            items.retain(|item| item.line != line);
+        } else {
+            items.push(dawsha_debug::model::SourceBreakpoint {
+                line,
+                enabled: true,
+                condition: None,
+                hit_condition: None,
+                log_message: None,
+            });
+            items.sort_by_key(|item| item.line);
+        }
+        self.breakpoints.retain(|(path, _)| path != file);
+        if !items.is_empty() {
+            self.breakpoints.push((file.to_string(), items));
+        }
+    }
 }
 
 impl FilesState {
@@ -305,6 +369,16 @@ pub enum Written {
     Deleted(String),
 }
 
+/// A completed read of detected configs, warnings, and saved breakpoint lists.
+pub type DebugLoad = Result<
+    (
+        Vec<dawsha_debug::model::RunConfig>,
+        Vec<String>,
+        Vec<(String, Vec<dawsha_debug::model::SourceBreakpoint>)>,
+    ),
+    String,
+>;
+
 /// A message of the Files layout.
 #[derive(Debug, Clone)]
 pub enum FilesMsg {
@@ -337,6 +411,32 @@ pub enum FilesMsg {
     DialogText(String),
     DialogConfirm,
     DialogCancel,
+    /// Read configurations and breakpoints for the shown project.
+    DebugRead,
+    /// Configuration detection finished.
+    DebugLoaded(String, DebugLoad),
+    /// The selected run configuration changed.
+    DebugSelect(String),
+    /// Open a blank custom configuration form.
+    DebugAdd,
+    /// Open the selected configuration for editing.
+    DebugEdit,
+    /// Ask to remove the named configuration.
+    DebugAskRemove(String),
+    /// Confirm configuration removal.
+    DebugConfirmRemove,
+    /// Cancel configuration removal.
+    DebugCancelRemove,
+    /// A configuration form field changed.
+    DebugConfigField(&'static str, String),
+    /// Save the configuration form.
+    DebugSave,
+    /// Toggle a breakpoint at a project's file and line.
+    DebugToggleBreakpoint(String, usize),
+    /// Remove a breakpoint from the panel.
+    DebugRemoveBreakpoint(String, usize),
+    /// A configuration or breakpoint write finished.
+    DebugChanged(String, Result<(), String>),
     /// An explorer write finished, or was refused with the reason.
     Written(Result<Written, String>),
     DismissNotice,
