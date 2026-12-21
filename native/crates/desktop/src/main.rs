@@ -11,6 +11,42 @@ use std::time::Duration;
 
 fn boot() -> (App, Task<Msg>) {
     set_reduced(system_reduced_motion());
+    let cli_name = dawsha_cli::pipe_name();
+    let (cli_sender, cli_receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = dawsha_cli::serve(&cli_name, |request| {
+            match dawsha_cli::parse(&request.args, &request.cwd) {
+                Ok(dawsha_cli::CliCommand::Help) => dawsha_cli::Reply {
+                    ok: true,
+                    exit: 0,
+                    out: dawsha_cli::HELP_TEXT.into(),
+                },
+                Ok(dawsha_cli::CliCommand::Version) => dawsha_cli::Reply {
+                    ok: true,
+                    exit: 0,
+                    out: format!("Dawsha {}", env!("CARGO_PKG_VERSION")),
+                },
+                _ => {
+                    let (reply, receiver) = std::sync::mpsc::channel();
+                    if cli_sender.send((request, reply)).is_err() {
+                        return dawsha_cli::Reply {
+                            ok: false,
+                            exit: 1,
+                            out: "dawsha: the window is unavailable.".into(),
+                        };
+                    }
+                    match receiver.recv() {
+                        Ok(reply) => reply,
+                        Err(_) => dawsha_cli::Reply {
+                            ok: false,
+                            exit: 1,
+                            out: "dawsha: the window did not answer.".into(),
+                        },
+                    }
+                }
+            }
+        });
+    });
     let (settings, warnings) = load_settings();
     let (link, mut status) = match Link::open() {
         Ok(link) => (Some(link), String::new()),
@@ -63,6 +99,7 @@ fn boot() -> (App, Task<Msg>) {
         ..window::Settings::default()
     });
     let mut app = App::new(link, status, settings);
+    app.cli_receiver = Some(cli_receiver);
     app.settings_file = Some(dawsha_desktop::app::settings_path());
     app.pending_autostart = pending;
     app.main_window = Some(main);

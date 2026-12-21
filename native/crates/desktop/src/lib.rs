@@ -7,6 +7,7 @@ pub mod bridge;
 pub mod chat;
 pub mod chat_handover;
 pub mod chat_log;
+pub mod cli;
 pub mod clipboard_history;
 pub mod companion;
 pub mod delivery_detail;

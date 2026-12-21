@@ -12,6 +12,7 @@ dawsha-supervisor = { path = "../supervisor" }
 dawsha-terminal = { path = "../terminal" }
 dawsha-accounts = { path = "../accounts" }
 dawsha-devops = { path = "../devops" }
+dawsha-cli = { path = "../cli" }
 dawsha-files = { path = "../files" }
 dawsha-debug = { path = "../debug" }
 dawsha-editor = { path = "../editor" }

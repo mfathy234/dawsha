@@ -295,6 +295,13 @@ impl Layout {
 
 /// Everything the window knows.
 pub struct App {
+    /// Requests from the local CLI, received on the window thread.
+    pub cli_receiver: Option<
+        std::sync::mpsc::Receiver<(
+            dawsha_cli::Request,
+            std::sync::mpsc::Sender<dawsha_cli::Reply>,
+        )>,
+    >,
     pub link: Option<Link>,
     /// A short message for the status area: connection problems, settings warnings.
     pub status: String,
@@ -424,6 +431,11 @@ pub struct App {
 /// What can happen in the window.
 #[derive(Debug, Clone)]
 pub enum Msg {
+    /// A command sent by the local CLI, with a one-shot reply channel.
+    CliRequest(
+        dawsha_cli::Request,
+        std::sync::mpsc::Sender<dawsha_cli::Reply>,
+    ),
     Tick,
     Start(usize),
     Focus(usize),
@@ -740,6 +752,7 @@ impl App {
         );
         let setup_patterns_editor = text_editor::Content::new();
         let mut app = Self {
+            cli_receiver: None,
             link,
             status,
             panes: Vec::new(),
@@ -922,7 +935,17 @@ impl App {
 /// Applies one message.
 pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     match msg {
+        Msg::CliRequest(request, reply) => return crate::cli::handle(app, request, reply),
         Msg::Tick => {
+            let requests = app
+                .cli_receiver
+                .as_ref()
+                .map(|receiver| receiver.try_iter().collect::<Vec<_>>())
+                .unwrap_or_default();
+            let mut cli_tasks = requests
+                .into_iter()
+                .map(|(request, reply)| crate::cli::handle(app, request, reply))
+                .collect::<Vec<_>>();
             drain(app);
             run_autostart(app);
             scan_status(app);
@@ -951,27 +974,33 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 Task::none()
             };
             #[cfg(windows)]
-            return Task::batch([
-                tray_actions(app.main_window),
-                refresh,
-                sessions,
-                chat,
-                home,
-                missions,
-                services,
-                delivery,
-                files,
-                watch,
-                alerts,
-                clicks,
-                updates,
-                prompts,
-            ]);
+            {
+                cli_tasks.extend([
+                    tray_actions(app.main_window),
+                    refresh,
+                    sessions,
+                    chat,
+                    home,
+                    missions,
+                    services,
+                    delivery,
+                    files,
+                    watch,
+                    alerts,
+                    clicks,
+                    updates,
+                    prompts,
+                ]);
+                return Task::batch(cli_tasks);
+            }
             #[cfg(not(windows))]
-            return Task::batch([
-                refresh, sessions, chat, alerts, clicks, updates, home, missions, services,
-                delivery, files, watch, prompts,
-            ]);
+            {
+                cli_tasks.extend([
+                    refresh, sessions, chat, alerts, clicks, updates, home, missions, services,
+                    delivery, files, watch, prompts,
+                ]);
+                return Task::batch(cli_tasks);
+            }
         }
         Msg::Services(message) => return services_update(app, message),
         Msg::Delivery(message) => return delivery_update(app, message),
