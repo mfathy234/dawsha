@@ -17,6 +17,12 @@ pub fn reduced() -> bool {
     REDUCED.load(Ordering::Relaxed)
 }
 
+/// Whether Windows asks for less motion ("Show animations in Windows" off). False off Windows or
+/// when the setting cannot be read.
+pub fn system_reduced_motion() -> bool {
+    dawsha_winsafe::reduced_motion()
+}
+
 /// Hover fades in and out: quick enough to feel direct, slow enough to feel calm.
 pub const HOVER: Duration = Duration::from_millis(100);
 /// Press darkens almost at once.

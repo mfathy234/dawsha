@@ -25,6 +25,7 @@ pub mod press;
 pub mod segmented;
 pub mod select;
 pub mod slide;
+pub mod spinner;
 pub mod states;
 pub mod svg_path;
 pub mod switch;
