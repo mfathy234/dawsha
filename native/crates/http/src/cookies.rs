@@ -95,6 +95,7 @@ pub fn merge_cookies(url: &str, headers: &[String], jar: &[Cookie], now_ms: i64)
                 "domain" => {
                     let domain = val.trim_start_matches('.').to_ascii_lowercase();
                     if !domain.contains('.')
+                        || public_suffix(&domain)
                         || !(host == domain || host.ends_with(&format!(".{domain}")))
                     {
                         bad_domain = true;
@@ -136,5 +137,89 @@ pub fn merge_cookies(url: &str, headers: &[String], jar: &[Cookie], now_ms: i64)
 }
 
 fn expiry_ms(value: &str) -> Option<i64> {
-    value.parse::<i64>().ok()
+    if let Ok(value) = value.parse::<i64>() {
+        return Some(value);
+    }
+    let mut words = value.split_whitespace();
+    let _weekday = words.next()?;
+    let day = words.next()?.parse::<i64>().ok()?;
+    let month = match words.next()?.trim_end_matches(',') {
+        "Jan" => 1_i64,
+        "Feb" => 2,
+        "Mar" => 3,
+        "Apr" => 4,
+        "May" => 5,
+        "Jun" => 6,
+        "Jul" => 7,
+        "Aug" => 8,
+        "Sep" => 9,
+        "Oct" => 10,
+        "Nov" => 11,
+        "Dec" => 12,
+        _ => return None,
+    };
+    let year = words.next()?.parse::<i64>().ok()?;
+    let time = words.next()?;
+    let mut time = time.split(':');
+    let hour = time.next()?.parse::<i64>().ok()?;
+    let minute = time.next()?.parse::<i64>().ok()?;
+    let second = time.next()?.parse::<i64>().ok()?;
+    let adjusted_year = year - i64::from(month <= 2);
+    let era = adjusted_year.div_euclid(400);
+    let year_of_era = adjusted_year - era * 400;
+    let month_prime = month + if month > 2 { -3 } else { 9 };
+    let day_of_year = (153 * month_prime + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    let days = era * 146_097 + day_of_era - 719_468;
+    days.checked_mul(86_400_000)?
+        .checked_add(hour.checked_mul(3_600_000)?)?
+        .checked_add(minute.checked_mul(60_000)?)?
+        .checked_add(second.checked_mul(1_000)?)
+}
+
+fn public_suffix(domain: &str) -> bool {
+    [
+        "com",
+        "org",
+        "net",
+        "edu",
+        "gov",
+        "mil",
+        "int",
+        "io",
+        "dev",
+        "app",
+        "co",
+        "uk",
+        "co.uk",
+        "org.uk",
+        "ac.uk",
+        "gov.uk",
+        "me.uk",
+        "com.au",
+        "net.au",
+        "org.au",
+        "co.nz",
+        "co.jp",
+        "co.in",
+        "co.za",
+        "com.br",
+        "com.cn",
+        "com.mx",
+        "com.sa",
+        "com.eg",
+        "github.io",
+        "gitlab.io",
+        "herokuapp.com",
+        "netlify.app",
+        "vercel.app",
+        "pages.dev",
+        "workers.dev",
+        "azurewebsites.net",
+        "cloudfront.net",
+        "appspot.com",
+        "blogspot.com",
+        "amazonaws.com",
+    ]
+    .contains(&domain)
 }
