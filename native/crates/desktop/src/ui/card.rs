@@ -1,0 +1,268 @@
+//! Cards, tiles and the surfaces under overlays: the three elevation levels.
+
+use super::look::{alpha, mix, Ink, Look};
+use super::tokens::*;
+use super::typo::{line, Role};
+use iced::alignment::Vertical;
+use iced::gradient::Linear;
+use iced::widget::{column, container, row, Space};
+use iced::{
+    Background, Border, Color, Degrees, Element, Gradient, Length, Padding, Shadow, Vector,
+};
+
+fn shadow(color: Color, y: f32, blur: f32) -> Shadow {
+    Shadow {
+        color,
+        offset: Vector::new(0.0, y),
+        blur_radius: blur,
+    }
+}
+
+/// Level 1: cards, panes and panels.
+pub fn card_style(look: &Look) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(look.p.surface)),
+        border: Border {
+            color: look.line,
+            width: 1.0,
+            radius: R_CARD.into(),
+        },
+        shadow: if look.light {
+            shadow(alpha(look.shadow, 10.0), 4.0, 16.0)
+        } else {
+            shadow(alpha(look.shadow, 30.0), 1.0, 3.0)
+        },
+        ..container::Style::default()
+    }
+}
+
+/// Level 2: menus, popups, toasts and tooltips.
+pub fn overlay_style(look: &Look, radius: f32) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(look.p.pop)),
+        text_color: Some(look.p.text),
+        border: Border {
+            color: look.line_strong,
+            width: 1.0,
+            radius: radius.into(),
+        },
+        shadow: if look.light {
+            shadow(alpha(look.shadow, 22.0), 14.0, 36.0)
+        } else {
+            shadow(alpha(Color::BLACK, 50.0), 16.0, 40.0)
+        },
+        ..container::Style::default()
+    }
+}
+
+/// Level 3: dialogs and the command palette.
+pub fn dialog_style(look: &Look) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(look.p.surface)),
+        text_color: Some(look.p.text),
+        border: Border {
+            color: look.line_strong,
+            width: 1.0,
+            radius: R_CARD.into(),
+        },
+        shadow: if look.light {
+            shadow(alpha(look.shadow, 28.0), 24.0, 64.0)
+        } else {
+            shadow(alpha(Color::BLACK, 60.0), 24.0, 64.0)
+        },
+        ..container::Style::default()
+    }
+}
+
+/// The dark feature card's surface: a diagonal accent glow, dark in every theme.
+pub fn anchor_style(look: &Look) -> container::Style {
+    let gradient = Linear::new(Degrees(135.0))
+        .add_stop(0.0, look.anchor_from)
+        .add_stop(0.58, look.anchor_to)
+        .add_stop(1.0, look.anchor_to);
+    container::Style {
+        background: Some(Background::Gradient(Gradient::Linear(gradient))),
+        text_color: Some(look.anchor_ink),
+        border: Border {
+            radius: R_CARD.into(),
+            ..Border::default()
+        },
+        shadow: card_style(look).shadow,
+        ..container::Style::default()
+    }
+}
+
+/// A plain card around `content`, padded 16.
+pub fn card<'a, M: 'a>(
+    look: &Look,
+    content: impl Into<Element<'a, M>>,
+) -> container::Container<'a, M> {
+    let look = *look;
+    container(content)
+        .padding(SP4)
+        .style(move |_| card_style(&look))
+}
+
+/// A card with a head: its title, then trailing chips or ghost tools.
+pub fn card_headed<'a, M: 'a>(
+    look: &Look,
+    title: impl Into<String>,
+    trailing: Vec<Element<'a, M>>,
+    body: impl Into<Element<'a, M>>,
+) -> container::Container<'a, M> {
+    let look = *look;
+    let mut head = row![
+        line(&look, Role::CardTitle, Ink::Text, title.into()),
+        Space::new().width(Length::Fill)
+    ]
+    .spacing(SP2)
+    .align_y(Vertical::Center);
+    for item in trailing {
+        head = head.push(item);
+    }
+    let head = container(head)
+        .height(Length::Fixed(44.0))
+        .padding(Padding {
+            top: SP2,
+            right: SP2,
+            bottom: SP2,
+            left: SP4,
+        })
+        .align_y(Vertical::Center);
+    let body = container(body).padding(Padding {
+        top: 0.0,
+        right: SP4,
+        bottom: SP4,
+        left: SP4,
+    });
+    container(column![head, body]).style(move |_| card_style(&look))
+}
+
+/// An anchor card around `content`, padded 20. At most two per page.
+pub fn anchor<'a, M: 'a>(
+    look: &Look,
+    content: impl Into<Element<'a, M>>,
+) -> container::Container<'a, M> {
+    let look = *look;
+    container(content)
+        .padding(SP5)
+        .style(move |_| anchor_style(&look))
+}
+
+/// What a tile sits on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tile {
+    /// Recessed, inside a plain card.
+    Well,
+    /// Slightly raised, inside a plain card.
+    Raised,
+    /// Inside an anchor card.
+    Anchor,
+}
+
+/// A 12 px tile inside a card (cards never nest).
+pub fn tile<'a, M: 'a>(
+    look: &Look,
+    kind: Tile,
+    content: impl Into<Element<'a, M>>,
+) -> container::Container<'a, M> {
+    let look = *look;
+    container(content)
+        .padding(Padding::from([SP3, 14.0]))
+        .style(move |_| {
+            let (bg, edge) = match kind {
+                Tile::Well => (look.p.well, look.line),
+                Tile::Raised => (alpha(look.p.text, 4.0), look.line),
+                Tile::Anchor => (look.anchor_fill, look.anchor_line),
+            };
+            container::Style {
+                background: Some(Background::Color(bg)),
+                border: Border {
+                    color: edge,
+                    width: 1.0,
+                    radius: R_TILE.into(),
+                },
+                ..container::Style::default()
+            }
+        })
+}
+
+/// A whole card that is one target: theme cards, kanban cards, mission tasks.
+pub fn card_button<'a, M: Clone + 'a>(
+    look: &Look,
+    content: impl Into<Element<'a, M>>,
+    selected: bool,
+    attention: bool,
+    on_press: M,
+) -> Element<'a, M> {
+    let look = *look;
+    super::press::press(content)
+        .padding(SP4)
+        .on_press(on_press)
+        .style(move |_, status| {
+            let base = card_style(&look);
+            let hovered = matches!(status, iced::widget::button::Status::Hovered);
+            let pressed = matches!(status, iced::widget::button::Status::Pressed);
+            let bg = if attention {
+                look.needs_soft
+            } else if pressed {
+                mix(look.p.text, look.p.surface, 4.0)
+            } else {
+                look.p.surface
+            };
+            let (edge, width) = if selected {
+                (look.p.accent, 2.0)
+            } else if attention {
+                (alpha(look.p.needs, 45.0), 1.0)
+            } else if hovered {
+                (look.line_strong, 1.0)
+            } else {
+                (look.line, 1.0)
+            };
+            iced::widget::button::Style {
+                background: Some(Background::Color(bg)),
+                text_color: look.p.text,
+                border: Border {
+                    color: edge,
+                    width,
+                    radius: R_CARD.into(),
+                },
+                shadow: base.shadow,
+                ..iced::widget::button::Style::default()
+            }
+        })
+        .into()
+}
+
+/// A 1 px horizontal rule where two regions meet.
+pub fn seam<'a, M: 'a>(look: &Look) -> Element<'a, M> {
+    let color = look.line;
+    container(Space::new().width(Length::Fill).height(Length::Fixed(1.0)))
+        .style(move |_| container::Style {
+            background: Some(Background::Color(color)),
+            ..container::Style::default()
+        })
+        .into()
+}
+
+/// A 1 px vertical rule where two regions meet.
+pub fn seam_v<'a, M: 'a>(look: &Look) -> Element<'a, M> {
+    let color = look.line;
+    container(Space::new().width(Length::Fixed(1.0)).height(Length::Fill))
+        .style(move |_| container::Style {
+            background: Some(Background::Color(color)),
+            ..container::Style::default()
+        })
+        .into()
+}
+
+/// A region with a flat background colour (bars, sidebar, page canvas).
+pub fn region<'a, M: 'a>(
+    color: Color,
+    content: impl Into<Element<'a, M>>,
+) -> container::Container<'a, M> {
+    container(content).style(move |_| container::Style {
+        background: Some(Background::Color(color)),
+        ..container::Style::default()
+    })
+}

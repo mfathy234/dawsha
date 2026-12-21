@@ -1,12 +1,48 @@
 //! Dawsha's design system for the native window: the tokens, typefaces, icons and components
 //! every screen is built from. Screens use these instead of styling iced widgets themselves,
 //! so the whole app follows one design and a change here reaches every screen.
+//! The spec is `docs/native/design-system.md`.
 
+pub mod bar;
+pub mod button;
+pub mod card;
+pub mod chip;
+pub mod dialog;
+pub mod field;
 pub mod fonts;
 pub mod icons;
+pub mod layout;
+pub mod list;
+pub mod look;
+pub mod menu;
+pub mod motion;
+pub mod press;
+pub mod segmented;
+pub mod states;
+pub mod tabs;
 pub mod tokens;
+pub mod typo;
 
-use crate::theme::Palette;
+pub use bar::{bar, BarSize, Level};
+pub use button::{btn, icon_btn, split, tip_on, IconSize, Kind, Size};
+pub use card::{anchor, card, card_button, card_headed, seam, seam_v, tile, Tile};
+pub use chip::{chip, counter, mark, ChipSize, Tone};
+pub use dialog::{confirm, confirm_many, dialog_frame, modal, Verb};
+pub use field::{check, field, toggle};
+pub use layout::{
+    hero_header, logo, logo_button, page, page_header, scroll, section, side_panel, sidebar,
+    top_bar, view_switch, View,
+};
+pub use list::{group_header, list_row, panel, setting_row, Lead};
+pub use look::{Ink, Look};
+pub use menu::{menu, menu_group, menu_item, menu_separator, popup_layer, toast, Anchor};
+pub use segmented::{segment, segmented, SegStyle};
+pub use states::{
+    callout, empty, empty_line, empty_page, error_block, loading, skeleton, Severity,
+};
+pub use tabs::{tab, tabs};
+pub use typo::{line, t, tc, Role};
+
 use iced::widget::svg;
 use iced::{Color, Element, Length};
 
@@ -24,7 +60,7 @@ pub fn icon_sized<'a, M: 'a>(icon: icons::Icon, size: f32, color: Color) -> Elem
         .into()
 }
 
-/// An icon in the palette's secondary text colour, the usual colour for icons beside labels.
-pub fn icon_muted<'a, M: 'a>(icon: icons::Icon, p: Palette) -> Element<'a, M> {
-    self::icon(icon, p.text2)
+/// An icon in an ink colour of the theme.
+pub fn icon_ink<'a, M: 'a>(look: &Look, icon: icons::Icon, size: f32, ink: Ink) -> Element<'a, M> {
+    icon_sized(icon, size, look.ink(ink))
 }

@@ -1,0 +1,233 @@
+//! List rows, group headers and settings panels.
+
+use super::icons::Icon;
+use super::look::{Ink, Look};
+use super::tokens::*;
+use super::typo::{line, tc, Role};
+use iced::alignment::Vertical;
+use iced::widget::{column, container, row, Space};
+use iced::{Background, Border, Color, Element, Length, Padding};
+
+/// What leads a row.
+pub enum Lead<'a, M> {
+    /// Nothing.
+    None,
+    /// A 16 px icon in tertiary ink.
+    Icon(Icon),
+    /// A 28 px round well holding an icon.
+    Well(Icon),
+    /// Any element (an agent mark).
+    Element(Element<'a, M>),
+}
+
+/// A list row. Build with [`list_row`], then convert into an element.
+pub struct ListRow<'a, M> {
+    look: Look,
+    lead: Lead<'a, M>,
+    title: String,
+    strong: bool,
+    secondary: Option<String>,
+    meta: Option<String>,
+    trailing: Vec<Element<'a, M>>,
+    selected: bool,
+    raised_selection: bool,
+    on_press: Option<M>,
+}
+
+/// A row titled `title`.
+pub fn list_row<'a, M>(look: &Look, title: impl Into<String>) -> ListRow<'a, M> {
+    ListRow {
+        look: *look,
+        lead: Lead::None,
+        title: title.into(),
+        strong: true,
+        secondary: None,
+        meta: None,
+        trailing: Vec::new(),
+        selected: false,
+        raised_selection: false,
+        on_press: None,
+    }
+}
+
+impl<'a, M: Clone + 'a> ListRow<'a, M> {
+    /// What leads the row.
+    pub fn lead(mut self, lead: Lead<'a, M>) -> Self {
+        self.lead = lead;
+        self
+    }
+    /// A medium-weight title, for lighter lists.
+    pub fn light(mut self) -> Self {
+        self.strong = false;
+        self
+    }
+    /// A second line; the row becomes 52 px.
+    pub fn secondary(mut self, text: impl Into<String>) -> Self {
+        self.secondary = Some(text.into());
+        self
+    }
+    /// Trailing meta text (a time, a size).
+    pub fn meta(mut self, text: impl Into<String>) -> Self {
+        self.meta = Some(text.into());
+        self
+    }
+    /// A trailing chip or action; actions go last.
+    pub fn trailing(mut self, item: impl Into<Element<'a, M>>) -> Self {
+        self.trailing.push(item.into());
+        self
+    }
+    /// Marks the row selected.
+    pub fn selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
+        self
+    }
+    /// Shows selection as a raised surface (the sidebar, which has accent elsewhere).
+    pub fn raised_selection(mut self) -> Self {
+        self.raised_selection = true;
+        self
+    }
+    /// What pressing the row does.
+    pub fn on_press(mut self, message: M) -> Self {
+        self.on_press = Some(message);
+        self
+    }
+}
+
+impl<'a, M: Clone + 'a> From<ListRow<'a, M>> for Element<'a, M> {
+    fn from(r: ListRow<'a, M>) -> Self {
+        let look = r.look;
+        let tall = r.secondary.is_some();
+        let mut content = row![].spacing(10).align_y(Vertical::Center);
+        match r.lead {
+            Lead::None => {}
+            Lead::Icon(icon) => {
+                content = content.push(super::icon_sized(icon, ICON_MD, look.p.text3))
+            }
+            Lead::Well(icon) => {
+                let fill = look.fill_neutral;
+                content = content.push(
+                    container(super::icon_sized(icon, ICON_MD, look.p.text2))
+                        .center_x(Length::Fixed(H_MD))
+                        .center_y(Length::Fixed(H_MD))
+                        .style(move |_| container::Style {
+                            background: Some(Background::Color(fill)),
+                            border: Border {
+                                radius: R_PILL.into(),
+                                ..Border::default()
+                            },
+                            ..container::Style::default()
+                        }),
+                );
+            }
+            Lead::Element(element) => content = content.push(element),
+        }
+        let role = if r.strong {
+            Role::CardTitle
+        } else {
+            Role::Label
+        };
+        let mut words = column![line(&look, role, Ink::Text, r.title)];
+        if let Some(secondary) = r.secondary {
+            words = words.push(line(&look, Role::Secondary, Ink::Text3, secondary));
+        }
+        content = content.push(container(words).width(Length::Fill).clip(true));
+        if let Some(meta) = r.meta {
+            content = content.push(line(&look, Role::Secondary, Ink::Text3, meta));
+        }
+        for item in r.trailing {
+            content = content.push(item);
+        }
+        let height = if tall { ROW_TALL } else { ROW };
+        let selected = r.selected;
+        let raised = r.raised_selection;
+        super::press::press(
+            container(content)
+                .height(Length::Fill)
+                .align_y(Vertical::Center),
+        )
+        .width(Length::Fill)
+        .height(Length::Fixed(height))
+        .padding(Padding::from([0.0, SP3]))
+        .on_press_maybe(r.on_press)
+        .style(move |_, status| {
+            let (bg, edge) = match (selected, status) {
+                (true, _) if raised => (look.p.raised, look.line),
+                (true, _) => (look.accent_soft, Color::TRANSPARENT),
+                (false, iced::widget::button::Status::Hovered) => (look.hover, Color::TRANSPARENT),
+                (false, iced::widget::button::Status::Pressed) => (look.press, Color::TRANSPARENT),
+                _ => (Color::TRANSPARENT, Color::TRANSPARENT),
+            };
+            iced::widget::button::Style {
+                background: Some(Background::Color(bg)),
+                text_color: look.p.text,
+                border: Border {
+                    color: edge,
+                    width: 1.0,
+                    radius: R_TILE.into(),
+                },
+                ..iced::widget::button::Style::default()
+            }
+        })
+        .into()
+    }
+}
+
+/// A 28 px group header: a medium tertiary label, an optional count and trailing tools.
+pub fn group_header<'a, M: 'a>(
+    look: &Look,
+    label: impl Into<String>,
+    trailing: Vec<Element<'a, M>>,
+) -> Element<'a, M> {
+    let mut head = row![
+        line(look, Role::Secondary, Ink::Text3, label.into()).font(super::fonts::UI_MEDIUM),
+        Space::new().width(Length::Fill)
+    ]
+    .spacing(SP2)
+    .align_y(Vertical::Center);
+    for item in trailing {
+        head = head.push(item);
+    }
+    container(head)
+        .height(Length::Fixed(H_MD))
+        .padding(Padding::from([0.0, SP3]))
+        .align_y(Vertical::Center)
+        .into()
+}
+
+/// One settings row: a title, an optional description and its control at the end.
+pub fn setting_row<'a, M: 'a>(
+    look: &Look,
+    title: impl Into<String>,
+    description: Option<String>,
+    control: impl Into<Element<'a, M>>,
+) -> Element<'a, M> {
+    let mut words = column![tc(look, Role::Label, Ink::Text, title.into())].spacing(2);
+    if let Some(description) = description {
+        words = words.push(tc(look, Role::Secondary, Ink::Text2, description));
+    }
+    container(
+        row![container(words).width(Length::Fill), control.into()]
+            .spacing(SP4)
+            .align_y(Vertical::Center),
+    )
+    .width(Length::Fill)
+    .padding(Padding::from([SP3, SP4]))
+    .style(|_| container::Style::default())
+    .into()
+}
+
+/// A settings panel: rows in one card, separated by inset rules.
+pub fn panel<'a, M: 'a>(look: &Look, rows: Vec<Element<'a, M>>) -> Element<'a, M> {
+    let mut col = column![];
+    let count = rows.len();
+    for (i, item) in rows.into_iter().enumerate() {
+        col = col.push(container(item).height(Length::Shrink));
+        if i + 1 < count {
+            col = col.push(container(super::card::seam(look)).padding(Padding::from([0.0, SP4])));
+        }
+    }
+    let look = *look;
+    container(col)
+        .style(move |_| super::card::card_style(&look))
+        .into()
+}

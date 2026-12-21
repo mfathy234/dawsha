@@ -21,6 +21,7 @@ mod files_scm;
 mod files_testing;
 mod files_view;
 mod files_viewer;
+mod gallery;
 mod home;
 mod home_day;
 mod home_limits;
@@ -65,7 +66,7 @@ use self::settings::settings_panel;
 use self::sidebar::close_button;
 use self::sidebar::sidebar;
 use self::terminal::terminal_text;
-use self::top_bar::top_bar;
+use self::top_bar::{new_session_menu, status_toast, top_bar};
 use self::widgets::{bold, mark_view, surface};
 use crate::theme::COMPANION_SIZE;
 
@@ -105,6 +106,12 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     }
     if app.show_resume {
         layers = layers.push(resume_menu(app, p));
+    }
+    if app.show_new {
+        layers = layers.push(new_session_menu(app, p));
+    }
+    if let Some(toast) = status_toast(app, p) {
+        layers = layers.push(toast);
     }
     let now = crate::services_ui::now_millis();
     for layer in delivery::delivery_dialogs(&app.delivery, now, p) {
@@ -163,6 +170,9 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
     }
     if app.layout == Layout::Http {
         return http::http_view(app, p);
+    }
+    if app.layout == Layout::Gallery {
+        return gallery::gallery_view(p);
     }
     if app.layout == Layout::Files {
         return files_view::files_view(app, p);

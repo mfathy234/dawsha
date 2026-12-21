@@ -1,0 +1,287 @@
+//! Text fields, search fields, toggles and checkboxes.
+
+use super::icons;
+use super::look::{alpha, mix, Ink, Look};
+use super::tokens::*;
+use super::typo::{t, tc, Role};
+use iced::alignment::Vertical;
+use iced::widget::{checkbox, column, container, stack, text_input, toggler, Id};
+use iced::{Background, Border, Color, Element, Length, Padding};
+
+/// A text field. Build with [`field`], then convert into an element.
+pub struct Field<'a, M> {
+    look: Look,
+    placeholder: String,
+    value: String,
+    on_input: Option<Box<dyn Fn(String) -> M + 'a>>,
+    on_submit: Option<M>,
+    search: bool,
+    mono: bool,
+    compact: bool,
+    secure: bool,
+    label: Option<String>,
+    help: Option<String>,
+    error: Option<String>,
+    id: Option<Id>,
+    width: Length,
+}
+
+/// A field showing `value`, with `placeholder` when empty. Labels are never placeholders: add one with [`Field::label`].
+pub fn field<'a, M>(
+    look: &Look,
+    placeholder: impl Into<String>,
+    value: impl Into<String>,
+) -> Field<'a, M> {
+    Field {
+        look: *look,
+        placeholder: placeholder.into(),
+        value: value.into(),
+        on_input: None,
+        on_submit: None,
+        search: false,
+        mono: false,
+        compact: false,
+        secure: false,
+        label: None,
+        help: None,
+        error: None,
+        id: None,
+        width: Length::Fill,
+    }
+}
+
+impl<'a, M: Clone + 'a> Field<'a, M> {
+    /// Called with the new text on every edit; without it the field is read-only.
+    pub fn on_input(mut self, f: impl Fn(String) -> M + 'a) -> Self {
+        self.on_input = Some(Box::new(f));
+        self
+    }
+    /// Sent when Enter is pressed.
+    pub fn on_submit(mut self, message: M) -> Self {
+        self.on_submit = Some(message);
+        self
+    }
+    /// The round search or filter look, with a leading search icon.
+    pub fn search(mut self) -> Self {
+        self.search = true;
+        self
+    }
+    /// Mono text: paths, commands and patterns.
+    pub fn mono(mut self) -> Self {
+        self.mono = true;
+        self
+    }
+    /// The 28 px toolbar size.
+    pub fn compact(mut self) -> Self {
+        self.compact = true;
+        self
+    }
+    /// Hides the text (passwords and tokens).
+    pub fn secure(mut self) -> Self {
+        self.secure = true;
+        self
+    }
+    /// A label above the field.
+    pub fn label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+    /// Help text below the field.
+    pub fn help(mut self, help: impl Into<String>) -> Self {
+        self.help = Some(help.into());
+        self
+    }
+    /// Marks the field invalid with a message saying what to fix.
+    pub fn error(mut self, error: Option<String>) -> Self {
+        self.error = error;
+        self
+    }
+    /// The widget id, for focusing the field.
+    pub fn id(mut self, id: Id) -> Self {
+        self.id = Some(id);
+        self
+    }
+    /// Sets the width (fields fill their row by default).
+    pub fn width(mut self, width: Length) -> Self {
+        self.width = width;
+        self
+    }
+}
+
+impl<'a, M: Clone + 'a> From<Field<'a, M>> for Element<'a, M> {
+    fn from(f: Field<'a, M>) -> Self {
+        let look = f.look;
+        let invalid = f.error.is_some();
+        let search = f.search;
+        let height = if f.compact { H_MD } else { H_XL };
+        let (size, line_px, font) = if f.mono {
+            Role::Mono.metrics()
+        } else {
+            Role::Body.metrics()
+        };
+        let left = if search { 36.0 } else { SP3 };
+        let vertical = ((height - line_px) / 2.0 - 1.0).max(0.0);
+        let mut input = text_input(&f.placeholder, &f.value)
+            .size(size)
+            .font(font)
+            .secure(f.secure)
+            .padding(Padding {
+                top: vertical,
+                bottom: vertical,
+                left,
+                right: if search { 14.0 } else { SP3 },
+            })
+            .width(Length::Fill)
+            .style(move |_, status| input_style(&look, status, search, invalid));
+        if let Some(on_input) = f.on_input {
+            input = input.on_input(on_input);
+        }
+        if let Some(message) = f.on_submit {
+            input = input.on_submit(message);
+        }
+        if let Some(id) = f.id {
+            input = input.id(id);
+        }
+        let boxed: Element<'a, M> = if search {
+            let glyph = container(super::icon_sized(icons::SEARCH, ICON_MD, look.p.text3))
+                .padding(Padding {
+                    left: 14.0,
+                    ..Padding::ZERO
+                })
+                .height(Length::Fixed(height))
+                .align_y(Vertical::Center);
+            stack![input, glyph].into()
+        } else {
+            input.into()
+        };
+        let mut col = column![].spacing(6).width(f.width);
+        if let Some(label) = f.label {
+            col = col.push(t(&look, Role::Label, label));
+        }
+        col = col.push(container(boxed).height(Length::Fixed(height)));
+        if let Some(error) = f.error {
+            col = col.push(tc(&look, Role::Secondary, Ink::Danger, error));
+        } else if let Some(help) = f.help {
+            col = col.push(t(&look, Role::Secondary, help));
+        }
+        col.into()
+    }
+}
+
+fn input_style(
+    look: &Look,
+    status: text_input::Status,
+    search: bool,
+    invalid: bool,
+) -> text_input::Style {
+    let p = look.p;
+    let rest = if look.light {
+        alpha(p.text, 22.0)
+    } else {
+        look.line_strong
+    };
+    let (edge, width) = match status {
+        _ if invalid => (p.err, 2.0),
+        text_input::Status::Focused { .. } => (look.focus, 2.0),
+        text_input::Status::Hovered => (alpha(p.text, 28.0), 1.0),
+        _ => (rest, 1.0),
+    };
+    let disabled = status == text_input::Status::Disabled;
+    text_input::Style {
+        background: Background::Color(if disabled {
+            alpha(p.well, 55.0)
+        } else {
+            p.well
+        }),
+        border: Border {
+            color: edge,
+            width,
+            radius: if search { R_PILL } else { R_TILE }.into(),
+        },
+        icon: p.text3,
+        placeholder: p.text3,
+        value: if disabled {
+            alpha(p.text, 55.0)
+        } else {
+            p.text
+        },
+        selection: alpha(p.accent, 35.0),
+    }
+}
+
+/// An on/off switch.
+pub fn toggle<'a, M: 'a>(
+    look: &Look,
+    on: bool,
+    on_toggle: impl Fn(bool) -> M + 'a,
+) -> Element<'a, M> {
+    let look = *look;
+    toggler(on)
+        .on_toggle(on_toggle)
+        .size(22.0)
+        .style(move |_, status| {
+            let active = matches!(
+                status,
+                toggler::Status::Active { is_toggled: true }
+                    | toggler::Status::Hovered { is_toggled: true }
+            );
+            toggler::Style {
+                background: Background::Color(if active {
+                    look.p.accent
+                } else {
+                    mix(look.p.text, look.p.surface, 18.0)
+                }),
+                background_border_width: 0.0,
+                background_border_color: Color::TRANSPARENT,
+                foreground: Background::Color(Color::WHITE),
+                foreground_border_width: 0.0,
+                foreground_border_color: Color::TRANSPARENT,
+                text_color: Some(look.p.text),
+                border_radius: None,
+                padding_ratio: 0.14,
+            }
+        })
+        .into()
+}
+
+/// A checkbox with its label to the right.
+pub fn check<'a, M: 'a>(
+    look: &Look,
+    label: impl Into<String>,
+    checked: bool,
+    on_toggle: impl Fn(bool) -> M + 'a,
+) -> Element<'a, M> {
+    let look = *look;
+    let (size, line_px, font) = Role::Body.metrics();
+    checkbox(checked)
+        .label(label.into())
+        .on_toggle(on_toggle)
+        .size(16)
+        .spacing(SP2)
+        .text_size(size)
+        .text_line_height(iced::widget::text::LineHeight::Absolute(line_px.into()))
+        .font(font)
+        .style(move |_, status| {
+            let checked = matches!(
+                status,
+                checkbox::Status::Active { is_checked: true }
+                    | checkbox::Status::Hovered { is_checked: true }
+                    | checkbox::Status::Disabled { is_checked: true }
+            );
+            checkbox::Style {
+                background: Background::Color(if checked { look.p.accent } else { look.p.well }),
+                icon_color: look.p.on_accent,
+                border: Border {
+                    color: if checked {
+                        look.p.accent
+                    } else {
+                        look.line_strong
+                    },
+                    width: 1.0,
+                    radius: R_MICRO.into(),
+                },
+                text_color: Some(look.p.text),
+            }
+        })
+        .into()
+}

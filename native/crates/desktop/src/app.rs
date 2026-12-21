@@ -226,6 +226,8 @@ pub enum Layout {
     Tools,
     /// The HTTP request workspace and collection runner.
     Http,
+    /// The design system's component gallery (demo and screenshot builds only).
+    Gallery,
 }
 
 impl Layout {
@@ -242,6 +244,7 @@ impl Layout {
             "files" => Some(Layout::Files),
             "tools" => Some(Layout::Tools),
             "http" => Some(Layout::Http),
+            "gallery" => Some(Layout::Gallery),
             _ => None,
         }
     }
@@ -259,6 +262,8 @@ pub struct App {
     pub show_settings: bool,
     pub show_folders: bool,
     pub show_resume: bool,
+    /// Whether the New session menu is open.
+    pub show_new: bool,
     /// The saved sessions for the current folder, once listed; None while loading.
     pub resumable: Option<Vec<Resumable>>,
     /// The session waiting for the user to confirm closing it.
@@ -436,6 +441,8 @@ pub enum Msg {
     /// Focus the next pane (true) or the previous one (false), wrapping around.
     Cycle(bool),
     ToggleFolders,
+    /// Opens or closes the New session menu.
+    ToggleNew,
     DismissStatus,
     ToggleResume,
     AskBridge(crate::bridge::BridgeAction),
@@ -630,6 +637,7 @@ impl App {
             show_settings: false,
             show_folders: false,
             show_resume: false,
+            show_new: false,
             resumable: None,
             confirm_close: None,
             confirm_bridge: None,
@@ -727,7 +735,8 @@ impl App {
             | Layout::Delivery
             | Layout::Files
             | Layout::Tools
-            | Layout::Http => Vec::new(),
+            | Layout::Http
+            | Layout::Gallery => Vec::new(),
             Layout::Focus if self.panes.is_empty() => Vec::new(),
             Layout::Focus => vec![(self.focused.min(self.panes.len() - 1), self.grid_area())],
         }
@@ -907,6 +916,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::ConfirmMissionAsk => return confirm_ask(app),
         Msg::MissionCommanded(result) => return command_done(app, result),
         Msg::Start(i) => {
+            app.show_new = false;
             if app.worktree_launch {
                 return start_in_worktree(app, i);
             }
@@ -998,6 +1008,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::ToggleResume => {
             app.show_resume = !app.show_resume;
             app.show_folders = false;
+            app.show_new = false;
             app.show_settings = false;
             if app.show_resume {
                 app.resumable = None;
@@ -1008,6 +1019,13 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Resume(session) => resume(app, &session),
         Msg::ToggleFolders => {
             app.show_folders = !app.show_folders;
+            app.show_settings = false;
+            app.show_new = false;
+        }
+        Msg::ToggleNew => {
+            app.show_new = !app.show_new;
+            app.show_folders = false;
+            app.show_resume = false;
             app.show_settings = false;
         }
         Msg::PickFolder => {

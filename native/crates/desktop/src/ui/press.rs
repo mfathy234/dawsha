@@ -1,0 +1,343 @@
+//! The pressable surface under every button, row, chip, tab and segment: it eases its colours
+//! between rest, hover and press instead of switching them in one frame.
+//! Its structure follows iced's own button widget (MIT licence).
+
+use super::motion;
+use iced::advanced::layout::{self, Layout};
+use iced::advanced::widget::tree::{self, Tree};
+use iced::advanced::widget::{Operation, Widget};
+use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell};
+use iced::animation::Animation;
+use iced::widget::button::{Status, Style};
+use iced::{
+    touch, window, Background, Border, Color, Element, Event, Length, Padding, Rectangle, Renderer,
+    Shadow, Size, Theme, Vector,
+};
+use std::time::Instant;
+
+/// A pressable surface. Build with [`press`].
+pub struct Press<'a, M> {
+    content: Element<'a, M>,
+    on_press: Option<M>,
+    width: Length,
+    height: Length,
+    padding: Padding,
+    style: Box<dyn Fn(&Theme, Status) -> Style + 'a>,
+}
+
+/// A pressable surface around `content`, drop-in for iced's button.
+pub fn press<'a, M>(content: impl Into<Element<'a, M>>) -> Press<'a, M> {
+    Press {
+        content: content.into(),
+        on_press: None,
+        width: Length::Shrink,
+        height: Length::Shrink,
+        padding: Padding::new(5.0),
+        style: Box::new(|_, _| Style::default()),
+    }
+}
+
+impl<'a, M> Press<'a, M> {
+    /// What pressing sends; without it the surface is disabled.
+    pub fn on_press(mut self, message: M) -> Self {
+        self.on_press = Some(message);
+        self
+    }
+    /// Like [`Press::on_press`], disabled when `None`.
+    pub fn on_press_maybe(mut self, message: Option<M>) -> Self {
+        self.on_press = message;
+        self
+    }
+    /// Sets the width.
+    pub fn width(mut self, width: impl Into<Length>) -> Self {
+        self.width = width.into();
+        self
+    }
+    /// Sets the height.
+    pub fn height(mut self, height: impl Into<Length>) -> Self {
+        self.height = height.into();
+        self
+    }
+    /// Sets the padding.
+    pub fn padding(mut self, padding: impl Into<Padding>) -> Self {
+        self.padding = padding.into();
+        self
+    }
+    /// Sets the look of each state; the surface eases between them.
+    pub fn style(mut self, style: impl Fn(&Theme, Status) -> Style + 'a) -> Self {
+        self.style = Box::new(style);
+        self
+    }
+}
+
+struct State {
+    pressed: bool,
+    hover: Animation<bool>,
+    down: Animation<bool>,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            pressed: false,
+            hover: motion::flag(false, motion::HOVER),
+            down: motion::flag(false, motion::PRESS),
+        }
+    }
+}
+
+fn mix(a: Color, b: Color, t: f32) -> Color {
+    Color {
+        r: a.r + (b.r - a.r) * t,
+        g: a.g + (b.g - a.g) * t,
+        b: a.b + (b.b - a.b) * t,
+        a: a.a + (b.a - a.a) * t,
+    }
+}
+
+fn solid(background: Option<Background>) -> Option<Color> {
+    match background {
+        None => Some(Color::TRANSPARENT),
+        Some(Background::Color(color)) => Some(color),
+        Some(_) => None,
+    }
+}
+
+/// `a` eased toward `b` by `t`; gradients switch at the halfway point.
+fn blend(a: Style, b: Style, t: f32) -> Style {
+    if t <= 0.0 {
+        return a;
+    }
+    if t >= 1.0 {
+        return b;
+    }
+    let background = match (solid(a.background), solid(b.background)) {
+        (Some(x), Some(y)) => Some(Background::Color(mix(x, y, t))),
+        _ if t < 0.5 => a.background,
+        _ => b.background,
+    };
+    Style {
+        background,
+        text_color: mix(a.text_color, b.text_color, t),
+        border: Border {
+            color: mix(a.border.color, b.border.color, t),
+            width: a.border.width + (b.border.width - a.border.width) * t,
+            radius: a.border.radius,
+        },
+        shadow: Shadow {
+            color: mix(a.shadow.color, b.shadow.color, t),
+            ..a.shadow
+        },
+        snap: a.snap,
+    }
+}
+
+impl<'a, M: Clone + 'a> Widget<M, Theme, Renderer> for Press<'a, M> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<State>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(State::default())
+    }
+
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.content)]
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_ref(&self.content));
+    }
+
+    fn size(&self) -> Size<Length> {
+        Size {
+            width: self.width,
+            height: self.height,
+        }
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        layout::padded(limits, self.width, self.height, self.padding, |limits| {
+            self.content
+                .as_widget_mut()
+                .layout(&mut tree.children[0], renderer, limits)
+        })
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &Renderer,
+        operation: &mut dyn Operation,
+    ) {
+        operation.container(None, layout.bounds());
+        operation.traverse(&mut |operation| {
+            self.content.as_widget_mut().operate(
+                &mut tree.children[0],
+                layout.children().next().unwrap(),
+                renderer,
+                operation,
+            );
+        });
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        renderer: &Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, M>,
+        viewport: &Rectangle,
+    ) {
+        self.content.as_widget_mut().update(
+            &mut tree.children[0],
+            event,
+            layout.children().next().unwrap(),
+            cursor,
+            renderer,
+            clipboard,
+            shell,
+            viewport,
+        );
+        let bounds = layout.bounds();
+        let state = tree.state.downcast_mut::<State>();
+        if !shell.is_event_captured() {
+            match event {
+                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+                | Event::Touch(touch::Event::FingerPressed { .. }) => {
+                    if self.on_press.is_some() && cursor.is_over(bounds) {
+                        state.pressed = true;
+                        shell.capture_event();
+                    }
+                }
+                Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
+                | Event::Touch(touch::Event::FingerLifted { .. }) => {
+                    if state.pressed {
+                        state.pressed = false;
+                        if let (Some(message), true) = (&self.on_press, cursor.is_over(bounds)) {
+                            shell.publish(message.clone());
+                        }
+                        shell.capture_event();
+                    }
+                }
+                Event::Touch(touch::Event::FingerLost { .. }) => state.pressed = false,
+                _ => {}
+            }
+        }
+        let now = Instant::now();
+        let hovered = self.on_press.is_some() && cursor.is_over(bounds);
+        let down = hovered && state.pressed;
+        let mut changed = false;
+        if state.hover.value() != hovered {
+            state.hover.go_mut(hovered, now);
+            changed = true;
+        }
+        if state.down.value() != down {
+            state.down.go_mut(down, now);
+            changed = true;
+        }
+        let animating = state.hover.is_animating(now) || state.down.is_animating(now);
+        if changed
+            || (animating && matches!(event, Event::Window(window::Event::RedrawRequested(_))))
+        {
+            shell.request_redraw();
+        }
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        _style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        use iced::advanced::Renderer as _;
+        let bounds = layout.bounds();
+        let state = tree.state.downcast_ref::<State>();
+        let style = if self.on_press.is_none() {
+            (self.style)(theme, Status::Disabled)
+        } else {
+            let now = Instant::now();
+            let hover = state.hover.interpolate(0.0, 1.0, now);
+            let down = state.down.interpolate(0.0, 1.0, now);
+            let rest = (self.style)(theme, Status::Active);
+            let hovered = (self.style)(theme, Status::Hovered);
+            let pressed = (self.style)(theme, Status::Pressed);
+            blend(blend(rest, hovered, hover), pressed, down)
+        };
+        if style.background.is_some() || style.border.width > 0.0 || style.shadow.color.a > 0.0 {
+            renderer.fill_quad(
+                renderer::Quad {
+                    bounds,
+                    border: style.border,
+                    shadow: style.shadow,
+                    snap: style.snap,
+                },
+                style
+                    .background
+                    .unwrap_or(Background::Color(Color::TRANSPARENT)),
+            );
+        }
+        self.content.as_widget().draw(
+            &tree.children[0],
+            renderer,
+            theme,
+            &renderer::Style {
+                text_color: style.text_color,
+            },
+            layout.children().next().unwrap(),
+            cursor,
+            viewport,
+        );
+    }
+
+    fn mouse_interaction(
+        &self,
+        _tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        _viewport: &Rectangle,
+        _renderer: &Renderer,
+    ) -> mouse::Interaction {
+        if self.on_press.is_some() && cursor.is_over(layout.bounds()) {
+            mouse::Interaction::Pointer
+        } else {
+            mouse::Interaction::default()
+        }
+    }
+
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut Tree,
+        layout: Layout<'b>,
+        renderer: &Renderer,
+        viewport: &Rectangle,
+        translation: Vector,
+    ) -> Option<overlay::Element<'b, M, Theme, Renderer>> {
+        self.content.as_widget_mut().overlay(
+            &mut tree.children[0],
+            layout.children().next().unwrap(),
+            renderer,
+            viewport,
+            translation,
+        )
+    }
+}
+
+impl<'a, M: Clone + 'a> From<Press<'a, M>> for Element<'a, M> {
+    fn from(press: Press<'a, M>) -> Self {
+        Element::new(press)
+    }
+}

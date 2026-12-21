@@ -1,0 +1,177 @@
+//! The striped progress bar: a round track with a diagonal striped fill, always shown beside its number.
+
+use super::look::{alpha, mix, Look};
+use iced::mouse;
+use iced::widget::canvas::{self, Frame, Path};
+use iced::widget::Canvas;
+use iced::{Color, Element, Length, Point, Rectangle, Renderer, Size, Theme};
+
+/// Bar height.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BarSize {
+    /// 6 px: tabs, footers, small meters.
+    Sm,
+    /// 8 px: the default.
+    Md,
+    /// 14 px.
+    Lg,
+    /// 22 px: the hero bar of an anchor card.
+    Hero,
+}
+
+impl BarSize {
+    /// The bar's height in pixels.
+    pub fn height(self) -> f32 {
+        match self {
+            BarSize::Sm => 6.0,
+            BarSize::Md => 8.0,
+            BarSize::Lg => 14.0,
+            BarSize::Hero => 22.0,
+        }
+    }
+}
+
+/// How full a bar's value is, which sets its colours.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Level {
+    /// The accent.
+    Normal,
+    /// 80% or more: amber.
+    High,
+    /// Full or failed: red.
+    Full,
+}
+
+impl Level {
+    /// The level a usage fraction falls in.
+    pub fn of(value: f32) -> Self {
+        if value >= 1.0 {
+            Level::Full
+        } else if value >= 0.8 {
+            Level::High
+        } else {
+            Level::Normal
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Stripes {
+    value: Option<f32>,
+    track: Color,
+    hatch: Color,
+    a: Color,
+    b: Color,
+    rtl: bool,
+}
+
+/// A striped bar. `value` is 0 to 1; `None` means there is no reading, drawn as a hatched track.
+pub fn bar<'a, M: 'a>(
+    look: &Look,
+    value: Option<f32>,
+    size: BarSize,
+    level: Level,
+    on_anchor: bool,
+) -> Element<'a, M> {
+    let base = match level {
+        Level::Normal => look.p.accent,
+        Level::High => look.p.needs,
+        Level::Full => look.p.err,
+    };
+    let stripes = Stripes {
+        value: value.map(|v| v.clamp(0.0, 1.0)),
+        track: if on_anchor {
+            alpha(Color::WHITE, 10.0)
+        } else {
+            alpha(look.p.text, 9.0)
+        },
+        hatch: if on_anchor {
+            alpha(Color::WHITE, 12.0)
+        } else {
+            alpha(look.p.text, 9.0)
+        },
+        a: base,
+        b: mix(base, Color::WHITE, 65.0),
+        rtl: false,
+    };
+    Canvas::new(stripes)
+        .width(Length::Fill)
+        .height(Length::Fixed(size.height()))
+        .into()
+}
+
+impl<M> canvas::Program<M> for Stripes {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &(),
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<canvas::Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let (w, h) = (bounds.width, bounds.height);
+        let r = h / 2.0;
+        frame.fill(
+            &Path::rounded_rectangle(Point::ORIGIN, Size::new(w, h), r.into()),
+            self.track,
+        );
+        match self.value {
+            None => hatch(&mut frame, w, h, self.hatch),
+            Some(v) if v > 0.0 => {
+                let fw = (v * w).max(h).min(w);
+                let x0 = if self.rtl { w - fw } else { 0.0 };
+                frame.fill(
+                    &Path::rounded_rectangle(Point::new(x0, 0.0), Size::new(fw, h), r.into()),
+                    self.a,
+                );
+                if fw > h {
+                    let clip = Rectangle::new(Point::new(x0 + r, 0.0), Size::new(fw - h, h));
+                    let color = self.b;
+                    frame.with_clip(clip, |f| stripes(f, clip.width, h, color));
+                }
+            }
+            Some(_) => {}
+        }
+        vec![frame.into_geometry()]
+    }
+}
+
+/// Diagonal stripes at -45 degrees, 5 px wide and 10 px apart measured across the stripe.
+fn stripes(frame: &mut Frame, w: f32, h: f32, color: Color) {
+    let period = 10.0 * std::f32::consts::SQRT_2;
+    let band = period / 2.0;
+    let mut x = -h;
+    while x < w + h {
+        let path = Path::new(|p| {
+            p.move_to(Point::new(x, 0.0));
+            p.line_to(Point::new(x + band, 0.0));
+            p.line_to(Point::new(x + band - h, h));
+            p.line_to(Point::new(x - h, h));
+            p.close();
+        });
+        frame.fill(&path, color);
+        x += period;
+    }
+}
+
+/// 1 px diagonal lines every 7 px: a bar with no reading.
+fn hatch(frame: &mut Frame, w: f32, h: f32, color: Color) {
+    let clip = Rectangle::new(Point::new(h / 2.0, 0.0), Size::new((w - h).max(0.0), h));
+    frame.with_clip(clip, |f| {
+        let mut x = -h;
+        while x < clip.width + h {
+            let path = Path::new(|p| {
+                p.move_to(Point::new(x, 0.0));
+                p.line_to(Point::new(x + 1.5, 0.0));
+                p.line_to(Point::new(x + 1.5 - h, h));
+                p.line_to(Point::new(x - h, h));
+                p.close();
+            });
+            f.fill(&path, color);
+            x += 7.0;
+        }
+    });
+}

@@ -119,9 +119,9 @@ pub const RADIUS_CONTROL: f32 = 8.0;
 /// Corner radius of dialogs and popovers.
 pub const RADIUS_POP: f32 = 12.0;
 /// The launcher row of the top bar; menus open just under it.
-pub const TOP_ROW: f32 = 44.0;
+pub const TOP_ROW: f32 = crate::ui::tokens::TOP_BAR;
 /// The row of view switches (Home, Grid, ... Delivery) under the launchers.
-pub const VIEW_ROW: f32 = 34.0;
+pub const VIEW_ROW: f32 = 0.0;
 /// Both rows of the top bar.
 pub const TOP_BAR: f32 = TOP_ROW + VIEW_ROW;
 /// Width of the right side panel: the Electron side panel's default width.

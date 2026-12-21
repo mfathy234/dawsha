@@ -1,198 +1,209 @@
-//! The top bar: folder, resume, launchers, layout switch, status note, settings and the panel toggle.
+//! The single top bar: the logo, the views, the Sessions layouts, utilities and New session.
+//! Built only from the design system (`crate::ui`).
 
 use crate::app::{App, Layout, Msg, LAUNCHERS};
-use crate::theme::{Palette, TOP_ROW, VIEW_ROW};
+use crate::pane::Kind as Agent;
+use crate::theme::{mark, Palette};
+use crate::ui::{self, icons, Anchor, IconSize, Kind, Lead, Look, SegStyle, Severity, Size, View};
 use crate::updates::{pill_label, show_pill, UpdateStatus};
-use iced::widget::{button, column, container, row, text, Space};
-use iced::{Background, Border, Element, Length, Padding};
+use iced::Element;
 
-use super::widgets::{bold, control, mark_view, segment};
+/// Whether `layout` is one of the Sessions layouts.
+pub fn is_sessions(layout: Layout) -> bool {
+    matches!(layout, Layout::Grid | Layout::Focus | Layout::Chat)
+}
 
 pub(super) fn top_bar(app: &App, p: Palette) -> Element<'_, Msg> {
+    let look = Look::new(p);
+    let views = [
+        ("Home", Layout::Home),
+        ("Sessions", Layout::Grid),
+        ("Missions", Layout::Missions),
+        ("Files", Layout::Files),
+        ("Work", Layout::Delivery),
+        ("HTTP", Layout::Http),
+        ("Tools", Layout::Tools),
+        ("Services", Layout::Services),
+    ]
+    .into_iter()
+    .map(|(label, layout)| View {
+        label,
+        current: if layout == Layout::Grid {
+            is_sessions(app.layout)
+        } else {
+            app.layout == layout
+        },
+        on_press: Msg::SetLayout(layout),
+    })
+    .collect();
+    let context = is_sessions(app.layout).then(|| {
+        ui::segmented(
+            &look,
+            SegStyle::Quiet,
+            true,
+            vec![
+                ui::segment(
+                    "Grid",
+                    app.layout == Layout::Grid,
+                    Msg::SetLayout(Layout::Grid),
+                ),
+                ui::segment(
+                    "Focus",
+                    app.layout == Layout::Focus,
+                    Msg::SetLayout(Layout::Focus),
+                ),
+                ui::segment(
+                    "Chat",
+                    app.layout == Layout::Chat,
+                    Msg::SetLayout(Layout::Chat),
+                ),
+            ],
+        )
+    });
+    let mut utilities: Vec<Element<'_, Msg>> = Vec::new();
+    if show_pill(&app.update) {
+        let action = matches!(app.update.status, UpdateStatus::Ready | UpdateStatus::Error)
+            .then_some(Msg::UpdatePressed);
+        utilities.push(
+            ui::btn(&look, Kind::Default, pill_label(&app.update))
+                .size(Size::Sm)
+                .on_press_maybe(action)
+                .into(),
+        );
+    }
+    utilities.push(ui::icon_btn(
+        &look,
+        icons::PANEL_RIGHT,
+        "Side panel",
+        IconSize::Lg,
+        app.panel.open,
+        Some(Msg::TogglePanel),
+    ));
+    utilities.push(ui::icon_btn(
+        &look,
+        icons::SETTINGS,
+        "Settings",
+        IconSize::Lg,
+        app.show_settings,
+        Some(Msg::ToggleSettings),
+    ));
+    let main = if app.link.is_some() {
+        Msg::Start(1)
+    } else {
+        Msg::ToggleNew
+    };
+    let new_session = ui::split(
+        &look,
+        Kind::Primary,
+        Size::Lg,
+        "New session",
+        None,
+        main,
+        Msg::ToggleNew,
+    );
+    ui::top_bar(
+        &look,
+        ui::logo_button(&look, Msg::SetLayout(Layout::Home)),
+        ui::view_switch(&look, views),
+        context,
+        utilities,
+        new_session,
+    )
+}
+
+/// The New session menu: every agent and the shell, resume, the folder and the worktree option.
+pub(super) fn new_session_menu(app: &App, p: Palette) -> Element<'_, Msg> {
+    let look = Look::new(p);
     let theme = app.settings.theme;
-    let mut bar = row![text("Dawsha").size(14).font(bold()).color(p.text)]
-        .spacing(8)
-        .padding(Padding::from([0.0, 12.0]))
-        .height(Length::Fixed(TOP_ROW))
-        .align_y(iced::Alignment::Center);
-    bar = bar.push(Space::new().width(Length::Fixed(8.0)));
+    let linked = app.link.is_some();
     let folder = app
         .settings
         .folder
         .as_deref()
         .map_or("Home folder".to_string(), crate::recent::label);
-    bar = bar.push(
-        button(
-            row![
-                text("Folder").size(12).color(p.text3),
-                text(folder).size(13),
-                text("▾").size(11).color(p.text3)
-            ]
-            .spacing(6),
-        )
-        .padding(Padding::from([4.0, 11.0]))
-        .style(move |_, status| control(p, status, app.show_folders))
-        .on_press(Msg::ToggleFolders),
-    );
-    bar = bar.push(
-        button(text("Resume").size(13))
-            .padding(Padding::from([4.0, 11.0]))
-            .style(move |_, status| control(p, status, app.show_resume))
-            .on_press_maybe(app.link.as_ref().map(|_| Msg::ToggleResume)),
-    );
+    let mut items: Vec<Element<'_, Msg>> = vec![
+        ui::menu_group(&look, "Folder"),
+        ui::menu_item(
+            &look,
+            Lead::Icon(icons::FOLDER),
+            folder,
+            Some("Change".into()),
+            false,
+            Some(Msg::ToggleFolders),
+        ),
+        ui::menu_separator(&look),
+        ui::menu_group(&look, "Start"),
+    ];
     for (i, (kind, _, _)) in LAUNCHERS.iter().enumerate() {
-        let label = row![mark_view(*kind, theme), text(kind.label()).size(13)]
-            .spacing(7)
-            .align_y(iced::Alignment::Center);
-        bar = bar.push(
-            button(label)
-                .padding(Padding::from([4.0, 11.0]))
-                .style(move |_, status| control(p, status, false))
-                .on_press_maybe(app.link.as_ref().map(|_| Msg::Start(i))),
-        );
-    }
-    bar = bar.push(
-        button(text("In a new worktree").size(13))
-            .padding(Padding::from([4.0, 11.0]))
-            .style(move |_, status| control(p, status, app.worktree_launch))
-            .on_press(Msg::ToggleWorktreeLaunch),
-    );
-    // The view switches sit on their own row: with the launchers they no longer fit in one row
-    // at the default window width.
-    let mut views = row![]
-        .spacing(6)
-        .padding(Padding::from([0.0, 12.0]))
-        .height(Length::Fixed(VIEW_ROW))
-        .align_y(iced::Alignment::Center);
-    views = views.push(segment(
-        "Home",
-        app.layout == Layout::Home,
-        Msg::SetLayout(Layout::Home),
-        p,
-    ));
-    views = views.push(segment(
-        "Grid",
-        app.layout == Layout::Grid,
-        Msg::SetLayout(Layout::Grid),
-        p,
-    ));
-    views = views.push(segment(
-        "Focus",
-        app.layout == Layout::Focus,
-        Msg::SetLayout(Layout::Focus),
-        p,
-    ));
-    views = views.push(segment(
-        "Chat",
-        app.layout == Layout::Chat,
-        Msg::SetLayout(Layout::Chat),
-        p,
-    ));
-    views = views.push(segment(
-        "Missions",
-        app.layout == Layout::Missions,
-        Msg::SetLayout(Layout::Missions),
-        p,
-    ));
-    views = views.push(segment(
-        "Services",
-        app.layout == Layout::Services,
-        Msg::SetLayout(Layout::Services),
-        p,
-    ));
-    views = views.push(segment(
-        "Delivery",
-        app.layout == Layout::Delivery,
-        Msg::SetLayout(Layout::Delivery),
-        p,
-    ));
-    views = views.push(segment(
-        "Files",
-        app.layout == Layout::Files,
-        Msg::SetLayout(Layout::Files),
-        p,
-    ));
-    views = views.push(segment(
-        "Tools",
-        app.layout == Layout::Tools,
-        Msg::SetLayout(Layout::Tools),
-        p,
-    ));
-    views = views.push(segment(
-        "HTTP",
-        app.layout == Layout::Http,
-        Msg::SetLayout(Layout::Http),
-        p,
-    ));
-    bar = bar.push(Space::new().width(Length::Fill));
-    bar = bar.push(Space::new().width(Length::Fixed(8.0)));
-    let failed_setup = app.setup_runs.iter().find(|run| run.failed);
-    if !app.status.is_empty() || failed_setup.is_some() {
-        let status = if failed_setup.is_some() {
-            "The worktree setup failed; the agent did not start."
+        let lead = if *kind == Agent::Shell {
+            Lead::Icon(icons::TERMINAL)
         } else {
-            &app.status
+            let (letter, bg, fg) = mark(*kind, theme);
+            Lead::Element(ui::mark(&look, letter, bg, fg, ui::tokens::ICON_XL))
         };
-        let mut note = row![
-            text(status.to_string())
-                .size(12)
-                .color(p.err)
-                .wrapping(iced::widget::text::Wrapping::None),
-            button(text("×").size(13).color(p.err))
-                .padding(Padding::from([0.0, 6.0]))
-                .style(|_, _| button::Style::default())
-                .on_press(Msg::DismissStatus),
-        ]
-        .spacing(4)
-        .align_y(iced::Alignment::Center);
-        if let Some(run) = failed_setup {
-            note = note.push(
-                button(text("Retry").size(12))
-                    .padding(Padding::from([3.0, 8.0]))
-                    .style(move |_, status| control(p, status, false))
-                    .on_press(Msg::RetryWorktreeSetup(run.cwd.clone())),
-            );
-            note = note.push(
-                button(text("Start the agent anyway").size(12))
-                    .padding(Padding::from([3.0, 8.0]))
-                    .style(move |_, status| control(p, status, false))
-                    .on_press(Msg::StartAnywayWorktreeSetup(run.cwd.clone())),
-            );
-        }
-        bar = bar.push(container(note).max_width(520.0).clip(true));
+        items.push(ui::menu_item(
+            &look,
+            lead,
+            kind.label(),
+            None,
+            false,
+            linked.then_some(Msg::Start(i)),
+        ));
     }
-    if show_pill(&app.update) {
-        let action = matches!(app.update.status, UpdateStatus::Ready | UpdateStatus::Error)
-            .then_some(Msg::UpdatePressed);
-        bar = bar.push(
-            button(text(pill_label(&app.update)).size(13))
-                .padding(Padding::from([4.0, 11.0]))
-                .style(move |_, status| control(p, status, false))
-                .on_press_maybe(action),
+    items.push(ui::menu_item(
+        &look,
+        Lead::Icon(icons::HISTORY),
+        "Resume a session",
+        None,
+        false,
+        linked.then_some(Msg::ToggleResume),
+    ));
+    items.push(ui::menu_separator(&look));
+    items.push(ui::menu_item(
+        &look,
+        Lead::Icon(icons::BRANCH),
+        "In a new worktree",
+        None,
+        app.worktree_launch,
+        Some(Msg::ToggleWorktreeLaunch),
+    ));
+    ui::popup_layer(
+        ui::menu(&look, 280.0, items),
+        Anchor::TopEnd(ui::tokens::SP4),
+        Msg::ToggleNew,
+    )
+}
+
+/// The status note as a toast: an error the user should see, with its actions.
+pub(super) fn status_toast(app: &App, p: Palette) -> Option<Element<'_, Msg>> {
+    let look = Look::new(p);
+    let failed_setup = app.setup_runs.iter().find(|run| run.failed);
+    if app.status.is_empty() && failed_setup.is_none() {
+        return None;
+    }
+    let mut actions: Vec<Element<'_, Msg>> = Vec::new();
+    let message = if let Some(run) = failed_setup {
+        actions.push(
+            ui::btn(&look, Kind::Ghost, "Retry")
+                .size(Size::Sm)
+                .on_press(Msg::RetryWorktreeSetup(run.cwd.clone()))
+                .into(),
         );
-    }
-    bar = bar.push(
-        button(text("Panel").size(13))
-            .padding(Padding::from([4.0, 11.0]))
-            .style(move |_, status| control(p, status, app.panel.open))
-            .on_press(Msg::TogglePanel),
-    );
-    bar = bar.push(
-        button(text("Settings").size(13))
-            .padding(Padding::from([4.0, 11.0]))
-            .style(move |_, status| control(p, status, app.show_settings))
-            .on_press(Msg::ToggleSettings),
-    );
-    container(column![bar, views])
-        .width(Length::Fill)
-        .style(move |_| container::Style {
-            background: Some(Background::Color(p.chrome)),
-            border: Border {
-                color: p.line,
-                width: 1.0,
-                radius: 0.0.into(),
-            },
-            ..container::Style::default()
-        })
-        .into()
+        actions.push(
+            ui::btn(&look, Kind::Ghost, "Start anyway")
+                .size(Size::Sm)
+                .on_press(Msg::StartAnywayWorktreeSetup(run.cwd.clone()))
+                .into(),
+        );
+        "The worktree setup failed; the agent did not start.".to_string()
+    } else {
+        app.status.clone()
+    };
+    Some(ui::toast(
+        &look,
+        Severity::Error,
+        message,
+        actions,
+        Msg::DismissStatus,
+    ))
 }
