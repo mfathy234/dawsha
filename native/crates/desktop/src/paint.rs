@@ -45,7 +45,7 @@ pub fn paint(look: Look, p: &Palette, _dark: bool) -> Paint {
         } else {
             font::Style::Normal
         },
-        ..Font::MONOSPACE
+        ..crate::ui::fonts::TERMINAL
     };
     Paint {
         fg,

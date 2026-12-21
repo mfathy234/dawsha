@@ -8,7 +8,7 @@ use crate::theme::Palette;
 use dawsha_core::style::{is_plain, look_at, Look, Run};
 use iced::widget::text::Span;
 use iced::widget::{rich_text, span, text, Column};
-use iced::{Element, Font, Length};
+use iced::{Element, Length};
 
 pub(super) fn terminal_text<'a>(
     app: &'a App,
@@ -33,7 +33,7 @@ pub(super) fn terminal_text<'a>(
         // Plain rows (most of them) skip the per-character work.
         if cursor_col.is_none() && selected.is_none() && is_plain(runs) {
             return text(line)
-                .font(Font::MONOSPACE)
+                .font(crate::ui::fonts::TERMINAL)
                 .size(size)
                 .line_height(iced::Pixels(cell_h))
                 .into();
@@ -85,7 +85,7 @@ fn row_spans<'a>(
     cell: impl Fn(usize) -> Cell,
     p: &Palette,
     dark: bool,
-) -> Vec<Span<'a, (), Font>> {
+) -> Vec<Span<'a, (), iced::Font>> {
     let styled: usize = runs.iter().map(|r| usize::from(r.len)).sum();
     let len = chars
         .len()
@@ -108,7 +108,7 @@ fn row_spans<'a>(
     spans
 }
 
-fn cell_span<'a>(piece: String, cell: Cell, p: &Palette, dark: bool) -> Span<'a, (), Font> {
+fn cell_span<'a>(piece: String, cell: Cell, p: &Palette, dark: bool) -> Span<'a, (), iced::Font> {
     let look = paint(cell.look, p, dark);
     let s = span(piece)
         .font(look.font)

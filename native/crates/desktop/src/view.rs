@@ -50,7 +50,6 @@ mod session;
 mod settings;
 mod sidebar;
 mod skills;
-mod svg_path;
 mod terminal;
 mod tools;
 mod top_bar;
