@@ -4,6 +4,7 @@ mod base;
 mod containment;
 mod devops_worktrees;
 mod diff;
+mod existing_branch_worktree;
 mod files;
 mod folder_size;
 mod fsutil;
@@ -42,6 +43,9 @@ pub use devops_worktrees::{
     WorkItemTitle,
 };
 pub use diff::{file_diff_since, MAX_DIFF_CHARS};
+pub use existing_branch_worktree::{
+    create_existing_branch_worktree, list_existing_branches, ExistingBranch,
+};
 pub use files::{project_files, ProjectFiles, MAX_LISTED};
 pub use folder_size::{folder_size, FolderSize};
 pub use read::{

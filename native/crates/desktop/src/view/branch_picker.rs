@@ -18,8 +18,19 @@ fn act(message: BranchMsg) -> Msg {
 
 fn row_button(row: &PickRow, p: Palette) -> Element<'static, Msg> {
     let (label, hint) = match row {
-        PickRow::Existing { name, current } => {
-            (name.clone(), if *current { "current" } else { "branch" })
+        PickRow::Existing {
+            name,
+            current,
+            remote,
+        } => {
+            let hint = if *current {
+                "current"
+            } else if *remote {
+                "remote"
+            } else {
+                "branch"
+            };
+            (name.clone(), hint)
         }
         PickRow::New(name) => (format!("New branch {name}"), "new"),
     };
@@ -52,6 +63,10 @@ fn rows_body(rows: &[PickRow], query: &str, p: Palette) -> Element<'static, Msg>
 pub(super) fn branch_picker(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
     let picker = app.branch_picker.as_ref()?;
     let rows = pick_rows(&picker.list, &picker.query);
+    let existing = rows
+        .iter()
+        .find(|item| matches!(item, PickRow::Existing { .. }))
+        .cloned();
     let search = text_input(PLACEHOLDER, &picker.query)
         .on_input(|value| act(BranchMsg::Query(value)))
         .on_submit_maybe(
@@ -80,6 +95,10 @@ pub(super) fn branch_picker(app: &App, p: Palette) -> Option<Element<'static, Ms
                         .cloned()
                         .map(|first| act(BranchMsg::Pick(first)))
                 ),
+            button(text("Use existing branch").size(13))
+                .padding(Padding::from([5.0, 12.0]))
+                .style(move |_, status| control(p, status, false))
+                .on_press_maybe(existing.map(|item| act(BranchMsg::UseExisting(item)))),
         ]
         .spacing(8),
     ]

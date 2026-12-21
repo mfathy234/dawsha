@@ -9,7 +9,9 @@ use super::launch::spawn_launcher;
 use super::pr_watch::type_into_pane;
 use super::{App, Msg};
 use crate::pane::Pane;
-use crate::worktree_launch::{create_worktree, short_id, start_for, started_text, NO_FOLDER};
+use crate::worktree_launch::{
+    create_existing_worktree, create_worktree, short_id, start_for, started_text, NO_FOLDER,
+};
 use crate::worktree_picker::{list_branches, BranchMsg, BranchPicker, PickRow};
 use crate::worktree_setup::{command_for, forget_pending, setup_result, SetupRun};
 use dawsha_core::message::Message;
@@ -86,6 +88,7 @@ pub(super) fn branch_update(app: &mut App, message: BranchMsg) -> Task<Msg> {
             Task::none()
         }
         BranchMsg::Pick(row) => pick(app, row),
+        BranchMsg::UseExisting(row) => pick_existing(app, row),
     }
 }
 
@@ -103,6 +106,24 @@ fn pick(app: &mut App, row: PickRow) -> Task<Msg> {
             let start = start_for(&folder, &row)?;
             create_worktree(&folder, &short, Some(&start))
         },
+        move |result| Msg::WorktreeMade(index, made_in, result),
+    )
+}
+
+fn pick_existing(app: &mut App, row: PickRow) -> Task<Msg> {
+    let PickRow::Existing { name, .. } = row else {
+        return Task::none();
+    };
+    let Some(picker) = app.branch_picker.take() else {
+        return Task::none();
+    };
+    app.status = format!("Making a worktree on {name}…");
+    let short = short_id(SystemTime::now());
+    let folder = picker.folder;
+    let made_in = folder.clone();
+    let index = picker.index;
+    Task::perform(
+        async move { create_existing_worktree(&folder, &short, &name) },
         move |result| Msg::WorktreeMade(index, made_in, result),
     )
 }

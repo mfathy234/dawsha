@@ -6,6 +6,7 @@ use std::path::PathBuf;
 fn list() -> BranchList {
     BranchList {
         branches: vec!["main".into(), "feature/Login".into(), "فرع".into()],
+        remotes: Vec::new(),
         current: Some("main".into()),
     }
 }
@@ -31,14 +32,16 @@ fn an_empty_query_lists_every_branch_with_the_current_one_marked() {
         rows[0],
         PickRow::Existing {
             name: "main".into(),
-            current: true
+            current: true,
+            remote: false
         }
     );
     assert_eq!(
         rows[1],
         PickRow::Existing {
             name: "feature/Login".into(),
-            current: false
+            current: false,
+            remote: false
         }
     );
 }
@@ -52,6 +55,20 @@ fn a_query_filters_ignoring_case_and_offers_a_new_name_last() {
 
     let rows = pick_rows(&list(), "new-task");
     assert_eq!(rows, vec![PickRow::New("new-task".into())]);
+}
+
+#[test]
+fn a_remote_branch_is_available_for_a_worktree_on_the_existing_branch() {
+    let mut branches = list();
+    branches.remotes = vec!["origin/feature/Remote".into()];
+    assert_eq!(
+        pick_rows(&branches, "origin/feature/Remote"),
+        vec![PickRow::Existing {
+            name: "origin/feature/Remote".into(),
+            current: false,
+            remote: true,
+        }]
+    );
 }
 
 #[test]
