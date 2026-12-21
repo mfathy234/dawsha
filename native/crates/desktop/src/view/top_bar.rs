@@ -108,9 +108,15 @@ pub(super) fn top_bar(app: &App, p: Palette) -> Element<'_, Msg> {
     ));
     bar = bar.push(Space::new().width(Length::Fill));
     bar = bar.push(Space::new().width(Length::Fixed(8.0)));
-    if !app.status.is_empty() {
-        let note = row![
-            text(app.status.clone())
+    let failed_setup = app.setup_runs.iter().find(|run| run.failed);
+    if !app.status.is_empty() || failed_setup.is_some() {
+        let status = if failed_setup.is_some() {
+            "The worktree setup failed; the agent did not start."
+        } else {
+            &app.status
+        };
+        let mut note = row![
+            text(status.to_string())
                 .size(12)
                 .color(p.err)
                 .wrapping(iced::widget::text::Wrapping::None),
@@ -121,6 +127,14 @@ pub(super) fn top_bar(app: &App, p: Palette) -> Element<'_, Msg> {
         ]
         .spacing(4)
         .align_y(iced::Alignment::Center);
+        if let Some(run) = failed_setup {
+            note = note.push(
+                button(text("Retry").size(12))
+                    .padding(Padding::from([3.0, 8.0]))
+                    .style(move |_, status| control(p, status, false))
+                    .on_press(Msg::RetryWorktreeSetup(run.cwd.clone())),
+            );
+        }
         bar = bar.push(container(note).max_width(520.0).clip(true));
     }
     if show_pill(&app.update) {

@@ -149,6 +149,8 @@ pub(super) fn launch_in_worktree(
                 prompt,
                 command,
                 seen: false,
+                failed: false,
+                ignored_session: None,
             });
             app.status = "Running the worktree setup in its own pane.".to_string();
         }
@@ -193,7 +195,9 @@ pub(super) fn pane_in_folder(pane: &Pane, folder: &str) -> bool {
 pub(super) fn setup_tick(app: &mut App) {
     let runs = std::mem::take(&mut app.setup_runs);
     for mut run in runs {
-        let pane = app.panes.iter().find(|pane| pane_in_folder(pane, &run.cwd));
+        let pane = app.panes.iter().find(|pane| {
+            pane_in_folder(pane, &run.cwd) && Some(pane.snapshot.session) != run.ignored_session
+        });
         match pane {
             None if run.seen => {
                 app.status =
@@ -203,6 +207,7 @@ pub(super) fn setup_tick(app: &mut App) {
             None => app.setup_runs.push(run),
             Some(pane) => {
                 run.seen = true;
+                run.ignored_session = None;
                 match setup_result(pane.exit) {
                     None => app.setup_runs.push(run),
                     Some(true) => {
@@ -212,11 +217,45 @@ pub(super) fn setup_tick(app: &mut App) {
                     }
                     Some(false) => {
                         app.status = "The worktree setup failed; the agent did not start. Its pane shows the output.".to_string();
+                        run.failed = true;
+                        run.ignored_session = Some(pane.snapshot.session);
+                        app.setup_runs.push(run);
                     }
                 }
             }
         }
     }
+}
+
+/// Starts the failed setup command again in its original worktree and waits for its new pane.
+pub(super) fn retry_setup(app: &mut App, cwd: &str) {
+    let Some(index) = app
+        .setup_runs
+        .iter()
+        .position(|run| run.cwd == cwd && run.failed)
+    else {
+        return;
+    };
+    let (program, args, run_cwd) = {
+        let run = &app.setup_runs[index];
+        (
+            run.command.file.clone(),
+            run.command.args.clone(),
+            run.cwd.clone(),
+        )
+    };
+    let (cols, rows) = super::panes::next_size(app);
+    app.send(Message::Spawn {
+        program,
+        args,
+        cols,
+        rows,
+        cwd: run_cwd,
+    });
+    let run = &mut app.setup_runs[index];
+    run.failed = false;
+    run.seen = false;
+    app.status = "Retrying worktree setup.".to_string();
 }
 
 /// Types each queued prompt into its agent once the agent has had time to start, and drops the ones that can no longer go.
