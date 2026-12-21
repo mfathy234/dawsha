@@ -59,6 +59,7 @@ pub(super) fn home_view(app: &App, p: Palette) -> Element<'_, Msg> {
     .spacing(GAP)
     .padding(Padding::from(20.0));
     scrollable(body)
+        .spacing(10.0)
         .width(Length::Fill)
         .height(Length::Fill)
         .into()
