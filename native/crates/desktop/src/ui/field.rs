@@ -226,11 +226,21 @@ pub fn check<'a, M: 'a>(
     checked: bool,
     on_toggle: impl Fn(bool) -> M + 'a,
 ) -> Element<'a, M> {
+    check_maybe(look, label, checked, Some(Box::new(on_toggle)))
+}
+
+/// A checkbox that is disabled when `on_toggle` is absent.
+pub fn check_maybe<'a, M: 'a>(
+    look: &Look,
+    label: impl Into<String>,
+    checked: bool,
+    on_toggle: Option<Box<dyn Fn(bool) -> M + 'a>>,
+) -> Element<'a, M> {
     let look = *look;
     let (size, line_px, font) = Role::Body.metrics();
     checkbox(checked)
         .label(label.into())
-        .on_toggle(on_toggle)
+        .on_toggle_maybe(on_toggle)
         .size(16)
         .spacing(SP2)
         .text_size(size)

@@ -3,7 +3,7 @@
 use crate::app::Msg;
 use crate::theme::{Palette, RADIUS_CONTROL};
 use iced::widget::{button, container, text};
-use iced::{Background, Border, Color, Element, Font, Padding};
+use iced::{Background, Border, Color, Element, Padding};
 
 pub(super) fn segment<'a>(label: &'a str, on: bool, msg: Msg, p: Palette) -> Element<'a, Msg> {
     button(text(label).size(12))
@@ -11,13 +11,6 @@ pub(super) fn segment<'a>(label: &'a str, on: bool, msg: Msg, p: Palette) -> Ele
         .style(move |_, status| control(p, status, on))
         .on_press(msg)
         .into()
-}
-
-pub(super) fn bold() -> Font {
-    Font {
-        weight: iced::font::Weight::Semibold,
-        ..Font::DEFAULT
-    }
 }
 
 pub(super) fn surface(color: Color, border: Option<Border>) -> container::Style {

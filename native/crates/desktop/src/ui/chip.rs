@@ -109,6 +109,11 @@ impl<M: Clone> Chip<M> {
         self.on_press = Some(message);
         self
     }
+    /// Makes the chip clickable when a message is present.
+    pub fn on_press_maybe(mut self, message: Option<M>) -> Self {
+        self.on_press = message;
+        self
+    }
 }
 
 impl<'a, M: Clone + 'a> From<Chip<M>> for Element<'a, M> {
