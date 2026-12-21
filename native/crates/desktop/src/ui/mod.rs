@@ -36,8 +36,8 @@ pub use chip::{chip, counter, mark, tinted, ChipSize, Tone};
 pub use dialog::{confirm, confirm_many, dialog_card, dialog_frame, dialog_layer, modal, Verb};
 pub use field::{check, code_editor, field, toggle};
 pub use layout::{
-    hero_header, logo, logo_button, page, page_header, scroll, section, side_panel, sidebar,
-    top_bar, view_switch, View,
+    hero_header, logo, logo_button, page, page_fixed, page_header, scroll, section, side_panel,
+    sidebar, top_bar, view_switch, View,
 };
 pub use list::{
     data_cell, group_header, head_cell, list_row, panel, setting_row, table_frame, Lead,

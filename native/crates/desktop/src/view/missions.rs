@@ -56,7 +56,7 @@ fn board_page(state: &MissionsState, p: Palette) -> Element<'_, Msg> {
             vec![],
         ));
     }
-    ui::page(&look, page)
+    ui::page_fixed(page)
 }
 
 fn error_note<'a>(error: &str, look: &Look) -> Element<'a, Msg> {

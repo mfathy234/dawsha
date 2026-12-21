@@ -348,3 +348,18 @@ pub fn side_panel<'a, M: 'a>(
     ]
     .into()
 }
+
+/// A page with the same padding as [`page`] that does not scroll, for screens whose own panes
+/// scroll and fill the height (a scroll area cannot hold content that fills its height).
+pub fn page_fixed<'a, M: 'a>(content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    container(content)
+        .padding(Padding {
+            top: SP5,
+            right: SP6,
+            bottom: SP5,
+            left: SP6,
+        })
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
+}
