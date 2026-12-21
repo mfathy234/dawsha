@@ -4,13 +4,20 @@ use crate::{
     edit_meta::{build_info, RawColumn, RawKey},
     types::{DbCell, Driver, QueryResult, RunOptions, MAX_CELL_CHARS, MAX_RESULT_ROWS},
 };
-use rusqlite::{types::ValueRef, Connection, OpenFlags};
+use rusqlite::{types::ValueRef, Connection, InterruptHandle, OpenFlags};
 use serde_json::Value;
-use std::{path::Path, time::Instant};
+use std::{
+    path::Path,
+    sync::{mpsc, Arc, Mutex},
+    thread,
+    time::Instant,
+};
 
 /// SQLite client opened from an explicit database path.
 pub struct SqliteClient {
-    connection: Connection,
+    connection: Mutex<Connection>,
+    interrupt: std::sync::Arc<InterruptHandle>,
+    cancel_flag: Arc<std::sync::atomic::AtomicBool>,
 }
 impl SqliteClient {
     /// Opens a file read-only or read-write. Missing files are not created in read-only mode.
@@ -21,18 +28,29 @@ impl SqliteClient {
             OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE
         };
         let connection = Connection::open_with_flags(path, flags).map_err(|e| e.to_string())?;
-        Ok(Self { connection })
+        let interrupt = connection.get_interrupt_handle();
+        Ok(Self {
+            connection: Mutex::new(connection),
+            interrupt: std::sync::Arc::new(interrupt),
+            cancel_flag: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        })
     }
     /// Executes setup SQL, primarily useful for local database creation and tests.
     pub fn execute_batch(&self, sql: &str) -> Result<(), String> {
         self.connection
+            .lock()
+            .map_err(|_| "The database connection is unavailable.".to_owned())?
             .execute_batch(sql)
             .map_err(|e| e.to_string())
     }
     /// Reads an editable schema and unique key metadata from SQLite pragmas.
     pub fn edit_info(&self, table: &str) -> Result<EditInfo, String> {
-        let exists: Option<String> = self.connection.query_row("SELECT type FROM sqlite_master WHERE name = ?1 COLLATE NOCASE AND type IN ('table','view')", [table], |r| r.get(0)).optional().map_err(|e| e.to_string())?;
-        let mut stmt = self.connection.prepare("SELECT name, type, \"notnull\", dflt_value, pk, hidden FROM pragma_table_xinfo(?1)").map_err(|e| e.to_string())?;
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| "The database connection is unavailable.".to_owned())?;
+        let exists: Option<String> = connection.query_row("SELECT type FROM sqlite_master WHERE name = ?1 COLLATE NOCASE AND type IN ('table','view')", [table], |r| r.get(0)).optional().map_err(|e| e.to_string())?;
+        let mut stmt = connection.prepare("SELECT name, type, \"notnull\", dflt_value, pk, hidden FROM pragma_table_xinfo(?1)").map_err(|e| e.to_string())?;
         let catalog = stmt
             .query_map([table], |r| {
                 Ok(RawColumn {
@@ -51,8 +69,7 @@ impl SqliteClient {
             .map_err(|e| e.to_string())?
             .collect::<Result<Vec<_>, _>>()
             .map_err(|e| e.to_string())?;
-        let mut primary = self
-            .connection
+        let mut primary = connection
             .prepare("SELECT name, pk FROM pragma_table_xinfo(?1) WHERE pk > 0 ORDER BY pk")
             .map_err(|e| e.to_string())?;
         let mut keys = primary
@@ -69,8 +86,7 @@ impl SqliteClient {
             })
             .collect::<Result<Vec<_>, _>>()
             .map_err(|e| e.to_string())?;
-        let mut indexes = self
-            .connection
+        let mut indexes = connection
             .prepare("SELECT name FROM pragma_index_list(?1) WHERE \"unique\" = 1 AND partial = 0")
             .map_err(|e| e.to_string())?;
         let index_names = indexes
@@ -79,8 +95,7 @@ impl SqliteClient {
             .collect::<Result<Vec<_>, _>>()
             .map_err(|e| e.to_string())?;
         for index in index_names {
-            let mut members = self
-                .connection
+            let mut members = connection
                 .prepare("SELECT name FROM pragma_index_info(?1) ORDER BY seqno")
                 .map_err(|e| e.to_string())?;
             let columns = members
@@ -105,7 +120,11 @@ impl SqliteClient {
     /// Applies changes in a single transaction; any statement failure rolls the batch back.
     pub fn apply(&mut self, info: &EditInfo, changes: &[Change]) -> Result<usize, String> {
         let statements = build_statements(Engine::Sqlite, info, changes)?;
-        let tx = self.connection.transaction().map_err(|e| e.to_string())?;
+        let mut connection = self
+            .connection
+            .lock()
+            .map_err(|_| "The database connection is unavailable.".to_owned())?;
+        let tx = connection.transaction().map_err(|e| e.to_string())?;
         for statement in &statements {
             let affected = tx
                 .execute(
@@ -125,9 +144,38 @@ impl SqliteClient {
 }
 impl Driver for SqliteClient {
     fn query(&self, sql: &str, options: RunOptions) -> Result<QueryResult, String> {
+        self.cancel_flag
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        let connection = self
+            .connection
+            .lock()
+            .map_err(|_| "The database connection is unavailable.".to_owned())?;
+        let interrupt = std::sync::Arc::clone(&self.interrupt);
+        let timed_out = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let timer_timed_out = std::sync::Arc::clone(&timed_out);
+        let (done_tx, done_rx) = mpsc::channel();
+        let timeout = options.timeout_ms;
+        let timer = thread::spawn(move || {
+            if done_rx
+                .recv_timeout(std::time::Duration::from_millis(timeout))
+                .is_err()
+            {
+                timer_timed_out.store(true, std::sync::atomic::Ordering::SeqCst);
+                interrupt.interrupt();
+            }
+        });
         let started = Instant::now();
-        let mut statement = self.connection.prepare(sql).map_err(|e| e.to_string())?;
+        let mut statement = match connection.prepare(sql) {
+            Ok(value) => value,
+            Err(e) => {
+                let _ = done_tx.send(());
+                let _ = timer.join();
+                return Err(e.to_string());
+            }
+        };
         if options.read_only && !statement.readonly() {
+            let _ = done_tx.send(());
+            let _ = timer.join();
             return Err("This connection is read only.".into());
         }
         let columns: Vec<String> = statement
@@ -136,7 +184,18 @@ impl Driver for SqliteClient {
             .map(|s| (*s).to_owned())
             .collect();
         if columns.is_empty() {
-            let affected = statement.execute([]).map_err(|e| e.to_string())?;
+            let affected = statement.execute([]).map_err(|e| {
+                if timed_out.load(std::sync::atomic::Ordering::SeqCst) {
+                    "The query took too long and was stopped.".to_owned()
+                } else if self.cancel_flag.load(std::sync::atomic::Ordering::SeqCst) {
+                    "The query was cancelled.".to_owned()
+                } else {
+                    e.to_string()
+                }
+            });
+            let _ = done_tx.send(());
+            let _ = timer.join();
+            let affected = affected?;
             return Ok(QueryResult {
                 columns,
                 rows: Vec::new(),
@@ -147,18 +206,50 @@ impl Driver for SqliteClient {
             });
         }
         let cap = options.max_rows.clamp(1, MAX_RESULT_ROWS);
-        let mut rows_iter = statement.query([]).map_err(|e| e.to_string())?;
+        let mut rows_iter = match statement.query([]) {
+            Ok(rows) => rows,
+            Err(e) => {
+                let _ = done_tx.send(());
+                let _ = timer.join();
+                return Err(e.to_string());
+            }
+        };
         let mut rows = Vec::new();
         while rows.len() <= cap {
-            let Some(row) = rows_iter.next().map_err(|e| e.to_string())? else {
+            let next = match rows_iter.next() {
+                Ok(value) => value,
+                Err(e) => {
+                    let message = if timed_out.load(std::sync::atomic::Ordering::SeqCst) {
+                        "The query took too long and was stopped.".to_owned()
+                    } else if self.cancel_flag.load(std::sync::atomic::Ordering::SeqCst) {
+                        "The query was cancelled.".to_owned()
+                    } else {
+                        e.to_string()
+                    };
+                    let _ = done_tx.send(());
+                    let _ = timer.join();
+                    return Err(message);
+                }
+            };
+            let Some(row) = next else {
                 break;
             };
             let mut values = Vec::with_capacity(columns.len());
             for index in 0..columns.len() {
-                values.push(cell(row.get_ref(index).map_err(|e| e.to_string())?));
+                let value = match row.get_ref(index) {
+                    Ok(value) => value,
+                    Err(e) => {
+                        let _ = done_tx.send(());
+                        let _ = timer.join();
+                        return Err(e.to_string());
+                    }
+                };
+                values.push(cell(value));
             }
             rows.push(values);
         }
+        let _ = done_tx.send(());
+        let _ = timer.join();
         let truncated = rows.len() > cap;
         rows.truncate(cap);
         Ok(QueryResult {
@@ -171,8 +262,9 @@ impl Driver for SqliteClient {
         })
     }
     fn explain(&self, sql: &str) -> Result<QueryResult, String> {
+        let safe = crate::sql_policy::explain_sql(crate::types::Engine::Sqlite, sql)?;
         self.query(
-            &format!("EXPLAIN QUERY PLAN {sql}"),
+            &safe,
             RunOptions {
                 max_rows: MAX_RESULT_ROWS,
                 timeout_ms: 30_000,
@@ -182,6 +274,14 @@ impl Driver for SqliteClient {
     }
     fn close(&self) -> Result<(), String> {
         Ok(())
+    }
+}
+impl SqliteClient {
+    /// Interrupts the currently running SQLite statement.
+    pub fn cancel(&self) {
+        self.cancel_flag
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        self.interrupt.interrupt();
     }
 }
 fn elapsed(started: Instant) -> u64 {
