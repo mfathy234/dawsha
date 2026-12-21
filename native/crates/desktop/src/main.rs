@@ -53,6 +53,7 @@ fn boot() -> (App, Task<Msg>) {
     {
         starts.push(Msg::SetLayout(layout));
     }
+    starts.extend(demo_starts());
     let (main, opened) = window::open(window::Settings {
         size: Size::new(1280.0, 800.0),
         exit_on_close_request: false,
@@ -104,4 +105,37 @@ fn main() -> iced::Result {
         .title(title)
         .theme(theme)
         .run()
+}
+
+/// Start-up options for screenshots and demos: DAWSHA_NATIVE_THEME=<theme id>,
+/// DAWSHA_NATIVE_FILES_MODE=explorer|search|scm|debug|tests|profiler,
+/// DAWSHA_NATIVE_OPEN=<project-relative file> and DAWSHA_NATIVE_SETTINGS=1.
+fn demo_starts() -> Vec<Msg> {
+    use dawsha_desktop::files_ui::{FilesMode, FilesMsg};
+    let var = |name: &str| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
+    let mut starts = Vec::new();
+    if let Some(theme) =
+        var("DAWSHA_NATIVE_THEME").and_then(|t| dawsha_desktop::settings::Theme::from_id(&t))
+    {
+        starts.push(Msg::SetTheme(theme));
+    }
+    let mode = var("DAWSHA_NATIVE_FILES_MODE").and_then(|m| match m.as_str() {
+        "explorer" => Some(FilesMode::Explorer),
+        "search" => Some(FilesMode::Search),
+        "scm" => Some(FilesMode::SourceControl),
+        "debug" => Some(FilesMode::Debug),
+        "tests" => Some(FilesMode::Tests),
+        "profiler" => Some(FilesMode::Profiler),
+        _ => None,
+    });
+    if let Some(path) = var("DAWSHA_NATIVE_OPEN") {
+        starts.push(Msg::Files(FilesMsg::Open(path, None)));
+    }
+    if let Some(mode) = mode {
+        starts.push(Msg::Files(FilesMsg::SetMode(mode)));
+    }
+    if var("DAWSHA_NATIVE_SETTINGS").is_some() {
+        starts.push(Msg::ToggleSettings);
+    }
+    starts
 }
