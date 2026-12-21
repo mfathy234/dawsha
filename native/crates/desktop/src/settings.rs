@@ -1,6 +1,7 @@
 //! This module provides functionality for parsing and serializing application settings.
 
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Represents the visual theme of the application.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,6 +29,10 @@ pub struct Settings {
     pub companion: bool,
     /// Where the Mini window was last left, in window pixels; None uses the default place.
     pub mini_bounds: Option<MiniBounds>,
+    /// The setup command run in a new worktree of each folder, keyed by folder (Electron's per-project `worktreeSetup`).
+    pub worktree_setup: BTreeMap<String, String>,
+    /// Folders whose merge-when-green the person already agreed to, so it is asked once per folder.
+    pub merge_confirmed: BTreeSet<String>,
 }
 
 /// A window's place and size in pixels.
@@ -55,9 +60,14 @@ impl Default for Settings {
             record_sessions: false,
             companion: true,
             mini_bounds: None,
+            worktree_setup: BTreeMap::new(),
+            merge_confirmed: BTreeSet::new(),
         }
     }
 }
+
+/// How long a worktree setup command may be, in characters (the same limit as Electron's editor).
+pub const SETUP_COMMAND_MAX: usize = 8000;
 
 /// Parses a JSON string into a `Settings` struct, collecting warnings for invalid values.
 pub fn parse(text: &str) -> (Settings, Vec<String>) {
@@ -210,7 +220,54 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
 
+    if let Some(v) = obj.get("worktreeSetup") {
+        match v.as_object() {
+            Some(entries) => settings.worktree_setup = parse_setup(entries, &mut warnings),
+            None => warnings.push("worktreeSetup must be an object".into()),
+        }
+    }
+
+    if let Some(v) = obj.get("pullRequests") {
+        match v.as_object() {
+            Some(entries) => settings.merge_confirmed = parse_confirmed(entries),
+            None => warnings.push("pullRequests must be an object".into()),
+        }
+    }
+
     (settings, warnings)
+}
+
+/// The setup commands by folder: blank commands and folders are dropped, and an over-long command is dropped with a warning.
+fn parse_setup(
+    entries: &Map<String, Value>,
+    warnings: &mut Vec<String>,
+) -> BTreeMap<String, String> {
+    let mut commands = BTreeMap::new();
+    for (folder, raw) in entries {
+        let Some(folder) = crate::recent::clean(folder) else {
+            continue;
+        };
+        let Some(command) = raw.as_str().map(str::trim).filter(|text| !text.is_empty()) else {
+            continue;
+        };
+        if command.chars().count() > SETUP_COMMAND_MAX {
+            warnings.push(format!(
+                "The worktree setup for {folder} is too long and was ignored"
+            ));
+            continue;
+        }
+        commands.insert(folder, command.to_string());
+    }
+    commands
+}
+
+/// The folders whose pull request settings say the merge was confirmed once.
+fn parse_confirmed(entries: &Map<String, Value>) -> BTreeSet<String> {
+    entries
+        .iter()
+        .filter(|(_, raw)| raw.get("mergeConfirmed").and_then(Value::as_bool) == Some(true))
+        .filter_map(|(folder, _)| crate::recent::clean(folder))
+        .collect()
 }
 
 /// Reads a saved window place; the size must be positive and every number finite.
@@ -228,6 +285,11 @@ fn parse_bounds(value: &Value) -> Option<MiniBounds> {
 
 /// Serializes the `Settings` struct into a pretty-printed JSON string.
 pub fn to_json(settings: &Settings) -> String {
+    let pull_requests: Map<String, Value> = settings
+        .merge_confirmed
+        .iter()
+        .map(|folder| (folder.clone(), json!({ "mergeConfirmed": true })))
+        .collect();
     let theme_str = match settings.theme {
         Theme::Dark => "dark",
         Theme::Light => "light",
@@ -248,7 +310,9 @@ pub fn to_json(settings: &Settings) -> String {
             "y": b.y,
             "width": b.width,
             "height": b.height
-        }))
+        })),
+        "worktreeSetup": settings.worktree_setup,
+        "pullRequests": pull_requests
     });
 
     serde_json::to_string_pretty(&val).unwrap_or_default()

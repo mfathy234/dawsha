@@ -21,7 +21,8 @@ fn short_ids_are_eight_lowercase_hex_digits_and_follow_the_clock() {
 #[test]
 fn a_short_id_the_worktree_flow_rejects_is_reported_before_any_git_runs() {
     let folder = temp_folder("bad-id");
-    let error = create_worktree(&folder.to_string_lossy(), "AB").expect_err("the id is too short");
+    let error =
+        create_worktree(&folder.to_string_lossy(), "AB", None).expect_err("the id is too short");
     assert_eq!(error, "The worktree id is not valid.");
 }
 
@@ -29,7 +30,7 @@ fn a_short_id_the_worktree_flow_rejects_is_reported_before_any_git_runs() {
 fn a_folder_that_is_not_a_repository_says_so() {
     let folder = temp_folder("plain");
     std::fs::create_dir_all(&folder).expect("the temp folder is created");
-    let error = create_worktree(&folder.to_string_lossy(), "abcd1234")
+    let error = create_worktree(&folder.to_string_lossy(), "abcd1234", None)
         .expect_err("a plain folder has no worktrees");
     assert!(error.contains("not a git repository"), "{error}");
     let _ = std::fs::remove_dir_all(&folder);

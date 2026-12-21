@@ -54,6 +54,7 @@ pub struct DeliveryPr {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DeliveryItem {
     pub project: String,
+    pub folder: String,
     pub provider: Option<ProviderKind>,
     pub item: WorkItem,
 }
@@ -217,6 +218,7 @@ pub struct DeliveryState {
     pub loading: bool,
     pub prs: Vec<PrRow>,
     pub items: Vec<ItemRow>,
+    pub item_sources: Vec<DeliveryItem>,
     pub error: Option<String>,
     pub notice: Option<String>,
     pub ask: Option<MergeAsk>,
@@ -250,6 +252,7 @@ pub enum DeliveryMsg {
     CleanupConfirmRisks,
     CleanupRemoved(Result<dawsha_workspace::CleanupOutcome, String>),
     CloseCleanup,
+    StartItem(usize),
     OpenDetail(usize),
     DetailRead(Result<Box<dawsha_devops::model::PullRequestDetail>, String>),
     CloseDetail,

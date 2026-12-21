@@ -21,6 +21,7 @@ dawsha-sessions = { path = "../sessions" }
 dawsha-skills = { path = "../skills" }
 dawsha-timeline = { path = "../timeline" }
 dawsha-status = { path = "../status" }
+dawsha-git = { path = "../git" }
 dawsha-winsafe = { path = "../winsafe" }
 dawsha-usage = { path = "../usage" }
 dawsha-services = { path = "../services" }

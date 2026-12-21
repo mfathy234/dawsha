@@ -176,7 +176,9 @@ fn pulls_body(state: &DeliveryState, p: Palette) -> Element<'_, Msg> {
         .into()
 }
 
-fn item_line(row: &ItemRow, p: Palette) -> Element<'static, Msg> {
+const ITEM_START_LABEL: &str = "Start session";
+
+fn item_line(index: usize, row: &ItemRow, p: Palette) -> Element<'static, Msg> {
     row![
         column![
             text(row.title.clone()).size(13).color(p.text),
@@ -184,6 +186,10 @@ fn item_line(row: &ItemRow, p: Palette) -> Element<'static, Msg> {
         ]
         .width(Length::Fill),
         text(row.state.clone()).size(12).color(p.text2),
+        button(text(ITEM_START_LABEL).size(12))
+            .padding(Padding::from([4.0, 10.0]))
+            .style(move |_, status| control(p, status, false))
+            .on_press(act(Dm::StartItem(index))),
     ]
     .spacing(10)
     .align_y(iced::Alignment::Center)
@@ -194,9 +200,15 @@ fn items_body(state: &DeliveryState, p: Palette) -> Element<'_, Msg> {
     if state.items.is_empty() {
         return text(ui::NO_WORK_ITEMS).size(12).color(p.text2).into();
     }
-    Column::with_children(state.items.iter().map(|row| item_line(row, p)))
-        .spacing(10)
-        .into()
+    Column::with_children(
+        state
+            .items
+            .iter()
+            .enumerate()
+            .map(|(index, row)| item_line(index, row, p)),
+    )
+    .spacing(10)
+    .into()
 }
 
 /// The Delivery page: heading, the line of the last read, the pull requests and the assigned work items.
