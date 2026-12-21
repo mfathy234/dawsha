@@ -14,6 +14,7 @@ mod delivery;
 mod dialogs;
 mod files_debug;
 mod files_explorer;
+mod files_nav;
 mod files_profiler;
 mod files_scm;
 mod files_testing;

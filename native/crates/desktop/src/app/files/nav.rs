@@ -3,6 +3,8 @@
 use crate::files_ui::{Diagnostic, DiagnosticSeverity};
 use dawsha_lsp::host::HostOptions;
 use dawsha_lsp::launch::{Launcher, ProcessLauncher};
+use dawsha_lsp::nav_client::{LspNavClient, NavPosition, NavQuery};
+use dawsha_lsp::nav_extras::{CallDirection, ServerCall, ServerHover, ServerLocation};
 use dawsha_lsp::servers::{Bundled, DetectDeps, NodeCommand};
 use dawsha_lsp::service::{DiagnosticsEvent, LspService, ServiceSink, StateEvent};
 use dawsha_lsp::types::ContentChange;
@@ -10,6 +12,84 @@ use dawsha_lsp::types::ServerState;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
+
+/// Finds the identifier at a character offset and returns its one-based line and column.
+pub fn identifier_at(text: &str, offset: usize) -> Option<(String, u64, u64)> {
+    let chars: Vec<char> = text.chars().collect();
+    if offset >= chars.len() {
+        return None;
+    }
+    let is_start =
+        |character: char| character == '_' || character == '$' || character.is_alphabetic();
+    let is_continue = |character: char| is_start(character) || character.is_numeric();
+    let mut start = offset;
+    while start > 0 && is_continue(chars[start - 1]) {
+        start -= 1;
+    }
+    if !is_start(chars.get(start).copied()?) {
+        return None;
+    }
+    let mut end = start + 1;
+    while end < chars.len() && is_continue(chars[end]) {
+        end += 1;
+    }
+    let before = chars[..start].iter().collect::<String>();
+    let line = before
+        .chars()
+        .filter(|character| *character == '\n')
+        .count();
+    let column = before.rsplit('\n').next()?.encode_utf16().count();
+    Some((
+        chars[start..end].iter().collect(),
+        u64::try_from(line + 1).ok()?,
+        u64::try_from(column + 1).ok()?,
+    ))
+}
+
+/// Converts an absolute language-server path to a slash-separated project path.
+pub fn project_relative(folder: &str, file: &str) -> Option<String> {
+    let root = clean_path(folder)?;
+    let full = clean_path(file)?;
+    if full.len() <= root.len()
+        || !root.iter().zip(&full).all(|(left, right)| {
+            if cfg!(windows) {
+                left.eq_ignore_ascii_case(right)
+            } else {
+                left == right
+            }
+        })
+    {
+        return None;
+    }
+    Some(full[root.len()..].join("/"))
+}
+
+fn clean_path(path: &str) -> Option<Vec<String>> {
+    let normalized = path.replace('\\', "/");
+    let mut parts = Vec::new();
+    for (index, part) in normalized.split('/').enumerate() {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            value if index == 0 && value.ends_with(':') => parts.push(value.to_string()),
+            value => parts.push(value.to_string()),
+        }
+    }
+    if !normalized.starts_with('/')
+        && !normalized
+            .chars()
+            .nth(1)
+            .is_some_and(|character| character == ':')
+    {
+        return None;
+    }
+    if normalized.starts_with('/') {
+        parts.insert(0, "/".to_string());
+    }
+    Some(parts)
+}
 
 /// The status-bar text Electron shows for a language server state.
 pub fn status_label(state: Option<ServerState>) -> &'static str {
@@ -29,6 +109,10 @@ pub fn status_text(state: &dawsha_lsp::service::LspState) -> String {
             .message
             .clone()
             .unwrap_or_else(|| status_label(Some(state.state)).to_string()),
+        ServerState::Missing => state
+            .message
+            .clone()
+            .unwrap_or_else(|| status_label(Some(ServerState::Missing)).to_string()),
         other => status_label(Some(other)).to_string(),
     }
 }
@@ -51,7 +135,8 @@ pub enum Event {
 }
 
 static EVENTS: OnceLock<Mutex<Vec<Event>>> = OnceLock::new();
-static SERVICE: OnceLock<Arc<LspService>> = OnceLock::new();
+static SERVICES: OnceLock<Mutex<std::collections::HashMap<String, Arc<LspService>>>> =
+    OnceLock::new();
 
 fn event_queue() -> &'static Mutex<Vec<Event>> {
     EVENTS.get_or_init(|| Mutex::new(Vec::new()))
@@ -73,7 +158,9 @@ impl ServiceSink for FilesSink {
     }
 }
 
-struct SystemDeps;
+struct SystemDeps {
+    folder: PathBuf,
+}
 
 impl DetectDeps for SystemDeps {
     fn find_executable(&self, name: &str) -> Option<PathBuf> {
@@ -96,7 +183,22 @@ impl DetectDeps for SystemDeps {
     }
 
     fn bundled_typescript(&self) -> Option<Bundled> {
-        None
+        let project_bin = self
+            .folder
+            .join("node_modules")
+            .join(".bin")
+            .join("typescript-language-server");
+        let executable = if project_bin.is_file() {
+            project_bin
+        } else {
+            self.find_executable("typescript-language-server")?
+        };
+        let bin = executable.parent()?;
+        let modules = bin.parent()?;
+        let package = modules.join("typescript-language-server");
+        let cli = package.join("lib").join("cli.mjs");
+        let tsserver = modules.join("typescript").join("lib").join("tsserver.js");
+        (cli.is_file() && tsserver.is_file()).then_some(Bundled { cli, tsserver })
     }
 
     fn exists(&self, path: &Path) -> bool {
@@ -140,18 +242,34 @@ impl DetectDeps for SystemDeps {
 }
 
 /// The desktop's shared language service. It starts servers only after a supported file is opened.
-pub fn service() -> Arc<LspService> {
-    Arc::clone(SERVICE.get_or_init(|| {
-        let launcher: Arc<dyn Launcher> = Arc::new(ProcessLauncher);
-        let detect: Arc<dyn DetectDeps> = Arc::new(SystemDeps);
-        let sink: Arc<dyn ServiceSink> = Arc::new(FilesSink);
-        Arc::new(LspService::new(
-            HostOptions::default(),
-            launcher,
-            detect,
-            sink,
-        ))
-    }))
+pub fn service(folder: &str) -> Arc<LspService> {
+    let services = SERVICES.get_or_init(|| Mutex::new(std::collections::HashMap::new()));
+    if let Ok(mut services) = services.lock() {
+        return Arc::clone(services.entry(folder.to_string()).or_insert_with(|| {
+            let launcher: Arc<dyn Launcher> = Arc::new(ProcessLauncher);
+            let detect: Arc<dyn DetectDeps> = Arc::new(SystemDeps {
+                folder: PathBuf::from(folder),
+            });
+            let sink: Arc<dyn ServiceSink> = Arc::new(FilesSink);
+            Arc::new(LspService::new(
+                HostOptions::default(),
+                launcher,
+                detect,
+                sink,
+            ))
+        }));
+    }
+    let launcher: Arc<dyn Launcher> = Arc::new(ProcessLauncher);
+    let detect: Arc<dyn DetectDeps> = Arc::new(SystemDeps {
+        folder: PathBuf::from(folder),
+    });
+    let sink: Arc<dyn ServiceSink> = Arc::new(FilesSink);
+    Arc::new(LspService::new(
+        HostOptions::default(),
+        launcher,
+        detect,
+        sink,
+    ))
 }
 
 /// Starts or updates the server document from the active editor text.
@@ -162,7 +280,7 @@ pub fn open_or_change(
     text: &str,
     was_open: bool,
 ) -> Option<dawsha_lsp::service::LspState> {
-    let lsp = service();
+    let lsp = service(folder);
     if was_open {
         lsp.change(
             folder,
@@ -181,7 +299,7 @@ pub fn open_or_change(
 
 /// Closes a server document after the editor tab is really closed.
 pub fn close(folder: &str, path: &str) {
-    service().close(folder, path);
+    service(folder).close(folder, path);
 }
 
 /// Removes queued server notifications for the window thread.
@@ -217,4 +335,105 @@ fn diagnostic_from_value(path: &str, value: &Value) -> Option<Diagnostic> {
         severity,
         message: message.to_string(),
     })
+}
+
+/// A navigation result that can safely be opened in a Files tab.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Hit {
+    /// Project-relative path.
+    pub path: String,
+    /// One-based line.
+    pub line: usize,
+    /// One-based column.
+    pub column: usize,
+}
+
+/// A result row in the current navigation panel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NavRow {
+    /// Destination in the project.
+    pub hit: Hit,
+    /// Row label.
+    pub label: String,
+    /// Optional source preview or additional detail.
+    pub detail: String,
+}
+
+/// Navigation content shown above the editor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NavPanel {
+    /// Panel heading.
+    pub title: String,
+    /// Clickable rows.
+    pub rows: Vec<NavRow>,
+    /// Explanatory or error text.
+    pub note: String,
+}
+
+/// Makes a server location safe for opening and viewing in the project.
+pub fn safe_hit(folder: &str, location: &ServerLocation) -> Option<Hit> {
+    if location.outside || location.line == 0 || location.column == 0 {
+        return None;
+    }
+    let path = project_relative(folder, &location.file)?;
+    Some(Hit {
+        path,
+        line: usize::try_from(location.line).ok()?,
+        column: usize::try_from(location.column).ok()?,
+    })
+}
+
+/// Queries a definition, implementation, or reference at the given one-based position.
+pub fn query(
+    folder: &str,
+    path: &str,
+    text: &str,
+    position: NavPosition,
+    kind: NavQuery,
+) -> Result<Vec<ServerLocation>, String> {
+    let language = dawsha_lsp::types::Language::for_path(path)
+        .ok_or_else(|| "This file type has no code navigation service.".to_string())?;
+    let file = Path::new(folder).join(path);
+    LspNavClient::new(service(folder), folder, language).query(&file, text, position, kind)
+}
+
+/// Gets hover text at the given one-based position.
+pub fn hover(
+    folder: &str,
+    path: &str,
+    text: &str,
+    position: NavPosition,
+) -> Result<ServerHover, String> {
+    let language = dawsha_lsp::types::Language::for_path(path)
+        .ok_or_else(|| "This file type has no code navigation service.".to_string())?;
+    let file = Path::new(folder).join(path);
+    LspNavClient::new(service(folder), folder, language).hover(&file, text, position)
+}
+
+/// Gets incoming callers or outgoing calls at the given one-based position.
+pub fn calls(
+    folder: &str,
+    path: &str,
+    text: &str,
+    position: NavPosition,
+    direction: CallDirection,
+) -> Result<Vec<ServerCall>, String> {
+    let language = dawsha_lsp::types::Language::for_path(path)
+        .ok_or_else(|| "This file type has no code navigation service.".to_string())?;
+    let file = Path::new(folder).join(path);
+    LspNavClient::new(service(folder), folder, language).calls(&file, text, position, direction)
+}
+
+/// Gets the text edits for renaming the symbol at the given one-based position.
+pub fn rename(
+    folder: &str,
+    path: &str,
+    text: &str,
+    position: NavPosition,
+    new_name: &str,
+) -> Result<Vec<dawsha_lsp::nav_extras::ServerFileEdits>, String> {
+    let language = dawsha_lsp::types::Language::for_path(path)
+        .ok_or_else(|| "This file type has no code navigation service.".to_string())?;
+    let file = Path::new(folder).join(path);
+    LspNavClient::new(service(folder), folder, language).rename(&file, text, position, new_name)
 }
