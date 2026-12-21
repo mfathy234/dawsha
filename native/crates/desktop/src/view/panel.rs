@@ -1,6 +1,7 @@
 //! The right side panel: a title, design-system tabs and the open tab's content.
 
 use super::accounts::accounts_body;
+use super::mcp::mcp_body;
 use super::recordings::recordings_body;
 use super::session::session_body;
 use super::skills::skills_body;
@@ -41,6 +42,11 @@ pub(super) fn panel(app: &App, p: Palette) -> Element<'_, Msg> {
                 Msg::SelectTab(PanelTab::Skills),
             ),
             ui::tab(
+                "MCP",
+                app.panel.tab == PanelTab::Mcp,
+                Msg::SelectTab(PanelTab::Mcp),
+            ),
+            ui::tab(
                 "Session",
                 app.panel.tab == PanelTab::Session,
                 Msg::SelectTab(PanelTab::Session),
@@ -56,6 +62,7 @@ pub(super) fn panel(app: &App, p: Palette) -> Element<'_, Msg> {
         PanelTab::Accounts => accounts_body(app, p),
         PanelTab::Usage => usage_body(app, p),
         PanelTab::Skills => skills_body(app, p),
+        PanelTab::Mcp => mcp_body(app, p),
         PanelTab::Session => session_body(app, p),
         PanelTab::Recordings => recordings_body(app, p),
     };

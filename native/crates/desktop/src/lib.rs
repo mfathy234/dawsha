@@ -32,6 +32,8 @@ pub mod input;
 pub mod layout;
 pub mod limits_worker;
 pub mod link;
+pub mod mcp_form;
+pub mod mcp_service;
 pub mod mini;
 pub mod missions_ui;
 pub mod notify;

@@ -1,6 +1,7 @@
 //! The side panel's messages: opening and switching tabs, reading usage and accounts off the window's thread, and
 //! confirming account changes.
 
+use super::mcp::mcp_show;
 use super::panes::resize_all;
 use super::recordings::recordings_show;
 use super::session::session_read;
@@ -41,6 +42,7 @@ fn show_tab(app: &mut App) -> Task<Msg> {
         }
         PanelTab::Usage => usage_read(app),
         PanelTab::Skills => skills_show(app),
+        PanelTab::Mcp => mcp_show(app),
         PanelTab::Session => session_read(app),
         PanelTab::Recordings => recordings_show(app),
     }

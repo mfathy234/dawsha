@@ -114,3 +114,12 @@ fn status_runs_cover_user_servers_in_home_and_project_runs() {
     assert_eq!(mapped.len(), 1);
     assert_eq!(mapped[0].health, "connected");
 }
+
+#[test]
+fn server_draft_debug_hides_secret_values() {
+    let mut draft = dawsha_mcp::ServerDraft::stdio("demo", "node", vec![]);
+    draft.env.push(("TOKEN".into(), "private-value".into()));
+    let shown = format!("{draft:?}");
+    assert!(shown.contains("TOKEN=••••"));
+    assert!(!shown.contains("private-value"));
+}

@@ -2,11 +2,14 @@
 //! change it are handled in `app::panel`; the drawing is in `view::panel`.
 
 use crate::accounts_view::AccountsView;
+use crate::mcp_form::McpForm;
+use crate::mcp_service::McpSnapshot;
 use crate::services::AccountOp;
 use crate::session_outputs::SessionOutput;
 use crate::skills_view::{SkillFilter, SkillKind};
 use crate::usage_view::UsageView;
 use dawsha_core::recording::RecordingEntry;
+use dawsha_mcp::McpStatusReport;
 use dawsha_skills::{SkillEntry, SkillStatus};
 use std::time::{Duration, Instant};
 
@@ -27,6 +30,8 @@ pub enum PanelTab {
     Usage,
     /// The installed skills and agents, and the Dawsha skill.
     Skills,
+    /// The MCP servers of Claude Code and Codex.
+    Mcp,
     /// The focused session's context and the files it wrote.
     Session,
     /// The sessions the supervisor has recorded.
@@ -40,6 +45,7 @@ impl PanelTab {
             "accounts" => Some(Self::Accounts),
             "usage" => Some(Self::Usage),
             "skills" => Some(Self::Skills),
+            "mcp" => Some(Self::Mcp),
             "session" => Some(Self::Session),
             "recordings" => Some(Self::Recordings),
             _ => None,
@@ -60,6 +66,8 @@ pub struct Panel {
     pub accounts: AccountsState,
     /// The Skills tab's data.
     pub skills: SkillsState,
+    /// The MCP tab's data.
+    pub mcp: McpState,
     /// The Session tab's data.
     pub session: SessionState,
     /// The Recordings tab's data.
@@ -126,6 +134,38 @@ pub struct SkillsState {
     pub busy: bool,
     /// True while the Remove question for the Dawsha skill is open.
     pub confirm_remove: bool,
+}
+
+/// What the MCP tab has loaded, the form while it is open, and the Remove question waiting for confirmation.
+#[derive(Debug, Default)]
+pub struct McpState {
+    /// The servers as last read; None until the first read finishes.
+    pub snapshot: Option<McpSnapshot>,
+    /// Claude Code's live status for the servers, as last checked.
+    pub status: Option<McpStatusReport>,
+    /// True while the status check runs.
+    pub status_loading: bool,
+    /// Why the last read or change failed, when it did.
+    pub error: Option<String>,
+    /// True while a read or a change runs.
+    pub busy: bool,
+    /// The search text, matched against names and scopes.
+    pub query: String,
+    /// The Add or Edit form, while it is open.
+    pub form: Option<McpForm>,
+    /// The server the user asked to remove, until they confirm or cancel.
+    pub confirm_remove: Option<McpRemove>,
+}
+
+/// A server waiting to be removed, with the name for the dialog's message and button and where it is saved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct McpRemove {
+    /// The listed server's id.
+    pub id: String,
+    /// The server's name, shown in the dialog.
+    pub name: String,
+    /// The agent, scope and file the server is saved in, shown in the dialog.
+    pub place: String,
 }
 
 /// What the Session tab has loaded for the focused pane.
