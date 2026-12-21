@@ -23,7 +23,6 @@ const LEGACY: &[&str] = &[
     "files_view.rs",
     "files_viewer.rs",
     "http.rs",
-    "menus.rs",
     "mini.rs",
     "missions.rs",
     "missions_details.rs",
