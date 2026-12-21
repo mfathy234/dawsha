@@ -1,0 +1,150 @@
+//! Syntax highlighting as styled spans per line, using syntect's bundled syntaxes. A change re-highlights from its first line and stops where the old lines resume.
+
+use crate::language::Language;
+use std::sync::OnceLock;
+use syntect::highlighting::{
+    FontStyle, HighlightIterator, HighlightState, Highlighter, Theme, ThemeSet,
+};
+use syntect::parsing::{ParseState, ScopeStack, SyntaxReference, SyntaxSet};
+
+/// One run of characters in a line with one style. Offsets are characters within the line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Span {
+    pub start: usize,
+    pub end: usize,
+    pub color: [u8; 3],
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Checkpoint {
+    parse: ParseState,
+    highlight: HighlightState,
+}
+
+/// The highlighting of one open file, kept per line so an edit only re-runs the lines it changes.
+pub struct SyntaxHighlighter {
+    syntax: &'static SyntaxReference,
+    theme: Theme,
+    before: Vec<Checkpoint>,
+    texts: Vec<String>,
+    spans: Vec<Vec<Span>>,
+}
+
+static SYNTAXES: OnceLock<SyntaxSet> = OnceLock::new();
+static THEMES: OnceLock<ThemeSet> = OnceLock::new();
+
+fn syntaxes() -> &'static SyntaxSet {
+    SYNTAXES.get_or_init(SyntaxSet::load_defaults_newlines)
+}
+
+fn themes() -> &'static ThemeSet {
+    THEMES.get_or_init(ThemeSet::load_defaults)
+}
+
+impl SyntaxHighlighter {
+    /// A highlighter for a language, in the dark or the light colour scheme. Plain text and unknown names highlight as plain text.
+    pub fn new(language: Language, dark: bool) -> Self {
+        let set = syntaxes();
+        let syntax = set
+            .find_syntax_by_name(language.syntax_name())
+            .unwrap_or_else(|| set.find_syntax_plain_text());
+        let theme_name = if dark {
+            "base16-ocean.dark"
+        } else {
+            "InspiredGitHub"
+        };
+        let theme = themes().themes.get(theme_name).cloned().unwrap_or_default();
+        Self {
+            syntax,
+            theme,
+            before: Vec::new(),
+            texts: Vec::new(),
+            spans: Vec::new(),
+        }
+    }
+
+    /// Re-highlights the lines of a buffer from `from_line` on. Lines before it keep their spans, and lines after it keep theirs once their starting state matches again.
+    pub fn update(&mut self, lines: &[String], from_line: usize) {
+        let old_lines = self.texts.len();
+        let from = from_line.min(old_lines).min(lines.len());
+        let highlighter = Highlighter::new(&self.theme);
+        let mut state = self.checkpoint(from, &highlighter);
+        let mut before = self.before.get(..from).unwrap_or_default().to_vec();
+        let mut texts = self.texts.get(..from).unwrap_or_default().to_vec();
+        let mut spans = self.spans.get(..from).unwrap_or_default().to_vec();
+        for (index, line) in lines.iter().enumerate().skip(from) {
+            let reusable = index < old_lines
+                && self.texts[index] == *line
+                && self.before.get(index) == Some(&state);
+            before.push(state.clone());
+            if reusable {
+                spans.push(self.spans[index].clone());
+                state = self
+                    .before
+                    .get(index + 1)
+                    .cloned()
+                    .unwrap_or_else(|| state.clone());
+            } else {
+                let (line_spans, next) = self.run_line(line, state, &highlighter);
+                spans.push(line_spans);
+                state = next;
+            }
+            texts.push(line.clone());
+        }
+        before.push(state);
+        self.before = before;
+        self.texts = texts;
+        self.spans = spans;
+    }
+
+    /// The styled spans of a line, empty when the line is unknown.
+    pub fn spans(&self, line: usize) -> &[Span] {
+        self.spans.get(line).map(Vec::as_slice).unwrap_or_default()
+    }
+
+    fn checkpoint(&self, line: usize, highlighter: &Highlighter) -> Checkpoint {
+        match self.before.get(line) {
+            Some(checkpoint) => checkpoint.clone(),
+            None => Checkpoint {
+                parse: ParseState::new(self.syntax),
+                highlight: HighlightState::new(highlighter, ScopeStack::new()),
+            },
+        }
+    }
+
+    fn run_line(
+        &self,
+        line: &str,
+        mut checkpoint: Checkpoint,
+        highlighter: &Highlighter,
+    ) -> (Vec<Span>, Checkpoint) {
+        let input = format!("{line}\n");
+        let line_chars = line.chars().count();
+        let Ok(ops) = checkpoint.parse.parse_line(&input, syntaxes()) else {
+            return (Vec::new(), checkpoint);
+        };
+        let mut spans = Vec::new();
+        let mut at = 0;
+        for (style, piece) in
+            HighlightIterator::new(&mut checkpoint.highlight, &ops, &input, highlighter)
+        {
+            let width = piece.chars().count();
+            let end = (at + width).min(line_chars);
+            if end > at {
+                spans.push(Span {
+                    start: at,
+                    end,
+                    color: [style.foreground.r, style.foreground.g, style.foreground.b],
+                    bold: style.font_style.contains(FontStyle::BOLD),
+                    italic: style.font_style.contains(FontStyle::ITALIC),
+                    underline: style.font_style.contains(FontStyle::UNDERLINE),
+                });
+            }
+            at += width;
+        }
+        (spans, checkpoint)
+    }
+}
