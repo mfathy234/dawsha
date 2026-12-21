@@ -99,6 +99,7 @@ fn read_projects(directory: &DevopsDirectory<'_, Keystore>) -> DeliveryLoad {
                 .items
                 .extend(items.into_iter().map(|item| DeliveryItem {
                     project: project.clone(),
+                    folder: folder.clone(),
                     provider: kind,
                     item,
                 })),

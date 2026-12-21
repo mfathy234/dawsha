@@ -88,6 +88,7 @@ fn loaded(app: &mut App, load: DeliveryLoad) -> Task<Msg> {
     }
     state.prs = rows;
     state.items = ui::item_rows(&load.items);
+    state.item_sources = load.items.clone();
     state.error = load.error;
     armed_check(app)
 }
@@ -333,6 +334,7 @@ pub(super) fn delivery_update(app: &mut App, message: Dm) -> Task<Msg> {
         Dm::CleanupConfirmRisks => return confirm_risks(app),
         Dm::CleanupRemoved(result) => removed(app, result),
         Dm::CloseCleanup => close_cleanup(app),
+        Dm::StartItem(index) => return super::item_start::start_item(app, index),
         Dm::OpenDetail(index) => return open_detail(app, index),
         Dm::DetailRead(result) => detail_read(app, result),
         Dm::CloseDetail => app.delivery.detail = None,

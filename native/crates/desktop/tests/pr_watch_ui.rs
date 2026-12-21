@@ -234,7 +234,7 @@ fn a_due_merge_names_the_commit_the_pull_request_has_now() {
     let armed = armed("42", 12);
     let ready = pr(12, "OPEN", "ready", vec![]);
     assert_eq!(
-        merge_command(&armed, Some(&ready)),
+        merge_command(&armed, Some(&ready), None),
         Some(WatchCommand::Merge {
             key: "42".into(),
             folder: "C:/Work/app-wt".into(),
@@ -244,7 +244,7 @@ fn a_due_merge_names_the_commit_the_pull_request_has_now() {
         })
     );
     assert_eq!(
-        merge_command(&armed, Some(&pr(12, "OPEN", "waiting", vec![]))),
+        merge_command(&armed, Some(&pr(12, "OPEN", "waiting", vec![])), None),
         None
     );
 }
