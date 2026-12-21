@@ -141,6 +141,14 @@ pub struct FilesState {
     pub editor_pointer: iced::Point,
     /// The offset where an editor mouse drag began.
     pub editor_drag_anchor: Option<usize>,
+    /// The editor's current vertical scroll position, in pixels.
+    pub editor_scroll_offset: f32,
+    /// The editor's visible height, in pixels.
+    pub editor_viewport_height: f32,
+    /// Current keyboard modifiers, used because iced mouse-area presses omit them.
+    pub editor_modifiers: iced::keyboard::Modifiers,
+    /// Position and time of the previous pointer press, for double and triple clicks.
+    pub editor_last_click: Option<(usize, std::time::Instant, u8)>,
     /// The latest edit time, for splitting undo groups after a typing pause.
     pub last_editor_input: Option<std::time::Instant>,
     pub search: SearchForm,
@@ -576,6 +584,8 @@ pub enum FilesMsg {
     EditorPointerPressed,
     /// Ends an editor drag selection.
     EditorPointerReleased,
+    /// Updates the editor's scroll offset and visible height.
+    EditorScrolled(f32, f32),
     /// The requested editor save finished.
     EditorSaved(String, Result<String, String>),
     /// Chooses an action in the unsaved tab close confirmation.

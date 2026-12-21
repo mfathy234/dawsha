@@ -1,4 +1,5 @@
 use dawsha_desktop::app::files::editor::EditorDocument;
+use dawsha_desktop::app::files::editor::{map_pointer_offset, PointerClick};
 use dawsha_desktop::files_load::save_editor;
 use std::fs;
 use std::path::PathBuf;
@@ -28,6 +29,79 @@ fn editor_document_rejects_binary_content_without_a_home_directory() {
 fn editor_tab_paths_keep_windows_separators() {
     let document = EditorDocument::from_bytes(b"", r"src\new file.rs");
     assert!(matches!(document, Ok(doc) if doc.path == r"src\new file.rs"));
+}
+
+#[test]
+fn pointer_mapping_adds_the_scroll_offset_before_finding_the_line() {
+    let document =
+        EditorDocument::from_bytes(b"zero\none\ntwo\nthree", "note.txt").expect("text loads");
+    let offset = map_pointer_offset(
+        document.editor.buffer(),
+        iced::Point::new(62.0, 2.0),
+        10.0,
+        28.0,
+    );
+    assert_eq!(document.editor.buffer().position_of(offset).line, 2);
+}
+
+#[test]
+fn double_click_selects_the_word_under_the_pointer() {
+    let mut document =
+        EditorDocument::from_bytes("one middle two".as_bytes(), "note.txt").expect("text loads");
+    document.pointer_click(6, PointerClick::Double, false, false);
+    let selection = document.editor.selections().primary();
+    assert_eq!(
+        document
+            .editor
+            .buffer()
+            .slice(selection.start(), selection.end()),
+        "middle"
+    );
+}
+
+#[test]
+fn alt_click_keeps_the_existing_cursor_and_adds_another() {
+    let mut document =
+        EditorDocument::from_bytes(b"first\nsecond", "note.txt").expect("text loads");
+    document
+        .editor
+        .set_selections(dawsha_editor::Selections::at(1));
+    document.pointer_click(8, PointerClick::Single, true, false);
+    assert_eq!(document.editor.selections().len(), 2);
+    assert!(document
+        .editor
+        .selections()
+        .items()
+        .iter()
+        .any(|selection| selection.head == 1));
+    assert!(document
+        .editor
+        .selections()
+        .items()
+        .iter()
+        .any(|selection| selection.head == 8));
+}
+
+#[test]
+fn page_movement_uses_the_number_of_visible_lines() {
+    let mut document = EditorDocument::from_bytes(
+        (0..30)
+            .map(|line| line.to_string())
+            .collect::<Vec<_>>()
+            .join("\n")
+            .as_bytes(),
+        "note.txt",
+    )
+    .expect("text loads");
+    document.move_page(1, 7, false);
+    assert_eq!(
+        document
+            .editor
+            .buffer()
+            .position_of(document.editor.selections().primary().head)
+            .line,
+        7
+    );
 }
 
 #[test]

@@ -219,6 +219,10 @@ pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
         FilesMsg::EditorPointerMoved(point) => editor_ops::pointer_moved(app, point),
         FilesMsg::EditorPointerPressed => editor_ops::pointer_pressed(app),
         FilesMsg::EditorPointerReleased => app.files.editor_drag_anchor = None,
+        FilesMsg::EditorScrolled(offset, height) => {
+            app.files.editor_scroll_offset = offset.max(0.0);
+            app.files.editor_viewport_height = height.max(0.0);
+        }
         FilesMsg::EditorSaved(path, result) => return editor_ops::saved(app, &path, result),
         FilesMsg::CloseChoice(choice) => return editor_ops::close_choice(app, choice),
         FilesMsg::SearchText(text) => {
