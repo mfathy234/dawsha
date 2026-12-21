@@ -4,6 +4,10 @@ use unicode_bidi::ParagraphBidiInfo;
 
 /// Per character of a line: whether its embedding level is right-to-left.
 fn rtl_flags(line: &str) -> Vec<bool> {
+    // The bidi crate panics on an empty paragraph, and an empty line has nothing right-to-left.
+    if line.is_empty() {
+        return Vec::new();
+    }
     let info = ParagraphBidiInfo::new(line, None);
     let (levels, _) = info.visual_runs(0..line.len());
     line.char_indices()
@@ -19,6 +23,9 @@ pub fn has_rtl(line: &str) -> bool {
 /// The character indices of a line in visual order, left to right on screen.
 pub fn visual_order(line: &str) -> Vec<usize> {
     let count = line.chars().count();
+    if line.is_empty() {
+        return Vec::new();
+    }
     let info = ParagraphBidiInfo::new(line, None);
     let (levels, runs) = info.visual_runs(0..line.len());
     let char_at_byte: Vec<(usize, usize)> = line
