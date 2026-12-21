@@ -60,7 +60,9 @@ pub struct Document {
     pub text: String,
     pub encoding: Encoding,
     pub line_ending: LineEnding,
-    /// True when the file mixes line endings. A save writes the first one everywhere.
+    /// The ending after each line break in `text`.
+    pub line_endings: Vec<LineEnding>,
+    /// True when the file contains more than one kind of line ending.
     pub mixed_line_endings: bool,
 }
 
@@ -89,11 +91,12 @@ pub fn decode(bytes: &[u8]) -> Result<Document, LoadError> {
         let text = std::str::from_utf8(body).map_err(|_| LoadError::NotText)?;
         (encoding, text.to_string())
     };
-    let (text, line_ending, mixed_line_endings) = normalise_breaks(&text);
+    let (text, line_ending, mixed_line_endings, line_endings) = normalise_breaks(&text);
     Ok(Document {
         text,
         encoding,
         line_ending,
+        line_endings,
         mixed_line_endings,
     })
 }
@@ -108,10 +111,11 @@ fn decode_utf16(bytes: &[u8], read: fn([u8; 2]) -> u16) -> Result<String, LoadEr
 }
 
 /// Replaces `\r\n` and lone `\r` with `\n`, reporting the first break found and whether the breaks differ.
-fn normalise_breaks(text: &str) -> (String, LineEnding, bool) {
+fn normalise_breaks(text: &str) -> (String, LineEnding, bool, Vec<LineEnding>) {
     let mut out = String::with_capacity(text.len());
     let mut first: Option<LineEnding> = None;
     let mut mixed = false;
+    let mut endings = Vec::new();
     let mut chars = text.chars().peekable();
     while let Some(ch) = chars.next() {
         let ending = match ch {
@@ -132,8 +136,9 @@ fn normalise_breaks(text: &str) -> (String, LineEnding, bool) {
             Some(_) => {}
         }
         out.push('\n');
+        endings.push(ending);
     }
-    (out, first.unwrap_or(LineEnding::Lf), mixed)
+    (out, first.unwrap_or(LineEnding::Lf), mixed, endings)
 }
 
 /// Encodes editor text for disk: every `\n` becomes the line ending and the BOM the encoding needs is written first.
@@ -143,6 +148,31 @@ pub fn encode(text: &str, encoding: Encoding, line_ending: LineEnding) -> Vec<u8
     } else {
         text.replace('\n', line_ending.as_str())
     };
+    match encoding {
+        Encoding::Utf8 => body.into_bytes(),
+        Encoding::Utf8Bom => [UTF8_BOM, body.as_bytes()].concat(),
+        Encoding::Utf16Le => encode_utf16(&body, &[0xFF, 0xFE], u16::to_le_bytes),
+        Encoding::Utf16Be => encode_utf16(&body, &[0xFE, 0xFF], u16::to_be_bytes),
+    }
+}
+
+/// Encodes text while preserving each supplied line ending; missing entries use `fallback`.
+pub fn encode_with_endings(
+    text: &str,
+    encoding: Encoding,
+    endings: &[LineEnding],
+    fallback: LineEnding,
+) -> Vec<u8> {
+    let mut body = String::with_capacity(text.len());
+    let mut line = 0;
+    for ch in text.chars() {
+        if ch == '\n' {
+            body.push_str(endings.get(line).copied().unwrap_or(fallback).as_str());
+            line += 1;
+        } else {
+            body.push(ch);
+        }
+    }
     match encoding {
         Encoding::Utf8 => body.into_bytes(),
         Encoding::Utf8Bom => [UTF8_BOM, body.as_bytes()].concat(),

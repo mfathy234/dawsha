@@ -31,6 +31,9 @@ pub(super) fn perf_list(state: &ui::ServicesState) -> Vec<PerfItem> {
 
 /// Shows a page; the pages that list containers read them at once.
 pub(super) fn page(app: &mut App, page: Page) -> Task<Msg> {
+    if page != Page::Containers {
+        app.services.runtime.stop_container_log();
+    }
     app.services.page = page;
     if matches!(page, Page::Containers | Page::Performance) {
         return containers_read(app);
@@ -72,6 +75,16 @@ pub(super) fn containers(app: &mut App, result: Result<Vec<Container>, String>) 
         Ok(list) => {
             app.services.containers = list;
             app.services.docker_error = None;
+            if app.services.container_id.as_ref().is_some_and(|id| {
+                !app.services
+                    .containers
+                    .iter()
+                    .any(|container| &container.id == id)
+            }) {
+                app.services.runtime.stop_container_log();
+                app.services.container_id = None;
+                app.services.container_log = None;
+            }
         }
         Err(error) => {
             app.services.containers.clear();
@@ -81,18 +94,23 @@ pub(super) fn containers(app: &mut App, result: Result<Vec<Container>, String>) 
     Task::none()
 }
 
-/// Shows a container's log, read off the window's thread.
+/// Starts following a container's log in the background.
 pub(super) fn view_container(app: &mut App, id: String) -> Task<Msg> {
     app.services.container_id = Some(id.clone());
-    app.services.container_log = None;
+    app.services.container_log = Some(Ok(String::new()));
     let runtime = Arc::clone(&app.services.runtime);
-    Task::perform(
-        async move {
-            let result = runtime.container_log(&id);
-            (id, result)
-        },
-        |(id, result)| wrap(ServicesMsg::ContainerLog { id, result }),
-    )
+    runtime.start_container_log(&id);
+    Task::none()
+}
+
+/// Copies newly arrived lines into the view state while the Containers page is visible.
+pub(super) fn container_log_tick(app: &mut App) {
+    if app.layout == super::Layout::Services
+        && app.services.page == Page::Containers
+        && app.services.container_id.is_some()
+    {
+        app.services.container_log = Some(app.services.runtime.container_log_snapshot());
+    }
 }
 
 /// A container's log was read; it is kept only while that container is still the one shown.

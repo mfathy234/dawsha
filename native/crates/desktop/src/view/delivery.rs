@@ -6,7 +6,7 @@ use super::widgets::{bold, control, primary};
 use super::worktrees::{cleanup_ask, cleanup_dialog};
 use crate::app::Msg;
 use crate::delivery_detail::{CheckLine, DetailPane, DetailView, LOADING_DETAIL};
-use crate::delivery_ui::{self as ui, DeliveryMsg as Dm, DeliveryState, ItemRow, PrRow};
+use crate::delivery_ui::{self as ui, DeliveryMsg as Dm, DeliveryState, ItemAgent, ItemRow, PrRow};
 use crate::theme::Palette;
 use dawsha_devops::model::PipelineStatus;
 use iced::widget::{button, column, container, row, scrollable, text, Column, Space};
@@ -257,6 +257,57 @@ fn merge_dialog(state: &DeliveryState, p: Palette) -> Option<Element<'static, Ms
     Some(modal(card, p))
 }
 
+fn agent_choice_button(
+    label: &'static str,
+    agent: ItemAgent,
+    launcher: usize,
+    selected: usize,
+    p: Palette,
+) -> Element<'static, Msg> {
+    let button = button(text(label).size(13).font(bold())).padding(Padding::from([6.0, 12.0]));
+    if launcher == selected {
+        button
+            .style(move |_, status| primary(p, status))
+            .on_press(act(Dm::ChooseItemAgent(agent)))
+            .into()
+    } else {
+        button
+            .style(move |_, status| control(p, status, false))
+            .on_press(act(Dm::ChooseItemAgent(agent)))
+            .into()
+    }
+}
+
+fn item_agent_dialog(state: &DeliveryState, p: Palette) -> Option<Element<'static, Msg>> {
+    let choice = state.item_choice.as_ref()?;
+    let prompt = scrollable(text(choice.prompt.clone()).size(11).color(p.text2))
+        .height(Length::Fixed(190.0));
+    let card = column![
+        text(choice.title.clone())
+            .size(16)
+            .font(bold())
+            .color(p.text),
+        text("The agent you select will receive this prompt.")
+            .size(13)
+            .color(p.text2),
+        prompt,
+        row![
+            agent_choice_button("Claude Code", ItemAgent::Claude, 1, choice.launcher, p),
+            agent_choice_button("Codex", ItemAgent::Codex, 2, choice.launcher, p),
+            agent_choice_button("Antigravity", ItemAgent::Antigravity, 3, choice.launcher, p),
+            Space::new().width(Length::Fill),
+            button(text("Cancel").size(13))
+                .padding(Padding::from([6.0, 12.0]))
+                .style(move |_, status| control(p, status, false))
+                .on_press(act(Dm::CancelItemAgent)),
+        ]
+        .spacing(8),
+    ]
+    .spacing(12)
+    .width(Length::Fixed(560.0));
+    Some(modal(card, p))
+}
+
 /// The dialogs the Delivery layout stacks over the window: the merge confirm, and the cleanup dialog with its own confirm.
 pub(super) fn delivery_dialogs(
     state: &DeliveryState,
@@ -272,6 +323,9 @@ pub(super) fn delivery_dialogs(
     }
     if let Some(merge) = merge_dialog(state, p) {
         layers.push(merge);
+    }
+    if let Some(choice) = item_agent_dialog(state, p) {
+        layers.push(choice);
     }
     layers
 }

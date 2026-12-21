@@ -11,6 +11,8 @@ flate2 = "1"
 regex = "1"
 serde_json = "1"
 sha2 = "0.10"
+ureq = "2"
+url = "2"
 
 [lints]
 workspace = true

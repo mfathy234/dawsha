@@ -213,7 +213,7 @@ pub fn notice_text(loading: bool, has_rows: bool, error: Option<&str>) -> Option
 }
 
 /// The Delivery layout's state: the last read, the merge confirm and armed merge, and the cleanup dialog when it is open.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DeliveryState {
     pub loading: bool,
     pub prs: Vec<PrRow>,
@@ -227,6 +227,67 @@ pub struct DeliveryState {
     pub cleanup: Option<crate::worktrees_ui::CleanupState>,
     pub detail: Option<crate::delivery_detail::DetailPane>,
     pub read_at: Option<std::time::Instant>,
+    /// The work item and agent waiting for the user's choice.
+    pub item_choice: Option<ItemAgentChoice>,
+    /// The last agent chosen for a work item in this window.
+    pub last_item_launcher: usize,
+}
+
+impl Default for DeliveryState {
+    fn default() -> Self {
+        Self {
+            loading: false,
+            prs: Vec::new(),
+            items: Vec::new(),
+            item_sources: Vec::new(),
+            error: None,
+            notice: None,
+            ask: None,
+            armed: None,
+            merging: false,
+            cleanup: None,
+            detail: None,
+            read_at: None,
+            item_choice: None,
+            last_item_launcher: DEFAULT_ITEM_LAUNCHER,
+        }
+    }
+}
+
+/// The launcher selected for a work-item session and its prompt preview.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ItemAgentChoice {
+    /// The Delivery list row to start.
+    pub item_index: usize,
+    /// The selected launcher: Claude Code, Codex or Antigravity.
+    pub launcher: usize,
+    /// The prompt shown before the session starts.
+    pub prompt: String,
+    /// The dialog title.
+    pub title: String,
+}
+
+/// Codex is Electron's fallback when a project has no default agent.
+pub const DEFAULT_ITEM_LAUNCHER: usize = 2;
+
+/// The launcher index selected by a work-item agent choice.
+pub fn item_launcher(choice: ItemAgent) -> usize {
+    match choice {
+        ItemAgent::Claude => 1,
+        ItemAgent::Codex => 2,
+        ItemAgent::Antigravity => 3,
+    }
+}
+
+/// An agent offered when starting a work-item session.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ItemAgent {
+    /// Claude Code.
+    Claude,
+    /// Codex.
+    Codex,
+    /// Antigravity.
+    Antigravity,
 }
 
 /// A message of the Delivery layout and its dialogs.
@@ -253,6 +314,8 @@ pub enum DeliveryMsg {
     CleanupRemoved(Result<dawsha_workspace::CleanupOutcome, String>),
     CloseCleanup,
     StartItem(usize),
+    ChooseItemAgent(ItemAgent),
+    CancelItemAgent,
     OpenDetail(usize),
     DetailRead(Result<Box<dawsha_devops::model::PullRequestDetail>, String>),
     CloseDetail,

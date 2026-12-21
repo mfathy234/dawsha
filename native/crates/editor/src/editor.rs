@@ -3,6 +3,7 @@
 use crate::buffer::{Buffer, Change, EditError, Position};
 use crate::document::{self, Encoding, LineEnding, LoadError};
 use crate::edit::{map_offset, Edit};
+use crate::find::{self, FindOptions};
 use crate::history::{EditKind, History, Transaction};
 use crate::motion::{self, Motion};
 use crate::selection::{self, Selection, Selections};
@@ -15,8 +16,17 @@ pub struct Editor {
     history: History,
     encoding: Encoding,
     line_ending: LineEnding,
+    line_endings: Vec<LineEnding>,
     mixed_line_endings: bool,
     goal_column: Option<usize>,
+    occurrence_search: Option<OccurrenceSearch>,
+}
+
+#[derive(Debug, Clone)]
+struct OccurrenceSearch {
+    query: String,
+    case_sensitive: bool,
+    whole_word: bool,
 }
 
 impl Editor {
@@ -29,8 +39,10 @@ impl Editor {
             history: History::default(),
             encoding: document.encoding,
             line_ending: document.line_ending,
+            line_endings: document.line_endings,
             mixed_line_endings: document.mixed_line_endings,
             goal_column: None,
+            occurrence_search: None,
         })
     }
 
@@ -42,14 +54,21 @@ impl Editor {
             history: History::default(),
             encoding: Encoding::Utf8,
             line_ending: LineEnding::Lf,
+            line_endings: Vec::new(),
             mixed_line_endings: false,
             goal_column: None,
+            occurrence_search: None,
         }
     }
 
     /// The bytes a save writes: the text in the file's encoding, with the line ending it had.
     pub fn to_bytes(&self) -> Vec<u8> {
-        document::encode(&self.buffer.text(), self.encoding, self.line_ending)
+        document::encode_with_endings(
+            &self.buffer.text(),
+            self.encoding,
+            &self.line_endings,
+            self.line_ending,
+        )
     }
 
     /// The buffer, for reading lines and offsets.
@@ -77,7 +96,7 @@ impl Editor {
         self.line_ending
     }
 
-    /// True when the file had more than one kind of line ending. A save writes the first kind everywhere.
+    /// True when the file had more than one kind of line ending.
     pub fn mixed_line_endings(&self) -> bool {
         self.mixed_line_endings
     }
@@ -146,6 +165,7 @@ impl Editor {
     pub fn set_selections(&mut self, selections: Selections) {
         self.goal_column = None;
         self.selections = selections;
+        self.occurrence_search = None;
     }
 
     /// Selects the word under each caret, or the run of spaces or separators when the caret is on those.
@@ -175,6 +195,96 @@ impl Editor {
             anchor: 0,
             head: self.buffer.len_chars(),
         });
+    }
+
+    /// Adds the word under the caret, then each next exact whole-word match, wrapping past existing selections.
+    pub fn add_selection_to_next_find_match(&mut self) {
+        if self.occurrence_search.is_none() {
+            let primary = self.selections.primary();
+            if primary.is_empty() {
+                let Some(range) = motion::word_at(&self.buffer, primary.head) else {
+                    return;
+                };
+                let query = self.buffer.slice(range.start, range.end);
+                self.selections = Selections::single(Selection {
+                    anchor: range.start,
+                    head: range.end,
+                });
+                self.occurrence_search = Some(OccurrenceSearch {
+                    query,
+                    case_sensitive: true,
+                    whole_word: true,
+                });
+                return;
+            }
+            self.occurrence_search = Some(OccurrenceSearch {
+                query: self.buffer.slice(primary.start(), primary.end()),
+                case_sensitive: true,
+                whole_word: false,
+            });
+        }
+        let Some(search) = self.occurrence_search.as_ref() else {
+            return;
+        };
+        let options = FindOptions {
+            case_sensitive: search.case_sensitive,
+            whole_word: search.whole_word,
+            regex: false,
+        };
+        let Ok(matches) = find::find_all(&self.buffer, &search.query, options) else {
+            return;
+        };
+        if matches.is_empty() {
+            return;
+        }
+        let primary = self.selections.primary();
+        let next = matches
+            .iter()
+            .filter(|range| range.start >= primary.end())
+            .chain(matches.iter().filter(|range| range.start < primary.end()))
+            .find(|range| !self.selections.items().iter().any(|s| s.range() == **range));
+        if let Some(range) = next {
+            let mut items = self.selections.items().to_vec();
+            items.push(Selection {
+                anchor: range.start,
+                head: range.end,
+            });
+            let index = items.len() - 1;
+            self.selections = Selections::from_list(items, index);
+        }
+    }
+
+    /// Selects all exact occurrences of the selected text or word under the caret.
+    pub fn select_all_occurrences(&mut self) {
+        let primary = self.selections.primary();
+        let range = if primary.is_empty() {
+            motion::word_at(&self.buffer, primary.head)
+        } else {
+            Some(primary.range())
+        };
+        let Some(range) = range else {
+            return;
+        };
+        let query = self.buffer.slice(range.start, range.end);
+        let options = FindOptions {
+            case_sensitive: true,
+            whole_word: primary.is_empty(),
+            regex: false,
+        };
+        let Ok(matches) = find::find_all(&self.buffer, &query, options) else {
+            return;
+        };
+        let items: Vec<Selection> = matches
+            .iter()
+            .map(|found| Selection {
+                anchor: found.start,
+                head: found.end,
+            })
+            .collect();
+        if !items.is_empty() {
+            self.selections = Selections::from_list(items, 0);
+        }
+        self.occurrence_search = None;
     }
 
     /// Adds a caret one line above or below the primary one, at the same column when the line is long enough.
@@ -234,7 +344,10 @@ impl Editor {
 
     fn replay(&mut self, batches: Vec<Vec<Change>>) -> Result<(), EditError> {
         for batch in batches {
+            let next_endings =
+                update_line_endings(&self.buffer, &self.line_endings, &batch, self.line_ending);
             self.buffer.apply(&batch)?;
+            self.line_endings = next_endings;
         }
         Ok(())
     }
@@ -297,12 +410,15 @@ impl Editor {
         }
         let mut changes = edit.changes;
         changes.sort_by_key(|change| (change.start, change.end));
+        let next_endings =
+            update_line_endings(&self.buffer, &self.line_endings, &changes, self.line_ending);
         let removed: Vec<String> = changes
             .iter()
             .map(|change| self.buffer.slice(change.start, change.end))
             .collect();
         let before = self.selections.clone();
         self.buffer.apply(&changes)?;
+        self.line_endings = next_endings;
         self.history.record(
             Transaction { changes, removed },
             kind,
@@ -311,8 +427,46 @@ impl Editor {
         );
         self.selections = edit.selections;
         self.goal_column = None;
+        self.occurrence_search = None;
         Ok(())
     }
+}
+
+fn update_line_endings(
+    buffer: &Buffer,
+    endings: &[LineEnding],
+    changes: &[Change],
+    fallback: LineEnding,
+) -> Vec<LineEnding> {
+    let mut updated = endings.to_vec();
+    let mut ordered: Vec<&Change> = changes.iter().collect();
+    ordered.sort_by_key(|change| std::cmp::Reverse(change.start));
+    for change in ordered {
+        let start = buffer.position_of(change.start);
+        let end = buffer.position_of(change.end);
+        let inserted_breaks = change.text.chars().filter(|ch| *ch == '\n').count();
+        let preserve_end_line = change.end > change.start && end.column == 0;
+        let suffix_start = if preserve_end_line {
+            end.line
+        } else {
+            end.line.saturating_add(1)
+        };
+        let suffix = updated.get(suffix_start..).unwrap_or_default().to_vec();
+        let existing_break = usize::from(
+            !preserve_end_line
+                && buffer
+                    .line_end(end.line)
+                    .is_some_and(|offset| offset < buffer.len_chars()),
+        );
+        let mut next = updated.get(..start.line).unwrap_or_default().to_vec();
+        next.extend(std::iter::repeat_n(
+            fallback,
+            inserted_breaks + existing_break,
+        ));
+        next.extend(suffix);
+        updated = next;
+    }
+    updated
 }
 
 fn target_offset(

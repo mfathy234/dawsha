@@ -13,7 +13,7 @@ pub(super) fn tray_actions(main: Option<window::Id>) -> Task<Msg> {
         .into_iter()
         .map(|action| match action {
             TrayAction::Show => show_main(main),
-            TrayAction::Quit => iced::exit(),
+            TrayAction::Quit => Task::done(Msg::Quit),
             TrayAction::ToggleMini => Task::done(Msg::ToggleMini),
         })
         .collect();

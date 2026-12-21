@@ -9,6 +9,7 @@ use crate::services_pages::{env_keys, env_page_count, env_slice, perf_items_of, 
 use crate::services_ui::{self as ui, Msg as ServicesMsg, ServicesState};
 use crate::theme::Palette;
 use dawsha_services::dev_port_actions::format_uptime;
+use dawsha_services::service_history::HistoryRange;
 use dawsha_services::service_resources::Container;
 use iced::widget::{button, canvas, column, container, row, scrollable, text, Column, Row};
 use iced::{Background, Color, Element, Length, Padding};
@@ -176,11 +177,12 @@ fn cell<'a>(label: String, color: Color) -> Element<'a, Msg> {
 /// The Performance page: the list of dev servers and containers on the left, the selected one's CPU and memory on the right.
 pub(super) fn performance_page(state: &ServicesState, p: Palette) -> Column<'_, Msg> {
     let items = perf_items_of(state.ports.as_ref(), &state.containers);
+    let controls = performance_controls(state, p);
     if items.is_empty() {
-        return note(
+        return Column::new().spacing(12).push(controls).push(note(
             "No local services detected. Start a server or a container to watch it here.",
             p,
-        );
+        ));
     }
     let selected = state
         .perf_selected
@@ -201,7 +203,46 @@ pub(super) fn performance_page(state: &ServicesState, p: Palette) -> Column<'_, 
         Some(item) => detail(state, item, p),
         None => note("Select a service to see its CPU and memory.", p).into(),
     };
-    Column::new().push(row![side, main].spacing(16))
+    Column::new()
+        .spacing(12)
+        .push(controls)
+        .push(row![side, main].spacing(16))
+}
+
+fn performance_controls(state: &ServicesState, p: Palette) -> Element<'static, Msg> {
+    let ranges = [
+        HistoryRange::Minute,
+        HistoryRange::FiveMinutes,
+        HistoryRange::FifteenMinutes,
+    ]
+    .into_iter()
+    .fold(Row::new().spacing(4), |bar, range| {
+        let selected = state.performance.range() == range;
+        bar.push(
+            button(text(range.label()).size(11))
+                .padding(Padding::from([4.0, 8.0]))
+                .style(move |_, status| control(p, status, selected))
+                .on_press(act(ServicesMsg::PerformanceRange(range))),
+        )
+    });
+    let pause_label = if state.performance.is_paused() {
+        "Resume"
+    } else {
+        "Pause"
+    };
+    let status = if state.performance.is_paused() {
+        "Paused"
+    } else {
+        "Live · 2s interval"
+    };
+    let pause = button(text(pause_label).size(12))
+        .padding(Padding::from([4.0, 10.0]))
+        .style(move |_, status| control(p, status, false))
+        .on_press(act(ServicesMsg::TogglePerformancePause));
+    row![ranges, pause, text(status).size(11).color(p.text3)]
+        .spacing(8)
+        .align_y(iced::Alignment::Center)
+        .into()
 }
 
 fn perf_button<'a>(item: &PerfItem, selected: bool, p: Palette) -> Element<'a, Msg> {
@@ -235,7 +276,9 @@ fn detail(state: &ServicesState, item: &PerfItem, p: Palette) -> Element<'static
     let memory = latest.map_or("—".to_string(), |sample| {
         format!("{:.0} MB", sample.memory_mb)
     });
-    let samples = state.history.window(&item.key, ui::GRAPH_SECONDS, now);
+    let samples = state
+        .history
+        .window_range(&item.key, state.performance.range(), now);
     let lines = ui::graph_lines(&samples, GRAPH_WIDTH, GRAPH_HEIGHT);
     let stats = row![
         text(item.name.clone())

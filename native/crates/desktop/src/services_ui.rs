@@ -16,7 +16,8 @@ use dawsha_services::live_sampler::LiveSnapshot;
 use dawsha_services::run_commands::RunCommand;
 use dawsha_services::run_processes::{RunSnapshot, RunStatus};
 use dawsha_services::service_history::{
-    graph_ceiling, spark_points, Reading, ResourceSample, ServiceHistory,
+    graph_ceiling, spark_points, HistoryRange, PerformanceControls, Reading, ResourceSample,
+    ServiceHistory,
 };
 use dawsha_services::service_logs::{service_lines, LogRow, ServiceOutput};
 use dawsha_services::service_resources::Container;
@@ -173,6 +174,8 @@ pub struct ServicesState {
     pub draft: LocalDraft,
     /// The Performance item selected, by key.
     pub perf_selected: Option<String>,
+    /// The Performance page's history range and sampling state.
+    pub performance: PerformanceControls,
 }
 
 impl ServicesState {
@@ -222,6 +225,7 @@ impl ServicesState {
             picked: Vec::new(),
             draft: LocalDraft::default(),
             perf_selected: None,
+            performance: PerformanceControls::default(),
         }
     }
 
@@ -489,6 +493,10 @@ pub enum Msg {
     TogglePackage(String),
     /// Select this Performance item.
     PerfSelect(String),
+    /// Select the history window shown by the Performance graph.
+    PerformanceRange(HistoryRange),
+    /// Pause or resume Performance sampling.
+    TogglePerformancePause,
     /// The local command draft's name changed.
     DraftName(String),
     /// The local command draft's working folder changed.

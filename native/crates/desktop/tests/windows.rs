@@ -140,3 +140,15 @@ fn closing_the_main_window_quits_even_with_the_mini_window_open() {
         "the Mini window is left to the exit"
     );
 }
+
+#[test]
+fn quit_message_uses_the_main_window_shutdown_path() {
+    let mut app = app_with_two_sessions();
+    let main = window::Id::unique();
+    app.main_window = Some(main);
+
+    let close_task = update(&mut app, Msg::Window(main, window::Event::CloseRequested));
+    let quit_task = update(&mut app, Msg::Quit);
+
+    assert_eq!(format!("{close_task:?}"), format!("{quit_task:?}"));
+}
