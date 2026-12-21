@@ -19,8 +19,13 @@ mod workspace_private;
 pub use auth::{apply_auth, apply_auth_for_request, digest_header};
 pub use cookies::{cookies_for, merge_cookies, Cookie};
 pub use deletion::{delete_folder_preview, delete_request_preview};
-pub use files::{atomic_json, read_json, slug, within};
-pub use machine::{load_machine_state, save_machine_state, MachineCipher};
+pub use files::{
+    atomic_json, atomic_json_with_boundary, read_json, read_json_with_boundary, slug,
+    validate_boundary, within,
+};
+pub use machine::{
+    load_machine_state, save_machine_state, MachineCipher, MACHINE_HISTORY_LIMIT, MACHINE_RUN_LIMIT,
+};
 pub use mutations::{
     add_environment, delete_environment, delete_folder, delete_request, duplicate_collection,
     move_item, rename_collection, rename_environment, save_folder, save_request,
@@ -35,7 +40,7 @@ pub use secrets::SecretProvider;
 pub use transport::{resolve_file, send_http};
 pub use validation::validate_http_request;
 pub use variables::{describe_variables, replace_variables, resolve_variable};
-pub use workspace::{load_workspace, save_workspace, workspace_root};
+pub use workspace::{load_workspace, save_workspace, transaction_workspace, workspace_root};
 pub use workspace_private::{load_workspace_with_secrets, save_workspace_with_secrets};
 
 use serde_json::Value;
