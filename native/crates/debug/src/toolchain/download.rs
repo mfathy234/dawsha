@@ -5,8 +5,10 @@ use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use sha2::{Digest, Sha256};
+use url::Url;
 
 use super::archive::extract_archive;
 use super::manifest::Artifact;
@@ -34,21 +36,90 @@ pub struct FileFetcher;
 
 impl Fetcher for FileFetcher {
     fn fetch(&self, url: &str) -> Result<FetchedBody, String> {
-        if let Some(path) = url
-            .strip_prefix("file:///")
-            .or_else(|| url.strip_prefix("file://"))
-        {
-            let file = File::open(path.replace("%20", " ")).map_err(|error| error.to_string())?;
-            return Ok(FetchedBody {
-                status: 200,
-                reader: Box::new(file),
-            });
+        if let Ok(parsed) = Url::parse(url) {
+            if parsed.scheme() == "file" {
+                let path = parsed
+                    .to_file_path()
+                    .map_err(|_| "The file URL could not be read.".to_string())?;
+                let file = File::open(path).map_err(|error| error.to_string())?;
+                return Ok(FetchedBody {
+                    status: 200,
+                    reader: Box::new(file),
+                });
+            }
         }
         if url.starts_with("https://") {
             return Err("Downloads are not available in this build.".to_string());
         }
         Err("Downloads must use https.".to_string())
     }
+}
+
+/// Fetches local fixtures and pinned archives over HTTPS.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct HttpsFetcher;
+
+impl Fetcher for HttpsFetcher {
+    fn fetch(&self, address: &str) -> Result<FetchedBody, String> {
+        let parsed = Url::parse(address).map_err(|_| "The download URL is invalid.".to_string())?;
+        if parsed.scheme() == "file" {
+            return FileFetcher.fetch(address);
+        }
+        if parsed.scheme() != "https" {
+            return Err("Downloads must use https.".to_string());
+        }
+
+        let agent = ureq::AgentBuilder::new()
+            .timeout(Duration::from_secs(600))
+            .redirects(0)
+            .build();
+        let mut current = parsed;
+        for _ in 0..=10 {
+            match agent.get(current.as_str()).call() {
+                Ok(response) => {
+                    return Ok(FetchedBody {
+                        status: response.status(),
+                        reader: Box::new(response.into_reader()),
+                    });
+                }
+                Err(ureq::Error::Status(status, response)) => {
+                    if !is_redirect(status) {
+                        return Ok(FetchedBody {
+                            status,
+                            reader: Box::new(response.into_reader()),
+                        });
+                    }
+                    let Some(location) = response.header("Location") else {
+                        return Ok(FetchedBody {
+                            status,
+                            reader: Box::new(response.into_reader()),
+                        });
+                    };
+                    current = validate_redirect_target(current.as_str(), location)?;
+                }
+                Err(ureq::Error::Transport(_)) => {
+                    return Err("The download could not be reached.".to_string());
+                }
+            }
+        }
+        Err("The download server redirected too many times.".to_string())
+    }
+}
+
+fn is_redirect(status: u16) -> bool {
+    matches!(status, 301 | 302 | 303 | 307 | 308)
+}
+
+/// Resolves a redirect and rejects targets that leave HTTPS.
+pub fn validate_redirect_target(base: &str, location: &str) -> Result<Url, String> {
+    let base = Url::parse(base).map_err(|_| "The download URL is invalid.".to_string())?;
+    let target = base
+        .join(location)
+        .map_err(|_| "The download redirect URL is invalid.".to_string())?;
+    if target.scheme() != "https" {
+        return Err("Downloads must use https.".to_string());
+    }
+    Ok(target)
 }
 
 /// Why an install stopped.

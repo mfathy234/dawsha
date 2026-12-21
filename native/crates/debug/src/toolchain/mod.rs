@@ -14,7 +14,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use regex::Regex;
 
 use crate::model::{DebugEvent, ToolchainId, ToolchainState, ToolchainStatus};
-use download::{install_artifact, Fetcher, FileFetcher, InstallOptions, MARKER};
+use download::{install_artifact, Fetcher, HttpsFetcher, InstallOptions, MARKER};
 use manifest::{artifact_for, platform_key, spec_of, ArchiveKind, Artifact, ToolSpec};
 use quarantine::{system_xattr, Xattr};
 
@@ -67,7 +67,7 @@ impl ToolchainOptions {
     pub fn new(dir: PathBuf, emit: Arc<dyn Fn(DebugEvent) + Send + Sync>) -> Self {
         Self {
             dir,
-            fetcher: Arc::new(FileFetcher),
+            fetcher: Arc::new(HttpsFetcher),
             platform: std::env::consts::OS.to_string(),
             arch: std::env::consts::ARCH.to_string(),
             dotnet_runtimes: Arc::new(read_dotnet_runtimes),
@@ -149,7 +149,9 @@ impl ToolchainService {
                 .map(|(_, entry)| entry)
                 .unwrap_or("SharpDbg.Cli.dll");
             let artifact = Artifact {
-                url: format!("file://{}", fake.path.to_string_lossy()),
+                url: url::Url::from_file_path(&fake.path)
+                    .map(|value| value.to_string())
+                    .unwrap_or_default(),
                 sha256: fake.sha256.clone(),
                 size: fake.size,
                 kind: ArchiveKind::Zip,
