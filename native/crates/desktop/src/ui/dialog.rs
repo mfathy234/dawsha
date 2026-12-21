@@ -28,6 +28,8 @@ pub enum Verb {
     Overwrite,
     /// Restore an earlier version.
     Restore,
+    /// Empty a list of entries.
+    Clear,
 }
 
 impl Verb {
@@ -42,6 +44,7 @@ impl Verb {
             Verb::Free => "Free",
             Verb::Overwrite => "Overwrite",
             Verb::Restore => "Restore",
+            Verb::Clear => "Clear",
         }
     }
 

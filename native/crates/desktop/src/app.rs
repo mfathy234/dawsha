@@ -4,6 +4,7 @@
 mod apply;
 mod bridge;
 mod chat;
+pub(super) mod clips;
 mod companion;
 pub(crate) mod db;
 mod delivery;
@@ -342,6 +343,8 @@ pub struct App {
     pub layout: Layout,
     /// State for the local developer tools workspace.
     pub tools: tools::ToolsState,
+    pub clips: clips::ClipsState,
+    pub notes: clips::NotesState,
     /// State for the Databases workspace.
     pub db: db::DbState,
     /// The right side panel: its tabs and what they have loaded.
@@ -506,6 +509,9 @@ pub enum Msg {
     SetLayout(Layout),
     /// A control or editor action in the Tools workspace.
     Tools(tools::ToolsMsg),
+    Clips(clips::ClipsMsg),
+    Notes(clips::NotesMsg),
+    SetClipboardHistory(bool),
     /// A control or worker result in the Databases workspace.
     Databases(db::DbMsg),
     /// Focus the next pane (true) or the previous one (false), wrapping around.
@@ -762,6 +768,8 @@ impl App {
             bridge: None,
             layout: Layout::Grid,
             tools: tools::ToolsState::default(),
+            clips: clips::ClipsState::default(),
+            notes: clips::NotesState::default(),
             db: db::DbState::default(),
             panel: Panel::default(),
             locations: Locations::from_env(),
@@ -1236,6 +1244,9 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             }
         }
         Msg::Tools(message) => return tools::update(app, message),
+        Msg::Clips(message) => return clips::update(app, message),
+        Msg::Notes(message) => clips::update_notes(app, message),
+        Msg::SetClipboardHistory(on) => change_settings(app, |s| s.clipboard_history = on),
         Msg::Databases(message) => return db::update(app, message),
         Msg::Cycle(forward) => cycle(app, forward),
         Msg::DismissStatus => app.status.clear(),
