@@ -31,7 +31,7 @@ pub mod typo;
 pub use bar::{bar, BarSize, Level};
 pub use blocks::{span, swatch};
 pub use button::{btn, icon_btn, split, tip_on, IconSize, Kind, Size};
-pub use card::{anchor, card, card_button, card_headed, seam, seam_v, speech, tile, Tile};
+pub use card::{anchor, card, card_button, card_headed, region, seam, seam_v, speech, tile, Tile};
 pub use chip::{chip, counter, mark, tinted, ChipSize, Tone};
 pub use dialog::{confirm, confirm_many, dialog_card, dialog_frame, dialog_layer, modal, Verb};
 pub use field::{check, code_editor, field, toggle};

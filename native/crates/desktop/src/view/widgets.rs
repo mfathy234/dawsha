@@ -15,6 +15,7 @@ pub(super) fn segment<'a>(label: &'a str, on: bool, msg: Msg, p: Palette) -> Ele
         .into()
 }
 
+#[allow(dead_code)] // Removed once the screens still being rebuilt in parallel are merged.
 pub(super) fn mark_view<'a>(kind: Kind, theme: Theme) -> Element<'a, Msg> {
     let (letter, bg, fg) = mark(kind, theme);
     let line = palette(theme, Accent::Emerald).line2;
