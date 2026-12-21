@@ -91,7 +91,9 @@ pub(super) fn services_tick(app: &mut App, now: Instant) -> Task<Msg> {
         tasks.push(read_ports(app, false));
     }
     if on_services {
-        if ui::due(app.services.sample_next, now, app.services.sample_busy) {
+        let sampling_enabled =
+            app.services.page != Page::Performance || app.services.performance.sampling_enabled();
+        if sampling_enabled && ui::due(app.services.sample_next, now, app.services.sample_busy) {
             app.services.sample_next = Some(now + ui::SAMPLE_EVERY);
             tasks.extend(sample(app));
         }
@@ -110,6 +112,9 @@ fn read_ports(app: &App, force: bool) -> Task<Msg> {
 /// Samples the Performance items on that page, or else the process of the selected run when it has one that is alive.
 fn sample(app: &mut App) -> Option<Task<Msg>> {
     if app.services.page == Page::Performance {
+        if !app.services.performance.sampling_enabled() {
+            return None;
+        }
         return pages::sample_performance(app);
     }
     let run = app.services.selected_run()?.clone();
@@ -184,6 +189,15 @@ pub(super) fn services_update(app: &mut App, message: ServicesMsg) -> Task<Msg> 
             app.services.perf_selected = Some(key);
             Task::none()
         }
+        ServicesMsg::PerformanceRange(range) => {
+            app.services.performance.set_range(range);
+            Task::none()
+        }
+        ServicesMsg::TogglePerformancePause => {
+            app.services.performance.toggle_pause();
+            app.services.sample_next = None;
+            Task::none()
+        }
         ServicesMsg::DraftName(text) => {
             app.services.draft.name = text;
             Task::none()
@@ -251,6 +265,9 @@ fn ports_read(app: &mut App, result: Result<PortsSnapshot, String>) -> Task<Msg>
 
 fn sampled(app: &mut App, at: i64, readings: &[Reading]) -> Task<Msg> {
     app.services.sample_busy = false;
+    if app.services.page == Page::Performance && !app.services.performance.sampling_enabled() {
+        return Task::none();
+    }
     let tracked: Vec<String> = if app.services.page == Page::Performance {
         pages::perf_list(&app.services)
             .into_iter()

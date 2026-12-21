@@ -14,6 +14,82 @@ pub const COARSE_EVERY: usize = 3;
 /// Most series tracked at once.
 pub const MAX_SERIES: usize = 32;
 
+/// A history window offered by the Performance page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HistoryRange {
+    /// The most recent minute.
+    Minute,
+    /// The most recent five minutes.
+    #[default]
+    FiveMinutes,
+    /// The most recent fifteen minutes.
+    FifteenMinutes,
+}
+
+impl HistoryRange {
+    /// The label shown by the Performance page.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Minute => "Last 60 seconds",
+            Self::FiveMinutes => "Last 5 minutes",
+            Self::FifteenMinutes => "Last 15 minutes",
+        }
+    }
+
+    /// The length of the window in seconds.
+    pub const fn seconds(self) -> i64 {
+        match self {
+            Self::Minute => 60,
+            Self::FiveMinutes => 300,
+            Self::FifteenMinutes => 900,
+        }
+    }
+}
+
+/// The Performance page's selected history range and sampling state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct PerformanceControls {
+    range: HistoryRange,
+    paused: bool,
+}
+
+impl PerformanceControls {
+    /// The selected history range.
+    pub const fn range(self) -> HistoryRange {
+        self.range
+    }
+
+    /// Selects the history range shown by the graph.
+    pub fn set_range(&mut self, range: HistoryRange) {
+        self.range = range;
+    }
+
+    /// Whether sampling is paused.
+    pub const fn is_paused(self) -> bool {
+        self.paused
+    }
+
+    /// Whether metric sampling should run.
+    pub const fn sampling_enabled(self) -> bool {
+        !self.paused
+    }
+
+    /// Stops metric sampling.
+    pub fn pause(&mut self) {
+        self.paused = true;
+    }
+
+    /// Resumes metric sampling.
+    pub fn resume(&mut self) {
+        self.paused = false;
+    }
+
+    /// Toggles metric sampling between paused and running.
+    pub fn toggle_pause(&mut self) {
+        self.paused = !self.paused;
+    }
+}
+
 /// A fixed-size ring that drops the oldest entry when full.
 #[derive(Debug, Clone)]
 pub struct HistoryRing<T> {
@@ -178,6 +254,11 @@ impl ServiceHistory {
             .copied()
             .filter(|sample| sample.at >= from)
             .collect()
+    }
+
+    /// Samples in one of the Performance page's offered history windows.
+    pub fn window_range(&self, key: &str, range: HistoryRange, now: i64) -> Vec<ResourceSample> {
+        self.window(key, range.seconds(), now)
     }
 
     /// Forgets every series.
