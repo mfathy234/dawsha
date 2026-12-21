@@ -15,7 +15,7 @@ use crate::config_detect::{
     find_entry_line, first_url, guess_script_url, parse_compose_services, quote, split_command_line,
 };
 use crate::config_file::{
-    custom_id, from_input, read_stored, write_stored, StoredConfig, RUN_FILE,
+    custom_id, from_input, read_for_change, read_stored, write_stored, StoredConfig, RUN_FILE,
 };
 use crate::model::{ConfigKind, CustomConfigInput, EntryPoint, RunConfig, RunConfigList};
 use crate::DebugResult;
@@ -509,7 +509,7 @@ pub fn config_list(folder: &str, selected: Option<&str>) -> DebugResult<RunConfi
 
 /// Saves a configuration into `.dawsha/run.json`. Editing a detected one stores an override under its id.
 pub fn save_config(folder: &str, input: &CustomConfigInput) -> DebugResult<String> {
-    let (stored, _) = read_stored(folder);
+    let stored = read_for_change(folder)?;
     let id = input.id.clone().unwrap_or_else(|| custom_id(&input.name));
     let next = from_input(input, &id)?;
     let mut items: Vec<StoredConfig> = stored.into_iter().filter(|item| item.id != id).collect();
@@ -520,7 +520,7 @@ pub fn save_config(folder: &str, input: &CustomConfigInput) -> DebugResult<Strin
 
 /// Removes a saved configuration.
 pub fn remove_config(folder: &str, id: &str) -> DebugResult<()> {
-    let (stored, _) = read_stored(folder);
+    let stored = read_for_change(folder)?;
     let items: Vec<StoredConfig> = stored.into_iter().filter(|item| item.id != id).collect();
     write_stored(folder, &items)
 }
