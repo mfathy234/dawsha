@@ -140,6 +140,12 @@ pub(super) fn top_bar(app: &App, p: Palette) -> Element<'_, Msg> {
                     .style(move |_, status| control(p, status, false))
                     .on_press(Msg::RetryWorktreeSetup(run.cwd.clone())),
             );
+            note = note.push(
+                button(text("Start the agent anyway").size(12))
+                    .padding(Padding::from([3.0, 8.0]))
+                    .style(move |_, status| control(p, status, false))
+                    .on_press(Msg::StartAnywayWorktreeSetup(run.cwd.clone())),
+            );
         }
         bar = bar.push(container(note).max_width(520.0).clip(true));
     }

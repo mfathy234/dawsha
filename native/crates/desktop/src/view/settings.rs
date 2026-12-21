@@ -200,12 +200,34 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
         text("New worktrees get their own copies of your local files. Setup runs in the session terminal before the agent starts.")
             .size(11)
             .color(p.text3),
+        text("Local files to copy").size(13).color(p.text),
+        text_editor(&app.setup_patterns_editor)
+            .placeholder("One .gitignore pattern per line")
+            .on_action(Msg::SetupPatternsEdit)
+            .height(Length::Fixed(84.0))
+            .padding(Padding::from([6.0, 8.0])),
+        text("Saved in .worktreeinclude in the main checkout. Use .gitignore patterns, # comments and ! exclusions. Only ignored files inside the repository are copied, up to 50 MB.")
+            .size(11)
+            .color(p.text3),
+        button(text("Save local files").size(12))
+            .padding(Padding::from([4.0, 10.0]))
+            .style(move |_, status| primary(p, status))
+            .on_press_maybe(setup_folder.map(|_| Msg::SaveWorktreeInclude)),
         text("Setup command").size(13).color(p.text),
         text_editor(&app.setup_command_editor)
             .placeholder("Commands to run in each new worktree")
             .on_action(Msg::SetupCommandEdit)
             .height(Length::Fixed(84.0))
             .padding(Padding::from([6.0, 8.0])),
+        row![]
+            .spacing(4)
+            .extend(app.setup_commands.iter().map(|choice| {
+                button(text(choice.command.clone()).size(11))
+                    .padding(Padding::from([3.0, 7.0]))
+                    .style(move |_, status| control(p, status, false))
+                    .on_press(Msg::SetupCommandSuggestion(choice.command.clone()))
+                    .into()
+            })),
         text(if setup_folder.is_some() {
             "Type your commands, one per line. Commands run in Command Prompt. Clear this field to skip setup. This choice stays in Dawsha for this project."
         } else {

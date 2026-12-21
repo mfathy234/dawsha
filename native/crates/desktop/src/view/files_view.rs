@@ -1,18 +1,20 @@
 //! The Files screen: explorer and search beside the open file tabs and read-only viewer.
 
-use super::{files_explorer, files_viewer};
+use super::{files_debug, files_explorer, files_viewer};
 use crate::app::{App, Msg};
-use crate::files_ui::{Dialog, FilesMode, FilesMsg, FilesState};
+use crate::files_ui::{
+    diagnostics_counts, DiagnosticSeverity, Dialog, FilesMode, FilesMsg, FilesState,
+};
 use crate::theme::Palette;
 use iced::widget::{button, column, container, row, text, TextInput};
 use iced::{Background, Border, Element, Length, Padding};
 
 /// Draws the native Files layout using the active theme's palette.
 pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
-    let explorer = if app.files.mode == FilesMode::Explorer {
-        files_explorer::explorer(&app.files, p)
-    } else {
+    let explorer = if app.files.mode == FilesMode::Search {
         files_explorer::search(&app.files, p)
+    } else {
+        files_explorer::explorer(&app.files, p)
     };
     let mode_row = row![
         mode_button(
@@ -27,6 +29,12 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
             FilesMode::Search,
             p
         ),
+        mode_button(
+            "Run & Debug",
+            app.files.mode == FilesMode::Debug,
+            FilesMode::Debug,
+            p
+        ),
     ]
     .spacing(5)
     .padding(Padding::from([8.0, 8.0]));
@@ -35,16 +43,72 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
         .height(Length::Fill)
         .padding(8)
         .style(move |_| panel_style(p));
-    let right = container(column![
-        files_viewer::tabs(&app.files, p),
-        files_viewer::viewer(&app.files, p)
-    ])
-    .width(Length::Fill)
-    .height(Length::Fill)
-    .style(move |_| panel_style(p));
+    let counts = diagnostics_counts(&app.files.diagnostics);
+    let problems = problems(&app.files, p);
+    let status = row![
+        text(app.files.language_status.clone().unwrap_or_default())
+            .size(11)
+            .color(p.text2),
+        iced::widget::Space::new().width(Length::Fill),
+        text(format!("{} errors · {} warnings", counts.0, counts.1))
+            .size(11)
+            .color(p.text2),
+    ]
+    .padding(Padding::from([5.0, 10.0]));
+    let right_content = if app.files.mode == FilesMode::Debug {
+        files_debug::panel(&app.files.debug, app.files.active_path(), p)
+    } else {
+        column![
+            files_viewer::tabs(&app.files, p),
+            files_viewer::viewer(&app.files, p),
+            problems,
+            status
+        ]
+        .into()
+    };
+    let right = container(right_content)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(move |_| panel_style(p));
     container(row![left, right].spacing(8).padding(8))
         .width(Length::Fill)
         .height(Length::Fill)
+        .into()
+}
+
+fn problems(state: &FilesState, p: Palette) -> Element<'static, Msg> {
+    let mut entries = column![
+        text("Problems").size(12).color(p.text),
+        text(if state.diagnostics.is_empty() { "No problems. Errors and warnings from the language servers show here for the files you open.".to_string() } else { format!("{} problems", state.diagnostics.len()) }).size(11).color(p.text2)
+    ]
+    .spacing(3);
+    for diagnostic in &state.diagnostics {
+        let severity = match diagnostic.severity {
+            DiagnosticSeverity::Error => "Error",
+            DiagnosticSeverity::Warning => "Warning",
+            DiagnosticSeverity::Information => "Info",
+            DiagnosticSeverity::Hint => "Hint",
+        };
+        entries = entries.push(
+            button(
+                text(format!(
+                    "{severity}  {}:{}  {}",
+                    diagnostic.path, diagnostic.line, diagnostic.message
+                ))
+                .size(11)
+                .color(p.text),
+            )
+            .padding(Padding::from([3.0, 6.0]))
+            .on_press(Msg::Files(FilesMsg::Open(
+                diagnostic.path.clone(),
+                Some(diagnostic.line),
+            ))),
+        );
+    }
+    container(entries)
+        .padding(Padding::from([7.0, 10.0]))
+        .width(Length::Fill)
+        .style(move |_| panel_style(p))
         .into()
 }
 
