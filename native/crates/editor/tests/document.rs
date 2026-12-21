@@ -12,7 +12,12 @@ fn utf8_with_lf_round_trips_unchanged() {
     assert_eq!(decoded.line_ending, LineEnding::Lf);
     assert!(!decoded.mixed_line_endings);
     assert_eq!(
-        document::encode(&decoded.text, decoded.encoding, decoded.line_ending),
+        document::encode_with_endings(
+            &decoded.text,
+            decoded.encoding,
+            &decoded.line_endings,
+            decoded.line_ending,
+        ),
         bytes
     );
 }
@@ -42,14 +47,43 @@ fn lone_carriage_return_is_a_line_break() {
 }
 
 #[test]
-fn mixed_line_endings_are_reported_and_saved_with_the_first() {
+fn mixed_line_endings_are_preserved_when_saved() {
     let decoded = document::decode(b"a\r\nb\nc").expect("mixed should decode");
     assert!(decoded.mixed_line_endings);
     assert_eq!(decoded.line_ending, LineEnding::Crlf);
     assert_eq!(
-        document::encode(&decoded.text, decoded.encoding, decoded.line_ending),
-        b"a\r\nb\r\nc".to_vec()
+        document::encode_with_endings(
+            &decoded.text,
+            decoded.encoding,
+            &decoded.line_endings,
+            decoded.line_ending,
+        ),
+        b"a\r\nb\nc".to_vec()
     );
+}
+
+#[test]
+fn editor_keeps_mixed_endings_and_new_lines_take_the_first_ending() {
+    let mut editor = Editor::from_bytes(b"a\r\nb\nc").expect("mixed text should decode");
+    assert_eq!(editor.to_bytes(), b"a\r\nb\nc");
+
+    editor.set_selections(dawsha_editor::Selections::single(
+        dawsha_editor::Selection { anchor: 2, head: 3 },
+    ));
+    editor.insert_text("x\ny").expect("insert should apply");
+
+    assert_eq!(editor.to_bytes(), b"a\r\nx\r\ny\r\nc");
+}
+
+#[test]
+fn editing_one_line_keeps_an_untouched_lines_ending() {
+    let mut editor = Editor::from_bytes(b"a\r\nb\nc").expect("mixed text should decode");
+    editor.set_selections(dawsha_editor::Selections::single(
+        dawsha_editor::Selection { anchor: 0, head: 1 },
+    ));
+    editor.insert_text("x").expect("replace should apply");
+
+    assert_eq!(editor.to_bytes(), b"x\r\nb\nc");
 }
 
 #[test]
