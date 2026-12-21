@@ -43,6 +43,8 @@ pub mod pr_watch_ui;
 pub mod prompt_guard;
 pub mod recent;
 pub mod recordings;
+pub mod run_output;
+pub mod secrets;
 pub mod selection;
 pub mod services;
 pub mod services_pages;

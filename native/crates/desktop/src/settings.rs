@@ -4,11 +4,133 @@ use dawsha_services::run_commands::{sanitize_run_overrides, RunOverride};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Represents the visual theme of the application.
+/// Represents one of the visual themes offered by the application.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Theme {
-    Dark,
-    Light,
+    GridDark,
+    DawshaCards,
+    GraphiteCards,
+    DawshaDaylight,
+    DawshaDaylightDark,
+    Midnight,
+    Graphite,
+    Paper,
+    Nord,
+    CatppuccinMocha,
+    GithubLight,
+}
+
+impl Theme {
+    /// Every theme in the appearance picker, in display order.
+    pub const ALL: [Self; 11] = [
+        Self::GridDark,
+        Self::DawshaCards,
+        Self::GraphiteCards,
+        Self::DawshaDaylight,
+        Self::DawshaDaylightDark,
+        Self::Midnight,
+        Self::Graphite,
+        Self::Paper,
+        Self::Nord,
+        Self::CatppuccinMocha,
+        Self::GithubLight,
+    ];
+
+    /// The stable identifier saved in settings.
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::GridDark => "grid-dark",
+            Self::DawshaCards => "dawsha-cards",
+            Self::GraphiteCards => "graphite-cards",
+            Self::DawshaDaylight => "dawsha-daylight",
+            Self::DawshaDaylightDark => "dawsha-daylight-dark",
+            Self::Midnight => "midnight",
+            Self::Graphite => "graphite",
+            Self::Paper => "paper",
+            Self::Nord => "nord",
+            Self::CatppuccinMocha => "catppuccin-mocha",
+            Self::GithubLight => "github-light",
+        }
+    }
+
+    /// The display name used by Electron's appearance picker.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::GridDark => "Dawsha",
+            Self::DawshaCards => "Dawsha Cards",
+            Self::GraphiteCards => "Graphite Cards",
+            Self::DawshaDaylight => "Dawsha Daylight",
+            Self::DawshaDaylightDark => "Dawsha Daylight, dark terminal",
+            Self::Midnight => "Midnight",
+            Self::Graphite => "Graphite",
+            Self::Paper => "Paper",
+            Self::Nord => "Nord",
+            Self::CatppuccinMocha => "Catppuccin Mocha",
+            Self::GithubLight => "GitHub Light",
+        }
+    }
+
+    /// Whether the app surfaces use a light palette.
+    pub const fn is_light(self) -> bool {
+        matches!(
+            self,
+            Self::DawshaDaylight | Self::DawshaDaylightDark | Self::Paper | Self::GithubLight
+        )
+    }
+
+    /// Resolves current IDs and migrates settings from the former two-theme picker.
+    pub fn from_id(value: &str) -> Option<Self> {
+        Some(match value {
+            "grid-dark" | "Dark" | "dark" => Self::GridDark,
+            "dawsha-cards" => Self::DawshaCards,
+            "graphite-cards" => Self::GraphiteCards,
+            "dawsha-daylight" | "Light" | "light" => Self::DawshaDaylight,
+            "dawsha-daylight-dark" => Self::DawshaDaylightDark,
+            "midnight" => Self::Midnight,
+            "graphite" => Self::Graphite,
+            "paper" => Self::Paper,
+            "nord" => Self::Nord,
+            "catppuccin-mocha" => Self::CatppuccinMocha,
+            "github-light" => Self::GithubLight,
+            _ => return None,
+        })
+    }
+
+    /// Compatibility alias for code written before the full theme picker.
+    #[allow(non_upper_case_globals)]
+    pub const Dark: Self = Self::GridDark;
+    /// Compatibility alias for code written before the full theme picker.
+    #[allow(non_upper_case_globals)]
+    pub const Light: Self = Self::DawshaDaylight;
+}
+
+/// The optional accent applied over a theme.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Accent {
+    /// Uses the accent shipped with the selected theme.
+    #[default]
+    Emerald,
+    /// Applies the Ember orange accent.
+    Ember,
+}
+
+impl Accent {
+    /// The stable identifier saved in settings.
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Emerald => "",
+            Self::Ember => "ember",
+        }
+    }
+
+    /// Resolves a saved accent ID, defaulting to the theme's own accent.
+    pub fn from_id(value: &str) -> Self {
+        if value == "ember" {
+            Self::Ember
+        } else {
+            Self::Emerald
+        }
+    }
 }
 
 /// Application configuration settings.
@@ -17,6 +139,8 @@ pub struct Settings {
     pub shell: Option<String>,
     pub font_size: f32,
     pub theme: Theme,
+    /// Optional accent override applied to the selected theme.
+    pub accent: Accent,
     pub confirm_close: bool,
     /// The folder new sessions start in; None is the supervisor's own folder.
     pub folder: Option<String>,
@@ -55,7 +179,8 @@ impl Default for Settings {
         Self {
             shell: None,
             font_size: 14.0,
-            theme: Theme::Dark,
+            theme: Theme::GridDark,
+            accent: Accent::Emerald,
             confirm_close: true,
             folder: None,
             recent_folders: Vec::new(),
@@ -161,21 +286,24 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
 
     if let Some(v) = obj.get("theme") {
         match v.as_str() {
-            Some(s) => {
-                let lower = s.to_lowercase();
-                if lower == "dark" {
-                    settings.theme = Theme::Dark;
-                } else if lower == "light" {
-                    settings.theme = Theme::Light;
-                } else {
-                    settings.theme = Theme::Dark;
+            Some(s) => match Theme::from_id(s) {
+                Some(theme) => settings.theme = theme,
+                None => {
+                    settings.theme = Theme::GridDark;
                     warnings.push("Invalid theme value".into());
                 }
-            }
+            },
             None => {
                 settings.theme = Theme::Dark;
                 warnings.push("Theme must be a string".into());
             }
+        }
+    }
+
+    if let Some(v) = obj.get("accent") {
+        match v.as_str() {
+            Some(value) => settings.accent = Accent::from_id(value),
+            None => warnings.push("Accent must be a string".into()),
         }
     }
 
@@ -322,15 +450,11 @@ pub fn to_json(settings: &Settings) -> String {
         .iter()
         .map(|folder| (folder.clone(), json!({ "mergeConfirmed": true })))
         .collect();
-    let theme_str = match settings.theme {
-        Theme::Dark => "dark",
-        Theme::Light => "light",
-    };
-
     let val = json!({
         "shell": settings.shell,
         "fontSize": settings.font_size,
-        "theme": theme_str,
+        "theme": settings.theme.id(),
+        "accent": settings.accent.id(),
         "confirmClose": settings.confirm_close,
         "folder": settings.folder,
         "recentFolders": settings.recent_folders,

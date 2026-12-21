@@ -172,10 +172,14 @@ pub struct FilesState {
     pub writing: bool,
     /// Diagnostics reported for open source files by their language servers.
     pub diagnostics: Vec<Diagnostic>,
+    /// Diagnostics contributed by the most recent run build.
+    pub build_diagnostics: Vec<Diagnostic>,
     /// Language server text shown beside the active file's status.
     pub language_status: Option<String>,
     /// Code navigation results shown over the editor.
     pub nav_panel: Option<crate::app::files::nav::NavPanel>,
+    /// Back and forward locations created by code navigation jumps.
+    pub nav_history: crate::app::files::nav_history::History,
     /// Hover card text shown over the editor after a pointer rest.
     pub nav_hover: Option<(String, String)>,
     /// Last word under the pointer and when its hover delay started.
@@ -261,6 +265,10 @@ pub struct FilesDebugState {
     pub output: String,
     /// App and event sequence currently represented in the output view.
     pub output_key: Option<(String, u64)>,
+    /// The port and listener reported by the latest failed start.
+    pub port_failure: Option<(u16, Option<dawsha_debug::model::PortOwner>)>,
+    /// Whether the named port owner is awaiting confirmation.
+    pub confirm_stop_owner: bool,
     /// The current debug session, if one is open.
     pub session: Option<dawsha_debug::model::SessionSnapshot>,
     /// Stack frames for the paused session.
@@ -754,6 +762,14 @@ pub enum FilesMsg {
     DebugRun,
     /// Starts the selected configuration under the debugger.
     DebugStart,
+    /// Retry the selected run on the next port.
+    DebugNextPort,
+    /// Ask before stopping the listener that owns the failed run's port.
+    DebugStopPortOwner,
+    /// Confirm or cancel stopping the named port owner.
+    DebugConfirmStopOwner(bool),
+    /// The confirmed port owner stop finished.
+    DebugPortOwnerStopped(Result<bool, String>),
     /// Stops the latest app started from the panel.
     DebugStop,
     /// Restarts the latest app started from the panel.
@@ -829,6 +845,10 @@ pub enum FilesMsg {
     NavigationHoverAt(String, usize),
     /// Open one code navigation result.
     NavigationOpen(String, usize),
+    /// Moves to the previous code navigation location.
+    NavigationBack,
+    /// Moves to the next code navigation location.
+    NavigationForward,
     /// Close the current navigation panel or hover card.
     NavigationDismiss,
     /// Start renaming the symbol under the caret.
@@ -892,6 +912,10 @@ pub enum FilesMsg {
     ProfilerOpenTrace(String),
     /// A trace was opened.
     ProfilerTraceOpened(Result<dawsha_profiler::model::OpenTrace, String>),
+    /// Shows the profiler frame and inclusive time under the pointer.
+    ProfilerFrameHovered(Option<(String, f64)>),
+    /// Opens a profiler frame's project source when it resolves inside the project.
+    ProfilerFrameSelected(String),
     /// Take a heap snapshot.
     ProfilerHeapTake,
     /// Compare two heap snapshots.

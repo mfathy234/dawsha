@@ -31,6 +31,10 @@ pub struct ProfilerState {
     pub counter_seq: u64,
     /// The opened trace id, when a trace is shown.
     pub opened_trace: Option<String>,
+    /// Call tree for the currently opened trace.
+    pub flame: Option<dawsha_profiler::speedscope::FlameData>,
+    /// Frame label and inclusive time under the pointer in the flame chart.
+    pub hovered_frame: Option<(String, f64)>,
     /// The latest heap comparison.
     pub heap_diff: Option<HeapDiff>,
     /// Snapshot ids used by the current comparison.
@@ -68,6 +72,7 @@ impl ProfilerState {
     /// Stores a trace and its hot paths for the current view.
     pub fn apply_trace(&mut self, opened: dawsha_profiler::model::OpenTrace) {
         self.opened_trace = Some(opened.trace.id.clone());
+        self.flame = Some(opened.flame.clone());
         self.hot_paths = opened
             .flame
             .hot

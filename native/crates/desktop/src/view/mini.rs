@@ -16,7 +16,7 @@ const PIP_SIZE: f32 = 36.0;
 
 /// The Mini window's contents.
 pub(super) fn mini_window(app: &App) -> Element<'_, Msg> {
-    let p = palette(app.settings.theme);
+    let p = palette(app.settings.theme, app.settings.accent);
     let rows = mini::rows(&app.panes);
     let summary = mini::summary(&rows);
     let mut list: Column<'static, Msg> = Column::new().spacing(4);

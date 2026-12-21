@@ -113,7 +113,7 @@ use crate::selection::Point;
 use crate::services::{open_accounts, system_clock, AccountOp, AccountsUpdate, Locations};
 use crate::services_ui::ServicesState;
 use crate::session_outputs::SessionOutput;
-use crate::settings::{Settings, Theme};
+use crate::settings::{Accent, Settings, Theme};
 use crate::skills_service::{SkillExport, SkillOp, SkillsUpdate};
 use crate::skills_view::{SkillFilter, SkillKind};
 use crate::startup::StartupState;
@@ -402,6 +402,8 @@ pub enum Msg {
     ConfirmClose,
     ToggleSettings,
     SetTheme(Theme),
+    /// Change the accent overlay immediately and save it with the settings.
+    SetAccent(Accent),
     FontSize(f32),
     SetConfirmClose(bool),
     /// A change to the selected folder's multiline setup command editor.
@@ -999,6 +1001,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Picked(Some(folder)) | Msg::UseFolder(folder) => use_folder(app, &folder),
         Msg::Picked(None) => {}
         Msg::SetTheme(theme) => change_settings(app, |s| s.theme = theme),
+        Msg::SetAccent(accent) => change_settings(app, |s| s.accent = accent),
         Msg::FontSize(size) => {
             change_settings(app, |s| s.font_size = size.clamp(8.0, 32.0));
             resize_all(app);

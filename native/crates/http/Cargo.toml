@@ -13,7 +13,9 @@ hmac = "0.12"
 md-5 = "0.10"
 url = "2"
 unicode-normalization = "0.1"
-ureq = "2"
+ureq = { version = "2", features = ["gzip", "brotli", "native-tls"] }
+native-tls = "0.2"
+flate2 = "1"
 
 [lints]
 workspace = true

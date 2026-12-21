@@ -16,6 +16,7 @@ mod files_debug;
 mod files_explorer;
 mod files_nav;
 mod files_profiler;
+mod files_profiler_chart;
 mod files_scm;
 mod files_testing;
 mod files_view;
@@ -76,7 +77,7 @@ pub fn view(app: &App, window: window::Id) -> Element<'_, Msg> {
 }
 
 fn main_view(app: &App) -> Element<'_, Msg> {
-    let p = palette(app.settings.theme);
+    let p = palette(app.settings.theme, app.settings.accent);
     let mut body = if app.layout == Layout::Files {
         row![grid(app, p)].height(Length::Fill)
     } else {

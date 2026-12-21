@@ -6,8 +6,10 @@ mod deletion;
 mod files;
 mod machine;
 mod mutations;
+mod request_body;
 mod response_files;
 mod risk;
+mod run_data;
 mod runner;
 mod secrets;
 mod transport;
@@ -19,23 +21,32 @@ mod workspace_private;
 pub use auth::{apply_auth, apply_auth_for_request, digest_header};
 pub use cookies::{cookies_for, merge_cookies, Cookie};
 pub use deletion::{delete_folder_preview, delete_request_preview};
-pub use files::{atomic_json, read_json, slug, within};
-pub use machine::{load_machine_state, save_machine_state, MachineCipher};
+pub use files::{
+    atomic_json, atomic_json_with_boundary, read_json, read_json_with_boundary, slug,
+    validate_boundary, within,
+};
+pub use machine::{
+    load_machine_state, save_machine_state, MachineCipher, MACHINE_HISTORY_LIMIT, MACHINE_RUN_LIMIT,
+};
 pub use mutations::{
     add_environment, delete_environment, delete_folder, delete_request, duplicate_collection,
     move_item, rename_collection, rename_environment, save_folder, save_request,
 };
+pub use request_body::resolve_file;
 pub use response_files::{
     prune_responses, read_response, redact_response_file, save_response, INLINE_BODY_LIMIT,
     MAX_STORED_RESPONSE_BYTES,
 };
 pub use risk::{approval_risk, RequestRisk};
-pub use runner::{ordered_requests, run_collection, RunStep};
+pub use runner::{
+    ordered_requests, parse_data, run_collection, run_collection_controlled, RunContext,
+    RunProgress, RunStep, RunnerOptions,
+};
 pub use secrets::SecretProvider;
-pub use transport::{resolve_file, send_http};
+pub use transport::{send_http, send_http_cancellable};
 pub use validation::validate_http_request;
 pub use variables::{describe_variables, replace_variables, resolve_variable};
-pub use workspace::{load_workspace, save_workspace, workspace_root};
+pub use workspace::{load_workspace, save_workspace, transaction_workspace, workspace_root};
 pub use workspace_private::{load_workspace_with_secrets, save_workspace_with_secrets};
 
 use serde_json::Value;

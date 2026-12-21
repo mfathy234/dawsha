@@ -12,8 +12,10 @@ pub fn save_workspace_with_secrets(
     cipher: &dyn MachineCipher,
     provider: &dyn SecretProvider,
 ) -> Result<(), String> {
+    let mut normalized = workspace.clone();
+    normalize_secret_variables(&mut normalized);
     let mut values = Map::new();
-    for (scope, variables) in variable_scopes(workspace) {
+    for (scope, variables) in variable_scopes(&normalized) {
         let mut scoped = Map::new();
         for variable in variables {
             let (Some(key), Some(value)) = (
@@ -38,13 +40,50 @@ pub fn save_workspace_with_secrets(
         )])),
         cipher,
     )?;
-    let mut shared = workspace.clone();
-    protect_request_values(
-        &mut shared,
-        &collect_secrets(workspace, provider)?,
-        provider,
-    )?;
-    crate::save_workspace(root, &shared)
+    let collected = collect_secrets(&normalized, provider)?;
+    protect_request_values(&mut normalized, &collected, provider)?;
+    crate::save_workspace(root, &normalized)
+}
+
+fn normalize_secret_variables(workspace: &mut Value) {
+    if let Some(globals) = workspace.get_mut("globals") {
+        normalize_variable_scope(globals);
+    }
+    if let Some(environments) = workspace
+        .get_mut("environments")
+        .and_then(Value::as_array_mut)
+    {
+        for environment in environments {
+            if let Some(variables) = environment.get_mut("variables") {
+                normalize_variable_scope(variables);
+            }
+        }
+    }
+}
+
+fn normalize_variable_scope(variables: &mut Value) {
+    if let Some(rows) = variables.as_array_mut() {
+        for variable in rows {
+            let key = variable
+                .get("key")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            if sensitive(key) {
+                variable["type"] = Value::String("secret".to_owned());
+                if variable
+                    .get("currentValue")
+                    .and_then(Value::as_str)
+                    .is_none_or(str::is_empty)
+                {
+                    variable["currentValue"] = variable
+                        .get("sharedValue")
+                        .cloned()
+                        .unwrap_or(Value::String(String::new()));
+                }
+                variable["sharedValue"] = Value::String(String::new());
+            }
+        }
+    }
 }
 
 /// Loads workspace files and restores current values from encrypted state and the secret provider.
@@ -186,13 +225,19 @@ fn protect_request_values(
                 .and_then(Value::as_str)
                 .unwrap_or("collection")
                 .to_owned();
+            let requests = collection
+                .as_object_mut()
+                .and_then(|object| object.remove("requests"));
             protect_value(collection, "", &id, secrets, provider)?;
-            if let Some(requests) = collection
-                .get_mut("requests")
-                .and_then(Value::as_object_mut)
-            {
+            if let Some(Value::Object(requests)) = requests {
+                let mut protected = Map::new();
                 for (request_id, request) in requests {
-                    protect_value(request, "", request_id, secrets, provider)?;
+                    let mut request = request;
+                    protect_value(&mut request, "", &request_id, secrets, provider)?;
+                    protected.insert(request_id, request);
+                }
+                if let Some(object) = collection.as_object_mut() {
+                    object.insert("requests".to_owned(), Value::Object(protected));
                 }
             }
         }
@@ -208,8 +253,21 @@ fn protect_value(
     provider: &dyn SecretProvider,
 ) -> Result<(), String> {
     if let Some(text) = value.as_str() {
+        if field == "text" || field == "body" || field == "variables" {
+            if let Ok(mut parsed) = serde_json::from_str::<Value>(text) {
+                let original = parsed.clone();
+                protect_value(&mut parsed, "", request_id, secrets, provider)?;
+                if parsed != original {
+                    *value = Value::String(
+                        serde_json::to_string(&parsed)
+                            .map_err(|_| "A request body could not be encoded.".to_owned())?,
+                    );
+                }
+                return Ok(());
+            }
+        }
         if field == "url" {
-            *value = Value::String(protect_query(text, request_id, provider)?);
+            *value = Value::String(protect_url(text, request_id, provider)?);
             return Ok(());
         }
         if let Some((_, key)) = secrets
@@ -234,16 +292,54 @@ fn protect_value(
         ) {
             if sensitive(&name) && !text.is_empty() && !text.starts_with("{{") {
                 let secret_key = format!("request_{request_id}_{name}");
-                provider.set("globals", &secret_key, text.trim_start_matches("Bearer "))?;
-                let replacement = if text
-                    .get(..7)
-                    .is_some_and(|prefix| prefix.eq_ignore_ascii_case("Bearer "))
-                {
-                    format!("Bearer {{{{globals:{secret_key}}}}}")
+                let authorization = name.eq_ignore_ascii_case("authorization");
+                let (scheme, credential) = if authorization {
+                    text.split_once(char::is_whitespace)
+                        .map(|(scheme, credential)| (Some(scheme), credential.trim()))
+                        .unwrap_or((None, text.as_str()))
                 } else {
-                    format!("{{{{globals:{secret_key}}}}}")
+                    (None, text.as_str())
                 };
+                let bearer = authorization
+                    && scheme.is_some_and(|scheme| scheme.eq_ignore_ascii_case("bearer"));
+                let bearer = bearer
+                    || (!authorization
+                        && text
+                            .chars()
+                            .take(7)
+                            .collect::<String>()
+                            .eq_ignore_ascii_case("Bearer "));
+                let token = if bearer {
+                    if authorization {
+                        credential.to_owned()
+                    } else {
+                        text.chars().skip(7).collect::<String>()
+                    }
+                } else {
+                    credential.to_owned()
+                };
+                provider.set("globals", &secret_key, &token)?;
+                let replacement = scheme.map_or_else(
+                    || format!("{{{{globals:{secret_key}}}}}"),
+                    |scheme| format!("{scheme} {{{{globals:{secret_key}}}}}"),
+                );
                 object.insert("value".to_owned(), Value::String(replacement));
+            }
+        }
+        if object.get("type").and_then(Value::as_str) == Some("apikey") {
+            if let Some(text) = object
+                .get("value")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+            {
+                if !text.is_empty() && !text.starts_with("{{") {
+                    let secret_key = format!("request_{request_id}_apiKey");
+                    provider.set("globals", &secret_key, &text)?;
+                    object.insert(
+                        "value".to_owned(),
+                        Value::String(format!("{{{{globals:{secret_key}}}}}")),
+                    );
+                }
             }
         }
         for (key, item) in object {
@@ -289,6 +385,45 @@ fn protect_query(
     };
     Ok(format!("{base}?{}{suffix}", output.join("&")))
 }
+
+fn protect_url(
+    url: &str,
+    request_id: &str,
+    provider: &dyn SecretProvider,
+) -> Result<String, String> {
+    let query_safe = protect_query(url, request_id, provider)?;
+    let Some((scheme, remainder)) = query_safe.split_once("://") else {
+        return Ok(query_safe);
+    };
+    let mut authority = String::new();
+    let mut suffix = String::new();
+    let mut in_suffix = false;
+    for character in remainder.chars() {
+        if !in_suffix && matches!(character, '/' | '?' | '#') {
+            in_suffix = true;
+        }
+        if in_suffix {
+            suffix.push(character);
+        } else {
+            authority.push(character);
+        }
+    }
+    let Some((userinfo, host)) = authority.rsplit_once('@') else {
+        return Ok(query_safe);
+    };
+    let Some((user, password)) = userinfo.split_once(':') else {
+        return Ok(query_safe);
+    };
+    if password.is_empty() || password.starts_with("{{") {
+        return Ok(query_safe);
+    }
+    let key = format!("request_{request_id}_password");
+    provider.set("globals", &key, password)?;
+    Ok(format!(
+        "{scheme}://{user}:{{{{globals:{key}}}}}@{host}{suffix}"
+    ))
+}
+
 fn sensitive(field: &str) -> bool {
     let key = field.to_ascii_lowercase();
     [
@@ -303,6 +438,8 @@ fn sensitive(field: &str) -> bool {
         "credential",
         "private-key",
         "private_key",
+        "privatekey",
+        "accesskey",
     ]
     .iter()
     .any(|needle| key.contains(needle))

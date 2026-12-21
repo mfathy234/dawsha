@@ -85,7 +85,15 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
     ]
     .padding(Padding::from([5.0, 10.0]));
     let right_content: Element<'_, Msg> = if app.files.mode == FilesMode::Debug {
-        files_debug::panel(&app.files.debug, app.files.active_path(), p)
+        let mut debug_column = column![files_debug::panel(
+            &app.files.debug,
+            app.files.active_path(),
+            p
+        )];
+        if !app.files.diagnostics.is_empty() {
+            debug_column = debug_column.push(problems);
+        }
+        debug_column.into()
     } else {
         let mut editor_column = column![files_viewer::tabs(&app.files, p)];
         if app.files.find_open {
@@ -94,7 +102,7 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
         let viewer = files_viewer::viewer(
             &app.files,
             p,
-            app.settings.theme == crate::settings::Theme::Dark,
+            !app.settings.theme.is_light(),
             app.settings.font_size,
         );
         let viewer = if let Some(overlay) = super::files_nav::overlay(&app.files, p) {
