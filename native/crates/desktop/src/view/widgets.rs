@@ -1,11 +1,9 @@
 //! Small shared pieces: segmented buttons, agent marks, fonts and the control, row and button styles.
 
 use crate::app::Msg;
-use crate::pane::Kind;
-use crate::settings::{Accent, Theme};
-use crate::theme::{mark, palette, Palette, RADIUS_CONTROL};
+use crate::theme::{Palette, RADIUS_CONTROL};
 use iced::widget::{button, container, text};
-use iced::{Background, Border, Color, Element, Font, Length, Padding};
+use iced::{Background, Border, Color, Element, Font, Padding};
 
 pub(super) fn segment<'a>(label: &'a str, on: bool, msg: Msg, p: Palette) -> Element<'a, Msg> {
     button(text(label).size(12))
@@ -13,39 +11,6 @@ pub(super) fn segment<'a>(label: &'a str, on: bool, msg: Msg, p: Palette) -> Ele
         .style(move |_, status| control(p, status, on))
         .on_press(msg)
         .into()
-}
-
-#[allow(dead_code)] // Removed once the screens still being rebuilt in parallel are merged.
-pub(super) fn mark_view<'a>(kind: Kind, theme: Theme) -> Element<'a, Msg> {
-    let (letter, bg, fg) = mark(kind, theme);
-    let line = palette(theme, Accent::Emerald).line2;
-    container(
-        text(letter)
-            .size(11)
-            .font(Font {
-                weight: iced::font::Weight::Semibold,
-                ..Font::MONOSPACE
-            })
-            .color(fg),
-    )
-    .width(Length::Fixed(20.0))
-    .height(Length::Fixed(20.0))
-    .center_x(Length::Fixed(20.0))
-    .center_y(Length::Fixed(20.0))
-    .style(move |_| container::Style {
-        background: Some(Background::Color(bg)),
-        border: Border {
-            color: if kind == Kind::Shell {
-                line
-            } else {
-                Color::TRANSPARENT
-            },
-            width: 1.0,
-            radius: (RADIUS_CONTROL - 2.0).into(),
-        },
-        ..container::Style::default()
-    })
-    .into()
 }
 
 pub(super) fn bold() -> Font {
