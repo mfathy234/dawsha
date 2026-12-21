@@ -28,6 +28,7 @@ mod home_needs;
 mod home_ports;
 mod home_pr;
 mod home_upnext;
+mod http;
 mod menus;
 mod mini;
 mod missions;
@@ -159,6 +160,9 @@ fn companion_layer(app: &App) -> Element<'_, Msg> {
 fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
     if app.layout == Layout::Tools {
         return tools::tools_view(app, p);
+    }
+    if app.layout == Layout::Http {
+        return http::http_view(app, p);
     }
     if app.layout == Layout::Files {
         return files_view::files_view(app, p);

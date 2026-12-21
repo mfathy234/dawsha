@@ -9,6 +9,9 @@ mod delivery;
 pub mod files;
 mod folders;
 mod home;
+pub mod http;
+mod http_editor;
+mod http_run;
 mod item_start;
 mod keys;
 mod launch;
@@ -221,6 +224,8 @@ pub enum Layout {
     Files,
     /// Local developer utilities for text, encodings, time and cryptography.
     Tools,
+    /// The HTTP request workspace and collection runner.
+    Http,
 }
 
 impl Layout {
@@ -236,6 +241,7 @@ impl Layout {
             "delivery" => Some(Layout::Delivery),
             "files" => Some(Layout::Files),
             "tools" => Some(Layout::Tools),
+            "http" => Some(Layout::Http),
             _ => None,
         }
     }
@@ -310,6 +316,8 @@ pub struct App {
     pub delivery: crate::delivery_ui::DeliveryState,
     /// The Files layout: the project tree, the open tabs, find in files and the explorer dialogs.
     pub files: crate::files_ui::FilesState,
+    /// The HTTP workspace, request editor, response, and runner.
+    pub http: http::HttpState,
     /// Run and debug services, created the first time the Files panel starts an app.
     pub(crate) debug_runtime: Option<Arc<files::debug_runtime::DebugRuntime>>,
     /// Whether the next agent starts in a new worktree of the chosen folder.
@@ -377,6 +385,8 @@ pub enum Msg {
     Delivery(crate::delivery_ui::DeliveryMsg),
     /// A message of the Files layout.
     Files(crate::files_ui::FilesMsg),
+    /// A message from the HTTP workspace.
+    Http(http::HttpMsg),
     /// A message of a pane header or the merge-when-green confirm.
     PrWatch(crate::pr_watch_ui::PrWatchMsg),
     /// The top bar's "In a new worktree" switch.
@@ -651,6 +661,7 @@ impl App {
             services: ServicesState::new(),
             delivery: crate::delivery_ui::DeliveryState::default(),
             files: crate::files_ui::FilesState::default(),
+            http: http::HttpState::default(),
             debug_runtime: None,
             worktree_launch: false,
             pr_watch: crate::pr_watch_ui::PrWatchState::default(),
@@ -715,7 +726,8 @@ impl App {
             | Layout::Services
             | Layout::Delivery
             | Layout::Files
-            | Layout::Tools => Vec::new(),
+            | Layout::Tools
+            | Layout::Http => Vec::new(),
             Layout::Focus if self.panes.is_empty() => Vec::new(),
             Layout::Focus => vec![(self.focused.min(self.panes.len() - 1), self.grid_area())],
         }
@@ -816,6 +828,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Services(message) => return services_update(app, message),
         Msg::Delivery(message) => return delivery_update(app, message),
         Msg::Files(message) => return files_update(app, message),
+        Msg::Http(message) => return http::update(app, message),
         Msg::PrWatch(message) => return pr_watch::pr_watch_update(app, message),
         Msg::PaneSessions(found) => sessions_found(app, found),
         Msg::TogglePanel => return toggle_panel(app),
@@ -974,6 +987,9 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             }
             if layout == Layout::Files {
                 return files_tick(app);
+            }
+            if layout == Layout::Http && app.http.workspace.is_none() {
+                return http::update(app, http::HttpMsg::Load);
             }
         }
         Msg::Tools(message) => return tools::update(app, message),
