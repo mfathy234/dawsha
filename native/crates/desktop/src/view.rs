@@ -13,6 +13,8 @@ mod companion;
 mod delivery;
 mod dialogs;
 mod files_explorer;
+mod files_profiler;
+mod files_testing;
 mod files_view;
 mod files_viewer;
 mod home;

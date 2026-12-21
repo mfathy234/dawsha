@@ -9,10 +9,11 @@ use iced::{Background, Border, Element, Length, Padding};
 
 /// Draws the native Files layout using the active theme's palette.
 pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
-    let explorer = if app.files.mode == FilesMode::Explorer {
-        files_explorer::explorer(&app.files, p)
-    } else {
-        files_explorer::search(&app.files, p)
+    let explorer = match app.files.mode {
+        FilesMode::Explorer => files_explorer::explorer(&app.files, p),
+        FilesMode::Search => files_explorer::search(&app.files, p),
+        FilesMode::Tests => super::files_testing::testing_view(&app.files.testing, p),
+        FilesMode::Profiler => super::files_profiler::profiler_view(&app.files.profiler, p),
     };
     let mode_row = row![
         mode_button(
@@ -25,6 +26,18 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
             "Search",
             app.files.mode == FilesMode::Search,
             FilesMode::Search,
+            p
+        ),
+        mode_button(
+            "Tests",
+            app.files.mode == FilesMode::Tests,
+            FilesMode::Tests,
+            p
+        ),
+        mode_button(
+            "Profiler",
+            app.files.mode == FilesMode::Profiler,
+            FilesMode::Profiler,
             p
         ),
     ]

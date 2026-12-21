@@ -13,6 +13,7 @@ use std::sync::Arc;
 use dawsha_files::{
     list_project, name_of, search_files, watch_project, ErrorFn, DEBOUNCE, MAX_PENDING,
 };
+use dawsha_testing::model::{TestRunRequest, TestScope};
 use iced::widget::scrollable::AbsoluteOffset;
 use iced::Task;
 
@@ -47,6 +48,16 @@ pub(super) fn files_tick(app: &mut App) -> Task<Msg> {
     }
     let folder = current_folder(app);
     app.files.set_folder(folder.clone());
+    let events = app
+        .files
+        .testing
+        .events
+        .lock()
+        .map(|mut queue| std::mem::take(&mut *queue))
+        .unwrap_or_default();
+    for event in events {
+        app.files.testing.apply_event(event);
+    }
     let Some(folder) = folder else {
         return Task::none();
     };
@@ -166,8 +177,160 @@ pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
         FilesMsg::DialogCancel => app.files.dialog = None,
         FilesMsg::Written(result) => return written(app, result),
         FilesMsg::DismissNotice => app.files.notice = None,
+        FilesMsg::TestingDiscover => return testing_discover(&mut app.files),
+        FilesMsg::TestingRunAll => return testing_run(&mut app.files, None),
+        FilesMsg::TestingRunOne(id) => return testing_run(&mut app.files, Some(vec![id])),
+        FilesMsg::TestingRunFailed => {
+            let ids = app.files.testing.failed_ids();
+            return testing_run(&mut app.files, Some(ids));
+        }
+        FilesMsg::TestingCancel => {
+            if let (Some(service), Some(run_id)) =
+                (&app.files.testing.service, &app.files.testing.run_id)
+            {
+                service.cancel(run_id);
+            }
+        }
+        FilesMsg::TestingCoverage(enabled) => app.files.testing.coverage = enabled,
+        FilesMsg::TestingDiscovered(result) => {
+            app.files.testing.discovering = false;
+            match result {
+                Ok(discovery) => {
+                    app.files.testing.add_tests(discovery.tests);
+                    app.files.testing.message = if discovery.truncated {
+                        Some("The test list was shortened.".into())
+                    } else {
+                        None
+                    };
+                }
+                Err(error) => app.files.testing.message = Some(error),
+            }
+        }
+        FilesMsg::TestingEvent(event) => app.files.testing.apply_event(event),
+        FilesMsg::ProfilerRefresh => return profiler_refresh(&mut app.files),
+        FilesMsg::ProfilerLoaded(status, processes, traces, heaps) => {
+            app.files.profiler.busy = false;
+            match status {
+                Ok(value) => app.files.profiler.status = Some(value),
+                Err(error) => app.files.profiler.message = Some(error),
+            }
+            match processes {
+                Ok(value) => {
+                    app.files.profiler.processes = value;
+                    if app.files.profiler.selected_pid.is_some_and(|pid| {
+                        !app.files
+                            .profiler
+                            .processes
+                            .iter()
+                            .any(|process| process.pid == pid)
+                    }) {
+                        app.files.profiler.selected_pid = None;
+                    }
+                }
+                Err(error) => app.files.profiler.message = Some(error),
+            }
+            app.files.profiler.traces = traces;
+            app.files.profiler.heaps = heaps;
+        }
+        FilesMsg::ProfilerInstall(tool) => {
+            let service = app.files.profiler.service();
+            app.files.profiler.busy = true;
+            return Task::perform(async move { service.install(tool) }, |result| {
+                wrap(FilesMsg::ProfilerInstalled(result))
+            });
+        }
+        FilesMsg::ProfilerSelect(pid) => app.files.profiler.selected_pid = Some(pid),
+        FilesMsg::ProfilerInstalled(result) => {
+            app.files.profiler.busy = false;
+            app.files.profiler.message = result
+                .err()
+                .or_else(|| Some("Profiler tool installed.".into()));
+            return profiler_refresh(&mut app.files);
+        }
     }
     Task::none()
+}
+
+fn profiler_refresh(state: &mut FilesState) -> Task<Msg> {
+    state.profiler.busy = true;
+    let service = state.profiler.service();
+    Task::perform(
+        async move {
+            (
+                Ok(service.status()),
+                service.processes(),
+                service.traces(),
+                service.heap_list(),
+            )
+        },
+        |(status, processes, traces, heaps)| {
+            wrap(FilesMsg::ProfilerLoaded(status, processes, traces, heaps))
+        },
+    )
+}
+
+fn testing_discover(state: &mut FilesState) -> Task<Msg> {
+    let Some(folder) = state.folder.clone() else {
+        state.testing.message = Some("Choose a folder first.".to_owned());
+        return Task::none();
+    };
+    state.testing.discovering = true;
+    state.testing.message = Some("Discovering tests…".to_owned());
+    let service = state.testing.service();
+    Task::perform(async move { service.discover(&folder) }, |result| {
+        wrap(FilesMsg::TestingDiscovered(result))
+    })
+}
+
+fn testing_run(state: &mut FilesState, ids: Option<Vec<String>>) -> Task<Msg> {
+    let Some(folder) = state.folder.clone() else {
+        state.testing.message = Some("Choose a folder first.".to_owned());
+        return Task::none();
+    };
+    if ids.as_ref().is_some_and(Vec::is_empty) {
+        state.testing.message = Some("There are no failed tests to run.".to_owned());
+        return Task::none();
+    }
+    let run_id = format!("native-{}", crate::services_ui::now_millis());
+    let scope = ids.clone().map_or(TestScope::All, TestScope::Ids);
+    let tests = ids.map_or_else(
+        || state.testing.tests.clone(),
+        |selected| {
+            state
+                .testing
+                .tests
+                .iter()
+                .filter(|test| selected.contains(&test.id))
+                .cloned()
+                .collect()
+        },
+    );
+    let request = TestRunRequest {
+        folder,
+        run_id: run_id.clone(),
+        scope,
+        coverage: state.testing.coverage,
+        tests,
+        whole_files: Vec::new(),
+    };
+    let service = state.testing.service();
+    state.testing.running = true;
+    state.testing.run_id = Some(run_id.clone());
+    state.testing.results.clear();
+    state.testing.message = Some("Running the tests".to_owned());
+    Task::perform(async move { service.run(request) }, move |result| {
+        let done = result.err().map(|error| dawsha_testing::model::RunDone {
+            ok: false,
+            cancelled: false,
+            error: Some(error),
+            coverage: false,
+        });
+        wrap(FilesMsg::TestingEvent(dawsha_testing::model::TestEvent {
+            run_id,
+            done,
+            ..dawsha_testing::model::TestEvent::default()
+        }))
+    })
 }
 
 fn listed(
