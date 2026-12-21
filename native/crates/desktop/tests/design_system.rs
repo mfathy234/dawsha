@@ -34,7 +34,6 @@ const LEGACY: &[&str] = &[
     "services_lists.rs",
     "services_local.rs",
     "services_pages.rs",
-    "session.rs",
     "settings.rs",
     "skills.rs",
     "svg_path.rs",
