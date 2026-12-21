@@ -1,12 +1,15 @@
-//! The Services layout: the folder's run commands with Start, Stop and Restart, the selected service, its log, the dev ports and
-//! the outdated packages. Its rules are in `services_ui`; its lists are in `services_lists`.
+//! The Services layout: its tabs, and the Overview page with the folder's run commands (Start, Stop, Restart and local commands), the
+//! selected service, its log, the dev ports and the outdated packages. Its rules are in `services_ui` and `services_pages`; its lists
+//! are in `services_lists`, the other pages in `services_pages` and `services_local`.
 
 use super::dialogs::modal;
 use super::services_lists::{deps_section, note, ports_section, section, service_section};
+use super::services_local::local_section;
+use super::services_pages::{containers_page, environments_page, performance_page};
 use super::widgets::{bold, control, danger, primary, row_style, segment};
 use crate::app::Msg;
 use crate::recent;
-use crate::services_ui::{self as ui, Ask, Msg as ServicesMsg, ServicesState};
+use crate::services_ui::{self as ui, Ask, Msg as ServicesMsg, Page, ServicesState, PAGES};
 use crate::theme::Palette;
 use dawsha_services::run_commands::RunCommand;
 use dawsha_services::run_processes::RunSnapshot;
@@ -33,12 +36,9 @@ fn act(message: ServicesMsg) -> Msg {
 pub(super) fn services_view(state: &ServicesState, p: Palette) -> Element<'_, Msg> {
     let page = column![
         header(state, p),
+        page_tabs(state, p),
         notice(state, p),
-        section("Run commands", commands_body(state, p), p),
-        service_section(state, p),
-        section("Logs", logs_body(state, p), p),
-        ports_section(state, p),
-        deps_section(state, p),
+        page_body(state, p),
     ]
     .spacing(18);
     let content = container(scrollable(page).height(Length::Fill))
@@ -50,6 +50,40 @@ pub(super) fn services_view(state: &ServicesState, p: Palette) -> Element<'_, Ms
         layers = layers.push(ask_dialog(ask, p));
     }
     layers.into()
+}
+
+/// The tabs that switch the page: Overview, Containers, Environments and Performance.
+fn page_tabs(state: &ServicesState, p: Palette) -> Element<'_, Msg> {
+    PAGES
+        .iter()
+        .fold(row![].spacing(4), |bar, (page, label)| {
+            bar.push(segment(
+                label,
+                state.page == *page,
+                act(ServicesMsg::Page(*page)),
+                p,
+            ))
+        })
+        .into()
+}
+
+/// The page on screen. Overview holds the run commands, the selected service, the logs, the ports and the packages.
+fn page_body(state: &ServicesState, p: Palette) -> Element<'_, Msg> {
+    match state.page {
+        Page::Overview => column![
+            section("Run commands", commands_body(state, p), p),
+            local_section(state, p),
+            service_section(state, p),
+            section("Logs", logs_body(state, p), p),
+            ports_section(state, p),
+            deps_section(state, p),
+        ]
+        .spacing(18)
+        .into(),
+        Page::Containers => section("Containers", containers_page(state, p), p),
+        Page::Environments => section("Environment keys", environments_page(state, p), p),
+        Page::Performance => section("Performance", performance_page(state, p), p),
+    }
 }
 
 fn header(state: &ServicesState, p: Palette) -> Element<'_, Msg> {
@@ -236,6 +270,12 @@ fn logs_body(state: &ServicesState, p: Palette) -> Column<'_, Msg> {
 pub(super) fn ask_dialog<'a>(ask: &Ask, p: Palette) -> Element<'a, Msg> {
     let (title, body, confirm, is_stop) = match ask {
         Ask::StopPort {
+            title,
+            body,
+            confirm,
+            ..
+        } => (title.clone(), body.clone(), confirm.clone(), true),
+        Ask::RemoveLocal {
             title,
             body,
             confirm,

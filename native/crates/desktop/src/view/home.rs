@@ -23,6 +23,7 @@ use super::companion::{pip, pip_for};
 use super::home_day::day_card;
 use super::home_limits::limits_card;
 use super::home_needs::needs_card;
+use super::home_ports::ports_card;
 use super::home_pr::pr_card;
 use super::home_upnext::upnext_card;
 use super::panel::note;
@@ -48,6 +49,7 @@ pub(super) fn home_view(app: &App, p: Palette) -> Element<'_, Msg> {
         ]
         .spacing(GAP),
         day_card(app, p),
+        ports_card(app, p),
         row![
             needs_card(app, p).width(Length::FillPortion(3)),
             pr_card(app, p).width(Length::FillPortion(2)),
