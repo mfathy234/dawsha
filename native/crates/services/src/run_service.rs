@@ -15,7 +15,7 @@ use crate::run_commands::{
 };
 use crate::run_discovery::{discover_run_commands, DiscoveryOptions};
 use crate::run_paths::run_path;
-use crate::run_processes::{RunProcesses, RunSnapshot};
+use crate::run_processes::{PortRoot, RunProcesses, RunSnapshot};
 
 const MAX_SELECTIONS: usize = 40;
 const SELECTION_TTL: Duration = Duration::from_secs(30 * 60);
@@ -274,6 +274,11 @@ impl<S: RunStore> RunCommandService<S> {
     /// Every run, oldest first.
     pub fn list(&self) -> Vec<RunSnapshot> {
         self.runs.list()
+    }
+
+    /// The live runs with their process ids, for the dev-port scanner to attribute ports to runs.
+    pub fn port_roots(&self) -> Vec<PortRoot> {
+        self.runs.port_roots()
     }
 
     /// Stops one run by id.

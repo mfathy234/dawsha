@@ -21,6 +21,7 @@ mod pr_watch;
 mod prefs;
 mod recordings;
 mod resume;
+mod services_pages_ui;
 mod services_ui;
 mod session;
 mod skills;

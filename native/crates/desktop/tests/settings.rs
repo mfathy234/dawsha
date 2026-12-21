@@ -102,3 +102,25 @@ fn bad_folder_values_warn_and_keep_defaults() {
     assert!(s.recent_folders.is_empty());
     assert_eq!(warnings.len(), 2);
 }
+
+#[test]
+fn saved_local_run_commands_round_trip_and_bad_entries_are_dropped() {
+    let text = r#"{"runCommands":[{"projectId":"C:\\Work\\web","folder":"C:\\Work\\web","commands":[{"id":"local-1","name":"Dev","cwd":".","shellCommand":"npm run dev"},{"id":"bad","name":"Up","cwd":"..\\out","shellCommand":"x"}]}]}"#;
+    let (parsed, warnings) = parse(text);
+    assert!(warnings.is_empty());
+    assert_eq!(parsed.run_commands.len(), 1);
+    assert_eq!(parsed.run_commands[0].commands.len(), 1);
+    assert_eq!(
+        parsed.run_commands[0].commands[0].shell_command,
+        "npm run dev"
+    );
+    let (again, _) = parse(&to_json(&parsed));
+    assert_eq!(again.run_commands, parsed.run_commands);
+}
+
+#[test]
+fn run_commands_that_are_not_a_list_give_a_warning() {
+    let (parsed, warnings) = parse(r#"{"runCommands":"nope"}"#);
+    assert!(parsed.run_commands.is_empty());
+    assert_eq!(warnings, vec!["runCommands must be a list".to_string()]);
+}

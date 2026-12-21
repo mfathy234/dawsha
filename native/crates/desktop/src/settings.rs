@@ -1,5 +1,6 @@
 //! This module provides functionality for parsing and serializing application settings.
 
+use dawsha_services::run_commands::{sanitize_run_overrides, RunOverride};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -33,6 +34,8 @@ pub struct Settings {
     pub worktree_setup: BTreeMap<String, String>,
     /// Folders whose merge-when-green the person already agreed to, so it is asked once per folder.
     pub merge_confirmed: BTreeSet<String>,
+    /// The local run commands the user saved for each checkout, kept under `runCommands` as Electron keeps them.
+    pub run_commands: Vec<RunOverride>,
 }
 
 /// A window's place and size in pixels.
@@ -62,6 +65,7 @@ impl Default for Settings {
             mini_bounds: None,
             worktree_setup: BTreeMap::new(),
             merge_confirmed: BTreeSet::new(),
+            run_commands: Vec::new(),
         }
     }
 }
@@ -234,6 +238,14 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
 
+    if let Some(v) = obj.get("runCommands") {
+        if v.is_array() {
+            settings.run_commands = sanitize_run_overrides(v);
+        } else {
+            warnings.push("runCommands must be a list".into());
+        }
+    }
+
     (settings, warnings)
 }
 
@@ -312,8 +324,37 @@ pub fn to_json(settings: &Settings) -> String {
             "height": b.height
         })),
         "worktreeSetup": settings.worktree_setup,
-        "pullRequests": pull_requests
+        "pullRequests": pull_requests,
+        "runCommands": run_overrides_json(&settings.run_commands)
     });
 
     serde_json::to_string_pretty(&val).unwrap_or_default()
+}
+
+/// The saved local commands in the shape the settings file keeps them.
+pub(crate) fn run_overrides_json(entries: &[RunOverride]) -> Value {
+    Value::Array(
+        entries
+            .iter()
+            .map(|entry| {
+                let commands: Vec<Value> = entry
+                    .commands
+                    .iter()
+                    .map(|command| {
+                        json!({
+                            "id": command.id,
+                            "name": command.name,
+                            "cwd": command.cwd,
+                            "shellCommand": command.shell_command
+                        })
+                    })
+                    .collect();
+                json!({
+                    "projectId": entry.project_id,
+                    "folder": entry.folder,
+                    "commands": commands
+                })
+            })
+            .collect(),
+    )
 }
