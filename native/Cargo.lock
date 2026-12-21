@@ -1032,6 +1032,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "dawsha-http"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "unicode-normalization",
+ "ureq",
+ "url",
+]
+
+[[package]]
 name = "dawsha-lsp"
 version = "0.1.0"
 dependencies = [
