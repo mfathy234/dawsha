@@ -36,6 +36,15 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
             p
         ),
         mode_button(
+            "Source control",
+            app.files.mode == FilesMode::SourceControl,
+            FilesMode::SourceControl,
+            p
+        ),
+    ]
+    .spacing(5);
+    let mode_row_2 = row![
+        mode_button(
             "Run & Debug",
             app.files.mode == FilesMode::Debug,
             FilesMode::Debug,
@@ -53,16 +62,12 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
             FilesMode::Profiler,
             p
         ),
-        mode_button(
-            "Source control",
-            app.files.mode == FilesMode::SourceControl,
-            FilesMode::SourceControl,
-            p
-        ),
     ]
-    .spacing(5)
-    .padding(Padding::from([8.0, 8.0]));
-    let left = container(column![mode_row, explorer].spacing(6))
+    .spacing(5);
+    let modes = column![mode_row, mode_row_2]
+        .spacing(5)
+        .padding(Padding::from([4.0, 4.0]));
+    let left = container(column![modes, explorer].spacing(6))
         .width(Length::Fixed(330.0))
         .height(Length::Fill)
         .padding(8)
@@ -193,14 +198,7 @@ fn mode_button(
     mode: FilesMode,
     p: Palette,
 ) -> Element<'static, Msg> {
-    button(
-        text(label)
-            .size(12)
-            .color(if selected { p.text } else { p.text2 }),
-    )
-    .padding(Padding::from([4.0, 9.0]))
-    .on_press(Msg::Files(FilesMsg::SetMode(mode)))
-    .into()
+    super::widgets::segment(label, selected, Msg::Files(FilesMsg::SetMode(mode)), p)
 }
 
 fn panel_style(p: Palette) -> container::Style {
