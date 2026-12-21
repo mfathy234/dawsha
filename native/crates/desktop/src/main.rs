@@ -61,12 +61,20 @@ fn boot() -> (App, Task<Msg>) {
     (app, Task::batch(tasks))
 }
 
-fn subscription(_: &App) -> Subscription<Msg> {
-    Subscription::batch([
+fn subscription(app: &App) -> Subscription<Msg> {
+    let mut parts = vec![
         time::every(Duration::from_millis(16)).map(|_| Msg::Tick),
         keyboard::listen().map(Msg::Key),
         window::events().map(|(id, event)| Msg::Window(id, event)),
-    ])
+    ];
+    // Run and debug events are read only once the runtime exists (after the first Run or Debug).
+    if app.has_debug_runtime() {
+        parts.push(
+            time::every(Duration::from_millis(80))
+                .map(|_| Msg::Files(dawsha_desktop::files_ui::FilesMsg::DebugPoll)),
+        );
+    }
+    Subscription::batch(parts)
 }
 
 fn title(app: &App, window: window::Id) -> String {

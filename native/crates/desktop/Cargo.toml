@@ -15,6 +15,7 @@ dawsha-devops = { path = "../devops" }
 dawsha-files = { path = "../files" }
 dawsha-debug = { path = "../debug" }
 dawsha-editor = { path = "../editor" }
+dawsha-lsp = { path = "../lsp" }
 dawsha-workspace = { path = "../workspace" }
 dawsha-recap = { path = "../recap" }
 dawsha-agents = { path = "../agents" }

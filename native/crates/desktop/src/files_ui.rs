@@ -141,6 +141,14 @@ pub struct FilesState {
     pub editor_pointer: iced::Point,
     /// The offset where an editor mouse drag began.
     pub editor_drag_anchor: Option<usize>,
+    /// The editor's current vertical scroll position, in pixels.
+    pub editor_scroll_offset: f32,
+    /// The editor's visible height, in pixels.
+    pub editor_viewport_height: f32,
+    /// Current keyboard modifiers, used because iced mouse-area presses omit them.
+    pub editor_modifiers: iced::keyboard::Modifiers,
+    /// Position and time of the previous pointer press, for double and triple clicks.
+    pub editor_last_click: Option<(usize, std::time::Instant, u8)>,
     /// The latest edit time, for splitting undo groups after a typing pause.
     pub last_editor_input: Option<std::time::Instant>,
     pub search: SearchForm,
@@ -166,6 +174,8 @@ pub struct FilesState {
     pub diagnostics: Vec<Diagnostic>,
     /// Language server text shown beside the active file's status.
     pub language_status: Option<String>,
+    /// Last text sent to the language server for each open editor tab.
+    pub navigation_text: std::collections::HashMap<String, (String, i64)>,
     /// Run and Debug panel state for the selected project.
     pub debug: FilesDebugState,
     /// Discovered tests and their latest results.
@@ -209,7 +219,7 @@ pub fn diagnostics_counts(diagnostics: &[Diagnostic]) -> (usize, usize) {
 }
 
 /// State shown by the Files screen's Run and Debug panel.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct FilesDebugState {
     /// Detected and saved configurations for the current folder.
     pub configs: Vec<dawsha_debug::model::RunConfig>,
@@ -235,9 +245,115 @@ pub struct FilesDebugState {
     pub removing: Option<(String, String)>,
     /// Whether the panel is loading project configuration data.
     pub loading: bool,
+    /// Apps started from this panel, oldest first.
+    pub apps: Vec<dawsha_debug::model::RunApp>,
+    /// Output retained for the selected app.
+    pub output: String,
+    /// App and event sequence currently represented in the output view.
+    pub output_key: Option<(String, u64)>,
+    /// The current debug session, if one is open.
+    pub session: Option<dawsha_debug::model::SessionSnapshot>,
+    /// Stack frames for the paused session.
+    pub stack: Vec<dawsha_debug::model::StackFrameInfo>,
+    /// Variables grouped by scope for the selected frame.
+    pub scopes: Vec<(
+        dawsha_debug::model::ScopeInfo,
+        Vec<dawsha_debug::model::VariableInfo>,
+    )>,
+    /// Expanded variable references.
+    pub expanded: Vec<(i64, Vec<dawsha_debug::model::VariableInfo>)>,
+    /// Expression being entered for evaluation.
+    pub watch_text: String,
+    /// Last watch result or error.
+    pub watch_result: Option<String>,
+    /// Exception filters saved for this checkout.
+    pub exceptions: Vec<dawsha_debug::model::ExceptionFilter>,
+    /// Project configuration waiting for trust approval.
+    pub trust_prompt: Option<dawsha_debug::model::TrustPrompt>,
+    /// Toolchain installation shown after a debugger was missing.
+    pub missing_toolchain: Option<dawsha_debug::model::ToolchainStatus>,
+    /// Toolchain installation progress text.
+    pub install_progress: Option<String>,
+    /// Current status for a run or debug start.
+    pub starting: bool,
+    /// Mode to resume after a project trust decision.
+    pub pending_mode: Option<dawsha_debug::model::RunMode>,
+    /// Configuration to resume after a debugger install.
+    pub pending_config: Option<String>,
+    /// Selected frame index in the current stack.
+    pub selected_frame: Option<usize>,
 }
 
 impl FilesDebugState {
+    /// Applies one service event without performing work on the window thread.
+    pub fn apply_event(&mut self, event: dawsha_debug::model::DebugEvent) {
+        use dawsha_debug::model::{DebugEvent, SessionState};
+        match event {
+            DebugEvent::Apps(apps) => {
+                let next = apps.last().map(|app| app.id.as_str());
+                if self
+                    .output_key
+                    .as_ref()
+                    .is_some_and(|(id, _)| Some(id.as_str()) != next)
+                {
+                    self.output.clear();
+                    self.output_key = None;
+                }
+                self.apps = apps;
+            }
+            DebugEvent::Output {
+                app_id, text, seq, ..
+            } if self.apps.last().is_some_and(|app| app.id == app_id)
+                && self
+                    .output_key
+                    .as_ref()
+                    .is_none_or(|(id, previous)| id != &app_id || seq > *previous) =>
+            {
+                self.output.push_str(&text);
+                self.output_key = Some((app_id, seq));
+                let excess = self.output.len().saturating_sub(400_000);
+                if excess > 0 {
+                    let boundary = self
+                        .output
+                        .char_indices()
+                        .find(|(index, _)| *index >= excess)
+                        .map(|(index, _)| index)
+                        .unwrap_or(self.output.len());
+                    self.output.drain(..boundary);
+                }
+            }
+            DebugEvent::Session(session) => {
+                if session.state == SessionState::Ended {
+                    if self
+                        .session
+                        .as_ref()
+                        .is_some_and(|current| current.id == session.id)
+                    {
+                        self.session = None;
+                        self.stack.clear();
+                        self.scopes.clear();
+                        self.expanded.clear();
+                    }
+                } else {
+                    self.session = Some(session);
+                }
+            }
+            DebugEvent::Toolchain {
+                state,
+                percent,
+                message,
+                ..
+            } => {
+                self.install_progress = Some(match message {
+                    Some(message) => message,
+                    None => format!("{state:?}: {percent}%"),
+                });
+            }
+            DebugEvent::Breakpoints { .. } | DebugEvent::Hot(_) | DebugEvent::Build { .. } => {}
+            DebugEvent::Output { .. } => {}
+        }
+    }
+
     /// Toggles a 1-based breakpoint line while preserving other lines and file paths.
     pub fn toggle_breakpoint(&mut self, file: &str, line: usize) {
         if line == 0 {
@@ -495,6 +611,7 @@ pub type DebugLoad = Result<
         Vec<dawsha_debug::model::RunConfig>,
         Vec<String>,
         Vec<(String, Vec<dawsha_debug::model::SourceBreakpoint>)>,
+        Vec<dawsha_debug::model::ExceptionFilter>,
     ),
     String,
 >;
@@ -576,6 +693,8 @@ pub enum FilesMsg {
     EditorPointerPressed,
     /// Ends an editor drag selection.
     EditorPointerReleased,
+    /// Updates the editor's scroll offset and visible height.
+    EditorScrolled(f32, f32),
     /// The requested editor save finished.
     EditorSaved(String, Result<String, String>),
     /// Chooses an action in the unsaved tab close confirmation.
@@ -621,6 +740,68 @@ pub enum FilesMsg {
     DebugRemoveBreakpoint(String, usize),
     /// A configuration or breakpoint write finished.
     DebugChanged(String, Result<(), String>),
+    /// Starts the selected configuration in run mode.
+    DebugRun,
+    /// Starts the selected configuration under the debugger.
+    DebugStart,
+    /// Stops the latest app started from the panel.
+    DebugStop,
+    /// Restarts the latest app started from the panel.
+    DebugRestart,
+    /// A run or restart returned from the service.
+    DebugOutcome(Result<dawsha_debug::model::RunOutcome, String>),
+    /// A debugger service event arrived through the channel.
+    DebugEvent(dawsha_debug::model::DebugEvent),
+    /// A batch drained from the debugger service event channel.
+    DebugEvents(Vec<dawsha_debug::model::DebugEvent>),
+    /// A paused call stack was loaded.
+    DebugStackLoaded(String, Result<dawsha_debug::model::StackPage, String>),
+    /// Scopes for the selected frame arrived.
+    DebugScopesLoaded(
+        String,
+        usize,
+        Result<Vec<dawsha_debug::model::ScopeInfo>, String>,
+    ),
+    /// Variables for a scope arrived.
+    DebugVariablesLoaded(
+        String,
+        i64,
+        Result<dawsha_debug::model::VariablePage, String>,
+    ),
+    /// An expanded variable's children arrived.
+    DebugExpandedLoaded(
+        String,
+        i64,
+        Result<dawsha_debug::model::VariablePage, String>,
+    ),
+    /// A watch expression result arrived.
+    DebugEvaluated(String, Result<dawsha_debug::model::EvalResult, String>),
+    /// Polls the service event channel.
+    DebugPoll,
+    /// Approves the project configuration shown in the trust prompt.
+    DebugTrust,
+    /// Dismisses the project configuration trust prompt.
+    DebugTrustCancel,
+    /// Installs the missing debugger toolchain.
+    DebugInstall,
+    /// A debugger toolchain installation finished.
+    DebugInstallDone(Result<(), String>),
+    /// Cancels an active debugger toolchain install.
+    DebugInstallCancel,
+    /// Controls the active debug session.
+    DebugControl(dawsha_debug::model::DebugControl),
+    /// Selects a paused stack frame.
+    DebugFrame(usize),
+    /// Loads a scope's variables.
+    DebugScope(i64),
+    /// Expands a variable reference.
+    DebugExpand(i64),
+    /// Changes the watch expression.
+    DebugWatchText(String),
+    /// Evaluates the watch expression.
+    DebugEvaluate,
+    /// Toggles an exception filter.
+    DebugException(String),
     /// An explorer write finished, or was refused with the reason.
     Written(Result<Written, String>),
     DismissNotice,

@@ -4,8 +4,13 @@
 
 #[path = "files/debug.rs"]
 mod debug;
+#[path = "files/debug_run.rs"]
+pub(crate) mod debug_run;
+#[path = "files/debug_runtime.rs"]
+pub(crate) mod debug_runtime;
 pub mod editor;
 mod editor_ops;
+pub mod nav;
 #[path = "files/ops.rs"]
 mod ops;
 #[path = "files/profiler.rs"]
@@ -72,7 +77,42 @@ pub(super) fn files_tick(app: &mut App) -> Task<Msg> {
         app.files.last_editor_input = None;
     }
     let folder = current_folder(app);
+    if app.files.folder != folder {
+        if let Some(previous) = app.files.folder.clone() {
+            for path in app.files.navigation_text.keys() {
+                nav::close(&previous, path);
+            }
+        }
+        app.files.navigation_text.clear();
+        app.files.diagnostics.clear();
+        app.files.language_status = None;
+    }
     app.files.set_folder(folder.clone());
+    sync_navigation(&mut app.files);
+    for event in nav::take_events() {
+        match event {
+            nav::Event::Diagnostics(event)
+                if app.files.folder.as_deref() == Some(&event.folder) =>
+            {
+                let path = event.path.replace('\\', "/");
+                if app.files.tabs.iter().any(|tab| tab.path == path) {
+                    app.files.set_diagnostics(
+                        &path,
+                        nav::diagnostics_from_values(&path, &event.diagnostics),
+                    );
+                }
+            }
+            nav::Event::State(event)
+                if app.files.folder.as_deref() == Some(&event.folder)
+                    && app.files.active_path().is_some_and(|path| {
+                        dawsha_lsp::types::Language::for_path(path) == Some(event.state.language)
+                    }) =>
+            {
+                app.files.language_status = Some(nav::status_text(&event.state));
+            }
+            _ => {}
+        }
+    }
     if app.files.mode == crate::files_ui::FilesMode::Debug
         && !app.files.debug.loading
         && app.files.debug.configs.is_empty()
@@ -126,6 +166,48 @@ pub(super) fn files_tick(app: &mut App) -> Task<Msg> {
         return list(&mut app.files, folder);
     }
     Task::none()
+}
+
+fn sync_navigation(state: &mut FilesState) {
+    let Some(folder) = state.folder.clone() else {
+        return;
+    };
+    let open_paths: std::collections::HashSet<String> = state
+        .tabs
+        .iter()
+        .filter(|tab| state.editors.contains_key(&tab.path))
+        .map(|tab| tab.path.clone())
+        .collect();
+    let closed: Vec<String> = state
+        .navigation_text
+        .keys()
+        .filter(|path| !open_paths.contains(*path))
+        .cloned()
+        .collect();
+    for path in closed {
+        nav::close(&folder, &path);
+        state.navigation_text.remove(&path);
+        state.clear_diagnostics(&path);
+    }
+    for path in open_paths {
+        let Some(document) = state.editors.get(&path) else {
+            continue;
+        };
+        let text = document.editor.text();
+        let previous = state.navigation_text.get(&path);
+        if previous.is_some_and(|(old, _)| old == &text) {
+            continue;
+        }
+        let version = previous.map_or(1, |(_, version)| version.saturating_add(1));
+        if let Some(server_state) =
+            nav::open_or_change(&folder, &path, version, &text, previous.is_some())
+        {
+            if state.active_path() == Some(path.as_str()) {
+                state.language_status = Some(nav::status_text(&server_state));
+            }
+        }
+        state.navigation_text.insert(path, (text, version));
+    }
 }
 
 fn start_watch(state: &mut FilesState, folder: &str) {
@@ -256,6 +338,10 @@ pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
         FilesMsg::EditorPointerMoved(point) => editor_ops::pointer_moved(app, point),
         FilesMsg::EditorPointerPressed => editor_ops::pointer_pressed(app),
         FilesMsg::EditorPointerReleased => app.files.editor_drag_anchor = None,
+        FilesMsg::EditorScrolled(offset, height) => {
+            app.files.editor_scroll_offset = offset.max(0.0);
+            app.files.editor_viewport_height = height.max(0.0);
+        }
         FilesMsg::EditorSaved(path, result) => return editor_ops::saved(app, &path, result),
         FilesMsg::CloseChoice(choice) => return editor_ops::close_choice(app, choice),
         FilesMsg::SearchText(text) => {
@@ -312,7 +398,32 @@ pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
         | FilesMsg::DebugSave
         | FilesMsg::DebugToggleBreakpoint(_, _)
         | FilesMsg::DebugRemoveBreakpoint(_, _)
-        | FilesMsg::DebugChanged(_, _) => {}
+        | FilesMsg::DebugChanged(_, _)
+        | FilesMsg::DebugRun
+        | FilesMsg::DebugStart
+        | FilesMsg::DebugStop
+        | FilesMsg::DebugRestart
+        | FilesMsg::DebugOutcome(_)
+        | FilesMsg::DebugEvent(_)
+        | FilesMsg::DebugEvents(_)
+        | FilesMsg::DebugStackLoaded(_, _)
+        | FilesMsg::DebugScopesLoaded(_, _, _)
+        | FilesMsg::DebugVariablesLoaded(_, _, _)
+        | FilesMsg::DebugExpandedLoaded(_, _, _)
+        | FilesMsg::DebugEvaluated(_, _)
+        | FilesMsg::DebugPoll
+        | FilesMsg::DebugTrust
+        | FilesMsg::DebugTrustCancel
+        | FilesMsg::DebugInstall
+        | FilesMsg::DebugInstallDone(_)
+        | FilesMsg::DebugInstallCancel
+        | FilesMsg::DebugControl(_)
+        | FilesMsg::DebugFrame(_)
+        | FilesMsg::DebugScope(_)
+        | FilesMsg::DebugExpand(_)
+        | FilesMsg::DebugWatchText(_)
+        | FilesMsg::DebugEvaluate
+        | FilesMsg::DebugException(_) => {}
         FilesMsg::TestingDiscover => return testing_discover(&mut app.files),
         FilesMsg::TestingRunAll => return testing_run(&mut app.files, None),
         FilesMsg::TestingRunOne(id) => return testing_run(&mut app.files, Some(vec![id])),

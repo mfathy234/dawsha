@@ -1,8 +1,12 @@
 //! The Files screen's Run and Debug configuration, breakpoint and inspection panel.
 
+#[path = "files_debug_run.rs"]
+mod run;
+
 use crate::app::Msg;
 use crate::files_ui::{FilesDebugState, FilesMsg};
 use crate::theme::{Palette, RADIUS_CONTROL};
+use dawsha_debug::model::DebugControl;
 use iced::widget::{button, checkbox, column, container, row, scrollable, text, TextInput};
 use iced::{Background, Border, Element, Length, Padding};
 
@@ -28,6 +32,12 @@ pub(super) fn panel<'a>(
     }
     body = body.push(config_picker(state, p));
     body = body.push(config_actions(state, p));
+    body = body.push(run::controls(state));
+    body = body.push(run::prompts(state, p));
+    if !state.apps.is_empty() {
+        body = body.push(section_title("Output", p));
+        body = body.push(text(state.output.as_str()).size(11).color(p.text2));
+    }
     body = body.push(config_form(state, p));
     body = body.push(remove_prompt(state, p));
     body = body.push(section_title("Breakpoints", p));
@@ -50,27 +60,118 @@ pub(super) fn panel<'a>(
         }
     }
     body = body.push(section_title("Call stack", p));
-    body = body.push(
-        text("Start debugging to inspect a paused call stack.")
+    if state.stack.is_empty() {
+        body = body.push(
+            text(if state.session.is_some() {
+                "Waiting for a pause."
+            } else {
+                "Start debugging to inspect a paused call stack."
+            })
             .size(12)
             .color(p.text3),
-    );
+        );
+    }
+    for (index, frame) in state.stack.iter().enumerate() {
+        body = body.push(
+            button(
+                text(format!(
+                    "{}  {}:{}",
+                    frame.name,
+                    frame.file.as_deref().unwrap_or(""),
+                    frame.line
+                ))
+                .size(12),
+            )
+            .on_press(Msg::Files(FilesMsg::DebugFrame(index))),
+        );
+    }
+    if let Some(session) = &state.session {
+        if session.state == dawsha_debug::model::SessionState::Paused {
+            body = body.push(
+                row![
+                    control_button("Continue", DebugControl::Continue),
+                    control_button("Step over", DebugControl::StepOver),
+                    control_button("Step into", DebugControl::StepInto),
+                    control_button("Step out", DebugControl::StepOut),
+                    control_button("Stop", DebugControl::Stop),
+                ]
+                .spacing(4),
+            );
+        } else if session.state == dawsha_debug::model::SessionState::Running {
+            body = body.push(control_button("Pause", DebugControl::Pause));
+        }
+    }
     body = body.push(section_title("Variables", p));
-    body = body.push(
-        text("Variables appear when execution pauses.")
-            .size(12)
-            .color(p.text3),
-    );
+    for (scope, variables) in &state.scopes {
+        body = body.push(
+            button(text(scope.name.as_str()).size(12))
+                .on_press(Msg::Files(FilesMsg::DebugScope(scope.reference))),
+        );
+        for variable in variables {
+            let mut label = format!("{}: {}", variable.name, variable.value);
+            if let Some(kind) = &variable.type_name {
+                label.push_str(&format!(" ({kind})"));
+            }
+            body = body.push(
+                button(text(label).size(11)).on_press_maybe(
+                    (variable.reference > 0)
+                        .then_some(Msg::Files(FilesMsg::DebugExpand(variable.reference))),
+                ),
+            );
+        }
+    }
+    for (reference, variables) in &state.expanded {
+        body = body.push(
+            text(format!("Expanded {reference}"))
+                .size(11)
+                .color(p.text3),
+        );
+        for variable in variables {
+            body = body.push(
+                text(format!("  {}: {}", variable.name, variable.value))
+                    .size(11)
+                    .color(p.text2),
+            );
+        }
+    }
     body = body.push(section_title("Watch", p));
-    body = body.push(TextInput::new("Add expression", "").padding(7).size(12));
+    body = body.push(
+        TextInput::new("Add expression", &state.watch_text)
+            .padding(7)
+            .size(12)
+            .on_input(|value| Msg::Files(FilesMsg::DebugWatchText(value))),
+    );
+    body =
+        body.push(button(text("Evaluate").size(12)).on_press(Msg::Files(FilesMsg::DebugEvaluate)));
+    if let Some(result) = &state.watch_result {
+        body = body.push(text(result).size(12).color(p.text2));
+    }
     body = body.push(section_title("Exceptions", p));
-    body = body.push(checkbox(false).label("All exceptions").size(12));
-    body = body.push(checkbox(true).label("Uncaught exceptions").size(12));
+    let filters = if state.exceptions.is_empty() {
+        dawsha_debug::model::default_exception_filters()
+    } else {
+        state.exceptions.clone()
+    };
+    for filter in filters {
+        let id = filter.id.clone();
+        body = body.push(
+            checkbox(filter.enabled)
+                .label(filter.label)
+                .size(12)
+                .on_toggle(move |_| Msg::Files(FilesMsg::DebugException(id.clone()))),
+        );
+    }
     container(scrollable(body).height(Length::Fill))
         .padding(14)
         .width(Length::Fill)
         .height(Length::Fill)
         .style(move |_| surface(p))
+        .into()
+}
+
+fn control_button(label: &'static str, control: DebugControl) -> Element<'static, Msg> {
+    button(text(label).size(11))
+        .on_press(Msg::Files(FilesMsg::DebugControl(control)))
         .into()
 }
 

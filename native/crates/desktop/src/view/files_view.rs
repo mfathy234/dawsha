@@ -113,28 +113,43 @@ fn problems(state: &FilesState, p: Palette) -> Element<'static, Msg> {
         text(if state.diagnostics.is_empty() { "No problems. Errors and warnings from the language servers show here for the files you open.".to_string() } else { format!("{} problems", state.diagnostics.len()) }).size(11).color(p.text2)
     ]
     .spacing(3);
+    let mut groups: std::collections::BTreeMap<&str, Vec<&crate::files_ui::Diagnostic>> =
+        std::collections::BTreeMap::new();
     for diagnostic in &state.diagnostics {
-        let severity = match diagnostic.severity {
-            DiagnosticSeverity::Error => "Error",
-            DiagnosticSeverity::Warning => "Warning",
-            DiagnosticSeverity::Information => "Info",
-            DiagnosticSeverity::Hint => "Hint",
-        };
+        groups
+            .entry(diagnostic.path.as_str())
+            .or_default()
+            .push(diagnostic);
+    }
+    for (path, diagnostics) in groups {
         entries = entries.push(
-            button(
-                text(format!(
-                    "{severity}  {}:{}  {}",
-                    diagnostic.path, diagnostic.line, diagnostic.message
-                ))
+            text(format!("{}  ({})", path, diagnostics.len()))
                 .size(11)
-                .color(p.text),
-            )
-            .padding(Padding::from([3.0, 6.0]))
-            .on_press(Msg::Files(FilesMsg::Open(
-                diagnostic.path.clone(),
-                Some(diagnostic.line),
-            ))),
+                .color(p.text2),
         );
+        for diagnostic in diagnostics {
+            let severity = match diagnostic.severity {
+                DiagnosticSeverity::Error => "Error",
+                DiagnosticSeverity::Warning => "Warning",
+                DiagnosticSeverity::Information => "Info",
+                DiagnosticSeverity::Hint => "Hint",
+            };
+            entries = entries.push(
+                button(
+                    text(format!(
+                        "{severity}  Line {}  {}",
+                        diagnostic.line, diagnostic.message
+                    ))
+                    .size(11)
+                    .color(p.text),
+                )
+                .padding(Padding::from([3.0, 6.0]))
+                .on_press(Msg::Files(FilesMsg::Open(
+                    diagnostic.path.clone(),
+                    Some(diagnostic.line),
+                ))),
+            );
+        }
     }
     container(entries)
         .padding(Padding::from([7.0, 10.0]))

@@ -106,7 +106,11 @@ fn editor_view(
     }
     let editor = scrollable(container(rows).padding(Padding::from([10.0, 12.0])))
         .id(viewer_id())
-        .height(Length::Fill);
+        .height(Length::Fill)
+        .on_scroll(|viewport| {
+            let offset = viewport.absolute_offset();
+            Msg::Files(FilesMsg::EditorScrolled(offset.y, viewport.bounds().height))
+        });
     iced::widget::mouse_area(editor)
         .on_move(|point| Msg::Files(FilesMsg::EditorPointerMoved(point)))
         .on_press(Msg::Files(FilesMsg::EditorPointerPressed))

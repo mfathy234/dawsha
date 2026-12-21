@@ -6,6 +6,17 @@ use dawsha_editor::{Editor, Language, LoadError};
 use iced::keyboard::{self, key::Named, Key};
 use iced::Task;
 
+/// The click count inferred from consecutive presses at the same editor position.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PointerClick {
+    /// Place a caret at the clicked position.
+    Single,
+    /// Select the word under the clicked position.
+    Double,
+    /// Select the full line under the clicked position.
+    Triple,
+}
+
 /// One loaded Files tab, with its original text for applying `.editorconfig` save rules.
 #[derive(Debug, Clone)]
 pub struct EditorDocument {
@@ -57,6 +68,86 @@ impl EditorDocument {
         self.saved_text = self.editor.text();
         self.editor.mark_saved();
     }
+
+    /// Applies Monaco-style single, double, triple, additive, or extending pointer selection.
+    pub fn pointer_click(&mut self, offset: usize, click: PointerClick, alt: bool, shift: bool) {
+        if alt {
+            let mut selections = self.editor.selections().items().to_vec();
+            selections.push(dawsha_editor::Selection::cursor(offset));
+            let primary = selections.len().saturating_sub(1);
+            self.editor
+                .set_selections(dawsha_editor::Selections::from_list(selections, primary));
+            return;
+        }
+        if click == PointerClick::Single && shift {
+            let anchor = self.editor.selections().primary().anchor;
+            self.editor
+                .set_selections(dawsha_editor::Selections::single(
+                    dawsha_editor::Selection {
+                        anchor,
+                        head: offset,
+                    },
+                ));
+            return;
+        }
+        self.editor
+            .set_selections(dawsha_editor::Selections::at(offset));
+        match click {
+            PointerClick::Single => {}
+            PointerClick::Double => self.editor.select_word(),
+            PointerClick::Triple => self.editor.select_line(),
+        }
+    }
+
+    /// Moves each cursor by one visible page while keeping its horizontal goal and optional selection anchor.
+    pub fn move_page(&mut self, direction: isize, visible_lines: usize, extend: bool) {
+        let motion = if direction < 0 {
+            dawsha_editor::Motion::Up
+        } else {
+            dawsha_editor::Motion::Down
+        };
+        for _ in 0..visible_lines.max(1) {
+            self.editor.move_cursors(motion, extend);
+        }
+    }
+}
+
+/// Maps editor-local pointer coordinates to a character offset after applying the vertical scroll position.
+pub fn map_pointer_offset(
+    buffer: &dawsha_editor::Buffer,
+    point: iced::Point,
+    font_size: f32,
+    scroll_offset: f32,
+) -> usize {
+    let line_height = (font_size * 1.3).max(1.0);
+    let mut y = (point.y + scroll_offset.max(0.0)).max(0.0);
+    let mut line = 0;
+    while y >= line_height && line + 1 < buffer.line_count() {
+        y -= line_height;
+        line += 1;
+    }
+    let text = buffer.line(line).unwrap_or_default();
+    let mut x = (point.x - 58.0).max(0.0);
+    let cell_width = (font_size * 0.6).max(1.0);
+    let mut cell = 0;
+    while x >= cell_width {
+        x -= cell_width;
+        cell += 1;
+    }
+    let column = dawsha_editor::bidi::column_at_cell(&text, cell);
+    buffer.offset_of(dawsha_editor::Position { line, column })
+}
+
+/// Returns the visible whole-line count, bounded by the document's line count.
+pub fn visible_line_count(viewport_height: f32, line_height: f32, document_lines: usize) -> usize {
+    let line_height = line_height.max(1.0);
+    let mut visible = 0;
+    let mut covered = 0.0;
+    while covered < viewport_height.max(line_height) && visible < document_lines.max(1) {
+        covered += line_height;
+        visible += 1;
+    }
+    visible
 }
 
 pub(crate) fn active_document_mut(state: &mut FilesState) -> Option<&mut EditorDocument> {
@@ -67,7 +158,14 @@ pub(crate) fn active_document_mut(state: &mut FilesState) -> Option<&mut EditorD
 
 /// Routes a keyboard event to the active editor only when a Files editor tab has focus.
 pub(crate) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
-    if app.layout != crate::app::Layout::Files || !app.files.editor_focus {
+    if app.layout != crate::app::Layout::Files {
+        return None;
+    }
+    if let keyboard::Event::ModifiersChanged(modifiers) = event {
+        app.files.editor_modifiers = *modifiers;
+        return app.files.editor_focus.then_some(Task::none());
+    }
+    if !app.files.editor_focus {
         return None;
     }
     let keyboard::Event::KeyPressed { key, modifiers, .. } = event else {
@@ -92,6 +190,16 @@ pub(crate) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
     {
         app.files.last_editor_input = Some(std::time::Instant::now());
     }
+    let line_height = (app.settings.font_size * 1.3).max(1.0);
+    let estimate = (app.window.height - 180.0).max(line_height);
+    let viewport_height = app.files.editor_viewport_height.max(estimate);
+    let document_lines = app
+        .files
+        .active
+        .and_then(|index| app.files.tabs.get(index))
+        .and_then(|tab| app.files.editors.get(&tab.path))
+        .map_or(1, |document| document.editor.buffer().line_count());
+    let page_lines = visible_line_count(viewport_height, line_height, document_lines);
     let document = active_document_mut(&mut app.files)?;
     let control = modifiers.control();
     let shift = modifiers.shift();
@@ -214,8 +322,8 @@ pub(crate) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
             },
             shift,
         ),
-        Key::Named(Named::PageUp) => move_page(document, -1, shift),
-        Key::Named(Named::PageDown) => move_page(document, 1, shift),
+        Key::Named(Named::PageUp) => document.move_page(-1, page_lines, shift),
+        Key::Named(Named::PageDown) => document.move_page(1, page_lines, shift),
         Key::Character(value) if !control && !alt && !value.chars().all(char::is_control) => {
             let _ = document.editor.insert_text(value);
         }
@@ -239,19 +347,6 @@ fn apply_line_command(document: &mut EditorDocument, duplicate: bool, down: bool
         )
     };
     let _ = document.editor.apply(edit);
-}
-
-fn move_page(document: &mut EditorDocument, direction: isize, extend: bool) {
-    for _ in 0..20 {
-        document.editor.move_cursors(
-            if direction < 0 {
-                dawsha_editor::Motion::Up
-            } else {
-                dawsha_editor::Motion::Down
-            },
-            extend,
-        );
-    }
 }
 
 fn selected_text(document: &EditorDocument) -> String {

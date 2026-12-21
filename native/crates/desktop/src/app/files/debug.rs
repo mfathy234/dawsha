@@ -26,7 +26,7 @@ pub(super) fn read(folder: String) -> Task<Msg> {
                 .map(|list| (list.configs, list.warnings))?;
             let store = BreakpointStore::new(breakpoint_file());
             let saved = store.get(&folder).map_err(|error| error.to_string())?;
-            Ok((configs, warnings, saved.files))
+            Ok((configs, warnings, saved.files, saved.exceptions))
         },
         move |result| wrap(FilesMsg::DebugLoaded(key.clone(), result)),
     )
@@ -34,13 +34,16 @@ pub(super) fn read(folder: String) -> Task<Msg> {
 
 /// Applies Run and Debug panel messages.
 pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
+    if let Some(task) = super::debug_run::update(app, &message) {
+        return Some(task);
+    }
     match message {
         FilesMsg::DebugRead => Some(read_for_app(app)),
         FilesMsg::DebugLoaded(folder, result) => {
             if app.files.folder.as_deref() == Some(folder.as_str()) {
                 app.files.debug.loading = false;
                 match result {
-                    Ok((configs, warnings, breakpoints)) => {
+                    Ok((configs, warnings, breakpoints, exceptions)) => {
                         let selected = app.files.debug.selected.take();
                         app.files.debug.configs = configs;
                         app.files.debug.selected = selected
@@ -50,6 +53,11 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
                             });
                         app.files.debug.warnings = warnings;
                         app.files.debug.breakpoints = breakpoints;
+                        app.files.debug.exceptions = if exceptions.is_empty() {
+                            dawsha_debug::model::default_exception_filters()
+                        } else {
+                            exceptions
+                        };
                         app.files.debug.error = None;
                     }
                     Err(error) => app.files.debug.error = Some(error),
@@ -137,6 +145,12 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
         FilesMsg::DebugToggleBreakpoint(file, line) => Some(toggle_breakpoint(app, file, line)),
         FilesMsg::DebugRemoveBreakpoint(file, line) => Some(remove_breakpoint(app, file, line)),
         FilesMsg::DebugChanged(folder, result) => {
+            if folder.is_empty() {
+                if let Err(error) = result {
+                    app.files.debug.error = Some(error);
+                }
+                return Some(Task::none());
+            }
             if app.files.folder.as_deref() == Some(folder.as_str()) {
                 if let Err(error) = result {
                     app.files.debug.error = Some(error);
