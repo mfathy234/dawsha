@@ -37,7 +37,8 @@ dawsha-db = { path = "../db" }
 dawsha-http = { path = "../http" }
 dawsha-mcp = { path = "../mcp" }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
-iced = { version = "0.14", features = ["tokio", "canvas", "svg", "advanced"] }
+iced = { version = "0.14", features = ["tokio", "canvas", "svg", "image", "advanced"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 fontdb = "0.23.0"
 ttf-parser = "0.25.1"
 png = "0.18"
