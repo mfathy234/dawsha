@@ -140,10 +140,14 @@ pub fn popup_layer<'a, M: Clone + 'a>(
             Horizontal::Right,
         ),
     };
-    let placed = container(iced::widget::opaque(popup))
-        .padding(padding)
-        .width(Length::Fill)
-        .align_x(align);
+    let placed = container(super::enter::enter(
+        iced::widget::opaque(popup),
+        -6.0,
+        super::motion::POP,
+    ))
+    .padding(padding)
+    .width(Length::Fill)
+    .align_x(align);
     iced::widget::stack![backdrop, placed].into()
 }
 
@@ -194,7 +198,7 @@ pub fn toast<'a, M: Clone + 'a>(
             }
             style
         });
-    container(card)
+    container(super::enter::enter(card, 8.0, super::motion::ARRIVE))
         .padding(SP4)
         .width(Length::Fill)
         .height(Length::Fill)

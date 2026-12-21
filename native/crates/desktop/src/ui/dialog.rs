@@ -7,7 +7,7 @@ use super::tokens::*;
 use super::typo::{tc, Role};
 use iced::alignment::Horizontal;
 use iced::widget::{column, container, mouse_area, opaque, rich_text, row, span, stack, Space};
-use iced::{Background, Element, Length};
+use iced::{Element, Length};
 
 /// The action a confirmation asks about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -197,15 +197,10 @@ pub fn modal<'a, M: Clone + 'a>(
     on_dismiss: M,
 ) -> Element<'a, M> {
     let scrim = look.p.scrim;
-    let layer = mouse_area(
-        container(opaque(dialog))
-            .center(Length::Fill)
-            .align_x(Horizontal::Center)
-            .style(move |_| container::Style {
-                background: Some(Background::Color(scrim)),
-                ..container::Style::default()
-            }),
-    )
-    .on_press(on_dismiss);
+    let centred = container(opaque(dialog))
+        .center(Length::Fill)
+        .align_x(Horizontal::Center);
+    let layer = mouse_area(super::enter::enter(centred, 8.0, super::motion::ARRIVE).scrim(scrim))
+        .on_press(on_dismiss);
     stack![base.into(), opaque(layer)].into()
 }

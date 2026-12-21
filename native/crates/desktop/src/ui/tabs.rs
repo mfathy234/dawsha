@@ -5,7 +5,7 @@ use super::tokens::*;
 use super::typo::Role;
 use iced::alignment::Vertical;
 use iced::border::Radius;
-use iced::widget::{column, container, row, Space};
+use iced::widget::{container, row};
 use iced::{Background, Border, Color, Element, Length, Padding};
 
 /// One tab: its label, whether it is open, and the message that opens it.
@@ -38,6 +38,7 @@ pub fn tabs<'a, M: Clone + 'a>(
 ) -> Element<'a, M> {
     let look = *look;
     let mut strip = row![].spacing(SP_H).align_y(Vertical::Bottom);
+    let chosen = items.iter().position(|item| item.selected);
     for item in items {
         let selected = item.selected;
         let mut label = row![super::typo::plain(Role::Label, item.label)]
@@ -46,27 +47,10 @@ pub fn tabs<'a, M: Clone + 'a>(
         if let Some(extra) = item.extra {
             label = label.push(extra);
         }
-        let accent = look.p.accent;
-        let underline = container(Space::new().width(Length::Fill).height(Length::Fixed(2.0)))
-            .style(move |_| container::Style {
-                background: Some(Background::Color(if selected {
-                    accent
-                } else {
-                    Color::TRANSPARENT
-                })),
-                border: Border {
-                    radius: 1.0.into(),
-                    ..Border::default()
-                },
-                ..container::Style::default()
-            });
-        let face = column![
-            container(label)
-                .height(Length::Fill)
-                .align_y(Vertical::Center)
-                .padding(Padding::from([0.0, SP3])),
-            underline
-        ];
+        let face = container(label)
+            .height(Length::Fill)
+            .align_y(Vertical::Center)
+            .padding(Padding::from([0.0, SP3]));
         strip = strip.push(
             super::press::press(face)
                 .height(Length::Fixed(H_XL))
@@ -100,5 +84,10 @@ pub fn tabs<'a, M: Clone + 'a>(
                 }),
         );
     }
-    strip.into()
+    let underline = super::slide::Mark::Underline {
+        color: look.p.accent,
+        height: 2.0,
+        inset: 0.0,
+    };
+    super::slide::slide(strip, chosen, underline).into()
 }

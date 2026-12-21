@@ -23,6 +23,12 @@ pub const HOVER: Duration = Duration::from_millis(100);
 pub const PRESS: Duration = Duration::from_millis(100);
 /// Selection moves (view pill, segment, tab underline) and toggles.
 pub const MOVE: Duration = Duration::from_millis(200);
+/// A selection indicator sliding to its new item.
+pub const SLIDE: Duration = Duration::from_millis(160);
+/// A menu or popover opening.
+pub const POP: Duration = Duration::from_millis(160);
+/// A dialog or toast arriving.
+pub const ARRIVE: Duration = Duration::from_millis(200);
 /// Overlays appear (menus, popovers, dialogs, toasts).
 pub const ENTER: Duration = Duration::from_millis(180);
 /// Overlays leave, faster than they came.

@@ -45,6 +45,7 @@ pub fn segmented<'a, M: Clone + 'a>(
     let look = *look;
     let (height, pad) = if compact { (H_SM, 10.0) } else { (H_MD, 14.0) };
     let mut track = row![].spacing(SP_H).align_y(Vertical::Center);
+    let chosen = items.iter().position(|item| item.selected);
     for item in items {
         let selected = item.selected;
         let face = container(super::typo::plain(Role::Label, item.label))
@@ -58,7 +59,19 @@ pub fn segmented<'a, M: Clone + 'a>(
                 .style(move |_, status| seg_style(&look, style, selected, status)),
         );
     }
-    container(track)
+    let pill = match style {
+        SegStyle::Accent => super::slide::Mark::Pill {
+            fill: look.p.accent,
+            edge: Color::TRANSPARENT,
+            radius: R_PILL,
+        },
+        SegStyle::Quiet => super::slide::Mark::Pill {
+            fill: look.p.surface,
+            edge: look.line,
+            radius: R_PILL,
+        },
+    };
+    container(super::slide::slide(track, chosen, pill))
         .padding(3)
         .style(move |_| container::Style {
             background: Some(Background::Color(match style {
@@ -87,8 +100,9 @@ fn seg_style(
 ) -> iced::widget::button::Style {
     use iced::widget::button::Status::{Disabled, Hovered, Pressed};
     let (bg, ink, edge) = match (selected, style, status) {
-        (true, SegStyle::Accent, _) => (look.p.accent, look.p.on_accent, Color::TRANSPARENT),
-        (true, SegStyle::Quiet, _) => (look.p.surface, look.p.text, look.line),
+        // The sliding pill paints the chosen segment's fill and edge.
+        (true, SegStyle::Accent, _) => (Color::TRANSPARENT, look.p.on_accent, Color::TRANSPARENT),
+        (true, SegStyle::Quiet, _) => (Color::TRANSPARENT, look.p.text, Color::TRANSPARENT),
         (false, _, Hovered) => (look.hover, look.p.text, Color::TRANSPARENT),
         (false, _, Pressed) => (look.press, look.p.text, Color::TRANSPARENT),
         (false, _, Disabled) => (

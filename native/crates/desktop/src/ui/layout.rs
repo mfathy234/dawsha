@@ -62,6 +62,7 @@ pub struct View<M> {
 pub fn view_switch<'a, M: Clone + 'a>(look: &Look, views: Vec<View<M>>) -> Element<'a, M> {
     let look = *look;
     let mut strip = row![].spacing(SP_H).align_y(Vertical::Center);
+    let chosen = views.iter().position(|view| view.current);
     for view in views {
         let current = view.current;
         strip = strip.push(
@@ -75,7 +76,8 @@ pub fn view_switch<'a, M: Clone + 'a>(look: &Look, views: Vec<View<M>>) -> Eleme
             .on_press(view.on_press)
             .style(move |_, status| {
                 let (bg, ink) = match (current, status) {
-                    (true, _) => (look.p.accent, look.p.on_accent),
+                    // The sliding pill under the strip paints the current view's fill.
+                    (true, _) => (Color::TRANSPARENT, look.p.on_accent),
                     (false, iced::widget::button::Status::Hovered) => (look.hover, look.p.text),
                     (false, iced::widget::button::Status::Pressed) => (look.press, look.p.text),
                     _ => (Color::TRANSPARENT, look.p.text2),
@@ -92,7 +94,12 @@ pub fn view_switch<'a, M: Clone + 'a>(look: &Look, views: Vec<View<M>>) -> Eleme
             }),
         );
     }
-    strip.into()
+    let pill = super::slide::Mark::Pill {
+        fill: look.p.accent,
+        edge: Color::TRANSPARENT,
+        radius: R_PILL,
+    };
+    super::slide::slide(strip, chosen, pill).into()
 }
 
 /// The single app top bar: logo, views, a context slot, utilities and the New session button.
