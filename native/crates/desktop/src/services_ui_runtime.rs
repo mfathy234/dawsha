@@ -5,6 +5,7 @@
 use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -22,7 +23,8 @@ use dawsha_services::run_launch::resolve_executable;
 use dawsha_services::run_processes::{PortRoot, RunProcesses, RunSnapshot};
 use dawsha_services::run_service::{RunCommandService, RunDiscovery};
 use dawsha_services::service_resources::{
-    environment_files, list_containers, read_container_log, Container, EnvironmentFile,
+    environment_files, follow_container_log, list_containers, Container, ContainerLogBuffer,
+    EnvironmentFile,
 };
 use dawsha_services::{ServiceError, ServiceResult};
 use serde_json::{json, Value};
@@ -66,6 +68,8 @@ pub struct Runtime {
     ports: DevPorts,
     sampler: SystemLiveSampler,
     deps: DepsService,
+    log_stop: Mutex<Option<Arc<AtomicBool>>>,
+    log_buffer: Mutex<Arc<Mutex<Result<ContainerLogBuffer, String>>>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -92,6 +96,8 @@ impl Runtime {
             panes,
             sampler: system_live_sampler(),
             deps: DepsService::new(now_millis),
+            log_stop: Mutex::new(None),
+            log_buffer: Mutex::new(Arc::new(Mutex::new(Ok(ContainerLogBuffer::default())))),
         }
     }
 
@@ -139,9 +145,41 @@ impl Runtime {
         }
     }
 
-    /// The recent log of one container, by id.
-    pub fn container_log(&self, id: &str) -> Result<String, String> {
-        read_container_log(&SystemCommands, id).map_err(|error| error.message().to_string())
+    /// Starts following one container's log, replacing any previous follower.
+    pub fn start_container_log(&self, id: &str) {
+        self.stop_container_log();
+        let buffer = Arc::new(Mutex::new(Ok(ContainerLogBuffer::default())));
+        *lock(&self.log_buffer) = Arc::clone(&buffer);
+        let stop = Arc::new(AtomicBool::new(false));
+        *lock(&self.log_stop) = Some(Arc::clone(&stop));
+        let id = id.to_string();
+        thread::spawn(move || {
+            let result = follow_container_log(&SystemCommands, &id, &stop, &mut |line| {
+                if let Ok(log) = &mut *lock(&buffer) {
+                    log.append(line);
+                }
+            });
+            if let Err(error) = result {
+                *lock(&buffer) = Err(error.message().to_string());
+            }
+        });
+    }
+
+    /// Stops the active container log process, if there is one.
+    pub fn stop_container_log(&self) {
+        if let Some(stop) = lock(&self.log_stop).take() {
+            stop.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// The current live container log text.
+    pub fn container_log_snapshot(&self) -> Result<String, String> {
+        let buffer = Arc::clone(&lock(&self.log_buffer));
+        let snapshot = match &*lock(&buffer) {
+            Ok(log) => Ok(log.text()),
+            Err(error) => Err(error.clone()),
+        };
+        snapshot
     }
 
     /// The runs of this registry, oldest first.

@@ -76,6 +76,7 @@ fn pane_pids(app: &App) -> Vec<(u64, u32)> {
 
 /// Reads the dev ports and samples the selected service again when their throttles have passed. Home reads the ports too.
 pub(super) fn services_tick(app: &mut App, now: Instant) -> Task<Msg> {
+    pages::container_log_tick(app);
     let on_services = app.layout == Layout::Services;
     if !on_services && app.layout != Layout::Home {
         return Task::none();

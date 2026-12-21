@@ -51,6 +51,7 @@ pub(super) fn window_event(app: &mut App, id: window::Id, event: window::Event) 
     }
     match event {
         window::Event::CloseRequested => {
+            app.services.runtime.stop_container_log();
             close_engine(app);
             iced::exit()
         }

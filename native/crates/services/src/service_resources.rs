@@ -1,8 +1,10 @@
 //! Containers, environment key names and process metrics for the services panel (main/serviceResources.ts, shared/serviceResources.ts).
 
+use std::collections::VecDeque;
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::Path;
+use std::sync::atomic::AtomicBool;
 
 use crate::error::{ServiceError, ServiceResult};
 use crate::local_command::{LocalCommands, DOCKER_HOST};
@@ -14,6 +16,8 @@ pub const MAX_CONFIG_BYTES: u64 = 512 * 1024;
 pub const MAX_CONFIG_ENTRIES: usize = 5000;
 const MAX_ENV_FILES: usize = 32;
 const LOG_TAIL_BYTES: usize = 131_072;
+/// The maximum number of lines retained by a live container log.
+pub const CONTAINER_LOG_ROWS: usize = 2000;
 const CONTAINER_FORMAT: &str = "{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Ports}}";
 const WINDOWS_METRICS: &str = "$ErrorActionPreference = 'Stop'\nGet-CimInstance Win32_PerfFormattedData_PerfProc_Process | ForEach-Object {\n  \"$($_.IDProcess) $([long]($_.WorkingSet / 1024)) $($_.PercentProcessorTime)\"\n}";
 
@@ -173,6 +177,60 @@ pub fn read_container_log(commands: &dyn LocalCommands, id: &str) -> Result<Stri
         )
     })?;
     Ok(tail_chars(&output, LOG_TAIL_BYTES))
+}
+
+/// Starts following one local container's timestamped log lines until `stop` is set.
+pub fn follow_container_log(
+    commands: &dyn LocalCommands,
+    id: &str,
+    stop: &AtomicBool,
+    line: &mut dyn FnMut(String),
+) -> Result<(), ServiceError> {
+    let valid = CONTAINER_ID_RE
+        .as_ref()
+        .ok_or_else(|| ServiceError::new("Select a local container."))?;
+    if !valid.is_match(id) {
+        return Err(ServiceError::new("Select a local container."));
+    }
+    let args = [
+        "--host",
+        DOCKER_HOST,
+        "logs",
+        "--timestamps",
+        "--tail",
+        "250",
+        "--follow",
+        id,
+    ]
+    .into_iter()
+    .map(str::to_string)
+    .collect::<Vec<_>>();
+    commands.follow("docker", &args, stop, line).map_err(|_| {
+        ServiceError::new(
+            "Docker logs unavailable. Refresh containers or check the logging driver.",
+        )
+    })
+}
+
+/// Keeps the newest lines from a live container log, as Electron's follower does.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ContainerLogBuffer {
+    lines: VecDeque<String>,
+}
+
+impl ContainerLogBuffer {
+    /// Appends a line and drops the oldest line when the 2,000-line cap is exceeded.
+    pub fn append(&mut self, line: String) {
+        self.lines.push_back(line);
+        if self.lines.len() > CONTAINER_LOG_ROWS {
+            self.lines.pop_front();
+        }
+    }
+
+    /// Returns the retained lines joined by newlines.
+    pub fn text(&self) -> String {
+        self.lines.iter().cloned().collect::<Vec<_>>().join("\n")
+    }
 }
 
 fn tail_chars(text: &str, max: usize) -> String {
