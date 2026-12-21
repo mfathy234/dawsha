@@ -1,0 +1,372 @@
+//! Run, stop, restart and approval actions for the Files panel.
+
+use super::super::{App, Msg};
+use super::debug_runtime::DebugRuntime;
+use crate::files_ui::FilesMsg;
+use dawsha_debug::model::{DebugEvent, RunMode, RunOptions, RunOutcome};
+#[path = "debug_inspect.rs"]
+mod inspect;
+use iced::Task;
+use std::sync::Arc;
+
+/// Applies service events and run controls for the Files panel.
+pub(super) fn update(app: &mut App, message: &FilesMsg) -> Option<Task<Msg>> {
+    match message {
+        FilesMsg::DebugRun => Some(start(app, RunMode::Run)),
+        FilesMsg::DebugStart => Some(start(app, RunMode::Debug)),
+        FilesMsg::DebugStop => Some(stop(app)),
+        FilesMsg::DebugRestart => Some(restart(app)),
+        FilesMsg::DebugPoll => Some(poll(app)),
+        FilesMsg::DebugEvent(event) => {
+            app.files.debug.apply_event(event.clone());
+            if let DebugEvent::Session(session) = event {
+                if session.state == dawsha_debug::model::SessionState::Paused {
+                    return Some(inspect::load_stack(app, session.id.clone()));
+                }
+            }
+            Some(Task::none())
+        }
+        FilesMsg::DebugEvents(events) => {
+            let folder = app.files.folder.as_deref();
+            let paused = events.iter().find_map(|event| match event {
+                DebugEvent::Session(session)
+                    if folder == Some(session.folder.as_str())
+                        && session.state == dawsha_debug::model::SessionState::Paused =>
+                {
+                    Some(session.id.clone())
+                }
+                _ => None,
+            });
+            for event in events {
+                let relevant = match event {
+                    DebugEvent::Apps(apps) => DebugEvent::Apps(
+                        apps.iter()
+                            .filter(|app| folder == Some(app.folder.as_str()))
+                            .cloned()
+                            .collect(),
+                    ),
+                    DebugEvent::Session(session) if folder != Some(session.folder.as_str()) => {
+                        continue
+                    }
+                    DebugEvent::Output { app_id, .. }
+                        if !app.files.debug.apps.iter().any(|app| app.id == *app_id) =>
+                    {
+                        continue
+                    }
+                    other => other.clone(),
+                };
+                app.files.debug.apply_event(relevant);
+            }
+            paused.map_or_else(
+                || Some(Task::none()),
+                |id| Some(inspect::load_stack(app, id)),
+            )
+        }
+        FilesMsg::DebugStackLoaded(id, result) => {
+            if app
+                .files
+                .debug
+                .session
+                .as_ref()
+                .is_some_and(|session| session.id == *id)
+            {
+                match result {
+                    Ok(page) => {
+                        app.files.debug.stack = page.frames.clone();
+                        app.files.debug.selected_frame = (!page.frames.is_empty()).then_some(0);
+                        app.files.debug.error = None;
+                        if let Some(frame) = page.frames.first() {
+                            return Some(inspect::load_scopes(app, id.clone(), frame.id, 0));
+                        }
+                    }
+                    Err(error) => app.files.debug.error = Some(error.clone()),
+                }
+            }
+            Some(Task::none())
+        }
+        FilesMsg::DebugScopesLoaded(id, frame, result) => {
+            if app
+                .files
+                .debug
+                .session
+                .as_ref()
+                .is_some_and(|session| session.id == *id)
+                && app.files.debug.selected_frame == Some(*frame)
+            {
+                match result {
+                    Ok(scopes) => {
+                        app.files.debug.scopes = scopes
+                            .iter()
+                            .cloned()
+                            .map(|scope| (scope, Vec::new()))
+                            .collect();
+                    }
+                    Err(error) => app.files.debug.error = Some(error.clone()),
+                }
+            }
+            Some(Task::none())
+        }
+        FilesMsg::DebugVariablesLoaded(id, reference, result) => {
+            if app
+                .files
+                .debug
+                .session
+                .as_ref()
+                .is_some_and(|session| session.id == *id)
+            {
+                match result {
+                    Ok(page) => {
+                        if let Some((_, items)) = app
+                            .files
+                            .debug
+                            .scopes
+                            .iter_mut()
+                            .find(|(scope, _)| scope.reference == *reference)
+                        {
+                            *items = page.items.clone();
+                        }
+                    }
+                    Err(error) => app.files.debug.error = Some(error.clone()),
+                }
+            }
+            Some(Task::none())
+        }
+        FilesMsg::DebugExpandedLoaded(id, reference, result) => {
+            if app
+                .files
+                .debug
+                .session
+                .as_ref()
+                .is_some_and(|session| session.id == *id)
+            {
+                match result {
+                    Ok(page) => {
+                        if let Some((_, items)) = app
+                            .files
+                            .debug
+                            .expanded
+                            .iter_mut()
+                            .find(|(key, _)| key == reference)
+                        {
+                            *items = page.items.clone();
+                        } else {
+                            app.files
+                                .debug
+                                .expanded
+                                .push((*reference, page.items.clone()));
+                        }
+                    }
+                    Err(error) => app.files.debug.error = Some(error.clone()),
+                }
+            }
+            Some(Task::none())
+        }
+        FilesMsg::DebugEvaluated(id, result) => {
+            if app
+                .files
+                .debug
+                .session
+                .as_ref()
+                .is_some_and(|session| session.id == *id)
+            {
+                app.files.debug.watch_result = Some(match result {
+                    Ok(value) => value.error.clone().unwrap_or_else(|| value.value.clone()),
+                    Err(error) => error.clone(),
+                });
+            }
+            Some(Task::none())
+        }
+        FilesMsg::DebugInstallDone(result) => {
+            let installed = result.is_ok();
+            if let Err(error) = result {
+                app.files.debug.error = Some(error.clone());
+            }
+            if installed {
+                app.files.debug.missing_toolchain = None;
+                app.files.debug.install_progress = None;
+                if let Some(config_id) = app.files.debug.pending_config.take() {
+                    let mode = app.files.debug.pending_mode.unwrap_or(RunMode::Debug);
+                    return Some(start_id(app, config_id, mode));
+                }
+            }
+            Some(Task::none())
+        }
+        FilesMsg::DebugOutcome(result) => {
+            app.files.debug.starting = false;
+            match result {
+                Ok(RunOutcome::NeedsTrust(prompt)) => {
+                    app.files.debug.trust_prompt = Some(prompt.clone())
+                }
+                Ok(RunOutcome::DebuggerMissing { toolchain }) => {
+                    app.files.debug.missing_toolchain = Some(toolchain.clone());
+                    app.files.debug.pending_config = app.files.debug.selected.clone();
+                }
+                Ok(RunOutcome::PortInUse { port, .. }) => {
+                    app.files.debug.error = Some(format!("Port {port} is already in use."));
+                }
+                Ok(RunOutcome::BuildFailed { problems, .. }) => {
+                    app.files.debug.error = Some(format!(
+                        "The build failed with {} problem(s).",
+                        problems.len()
+                    ));
+                }
+                Ok(RunOutcome::Error(error)) | Err(error) => {
+                    app.files.debug.error = Some(error.clone())
+                }
+                Ok(RunOutcome::Ok(_)) => {}
+            }
+            Some(Task::none())
+        }
+        FilesMsg::DebugTrust => Some(trust(app)),
+        FilesMsg::DebugTrustCancel => {
+            app.files.debug.trust_prompt = None;
+            Some(Task::none())
+        }
+        FilesMsg::DebugInstall => Some(install(app)),
+        FilesMsg::DebugInstallCancel => {
+            if let Some(runtime) = app.debug_runtime.as_ref() {
+                if let Some(tool) = app.files.debug.missing_toolchain.as_ref() {
+                    runtime.toolchain.cancel(tool.id);
+                }
+            }
+            Some(Task::none())
+        }
+        FilesMsg::DebugControl(control) => Some(inspect::control(app, *control)),
+        FilesMsg::DebugFrame(index) => Some(inspect::select_frame(app, *index)),
+        FilesMsg::DebugScope(reference) => Some(inspect::load_variables(app, *reference)),
+        FilesMsg::DebugExpand(reference) => Some(inspect::expand(app, *reference)),
+        FilesMsg::DebugWatchText(value) => {
+            app.files.debug.watch_text = value.clone();
+            Some(Task::none())
+        }
+        FilesMsg::DebugEvaluate => Some(inspect::evaluate(app)),
+        FilesMsg::DebugException(id) => Some(inspect::toggle_exception(app, id)),
+        _ => None,
+    }
+}
+
+fn start(app: &mut App, mode: RunMode) -> Task<Msg> {
+    let Some(id) = app.files.debug.selected.clone() else {
+        app.files.debug.error = Some("Choose a run configuration first.".into());
+        return Task::none();
+    };
+    start_id(app, id, mode)
+}
+
+fn start_id(app: &mut App, id: String, mode: RunMode) -> Task<Msg> {
+    let Some(folder) = app.files.folder.clone() else {
+        return Task::none();
+    };
+    app.files.debug.starting = true;
+    app.files.debug.pending_mode = Some(mode);
+    app.files.debug.error = None;
+    let runtime = DebugRuntime::for_app(app);
+    Task::perform(
+        async move { runtime.run.run(&folder, &id, mode, RunOptions::default()) },
+        |result| Msg::Files(FilesMsg::DebugOutcome(Ok(result))),
+    )
+}
+
+fn stop(app: &mut App) -> Task<Msg> {
+    let Some(app_id) = app.files.debug.apps.last().map(|app| app.id.clone()) else {
+        return Task::none();
+    };
+    let runtime = DebugRuntime::for_app(app);
+    Task::perform(
+        async move { runtime.run.stop(&app_id).map_err(|error| error.to_string()) },
+        |result| Msg::Files(FilesMsg::DebugChanged(String::new(), result)),
+    )
+}
+
+fn restart(app: &mut App) -> Task<Msg> {
+    let Some(app_id) = app.files.debug.apps.last().map(|app| app.id.clone()) else {
+        return Task::none();
+    };
+    app.files.debug.starting = true;
+    let runtime = DebugRuntime::for_app(app);
+    Task::perform(async move { runtime.run.restart(&app_id) }, |result| {
+        Msg::Files(FilesMsg::DebugOutcome(Ok(result)))
+    })
+}
+
+fn poll(app: &mut App) -> Task<Msg> {
+    let Some(runtime) = app.debug_runtime.as_ref().map(Arc::clone) else {
+        return Task::none();
+    };
+    let folder = app.files.folder.clone();
+    Task::perform(
+        async move {
+            let mut events = runtime.drain();
+            let apps: Vec<_> = runtime
+                .run
+                .list()
+                .into_iter()
+                .filter(|app| folder.as_deref() == Some(app.folder.as_str()))
+                .collect();
+            if let Some(app) = apps.last() {
+                let app_id = app.id.clone();
+                let (text, seq) = runtime.run.output(&app_id);
+                events.push(DebugEvent::Apps(apps));
+                if seq > 0 {
+                    events.push(DebugEvent::Output {
+                        app_id,
+                        text,
+                        category: dawsha_debug::model::OutputCategory::Stdout,
+                        seq,
+                    });
+                }
+            } else {
+                events.push(DebugEvent::Apps(apps));
+            }
+            events
+        },
+        |events| Msg::Files(FilesMsg::DebugEvents(events)),
+    )
+}
+
+fn trust(app: &mut App) -> Task<Msg> {
+    let Some(prompt) = app.files.debug.trust_prompt.take() else {
+        return Task::none();
+    };
+    let Some(folder) = app.files.folder.clone() else {
+        return Task::none();
+    };
+    let runtime = DebugRuntime::for_app(app);
+    let mode = app.files.debug.pending_mode.unwrap_or(RunMode::Run);
+    Task::perform(
+        async move {
+            if runtime
+                .run
+                .trust_config(&folder, &prompt.config_id, &prompt.hash)
+            {
+                runtime
+                    .run
+                    .run(&folder, &prompt.config_id, mode, RunOptions::default())
+            } else {
+                RunOutcome::Error(
+                    "The configuration changed while approval was open. Review it and try again."
+                        .into(),
+                )
+            }
+        },
+        |outcome| Msg::Files(FilesMsg::DebugOutcome(Ok(outcome))),
+    )
+}
+
+fn install(app: &mut App) -> Task<Msg> {
+    let Some(tool) = app
+        .files
+        .debug
+        .missing_toolchain
+        .as_ref()
+        .map(|tool| tool.id)
+    else {
+        return Task::none();
+    };
+    let runtime = DebugRuntime::for_app(app);
+    app.files.debug.install_progress = Some("Starting debugger install…".to_string());
+    Task::perform(
+        async move { runtime.toolchain.install(tool).map(|_| ()) },
+        |result| Msg::Files(FilesMsg::DebugInstallDone(result)),
+    )
+}
