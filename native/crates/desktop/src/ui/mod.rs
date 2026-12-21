@@ -36,7 +36,7 @@ pub use card::{anchor, card, card_button, card_headed, region, seam, seam_v, spe
 pub use chip::{chip, counter, mark, tinted, ChipSize, Tone};
 pub use code_view::{editor as code_editor_view, file_lines as code_file_lines};
 pub use dialog::{confirm, confirm_many, dialog_card, dialog_frame, dialog_layer, modal, Verb};
-pub use field::{check, code_editor, field, toggle};
+pub use field::{check, check_maybe, code_editor, field, toggle};
 pub use layout::{
     hero_header, logo, logo_button, page, page_fixed, page_header, scroll, section, side_panel,
     sidebar, top_bar, view_switch, View,
