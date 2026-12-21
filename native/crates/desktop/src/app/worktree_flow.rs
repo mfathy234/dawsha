@@ -279,6 +279,21 @@ pub(super) fn retry_setup(app: &mut App, cwd: &str) {
     app.status = "Retrying worktree setup.".to_string();
 }
 
+/// Starts the waiting agent for a worktree whose setup failed, keeping its queued prompt.
+pub(super) fn start_anyway(app: &mut App, cwd: &str) {
+    let Some(index) = app
+        .setup_runs
+        .iter()
+        .position(|run| run.cwd == cwd && run.failed)
+    else {
+        return;
+    };
+    let run = app.setup_runs.remove(index);
+    forget_pending(&run.cwd);
+    app.status = "Starting the agent without completing worktree setup.".to_string();
+    start_agent(app, run.index, run.cwd, run.prompt);
+}
+
 /// Types each queued prompt into its agent once the agent has had time to start, and drops the ones that can no longer go.
 pub(super) fn prompt_tick(app: &mut App, now: Instant) -> Task<Msg> {
     let queued = std::mem::take(&mut app.pending_prompts);
