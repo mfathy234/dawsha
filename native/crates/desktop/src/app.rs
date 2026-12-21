@@ -214,6 +214,22 @@ pub enum Layout {
     Delivery,
 }
 
+impl Layout {
+    /// The layout named in `DAWSHA_NATIVE_LAYOUT` (for screenshots and demos), case ignored.
+    pub fn from_name(name: &str) -> Option<Layout> {
+        match name.trim().to_ascii_lowercase().as_str() {
+            "grid" => Some(Layout::Grid),
+            "focus" => Some(Layout::Focus),
+            "chat" => Some(Layout::Chat),
+            "home" => Some(Layout::Home),
+            "missions" => Some(Layout::Missions),
+            "services" => Some(Layout::Services),
+            "delivery" => Some(Layout::Delivery),
+            _ => None,
+        }
+    }
+}
+
 /// Everything the window knows.
 pub struct App {
     pub link: Option<Link>,
