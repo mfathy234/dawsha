@@ -7,6 +7,7 @@ use iced::widget::{button, center, column, container, mouse_area, row, stack, te
 use iced::{window, Background, Border, Element, Length, Padding};
 
 mod accounts;
+mod branch_picker;
 mod chat;
 mod companion;
 mod delivery;
@@ -88,6 +89,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     }
     if let Some(merge) = pr_watch::merge_confirm(app, p) {
         layers = layers.push(merge);
+    }
+    if let Some(picker) = branch_picker::branch_picker(app, p) {
+        layers = layers.push(picker);
     }
     if let Some(name) = confirm_name(app) {
         layers = layers.push(confirm_dialog(name, p));

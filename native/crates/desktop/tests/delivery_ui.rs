@@ -124,6 +124,7 @@ fn work_items_list_their_state_and_project() {
     };
     let rows = item_rows(&[DeliveryItem {
         project: "platforms".into(),
+        folder: "C:\\work\\platforms".into(),
         provider: Some(ProviderKind::Azure),
         item,
     }]);

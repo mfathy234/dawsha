@@ -4,7 +4,9 @@
 
 use crate::pr_watch::{WatchCommand, WatchWorker};
 use dawsha_devops::watch::{WatchCheck, WatchState};
+use dawsha_devops::watch_text::pr_notice;
 use dawsha_devops::watcher::{WatchTarget, WatchUpdate};
+use dawsha_system::NotificationText;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The merge command a session's merge runs, as Electron's default: squash, with the number and commit filled in.
@@ -42,6 +44,8 @@ pub struct PrWatchState {
     pub fixing: BTreeSet<String>,
     pub ask: Option<MergeAsk>,
     pub sent: Vec<WatchTarget>,
+    /// The commit each session's merge last ran on, so a merge is tried once per commit and again after a new push.
+    pub tried: BTreeMap<String, String>,
 }
 
 /// A message of the pane headers and the merge confirm.
@@ -93,6 +97,14 @@ pub fn merge_is_due(armed: &Armed, state: Option<&WatchState>) -> bool {
     })
 }
 
+/// Whether an armed merge runs now: it is ready, and it has not been tried on the commit the pull request has now.
+pub fn merge_due(armed: &Armed, state: Option<&WatchState>, tried: Option<&str>) -> bool {
+    merge_is_due(armed, state)
+        && state.is_some_and(|state| {
+            !state.head_sha.is_empty() && Some(state.head_sha.as_str()) != tried
+        })
+}
+
 /// Whether an armed merge must be disarmed: its pull request closed or merged elsewhere, or is gone from the watch.
 pub fn disarm_needed(armed: &Armed, state: Option<&WatchState>) -> bool {
     state.is_none_or(|state| state.number != armed.number || state.state != "OPEN")
@@ -136,6 +148,7 @@ pub fn forget_missing(state: &mut PrWatchState, alive: &BTreeSet<String>) {
     state.states.retain(|key, _| alive.contains(key));
     state.armed.retain(|key, _| alive.contains(key));
     state.fixing.retain(|key| alive.contains(key));
+    state.tried.retain(|key, _| alive.contains(key));
 }
 
 /// Sends the watch targets when they changed since the last send. Returns false when the worker has stopped.
@@ -168,9 +181,13 @@ pub fn fix_command(state: &mut PrWatchState, key: &str, folder: &str) -> Option<
     })
 }
 
-/// The merge command for an armed session whose pull request is ready now, with the commit it has now.
-pub fn merge_command(armed: &Armed, state: Option<&WatchState>) -> Option<WatchCommand> {
-    if !merge_is_due(armed, state) {
+/// The merge command for an armed session whose pull request is due now, with the commit it has now.
+pub fn merge_command(
+    armed: &Armed,
+    state: Option<&WatchState>,
+    tried: Option<&str>,
+) -> Option<WatchCommand> {
+    if !merge_due(armed, state, tried) {
         return None;
     }
     let head_sha = state?.head_sha.clone();
@@ -180,5 +197,20 @@ pub fn merge_command(armed: &Armed, state: Option<&WatchState>) -> Option<WatchC
         number: armed.number,
         head_sha,
         command: MERGE_COMMAND.to_string(),
+    })
+}
+
+/// The toast for a pull request whose phase changed since the last read (Electron's notice rule). Nothing is shown when the
+/// pull request was not seen before, so the first read never announces.
+pub fn notice_text(
+    before: Option<&str>,
+    state: &WatchState,
+    attribution: &str,
+) -> Option<NotificationText> {
+    let notice = pr_notice(before, state)?;
+    Some(NotificationText {
+        title: notice.title,
+        body: notice.body,
+        attribution: attribution.to_string(),
     })
 }

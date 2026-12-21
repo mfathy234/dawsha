@@ -1,0 +1,250 @@
+//! "In a new worktree": the branch picker, the worktree it makes, the setup command that runs in that worktree as a visible
+//! pane, and the agent that starts once the setup succeeds. Git and the setup's spawn run off the window's thread where they
+//! block; this module applies what they report.
+
+use iced::Task;
+use std::time::{Duration, Instant, SystemTime};
+
+use super::launch::spawn_launcher;
+use super::pr_watch::type_into_pane;
+use super::{App, Msg};
+use crate::pane::Pane;
+use crate::worktree_launch::{create_worktree, short_id, start_for, started_text, NO_FOLDER};
+use crate::worktree_picker::{list_branches, BranchMsg, BranchPicker, PickRow};
+use crate::worktree_setup::{command_for, forget_pending, setup_result, SetupRun};
+use dawsha_core::message::Message;
+use dawsha_workspace::{create_setup_command, SetupCommand};
+
+/// How long a worktree's agent is given to start before the queued prompt is typed into it.
+const PROMPT_DELAY: Duration = Duration::from_secs(4);
+/// How long a queued prompt waits for its agent's pane to appear before it is dropped.
+const PROMPT_WAIT: Duration = Duration::from_secs(120);
+
+/// A prompt waiting for the agent it opens with: typed into the pane once the agent has had time to start.
+pub struct PendingPrompt {
+    /// The worktree folder the agent starts in.
+    pub cwd: String,
+    /// The prompt to type once the agent is running.
+    pub text: String,
+    /// When the prompt was queued; it is dropped if no agent appears in time.
+    pub queued: Instant,
+    /// When the agent's pane was first seen, so the prompt waits a moment for it to start.
+    pub seen: Option<Instant>,
+}
+
+/// The "In a new worktree" button: lists the folder's branches, and the picker opens with them.
+pub(super) fn start_in_worktree(app: &mut App, index: usize) -> Task<Msg> {
+    let Some(folder) = app
+        .settings
+        .folder
+        .clone()
+        .filter(|folder| !folder.is_empty())
+    else {
+        app.status = NO_FOLDER.to_string();
+        return Task::none();
+    };
+    let listed = folder.clone();
+    Task::perform(async move { list_branches(&listed) }, move |result| {
+        Msg::BranchPicker(BranchMsg::Listed {
+            index,
+            folder,
+            result,
+        })
+    })
+}
+
+/// Handles one message of the branch picker.
+pub(super) fn branch_update(app: &mut App, message: BranchMsg) -> Task<Msg> {
+    match message {
+        BranchMsg::Listed {
+            index,
+            folder,
+            result,
+        } => match result {
+            Ok(list) => {
+                app.branch_picker = Some(BranchPicker {
+                    index,
+                    folder,
+                    list,
+                    query: String::new(),
+                });
+                Task::none()
+            }
+            Err(error) => {
+                app.status = error;
+                Task::none()
+            }
+        },
+        BranchMsg::Query(query) => {
+            if let Some(picker) = app.branch_picker.as_mut() {
+                picker.query = query;
+            }
+            Task::none()
+        }
+        BranchMsg::Cancel => {
+            app.branch_picker = None;
+            Task::none()
+        }
+        BranchMsg::Pick(row) => pick(app, row),
+    }
+}
+
+fn pick(app: &mut App, row: PickRow) -> Task<Msg> {
+    let Some(picker) = app.branch_picker.take() else {
+        return Task::none();
+    };
+    app.status = format!("Making a worktree on {}…", row.name());
+    let short = short_id(SystemTime::now());
+    let folder = picker.folder.clone();
+    let index = picker.index;
+    let made_in = picker.folder;
+    Task::perform(
+        async move {
+            let start = start_for(&folder, &row)?;
+            create_worktree(&folder, &short, Some(&start))
+        },
+        move |result| Msg::WorktreeMade(index, made_in, result),
+    )
+}
+
+/// The worktree is made: its setup runs first when the folder has one, then the agent starts in it.
+pub(super) fn worktree_made(
+    app: &mut App,
+    index: usize,
+    folder: String,
+    result: Result<dawsha_workspace::SessionWorktree, String>,
+) -> Task<Msg> {
+    match result {
+        Ok(made) => {
+            app.status = started_text(&made.branch);
+            launch_in_worktree(app, index, &folder, made.path, None);
+            Task::none()
+        }
+        Err(error) => {
+            app.status = error;
+            Task::none()
+        }
+    }
+}
+
+/// Starts the agent in a new worktree: directly, or after the folder's setup command has succeeded in it.
+pub(super) fn launch_in_worktree(
+    app: &mut App,
+    index: usize,
+    folder: &str,
+    cwd: String,
+    prompt: Option<String>,
+) {
+    let Some(script) = command_for(&app.settings, folder).map(str::to_string) else {
+        forget_pending(&cwd);
+        start_agent(app, index, cwd, prompt);
+        return;
+    };
+    match create_setup_command(&script) {
+        Ok(command) => {
+            spawn_setup(app, &command, &cwd);
+            app.setup_runs.push(SetupRun {
+                cwd,
+                index,
+                prompt,
+                command,
+                seen: false,
+            });
+            app.status = "Running the worktree setup in its own pane.".to_string();
+        }
+        Err(error) => app.status = error,
+    }
+}
+
+fn spawn_setup(app: &mut App, command: &SetupCommand, cwd: &str) {
+    let (cols, rows) = super::panes::next_size(app);
+    app.send(Message::Spawn {
+        program: command.file.clone(),
+        args: command.args.clone(),
+        cols,
+        rows,
+        cwd: cwd.to_string(),
+    });
+}
+
+fn start_agent(app: &mut App, index: usize, cwd: String, prompt: Option<String>) {
+    spawn_launcher(app, index, Vec::new(), cwd.clone());
+    if let Some(text) = prompt {
+        app.pending_prompts.push(PendingPrompt {
+            cwd,
+            text,
+            queued: Instant::now(),
+            seen: None,
+        });
+    }
+}
+
+/// Whether a pane runs in the folder, comparing case-insensitively and ignoring a trailing separator.
+pub(super) fn pane_in_folder(pane: &Pane, folder: &str) -> bool {
+    pane.launch.as_ref().is_some_and(|launch| {
+        launch
+            .cwd
+            .trim_end_matches(['\\', '/'])
+            .eq_ignore_ascii_case(folder.trim_end_matches(['\\', '/']))
+    })
+}
+
+/// Starts the agent of each setup run whose setup pane exited with 0; a failed setup keeps its worktree and the agent waits.
+pub(super) fn setup_tick(app: &mut App) {
+    let runs = std::mem::take(&mut app.setup_runs);
+    for mut run in runs {
+        let pane = app.panes.iter().find(|pane| pane_in_folder(pane, &run.cwd));
+        match pane {
+            None if run.seen => {
+                app.status =
+                    "The worktree setup was closed before it finished; the agent did not start."
+                        .to_string();
+            }
+            None => app.setup_runs.push(run),
+            Some(pane) => {
+                run.seen = true;
+                match setup_result(pane.exit) {
+                    None => app.setup_runs.push(run),
+                    Some(true) => {
+                        forget_pending(&run.cwd);
+                        app.status = "The worktree setup finished; starting the agent.".to_string();
+                        start_agent(app, run.index, run.cwd, run.prompt);
+                    }
+                    Some(false) => {
+                        app.status = "The worktree setup failed; the agent did not start. Its pane shows the output.".to_string();
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Types each queued prompt into its agent once the agent has had time to start, and drops the ones that can no longer go.
+pub(super) fn prompt_tick(app: &mut App, now: Instant) -> Task<Msg> {
+    let queued = std::mem::take(&mut app.pending_prompts);
+    let mut ready = Vec::new();
+    for mut item in queued {
+        let index = app.panes.iter().position(|pane| {
+            pane.kind.agent().is_some() && !pane.ended() && pane_in_folder(pane, &item.cwd)
+        });
+        match index {
+            Some(index) => {
+                let seen = *item.seen.get_or_insert(now);
+                if now.duration_since(seen) >= PROMPT_DELAY {
+                    ready.push((index, item.text));
+                } else {
+                    app.pending_prompts.push(item);
+                }
+            }
+            None if item.seen.is_none() && now.duration_since(item.queued) < PROMPT_WAIT => {
+                app.pending_prompts.push(item);
+            }
+            None => {}
+        }
+    }
+    let tasks: Vec<Task<Msg>> = ready
+        .into_iter()
+        .filter_map(|(index, text)| type_into_pane(app, index, &text))
+        .collect();
+    Task::batch(tasks)
+}

@@ -4,10 +4,7 @@ use super::panes::next_size;
 use super::LAUNCHERS;
 use crate::app::App;
 use crate::pane::Kind;
-use crate::worktree_launch::{create_worktree, short_id, started_text, NO_FOLDER};
 use dawsha_core::message::Message;
-use dawsha_workspace::SessionWorktree;
-use std::time::SystemTime;
 
 pub(super) fn start(app: &mut App, index: usize) {
     start_with(app, index, Vec::new());
@@ -68,34 +65,5 @@ fn default_shell() -> String {
         "pwsh.exe".into()
     } else {
         "powershell.exe".into()
-    }
-}
-
-/// Makes a new worktree of the chosen folder off the window's thread; the agent starts in it once it is made.
-pub(super) fn start_in_worktree(app: &mut App, index: usize) -> iced::Task<crate::app::Msg> {
-    let Some(folder) = app
-        .settings
-        .folder
-        .clone()
-        .filter(|folder| !folder.is_empty())
-    else {
-        app.status = NO_FOLDER.to_string();
-        return iced::Task::none();
-    };
-    let short = short_id(SystemTime::now());
-    iced::Task::perform(
-        async move { create_worktree(&folder, &short) },
-        move |result| crate::app::Msg::WorktreeMade(index, result),
-    )
-}
-
-/// The worktree is made: the agent starts in its folder, or the reason it could not be made is shown.
-pub(super) fn worktree_made(app: &mut App, index: usize, result: Result<SessionWorktree, String>) {
-    match result {
-        Ok(made) => {
-            app.status = started_text(&made.branch);
-            spawn_launcher(app, index, Vec::new(), made.path);
-        }
-        Err(error) => app.status = error,
     }
 }

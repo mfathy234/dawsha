@@ -3,12 +3,16 @@
 
 use iced::Task;
 
-use super::{chat, App, Msg};
-use crate::pane::{Kind, Pane};
+use super::{chat, prefs::change_settings, App, Msg};
+use crate::notify_toast;
+use crate::pane::{Kind, Pane, STATUS_TAIL_ROWS};
 use crate::pr_watch::{spawn, WatchCommand, WatchEvent, WatchWorker};
 use crate::pr_watch_ui::{self as pw, Armed, PrWatchMsg};
+use crate::prompt_guard;
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
+use dawsha_devops::watch::WatchState;
+use dawsha_status::rules::RuleState;
 
 const GH_OVERRIDE: &str = "DAWSHA_GH_COMMAND";
 const WORKER_STOPPED: &str = "The pull request watcher has stopped.";
@@ -31,6 +35,43 @@ fn folder_of(app: &App, key: &str) -> Option<String> {
     watched_panes(app)
         .find(|(pane, _)| key_of(pane.snapshot.session) == key)
         .map(|(_, folder)| folder)
+}
+
+fn last_segment(folder: &str) -> &str {
+    folder
+        .trim_end_matches(['\\', '/'])
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or_default()
+}
+
+/// The sentence for a session that the typed text cannot go into, or None when it may take the text.
+pub(super) fn refusal_of(pane: &Pane) -> Option<String> {
+    let agent = pane.kind.agent().unwrap_or("shell");
+    let start = pane.snapshot.lines.len().saturating_sub(STATUS_TAIL_ROWS);
+    let tail = pane.snapshot.lines[start..].join("\n");
+    prompt_guard::refusal(
+        &pane.name,
+        agent,
+        pane.ended(),
+        pane.activity == Some(RuleState::Blocked),
+        &tail,
+    )
+}
+
+/// Types text into the pane at `index` and submits it, the way the chat box does. A refused pane keeps the text and shows
+/// the reason; None means nothing was typed.
+pub(super) fn type_into_pane(app: &mut App, index: usize, text: &str) -> Option<Task<Msg>> {
+    let pane = app.panes.get(index)?;
+    if let Some(refusal) = refusal_of(pane) {
+        app.status = refusal;
+        return None;
+    }
+    let session = pane.snapshot.session;
+    let kind = pane.kind;
+    let bytes = crate::chat::composer_bytes(text)?;
+    app.send(Message::Input { session, bytes });
+    Some(chat::submit_later(session, kind))
 }
 
 fn ensure_worker(app: &mut App) {
@@ -87,10 +128,11 @@ pub(super) fn pr_watch_tick(app: &mut App) -> Task<Msg> {
 fn apply_event(app: &mut App, event: WatchEvent) -> Task<Msg> {
     match event {
         WatchEvent::Update(update) => {
+            let toast = notice_task(app, &update.key, update.state.as_ref());
             if let Some(armed) = pw::apply_update(&mut app.pr_watch, *update) {
                 app.status = pw::disarmed_text(armed.number);
             }
-            Task::none()
+            toast
         }
         WatchEvent::Fixed { key, result } => {
             app.pr_watch.fixing.remove(&key);
@@ -111,22 +153,40 @@ fn apply_event(app: &mut App, event: WatchEvent) -> Task<Msg> {
     }
 }
 
-/// Types the Fix CI prompt into the session and sends it, the way the chat box does.
+/// The toast for a pull request whose phase changed, when the window's notifications setting is on.
+fn notice_task(app: &App, key: &str, state: Option<&WatchState>) -> Task<Msg> {
+    let (Some(state), Some(before), Ok(session)) =
+        (state, app.pr_watch.states.get(key), key.parse::<u64>())
+    else {
+        return Task::none();
+    };
+    if !app.settings.notify_needs {
+        return Task::none();
+    }
+    let project = folder_of(app, key).unwrap_or_default();
+    let attribution = last_segment(&project).to_string();
+    let Some(text) = pw::notice_text(Some(&before.phase), state, &attribution) else {
+        return Task::none();
+    };
+    Task::perform(
+        async move { notify_toast::show(&text, false, session) },
+        Msg::Notified,
+    )
+}
+
+/// Types the Fix CI prompt into the session and sends it. A session that refuses it keeps the prompt and shows why.
 fn send_to_session(app: &mut App, key: &str, message: &str) -> Task<Msg> {
-    let Some(pane) = app
+    let Some(index) = app
         .panes
         .iter()
-        .find(|pane| !pane.ended() && key_of(pane.snapshot.session) == key)
+        .position(|pane| !pane.ended() && key_of(pane.snapshot.session) == key)
     else {
         app.status = "That session is gone.".to_string();
         return Task::none();
     };
-    let session = pane.snapshot.session;
-    let kind = pane.kind;
-    let Some(bytes) = crate::chat::composer_bytes(message) else {
+    let Some(task) = type_into_pane(app, index, message) else {
         return Task::none();
     };
-    app.send(Message::Input { session, bytes });
     app.status = match app.pr_watch.states.get(key) {
         Some(state) => format!(
             "Sent the failed checks of PR #{} to the session.",
@@ -134,7 +194,7 @@ fn send_to_session(app: &mut App, key: &str, message: &str) -> Task<Msg> {
         ),
         None => "Sent the failed checks to the session.".to_string(),
     };
-    chat::submit_later(session, kind)
+    task
 }
 
 fn run_due_merges(app: &mut App) {
@@ -143,12 +203,20 @@ fn run_due_merges(app: &mut App) {
         .armed
         .values()
         .filter_map(|armed| {
-            pw::merge_command(armed, app.pr_watch.states.get(&armed.key))
+            let tried = app.pr_watch.tried.get(&armed.key).map(String::as_str);
+            pw::merge_command(armed, app.pr_watch.states.get(&armed.key), tried)
                 .map(|command| (armed.clone(), command))
         })
         .collect();
     for (armed, command) in due {
-        app.pr_watch.armed.remove(&armed.key);
+        if let Some(head) = app
+            .pr_watch
+            .states
+            .get(&armed.key)
+            .map(|state| state.head_sha.clone())
+        {
+            app.pr_watch.tried.insert(armed.key.clone(), head);
+        }
         app.status = format!("Merging PR #{}…", armed.number);
         send(app, command);
     }
@@ -187,27 +255,42 @@ fn ask_merge(app: &mut App, key: &str) {
         app.status = "That session is gone.".to_string();
         return;
     };
-    if let Some(state) = app
+    let Some(state) = app
         .pr_watch
         .states
         .get(key)
         .filter(|state| pw::can_merge(Some(state)))
-    {
-        app.pr_watch.ask = Some(pw::merge_ask(key, &folder, state));
+    else {
+        return;
+    };
+    let number = state.number;
+    if app.settings.merge_confirmed.contains(&folder) {
+        arm(app, key, &folder, number);
+        return;
     }
+    app.pr_watch.ask = Some(pw::merge_ask(key, &folder, state));
 }
 
+/// Remembers that the person agreed to merge-when-green for this folder, so it is not asked again, then arms the merge.
 fn confirm_merge(app: &mut App) {
     let Some(ask) = app.pr_watch.ask.take() else {
         return;
     };
-    app.status = format!("Dawsha will merge PR #{} once its checks pass.", ask.number);
+    let folder = ask.folder.clone();
+    change_settings(app, |settings| {
+        settings.merge_confirmed.insert(folder);
+    });
+    arm(app, &ask.key, &ask.folder, ask.number);
+}
+
+fn arm(app: &mut App, key: &str, folder: &str, number: u64) {
+    app.status = format!("Dawsha will merge PR #{number} once its checks pass.");
     app.pr_watch.armed.insert(
-        ask.key.clone(),
+        key.to_string(),
         Armed {
-            key: ask.key,
-            folder: ask.folder,
-            number: ask.number,
+            key: key.to_string(),
+            folder: folder.to_string(),
+            number,
         },
     );
 }

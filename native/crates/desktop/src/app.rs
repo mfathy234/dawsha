@@ -8,6 +8,7 @@ mod companion;
 mod delivery;
 mod folders;
 mod home;
+mod item_start;
 mod keys;
 mod launch;
 mod missions;
@@ -29,6 +30,7 @@ mod status;
 mod tray;
 mod update;
 mod windows;
+mod worktree_flow;
 
 pub use self::chat::composer_id;
 pub use apply::apply;
@@ -44,8 +46,9 @@ use self::companion::companion_tick;
 use self::delivery::{delivery_show, delivery_tick, delivery_update};
 use self::folders::{pick_folder, use_folder};
 use self::home::{home_answer, home_loaded, home_open, home_show, home_tick, pr_loaded};
+use self::item_start::item_started;
 use self::keys::{cycle, key, send_input};
-use self::launch::{start, start_in_worktree, worktree_made};
+use self::launch::start;
 use self::missions::{
     ask_action, cancel_ask, cancel_wizard, command_done, confirm_ask, diff_read, edit_goal,
     edit_plan, edit_wizard, inspect_diff, merge_request, merged, missions_loaded, missions_read,
@@ -80,6 +83,9 @@ use self::update::{
     pill_pressed,
 };
 use self::windows::{toggle_mini, window_event};
+use self::worktree_flow::{
+    branch_update, prompt_tick, setup_tick, start_in_worktree, worktree_made,
+};
 use crate::accounts_worker::AccountsWorker;
 use crate::chat::ChatState;
 use crate::chat_log::LogRead;
@@ -276,6 +282,12 @@ pub struct App {
     pub worktree_launch: bool,
     /// The pull request watch of the agent sessions: the worker, the states and the armed merges.
     pub pr_watch: crate::pr_watch_ui::PrWatchState,
+    /// The branch picker of "In a new worktree", while it is open.
+    pub branch_picker: Option<crate::worktree_picker::BranchPicker>,
+    /// Setup commands running in new worktrees; each starts its agent when it succeeds.
+    pub setup_runs: Vec<crate::worktree_setup::SetupRun>,
+    /// Prompts waiting for the agent of a new worktree to start.
+    pub pending_prompts: Vec<self::worktree_flow::PendingPrompt>,
     /// The main window, once open.
     pub main_window: Option<window::Id>,
     /// The Mini window, while it is open.
@@ -323,8 +335,16 @@ pub enum Msg {
     PrWatch(crate::pr_watch_ui::PrWatchMsg),
     /// The top bar's "In a new worktree" switch.
     ToggleWorktreeLaunch,
-    /// A worktree for a launcher was made, or could not be.
-    WorktreeMade(usize, Result<dawsha_workspace::SessionWorktree, String>),
+    /// A worktree for a launcher was made, or could not be; the folder is the one it was made in.
+    WorktreeMade(
+        usize,
+        String,
+        Result<dawsha_workspace::SessionWorktree, String>,
+    ),
+    /// A message of the branch picker of "In a new worktree".
+    BranchPicker(crate::worktree_picker::BranchMsg),
+    /// A session for a work item was started, or could not be.
+    ItemStarted(self::item_start::ItemStart),
     /// The mouse moved over a pane's text, in pixels from the text area's corner.
     Hover(usize, iced::Point),
     Press(usize),
@@ -554,6 +574,9 @@ impl App {
             delivery: crate::delivery_ui::DeliveryState::default(),
             worktree_launch: false,
             pr_watch: crate::pr_watch_ui::PrWatchState::default(),
+            branch_picker: None,
+            setup_runs: Vec::new(),
+            pending_prompts: Vec::new(),
             main_window: None,
             mini_window: None,
             companion: Companion::new(std::time::Instant::now()),
@@ -671,6 +694,8 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             let services = services_tick(app, now);
             let delivery = delivery_tick(app, now);
             let watch = pr_watch::pr_watch_tick(app);
+            setup_tick(app);
+            let prompts = prompt_tick(app, now);
             let refresh = if app.panel.usage_due(now) {
                 usage_read(app)
             } else if app.panel.session_due(now) {
@@ -692,11 +717,12 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 alerts,
                 clicks,
                 updates,
+                prompts,
             ]);
             #[cfg(not(windows))]
             return Task::batch([
                 refresh, sessions, chat, alerts, clicks, updates, home, missions, services,
-                delivery, watch,
+                delivery, watch, prompts,
             ]);
         }
         Msg::Services(message) => return services_update(app, message),
@@ -785,7 +811,11 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             start(app, i)
         }
         Msg::ToggleWorktreeLaunch => app.worktree_launch = !app.worktree_launch,
-        Msg::WorktreeMade(index, result) => worktree_made(app, index, result),
+        Msg::WorktreeMade(index, folder, result) => {
+            return worktree_made(app, index, folder, result)
+        }
+        Msg::BranchPicker(message) => return branch_update(app, message),
+        Msg::ItemStarted(start) => return item_started(app, start),
         Msg::Focus(i) if i < app.panes.len() => {
             app.focused = i;
             if app.layout == Layout::Focus {
