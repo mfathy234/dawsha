@@ -29,6 +29,7 @@ pub mod states;
 pub mod svg_path;
 pub mod switch;
 pub mod tabs;
+pub mod theme_card;
 pub mod tokens;
 pub mod typo;
 

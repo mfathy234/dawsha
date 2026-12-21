@@ -326,22 +326,23 @@ fn record_row(app: &App, look: Look) -> Element<'static, Msg> {
 }
 
 fn theme_rows(app: &App, look: Look) -> Element<'static, Msg> {
-    let rows: Vec<Element<'static, Msg>> = Theme::ALL
-        .into_iter()
-        .map(|theme| {
-            let selected = app.settings.theme == theme;
-            let label = theme.name();
-            ui::list_row(&look, label)
-                .selected(selected)
-                .on_press(Msg::SetTheme(theme))
-                .into()
-        })
-        .collect();
+    let cards = Theme::ALL.into_iter().map(|theme| {
+        ui::theme_card::theme_card(
+            &look,
+            crate::theme::palette(theme, app.settings.accent),
+            theme.name(),
+            app.settings.theme == theme,
+            Msg::SetTheme(theme),
+        )
+    });
     ui::card_headed(
         &look,
         "Theme",
         vec![],
-        column(rows).spacing(ui::tokens::SP1),
+        iced::widget::Row::with_children(cards)
+            .spacing(ui::tokens::SP3)
+            .wrap()
+            .vertical_spacing(ui::tokens::SP3),
     )
     .into()
 }
