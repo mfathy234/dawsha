@@ -151,17 +151,32 @@ pub fn save_workspace(root: &Path, workspace: &Value) -> Result<(), String> {
             .and_then(Value::as_str)
             .ok_or_else(|| "An environment is missing its id.".to_owned())?;
         let name = env.get("name").and_then(Value::as_str).unwrap_or("item");
+        let mut shared = env.clone();
+        strip_variable_values(shared.get_mut("variables"));
         atomic_json(
             &root
                 .join("environments")
                 .join(format!("{}.json", slug(name, id))),
-            env,
+            &shared,
         )?;
     }
-    atomic_json(
-        &root.join("globals.json"),
-        workspace
-            .get("globals")
-            .unwrap_or(&Value::Array(Vec::new())),
-    )
+    let mut globals = workspace
+        .get("globals")
+        .cloned()
+        .unwrap_or(Value::Array(Vec::new()));
+    strip_variable_values(Some(&mut globals));
+    atomic_json(&root.join("globals.json"), &globals)
+}
+
+fn strip_variable_values(variables: Option<&mut Value>) {
+    if let Some(rows) = variables.and_then(Value::as_array_mut) {
+        for row in rows {
+            if let Some(object) = row.as_object_mut() {
+                object.remove("currentValue");
+                if object.get("type").and_then(Value::as_str) == Some("secret") {
+                    object.insert("sharedValue".to_owned(), Value::String(String::new()));
+                }
+            }
+        }
+    }
 }

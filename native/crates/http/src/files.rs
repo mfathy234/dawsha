@@ -58,7 +58,11 @@ pub fn atomic_json(path: &Path, value: &Value) -> Result<(), String> {
         .ok_or_else(|| "The HTTP storage path has no parent folder.".to_owned())?;
     fs::create_dir_all(parent)
         .map_err(|_| "The HTTP storage folder could not be created.".to_owned())?;
-    let suffix = format!("{}.tmp", std::process::id());
+    let suffix = format!(
+        "{}.{}.tmp",
+        std::process::id(),
+        TEMP_SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    );
     let name = path
         .file_name()
         .ok_or_else(|| "The HTTP storage path has no file name.".to_owned())?
@@ -77,12 +81,10 @@ pub fn atomic_json(path: &Path, value: &Value) -> Result<(), String> {
         let _ = fs::remove_file(&temporary);
         return Err("The HTTP file could not be written.".into());
     }
-    if path.exists() {
-        fs::remove_file(path)
-            .map_err(|_| "The previous HTTP file could not be replaced.".to_owned())?;
-    }
     fs::rename(&temporary, path).map_err(|_| {
         let _ = fs::remove_file(&temporary);
         "The HTTP file could not be replaced.".to_owned()
     })
 }
+
+static TEMP_SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
