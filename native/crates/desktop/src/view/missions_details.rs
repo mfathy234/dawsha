@@ -1,41 +1,25 @@
-//! The details panel beside the Missions board: the selected task's facts, its acceptance tests, owned files, verification, the
-//! stop control, the worker timeline and the model capacity.
+//! The selected mission task's facts, review criteria, branch controls and worker context.
 
-use super::widgets::{bold, control, danger, primary, surface};
 use crate::app::Msg;
 use crate::missions_ui::board;
 use crate::missions_ui::gate::MissionAction;
 use crate::missions_ui::tasks;
 use crate::missions_ui::MissionsState;
-use crate::theme::{Palette, RADIUS_CONTROL};
+use crate::theme::Palette;
+use crate::ui::{self, Look, Role, Tone};
 use dawsha_missions::merge::TaskDiff;
 use dawsha_missions::view::MissionView;
 use dawsha_missions::VerifyStatus;
-use iced::widget::{button, column, container, row, scrollable, text, Column, Space};
-use iced::{Border, Element, Font, Length, Padding};
+use iced::widget::{column, row, scrollable, Space};
+use iced::{Element, Length};
 
-/// The details of the selected task, in a panel of its own.
+/// The details panel beside the Missions board.
 pub(super) fn details(state: &MissionsState, m: &MissionView, p: Palette) -> Element<'static, Msg> {
+    let look = Look::new(p);
     let i = state.task;
     let Some(task) = m.plan.tasks.get(i) else {
         return Space::new().into();
     };
-    let mut panel = Column::new().spacing(10);
-    panel = panel.push(
-        text(board::task_heading(&task.title).to_string())
-            .size(15)
-            .font(bold())
-            .color(p.text),
-    );
-    panel = panel.push(
-        row![
-            text(board::task_word(m, i)).size(12).color(p.text2),
-            text(format!("{} · {}", task.id, task.milestone))
-                .size(11)
-                .color(p.text3),
-        ]
-        .spacing(10),
-    );
     let rest = task
         .title
         .trim()
@@ -43,59 +27,85 @@ pub(super) fn details(state: &MissionsState, m: &MissionView, p: Palette) -> Ele
         .skip(1)
         .collect::<Vec<_>>()
         .join("\n");
+    let mut intro = column![
+        row![
+            ui::chip::<Msg>(&look, state_tone(m, i), board::task_word(m, i)),
+            ui::t(
+                &look,
+                Role::Secondary,
+                format!("{} · {}", task.id, task.milestone)
+            ),
+        ]
+        .spacing(ui::tokens::SP2),
+        ui::t(
+            &look,
+            Role::PageTitle,
+            board::task_heading(&task.title).to_string()
+        ),
+    ]
+    .spacing(ui::tokens::SP2);
     if !rest.trim().is_empty() {
-        panel = panel.push(text(rest.trim().to_string()).size(12).color(p.text2));
+        intro = intro.push(ui::t(&look, Role::Secondary, rest.trim().to_string()));
     }
     if let Some(summary) = m.tasks.get(i).and_then(|t| t.summary.clone()) {
-        panel = panel.push(text(summary).size(12).color(p.text2));
+        intro = intro.push(ui::t(&look, Role::Secondary, summary));
     }
-    panel = panel.push(facts(m, i, p));
-    panel = panel.push(section("Acceptance tests, checked by a reviewer", p));
-    for test in &task.tests {
-        panel = panel.push(text(format!("• {test}")).size(12).color(p.text));
+    let mut panel = column![
+        ui::card_headed(&look, "Task", vec![], intro),
+        ui::card_headed(&look, "Task facts", vec![], facts(m, i, &look)),
+    ]
+    .spacing(ui::tokens::SP4);
+    if !task.tests.is_empty() {
+        let checks = task
+            .tests
+            .iter()
+            .fold(column![].spacing(ui::tokens::SP2), |col, test| {
+                col.push(ui::t(&look, Role::Body, format!("• {test}")))
+            });
+        panel = panel.push(ui::card_headed(
+            &look,
+            "Acceptance tests, checked by a reviewer",
+            vec![],
+            checks,
+        ));
     }
-    panel = panel.push(section(
-        &format!("Owned files in {}", repo_name(&task.repo)),
-        p,
-    ));
-    for path in &task.paths {
-        panel = panel.push(
-            text(path.clone())
-                .size(12)
-                .font(Font::MONOSPACE)
-                .color(p.text),
-        );
+    if !task.paths.is_empty() {
+        let paths = task
+            .paths
+            .iter()
+            .fold(column![].spacing(ui::tokens::SP1), |col, path| {
+                col.push(ui::t(&look, Role::MonoSm, path.clone()))
+            });
+        panel = panel.push(ui::card_headed(
+            &look,
+            format!("Owned files in {}", repo_name(&task.repo)),
+            vec![],
+            paths,
+        ));
     }
-    panel = panel.push(checkpoint_note(m, i, p));
-    panel = panel.push(verification(m, i, p));
-    panel = panel.push(stop_control(m, i, p));
-    panel = panel.push(task_actions(m, i, p));
-    panel = panel.push(branch_tools(state, m, i, p));
-    panel = panel.push(timeline(m, p));
-    panel = panel.push(capacity(m, p));
-    container(scrollable(panel).height(Length::Fill))
-        .padding(12)
-        .width(Length::Fixed(340.0))
+    panel = panel
+        .push(checkpoint_note(m, i, &look))
+        .push(verification(m, i, &look))
+        .push(stop_control(m, i, &look))
+        .push(task_actions(m, i, &look))
+        .push(branch_tools(state, m, i, &look))
+        .push(timeline(m, &look))
+        .push(capacity(m, &look));
+    scrollable(panel)
+        .spacing(ui::tokens::SP3)
+        .width(Length::FillPortion(2))
         .height(Length::Fill)
-        .style(move |_| {
-            surface(
-                p.surface,
-                Some(Border {
-                    color: p.line2,
-                    width: 1.0,
-                    radius: RADIUS_CONTROL.into(),
-                }),
-            )
-        })
         .into()
 }
 
-fn section(title: &str, p: Palette) -> Element<'static, Msg> {
-    text(title.to_string())
-        .size(12)
-        .font(bold())
-        .color(p.text2)
-        .into()
+fn state_tone(m: &MissionView, i: usize) -> Tone {
+    match board::task_key(m, i).unwrap_or(board::TaskKey::Queued) {
+        board::TaskKey::Done => Tone::Done,
+        board::TaskKey::Review | board::TaskKey::Interrupted => Tone::Needs,
+        board::TaskKey::Work => Tone::Accent,
+        board::TaskKey::Failed => Tone::Error,
+        board::TaskKey::Queued => Tone::Muted,
+    }
 }
 
 fn repo_name(repo: &str) -> String {
@@ -105,26 +115,24 @@ fn repo_name(repo: &str) -> String {
         .to_string()
 }
 
-fn fact(label: &str, value: String, p: Palette) -> Element<'static, Msg> {
-    row![
-        container(text(label.to_string()).size(12).color(p.text3)).width(Length::Fixed(96.0)),
-        text(value).size(12).color(p.text),
-    ]
-    .spacing(8)
-    .into()
+fn fact(look: &Look, label: &str, value: String) -> Element<'static, Msg> {
+    ui::setting_row(
+        look,
+        label.to_string(),
+        None,
+        ui::t(look, Role::Body, value),
+    )
 }
 
-fn facts(m: &MissionView, i: usize, p: Palette) -> Element<'static, Msg> {
+fn facts(m: &MissionView, i: usize, look: &Look) -> Element<'static, Msg> {
     let Some(task) = m.plan.tasks.get(i) else {
         return Space::new().into();
     };
     let progress = m.tasks.get(i);
-    let worker = progress
-        .and_then(|t| t.worker.as_deref())
-        .map_or("Not assigned yet".to_string(), |id| {
-            board::worker_label(m, id)
-        });
-    let attempts = progress.map_or(0, |t| t.attempts);
+    let worker = progress.and_then(|t| t.worker.as_deref()).map_or_else(
+        || "Not assigned yet".to_string(),
+        |id| board::worker_label(m, id),
+    );
     let open = board::open_needs(m, i);
     let waits = if open.is_empty() {
         "Nothing".to_string()
@@ -136,30 +144,35 @@ fn facts(m: &MissionView, i: usize, p: Palette) -> Element<'static, Msg> {
     } else {
         task.needs.join(", ")
     };
-    column![
-        fact("Worker", worker, p),
-        fact(
-            "Estimate",
-            format!(
-                "{}, {}% of the quota window",
-                board::duration(task.minutes),
-                task.quota
+    ui::panel(
+        look,
+        vec![
+            fact(look, "Worker", worker),
+            fact(
+                look,
+                "Estimate",
+                format!(
+                    "{}, {}% of the quota window",
+                    board::duration(task.minutes),
+                    task.quota
+                ),
             ),
-            p
-        ),
-        fact(
-            "Attempts",
-            format!("{attempts} of {}", m.plan.retries + 1),
-            p
-        ),
-        fact("Waits for", waits, p),
-        fact("Depends on", depends, p),
-    ]
-    .spacing(4)
-    .into()
+            fact(
+                look,
+                "Attempts",
+                format!(
+                    "{} of {}",
+                    progress.map_or(0, |t| t.attempts),
+                    m.plan.retries + 1
+                ),
+            ),
+            fact(look, "Waits for", waits),
+            fact(look, "Depends on", depends),
+        ],
+    )
 }
 
-fn checkpoint_note(m: &MissionView, i: usize, p: Palette) -> Element<'static, Msg> {
+fn checkpoint_note(m: &MissionView, i: usize, look: &Look) -> Element<'static, Msg> {
     let Some(progress) = m.tasks.get(i) else {
         return Space::new().into();
     };
@@ -171,17 +184,15 @@ fn checkpoint_note(m: &MissionView, i: usize, p: Palette) -> Element<'static, Ms
         progress.checkpoint.clone().unwrap_or_default(),
         progress.branch.clone().unwrap_or_default()
     );
-    let mut column = Column::new()
-        .spacing(4)
-        .push(text(note).size(12).color(p.text2));
+    let mut content = column![ui::t(look, Role::Secondary, note)].spacing(ui::tokens::SP1);
     if let Some(merged) = progress.merged_at {
-        column = column.push(
-            text(format!("Merged into your project on {}", when(merged)))
-                .size(12)
-                .color(p.text),
-        );
+        content = content.push(ui::t(
+            look,
+            Role::Body,
+            format!("Merged into your project on {}", when(merged)),
+        ));
     }
-    column.into()
+    ui::card(look, content).into()
 }
 
 fn verify_word(status: VerifyStatus) -> &'static str {
@@ -193,62 +204,66 @@ fn verify_word(status: VerifyStatus) -> &'static str {
     }
 }
 
-fn verification(m: &MissionView, i: usize, p: Palette) -> Element<'static, Msg> {
+fn verification(m: &MissionView, i: usize, look: &Look) -> Element<'static, Msg> {
     let Some(command) = m.plan.tasks.get(i).and_then(|t| t.verify_command.clone()) else {
         return Space::new().into();
     };
     let progress = m.tasks.get(i);
-    let mut column = Column::new()
-        .spacing(6)
-        .push(section("Verification command", p))
-        .push(text(command).size(12).font(Font::MONOSPACE).color(p.text));
-    column = match progress.and_then(|t| t.verify_status) {
-        Some(status) => column.push(text(verify_word(status)).size(12).color(p.text2)),
-        None => column.push(
-            text("Runs after the worker saves its result.")
-                .size(12)
-                .color(p.text2),
-        ),
-    };
-    if let Some(output) = progress.and_then(|t| t.verify_output.clone()) {
-        column = column.push(
-            container(
-                scrollable(text(output).size(11).font(Font::MONOSPACE))
-                    .height(Length::Fixed(140.0)),
+    let mut content = column![
+        ui::tile(look, ui::Tile::Well, ui::t(look, Role::MonoSm, command)),
+        ui::t(
+            look,
+            Role::Secondary,
+            progress.and_then(|t| t.verify_status).map_or_else(
+                || "Runs after the worker saves its result.".to_string(),
+                |status| verify_word(status).to_string(),
             )
-            .width(Length::Fill),
-        );
+        ),
+    ]
+    .spacing(ui::tokens::SP2);
+    if let Some(output) = progress.and_then(|t| t.verify_output.clone()) {
+        content = content.push(ui::tile(
+            look,
+            ui::Tile::Well,
+            scrollable(ui::t(look, Role::MonoSm, output)).height(Length::Fixed(140.0)),
+        ));
     }
-    column.into()
+    ui::card_headed(look, "Verification command", vec![], content).into()
 }
 
-fn stop_control(m: &MissionView, i: usize, p: Palette) -> Element<'static, Msg> {
+fn stop_control(m: &MissionView, i: usize, look: &Look) -> Element<'static, Msg> {
     let active = m.tasks.get(i).is_some_and(|t| t.active && !t.orphaned);
     if !active {
         return Space::new().into();
     }
-    button(text("Stop worker").size(13))
-        .padding(Padding::from([4.0, 11.0]))
-        .style(move |_, status| danger(p, status))
+    ui::btn(look, ui::Kind::Danger, "Stop worker")
         .on_press(Msg::AskMission(MissionAction::Stop, i))
         .into()
 }
 
-/// The commands a task can take besides stopping: recover an interrupted task, or retry a failed one and hand the task to a worker.
-fn task_actions(m: &MissionView, i: usize, p: Palette) -> Element<'static, Msg> {
+fn task_actions(m: &MissionView, i: usize, look: &Look) -> Element<'static, Msg> {
     let Some(t) = m.tasks.get(i) else {
         return Space::new().into();
     };
-    let mut actions = Column::new().spacing(6);
+    let mut actions = row![].spacing(ui::tokens::SP2);
     if t.orphaned {
-        actions = actions.push(command_button("Recover task", MissionAction::Recover, i, p));
+        actions = actions.push(command_button(
+            "Recover task",
+            MissionAction::Recover,
+            i,
+            look,
+        ));
     } else if !t.active && t.state != "done" && m.status != "draft" {
         if t.state == "failed" {
-            actions = actions.push(command_button("Retry task", MissionAction::Retry, i, p));
+            actions = actions.push(command_button("Retry task", MissionAction::Retry, i, look));
         }
         for (w, member) in m.plan.workers.iter().enumerate() {
-            let label = format!("Hand off to {}", board::worker_name(member));
-            actions = actions.push(command_button(&label, MissionAction::Handoff(w), i, p));
+            actions = actions.push(command_button(
+                &format!("Hand off to {}", board::worker_name(member)),
+                MissionAction::Handoff(w),
+                i,
+                look,
+            ));
         }
     }
     actions.into()
@@ -258,103 +273,96 @@ fn command_button(
     label: &str,
     action: MissionAction,
     i: usize,
-    p: Palette,
+    look: &Look,
 ) -> Element<'static, Msg> {
-    button(text(label.to_string()).size(13))
-        .padding(Padding::from([4.0, 11.0]))
-        .style(move |_, status| control(p, status, false))
+    ui::btn(look, ui::Kind::Default, label.to_string())
         .on_press(Msg::AskMission(action, i))
         .into()
 }
 
-/// The branch tools of a task that has a branch: its diff, and the merge into the project once the reviewer accepted it.
 fn branch_tools(
     state: &MissionsState,
     m: &MissionView,
     i: usize,
-    p: Palette,
+    look: &Look,
 ) -> Element<'static, Msg> {
     if !tasks::can_inspect(m, i) {
         return Space::new().into();
     }
     let merged_at = m.tasks.get(i).and_then(|t| t.merged_at);
-    let mut tools = Column::new()
-        .spacing(8)
-        .push(section("Changes on this branch", p));
+    let mut content = column![].spacing(ui::tokens::SP2);
     if let Some(at) = merged_at {
-        tools = tools.push(
-            text(format!("Merged into your project on {}", when(at)))
-                .size(12)
-                .color(p.text2),
-        );
+        content = content.push(ui::t(
+            look,
+            Role::Secondary,
+            format!("Merged into your project on {}", when(at)),
+        ));
+    } else if !tasks::can_merge(m, i) {
+        content = content.push(ui::t(
+            look,
+            Role::Secondary,
+            "Merge becomes available after the reviewer accepts this task.",
+        ));
     }
-    let mut row_buttons = row![button(text("Inspect diff").size(13))
-        .padding(Padding::from([4.0, 11.0]))
-        .style(move |_, status| control(p, status, false))
-        .on_press(Msg::InspectMissionDiff(i))]
-    .spacing(8);
+    let mut actions =
+        row![ui::btn(look, ui::Kind::Default, "Inspect diff").on_press(Msg::InspectMissionDiff(i))]
+            .spacing(ui::tokens::SP2);
     if tasks::can_merge(m, i) {
-        row_buttons = row_buttons.push(
-            button(text("Merge into checkout").size(13))
-                .padding(Padding::from([4.0, 11.0]))
-                .style(move |_, status| primary(p, status))
+        actions = actions.push(
+            ui::btn(look, ui::Kind::Primary, "Merge into checkout")
                 .on_press(Msg::MergeMissionTask(i)),
         );
-    } else if merged_at.is_none() {
-        tools = tools.push(
-            text("Merge becomes available after the reviewer accepts this task.")
-                .size(12)
-                .color(p.text3),
-        );
     }
-    tools = tools.push(row_buttons);
+    content = content.push(actions);
     if let Some(shown) = state
         .diff
         .as_ref()
         .filter(|d| d.mission_id == m.id && d.index == i)
     {
-        tools = tools.push(diff_view(&shown.diff, p));
+        content = content.push(diff_view(&shown.diff, look));
     }
-    tools.into()
+    ui::card_headed(look, "Changes on this branch", vec![], content).into()
 }
 
-/// The diff the branch tools read: the stat, then each changed file with its patch.
-fn diff_view(diff: &TaskDiff, p: Palette) -> Element<'static, Msg> {
+fn diff_view(diff: &TaskDiff, look: &Look) -> Element<'static, Msg> {
     let stat = if diff.stat.is_empty() {
         "No changes.".to_string()
     } else {
         diff.stat.clone()
     };
-    let mut view = Column::new()
-        .spacing(6)
-        .push(text(stat).size(12).font(Font::MONOSPACE).color(p.text));
+    let mut content = column![ui::t(look, Role::MonoSm, stat)].spacing(ui::tokens::SP2);
     for file in &diff.files {
-        view = view.push(
-            text(format!("{} ({})", file.path, file.status))
-                .size(12)
-                .color(p.text2),
-        );
         let patch = if file.patch.is_empty() {
             "No text changes.".to_string()
         } else {
             file.patch.clone()
         };
-        view = view.push(text(patch).size(11).font(Font::MONOSPACE).color(p.text));
+        content = content.push(ui::tile(
+            look,
+            ui::Tile::Well,
+            column![
+                ui::t(
+                    look,
+                    Role::CardTitle,
+                    format!("{} ({})", file.path, file.status)
+                ),
+                ui::t(look, Role::MonoSm, patch),
+            ]
+            .spacing(ui::tokens::SP1),
+        ));
     }
     if diff.truncated {
-        view = view.push(
-            text(
-                "Large diffs are shortened here. Review the full change with git in your project.",
-            )
-            .size(12)
-            .color(p.text3),
-        );
+        content = content.push(ui::t(
+            look,
+            Role::Secondary,
+            "Large diffs are shortened here. Review the full change with git in your project.",
+        ));
     }
-    view.into()
+    content.into()
 }
 
-fn timeline(m: &MissionView, p: Palette) -> Element<'static, Msg> {
-    let mut column = Column::new().spacing(6).push(section("Worker timeline", p));
+fn timeline(m: &MissionView, look: &Look) -> Element<'static, Msg> {
+    let mut content = column![].spacing(ui::tokens::SP2);
     for worker in &m.plan.workers {
         let marker = format!(" {} ", worker.id);
         let starts: Vec<_> = m
@@ -363,37 +371,39 @@ fn timeline(m: &MissionView, p: Palette) -> Element<'static, Msg> {
             .filter(|e| e.action.contains(&marker))
             .take(3)
             .collect();
-        let mut lane = row![text(board::worker_name(worker)).size(12).color(p.text)].spacing(8);
+        let mut lane =
+            row![ui::t(look, Role::Label, board::worker_name(worker))].spacing(ui::tokens::SP2);
         if starts.is_empty() {
-            lane = lane.push(text("No starts recorded").size(11).color(p.text3));
+            lane = lane.push(ui::t(look, Role::Caption, "No starts recorded"));
         }
         for event in starts.into_iter().rev() {
             let last = event.action.rsplit(' ').next().unwrap_or_default();
-            lane = lane.push(
-                text(format!("{} · {last}", when(event.at)))
-                    .size(11)
-                    .color(p.text3),
-            );
+            lane = lane.push(ui::t(
+                look,
+                Role::Caption,
+                format!("{} · {last}", when(event.at)),
+            ));
         }
-        column = column.push(lane);
+        content = content.push(lane);
     }
-    column.into()
+    ui::card_headed(look, "Worker timeline", vec![], content).into()
 }
 
-fn capacity(m: &MissionView, p: Palette) -> Element<'static, Msg> {
-    let mut column = Column::new().spacing(6).push(section("Model capacity", p));
+fn capacity(m: &MissionView, look: &Look) -> Element<'static, Msg> {
+    let mut content = column![].spacing(ui::tokens::SP2);
     let mut seen: Vec<&str> = Vec::new();
     for worker in &m.plan.workers {
         if seen.contains(&worker.provider.as_str()) {
             continue;
         }
         seen.push(worker.provider.as_str());
-        column = column.push(
+        content = content.push(
             row![
-                text(worker.provider.clone()).size(12).color(p.text),
-                text("No fresh reading").size(11).color(p.text3),
+                ui::t(look, Role::Label, worker.provider.clone()),
+                Space::new().width(Length::Fill),
+                ui::t(look, Role::Secondary, "No fresh reading"),
             ]
-            .spacing(10),
+            .spacing(ui::tokens::SP2),
         );
     }
     let routing = if m.plan.allow_switch == Some(true) {
@@ -401,13 +411,12 @@ fn capacity(m: &MissionView, p: Palette) -> Element<'static, Msg> {
     } else {
         "Manual handoffs"
     };
-    column
-        .push(
-            text(format!("{}% reserved · {routing}", m.plan.reserve))
-                .size(11)
-                .color(p.text3),
-        )
-        .into()
+    content = content.push(ui::t(
+        look,
+        Role::Caption,
+        format!("{}% reserved · {routing}", m.plan.reserve),
+    ));
+    ui::card_headed(look, "Model capacity", vec![], content).into()
 }
 
 /// A stored time as the local date and minute, or nothing when the time cannot be shown.
