@@ -4,8 +4,9 @@ use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
-/// A server definition accepted by the add and replace operations.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// A server definition accepted by the add and replace operations. Its `Debug` hides environment and
+/// header values, which often hold tokens.
+#[derive(Clone, PartialEq, Eq)]
 pub struct ServerDraft {
     /// Server name within its agent and config scope.
     pub name: String,
@@ -244,4 +245,21 @@ pub(super) fn normal_path(path: &Path) -> String {
         .replace('\\', "/")
         .trim_end_matches('/')
         .to_lowercase()
+}
+
+impl std::fmt::Debug for ServerDraft {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let keys = |pairs: &[(String, String)]| -> Vec<String> {
+            pairs.iter().map(|(key, _)| format!("{key}=••••")).collect()
+        };
+        f.debug_struct("ServerDraft")
+            .field("name", &self.name)
+            .field("transport", &self.transport)
+            .field("command", &self.command)
+            .field("args", &self.args)
+            .field("env", &keys(&self.env))
+            .field("url", &self.url)
+            .field("headers", &keys(&self.headers))
+            .finish()
+    }
 }

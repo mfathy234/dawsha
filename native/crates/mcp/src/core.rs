@@ -1,9 +1,10 @@
 //! Public MCP config operations and shared validation.
 
 use crate::claude_json::{
-    format_json, json_entry, json_map_mut, list_claude, list_json_map, parse_json_object,
+    draft_json, format_json, json_entry, json_map_mut, list_claude, list_json_map,
+    parse_json_object,
 };
-use crate::codex_toml::{list_codex, parse_toml, toml_entry};
+use crate::codex_toml::{draft_toml, list_codex, parse_toml, toml_entry};
 use crate::paths::normal_path;
 use crate::{read_snapshot, read_text, save_atomically, Server, ServerDraft};
 use serde_json::Value;
@@ -38,6 +39,39 @@ pub fn list_servers(
         list_codex(&text, codex_file, &mut out);
     }
     Ok(out)
+}
+
+/// The key a project folder's servers carry in their ids, so a listed server can be matched to its folder.
+pub fn folder_key(path: &Path) -> String {
+    normal_path(path)
+}
+
+/// Reads one server's definition with its values, so the edit form can show and keep them.
+pub fn read_server(
+    path: &Path,
+    agent: &str,
+    scope: &str,
+    project_folder: Option<&Path>,
+    name: &str,
+) -> Result<ServerDraft, String> {
+    let text = read_text(path).ok_or_else(|| "The file could not be read.".to_string())?;
+    let missing = || "That server is no longer in the file.".to_string();
+    if agent == "claude" {
+        let mut root = parse_json_object(Some(&text))?;
+        let map = json_map_mut(&mut root, scope, project_folder)?;
+        map.get(name)
+            .map(|value| draft_json(name, value))
+            .ok_or_else(missing)
+    } else if agent == "codex" {
+        let doc = parse_toml(Some(&text))?;
+        doc.get("mcp_servers")
+            .and_then(Item::as_table_like)
+            .and_then(|map| map.get(name))
+            .map(|item| draft_toml(name, item))
+            .ok_or_else(missing)
+    } else {
+        Err("That agent's MCP config is managed by its own command.".into())
+    }
 }
 
 /// Adds a server to the selected Claude JSON or Codex TOML config file.

@@ -33,6 +33,8 @@ mod home_ports;
 mod home_pr;
 mod home_upnext;
 mod http;
+mod mcp;
+mod mcp_form;
 mod menus;
 mod mini;
 mod missions;
@@ -136,6 +138,12 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     }
     if app.panel.skills.confirm_remove {
         layers = layers.push(skills::remove_dialog(&app.panel.skills, p));
+    }
+    if let Some(form) = &app.panel.mcp.form {
+        layers = layers.push(mcp_form::form_dialog(form, p));
+    }
+    if let Some(dialog) = mcp::remove_dialog(&app.panel.mcp, p) {
+        layers = layers.push(dialog);
     }
     if let Some(delete) = &app.panel.recordings.confirm {
         layers = layers.push(recording_dialog(delete, p));

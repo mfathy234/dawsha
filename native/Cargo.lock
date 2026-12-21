@@ -1354,6 +1354,7 @@ dependencies = [
  "dawsha-git",
  "dawsha-http",
  "dawsha-lsp",
+ "dawsha-mcp",
  "dawsha-missions",
  "dawsha-profiler",
  "dawsha-recap",

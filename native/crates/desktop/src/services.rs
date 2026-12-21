@@ -4,12 +4,14 @@
 use crate::accounts_view::AccountsView;
 use crate::bridge::user_data_dir;
 use crate::http::UreqSend;
+use crate::mcp_service::McpLocations;
 use crate::skills_service::SkillsLocations;
 use crate::usage_view::UsageView;
 use dawsha_accounts::{
     api_base_from_env, login_paths, AccountVault, AccountsService, AccountsServiceDeps, Cipher,
     FileCredentialStore, HttpSend, LimitEntry, LoginPaths,
 };
+use dawsha_mcp::mcp_paths;
 use dawsha_sessions::SessionHomes;
 use dawsha_skills::{SkillHomes, SkillLocations};
 use dawsha_usage::report::UsageReport;
@@ -69,6 +71,8 @@ pub struct Locations {
     pub skills: Option<SkillsLocations>,
     /// Where the agents keep their session logs, or None when the home folder is unknown.
     pub sessions: Option<SessionHomes>,
+    /// The MCP config files, or None when the home folder is unknown.
+    pub mcp: Option<McpLocations>,
 }
 
 impl Locations {
@@ -81,6 +85,16 @@ impl Locations {
             history: dir.join(USAGE_HISTORY_FILE),
         });
         let skills = home.as_deref().map(skills_locations);
+        let mcp = home.as_deref().map(|home| McpLocations {
+            paths: mcp_paths(
+                home,
+                env_path(CLAUDE_HOME_VAR)
+                    .or_else(|| env_path(CLAUDE_CONFIG_VAR))
+                    .as_deref(),
+                env_path(CODEX_HOME_VAR).as_deref(),
+            ),
+            home: home.to_path_buf(),
+        });
         let accounts = match (home, data) {
             (Some(home), Some(user_data)) => Some(AccountsLocations {
                 login: login_paths(
@@ -99,6 +113,7 @@ impl Locations {
             accounts,
             skills,
             sessions,
+            mcp,
         }
     }
 }
