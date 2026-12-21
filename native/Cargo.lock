@@ -910,6 +910,17 @@ name = "dawsha-core"
 version = "0.1.0"
 
 [[package]]
+name = "dawsha-debug"
+version = "0.1.0"
+dependencies = [
+ "dawsha-services",
+ "flate2",
+ "regex",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "dawsha-desktop"
 version = "0.1.0"
 dependencies = [
