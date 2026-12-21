@@ -128,9 +128,12 @@ impl<M> canvas::Program<M> for Stripes {
                     self.a,
                 );
                 if fw > h {
+                    // The stripes go on their own layer, drawn after the fill, so they sit on top of it.
+                    let mut top = Frame::new(renderer, bounds.size());
                     let clip = Rectangle::new(Point::new(x0 + r, 0.0), Size::new(fw - h, h));
                     let color = self.b;
-                    frame.with_clip(clip, |f| stripes(f, clip.width, h, color));
+                    top.with_clip(clip, |f| stripes(f, clip.width, h, color));
+                    return vec![frame.into_geometry(), top.into_geometry()];
                 }
             }
             Some(_) => {}

@@ -21,54 +21,6 @@ pub(super) fn session_groups(app: &App) -> CardGroups {
     group_cards(cards)
 }
 
-fn greeting(hour: u32) -> &'static str {
-    match hour {
-        0..=4 => "Working late",
-        5..=11 => "Good morning",
-        12..=17 => "Good afternoon",
-        _ => "Good evening",
-    }
-}
-
-pub(super) fn header(groups: &CardGroups, p: Palette) -> Element<'static, Msg> {
-    let now = Local::now();
-    let title = column![
-        text(greeting(now.hour()))
-            .size(22)
-            .font(bold())
-            .color(p.text),
-        text(now.format("%A, %B %-d").to_string())
-            .size(12)
-            .color(p.text3),
-    ]
-    .spacing(2);
-    let pills = row![
-        pill("need you", groups.needs.len(), p.needs, p),
-        pill("working", groups.working.len(), p.working, p),
-        pill("done", groups.done.len(), p.accent, p),
-    ]
-    .spacing(8);
-    row![
-        title,
-        Space::new().width(Length::Fill),
-        pills,
-        text(now.format("%H:%M").to_string())
-            .size(13)
-            .color(p.text2),
-    ]
-    .spacing(16)
-    .align_y(iced::Alignment::Center)
-    .into()
-}
-
-fn pill(label: &'static str, count: usize, tone: Color, p: Palette) -> Element<'static, Msg> {
-    let color = if count > 0 { tone } else { p.text3 };
-    text(format!("{count} {label}"))
-        .size(12)
-        .color(color)
-        .into()
-}
-
 pub(super) fn sessions_card(app: &App, groups: &CardGroups, p: Palette) -> Container<'static, Msg> {
     let theme = app.settings.theme;
     let mut body = Column::new().spacing(12);
@@ -126,10 +78,7 @@ pub fn tone_of(state: CardState, p: Palette) -> Color {
 
 /// A small outlined label, such as a window's name or a state.
 pub fn chip(label: String, color: Color, p: Palette) -> Element<'static, Msg> {
-    container(text(label).size(10).color(color))
-        .padding(Padding::from([1.0, 6.0]))
-        .style(move |_| surface(p.surface, Some(rounded(color))))
-        .into()
+    crate::ui::tinted(&crate::ui::Look::new(p), color, label)
 }
 
 fn session_button(

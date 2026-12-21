@@ -234,3 +234,21 @@ pub fn mark<'a, M: 'a>(
     })
     .into()
 }
+
+/// A soft chip in any state colour, for screens not yet moved to [`Tone`].
+pub fn tinted<'a, M: 'a>(look: &Look, color: Color, label: impl Into<String>) -> Element<'a, M> {
+    let fill = super::look::mix(color, look.p.surface, 14.0);
+    container(line(look, Role::Caption, Ink::Text, label.into()).color(color))
+        .height(Length::Fixed(H_XS))
+        .padding(Padding::from([0.0, SP2]))
+        .align_y(Vertical::Center)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(fill)),
+            border: Border {
+                radius: R_PILL.into(),
+                ..Border::default()
+            },
+            ..container::Style::default()
+        })
+        .into()
+}

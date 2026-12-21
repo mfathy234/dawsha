@@ -12,8 +12,6 @@ use iced::{Element, Length};
 
 use super::home::{card, chip, rounded};
 
-const STRIPE_HEIGHT: f32 = 6.0;
-
 pub(super) fn limits_card(app: &App, p: Palette) -> Container<'static, Msg> {
     card("Limits", limits_body(app, p), p)
 }
@@ -98,22 +96,12 @@ fn lead_view(lead: &LeadBar, p: Palette) -> Element<'static, Msg> {
 
 /// A thin bar filled to the used share; the rest of the track stays in the well colour.
 pub(super) fn stripe(percent: u8, p: Palette) -> Element<'static, Msg> {
-    let filled = u16::from(percent.min(100));
-    let rest = 100 - filled;
-    let fill = |portion: u16, color| -> Element<'static, Msg> {
-        container(Space::new())
-            .width(Length::FillPortion(portion))
-            .height(Length::Fixed(STRIPE_HEIGHT))
-            .style(move |_| surface(color, None))
-            .into()
-    };
-    match (filled, rest) {
-        (0, _) => container(Space::new())
-            .width(Length::Fill)
-            .height(Length::Fixed(STRIPE_HEIGHT))
-            .style(move |_| surface(p.well, None))
-            .into(),
-        (_, 0) => fill(100, p.working),
-        _ => row![fill(filled, p.working), fill(rest, p.well)].into(),
-    }
+    let value = f32::from(percent.min(100)) / 100.0;
+    crate::ui::bar(
+        &crate::ui::Look::new(p),
+        Some(value),
+        crate::ui::BarSize::Sm,
+        crate::ui::Level::of(value),
+        false,
+    )
 }

@@ -1,104 +1,108 @@
-//! The session list on the left: one row per pane, with its status and a close button.
+//! The session list on the left: the open folder as a project, its sessions with their state,
+//! and a foot bar. Built only from the design system (`crate::ui`).
 
 use crate::app::{App, Msg};
-use crate::pane::Pane;
-use crate::theme::{Palette, RADIUS_CONTROL, SIDEBAR};
-use iced::widget::{button, container, row, text, Column};
-use iced::{Background, Border, Color, Element, Length, Padding};
-
-use super::widgets::{mark_view, row_style};
+use crate::pane::{Kind as Agent, Pane};
+use crate::theme::{mark, Palette};
+use crate::ui::{self, icons, IconSize, Lead, Look, Tone};
+use dawsha_status::rules::RuleState;
+use iced::widget::{column, row};
+use iced::Element;
 
 pub(super) fn sidebar(app: &App, p: Palette) -> Element<'_, Msg> {
-    let mut list = Column::new().spacing(2).padding(Padding::from([10.0, 8.0]));
+    let look = Look::new(p);
+    let top = row![
+        ui::btn(&look, ui::Kind::Default, "New session")
+            .icon(icons::PLUS)
+            .fill()
+            .on_press(Msg::ToggleNew),
+        ui::icon_btn(
+            &look,
+            icons::PANEL_LEFT,
+            "Side panel",
+            IconSize::Md,
+            app.panel.open,
+            Some(Msg::TogglePanel)
+        ),
+    ]
+    .spacing(ui::tokens::SP2)
+    .align_y(iced::Alignment::Center);
+    let project = app
+        .settings
+        .folder
+        .as_deref()
+        .map_or("Home folder".to_string(), crate::recent::label);
+    let mut list = column![ui::group_header(&look, "Projects", vec![])].spacing(2);
     list = list.push(
-        container(text("SESSIONS").size(11).color(p.text3)).padding(Padding::from([0.0, 6.0])),
+        ui::list_row(&look, project)
+            .lead(Lead::Icon(icons::FOLDER))
+            .trailing(ui::counter(
+                &look,
+                Tone::Neutral,
+                app.panes.len().to_string(),
+            ))
+            .on_press(Msg::ToggleFolders),
     );
     if app.panes.is_empty() {
         list = list.push(
-            container(text("None running").size(12).color(p.text3))
-                .padding(Padding::from([6.0, 6.0])),
+            ui::list_row(&look, "No sessions yet")
+                .light()
+                .secondary("Start one with New session."),
         );
     }
     for (i, pane) in app.panes.iter().enumerate() {
-        list = list.push(session_row(app, pane, i, p));
+        list = list.push(session_row(app, &look, pane, i));
     }
-    container(list)
-        .width(Length::Fixed(SIDEBAR))
-        .height(Length::Fill)
-        .style(move |_| container::Style {
-            background: Some(Background::Color(p.chrome)),
-            border: Border {
-                color: p.line,
-                width: 1.0,
-                radius: 0.0.into(),
-            },
-            ..container::Style::default()
-        })
-        .into()
+    let foot = row![ui::btn(&look, ui::Kind::Ghost, "Add project")
+        .icon(icons::PLUS)
+        .size(ui::Size::Sm)
+        .on_press(Msg::ToggleFolders)];
+    ui::sidebar(&look, top.into(), list.into(), foot.into())
 }
 
-fn session_row<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Element<'a, Msg> {
-    let focused = i == app.focused;
-    let content = row![
-        mark_view(pane.kind, app.settings.theme),
-        text(pane.name.clone())
-            .size(13)
-            .color(p.text)
-            .width(Length::Fill),
-        status_pill(pane, p),
-        close_button(i, p),
-    ]
-    .spacing(8)
-    .align_y(iced::Alignment::Center);
-    button(content)
-        .width(Length::Fill)
-        .padding(Padding::from([5.0, 6.0]))
-        .style(move |_, status| row_style(p, status, focused))
+fn session_row<'a>(app: &'a App, look: &Look, pane: &'a Pane, i: usize) -> Element<'a, Msg> {
+    let lead = if pane.kind == Agent::Shell {
+        Lead::Icon(icons::TERMINAL)
+    } else {
+        let (letter, bg, fg) = mark(pane.kind, app.settings.theme);
+        Lead::Element(ui::mark(look, letter, bg, fg, ui::tokens::ICON_XL))
+    };
+    let (word, tone) = state(pane);
+    ui::list_row(look, pane.name.clone())
+        .light()
+        .lead(lead)
+        .trailing(ui::chip(look, tone, word).size(ui::ChipSize::Sm))
+        .trailing(close_button(i, *look))
+        .selected(i == app.focused)
+        .raised_selection()
         .on_press(Msg::Focus(i))
         .into()
 }
 
-fn status_pill(pane: &Pane, p: Palette) -> Element<'_, Msg> {
-    let (label, color) = match pane.exit {
-        Some(Some(0)) => ("Done".to_string(), p.text3),
-        Some(Some(code)) => (format!("Exit {code}"), p.err),
-        Some(None) => ("Ended".to_string(), p.text3),
-        None if pane.offset > 0 => ("Scrolled".to_string(), p.needs),
+fn state(pane: &Pane) -> (String, Tone) {
+    match pane.exit {
+        Some(Some(0)) => ("Done".into(), Tone::Done),
+        Some(Some(code)) => (format!("Exit {code}"), Tone::Error),
+        Some(None) => ("Ended".into(), Tone::Muted),
+        None if pane.offset > 0 => ("Scrolled".into(), Tone::Needs),
         None => match pane.activity {
-            Some(dawsha_status::rules::RuleState::Blocked) => ("Needs you".to_string(), p.needs),
-            Some(dawsha_status::rules::RuleState::Working) => ("Working".to_string(), p.accent),
-            Some(dawsha_status::rules::RuleState::Idle) => ("Idle".to_string(), p.text3),
-            None => ("Live".to_string(), p.accent),
+            Some(RuleState::Blocked) => ("Needs you".into(), Tone::Needs),
+            Some(RuleState::Working) => ("Working".into(), Tone::Accent),
+            Some(RuleState::Idle) => ("Idle".into(), Tone::Muted),
+            None => ("Live".into(), Tone::Accent),
         },
-    };
-    container(text(label).size(11).color(color))
-        .padding(Padding::from([1.0, 7.0]))
-        .style(move |_| container::Style {
-            background: Some(Background::Color(Color { a: 0.15, ..color })),
-            border: Border {
-                radius: 999.0.into(),
-                ..Border::default()
-            },
-            ..container::Style::default()
-        })
-        .into()
+    }
 }
 
-pub(super) fn close_button<'a>(i: usize, p: Palette) -> Element<'a, Msg> {
-    button(text("×").size(14).color(p.text3))
-        .padding(Padding::from([0.0, 6.0]))
-        .style(move |_, status| {
-            let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
-            button::Style {
-                background: hovered.then_some(Background::Color(p.raised)),
-                text_color: if hovered { p.err } else { p.text3 },
-                border: Border {
-                    radius: (RADIUS_CONTROL - 2.0).into(),
-                    ..Border::default()
-                },
-                ..button::Style::default()
-            }
-        })
-        .on_press(Msg::AskClose(i))
-        .into()
+/// The close button of a session: asks before closing.
+pub(super) fn close_button<'a>(i: usize, look: impl Into<Look>) -> Element<'a, Msg> {
+    let look = look.into();
+    ui::icon_btn(
+        &look,
+        icons::CLOSE,
+        "Close session",
+        IconSize::Sm,
+        false,
+        Some(Msg::AskClose(i)),
+    )
 }

@@ -24,6 +24,7 @@ mod files_view;
 mod files_viewer;
 mod gallery;
 mod home;
+mod home_board;
 mod home_day;
 mod home_limits;
 mod home_needs;

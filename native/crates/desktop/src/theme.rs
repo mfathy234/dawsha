@@ -127,7 +127,7 @@ pub const TOP_BAR: f32 = TOP_ROW + VIEW_ROW;
 /// Width of the right side panel: the Electron side panel's default width.
 pub const PANEL_WIDTH: f32 = 380.0;
 /// Width of the session list.
-pub const SIDEBAR: f32 = 220.0;
+pub const SIDEBAR: f32 = crate::ui::tokens::SIDEBAR;
 /// Height of a pane's header.
 pub const PANE_HEADER: f32 = 28.0;
 /// Gap between panes and around the grid.

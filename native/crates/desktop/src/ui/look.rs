@@ -202,3 +202,9 @@ impl Look {
         }
     }
 }
+
+impl From<Palette> for Look {
+    fn from(p: Palette) -> Self {
+        Look::new(p)
+    }
+}

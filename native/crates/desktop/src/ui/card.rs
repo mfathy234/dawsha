@@ -266,3 +266,43 @@ pub fn region<'a, M: 'a>(
         ..container::Style::default()
     })
 }
+
+/// The speech bubble: the one white surface on a page. With a message it is a button that goes there.
+pub fn speech<'a, M: Clone + 'a>(
+    look: &Look,
+    words: impl Into<String>,
+    on_press: Option<M>,
+) -> Element<'a, M> {
+    let ink = Color::from_rgb8(0x1d, 0x1a, 0x17);
+    let text =
+        super::typo::plain(Role::Body, words.into()).wrapping(iced::widget::text::Wrapping::Word);
+    let radius = iced::border::Radius {
+        top_left: R_POP,
+        top_right: R_POP,
+        bottom_right: R_MICRO,
+        bottom_left: R_POP,
+    };
+    let look = *look;
+    super::press::press(container(text).max_width(220.0))
+        .padding(Padding::from([10.0, 14.0]))
+        .on_press_maybe(on_press)
+        .style(move |_, status| iced::widget::button::Style {
+            background: Some(Background::Color(match status {
+                iced::widget::button::Status::Hovered => Color::from_rgb8(0xf1, 0xf3, 0xf6),
+                iced::widget::button::Status::Pressed => Color::from_rgb8(0xe6, 0xe9, 0xee),
+                _ => Color::WHITE,
+            })),
+            text_color: ink,
+            border: Border {
+                radius,
+                ..Border::default()
+            },
+            shadow: shadow(
+                alpha(Color::BLACK, if look.light { 18.0 } else { 50.0 }),
+                8.0,
+                20.0,
+            ),
+            ..iced::widget::button::Style::default()
+        })
+        .into()
+}
