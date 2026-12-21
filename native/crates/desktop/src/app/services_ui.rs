@@ -3,19 +3,21 @@
 //! one runs off the window's thread.
 
 use std::sync::Arc;
-use std::time::Instant;
 
 use dawsha_services::deps_service::CheckedPackages;
 use dawsha_services::dev_port_scan::PortsSnapshot;
-use dawsha_services::run_commands::RunCommand;
 use dawsha_services::service_history::Reading;
 use iced::Task;
 
 use super::services_pages_ui as pages;
 use super::{App, Layout, Msg};
-use crate::services_pages::{keep_picks, pane_roots, picked_packages, toggle_pick};
+use crate::services_pages::{keep_picks, toggle_pick};
 use crate::services_ui::{self as ui, Ask, Msg as ServicesMsg, Page};
-use crate::services_ui_runtime::{Discovered, Runtime};
+use crate::services_ui_runtime::Discovered;
+mod actions;
+mod polling;
+use self::actions::{ask_update, check_packages, command_action, confirm, stop_run, Action};
+pub(super) use self::polling::services_tick;
 
 /// The sentence shown when the Services layout has no folder to read.
 const NO_FOLDER: &str = "Choose a folder to see its services.";
@@ -60,82 +62,6 @@ fn discover(app: &mut App, folder: String) -> Task<Msg> {
         },
         |result| wrap(ServicesMsg::Discovered(result)),
     )
-}
-
-/// The terminal panes' shell processes, for the port scanner to attribute ports to.
-fn pane_pids(app: &App) -> Vec<(u64, u32)> {
-    app.panes
-        .iter()
-        .filter_map(|pane| {
-            pane.launch
-                .as_ref()
-                .map(|launch| (pane.snapshot.session.0, launch.pid))
-        })
-        .collect()
-}
-
-/// Reads the dev ports and samples the selected service again when their throttles have passed. Home reads the ports too.
-pub(super) fn services_tick(app: &mut App, now: Instant) -> Task<Msg> {
-    pages::container_log_tick(app);
-    let on_services = app.layout == Layout::Services;
-    if !on_services && app.layout != Layout::Home {
-        return Task::none();
-    }
-    app.services.runtime.set_panes(pane_roots(pane_pids(app)));
-    if on_services {
-        app.services.runs = app.services.runtime.runs();
-    }
-    let mut tasks = Vec::new();
-    if ui::due(app.services.ports_next, now, app.services.ports_busy) {
-        app.services.ports_busy = true;
-        app.services.ports_next = Some(now + ui::PORTS_EVERY);
-        tasks.push(read_ports(app, false));
-    }
-    if on_services {
-        let sampling_enabled =
-            app.services.page != Page::Performance || app.services.performance.sampling_enabled();
-        if sampling_enabled && ui::due(app.services.sample_next, now, app.services.sample_busy) {
-            app.services.sample_next = Some(now + ui::SAMPLE_EVERY);
-            tasks.extend(sample(app));
-        }
-        tasks.push(pages::containers_tick(app, now));
-    }
-    Task::batch(tasks)
-}
-
-fn read_ports(app: &App, force: bool) -> Task<Msg> {
-    let runtime = Arc::clone(&app.services.runtime);
-    Task::perform(async move { runtime.ports(force) }, |result| {
-        wrap(ServicesMsg::Ports(result))
-    })
-}
-
-/// Samples the Performance items on that page, or else the process of the selected run when it has one that is alive.
-fn sample(app: &mut App) -> Option<Task<Msg>> {
-    if app.services.page == Page::Performance {
-        if !app.services.performance.sampling_enabled() {
-            return None;
-        }
-        return pages::sample_performance(app);
-    }
-    let run = app.services.selected_run()?.clone();
-    let pid = app
-        .services
-        .runtime
-        .run_pids()
-        .iter()
-        .find(|root| root.id == run.id)
-        .map(|root| root.pid)?;
-    app.services.sample_busy = true;
-    let runtime = Arc::clone(&app.services.runtime);
-    let at = ui::now_millis();
-    Some(Task::perform(
-        async move {
-            let live = runtime.sample(&[pid], &[]);
-            ui::readings_for(&live, &run.id, pid)
-        },
-        move |readings| wrap(ServicesMsg::Sampled { at, readings }),
-    ))
 }
 
 /// Handles one Services message.
@@ -314,153 +240,6 @@ fn select(app: &mut App, id: String) -> Task<Msg> {
     app.services.selected = Some(id);
     app.services.sample_next = None;
     Task::none()
-}
-
-/// Which command action a button asked for.
-#[derive(Clone, Copy)]
-enum Action {
-    Start,
-    Restart,
-}
-
-fn command_action(app: &mut App, id: String, action: Action) -> Task<Msg> {
-    let Some(found) = app.services.discovered.as_ref() else {
-        return Task::none();
-    };
-    let Some(command) = found.commands.iter().find(|c| c.id == id).cloned() else {
-        return Task::none();
-    };
-    let folder = found.folder.clone();
-    let selection = found.selection_id.clone();
-    app.services.busy = true;
-    let runtime = Arc::clone(&app.services.runtime);
-    Task::perform(
-        async move { run_command(&runtime, &folder, &selection, &command, action) },
-        |result| wrap(ServicesMsg::Done(result)),
-    )
-}
-
-fn run_command(
-    runtime: &Runtime,
-    folder: &str,
-    selection: &str,
-    command: &RunCommand,
-    action: Action,
-) -> Result<String, String> {
-    match action {
-        Action::Start => runtime
-            .start(folder, selection, command)
-            .map(|run| format!("Started {}.", run.name))
-            .map_err(|error| error.message().to_string()),
-        Action::Restart => runtime
-            .restart(folder, selection, command)
-            .map(|run| format!("Restarted {}.", run.name))
-            .map_err(|error| error.message().to_string()),
-    }
-}
-
-/// Stops a run now: a stop is not asked for, as in the Electron window.
-fn stop_run(app: &mut App, id: String) -> Task<Msg> {
-    let name = app
-        .services
-        .runs
-        .iter()
-        .find(|run| run.id == id)
-        .map(|run| run.name.clone())
-        .unwrap_or_default();
-    app.services.busy = true;
-    let runtime = Arc::clone(&app.services.runtime);
-    Task::perform(
-        async move {
-            runtime
-                .stop(&id)
-                .map(|()| format!("Stopping {name}."))
-                .map_err(|error| error.message().to_string())
-        },
-        |result| wrap(ServicesMsg::Done(result)),
-    )
-}
-
-fn check_packages(app: &mut App) -> Task<Msg> {
-    let Some((folder, project_id)) = app.services.discovered.as_ref().and_then(|found| {
-        found
-            .projects
-            .first()
-            .map(|project| (found.folder.clone(), project.id.clone()))
-    }) else {
-        return Task::none();
-    };
-    if app.services.deps_busy {
-        return Task::none();
-    }
-    app.services.deps_busy = true;
-    let runtime = Arc::clone(&app.services.runtime);
-    Task::perform(
-        async move { runtime.check(&folder, &project_id) },
-        |result| wrap(ServicesMsg::Checked(result)),
-    )
-}
-
-fn ask_update(app: &mut App) -> Task<Msg> {
-    let project = app
-        .services
-        .discovered
-        .as_ref()
-        .and_then(|found| found.projects.first().cloned());
-    let all = app
-        .services
-        .deps
-        .as_ref()
-        .map(|c| c.packages.clone())
-        .unwrap_or_default();
-    let chosen = picked_packages(&all, &app.services.picked);
-    if chosen.is_empty() {
-        notice(app, "Pick at least one package to update.", true);
-        return Task::none();
-    }
-    match project.and_then(|project| ui::update_ask(&project, &chosen)) {
-        Some(ask) => app.services.ask = Some(ask),
-        None => notice(app, "Nothing to update.", false),
-    }
-    Task::none()
-}
-
-/// Runs the action the person confirmed; the confirmation is taken away before anything runs.
-fn confirm(app: &mut App) -> Task<Msg> {
-    let Some(ask) = app.services.ask.take() else {
-        return Task::none();
-    };
-    if let Ask::RemoveLocal { id, .. } = &ask {
-        return pages::remove_local(app, id);
-    }
-    let Some(folder) = app
-        .services
-        .discovered
-        .as_ref()
-        .map(|found| found.folder.clone())
-    else {
-        return Task::none();
-    };
-    app.services.busy = true;
-    let runtime = Arc::clone(&app.services.runtime);
-    let work = async move {
-        match ask {
-            Ask::StopPort {
-                target, name, port, ..
-            } => runtime
-                .free_port(target)
-                .map(|()| format!("Stopped {name} on :{port}.")),
-            Ask::UpdatePackages {
-                project_id,
-                packages,
-                ..
-            } => runtime
-                .update(&folder, &project_id, &packages)
-                .map(|_| UPDATED.to_string()),
-            Ask::RemoveLocal { .. } => Err("Nothing was removed.".to_string()),
-        }
-    };
-    Task::perform(work, |result| wrap(ServicesMsg::Done(result)))
 }
 
 /// Shows a sentence under the layout; `failed` colours it as an error.
