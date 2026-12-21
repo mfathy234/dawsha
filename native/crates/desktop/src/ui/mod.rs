@@ -21,6 +21,7 @@ pub mod press;
 pub mod segmented;
 pub mod slide;
 pub mod states;
+pub mod switch;
 pub mod tabs;
 pub mod tokens;
 pub mod typo;

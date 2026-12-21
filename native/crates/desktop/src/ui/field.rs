@@ -1,12 +1,12 @@
 //! Text fields, search fields, toggles and checkboxes.
 
 use super::icons;
-use super::look::{alpha, mix, Ink, Look};
+use super::look::{alpha, Ink, Look};
 use super::tokens::*;
 use super::typo::{t, tc, Role};
 use iced::alignment::Vertical;
-use iced::widget::{checkbox, column, container, stack, text_editor, text_input, toggler, Id};
-use iced::{Background, Border, Color, Element, Length, Padding};
+use iced::widget::{checkbox, column, container, stack, text_editor, text_input, Id};
+use iced::{Background, Border, Element, Length, Padding};
 
 /// A text field. Build with [`field`], then convert into an element.
 pub struct Field<'a, M> {
@@ -210,39 +210,13 @@ fn input_style(
     }
 }
 
-/// An on/off switch.
+/// An on/off switch: the thumb slides and the track colour eases.
 pub fn toggle<'a, M: 'a>(
     look: &Look,
     on: bool,
     on_toggle: impl Fn(bool) -> M + 'a,
 ) -> Element<'a, M> {
-    let look = *look;
-    toggler(on)
-        .on_toggle(on_toggle)
-        .size(22.0)
-        .style(move |_, status| {
-            let active = matches!(
-                status,
-                toggler::Status::Active { is_toggled: true }
-                    | toggler::Status::Hovered { is_toggled: true }
-            );
-            toggler::Style {
-                background: Background::Color(if active {
-                    look.p.accent
-                } else {
-                    mix(look.p.text, look.p.surface, 18.0)
-                }),
-                background_border_width: 0.0,
-                background_border_color: Color::TRANSPARENT,
-                foreground: Background::Color(Color::WHITE),
-                foreground_border_width: 0.0,
-                foreground_border_color: Color::TRANSPARENT,
-                text_color: Some(look.p.text),
-                border_radius: None,
-                padding_ratio: 0.14,
-            }
-        })
-        .into()
+    super::switch::switch(look, on, on_toggle).into()
 }
 
 /// A checkbox with its label to the right.
