@@ -6,6 +6,7 @@ mod bridge;
 mod chat;
 mod companion;
 mod delivery;
+mod files;
 mod folders;
 mod home;
 mod item_start;
@@ -45,6 +46,7 @@ use self::apply::drain;
 use self::bridge::confirm_bridge;
 use self::companion::companion_tick;
 use self::delivery::{delivery_show, delivery_tick, delivery_update};
+use self::files::{files_tick, files_update};
 use self::folders::{pick_folder, use_folder};
 use self::home::{home_answer, home_loaded, home_open, home_show, home_tick, pr_loaded};
 use self::item_start::item_started;
@@ -212,6 +214,8 @@ pub enum Layout {
     Services,
     /// The Delivery layout: the pull requests and work items of the signed-in providers, and the worktree cleanup; the terminals are not shown.
     Delivery,
+    /// The Files layout: the project tree, the open files and find in files; the terminals are not shown.
+    Files,
 }
 
 impl Layout {
@@ -225,6 +229,7 @@ impl Layout {
             "missions" => Some(Layout::Missions),
             "services" => Some(Layout::Services),
             "delivery" => Some(Layout::Delivery),
+            "files" => Some(Layout::Files),
             _ => None,
         }
     }
@@ -295,6 +300,8 @@ pub struct App {
     pub services: ServicesState,
     /// The Delivery layout: the last read of pull requests and work items, the merge confirm and the cleanup dialog.
     pub delivery: crate::delivery_ui::DeliveryState,
+    /// The Files layout: the project tree, the open tabs, find in files and the explorer dialogs.
+    pub files: crate::files_ui::FilesState,
     /// Whether the next agent starts in a new worktree of the chosen folder.
     pub worktree_launch: bool,
     /// The pull request watch of the agent sessions: the worker, the states and the armed merges.
@@ -350,6 +357,8 @@ pub enum Msg {
     Services(crate::services_ui::Msg),
     /// A message of the Delivery layout and its dialogs.
     Delivery(crate::delivery_ui::DeliveryMsg),
+    /// A message of the Files layout.
+    Files(crate::files_ui::FilesMsg),
     /// A message of a pane header or the merge-when-green confirm.
     PrWatch(crate::pr_watch_ui::PrWatchMsg),
     /// The top bar's "In a new worktree" switch.
@@ -591,6 +600,7 @@ impl App {
             missions: MissionsState::default(),
             services: ServicesState::new(),
             delivery: crate::delivery_ui::DeliveryState::default(),
+            files: crate::files_ui::FilesState::default(),
             worktree_launch: false,
             pr_watch: crate::pr_watch_ui::PrWatchState::default(),
             branch_picker: None,
@@ -648,7 +658,8 @@ impl App {
             | Layout::Home
             | Layout::Missions
             | Layout::Services
-            | Layout::Delivery => Vec::new(),
+            | Layout::Delivery
+            | Layout::Files => Vec::new(),
             Layout::Focus if self.panes.is_empty() => Vec::new(),
             Layout::Focus => vec![(self.focused.min(self.panes.len() - 1), self.grid_area())],
         }
@@ -712,6 +723,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             let missions = missions_tick(app, now);
             let services = services_tick(app, now);
             let delivery = delivery_tick(app, now);
+            let files = files_tick(app);
             let watch = pr_watch::pr_watch_tick(app);
             setup_tick(app);
             let prompts = prompt_tick(app, now);
@@ -732,6 +744,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 missions,
                 services,
                 delivery,
+                files,
                 watch,
                 alerts,
                 clicks,
@@ -741,11 +754,12 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             #[cfg(not(windows))]
             return Task::batch([
                 refresh, sessions, chat, alerts, clicks, updates, home, missions, services,
-                delivery, watch, prompts,
+                delivery, files, watch, prompts,
             ]);
         }
         Msg::Services(message) => return services_update(app, message),
         Msg::Delivery(message) => return delivery_update(app, message),
+        Msg::Files(message) => return files_update(app, message),
         Msg::PrWatch(message) => return pr_watch::pr_watch_update(app, message),
         Msg::PaneSessions(found) => sessions_found(app, found),
         Msg::TogglePanel => return toggle_panel(app),
@@ -900,6 +914,9 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             }
             if layout == Layout::Delivery {
                 return delivery_show(app);
+            }
+            if layout == Layout::Files {
+                return files_tick(app);
             }
         }
         Msg::Cycle(forward) => cycle(app, forward),

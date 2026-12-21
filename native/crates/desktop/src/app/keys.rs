@@ -11,6 +11,13 @@ use iced::keyboard::{self, key::Named, Key};
 use iced::Task;
 
 pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
+    if shortcut(event, "e") {
+        return Task::done(Msg::SetLayout(Layout::Files));
+    }
+    if app.layout == Layout::Files && shortcut(event, "f") {
+        app.files.mode = crate::files_ui::FilesMode::Search;
+        return Task::none();
+    }
     if app.panel.accounts.confirm.is_some() {
         if is_named(event, Named::Escape) {
             app.panel.accounts.confirm = None;
@@ -48,6 +55,11 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
         send_input(app, bytes);
     }
     Task::none()
+}
+
+fn shortcut(event: &keyboard::Event, character: &str) -> bool {
+    matches!(event, keyboard::Event::KeyPressed { key: Key::Character(value), modifiers, .. }
+        if modifiers.control() && modifiers.shift() && value.eq_ignore_ascii_case(character))
 }
 
 fn is_named(event: &keyboard::Event, name: Named) -> bool {
