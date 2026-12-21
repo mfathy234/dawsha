@@ -1,0 +1,388 @@
+//! Command parsing and the local protocol used by the Dawsha command-line client.
+
+use interprocess::local_socket::{prelude::*, GenericNamespaced, ListenerOptions, Stream};
+use serde::{Deserialize, Serialize};
+use std::io::{self, BufRead, BufReader, Read, Write};
+
+/// The response used for actions unavailable in the native preview.
+pub const PREVIEW_MESSAGE: &str = "This command is not in this preview yet.";
+
+/// The command-line help shown by Electron.
+pub const HELP_TEXT: &str = "Usage: dawsha [command]\n\n  open                                   Open Dawsha (default)\n  open <layout> [--replace|--alongside]  Open a saved layout\n  layouts                                List saved layouts\n  . | start <project|path>               Start a session in a project\n      [--agent claude|codex] [--here]\n  resume [project] [--last] [--agent]    Resume an earlier session\n  ls                                     List projects\n  sessions [project]                     List earlier sessions\n  add <path> [--name]                    Add a project\n  update-agents                          Update installed agents\n  agent list|start|prompt|wait|read|close|skill   Let an agent in a Dawsha pane drive other panes (needs Settings > Agent status)\n  http list|envs|run|send|last|runner|mock  Use the HTTP workspace from a verified agent pane\n  --version                              Print the version";
+
+/// A parsed command from the Electron CLI grammar.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CliCommand {
+    Open,
+    OpenLayout {
+        name: String,
+        mode: Option<String>,
+    },
+    Layouts,
+    Start {
+        target: Option<String>,
+        path: Option<String>,
+        agent: Option<String>,
+        here: bool,
+    },
+    Resume {
+        project: Option<String>,
+        path: Option<String>,
+        last: bool,
+        agent: Option<String>,
+    },
+    Ls,
+    Sessions {
+        project: Option<String>,
+    },
+    Add {
+        path: String,
+        name: Option<String>,
+    },
+    UpdateAgents,
+    Agent,
+    Http,
+    Missions,
+    Help,
+    Version,
+}
+
+/// A CLI reply with the process exit code and text to print.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Reply {
+    /// Whether the command succeeded.
+    pub ok: bool,
+    /// The process exit code.
+    pub exit: i32,
+    /// The text to print.
+    pub out: String,
+}
+
+/// One request sent from a command process to the running desktop app.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Request {
+    /// Command words supplied by the user.
+    pub args: Vec<String>,
+    /// The command's working directory.
+    pub cwd: String,
+    /// Terminal output is read by a person.
+    pub tty: Option<bool>,
+    /// Per-pane credential supplied to agent commands.
+    pub pane: Option<PaneCredential>,
+}
+
+/// A pane identifier and secret carried only for authenticated agent commands.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PaneCredential {
+    /// Pane identifier.
+    pub id: String,
+    /// Per-launch secret.
+    pub token: String,
+}
+
+/// Maximum serialized request size, matching Electron's mission request limit.
+pub const MAX_REQUEST_BYTES: usize = 512 * 1024;
+/// Maximum character count for each pane credential field.
+pub const CREDENTIAL_MAX: usize = 200;
+
+/// Returns the native-only local socket name for the current account.
+pub fn pipe_name() -> String {
+    if let Some(name) = std::env::var_os("DAWSHA_NATIVE_CLI_PIPE") {
+        return name.to_string_lossy().into_owned();
+    }
+    let user = std::env::var("USERNAME")
+        .or_else(|_| std::env::var("USER"))
+        .unwrap_or_else(|_| "user".into());
+    let safe = user
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || "_.-".contains(c) {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect::<String>();
+    format!("dawsha-native-cli-{safe}")
+}
+
+/// Validates the request shape and credential size before a handler sees it.
+pub fn validate_request(request: &Request) -> bool {
+    request.pane.as_ref().is_none_or(|p| {
+        p.id.chars().count() <= CREDENTIAL_MAX && p.token.chars().count() <= CREDENTIAL_MAX
+    })
+}
+
+/// Connects to the per-user app socket, sending one bounded JSON-lines request.
+pub fn send_request(name: &str, request: &Request) -> io::Result<Reply> {
+    if !validate_request(request) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "The pane credential is too long.",
+        ));
+    }
+    let mut stream = Stream::connect(name.to_ns_name::<GenericNamespaced>()?)?;
+    let bytes = serde_json::to_vec(request).map_err(io::Error::other)?;
+    if bytes.len() > MAX_REQUEST_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "The request is too large.",
+        ));
+    }
+    stream.write_all(&bytes)?;
+    stream.write_all(b"\n")?;
+    stream.flush()?;
+    let mut line = String::new();
+    BufReader::new(stream).read_line(&mut line)?;
+    serde_json::from_str(&line).map_err(io::Error::other)
+}
+
+/// Runs a local socket accept loop and handles one request per client.
+pub fn serve<F>(name: &str, mut run: F) -> io::Result<()>
+where
+    F: FnMut(Request) -> Reply,
+{
+    let listener = ListenerOptions::new()
+        .name(name.to_ns_name::<GenericNamespaced>()?)
+        .create_sync()?;
+    loop {
+        let mut stream = listener.accept()?;
+        let mut bytes = Vec::new();
+        let read = {
+            let reader = BufReader::new(&mut stream);
+            reader
+                .take((MAX_REQUEST_BYTES + 1) as u64)
+                .read_until(b'\n', &mut bytes)
+        };
+        let reply = match read {
+            Ok(size) if size > MAX_REQUEST_BYTES => Reply {
+                ok: false,
+                exit: 2,
+                out: "dawsha: request too large.".into(),
+            },
+            Ok(_) => match serde_json::from_slice::<Request>(&bytes) {
+                Ok(request) if validate_request(&request) => run(request),
+                _ => Reply {
+                    ok: false,
+                    exit: 2,
+                    out: "dawsha: could not read the request.".into(),
+                },
+            },
+            Err(_) => Reply {
+                ok: false,
+                exit: 2,
+                out: "dawsha: could not read the request.".into(),
+            },
+        };
+        let _ = stream.write_all(&serde_json::to_vec(&reply).map_err(io::Error::other)?);
+        let _ = stream.write_all(b"\n");
+    }
+}
+
+impl Reply {
+    /// Creates the preview response for a command the native app cannot execute yet.
+    pub fn preview(_command: &str) -> Self {
+        Self {
+            ok: false,
+            exit: 1,
+            out: PREVIEW_MESSAGE.to_string(),
+        }
+    }
+}
+
+/// Parses Electron command words using the request's working folder for relative paths.
+pub fn parse(args: &[String], cwd: &str) -> Result<CliCommand, String> {
+    if args.is_empty() {
+        return Ok(CliCommand::Open);
+    }
+    match args[0].as_str() {
+        "open" if args.len() == 1 => Ok(CliCommand::Open),
+        "open" => parse_open(args),
+        "--help" | "-h" | "help" => Ok(CliCommand::Help),
+        "--version" | "-v" => Ok(CliCommand::Version),
+        "agent" => Ok(CliCommand::Agent),
+        "http" => Ok(CliCommand::Http),
+        "missions" => Ok(CliCommand::Missions),
+        "." => parse_start_words(args, Some(cwd.to_string()), None),
+        "start" if args.len() == 1 => Err("start needs a project name or a folder.".into()),
+        "start" => parse_start(args),
+        "resume" => parse_resume(args, cwd),
+        "ls" => {
+            check_no_args(args)?;
+            Ok(CliCommand::Ls)
+        }
+        "layouts" => {
+            check_no_args(args)?;
+            Ok(CliCommand::Layouts)
+        }
+        "sessions" => {
+            if args.len() > 2 {
+                return Err(format!("Unexpected argument '{}'.", args[2]));
+            }
+            Ok(CliCommand::Sessions {
+                project: args.get(1).cloned(),
+            })
+        }
+        "add" if args.len() < 2 => Err("add needs a folder.".into()),
+        "add" => parse_add(args),
+        "update-agents" => {
+            check_no_args(args)?;
+            Ok(CliCommand::UpdateAgents)
+        }
+        name => Err(format!("Unknown command '{name}'. Run dawsha --help.")),
+    }
+}
+
+fn parse_start(args: &[String]) -> Result<CliCommand, String> {
+    parse_start_words(&args[1..], None, Some(args[1].clone()))
+}
+
+fn parse_start_words(
+    words: &[String],
+    cwd: Option<String>,
+    first: Option<String>,
+) -> Result<CliCommand, String> {
+    let mut target = None;
+    let mut agent = None;
+    let mut here = false;
+    let mut i = 0;
+    while i < words.len() {
+        match words[i].as_str() {
+            "--here" => here = true,
+            "--agent" | "--agent=claude" | "--agent=codex" | "--agent=shell" | "--agent=agy" => {
+                let value = if words[i] == "--agent" {
+                    i += 1;
+                    words.get(i).map(String::as_str)
+                } else {
+                    words[i].split_once('=').map(|(_, v)| v)
+                };
+                agent = Some(
+                    match value {
+                        Some("claude") => "claude",
+                        Some("codex") => "codex",
+                        Some("shell") => "shell",
+                        Some("agy") => "agy",
+                        Some(value) => {
+                            return Err(format!("Unknown agent '{value}'. Use claude or codex."))
+                        }
+                        None => return Err("--agent needs a value.".into()),
+                    }
+                    .to_string(),
+                );
+            }
+            a if a.starts_with('-') => return Err(format!("Unknown option '{a}'.")),
+            value if target.is_none() => target = Some(value.to_string()),
+            value => return Err(format!("Unexpected argument '{value}'.")),
+        }
+        i += 1;
+    }
+    let value = target
+        .or(first)
+        .ok_or_else(|| "start needs a project name or a folder.".to_string())?;
+    if cwd.is_some() {
+        return Ok(CliCommand::Start {
+            target: None,
+            path: cwd,
+            agent,
+            here,
+        });
+    }
+    let path = looks_like_path(&value).then_some(value.clone());
+    Ok(CliCommand::Start {
+        target: if path.is_none() { Some(value) } else { None },
+        path,
+        agent,
+        here,
+    })
+}
+
+fn parse_open(args: &[String]) -> Result<CliCommand, String> {
+    let mut words = Vec::new();
+    let mut mode = None;
+    for arg in &args[1..] {
+        match arg.as_str() {
+            "--replace" => mode = Some("replace"),
+            "--alongside" => mode = Some("add"),
+            a if a.starts_with('-') => return Err(format!("Unknown option '{a}'.")),
+            a => words.push(a),
+        }
+    }
+    if args.iter().any(|a| a == "--replace") && args.iter().any(|a| a == "--alongside") {
+        return Err("Use --replace or --alongside, not both.".into());
+    }
+    if words.is_empty() {
+        Ok(CliCommand::Open)
+    } else {
+        Ok(CliCommand::OpenLayout {
+            name: words.join(" "),
+            mode: mode.map(str::to_string),
+        })
+    }
+}
+
+fn parse_resume(args: &[String], cwd: &str) -> Result<CliCommand, String> {
+    let mut project = None;
+    let mut path = Some(cwd.to_string());
+    let mut last = false;
+    let mut agent = None;
+    for arg in &args[1..] {
+        match arg.as_str() {
+            "--last" => last = true,
+            "--agent" => return Err("--agent needs a value.".into()),
+            "--agent=claude" => agent = Some("claude".into()),
+            "--agent=codex" => agent = Some("codex".into()),
+            "--agent=shell" => agent = Some("shell".into()),
+            "--agent=agy" => agent = Some("agy".into()),
+            a if a.starts_with('-') => return Err(format!("Unknown option '{a}'.")),
+            value if project.is_none() => {
+                if looks_like_path(value) {
+                    path = Some(value.to_string());
+                } else {
+                    project = Some(value.to_string());
+                    path = None;
+                }
+            }
+            value => return Err(format!("Unexpected argument '{value}'.")),
+        }
+    }
+    Ok(CliCommand::Resume {
+        project,
+        path,
+        last,
+        agent,
+    })
+}
+
+fn parse_add(args: &[String]) -> Result<CliCommand, String> {
+    let path = args
+        .get(1)
+        .ok_or_else(|| "add needs a folder.".to_string())?
+        .clone();
+    let name = if args.len() == 2 {
+        None
+    } else if args.len() == 4 && args[2] == "--name" {
+        Some(args[3].clone())
+    } else {
+        return Err(format!("Unknown option '{}'.", args[2]));
+    };
+    Ok(CliCommand::Add { path, name })
+}
+
+fn check_no_args(args: &[String]) -> Result<(), String> {
+    if args.len() > 1 {
+        let a = &args[1];
+        if a.starts_with('-') {
+            Err(format!("Unknown option '{a}'."))
+        } else {
+            Err(format!("Unexpected argument '{a}'."))
+        }
+    } else {
+        Ok(())
+    }
+}
+
+fn looks_like_path(value: &str) -> bool {
+    value.starts_with(['.', '~'])
+        || value.contains(['/', '\\'])
+        || value.chars().nth(1) == Some(':')
+}

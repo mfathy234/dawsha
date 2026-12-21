@@ -1301,6 +1301,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "dawsha-cli"
+version = "0.1.0"
+dependencies = [
+ "interprocess",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "dawsha-core"
 version = "0.1.0"
 
@@ -1344,6 +1353,7 @@ dependencies = [
  "dawsha-accounts",
  "dawsha-agents",
  "dawsha-chat",
+ "dawsha-cli",
  "dawsha-core",
  "dawsha-db",
  "dawsha-debug",
