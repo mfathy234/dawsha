@@ -262,6 +262,32 @@ fn startup_row(app: &App, look: Look) -> Element<'static, Msg> {
     ui::setting_row(&look, "Start with Windows", None, control)
 }
 
+fn clipboard_row(app: &App, look: Look) -> Element<'static, Msg> {
+    let control = ui::segmented(
+        &look,
+        SegStyle::Accent,
+        true,
+        vec![
+            ui::segment(
+                "On",
+                app.settings.clipboard_history,
+                Msg::SetClipboardHistory(true),
+            ),
+            ui::segment(
+                "Off",
+                !app.settings.clipboard_history,
+                Msg::SetClipboardHistory(false),
+            ),
+        ],
+    );
+    ui::setting_row(
+        &look,
+        "Keep copied text in clipboard history",
+        None,
+        control,
+    )
+}
+
 fn notify_row(app: &App, look: Look) -> Element<'static, Msg> {
     let control = ui::segmented(
         &look,
@@ -434,6 +460,7 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
         font,
         confirm,
         notify_row(app, look),
+        clipboard_row(app, look),
         startup_row(app, look),
         record_row(app, look),
         update_row(app, look),

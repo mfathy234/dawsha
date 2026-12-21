@@ -146,7 +146,7 @@ fn copy_selection(app: &mut App) -> Task<Msg> {
     if text.is_empty() {
         return Task::none();
     }
-    iced::clipboard::write(text)
+    super::clips::copied(app, text)
 }
 
 pub(super) fn send_input(app: &mut App, bytes: Vec<u8>) {

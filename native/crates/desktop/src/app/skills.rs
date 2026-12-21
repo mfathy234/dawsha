@@ -166,5 +166,5 @@ pub(super) fn skills_exported(app: &mut App, result: Result<Option<SkillExport>,
 /// Copies a skill's folder path to the clipboard.
 pub(super) fn copy_path(app: &mut App, path: String) -> Task<Msg> {
     app.panel.skills.message = Some("Copied".into());
-    iced::clipboard::write(path)
+    super::clips::copied(app, path)
 }

@@ -154,6 +154,8 @@ pub struct Settings {
     pub recent_folders: Vec<String>,
     /// Whether a session that needs the user shows a Windows notification.
     pub notify_needs: bool,
+    /// Whether text copied inside Dawsha is kept in the clipboard history (Electron's `clipboardHistory`).
+    pub clipboard_history: bool,
     /// Whether sessions started from now on are recorded by the supervisor.
     pub record_sessions: bool,
     /// Whether Pip, the companion, is shown in the main window and the Mini window.
@@ -194,6 +196,7 @@ impl Default for Settings {
             folder: None,
             recent_folders: Vec::new(),
             notify_needs: true,
+            clipboard_history: true,
             record_sessions: false,
             companion: true,
             mini_bounds: None,
@@ -345,6 +348,13 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
 
+    if let Some(v) = obj.get("clipboardHistory") {
+        match v.as_bool() {
+            Some(b) => settings.clipboard_history = b,
+            None => warnings.push("clipboardHistory must be a boolean".into()),
+        }
+    }
+
     if let Some(v) = obj.get("recordSessions") {
         match v.as_bool() {
             Some(b) => settings.record_sessions = b,
@@ -483,6 +493,7 @@ pub fn to_json(settings: &Settings) -> String {
         "folder": settings.folder,
         "recentFolders": settings.recent_folders,
         "notifyNeeds": settings.notify_needs,
+        "clipboardHistory": settings.clipboard_history,
         "recordSessions": settings.record_sessions,
         "companionEnabled": settings.companion,
         "miniBounds": settings.mini_bounds.map(|b| json!({

@@ -1,6 +1,7 @@
 //! The single top bar: the logo, the views, the Sessions layouts, utilities and New session.
 //! Built only from the design system (`crate::ui`).
 
+use crate::app::clips::{ClipsMsg, NotesMsg};
 use crate::app::{App, Layout, Msg, LAUNCHERS};
 use crate::pane::Kind as Agent;
 use crate::theme::{mark, Palette};
@@ -72,6 +73,22 @@ pub(super) fn top_bar(app: &App, p: Palette) -> Element<'_, Msg> {
                 .into(),
         );
     }
+    utilities.push(ui::icon_btn(
+        &look,
+        icons::COPY,
+        "Clipboard history",
+        IconSize::Lg,
+        app.clips.open,
+        Some(Msg::Clips(ClipsMsg::Toggle)),
+    ));
+    utilities.push(ui::icon_btn(
+        &look,
+        icons::BELL,
+        "Notifications",
+        IconSize::Lg,
+        app.notes.open,
+        Some(Msg::Notes(NotesMsg::Toggle)),
+    ));
     utilities.push(ui::icon_btn(
         &look,
         icons::PANEL_RIGHT,
