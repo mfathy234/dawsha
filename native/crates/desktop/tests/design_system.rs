@@ -6,13 +6,7 @@
 use std::path::{Path, PathBuf};
 
 /// Screens not yet rebuilt on the design system.
-const LEGACY: &[&str] = &[
-    "companion.rs",
-    "svg_path.rs",
-    "terminal.rs",
-    "tools.rs",
-    "widgets.rs",
-];
+const LEGACY: &[&str] = &["companion.rs", "svg_path.rs", "terminal.rs", "widgets.rs"];
 
 /// Things only the design system may do.
 const BANNED: &[&str] = &[
@@ -63,8 +57,7 @@ fn files(dir: &Path, out: &mut Vec<PathBuf>) {
 
 fn legacy(path: &Path) -> bool {
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-    let in_tools = path.components().any(|c| c.as_os_str() == "tools");
-    in_tools || LEGACY.contains(&name)
+    LEGACY.contains(&name)
 }
 
 #[test]
