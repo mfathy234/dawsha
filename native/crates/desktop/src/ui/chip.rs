@@ -169,8 +169,8 @@ impl<'a, M: Clone + 'a> From<Chip<M>> for Element<'a, M> {
                 .on_press(message)
                 .style(move |_, status| {
                     let bg = match status {
-                        iced::widget::button::Status::Hovered => alpha(look.p.text, 14.0),
-                        iced::widget::button::Status::Pressed => alpha(look.p.text, 18.0),
+                        iced::widget::button::Status::Hovered => super::look::mix(ink, fill, 14.0),
+                        iced::widget::button::Status::Pressed => super::look::mix(ink, fill, 24.0),
                         _ => fill,
                     };
                     iced::widget::button::Style {
@@ -193,6 +193,7 @@ pub fn counter<'a, M: 'a>(look: &Look, tone: Tone, count: impl Into<String>) -> 
     let (fill, ink) = tone_colors(look, tone);
     container(line(look, Role::Caption, Ink::Text, count.into()).color(ink))
         .height(Length::Fixed(18.0))
+        .center_x(Length::Shrink)
         .padding(Padding::from([0.0, 6.0]))
         .align_y(Vertical::Center)
         .style(move |_| container::Style {

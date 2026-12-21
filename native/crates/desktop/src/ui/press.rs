@@ -244,7 +244,12 @@ impl<'a, M: Clone + 'a> Widget<M, Theme, Renderer> for Press<'a, M> {
             changed = true;
         }
         if state.down.value() != down {
-            state.down.go_mut(down, now);
+            // Pressing shows at once; releasing eases back.
+            state.down = if down {
+                motion::flag(true, motion::PRESS)
+            } else {
+                state.down.clone().go(false, now)
+            };
             changed = true;
         }
         let animating = state.hover.is_animating(now) || state.down.is_animating(now);

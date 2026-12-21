@@ -246,17 +246,21 @@ impl<'a, M: Clone + 'a> From<Btn<'a, M>> for Element<'a, M> {
             content = content.push(key_hint(&look, hint, ink_at_rest));
         }
         let width = if b.fill { Length::Fill } else { Length::Shrink };
-        super::press::press(
-            container(content)
-                .height(Length::Fill)
-                .align_y(Vertical::Center),
-        )
-        .height(Length::Fixed(height))
-        .width(width)
-        .padding(Padding::from([0.0, pad]))
-        .on_press_maybe(b.on_press)
-        .style(move |_, status| style(paint(&look, kind, status), R_PILL.into()))
-        .into()
+        let face = container(content)
+            .height(Length::Fill)
+            .align_y(Vertical::Center);
+        let face = if b.fill {
+            face.center_x(Length::Fill)
+        } else {
+            face
+        };
+        super::press::press(face)
+            .height(Length::Fixed(height))
+            .width(width)
+            .padding(Padding::from([0.0, pad]))
+            .on_press_maybe(b.on_press)
+            .style(move |_, status| style(paint(&look, kind, status), R_PILL.into()))
+            .into()
     }
 }
 
@@ -335,6 +339,8 @@ pub fn tip_on<'a, M: 'a>(
         .style(move |_| super::card::overlay_style(&look, 8.0));
     tooltip(content, bubble, tooltip::Position::Bottom)
         .gap(6)
+        .padding(0)
+        .delay(std::time::Duration::from_millis(500))
         .into()
 }
 

@@ -18,9 +18,9 @@ pub fn reduced() -> bool {
 }
 
 /// Hover fades in and out: quick enough to feel direct, slow enough to feel calm.
-pub const HOVER: Duration = Duration::from_millis(140);
+pub const HOVER: Duration = Duration::from_millis(100);
 /// Press darkens almost at once.
-pub const PRESS: Duration = Duration::from_millis(80);
+pub const PRESS: Duration = Duration::from_millis(100);
 /// Selection moves (view pill, segment, tab underline) and toggles.
 pub const MOVE: Duration = Duration::from_millis(200);
 /// Overlays appear (menus, popovers, dialogs, toasts).

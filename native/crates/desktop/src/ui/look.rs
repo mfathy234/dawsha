@@ -133,7 +133,7 @@ impl Look {
             danger_soft: mix(p.err, p.surface, 14.0),
             done_soft: mix(p.done, p.surface, 14.0),
             working_soft: mix(p.working, p.surface, 14.0),
-            danger_fill: rgb(0xd6, 0x39, 0x3f),
+            danger_fill: if light { p.err } else { rgb(0xd6, 0x39, 0x3f) },
             on_danger_fill: WHITE,
             stripe_a: p.accent,
             stripe_b: mix(p.accent, WHITE, 65.0),

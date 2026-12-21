@@ -1,8 +1,8 @@
 //! Underline tabs: switching between documents or panels.
 
-use super::look::{Ink, Look};
+use super::look::Look;
 use super::tokens::*;
-use super::typo::{line, Role};
+use super::typo::Role;
 use iced::alignment::Vertical;
 use iced::border::Radius;
 use iced::widget::{column, container, row, Space};
@@ -40,8 +40,7 @@ pub fn tabs<'a, M: Clone + 'a>(
     let mut strip = row![].spacing(SP_H).align_y(Vertical::Bottom);
     for item in items {
         let selected = item.selected;
-        let ink = if selected { Ink::Text } else { Ink::Text2 };
-        let mut label = row![line(&look, Role::Label, ink, item.label)]
+        let mut label = row![super::typo::plain(Role::Label, item.label)]
             .spacing(6)
             .align_y(Vertical::Center);
         if let Some(extra) = item.extra {
@@ -77,11 +76,16 @@ pub fn tabs<'a, M: Clone + 'a>(
                     let bg = match (selected, status) {
                         (true, _) if filled => look.p.surface,
                         (false, iced::widget::button::Status::Hovered) => look.hover,
+                        (false, iced::widget::button::Status::Pressed) => look.press,
                         _ => Color::TRANSPARENT,
                     };
                     iced::widget::button::Style {
                         background: Some(Background::Color(bg)),
-                        text_color: look.p.text,
+                        text_color: if selected || status != iced::widget::button::Status::Active {
+                            look.p.text
+                        } else {
+                            look.p.text2
+                        },
                         border: Border {
                             radius: Radius {
                                 top_left: R_TILE,

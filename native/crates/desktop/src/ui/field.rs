@@ -120,10 +120,11 @@ impl<'a, M: Clone + 'a> From<Field<'a, M>> for Element<'a, M> {
             Role::Body.metrics()
         };
         let left = if search { 36.0 } else { SP3 };
-        let vertical = ((height - line_px) / 2.0 - 1.0).max(0.0);
+        let vertical = ((height - line_px) / 2.0).max(0.0);
         let mut input = text_input(&f.placeholder, &f.value)
             .size(size)
             .font(font)
+            .line_height(iced::widget::text::LineHeight::Absolute(line_px.into()))
             .secure(f.secure)
             .padding(Padding {
                 top: vertical,

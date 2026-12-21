@@ -220,7 +220,7 @@ pub fn page<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) -> Eleme
             })
             .width(Length::Fill),
     )
-    .spacing(SP2 + 2.0)
+    .direction(thin())
     .height(Length::Fill)
     .style(move |theme, status| scroll_style(&look, theme, status))
     .into()
@@ -230,10 +230,19 @@ pub fn page<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) -> Eleme
 pub fn scroll<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) -> Element<'a, M> {
     let look = *look;
     scrollable(content)
-        .spacing(SP2 + 2.0)
+        .direction(thin())
         .height(Length::Fill)
         .style(move |theme, status| scroll_style(&look, theme, status))
         .into()
+}
+
+fn thin() -> scrollable::Direction {
+    scrollable::Direction::Vertical(
+        scrollable::Scrollbar::new()
+            .width(6)
+            .scroller_width(6)
+            .spacing(4),
+    )
 }
 
 fn scroll_style(look: &Look, theme: &iced::Theme, status: scrollable::Status) -> scrollable::Style {
@@ -323,7 +332,7 @@ pub fn side_panel<'a, M: 'a>(
     row![
         super::card::seam_v(look),
         container(col)
-            .width(Length::Fixed(SIDE_PANEL))
+            .width(Length::Fixed(SIDE_PANEL - 1.0))
             .height(Length::Fill)
             .style(move |_| container::Style {
                 background: Some(Background::Color(surface)),
