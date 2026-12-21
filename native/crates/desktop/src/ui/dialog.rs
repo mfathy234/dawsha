@@ -87,7 +87,9 @@ pub fn confirm<'a, M: Clone + 'a>(
 ) -> Element<'a, M> {
     let name = format!("“{item}”");
     let message: iced::widget::text::Rich<'a, (), M> = rich_text![
-        span(name).font(super::fonts::UI_MEDIUM).color(look.p.text),
+        span(name)
+            .font(super::fonts::ui_medium())
+            .color(look.p.text),
         span(format!(" {consequence}")).color(look.p.text2),
     ]
     .size(Role::Body.metrics().0)

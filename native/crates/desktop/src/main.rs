@@ -63,9 +63,18 @@ fn boot() -> (App, Task<Msg>) {
     let mut app = App::new(link, status, settings);
     app.pending_autostart = pending;
     app.main_window = Some(main);
-    let tasks = std::iter::once(opened.discard())
+    let mut tasks = std::iter::once(opened.discard())
         .chain(starts.into_iter().map(Task::done))
         .collect::<Vec<_>>();
+    // A chosen code font sets the terminal cell width, so its metrics are read at start, not only
+    // when Settings opens.
+    if app.settings.code_font.is_some() {
+        app.font_families_loading = true;
+        tasks.push(Task::perform(
+            async { dawsha_desktop::font_list::load_system_families() },
+            Msg::FontsLoaded,
+        ));
+    }
     (app, Task::batch(tasks))
 }
 
@@ -105,7 +114,7 @@ fn main() -> iced::Result {
     for font in dawsha_desktop::ui::fonts::FILES {
         app = app.font(*font);
     }
-    app.default_font(dawsha_desktop::ui::fonts::UI)
+    app.default_font(dawsha_desktop::ui::fonts::ui())
         .subscription(subscription)
         .title(title)
         .theme(theme)

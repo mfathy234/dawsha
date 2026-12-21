@@ -32,6 +32,7 @@ pub struct ListRow<'a, M> {
     selected: bool,
     raised_selection: bool,
     on_press: Option<M>,
+    font: Option<iced::Font>,
 }
 
 /// A row titled `title`.
@@ -47,6 +48,7 @@ pub fn list_row<'a, M>(look: &Look, title: impl Into<String>) -> ListRow<'a, M> 
         selected: false,
         raised_selection: false,
         on_press: None,
+        font: None,
     }
 }
 
@@ -91,6 +93,11 @@ impl<'a, M: Clone + 'a> ListRow<'a, M> {
         self.on_press = Some(message);
         self
     }
+    /// Uses a chosen typeface for the row title.
+    pub fn font(mut self, font: iced::Font) -> Self {
+        self.font = Some(font);
+        self
+    }
 }
 
 impl<'a, M: Clone + 'a> From<ListRow<'a, M>> for Element<'a, M> {
@@ -126,7 +133,11 @@ impl<'a, M: Clone + 'a> From<ListRow<'a, M>> for Element<'a, M> {
         } else {
             Role::Label
         };
-        let mut words = column![line(&look, role, Ink::Text, r.title)];
+        let mut title = line(&look, role, Ink::Text, r.title);
+        if let Some(font) = r.font {
+            title = title.font(font);
+        }
+        let mut words = column![title];
         if let Some(secondary) = r.secondary {
             words = words.push(line(&look, Role::Secondary, Ink::Text3, secondary));
         }
@@ -179,7 +190,7 @@ pub fn group_header<'a, M: 'a>(
     trailing: Vec<Element<'a, M>>,
 ) -> Element<'a, M> {
     let mut head = row![
-        line(look, Role::Secondary, Ink::Text3, label.into()).font(super::fonts::UI_MEDIUM),
+        line(look, Role::Secondary, Ink::Text3, label.into()).font(super::fonts::ui_medium()),
         Space::new().width(Length::Fill)
     ]
     .spacing(SP2)
@@ -239,7 +250,7 @@ pub fn head_cell<'a, M: 'a>(
     width: Length,
 ) -> Element<'a, M> {
     let bg = super::look::mix(look.p.text, look.p.chrome, 5.0);
-    container(line(look, Role::Secondary, Ink::Text2, label.into()).font(super::fonts::UI_MEDIUM))
+    container(line(look, Role::Secondary, Ink::Text2, label.into()).font(super::fonts::ui_medium()))
         .width(width)
         .height(Length::Fixed(34.0))
         .padding(Padding::from([0.0, 10.0]))

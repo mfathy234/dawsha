@@ -138,6 +138,12 @@ impl Accent {
 pub struct Settings {
     pub shell: Option<String>,
     pub font_size: f32,
+    /// Optional family name for interface text; `None` uses Geist.
+    pub ui_font: Option<String>,
+    /// Optional family name for code and terminal text; `None` uses JetBrains Mono.
+    pub code_font: Option<String>,
+    /// Optional family name for Arabic text; `None` uses Dawsha Arabic.
+    pub arabic_font: Option<String>,
     pub theme: Theme,
     /// Optional accent override applied to the selected theme.
     pub accent: Accent,
@@ -179,6 +185,9 @@ impl Default for Settings {
         Self {
             shell: None,
             font_size: 14.0,
+            ui_font: None,
+            code_font: None,
+            arabic_font: None,
             theme: Theme::GridDark,
             accent: Accent::Emerald,
             confirm_close: true,
@@ -283,6 +292,10 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
             }
         }
     }
+
+    settings.ui_font = optional_font(obj.get("uiFont"));
+    settings.code_font = optional_font(obj.get("codeFont"));
+    settings.arabic_font = optional_font(obj.get("arabicFont"));
 
     if let Some(v) = obj.get("theme") {
         match v.as_str() {
@@ -397,6 +410,14 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
     (settings, warnings)
 }
 
+fn optional_font(value: Option<&Value>) -> Option<String> {
+    value
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_string)
+}
+
 /// The setup commands by folder: blank commands and folders are dropped, and an over-long command is dropped with a warning.
 fn parse_setup(
     entries: &Map<String, Value>,
@@ -453,6 +474,9 @@ pub fn to_json(settings: &Settings) -> String {
     let val = json!({
         "shell": settings.shell,
         "fontSize": settings.font_size,
+        "uiFont": settings.ui_font,
+        "codeFont": settings.code_font,
+        "arabicFont": settings.arabic_font,
         "theme": settings.theme.id(),
         "accent": settings.accent.id(),
         "confirmClose": settings.confirm_close,
