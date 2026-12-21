@@ -94,5 +94,36 @@ pub(super) fn prompts<'a>(state: &'a FilesDebugState, p: Palette) -> Element<'a,
             .spacing(6),
         );
     }
+    if let Some((port, owner)) = &state.port_failure {
+        let next = if *port == u16::MAX { 1024 } else { port + 1 };
+        if let Some(owner) = owner {
+            let name = if owner.name.is_empty() {
+                format!("process {}", owner.pid)
+            } else {
+                owner.name.clone()
+            };
+            if state.confirm_stop_owner {
+                prompt = prompt.push(text(format!("{name} (PID {}) is listening on port {port}. Stopping it ends that program and everything it started.", owner.pid)).size(12).color(p.needs));
+                prompt = prompt.push(
+                    row![
+                        button(text(format!("Stop {name} (PID {})", owner.pid)).size(12))
+                            .on_press(Msg::Files(FilesMsg::DebugConfirmStopOwner(true))),
+                        button(text("Cancel").size(12))
+                            .on_press(Msg::Files(FilesMsg::DebugConfirmStopOwner(false))),
+                    ]
+                    .spacing(6),
+                );
+            } else {
+                prompt = prompt.push(
+                    button(text(format!("Stop {name} (PID {})", owner.pid)).size(12))
+                        .on_press(Msg::Files(FilesMsg::DebugStopPortOwner)),
+                );
+            }
+        }
+        prompt = prompt.push(
+            button(text(format!("Retry on port {next}")).size(12))
+                .on_press(Msg::Files(FilesMsg::DebugNextPort)),
+        );
+    }
     prompt.into()
 }

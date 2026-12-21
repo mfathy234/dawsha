@@ -14,6 +14,33 @@ pub(super) fn update(app: &mut App, message: &FilesMsg) -> Option<Task<Msg>> {
     match message {
         FilesMsg::DebugRun => Some(start(app, RunMode::Run)),
         FilesMsg::DebugStart => Some(start(app, RunMode::Debug)),
+        FilesMsg::DebugNextPort => Some(retry_next_port(app)),
+        FilesMsg::DebugStopPortOwner => {
+            app.files.debug.confirm_stop_owner = true;
+            Some(Task::none())
+        }
+        FilesMsg::DebugConfirmStopOwner(false) => {
+            app.files.debug.confirm_stop_owner = false;
+            Some(Task::none())
+        }
+        FilesMsg::DebugConfirmStopOwner(true) => Some(stop_port_owner(app)),
+        FilesMsg::DebugPortOwnerStopped(result) => {
+            app.files.debug.confirm_stop_owner = false;
+            match result {
+                Ok(true) => Some(start(
+                    app,
+                    app.files.debug.pending_mode.unwrap_or(RunMode::Run),
+                )),
+                Ok(false) => {
+                    app.files.debug.error = Some("The process no longer owns this port.".into());
+                    Some(Task::none())
+                }
+                Err(error) => {
+                    app.files.debug.error = Some(error.clone());
+                    Some(Task::none())
+                }
+            }
+        }
         FilesMsg::DebugStop => Some(stop(app)),
         FilesMsg::DebugRestart => Some(restart(app)),
         FilesMsg::DebugPoll => Some(poll(app)),
@@ -201,10 +228,19 @@ pub(super) fn update(app: &mut App, message: &FilesMsg) -> Option<Task<Msg>> {
                     app.files.debug.missing_toolchain = Some(toolchain.clone());
                     app.files.debug.pending_config = app.files.debug.selected.clone();
                 }
-                Ok(RunOutcome::PortInUse { port, .. }) => {
+                Ok(RunOutcome::PortInUse { port, owner, .. }) => {
+                    app.files.debug.port_failure = Some((*port, owner.clone()));
                     app.files.debug.error = Some(format!("Port {port} is already in use."));
                 }
                 Ok(RunOutcome::BuildFailed { problems, .. }) => {
+                    let folder = app.files.folder.as_deref();
+                    let diagnostics = folder.map_or_else(Vec::new, |folder| {
+                        crate::run_output::build_diagnostics(folder, problems)
+                    });
+                    let old = std::mem::take(&mut app.files.build_diagnostics);
+                    app.files.diagnostics.retain(|item| !old.contains(item));
+                    app.files.build_diagnostics = diagnostics.clone();
+                    app.files.diagnostics.extend(diagnostics);
                     app.files.debug.error = Some(format!(
                         "The build failed with {} problem(s).",
                         problems.len()
@@ -213,7 +249,12 @@ pub(super) fn update(app: &mut App, message: &FilesMsg) -> Option<Task<Msg>> {
                 Ok(RunOutcome::Error(error)) | Err(error) => {
                     app.files.debug.error = Some(error.clone())
                 }
-                Ok(RunOutcome::Ok(_)) => {}
+                Ok(RunOutcome::Ok(_)) => {
+                    app.files.debug.port_failure = None;
+                    app.files.debug.confirm_stop_owner = false;
+                    let old = std::mem::take(&mut app.files.build_diagnostics);
+                    app.files.diagnostics.retain(|item| !old.contains(item));
+                }
             }
             Some(Task::none())
         }
@@ -260,10 +301,55 @@ fn start_id(app: &mut App, id: String, mode: RunMode) -> Task<Msg> {
     app.files.debug.starting = true;
     app.files.debug.pending_mode = Some(mode);
     app.files.debug.error = None;
+    app.files.debug.port_failure = None;
+    app.files.debug.confirm_stop_owner = false;
     let runtime = DebugRuntime::for_app(app);
     Task::perform(
         async move { runtime.run.run(&folder, &id, mode, RunOptions::default()) },
         |result| Msg::Files(FilesMsg::DebugOutcome(Ok(result))),
+    )
+}
+
+fn retry_next_port(app: &mut App) -> Task<Msg> {
+    let Some((port, _)) = app.files.debug.port_failure else {
+        return Task::none();
+    };
+    let next = crate::run_output::next_port(port);
+    let Some(id) = app.files.debug.selected.clone() else {
+        return Task::none();
+    };
+    let Some(folder) = app.files.folder.clone() else {
+        return Task::none();
+    };
+    let mode = app.files.debug.pending_mode.unwrap_or(RunMode::Run);
+    app.files.debug.starting = true;
+    app.files.debug.error = None;
+    app.files.debug.port_failure = None;
+    let runtime = DebugRuntime::for_app(app);
+    Task::perform(
+        async move {
+            runtime.run.run(
+                &folder,
+                &id,
+                mode,
+                RunOptions {
+                    port: Some(next),
+                    ..RunOptions::default()
+                },
+            )
+        },
+        |result| Msg::Files(FilesMsg::DebugOutcome(Ok(result))),
+    )
+}
+
+fn stop_port_owner(app: &mut App) -> Task<Msg> {
+    let Some((port, Some(owner))) = app.files.debug.port_failure.clone() else {
+        return Task::none();
+    };
+    let runtime = DebugRuntime::for_app(app);
+    Task::perform(
+        async move { Ok(runtime.run.stop_port_owner(owner.pid, port)) },
+        |result| Msg::Files(FilesMsg::DebugPortOwnerStopped(result)),
     )
 }
 

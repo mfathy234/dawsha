@@ -26,6 +26,7 @@ struct Checkpoint {
 
 /// The highlighting of one open file, kept per line so an edit only re-runs the lines it changes.
 pub struct SyntaxHighlighter {
+    language: Language,
     syntax: &'static SyntaxReference,
     theme: Theme,
     before: Vec<Checkpoint>,
@@ -58,6 +59,7 @@ impl SyntaxHighlighter {
         };
         let theme = themes().themes.get(theme_name).cloned().unwrap_or_default();
         Self {
+            language,
             syntax,
             theme,
             before: Vec::new(),
@@ -121,6 +123,9 @@ impl SyntaxHighlighter {
         mut checkpoint: Checkpoint,
         highlighter: &Highlighter,
     ) -> (Vec<Span>, Checkpoint) {
+        if self.language == Language::PowerShell {
+            return (powershell_spans(line), checkpoint);
+        }
         let input = format!("{line}\n");
         let line_chars = line.chars().count();
         let Ok(ops) = checkpoint.parse.parse_line(&input, syntaxes()) else {
@@ -147,4 +152,92 @@ impl SyntaxHighlighter {
         }
         (spans, checkpoint)
     }
+}
+
+fn powershell_spans(line: &str) -> Vec<Span> {
+    let chars: Vec<char> = line.chars().collect();
+    let mut spans = Vec::new();
+    let mut at = 0;
+    while at < chars.len() {
+        let start = at;
+        let (end, style) = powershell_token(&chars, at);
+        at = end;
+        spans.push(Span {
+            start,
+            end: at,
+            color: style,
+            bold: false,
+            italic: false,
+            underline: false,
+        });
+    }
+    spans
+}
+
+fn powershell_token(chars: &[char], start: usize) -> (usize, [u8; 3]) {
+    let mut end = start;
+    let style = if chars[start] == '#' {
+        (chars.len(), [106, 153, 85])
+    } else if chars[start] == '\'' || chars[start] == '"' {
+        let quote = chars[start];
+        end += 1;
+        while end < chars.len() {
+            let current = chars[end];
+            end += 1;
+            if current == quote {
+                if chars.get(end) == Some(&quote) {
+                    end += 1;
+                } else {
+                    break;
+                }
+            }
+        }
+        (end, [206, 145, 120])
+    } else if chars[start] == '$' {
+        end += 1;
+        while chars
+            .get(end)
+            .is_some_and(|ch| ch.is_alphanumeric() || *ch == '_')
+        {
+            end += 1;
+        }
+        (end, [129, 161, 193])
+    } else if chars[start].is_alphabetic() || chars[start] == '-' {
+        end += 1;
+        while chars
+            .get(end)
+            .is_some_and(|ch| ch.is_alphanumeric() || *ch == '-' || *ch == '_')
+        {
+            end += 1;
+        }
+        let word: String = chars[start..end].iter().collect();
+        let keyword = [
+            "function", "param", "if", "else", "foreach", "return", "switch", "class", "throw",
+            "try", "catch",
+        ]
+        .iter()
+        .any(|keyword| word.eq_ignore_ascii_case(keyword));
+        let color = if keyword {
+            [198, 120, 221]
+        } else if word.starts_with("Write-") || word.starts_with("Get-") || word.starts_with("Set-")
+        {
+            [130, 170, 255]
+        } else {
+            [204, 204, 204]
+        };
+        (end, color)
+    } else {
+        end += 1;
+        while end < chars.len()
+            && chars[end] != '#'
+            && chars[end] != '$'
+            && chars[end] != '\''
+            && chars[end] != '"'
+            && !chars[end].is_alphabetic()
+        {
+            end += 1;
+        }
+        (end, [204, 204, 204])
+    };
+    style
 }
