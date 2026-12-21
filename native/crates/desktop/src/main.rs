@@ -57,6 +57,7 @@ fn boot() -> (App, Task<Msg>) {
     let (main, opened) = window::open(window::Settings {
         size: Size::new(1280.0, 800.0),
         exit_on_close_request: false,
+        icon: dawsha_desktop::app_icon::window_icon(),
         ..window::Settings::default()
     });
     let mut app = App::new(link, status, settings);

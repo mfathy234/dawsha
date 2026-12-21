@@ -73,8 +73,11 @@ pub fn install() -> Result<(), String> {
     let quit = MenuItem::with_id(QUIT, "Quit", true, None);
     menu.append_items(&[&show, &mini, &PredefinedMenuItem::separator(), &quit])
         .map_err(|e| format!("Could not build the tray menu: {e}"))?;
-    let icon = tray_icon::Icon::from_rgba(icon_pixels(ICON_SIZE), ICON_SIZE, ICON_SIZE)
-        .map_err(|e| format!("Could not make the tray icon: {e}"))?;
+    let icon = match crate::app_icon::rgba() {
+        Some((pixels, width, height)) => tray_icon::Icon::from_rgba(pixels, width, height),
+        None => tray_icon::Icon::from_rgba(icon_pixels(ICON_SIZE), ICON_SIZE, ICON_SIZE),
+    }
+    .map_err(|e| format!("Could not make the tray icon: {e}"))?;
     let tray = tray_icon::TrayIconBuilder::new()
         .with_menu(Box::new(menu))
         .with_menu_on_left_click(false)
