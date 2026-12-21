@@ -21,45 +21,49 @@ fn actions(state: &FilesState, look: &Look) -> Element<'static, Msg> {
             .as_ref()
             .is_some_and(|listing| is_folder(&listing.files, &listing.ignored, path))
     });
-    let action_button =
-        |label, message: Option<Msg>| ui::btn(look, Kind::Default, label).on_press_maybe(message);
-    row![
-        action_button("New file", Some(act(FilesMsg::AskNew(EntryKind::File)))),
-        action_button("New folder", Some(act(FilesMsg::AskNew(EntryKind::Folder)))),
-        action_button(
-            "Rename",
-            selected.clone().map(|path| act(FilesMsg::AskRename(path)))
-        ),
-        action_button(
-            "Move",
-            selected.clone().map(|path| act(FilesMsg::AskMove(path)))
-        ),
-        action_button(
-            "Delete",
-            selected.map(|path| act(FilesMsg::AskDelete(
-                path,
-                if folder {
-                    EntryKind::Folder
-                } else {
-                    EntryKind::File
-                }
-            )))
-        ),
-        ui::chip(
-            look,
-            if state.show_ignored {
-                Tone::Accent
-            } else {
-                Tone::Muted
-            },
-            "Show ignored"
-        )
-        .on_press(act(FilesMsg::ToggleIgnored)),
-        action_button("Refresh", Some(act(FilesMsg::Refresh))),
+    let icon = |icon, tip, on, message: Msg| {
+        ui::icon_btn(look, icon, tip, ui::IconSize::Sm, on, Some(message))
+    };
+    let head = ui::group_header(
+        look,
+        "Explorer",
+        vec![
+            icon(
+                ui::icons::PLUS,
+                "New file",
+                false,
+                act(FilesMsg::AskNew(EntryKind::File)),
+            ),
+            icon(
+                ui::icons::FOLDER,
+                "New folder",
+                false,
+                act(FilesMsg::AskNew(EntryKind::Folder)),
+            ),
+            icon(
+                ui::icons::DIM,
+                "Show ignored",
+                state.show_ignored,
+                act(FilesMsg::ToggleIgnored),
+            ),
+            icon(ui::icons::REFRESH, "Refresh", false, act(FilesMsg::Refresh)),
+        ],
+    );
+    let Some(path) = selected else {
+        return head;
+    };
+    let kind = if folder {
+        EntryKind::Folder
+    } else {
+        EntryKind::File
+    };
+    let picked = row![
+        ui::btn(look, Kind::Ghost, "Rename").on_press(act(FilesMsg::AskRename(path.clone()))),
+        ui::btn(look, Kind::Ghost, "Move").on_press(act(FilesMsg::AskMove(path.clone()))),
+        ui::btn(look, Kind::DangerQuiet, "Delete").on_press(act(FilesMsg::AskDelete(path, kind))),
     ]
-    .spacing(ui::tokens::SP2)
-    .wrap()
-    .into()
+    .spacing(ui::tokens::SP1);
+    column![head, picked].spacing(ui::tokens::SP1).into()
 }
 
 fn tree_row(row_data: &TreeRow, selected: bool, look: &Look) -> Element<'static, Msg> {

@@ -69,7 +69,7 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
         .width(Length::Fixed(330.0))
         .height(Length::Fill);
     let counts = diagnostics_counts(&app.files.diagnostics);
-    let problems = problems(&app.files, &look);
+    let problems = problems(&app.files, &look, counts);
     let right_content: Element<'_, Msg> = if app.files.mode == FilesMode::Debug {
         let mut body = column![files_debug::panel(
             &app.files.debug,
@@ -96,15 +96,7 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
         } else {
             viewer
         };
-        editor
-            .push(viewer)
-            .push(problems)
-            .push(ui::t(
-                &look,
-                Role::MonoSm,
-                format!("{} errors · {} warnings", counts.0, counts.1),
-            ))
-            .into()
+        editor.push(viewer).push(problems).into()
     };
     row![
         left,
@@ -135,14 +127,39 @@ fn rail_button(
     )
 }
 
-fn problems(state: &FilesState, look: &Look) -> Element<'static, Msg> {
+fn problems(state: &FilesState, look: &Look, counts: (usize, usize)) -> Element<'static, Msg> {
     let summary = if state.diagnostics.is_empty() {
         "No problems. Errors and warnings from the language servers show here for the files you open.".to_string()
     } else {
         format!("{} problems", state.diagnostics.len())
     };
     let mut entries = column![
-        ui::group_header(look, "Problems", Vec::new()),
+        ui::group_header(
+            look,
+            "Problems",
+            vec![
+                ui::chip(
+                    look,
+                    if counts.0 > 0 {
+                        Tone::Error
+                    } else {
+                        Tone::Muted
+                    },
+                    format!("{} errors", counts.0)
+                )
+                .into(),
+                ui::chip(
+                    look,
+                    if counts.1 > 0 {
+                        Tone::Needs
+                    } else {
+                        Tone::Muted
+                    },
+                    format!("{} warnings", counts.1)
+                )
+                .into(),
+            ],
+        ),
         ui::t(look, Role::Secondary, summary),
     ]
     .spacing(ui::tokens::SP1);
