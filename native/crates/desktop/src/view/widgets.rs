@@ -1,17 +1,8 @@
-//! Small shared pieces: segmented buttons, agent marks, fonts and the control, row and button styles.
+//! Control and button styles still used by the Tools screen until it moves to the design system.
 
-use crate::app::Msg;
 use crate::theme::{Palette, RADIUS_CONTROL};
-use iced::widget::{button, container, text};
-use iced::{Background, Border, Color, Element, Padding};
-
-pub(super) fn segment<'a>(label: &'a str, on: bool, msg: Msg, p: Palette) -> Element<'a, Msg> {
-    button(text(label).size(12))
-        .padding(Padding::from([3.0, 10.0]))
-        .style(move |_, status| control(p, status, on))
-        .on_press(msg)
-        .into()
-}
+use iced::widget::{button, container};
+use iced::{Background, Border, Color};
 
 pub(super) fn surface(color: Color, border: Option<Border>) -> container::Style {
     container::Style {
@@ -39,23 +30,6 @@ pub(super) fn control(p: Palette, status: button::Status, on: bool) -> button::S
             color: if on { p.accent } else { p.line2 },
             width: 1.0,
             radius: RADIUS_CONTROL.into(),
-        },
-        ..button::Style::default()
-    }
-}
-
-pub(super) fn row_style(p: Palette, status: button::Status, focused: bool) -> button::Style {
-    let bg = match (focused, status) {
-        (true, _) => Some(p.raised),
-        (false, button::Status::Hovered | button::Status::Pressed) => Some(p.surface),
-        _ => None,
-    };
-    button::Style {
-        background: bg.map(Background::Color),
-        text_color: p.text,
-        border: Border {
-            radius: RADIUS_CONTROL.into(),
-            ..Border::default()
         },
         ..button::Style::default()
     }
