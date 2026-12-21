@@ -986,6 +986,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "dawsha-lsp"
+version = "0.1.0"
+dependencies = [
+ "dawsha-git",
+ "dawsha-workspace",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "dawsha-missions"
 version = "0.1.0"
 dependencies = [
