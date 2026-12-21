@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/core", "crates/terminal", "crates/supervisor", "crates/desktop", "crates/accounts", "crates/agents", "crates/chat", "crates/debug", "crates/devops", "crates/editor", "crates/files", "crates/git", "crates/lsp", "crates/missions", "crates/profiler", "crates/recap", "crates/recordings", "crates/services", "crates/sessions", "crates/skills", "crates/status", "crates/store", "crates/system", "crates/testing", "crates/timeline", "crates/turns", "crates/usage", "crates/winsafe", "crates/workspace", "crates/devtools"]
+members = ["crates/core", "crates/terminal", "crates/supervisor", "crates/desktop", "crates/accounts", "crates/agents", "crates/chat", "crates/debug", "crates/devops", "crates/devtools", "crates/editor", "crates/files", "crates/git", "crates/http", "crates/lsp", "crates/missions", "crates/profiler", "crates/recap", "crates/recordings", "crates/services", "crates/sessions", "crates/skills", "crates/status", "crates/store", "crates/system", "crates/testing", "crates/timeline", "crates/turns", "crates/usage", "crates/winsafe", "crates/workspace"]
 
 [workspace.package]
 edition = "2021"
