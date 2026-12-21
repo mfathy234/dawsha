@@ -6,8 +6,10 @@ mod deletion;
 mod files;
 mod machine;
 mod mutations;
+mod request_body;
 mod response_files;
 mod risk;
+mod run_data;
 mod runner;
 mod secrets;
 mod transport;
@@ -25,14 +27,18 @@ pub use mutations::{
     add_environment, delete_environment, delete_folder, delete_request, duplicate_collection,
     move_item, rename_collection, rename_environment, save_folder, save_request,
 };
+pub use request_body::resolve_file;
 pub use response_files::{
     prune_responses, read_response, redact_response_file, save_response, INLINE_BODY_LIMIT,
     MAX_STORED_RESPONSE_BYTES,
 };
 pub use risk::{approval_risk, RequestRisk};
-pub use runner::{ordered_requests, run_collection, RunStep};
+pub use runner::{
+    ordered_requests, parse_data, run_collection, run_collection_controlled, RunContext,
+    RunProgress, RunStep, RunnerOptions,
+};
 pub use secrets::SecretProvider;
-pub use transport::{resolve_file, send_http};
+pub use transport::{send_http, send_http_cancellable};
 pub use validation::validate_http_request;
 pub use variables::{describe_variables, replace_variables, resolve_variable};
 pub use workspace::{load_workspace, save_workspace, workspace_root};
