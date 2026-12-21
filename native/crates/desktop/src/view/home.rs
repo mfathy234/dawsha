@@ -3,9 +3,8 @@
 
 use crate::app::{App, Msg};
 use crate::home::CardGroups;
-use crate::theme::{Palette, GAP, RADIUS_POP};
-use chrono::{Local, Timelike};
-use iced::widget::{button, column, container, row, scrollable, text, Column, Container, Space};
+use crate::theme::{Palette, RADIUS_POP};
+use iced::widget::{button, column, container, row, text, Column, Container, Space};
 use iced::{Border, Color, Element, Length, Padding};
 
 use super::home_day::day_card;
@@ -15,54 +14,44 @@ use super::home_ports::ports_card;
 use super::home_pr::pr_card;
 use super::home_upnext::upnext_card;
 use super::panel::note;
-use super::widgets::{bold, mark_view, row_style, surface};
+use super::widgets::{mark_view, row_style};
 
-#[path = "home_pip.rs"]
-mod pip_card;
 #[path = "home_recap.rs"]
 mod recap;
 #[path = "home_sessions.rs"]
 mod sessions;
 
-use self::pip_card::pip_card;
 use self::recap::{recap_card, usage_card};
 pub(super) use self::sessions::{chip, tone_of};
-use self::sessions::{header, session_groups, sessions_card};
+use self::sessions::{session_groups, sessions_card};
+use super::home_board::{board_header, pip_anchor, welcome_card};
 
 pub(super) fn home_view(app: &App, p: Palette) -> Element<'_, Msg> {
+    let look = crate::ui::Look::new(p);
     let groups = session_groups(app);
+    let gap = crate::ui::tokens::SP4;
+    let attention = column![needs_card(app, p), pr_card(app, p), upnext_card(app, p)]
+        .spacing(gap)
+        .width(Length::FillPortion(3));
     let body = column![
-        header(&groups, p),
+        row![welcome_card(app, &groups, p), pip_anchor(app, &groups, p)].spacing(gap),
         row![
-            sessions_card(app, &groups, p).width(Length::FillPortion(3)),
-            pip_card(app, p).width(Length::FillPortion(2)),
+            column![limits_card(app, p), sessions_card(app, &groups, p)]
+                .spacing(gap)
+                .width(Length::FillPortion(3)),
+            container(day_card(app, p)).width(Length::FillPortion(6)),
+            attention,
         ]
-        .spacing(GAP),
+        .spacing(gap),
         row![
-            limits_card(app, p).width(Length::FillPortion(3)),
-            upnext_card(app, p).width(Length::FillPortion(2)),
+            recap_card(app, p).width(Length::FillPortion(6)),
+            container(column![ports_card(app, p), usage_card(app, p)].spacing(gap))
+                .width(Length::FillPortion(6))
         ]
-        .spacing(GAP),
-        day_card(app, p),
-        ports_card(app, p),
-        row![
-            needs_card(app, p).width(Length::FillPortion(3)),
-            pr_card(app, p).width(Length::FillPortion(2)),
-        ]
-        .spacing(GAP),
-        row![
-            recap_card(app, p).width(Length::FillPortion(3)),
-            usage_card(app, p).width(Length::FillPortion(2)),
-        ]
-        .spacing(GAP),
+        .spacing(gap),
     ]
-    .spacing(GAP)
-    .padding(Padding::from(20.0));
-    scrollable(body)
-        .spacing(10.0)
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .into()
+    .spacing(gap);
+    column![board_header(&groups, p), crate::ui::page(&look, body)].into()
 }
 
 pub(super) fn card(
@@ -70,10 +59,7 @@ pub(super) fn card(
     body: Column<'static, Msg>,
     p: Palette,
 ) -> Container<'static, Msg> {
-    container(column![text(title).size(13).font(bold()).color(p.text), body].spacing(12))
-        .padding(14)
-        .width(Length::Fill)
-        .style(move |_| surface(p.surface, Some(rounded(p.line))))
+    crate::ui::card_headed(&crate::ui::Look::new(p), title, vec![], body).width(Length::Fill)
 }
 
 pub(super) fn rounded(color: Color) -> Border {

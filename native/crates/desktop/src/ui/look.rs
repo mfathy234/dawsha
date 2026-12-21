@@ -1,0 +1,210 @@
+//! The theme's derived colours: every soft fill, hover layer and anchor colour the components use,
+//! computed once from the palette so screens never mix colours themselves.
+
+use crate::theme::Palette;
+use iced::Color;
+
+/// `pct`% of `a` over `b`, opaque.
+pub fn mix(a: Color, b: Color, pct: f32) -> Color {
+    let t = pct / 100.0;
+    Color::from_rgb(
+        a.r * t + b.r * (1.0 - t),
+        a.g * t + b.g * (1.0 - t),
+        a.b * t + b.b * (1.0 - t),
+    )
+}
+
+/// `color` at `pct`% of its alpha.
+pub fn alpha(color: Color, pct: f32) -> Color {
+    Color {
+        a: color.a * pct / 100.0,
+        ..color
+    }
+}
+
+const WHITE: Color = Color::WHITE;
+const BLACK: Color = Color::BLACK;
+
+fn rgb(r: u8, g: u8, b: u8) -> Color {
+    Color::from_rgb8(r, g, b)
+}
+
+/// Every colour the components draw with, for one palette.
+#[derive(Debug, Clone, Copy)]
+pub struct Look {
+    /// The theme palette the rest is derived from.
+    pub p: Palette,
+    /// Whether this is a light theme.
+    pub light: bool,
+    /// Hover layer on neutral surfaces.
+    pub hover: Color,
+    /// Pressed layer on neutral surfaces.
+    pub press: Color,
+    /// Soft neutral fill of chips, tracks and tiles.
+    pub fill_neutral: Color,
+    /// Hairline border.
+    pub line: Color,
+    /// Stronger border of buttons, fields and overlays.
+    pub line_strong: Color,
+    /// Accent used as text.
+    pub accent_ink: Color,
+    /// Soft accent fill: selected items and working chips.
+    pub accent_soft: Color,
+    /// Soft accent fill under the pointer.
+    pub accent_soft_hover: Color,
+    /// Solid accent under the pointer.
+    pub accent_hover: Color,
+    /// Solid accent while pressed.
+    pub accent_press: Color,
+    /// Needs-you text.
+    pub needs_ink: Color,
+    /// Needs-you soft fill.
+    pub needs_soft: Color,
+    /// Error soft fill.
+    pub danger_soft: Color,
+    /// Done soft fill.
+    pub done_soft: Color,
+    /// Working soft fill.
+    pub working_soft: Color,
+    /// Destructive button fill.
+    pub danger_fill: Color,
+    /// Text on the destructive fill.
+    pub on_danger_fill: Color,
+    /// Striped-bar colours.
+    pub stripe_a: Color,
+    /// Second stripe colour.
+    pub stripe_b: Color,
+    /// Anchor card gradient start.
+    pub anchor_from: Color,
+    /// Anchor card gradient end.
+    pub anchor_to: Color,
+    /// Text on anchor cards.
+    pub anchor_ink: Color,
+    /// Secondary text on anchor cards.
+    pub anchor_muted: Color,
+    /// Tile border on anchor cards.
+    pub anchor_line: Color,
+    /// Tile fill on anchor cards.
+    pub anchor_fill: Color,
+    /// Keyboard focus ring.
+    pub focus: Color,
+    /// Shadow colour.
+    pub shadow: Color,
+}
+
+impl Look {
+    /// Derives every component colour from `p`.
+    pub fn new(p: Palette) -> Self {
+        let lum = 0.2126 * p.bg.r + 0.7152 * p.bg.g + 0.0722 * p.bg.b;
+        let light = lum > 0.5;
+        let anchor_to = rgb(0x14, 0x16, 0x1b);
+        let needs_ink = if light {
+            rgb(0x9a, 0x4a, 0x00)
+        } else {
+            p.needs
+        };
+        Self {
+            p,
+            light,
+            hover: alpha(p.text, if light { 5.0 } else { 7.0 }),
+            press: alpha(p.text, if light { 10.0 } else { 12.0 }),
+            fill_neutral: alpha(p.text, 8.0),
+            line: if light {
+                alpha(rgb(21, 27, 35), 12.0)
+            } else {
+                alpha(WHITE, 8.0)
+            },
+            line_strong: if light {
+                alpha(rgb(21, 27, 35), 30.0)
+            } else {
+                alpha(WHITE, 18.0)
+            },
+            accent_ink: if light {
+                mix(p.accent, BLACK, 86.0)
+            } else {
+                mix(p.accent, WHITE, 84.0)
+            },
+            accent_soft: mix(p.accent, p.surface, 14.0),
+            accent_soft_hover: mix(p.accent, p.surface, 22.0),
+            accent_hover: mix(p.accent, WHITE, 88.0),
+            accent_press: mix(p.accent, BLACK, 90.0),
+            needs_ink,
+            needs_soft: mix(p.needs, p.surface, 14.0),
+            danger_soft: mix(p.err, p.surface, 14.0),
+            done_soft: mix(p.done, p.surface, 14.0),
+            working_soft: mix(p.working, p.surface, 14.0),
+            danger_fill: if light { p.err } else { rgb(0xd6, 0x39, 0x3f) },
+            on_danger_fill: WHITE,
+            stripe_a: p.accent,
+            stripe_b: mix(p.accent, WHITE, 65.0),
+            anchor_from: mix(p.accent, anchor_to, 16.0),
+            anchor_to,
+            anchor_ink: rgb(0xe8, 0xeb, 0xf1),
+            anchor_muted: rgb(0x9a, 0xa3, 0xb2),
+            anchor_line: alpha(WHITE, 12.0),
+            anchor_fill: alpha(WHITE, 5.0),
+            focus: if light {
+                p.accent
+            } else {
+                alpha(p.accent, 70.0)
+            },
+            shadow: if light {
+                rgb(24, 28, 40)
+            } else {
+                rgb(4, 6, 10)
+            },
+        }
+    }
+}
+
+/// The text colours a component or screen may use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ink {
+    /// Primary text.
+    Text,
+    /// Secondary text.
+    Text2,
+    /// Tertiary text.
+    Text3,
+    /// Accent text.
+    Accent,
+    /// Needs-you text.
+    Needs,
+    /// Working text.
+    Working,
+    /// Done text.
+    Done,
+    /// Error text.
+    Danger,
+    /// Text on an accent fill.
+    OnAccent,
+    /// Text on an anchor card.
+    Anchor,
+    /// Secondary text on an anchor card.
+    AnchorMuted,
+}
+
+impl Look {
+    /// The colour of `ink` in this theme.
+    pub fn ink(&self, ink: Ink) -> Color {
+        match ink {
+            Ink::Text => self.p.text,
+            Ink::Text2 => self.p.text2,
+            Ink::Text3 => self.p.text3,
+            Ink::Accent => self.accent_ink,
+            Ink::Needs => self.needs_ink,
+            Ink::Working => self.p.working,
+            Ink::Done => self.p.done,
+            Ink::Danger => self.p.err,
+            Ink::OnAccent => self.p.on_accent,
+            Ink::Anchor => self.anchor_ink,
+            Ink::AnchorMuted => self.anchor_muted,
+        }
+    }
+}
+
+impl From<Palette> for Look {
+    fn from(p: Palette) -> Self {
+        Look::new(p)
+    }
+}

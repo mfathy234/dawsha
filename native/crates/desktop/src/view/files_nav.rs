@@ -1,5 +1,6 @@
 //! The Files editor's hover card and clickable code navigation results.
 
+use super::widgets::control;
 use crate::app::Msg;
 use crate::files_ui::{FilesMsg, FilesState};
 use crate::theme::Palette;
@@ -17,14 +18,21 @@ pub(super) fn overlay(state: &FilesState, p: Palette) -> Option<Element<'static,
                 .on_input(|value| Msg::Files(FilesMsg::NavigationRenameName(value)))
                 .padding(6),
             row![
-                button(text("Preview").size(11).color(p.text))
+                button(text("Preview").size(12).color(p.text))
+                    .padding(Padding::from([4.0, 10.0]))
+                    .style(move |_, s| control(p, s, false))
                     .on_press(Msg::Files(FilesMsg::NavigationRenamePreview)),
-                button(text("Apply").size(11).color(p.text))
+                button(text("Apply").size(12).color(p.text))
+                    .padding(Padding::from([4.0, 10.0]))
+                    .style(move |_, s| control(p, s, false))
                     .on_press(Msg::Files(FilesMsg::NavigationRenameApply)),
-                button(text("Cancel").size(11).color(p.text))
+                button(text("Cancel").size(12).color(p.text))
+                    .padding(Padding::from([4.0, 10.0]))
+                    .style(move |_, s| control(p, s, false))
                     .on_press(Msg::Files(FilesMsg::NavigationRenameCancel)),
             ]
-            .spacing(5),
+            .spacing(6)
+            .wrap(),
         ]
         .spacing(5);
         if let Some(error) = &rename.error {
@@ -72,14 +80,21 @@ pub(super) fn overlay(state: &FilesState, p: Palette) -> Option<Element<'static,
         if is_calls {
             body = body.push(
                 row![
-                    button(text("Incoming calls").size(11).color(p.text)).on_press(Msg::Files(
-                        FilesMsg::NavigationCalls(dawsha_lsp::nav_extras::CallDirection::Incoming),
-                    )),
-                    button(text("Outgoing calls").size(11).color(p.text)).on_press(Msg::Files(
-                        FilesMsg::NavigationCalls(dawsha_lsp::nav_extras::CallDirection::Outgoing),
-                    )),
+                    button(text("Incoming calls").size(12).color(p.text))
+                        .padding(Padding::from([4.0, 10.0]))
+                        .style(move |_, s| control(p, s, false))
+                        .on_press(Msg::Files(FilesMsg::NavigationCalls(
+                            dawsha_lsp::nav_extras::CallDirection::Incoming
+                        ),)),
+                    button(text("Outgoing calls").size(12).color(p.text))
+                        .padding(Padding::from([4.0, 10.0]))
+                        .style(move |_, s| control(p, s, false))
+                        .on_press(Msg::Files(FilesMsg::NavigationCalls(
+                            dawsha_lsp::nav_extras::CallDirection::Outgoing
+                        ),)),
                 ]
-                .spacing(5),
+                .spacing(6)
+                .wrap(),
             );
         }
         for item in &panel.rows {
@@ -92,6 +107,7 @@ pub(super) fn overlay(state: &FilesState, p: Palette) -> Option<Element<'static,
                 button(text(label).size(12).color(p.text))
                     .width(Length::Fill)
                     .padding(Padding::from([4.0, 8.0]))
+                    .style(move |_, status| control(p, status, false))
                     .on_press(Msg::Files(FilesMsg::NavigationOpen(
                         item.hit.path.clone(),
                         item.hit.line,
@@ -116,8 +132,9 @@ pub(super) fn overlay(state: &FilesState, p: Palette) -> Option<Element<'static,
 }
 
 fn close_button(p: Palette) -> Element<'static, Msg> {
-    button(text("×").size(13).color(p.text2))
+    button(text("×").size(12).color(p.text2))
         .padding(Padding::from([2.0, 7.0]))
+        .style(move |_, status| control(p, status, false))
         .on_press(Msg::Files(FilesMsg::NavigationDismiss))
         .into()
 }

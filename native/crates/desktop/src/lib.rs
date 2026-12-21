@@ -2,6 +2,7 @@
 pub mod accounts_view;
 pub mod accounts_worker;
 pub mod app;
+pub mod app_icon;
 pub mod bridge;
 pub mod chat;
 pub mod chat_handover;
@@ -60,6 +61,7 @@ pub mod startup;
 pub mod theme;
 #[cfg(windows)]
 pub mod tray;
+pub mod ui;
 pub mod update_check;
 pub mod updates;
 pub mod usage_view;

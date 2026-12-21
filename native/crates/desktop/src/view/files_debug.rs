@@ -3,6 +3,7 @@
 #[path = "files_debug_run.rs"]
 mod run;
 
+use super::widgets::{control, danger, primary};
 use crate::app::Msg;
 use crate::files_ui::{FilesDebugState, FilesMsg};
 use crate::theme::{Palette, RADIUS_CONTROL};
@@ -32,7 +33,7 @@ pub(super) fn panel<'a>(
     }
     body = body.push(config_picker(state, p));
     body = body.push(config_actions(state, p));
-    body = body.push(run::controls(state));
+    body = body.push(run::controls(state, p));
     body = body.push(run::prompts(state, p));
     if !state.apps.is_empty() {
         body = body.push(section_title("Output", p));
@@ -48,9 +49,15 @@ pub(super) fn panel<'a>(
                 .color(p.text3),
         );
         if let Some(file) = active_file {
-            body = body.push(button(text("Add breakpoint on line 1").size(12)).on_press(
-                Msg::Files(FilesMsg::DebugToggleBreakpoint(file.to_string(), 1)),
-            ));
+            body = body.push(
+                button(text("Add breakpoint on line 1").size(12))
+                    .padding(Padding::from([4.0, 10.0]))
+                    .style(move |_, s| primary(p, s))
+                    .on_press(Msg::Files(FilesMsg::DebugToggleBreakpoint(
+                        file.to_string(),
+                        1,
+                    ))),
+            );
         }
     } else {
         for (file, points) in &state.breakpoints {
@@ -82,6 +89,8 @@ pub(super) fn panel<'a>(
                 ))
                 .size(12),
             )
+            .padding(Padding::from([4.0, 10.0]))
+            .style(move |_, status| control(p, status, false))
             .on_press(Msg::Files(FilesMsg::DebugFrame(index))),
         );
     }
@@ -89,22 +98,25 @@ pub(super) fn panel<'a>(
         if session.state == dawsha_debug::model::SessionState::Paused {
             body = body.push(
                 row![
-                    control_button("Continue", DebugControl::Continue),
-                    control_button("Step over", DebugControl::StepOver),
-                    control_button("Step into", DebugControl::StepInto),
-                    control_button("Step out", DebugControl::StepOut),
-                    control_button("Stop", DebugControl::Stop),
+                    control_button("Continue", DebugControl::Continue, p),
+                    control_button("Step over", DebugControl::StepOver, p),
+                    control_button("Step into", DebugControl::StepInto, p),
+                    control_button("Step out", DebugControl::StepOut, p),
+                    control_button("Stop", DebugControl::Stop, p),
                 ]
-                .spacing(4),
+                .spacing(6)
+                .wrap(),
             );
         } else if session.state == dawsha_debug::model::SessionState::Running {
-            body = body.push(control_button("Pause", DebugControl::Pause));
+            body = body.push(control_button("Pause", DebugControl::Pause, p));
         }
     }
     body = body.push(section_title("Variables", p));
     for (scope, variables) in &state.scopes {
         body = body.push(
             button(text(scope.name.as_str()).size(12))
+                .padding(Padding::from([4.0, 10.0]))
+                .style(move |_, status| control(p, status, false))
                 .on_press(Msg::Files(FilesMsg::DebugScope(scope.reference))),
         );
         for variable in variables {
@@ -113,10 +125,13 @@ pub(super) fn panel<'a>(
                 label.push_str(&format!(" ({kind})"));
             }
             body = body.push(
-                button(text(label).size(11)).on_press_maybe(
-                    (variable.reference > 0)
-                        .then_some(Msg::Files(FilesMsg::DebugExpand(variable.reference))),
-                ),
+                button(text(label).size(12))
+                    .padding(Padding::from([4.0, 10.0]))
+                    .style(move |_, status| control(p, status, false))
+                    .on_press_maybe(
+                        (variable.reference > 0)
+                            .then_some(Msg::Files(FilesMsg::DebugExpand(variable.reference))),
+                    ),
             );
         }
     }
@@ -141,8 +156,12 @@ pub(super) fn panel<'a>(
             .size(12)
             .on_input(|value| Msg::Files(FilesMsg::DebugWatchText(value))),
     );
-    body =
-        body.push(button(text("Evaluate").size(12)).on_press(Msg::Files(FilesMsg::DebugEvaluate)));
+    body = body.push(
+        button(text("Evaluate").size(12))
+            .padding(Padding::from([4.0, 10.0]))
+            .style(move |_, status| primary(p, status))
+            .on_press(Msg::Files(FilesMsg::DebugEvaluate)),
+    );
     if let Some(result) = &state.watch_result {
         body = body.push(text(result).size(12).color(p.text2));
     }
@@ -185,9 +204,17 @@ fn run_output(output: &str, p: Palette) -> Element<'static, Msg> {
         .into()
 }
 
-fn control_button(label: &'static str, control: DebugControl) -> Element<'static, Msg> {
-    button(text(label).size(11))
-        .on_press(Msg::Files(FilesMsg::DebugControl(control)))
+fn control_button(label: &'static str, action: DebugControl, p: Palette) -> Element<'static, Msg> {
+    button(text(label).size(12))
+        .padding(Padding::from([4.0, 10.0]))
+        .style(move |_, status| {
+            if matches!(action, DebugControl::Stop) {
+                danger(p, status)
+            } else {
+                control(p, status, false)
+            }
+        })
+        .on_press(Msg::Files(FilesMsg::DebugControl(action)))
         .into()
 }
 
@@ -228,24 +255,35 @@ fn config_picker<'a>(state: &'a FilesDebugState, p: Palette) -> Element<'a, Msg>
     items.into()
 }
 
-fn config_actions(state: &FilesDebugState, _p: Palette) -> Element<'static, Msg> {
+fn config_actions(state: &FilesDebugState, p: Palette) -> Element<'static, Msg> {
     let remove = state
         .configs
         .iter()
         .find(|item| Some(&item.id) == state.selected.as_ref() && item.custom);
     let mut actions = row![
-        button(text("Add configuration").size(12)).on_press(Msg::Files(FilesMsg::DebugAdd)),
-        button(text("Edit").size(12)).on_press(Msg::Files(FilesMsg::DebugEdit)),
-        button(text("Detect again").size(12)).on_press(Msg::Files(FilesMsg::DebugRead)),
+        button(text("Add configuration").size(12))
+            .padding(Padding::from([4.0, 10.0]))
+            .style(move |_, s| primary(p, s))
+            .on_press(Msg::Files(FilesMsg::DebugAdd)),
+        button(text("Edit").size(12))
+            .padding(Padding::from([4.0, 10.0]))
+            .style(move |_, s| control(p, s, false))
+            .on_press(Msg::Files(FilesMsg::DebugEdit)),
+        button(text("Detect again").size(12))
+            .padding(Padding::from([4.0, 10.0]))
+            .style(move |_, s| control(p, s, false))
+            .on_press(Msg::Files(FilesMsg::DebugRead)),
     ]
     .spacing(6);
     if let Some(config) = remove {
         actions = actions.push(
             button(text("Remove").size(12))
+                .padding(Padding::from([4.0, 10.0]))
+                .style(move |_, s| danger(p, s))
                 .on_press(Msg::Files(FilesMsg::DebugAskRemove(config.id.clone()))),
         );
     }
-    actions.into()
+    actions.wrap().into()
 }
 
 fn config_form<'a>(state: &'a FilesDebugState, p: Palette) -> Element<'a, Msg> {
@@ -266,13 +304,20 @@ fn config_form<'a>(state: &'a FilesDebugState, p: Palette) -> Element<'a, Msg> {
         field("Working folder", &state.config_cwd, "cwd"),
         field("Arguments", &state.config_args, "args"),
         row![
-            button(text("Cancel").size(12)).on_press(Msg::Files(FilesMsg::DebugConfigField(
-                "cancel",
-                String::new()
-            ))),
-            button(text("Save changes").size(12)).on_press(Msg::Files(FilesMsg::DebugSave)),
+            button(text("Cancel").size(12))
+                .padding(Padding::from([4.0, 10.0]))
+                .style(move |_, s| control(p, s, false))
+                .on_press(Msg::Files(FilesMsg::DebugConfigField(
+                    "cancel",
+                    String::new()
+                ))),
+            button(text("Save changes").size(12))
+                .padding(Padding::from([4.0, 10.0]))
+                .style(move |_, s| primary(p, s))
+                .on_press(Msg::Files(FilesMsg::DebugSave)),
         ]
         .spacing(6)
+        .wrap()
     ]
     .spacing(6)
     .into()
@@ -302,11 +347,17 @@ fn remove_prompt<'a>(state: &'a FilesDebugState, p: Palette) -> Element<'a, Msg>
         .size(12)
         .color(p.text2),
         row![
-            button(text("Cancel").size(12)).on_press(Msg::Files(FilesMsg::DebugCancelRemove)),
+            button(text("Cancel").size(12))
+                .padding(Padding::from([4.0, 10.0]))
+                .style(move |_, s| control(p, s, false))
+                .on_press(Msg::Files(FilesMsg::DebugCancelRemove)),
             button(text(format!("Delete {name}")).size(12))
+                .padding(Padding::from([4.0, 10.0]))
+                .style(move |_, s| danger(p, s))
                 .on_press(Msg::Files(FilesMsg::DebugConfirmRemove)),
         ]
         .spacing(6)
+        .wrap()
     ]
     .spacing(6)
     .into()
@@ -326,10 +377,13 @@ fn breakpoint_row<'a>(
         text(format!("{}:{}", file, point.line))
             .size(12)
             .color(p.text),
-        button(text("Remove").size(11)).on_press(Msg::Files(FilesMsg::DebugRemoveBreakpoint(
-            file.to_string(),
-            point.line
-        ))),
+        button(text("Remove").size(12))
+            .padding(Padding::from([4.0, 10.0]))
+            .style(move |_, s| danger(p, s))
+            .on_press(Msg::Files(FilesMsg::DebugRemoveBreakpoint(
+                file.to_string(),
+                point.line
+            ))),
     ]
     .spacing(7)
     .into()

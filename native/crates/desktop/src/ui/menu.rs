@@ -1,0 +1,208 @@
+//! Menus and popups: the New session menu, context menus, "More" menus and toasts.
+
+use super::list::Lead;
+use super::look::{Ink, Look};
+use super::states::Severity;
+use super::tokens::*;
+use super::typo::{line, t, Role};
+use iced::alignment::{Horizontal, Vertical};
+use iced::widget::{column, container, mouse_area, row, Space};
+use iced::{Background, Border, Color, Element, Length, Padding};
+
+/// One menu option. `checked` shows a trailing check and the selected fill.
+pub fn menu_item<'a, M: Clone + 'a>(
+    look: &Look,
+    lead: Lead<'a, M>,
+    label: impl Into<String>,
+    hint: Option<String>,
+    checked: bool,
+    on_press: Option<M>,
+) -> Element<'a, M> {
+    let look = *look;
+    let mut content = row![].spacing(SP2).align_y(Vertical::Center);
+    match lead {
+        Lead::None => {}
+        Lead::Icon(icon) | Lead::Well(icon) => {
+            content = content.push(super::icon_sized(icon, ICON_MD, look.p.text2))
+        }
+        Lead::Element(element) => content = content.push(element),
+    }
+    let ink = if checked { Ink::Accent } else { Ink::Text };
+    content =
+        content.push(container(line(&look, Role::Body, ink, label.into())).width(Length::Fill));
+    if let Some(hint) = hint {
+        content =
+            content.push(line(&look, Role::Caption, Ink::Text3, hint).font(super::fonts::MONO));
+    }
+    if checked {
+        content = content.push(super::icon_sized(
+            super::icons::CHECK,
+            ICON_SM,
+            look.accent_ink,
+        ));
+    }
+    super::press::press(
+        container(content)
+            .height(Length::Fill)
+            .align_y(Vertical::Center),
+    )
+    .width(Length::Fill)
+    .height(Length::Fixed(H_LG))
+    .padding(Padding::from([0.0, 10.0]))
+    .on_press_maybe(on_press)
+    .style(move |_, status| {
+        let bg = match status {
+            _ if checked => look.accent_soft,
+            iced::widget::button::Status::Hovered => look.hover,
+            iced::widget::button::Status::Pressed => look.press,
+            _ => Color::TRANSPARENT,
+        };
+        iced::widget::button::Style {
+            background: Some(Background::Color(bg)),
+            text_color: look.p.text,
+            border: Border {
+                radius: R_CONTROL.into(),
+                ..Border::default()
+            },
+            ..iced::widget::button::Style::default()
+        }
+    })
+    .into()
+}
+
+/// A group label inside a menu.
+pub fn menu_group<'a, M: 'a>(look: &Look, label: impl Into<String>) -> Element<'a, M> {
+    container(line(look, Role::Caption, Ink::Text3, label.into()))
+        .padding(Padding {
+            top: SP2,
+            right: 10.0,
+            bottom: SP1,
+            left: 10.0,
+        })
+        .into()
+}
+
+/// A rule between menu groups.
+pub fn menu_separator<'a, M: 'a>(look: &Look) -> Element<'a, M> {
+    container(super::card::seam(look))
+        .padding(Padding::from([SP1, 0.0]))
+        .into()
+}
+
+/// The menu surface around `items`, `width` wide.
+pub fn menu<'a, M: 'a>(look: &Look, width: f32, items: Vec<Element<'a, M>>) -> Element<'a, M> {
+    let look = *look;
+    container(column(items).spacing(SP_H))
+        .width(Length::Fixed(width))
+        .padding(SP1)
+        .style(move |_| super::card::overlay_style(&look, R_POP))
+        .into()
+}
+
+/// Where a popup hangs from.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Anchor {
+    /// Under the top bar, `inset` from the window's start edge.
+    TopStart(f32),
+    /// Under the top bar, `inset` from the window's end edge.
+    TopEnd(f32),
+}
+
+/// Places `popup` over the window; a click outside it sends `on_close`.
+pub fn popup_layer<'a, M: Clone + 'a>(
+    popup: Element<'a, M>,
+    anchor: Anchor,
+    on_close: M,
+) -> Element<'a, M> {
+    let backdrop = mouse_area(
+        container(Space::new())
+            .width(Length::Fill)
+            .height(Length::Fill),
+    )
+    .on_press(on_close);
+    let (padding, align) = match anchor {
+        Anchor::TopStart(inset) => (
+            Padding {
+                top: TOP_BAR - SP1,
+                left: inset,
+                right: 0.0,
+                bottom: 0.0,
+            },
+            Horizontal::Left,
+        ),
+        Anchor::TopEnd(inset) => (
+            Padding {
+                top: TOP_BAR - SP1,
+                left: 0.0,
+                right: inset,
+                bottom: 0.0,
+            },
+            Horizontal::Right,
+        ),
+    };
+    let placed = container(super::enter::enter(
+        iced::widget::opaque(popup),
+        -6.0,
+        super::motion::POP,
+    ))
+    .padding(padding)
+    .width(Length::Fill)
+    .align_x(align);
+    iced::widget::stack![backdrop, placed].into()
+}
+
+/// A toast at the bottom end corner: a message about something the user just did or background work.
+pub fn toast<'a, M: Clone + 'a>(
+    look: &Look,
+    severity: Severity,
+    message: impl Into<String>,
+    actions: Vec<Element<'a, M>>,
+    on_close: M,
+) -> Element<'a, M> {
+    let tone = match severity {
+        Severity::Info => look.accent_ink,
+        Severity::Warning => look.needs_ink,
+        Severity::Error => look.p.err,
+    };
+    let icon = if severity == Severity::Info {
+        super::icons::CIRCLE_CHECK
+    } else {
+        super::icons::CIRCLE_ALERT
+    };
+    let mut content = row![
+        super::icon_sized(icon, ICON_MD, tone),
+        container(t(look, Role::Body, message.into())).width(Length::Fill)
+    ]
+    .spacing(10)
+    .align_y(Vertical::Center);
+    for action in actions {
+        content = content.push(action);
+    }
+    content = content.push(super::button::icon_btn(
+        look,
+        super::icons::CLOSE,
+        "Dismiss",
+        super::button::IconSize::Sm,
+        false,
+        Some(on_close),
+    ));
+    let look = *look;
+    let error = severity == Severity::Error;
+    let card = container(content)
+        .max_width(380.0)
+        .padding(Padding::from([SP3, SP4]))
+        .style(move |_| {
+            let mut style = super::card::overlay_style(&look, R_CARD);
+            if error {
+                style.border.color = super::look::alpha(look.p.err, 45.0);
+            }
+            style
+        });
+    container(super::enter::enter(card, 8.0, super::motion::ARRIVE))
+        .padding(SP4)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .align_x(Horizontal::Right)
+        .align_y(Vertical::Bottom)
+        .into()
+}

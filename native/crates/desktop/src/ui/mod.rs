@@ -1,0 +1,71 @@
+//! Dawsha's design system for the native window: the tokens, typefaces, icons and components
+//! every screen is built from. Screens use these instead of styling iced widgets themselves,
+//! so the whole app follows one design and a change here reaches every screen.
+//! The spec is `docs/native/design-system.md`.
+
+pub mod bar;
+pub mod button;
+pub mod card;
+pub mod chip;
+pub mod dialog;
+pub mod enter;
+pub mod field;
+pub mod fonts;
+pub mod icons;
+pub mod layout;
+pub mod list;
+pub mod look;
+pub mod menu;
+pub mod motion;
+pub mod press;
+pub mod segmented;
+pub mod slide;
+pub mod states;
+pub mod switch;
+pub mod tabs;
+pub mod tokens;
+pub mod typo;
+
+pub use bar::{bar, BarSize, Level};
+pub use button::{btn, icon_btn, split, tip_on, IconSize, Kind, Size};
+pub use card::{anchor, card, card_button, card_headed, seam, seam_v, speech, tile, Tile};
+pub use chip::{chip, counter, mark, tinted, ChipSize, Tone};
+pub use dialog::{confirm, confirm_many, dialog_frame, modal, Verb};
+pub use field::{check, code_editor, field, toggle};
+pub use layout::{
+    hero_header, logo, logo_button, page, page_header, scroll, section, side_panel, sidebar,
+    top_bar, view_switch, View,
+};
+pub use list::{
+    data_cell, group_header, head_cell, list_row, panel, setting_row, table_frame, Lead,
+};
+pub use look::{Ink, Look};
+pub use menu::{menu, menu_group, menu_item, menu_separator, popup_layer, toast, Anchor};
+pub use segmented::{segment, segmented, SegStyle};
+pub use states::{
+    callout, empty, empty_line, empty_page, error_block, loading, skeleton, Severity,
+};
+pub use tabs::{tab, tabs};
+pub use typo::{line, t, tc, Role};
+
+use iced::widget::svg;
+use iced::{Color, Element, Length};
+
+/// An icon at its default size, tinted with `color`.
+pub fn icon<'a, M: 'a>(icon: icons::Icon, color: Color) -> Element<'a, M> {
+    icon_sized(icon, f32::from(icon.size), color)
+}
+
+/// An icon at `size` pixels, tinted with `color`.
+pub fn icon_sized<'a, M: 'a>(icon: icons::Icon, size: f32, color: Color) -> Element<'a, M> {
+    svg(icon.handle())
+        .width(Length::Fixed(size))
+        .height(Length::Fixed(size))
+        .style(move |_, _| svg::Style { color: Some(color) })
+        .into()
+}
+
+/// An icon in an ink colour of the theme.
+pub fn icon_ink<'a, M: 'a>(look: &Look, icon: icons::Icon, size: f32, ink: Ink) -> Element<'a, M> {
+    icon_sized(icon, size, look.ink(ink))
+}

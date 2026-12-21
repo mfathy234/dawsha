@@ -1,9 +1,10 @@
 //! Crypto controls and saved-key confirmation for the Tools screen.
 
+use super::super::widgets::{control, danger, primary};
 use crate::app::{tools::ToolsMsg, App, Msg};
 use crate::theme::{Palette, GAP};
 use iced::widget::{button, column, row, text, text_input};
-use iced::{Element, Length};
+use iced::{Element, Length, Padding};
 
 /// Draws algorithm options, IV and AAD inputs, output format, RSA keys and saved keys.
 pub(super) fn crypto_controls(app: &App, p: Palette) -> Element<'static, Msg> {
@@ -42,7 +43,8 @@ pub(super) fn crypto_controls(app: &App, p: Palette) -> Element<'static, Msg> {
                 ),
                 toggle("Hex output", app.tools.crypto_hex_output, "hex", p),
             ]
-            .spacing(GAP),
+            .spacing(GAP)
+            .wrap(),
         );
     }
     if app.tools.operation == "rsa-oaep" {
@@ -75,8 +77,14 @@ pub(super) fn crypto_controls(app: &App, p: Palette) -> Element<'static, Msg> {
         text_input("Saved key name", &app.tools.crypto_key_name)
             .on_input(|value| Msg::Tools(ToolsMsg::CryptoField("name", value)))
             .width(Length::Fixed(190.0)),
-        button("Save key").on_press(Msg::Tools(ToolsMsg::SaveKey)),
-        button("Refresh saved keys").on_press(Msg::Tools(ToolsMsg::RefreshKeys))
+        button(text("Save key").size(12))
+            .padding(Padding::from([4.0, 10.0]))
+            .style(move |_, s| primary(p, s))
+            .on_press(Msg::Tools(ToolsMsg::SaveKey)),
+        button(text("Refresh saved keys").size(12))
+            .padding(Padding::from([4.0, 10.0]))
+            .style(move |_, s| control(p, s, false))
+            .on_press(Msg::Tools(ToolsMsg::RefreshKeys))
     ]
     .spacing(5);
     for (name, algorithm) in app.tools.crypto_saved_keys.iter() {
@@ -84,26 +92,30 @@ pub(super) fn crypto_controls(app: &App, p: Palette) -> Element<'static, Msg> {
         let delete_name = name.clone();
         saved = saved
             .push(
-                button(text(format!("{} · {}", name, algorithm)))
+                button(text(format!("{} · {}", name, algorithm)).size(12))
+                    .padding(Padding::from([4.0, 10.0]))
+                    .style(move |_, s| control(p, s, false))
                     .on_press(Msg::Tools(ToolsMsg::PickKey(load_name))),
             )
             .push(
-                button(text(format!("Delete {name}")))
+                button(text(format!("Delete {name}")).size(12))
+                    .padding(Padding::from([4.0, 10.0]))
+                    .style(move |_, s| danger(p, s))
                     .on_press(Msg::Tools(ToolsMsg::AskDeleteKey(delete_name))),
             );
     }
-    controls.push(saved).into()
+    controls.push(saved.spacing(6).wrap()).into()
 }
 
 /// Draws the required named deletion prompt with a matching confirmation button.
-pub(super) fn delete_confirmation(name: &str, _p: Palette) -> Element<'static, Msg> {
+pub(super) fn delete_confirmation(name: &str, p: Palette) -> Element<'static, Msg> {
     let name = name.to_owned();
     column![
         text(format!("Delete {name}? The saved key will be removed from this computer. Anything encrypted with it can only be read if you have another copy.")),
         row![
-            button(text(format!("Delete {name}"))).on_press(Msg::Tools(ToolsMsg::ConfirmDeleteKey(true))),
-            button("Cancel").on_press(Msg::Tools(ToolsMsg::ConfirmDeleteKey(false))),
-        ].spacing(6),
+            button(text(format!("Delete {name}")).size(12)).padding(Padding::from([4.0, 10.0])).style(move |_, s| danger(p, s)).on_press(Msg::Tools(ToolsMsg::ConfirmDeleteKey(true))),
+            button(text("Cancel").size(12)).padding(Padding::from([4.0, 10.0])).style(move |_, s| control(p, s, false)).on_press(Msg::Tools(ToolsMsg::ConfirmDeleteKey(false))),
+        ].spacing(6).wrap(),
     ].spacing(5).into()
 }
 
@@ -111,9 +123,11 @@ fn toggle(
     label: &'static str,
     active: bool,
     field: &'static str,
-    _p: Palette,
+    p: Palette,
 ) -> Element<'static, Msg> {
-    button(text(label))
+    button(text(label).size(12))
+        .padding(Padding::from([4.0, 10.0]))
+        .style(move |_, status| control(p, status, active))
         .on_press(Msg::Tools(ToolsMsg::CryptoField(
             field,
             (!active).to_string(),

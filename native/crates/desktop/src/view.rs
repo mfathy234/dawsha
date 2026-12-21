@@ -10,6 +10,7 @@ mod accounts;
 mod branch_picker;
 mod chat;
 mod companion;
+mod db;
 mod delivery;
 mod dialogs;
 mod files_debug;
@@ -21,13 +22,16 @@ mod files_scm;
 mod files_testing;
 mod files_view;
 mod files_viewer;
+mod gallery;
 mod home;
+mod home_board;
 mod home_day;
 mod home_limits;
 mod home_needs;
 mod home_ports;
 mod home_pr;
 mod home_upnext;
+mod http;
 mod menus;
 mod mini;
 mod missions;
@@ -64,7 +68,7 @@ use self::settings::settings_panel;
 use self::sidebar::close_button;
 use self::sidebar::sidebar;
 use self::terminal::terminal_text;
-use self::top_bar::top_bar;
+use self::top_bar::{new_session_menu, status_toast, top_bar};
 use self::widgets::{bold, mark_view, surface};
 use crate::theme::COMPANION_SIZE;
 
@@ -78,7 +82,7 @@ pub fn view(app: &App, window: window::Id) -> Element<'_, Msg> {
 
 fn main_view(app: &App) -> Element<'_, Msg> {
     let p = palette(app.settings.theme, app.settings.accent);
-    let mut body = if app.layout == Layout::Files {
+    let mut body = if matches!(app.layout, Layout::Files | Layout::Databases) {
         row![grid(app, p)].height(Length::Fill)
     } else {
         row![sidebar(app, p), grid(app, p)].height(Length::Fill)
@@ -104,6 +108,12 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     }
     if app.show_resume {
         layers = layers.push(resume_menu(app, p));
+    }
+    if app.show_new {
+        layers = layers.push(new_session_menu(app, p));
+    }
+    if let Some(toast) = status_toast(app, p) {
+        layers = layers.push(toast);
     }
     let now = crate::services_ui::now_millis();
     for layer in delivery::delivery_dialogs(&app.delivery, now, p) {
@@ -157,8 +167,17 @@ fn companion_layer(app: &App) -> Element<'_, Msg> {
 }
 
 fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
+    if app.layout == Layout::Databases {
+        return db::databases_view(app, p);
+    }
     if app.layout == Layout::Tools {
         return tools::tools_view(app, p);
+    }
+    if app.layout == Layout::Http {
+        return http::http_view(app, p);
+    }
+    if app.layout == Layout::Gallery {
+        return gallery::gallery_view(p);
     }
     if app.layout == Layout::Files {
         return files_view::files_view(app, p);

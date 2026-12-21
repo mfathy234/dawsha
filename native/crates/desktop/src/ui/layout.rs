@@ -1,0 +1,350 @@
+//! The shared app frame: the single top bar, the view switch, page headers, sections,
+//! the project sidebar, the side panel and scrolling pages.
+
+use super::look::{mix, Ink, Look};
+use super::tokens::*;
+use super::typo::{tc, Role};
+use iced::alignment::Vertical;
+use iced::gradient::Linear;
+use iced::widget::{column, container, row, scrollable, svg, Space};
+use iced::{Background, Border, Color, Degrees, Element, Gradient, Length, Padding};
+
+/// Dawsha's logo mark, drawn in the theme's colours.
+pub fn logo<'a, M: 'a>(look: &Look, side: f32) -> Element<'a, M> {
+    let hex = |c: Color| {
+        let [r, g, b, _] = c.into_rgba8();
+        format!("#{r:02x}{g:02x}{b:02x}")
+    };
+    let (bg, accent, ink) = (hex(look.p.bg), hex(look.p.accent), hex(look.p.on_accent));
+    let doc = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256"><rect x="8" y="8" width="240" height="240" rx="58" fill="{bg}"/><path d="M51 62h154a25 25 0 0 1 25 25v84a25 25 0 0 1-25 25h-74l-38 30v-30H51a25 25 0 0 1-25-25V87a25 25 0 0 1 25-25Z" fill="{accent}"/><path d="m61 114 27 19-27 19m56 1h34" fill="none" stroke="{ink}" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/><rect x="166" y="108" width="33" height="10" rx="5" fill="{ink}"/><rect x="166" y="128" width="33" height="10" rx="5" fill="{ink}"/><rect x="166" y="148" width="33" height="10" rx="5" fill="{ink}"/></svg>"#
+    );
+    svg(svg::Handle::from_memory(doc.into_bytes()))
+        .width(Length::Fixed(side))
+        .height(Length::Fixed(side))
+        .into()
+}
+
+/// The logo as the top bar's first button.
+pub fn logo_button<'a, M: Clone + 'a>(look: &Look, on_press: M) -> Element<'a, M> {
+    let look = *look;
+    let button = super::press::press(logo(&look, H_MD))
+        .padding(0)
+        .on_press(on_press)
+        .style(move |_, status| iced::widget::button::Style {
+            background: Some(Background::Color(
+                if status == iced::widget::button::Status::Hovered {
+                    look.hover
+                } else {
+                    Color::TRANSPARENT
+                },
+            )),
+            border: Border {
+                radius: R_BADGE.into(),
+                ..Border::default()
+            },
+            ..iced::widget::button::Style::default()
+        });
+    super::button::tip_on(&look, button, "Dawsha")
+}
+
+/// One top-level view in the view switch.
+pub struct View<M> {
+    /// One word.
+    pub label: &'static str,
+    /// Whether this is the current view.
+    pub current: bool,
+    /// Opens the view.
+    pub on_press: M,
+}
+
+/// The view switch: words in pills, the current one filled with the accent.
+pub fn view_switch<'a, M: Clone + 'a>(look: &Look, views: Vec<View<M>>) -> Element<'a, M> {
+    let look = *look;
+    let mut strip = row![].spacing(SP_H).align_y(Vertical::Center);
+    let chosen = views.iter().position(|view| view.current);
+    for view in views {
+        let current = view.current;
+        strip = strip.push(
+            super::press::press(
+                container(super::typo::plain(Role::Label, view.label))
+                    .height(Length::Fill)
+                    .align_y(Vertical::Center),
+            )
+            .height(Length::Fixed(30.0))
+            .padding(Padding::from([0.0, SP3]))
+            .on_press(view.on_press)
+            .style(move |_, status| {
+                let (bg, ink) = match (current, status) {
+                    // The sliding pill under the strip paints the current view's fill.
+                    (true, _) => (Color::TRANSPARENT, look.p.on_accent),
+                    (false, iced::widget::button::Status::Hovered) => (look.hover, look.p.text),
+                    (false, iced::widget::button::Status::Pressed) => (look.press, look.p.text),
+                    _ => (Color::TRANSPARENT, look.p.text2),
+                };
+                iced::widget::button::Style {
+                    background: Some(Background::Color(bg)),
+                    text_color: ink,
+                    border: Border {
+                        radius: R_PILL.into(),
+                        ..Border::default()
+                    },
+                    ..iced::widget::button::Style::default()
+                }
+            }),
+        );
+    }
+    let pill = super::slide::Mark::Pill {
+        fill: look.p.accent,
+        edge: Color::TRANSPARENT,
+        radius: R_PILL,
+    };
+    super::slide::slide(strip, chosen, pill).into()
+}
+
+/// The single app top bar: logo, views, a context slot, utilities and the New session button.
+pub fn top_bar<'a, M: 'a>(
+    look: &Look,
+    logo_button: Element<'a, M>,
+    views: Element<'a, M>,
+    context: Option<Element<'a, M>>,
+    utilities: Vec<Element<'a, M>>,
+    new_session: Element<'a, M>,
+) -> Element<'a, M> {
+    let mut bar = row![logo_button, views, Space::new().width(Length::Fill)]
+        .spacing(SP3)
+        .align_y(Vertical::Center);
+    if let Some(context) = context {
+        bar = bar.push(context);
+    }
+    let mut tools = row![].spacing(SP1).align_y(Vertical::Center);
+    for item in utilities {
+        tools = tools.push(item);
+    }
+    bar = bar.push(tools).push(new_session);
+    let chrome = look.p.chrome;
+    column![
+        container(bar)
+            .height(Length::Fixed(TOP_BAR - 1.0))
+            .width(Length::Fill)
+            .padding(Padding::from([0.0, SP4]))
+            .align_y(Vertical::Center)
+            .style(move |_| container::Style {
+                background: Some(Background::Color(chrome)),
+                ..container::Style::default()
+            }),
+        super::card::seam(look),
+    ]
+    .into()
+}
+
+/// A page header: the title, an optional subtitle, and end-aligned actions (one primary at most).
+pub fn page_header<'a, M: 'a>(
+    look: &Look,
+    title: impl Into<String>,
+    subtitle: Option<String>,
+    trailing: Vec<Element<'a, M>>,
+) -> Element<'a, M> {
+    let mut words = column![tc(look, Role::PageTitle, Ink::Text, title.into())];
+    if let Some(subtitle) = subtitle {
+        words = words.push(tc(look, Role::Secondary, Ink::Text3, subtitle));
+    }
+    let mut head = row![container(words).width(Length::Fill)]
+        .spacing(SP2)
+        .align_y(Vertical::Center);
+    for item in trailing {
+        head = head.push(item);
+    }
+    column![
+        container(head)
+            .padding(Padding::from([SP4, SP6]))
+            .width(Length::Fill),
+        super::card::seam(look)
+    ]
+    .into()
+}
+
+/// The tall Home header: the greeting in display type over a soft accent wash.
+pub fn hero_header<'a, M: 'a>(
+    look: &Look,
+    title: Option<String>,
+    subtitle: impl Into<String>,
+    trailing: Vec<Element<'a, M>>,
+) -> Element<'a, M> {
+    let mut words = column![];
+    if let Some(title) = title {
+        words = words.push(tc(look, Role::Display, Ink::Text, title));
+    }
+    words = words.push(tc(look, Role::Secondary, Ink::Text2, subtitle.into()));
+    let mut head = row![container(words).width(Length::Fill)]
+        .spacing(SP2)
+        .align_y(Vertical::Center);
+    for item in trailing {
+        head = head.push(item);
+    }
+    let wash = Linear::new(Degrees(90.0))
+        .add_stop(0.0, mix(look.p.accent, look.p.bg, 8.0))
+        .add_stop(0.55, look.p.bg)
+        .add_stop(1.0, look.p.bg);
+    column![
+        container(head)
+            .padding(Padding::from([SP5, SP6]))
+            .width(Length::Fill)
+            .style(move |_| container::Style {
+                background: Some(Background::Gradient(Gradient::Linear(wash))),
+                ..container::Style::default()
+            }),
+        super::card::seam(look),
+    ]
+    .into()
+}
+
+/// A section: a title, an optional description and its content, with no box of its own.
+pub fn section<'a, M: 'a>(
+    look: &Look,
+    title: impl Into<String>,
+    description: Option<String>,
+    content: impl Into<Element<'a, M>>,
+) -> Element<'a, M> {
+    let mut head = column![tc(look, Role::SectionTitle, Ink::Text, title.into())].spacing(SP1);
+    if let Some(description) = description {
+        head = head
+            .push(container(tc(look, Role::Secondary, Ink::Text2, description)).max_width(MEASURE));
+    }
+    column![head, content.into()].spacing(SP3).into()
+}
+
+/// A vertically scrolling page with the page padding; the scrollbar never covers content.
+pub fn page<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    let look = *look;
+    scrollable(
+        container(content)
+            .padding(Padding {
+                top: SP5,
+                right: SP6,
+                bottom: SP8,
+                left: SP6,
+            })
+            .width(Length::Fill),
+    )
+    .direction(thin())
+    .height(Length::Fill)
+    .style(move |theme, status| scroll_style(&look, theme, status))
+    .into()
+}
+
+/// A plain vertical scroll area with the design's thin scrollbar.
+pub fn scroll<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    let look = *look;
+    scrollable(content)
+        .direction(thin())
+        .height(Length::Fill)
+        .style(move |theme, status| scroll_style(&look, theme, status))
+        .into()
+}
+
+fn thin() -> scrollable::Direction {
+    scrollable::Direction::Vertical(
+        scrollable::Scrollbar::new()
+            .width(6)
+            .scroller_width(6)
+            .spacing(4),
+    )
+}
+
+fn scroll_style(look: &Look, theme: &iced::Theme, status: scrollable::Status) -> scrollable::Style {
+    let mut style = scrollable::default(theme, status);
+    let hovered = matches!(
+        status,
+        scrollable::Status::Hovered { .. } | scrollable::Status::Dragged { .. }
+    );
+    let rail = scrollable::Rail {
+        background: None,
+        border: Border::default(),
+        scroller: scrollable::Scroller {
+            background: Background::Color(if hovered { look.line_strong } else { look.line }),
+            border: Border {
+                radius: R_PILL.into(),
+                ..Border::default()
+            },
+        },
+    };
+    style.vertical_rail = rail;
+    style.horizontal_rail = rail;
+    style.container = container::Style::default();
+    style
+}
+
+/// The left sidebar: a top row (search and tools), the scrolling body and a foot bar.
+pub fn sidebar<'a, M: 'a>(
+    look: &Look,
+    top: Element<'a, M>,
+    body: Element<'a, M>,
+    foot: Element<'a, M>,
+) -> Element<'a, M> {
+    let chrome = look.p.chrome;
+    row![
+        container(column![
+            container(top).padding(SP3),
+            container(scroll(
+                look,
+                container(body).padding(Padding::from([0.0, SP2]))
+            ))
+            .height(Length::Fill),
+            super::card::seam(look),
+            container(foot)
+                .height(Length::Fixed(44.0))
+                .padding(Padding::from([0.0, SP2]))
+                .align_y(Vertical::Center),
+        ])
+        .width(Length::Fixed(SIDEBAR - 1.0))
+        .height(Length::Fill)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(chrome)),
+            ..container::Style::default()
+        }),
+        super::card::seam_v(look),
+    ]
+    .into()
+}
+
+/// The docked side panel: a head with its title and tools, a scrolling body and an optional foot.
+pub fn side_panel<'a, M: 'a>(
+    look: &Look,
+    head: Element<'a, M>,
+    body: Element<'a, M>,
+    foot: Option<Element<'a, M>>,
+) -> Element<'a, M> {
+    let surface = look.p.surface;
+    let mut col = column![
+        container(head)
+            .height(Length::Fixed(TOP_BAR))
+            .padding(Padding {
+                top: 0.0,
+                right: SP2,
+                bottom: 0.0,
+                left: SP4
+            })
+            .align_y(Vertical::Center),
+        container(scroll(look, container(body).padding(SP4))).height(Length::Fill),
+    ];
+    if let Some(foot) = foot {
+        col = col.push(super::card::seam(look)).push(
+            container(foot)
+                .height(Length::Fixed(52.0))
+                .padding(Padding::from([0.0, SP4]))
+                .align_y(Vertical::Center),
+        );
+    }
+    row![
+        super::card::seam_v(look),
+        container(col)
+            .width(Length::Fixed(SIDE_PANEL - 1.0))
+            .height(Length::Fill)
+            .style(move |_| container::Style {
+                background: Some(Background::Color(surface)),
+                ..container::Style::default()
+            }),
+    ]
+    .into()
+}

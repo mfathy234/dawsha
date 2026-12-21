@@ -1,0 +1,206 @@
+//! Dialogs. A destructive confirmation can only be built through [`confirm`], which names the item
+//! in the message and on the button, so no screen can ask "Are you sure?" with an "OK".
+
+use super::button::{btn, Kind};
+use super::look::{Ink, Look};
+use super::tokens::*;
+use super::typo::{tc, Role};
+use iced::alignment::Horizontal;
+use iced::widget::{column, container, mouse_area, opaque, rich_text, row, span, stack, Space};
+use iced::{Element, Length};
+
+/// The action a confirmation asks about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verb {
+    /// Close a session or tab.
+    Close,
+    /// Delete a file, folder or record.
+    Delete,
+    /// Discard changes.
+    Discard,
+    /// Remove an item from a list.
+    Remove,
+    /// Stop a running process.
+    Stop,
+    /// Free a busy port.
+    Free,
+    /// Overwrite with new content.
+    Overwrite,
+    /// Restore an earlier version.
+    Restore,
+}
+
+impl Verb {
+    /// The verb as a button word.
+    pub fn word(self) -> &'static str {
+        match self {
+            Verb::Close => "Close",
+            Verb::Delete => "Delete",
+            Verb::Discard => "Discard",
+            Verb::Remove => "Remove",
+            Verb::Stop => "Stop",
+            Verb::Free => "Free",
+            Verb::Overwrite => "Overwrite",
+            Verb::Restore => "Restore",
+        }
+    }
+
+    /// Whether the action loses something.
+    pub fn destructive(self) -> bool {
+        !matches!(self, Verb::Restore)
+    }
+}
+
+/// Shortens `name` in the middle to at most `max` characters.
+pub fn shorten(name: &str, max: usize) -> String {
+    let chars: Vec<char> = name.chars().collect();
+    if chars.len() <= max {
+        return name.to_string();
+    }
+    let keep = max.saturating_sub(1);
+    let head = keep.div_ceil(2);
+    let tail = keep - head;
+    let start: String = chars[..head].iter().collect();
+    let end: String = chars[chars.len() - tail..].iter().collect();
+    format!("{start}…{end}")
+}
+
+/// The title of a confirmation: "Close this session?"
+pub fn confirm_title(verb: Verb, kind: &str) -> String {
+    format!("{} this {kind}?", verb.word())
+}
+
+/// The confirm button's label: the verb and the item's name.
+pub fn confirm_label(verb: Verb, item: &str) -> String {
+    format!("{} “{}”", verb.word(), shorten(item, 28))
+}
+
+/// A confirmation dialog for one item. `consequence` follows the quoted name ("is still running. Closing it stops the agent.").
+pub fn confirm<'a, M: Clone + 'a>(
+    look: &Look,
+    verb: Verb,
+    kind: &str,
+    item: &str,
+    consequence: &str,
+    on_confirm: M,
+    on_cancel: M,
+) -> Element<'a, M> {
+    let name = format!("“{item}”");
+    let message: iced::widget::text::Rich<'a, (), M> = rich_text![
+        span(name).font(super::fonts::UI_MEDIUM).color(look.p.text),
+        span(format!(" {consequence}")).color(look.p.text2),
+    ]
+    .size(Role::Body.metrics().0)
+    .line_height(iced::widget::text::LineHeight::Absolute(
+        Role::Body.metrics().1.into(),
+    ));
+    let confirm = btn(
+        look,
+        if verb.destructive() {
+            Kind::Danger
+        } else {
+            Kind::Primary
+        },
+        confirm_label(verb, item),
+    )
+    .on_press(on_confirm);
+    let cancel = btn(look, Kind::Default, "Cancel").on_press(on_cancel);
+    dialog_frame(
+        look,
+        confirm_title(verb, kind),
+        message.into(),
+        vec![cancel.into(), confirm.into()],
+    )
+}
+
+/// A confirmation for many items: the button says how many, the names are listed in a well.
+pub fn confirm_many<'a, M: Clone + 'a>(
+    look: &Look,
+    verb: Verb,
+    kind_plural: &str,
+    names: &[String],
+    on_confirm: M,
+    on_cancel: M,
+) -> Element<'a, M> {
+    let mut list = column![].spacing(2);
+    for name in names.iter().take(5) {
+        list = list.push(tc(look, Role::Mono, Ink::Text, shorten(name, 60)));
+    }
+    if names.len() > 5 {
+        list = list.push(tc(
+            look,
+            Role::Secondary,
+            Ink::Text3,
+            format!("and {} more", names.len() - 5),
+        ));
+    }
+    let body = column![
+        tc(
+            look,
+            Role::Body,
+            Ink::Text2,
+            format!("This affects {} {kind_plural}:", names.len())
+        ),
+        super::card::tile(look, super::card::Tile::Well, list).width(Length::Fill)
+    ]
+    .spacing(SP3);
+    let confirm = btn(
+        look,
+        if verb.destructive() {
+            Kind::Danger
+        } else {
+            Kind::Primary
+        },
+        format!("{} {} {kind_plural}", verb.word(), names.len()),
+    )
+    .on_press(on_confirm);
+    let cancel = btn(look, Kind::Default, "Cancel").on_press(on_cancel);
+    dialog_frame(
+        look,
+        format!("{} {} {kind_plural}?", verb.word(), names.len()),
+        body.into(),
+        vec![cancel.into(), confirm.into()],
+    )
+}
+
+/// The shared dialog frame: title, body and end-aligned actions (secondary first, primary last).
+pub fn dialog_frame<'a, M: 'a>(
+    look: &Look,
+    title: impl Into<String>,
+    body: Element<'a, M>,
+    actions: Vec<Element<'a, M>>,
+) -> Element<'a, M> {
+    let look = *look;
+    let mut buttons = row![Space::new().width(Length::Fill)].spacing(SP2);
+    for action in actions {
+        buttons = buttons.push(action);
+    }
+    container(
+        column![
+            tc(&look, Role::DialogTitle, Ink::Text, title.into()),
+            body,
+            buttons
+        ]
+        .spacing(SP3),
+    )
+    .width(Length::Fixed(DIALOG))
+    .padding(SP6)
+    .style(move |_| super::card::dialog_style(&look))
+    .into()
+}
+
+/// Shows `dialog` over `base` behind a scrim; clicking the scrim sends `on_dismiss`.
+pub fn modal<'a, M: Clone + 'a>(
+    look: &Look,
+    base: impl Into<Element<'a, M>>,
+    dialog: impl Into<Element<'a, M>>,
+    on_dismiss: M,
+) -> Element<'a, M> {
+    let scrim = look.p.scrim;
+    let centred = container(opaque(dialog))
+        .center(Length::Fill)
+        .align_x(Horizontal::Center);
+    let layer = mouse_area(super::enter::enter(centred, 8.0, super::motion::ARRIVE).scrim(scrim))
+        .on_press(on_dismiss);
+    stack![base.into(), opaque(layer)].into()
+}

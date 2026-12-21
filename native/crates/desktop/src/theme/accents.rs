@@ -7,6 +7,7 @@ use iced::Color;
 /// The palette for a theme after the selected accent has been applied.
 pub fn palette(theme: Theme, accent: Accent) -> Palette {
     let mut p = base(theme);
+    foundation(&mut p, theme);
     if accent == Accent::Ember {
         p.accent = hex(if theme.is_light() { 0xd9622b } else { 0xe2713a });
         p.on_accent = ink_on(p.accent);
@@ -86,4 +87,94 @@ fn mix(from: Color, to: Color, amount: f32) -> Color {
         from.g + (to.g - from.g) * amount,
         from.b + (to.b - from.b) * amount,
     )
+}
+
+fn alpha(color: Color, a: f32) -> Color {
+    Color { a, ..color }
+}
+
+/// The values the Electron app applies at run time over its stylesheet: the default dark and
+/// Daylight foundations, the border-derived lines, and secondary text used for tertiary text.
+fn foundation(p: &mut Palette, theme: Theme) {
+    let light = theme.is_light();
+    let border = match theme {
+        Theme::GridDark => {
+            set_app(
+                p,
+                [
+                    0x121419, 0x16191f, 0x1b1f26, 0x20252d, 0x272d37, 0x0f1115, 0xe8ebf1, 0xaab3c3,
+                    0x34d399, 0x04261b, 0xff8080,
+                ],
+            );
+            let t = &mut p.terminal;
+            t.background = hex(0x0f1115);
+            t.foreground = hex(0xd9dee8);
+            t.cursor = hex(0x34d399);
+            t.cursor_accent = hex(0x0f1115);
+            t.red = hex(0xff8f8f);
+            t.green = hex(0x4ade9f);
+            t.yellow = hex(0xf5b54a);
+            t.blue = hex(0x86bdff);
+            t.white = hex(0xd9dee8);
+            t.bright_black = hex(0x8e98aa);
+            t.bright_red = hex(0xff8f8f);
+            t.bright_green = hex(0x4ade9f);
+            t.bright_yellow = hex(0xf5b54a);
+            t.bright_blue = hex(0x86bdff);
+            p.term_fg = t.foreground;
+            Some(hex(0x343b48))
+        }
+        Theme::DawshaDaylight | Theme::DawshaDaylightDark => {
+            set_app(
+                p,
+                [
+                    0xdde2e9, 0xeaedf2, 0xf8f9fb, 0xedf0f4, 0xfdfdfe, 0xf1f4f8, 0x141a22, 0x414c5c,
+                    0x0b7a52, 0xffffff, 0xa8231b,
+                ],
+            );
+            if theme == Theme::DawshaDaylight {
+                let t = &mut p.terminal;
+                t.background = hex(0xf1f4f8);
+                t.foreground = hex(0x1a212b);
+                t.cursor = hex(0x0b7a52);
+                t.cursor_accent = hex(0xf1f4f8);
+                t.red = hex(0xa8231b);
+                t.green = hex(0x0a6a40);
+                t.yellow = hex(0x765000);
+                t.blue = hex(0x1a5cb0);
+                t.white = hex(0x1a212b);
+                p.term_fg = t.foreground;
+            }
+            Some(hex(0xaeb8c5))
+        }
+        _ => None,
+    };
+    if let Some(border) = border {
+        p.line = alpha(border, if light { 0.75 } else { 0.82 });
+        p.line2 = border;
+        p.done = p.accent;
+    }
+    p.working = hex(if light { 0x1a5cb0 } else { 0x72b4ff });
+    let surfaces = [p.bg, p.chrome, p.surface, p.raised, p.pop];
+    let text2 = if surfaces.iter().all(|s| contrast(p.text2, *s) >= 4.5) {
+        p.text2
+    } else {
+        p.text
+    };
+    p.text2 = text2;
+    p.text3 = text2;
+}
+
+fn set_app(p: &mut Palette, c: [u32; 11]) {
+    p.bg = hex(c[0]);
+    p.chrome = hex(c[1]);
+    p.surface = hex(c[2]);
+    p.raised = hex(c[3]);
+    p.pop = hex(c[4]);
+    p.well = hex(c[5]);
+    p.text = hex(c[6]);
+    p.text2 = hex(c[7]);
+    p.accent = hex(c[8]);
+    p.on_accent = hex(c[9]);
+    p.err = hex(c[10]);
 }

@@ -44,14 +44,15 @@ fn legacy_theme_values_migrate_and_unknown_values_use_default() {
 
 #[test]
 fn terminal_palette_matches_electron_samples() {
+    // The Electron app replaces the default dark theme's terminal colours at run time; these are the ones it shows.
     let dark = palette(Theme::GridDark, Accent::Emerald).terminal;
-    assert_eq!(dark.background, Color::from_rgb8(0x0d, 0x10, 0x15));
-    assert_eq!(dark.foreground, Color::from_rgb8(0xd6, 0xda, 0xe3));
-    assert_eq!(dark.red, Color::from_rgb8(0xf8, 0x71, 0x71));
+    assert_eq!(dark.background, Color::from_rgb8(0x0f, 0x11, 0x15));
+    assert_eq!(dark.foreground, Color::from_rgb8(0xd9, 0xde, 0xe8));
+    assert_eq!(dark.red, Color::from_rgb8(0xff, 0x8f, 0x8f));
     assert_eq!(dark.bright_white, Color::from_rgb8(0xf3, 0xf4, 0xf6));
     let light = palette(Theme::DawshaDaylight, Accent::Emerald).terminal;
-    assert_eq!(light.background, Color::from_rgb8(0xf6, 0xf8, 0xf7));
-    assert_eq!(light.green, Color::from_rgb8(0x11, 0x63, 0x29));
+    assert_eq!(light.background, Color::from_rgb8(0xf1, 0xf4, 0xf8));
+    assert_eq!(light.green, Color::from_rgb8(0x0a, 0x6a, 0x40));
 }
 
 #[test]

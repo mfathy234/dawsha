@@ -1,12 +1,13 @@
 //! The Files screen: explorer and search beside the open file tabs and read-only viewer.
 
+use super::widgets::{control, danger, primary};
 use super::{files_debug, files_explorer, files_scm, files_viewer};
 use crate::app::{App, Msg};
 use crate::files_ui::{
     diagnostics_counts, CloseChoice, DiagnosticSeverity, Dialog, FilesMode, FilesMsg, FilesState,
 };
 use crate::theme::Palette;
-use iced::widget::{button, column, container, row, text, TextInput};
+use iced::widget::{button, column, container, row, text, Space, TextInput};
 use iced::{Background, Border, Element, Length, Padding};
 
 /// Draws the native Files layout using the active theme's palette.
@@ -42,7 +43,8 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
             p
         ),
     ]
-    .spacing(5);
+    .spacing(6)
+    .wrap();
     let mode_row_2 = row![
         mode_button(
             "Run & Debug",
@@ -63,7 +65,8 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
             p
         ),
     ]
-    .spacing(5);
+    .spacing(6)
+    .wrap();
     let modes = column![mode_row, mode_row_2]
         .spacing(5)
         .padding(Padding::from([4.0, 4.0]));
@@ -163,6 +166,7 @@ fn problems(state: &FilesState, p: Palette) -> Element<'static, Msg> {
                     .color(p.text),
                 )
                 .padding(Padding::from([3.0, 6.0]))
+                .style(move |_, status| control(p, status, false))
                 .on_press(Msg::Files(FilesMsg::Open(
                     diagnostic.path.clone(),
                     Some(diagnostic.line),
@@ -189,20 +193,25 @@ fn find_bar(state: &FilesState, p: Palette) -> Element<'static, Msg> {
             .padding(5)
             .width(Length::Fixed(180.0)),
         button(text("Next").size(12))
+            .padding(Padding::from([4.0, 10.0]))
             .style(move |_, status| crate::view::widgets::control(p, status, false))
             .on_press(Msg::Files(FilesMsg::FindNext)),
         button(text("Replace").size(12))
+            .padding(Padding::from([4.0, 10.0]))
             .style(move |_, status| crate::view::widgets::control(p, status, false))
             .on_press(Msg::Files(FilesMsg::FindReplace)),
         button(text("Replace all").size(12))
+            .padding(Padding::from([4.0, 10.0]))
             .style(move |_, status| crate::view::widgets::control(p, status, false))
             .on_press(Msg::Files(FilesMsg::FindReplaceAll)),
         button(text("×").size(12))
+            .padding(Padding::from([4.0, 10.0]))
             .style(move |_, status| crate::view::widgets::control(p, status, false))
             .on_press(Msg::Files(FilesMsg::FindClose)),
     ]
-    .spacing(5)
+    .spacing(6)
     .padding(Padding::from([5.0, 8.0]))
+    .wrap()
     .into()
 }
 
@@ -274,6 +283,12 @@ pub(super) fn files_dialog(state: &FilesState, p: Palette) -> Option<Element<'st
                             })
                             .size(12)
                         )
+                        .padding(Padding::from([4.0, 10.0]))
+                        .style(move |_, status| control(
+                            p,
+                            status,
+                            choice == Some(dawsha_files::Resolution::Mine)
+                        ))
                         .on_press(Msg::Files(
                             FilesMsg::ScmResolveConflict(index, dawsha_files::Resolution::Mine)
                         )),
@@ -285,6 +300,12 @@ pub(super) fn files_dialog(state: &FilesState, p: Palette) -> Option<Element<'st
                             })
                             .size(12)
                         )
+                        .padding(Padding::from([4.0, 10.0]))
+                        .style(move |_, status| control(
+                            p,
+                            status,
+                            choice == Some(dawsha_files::Resolution::Theirs)
+                        ))
                         .on_press(Msg::Files(
                             FilesMsg::ScmResolveConflict(index, dawsha_files::Resolution::Theirs)
                         )),
@@ -296,17 +317,26 @@ pub(super) fn files_dialog(state: &FilesState, p: Palette) -> Option<Element<'st
                             })
                             .size(12)
                         )
+                        .padding(Padding::from([4.0, 10.0]))
+                        .style(move |_, status| control(
+                            p,
+                            status,
+                            choice == Some(dawsha_files::Resolution::Both)
+                        ))
                         .on_press(Msg::Files(
                             FilesMsg::ScmResolveConflict(index, dawsha_files::Resolution::Both)
                         )),
                     ]
-                    .spacing(6),
+                    .spacing(6)
+                    .wrap(),
                 );
                 index += 1;
             }
         }
         let ready = dawsha_files::all_resolved(&conflict.merge, &conflict.resolutions);
-        let save = button(text("Save").size(13));
+        let save = button(text("Save").size(12))
+            .padding(Padding::from([4.0, 10.0]))
+            .style(move |_, status| primary(p, status));
         let save = if ready {
             save.on_press(Msg::Files(FilesMsg::ScmSaveConflict))
         } else {
@@ -314,10 +344,15 @@ pub(super) fn files_dialog(state: &FilesState, p: Palette) -> Option<Element<'st
         };
         card = card.push(
             row![
-                button(text("Cancel").size(13)).on_press(Msg::Files(FilesMsg::ScmCancelConflict)),
+                button(text("Cancel").size(12))
+                    .padding(Padding::from([4.0, 10.0]))
+                    .style(move |_, status| control(p, status, false))
+                    .on_press(Msg::Files(FilesMsg::ScmCancelConflict)),
+                Space::new().width(Length::Fill),
                 save,
             ]
-            .spacing(8),
+            .spacing(6)
+            .wrap(),
         );
         return Some(super::dialogs::modal(card.width(Length::Fixed(540.0)), p));
     }
@@ -332,12 +367,17 @@ pub(super) fn files_dialog(state: &FilesState, p: Palette) -> Option<Element<'st
             .size(13)
             .color(p.text2),
             row![
-                button(text("Cancel").size(13))
+                button(text("Cancel").size(12))
+                    .padding(Padding::from([4.0, 10.0]))
+                    .style(move |_, s| control(p, s, false))
                     .on_press(Msg::Files(FilesMsg::ScmDiscardConfirm(false))),
-                button(text(format!("Discard {path}")).size(13))
+                button(text(format!("Discard {path}")).size(12))
+                    .padding(Padding::from([4.0, 10.0]))
+                    .style(move |_, s| danger(p, s))
                     .on_press(Msg::Files(FilesMsg::ScmDiscardConfirm(true))),
             ]
-            .spacing(8),
+            .spacing(6)
+            .wrap(),
         ]
         .spacing(12)
         .width(Length::Fixed(420.0));
@@ -357,14 +397,21 @@ pub(super) fn files_dialog(state: &FilesState, p: Palette) -> Option<Element<'st
                 .size(13)
                 .color(p.text2),
             row![
-                button(text("Cancel").size(13))
+                button(text("Cancel").size(12))
+                    .padding(Padding::from([4.0, 10.0]))
+                    .style(move |_, s| control(p, s, false))
                     .on_press(Msg::Files(FilesMsg::CloseChoice(CloseChoice::Cancel))),
-                button(text("Don't save").size(13))
+                button(text("Don't save").size(12))
+                    .padding(Padding::from([4.0, 10.0]))
+                    .style(move |_, s| danger(p, s))
                     .on_press(Msg::Files(FilesMsg::CloseChoice(CloseChoice::Discard))),
-                button(text("Save").size(13))
+                button(text("Save").size(12))
+                    .padding(Padding::from([4.0, 10.0]))
+                    .style(move |_, s| primary(p, s))
                     .on_press(Msg::Files(FilesMsg::CloseChoice(CloseChoice::Save))),
             ]
-            .spacing(8),
+            .spacing(6)
+            .wrap(),
         ]
         .spacing(12)
         .width(Length::Fixed(420.0));
@@ -379,11 +426,17 @@ pub(super) fn files_dialog(state: &FilesState, p: Palette) -> Option<Element<'st
                 .size(13)
                 .color(p.text2),
             row![
-                button(text("Cancel").size(13)).on_press(Msg::Files(FilesMsg::DialogCancel)),
-                button(text(format!("Delete {name}")).size(13))
+                button(text("Cancel").size(12))
+                    .padding(Padding::from([4.0, 10.0]))
+                    .style(move |_, s| control(p, s, false))
+                    .on_press(Msg::Files(FilesMsg::DialogCancel)),
+                button(text(format!("Delete {name}")).size(12))
+                    .padding(Padding::from([4.0, 10.0]))
+                    .style(move |_, s| danger(p, s))
                     .on_press(Msg::Files(FilesMsg::DialogConfirm)),
             ]
-            .spacing(8),
+            .spacing(6)
+            .wrap(),
         ]
         .spacing(12)
         .width(Length::Fixed(420.0));
@@ -444,10 +497,17 @@ pub(super) fn files_dialog(state: &FilesState, p: Palette) -> Option<Element<'st
     }
     card = card.push(
         row![
-            button(text("Cancel").size(13)).on_press(Msg::Files(FilesMsg::DialogCancel)),
-            button(text(action).size(13)).on_press(Msg::Files(FilesMsg::DialogConfirm)),
+            button(text("Cancel").size(12))
+                .padding(Padding::from([4.0, 10.0]))
+                .style(move |_, s| control(p, s, false))
+                .on_press(Msg::Files(FilesMsg::DialogCancel)),
+            button(text(action).size(12))
+                .padding(Padding::from([4.0, 10.0]))
+                .style(move |_, s| primary(p, s))
+                .on_press(Msg::Files(FilesMsg::DialogConfirm)),
         ]
-        .spacing(8),
+        .spacing(6)
+        .wrap(),
     );
     Some(super::dialogs::modal(card.width(Length::Fixed(420.0)), p))
 }

@@ -311,3 +311,11 @@ fn pip_floats_over_the_terminals_only() {
         assert!(!pip_floats(layout));
     }
 }
+
+#[test]
+fn the_bundled_app_icon_decodes() {
+    let (pixels, width, height) = dawsha_desktop::app_icon::rgba().expect("icon decodes");
+    assert!(width >= 256 && height >= 256);
+    assert_eq!(pixels.len(), (width * height * 4) as usize);
+    assert!(dawsha_desktop::app_icon::window_icon().is_some());
+}
