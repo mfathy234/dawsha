@@ -346,14 +346,17 @@ pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
         FilesMsg::CloseChoice(choice) => return editor_ops::close_choice(app, choice),
         FilesMsg::SearchText(text) => {
             app.files.search.query = text;
+            app.files.scm.replace_preview = None;
             return search(app);
         }
         FilesMsg::SearchIncludeText(text) => {
             app.files.search.include = text;
+            app.files.scm.replace_preview = None;
             return search(app);
         }
         FilesMsg::SearchToggle(option) => {
             toggle_option(&mut app.files, option);
+            app.files.scm.replace_preview = None;
             return search(app);
         }
         FilesMsg::SearchSubmit => return search(app),

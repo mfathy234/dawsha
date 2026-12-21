@@ -1,7 +1,7 @@
-//! Source control panel for changed files, safe Git actions, and text diffs.
+//! The Files source control panel and its file diffs.
 
 use crate::app::{App, Msg};
-use crate::files_ui::{FilesMsg, ScmAction, ScmDiff};
+use crate::files_ui::{FilesMsg, ScmAction, ScmDiff, SearchOption};
 use crate::theme::Palette;
 use iced::widget::{button, column, container, row, scrollable, text, text_input};
 use iced::{Element, Length};
@@ -35,60 +35,114 @@ pub(super) fn source_control(app: &App, p: Palette) -> Element<'_, Msg> {
         .padding(12)
         .into();
     };
-    let mut files = column![].spacing(4);
+
+    let mut staged_files = column![].spacing(4);
+    let mut changed_files = column![].spacing(4);
+    let mut has_staged = false;
+    let mut has_changed = false;
     for file in &status.info.files {
         let selected = state.selected.as_deref() == Some(file.path.as_str());
         let staged = file.index != '.';
         let changed = file.worktree != '.' || file.untracked;
-        let mut actions = row![button(text("Open diff").size(11))
-            .on_press(Msg::Files(FilesMsg::ScmSelect(file.path.clone())))]
-        .spacing(5);
+        let label = format!(
+            "{}  {}",
+            if file.conflicted {
+                "Conflict"
+            } else if file.untracked {
+                "New"
+            } else {
+                "Changed"
+            },
+            file.path
+        );
+        let title = button(
+            text(label)
+                .size(12)
+                .color(if selected { p.accent } else { p.text }),
+        )
+        .on_press(Msg::Files(FilesMsg::ScmSelect(file.path.clone())));
         if staged {
-            actions = actions.push(button(text("Unstage").size(11)).on_press(Msg::Files(
-                FilesMsg::ScmAction(ScmAction::Unstage(file.path.clone())),
-            )));
+            has_staged = true;
+            staged_files = staged_files.push(
+                container(
+                    column![
+                        button(
+                            text(format!(
+                                "{}  {}",
+                                if file.conflicted {
+                                    "Conflict"
+                                } else if file.untracked {
+                                    "New"
+                                } else {
+                                    "Changed"
+                                },
+                                file.path
+                            ))
+                            .size(12)
+                            .color(if selected {
+                                p.accent
+                            } else {
+                                p.text
+                            })
+                        )
+                        .on_press(Msg::Files(FilesMsg::ScmSelect(file.path.clone()))),
+                        button(text("Unstage").size(11)).on_press(Msg::Files(FilesMsg::ScmAction(
+                            ScmAction::Unstage(file.path.clone())
+                        ))),
+                    ]
+                    .spacing(4),
+                )
+                .width(Length::Fill)
+                .padding(7),
+            );
         }
         if changed {
-            actions =
-                actions
-                    .push(
-                        button(text("Stage").size(11)).on_press(Msg::Files(FilesMsg::ScmAction(
-                            ScmAction::Stage(file.path.clone()),
-                        ))),
-                    )
-                    .push(button(text("Discard…").size(11)).on_press(Msg::Files(
-                        FilesMsg::ScmAction(ScmAction::Discard(file.path.clone())),
-                    )));
+            has_changed = true;
+            changed_files = changed_files.push(
+                container(
+                    column![
+                        title,
+                        row![
+                            button(text("Stage").size(11)).on_press(Msg::Files(
+                                FilesMsg::ScmAction(ScmAction::Stage(file.path.clone()))
+                            )),
+                            button(text("Discard…").size(11)).on_press(Msg::Files(
+                                FilesMsg::ScmAction(ScmAction::Discard(file.path.clone()))
+                            )),
+                        ]
+                        .spacing(5),
+                    ]
+                    .spacing(4),
+                )
+                .width(Length::Fill)
+                .padding(7),
+            );
         }
-        files = files.push(
-            container(
-                column![
-                    text(format!(
-                        "{}  {}{}",
-                        if file.conflicted {
-                            "Conflict"
-                        } else if file.untracked {
-                            "New"
-                        } else {
-                            "Changed"
-                        },
-                        if staged { "staged " } else { "" },
-                        file.path
-                    ))
-                    .size(12)
-                    .color(if selected { p.accent } else { p.text }),
-                    actions
-                ]
-                .spacing(4),
-            )
-            .width(Length::Fill)
-            .padding(7),
-        );
     }
-    if status.info.files.is_empty() {
-        files = files.push(text("No changed files.").size(13).color(p.text2));
+    if !has_staged {
+        staged_files = staged_files.push(text("No staged changes.").size(12).color(p.text2));
     }
-    let list = scrollable(files).height(Length::Fixed(190.0));
+    if !has_changed {
+        changed_files =
+            changed_files.push(text("No working tree changes.").size(12).color(p.text2));
+    }
+    let list = column![
+        row![
+            text("Staged").size(13).color(p.text),
+            button(text("Unstage all").size(11))
+                .on_press(Msg::Files(FilesMsg::ScmAction(ScmAction::UnstageAll)))
+        ]
+        .spacing(8),
+        scrollable(staged_files).height(Length::Fixed(115.0)),
+        row![
+            text("Changes").size(13).color(p.text),
+            button(text("Stage all").size(11))
+                .on_press(Msg::Files(FilesMsg::ScmAction(ScmAction::StageAll)))
+        ]
+        .spacing(8),
+        scrollable(changed_files).height(Length::Fixed(115.0)),
+    ]
+    .spacing(5);
     let mut content = body
         .push(
             text(format!(
@@ -98,18 +152,33 @@ pub(super) fn source_control(app: &App, p: Palette) -> Element<'_, Msg> {
             .size(12)
             .color(p.text2),
         )
-        .push(list);
-    content = content.push(
-        text_input("Commit message", &state.commit_message)
-            .on_input(|value| Msg::Files(FilesMsg::ScmMessage(value)))
-            .padding(7),
-    );
-    content = content
+        .push(list)
+        .push(
+            text_input("Commit message", &state.commit_message)
+                .on_input(|value| Msg::Files(FilesMsg::ScmMessage(value)))
+                .padding(7),
+        )
         .push(text("Replace in files").size(14).color(p.text))
         .push(
             text_input("Find", &app.files.search.query)
                 .on_input(|value| Msg::Files(FilesMsg::SearchText(value)))
                 .padding(7),
+        )
+        .push(
+            row![
+                search_toggle("Aa", app.files.search.match_case, SearchOption::MatchCase),
+                search_toggle("ab", app.files.search.whole_word, SearchOption::WholeWord),
+                search_toggle(".*", app.files.search.regex, SearchOption::Regex),
+            ]
+            .spacing(5),
+        )
+        .push(
+            text_input(
+                "Files to include, e.g. *.ts, src/**",
+                &app.files.search.include,
+            )
+            .on_input(|value| Msg::Files(FilesMsg::SearchIncludeText(value)))
+            .padding(7),
         )
         .push(
             text_input("Replace with", &state.replacement)
@@ -154,21 +223,31 @@ pub(super) fn source_control(app: &App, p: Palette) -> Element<'_, Msg> {
             );
         }
     }
-    content = content.push(
-        button(text("Commit staged changes").size(12))
-            .on_press(Msg::Files(FilesMsg::ScmAction(ScmAction::Commit))),
-    );
-    content = content.push(
-        button(
-            text(if state.inline {
-                "Show side by side"
-            } else {
-                "Show inline"
-            })
-            .size(12),
+    content = content
+        .push(
+            button(text("Commit staged changes").size(12))
+                .on_press(Msg::Files(FilesMsg::ScmAction(ScmAction::Commit))),
         )
-        .on_press(Msg::Files(FilesMsg::ScmLayout)),
-    );
+        .push(
+            row![
+                button(text("Push").size(12))
+                    .on_press(Msg::Files(FilesMsg::ScmAction(ScmAction::Push))),
+                button(text("Pull").size(12))
+                    .on_press(Msg::Files(FilesMsg::ScmAction(ScmAction::Pull))),
+            ]
+            .spacing(6),
+        )
+        .push(
+            button(
+                text(if state.inline {
+                    "Show side by side"
+                } else {
+                    "Show inline"
+                })
+                .size(12),
+            )
+            .on_press(Msg::Files(FilesMsg::ScmLayout)),
+        );
     if let Some(diff) = &state.diff {
         content = content.push(diff_view(diff, state.inline, p));
     } else if state.selected.is_some() {
@@ -185,6 +264,23 @@ pub(super) fn source_control(app: &App, p: Palette) -> Element<'_, Msg> {
         .height(Length::Fill)
         .padding(12)
         .into()
+}
+
+fn search_toggle(
+    label: &'static str,
+    selected: bool,
+    option: SearchOption,
+) -> Element<'static, Msg> {
+    button(
+        text(if selected {
+            format!("{label} ✓")
+        } else {
+            label.to_string()
+        })
+        .size(11),
+    )
+    .on_press(Msg::Files(FilesMsg::SearchToggle(option)))
+    .into()
 }
 
 fn diff_view(diff: &ScmDiff, inline: bool, p: Palette) -> Element<'static, Msg> {

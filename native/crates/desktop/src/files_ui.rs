@@ -940,10 +940,18 @@ pub enum ScmAction {
     Stage(String),
     /// Unstage a path.
     Unstage(String),
+    /// Stage every working tree change.
+    StageAll,
+    /// Unstage every staged change.
+    UnstageAll,
     /// Discard a path's working tree changes.
     Discard(String),
     /// Commit staged changes.
     Commit,
+    /// Push the current branch to its configured upstream.
+    Push,
+    /// Pull from the configured upstream using a fast-forward only merge.
+    Pull,
 }
 
 /// The user's choice when closing a tab with unsaved changes.

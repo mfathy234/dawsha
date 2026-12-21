@@ -243,6 +243,16 @@ pub(super) fn files_dialog(state: &FilesState, p: Palette) -> Option<Element<'st
                     .color(p.text2),
                 );
                 card = card.push(
+                    text(format!("Current:\n{}", mine.join("\n")))
+                        .size(11)
+                        .color(p.text),
+                );
+                card = card.push(
+                    text(format!("Incoming:\n{}", theirs.join("\n")))
+                        .size(11)
+                        .color(p.text),
+                );
+                card = card.push(
                     row![
                         button(
                             text(if choice == Some(dawsha_files::Resolution::Mine) {
