@@ -1,7 +1,9 @@
 //! Profiler actions for the Files screen.
 
-use super::{profiler_counters_start, profiler_export, profiler_heap_diff, profiler_heap_take};
-use super::{profiler_open_trace, profiler_record_start, profiler_record_stop, profiler_refresh};
+use super::testing_profiler::{
+    profiler_counters_start, profiler_export, profiler_heap_diff, profiler_heap_take,
+    profiler_open_trace, profiler_record_start, profiler_record_stop, profiler_refresh,
+};
 use super::{App, Msg};
 use crate::files_ui::FilesMsg;
 use iced::Task;

@@ -171,6 +171,17 @@ pub(crate) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
     let keyboard::Event::KeyPressed { key, modifiers, .. } = event else {
         return Some(Task::none());
     };
+    if modifiers.alt() && !modifiers.control() && !modifiers.shift() {
+        match key {
+            Key::Named(Named::ArrowLeft) => {
+                return Some(Task::done(Msg::Files(FilesMsg::NavigationBack)));
+            }
+            Key::Named(Named::ArrowRight) => {
+                return Some(Task::done(Msg::Files(FilesMsg::NavigationForward)));
+            }
+            _ => {}
+        }
+    }
     if let Key::Named(Named::F12) = key {
         return Some(Task::done(Msg::Files(FilesMsg::NavigationGo(
             if modifiers.shift() {

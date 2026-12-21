@@ -42,6 +42,16 @@ pub(super) fn overlay(state: &FilesState, p: Palette) -> Option<Element<'static,
                         .size(11)
                         .color(p.text),
                 );
+                for change in
+                    crate::app::files::nav_rename::changed_lines(&file.original, &file.text)
+                {
+                    if let Some(before) = change.before {
+                        body = body.push(text(format!("− {before}")).size(11).color(p.err));
+                    }
+                    if let Some(after) = change.after {
+                        body = body.push(text(format!("+ {after}")).size(11).color(p.accent));
+                    }
+                }
             }
         }
         return Some(container(body).padding(8).width(Length::Fill).into());
