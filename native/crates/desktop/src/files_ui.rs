@@ -509,6 +509,8 @@ pub enum FilesMsg {
     TestingDiscovered(Result<dawsha_testing::model::Discovery, String>),
     /// A queued test result arrived.
     TestingEvent(dawsha_testing::model::TestEvent),
+    /// Coverage lines from the latest run.
+    TestingCoverageLoaded(Vec<dawsha_testing::model::TestCoverageLine>),
     /// Check profiler status, process list, traces and heaps.
     ProfilerRefresh,
     /// A profiler read completed.
@@ -524,6 +526,38 @@ pub enum FilesMsg {
     ProfilerSelect(u32),
     /// A profiler tool installation completed.
     ProfilerInstalled(Result<(), String>),
+    /// Start live counters for the selected process.
+    ProfilerCountersStart,
+    /// Live counter start completed.
+    ProfilerCountersStarted(Result<(), String>),
+    /// A live counter read completed.
+    ProfilerCountersRead(dawsha_profiler::model::CounterRead),
+    /// Stop live counters.
+    ProfilerCountersStop,
+    /// Start recording a trace.
+    ProfilerRecordStart,
+    /// Stop and open the current trace.
+    ProfilerRecordStop,
+    /// Cancel and discard the current recording.
+    ProfilerRecordCancel,
+    /// Open a saved trace.
+    ProfilerOpenTrace(String),
+    /// A trace was opened.
+    ProfilerTraceOpened(Result<dawsha_profiler::model::OpenTrace, String>),
+    /// Take a heap snapshot.
+    ProfilerHeapTake,
+    /// Compare two heap snapshots.
+    ProfilerHeapDiff(String, String),
+    /// A heap diff completed.
+    ProfilerHeapDiffLoaded(
+        String,
+        String,
+        Result<dawsha_profiler::gcdump::HeapDiff, String>,
+    ),
+    /// Export the open trace or its hot paths through a save dialog.
+    ProfilerExport(String, bool),
+    /// A profiler operation completed.
+    ProfilerOperationDone(Result<(), String>),
 }
 
 /// One diagnostic shown in the Files Problems list.
