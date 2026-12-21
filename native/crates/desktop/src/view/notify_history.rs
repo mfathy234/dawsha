@@ -1,11 +1,11 @@
 //! The Notifications list under the top bar: the saved notices grouped by project, All or Unread, and Clear all
 //! behind a confirmation that names what is removed.
 
-use crate::app::clips::NotesMsg;
+use crate::app::clips::{notice_pane, NotesMsg};
 use crate::app::{App, Msg};
 use crate::notify_history::{self, HistoryRow};
 use crate::theme::Palette;
-use crate::ui::{self, icons, Anchor, Kind, Lead, Look, SegStyle, Size, Verb};
+use crate::ui::{self, icons, Anchor, Kind, Lead, Look, SegStyle, Size, Tone, Verb};
 use crate::updates::format_ago;
 
 use iced::Element;
@@ -13,8 +13,9 @@ use iced::Element;
 pub(super) fn notes_menu(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
     let rows = &app.notes.rows;
-    let unread = notify_history::unread_count(rows);
+    let fresh = &app.notes.fresh;
     let unread_only = app.notes.unread_only;
+    let source = app.notes.source.clone();
     let mut items: Vec<Element<'_, Msg>> = vec![
         ui::menu_group(&look, "Notifications"),
         ui::segmented(
@@ -28,14 +29,22 @@ pub(super) fn notes_menu(app: &App, p: Palette) -> Element<'_, Msg> {
                     Msg::Notes(NotesMsg::SetUnreadOnly(false)),
                 ),
                 ui::segment(
-                    format!("Unread {unread}"),
+                    format!("Unread {}", fresh.len()),
                     unread_only,
                     Msg::Notes(NotesMsg::SetUnreadOnly(true)),
                 ),
             ],
         ),
     ];
-    let visible = notify_history::visible(rows, unread_only);
+    let present = notify_history::sources_present(rows);
+    if present.len() > 1 {
+        items.push(source_filter(&look, &present, source.as_deref()));
+    }
+    let filter = notify_history::NotesFilter {
+        source,
+        unread_only,
+    };
+    let visible = notify_history::visible(rows, &filter, fresh);
     if rows.is_empty() {
         items.push(ui::empty_line(&look, "No notifications yet."));
     } else if visible.is_empty() {
@@ -47,10 +56,15 @@ pub(super) fn notes_menu(app: &App, p: Palette) -> Element<'_, Msg> {
         items.extend(
             entries
                 .into_iter()
-                .map(|entry| notice_row(&look, entry, now)),
+                .map(|entry| notice_row(&look, entry, now, app)),
         );
     }
     items.push(ui::menu_separator(&look));
+    let mark: Element<'_, Msg> = ui::btn(&look, Kind::Ghost, "Mark all read")
+        .size(Size::Sm)
+        .on_press_maybe((!fresh.is_empty()).then_some(Msg::Notes(NotesMsg::MarkRead)))
+        .into();
+    items.push(mark);
     let clear: Element<'_, Msg> = ui::btn(&look, Kind::Ghost, "Clear all")
         .size(Size::Sm)
         .on_press_maybe((!rows.is_empty()).then_some(Msg::Notes(NotesMsg::AskClear)))
@@ -63,17 +77,56 @@ pub(super) fn notes_menu(app: &App, p: Palette) -> Element<'_, Msg> {
     )
 }
 
-fn notice_row(look: &Look, entry: &HistoryRow, now: i64) -> Element<'static, Msg> {
+/// One chip per source that has entries; the chosen one is filled. "All sources" clears the choice.
+fn source_filter<'a>(
+    look: &Look,
+    present: &[&'static str],
+    chosen: Option<&str>,
+) -> Element<'a, Msg> {
+    let mut chips: Vec<Element<'a, Msg>> = vec![ui::chip(
+        look,
+        if chosen.is_none() {
+            Tone::Accent
+        } else {
+            Tone::Neutral
+        },
+        "All sources",
+    )
+    .on_press(Msg::Notes(NotesMsg::SetSource(None)))
+    .into()];
+    for key in present {
+        let tone = if chosen == Some(key) {
+            Tone::Accent
+        } else {
+            Tone::Neutral
+        };
+        chips.push(
+            ui::chip(look, tone, notify_history::source_label(key))
+                .on_press(Msg::Notes(NotesMsg::SetSource(Some((*key).to_string()))))
+                .into(),
+        );
+    }
+    iced::widget::row(chips)
+        .spacing(ui::tokens::SP1)
+        .wrap()
+        .into()
+}
+
+/// One notice. When its session is still open the row jumps to that pane; otherwise it is only shown.
+fn notice_row(look: &Look, entry: &HistoryRow, now: i64, app: &App) -> Element<'static, Msg> {
     let (lead, label) = match entry.kind.as_str() {
         "needs" => (icons::BELL, "Needs you"),
         "error" => (icons::INFO, "Error"),
         _ => (icons::INFO, "Info"),
     };
     let ago = format_ago(entry.at.max(0) as u64, now.max(0) as u64);
-    ui::list_row(look, entry.message.clone())
+    let row = ui::list_row(look, entry.message.clone())
         .lead(Lead::Icon(lead))
-        .secondary(format!("{label} · {ago}"))
-        .into()
+        .secondary(format!("{label} · {ago}"));
+    match notice_pane(app, entry) {
+        Some(_) => row.on_press(Msg::Notes(NotesMsg::Jump(entry.id))).into(),
+        None => row.into(),
+    }
 }
 
 /// The confirmation for Clear all: the summary of what is removed is on the button.

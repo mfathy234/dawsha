@@ -4,7 +4,7 @@
 mod apply;
 mod bridge;
 mod chat;
-pub(super) mod clips;
+pub mod clips;
 mod companion;
 pub(crate) mod db;
 mod delivery;
@@ -1275,7 +1275,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::Tools(message) => return tools::update(app, message),
         Msg::Clips(message) => return clips::update(app, message),
-        Msg::Notes(message) => clips::update_notes(app, message),
+        Msg::Notes(message) => return clips::update_notes(app, message),
         Msg::SetClipboardHistory(on) => change_settings(app, |s| s.clipboard_history = on),
         Msg::Databases(message) => return db::update(app, message),
         Msg::Cycle(forward) => cycle(app, forward),
