@@ -4,6 +4,10 @@
 
 #[path = "files/debug.rs"]
 mod debug;
+#[path = "files/debug_run.rs"]
+pub(crate) mod debug_run;
+#[path = "files/debug_runtime.rs"]
+pub(crate) mod debug_runtime;
 #[path = "files/ops.rs"]
 mod ops;
 use ops::{ask_new, confirm, set_dialog_text, written};
@@ -209,7 +213,32 @@ pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
         | FilesMsg::DebugSave
         | FilesMsg::DebugToggleBreakpoint(_, _)
         | FilesMsg::DebugRemoveBreakpoint(_, _)
-        | FilesMsg::DebugChanged(_, _) => {}
+        | FilesMsg::DebugChanged(_, _)
+        | FilesMsg::DebugRun
+        | FilesMsg::DebugStart
+        | FilesMsg::DebugStop
+        | FilesMsg::DebugRestart
+        | FilesMsg::DebugOutcome(_)
+        | FilesMsg::DebugEvent(_)
+        | FilesMsg::DebugEvents(_)
+        | FilesMsg::DebugStackLoaded(_, _)
+        | FilesMsg::DebugScopesLoaded(_, _, _)
+        | FilesMsg::DebugVariablesLoaded(_, _, _)
+        | FilesMsg::DebugExpandedLoaded(_, _, _)
+        | FilesMsg::DebugEvaluated(_, _)
+        | FilesMsg::DebugPoll
+        | FilesMsg::DebugTrust
+        | FilesMsg::DebugTrustCancel
+        | FilesMsg::DebugInstall
+        | FilesMsg::DebugInstallDone(_)
+        | FilesMsg::DebugInstallCancel
+        | FilesMsg::DebugControl(_)
+        | FilesMsg::DebugFrame(_)
+        | FilesMsg::DebugScope(_)
+        | FilesMsg::DebugExpand(_)
+        | FilesMsg::DebugWatchText(_)
+        | FilesMsg::DebugEvaluate
+        | FilesMsg::DebugException(_) => {}
     }
     Task::none()
 }

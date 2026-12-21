@@ -6,7 +6,7 @@ mod bridge;
 mod chat;
 mod companion;
 mod delivery;
-mod files;
+pub(crate) mod files;
 mod folders;
 mod home;
 mod item_start;
@@ -33,6 +33,8 @@ mod tray;
 mod update;
 mod windows;
 mod worktree_flow;
+
+use std::sync::Arc;
 
 pub use self::chat::composer_id;
 pub use apply::apply;
@@ -302,6 +304,8 @@ pub struct App {
     pub delivery: crate::delivery_ui::DeliveryState,
     /// The Files layout: the project tree, the open tabs, find in files and the explorer dialogs.
     pub files: crate::files_ui::FilesState,
+    /// Run and debug services, created the first time the Files panel starts an app.
+    pub(crate) debug_runtime: Option<Arc<files::debug_runtime::DebugRuntime>>,
     /// Whether the next agent starts in a new worktree of the chosen folder.
     pub worktree_launch: bool,
     /// The pull request watch of the agent sessions: the worker, the states and the armed merges.
@@ -567,6 +571,11 @@ pub enum Msg {
 }
 
 impl App {
+    /// Whether Run and Debug has been used, so its events need reading.
+    pub fn has_debug_runtime(&self) -> bool {
+        self.debug_runtime.is_some()
+    }
+
     /// A window with these settings, connected through `link` (or showing `status` when not).
     pub fn new(link: Option<Link>, status: String, settings: Settings) -> Self {
         let setup_command_editor = text_editor::Content::with_text(
@@ -616,6 +625,7 @@ impl App {
             services: ServicesState::new(),
             delivery: crate::delivery_ui::DeliveryState::default(),
             files: crate::files_ui::FilesState::default(),
+            debug_runtime: None,
             worktree_launch: false,
             pr_watch: crate::pr_watch_ui::PrWatchState::default(),
             branch_picker: None,
