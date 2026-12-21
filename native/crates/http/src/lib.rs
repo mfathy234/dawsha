@@ -3,8 +3,10 @@
 mod auth;
 mod cookies;
 mod files;
+mod request_body;
 mod response_files;
 mod risk;
+mod run_data;
 mod runner;
 mod secrets;
 mod transport;
@@ -17,9 +19,12 @@ pub use cookies::{cookies_for, merge_cookies, Cookie};
 pub use files::{atomic_json, read_json, slug, within};
 pub use response_files::redact_response_file;
 pub use risk::{approval_risk, RequestRisk};
-pub use runner::{ordered_requests, run_collection, RunStep};
+pub use runner::{
+    ordered_requests, parse_data, run_collection, run_collection_controlled, RunContext,
+    RunProgress, RunStep, RunnerOptions,
+};
 pub use secrets::SecretProvider;
-pub use transport::send_http;
+pub use transport::{send_http, send_http_cancellable};
 pub use validation::validate_http_request;
 pub use variables::{describe_variables, replace_variables};
 pub use workspace::{load_workspace, save_workspace, workspace_root};
