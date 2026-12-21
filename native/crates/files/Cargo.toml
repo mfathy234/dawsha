@@ -1,0 +1,19 @@
+[package]
+name = "dawsha-files"
+description = "The file side of the Files editor: explorer listing and file operations, file watching, local history, .editorconfig rules, find in files, replace in files and the three-way merge."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+dawsha-git = { path = "../git" }
+dawsha-workspace = { path = "../workspace" }
+globset = "0.4"
+notify = "8"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha1 = "0.10"
+
+[lints]
+workspace = true
