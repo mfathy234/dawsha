@@ -727,7 +727,8 @@ impl App {
             update_confirm: false,
             commands: HashMap::new(),
             unsent: Vec::new(),
-            settings_file: Some(settings_path()),
+            // Only the real app's start sets the real file (main.rs), so a test never writes it.
+            settings_file: None,
             chat: ChatState::default(),
             missions: MissionsState::default(),
             services: ServicesState::new(),

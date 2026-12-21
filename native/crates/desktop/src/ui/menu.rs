@@ -28,8 +28,11 @@ pub fn menu_item<'a, M: Clone + 'a>(
         Lead::Element(element) => content = content.push(element),
     }
     let ink = if checked { Ink::Accent } else { Ink::Text };
-    content =
-        content.push(container(line(&look, Role::Body, ink, label.into())).width(Length::Fill));
+    content = content.push(
+        container(line(&look, Role::Body, ink, label.into()))
+            .width(Length::Fill)
+            .clip(true),
+    );
     if let Some(hint) = hint {
         content =
             content.push(line(&look, Role::Caption, Ink::Text3, hint).font(super::fonts::mono()));
