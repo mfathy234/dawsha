@@ -6,30 +6,7 @@
 use std::path::{Path, PathBuf};
 
 /// Screens not yet rebuilt on the design system.
-const LEGACY: &[&str] = &[
-    "chat.rs",
-    "companion.rs",
-    "files_debug.rs",
-    "files_debug_run.rs",
-    "files_explorer.rs",
-    "files_nav.rs",
-    "files_profiler.rs",
-    "files_profiler_chart.rs",
-    "files_scm.rs",
-    "files_testing.rs",
-    "files_view.rs",
-    "files_viewer.rs",
-    "http.rs",
-    "pr_watch.rs",
-    "recordings.rs",
-    "skills.rs",
-    "svg_path.rs",
-    "terminal.rs",
-    "tools.rs",
-    "usage.rs",
-    "widgets.rs",
-    "worktrees.rs",
-];
+const LEGACY: &[&str] = &["tools.rs", "widgets.rs"];
 
 /// Things only the design system may do.
 const BANNED: &[&str] = &[

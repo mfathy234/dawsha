@@ -1,76 +1,66 @@
-//! The Recordings tab: the sessions the supervisor recorded, newest first. Delete asks first, naming the recording.
+//! The Recordings tab: recorded sessions, newest first, with named delete confirmations.
 
-use super::panel::note;
-use super::widgets::{bold, control};
 use crate::app::{App, Msg};
 use crate::recordings::size_text;
 use crate::theme::Palette;
+use crate::ui::{self, Kind, Look, Tone};
 use dawsha_core::recording::RecordingEntry;
-use iced::widget::{button, column, row, text, Column, Space};
-use iced::{Alignment, Element, Length, Padding};
+use iced::alignment::Alignment;
+use iced::widget::{row, Column};
+use iced::{Element, Length};
 
+/// The body of the Recordings tab.
 pub(super) fn recordings_body(app: &App, p: Palette) -> Element<'_, Msg> {
-    let mut body = Column::new().spacing(10);
+    let look = Look::new(p);
+    let mut body = Column::new().spacing(ui::tokens::SP2);
     body = body.push(
         row![
-            Space::new().width(Length::Fill),
-            button(text("Refresh").size(12))
-                .padding(Padding::from([4.0, 10.0]))
-                .style(move |_, status| control(p, status, false))
-                .on_press(Msg::ReadRecordings),
+            iced::widget::Space::new().width(Length::Fill),
+            ui::btn(&look, Kind::Ghost, "Refresh").on_press(Msg::ReadRecordings)
         ]
         .align_y(Alignment::Center),
     );
     match &app.panel.recordings.entries {
-        None => body = body.push(note("Reading the recordings…", p)),
+        None => body = body.push(ui::loading(&look, "Reading the recordings…")),
         Some(entries) if entries.is_empty() => {
-            body = body.push(note(
+            body = body.push(ui::empty_line(
+                &look,
                 "No recordings yet. Turn on Record sessions in Settings.",
-                p,
             ))
         }
         Some(entries) => {
             for entry in entries {
-                body = body.push(recording_row(entry, p));
+                body = body.push(recording_row(entry, &look));
             }
         }
     }
     body.into()
 }
 
-fn recording_row(entry: &RecordingEntry, p: Palette) -> Element<'_, Msg> {
+fn recording_row(entry: &RecordingEntry, look: &Look) -> Element<'static, Msg> {
     let title = if entry.title.is_empty() {
         entry.id.clone()
     } else {
         entry.title.clone()
     };
-    let state = if entry.live { " · Recording now" } else { "" };
     let details = format!(
-        "{} · {} · {}{}",
+        "{} · {} · {}",
         agent_name(&entry.agent),
         started_text(entry.started_at),
-        size_text(entry.bytes),
-        state
+        size_text(entry.bytes)
     );
-    let delete = button(text("Delete").size(12))
-        .padding(Padding::from([4.0, 10.0]))
-        .style(move |_, status| control(p, status, false))
-        .on_press_maybe((!entry.live).then(|| Msg::AskDeleteRecording {
+    let live = entry.live;
+    let delete = ui::btn(look, Kind::DangerQuiet, "Delete").on_press_maybe((!live).then(|| {
+        Msg::AskDeleteRecording {
             id: entry.id.clone(),
             title: title.clone(),
-        }));
-    row![
-        column![
-            text(title.clone()).size(13).font(bold()).color(p.text),
-            text(details).size(11).color(p.text3),
-        ]
-        .spacing(2)
-        .width(Length::Fill),
-        delete,
-    ]
-    .spacing(8)
-    .align_y(Alignment::Center)
-    .into()
+        }
+    }));
+    let mut row = ui::list_row(look, title.clone()).secondary(details);
+    if live {
+        row = row.trailing(ui::chip(look, Tone::Accent, "Recording now"));
+    }
+    row.trailing(delete).into()
 }
 
 fn agent_name(agent: &str) -> &str {

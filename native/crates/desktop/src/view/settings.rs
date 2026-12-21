@@ -252,7 +252,20 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
         ui::setting_row(&look, "Shell", None, ui::t(&look, Role::Secondary, shell)),
         bridge_row(app, look),
     ];
-    column![
+    let body = column![
+        theme_rows(app, look),
+        ui::panel(&look, rows),
+        setup_rows(app, look),
+        ui::tc(
+            &look,
+            Role::Caption,
+            Ink::Text3,
+            "Saved to settings.json in the Dawsha Native data folder."
+        )
+    ]
+    .spacing(ui::tokens::SP6)
+    .max_width(ui::tokens::MEASURE + 160.0);
+    let page = column![
         ui::page_header(
             &look,
             "Settings",
@@ -261,23 +274,18 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
                 .on_press(Msg::ToggleSettings)
                 .into()]
         ),
-        ui::page(
-            &look,
-            column![
-                theme_rows(app, look),
-                ui::panel(&look, rows),
-                setup_rows(app, look)
-            ]
-            .spacing(ui::tokens::SP6)
-        ),
-        ui::tc(
-            &look,
-            Role::Caption,
-            Ink::Text3,
-            "Saved to settings.json in the Dawsha Native data folder."
+        ui::page(&look, iced::widget::container(body).center_x(Length::Fill))
+    ];
+    // A full page under the top bar, on the app background, so nothing behind shows through.
+    iced::widget::opaque(
+        iced::widget::container(
+            ui::region(p.bg, page)
+                .width(Length::Fill)
+                .height(Length::Fill),
         )
-    ]
-    .spacing(ui::tokens::SP4)
-    .width(Length::Fill)
-    .into()
+        .padding(iced::Padding {
+            top: crate::theme::TOP_ROW,
+            ..iced::Padding::ZERO
+        }),
+    )
 }

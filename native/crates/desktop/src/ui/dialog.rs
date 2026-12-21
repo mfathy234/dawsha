@@ -202,7 +202,11 @@ pub fn modal<'a, M: Clone + 'a>(
         .align_x(Horizontal::Center);
     let layer = mouse_area(super::enter::enter(centred, 8.0, super::motion::ARRIVE).scrim(scrim))
         .on_press(on_dismiss);
-    stack![base.into(), opaque(layer)].into()
+    // Fill the area even when `base` is empty, or the dialog would be laid out at zero size.
+    stack![base.into(), opaque(layer)]
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
 }
 
 /// A dialog over the whole window behind a fading scrim, rising into place. Clicks outside it

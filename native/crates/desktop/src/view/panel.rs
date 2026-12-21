@@ -66,9 +66,3 @@ pub(super) fn panel(app: &App, p: Palette) -> Element<'_, Msg> {
         None,
     )
 }
-
-/// A muted line of text for empty and loading states.
-pub(super) fn note<'a>(message: impl Into<String>, p: Palette) -> iced::widget::Column<'a, Msg> {
-    let look = Look::new(p);
-    iced::widget::Column::new().push(ui::t(&look, Role::Secondary, message.into()))
-}

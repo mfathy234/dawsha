@@ -34,5 +34,8 @@ pub const MONO: Font = Font {
     family: Family::Name("JetBrains Mono"),
     ..Font::MONOSPACE
 };
+/// The terminal grid. The cell size is measured with this font, so the grid and its painted runs
+/// (`paint.rs`) must both use it.
+pub const TERMINAL: Font = Font::MONOSPACE;
 /// Arabic interface text.
 pub const ARABIC: Font = Font::with_name("Dawsha Arabic");

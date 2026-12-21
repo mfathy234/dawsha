@@ -50,7 +50,6 @@ mod session;
 mod settings;
 mod sidebar;
 mod skills;
-mod svg_path;
 mod terminal;
 mod tools;
 mod top_bar;
@@ -266,7 +265,7 @@ fn pane_header<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Elemen
         home_marks::agent_mark(&look, pane.kind, app.settings.theme),
         ui::pane_title(&look, focused, format!("{} · {}", i + 1, pane.name)).into(),
     ];
-    lead.extend(pr_watch::header_items(app, pane, p));
+    lead.extend(pr_watch::header_items(app, pane, &look));
     let ink = if focused { Ink::Anchor } else { Ink::Needs };
     if let Some(code) = pane.exit {
         let note = match code {

@@ -1,222 +1,169 @@
-//! The Clean up worktrees dialog: the project's linked worktrees with badges, the filter chips, a tick per row, the branch box,
-//! and the two confirms (the removal, and the extra one when work may be lost). Its rules are in `worktrees_ui`.
+//! The worktree cleanup dialog: filters, selected rows, branch cleanup and named confirms.
 
-use super::dialogs::modal;
-use super::widgets::{bold, control, danger};
 use crate::app::Msg;
 use crate::delivery_ui::DeliveryMsg as Dm;
 use crate::theme::Palette;
+use crate::ui::{self, Ink, Kind, Look, Role, SegStyle, Tone};
 use crate::worktrees_ui::{self as wt, CleanupAsk, CleanupRow, CleanupState};
 use dawsha_workspace::{cleanup_title, Badge, BadgeTone};
-use iced::widget::{button, checkbox, column, container, row, scrollable, text, Column, Space};
-use iced::{Border, Color, Element, Length, Padding};
-
-/// The width of the dialog card in pixels.
-const CARD_WIDTH: f32 = 720.0;
-/// The height of the list in pixels.
-const LIST_HEIGHT: f32 = 320.0;
+use iced::widget::{column, row, Column};
+use iced::{Element, Length};
 
 fn act(message: Dm) -> Msg {
     Msg::Delivery(message)
 }
 
-fn tone_color(tone: BadgeTone, p: Palette) -> Color {
+fn badge_tone(tone: BadgeTone) -> Tone {
     match tone {
-        BadgeTone::Good => p.working,
-        BadgeTone::Warn => p.needs,
-        BadgeTone::Info => p.text3,
+        BadgeTone::Good => Tone::Done,
+        BadgeTone::Warn => Tone::Needs,
+        BadgeTone::Info => Tone::Muted,
     }
 }
 
-fn badge_view(badge: &Badge, p: Palette) -> Element<'static, Msg> {
-    text(badge.label.clone())
-        .size(11)
-        .color(tone_color(badge.tone, p))
-        .into()
+fn badge_view(badge: &Badge, look: &Look) -> Element<'static, Msg> {
+    ui::chip(look, badge_tone(badge.tone), badge.label.clone()).into()
 }
 
-fn filter_chips(state: &CleanupState, p: Palette) -> Element<'static, Msg> {
-    let chips = state
+fn filter_chips(state: &CleanupState, look: &Look) -> Element<'static, Msg> {
+    let items = state
         .filter_counts()
         .into_iter()
         .map(|(filter, label, count)| {
-            let on = state.filter == filter;
-            button(text(format!("{label} {count}")).size(12))
-                .padding(Padding::from([3.0, 10.0]))
-                .style(move |_, status| control(p, status, on))
-                .on_press(act(Dm::CleanupFilter(filter)))
-                .into()
-        });
-    row(chips.collect::<Vec<Element<'static, Msg>>>())
-        .spacing(6)
-        .into()
+            ui::segment(
+                format!("{label} {count}"),
+                state.filter == filter,
+                act(Dm::CleanupFilter(filter)),
+            )
+        })
+        .collect();
+    ui::segmented(look, SegStyle::Quiet, true, items)
 }
 
-fn cleanup_row(entry: CleanupRow, p: Palette) -> Element<'static, Msg> {
+fn cleanup_row(entry: CleanupRow, look: &Look) -> Element<'static, Msg> {
     let path = entry.path.clone();
-    let check =
-        checkbox(entry.ticked).on_toggle_maybe(entry.removable.then_some(move |on: bool| {
+    let lead: Element<'static, Msg> = if entry.removable {
+        ui::check(look, "", entry.ticked, move |on| {
             act(Dm::CleanupTick {
                 path: path.clone(),
                 on,
             })
-        }));
-    let names = column![
-        text(entry.branch.clone())
-            .size(13)
-            .font(bold())
-            .color(p.text),
-        text(entry.folder.clone()).size(11).color(p.text3),
-    ]
-    .width(Length::FillPortion(3));
-    let badges = row(entry
-        .badges
-        .iter()
-        .map(|badge| badge_view(badge, p))
-        .collect::<Vec<_>>())
-    .spacing(6)
-    .width(Length::FillPortion(3));
-    let detail = text(entry.detail.clone())
-        .size(11)
-        .color(p.text3)
-        .width(Length::FillPortion(2));
-    container(
-        row![check, names, badges, detail]
-            .spacing(10)
-            .align_y(iced::Alignment::Center),
-    )
-    .padding(Padding::from([6.0, 8.0]))
-    .style(move |_| container::Style {
-        background: None,
-        border: Border {
-            color: p.line,
-            width: 0.0,
-            radius: 0.0.into(),
-        },
-        ..container::Style::default()
-    })
-    .into()
+        })
+    } else {
+        ui::chip(look, Tone::Muted, "In use").into()
+    };
+    let mut item = ui::list_row(look, entry.branch.clone())
+        .lead(ui::Lead::Element(lead))
+        .secondary(format!("{} · {}", entry.folder, entry.detail));
+    for badge in &entry.badges {
+        item = item.trailing(badge_view(badge, look));
+    }
+    item.into()
 }
 
-fn list_body(state: &CleanupState, now: i64, p: Palette) -> Element<'static, Msg> {
+fn list_body(state: &CleanupState, now: i64, look: &Look) -> Element<'static, Msg> {
     let rows = state.rows(now);
-    let body: Column<'static, Msg> = if rows.is_empty() {
+    if rows.is_empty() {
         let message = if state.candidates.is_empty() {
             wt::empty_text(&state.project)
         } else {
             "No worktrees match this filter.".to_string()
         };
-        Column::new().push(text(message).size(12).color(p.text2))
-    } else {
-        Column::with_children(rows.into_iter().map(|entry| cleanup_row(entry, p))).spacing(2)
-    };
-    scrollable(body).height(Length::Fixed(LIST_HEIGHT)).into()
+        return ui::empty_line(look, message);
+    }
+    let mut list = Column::new().spacing(ui::tokens::SP1);
+    for entry in rows {
+        list = list.push(cleanup_row(entry, look));
+    }
+    ui::scroll(look, list)
 }
 
-/// The dialog itself: the list, the tools, the branch box and the footer with the count on the removal button.
+/// The dialog itself: the list, the tools, the branch box and the removal action.
 pub(super) fn cleanup_dialog(state: &CleanupState, now: i64, p: Palette) -> Element<'static, Msg> {
+    let look = Look::new(p);
     let plan = state.plan();
-    let all_ticked = state.all_shown_ticked();
-    let mut footer = row![Space::new().width(Length::Fill)]
-        .spacing(8)
-        .align_y(iced::Alignment::Center);
-    footer = footer.push(
-        button(text("Cancel").size(13))
-            .padding(Padding::from([5.0, 12.0]))
-            .style(move |_, status| control(p, status, false))
-            .on_press_maybe((!state.busy).then(|| act(Dm::CloseCleanup))),
-    );
-    footer = footer.push(
-        button(text(state.remove_button()).size(13).font(bold()))
-            .padding(Padding::from([5.0, 12.0]))
-            .style(move |_, status| danger(p, status))
-            .on_press_maybe(
-                (!plan.items.is_empty() && !state.busy).then(|| act(Dm::CleanupPressed)),
-            ),
-    );
-    let branches = wt::can_delete_branches(&plan).then(|| {
-        checkbox(state.delete_branches)
-            .label(wt::branch_box_text(&plan))
-            .size(14)
-            .text_size(12)
-            .on_toggle(|on: bool| act(Dm::CleanupBranches(on)))
-    });
     let tools = row![
-        checkbox(all_ticked)
-            .on_toggle_maybe((!state.busy).then_some(|on: bool| act(Dm::CleanupAll(on)))),
-        filter_chips(state, p),
-        Space::new().width(Length::Fill),
-        button(text("Refresh").size(12))
-            .padding(Padding::from([4.0, 11.0]))
-            .style(move |_, status| control(p, status, false))
+        ui::check_maybe(
+            &look,
+            "Select all",
+            state.all_shown_ticked(),
+            (!state.busy)
+                .then(|| Box::new(|on| act(Dm::CleanupAll(on))) as Box<dyn Fn(bool) -> Msg>),
+        ),
+        filter_chips(state, &look),
+        iced::widget::Space::new().width(Length::Fill),
+        ui::btn(&look, Kind::Ghost, "Refresh")
             .on_press_maybe((!state.busy).then(|| act(Dm::CleanupRefresh))),
     ]
-    .spacing(10)
-    .align_y(iced::Alignment::Center);
-    let mut card = column![
-        text(cleanup_title(&state.project))
-            .size(16)
-            .font(bold())
-            .color(p.text),
-        text(wt::CLEANUP_INTRO).size(12).color(p.text2),
+    .spacing(ui::tokens::SP2)
+    .wrap();
+    let mut content = column![
+        ui::t(&look, Role::Body, wt::CLEANUP_INTRO),
         tools,
-        text(state.status.clone()).size(12).color(p.text2),
-        list_body(state, now, p),
+        ui::tc(&look, Role::Secondary, Ink::Text2, state.status.clone()),
+        list_body(state, now, &look),
     ]
-    .spacing(10)
-    .width(Length::Fixed(CARD_WIDTH));
-    if let Some(branches) = branches {
-        card = card.push(branches);
+    .spacing(ui::tokens::SP3);
+    if wt::can_delete_branches(&plan) {
+        content = content.push(ui::check(
+            &look,
+            wt::branch_box_text(&plan),
+            state.delete_branches,
+            |on| act(Dm::CleanupBranches(on)),
+        ));
     }
-    card = card.push(footer);
-    modal(card, p)
+    let actions = row![
+        iced::widget::Space::new().width(Length::Fill),
+        ui::btn(&look, Kind::Default, "Cancel")
+            .on_press_maybe((!state.busy).then(|| act(Dm::CloseCleanup))),
+        ui::btn(&look, Kind::Danger, state.remove_button()).on_press_maybe(
+            (!plan.items.is_empty() && !state.busy).then(|| act(Dm::CleanupPressed)),
+        ),
+    ]
+    .spacing(ui::tokens::SP2)
+    .wrap();
+    ui::dialog_layer(
+        &look,
+        ui::dialog_card(
+            &look,
+            640.0,
+            column![
+                ui::t(&look, Role::DialogTitle, cleanup_title(&state.project)),
+                content,
+                actions,
+            ]
+            .spacing(ui::tokens::SP3),
+        ),
+    )
 }
 
-/// The confirm before the removal, or before the removal of work that may be lost. It names the folders or the risks.
+/// The confirmation before removal or before removing work that may be lost.
 pub(super) fn cleanup_ask(ask: &CleanupAsk, p: Palette) -> Element<'static, Msg> {
-    let (title, body, button_label, on_press) = match ask {
+    let look = Look::new(p);
+    let dialog = match ask {
         CleanupAsk::Removal(plan) => {
             let copy = wt::removal_copy(plan);
-            let folders = copy.folders.join("\n");
-            (
-                copy.title,
-                format!("{}\n{folders}", copy.body),
-                copy.button,
+            ui::confirm_many(
+                &look,
+                ui::Verb::Remove,
+                "worktrees",
+                &copy.folders,
                 act(Dm::CleanupConfirm),
+                act(Dm::CancelAsk),
             )
         }
         CleanupAsk::Risks(plan) => match wt::risks_copy(plan) {
-            Some(copy) => (
-                copy.title.to_string(),
-                copy.body,
-                copy.button,
+            Some(copy) => ui::confirm(
+                &look,
+                ui::Verb::Remove,
+                "worktree",
+                &plan.folders.join(", "),
+                &copy.body,
                 act(Dm::CleanupConfirmRisks),
-            ),
-            None => (
-                String::new(),
-                String::new(),
-                String::new(),
                 act(Dm::CancelAsk),
             ),
+            None => ui::empty_line(&look, "No risky worktrees need confirmation."),
         },
     };
-    let card = column![
-        text(title).size(16).font(bold()).color(p.text),
-        text(body).size(13).color(p.text2),
-        row![
-            Space::new().width(Length::Fill),
-            button(text("Cancel").size(13))
-                .padding(Padding::from([5.0, 12.0]))
-                .style(move |_, status| control(p, status, false))
-                .on_press(act(Dm::CancelAsk)),
-            button(text(button_label).size(13).font(bold()))
-                .padding(Padding::from([5.0, 12.0]))
-                .style(move |_, status| danger(p, status))
-                .on_press(on_press),
-        ]
-        .spacing(8),
-    ]
-    .spacing(12)
-    .width(Length::Fixed(460.0));
-    modal(card, p)
+    ui::dialog_layer(&look, dialog)
 }

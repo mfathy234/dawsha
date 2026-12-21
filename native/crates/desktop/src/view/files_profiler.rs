@@ -1,237 +1,254 @@
 //! The Files screen's process picker, live counters, traces and heap comparisons.
 
-use super::widgets::{control, danger, primary};
 use crate::app::Msg;
-use crate::files_ui::ProfilerState;
+use crate::files_ui::{FilesMsg, ProfilerState};
 use crate::theme::Palette;
-use iced::widget::{button, column, row, scrollable, text, Space};
-use iced::{Element, Length, Padding};
+use crate::ui::{self, Ink, Kind, Look, Role, Size};
+use iced::widget::{column, row, Space};
+use iced::{Element, Length};
 
 /// Draws profiler status and the available process and result controls.
-pub(super) fn profiler_view(state: &ProfilerState, p: Palette) -> Element<'static, Msg> {
+pub(super) fn profiler_view(state: &ProfilerState, p: Palette) -> Element<'_, Msg> {
+    let look = Look::new(p);
     let mut body = column![
-        text("Profiler").size(16),
-        button(text("Refresh status and processes").size(12))
-            .padding(Padding::from([4.0, 10.0]))
-            .style(move |_, s| primary(p, s))
-            .on_press(Msg::Files(crate::files_ui::FilesMsg::ProfilerRefresh)),
-        row![
-            button(text("Install dotnet-trace").size(12))
-                .padding(Padding::from([4.0, 10.0]))
-                .style(move |_, s| control(p, s, false))
-                .on_press(Msg::Files(crate::files_ui::FilesMsg::ProfilerInstall(
-                    dawsha_profiler::model::ProfilerToolName::DotnetTrace
-                ))),
-            button(text("Install dotnet-counters").size(12))
-                .padding(Padding::from([4.0, 10.0]))
-                .style(move |_, s| control(p, s, false))
-                .on_press(Msg::Files(crate::files_ui::FilesMsg::ProfilerInstall(
-                    dawsha_profiler::model::ProfilerToolName::DotnetCounters
-                ))),
-            button(text("Install dotnet-gcdump").size(12))
-                .padding(Padding::from([4.0, 10.0]))
-                .style(move |_, s| control(p, s, false))
-                .on_press(Msg::Files(crate::files_ui::FilesMsg::ProfilerInstall(
-                    dawsha_profiler::model::ProfilerToolName::DotnetGcdump
-                ))),
-        ]
-        .spacing(6)
-        .wrap(),
-    ];
+        ui::page_header(
+            &look,
+            "Profiler",
+            None,
+            vec![
+                ui::btn(&look, Kind::Primary, "Refresh status and processes")
+                    .size(Size::Sm)
+                    .on_press(Msg::Files(FilesMsg::ProfilerRefresh))
+                    .into()
+            ]
+        ),
+        install_tools(&look),
+    ]
+    .spacing(ui::tokens::SP4);
     if let Some(status) = &state.status {
-        body = body.push(
-            text(if status.dotnet {
-                ".NET is available"
+        let label = if status.dotnet {
+            ".NET is available"
+        } else {
+            ".NET was not found"
+        };
+        body = body.push(ui::chip(
+            &look,
+            if status.dotnet {
+                ui::Tone::Done
             } else {
-                ".NET was not found"
-            })
-            .size(12)
-            .color(p.text2),
-        );
+                ui::Tone::Error
+            },
+            label,
+        ));
         for (tool, installed) in &status.tools {
             body = body.push(
-                text(format!(
-                    "{}: {}",
-                    tool.as_str(),
-                    if *installed {
-                        "Installed"
-                    } else {
-                        "Not installed"
-                    }
-                ))
-                .size(12),
+                ui::list_row(
+                    &look,
+                    format!(
+                        "{}: {}",
+                        tool.as_str(),
+                        if *installed {
+                            "Installed"
+                        } else {
+                            "Not installed"
+                        }
+                    ),
+                )
+                .light(),
             );
         }
         if let Some(recording) = &status.recording {
-            body = body.push(
-                text(format!(
-                    "Recording {} (pid {})",
-                    recording.name, recording.pid
-                ))
-                .size(12),
-            );
+            body = body.push(ui::chip(
+                &look,
+                ui::Tone::Needs,
+                format!("Recording {} (pid {})", recording.name, recording.pid),
+            ));
         }
     } else {
-        body = body.push(
-            text("Profiler status has not been checked.")
-                .size(12)
-                .color(p.text2),
-        );
+        body = body.push(ui::empty_line(
+            &look,
+            "Profiler status has not been checked.",
+        ));
     }
     if let Some(message) = &state.message {
-        body = body.push(text(message.clone()).size(12).color(p.err));
+        body = body.push(ui::callout(
+            &look,
+            ui::Severity::Error,
+            message.clone(),
+            None,
+        ));
     }
-    body = body.push(text("Processes").size(14));
-    if state.processes.is_empty() {
-        body = body.push(
-            text("No running .NET processes were found.")
-                .size(12)
-                .color(p.text2),
-        );
-    }
-    for process in &state.processes {
-        let selected = state.selected_pid == Some(process.pid);
-        body = body.push(
-            button(
-                text(format!(
-                    "{}{}  (pid {})",
-                    if selected { "● " } else { "" },
-                    process.name,
-                    process.pid
-                ))
-                .size(12),
-            )
-            .padding(Padding::from([4.0, 10.0]))
-            .style(move |_, status| control(p, status, selected))
-            .on_press(Msg::Files(crate::files_ui::FilesMsg::ProfilerSelect(
-                process.pid,
-            ))),
-        );
-    }
+    body = body.push(processes(state, &look));
     body = body.push(
         row![
-            button(text("Start counters").size(12))
-                .padding(Padding::from([4.0, 10.0]))
-                .style(move |_, s| primary(p, s))
-                .on_press(Msg::Files(crate::files_ui::FilesMsg::ProfilerCountersStart)),
-            button(text("Stop counters").size(12))
-                .padding(Padding::from([4.0, 10.0]))
-                .style(move |_, s| danger(p, s))
-                .on_press(Msg::Files(crate::files_ui::FilesMsg::ProfilerCountersStop)),
-            button(text("Record trace").size(12))
-                .padding(Padding::from([4.0, 10.0]))
-                .style(move |_, s| control(p, s, false))
-                .on_press(Msg::Files(crate::files_ui::FilesMsg::ProfilerRecordStart)),
-            button(text("Stop recording").size(12))
-                .padding(Padding::from([4.0, 10.0]))
-                .style(move |_, s| danger(p, s))
-                .on_press(Msg::Files(crate::files_ui::FilesMsg::ProfilerRecordStop)),
-            button(text("Cancel recording").size(12))
-                .padding(Padding::from([4.0, 10.0]))
-                .style(move |_, s| control(p, s, false))
-                .on_press(Msg::Files(crate::files_ui::FilesMsg::ProfilerRecordCancel)),
+            ui::btn(&look, Kind::Primary, "Start counters")
+                .size(Size::Sm)
+                .on_press(Msg::Files(FilesMsg::ProfilerCountersStart)),
+            ui::btn(&look, Kind::Danger, "Stop counters")
+                .size(Size::Sm)
+                .on_press(Msg::Files(FilesMsg::ProfilerCountersStop)),
+            ui::btn(&look, Kind::Default, "Record trace")
+                .size(Size::Sm)
+                .on_press(Msg::Files(FilesMsg::ProfilerRecordStart)),
+            ui::btn(&look, Kind::Danger, "Stop recording")
+                .size(Size::Sm)
+                .on_press(Msg::Files(FilesMsg::ProfilerRecordStop)),
+            ui::btn(&look, Kind::Default, "Cancel recording")
+                .size(Size::Sm)
+                .on_press(Msg::Files(FilesMsg::ProfilerRecordCancel)),
         ]
-        .spacing(6)
+        .spacing(ui::tokens::SP2)
         .wrap(),
     );
-    body = body
-        .push(text("Live counters · refreshed every second while this panel is shown").size(13));
-    if state.counter_samples.is_empty() {
-        body = body.push(text("No counter samples yet.").size(11).color(p.text2));
-    }
-    for sample in state.counter_samples.iter().rev().take(10).rev() {
-        body = body.push(
-            text(format!(
-                "#{}  CPU {}% · Memory {} MB · Alloc {} MB/s · GC {}/{}/{}",
-                sample.seq,
-                value(sample.cpu),
-                value(sample.memory),
-                value(sample.alloc),
-                value(sample.gc0),
-                value(sample.gc1),
-                value(sample.gc2)
-            ))
-            .size(11),
+    body = body.push(counters(state, &look));
+    body = body.push(traces(state, &look));
+    body = body.push(heaps(state, &look));
+    ui::page(&look, body)
+}
+
+fn install_tools(look: &Look) -> Element<'static, Msg> {
+    let tools = [
+        (
+            "Install dotnet-trace",
+            dawsha_profiler::model::ProfilerToolName::DotnetTrace,
+        ),
+        (
+            "Install dotnet-counters",
+            dawsha_profiler::model::ProfilerToolName::DotnetCounters,
+        ),
+        (
+            "Install dotnet-gcdump",
+            dawsha_profiler::model::ProfilerToolName::DotnetGcdump,
+        ),
+    ];
+    let mut items = row![].spacing(ui::tokens::SP2);
+    for (label, tool) in tools {
+        items = items.push(
+            ui::btn(look, Kind::Default, label)
+                .size(Size::Sm)
+                .on_press(Msg::Files(FilesMsg::ProfilerInstall(tool))),
         );
     }
-    body = body.push(text("Traces").size(14));
+    items.wrap().into()
+}
+
+fn processes<'a>(state: &'a ProfilerState, look: &Look) -> Element<'a, Msg> {
+    let mut rows = column![].spacing(ui::tokens::SP1);
+    if state.processes.is_empty() {
+        rows = rows.push(ui::empty_line(
+            look,
+            "No running .NET processes were found.",
+        ));
+    }
+    for process in &state.processes {
+        rows = rows.push(
+            ui::list_row(look, process.name.clone())
+                .meta(format!("pid {}", process.pid))
+                .selected(state.selected_pid == Some(process.pid))
+                .on_press(Msg::Files(FilesMsg::ProfilerSelect(process.pid))),
+        );
+    }
+    ui::section(look, "Processes", None, rows)
+}
+
+fn counters(state: &ProfilerState, look: &Look) -> Element<'static, Msg> {
+    let mut rows = column![ui::tc(
+        look,
+        Role::Secondary,
+        Ink::Text2,
+        "Live counters · refreshed every second while this panel is shown"
+    )]
+    .spacing(ui::tokens::SP1);
+    if state.counter_samples.is_empty() {
+        rows = rows.push(ui::empty_line(look, "No counter samples yet."));
+    }
+    for sample in state.counter_samples.iter().rev().take(10).rev() {
+        rows = rows.push(
+            ui::list_row(
+                look,
+                format!(
+                    "#{}  CPU {}% · Memory {} MB · Alloc {} MB/s · GC {}/{}/{}",
+                    sample.seq,
+                    value(sample.cpu),
+                    value(sample.memory),
+                    value(sample.alloc),
+                    value(sample.gc0),
+                    value(sample.gc1),
+                    value(sample.gc2)
+                ),
+            )
+            .light(),
+        );
+    }
+    ui::section(look, "Live counters", None, rows)
+}
+
+fn traces<'a>(state: &'a ProfilerState, look: &Look) -> Element<'a, Msg> {
+    let mut rows = column![].spacing(ui::tokens::SP1);
+    if state.traces.is_empty() {
+        rows = rows.push(ui::empty_line(look, "Recorded traces will appear here."));
+    }
     for trace in &state.traces {
-        body = body.push(
+        rows = rows.push(
             row![
-                button(text(format!("{} · {} bytes", trace.label, trace.bytes)).size(12))
-                    .padding(Padding::from([4.0, 10.0]))
-                    .style(move |_, s| control(p, s, false))
-                    .on_press(Msg::Files(crate::files_ui::FilesMsg::ProfilerOpenTrace(
-                        trace.id.clone()
-                    ))),
-                button(text("Export trace").size(12))
-                    .padding(Padding::from([4.0, 10.0]))
-                    .style(move |_, s| control(p, s, false))
-                    .on_press(Msg::Files(crate::files_ui::FilesMsg::ProfilerExport(
+                ui::list_row(look, format!("{} · {} bytes", trace.label, trace.bytes))
+                    .on_press(Msg::Files(FilesMsg::ProfilerOpenTrace(trace.id.clone()))),
+                ui::btn(look, Kind::Default, "Export trace")
+                    .size(Size::Sm)
+                    .on_press(Msg::Files(FilesMsg::ProfilerExport(
                         trace.id.clone(),
                         false
                     ))),
-                button(text("Export hot paths").size(12))
-                    .padding(Padding::from([4.0, 10.0]))
-                    .style(move |_, s| control(p, s, false))
-                    .on_press(Msg::Files(crate::files_ui::FilesMsg::ProfilerExport(
-                        trace.id.clone(),
-                        true
-                    ))),
+                ui::btn(look, Kind::Default, "Export hot paths")
+                    .size(Size::Sm)
+                    .on_press(Msg::Files(FilesMsg::ProfilerExport(trace.id.clone(), true))),
             ]
-            .spacing(6)
+            .spacing(ui::tokens::SP2)
             .wrap(),
         );
     }
     if let Some(id) = &state.opened_trace {
-        body = body.push(text(format!("Flame chart · trace {id}")).size(13));
-        body = body.push(super::files_profiler_chart::chart(state));
+        rows = rows.push(ui::section(
+            look,
+            format!("Flame chart · trace {id}"),
+            None,
+            super::files_profiler_chart::chart(state, look),
+        ));
         if let Some((frame, milliseconds)) = &state.hovered_frame {
-            body = body.push(
-                text(format!("{frame} · {milliseconds:.2} ms total"))
-                    .size(11)
-                    .color(p.text2),
-            );
+            rows = rows.push(ui::tc(
+                look,
+                Role::Secondary,
+                Ink::Text2,
+                format!("{frame} · {milliseconds:.2} ms total"),
+            ));
         }
         for path in state.hot_paths.iter().take(40) {
-            body = body.push(text(path.clone()).size(11));
+            rows = rows.push(ui::list_row(look, path.clone()).light());
         }
     }
-    body = body.push(
-        row![
-            text("Heap snapshots").size(14),
-            Space::new().width(Length::Fill),
-            button(text("Take snapshot").size(12))
-                .padding(Padding::from([4.0, 10.0]))
-                .style(move |_, s| primary(p, s))
-                .on_press(Msg::Files(crate::files_ui::FilesMsg::ProfilerHeapTake)),
-        ]
-        .spacing(6)
-        .wrap(),
-    );
+    ui::section(look, "Traces", None, rows)
+}
+
+fn heaps<'a>(state: &'a ProfilerState, look: &Look) -> Element<'a, Msg> {
+    let mut rows = column![].spacing(ui::tokens::SP1);
     for (index, heap) in state.heaps.iter().enumerate() {
-        body = body.push(
-            text(format!(
-                "{} · {:.1} MB · pid {}",
-                heap.label, heap.megabytes, heap.pid
-            ))
-            .size(12),
+        rows = rows.push(
+            ui::list_row(look, format!("{} · {:.1} MB", heap.label, heap.megabytes))
+                .meta(format!("pid {}", heap.pid))
+                .light(),
         );
         if let Some(before) = index
             .checked_sub(1)
             .and_then(|previous| state.heaps.get(previous))
         {
-            body = body.push(
-                button(
-                    text(format!(
-                        "Diff with previous: {} → {}",
-                        before.label, heap.label
-                    ))
-                    .size(10),
+            rows = rows.push(
+                ui::btn(
+                    look,
+                    Kind::Default,
+                    format!("Diff with previous: {} → {}", before.label, heap.label),
                 )
-                .padding(Padding::from([4.0, 10.0]))
-                .style(move |_, s| control(p, s, false))
-                .on_press(Msg::Files(crate::files_ui::FilesMsg::ProfilerHeapDiff(
+                .size(Size::Sm)
+                .on_press(Msg::Files(FilesMsg::ProfilerHeapDiff(
                     before.id.clone(),
                     heap.id.clone(),
                 ))),
@@ -239,25 +256,38 @@ pub(super) fn profiler_view(state: &ProfilerState, p: Palette) -> Element<'stati
         }
     }
     if let Some(diff) = &state.heap_diff {
-        body = body.push(
-            text(format!(
+        rows = rows.push(ui::chip(
+            look,
+            ui::Tone::Neutral,
+            format!(
                 "Heap change: {} bytes · {} objects added",
                 diff.bytes_delta, diff.objects_added
-            ))
-            .size(12),
-        );
+            ),
+        ));
         for item in diff.rows.iter().take(30) {
-            body = body.push(
-                text(format!(
-                    "{} · {:+} bytes · {:+} objects",
-                    item.name, item.bytes_delta, item.count_delta
-                ))
-                .size(11),
+            rows = rows.push(
+                ui::list_row(
+                    look,
+                    format!(
+                        "{} · {:+} bytes · {:+} objects",
+                        item.name, item.bytes_delta, item.count_delta
+                    ),
+                )
+                .light(),
             );
         }
     }
-    scrollable(body.spacing(7).padding(8))
-        .height(Length::Fill)
+    let head = row![
+        ui::tc(look, Role::SectionTitle, Ink::Text, "Heap snapshots"),
+        Space::new().width(Length::Fill),
+        ui::btn(look, Kind::Primary, "Take snapshot")
+            .size(Size::Sm)
+            .on_press(Msg::Files(FilesMsg::ProfilerHeapTake))
+    ]
+    .spacing(ui::tokens::SP2)
+    .wrap();
+    column![head, ui::section(look, "", None, rows)]
+        .spacing(ui::tokens::SP2)
         .into()
 }
 
