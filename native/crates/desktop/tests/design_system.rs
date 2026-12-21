@@ -8,7 +8,6 @@ use std::path::{Path, PathBuf};
 /// Screens not yet rebuilt on the design system.
 const LEGACY: &[&str] = &[
     "accounts.rs",
-    "branch_picker.rs",
     "chat.rs",
     "companion.rs",
     "delivery.rs",
