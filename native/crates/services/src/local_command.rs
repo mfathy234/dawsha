@@ -1,8 +1,11 @@
 //! Runs local tools (Docker, PowerShell, ps) with a timeout, a pinned environment and no inherited DOCKER_ settings (dockerCli.ts, serviceResources.ts).
 
 use std::io::Read;
+use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -22,6 +25,17 @@ pub const DOCKER_HOST: &str = if cfg!(windows) {
 pub trait LocalCommands {
     /// Runs `file` with `args` and returns its output.
     fn run(&self, file: &str, args: &[String]) -> ServiceResult<String>;
+
+    /// Follows a process's output until it exits or `stop` is set.
+    fn follow(
+        &self,
+        _file: &str,
+        _args: &[String],
+        _stop: &AtomicBool,
+        _line: &mut dyn FnMut(String),
+    ) -> ServiceResult<()> {
+        Err(ServiceError::new("This command cannot stream output."))
+    }
 }
 
 /// The real runner: resolves the executable to an absolute path, clears DOCKER_ variables and enforces a timeout.
@@ -85,6 +99,7 @@ impl LocalCommands for SystemCommands {
     fn run(&self, file: &str, args: &[String]) -> ServiceResult<String> {
         let executable = absolute_executable(file)?;
         let mut command = Command::new(executable);
+        hide_console(&mut command);
         command
             .args(args)
             .env("LC_ALL", "C")
@@ -120,4 +135,94 @@ impl LocalCommands for SystemCommands {
         }
         Ok(merge_log_streams(&out, &err))
     }
+
+    fn follow(
+        &self,
+        file: &str,
+        args: &[String],
+        stop: &AtomicBool,
+        line: &mut dyn FnMut(String),
+    ) -> ServiceResult<()> {
+        let executable = absolute_executable(file)?;
+        let mut command = Command::new(executable);
+        hide_console(&mut command);
+        command
+            .args(args)
+            .env("LC_ALL", "C")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        for (key, _) in std::env::vars_os() {
+            if key
+                .to_string_lossy()
+                .to_ascii_uppercase()
+                .starts_with("DOCKER_")
+            {
+                command.env_remove(key);
+            }
+        }
+        let mut child = command.spawn()?;
+        let stdout = child.stdout.take();
+        let stderr = child.stderr.take();
+        let (sender, receiver) = mpsc::channel();
+        if let Some(pipe) = stdout {
+            let sender = sender.clone();
+            thread::spawn(move || stream_lines(pipe, sender));
+        }
+        if let Some(pipe) = stderr {
+            let sender = sender.clone();
+            thread::spawn(move || stream_lines(pipe, sender));
+        }
+        drop(sender);
+        follow_lines(&mut child, &receiver, stop, line)
+    }
+}
+
+fn stream_lines(pipe: impl Read + Send + 'static, sender: mpsc::Sender<String>) {
+    for item in BufReader::new(pipe).lines() {
+        match item {
+            Ok(text) => {
+                if sender.send(text).is_err() {
+                    break;
+                }
+            }
+            Err(_) => break,
+        }
+    }
+}
+
+fn follow_lines(
+    child: &mut Child,
+    receiver: &mpsc::Receiver<String>,
+    stop: &AtomicBool,
+    line: &mut dyn FnMut(String),
+) -> ServiceResult<()> {
+    loop {
+        if stop.load(Ordering::Relaxed) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Ok(());
+        }
+        if let Ok(text) = receiver.recv_timeout(Duration::from_millis(30)) {
+            line(text);
+        }
+        if child.try_wait()?.is_some() {
+            while let Ok(text) = receiver.try_recv() {
+                line(text);
+            }
+            return Ok(());
+        }
+    }
+}
+
+/// Keeps a console window from flashing up when the window app starts a console tool.
+fn hide_console(command: &mut Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    #[cfg(not(windows))]
+    let _ = command;
 }

@@ -71,6 +71,7 @@ pub(super) fn window_event(app: &mut App, id: window::Id, event: window::Event) 
 
 /// Stops the Missions engine before the app exits.
 pub(super) fn quit(app: &App) -> Task<Msg> {
+    app.services.runtime.stop_container_log();
     close_engine(app);
     iced::exit()
 }

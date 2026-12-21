@@ -881,6 +881,9 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             }
         }
         Msg::SetLayout(layout) => {
+            if layout != Layout::Services {
+                app.services.runtime.stop_container_log();
+            }
             app.layout = layout;
             resize_all(app);
             if layout == Layout::Chat {

@@ -4,13 +4,14 @@ mod common;
 
 use std::cell::RefCell;
 use std::fs;
+use std::sync::atomic::AtomicBool;
 
 use common::TempTree;
 use dawsha_services::error::{ServiceError, ServiceResult};
 use dawsha_services::local_command::LocalCommands;
 use dawsha_services::service_resources::{
-    env_keys, parse_containers, parse_process_lines, read_service_resources, CommandProcesses,
-    ProcessSource,
+    env_keys, follow_container_log, parse_containers, parse_process_lines, read_service_resources,
+    CommandProcesses, ContainerLogBuffer, ProcessSource, CONTAINER_LOG_ROWS,
 };
 
 struct Scripted<F: Fn(&str, &[String]) -> ServiceResult<String>> {
@@ -32,6 +33,66 @@ fn scripted<F: Fn(&str, &[String]) -> ServiceResult<String>>(respond: F) -> Scri
         respond,
         calls: RefCell::new(Vec::new()),
     }
+}
+
+struct FakeFollow;
+impl LocalCommands for FakeFollow {
+    fn run(&self, _: &str, _: &[String]) -> ServiceResult<String> {
+        Ok(String::new())
+    }
+    fn follow(
+        &self,
+        file: &str,
+        args: &[String],
+        _: &AtomicBool,
+        line: &mut dyn FnMut(String),
+    ) -> ServiceResult<()> {
+        assert_eq!(file, "docker");
+        assert_eq!(
+            &args[2..],
+            [
+                "logs",
+                "--timestamps",
+                "--tail",
+                "250",
+                "--follow",
+                "abcdef012345"
+            ]
+        );
+        line("2026-01-01T00:00:00Z مرحبا".to_string());
+        line("2026-01-01T00:00:01Z next".to_string());
+        Ok(())
+    }
+}
+
+#[test]
+fn follows_timestamped_container_logs_and_rejects_invalid_ids() {
+    let mut output = Vec::new();
+    follow_container_log(
+        &FakeFollow,
+        "abcdef012345",
+        &AtomicBool::new(false),
+        &mut |line| output.push(line),
+    )
+    .expect("follow logs");
+    assert_eq!(
+        output,
+        ["2026-01-01T00:00:00Z مرحبا", "2026-01-01T00:00:01Z next"]
+    );
+    assert!(
+        follow_container_log(&FakeFollow, "bad", &AtomicBool::new(false), &mut |_| {}).is_err()
+    );
+}
+
+#[test]
+fn live_log_buffer_keeps_only_the_newest_two_thousand_lines() {
+    let mut log = ContainerLogBuffer::default();
+    for index in 0..=CONTAINER_LOG_ROWS {
+        log.append(index.to_string());
+    }
+    assert_eq!(log.text().lines().count(), CONTAINER_LOG_ROWS);
+    assert!(log.text().starts_with("1\n"));
+    assert!(log.text().ends_with("2000"));
 }
 
 fn metrics_text() -> String {
