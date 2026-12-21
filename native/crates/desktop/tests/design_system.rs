@@ -9,11 +9,6 @@ use std::path::{Path, PathBuf};
 const LEGACY: &[&str] = &[
     "chat.rs",
     "companion.rs",
-    "files_debug.rs",
-    "files_debug_run.rs",
-    "files_profiler.rs",
-    "files_profiler_chart.rs",
-    "http.rs",
     "pr_watch.rs",
     "recordings.rs",
     "skills.rs",

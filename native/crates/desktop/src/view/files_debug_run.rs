@@ -1,59 +1,52 @@
 //! Run controls and trust or debugger installation prompts for the Files panel.
 
-use super::super::widgets::{control, danger, primary};
 use crate::app::Msg;
 use crate::files_ui::{FilesDebugState, FilesMsg};
 use crate::theme::Palette;
-use iced::widget::{button, column, row, text};
-use iced::{Element, Padding};
+use crate::ui::{self, Ink, Kind, Look, Role, Size};
+use iced::widget::{column, row};
+use iced::Element;
 
 /// Draws the selected configuration's run, debug, stop and restart controls.
 pub(super) fn controls(state: &FilesDebugState, p: Palette) -> Element<'static, Msg> {
+    let look = Look::new(p);
     let can_run = state.selected.is_some() && !state.starting;
     row![
-        button(text("Run").size(12))
-            .padding(Padding::from([4.0, 10.0]))
-            .style(move |_, s| primary(p, s))
+        ui::btn(&look, Kind::Primary, "Run")
+            .size(Size::Sm)
             .on_press_maybe(can_run.then_some(Msg::Files(FilesMsg::DebugRun))),
-        button(text("Debug").size(12))
-            .padding(Padding::from([4.0, 10.0]))
-            .style(move |_, s| control(p, s, false))
+        ui::btn(&look, Kind::Default, "Debug")
+            .size(Size::Sm)
             .on_press_maybe(can_run.then_some(Msg::Files(FilesMsg::DebugStart))),
-        button(text("Stop").size(12))
-            .padding(Padding::from([4.0, 10.0]))
-            .style(move |_, s| danger(p, s))
+        ui::btn(&look, Kind::Danger, "Stop")
+            .size(Size::Sm)
             .on_press_maybe((!state.apps.is_empty()).then_some(Msg::Files(FilesMsg::DebugStop))),
-        button(text("Restart").size(12))
-            .padding(Padding::from([4.0, 10.0]))
-            .style(move |_, s| control(p, s, false))
+        ui::btn(&look, Kind::Default, "Restart")
+            .size(Size::Sm)
             .on_press_maybe((!state.apps.is_empty()).then_some(Msg::Files(FilesMsg::DebugRestart))),
     ]
-    .spacing(6)
+    .spacing(ui::tokens::SP2)
     .wrap()
     .into()
 }
 
 /// Draws the named project trust prompt and missing debugger installation prompt.
 pub(super) fn prompts<'a>(state: &'a FilesDebugState, p: Palette) -> Element<'a, Msg> {
-    let mut prompt = column![].spacing(5);
+    let look = Look::new(p);
+    let mut prompt = column![].spacing(ui::tokens::SP2);
     if let Some(config) = &state.trust_prompt {
         let history = if config.reason == dawsha_debug::model::TrustReason::Changed {
             "It has changed since it was last trusted."
         } else {
             "It has not been run in this project before."
         };
-        prompt = prompt.push(text(format!("Run {}?", config.name)).size(13).color(p.text));
-        prompt = prompt.push(text(format!("This configuration is shared through .dawsha/run.json. {history} Check what it will run before you continue.")).size(11).color(p.text2));
-        prompt = prompt.push(
-            text(format!(
-                "{} {}\nWorking folder: {}",
-                config.command, config.args, config.cwd
-            ))
-            .size(11)
-            .color(p.text2),
-        );
+        let mut card = column![
+            ui::tc(&look, Role::CardTitle, Ink::Text, format!("Run {}?", config.name)),
+            ui::tc(&look, Role::Body, Ink::Text2, format!("This configuration is shared through .dawsha/run.json. {history} Check what it will run before you continue.")),
+            ui::tc(&look, Role::MonoSm, Ink::Text2, format!("{} {}\nWorking folder: {}", config.command, config.args, config.cwd)),
+        ].spacing(ui::tokens::SP2);
         let environment = if config.env.is_empty() {
-            "None".to_string()
+            "None".to_owned()
         } else {
             config
                 .env
@@ -62,25 +55,29 @@ pub(super) fn prompts<'a>(state: &'a FilesDebugState, p: Palette) -> Element<'a,
                 .collect::<Vec<_>>()
                 .join("\n")
         };
-        prompt = prompt.push(
-            text(format!("Environment: {environment}"))
-                .size(11)
-                .color(p.text2),
-        );
-        prompt = prompt.push(
+        card = card.push(ui::tc(
+            &look,
+            Role::MonoSm,
+            Ink::Text2,
+            format!("Environment: {environment}"),
+        ));
+        card = card.push(
             row![
-                button(text(format!("Trust and run {}", config.name)).size(12))
-                    .padding(Padding::from([4.0, 10.0]))
-                    .style(move |_, s| primary(p, s))
-                    .on_press(Msg::Files(FilesMsg::DebugTrust)),
-                button(text("Cancel").size(12))
-                    .padding(Padding::from([4.0, 10.0]))
-                    .style(move |_, s| control(p, s, false))
+                ui::btn(
+                    &look,
+                    Kind::Primary,
+                    format!("Trust and run {}", config.name)
+                )
+                .size(Size::Sm)
+                .on_press(Msg::Files(FilesMsg::DebugTrust)),
+                ui::btn(&look, Kind::Default, "Cancel")
+                    .size(Size::Sm)
                     .on_press(Msg::Files(FilesMsg::DebugTrustCancel)),
             ]
-            .spacing(6)
+            .spacing(ui::tokens::SP2)
             .wrap(),
         );
+        prompt = prompt.push(ui::card(&look, card));
     }
     if let Some(tool) = &state.missing_toolchain {
         let config_name = state
@@ -89,31 +86,29 @@ pub(super) fn prompts<'a>(state: &'a FilesDebugState, p: Palette) -> Element<'a,
             .and_then(|id| state.configs.iter().find(|config| &config.id == id))
             .map(|config| config.name.as_str())
             .unwrap_or("this configuration");
-        prompt = prompt.push(
-            text(format!(
-                "{} is needed to debug {}.",
-                tool.label, config_name
-            ))
-            .size(12)
-            .color(p.text),
-        );
+        let mut card = column![ui::tc(
+            &look,
+            Role::Body,
+            Ink::Text,
+            format!("{} is needed to debug {}.", tool.label, config_name)
+        )]
+        .spacing(ui::tokens::SP2);
         if let Some(progress) = &state.install_progress {
-            prompt = prompt.push(text(progress).size(11).color(p.text2));
+            card = card.push(ui::tc(&look, Role::Secondary, Ink::Text2, progress.clone()));
         }
-        prompt = prompt.push(
+        card = card.push(
             row![
-                button(text("Install debugger").size(12))
-                    .padding(Padding::from([4.0, 10.0]))
-                    .style(move |_, s| primary(p, s))
+                ui::btn(&look, Kind::Primary, "Install debugger")
+                    .size(Size::Sm)
                     .on_press(Msg::Files(FilesMsg::DebugInstall)),
-                button(text("Cancel install").size(12))
-                    .padding(Padding::from([4.0, 10.0]))
-                    .style(move |_, s| control(p, s, false))
+                ui::btn(&look, Kind::Default, "Cancel install")
+                    .size(Size::Sm)
                     .on_press(Msg::Files(FilesMsg::DebugInstallCancel)),
             ]
-            .spacing(6)
+            .spacing(ui::tokens::SP2)
             .wrap(),
         );
+        prompt = prompt.push(ui::card(&look, card));
     }
     if let Some((port, owner)) = &state.port_failure {
         let next = if *port == u16::MAX { 1024 } else { port + 1 };
@@ -123,35 +118,28 @@ pub(super) fn prompts<'a>(state: &'a FilesDebugState, p: Palette) -> Element<'a,
             } else {
                 owner.name.clone()
             };
-            if state.confirm_stop_owner {
-                prompt = prompt.push(text(format!("{name} (PID {}) is listening on port {port}. Stopping it ends that program and everything it started.", owner.pid)).size(12).color(p.needs));
-                prompt = prompt.push(
-                    row![
-                        button(text(format!("Stop {name} (PID {})", owner.pid)).size(12))
-                            .padding(Padding::from([4.0, 10.0]))
-                            .style(move |_, s| danger(p, s))
-                            .on_press(Msg::Files(FilesMsg::DebugConfirmStopOwner(true))),
-                        button(text("Cancel").size(12))
-                            .padding(Padding::from([4.0, 10.0]))
-                            .style(move |_, s| control(p, s, false))
-                            .on_press(Msg::Files(FilesMsg::DebugConfirmStopOwner(false))),
-                    ]
-                    .spacing(6)
-                    .wrap(),
-                );
-            } else {
-                prompt = prompt.push(
-                    button(text(format!("Stop {name} (PID {})", owner.pid)).size(12))
-                        .padding(Padding::from([4.0, 10.0]))
-                        .style(move |_, s| danger(p, s))
-                        .on_press(Msg::Files(FilesMsg::DebugStopPortOwner)),
-                );
+            let note = format!("{name} (PID {}) is listening on port {port}. Stopping it ends that program and everything it started.", owner.pid);
+            if !state.confirm_stop_owner {
+                prompt = prompt.push(ui::callout(
+                    &look,
+                    ui::Severity::Warning,
+                    note,
+                    Some(
+                        ui::btn(
+                            &look,
+                            Kind::DangerQuiet,
+                            format!("Stop {name} (PID {})", owner.pid),
+                        )
+                        .size(Size::Sm)
+                        .on_press(Msg::Files(FilesMsg::DebugStopPortOwner))
+                        .into(),
+                    ),
+                ));
             }
         }
         prompt = prompt.push(
-            button(text(format!("Retry on port {next}")).size(12))
-                .padding(Padding::from([4.0, 10.0]))
-                .style(move |_, s| control(p, s, false))
+            ui::btn(&look, Kind::Default, format!("Retry on port {next}"))
+                .size(Size::Sm)
                 .on_press(Msg::Files(FilesMsg::DebugNextPort)),
         );
     }
