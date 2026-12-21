@@ -9,6 +9,35 @@ fn defaults() {
     assert!(d.confirm_close);
     assert!(d.notify_needs);
     assert!(!d.record_sessions);
+    assert_eq!(d.ui_font, None);
+    assert_eq!(d.code_font, None);
+    assert_eq!(d.arabic_font, None);
+}
+
+#[test]
+fn font_choices_round_trip_and_old_values_are_optional() {
+    let text = r#"{"uiFont":"Inter","codeFont":"JetBrains Mono","arabicFont":"Cairo"}"#;
+    let (settings, warnings) = parse(text);
+    assert!(warnings.is_empty());
+    assert_eq!(settings.ui_font.as_deref(), Some("Inter"));
+    assert_eq!(settings.code_font.as_deref(), Some("JetBrains Mono"));
+    assert_eq!(settings.arabic_font.as_deref(), Some("Cairo"));
+    assert_eq!(parse(&to_json(&settings)).0, settings);
+
+    let (old, warnings) = parse(r#"{"fontSize":15}"#);
+    assert!(warnings.is_empty());
+    assert_eq!(old.ui_font, None);
+    assert_eq!(old.code_font, None);
+    assert_eq!(old.arabic_font, None);
+}
+
+#[test]
+fn empty_and_null_font_choices_use_defaults_and_unknown_names_are_kept() {
+    let (settings, warnings) = parse(r#"{"uiFont":"","codeFont":null,"arabicFont":"Arapça Özel"}"#);
+    assert!(warnings.is_empty());
+    assert_eq!(settings.ui_font, None);
+    assert_eq!(settings.code_font, None);
+    assert_eq!(settings.arabic_font.as_deref(), Some("Arapça Özel"));
 }
 
 #[test]

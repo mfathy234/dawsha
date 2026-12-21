@@ -39,18 +39,18 @@ impl Role {
     /// Size, line height and font of this role.
     pub fn metrics(self) -> (f32, f32, Font) {
         match self {
-            Role::MetricXl => (40.0, 40.0, fonts::UI_SEMI),
-            Role::Display => (28.0, 32.0, fonts::UI_SEMI),
-            Role::PageTitle => (20.0, 28.0, fonts::UI_SEMI),
-            Role::DialogTitle => (16.0, 24.0, fonts::UI_SEMI),
-            Role::SectionTitle => (14.0, 20.0, fonts::UI_SEMI),
-            Role::CardTitle => (13.0, 20.0, fonts::UI_SEMI),
-            Role::Body => (13.0, 20.0, fonts::UI),
-            Role::Label => (13.0, 20.0, fonts::UI_MEDIUM),
-            Role::Secondary => (12.0, 16.0, fonts::UI),
-            Role::Caption => (11.0, 14.0, fonts::UI_MEDIUM),
-            Role::Mono => (13.0, 20.0, fonts::MONO),
-            Role::MonoSm => (12.0, 16.0, fonts::MONO),
+            Role::MetricXl => (40.0, 40.0, fonts::ui_semi()),
+            Role::Display => (28.0, 32.0, fonts::ui_semi()),
+            Role::PageTitle => (20.0, 28.0, fonts::ui_semi()),
+            Role::DialogTitle => (16.0, 24.0, fonts::ui_semi()),
+            Role::SectionTitle => (14.0, 20.0, fonts::ui_semi()),
+            Role::CardTitle => (13.0, 20.0, fonts::ui_semi()),
+            Role::Body => (13.0, 20.0, fonts::ui()),
+            Role::Label => (13.0, 20.0, fonts::ui_medium()),
+            Role::Secondary => (12.0, 16.0, fonts::ui()),
+            Role::Caption => (11.0, 14.0, fonts::ui_medium()),
+            Role::Mono => (13.0, 20.0, fonts::mono()),
+            Role::MonoSm => (12.0, 16.0, fonts::mono()),
         }
     }
 
@@ -72,11 +72,23 @@ pub fn t<'a>(look: &Look, role: Role, content: impl IntoFragment<'a>) -> Text<'a
 /// Text in `role` and `ink`.
 pub fn tc<'a>(look: &Look, role: Role, ink: Ink, content: impl IntoFragment<'a>) -> Text<'a> {
     let (size, line, font) = role.metrics();
+    let content = content.into_fragment();
+    let font = if content.chars().any(is_arabic) {
+        fonts::arabic()
+    } else {
+        font
+    };
     text(content)
         .size(size)
         .line_height(LineHeight::Absolute(Pixels(line)))
         .font(font)
         .color(look.ink(ink))
+}
+
+fn is_arabic(character: char) -> bool {
+    ('\u{0600}'..='\u{06ff}').contains(&character)
+        || ('\u{0750}'..='\u{077f}').contains(&character)
+        || ('\u{08a0}'..='\u{08ff}').contains(&character)
 }
 
 /// One line of text in `role` that never wraps (labels inside controls).
@@ -92,4 +104,19 @@ pub fn plain<'a>(role: Role, content: impl IntoFragment<'a>) -> Text<'a> {
         .line_height(LineHeight::Absolute(Pixels(line)))
         .font(font)
         .wrapping(Wrapping::None)
+}
+
+/// Preview text at a chosen pixel size and typeface, while keeping the shared line-height rules.
+pub fn sample<'a>(
+    look: &Look,
+    role: Role,
+    font: Font,
+    size: f32,
+    content: impl IntoFragment<'a>,
+) -> Text<'a> {
+    text(content)
+        .size(size)
+        .line_height(LineHeight::Absolute(Pixels(size * 1.5)))
+        .font(font)
+        .color(look.ink(role.default_ink()))
 }

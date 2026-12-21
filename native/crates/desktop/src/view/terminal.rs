@@ -31,9 +31,14 @@ pub(super) fn terminal_text<'a>(
             .filter(|c| usize::from(c.row) == r && !dawsha_terminal::bidi::has_arabic(&line))
             .map(|c| usize::from(c.col));
         // Plain rows (most of them) skip the per-character work.
-        if cursor_col.is_none() && selected.is_none() && is_plain(runs) {
+        // Rows with Arabic take the span path, so only the Arabic runs use the Arabic font.
+        if cursor_col.is_none()
+            && selected.is_none()
+            && is_plain(runs)
+            && !line.chars().any(is_arabic)
+        {
             return text(line)
-                .font(crate::ui::fonts::TERMINAL)
+                .font(crate::ui::fonts::terminal())
                 .size(size)
                 .line_height(iced::Pixels(cell_h))
                 .into();
@@ -95,23 +100,38 @@ fn row_spans<'a>(
     let mut start = 0;
     while start < len {
         let kind = cell(start);
+        let arabic = chars.get(start).copied().is_some_and(is_arabic);
         let mut end = start + 1;
-        while end < len && cell(end) == kind {
+        while end < len
+            && cell(end) == kind
+            && chars.get(end).copied().is_some_and(is_arabic) == arabic
+        {
             end += 1;
         }
         let piece: String = (start..end)
             .map(|i| chars.get(i).copied().unwrap_or(' '))
             .collect();
-        spans.push(cell_span(piece, kind, p, dark));
+        spans.push(cell_span(piece, kind, p, dark, arabic));
         start = end;
     }
     spans
 }
 
-fn cell_span<'a>(piece: String, cell: Cell, p: &Palette, dark: bool) -> Span<'a, (), iced::Font> {
+fn cell_span<'a>(
+    piece: String,
+    cell: Cell,
+    p: &Palette,
+    dark: bool,
+    arabic: bool,
+) -> Span<'a, (), iced::Font> {
     let look = paint(cell.look, p, dark);
+    let font = if arabic {
+        crate::ui::fonts::with_family(look.font, crate::ui::fonts::arabic())
+    } else {
+        look.font
+    };
     let s = span(piece)
-        .font(look.font)
+        .font(font)
         .underline(look.underline)
         .strikethrough(look.strike);
     if cell.cursor {
@@ -123,4 +143,10 @@ fn cell_span<'a>(piece: String, cell: Cell, p: &Palette, dark: bool) -> Span<'a,
         (false, Some(bg)) => s.background(bg),
         (false, None) => s,
     }
+}
+
+fn is_arabic(character: char) -> bool {
+    ('\u{0600}'..='\u{06ff}').contains(&character)
+        || ('\u{0750}'..='\u{077f}').contains(&character)
+        || ('\u{08a0}'..='\u{08ff}').contains(&character)
 }

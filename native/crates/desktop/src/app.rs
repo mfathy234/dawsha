@@ -187,6 +187,32 @@ pub fn autostart(list: &str) -> Vec<Msg> {
         .collect()
 }
 
+/// Applies one font choice to settings and refreshes the process-wide fonts.
+pub fn apply_font_choice(
+    settings: &mut Settings,
+    slot: crate::ui::fonts::FontSlot,
+    family: Option<String>,
+) {
+    match slot {
+        crate::ui::fonts::FontSlot::Interface => settings.ui_font = family,
+        crate::ui::fonts::FontSlot::Code => settings.code_font = family,
+        crate::ui::fonts::FontSlot::Arabic => settings.arabic_font = family,
+    }
+    crate::ui::fonts::set_choice(crate::ui::fonts::FontChoice {
+        ui: settings.ui_font.clone(),
+        code: settings.code_font.clone(),
+        arabic: settings.arabic_font.clone(),
+    });
+}
+
+/// Resets all font choices while preserving font size and every other setting.
+pub fn reset_font_choices(settings: &mut Settings) {
+    settings.ui_font = None;
+    settings.code_font = None;
+    settings.arabic_font = None;
+    crate::ui::fonts::set_choice(crate::ui::fonts::FontChoice::default());
+}
+
 /// How many saved sessions the Resume menu lists.
 pub const RESUME_LIMIT: usize = 15;
 
@@ -264,6 +290,16 @@ pub struct App {
     pub window: Size,
     pub settings: Settings,
     pub show_settings: bool,
+    /// Installed font families loaded once after Settings first opens.
+    pub font_families: Option<Vec<crate::font_list::FontFamily>>,
+    /// Font list loading state, used by an open picker.
+    pub font_families_loading: bool,
+    /// Currently open font picker.
+    pub font_menu: Option<crate::ui::fonts::FontSlot>,
+    /// Search text shared by the open font picker.
+    pub font_search: String,
+    /// Whether non-monospaced families are visible in the code picker.
+    pub show_all_fonts: bool,
     pub show_folders: bool,
     pub show_resume: bool,
     /// Whether the New session menu is open.
@@ -422,6 +458,18 @@ pub enum Msg {
     CancelClose,
     ConfirmClose,
     ToggleSettings,
+    /// Open or close one searchable font picker.
+    FontMenu(crate::ui::fonts::FontSlot),
+    /// Update the open font picker's search query.
+    FontSearch(String),
+    /// Show or hide non-monospaced families in the code picker.
+    ShowAllFonts(bool),
+    /// Save and immediately apply one selected family.
+    PickFont(crate::ui::fonts::FontSlot, String),
+    /// Restore all three shipped font families.
+    ResetFonts,
+    /// Font metadata read off the window thread.
+    FontsLoaded(Vec<crate::font_list::FontFamily>),
     SetTheme(Theme),
     /// Change the accent overlay immediately and save it with the settings.
     SetAccent(Accent),
@@ -643,6 +691,11 @@ impl App {
             window: Size::new(1280.0, 800.0),
             settings,
             show_settings: false,
+            font_families: None,
+            font_families_loading: false,
+            font_menu: None,
+            font_search: String::new(),
+            show_all_fonts: false,
             show_folders: false,
             show_resume: false,
             show_new: false,
@@ -700,14 +753,31 @@ impl App {
             startup: None,
             home: HomeState::default(),
         };
+        crate::ui::fonts::set_choice(crate::ui::fonts::FontChoice {
+            ui: app.settings.ui_font.clone(),
+            code: app.settings.code_font.clone(),
+            arabic: app.settings.arabic_font.clone(),
+        });
         restore_recording(&mut app);
         app
     }
 
     /// Width and height of one terminal cell for the current font size.
     pub fn cell(&self) -> (f32, f32) {
+        let width_em = self
+            .settings
+            .code_font
+            .as_deref()
+            .and_then(|selected| {
+                self.font_families
+                    .as_deref()?
+                    .iter()
+                    .find(|family| family.name.eq_ignore_ascii_case(selected))?
+                    .advance_em
+            })
+            .unwrap_or(0.6);
         (
-            self.settings.font_size * 0.6,
+            self.settings.font_size * width_em,
             (self.settings.font_size * 1.3).round(),
         )
     }
@@ -945,7 +1015,21 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             }
         }
         Msg::Focus(_) => {}
-        Msg::Key(event) => return key(app, &event),
+        Msg::Key(event) => {
+            if app.font_menu.is_some()
+                && matches!(
+                    event,
+                    keyboard::Event::KeyPressed {
+                        key: keyboard::Key::Named(keyboard::key::Named::Escape),
+                        ..
+                    }
+                )
+            {
+                app.font_menu = None;
+                return Task::none();
+            }
+            return key(app, &event);
+        }
         Msg::Paste(Some(text)) => send_input(app, paste_bytes(&text)),
         Msg::Paste(None) => {}
         Msg::Window(id, event) => return window_event(app, id, event),
@@ -981,8 +1065,51 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             if app.show_settings {
                 self::folders::refresh_setup(app);
                 app.bridge = crate::bridge::locations().map(|at| dawsha_status::bridge_status(&at));
+                if !app.font_families_loading {
+                    app.font_families = None;
+                    app.font_families_loading = true;
+                    let fonts = Task::perform(
+                        async { crate::font_list::load_system_families() },
+                        Msg::FontsLoaded,
+                    );
+                    return Task::batch([startup_read(), fonts]);
+                }
                 return startup_read();
             }
+            app.font_menu = None;
+        }
+        Msg::FontMenu(slot) => {
+            app.font_menu = if app.font_menu == Some(slot) {
+                None
+            } else {
+                Some(slot)
+            };
+            app.font_search.clear();
+        }
+        Msg::FontSearch(query) => app.font_search = query,
+        Msg::ShowAllFonts(show) => app.show_all_fonts = show,
+        Msg::FontsLoaded(families) => {
+            crate::ui::fonts::set_choice(effective_fonts(&app.settings, &families));
+            app.font_families = Some(families);
+            app.font_families_loading = false;
+            resize_all(app);
+        }
+        Msg::PickFont(slot, name) => {
+            change_settings(app, |settings| {
+                apply_font_choice(settings, slot, Some(name))
+            });
+            if slot == crate::ui::fonts::FontSlot::Code {
+                resize_all(app);
+            }
+            app.font_menu = None;
+            app.font_search.clear();
+        }
+        Msg::ResetFonts => {
+            change_settings(app, reset_font_choices);
+            reset_font_choices(&mut app.settings);
+            resize_all(app);
+            app.font_menu = None;
+            app.font_search.clear();
         }
         Msg::SetLayout(layout) => {
             if layout != Layout::Services {
@@ -1096,6 +1223,27 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::StartAnywayWorktreeSetup(cwd) => self::worktree_flow::start_anyway(app, &cwd),
     }
     Task::none()
+}
+
+fn effective_fonts(
+    settings: &Settings,
+    families: &[crate::font_list::FontFamily],
+) -> crate::ui::fonts::FontChoice {
+    let available = |saved: &Option<String>| {
+        saved
+            .as_ref()
+            .filter(|name| {
+                families
+                    .iter()
+                    .any(|font| font.name.eq_ignore_ascii_case(name))
+            })
+            .cloned()
+    };
+    crate::ui::fonts::FontChoice {
+        ui: available(&settings.ui_font),
+        code: available(&settings.code_font),
+        arabic: available(&settings.arabic_font),
+    }
 }
 
 fn position(app: &App, session: SessionId) -> Option<usize> {
