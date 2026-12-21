@@ -336,6 +336,8 @@ pub enum Msg {
     Paste(Option<String>),
     /// A window event (moved, resized, close requested...) for the main or the Mini window.
     Window(window::Id, window::Event),
+    /// Quit the app after stopping the Missions engine.
+    Quit,
     /// Open or close the Mini window.
     ToggleMini,
     /// Focus this session's pane in the main window, from the Mini window's list.
@@ -844,6 +846,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Paste(Some(text)) => send_input(app, paste_bytes(&text)),
         Msg::Paste(None) => {}
         Msg::Window(id, event) => return window_event(app, id, event),
+        Msg::Quit => return windows::quit(app),
         Msg::ToggleMini => return toggle_mini(app),
         Msg::MiniFocus(i) => {
             let focus = update(app, Msg::Focus(i));
