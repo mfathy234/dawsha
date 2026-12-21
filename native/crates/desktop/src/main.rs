@@ -101,7 +101,11 @@ fn theme(app: &App, _window: window::Id) -> iced::Theme {
 }
 
 fn main() -> iced::Result {
-    iced::daemon(boot, update, view)
+    let mut app = iced::daemon(boot, update, view);
+    for font in dawsha_desktop::ui::fonts::FILES {
+        app = app.font(*font);
+    }
+    app.default_font(dawsha_desktop::ui::fonts::UI)
         .subscription(subscription)
         .title(title)
         .theme(theme)

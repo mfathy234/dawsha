@@ -61,6 +61,7 @@ pub mod startup;
 pub mod theme;
 #[cfg(windows)]
 pub mod tray;
+pub mod ui;
 pub mod update_check;
 pub mod updates;
 pub mod usage_view;

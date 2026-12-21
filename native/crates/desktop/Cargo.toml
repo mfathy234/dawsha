@@ -36,7 +36,7 @@ dawsha-devtools = { path = "../devtools" }
 dawsha-db = { path = "../db" }
 dawsha-http = { path = "../http" }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
-iced = { version = "0.14", features = ["tokio", "canvas"] }
+iced = { version = "0.14", features = ["tokio", "canvas", "svg"] }
 png = "0.18"
 interprocess = "2.4"
 rfd = "0.15"
