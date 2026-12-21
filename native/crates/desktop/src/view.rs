@@ -9,6 +9,7 @@ use iced::{window, Element, Length, Padding};
 mod accounts;
 mod branch_picker;
 mod chat;
+mod clips;
 mod companion;
 mod db;
 mod delivery;
@@ -33,11 +34,14 @@ mod home_ports;
 mod home_pr;
 mod home_upnext;
 mod http;
+mod mcp;
+mod mcp_form;
 mod menus;
 mod mini;
 mod missions;
 mod missions_details;
 mod missions_wizard;
+mod notify_history;
 mod panel;
 mod pr_watch;
 mod recordings;
@@ -56,12 +60,14 @@ mod top_bar;
 mod usage;
 mod worktrees;
 
+use self::clips::{clip_dialog, clips_menu};
 use self::companion::{pip, pip_for};
 use self::dialogs::{
     account_dialog, bridge_dialog, confirm_dialog, recording_dialog, update_dialog,
 };
 use self::menus::{folder_menu, resume_menu};
 use self::mini::mini_window;
+use self::notify_history::{notes_clear_dialog, notes_menu};
 use self::panel::panel;
 use self::settings::settings_panel;
 use self::sidebar::close_button;
@@ -109,6 +115,18 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     if app.show_new {
         layers = layers.push(new_session_menu(app, p));
     }
+    if app.clips.open {
+        layers = layers.push(clips_menu(app, p));
+    }
+    if app.notes.open {
+        layers = layers.push(notes_menu(app, p));
+    }
+    if let Some(dialog) = clip_dialog(app, p) {
+        layers = layers.push(dialog);
+    }
+    if let Some(dialog) = notes_clear_dialog(app, p) {
+        layers = layers.push(dialog);
+    }
     if let Some(toast) = status_toast(app, p) {
         layers = layers.push(toast);
     }
@@ -136,6 +154,12 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     }
     if app.panel.skills.confirm_remove {
         layers = layers.push(skills::remove_dialog(&app.panel.skills, p));
+    }
+    if let Some(form) = &app.panel.mcp.form {
+        layers = layers.push(mcp_form::form_dialog(form, p));
+    }
+    if let Some(dialog) = mcp::remove_dialog(&app.panel.mcp, p) {
+        layers = layers.push(dialog);
     }
     if let Some(delete) = &app.panel.recordings.confirm {
         layers = layers.push(recording_dialog(delete, p));

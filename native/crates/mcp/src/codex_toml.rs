@@ -36,6 +36,49 @@ pub(super) fn toml_entry(draft: &ServerDraft) -> Item {
     }
     Item::Table(table)
 }
+pub(super) fn draft_toml(name: &str, item: &Item) -> ServerDraft {
+    let table = item.as_table_like();
+    let get = |key: &str| table.and_then(|table| table.get(key));
+    let text = |key: &str| {
+        get(key)
+            .and_then(Item::as_str)
+            .unwrap_or_default()
+            .to_string()
+    };
+    let pairs = |key: &str| -> Vec<(String, String)> {
+        get(key)
+            .and_then(Item::as_table_like)
+            .map(|map| {
+                map.iter()
+                    .map(|(k, v)| (k.to_string(), v.as_str().unwrap_or_default().to_string()))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let args = get("args")
+        .and_then(Item::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|v| v.as_str().map(String::from))
+                .collect()
+        })
+        .unwrap_or_default();
+    let transport = if get("url").is_some() && get("command").is_none() {
+        "http"
+    } else {
+        "stdio"
+    };
+    ServerDraft {
+        name: name.into(),
+        transport: transport.into(),
+        command: text("command"),
+        args,
+        env: pairs("env"),
+        url: text("url"),
+        headers: pairs("http_headers"),
+    }
+}
 pub(super) fn list_codex(text: &str, file: &Path, out: &mut Vec<Server>) {
     if let Ok(doc) = text.parse::<DocumentMut>() {
         if let Some(map) = doc.get("mcp_servers").and_then(Item::as_table_like) {

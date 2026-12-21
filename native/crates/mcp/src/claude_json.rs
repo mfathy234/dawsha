@@ -61,6 +61,53 @@ pub(super) fn json_entry(draft: &ServerDraft) -> Value {
     }
     Value::Object(entry)
 }
+pub(super) fn draft_json(name: &str, value: &Value) -> ServerDraft {
+    let text = |key: &str| {
+        value
+            .get(key)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string()
+    };
+    let pairs = |key: &str| -> Vec<(String, String)> {
+        value
+            .get(key)
+            .and_then(Value::as_object)
+            .map(|map| {
+                map.iter()
+                    .map(|(k, v)| (k.clone(), v.as_str().unwrap_or_default().to_string()))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let args = value
+        .get("args")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(String::from)
+                .collect()
+        })
+        .unwrap_or_default();
+    let transport = match value.get("type").and_then(Value::as_str) {
+        Some("sse") => "sse",
+        Some("http") => "http",
+        Some("stdio") => "stdio",
+        _ if value.get("url").is_some() && value.get("command").is_none() => "http",
+        _ => "stdio",
+    };
+    ServerDraft {
+        name: name.into(),
+        transport: transport.into(),
+        command: text("command"),
+        args,
+        env: pairs("env"),
+        url: text("url"),
+        headers: pairs("headers"),
+    }
+}
 fn pairs_value(pairs: &[(String, String)]) -> Value {
     Value::Object(
         pairs

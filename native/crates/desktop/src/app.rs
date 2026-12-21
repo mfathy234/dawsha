@@ -4,6 +4,7 @@
 mod apply;
 mod bridge;
 mod chat;
+pub(super) mod clips;
 mod companion;
 pub(crate) mod db;
 mod delivery;
@@ -17,6 +18,7 @@ mod http_run;
 mod item_start;
 mod keys;
 mod launch;
+mod mcp;
 mod missions;
 mod notify;
 mod pane_sessions;
@@ -61,6 +63,12 @@ use self::home::{home_answer, home_loaded, home_open, home_show, home_tick, pr_l
 use self::item_start::item_started;
 use self::keys::{cycle, key, send_input};
 use self::launch::start;
+use self::mcp::{
+    ask_remove as ask_remove_mcp, cancel_remove as cancel_remove_mcp, close_form,
+    confirm_remove as confirm_remove_mcp, edit_loaded, form_edit, form_saved, mcp_changed,
+    mcp_loaded, mcp_read, mcp_show, mcp_status_loaded, open_add, request_edit, reveal, revealed,
+    save_form, toggle as toggle_mcp_switch,
+};
 use self::missions::{
     ask_action, cancel_ask, cancel_wizard, command_done, confirm_ask, diff_read, edit_goal,
     edit_plan, edit_wizard, inspect_diff, merge_request, merged, missions_loaded, missions_read,
@@ -108,6 +116,8 @@ use crate::input::paste_bytes;
 use crate::layout::{grid_fit, term_size, Rect};
 use crate::limits_worker::OtherLimitsState;
 use crate::link::Link;
+use crate::mcp_form::FormEdit;
+use crate::mcp_service::{EditTarget, McpSnapshot};
 use crate::mini::{self, Pill};
 use crate::missions_ui::gate::MissionAction;
 use crate::missions_ui::tasks::ShownDiff;
@@ -131,6 +141,7 @@ use dawsha_agents::scan::Resumable;
 use dawsha_chat::commands::Command;
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
+use dawsha_mcp::McpStatusReport;
 use dawsha_missions::merge::{TaskMerge, TaskRefs};
 use dawsha_supervisor::pane_env::Launch;
 use iced::mouse::ScrollDelta;
@@ -332,6 +343,8 @@ pub struct App {
     pub layout: Layout,
     /// State for the local developer tools workspace.
     pub tools: tools::ToolsState,
+    pub clips: clips::ClipsState,
+    pub notes: clips::NotesState,
     /// State for the Databases workspace.
     pub db: db::DbState,
     /// The right side panel: its tabs and what they have loaded.
@@ -496,6 +509,9 @@ pub enum Msg {
     SetLayout(Layout),
     /// A control or editor action in the Tools workspace.
     Tools(tools::ToolsMsg),
+    Clips(clips::ClipsMsg),
+    Notes(clips::NotesMsg),
+    SetClipboardHistory(bool),
     /// A control or worker result in the Databases workspace.
     Databases(db::DbMsg),
     /// Focus the next pane (true) or the previous one (false), wrapping around.
@@ -554,6 +570,42 @@ pub enum Msg {
     SetSkillFilter(SkillFilter),
     /// The skills search text changed.
     SearchSkills(String),
+    /// Read the MCP servers of Claude Code and Codex again.
+    ReadMcp,
+    /// The MCP servers were read, or why they could not be.
+    McpLoaded(Result<McpSnapshot, String>),
+    /// Claude Code's live status for the servers was checked.
+    McpStatusLoaded(McpStatusReport),
+    /// Search the MCP servers by name or scope.
+    SearchMcp(String),
+    /// Open the Add MCP server form.
+    OpenAddMcp,
+    /// Open the Edit form for the listed server with this id.
+    EditMcp(String),
+    /// The server's definition was read for the Edit form.
+    McpEditLoaded(Result<EditTarget, String>),
+    /// A change in the Add or Edit form.
+    McpForm(FormEdit),
+    /// Close the Add or Edit form without saving.
+    CloseMcpForm,
+    /// Validate and save the Add or Edit form.
+    SaveMcpForm,
+    /// Remove the server the Edit form is for; the form closes and the question opens.
+    RemoveFromMcpForm,
+    /// The form's save finished.
+    McpSaved(Result<McpSnapshot, String>),
+    /// Switch one listed server on or off.
+    ToggleMcp(String, bool),
+    /// A switch, a removal or another change to the servers finished.
+    McpChanged(Result<McpSnapshot, String>),
+    /// Open the folder of the server's config file.
+    RevealMcp(String),
+    /// The folder was opened, or why it could not be.
+    McpRevealed(Result<(), String>),
+    /// Ask the user to confirm removing a server.
+    AskRemoveMcp(String),
+    CancelRemoveMcp,
+    ConfirmRemoveMcp,
     /// Scan the installed skills and agents again.
     ReadSkills,
     /// The scan finished: the skills and the Dawsha skill's state, or why it failed.
@@ -716,6 +768,8 @@ impl App {
             bridge: None,
             layout: Layout::Grid,
             tools: tools::ToolsState::default(),
+            clips: clips::ClipsState::default(),
+            notes: clips::NotesState::default(),
             db: db::DbState::default(),
             panel: Panel::default(),
             locations: Locations::from_env(),
@@ -947,6 +1001,36 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::SetSkillKind(kind) => app.panel.skills.kind = kind,
         Msg::SetSkillFilter(filter) => app.panel.skills.filter = filter,
         Msg::SearchSkills(text) => app.panel.skills.search = text,
+        Msg::ReadMcp => return mcp_read(app),
+        Msg::McpLoaded(result) => return mcp_loaded(app, result),
+        Msg::McpStatusLoaded(report) => mcp_status_loaded(app, report),
+        Msg::SearchMcp(text) => app.panel.mcp.query = text,
+        Msg::OpenAddMcp => open_add(app),
+        Msg::EditMcp(id) => return request_edit(app, id),
+        Msg::McpEditLoaded(result) => edit_loaded(app, result),
+        Msg::McpForm(edit) => form_edit(app, edit),
+        Msg::CloseMcpForm => close_form(app),
+        Msg::SaveMcpForm => return save_form(app),
+        Msg::RemoveFromMcpForm => {
+            let id = app
+                .panel
+                .mcp
+                .form
+                .take()
+                .and_then(|form| form.editing)
+                .map(|target| target.id);
+            if let Some(id) = id {
+                ask_remove_mcp(app, id);
+            }
+        }
+        Msg::McpSaved(result) => return form_saved(app, result),
+        Msg::ToggleMcp(id, enabled) => return toggle_mcp_switch(app, id, enabled),
+        Msg::McpChanged(result) => return mcp_changed(app, result),
+        Msg::RevealMcp(id) => return reveal(app, id),
+        Msg::McpRevealed(result) => revealed(app, result),
+        Msg::AskRemoveMcp(id) => ask_remove_mcp(app, id),
+        Msg::CancelRemoveMcp => cancel_remove_mcp(app),
+        Msg::ConfirmRemoveMcp => return confirm_remove_mcp(app),
         Msg::ReadSkills => return skills_read(app),
         Msg::SkillsLoaded(result) => skills_loaded(app, result),
         Msg::ChangeDawshaSkill(op) => return change_skill(app, op),
@@ -1082,6 +1166,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             if app.show_settings {
                 self::folders::refresh_setup(app);
                 app.bridge = crate::bridge::locations().map(|at| dawsha_status::bridge_status(&at));
+                let mcp = mcp_show(app);
                 if !app.font_families_loading {
                     app.font_families = None;
                     app.font_families_loading = true;
@@ -1089,9 +1174,9 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                         async { crate::font_list::load_system_families() },
                         Msg::FontsLoaded,
                     );
-                    return Task::batch([startup_read(), fonts]);
+                    return Task::batch([startup_read(), fonts, mcp]);
                 }
-                return startup_read();
+                return Task::batch([startup_read(), mcp]);
             }
             app.font_menu = None;
         }
@@ -1160,6 +1245,9 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             }
         }
         Msg::Tools(message) => return tools::update(app, message),
+        Msg::Clips(message) => return clips::update(app, message),
+        Msg::Notes(message) => clips::update_notes(app, message),
+        Msg::SetClipboardHistory(on) => change_settings(app, |s| s.clipboard_history = on),
         Msg::Databases(message) => return db::update(app, message),
         Msg::Cycle(forward) => cycle(app, forward),
         Msg::DismissStatus => app.status.clear(),
