@@ -16,12 +16,12 @@ pub fn http_view(app: &App, p: Palette) -> Element<'_, Msg> {
         row![
             text("Collections").size(17),
             Space::new().width(Length::Fill),
-            action("+ Collection", HttpMsg::AddCollection)
+            action("+ Collection", HttpMsg::AddCollection, p)
         ]
         .spacing(8),
         row![
-            action("Duplicate", HttpMsg::DuplicateCollection),
-            action("+ Request", HttpMsg::AddRequest)
+            action("Duplicate", HttpMsg::DuplicateCollection, p),
+            action("+ Request", HttpMsg::AddRequest, p)
         ]
         .spacing(6),
     ]
@@ -39,7 +39,7 @@ pub fn http_view(app: &App, p: Palette) -> Element<'_, Msg> {
                     .get("name")
                     .and_then(Value::as_str)
                     .unwrap_or("Collection");
-                sidebar = sidebar.push(action(name, HttpMsg::SelectCollection(id.to_owned())));
+                sidebar = sidebar.push(action(name, HttpMsg::SelectCollection(id.to_owned()), p));
                 if state.collection_id.as_deref() == Some(id) {
                     if let Some(requests) = collection.get("requests").and_then(Value::as_object) {
                         for (request_id, request) in requests {
@@ -58,6 +58,9 @@ pub fn http_view(app: &App, p: Palette) -> Element<'_, Msg> {
                                 button(text(label).size(12))
                                     .padding(Padding::from([6.0, 8.0]))
                                     .width(Length::Fill)
+                                    .style(move |_, status| {
+                                        super::widgets::row_style(p, status, false)
+                                    })
                                     .on_press(Msg::Http(HttpMsg::SelectRequest(
                                         request_id.clone(),
                                     ))),
@@ -72,7 +75,7 @@ pub fn http_view(app: &App, p: Palette) -> Element<'_, Msg> {
         .width(Length::Fixed(265.0))
         .height(Length::Fill)
         .style(move |_| crate::view::widgets::surface(p.surface, None));
-    let mut main = column![environment_picker(state), state_banner(state, p)]
+    let mut main = column![environment_picker(state, p), state_banner(state, p)]
         .spacing(10)
         .padding(14)
         .width(Length::Fill);
@@ -84,7 +87,7 @@ pub fn http_view(app: &App, p: Palette) -> Element<'_, Msg> {
                 .size(14)
                 .color(p.text3),
         );
-        main = main.push(action("Load workspace", HttpMsg::Load));
+        main = main.push(action("Load workspace", HttpMsg::Load, p));
     } else if let Some(request) = selected_request(state) {
         let method = request
             .get("method")
@@ -113,17 +116,18 @@ pub fn http_view(app: &App, p: Palette) -> Element<'_, Msg> {
                         HttpMsg::CancelSend
                     } else {
                         HttpMsg::Send
-                    }
+                    },
+                    p
                 ),
-                action("Save request", HttpMsg::Save),
-                action("Delete request…", HttpMsg::AskDeleteRequest),
+                action("Save request", HttpMsg::Save, p),
+                action("Delete request…", HttpMsg::AskDeleteRequest, p),
                 text_input(
                     "Destination folder id (blank = collection)",
                     &state.move_parent
                 )
                 .on_input(|value| Msg::Http(HttpMsg::MoveParent(value)))
                 .width(Length::Fixed(250.0)),
-                action("Move", HttpMsg::MoveRequest)
+                action("Move", HttpMsg::MoveRequest, p)
             ]
             .spacing(8),
         );
@@ -158,8 +162,8 @@ pub fn http_view(app: &App, p: Palette) -> Element<'_, Msg> {
             ))
             .size(13),
             row![
-                action("Keep request", HttpMsg::CancelDelete),
-                action(&format!("Delete {name}"), HttpMsg::ConfirmDelete)
+                action("Keep request", HttpMsg::CancelDelete, p),
+                action(&format!("Delete {name}"), HttpMsg::ConfirmDelete, p)
             ]
             .spacing(10)
         ]
@@ -177,16 +181,17 @@ pub fn http_view(app: &App, p: Palette) -> Element<'_, Msg> {
     layers.into()
 }
 
-fn action(label: &str, message: HttpMsg) -> Element<'static, Msg> {
+fn action(label: &str, message: HttpMsg, p: Palette) -> Element<'static, Msg> {
     button(text(label.to_owned()).size(12))
         .padding(Padding::from([7.0, 10.0]))
+        .style(move |_, status| super::widgets::control(p, status, false))
         .on_press(Msg::Http(message))
         .into()
 }
 
-fn environment_picker(state: &crate::app::http::HttpState) -> Element<'static, Msg> {
+fn environment_picker(state: &crate::app::http::HttpState, p: Palette) -> Element<'static, Msg> {
     let mut picker = row![text("Environment").size(12)].spacing(6);
-    picker = picker.push(action("No environment", HttpMsg::SetEnvironment(None)));
+    picker = picker.push(action("No environment", HttpMsg::SetEnvironment(None), p));
     if let Some(environments) = state
         .workspace
         .as_ref()
@@ -203,7 +208,7 @@ fn environment_picker(state: &crate::app::http::HttpState) -> Element<'static, M
                 .get("name")
                 .and_then(Value::as_str)
                 .unwrap_or("Environment");
-            picker = picker.push(action(name, HttpMsg::SetEnvironment(Some(id))));
+            picker = picker.push(action(name, HttpMsg::SetEnvironment(Some(id)), p));
         }
     }
     picker.into()
@@ -234,7 +239,7 @@ fn response_panel(state: &crate::app::http::HttpState, p: Palette) -> Element<'s
     if state.sending {
         return row![
             text("Sending…").size(13).color(p.needs),
-            action("Cancel", HttpMsg::CancelSend)
+            action("Cancel", HttpMsg::CancelSend, p)
         ]
         .spacing(10)
         .into();
@@ -263,9 +268,9 @@ fn response_panel(state: &crate::app::http::HttpState, p: Palette) -> Element<'s
 
 fn runner_panel(state: &crate::app::http::HttpState, p: Palette) -> Element<'static, Msg> {
     let control = if state.running {
-        action("Cancel collection run", HttpMsg::CancelRun)
+        action("Cancel collection run", HttpMsg::CancelRun, p)
     } else {
-        action("Run collection", HttpMsg::RunCollection)
+        action("Run collection", HttpMsg::RunCollection, p)
     };
     let details = state.progress.as_ref().map_or_else(
         || "Pick the current collection to run its requests.".to_owned(),

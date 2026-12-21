@@ -1,26 +1,27 @@
 use std::fs;
 use std::path::PathBuf;
 
-const VIEW_FILES: &[&str] = &[
-    "files_debug.rs",
-    "files_debug_run.rs",
-    "files_profiler.rs",
-    "files_scm.rs",
-    "files_view.rs",
-    "files_nav.rs",
-    "files_testing.rs",
-    "files_explorer.rs",
-    "files_viewer.rs",
-    "tools/tools_crypto.rs",
-];
+/// Every Rust file under `src/view`, so a new screen is checked without being listed here.
+fn view_files(dir: &std::path::Path) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    for entry in fs::read_dir(dir).expect("view folder") {
+        let path = entry.expect("view entry").path();
+        if path.is_dir() {
+            files.extend(view_files(&path));
+        } else if path.extension().is_some_and(|ext| ext == "rs") {
+            files.push(path);
+        }
+    }
+    files.sort();
+    files
+}
 
 #[test]
 fn every_view_button_expression_has_a_style() {
     let view_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/view");
     let mut unstyled = Vec::new();
 
-    for relative in VIEW_FILES {
-        let path = view_dir.join(relative);
+    for path in view_files(&view_dir) {
         let source = fs::read_to_string(&path).unwrap_or_else(|error| {
             panic!("Could not read view source {}: {error}", path.display())
         });
@@ -34,7 +35,7 @@ fn every_view_button_expression_has_a_style() {
                 continue;
             }
             let expression = button_expression(&source[offset..]);
-            if !expression.contains(".style(") {
+            if !expression.contains(".style(") && !styled_after_binding(&source, offset) {
                 unstyled.push(format!("{} at byte {offset}", path.display()));
             }
         }
@@ -114,4 +115,25 @@ fn button_expression(source: &str) -> &str {
         }
     }
     &source[..chain_end]
+}
+
+/// True when the button is bound with `let name = button(...)` and `name` is styled later,
+/// for example in each branch of an `if` that picks the primary or the ordinary style.
+fn styled_after_binding(source: &str, offset: usize) -> bool {
+    let line_start = source[..offset].rfind('\n').map_or(0, |index| index + 1);
+    let before = source[line_start..offset].trim();
+    let Some(name) = before
+        .strip_prefix("let ")
+        .and_then(|rest| rest.strip_suffix('='))
+        .map(|rest| rest.trim().trim_start_matches("mut ").trim())
+    else {
+        return false;
+    };
+    let rest = &source[offset..];
+    let scope = &rest[..rest.len().min(1500)];
+    scope.match_indices(name).any(|(index, _)| {
+        scope[index + name.len()..]
+            .trim_start()
+            .starts_with(".style(")
+    })
 }
