@@ -1,16 +1,18 @@
 //! The branch choice of "In a new worktree": the local branches of the folder filtered by what is typed, and the rule a new
 //! branch name must meet. Pure apart from reading the branch list.
 
-use dawsha_git::{read_head_branch, run_git};
+use dawsha_git::read_head_branch;
+use dawsha_workspace::list_existing_branches;
 use std::path::Path;
-use std::time::Duration;
-
-const LIST_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// One row of the picker: a local branch, or the name typed when it is not a branch yet.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PickRow {
-    Existing { name: String, current: bool },
+    Existing {
+        name: String,
+        current: bool,
+        remote: bool,
+    },
     New(String),
 }
 
@@ -26,7 +28,11 @@ impl PickRow {
 /// The branches of a folder and the one checked out there, if any.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BranchList {
+    /// Local branches in the folder.
     pub branches: Vec<String>,
+    /// Remote tracking branches, named `remote/branch`.
+    pub remotes: Vec<String>,
+    /// The branch checked out in the folder, if it has a named branch.
     pub current: Option<String>,
 }
 
@@ -53,6 +59,8 @@ pub enum BranchMsg {
     },
     Query(String),
     Pick(PickRow),
+    /// Makes the worktree on the selected branch itself.
+    UseExisting(PickRow),
     Cancel,
 }
 
@@ -82,9 +90,24 @@ pub fn pick_rows(list: &BranchList, query: &str) -> Vec<PickRow> {
         .map(|name| PickRow::Existing {
             name: name.clone(),
             current: list.current.as_deref() == Some(name.as_str()),
+            remote: false,
         })
         .collect();
-    let is_branch = list.branches.iter().any(|name| name == typed);
+    rows.extend(
+        list.remotes
+            .iter()
+            .filter(|name| name.to_lowercase().contains(&needle))
+            .map(|name| PickRow::Existing {
+                name: name.clone(),
+                current: false,
+                remote: true,
+            }),
+    );
+    let is_branch = list
+        .branches
+        .iter()
+        .chain(&list.remotes)
+        .any(|name| name == typed);
     if !typed.is_empty() && !is_branch && branch_name_problem(typed).is_none() {
         rows.push(PickRow::New(typed.to_string()));
     }
@@ -93,26 +116,20 @@ pub fn pick_rows(list: &BranchList, query: &str) -> Vec<PickRow> {
 
 /// Reads the local branches and the checked-out branch of a folder. The error is a sentence for the user.
 pub fn list_branches(folder: &str) -> Result<BranchList, String> {
-    let output = run_git(
-        Path::new(folder),
-        &["for-each-ref", "--format=%(refname:short)", "refs/heads"],
-        LIST_TIMEOUT,
-    )
-    .map_err(|_| "Could not read the branches of this folder.".to_string())?;
-    if !output.status.success() {
-        return Err(
-            "This folder is not a git repository, so it has no branches to choose.".to_string(),
-        );
-    }
-    let text = String::from_utf8_lossy(&output.stdout);
-    let branches = text
-        .lines()
-        .map(str::trim)
-        .filter(|name| !name.is_empty())
-        .map(str::to_string)
+    let entries = list_existing_branches(folder)?;
+    let branches = entries
+        .iter()
+        .filter(|branch| branch.remote.is_none())
+        .map(|branch| branch.name.clone())
+        .collect();
+    let remotes = entries
+        .iter()
+        .filter(|branch| branch.remote.is_some())
+        .map(|branch| branch.name.clone())
         .collect();
     Ok(BranchList {
         branches,
+        remotes,
         current: read_head_branch(Path::new(folder)),
     })
 }

@@ -4,7 +4,9 @@
 use crate::worktree_picker::PickRow;
 use crate::worktree_setup::{pending_path, store_at};
 use dawsha_git::run_git;
-use dawsha_workspace::{create_session_worktree, SessionStart, SessionWorktree};
+use dawsha_workspace::{
+    create_existing_branch_worktree, create_session_worktree, SessionStart, SessionWorktree,
+};
 use std::path::Path;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -32,6 +34,16 @@ pub fn create_worktree(
 ) -> Result<SessionWorktree, String> {
     let mut store = store_at(pending_path());
     create_session_worktree(&mut store, folder, short, start, Instant::now())
+}
+
+/// Creates a session worktree on the picked existing local or remote branch.
+pub fn create_existing_worktree(
+    folder: &str,
+    short: &str,
+    branch: &str,
+) -> Result<SessionWorktree, String> {
+    let mut store = store_at(pending_path());
+    create_existing_branch_worktree(&mut store, folder, short, branch, Instant::now())
 }
 
 /// The start a picked row gives: a new branch named after the typed name from HEAD, or from the tip of the chosen branch.
