@@ -1,0 +1,17 @@
+[package]
+name = "dawsha-editor"
+description = "The text core of the native Files editor: a rope buffer with encodings and line endings, selections and commands, undo groups, find and replace, bidi line mapping, syntax spans and diff rows."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+dawsha-files = { path = "../files" }
+fancy-regex = "0.21"
+ropey = "1.6"
+syntect = { version = "5", default-features = false, features = ["default-fancy"] }
+unicode-bidi = "0.3"
+unicode-segmentation = "1"
+
+[lints]
+workspace = true
