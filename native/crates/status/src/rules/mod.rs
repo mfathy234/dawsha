@@ -25,7 +25,48 @@ const MEMO_SIZE: usize = 64;
 const RULE_BUDGET: Duration = Duration::from_millis(100);
 
 static MEMO: Mutex<Vec<(String, Option<Detection>)>> = Mutex::new(Vec::new());
-static DISABLED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+static SLOW: Mutex<SlowRules> = Mutex::new(SlowRules::new());
+
+/// How many runs in a row over [`RULE_BUDGET`] switch a rule off for the session.
+const SLOW_STRIKES: u8 = 3;
+
+/// Rules that ran over their time budget. One slow run on a busy machine is not enough: a rule is
+/// switched off for the session only after [`SLOW_STRIKES`] slow runs in a row, and a fast run
+/// clears its count.
+#[derive(Debug, Default)]
+pub struct SlowRules {
+    strikes: std::collections::BTreeMap<String, u8>,
+    off: BTreeSet<String>,
+}
+
+impl SlowRules {
+    const fn new() -> Self {
+        Self {
+            strikes: std::collections::BTreeMap::new(),
+            off: BTreeSet::new(),
+        }
+    }
+
+    /// Records one run of `rule`; true when this run switched it off.
+    pub fn record(&mut self, rule: &str, slow: bool) -> bool {
+        if !slow {
+            self.strikes.remove(rule);
+            return false;
+        }
+        let count = self.strikes.entry(rule.to_string()).or_insert(0);
+        *count = count.saturating_add(1);
+        if *count >= SLOW_STRIKES {
+            self.strikes.remove(rule);
+            return self.off.insert(rule.to_string());
+        }
+        false
+    }
+
+    /// Whether `rule` has been switched off for the session.
+    pub fn is_off(&self, rule: &str) -> bool {
+        self.off.contains(rule)
+    }
+}
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -155,17 +196,15 @@ fn detect(agent: &str, title: &str, text: &str, options: &DetectionOptions) -> O
     let lines = screen_lines(text);
     for rule in active_rules(agent, options) {
         let rule_key = format!("{}.{}", rule.agent, rule.id);
-        if lock(&DISABLED).contains(&rule_key) {
+        if lock(&SLOW).is_off(&rule_key) {
             continue;
         }
         rule.matchers.iter().for_each(prepare);
         let scope = region_text(&rule, title, &lines);
         let started = Instant::now();
         let matched = rule.matchers.iter().all(|matcher| matches(matcher, &scope));
-        if started.elapsed() > RULE_BUDGET {
-            lock(&DISABLED).insert(rule_key);
-            continue;
-        }
+        // A slow run still counts: its answer is right, only late.
+        lock(&SLOW).record(&rule_key, started.elapsed() > RULE_BUDGET);
         if !matched {
             continue;
         }
