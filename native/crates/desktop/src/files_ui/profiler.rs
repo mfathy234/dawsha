@@ -1,5 +1,7 @@
 //! The Files screen's .NET profiler status and captured results.
 
+use dawsha_profiler::counters::CounterSample;
+use dawsha_profiler::gcdump::HeapDiff;
 use dawsha_profiler::model::{HeapInfo, ProfilerProcess, ProfilerStatus, TraceInfo};
 use dawsha_profiler::{
     backend::{ProcessRow, RealBackend},
@@ -23,13 +25,64 @@ pub struct ProfilerState {
     pub heaps: Vec<HeapInfo>,
     /// The latest hot paths in the opened trace.
     pub hot_paths: Vec<String>,
+    /// The latest live counter samples.
+    pub counter_samples: Vec<CounterSample>,
+    /// Sequence number of the newest counter sample read.
+    pub counter_seq: u64,
+    /// The opened trace id, when a trace is shown.
+    pub opened_trace: Option<String>,
+    /// The latest heap comparison.
+    pub heap_diff: Option<HeapDiff>,
+    /// Snapshot ids used by the current comparison.
+    pub heap_diff_ids: Option<(String, String)>,
     /// A profiler operation is in progress.
     pub busy: bool,
     /// Live counter sampling is active.
     pub counters_running: bool,
+    /// Next due time for live counter sampling.
+    pub counter_due: Option<std::time::Instant>,
+    /// Whether a counter read task is already running.
+    pub counter_read_pending: bool,
     /// A status or error from a profiler action.
     pub message: Option<String>,
     pub(crate) service: Option<Arc<ProfilerService>>,
+}
+
+impl ProfilerState {
+    /// Applies counter data and reports whether the process is still being sampled.
+    pub fn apply_counter_read(&mut self, read: dawsha_profiler::model::CounterRead) -> bool {
+        self.counter_samples.extend(read.samples);
+        self.counter_seq = self
+            .counter_samples
+            .last()
+            .map_or(self.counter_seq, |sample| sample.seq);
+        self.counters_running = read.running;
+        if let Some(error) = read.error {
+            self.message = Some(error);
+        } else if !read.running {
+            self.message = Some("The profiled process ended.".to_owned());
+        }
+        read.running
+    }
+
+    /// Stores a trace and its hot paths for the current view.
+    pub fn apply_trace(&mut self, opened: dawsha_profiler::model::OpenTrace) {
+        self.opened_trace = Some(opened.trace.id.clone());
+        self.hot_paths = opened
+            .flame
+            .hot
+            .into_iter()
+            .map(|spot| {
+                format!(
+                    "{} · {:.1} ms self · {:.1} ms total",
+                    spot.name, spot.self_ms, spot.total_ms
+                )
+            })
+            .collect();
+        if !self.traces.iter().any(|trace| trace.id == opened.trace.id) {
+            self.traces.insert(0, opened.trace);
+        }
+    }
 }
 
 impl ProfilerState {
