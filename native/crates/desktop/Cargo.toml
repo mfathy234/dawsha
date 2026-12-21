@@ -29,6 +29,8 @@ dawsha-winsafe = { path = "../winsafe" }
 dawsha-usage = { path = "../usage" }
 dawsha-services = { path = "../services" }
 dawsha-system = { path = "../system" }
+dawsha-testing = { path = "../testing" }
+dawsha-profiler = { path = "../profiler" }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 iced = { version = "0.14", features = ["tokio", "canvas"] }
 interprocess = "2.4"
