@@ -7,6 +7,8 @@ use iced::widget::{
 };
 use iced::{Color, Element, Font, Length, Padding};
 
+mod tools_crypto;
+
 /// Draws the Tools workspace, including page navigation, text inputs and results.
 pub(super) fn tools_view(app: &App, p: Palette) -> Element<'_, Msg> {
     let nav = navigation(app, p);
@@ -19,6 +21,10 @@ pub(super) fn tools_view(app: &App, p: Palette) -> Element<'_, Msg> {
     }
     if app.tools.page == ToolPage::Encrypt {
         content = content.push(crypto_mode(app, p));
+        content = content.push(tools_crypto::crypto_controls(app, p));
+        if let Some(name) = app.tools.crypto_delete_pending.as_deref() {
+            content = content.push(tools_crypto::delete_confirmation(name, p));
+        }
     }
     if app.tools.page == ToolPage::Regex {
         content = content.push(regex_controls(app, p));
@@ -219,8 +225,12 @@ fn inputs(app: &App, p: Palette) -> Element<'_, Msg> {
     let right_title = match app.tools.page {
         ToolPage::Json => "Modified JSON",
         ToolPage::Encrypt => {
-            if app.tools.operation == "pbkdf2-gcm" {
+            if matches!(app.tools.operation.as_str(), "pbkdf2-gcm" | "scrypt-gcm") {
                 "Passphrase"
+            } else if app.tools.operation == "fernet" {
+                "Key (URL-safe Base64)"
+            } else if app.tools.operation == "rsa-oaep" {
+                "Key text"
             } else {
                 "Key (hex)"
             }
@@ -369,9 +379,14 @@ fn operations(page: ToolPage) -> &'static [(&'static str, &'static str)] {
         ],
         ToolPage::Encrypt => &[
             ("AES-256-GCM", "aes-256-gcm"),
+            ("AES-192-GCM", "aes-192-gcm"),
             ("AES-128-GCM", "aes-128-gcm"),
+            ("AES-256-CBC", "aes-256-cbc"),
+            ("AES-256-CTR", "aes-256-ctr"),
             ("ChaCha20-Poly1305", "chacha20-poly1305"),
             ("AES-GCM + PBKDF2", "pbkdf2-gcm"),
+            ("AES-GCM + scrypt", "scrypt-gcm"),
+            ("Fernet", "fernet"),
             ("RSA-OAEP", "rsa-oaep"),
             ("Base64", "base64"),
             ("Base64URL", "base64url"),

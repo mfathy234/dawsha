@@ -1,9 +1,11 @@
 //! State and local computation for the Tools workspace.
 
+mod crypto;
+mod format;
+
 use crate::app::{App, Msg};
 use dawsha_devtools::{
-    decode_encoding, decode_jwt, describe_cron, digest, encode_encoding, evaluate_regex,
-    generate_key, generate_rsa_pair, parse_timestamp, text_diff, DiffOptions, Encoding, HashKind,
+    decode_jwt, evaluate_regex, generate_key, generate_rsa_pair, text_diff, DiffOptions,
 };
 use iced::widget::text_editor;
 use iced::Task;
@@ -49,6 +51,28 @@ pub struct ToolsState {
     pub regex_replacement: String,
     /// Whether the crypto page is in decrypt mode.
     pub crypto_decrypt: bool,
+    /// Custom hexadecimal IV for AES modes.
+    pub crypto_iv: String,
+    /// Additional authenticated data for GCM modes.
+    pub crypto_aad: String,
+    /// Hex salt used for passphrase derivation.
+    pub crypto_salt: String,
+    /// PBKDF2 iteration count or scrypt cost.
+    pub crypto_iterations: String,
+    /// Whether ciphertext includes its IV prefix.
+    pub crypto_combine: bool,
+    /// Whether ciphertext is displayed as hexadecimal.
+    pub crypto_hex_output: bool,
+    /// Name for saving or selecting a key.
+    pub crypto_key_name: String,
+    /// Saved tool keys available from the local DPAPI store.
+    pub crypto_saved_keys: Vec<(String, String)>,
+    /// Key awaiting explicit deletion confirmation.
+    pub crypto_delete_pending: Option<String>,
+    /// RSA public PEM value.
+    pub crypto_public_key: String,
+    /// RSA private PEM value.
+    pub crypto_private_key: String,
     generation: u64,
 }
 
@@ -65,6 +89,17 @@ impl Default for ToolsState {
             regex_flags: "g".into(),
             regex_replacement: String::new(),
             crypto_decrypt: false,
+            crypto_iv: String::new(),
+            crypto_aad: String::new(),
+            crypto_salt: "000102030405060708090a0b0c0d0e0f".into(),
+            crypto_iterations: "100000".into(),
+            crypto_combine: true,
+            crypto_hex_output: false,
+            crypto_key_name: String::new(),
+            crypto_saved_keys: Vec::new(),
+            crypto_delete_pending: None,
+            crypto_public_key: String::new(),
+            crypto_private_key: String::new(),
             generation: 0,
         }
     }
@@ -85,6 +120,18 @@ pub enum ToolsMsg {
     RegexReplacement(String),
     /// Switch the crypto page between encrypt and decrypt.
     CryptoMode(bool),
+    /// Edit a crypto control value.
+    CryptoField(&'static str, String),
+    /// Save the current key to the Windows secret store.
+    SaveKey,
+    /// Refresh saved keys from the Windows secret store.
+    RefreshKeys,
+    /// Load a saved key into the current editor.
+    PickKey(String),
+    /// Ask before deleting a saved key.
+    AskDeleteKey(String),
+    /// Confirm or cancel a pending saved-key deletion.
+    ConfirmDeleteKey(bool),
     /// Edit the primary text input.
     Left(text_editor::Action),
     /// Edit the secondary text input.
@@ -107,9 +154,22 @@ pub fn update(app: &mut App, message: ToolsMsg) -> Task<Msg> {
     match message {
         ToolsMsg::Select(page) => {
             app.tools.page = page;
+            if page == ToolPage::Encrypt {
+                let store = crate::secrets::WindowsSecretStore::new(
+                    dawsha_supervisor::paths::data_dir().join("secrets"),
+                );
+                if let Ok(keys) = store.list_tool_keys() {
+                    app.tools.crypto_saved_keys = keys;
+                }
+            }
             app.tools.result = compute(&app.tools);
         }
         ToolsMsg::Operation(operation) => {
+            if operation == "scrypt-gcm" && app.tools.crypto_iterations == "100000" {
+                app.tools.crypto_iterations = "16384".into();
+            } else if operation == "pbkdf2-gcm" && app.tools.crypto_iterations == "16384" {
+                app.tools.crypto_iterations = "100000".into();
+            }
             app.tools.operation = operation;
             app.tools.result = compute(&app.tools);
         }
@@ -141,6 +201,26 @@ pub fn update(app: &mut App, message: ToolsMsg) -> Task<Msg> {
             app.tools.crypto_decrypt = decrypt;
             return recompute(app);
         }
+        ToolsMsg::CryptoField(field, value) => {
+            match field {
+                "iv" => app.tools.crypto_iv = value,
+                "aad" => app.tools.crypto_aad = value,
+                "salt" => app.tools.crypto_salt = value,
+                "iterations" => app.tools.crypto_iterations = value,
+                "name" => app.tools.crypto_key_name = value,
+                "public" => app.tools.crypto_public_key = value,
+                "private" => app.tools.crypto_private_key = value,
+                "combine" => app.tools.crypto_combine = value == "true",
+                "hex" => app.tools.crypto_hex_output = value == "true",
+                _ => {}
+            }
+            return recompute(app);
+        }
+        message @ (ToolsMsg::SaveKey
+        | ToolsMsg::RefreshKeys
+        | ToolsMsg::PickKey(_)
+        | ToolsMsg::AskDeleteKey(_)
+        | ToolsMsg::ConfirmDeleteKey(_)) => return crypto::saved_key_action(app, message),
         ToolsMsg::Left(action) => {
             app.tools.left.perform(action);
             return recompute(app);
@@ -233,13 +313,13 @@ fn compute(state: &ToolsState) -> String {
         ToolPage::Jwt => decode_jwt(&left, chrono::Utc::now().timestamp_millis()).map(|jwt| {
             format!(
                 "Header\n{}\n\nPayload\n{}\n\nSignature\n{}",
-                pretty(&jwt.header),
-                pretty(&jwt.payload),
+                format::pretty(&jwt.header),
+                format::pretty(&jwt.payload),
                 jwt.signature
             )
         }),
-        ToolPage::Json => json_tools(&left, &right, &state.operation),
-        ToolPage::Encrypt => crypto_tools(&left, &right, &state.operation, state.crypto_decrypt),
+        ToolPage::Json => format::json_tools(&left, &right, &state.operation),
+        ToolPage::Encrypt => crypto::crypto_tools(state, &left, &right),
         ToolPage::Regex => evaluate_regex(
             &left,
             &state.regex_flags,
@@ -296,79 +376,7 @@ fn compute(state: &ToolsState) -> String {
                     .join("\n")
             ))
         }
-        ToolPage::Converter => converter_tools(&left, &state.operation),
+        ToolPage::Converter => format::converter_tools(state, &left, &state.operation),
     };
     result.unwrap_or_else(|error| error)
-}
-
-fn json_tools(left: &str, right: &str, operation: &str) -> Result<String, String> {
-    if left.trim().is_empty() {
-        return Ok("Paste JSON to format or compare.".into());
-    }
-    let value: serde_json::Value =
-        serde_json::from_str(left).map_err(|error| format!("Invalid JSON: {error}"))?;
-    match operation {
-        "minify" => serde_json::to_string(&value).map_err(|error| error.to_string()),
-        "compare" => {
-            let other: serde_json::Value = serde_json::from_str(right)
-                .map_err(|error| format!("Modified JSON is invalid: {error}"))?;
-            Ok(if value == other {
-                "The two documents are the same."
-            } else {
-                "The JSON values differ."
-            }
-            .into())
-        }
-        _ => serde_json::to_string_pretty(&value).map_err(|error| error.to_string()),
-    }
-}
-
-fn crypto_tools(input: &str, key: &str, operation: &str, decrypt: bool) -> Result<String, String> {
-    if input.is_empty() {
-        return Ok("Enter text to process.".into());
-    }
-    match operation {
-        "aes-256-gcm" | "aes-128-gcm" | "chacha20-poly1305" | "pbkdf2-gcm" => {
-            let mut request = dawsha_devtools::CryptoRequest::new(operation, input);
-            request.decrypt = decrypt;
-            if operation == "pbkdf2-gcm" {
-                request.passphrase = key.into();
-            } else {
-                request.key = key.into();
-            }
-            dawsha_devtools::encrypt(&request).map(|result| result.output)
-        }
-        "rsa-oaep" => Err("RSA requires public and private key inputs.".into()),
-        "sha1" => digest(HashKind::Sha1, input, None),
-        "sha256" => digest(HashKind::Sha256, input, None),
-        "sha512" => digest(HashKind::Sha512, input, None),
-        "md5" => digest(HashKind::Md5, input, None),
-        "hmac256" => digest(HashKind::HmacSha256, input, Some(key)),
-        "hmac512" => digest(HashKind::HmacSha512, input, Some(key)),
-        "decode64" => decode_encoding(Encoding::Base64, input),
-        "decode_url" => decode_encoding(Encoding::Url, input),
-        "decode_hex" => decode_encoding(Encoding::Hex, input),
-        "decode64url" => decode_encoding(Encoding::Base64Url, input),
-        "url" => encode_encoding(Encoding::Url, input),
-        "hex" => encode_encoding(Encoding::Hex, input),
-        "base64url" => encode_encoding(Encoding::Base64Url, input),
-        _ => encode_encoding(Encoding::Base64, input),
-    }
-}
-
-fn converter_tools(input: &str, operation: &str) -> Result<String, String> {
-    match operation {
-        "timestamp" => parse_timestamp(input, chrono::Utc::now().timestamp_millis()).map(|time| format!(
-            "ISO 8601  {}\nUTC        {}\nLocal      {}\nRelative   {}\nUnix sec   {}\nUnix ms    {}",
-            time.iso, time.utc, time.local, time.relative, time.seconds, time.ms
-        )),
-        "cron" => describe_cron(input, chrono::Utc::now().timestamp_millis(), 5).map(|cron| {
-            format!("{}\nUpcoming UTC runs\n{}", cron.description, cron.runs_ms.iter().map(|ms| ms.to_string()).collect::<Vec<_>>().join("\n"))
-        }),
-        _ => crypto_tools(input, "", operation, false),
-    }
-}
-
-fn pretty(value: &serde_json::Value) -> String {
-    serde_json::to_string_pretty(value).unwrap_or_else(|_| "Could not format JSON.".into())
 }
