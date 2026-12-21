@@ -1,8 +1,8 @@
 //! The Settings card: theme, font size, close confirmation, shell and the status bridge.
 
 use crate::app::{App, Msg};
-use crate::settings::Theme;
-use crate::theme::Palette;
+use crate::settings::{Accent, Theme};
+use crate::theme::{palette, Palette};
 use iced::widget::{button, column, row, text, text_editor};
 use iced::{Element, Length, Padding};
 
@@ -146,18 +146,39 @@ fn record_row(app: &App, p: Palette) -> Element<'_, Msg> {
 
 pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
     let s = &app.settings;
-    let theme_row = row![
-        text("Theme").size(13).color(p.text).width(Length::Fill),
+    let themes = Theme::ALL
+        .into_iter()
+        .fold(column![].spacing(3), |list, theme| {
+            let selected = s.theme == theme;
+            let swatch = palette(theme, Accent::Emerald).accent;
+            list.push(
+                button(
+                    row![
+                        text("●").size(13).color(swatch),
+                        text(theme.name()).size(12).color(p.text)
+                    ]
+                    .spacing(7)
+                    .align_y(iced::Alignment::Center),
+                )
+                .width(Length::Fill)
+                .padding(Padding::from([3.0, 7.0]))
+                .style(move |_, status| control(p, status, selected))
+                .on_press(Msg::SetTheme(theme)),
+            )
+        });
+    let theme_choices = column![text("Theme").size(13).color(p.text), themes].spacing(4);
+    let accent_row = row![
+        text("Accent").size(13).color(p.text).width(Length::Fill),
         segment(
-            "Dark",
-            s.theme == Theme::Dark,
-            Msg::SetTheme(Theme::Dark),
+            "Emerald",
+            s.accent == Accent::Emerald,
+            Msg::SetAccent(Accent::Emerald),
             p
         ),
         segment(
-            "Light",
-            s.theme == Theme::Light,
-            Msg::SetTheme(Theme::Light),
+            "Ember",
+            s.accent == Accent::Ember,
+            Msg::SetAccent(Accent::Ember),
             p
         ),
     ]
@@ -257,7 +278,8 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
                 .on_press(Msg::ToggleSettings),
         ]
         .align_y(iced::Alignment::Center),
-        theme_row,
+        theme_choices,
+        accent_row,
         font_row,
         confirm_row,
         notify_row(app, p),

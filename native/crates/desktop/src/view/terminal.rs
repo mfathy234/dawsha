@@ -4,7 +4,6 @@ use crate::app::{App, Msg};
 use crate::paint::paint;
 use crate::pane::Pane;
 use crate::selection::Point;
-use crate::settings::Theme;
 use crate::theme::Palette;
 use dawsha_core::style::{is_plain, look_at, Look, Run};
 use iced::widget::text::Span;
@@ -19,7 +18,7 @@ pub(super) fn terminal_text<'a>(
 ) -> Element<'a, Msg> {
     let (_, cell_h) = app.cell();
     let size = app.settings.font_size;
-    let dark = app.settings.theme == Theme::Dark;
+    let dark = !app.settings.theme.is_light();
     let cursor = (focused && !pane.ended() && pane.offset == 0).then_some(pane.snapshot.cursor);
     let rows = pane.snapshot.lines.iter().enumerate().map(|(r, raw)| {
         let line = pane.display_line(raw);

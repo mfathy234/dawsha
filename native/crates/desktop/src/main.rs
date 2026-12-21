@@ -92,9 +92,9 @@ fn title(app: &App, window: window::Id) -> String {
 }
 
 fn theme(app: &App, _window: window::Id) -> iced::Theme {
-    match app.settings.theme {
-        dawsha_desktop::settings::Theme::Dark => iced::Theme::Dark,
-        dawsha_desktop::settings::Theme::Light => iced::Theme::Light,
+    match app.settings.theme.is_light() {
+        false => iced::Theme::Dark,
+        true => iced::Theme::Light,
     }
 }
 

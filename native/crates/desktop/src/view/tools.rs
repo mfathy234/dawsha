@@ -5,7 +5,7 @@ use crate::theme::{Palette, GAP};
 use iced::widget::{
     button, column, container, row, scrollable, text, text::Span, text_editor, text_input, Space,
 };
-use iced::{Color, Element, Font, Length, Padding};
+use iced::{Element, Font, Length, Padding};
 
 /// Draws the Tools workspace, including page navigation, text inputs and results.
 pub(super) fn tools_view(app: &App, p: Palette) -> Element<'_, Msg> {
@@ -281,7 +281,7 @@ fn highlighted_text(input: &str, ranges: &[(usize, usize)], p: Palette) -> Eleme
                 .any(|(start, end)| offset >= *start && offset < *end);
             let span: Span<'static, ()> = Span::new(ch.to_string()).color(p.text);
             if marked {
-                span.background(Color::from_rgb8(91, 69, 26))
+                span.background(p.needs)
             } else {
                 span
             }
@@ -306,11 +306,9 @@ fn diff_preview(rows: &[dawsha_editor::SideRow], p: Palette) -> Element<'static,
         };
         let (left, right) = match line.change {
             dawsha_editor::LineChange::Same => (p.well, p.well),
-            dawsha_editor::LineChange::Added => (p.well, Color::from_rgb8(42, 78, 61)),
-            dawsha_editor::LineChange::Removed => (Color::from_rgb8(88, 47, 50), p.well),
-            dawsha_editor::LineChange::Changed => {
-                (Color::from_rgb8(88, 47, 50), Color::from_rgb8(42, 78, 61))
-            }
+            dawsha_editor::LineChange::Added => (p.well, p.accent),
+            dawsha_editor::LineChange::Removed => (p.err, p.well),
+            dawsha_editor::LineChange::Changed => (p.err, p.accent),
         };
         output.push(
             row![

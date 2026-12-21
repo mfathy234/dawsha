@@ -2,7 +2,7 @@
 
 use crate::app::Msg;
 use crate::pane::Kind;
-use crate::settings::Theme;
+use crate::settings::{Accent, Theme};
 use crate::theme::{mark, palette, Palette, RADIUS_CONTROL};
 use iced::widget::{button, container, text};
 use iced::{Background, Border, Color, Element, Font, Length, Padding};
@@ -17,7 +17,7 @@ pub(super) fn segment<'a>(label: &'a str, on: bool, msg: Msg, p: Palette) -> Ele
 
 pub(super) fn mark_view<'a>(kind: Kind, theme: Theme) -> Element<'a, Msg> {
     let (letter, bg, fg) = mark(kind, theme);
-    let line = palette(theme).line2;
+    let line = palette(theme, Accent::Emerald).line2;
     container(
         text(letter)
             .size(11)

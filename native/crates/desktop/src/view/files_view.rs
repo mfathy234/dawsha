@@ -94,7 +94,7 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
         let viewer = files_viewer::viewer(
             &app.files,
             p,
-            app.settings.theme == crate::settings::Theme::Dark,
+            !app.settings.theme.is_light(),
             app.settings.font_size,
         );
         let viewer = if let Some(overlay) = super::files_nav::overlay(&app.files, p) {

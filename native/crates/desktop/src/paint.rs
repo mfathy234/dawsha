@@ -1,7 +1,7 @@
 //! Turns a cell's look (protocol colours and attributes) into what Iced draws.
 
 use crate::theme::Palette;
-use crate::xterm::{ansi16, cube_or_grey};
+use crate::xterm::cube_or_grey;
 use dawsha_core::style::{Color as Term, Look, BOLD, DIM, INVERSE, ITALIC, STRIKE, UNDERLINE};
 use iced::{font, Color, Font};
 
@@ -18,9 +18,9 @@ pub struct Paint {
 
 /// Resolves a look against the theme: default colours come from the palette, indexes 0-15 from
 /// the theme's ANSI colours, 16-255 from the xterm table.
-pub fn paint(look: Look, p: &Palette, dark: bool) -> Paint {
-    let fg = resolve(look.fg, dark).unwrap_or(p.term_fg);
-    let bg = resolve(look.bg, dark);
+pub fn paint(look: Look, p: &Palette, _dark: bool) -> Paint {
+    let fg = resolve(look.fg, p).unwrap_or(p.term_fg);
+    let bg = resolve(look.bg, p);
     let (fg, bg) = if look.flags & INVERSE != 0 {
         (bg.unwrap_or(p.well), Some(fg))
     } else {
@@ -56,11 +56,33 @@ pub fn paint(look: Look, p: &Palette, dark: bool) -> Paint {
     }
 }
 
-fn resolve(color: Term, dark: bool) -> Option<Color> {
+fn resolve(color: Term, p: &Palette) -> Option<Color> {
     let rgb = match color {
         Term::Default => return None,
         Term::Rgb(r, g, b) => (r, g, b),
-        Term::Indexed(i) => ansi16(i, dark).or_else(|| cube_or_grey(i))?,
+        Term::Indexed(i @ 0..=15) => {
+            let colors = [
+                p.terminal.black,
+                p.terminal.red,
+                p.terminal.green,
+                p.terminal.yellow,
+                p.terminal.blue,
+                p.terminal.magenta,
+                p.terminal.cyan,
+                p.terminal.white,
+                p.terminal.bright_black,
+                p.terminal.bright_red,
+                p.terminal.bright_green,
+                p.terminal.bright_yellow,
+                p.terminal.bright_blue,
+                p.terminal.bright_magenta,
+                p.terminal.bright_cyan,
+                p.terminal.bright_white,
+            ];
+            let color = colors[usize::from(i)];
+            return Some(color);
+        }
+        Term::Indexed(i) => cube_or_grey(i)?,
     };
     Some(Color::from_rgb8(rgb.0, rgb.1, rgb.2))
 }
