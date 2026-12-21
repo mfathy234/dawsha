@@ -399,7 +399,7 @@ pub fn split<'a, M: Clone + 'a>(
         right: SP3,
     })
     .on_press(on_main)
-    .style(move |_, status| style(borderless(paint(&look, kind, status)), start));
+    .style(move |_, status| style(over_pill(&look, kind, status), start));
     let chevron = super::press::press(
         container(super::icon_sized(super::icons::CHEVRON_DOWN, ICON_SM, ink))
             .center_x(Length::Fill)
@@ -409,7 +409,7 @@ pub fn split<'a, M: Clone + 'a>(
     .height(Length::Fixed(height))
     .padding(0)
     .on_press(on_menu)
-    .style(move |_, status| style(borderless(paint(&look, kind, status)), end));
+    .style(move |_, status| style(over_pill(&look, kind, status), end));
     let rest = paint(&look, kind, iced::widget::button::Status::Active).bg;
     let divider = container(
         container(Space::new().width(Length::Fixed(1.0)).height(Length::Fill)).style(move |_| {
@@ -425,7 +425,30 @@ pub fn split<'a, M: Clone + 'a>(
         background: Some(Background::Color(rest)),
         ..container::Style::default()
     });
-    row![main, divider, chevron].into()
+    // One pill behind both halves, so a seam between them shows the button's colour, never the bar.
+    container(row![main, divider, chevron])
+        .style(move |_| container::Style {
+            background: Some(Background::Color(rest)),
+            border: Border {
+                radius: R_PILL.into(),
+                ..Border::default()
+            },
+            ..container::Style::default()
+        })
+        .into()
+}
+
+/// A split half: clear at rest (the shared pill shows), its own hover and press colours otherwise.
+fn over_pill(look: &Look, kind: Kind, status: iced::widget::button::Status) -> Paint {
+    let painted = borderless(paint(look, kind, status));
+    if status == iced::widget::button::Status::Active {
+        Paint {
+            bg: Color::TRANSPARENT,
+            ..painted
+        }
+    } else {
+        painted
+    }
 }
 
 fn borderless(paint: Paint) -> Paint {

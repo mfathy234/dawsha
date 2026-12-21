@@ -61,6 +61,7 @@ fn boot() -> (App, Task<Msg>) {
         ..window::Settings::default()
     });
     let mut app = App::new(link, status, settings);
+    app.settings_file = Some(dawsha_desktop::app::settings_path());
     app.pending_autostart = pending;
     app.main_window = Some(main);
     let mut tasks = std::iter::once(opened.discard())
