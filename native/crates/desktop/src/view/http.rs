@@ -22,6 +22,7 @@ pub fn http_view(app: &App, p: Palette) -> Element<'_, Msg> {
         .wrap(),
         row![
             action("Duplicate", HttpMsg::DuplicateCollection, &look),
+            action("Delete collection…", HttpMsg::AskDeleteCollection, &look),
             action("+ Request", HttpMsg::AddRequest, &look)
         ]
         .spacing(ui::tokens::SP2)
@@ -141,6 +142,9 @@ pub fn http_view(app: &App, p: Palette) -> Element<'_, Msg> {
             |action| Msg::Http(HttpMsg::Edit(action)),
             260.0,
         ));
+        if request.get("kind").and_then(Value::as_str) == Some("websocket") {
+            main = main.push(websocket_panel(state, &look));
+        }
         let send = if state.sending {
             ui::btn(&look, Kind::Primary, "Cancel").on_press(Msg::Http(HttpMsg::CancelSend))
         } else {
@@ -177,6 +181,7 @@ pub fn http_view(app: &App, p: Palette) -> Element<'_, Msg> {
     }
     main = main.push(runner_panel(state, &look));
     main = main.push(mock_panel(state, &look));
+    main = main.push(cookie_panel(state, &look));
     let content = row![side, ui::scroll(&look, main)]
         .spacing(ui::tokens::SP4)
         .height(Length::Fill);
@@ -203,7 +208,175 @@ pub fn http_view(app: &App, p: Palette) -> Element<'_, Msg> {
             Msg::Http(HttpMsg::CancelDelete),
         );
     }
+    if state.confirm_clear_cookies {
+        return ui::modal(
+            &look,
+            content,
+            ui::confirm(
+                &look,
+                ui::Verb::Clear,
+                "cookie jar",
+                "all cookies",
+                "This removes all saved cookies.",
+                Msg::Http(HttpMsg::ConfirmClearCookies),
+                Msg::Http(HttpMsg::CancelClearCookies),
+            ),
+            Msg::Http(HttpMsg::CancelClearCookies),
+        );
+    }
+    if let Some((_, name)) = &state.delete_collection {
+        return ui::modal(
+            &look,
+            content,
+            ui::confirm(
+                &look,
+                ui::Verb::Delete,
+                "collection",
+                name,
+                "This deletes the collection and its requests.",
+                Msg::Http(HttpMsg::ConfirmDeleteCollection),
+                Msg::Http(HttpMsg::CancelDeleteCollection),
+            ),
+            Msg::Http(HttpMsg::CancelDeleteCollection),
+        );
+    }
+    if let Some((_, name)) = &state.delete_environment {
+        return ui::modal(
+            &look,
+            content,
+            ui::confirm(
+                &look,
+                ui::Verb::Delete,
+                "environment",
+                name,
+                "This removes the environment and its variables.",
+                Msg::Http(HttpMsg::ConfirmDeleteEnvironment),
+                Msg::Http(HttpMsg::CancelDeleteEnvironment),
+            ),
+            Msg::Http(HttpMsg::CancelDeleteEnvironment),
+        );
+    }
     content.into()
+}
+
+fn websocket_panel(state: &crate::app::http::HttpState, look: &Look) -> Element<'static, Msg> {
+    let connected = state.ws_session.is_some();
+    let control = if connected {
+        ui::btn(look, Kind::Default, "Disconnect").on_press(Msg::Http(HttpMsg::DisconnectWebSocket))
+    } else {
+        ui::btn(look, Kind::Primary, "Connect").on_press(Msg::Http(HttpMsg::ConnectWebSocket))
+    };
+    let mut rows = column![
+        row![
+            ui::chip(
+                look,
+                if connected {
+                    ui::Tone::Done
+                } else {
+                    ui::Tone::Muted
+                },
+                if connected {
+                    "Connected"
+                } else {
+                    "Disconnected"
+                }
+            ),
+            control
+        ]
+        .spacing(ui::tokens::SP2)
+        .wrap(),
+        row![
+            ui::field(look, "Message to send", state.ws_message.clone())
+                .label("Message")
+                .mono()
+                .on_input(|value| Msg::Http(HttpMsg::WebSocketMessage(value))),
+            if connected {
+                ui::btn(look, Kind::Primary, "Send")
+                    .on_press(Msg::Http(HttpMsg::SendWebSocketMessage))
+            } else {
+                ui::btn(look, Kind::Default, "Send")
+            }
+        ]
+        .spacing(ui::tokens::SP2)
+        .wrap()
+    ]
+    .spacing(ui::tokens::SP2);
+    if state.ws_log.is_empty() {
+        rows = rows.push(ui::empty_line(look, "Connect to see WebSocket messages."));
+    } else {
+        for event in &state.ws_log {
+            let kind = event.get("kind").and_then(Value::as_str).unwrap_or("event");
+            let arrow = match kind {
+                "message-out" => "↑",
+                "message-in" => "↓",
+                _ => "•",
+            };
+            let time = event.get("at").and_then(Value::as_u64).unwrap_or_default();
+            let text = event.get("text").and_then(Value::as_str).unwrap_or("");
+            rows = rows.push(ui::list_row(look, format!("{arrow}  {time}  {text}")));
+        }
+    }
+    ui::section(look, "WebSocket messages", None, rows)
+}
+
+fn cookie_panel(state: &crate::app::http::HttpState, look: &Look) -> Element<'static, Msg> {
+    let mut rows = column![row![
+        ui::tc(look, Role::SectionTitle, Ink::Text, "Cookies"),
+        ui::btn(look, Kind::DangerQuiet, "Clear cookies…")
+            .on_press(Msg::Http(HttpMsg::AskClearCookies))
+    ]
+    .spacing(ui::tokens::SP2)
+    .wrap()]
+    .spacing(ui::tokens::SP2);
+    if state.cookies.is_empty() {
+        rows = rows.push(ui::empty_line(look, "No saved cookies."));
+    } else {
+        let mut domains = std::collections::BTreeMap::<String, Vec<Value>>::new();
+        for cookie in &state.cookies {
+            let domain = cookie
+                .get("domain")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown")
+                .trim_start_matches('.')
+                .to_owned();
+            domains.entry(domain).or_default().push(cookie.clone());
+        }
+        for (domain, cookies) in domains {
+            rows = rows.push(ui::group_header(look, domain.clone(), vec![]));
+            for cookie in cookies {
+                let name = cookie
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("Cookie")
+                    .to_owned();
+                let path = cookie
+                    .get("path")
+                    .and_then(Value::as_str)
+                    .unwrap_or("/")
+                    .to_owned();
+                let original_domain = cookie
+                    .get("domain")
+                    .and_then(Value::as_str)
+                    .unwrap_or(&domain)
+                    .to_owned();
+                rows = rows.push(
+                    row![
+                        ui::tc(look, Role::Body, Ink::Text, format!("{name}  {path}")),
+                        ui::btn(look, Kind::Default, "Delete")
+                            .size(Size::Sm)
+                            .on_press(Msg::Http(HttpMsg::DeleteCookie(
+                                name,
+                                original_domain,
+                                path
+                            )))
+                    ]
+                    .spacing(ui::tokens::SP2)
+                    .wrap(),
+                );
+            }
+        }
+    }
+    ui::section(look, "Cookie jar", None, rows)
 }
 
 fn request_tabs<'a>(request: &Value, look: &Look) -> Element<'a, Msg> {
@@ -253,7 +426,12 @@ fn environment_picker(state: &crate::app::http::HttpState, look: &Look) -> Eleme
                 .get("name")
                 .and_then(Value::as_str)
                 .unwrap_or("Environment");
-            picker = picker.push(action(name, HttpMsg::SetEnvironment(Some(id)), look));
+            picker = picker.push(action(
+                name,
+                HttpMsg::SetEnvironment(Some(id.clone())),
+                look,
+            ));
+            picker = picker.push(action("Delete…", HttpMsg::AskDeleteEnvironment(id), look));
         }
     }
     picker.wrap().into()

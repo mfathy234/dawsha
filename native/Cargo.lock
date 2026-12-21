@@ -1652,6 +1652,7 @@ name = "dawsha-http"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "futures-util",
  "hmac 0.12.1",
  "md-5 0.10.6",
  "native-tls",
@@ -1659,6 +1660,8 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tokio",
+ "tokio-tungstenite",
  "unicode-normalization",
  "ureq",
  "url",
@@ -7533,7 +7536,9 @@ checksum = "8f72a05e828585856dacd553fba484c242c46e391fb0e58917c942ee9202915c"
 dependencies = [
  "futures-util",
  "log",
+ "native-tls",
  "tokio",
+ "tokio-native-tls",
  "tungstenite",
 ]
 
@@ -7740,6 +7745,7 @@ dependencies = [
  "http",
  "httparse",
  "log",
+ "native-tls",
  "rand 0.9.5",
  "sha1 0.10.7",
  "thiserror 2.0.21",
