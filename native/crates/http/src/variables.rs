@@ -1,6 +1,9 @@
 //! Resolves placeholders without changing unknown variables.
 
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static DYNAMIC_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 
 /// Replaces `{{ key }}` from the supplied values and leaves missing names intact.
 pub fn replace_variables(input: &str, values: &[(&str, &str)]) -> String {
@@ -19,6 +22,8 @@ pub fn replace_variables(input: &str, values: &[(&str, &str)]) -> String {
             let key = after[..end].trim();
             if let Some((_, value)) = values.iter().find(|(candidate, _)| *candidate == key) {
                 next.push_str(value);
+            } else if let Some(value) = dynamic_value(key) {
+                next.push_str(&value);
             } else {
                 next.push_str(&rest[start..start + 2 + end + 2]);
             }
@@ -31,6 +36,43 @@ pub fn replace_variables(input: &str, values: &[(&str, &str)]) -> String {
         output = next;
     }
     output
+}
+
+fn dynamic_value(name: &str) -> Option<String> {
+    let millis = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_millis();
+    let sequence = DYNAMIC_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    match name {
+        "$guid" => Some(format!("{millis:012x}-0000-4000-8000-{sequence:012x}")),
+        "$timestamp" => Some((millis / 1000).to_string()),
+        "$isoTimestamp" => Some(format!("{}Z", iso_utc(millis / 1000))),
+        "$randomInt" => Some((sequence % 1000).to_string()),
+        _ => None,
+    }
+}
+
+fn iso_utc(seconds: u128) -> String {
+    let days = seconds / 86_400;
+    let day_seconds = seconds % 86_400;
+    let z = i128::try_from(days).unwrap_or(i128::MAX) + 719_468;
+    let era = z / 146_097;
+    let day_of_era = z - era * 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let year = year_of_era + era * 400;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_prime = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_prime + 2) / 5 + 1;
+    let month = month_prime + if month_prime < 10 { 3 } else { -9 };
+    let year = year + if month <= 2 { 1 } else { 0 };
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}",
+        day_seconds / 3600,
+        day_seconds / 60 % 60,
+        day_seconds % 60
+    )
 }
 
 /// Describes named variables using environment, collection, globals, then built-in precedence.
@@ -97,6 +139,42 @@ pub fn describe_variables(
             info(name, source, None, false)
         })
         .collect()
+}
+
+/// Resolves the effective value for one variable using Electron scope precedence.
+pub fn resolve_variable(
+    workspace: &Value,
+    collection_id: Option<&str>,
+    environment_id: Option<&str>,
+    name: &str,
+) -> Option<String> {
+    let environment = workspace
+        .get("environments")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .find(|item| item.get("id").and_then(Value::as_str) == environment_id);
+    if let Some(value) = environment
+        .and_then(|item| find_env(item.get("variables"), name))
+        .and_then(env_value)
+    {
+        return Some(value.to_owned());
+    }
+    let collection = workspace
+        .get("collections")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .find(|item| item.get("id").and_then(Value::as_str) == collection_id);
+    if let Some(value) = collection
+        .and_then(|item| find_variable(item.get("variables"), name))
+        .and_then(|row| row.get("value").and_then(Value::as_str))
+    {
+        return Some(value.to_owned());
+    }
+    find_env(workspace.get("globals"), name)
+        .and_then(env_value)
+        .map(str::to_owned)
 }
 
 fn info(name: &str, source: &str, value: Option<&str>, secret: bool) -> Value {

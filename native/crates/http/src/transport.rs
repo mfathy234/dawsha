@@ -1,6 +1,6 @@
 //! Direct HTTP request execution with timeouts and bounded response reads.
 
-use crate::{apply_auth, validate_request};
+use crate::{apply_auth_for_request, digest_header, validate_request};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::io::Read;
@@ -73,25 +73,24 @@ pub fn send_http(
             }
         }
     }
-    apply_auth(
-        request.get("auth").unwrap_or(&Value::Null),
-        &mut destination,
-        &mut headers,
-    )?;
-    let (body, content_type) =
-        encode_body(request.get("body").unwrap_or(&Value::Null), project_dir)?;
-    if let Some(content_type) = content_type {
-        headers.entry("content-type".into()).or_insert(content_type);
-    }
     let actual_method = if request.get("kind").and_then(Value::as_str) == Some("graphql") {
         "POST"
     } else {
         method
     };
+    let (body, content_type) =
+        encode_body(request.get("body").unwrap_or(&Value::Null), project_dir)?;
+    let auth = request.get("auth").unwrap_or(&Value::Null);
+    if auth.get("type").and_then(Value::as_str) != Some("digest") {
+        apply_auth_for_request(auth, &mut destination, &mut headers, actual_method, &body)?;
+    }
+    if let Some(content_type) = content_type {
+        headers.entry("content-type".into()).or_insert(content_type);
+    }
     if !body.is_empty() {
         headers.insert("content-length".into(), body.len().to_string());
     }
-    let sent_headers = headers
+    let mut sent_headers = headers
         .iter()
         .map(|(key, value)| json!({"key":key,"value":value,"enabled":true}))
         .collect::<Vec<_>>();
@@ -107,6 +106,40 @@ pub fn send_http(
         call.send_bytes(&body)
     };
     let response = match response {
+        Err(ureq::Error::Status(401, response))
+            if request
+                .get("auth")
+                .and_then(|auth| auth.get("type"))
+                .and_then(Value::as_str)
+                == Some("digest") =>
+        {
+            let challenge = response
+                .header("WWW-Authenticate")
+                .ok_or("The server did not provide a Digest challenge.")?;
+            let authorization = digest_header(
+                request.get("auth").unwrap_or(&Value::Null),
+                challenge,
+                actual_method,
+                &destination,
+                &body,
+            )?;
+            headers.insert("authorization".into(), authorization);
+            sent_headers.push(
+                json!({"key":"authorization","value":headers.get("authorization"),"enabled":true}),
+            );
+            let mut retry = agent.request(actual_method, &destination);
+            for (key, value) in &headers {
+                retry = retry.set(key, value);
+            }
+            match if body.is_empty() {
+                retry.call()
+            } else {
+                retry.send_bytes(&body)
+            } {
+                Ok(response) | Err(ureq::Error::Status(_, response)) => response,
+                Err(ureq::Error::Transport(error)) => return Err(error.to_string()),
+            }
+        }
         Ok(response) => response,
         Err(ureq::Error::Status(_, response)) => {
             return return_response(
@@ -212,7 +245,14 @@ fn encode_body(
             Ok((text.as_bytes().to_vec(), Some(content.into())))
         }
         "graphql" => {
-            let value = json!({"query":body.get("query").and_then(Value::as_str).unwrap_or(""),"variables":body.get("variables").and_then(Value::as_str).and_then(|text| serde_json::from_str::<Value>(text).ok()).unwrap_or(json!({}))});
+            let variables = body.get("variables").and_then(Value::as_str).unwrap_or("");
+            let variables = if variables.trim().is_empty() {
+                json!({})
+            } else {
+                serde_json::from_str::<Value>(variables)
+                    .map_err(|_| "The GraphQL variables are not valid JSON.".to_owned())?
+            };
+            let value = json!({"query":body.get("query").and_then(Value::as_str).unwrap_or(""),"variables":variables});
             Ok((
                 serde_json::to_vec(&value)
                     .map_err(|_| "The GraphQL body is invalid.".to_owned())?,
@@ -223,7 +263,7 @@ fn encode_body(
             let path = resolve_file(
                 body.get("file").and_then(Value::as_str).unwrap_or(""),
                 project_dir,
-            );
+            )?;
             Ok((
                 std::fs::read(path)
                     .map_err(|_| "The request body file could not be read.".to_owned())?,
@@ -268,7 +308,7 @@ fn encode_body(
                 }
                 bytes.extend_from_slice(b"\r\n\r\n");
                 if field.get("type").and_then(Value::as_str) == Some("file") {
-                    let path = resolve_file(value, project_dir);
+                    let path = resolve_file(value, project_dir)?;
                     bytes.extend_from_slice(
                         &std::fs::read(path).map_err(|_| {
                             "A multipart request file could not be read.".to_owned()
@@ -321,14 +361,26 @@ fn quote_form(value: &str) -> String {
         })
         .collect()
 }
-fn resolve_file(path: &str, project: Option<&str>) -> std::path::PathBuf {
-    let path = std::path::Path::new(path);
-    if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        std::path::Path::new(project.unwrap_or(".")).join(path)
+/// Resolves a request body file inside the project folder only, following links first so a link
+/// that leaves the project is refused like a plain `..` escape (as Electron's confineToProject does).
+pub fn resolve_file(path: &str, project: Option<&str>) -> Result<std::path::PathBuf, String> {
+    let Some(project) = project else {
+        return Err("Request files can only be read inside a project folder.".to_owned());
+    };
+    let root = dunce_canonical(std::path::Path::new(project))
+        .ok_or_else(|| "The project folder could not be found.".to_owned())?;
+    let target = dunce_canonical(&std::path::Path::new(project).join(path))
+        .ok_or_else(|| "That file does not exist inside the project folder.".to_owned())?;
+    if target == root || !target.starts_with(&root) {
+        return Err("Request files can only be read inside the project folder.".to_owned());
     }
+    Ok(target)
 }
+
+fn dunce_canonical(path: &std::path::Path) -> Option<std::path::PathBuf> {
+    std::fs::canonicalize(path).ok()
+}
+
 fn encode(value: &str) -> String {
     value
         .bytes()
