@@ -33,10 +33,41 @@ pub(super) fn use_folder(app: &mut App, folder: &str) {
             crate::recent::push(&s.recent_folders, &clean, crate::settings::RECENT_CAP);
         s.folder = Some(clean.clone());
     });
-    let command = app
-        .settings
-        .worktree_setup
-        .get(&clean)
-        .map_or("", String::as_str);
-    app.setup_command_editor = iced::widget::text_editor::Content::with_text(command);
+    refresh_setup(app);
+}
+
+/// Reads the selected folder's local-file rules and setup command suggestions for Settings.
+pub(super) fn refresh_setup(app: &mut App) {
+    let Some(folder) = app.settings.folder.clone() else {
+        app.setup_patterns_editor = iced::widget::text_editor::Content::new();
+        app.setup_commands.clear();
+        app.setup_command_editor = iced::widget::text_editor::Content::new();
+        return;
+    };
+    app.setup_command_editor = iced::widget::text_editor::Content::with_text(
+        app.settings
+            .worktree_setup
+            .get(&folder)
+            .map_or("", String::as_str),
+    );
+    match dawsha_workspace::inspect_worktree_setup(
+        &mut app.setup_checkouts,
+        &folder,
+        std::time::Instant::now(),
+    ) {
+        Ok(found) => {
+            let patterns = if found.exists {
+                found.patterns
+            } else {
+                found.suggestions.join("\n")
+            };
+            app.setup_patterns_editor = iced::widget::text_editor::Content::with_text(&patterns);
+            app.setup_commands = found.commands;
+        }
+        Err(error) => {
+            app.setup_patterns_editor = iced::widget::text_editor::Content::new();
+            app.setup_commands.clear();
+            app.status = error;
+        }
+    }
 }

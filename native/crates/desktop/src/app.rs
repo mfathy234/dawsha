@@ -312,6 +312,12 @@ pub struct App {
     pub setup_runs: Vec<crate::worktree_setup::SetupRun>,
     /// The editable setup command for the selected folder in Settings.
     pub setup_command_editor: text_editor::Content,
+    /// The editable `.worktreeinclude` rules for the selected folder.
+    pub setup_patterns_editor: text_editor::Content,
+    /// Manifest based commands offered for the selected folder.
+    pub setup_commands: Vec<dawsha_workspace::DetectedCommand>,
+    /// Cache of the main Git checkout for local-file setup reads and saves.
+    pub setup_checkouts: dawsha_workspace::MainCheckouts,
     /// Prompts waiting for the agent of a new worktree to start.
     pub pending_prompts: Vec<self::worktree_flow::PendingPrompt>,
     /// The main window, once open.
@@ -390,10 +396,18 @@ pub enum Msg {
     SetConfirmClose(bool),
     /// A change to the selected folder's multiline setup command editor.
     SetupCommandEdit(text_editor::Action),
+    /// A change to the selected folder's local files include editor.
+    SetupPatternsEdit(text_editor::Action),
+    /// Save the selected folder's local files include patterns.
+    SaveWorktreeInclude,
+    /// Append a detected setup command to the editor.
+    SetupCommandSuggestion(String),
     /// Save the selected folder's setup command.
     SaveSetupCommand,
     /// Retry the failed setup for this worktree.
     RetryWorktreeSetup(String),
+    /// Start the agent for a worktree whose setup failed.
+    StartAnywayWorktreeSetup(String),
     SetLayout(Layout),
     /// Focus the next pane (true) or the previous one (false), wrapping around.
     Cycle(bool),
@@ -576,6 +590,7 @@ impl App {
                 .and_then(|folder| settings.worktree_setup.get(folder))
                 .map_or("", String::as_str),
         );
+        let setup_patterns_editor = text_editor::Content::new();
         let mut app = Self {
             link,
             status,
@@ -621,6 +636,9 @@ impl App {
             branch_picker: None,
             setup_runs: Vec::new(),
             setup_command_editor,
+            setup_patterns_editor,
+            setup_commands: Vec::new(),
+            setup_checkouts: dawsha_workspace::MainCheckouts::new(),
             pending_prompts: Vec::new(),
             main_window: None,
             mini_window: None,
@@ -906,6 +924,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             app.show_settings = !app.show_settings;
             app.show_folders = false;
             if app.show_settings {
+                self::folders::refresh_setup(app);
                 app.bridge = crate::bridge::locations().map(|at| dawsha_status::bridge_status(&at));
                 return startup_read();
             }
@@ -967,6 +986,30 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::SetupCommandEdit(action) => {
             app.setup_command_editor.perform(action);
         }
+        Msg::SetupPatternsEdit(action) => app.setup_patterns_editor.perform(action),
+        Msg::SaveWorktreeInclude => {
+            if let Some(folder) = app.settings.folder.clone() {
+                let patterns = app.setup_patterns_editor.text();
+                match dawsha_workspace::save_worktree_setup(
+                    &mut app.setup_checkouts,
+                    &folder,
+                    &patterns,
+                    std::time::Instant::now(),
+                ) {
+                    Ok(()) => app.status = "Local files to copy were saved.".to_string(),
+                    Err(error) => app.status = error,
+                }
+            }
+        }
+        Msg::SetupCommandSuggestion(command) => {
+            let existing = app.setup_command_editor.text().trim().to_string();
+            let text = if existing.is_empty() {
+                command
+            } else {
+                format!("{existing}\n{command}")
+            };
+            app.setup_command_editor = text_editor::Content::with_text(&text);
+        }
         Msg::SaveSetupCommand => {
             if let Some(folder) = app.settings.folder.clone() {
                 let command = app.setup_command_editor.text();
@@ -978,6 +1021,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             }
         }
         Msg::RetryWorktreeSetup(cwd) => self::worktree_flow::retry_setup(app, &cwd),
+        Msg::StartAnywayWorktreeSetup(cwd) => self::worktree_flow::start_anyway(app, &cwd),
     }
     Task::none()
 }
