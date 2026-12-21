@@ -40,6 +40,13 @@ fn boot() -> (App, Task<Msg>) {
         starts.push(Msg::TogglePanel);
         starts.push(Msg::SelectTab(tab));
     }
+    // DAWSHA_NATIVE_LAYOUT=home|missions|services|delivery|chat|focus|grid opens that layout at start.
+    if let Some(layout) = std::env::var("DAWSHA_NATIVE_LAYOUT")
+        .ok()
+        .and_then(|name| dawsha_desktop::app::Layout::from_name(&name))
+    {
+        starts.push(Msg::SetLayout(layout));
+    }
     let (main, opened) = window::open(window::Settings {
         size: Size::new(1280.0, 800.0),
         exit_on_close_request: false,
