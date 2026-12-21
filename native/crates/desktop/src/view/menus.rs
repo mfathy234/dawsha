@@ -2,7 +2,7 @@
 
 use crate::app::{App, Msg};
 use crate::pane::Kind;
-use crate::theme::{Palette, RADIUS_POP, TOP_BAR};
+use crate::theme::{Palette, RADIUS_POP, TOP_ROW};
 use iced::widget::{button, column, container, mouse_area, row, stack, text, Column, Space};
 use iced::{Background, Border, Color, Element, Length, Padding};
 
@@ -111,7 +111,7 @@ pub(super) fn popover<'a>(
     )
     .on_press(close);
     let placed = container(card).padding(Padding {
-        top: TOP_BAR - 4.0,
+        top: TOP_ROW - 4.0,
         left,
         right: 0.0,
         bottom: 0.0,
@@ -176,7 +176,7 @@ pub(super) fn folder_menu(app: &App, p: Palette) -> Element<'_, Msg> {
     )
     .on_press(Msg::ToggleFolders);
     let placed = container(card).padding(Padding {
-        top: TOP_BAR - 4.0,
+        top: TOP_ROW - 4.0,
         left: 96.0,
         right: 0.0,
         bottom: 0.0,

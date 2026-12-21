@@ -1,9 +1,9 @@
 //! The top bar: folder, resume, launchers, layout switch, status note, settings and the panel toggle.
 
 use crate::app::{App, Layout, Msg, LAUNCHERS};
-use crate::theme::{Palette, TOP_BAR};
+use crate::theme::{Palette, TOP_ROW, VIEW_ROW};
 use crate::updates::{pill_label, show_pill, UpdateStatus};
-use iced::widget::{button, container, row, text, Space};
+use iced::widget::{button, column, container, row, text, Space};
 use iced::{Background, Border, Element, Length, Padding};
 
 use super::widgets::{bold, control, mark_view, segment};
@@ -13,7 +13,7 @@ pub(super) fn top_bar(app: &App, p: Palette) -> Element<'_, Msg> {
     let mut bar = row![text("Dawsha").size(14).font(bold()).color(p.text)]
         .spacing(8)
         .padding(Padding::from([0.0, 12.0]))
-        .height(Length::Fixed(TOP_BAR))
+        .height(Length::Fixed(TOP_ROW))
         .align_y(iced::Alignment::Center);
     bar = bar.push(Space::new().width(Length::Fixed(8.0)));
     let folder = app
@@ -57,49 +57,56 @@ pub(super) fn top_bar(app: &App, p: Palette) -> Element<'_, Msg> {
             .style(move |_, status| control(p, status, app.worktree_launch))
             .on_press(Msg::ToggleWorktreeLaunch),
     );
-    bar = bar.push(Space::new().width(Length::Fill));
-    bar = bar.push(segment(
+    // The view switches sit on their own row: with the launchers they no longer fit in one row
+    // at the default window width.
+    let mut views = row![]
+        .spacing(6)
+        .padding(Padding::from([0.0, 12.0]))
+        .height(Length::Fixed(VIEW_ROW))
+        .align_y(iced::Alignment::Center);
+    views = views.push(segment(
         "Home",
         app.layout == Layout::Home,
         Msg::SetLayout(Layout::Home),
         p,
     ));
-    bar = bar.push(segment(
+    views = views.push(segment(
         "Grid",
         app.layout == Layout::Grid,
         Msg::SetLayout(Layout::Grid),
         p,
     ));
-    bar = bar.push(segment(
+    views = views.push(segment(
         "Focus",
         app.layout == Layout::Focus,
         Msg::SetLayout(Layout::Focus),
         p,
     ));
-    bar = bar.push(segment(
+    views = views.push(segment(
         "Chat",
         app.layout == Layout::Chat,
         Msg::SetLayout(Layout::Chat),
         p,
     ));
-    bar = bar.push(segment(
+    views = views.push(segment(
         "Missions",
         app.layout == Layout::Missions,
         Msg::SetLayout(Layout::Missions),
         p,
     ));
-    bar = bar.push(segment(
+    views = views.push(segment(
         "Services",
         app.layout == Layout::Services,
         Msg::SetLayout(Layout::Services),
         p,
     ));
-    bar = bar.push(segment(
+    views = views.push(segment(
         "Delivery",
         app.layout == Layout::Delivery,
         Msg::SetLayout(Layout::Delivery),
         p,
     ));
+    bar = bar.push(Space::new().width(Length::Fill));
     bar = bar.push(Space::new().width(Length::Fixed(8.0)));
     if !app.status.is_empty() {
         let note = row![
@@ -138,7 +145,7 @@ pub(super) fn top_bar(app: &App, p: Palette) -> Element<'_, Msg> {
             .style(move |_, status| control(p, status, app.show_settings))
             .on_press(Msg::ToggleSettings),
     );
-    container(bar)
+    container(column![bar, views])
         .width(Length::Fill)
         .style(move |_| container::Style {
             background: Some(Background::Color(p.chrome)),
