@@ -7,6 +7,7 @@ mod testing;
 pub use profiler::ProfilerState;
 pub use testing::TestingState;
 
+use crate::app::files::editor::EditorDocument;
 use crate::files_load::ViewFile;
 use crate::files_tree::{tree_rows, TreeRow};
 use dawsha_files::{EntryKind, ExplorerListing, ProjectWatch, SearchRequest, SearchResult};
@@ -122,8 +123,26 @@ pub struct FilesState {
     pub show_ignored: bool,
     pub mode: FilesMode,
     pub tabs: Vec<OpenTab>,
+    /// The editable document for each loaded text tab.
+    pub editors: std::collections::HashMap<String, EditorDocument>,
     /// The index of the tab in front.
     pub active: Option<usize>,
+    /// Whether keyboard input belongs to the active editor tab.
+    pub editor_focus: bool,
+    /// A tab to close after its requested save succeeds.
+    pub close_after_save: Option<usize>,
+    /// Whether the active editor's find and replace strip is open.
+    pub find_open: bool,
+    /// Current editor find query.
+    pub find_query: String,
+    /// Current editor replacement text.
+    pub find_replacement: String,
+    /// Pointer position in the editor viewport, used for click and drag selection.
+    pub editor_pointer: iced::Point,
+    /// The offset where an editor mouse drag began.
+    pub editor_drag_anchor: Option<usize>,
+    /// The latest edit time, for splitting undo groups after a typing pause.
+    pub last_editor_input: Option<std::time::Instant>,
     pub search: SearchForm,
     pub results: Option<SearchResult>,
     pub search_error: Option<String>,
@@ -131,6 +150,8 @@ pub struct FilesState {
     /// Counts searches, so a result that arrives late is dropped.
     pub search_run: u64,
     pub dialog: Option<Dialog>,
+    /// A dirty tab waiting for Save, Don't save, or Cancel before closing.
+    pub close_confirmation: Option<usize>,
     /// A line of feedback about the last explorer action.
     pub notice: Option<String>,
     /// The watch of the project folder; dropping it stops the watcher.
@@ -306,6 +327,7 @@ impl FilesState {
     /// Makes a row the selection.
     pub fn select(&mut self, path: &str) {
         self.selected = Some(path.to_string());
+        self.editor_focus = false;
     }
 
     /// Flips whether git-ignored files show. Returns the new setting.
@@ -337,6 +359,7 @@ impl FilesState {
                 }
             }
             self.active = Some(index);
+            self.editor_focus = true;
             return (index, false);
         }
         self.tabs.push(OpenTab {
@@ -346,6 +369,7 @@ impl FilesState {
         });
         let index = self.tabs.len() - 1;
         self.active = Some(index);
+        self.editor_focus = true;
         (index, true)
     }
 
@@ -413,6 +437,21 @@ fn is_within(path: &str, folder: &str) -> bool {
 impl FilesState {
     /// Tabs whose file was moved or renamed follow it to its new path.
     pub fn follow_move(&mut self, from: &str, to: &str) {
+        let moved: Vec<(String, String)> = self
+            .editors
+            .keys()
+            .filter(|path| is_within(path, from))
+            .map(|path| {
+                let rest = path.get(from.len()..).unwrap_or_default();
+                (path.clone(), format!("{to}{rest}"))
+            })
+            .collect();
+        for (old, new) in moved {
+            if let Some(mut document) = self.editors.remove(&old) {
+                document.path = new.clone();
+                self.editors.insert(new, document);
+            }
+        }
         for tab in &mut self.tabs {
             if is_within(&tab.path, from) {
                 let rest = tab.path.get(from.len()..).unwrap_or_default();
@@ -423,6 +462,7 @@ impl FilesState {
 
     /// Closes the tabs of a file, or of every file inside a folder, that was deleted.
     pub fn forget_path(&mut self, path: &str) {
+        self.editors.retain(|open, _| !is_within(open, path));
         let mut index = self.tabs.len();
         while index > 0 {
             index -= 1;
@@ -512,6 +552,34 @@ pub enum FilesMsg {
     CloseTab(usize),
     /// The file of a tab was read.
     Viewed(String, Result<ViewFile, String>),
+    /// An editable text file finished loading.
+    EditorLoaded(String, Result<EditorDocument, String>),
+    /// Saves the active editor tab.
+    SaveActive,
+    /// Inserts text read from the system clipboard into the active tab.
+    EditorPaste(String),
+    /// Updates the active editor's find query.
+    FindQuery(String),
+    /// Updates the active editor's replacement text.
+    FindReplacement(String),
+    /// Moves to the next matching editor range.
+    FindNext,
+    /// Replaces the current editor match.
+    FindReplace,
+    /// Replaces every editor match.
+    FindReplaceAll,
+    /// Closes the editor find strip.
+    FindClose,
+    /// Moves the pointer within the editor viewport.
+    EditorPointerMoved(iced::Point),
+    /// Starts an editor click or drag selection.
+    EditorPointerPressed,
+    /// Ends an editor drag selection.
+    EditorPointerReleased,
+    /// The requested editor save finished.
+    EditorSaved(String, Result<String, String>),
+    /// Chooses an action in the unsaved tab close confirmation.
+    CloseChoice(CloseChoice),
     SearchText(String),
     SearchIncludeText(String),
     SearchToggle(SearchOption),
@@ -661,4 +729,15 @@ pub enum ScmAction {
     Discard(String),
     /// Commit staged changes.
     Commit,
+}
+
+/// The user's choice when closing a tab with unsaved changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CloseChoice {
+    /// Save the file, then close its tab.
+    Save,
+    /// Discard edits and close the tab.
+    Discard,
+    /// Keep the tab open.
+    Cancel,
 }

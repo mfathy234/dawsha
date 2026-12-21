@@ -3,7 +3,7 @@
 use super::{files_debug, files_explorer, files_scm, files_viewer};
 use crate::app::{App, Msg};
 use crate::files_ui::{
-    diagnostics_counts, DiagnosticSeverity, Dialog, FilesMode, FilesMsg, FilesState,
+    diagnostics_counts, CloseChoice, DiagnosticSeverity, Dialog, FilesMode, FilesMsg, FilesState,
 };
 use crate::theme::Palette;
 use iced::widget::{button, column, container, row, text, TextInput};
@@ -79,16 +79,23 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
             .color(p.text2),
     ]
     .padding(Padding::from([5.0, 10.0]));
-    let right_content = if app.files.mode == FilesMode::Debug {
+    let right_content: Element<'_, Msg> = if app.files.mode == FilesMode::Debug {
         files_debug::panel(&app.files.debug, app.files.active_path(), p)
     } else {
-        column![
-            files_viewer::tabs(&app.files, p),
-            files_viewer::viewer(&app.files, p),
-            problems,
-            status
-        ]
-        .into()
+        let mut editor_column = column![files_viewer::tabs(&app.files, p)];
+        if app.files.find_open {
+            editor_column = editor_column.push(find_bar(&app.files, p));
+        }
+        editor_column
+            .push(files_viewer::viewer(
+                &app.files,
+                p,
+                app.settings.theme == crate::settings::Theme::Dark,
+                app.settings.font_size,
+            ))
+            .push(problems)
+            .push(status)
+            .into()
     };
     let right = container(right_content)
         .width(Length::Fill)
@@ -134,6 +141,35 @@ fn problems(state: &FilesState, p: Palette) -> Element<'static, Msg> {
         .width(Length::Fill)
         .style(move |_| panel_style(p))
         .into()
+}
+
+fn find_bar(state: &FilesState, p: Palette) -> Element<'static, Msg> {
+    row![
+        TextInput::new("Find", &state.find_query)
+            .on_input(|text| Msg::Files(FilesMsg::FindQuery(text)))
+            .on_submit(Msg::Files(FilesMsg::FindNext))
+            .padding(5)
+            .width(Length::Fixed(180.0)),
+        TextInput::new("Replace", &state.find_replacement)
+            .on_input(|text| Msg::Files(FilesMsg::FindReplacement(text)))
+            .padding(5)
+            .width(Length::Fixed(180.0)),
+        button(text("Next").size(12))
+            .style(move |_, status| crate::view::widgets::control(p, status, false))
+            .on_press(Msg::Files(FilesMsg::FindNext)),
+        button(text("Replace").size(12))
+            .style(move |_, status| crate::view::widgets::control(p, status, false))
+            .on_press(Msg::Files(FilesMsg::FindReplace)),
+        button(text("Replace all").size(12))
+            .style(move |_, status| crate::view::widgets::control(p, status, false))
+            .on_press(Msg::Files(FilesMsg::FindReplaceAll)),
+        button(text("×").size(12))
+            .style(move |_, status| crate::view::widgets::control(p, status, false))
+            .on_press(Msg::Files(FilesMsg::FindClose)),
+    ]
+    .spacing(5)
+    .padding(Padding::from([5.0, 8.0]))
+    .into()
 }
 
 fn mode_button(
@@ -263,6 +299,33 @@ pub(super) fn files_dialog(state: &FilesState, p: Palette) -> Option<Element<'st
                     .on_press(Msg::Files(FilesMsg::ScmDiscardConfirm(false))),
                 button(text(format!("Discard {path}")).size(13))
                     .on_press(Msg::Files(FilesMsg::ScmDiscardConfirm(true))),
+            ]
+            .spacing(8),
+        ]
+        .spacing(12)
+        .width(Length::Fixed(420.0));
+        return Some(super::dialogs::modal(card, p));
+    }
+    if let Some(index) = state.close_confirmation {
+        let name = state
+            .tabs
+            .get(index)
+            .map(|tab| tab.path.clone())
+            .unwrap_or_default();
+        let card = column![
+            text(format!("Save changes to {name}?"))
+                .size(16)
+                .color(p.text),
+            text("Your edits will be lost if you don't save them.")
+                .size(13)
+                .color(p.text2),
+            row![
+                button(text("Cancel").size(13))
+                    .on_press(Msg::Files(FilesMsg::CloseChoice(CloseChoice::Cancel))),
+                button(text("Don't save").size(13))
+                    .on_press(Msg::Files(FilesMsg::CloseChoice(CloseChoice::Discard))),
+                button(text("Save").size(13))
+                    .on_press(Msg::Files(FilesMsg::CloseChoice(CloseChoice::Save))),
             ]
             .spacing(8),
         ]
