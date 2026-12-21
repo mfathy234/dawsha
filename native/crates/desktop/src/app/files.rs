@@ -3,6 +3,7 @@
 mod debug;
 pub(crate) mod debug_run;
 pub(crate) mod debug_runtime;
+mod disk;
 pub mod editor;
 mod editor_ops;
 mod editor_tabs;
@@ -162,7 +163,8 @@ pub(super) fn files_tick(app: &mut App) -> Task<Msg> {
     let unlisted = app.files.listing.is_none() && app.files.error.is_none();
     if !app.files.loading && (changed || unlisted) {
         app.files.changed.store(false, Ordering::SeqCst);
-        return list(&mut app.files, folder);
+        let reread = disk::check(&app.files);
+        return Task::batch([list(&mut app.files, folder), reread]);
     }
     Task::none()
 }

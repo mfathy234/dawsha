@@ -221,6 +221,22 @@ pub fn add_clip(list: &[ClipEntry], text: &str, now: i64, id: &str) -> Vec<ClipE
     trim_clips(&next)
 }
 
+/// The list with the pin of clip `id` flipped. Order and text stay as they are, as in the Electron app.
+pub fn toggle_pin(list: &[ClipEntry], id: &str) -> Vec<ClipEntry> {
+    list.iter()
+        .map(|clip| {
+            if clip.id == id {
+                ClipEntry {
+                    pinned: !clip.pinned,
+                    ..clip.clone()
+                }
+            } else {
+                clip.clone()
+            }
+        })
+        .collect()
+}
+
 /// Clips whose text holds every word of the query (case ignored), optionally only the pinned ones.
 pub fn search_clips<'a>(
     list: &'a [ClipEntry],
@@ -404,6 +420,12 @@ impl ClipboardHistory {
         let next = add_clip(&self.list, &text, now, id);
         self.replace(next)?;
         Ok(true)
+    }
+
+    /// Pins or unpins one clip. Its place in the list does not change.
+    pub fn toggle_pin(&mut self, id: &str) -> Result<(), String> {
+        let next = toggle_pin(&self.list, id);
+        self.replace(next)
     }
 
     pub fn remove(&mut self, id: &str) -> Result<(), String> {

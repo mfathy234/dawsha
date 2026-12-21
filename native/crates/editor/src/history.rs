@@ -133,6 +133,11 @@ impl History {
         self.saved = Some(self.undo.len());
     }
 
+    /// Forgets the saved state, when what is on disk matches no point of the history.
+    pub fn mark_unsaved(&mut self) {
+        self.saved = None;
+    }
+
     /// True when the text differs from the last saved state, including after an undo past it.
     pub fn is_dirty(&self) -> bool {
         self.saved != Some(self.undo.len())

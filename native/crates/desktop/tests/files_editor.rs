@@ -1,6 +1,6 @@
 use dawsha_desktop::app::files::editor::EditorDocument;
 use dawsha_desktop::app::files::editor::{map_pointer_offset, PointerClick};
-use dawsha_desktop::files_load::save_editor;
+use dawsha_desktop::files_load::{save_editor, DiskStamp};
 use std::fs;
 use std::path::PathBuf;
 
@@ -115,6 +115,7 @@ fn saving_uses_project_rules_and_keeps_the_file_in_its_temp_project() {
         "note.txt",
         &bytes,
         "hello\r\n",
+        Some(DiskStamp::of(b"hello\r\n")),
     )
     .expect("text saves");
     assert_eq!(
@@ -145,8 +146,10 @@ fn saving_a_utf16_document_keeps_its_encoding() {
         "arabic.txt",
         &document.editor.to_bytes(),
         &document.saved_text,
+        Some(document.disk),
     )
-    .expect("UTF-16 text saves");
+    .expect("UTF-16 text saves")
+    .text;
     let bytes = fs::read(&file).expect("saved bytes read");
     assert!(bytes.starts_with(&[0xFF, 0xFE]));
     assert_eq!(

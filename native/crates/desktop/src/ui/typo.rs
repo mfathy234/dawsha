@@ -2,9 +2,11 @@
 
 use super::fonts;
 use super::look::{Ink, Look};
+use iced::advanced::text::{Alignment, Paragraph as _, Renderer as TextRenderer, Shaping};
+use iced::alignment::Vertical;
 use iced::widget::text::{IntoFragment, LineHeight, Wrapping};
 use iced::widget::{text, Text};
-use iced::{Font, Pixels};
+use iced::{Font, Pixels, Size};
 
 /// A text role from the design's type scale.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,11 +75,7 @@ pub fn t<'a>(look: &Look, role: Role, content: impl IntoFragment<'a>) -> Text<'a
 pub fn tc<'a>(look: &Look, role: Role, ink: Ink, content: impl IntoFragment<'a>) -> Text<'a> {
     let (size, line, font) = role.metrics();
     let content = content.into_fragment();
-    let font = if content.chars().any(is_arabic) {
-        fonts::arabic()
-    } else {
-        font
-    };
+    let font = font_for(&content, font);
     text(content)
         .size(size)
         .line_height(LineHeight::Absolute(Pixels(line)))
@@ -85,10 +83,70 @@ pub fn tc<'a>(look: &Look, role: Role, ink: Ink, content: impl IntoFragment<'a>)
         .color(look.ink(ink))
 }
 
+/// The font `content` is drawn in: the Arabic face when it holds Arabic, otherwise `font`.
+fn font_for(content: &str, font: Font) -> Font {
+    if content.chars().any(is_arabic) {
+        fonts::arabic()
+    } else {
+        font
+    }
+}
+
 fn is_arabic(character: char) -> bool {
     ('\u{0600}'..='\u{06ff}').contains(&character)
         || ('\u{0750}'..='\u{077f}').contains(&character)
         || ('\u{08a0}'..='\u{08ff}').contains(&character)
+}
+
+/// `text` cut to at most `max_chars` characters, ending in "…" when it is longer. Cuts only between
+/// characters, so a multi-byte or Arabic character is never split.
+pub fn fit_text(text: &str, max_chars: usize) -> String {
+    if text.chars().count() <= max_chars {
+        return text.to_string();
+    }
+    let keep = max_chars.saturating_sub(1);
+    let end = text
+        .char_indices()
+        .nth(keep)
+        .map_or(text.len(), |(at, _)| at);
+    format!("{}…", &text[..end])
+}
+
+/// The width of `content` on one line in `role`, measured with the font it is drawn in.
+pub fn text_width(content: &str, role: Role, font: Option<Font>) -> f32 {
+    let (size, line, role_font) = role.metrics();
+    <iced::Renderer as TextRenderer>::Paragraph::with_text(iced::advanced::Text {
+        content,
+        bounds: Size::INFINITE,
+        size: Pixels(size),
+        line_height: LineHeight::Absolute(Pixels(line)),
+        font: font.unwrap_or_else(|| font_for(content, role_font)),
+        align_x: Alignment::Default,
+        align_y: Vertical::Top,
+        shaping: Shaping::default(),
+        wrapping: Wrapping::None,
+    })
+    .min_width()
+}
+
+/// `content` cut with "…" to the longest start that fits in `width` pixels; unchanged when all of it fits.
+pub fn fit_width(content: &str, width: f32, role: Role, font: Option<Font>) -> String {
+    let count = content.chars().count();
+    // No character is wider than this, so a short title needs no measuring.
+    let widest = role.metrics().0 * 1.5;
+    if count as f32 * widest <= width || text_width(content, role, font) <= width {
+        return content.to_string();
+    }
+    let (mut fits, mut over) = (1, count);
+    while over - fits > 1 {
+        let middle = (fits + over) / 2;
+        if text_width(&fit_text(content, middle), role, font) <= width {
+            fits = middle;
+        } else {
+            over = middle;
+        }
+    }
+    fit_text(content, fits)
 }
 
 /// One line of text in `role` that never wraps (labels inside controls).
