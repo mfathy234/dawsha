@@ -24,6 +24,10 @@ pub struct SetupRun {
     pub command: SetupCommand,
     /// Whether the setup pane has been seen, so a pane that never appears is not taken for a closed one.
     pub seen: bool,
+    /// Whether this setup failed and is waiting for the person to retry it.
+    pub failed: bool,
+    /// The failed session to ignore while its retry pane is being created.
+    pub ignored_session: Option<dawsha_core::ids::SessionId>,
 }
 
 /// The setup command configured for a folder, when it has a non-blank one.

@@ -310,6 +310,8 @@ pub struct App {
     pub branch_picker: Option<crate::worktree_picker::BranchPicker>,
     /// Setup commands running in new worktrees; each starts its agent when it succeeds.
     pub setup_runs: Vec<crate::worktree_setup::SetupRun>,
+    /// The editable setup command for the selected folder in Settings.
+    pub setup_command_editor: text_editor::Content,
     /// Prompts waiting for the agent of a new worktree to start.
     pub pending_prompts: Vec<self::worktree_flow::PendingPrompt>,
     /// The main window, once open.
@@ -386,6 +388,12 @@ pub enum Msg {
     SetTheme(Theme),
     FontSize(f32),
     SetConfirmClose(bool),
+    /// A change to the selected folder's multiline setup command editor.
+    SetupCommandEdit(text_editor::Action),
+    /// Save the selected folder's setup command.
+    SaveSetupCommand,
+    /// Retry the failed setup for this worktree.
+    RetryWorktreeSetup(String),
     SetLayout(Layout),
     /// Focus the next pane (true) or the previous one (false), wrapping around.
     Cycle(bool),
@@ -561,6 +569,13 @@ pub enum Msg {
 impl App {
     /// A window with these settings, connected through `link` (or showing `status` when not).
     pub fn new(link: Option<Link>, status: String, settings: Settings) -> Self {
+        let setup_command_editor = text_editor::Content::with_text(
+            settings
+                .folder
+                .as_deref()
+                .and_then(|folder| settings.worktree_setup.get(folder))
+                .map_or("", String::as_str),
+        );
         let mut app = Self {
             link,
             status,
@@ -605,6 +620,7 @@ impl App {
             pr_watch: crate::pr_watch_ui::PrWatchState::default(),
             branch_picker: None,
             setup_runs: Vec::new(),
+            setup_command_editor,
             pending_prompts: Vec::new(),
             main_window: None,
             mini_window: None,
@@ -948,6 +964,20 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             resize_all(app);
         }
         Msg::SetConfirmClose(on) => change_settings(app, |s| s.confirm_close = on),
+        Msg::SetupCommandEdit(action) => {
+            app.setup_command_editor.perform(action);
+        }
+        Msg::SaveSetupCommand => {
+            if let Some(folder) = app.settings.folder.clone() {
+                let command = app.setup_command_editor.text();
+                let mut next = app.settings.clone();
+                match crate::settings::save_setup_command(&mut next, &folder, &command) {
+                    Ok(()) => change_settings(app, |settings| *settings = next),
+                    Err(error) => app.status = error,
+                }
+            }
+        }
+        Msg::RetryWorktreeSetup(cwd) => self::worktree_flow::retry_setup(app, &cwd),
     }
     Task::none()
 }

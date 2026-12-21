@@ -3,7 +3,7 @@
 use crate::app::{App, Msg};
 use crate::settings::Theme;
 use crate::theme::Palette;
-use iced::widget::{button, column, row, text};
+use iced::widget::{button, column, row, text, text_editor};
 use iced::{Element, Length, Padding};
 
 use super::widgets::{bold, control, primary, segment};
@@ -195,6 +195,33 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
         .shell
         .clone()
         .unwrap_or_else(|| "PowerShell (default)".into());
+    let setup_folder = s.folder.as_deref();
+    let setup = column![
+        text("New worktrees get their own copies of your local files. Setup runs in the session terminal before the agent starts.")
+            .size(11)
+            .color(p.text3),
+        text("Setup command").size(13).color(p.text),
+        text_editor(&app.setup_command_editor)
+            .placeholder("Commands to run in each new worktree")
+            .on_action(Msg::SetupCommandEdit)
+            .height(Length::Fixed(84.0))
+            .padding(Padding::from([6.0, 8.0])),
+        text(if setup_folder.is_some() {
+            "Type your commands, one per line. Commands run in Command Prompt. Clear this field to skip setup. This choice stays in Dawsha for this project."
+        } else {
+            "Choose a project folder to set its setup command."
+        })
+        .size(11)
+        .color(p.text3),
+        text("Setup command must be 8,000 characters or fewer.")
+            .size(11)
+            .color(p.text3),
+        button(text("Save setup").size(12))
+            .padding(Padding::from([4.0, 10.0]))
+            .style(move |_, status| primary(p, status))
+            .on_press_maybe(setup_folder.map(|_| Msg::SaveSetupCommand)),
+    ]
+    .spacing(5);
     let card = column![
         row![
             text("Settings")
@@ -215,6 +242,7 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
         startup_row(app, p),
         record_row(app, p),
         update_row(app, p),
+        setup,
         pip_row,
         row![
             text("Shell").size(13).color(p.text).width(Length::Fill),
