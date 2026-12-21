@@ -961,6 +961,7 @@ dependencies = [
  "dawsha-editor",
  "dawsha-files",
  "dawsha-git",
+ "dawsha-lsp",
  "dawsha-missions",
  "dawsha-profiler",
  "dawsha-recap",
