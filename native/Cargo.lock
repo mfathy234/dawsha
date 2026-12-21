@@ -986,6 +986,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "dawsha-lsp"
+version = "0.1.0"
+dependencies = [
+ "dawsha-git",
+ "dawsha-workspace",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "dawsha-missions"
 version = "0.1.0"
 dependencies = [
@@ -994,6 +1004,15 @@ dependencies = [
  "serde",
  "serde_json",
  "uuid",
+]
+
+[[package]]
+name = "dawsha-profiler"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -1095,6 +1114,15 @@ dependencies = [
  "serde_json",
  "unicode-bidi",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "dawsha-testing"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "serde_json",
+ "sha1",
 ]
 
 [[package]]

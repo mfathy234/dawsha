@@ -1,0 +1,6 @@
+Test run for /repo/tests/Shop.Api.Tests/bin/Debug/net8.0/Shop.Api.Tests.dll (.NETCoreApp,Version=v8.0)
+The following Tests are available:
+    Shop.Api.Tests.OrdersControllerTests.Get_returns_order
+    Shop.Api.Tests.OrdersControllerTests.Get_returns_404_when_missing
+    Shop.Api.Tests.OrdersControllerTests.Get_sums_line_totals
+    Shop.Api.Tests.PricingTests.Discount_applies_over_100
