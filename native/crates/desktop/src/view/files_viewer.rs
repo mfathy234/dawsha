@@ -194,7 +194,7 @@ fn rich_line(line: &str, styles: &[dawsha_editor::Span], fallback: Color) -> Ele
 
 /// Tabs for files that are open, with a close action on each tab.
 pub(super) fn tabs(state: &FilesState, p: Palette) -> Element<'_, Msg> {
-    let mut bar = row![].spacing(4).padding(Padding::from([5.0, 8.0]));
+    let mut bar = row![].spacing(6).padding(Padding::from([5.0, 8.0]));
     for (index, tab) in state.tabs.iter().enumerate() {
         let selected = state.active == Some(index);
         bar = bar.push(
@@ -226,5 +226,5 @@ pub(super) fn tabs(state: &FilesState, p: Palette) -> Element<'_, Msg> {
                 .on_press(Msg::Files(FilesMsg::CloseTab(index))),
         );
     }
-    bar.push(Space::new().width(Length::Fill)).into()
+    bar.push(Space::new().width(Length::Fill)).wrap().into()
 }
