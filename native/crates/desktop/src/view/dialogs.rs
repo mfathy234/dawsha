@@ -1,38 +1,50 @@
-//! Dialogs over the window: closing a session, and confirming a change to Claude Code's settings.
+//! Dialogs over the window: closing a session, confirming a change to Claude Code's settings,
+//! deleting a recording, switching or removing an account, and restarting into an update.
+//! Each one names what it acts on in the message and on the button.
 
 use crate::app::Msg;
-use crate::theme::{Palette, RADIUS_POP};
-use iced::widget::{button, center, column, container, opaque, row, text, Column, Space};
-use iced::{Background, Border, Color, Element, Length, Padding};
-
-use super::widgets::{bold, control, danger, primary, surface};
 use crate::panel::{Confirm, RecordingDelete};
 use crate::services::AccountOp;
+use crate::theme::Palette;
+use crate::ui::{self, Ink, Kind, Look, Role};
+use iced::widget::Column;
+use iced::Element;
+
+/// A confirmation: title, one paragraph, Cancel and the named action.
+fn ask<'a>(
+    p: Palette,
+    title: String,
+    body: String,
+    action: String,
+    kind: Kind,
+    on_confirm: Msg,
+    on_cancel: Msg,
+) -> Element<'a, Msg> {
+    let look = Look::new(p);
+    let dialog = ui::dialog_frame(
+        &look,
+        title,
+        ui::tc(&look, Role::Body, Ink::Text2, body).into(),
+        vec![
+            ui::btn(&look, Kind::Ghost, "Cancel")
+                .on_press(on_cancel)
+                .into(),
+            ui::btn(&look, kind, action).on_press(on_confirm).into(),
+        ],
+    );
+    ui::dialog_layer(&look, dialog)
+}
 
 pub(super) fn confirm_dialog<'a>(name: String, p: Palette) -> Element<'a, Msg> {
-    let card = column![
-        text(format!("Close {name}?")).size(16).font(bold()).color(p.text),
-        text(format!(
-            "{name} is still running. Closing it ends the program and everything it started. This cannot be undone."
-        ))
-        .size(13)
-        .color(p.text2),
-        row![
-            Space::new().width(Length::Fill),
-            button(text("Cancel").size(13))
-                .padding(Padding::from([5.0, 12.0]))
-                .style(move |_, status| control(p, status, false))
-                .on_press(Msg::CancelClose),
-            button(text(format!("Close {name}")).size(13).font(bold()))
-                .padding(Padding::from([5.0, 12.0]))
-                .style(move |_, status| danger(p, status))
-                .on_press(Msg::ConfirmClose),
-        ]
-        .spacing(8),
-    ]
-    .spacing(12)
-    .width(Length::Fixed(420.0));
-    modal(card, p)
+    ask(
+        p,
+        format!("Close {name}?"),
+        format!("{name} is still running. Closing it ends the program and everything it started. This cannot be undone."),
+        format!("Close {name}"),
+        Kind::Danger,
+        Msg::ConfirmClose,
+        Msg::CancelClose,
+    )
 }
 
 /// Confirms an edit of Claude Code's settings.json, naming the file on the message and the button.
@@ -60,161 +72,83 @@ pub(super) fn bridge_dialog<'a>(
             "Remove from settings.json",
         ),
     };
-    let card = column![
-        text(title).size(16).font(bold()).color(p.text),
-        text(body).size(13).color(p.text2),
-        row![
-            Space::new().width(Length::Fill),
-            button(text("Cancel").size(13))
-                .padding(Padding::from([5.0, 12.0]))
-                .style(move |_, status| control(p, status, false))
-                .on_press(Msg::CancelBridge),
-            button(text(confirm).size(13).font(bold()))
-                .padding(Padding::from([5.0, 12.0]))
-                .style(move |_, status| primary(p, status))
-                .on_press(Msg::ConfirmBridge),
-        ]
-        .spacing(8),
-    ]
-    .spacing(12)
-    .width(Length::Fixed(460.0));
-    modal(card, p)
+    ask(
+        p,
+        title,
+        body,
+        confirm.to_string(),
+        Kind::Primary,
+        Msg::ConfirmBridge,
+        Msg::CancelBridge,
+    )
 }
 
 /// A centred card over a dimmed window; clicks outside the card do nothing.
 pub(super) fn modal<'a>(card: Column<'a, Msg>, p: Palette) -> Element<'a, Msg> {
-    let card = container(card)
-        .padding(20)
-        .style(move |_| container::Style {
-            background: Some(Background::Color(p.pop)),
-            text_color: Some(p.text),
-            border: Border {
-                color: p.line2,
-                width: 1.0,
-                radius: RADIUS_POP.into(),
-            },
-            shadow: iced::Shadow {
-                color: Color {
-                    a: 0.4,
-                    ..Color::BLACK
-                },
-                offset: iced::Vector::new(0.0, 10.0),
-                blur_radius: 28.0,
-            },
-            ..container::Style::default()
-        });
-    opaque(center(card).style(move |_| surface(p.scrim, None)))
+    let look = Look::new(p);
+    ui::dialog_layer(&look, ui::dialog_card(&look, ui::tokens::DIALOG, card))
 }
 
 /// Confirms the deletion of one recording, naming it in the message and on the button.
 pub(super) fn recording_dialog<'a>(delete: &RecordingDelete, p: Palette) -> Element<'a, Msg> {
     let title = delete.title.clone();
-    let card = column![
-        text(format!("Delete the recording “{title}”?"))
-            .size(16)
-            .font(bold())
-            .color(p.text),
-        text("The recording file is removed from the recordings folder. This cannot be undone.")
-            .size(13)
-            .color(p.text2),
-        row![
-            Space::new().width(Length::Fill),
-            button(text("Cancel").size(13))
-                .padding(Padding::from([5.0, 12.0]))
-                .style(move |_, status| control(p, status, false))
-                .on_press(Msg::CancelDeleteRecording),
-            button(text(format!("Delete “{title}”")).size(13).font(bold()))
-                .padding(Padding::from([5.0, 12.0]))
-                .style(move |_, status| danger(p, status))
-                .on_press(Msg::ConfirmDeleteRecording),
-        ]
-        .spacing(8),
-    ]
-    .spacing(12)
-    .width(Length::Fixed(420.0));
-    modal(card, p)
+    ask(
+        p,
+        format!("Delete the recording “{title}”?"),
+        "The recording file is removed from the recordings folder. This cannot be undone."
+            .to_string(),
+        format!("Delete “{title}”"),
+        Kind::Danger,
+        Msg::ConfirmDeleteRecording,
+        Msg::CancelDeleteRecording,
+    )
 }
 
 /// Confirms a switch or a removal of a saved account, naming it in the message and on the button.
 pub(super) fn account_dialog<'a>(confirm: &Confirm, p: Palette) -> Element<'a, Msg> {
     let label = confirm.label.clone();
-    let (title, body, button_label, danger_action) = match confirm.op {
+    let (title, body, action, kind) = match confirm.op {
         AccountOp::Switch(_) => (
             format!("Switch to {label}?"),
-            format!(
-                "Claude Code will use the saved login for {label} from now on. Dawsha saves the login it uses now first."
-            ),
+            format!("Claude Code will use the saved login for {label} from now on. Dawsha saves the login it uses now first."),
             format!("Switch to {label}"),
-            false,
+            Kind::Primary,
         ),
         AccountOp::Remove(_) => (
             format!("Remove {label}?"),
-            format!(
-                "Dawsha forgets the saved login for {label}. Claude Code keeps the login it uses now. This cannot be undone."
-            ),
+            format!("Dawsha forgets the saved login for {label}. Claude Code keeps the login it uses now. This cannot be undone."),
             format!("Remove {label}"),
-            true,
+            Kind::Danger,
         ),
         AccountOp::Save => (
             "Save the current login?".to_string(),
             "Dawsha saves the login Claude Code uses now as a new account.".to_string(),
             "Save current".to_string(),
-            false,
+            Kind::Primary,
         ),
     };
-    let action = if danger_action {
-        button(text(button_label).size(13).font(bold()))
-            .padding(Padding::from([5.0, 12.0]))
-            .style(move |_, status| danger(p, status))
-            .on_press(Msg::ConfirmAccount)
-    } else {
-        button(text(button_label).size(13).font(bold()))
-            .padding(Padding::from([5.0, 12.0]))
-            .style(move |_, status| primary(p, status))
-            .on_press(Msg::ConfirmAccount)
-    };
-    let card = column![
-        text(title).size(16).font(bold()).color(p.text),
-        text(body).size(13).color(p.text2),
-        row![
-            Space::new().width(Length::Fill),
-            button(text("Cancel").size(13))
-                .padding(Padding::from([5.0, 12.0]))
-                .style(move |_, status| control(p, status, false))
-                .on_press(Msg::CancelAccount),
-            action,
-        ]
-        .spacing(8),
-    ]
-    .spacing(12)
-    .width(Length::Fixed(440.0));
-    modal(card, p)
+    ask(
+        p,
+        title,
+        body,
+        action,
+        kind,
+        Msg::ConfirmAccount,
+        Msg::CancelAccount,
+    )
 }
 
 /// Confirms restarting into a ready update, naming its version on the message and on the button.
 pub(super) fn update_dialog<'a>(version: &str, p: Palette) -> Element<'a, Msg> {
-    let title = format!("Restart to update to {version}?");
-    let body = format!(
-        "Dawsha Native closes and installs {version}, then opens again. The installer stops the background service, so running sessions end; save any work in them first."
-    );
-    let action = format!("Install {version} and restart");
-    let card = column![
-        text(title).size(16).font(bold()).color(p.text),
-        text(body).size(13).color(p.text2),
-        row![
-            Space::new().width(Length::Fill),
-            button(text("Cancel").size(13))
-                .padding(Padding::from([5.0, 12.0]))
-                .style(move |_, status| control(p, status, false))
-                .on_press(Msg::CancelRestartUpdate),
-            button(text(action).size(13).font(bold()))
-                .padding(Padding::from([5.0, 12.0]))
-                .style(move |_, status| primary(p, status))
-                .on_press(Msg::ConfirmRestartUpdate),
-        ]
-        .spacing(8),
-    ]
-    .spacing(12)
-    .width(Length::Fixed(440.0));
-    modal(card, p)
+    ask(
+        p,
+        format!("Restart to update to {version}?"),
+        format!(
+            "Dawsha Native closes and installs {version}, then opens again. The installer stops the background service, so running sessions end; save any work in them first."
+        ),
+        format!("Install {version} and restart"),
+        Kind::Primary,
+        Msg::ConfirmRestartUpdate,
+        Msg::CancelRestartUpdate,
+    )
 }

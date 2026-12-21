@@ -12,7 +12,6 @@ const LEGACY: &[&str] = &[
     "chat.rs",
     "companion.rs",
     "delivery.rs",
-    "dialogs.rs",
     "files_debug.rs",
     "files_debug_run.rs",
     "files_explorer.rs",
