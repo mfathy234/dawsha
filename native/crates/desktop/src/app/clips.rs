@@ -105,7 +105,17 @@ fn close_other_menus(app: &mut App) {
     app.show_resume = false;
     app.show_folders = false;
     app.show_new = false;
+    app.show_more = false;
     app.show_settings = false;
+}
+
+/// Opens or closes the top bar's More menu, closing any other open menu.
+pub(super) fn toggle_more(app: &mut App) {
+    let open = !app.show_more;
+    close_other_menus(app);
+    app.clips.open = false;
+    app.notes.open = false;
+    app.show_more = open;
 }
 
 pub(super) fn update(app: &mut App, message: ClipsMsg) -> Task<Msg> {
