@@ -102,6 +102,35 @@ pub fn view_switch<'a, M: Clone + 'a>(look: &Look, views: Vec<View<M>>) -> Eleme
     super::slide::slide(strip, chosen, pill).into()
 }
 
+/// The views that stay in the top bar, as indices into `widths` in their order. When they all fit in
+/// `available` pixels they all stay; otherwise the leading views that fit beside a "More" button of
+/// `more` pixels stay, and the `selected` view is kept even when it would fold.
+pub fn inline_views(
+    widths: &[f32],
+    selected: Option<usize>,
+    available: f32,
+    more: f32,
+) -> Vec<usize> {
+    if widths.iter().sum::<f32>() <= available {
+        return (0..widths.len()).collect();
+    }
+    let mut used = more;
+    let mut count = 0;
+    for width in widths {
+        if used + width > available {
+            break;
+        }
+        used += width;
+        count += 1;
+    }
+    let mut shown: Vec<usize> = (0..count).collect();
+    if let Some(selected) = selected.filter(|&at| at >= count && at < widths.len()) {
+        shown.pop();
+        shown.push(selected);
+    }
+    shown
+}
+
 /// The single app top bar: logo, views, a context slot, utilities and the New session button.
 pub fn top_bar<'a, M: 'a>(
     look: &Look,
