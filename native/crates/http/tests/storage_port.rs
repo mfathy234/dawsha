@@ -68,7 +68,8 @@ fn shared_workspace_files_exclude_secret_and_current_values_and_reload_through_p
     let root = temp_root("secret-port");
     let _ = fs::remove_dir_all(&root);
     let secrets = MemorySecrets(RefCell::new(BTreeMap::new()));
-    let machine_file = root.join("machine").join("current.json");
+    let machine_root = root.with_extension("machine-data");
+    let machine_file = machine_root.join("current.json");
     save_workspace_with_secrets(&root, &workspace(), &machine_file, &XorCipher, &secrets)
         .expect("workspace saved");
     let files = all_text(&root);
@@ -90,6 +91,7 @@ fn shared_workspace_files_exclude_secret_and_current_values_and_reload_through_p
         .as_str()
         .is_some_and(|token| token.starts_with("{{")));
     let _ = fs::remove_dir_all(root);
+    let _ = fs::remove_dir_all(machine_root);
 }
 
 #[test]
@@ -100,7 +102,10 @@ fn machine_state_is_encrypted_and_missing_state_is_empty_object() {
     let file = root.join("current.json");
     assert_eq!(
         load_machine_state(&file, &XorCipher).expect("empty state"),
-        json!({})
+        json!({
+            "values":{}, "activeEnvironmentId":null, "cookies":[], "history":[], "tabs":[],
+            "activeTab":null, "responses":{}, "trusted":[], "untrusted":[], "mocks":[], "runs":[]
+        })
     );
     save_machine_state(&file, &json!({"cookie":"machine-private"}), &XorCipher)
         .expect("state saved");
@@ -109,9 +114,174 @@ fn machine_state_is_encrypted_and_missing_state_is_empty_object() {
         .contains("machine-private"));
     assert_eq!(
         load_machine_state(&file, &XorCipher).expect("state loaded"),
-        json!({"cookie":"machine-private"})
+        json!({
+            "values":{}, "activeEnvironmentId":null, "cookies":[], "history":[], "tabs":[],
+            "activeTab":null, "responses":{}, "trusted":[], "untrusted":[], "mocks":[], "runs":[],
+            "cookie":"machine-private"
+        })
     );
     let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn machine_history_and_run_records_use_electron_caps() {
+    let root = temp_root("machine-caps");
+    let _ = fs::remove_dir_all(&root);
+    let file = root.join("current.json");
+    let history = (0..=dawsha_http::MACHINE_HISTORY_LIMIT)
+        .map(|n| json!(n))
+        .collect::<Vec<_>>();
+    let runs = (0..=dawsha_http::MACHINE_RUN_LIMIT)
+        .map(|n| json!(n))
+        .collect::<Vec<_>>();
+    save_machine_state(&file, &json!({"history":history,"runs":runs}), &XorCipher)
+        .expect("capped state saved");
+    let state = load_machine_state(&file, &XorCipher).expect("state loaded");
+    assert_eq!(
+        state["history"].as_array().map(Vec::len),
+        Some(dawsha_http::MACHINE_HISTORY_LIMIT)
+    );
+    assert_eq!(
+        state["runs"].as_array().map(Vec::len),
+        Some(dawsha_http::MACHINE_RUN_LIMIT)
+    );
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn workspace_rename_removes_old_managed_json_and_boundary_rejects_escape() {
+    let root = temp_root("managed-cleanup");
+    let _ = fs::remove_dir_all(&root);
+    let value = workspace();
+    dawsha_http::save_workspace(&root, &value).expect("workspace saved");
+    let old = root
+        .join(dawsha_http::slug("Demo", "c"))
+        .join("collection.json");
+    assert!(old.is_file());
+    let old_request = root
+        .join(dawsha_http::slug("Demo", "c"))
+        .join(format!("{}.json", dawsha_http::slug("Get", "r")));
+    let mut renamed = value;
+    renamed["collections"][0]["requests"]["r"]["name"] = json!("Updated request");
+    dawsha_http::save_workspace(&root, &renamed).expect("request renamed");
+    assert!(!old_request.exists());
+    assert!(root
+        .join(dawsha_http::slug("Demo", "c"))
+        .join(format!(
+            "{}.json",
+            dawsha_http::slug("Updated request", "r")
+        ))
+        .is_file());
+    renamed["collections"][0]["name"] = json!("Renamed");
+    dawsha_http::save_workspace(&root, &renamed).expect("workspace renamed");
+    assert!(!old.exists());
+    assert!(root
+        .join(dawsha_http::slug("Renamed", "c"))
+        .join("collection.json")
+        .is_file());
+    let outside = root.parent().unwrap_or(&root).join("outside.json");
+    assert!(dawsha_http::validate_boundary(&outside, &root).is_err());
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn first_workspace_save_creates_missing_dawsha_boundary_folder() {
+    let project = temp_root("new-project");
+    let root = project.join(".dawsha").join("http");
+    let _ = fs::remove_dir_all(&project);
+    dawsha_http::save_workspace(&root, &workspace()).expect("first workspace save");
+    assert!(root.join("globals.json").is_file());
+    let _ = fs::remove_dir_all(project);
+}
+
+#[test]
+fn workspace_transactions_preserve_both_concurrent_changes() {
+    let root = temp_root("workspace-transactions");
+    let _ = fs::remove_dir_all(&root);
+    dawsha_http::save_workspace(&root, &workspace()).expect("initial workspace");
+    let first_root = root.clone();
+    let first = std::thread::spawn(move || {
+        dawsha_http::transaction_workspace(&first_root, |workspace| {
+            workspace["globals"]
+                .as_array_mut()
+                .ok_or_else(|| "invalid globals".to_owned())?
+                .push(json!({"key":"first","type":"default","sharedValue":"1","enabled":true}));
+            Ok(())
+        })
+    });
+    let second_root = root.clone();
+    let second = std::thread::spawn(move || {
+        dawsha_http::transaction_workspace(&second_root, |workspace| {
+            workspace["globals"]
+                .as_array_mut()
+                .ok_or_else(|| "invalid globals".to_owned())?
+                .push(json!({"key":"second","type":"default","sharedValue":"2","enabled":true}));
+            Ok(())
+        })
+    });
+    first
+        .join()
+        .expect("first transaction thread")
+        .expect("first transaction");
+    second
+        .join()
+        .expect("second transaction thread")
+        .expect("second transaction");
+    let loaded = dawsha_http::load_workspace(&root).expect("workspace loaded");
+    assert!(loaded["globals"]
+        .as_array()
+        .is_some_and(|rows| rows.iter().any(|row| row["key"] == "first")));
+    assert!(loaded["globals"]
+        .as_array()
+        .is_some_and(|rows| rows.iter().any(|row| row["key"] == "second")));
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn workspace_boundary_rejects_linked_directories() {
+    let root = temp_root("linked-boundary");
+    let outside = root.with_extension("external");
+    let _ = fs::remove_dir_all(&root);
+    let _ = fs::remove_dir_all(&outside);
+    fs::create_dir_all(&root).expect("workspace folder");
+    fs::create_dir_all(&outside).expect("external folder");
+    let link = root.join("linked");
+    #[cfg(unix)]
+    let linked = std::os::unix::fs::symlink(&outside, &link);
+    #[cfg(windows)]
+    let linked = std::os::windows::fs::symlink_dir(&outside, &link);
+    if linked.is_ok() {
+        assert!(dawsha_http::validate_boundary(&link.join("escape.json"), &root).is_err());
+        assert!(dawsha_http::atomic_json_with_boundary(
+            &link.join("escape.json"),
+            &json!({"outside":true}),
+            Some(&root)
+        )
+        .is_err());
+        assert!(!outside.join("escape.json").exists());
+    }
+    let _ = fs::remove_dir_all(root);
+    let _ = fs::remove_dir_all(outside);
+}
+
+#[test]
+fn workspace_loader_rejects_a_linked_globals_file() {
+    let root = temp_root("linked-globals");
+    let outside = root.with_extension("outside-file");
+    let _ = fs::remove_dir_all(&root);
+    let _ = fs::remove_file(&outside);
+    fs::create_dir_all(&root).expect("workspace folder");
+    fs::write(&outside, "[]").expect("external JSON");
+    let linked = root.join("globals.json");
+    #[cfg(unix)]
+    let result = std::os::unix::fs::symlink(&outside, &linked);
+    #[cfg(windows)]
+    let result = std::os::windows::fs::symlink_file(&outside, &linked);
+    if result.is_ok() {
+        assert!(dawsha_http::load_workspace(&root).is_err());
+    }
+    let _ = fs::remove_dir_all(root);
+    let _ = fs::remove_file(outside);
 }
 
 #[test]
@@ -186,6 +356,61 @@ fn missing_response_is_empty_and_arabic_names_make_safe_windows_paths() {
     atomic_json(&file.join("globals.json"), &json!([])).expect("Arabic path saved");
     assert!(file.join("globals.json").is_file());
     let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn credentials_in_auth_raw_json_and_examples_are_removed_from_shared_files() {
+    let root = temp_root("clean-all-credentials");
+    let _ = fs::remove_dir_all(&root);
+    let mut value = workspace();
+    value["collections"][0]["requests"]["r"]["auth"] = json!({
+        "type":"bearer", "token":"auth-token-private"
+    });
+    value["collections"][0]["requests"]["r"]["url"] =
+        json!("http://user:url-password-private@localhost/?apiKey=query-private");
+    value["globals"].as_array_mut().expect("globals").push(json!({
+        "key":"apiToken", "type":"default", "sharedValue":"inferred-secret-private", "currentValue":"inferred-secret-private", "enabled":true
+    }));
+    value["collections"][0]["requests"]["r"]["body"] = json!({
+        "type":"raw", "language":"json", "text":"{\"api_token\":\"body-token-private\",\"label\":\"Ø§Ù„Ø³Ø±\"}"
+    });
+    value["collections"][0]["requests"]["r"]["examples"] = json!([{
+        "id":"example", "name":"Saved", "headers":[
+            {"key":"Authorization","value":"Bearer example-token-private","enabled":true},
+            {"key":"Authorization","value":"Basic example-basic-private","enabled":true}
+        ],
+        "body":"{\"clientSecret\":\"example-body-private\"}"
+    }]);
+    let secrets = MemorySecrets(RefCell::new(BTreeMap::new()));
+    let machine_root = root.with_extension("machine-data");
+    let machine_file = machine_root.join("current.json");
+    save_workspace_with_secrets(&root, &value, &machine_file, &XorCipher, &secrets)
+        .expect("workspace saved");
+    let text = all_text(&root);
+    for literal in [
+        "auth-token-private",
+        "url-password-private",
+        "inferred-secret-private",
+        "body-token-private",
+        "example-token-private",
+        "example-basic-private",
+        "example-body-private",
+    ] {
+        assert!(!text.contains(literal), "shared workspace leaked {literal}");
+    }
+    assert!(secrets
+        .0
+        .borrow()
+        .contains_key(&("globals".to_owned(), "apiToken".to_owned())));
+    for expected_key in ["globals:request_r_token", "globals:request_r_api_token"] {
+        assert!(
+            text.contains(expected_key),
+            "missing secret reference {expected_key}"
+        );
+    }
+    assert!(secrets.0.borrow().len() >= 4);
+    let _ = fs::remove_dir_all(root);
+    let _ = fs::remove_dir_all(machine_root);
 }
 
 fn all_text(root: &Path) -> String {
