@@ -2,12 +2,12 @@
 //! and Cancel. The rules are in `worktree_picker`; this module only draws them and sends the person's choice.
 
 use super::dialogs::modal;
-use super::widgets::{bold, control, primary};
 use crate::app::{App, Msg};
 use crate::theme::Palette;
+use crate::ui::{self, icons, Ink, Kind, Lead, Look, Role, Tone};
 use crate::worktree_picker::{branch_name_problem, pick_rows, BranchMsg, PickRow};
-use iced::widget::{button, column, row, scrollable, text, text_input, Column, Space};
-use iced::{Element, Length, Padding};
+use iced::widget::{column, row, Column, Space};
+use iced::{Element, Length};
 
 const TITLE: &str = "Start in a new worktree";
 const PLACEHOLDER: &str = "Pick a branch, or type a new name";
@@ -16,7 +16,7 @@ fn act(message: BranchMsg) -> Msg {
     Msg::BranchPicker(message)
 }
 
-fn row_button(row: &PickRow, p: Palette) -> Element<'static, Msg> {
+fn row_button(row: &PickRow, look: &Look) -> Element<'static, Msg> {
     let (label, hint) = match row {
         PickRow::Existing {
             name,
@@ -34,29 +34,28 @@ fn row_button(row: &PickRow, p: Palette) -> Element<'static, Msg> {
         }
         PickRow::New(name) => (format!("New branch {name}"), "new"),
     };
-    button(
-        row![
-            text(label).size(13).color(p.text).width(Length::Fill),
-            text(hint).size(11).color(p.text3),
-        ]
-        .spacing(10),
-    )
-    .padding(Padding::from([5.0, 10.0]))
-    .width(Length::Fill)
-    .style(move |_, status| control(p, status, false))
-    .on_press(act(BranchMsg::Pick(row.clone())))
-    .into()
+    let tone = if hint == "new" {
+        Tone::Accent
+    } else {
+        Tone::Muted
+    };
+    ui::list_row(look, label)
+        .lead(Lead::Icon(icons::BRANCH))
+        .trailing(ui::chip(look, tone, hint).size(ui::ChipSize::Sm))
+        .on_press(act(BranchMsg::Pick(row.clone())))
+        .into()
 }
 
-fn rows_body(rows: &[PickRow], query: &str, p: Palette) -> Element<'static, Msg> {
+fn rows_body(rows: &[PickRow], query: &str, look: &Look) -> Element<'static, Msg> {
     if rows.is_empty() {
         let note = branch_name_problem(query.trim())
             .unwrap_or("No branch matches. Type a name to make a new one.");
-        return text(note).size(12).color(p.text2).into();
+        return ui::tc(look, Role::Secondary, Ink::Text2, note).into();
     }
-    scrollable(Column::with_children(rows.iter().map(|row| row_button(row, p))).spacing(4))
-        .height(Length::Shrink)
-        .into()
+    ui::scroll(
+        look,
+        Column::with_children(rows.iter().map(|row| row_button(row, look))).spacing(2),
+    )
 }
 
 /// The picker over the window, while it is open.
@@ -67,42 +66,31 @@ pub(super) fn branch_picker(app: &App, p: Palette) -> Option<Element<'static, Ms
         .iter()
         .find(|item| matches!(item, PickRow::Existing { .. }))
         .cloned();
-    let search = text_input(PLACEHOLDER, &picker.query)
-        .on_input(|value| act(BranchMsg::Query(value)))
-        .on_submit_maybe(
-            rows.first()
-                .cloned()
-                .map(|first| act(BranchMsg::Pick(first))),
-        )
-        .size(13)
-        .padding(Padding::from([6.0, 10.0]));
+    let look = Look::new(p);
+    let first = rows
+        .first()
+        .cloned()
+        .map(|first| act(BranchMsg::Pick(first)));
+    let mut search = ui::field(&look, PLACEHOLDER, &picker.query)
+        .search()
+        .on_input(|value| act(BranchMsg::Query(value)));
+    if let Some(message) = first.clone() {
+        search = search.on_submit(message);
+    }
     let card = column![
-        text(TITLE).size(16).font(bold()).color(p.text),
-        text(picker.folder.clone()).size(11).color(p.text3),
+        ui::tc(&look, Role::DialogTitle, Ink::Text, TITLE),
+        ui::tc(&look, Role::Secondary, Ink::Text3, picker.folder.clone()),
         search,
-        rows_body(&rows, &picker.query, p),
+        rows_body(&rows, &picker.query, &look),
         row![
             Space::new().width(Length::Fill),
-            button(text("Cancel").size(13))
-                .padding(Padding::from([5.0, 12.0]))
-                .style(move |_, status| control(p, status, false))
-                .on_press(act(BranchMsg::Cancel)),
-            button(text("Make worktree").size(13).font(bold()))
-                .padding(Padding::from([5.0, 12.0]))
-                .style(move |_, status| primary(p, status))
-                .on_press_maybe(
-                    rows.first()
-                        .cloned()
-                        .map(|first| act(BranchMsg::Pick(first)))
-                ),
-            button(text("Use existing branch").size(13))
-                .padding(Padding::from([5.0, 12.0]))
-                .style(move |_, status| control(p, status, false))
+            ui::btn(&look, Kind::Ghost, "Cancel").on_press(act(BranchMsg::Cancel)),
+            ui::btn(&look, Kind::Default, "Use existing branch")
                 .on_press_maybe(existing.map(|item| act(BranchMsg::UseExisting(item)))),
+            ui::btn(&look, Kind::Primary, "Make worktree").on_press_maybe(first),
         ]
-        .spacing(8),
+        .spacing(ui::tokens::SP2),
     ]
-    .spacing(12)
-    .width(Length::Fixed(460.0));
+    .spacing(ui::tokens::SP3);
     Some(modal(card, p))
 }

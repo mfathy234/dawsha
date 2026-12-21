@@ -1,83 +1,68 @@
 //! The Pull requests card on Home: the open pull request that leads, its checks, review and merge steps. Read-only.
 
 use crate::app::{App, Msg};
-use crate::home_pr::{
-    number_text, pick_pull_request, pr_steps, subtitle, PrListed, PrSteps, StepState,
-};
+use crate::home_pr::{number_text, pick_pull_request, pr_steps, subtitle, PrListed, StepState};
 use crate::theme::Palette;
-use crate::view::panel::note;
-use crate::view::widgets::{bold, surface};
-use iced::widget::{column, container, row, text, Column, Container, Space};
-use iced::{Color, Element, Length};
+use crate::ui::{self, BarSize, Ink, Level, Look, Role, Tone};
+use iced::widget::{column, row, Column, Container, Space};
+use iced::{Element, Length};
 
-use super::home::{card, chip};
+use super::home::card;
 
 pub(super) fn pr_card(app: &App, p: Palette) -> Container<'static, Msg> {
-    let mut body = Column::new().spacing(10);
+    let look = Look::new(p);
+    let mut body = Column::new().spacing(ui::tokens::SP3);
     match &app.home.pr {
-        None => body = body.push(note("Reading pull requests…", p)),
+        None => body = body.push(ui::empty_line(&look, "Reading pull requests…")),
         Some(load) => match pick_pull_request(&load.listed) {
-            Some(listed) => body = body.push(pr_view(listed, p)),
+            Some(listed) => body = body.push(pr_view(&look, listed)),
             None => {
                 if let Some(error) = &load.error {
-                    body = body.push(text(error.clone()).size(12).color(p.err));
+                    body = body.push(ui::tc(&look, Role::Secondary, Ink::Danger, error.clone()));
                 }
-                body = body.push(note("No open pull request from your sessions.", p));
+                body = body.push(ui::empty_line(
+                    &look,
+                    "No open pull request from your sessions.",
+                ));
             }
         },
     }
     card("Pull requests", body, p)
 }
 
-fn pr_view(listed: &PrListed, p: Palette) -> Element<'static, Msg> {
+fn pr_view(look: &Look, listed: &PrListed) -> Element<'static, Msg> {
     let steps = pr_steps(&listed.pr);
+    let step = |label: &'static str, state: StepState| -> Element<'static, Msg> {
+        let (value, level, tone) = match state {
+            StepState::Ok => (Some(1.0), Level::Normal, Ink::Done),
+            StepState::Active => (Some(0.5), Level::Normal, Ink::Accent),
+            StepState::Fail => (Some(1.0), Level::Full, Ink::Danger),
+            StepState::Todo => (Some(0.0), Level::Normal, Ink::Text3),
+        };
+        column![
+            ui::bar(look, value, BarSize::Sm, level, false),
+            ui::tc(look, Role::Caption, tone, label)
+        ]
+        .spacing(ui::tokens::SP1)
+        .width(Length::Fill)
+        .into()
+    };
     column![
         row![
-            text(listed.pr.title.clone())
-                .size(13)
-                .font(bold())
-                .color(p.text),
+            ui::t(look, Role::CardTitle, listed.pr.title.clone()),
             Space::new().width(Length::Fill),
-            chip(number_text(&listed.pr), p.text2, p),
+            ui::chip(look, Tone::Neutral, number_text(&listed.pr)).mono(),
         ]
+        .spacing(ui::tokens::SP2)
         .align_y(iced::Alignment::Center),
-        text(subtitle(listed)).size(11).color(p.text3),
-        steps_view(steps, p),
+        ui::tc(look, Role::Secondary, Ink::Text3, subtitle(listed)),
         row![
-            text("Checks").size(10).color(p.text3),
-            text("Review").size(10).color(p.text3),
-            text("Merge").size(10).color(p.text3),
+            step("Checks", steps.checks),
+            step("Review", steps.review),
+            step("Merge", steps.merge)
         ]
-        .spacing(6),
+        .spacing(ui::tokens::SP2),
     ]
-    .spacing(6)
+    .spacing(ui::tokens::SP2)
     .into()
-}
-
-fn steps_view(steps: PrSteps, p: Palette) -> Element<'static, Msg> {
-    row![
-        step_bar(steps.checks, p),
-        step_bar(steps.review, p),
-        step_bar(steps.merge, p),
-    ]
-    .spacing(6)
-    .into()
-}
-
-fn step_bar(state: StepState, p: Palette) -> Element<'static, Msg> {
-    let color = step_color(state, p);
-    container(Space::new())
-        .width(Length::Fill)
-        .height(Length::Fixed(6.0))
-        .style(move |_| surface(color, None))
-        .into()
-}
-
-fn step_color(state: StepState, p: Palette) -> Color {
-    match state {
-        StepState::Ok => p.working,
-        StepState::Active => p.accent,
-        StepState::Fail => p.err,
-        StepState::Todo => p.line,
-    }
 }

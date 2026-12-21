@@ -4,6 +4,7 @@
 //! The spec is `docs/native/design-system.md`.
 
 pub mod bar;
+pub mod blocks;
 pub mod button;
 pub mod card;
 pub mod chip;
@@ -17,6 +18,7 @@ pub mod list;
 pub mod look;
 pub mod menu;
 pub mod motion;
+pub mod pane;
 pub mod press;
 pub mod segmented;
 pub mod slide;
@@ -27,10 +29,11 @@ pub mod tokens;
 pub mod typo;
 
 pub use bar::{bar, BarSize, Level};
+pub use blocks::{span, swatch};
 pub use button::{btn, icon_btn, split, tip_on, IconSize, Kind, Size};
-pub use card::{anchor, card, card_button, card_headed, seam, seam_v, speech, tile, Tile};
+pub use card::{anchor, card, card_button, card_headed, region, seam, seam_v, speech, tile, Tile};
 pub use chip::{chip, counter, mark, tinted, ChipSize, Tone};
-pub use dialog::{confirm, confirm_many, dialog_frame, modal, Verb};
+pub use dialog::{confirm, confirm_many, dialog_card, dialog_frame, dialog_layer, modal, Verb};
 pub use field::{check, code_editor, field, toggle};
 pub use layout::{
     hero_header, logo, logo_button, page, page_header, scroll, section, side_panel, sidebar,
@@ -41,6 +44,7 @@ pub use list::{
 };
 pub use look::{Ink, Look};
 pub use menu::{menu, menu_group, menu_item, menu_separator, popup_layer, toast, Anchor};
+pub use pane::{pane_frame, pane_header, pane_title};
 pub use segmented::{segment, segmented, SegStyle};
 pub use states::{
     callout, empty, empty_line, empty_page, error_block, loading, skeleton, Severity,

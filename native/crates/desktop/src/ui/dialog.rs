@@ -204,3 +204,24 @@ pub fn modal<'a, M: Clone + 'a>(
         .on_press(on_dismiss);
     stack![base.into(), opaque(layer)].into()
 }
+
+/// A dialog over the whole window behind a fading scrim, rising into place. Clicks outside it
+/// do nothing; the dialog's own buttons close it.
+pub fn dialog_layer<'a, M: 'a>(look: &Look, dialog: impl Into<Element<'a, M>>) -> Element<'a, M> {
+    let centred = container(opaque(dialog)).center(Length::Fill);
+    opaque(super::enter::enter(centred, 8.0, super::motion::ARRIVE).scrim(look.p.scrim))
+}
+
+/// A dialog body in a card of `width`, for content that is not a plain confirmation.
+pub fn dialog_card<'a, M: 'a>(
+    look: &Look,
+    width: f32,
+    content: impl Into<Element<'a, M>>,
+) -> Element<'a, M> {
+    let look = *look;
+    container(content)
+        .width(Length::Fixed(width))
+        .padding(SP6)
+        .style(move |_| super::card::dialog_style(&look))
+        .into()
+}

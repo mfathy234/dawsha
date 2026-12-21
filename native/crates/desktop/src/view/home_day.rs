@@ -11,19 +11,16 @@ use crate::home_day::{
 use crate::services::now_millis;
 use crate::settings::Theme;
 use crate::theme::Palette;
+use crate::ui::{self, Ink, Look, Role};
 use crate::view::home::{card, tone_of};
-use crate::view::panel::note;
-use crate::view::widgets::{mark_view, row_style, surface};
-use iced::widget::{button, container, row, text, Column, Container, Row, Space};
-use iced::{Color, Element, Length};
+use iced::widget::{container, row, Column, Container, Row, Space};
+use iced::{Element, Length};
 
-use super::home::rounded;
+use super::home_marks::agent_mark;
 
 const NAME_WIDTH: f32 = 150.0;
 const LABEL_WIDTH: f32 = 40.0;
 const TRACK_UNITS: f64 = 1000.0;
-const BAR_HEIGHT: f32 = 20.0;
-const TINT: f32 = 0.18;
 const LEGEND: [(CardState, &str); 4] = [
     (CardState::Done, "Done"),
     (CardState::Working, "Working"),
@@ -36,9 +33,10 @@ pub(super) fn day_card(app: &App, p: Palette) -> Container<'static, Msg> {
     let start = day_start(now);
     let panes = pane_days(app);
     let sessions = day_sessions(&panes, &app.home.day, now, start);
-    let mut body = Column::new().spacing(10);
+    let look = Look::new(p);
+    let mut body = Column::new().spacing(ui::tokens::SP3);
     if let Some(error) = &app.home.day_error {
-        body = body.push(text(error.clone()).size(12).color(p.err));
+        body = body.push(ui::tc(&look, Role::Secondary, Ink::Danger, error.clone()));
     }
     if sessions.is_empty() {
         let message = if app.home.recap.is_none() && app.home.day_error.is_none() {
@@ -46,7 +44,7 @@ pub(super) fn day_card(app: &App, p: Palette) -> Container<'static, Msg> {
         } else {
             "No sessions yet today."
         };
-        body = body.push(note(message, p));
+        body = body.push(ui::empty_line(&look, message));
     } else {
         body = body.push(timeline(&sessions, now, start, app.settings.theme, p));
     }
@@ -95,9 +93,10 @@ fn axis_row(axis: &DayAxis, now: i64, start: i64, p: Palette) -> Element<'static
         if gap > 0.0 {
             track = track.push(Space::new().width(Length::FillPortion(gap as u16)));
         }
-        let tone = if label.now { p.accent } else { p.text3 };
+        let ink = if label.now { Ink::Accent } else { Ink::Text3 };
         track = track.push(
-            container(text(label.text).size(10).color(tone)).width(Length::Fixed(LABEL_WIDTH)),
+            container(ui::line(&Look::new(p), Role::Caption, ink, label.text))
+                .width(Length::Fixed(LABEL_WIDTH)),
         );
         cursor = units(label.percent);
     }
@@ -143,40 +142,24 @@ fn name_cell(lead: &DaySession, count: usize, theme: Theme, p: Palette) -> Eleme
     } else {
         lead.title.clone()
     };
-    let content = row![
-        mark_view(lead.kind, theme),
-        text(title).size(12).color(p.text),
-    ]
-    .spacing(6)
-    .align_y(iced::Alignment::Center);
-    match lead.pane {
-        Some(pane) => button(content)
-            .padding(2)
-            .style(move |_, status| row_style(p, status, false))
-            .on_press(Msg::HomeOpen(pane))
-            .into(),
-        None => content.into(),
+    let look = Look::new(p);
+    let mut item = ui::list_row(&look, title)
+        .light()
+        .lead(ui::Lead::Element(agent_mark(&look, lead.kind, theme)));
+    if let Some(pane) = lead.pane {
+        item = item.on_press(Msg::HomeOpen(pane));
     }
+    item.into()
 }
 
 fn bar_view(session: &DaySession, now: i64, portion: u16, p: Palette) -> Element<'static, Msg> {
-    let tone = tone_of(session.state, p);
-    let fill = Color { a: TINT, ..tone };
-    let label = bar_fact(session, now);
-    let bar = container(text(label.clone()).size(10).color(p.text))
-        .padding([2, 6])
-        .width(Length::FillPortion(portion))
-        .height(Length::Fixed(BAR_HEIGHT))
-        .style(move |_| surface(fill, Some(rounded(tone))));
-    match session.pane {
-        Some(pane) => button(bar)
-            .padding(0)
-            .width(Length::FillPortion(portion))
-            .style(move |_, status| row_style(p, status, false))
-            .on_press(Msg::HomeOpen(pane))
-            .into(),
-        None => bar.into(),
-    }
+    ui::span(
+        &Look::new(p),
+        tone_of(session.state, p),
+        bar_fact(session, now),
+        portion,
+        session.pane.map(Msg::HomeOpen),
+    )
 }
 
 fn footer(sessions: &[DaySession], now: i64, hidden: usize, p: Palette) -> Element<'static, Msg> {
@@ -192,28 +175,27 @@ fn footer(sessions: &[DaySession], now: i64, hidden: usize, p: Palette) -> Eleme
     } else {
         String::new()
     };
-    let legend = LEGEND
-        .iter()
-        .fold(Row::new().spacing(10), |list, (state, label)| {
+    let look = Look::new(p);
+    let legend = LEGEND.iter().fold(
+        Row::new().spacing(ui::tokens::SP3),
+        |list, (state, label)| {
             list.push(
                 row![
-                    container(Space::new())
-                        .width(Length::Fixed(8.0))
-                        .height(Length::Fixed(8.0))
-                        .style(move |_| surface(tone_of(*state, p), None)),
-                    text(*label).size(11).color(p.text3),
+                    ui::swatch(tone_of(*state, p), 8.0, 8.0, 2.0),
+                    ui::tc(&look, Role::Caption, Ink::Text3, *label),
                 ]
-                .spacing(4)
+                .spacing(ui::tokens::SP1)
                 .align_y(iced::Alignment::Center),
             )
-        });
+        },
+    );
     row![
-        text(format!(
-            "{} · {} · {}{waiting} {more}",
-            words[0], words[1], words[2]
-        ))
-        .size(11)
-        .color(p.text2),
+        ui::tc(
+            &look,
+            Role::Secondary,
+            Ink::Text2,
+            format!("{} · {} · {}{waiting} {more}", words[0], words[1], words[2])
+        ),
         Space::new().width(Length::Fill),
         legend,
     ]

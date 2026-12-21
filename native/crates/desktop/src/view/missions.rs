@@ -1,126 +1,150 @@
-//! The Missions layout: the mission list, the selected mission's header and milestones, the callout, the tabs and the task list,
-//! with the details panel beside them, and the confirmation in front of every command.
+//! The Missions board: mission selection, progress, task tabs and confirmations.
 
-use super::dialogs::modal;
 use super::missions_details::{details, when};
 use super::missions_wizard::wizard_form;
-use super::widgets::{bold, control, danger, primary, row_style, segment, surface};
 use crate::app::{App, Msg};
 use crate::missions_ui::board::{self, MilestoneGroup, NextStep, TaskKey};
 use crate::missions_ui::gate::{Ask, MissionAction};
 use crate::missions_ui::{MissionTab, MissionsState};
-use crate::theme::{Palette, RADIUS_CONTROL};
+use crate::theme::Palette;
+use crate::ui::{self, Ink, Look, Role, Tone};
 use dawsha_missions::view::MissionView;
 use dawsha_missions::Autonomy;
-use iced::widget::{button, column, container, row, scrollable, stack, text, Column, Space};
-use iced::{Border, Color, Element, Font, Length, Padding};
+use iced::widget::{column, container, row, scrollable, Space};
+use iced::{Element, Length};
 
 /// The whole Missions layout, in place of the pane grid.
 pub(super) fn missions_view(app: &App, p: Palette) -> Element<'_, Msg> {
+    let look = Look::new(p);
     let content = match &app.missions.wizard {
         Some(wizard) => wizard_form(wizard, &app.missions.goal, &app.settings.recent_folders, p),
         None => board_page(&app.missions, p),
     };
-    let mut layers = stack![content];
     if let Some(ask) = &app.missions.ask {
-        layers = layers.push(ask_dialog(ask, p));
+        ui::modal(&look, content, ask_dialog(ask, p), Msg::CancelMissionAsk)
+    } else {
+        content
     }
-    layers.into()
 }
 
 fn board_page(state: &MissionsState, p: Palette) -> Element<'_, Msg> {
-    let mut page = column![picker(state, p)].spacing(10);
+    let look = Look::new(p);
+    let mut page = column![picker(state, &look)].spacing(ui::tokens::SP4);
     if let Some(notice) = &state.notice {
-        page = page.push(text(notice.clone()).size(12).color(p.err));
+        page = page.push(ui::callout(
+            &look,
+            ui::Severity::Error,
+            notice.clone(),
+            None,
+        ));
     }
     if let Some(error) = &state.error {
-        page = page.push(error_note(error, p));
+        page = page.push(error_note(error, &look));
     } else if !state.loaded {
-        page = page.push(text("Loading missions…").size(12).color(p.text2));
+        page = page.push(ui::loading(&look, "Loading missions…"));
     } else if let Some(m) = state.current() {
-        let board = row![board(m, state, p), details(state, m, p)]
-            .spacing(12)
-            .height(Length::Fill);
-        page = page.push(board);
+        page = page.push(
+            row![board(m, state, &look), details(state, m, p)]
+                .spacing(ui::tokens::SP4)
+                .height(Length::Fill),
+        );
     } else {
-        page = page.push(text("No missions yet.").size(12).color(p.text2));
+        page = page.push(ui::empty(
+            &look,
+            "No missions yet.",
+            "Create a mission to plan and review work.",
+            vec![],
+        ));
     }
-    container(page)
-        .padding(Padding::from([8.0, 12.0]))
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .into()
+    ui::page(&look, page)
 }
 
-fn error_note(error: &str, p: Palette) -> Element<'_, Msg> {
+fn error_note<'a>(error: &str, look: &Look) -> Element<'a, Msg> {
     column![
-        text(error.to_string()).size(12).color(p.err),
-        button(text("Try again").size(13))
-            .padding(Padding::from([4.0, 11.0]))
-            .style(move |_, status| control(p, status, false))
-            .on_press(Msg::MissionsRead),
+        ui::tc(look, Role::Body, Ink::Danger, error.to_string()),
+        ui::btn(look, ui::Kind::Default, "Try again").on_press(Msg::MissionsRead),
     ]
-    .spacing(8)
+    .spacing(ui::tokens::SP2)
     .into()
 }
 
-fn picker(state: &MissionsState, p: Palette) -> Element<'_, Msg> {
-    let mut bar = row![button(text("New mission").size(13).font(bold()))
-        .padding(Padding::from([4.0, 11.0]))
-        .style(move |_, status| primary(p, status))
-        .on_press(Msg::NewMission)]
-    .spacing(6);
+fn picker<'a>(state: &MissionsState, look: &Look) -> Element<'a, Msg> {
+    let mut items =
+        column![ui::btn(look, ui::Kind::Primary, "New mission").on_press(Msg::NewMission)]
+            .spacing(ui::tokens::SP2);
     let current = state.current().map(|m| m.id.as_str());
     for m in &state.missions {
-        let selected = current == Some(m.id.as_str());
-        bar = bar.push(
-            button(text(m.plan.title.clone()).size(13))
-                .padding(Padding::from([4.0, 11.0]))
-                .style(move |_, status| control(p, status, selected))
+        let done = m.tasks.iter().filter(|task| task.state == "done").count();
+        let total = m.tasks.len();
+        let pill = board::status_pill(m);
+        let tone = match pill.key {
+            "complete" => Tone::Done,
+            "paused" => Tone::Needs,
+            "running" => Tone::Accent,
+            _ => Tone::Muted,
+        };
+        let progress = container(ui::bar(
+            look,
+            Some(fraction(done, total)),
+            ui::BarSize::Sm,
+            ui::Level::Normal,
+            false,
+        ))
+        .width(Length::Fixed(64.0));
+        items = items.push(
+            ui::list_row(look, m.plan.title.clone())
+                .secondary(format!("{done} of {total} tasks done"))
+                .trailing(ui::chip::<Msg>(look, tone, pill.label))
+                .trailing(progress)
+                .selected(current == Some(m.id.as_str()))
                 .on_press(Msg::SelectMission(m.id.clone())),
         );
     }
-    bar.into()
+    items.into()
 }
 
-fn board(m: &MissionView, state: &MissionsState, p: Palette) -> Element<'static, Msg> {
-    let mut column = Column::new()
-        .spacing(10)
-        .width(Length::FillPortion(3))
-        .push(header(m, p));
+fn board(m: &MissionView, state: &MissionsState, look: &Look) -> Element<'static, Msg> {
+    let mut content = column![header(m, look)].spacing(ui::tokens::SP4);
     if let Some(step) = board::next_step(m) {
-        column = column.push(callout(&step, p));
+        content = content.push(callout(&step, look));
     }
-    column = column.push(tabs(state.tab, p));
-    column = column.push(tab_content(m, state.tab, state.task, p));
-    scrollable(column)
-        .spacing(10.0)
+    content = content
+        .push(tabs(state.tab, look))
+        .push(tab_content(m, state.tab, state.task, look));
+    scrollable(content)
+        .spacing(ui::tokens::SP3)
         .height(Length::Fill)
         .width(Length::FillPortion(3))
         .into()
 }
 
-fn header(m: &MissionView, p: Palette) -> Element<'static, Msg> {
-    let action = action_button(m, p);
-    let edit = edit_button(m, p);
-    let title = text(m.plan.title.clone())
-        .size(18)
-        .font(bold())
-        .color(p.text);
-    let mut head = row![title, Space::new().width(Length::Fill)].spacing(8);
-    if let Some(button) = edit {
-        head = head.push(button);
+fn header(m: &MissionView, look: &Look) -> Element<'static, Msg> {
+    let mut actions = row![].spacing(ui::tokens::SP2);
+    if let Some(edit) = edit_button(m, look) {
+        actions = actions.push(edit);
     }
-    if let Some(button) = action {
-        head = head.push(button);
+    if let Some(action) = action_button(m, look) {
+        actions = actions.push(action);
     }
-    column![head, status_line(m, p), milestone_bars(m, p)]
-        .spacing(8)
+    let heading = row![
+        ui::t(look, Role::PageTitle, m.plan.title.clone()),
+        Space::new().width(Length::Fill),
+        actions
+    ]
+    .spacing(ui::tokens::SP3);
+    column![heading, status_line(m, look), milestone_bars(m, look)]
+        .spacing(ui::tokens::SP3)
         .into()
 }
 
-fn status_line(m: &MissionView, p: Palette) -> Element<'static, Msg> {
+fn status_line(m: &MissionView, look: &Look) -> Element<'static, Msg> {
     let pill = board::status_pill(m);
+    let tone = match pill.key {
+        "complete" => Tone::Done,
+        "paused" => Tone::Needs,
+        "running" => Tone::Accent,
+        _ => Tone::Muted,
+    };
     let done = m.tasks.iter().filter(|t| t.state == "done").count();
     let active = m.tasks.iter().filter(|t| t.active).count();
     let mode = match m.plan.autonomy {
@@ -141,39 +165,25 @@ fn status_line(m: &MissionView, p: Palette) -> Element<'static, Msg> {
         m.tasks.len()
     );
     row![
-        container(text(pill.label).size(11).color(p.text))
-            .padding(Padding::from([2.0, 8.0]))
-            .style(move |_| surface(p.raised, Some(pill_border(p)))),
-        text(meta).size(12).color(p.text2),
+        ui::chip::<Msg>(look, tone, pill.label),
+        ui::t(look, Role::Secondary, meta)
     ]
-    .spacing(6)
+    .spacing(ui::tokens::SP2)
     .into()
 }
 
-fn pill_border(p: Palette) -> Border {
-    Border {
-        color: p.line2,
-        width: 1.0,
-        radius: RADIUS_CONTROL.into(),
-    }
-}
-
-/// The header's one command: Start for a draft, Pause while running, Resume when paused, nothing once complete.
-/// Opens the plan for editing while no worker runs on it, as the Electron header does.
-fn edit_button(m: &MissionView, p: Palette) -> Option<Element<'static, Msg>> {
+fn edit_button(m: &MissionView, look: &Look) -> Option<Element<'static, Msg>> {
     if m.status == "running" || m.tasks.iter().any(|t| t.active) {
         return None;
     }
     Some(
-        button(text("Edit plan").size(13))
-            .padding(Padding::from([4.0, 11.0]))
-            .style(move |_, status| control(p, status, false))
+        ui::btn(look, ui::Kind::Default, "Edit plan")
             .on_press(Msg::EditMissionPlan)
             .into(),
     )
 }
 
-fn action_button(m: &MissionView, p: Palette) -> Option<Element<'static, Msg>> {
+fn action_button(m: &MissionView, look: &Look) -> Option<Element<'static, Msg>> {
     let (label, action) = match m.status.as_str() {
         "draft" => ("Approve and start", MissionAction::Start),
         "running" => ("Pause", MissionAction::Pause),
@@ -181,117 +191,95 @@ fn action_button(m: &MissionView, p: Palette) -> Option<Element<'static, Msg>> {
         _ => return None,
     };
     Some(
-        button(text(label).size(13))
-            .padding(Padding::from([4.0, 11.0]))
-            .style(move |_, status| primary(p, status))
+        ui::btn(look, ui::Kind::Primary, label)
             .on_press(Msg::AskMission(action, 0))
             .into(),
     )
 }
 
-fn milestone_bars(m: &MissionView, p: Palette) -> Element<'static, Msg> {
-    let mut bars = row![].spacing(8).width(Length::Fill);
+fn milestone_bars(m: &MissionView, look: &Look) -> Element<'static, Msg> {
+    let mut bars = row![].spacing(ui::tokens::SP3).width(Length::Fill);
     for group in board::milestones(m) {
-        bars = bars.push(milestone_bar(&group, p));
+        bars = bars.push(milestone_bar(&group, look));
     }
     bars.into()
 }
 
-fn milestone_bar(group: &MilestoneGroup, p: Palette) -> Element<'static, Msg> {
+fn milestone_bar(group: &MilestoneGroup, look: &Look) -> Element<'static, Msg> {
     let total = group.indexes.len();
     let counted = group.done + group.review + group.work + group.failed;
-    let mut track = row![].width(Length::Fill);
-    for (count, color) in [
-        (group.done, p.accent),
-        (group.review, p.needs),
-        (group.work, p.working),
-        (group.failed, p.err),
-        (total.saturating_sub(counted), p.line2),
-    ] {
-        if let Some(segment) = bar_segment(count, color) {
-            track = track.push(segment);
-        }
-    }
+    let value = fraction(counted, total);
     let label = board::milestone_label(&group.name).to_string();
     let estimate = format!(
         "{total} {}, about {}",
         plural(total, "task", "tasks"),
         board::duration(group.minutes)
     );
-    container(
+    ui::card(
+        look,
         column![
-            track,
-            text(label).size(12).color(p.text),
-            text(estimate).size(11).color(p.text3),
+            ui::bar(look, Some(value), ui::BarSize::Sm, ui::Level::Normal, false),
+            ui::t(look, Role::CardTitle, label),
+            ui::t(look, Role::Caption, estimate),
         ]
-        .spacing(4),
+        .spacing(ui::tokens::SP2),
     )
     .width(Length::FillPortion(group_portion(total)))
     .into()
 }
 
-fn bar_segment(count: usize, color: Color) -> Option<Element<'static, Msg>> {
-    (count > 0).then(|| {
-        container(Space::new().width(Length::Fill).height(Length::Fixed(6.0)))
-            .width(Length::FillPortion(group_portion(count)))
-            .style(move |_| surface(color, None))
-            .into()
-    })
+fn fraction(part: usize, total: usize) -> f32 {
+    if total == 0 {
+        return 0.0;
+    }
+    let mut numerator = 0.0_f32;
+    let mut denominator = 0.0_f32;
+    for _ in 0..part {
+        numerator += 1.0;
+    }
+    for _ in 0..total {
+        denominator += 1.0;
+    }
+    numerator / denominator
 }
 
 fn group_portion(count: usize) -> u16 {
     u16::try_from(count.max(1)).unwrap_or(u16::MAX)
 }
 
-fn callout(step: &NextStep, p: Palette) -> Element<'static, Msg> {
-    let color = if step.bad { p.err } else { p.text2 };
-    let edge = if step.bad { p.err } else { p.line2 };
-    container(
-        column![
-            text(step.title).size(12).font(bold()).color(color),
-            text(step.text.clone()).size(13).color(p.text),
-        ]
-        .spacing(4),
+fn callout<'a>(step: &NextStep, look: &Look) -> Element<'a, Msg> {
+    let severity = if step.bad {
+        ui::Severity::Error
+    } else {
+        ui::Severity::Info
+    };
+    ui::callout(
+        look,
+        severity,
+        format!("{}  {}", step.title, step.text),
+        None,
     )
-    .padding(10)
-    .width(Length::Fill)
-    .style(move |_| {
-        surface(
-            p.surface,
-            Some(Border {
-                color: edge,
-                width: 1.0,
-                radius: RADIUS_CONTROL.into(),
-            }),
-        )
-    })
-    .into()
 }
 
-fn tabs(current: MissionTab, p: Palette) -> Element<'static, Msg> {
-    let mut bar = row![].spacing(6);
-    for tab in MissionTab::ALL {
-        bar = bar.push(segment(
-            tab.label(),
-            current == tab,
-            Msg::SetMissionTab(tab),
-            p,
-        ));
-    }
-    bar.into()
+fn tabs(current: MissionTab, look: &Look) -> Element<'static, Msg> {
+    let items = MissionTab::ALL
+        .into_iter()
+        .map(|tab| ui::segment(tab.label(), current == tab, Msg::SetMissionTab(tab)))
+        .collect();
+    ui::segmented(look, ui::SegStyle::Quiet, false, items)
 }
 
 fn tab_content(
     m: &MissionView,
     tab: MissionTab,
     focused: usize,
-    p: Palette,
+    look: &Look,
 ) -> Element<'static, Msg> {
     match tab {
-        MissionTab::Tasks => task_groups(m, false, focused, p),
-        MissionTab::Review => task_groups(m, true, focused, p),
-        MissionTab::Activity => activity(m, p),
-        MissionTab::SharedState => shared_state(m, p),
+        MissionTab::Tasks => task_groups(m, false, focused, look),
+        MissionTab::Review => task_groups(m, true, focused, look),
+        MissionTab::Activity => activity(m, look),
+        MissionTab::SharedState => shared_state(m, look),
     }
 }
 
@@ -299,15 +287,12 @@ fn task_groups(
     m: &MissionView,
     review_only: bool,
     focused: usize,
-    p: Palette,
+    look: &Look,
 ) -> Element<'static, Msg> {
     if review_only && board::review_indexes(m).is_empty() {
-        return text("No tasks waiting for review.")
-            .size(12)
-            .color(p.text2)
-            .into();
+        return ui::empty_line(look, "No tasks waiting for review.");
     }
-    let mut list = Column::new().spacing(6);
+    let mut list = column![].spacing(ui::tokens::SP2);
     for group in board::milestones(m) {
         let shown: Vec<usize> = group
             .indexes
@@ -318,34 +303,35 @@ fn task_groups(
         if shown.is_empty() {
             continue;
         }
-        list = list.push(milestone_heading(&group, p));
+        list = list.push(milestone_heading(&group, look));
         for i in shown {
-            list = list.push(task_row(m, i, i == focused, p));
+            list = list.push(task_row(m, i, i == focused, look));
         }
     }
     list.into()
 }
 
-fn milestone_heading(group: &MilestoneGroup, p: Palette) -> Element<'static, Msg> {
+fn milestone_heading(group: &MilestoneGroup, look: &Look) -> Element<'static, Msg> {
     let total = group.indexes.len();
+    let suffix = format!(
+        "{total} {}, about {}",
+        plural(total, "task", "tasks"),
+        board::duration(group.minutes)
+    );
     row![
-        text(board::milestone_label(&group.name).to_string())
-            .size(12)
-            .font(bold())
-            .color(p.text2),
-        text(format!(
-            "{total} {}, about {}",
-            plural(total, "task", "tasks"),
-            board::duration(group.minutes)
-        ))
-        .size(11)
-        .color(p.text3),
+        ui::t(
+            look,
+            Role::SectionTitle,
+            board::milestone_label(&group.name).to_string()
+        ),
+        Space::new().width(Length::Fill),
+        ui::t(look, Role::Secondary, suffix)
     ]
-    .spacing(8)
+    .spacing(ui::tokens::SP2)
     .into()
 }
 
-fn task_row(m: &MissionView, i: usize, focused: bool, p: Palette) -> Element<'static, Msg> {
+fn task_row(m: &MissionView, i: usize, focused: bool, look: &Look) -> Element<'static, Msg> {
     let Some(task) = m.plan.tasks.get(i) else {
         return Space::new().into();
     };
@@ -359,65 +345,44 @@ fn task_row(m: &MissionView, i: usize, focused: bool, p: Palette) -> Element<'st
         board::duration(task.minutes),
         task.quota
     ));
-    let heading = board::task_heading(&task.title).to_string();
-    let body = column![
-        row![
-            text(heading).size(13).color(p.text),
-            text(board::task_word(m, i))
-                .size(11)
-                .color(key_color(key, p)),
-        ]
-        .spacing(10),
-        text(meta.join(" · ")).size(11).color(p.text3),
-    ]
-    .spacing(4);
-    button(body)
-        .width(Length::Fill)
-        .padding(8)
-        .style(move |_, status| row_style(p, status, focused))
+    let tone = match key {
+        TaskKey::Done => Tone::Done,
+        TaskKey::Review | TaskKey::Interrupted => Tone::Needs,
+        TaskKey::Work => Tone::Accent,
+        TaskKey::Failed => Tone::Error,
+        TaskKey::Queued => Tone::Muted,
+    };
+    ui::list_row(look, board::task_heading(&task.title).to_string())
+        .secondary(meta.join(" · "))
+        .trailing(ui::chip::<Msg>(look, tone, board::task_word(m, i)))
+        .selected(focused)
         .on_press(Msg::SelectMissionTask(i))
         .into()
 }
 
-fn key_color(key: TaskKey, p: Palette) -> Color {
-    match key {
-        TaskKey::Done => p.accent,
-        TaskKey::Review | TaskKey::Interrupted => p.needs,
-        TaskKey::Work => p.working,
-        TaskKey::Failed => p.err,
-        TaskKey::Queued => p.text2,
-    }
-}
-
-fn activity(m: &MissionView, p: Palette) -> Element<'static, Msg> {
-    let mut list = Column::new().spacing(6);
+fn activity(m: &MissionView, look: &Look) -> Element<'static, Msg> {
+    let mut list = column![].spacing(ui::tokens::SP2);
     for event in &m.events {
-        list = list.push(
-            row![
-                text(when(event.at)).size(11).color(p.text3),
-                text(event.action.clone()).size(12).color(p.text),
-            ]
-            .spacing(10),
-        );
+        list = list.push(ui::list_row(look, event.action.clone()).meta(when(event.at)));
     }
     list.into()
 }
 
-fn shared_state(m: &MissionView, p: Palette) -> Element<'static, Msg> {
-    let mut list = column![
-        text("Constraints").size(12).font(bold()).color(p.text2),
-        text(m.plan.constraints.clone()).size(12).color(p.text),
+fn shared_state(m: &MissionView, look: &Look) -> Element<'static, Msg> {
+    let mut content = column![
+        ui::t(look, Role::SectionTitle, "Constraints"),
+        ui::t(look, Role::Body, m.plan.constraints.clone()),
     ]
-    .spacing(6);
+    .spacing(ui::tokens::SP2);
     if let Some(bases) = &m.plan.bases {
         for (repo, sha) in bases {
             let short: String = sha.chars().take(9).collect();
-            list = list.push(
+            content = content.push(
                 row![
-                    text(repo.clone()).size(12).color(p.text),
-                    text(short).size(11).font(Font::MONOSPACE).color(p.text3),
+                    ui::t(look, Role::Body, repo.clone()),
+                    ui::t(look, Role::MonoSm, short)
                 ]
-                .spacing(10),
+                .spacing(ui::tokens::SP3),
             );
         }
     }
@@ -431,62 +396,51 @@ fn shared_state(m: &MissionView, p: Palette) -> Element<'static, Msg> {
             .get(i)
             .map_or("", |t| t.id.as_str())
             .to_string();
-        let checkpoint = task.checkpoint.clone().unwrap_or_default();
-        let summary = task.summary.clone().unwrap_or_default();
-        list = list.push(
+        content = content.push(ui::card(
+            look,
             column![
-                row![
-                    text(id).size(12).color(p.text),
-                    text(checkpoint)
-                        .size(11)
-                        .font(Font::MONOSPACE)
-                        .color(p.text3),
-                ]
-                .spacing(10),
-                text(summary).size(12).color(p.text2),
+                ui::t(look, Role::CardTitle, id),
+                ui::t(
+                    look,
+                    Role::MonoSm,
+                    task.checkpoint.clone().unwrap_or_default()
+                ),
+                ui::t(
+                    look,
+                    Role::Secondary,
+                    task.summary.clone().unwrap_or_default()
+                ),
             ]
-            .spacing(4),
-        );
+            .spacing(ui::tokens::SP1),
+        ));
     }
-    list.into()
+    content.into()
 }
 
 fn ask_dialog(ask: &Ask, p: Palette) -> Element<'static, Msg> {
-    let mut card = column![
-        text(ask.title.clone()).size(16).font(bold()).color(p.text),
-        text(ask.body.clone()).size(13).color(p.text2),
-    ]
-    .spacing(12)
-    .width(Length::Fixed(460.0));
+    let look = Look::new(p);
+    let mut body = column![ui::t(&look, Role::Body, ask.body.clone())].spacing(ui::tokens::SP3);
     for (id, command) in &ask.commands {
-        card = card.push(
-            text(format!("{id}: {command}"))
-                .size(12)
-                .font(Font::MONOSPACE)
-                .color(p.text),
-        );
+        body = body.push(ui::tile(
+            &look,
+            ui::Tile::Well,
+            ui::t(&look, Role::MonoSm, format!("{id}: {command}")),
+        ));
     }
-    let confirm_style = ask.danger;
-    let confirm = button(text(ask.label.clone()).size(13).font(bold()))
-        .padding(Padding::from([5.0, 12.0]))
-        .on_press(Msg::ConfirmMissionAsk);
-    let confirm = if confirm_style {
-        confirm.style(move |_, status| danger(p, status))
+    let confirm_kind = if ask.danger {
+        ui::Kind::Danger
     } else {
-        confirm.style(move |_, status| primary(p, status))
+        ui::Kind::Primary
     };
-    card = card.push(
-        row![
-            Space::new().width(Length::Fill),
-            button(text("Cancel").size(13))
-                .padding(Padding::from([5.0, 12.0]))
-                .style(move |_, status| control(p, status, false))
-                .on_press(Msg::CancelMissionAsk),
-            confirm,
-        ]
-        .spacing(8),
-    );
-    modal(card, p)
+    let actions = vec![
+        ui::btn(&look, ui::Kind::Default, "Cancel")
+            .on_press(Msg::CancelMissionAsk)
+            .into(),
+        ui::btn(&look, confirm_kind, ask.label.clone())
+            .on_press(Msg::ConfirmMissionAsk)
+            .into(),
+    ];
+    ui::dialog_frame(&look, ask.title.clone(), body.into(), actions)
 }
 
 fn plural<'a>(count: usize, one: &'a str, many: &'a str) -> &'a str {

@@ -1,39 +1,27 @@
-//! The Services pages beside Overview: Containers with the log of the one picked, Environments with the variable names of the
-//! project's `.env` files, and Performance with the CPU and memory of each dev server and running container.
+//! Services pages for containers, environment keys and performance, built with design system parts.
 
 use super::services_graph::Graph;
 use super::services_lists::note;
-use super::widgets::{bold, control, row_style};
 use crate::app::Msg;
 use crate::services_pages::{env_keys, env_page_count, env_slice, perf_items_of, PerfItem};
-use crate::services_ui::{self as ui, Msg as ServicesMsg, ServicesState};
+use crate::services_ui::{self as service, Msg as ServicesMsg, ServicesState};
 use crate::theme::Palette;
+use crate::ui::{self, IconSize, Ink, Kind, Look, Role, SegStyle, Tone};
 use dawsha_services::dev_port_actions::format_uptime;
 use dawsha_services::service_history::HistoryRange;
 use dawsha_services::service_resources::Container;
-use iced::widget::{button, canvas, column, container, row, scrollable, text, Column, Row};
-use iced::{Background, Color, Element, Length, Padding};
+use iced::widget::{canvas, column, row, Column, Row};
+use iced::{Element, Length};
 
-/// The width of the Performance graph in pixels.
 const GRAPH_WIDTH: f64 = 420.0;
-/// The height of the Performance graph in pixels.
 const GRAPH_HEIGHT: f64 = 120.0;
-/// The height of the Performance list and the container log in pixels.
-const LIST_HEIGHT: f32 = 260.0;
-/// The width of the Performance list in pixels.
-const LIST_WIDTH: f32 = 230.0;
-/// The height of the container log in pixels.
-const LOG_HEIGHT: f32 = 200.0;
-/// The sentence shown when no environment key is defined anywhere.
 const NO_KEYS: &str = "No variables found in project .env files.";
-/// The line that says only names are compared.
 const NAMES_ONLY: &str = "Only variable names are compared. Values stay in the files.";
-
 fn act(message: ServicesMsg) -> Msg {
     Msg::Services(message)
 }
 
-/// The containers on this computer, each with its state and a button that shows its log below.
+/// Containers on this computer, with their state and selected container log.
 pub(super) fn containers_page(state: &ServicesState, p: Palette) -> Column<'_, Msg> {
     let list = if let Some(error) = &state.docker_error {
         note(error.clone(), p)
@@ -50,182 +38,192 @@ pub(super) fn containers_page(state: &ServicesState, p: Palette) -> Column<'_, M
         state
             .containers
             .iter()
-            .fold(Column::new().spacing(4), |list, container| {
-                list.push(container_row(state, container, p))
+            .fold(Column::new().spacing(ui::tokens::SP1), |list, item| {
+                list.push(container_row(state, item, p))
             })
     };
-    column![list, container_log(state, p)].spacing(12)
+    column![list, container_log(state, p)].spacing(ui::tokens::SP3)
 }
 
-fn container_row<'a>(state: &ServicesState, container: &Container, p: Palette) -> Element<'a, Msg> {
-    let selected = state.container_id.as_deref() == Some(container.id.as_str());
-    let running = container.state == "running";
-    let ports = if container.ports.is_empty() {
+fn container_row<'a>(state: &ServicesState, item: &Container, p: Palette) -> Element<'a, Msg> {
+    let look = Look::new(p);
+    let selected = state.container_id.as_deref() == Some(item.id.as_str());
+    let ports = if item.ports.is_empty() {
         "—".to_string()
     } else {
-        container.ports.clone()
+        item.ports.clone()
     };
-    let action = button(text(if selected { "Showing" } else { "Logs" }).size(12))
-        .padding(Padding::from([3.0, 9.0]))
-        .style(move |_, status| control(p, status, selected))
-        .on_press(act(ServicesMsg::ViewContainer(container.id.clone())));
-    row![
-        text(container.name.clone())
-            .size(13)
-            .font(bold())
-            .color(p.text)
-            .width(Length::FillPortion(3)),
-        text(container.image.clone())
-            .size(12)
-            .color(p.text2)
-            .width(Length::FillPortion(3)),
-        text(container.state.clone())
-            .size(12)
-            .color(if running { p.working } else { p.err })
-            .width(Length::FillPortion(2)),
-        text(ports)
-            .size(11)
-            .color(p.text3)
-            .width(Length::FillPortion(3)),
-        action,
-    ]
-    .spacing(8)
-    .align_y(iced::Alignment::Center)
-    .into()
+    let tone = match item.state.as_str() {
+        "running" => Tone::Done,
+        "failed" | "exited" => Tone::Error,
+        _ => Tone::Muted,
+    };
+    ui::list_row(&look, item.name.clone())
+        .secondary(format!("{} · {ports}", item.image))
+        .trailing(ui::chip(&look, tone, item.state.clone()))
+        .trailing(ui::icon_btn(
+            &look,
+            if selected {
+                ui::icons::READING
+            } else {
+                ui::icons::TERMINAL
+            },
+            if selected { "Showing" } else { "Logs" },
+            IconSize::Sm,
+            selected,
+            Some(act(ServicesMsg::ViewContainer(item.id.clone()))),
+        ))
+        .into()
 }
 
 fn container_log(state: &ServicesState, p: Palette) -> Element<'_, Msg> {
+    let look = Look::new(p);
     match (&state.container_id, &state.container_log) {
         (None, _) => note("Select a container to see its recent log here.", p).into(),
-        (Some(_), None) => note("Reading the log…", p).into(),
-        (Some(_), Some(Err(error))) => note(error.clone(), p).into(),
+        (Some(_), None) => ui::loading(&look, "Reading the log…"),
+        (Some(_), Some(Err(error))) => ui::callout(&look, ui::Severity::Error, error.clone(), None),
         (Some(_), Some(Ok(log))) if log.trim().is_empty() => {
             note("This container has not written any log lines yet.", p).into()
         }
-        (Some(_), Some(Ok(log))) => container(
-            scrollable(text(log.clone()).size(11).color(p.text2)).height(Length::Fixed(LOG_HEIGHT)),
+        (Some(_), Some(Ok(log))) => ui::card(
+            &look,
+            ui::scroll(&look, ui::t(&look, Role::MonoSm, log.clone())),
         )
-        .padding(Padding::from([6.0, 8.0]))
-        .width(Length::Fill)
-        .style(move |_| container::Style {
-            background: Some(Background::Color(p.well)),
-            ..container::Style::default()
-        })
         .into(),
     }
 }
 
-/// The environment variable names of the folder's `.env` files, one row per name and one column per file.
+/// Environment variable names, with one column per discovered `.env` file.
 pub(super) fn environments_page(state: &ServicesState, p: Palette) -> Column<'_, Msg> {
+    let look = Look::new(p);
     let Some(found) = state.discovered.as_ref() else {
         return note("Choose a folder to see its environment keys.", p);
     };
     let keys = env_keys(&found.environments);
-    let mut body = Column::new().spacing(8).push(note(NAMES_ONLY, p));
+    let mut body = Column::new().spacing(ui::tokens::SP2).push(ui::callout(
+        &look,
+        ui::Severity::Info,
+        NAMES_ONLY,
+        None,
+    ));
     if let Some(error) = &found.env_error {
-        body = body.push(note(error.clone(), p));
+        body = body.push(ui::callout(&look, ui::Severity::Error, error.clone(), None));
     }
     if keys.is_empty() {
         return body.push(note(NO_KEYS, p));
     }
     let pages = env_page_count(keys.len());
     let page = state.env_page.min(pages - 1);
-    let header = found.environments.iter().fold(
+    let mut header =
         Row::new()
-            .spacing(8)
-            .push(cell("Variable".to_string(), p.text2)),
-        |header, file| header.push(cell(file.file.clone(), p.text2)),
-    );
-    let mut table = Column::new().spacing(3).push(header);
+            .spacing(ui::tokens::SP2)
+            .push(cell("Variable".to_string(), Ink::Text2, &look));
+    for file in &found.environments {
+        header = header.push(cell(file.file.clone(), Ink::Text2, &look));
+    }
+    let mut table = Column::new().spacing(ui::tokens::SP1).push(header);
     for key in env_slice(&keys, page) {
-        let mut line = Row::new().spacing(8).push(cell(key.clone(), p.text));
+        let mut line =
+            Row::new()
+                .spacing(ui::tokens::SP2)
+                .push(cell(key.clone(), Ink::Text, &look));
         for file in &found.environments {
-            let defined = file.keys.contains(key);
-            let (label, color) = if defined {
-                ("Defined", p.working)
+            let (label, ink) = if file.keys.contains(key) {
+                ("Defined", Ink::Done)
             } else {
-                ("Missing", p.text3)
+                ("Missing", Ink::Text3)
             };
-            line = line.push(cell(label.to_string(), color));
+            line = line.push(cell(label.to_string(), ink, &look));
         }
         table = table.push(line);
     }
-    let previous = button(text("Previous").size(12))
-        .padding(Padding::from([4.0, 10.0]))
-        .style(move |_, status| control(p, status, false))
+    let previous = ui::btn(&look, Kind::Default, "Previous")
         .on_press_maybe((page > 0).then(|| act(ServicesMsg::EnvPage(page - 1))));
-    let next = button(text("Next").size(12))
-        .padding(Padding::from([4.0, 10.0]))
-        .style(move |_, status| control(p, status, false))
+    let next = ui::btn(&look, Kind::Default, "Next")
         .on_press_maybe((page + 1 < pages).then(|| act(ServicesMsg::EnvPage(page + 1))));
     let pager = row![
         previous,
-        text(format!("Page {} of {pages}", page + 1))
-            .size(12)
-            .color(p.text2),
-        next,
+        ui::t(
+            &look,
+            Role::Secondary,
+            format!("Page {} of {pages}", page + 1)
+        ),
+        next
     ]
-    .spacing(8)
-    .align_y(iced::Alignment::Center);
-    body.push(table).push(pager)
+    .spacing(ui::tokens::SP2)
+    .align_y(iced::Alignment::Center)
+    .wrap();
+    body.push(ui::card(&look, table)).push(pager)
 }
 
-fn cell<'a>(label: String, color: Color) -> Element<'a, Msg> {
-    text(label).size(12).color(color).width(Length::Fill).into()
+fn cell<'a>(label: String, ink: Ink, look: &Look) -> Element<'a, Msg> {
+    ui::tc(look, Role::Secondary, ink, label)
+        .width(Length::Fill)
+        .into()
 }
 
-/// The Performance page: the list of dev servers and containers on the left, the selected one's CPU and memory on the right.
+/// The performance range controls, selectable service list and CPU/memory graph.
 pub(super) fn performance_page(state: &ServicesState, p: Palette) -> Column<'_, Msg> {
     let items = perf_items_of(state.ports.as_ref(), &state.containers);
     let controls = performance_controls(state, p);
     if items.is_empty() {
-        return Column::new().spacing(12).push(controls).push(note(
-            "No local services detected. Start a server or a container to watch it here.",
-            p,
-        ));
+        return Column::new()
+            .spacing(ui::tokens::SP3)
+            .push(controls)
+            .push(note(
+                "No local services detected. Start a server or a container to watch it here.",
+                p,
+            ));
     }
     let selected = state
         .perf_selected
         .as_deref()
         .and_then(|key| items.iter().find(|item| item.key == key))
         .or_else(|| items.first());
-    let list = items.iter().fold(Column::new().spacing(4), |list, item| {
-        list.push(perf_button(
-            item,
-            selected.is_some_and(|s| s.key == item.key),
-            p,
-        ))
-    });
-    let side = scrollable(list)
-        .height(Length::Fixed(LIST_HEIGHT))
-        .width(Length::Fixed(LIST_WIDTH));
-    let main: Element<'_, Msg> = match selected {
-        Some(item) => detail(state, item, p),
-        None => note("Select a service to see its CPU and memory.", p).into(),
-    };
+    let list = items
+        .iter()
+        .fold(Column::new().spacing(ui::tokens::SP1), |list, item| {
+            list.push(perf_row(
+                item,
+                selected.is_some_and(|s| s.key == item.key),
+                p,
+            ))
+        });
+    let look = Look::new(p);
+    let side = ui::card(&look, ui::scroll(&look, list)).width(Length::Fixed(230.0));
+    let detail = selected.map_or_else(
+        || note("Select a service to see its CPU and memory.", p).into(),
+        |item| detail(state, item, p),
+    );
     Column::new()
-        .spacing(12)
+        .spacing(ui::tokens::SP3)
         .push(controls)
-        .push(row![side, main].spacing(16))
+        .push(row![side, detail].spacing(ui::tokens::SP4))
 }
 
 fn performance_controls(state: &ServicesState, p: Palette) -> Element<'static, Msg> {
+    let look = Look::new(p);
     let ranges = [
         HistoryRange::Minute,
         HistoryRange::FiveMinutes,
         HistoryRange::FifteenMinutes,
-    ]
-    .into_iter()
-    .fold(Row::new().spacing(4), |bar, range| {
-        let selected = state.performance.range() == range;
-        bar.push(
-            button(text(range.label()).size(11))
-                .padding(Padding::from([4.0, 8.0]))
-                .style(move |_, status| control(p, status, selected))
-                .on_press(act(ServicesMsg::PerformanceRange(range))),
-        )
-    });
-    let pause_label = if state.performance.is_paused() {
+    ];
+    let segmented = ui::segmented(
+        &look,
+        SegStyle::Quiet,
+        true,
+        ranges
+            .into_iter()
+            .map(|range| {
+                ui::segment(
+                    range.label(),
+                    state.performance.range() == range,
+                    act(ServicesMsg::PerformanceRange(range)),
+                )
+            })
+            .collect(),
+    );
+    let label = if state.performance.is_paused() {
         "Resume"
     } else {
         "Pause"
@@ -235,31 +233,26 @@ fn performance_controls(state: &ServicesState, p: Palette) -> Element<'static, M
     } else {
         "Live · 2s interval"
     };
-    let pause = button(text(pause_label).size(12))
-        .padding(Padding::from([4.0, 10.0]))
-        .style(move |_, status| control(p, status, false))
-        .on_press(act(ServicesMsg::TogglePerformancePause));
-    row![ranges, pause, text(status).size(11).color(p.text3)]
-        .spacing(8)
-        .align_y(iced::Alignment::Center)
-        .into()
+    row![
+        segmented,
+        ui::btn(&look, Kind::Default, label).on_press(act(ServicesMsg::TogglePerformancePause)),
+        ui::t(&look, Role::Caption, status)
+    ]
+    .spacing(ui::tokens::SP2)
+    .align_y(iced::Alignment::Center)
+    .wrap()
+    .into()
 }
 
-fn perf_button<'a>(item: &PerfItem, selected: bool, p: Palette) -> Element<'a, Msg> {
-    let label = column![
-        text(item.name.clone()).size(13).font(bold()).color(p.text),
-        text(kind_line(item)).size(11).color(p.text3),
-    ]
-    .spacing(2);
-    button(label)
-        .padding(Padding::from([6.0, 10.0]))
-        .width(Length::Fill)
-        .style(move |_, status| row_style(p, status, selected))
+fn perf_row<'a>(item: &PerfItem, selected: bool, p: Palette) -> Element<'a, Msg> {
+    let look = Look::new(p);
+    ui::list_row(&look, item.name.clone())
+        .secondary(kind_line(item))
+        .selected(selected)
         .on_press(act(ServicesMsg::PerfSelect(item.key.clone())))
         .into()
 }
 
-/// The image or command of an item, with its port when it publishes one.
 fn kind_line(item: &PerfItem) -> String {
     match item.port {
         Some(port) => format!("{}  :{port}", item.kind),
@@ -268,8 +261,9 @@ fn kind_line(item: &PerfItem) -> String {
 }
 
 fn detail(state: &ServicesState, item: &PerfItem, p: Palette) -> Element<'static, Msg> {
-    let now = ui::now_millis();
-    let latest = ui::latest_reading(&state.history, &item.key, now);
+    let look = Look::new(p);
+    let now = service::now_millis();
+    let latest = service::latest_reading(&state.history, &item.key, now);
     let cpu = latest
         .and_then(|sample| sample.cpu)
         .map_or("—".to_string(), |value| format!("{value:.1}%"));
@@ -279,32 +273,31 @@ fn detail(state: &ServicesState, item: &PerfItem, p: Palette) -> Element<'static
     let samples = state
         .history
         .window_range(&item.key, state.performance.range(), now);
-    let lines = ui::graph_lines(&samples, GRAPH_WIDTH, GRAPH_HEIGHT);
-    let stats = row![
-        text(item.name.clone())
-            .size(13)
-            .font(bold())
-            .width(Length::Fill),
-        text(format!("CPU {cpu}")).size(12).color(p.text2),
-        text(format!("Memory {memory}")).size(12).color(p.text2),
-    ]
-    .spacing(12)
-    .align_y(iced::Alignment::Center);
-    let subtitle = text(subtitle(item, now)).size(11).color(p.text3);
     let graph = canvas(Graph {
-        lines,
-        cpu: p.accent,
-        memory: p.working,
+        lines: service::graph_lines(&samples, GRAPH_WIDTH, GRAPH_HEIGHT),
+        cpu: look.p.accent,
+        memory: look.p.working,
     })
-    .width(Length::Fixed(GRAPH_WIDTH as f32))
-    .height(Length::Fixed(GRAPH_HEIGHT as f32));
-    column![stats, subtitle, graph]
-        .spacing(8)
-        .width(Length::Fill)
-        .into()
+    .width(Length::Fill)
+    .height(Length::Fixed(120.0));
+    ui::card(
+        &look,
+        column![
+            row![
+                ui::t(&look, Role::CardTitle, item.name.clone()).width(Length::Fill),
+                ui::t(&look, Role::Secondary, format!("CPU {cpu}")),
+                ui::t(&look, Role::Secondary, format!("Memory {memory}"))
+            ]
+            .spacing(ui::tokens::SP3)
+            .wrap(),
+            ui::tc(&look, Role::Caption, Ink::Text3, subtitle(item, now)),
+            graph
+        ]
+        .spacing(ui::tokens::SP2),
+    )
+    .into()
 }
 
-/// What the item is: its process id or container id, and how long it has been up.
 fn subtitle(item: &PerfItem, now: i64) -> String {
     let who = match (item.pid, item.container_id.as_deref()) {
         (Some(pid), _) => format!("PID {pid}"),

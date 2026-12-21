@@ -1,13 +1,12 @@
 //! The Session tab: how full the focused session's context is, and the files it wrote.
 
-use super::panel::note;
-use super::widgets::bold;
 use crate::app::{App, Msg};
 use crate::panel::SessionState;
 use crate::session_outputs::SessionOutput;
 use crate::theme::Palette;
-use iced::widget::{column, row, text, Column};
-use iced::{Element, Length};
+use crate::ui::{self, icons, Ink, Lead, Look, Role, Tone};
+use iced::widget::{column, Column};
+use iced::Element;
 
 /// The Context section's line when there is no context reading yet.
 const NO_CONTEXT: &str = "Send a message to see context usage.";
@@ -18,49 +17,45 @@ const READING_OUTPUTS: &str = "Reading the session log.";
 
 /// The body of the Session tab.
 pub(super) fn session_body(app: &App, p: Palette) -> Element<'_, Msg> {
+    let look = Look::new(p);
     let state = &app.panel.session;
-    let mut body = Column::new().spacing(16);
+    let mut body = Column::new().spacing(ui::tokens::SP5);
     if let Some(error) = &state.error {
-        body = body.push(text(error.clone()).size(12).color(p.err));
+        body = body.push(ui::tc(&look, Role::Secondary, Ink::Danger, error.clone()));
     }
-    body = body.push(context_section(p));
-    body.push(outputs_section(state, p)).into()
+    body = body.push(
+        column![heading(&look, "Context"), ui::empty_line(&look, NO_CONTEXT)]
+            .spacing(ui::tokens::SP2),
+    );
+    body.push(outputs_section(&look, state)).into()
 }
 
-fn context_section(p: Palette) -> Column<'static, Msg> {
-    column![heading("Context", p), note(NO_CONTEXT, p)].spacing(8)
-}
-
-fn outputs_section(state: &SessionState, p: Palette) -> Column<'static, Msg> {
-    let mut section = column![heading("Outputs", p)].spacing(8);
+fn outputs_section(look: &Look, state: &SessionState) -> Column<'static, Msg> {
+    let mut section = column![heading(look, "Outputs")].spacing(2);
     if state.outputs.is_empty() {
         let line = if state.loaded {
             EMPTY_OUTPUTS
         } else {
             READING_OUTPUTS
         };
-        return section.push(note(line, p));
+        return section.push(ui::empty_line(look, line));
     }
     for output in &state.outputs {
-        section = section.push(output_row(output, p));
+        section = section.push(output_row(look, output));
     }
     section
 }
 
-fn output_row(output: &SessionOutput, p: Palette) -> Element<'static, Msg> {
-    let mut names = column![text(output.name.clone()).size(12).color(p.text)].spacing(2);
+fn output_row(look: &Look, output: &SessionOutput) -> Element<'static, Msg> {
+    let mut item = ui::list_row(look, output.name.clone())
+        .lead(Lead::Icon(icons::FILE))
+        .trailing(ui::chip(look, Tone::Muted, output.kind.label()).size(ui::ChipSize::Sm));
     if !output.folder.is_empty() {
-        names = names.push(text(output.folder.clone()).size(11).color(p.text3));
+        item = item.secondary(output.folder.clone());
     }
-    row![
-        names.width(Length::Fill),
-        text(output.kind.label()).size(11).color(p.text3),
-    ]
-    .spacing(8)
-    .align_y(iced::Alignment::Center)
-    .into()
+    item.into()
 }
 
-fn heading(title: &'static str, p: Palette) -> Element<'static, Msg> {
-    text(title).size(13).color(p.text).font(bold()).into()
+fn heading(look: &Look, title: &'static str) -> Element<'static, Msg> {
+    ui::t(look, Role::SectionTitle, title).into()
 }

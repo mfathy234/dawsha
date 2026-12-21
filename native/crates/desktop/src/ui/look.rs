@@ -208,3 +208,17 @@ impl From<Palette> for Look {
         Look::new(p)
     }
 }
+
+impl Look {
+    /// The colours for controls sitting on an anchor gradient (Home anchor cards, the focused
+    /// pane header): text and icons in the anchor inks, hover and press as light washes.
+    pub fn on_anchor(&self) -> Look {
+        let mut look = *self;
+        look.p.text = self.anchor_ink;
+        look.p.text2 = self.anchor_muted;
+        look.p.text3 = self.anchor_muted;
+        look.hover = alpha(Color::WHITE, 10.0);
+        look.press = alpha(Color::WHITE, 16.0);
+        look
+    }
+}

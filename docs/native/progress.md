@@ -60,3 +60,16 @@ Milestone 2 is complete in the window; every row above is `wip` until it has an 
 In progress: branch picker and setup command, start session from a work item, PR notifications, containers / environments / performance pages, run-to-port attribution, Home ports widget.
 
 Library crates behind these screens (each with tests ported from the Electron ones): `dawsha-workspace`, `dawsha-missions`, `dawsha-devops`, `dawsha-services`, `dawsha-git`, `dawsha-turns`, `dawsha-timeline`, `dawsha-recap`, `dawsha-sessions`. From milestone 2: `dawsha-store`, `dawsha-recordings`, `dawsha-skills`, `dawsha-status`, `dawsha-usage`, `dawsha-chat`, `dawsha-accounts`, `dawsha-system`, `dawsha-agents`.
+
+## Design system (in progress)
+
+Every screen is being rebuilt from one component library, `native/crates/desktop/src/ui/` (spec: `docs/native/design-system.md`), so the native app matches the current Electron design. `DAWSHA_NATIVE_LAYOUT=gallery` shows every component.
+
+| Piece | Status | Notes |
+|---|---|---|
+| Foundations | done | Geist, JetBrains Mono and Arabic fonts bundled; 86 line icons; spacing, radius, size and type tokens; theme colours as the Electron app shows them at run time |
+| Components | done | buttons, split button, icon buttons, chips, counters, striped bars, segmented controls, tabs, fields, switch, checkbox, code editor, list rows, settings rows, cards, anchor cards, tiles, menus, toasts, dialogs with named confirmations, empty, loading and error states, page and sidebar layout, terminal pane frame |
+| Motion | done | hover and press ease (100 ms); one selection indicator slides for views, segments and tabs (160 ms); menus, dialogs and toasts rise in, dialog scrims fade (160-200 ms); the switch thumb slides; reduced motion makes all of it instant |
+| Screens on it | wip | top bar, session list, Home (all cards), terminal panes, Databases; Missions, Services, Work, Settings and the side panel in progress; Files, HTTP, Tools, chat and dialogs next |
+
+`tests/design_system.rs` fails if a rebuilt screen styles iced widgets itself; the list of screens not yet rebuilt may only shrink.

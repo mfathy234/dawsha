@@ -5,12 +5,11 @@ use crate::app::{App, Msg};
 use crate::home_limits::{agent_cards, limit_cards, LeadBar, LimitCard};
 use crate::services::now_millis;
 use crate::theme::Palette;
-use crate::view::panel::note;
-use crate::view::widgets::{bold, surface};
-use iced::widget::{column, container, row, text, Column, Container, Space};
+use crate::ui::{self, Ink, Look, Role, Tile, Tone};
+use iced::widget::{column, row, Column, Container, Space};
 use iced::{Element, Length};
 
-use super::home::{card, chip, rounded};
+use super::home::card;
 
 pub(super) fn limits_card(app: &App, p: Palette) -> Container<'static, Msg> {
     card("Limits", limits_body(app, p), p)
@@ -25,19 +24,19 @@ fn limits_body(app: &App, p: Palette) -> Column<'static, Msg> {
 }
 
 fn accounts_body(app: &App, p: Palette) -> Column<'static, Msg> {
+    let look = Look::new(p);
     let accounts = &app.panel.accounts;
     if let Some(error) = &accounts.error {
-        return column![text(error.clone()).size(12).color(p.err)];
+        return column![ui::tc(&look, Role::Secondary, Ink::Danger, error.clone())];
     }
+    let say = |words: String| column![ui::empty_line(&look, words)];
     match &accounts.view {
-        None => note("Reading limits…", p),
-        Some(view) if !view.available => note(
-            view.reason
-                .clone()
-                .unwrap_or_else(|| "Accounts are not available here.".to_string()),
-            p,
-        ),
-        Some(view) if view.rows.is_empty() => note("No accounts are saved yet.", p),
+        None => say("Reading limits…".to_string()),
+        Some(view) if !view.available => say(view
+            .reason
+            .clone()
+            .unwrap_or_else(|| "Accounts are not available here.".to_string())),
+        Some(view) if view.rows.is_empty() => say("No accounts are saved yet.".to_string()),
         Some(view) => {
             let cards = limit_cards(view, now_millis());
             cards.iter().fold(Column::new().spacing(8), |list, item| {
@@ -48,30 +47,34 @@ fn accounts_body(app: &App, p: Palette) -> Column<'static, Msg> {
 }
 
 fn account_card(item: &LimitCard, p: Palette) -> Element<'static, Msg> {
-    let mut head = row![text(item.name.clone()).size(13).font(bold()).color(p.text)]
-        .spacing(8)
+    let look = Look::new(p);
+    let mut head = row![ui::t(&look, Role::CardTitle, item.name.clone())]
+        .spacing(ui::tokens::SP2)
         .align_y(iced::Alignment::Center);
     if item.active {
-        head = head.push(chip("In use".to_string(), p.accent, p));
+        head = head.push(ui::chip(&look, Tone::Accent, "In use").size(ui::ChipSize::Sm));
     }
     if item.needs_login {
-        head = head.push(chip("Sign in again".to_string(), p.err, p));
+        head = head.push(ui::chip(&look, Tone::Error, "Sign in again").size(ui::ChipSize::Sm));
     }
     if item.stale {
-        head = head.push(chip("stale".to_string(), p.text3, p));
+        head = head.push(ui::chip(&look, Tone::Muted, "stale").size(ui::ChipSize::Sm));
     }
     let body = match &item.lead {
         Some(lead) => lead_view(lead, p),
-        None => note("No reading yet", p).into(),
+        None => ui::empty_line(&look, "No reading yet"),
     };
-    container(column![head, body].spacing(6))
-        .padding(10)
-        .width(Length::Fill)
-        .style(move |_| surface(p.raised, Some(rounded(p.line))))
-        .into()
+    ui::tile(
+        &look,
+        Tile::Raised,
+        column![head, body].spacing(ui::tokens::SP2),
+    )
+    .width(Length::Fill)
+    .into()
 }
 
 fn lead_view(lead: &LeadBar, p: Palette) -> Element<'static, Msg> {
+    let look = Look::new(p);
     let reset = if lead.reset.is_empty() {
         String::new()
     } else {
@@ -79,18 +82,15 @@ fn lead_view(lead: &LeadBar, p: Palette) -> Element<'static, Msg> {
     };
     column![
         row![
-            text(format!("{}%", lead.percent))
-                .size(16)
-                .font(bold())
-                .color(p.text),
-            text(format!(" used{reset}")).size(11).color(p.text3),
+            ui::t(&look, Role::SectionTitle, format!("{}%", lead.percent)),
+            ui::tc(&look, Role::Caption, Ink::Text3, format!(" used{reset}")),
             Space::new().width(Length::Fill),
-            chip(lead.label.clone(), p.text2, p),
+            ui::chip(&look, Tone::Neutral, lead.label.clone()).size(ui::ChipSize::Sm),
         ]
         .align_y(iced::Alignment::Center),
         stripe(lead.percent, p),
     ]
-    .spacing(6)
+    .spacing(ui::tokens::SP2)
     .into()
 }
 

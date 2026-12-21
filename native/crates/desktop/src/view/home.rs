@@ -1,11 +1,11 @@
 //! The Home board: the greeting and the counts of sessions by state, the session cards, Pip, today's work recap and the
-//! usage. The numbers come from `home` and `home_data`; this file only draws them in Quiet Slate.
+//! usage. The numbers come from `home` and `home_data`; this file lays them out with the design system.
 
 use crate::app::{App, Msg};
 use crate::home::CardGroups;
-use crate::theme::{Palette, RADIUS_POP};
-use iced::widget::{button, column, container, row, text, Column, Container, Space};
-use iced::{Border, Color, Element, Length, Padding};
+use crate::theme::Palette;
+use iced::widget::{column, container, row, Column, Container};
+use iced::{Element, Length};
 
 use super::home_day::day_card;
 use super::home_limits::limits_card;
@@ -13,8 +13,6 @@ use super::home_needs::needs_card;
 use super::home_ports::ports_card;
 use super::home_pr::pr_card;
 use super::home_upnext::upnext_card;
-use super::panel::note;
-use super::widgets::{mark_view, row_style};
 
 #[path = "home_recap.rs"]
 mod recap;
@@ -22,7 +20,7 @@ mod recap;
 mod sessions;
 
 use self::recap::{recap_card, usage_card};
-pub(super) use self::sessions::{chip, tone_of};
+pub(super) use self::sessions::tone_of;
 use self::sessions::{session_groups, sessions_card};
 use super::home_board::{board_header, pip_anchor, welcome_card};
 
@@ -60,12 +58,4 @@ pub(super) fn card(
     p: Palette,
 ) -> Container<'static, Msg> {
     crate::ui::card_headed(&crate::ui::Look::new(p), title, vec![], body).width(Length::Fill)
-}
-
-pub(super) fn rounded(color: Color) -> Border {
-    Border {
-        color,
-        width: 1.0,
-        radius: RADIUS_POP.into(),
-    }
 }
