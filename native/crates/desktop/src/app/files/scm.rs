@@ -1,13 +1,15 @@
 //! Source control status and actions for the Files screen.
 
 use std::path::Path;
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, UNIX_EPOCH};
 
 use dawsha_git::{repo_status, run_git, RepoStatus, QUICK_TIMEOUT};
 use iced::Task;
 
 use crate::app::{App, Msg};
 use crate::files_ui::{FilesMsg, ScmAction, ScmConflict, ScmDiff, ScmResult};
+
+const REMOTE_TIMEOUT: Duration = Duration::from_secs(60);
 
 fn wrap(message: FilesMsg) -> Msg {
     Msg::Files(message)
@@ -313,6 +315,10 @@ pub fn run_action(
             .map(|_| Some(format!("Staged {path}."))),
         ScmAction::Unstage(path) => run_git(root, &["reset", "-q", "--", &path], QUICK_TIMEOUT)
             .map(|_| Some(format!("Unstaged {path}."))),
+        ScmAction::StageAll => run_git(root, &["add", "-A"], QUICK_TIMEOUT)
+            .map(|_| Some("Staged all changes.".to_string())),
+        ScmAction::UnstageAll => run_git(root, &["reset", "-q"], QUICK_TIMEOUT)
+            .map(|_| Some("Unstaged all changes.".to_string())),
         ScmAction::Discard(path) => {
             let status = repo_status(folder)?;
             let untracked = status
@@ -334,5 +340,10 @@ pub fn run_action(
             run_git(root, &["commit", "-m", message], QUICK_TIMEOUT)?;
             Ok(Some("Changes committed.".to_string()))
         }
+        ScmAction::Push => {
+            run_git(root, &["push"], REMOTE_TIMEOUT).map(|_| Some("Changes pushed.".to_string()))
+        }
+        ScmAction::Pull => run_git(root, &["pull", "--ff-only"], REMOTE_TIMEOUT)
+            .map(|_| Some("Changes pulled.".to_string())),
     }
 }
