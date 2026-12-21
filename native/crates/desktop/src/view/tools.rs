@@ -3,7 +3,7 @@
 use crate::app::{tools::ToolPage, App, Msg};
 use crate::theme::{Palette, GAP};
 use iced::widget::{
-    button, column, container, row, scrollable, text, text::Span, text_editor, Space,
+    button, column, container, row, scrollable, text, text::Span, text_editor, text_input, Space,
 };
 use iced::{Color, Element, Font, Length, Padding};
 
@@ -14,7 +14,14 @@ pub(super) fn tools_view(app: &App, p: Palette) -> Element<'_, Msg> {
     let inputs = inputs(app, p);
     let result = result_panel(app, p);
     let mut content = column![nav, actions, inputs].spacing(10);
+    if app.tools.page == ToolPage::Converter {
+        content = content.push(converter_cards(app, p));
+    }
+    if app.tools.page == ToolPage::Encrypt {
+        content = content.push(crypto_mode(app, p));
+    }
     if app.tools.page == ToolPage::Regex {
+        content = content.push(regex_controls(app, p));
         content = content.push(text("Matches").size(13).color(p.text2)).push(
             container(highlighted_text(
                 &app.tools.right.text(),
@@ -40,6 +47,101 @@ pub(super) fn tools_view(app: &App, p: Palette) -> Element<'_, Msg> {
     .width(Length::Fill)
     .height(Length::Fill)
     .into()
+}
+
+fn crypto_mode(app: &App, p: Palette) -> Element<'_, Msg> {
+    [false, true]
+        .into_iter()
+        .fold(row![text("Mode").size(12)], |row, decrypt| {
+            let active = app.tools.crypto_decrypt == decrypt;
+            let label = if decrypt { "Decrypt" } else { "Encrypt" };
+            row.push(
+                button(text(label).size(12))
+                    .style(move |_, status| crate::view::widgets::control(p, status, active))
+                    .on_press(Msg::Tools(crate::app::tools::ToolsMsg::CryptoMode(decrypt))),
+            )
+        })
+        .into()
+}
+
+fn regex_controls(app: &App, p: Palette) -> Element<'_, Msg> {
+    let flags = "gimsu"
+        .chars()
+        .fold(row![text("Flags").size(12)], |row, flag| {
+            let selected = app.tools.regex_flags.contains(flag);
+            row.push(
+                button(text(flag.to_string()).size(12))
+                    .style(move |_, status| crate::view::widgets::control(p, status, selected))
+                    .on_press(Msg::Tools(crate::app::tools::ToolsMsg::RegexFlag(flag))),
+            )
+        });
+    let presets = dawsha_devtools::regex_presets().iter().fold(
+        row![text("Presets").size(12)],
+        |row, preset| {
+            row.push(
+                button(text(preset.label).size(12))
+                    .style(move |_, status| crate::view::widgets::control(p, status, false))
+                    .on_press(Msg::Tools(crate::app::tools::ToolsMsg::RegexPreset(
+                        preset.id.into(),
+                    ))),
+            )
+        },
+    );
+    column![
+        flags,
+        presets,
+        text_input("Replacement text", &app.tools.regex_replacement)
+            .on_input(|value| Msg::Tools(crate::app::tools::ToolsMsg::RegexReplacement(value)))
+    ]
+    .spacing(6)
+    .into()
+}
+
+fn converter_cards(app: &App, p: Palette) -> Element<'_, Msg> {
+    let cards = [
+        (
+            "Timestamps",
+            &[("Convert timestamp", "timestamp")] as &[(&str, &str)],
+        ),
+        ("Cron expression", &[("Describe schedule", "cron")]),
+        (
+            "Encodings",
+            &[
+                ("Base64", "base64"),
+                ("Decode Base64", "decode64"),
+                ("URL", "url"),
+                ("Decode URL", "decode_url"),
+                ("Hex", "hex"),
+                ("Decode Hex", "decode_hex"),
+            ],
+        ),
+    ];
+    cards
+        .into_iter()
+        .fold(row![].spacing(GAP), |layout, (title, operations)| {
+            let controls =
+                operations
+                    .iter()
+                    .fold(row![].spacing(5), |controls, (label, operation)| {
+                        let selected = app.tools.operation == *operation;
+                        controls.push(
+                            button(text(*label).size(11))
+                                .style(move |_, status| {
+                                    crate::view::widgets::control(p, status, selected)
+                                })
+                                .on_press(Msg::Tools(crate::app::tools::ToolsMsg::Operation(
+                                    (*operation).into(),
+                                ))),
+                        )
+                    });
+            layout.push(
+                container(column![text(title).size(13).color(p.text2), controls].spacing(7))
+                    .padding(9)
+                    .width(Length::Fill)
+                    .style(move |_| crate::view::widgets::surface(p.well, None)),
+            )
+        })
+        .into()
 }
 
 fn navigation(app: &App, p: Palette) -> Element<'_, Msg> {
@@ -103,14 +205,26 @@ fn inputs(app: &App, p: Palette) -> Element<'_, Msg> {
     let left_title = match app.tools.page {
         ToolPage::Jwt => "Token",
         ToolPage::Json => "Original JSON",
-        ToolPage::Encrypt => "Input text",
+        ToolPage::Encrypt => {
+            if app.tools.crypto_decrypt {
+                "Ciphertext"
+            } else {
+                "Plaintext"
+            }
+        }
         ToolPage::Regex => "Pattern",
         ToolPage::Diff => "Left text",
         ToolPage::Converter => "Timestamp, cron expression or text",
     };
     let right_title = match app.tools.page {
         ToolPage::Json => "Modified JSON",
-        ToolPage::Encrypt => "Key (for HMAC)",
+        ToolPage::Encrypt => {
+            if app.tools.operation == "pbkdf2-gcm" {
+                "Passphrase"
+            } else {
+                "Key (hex)"
+            }
+        }
         ToolPage::Regex => "Test text",
         ToolPage::Diff => "Right text",
         _ => "Optional second input",
@@ -254,6 +368,11 @@ fn operations(page: ToolPage) -> &'static [(&'static str, &'static str)] {
             ("Compare", "compare"),
         ],
         ToolPage::Encrypt => &[
+            ("AES-256-GCM", "aes-256-gcm"),
+            ("AES-128-GCM", "aes-128-gcm"),
+            ("ChaCha20-Poly1305", "chacha20-poly1305"),
+            ("AES-GCM + PBKDF2", "pbkdf2-gcm"),
+            ("RSA-OAEP", "rsa-oaep"),
             ("Base64", "base64"),
             ("Base64URL", "base64url"),
             ("URL", "url"),
@@ -267,15 +386,6 @@ fn operations(page: ToolPage) -> &'static [(&'static str, &'static str)] {
         ],
         ToolPage::Regex => &[],
         ToolPage::Diff => &[],
-        ToolPage::Converter => &[
-            ("Timestamp", "timestamp"),
-            ("Cron", "cron"),
-            ("Encode Base64", "base64"),
-            ("Decode Base64", "decode64"),
-            ("Encode URL", "url"),
-            ("Decode URL", "decode_url"),
-            ("Encode Hex", "hex"),
-            ("Decode Hex", "decode_hex"),
-        ],
+        ToolPage::Converter => &[],
     }
 }

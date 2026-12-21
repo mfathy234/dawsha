@@ -7,10 +7,13 @@ version.workspace = true
 
 [dependencies]
 base64 = "0.22"
+aes-gcm = "0.10"
+chacha20poly1305 = "0.10"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 dawsha-files = { path = "../files" }
 fancy-regex = "0.21"
 hmac = "0.12"
+pbkdf2 = "0.12"
 md-5 = "0.10"
 rand = "0.8"
 rsa = { version = "0.9", features = ["pem"] }

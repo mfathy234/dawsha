@@ -3,6 +3,33 @@
 use fancy_regex::RegexBuilder;
 use std::collections::BTreeMap;
 
+/// A named regex preset shown by the Electron Regex tester.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RegexPreset {
+    /// Stable preset identifier.
+    pub id: &'static str,
+    /// Button label.
+    pub label: &'static str,
+    /// Regular expression pattern.
+    pub pattern: &'static str,
+    /// Initial JavaScript-compatible flags.
+    pub flags: &'static str,
+    /// Example text loaded with the preset.
+    pub sample: &'static str,
+}
+
+/// Returns the six presets offered by Electron's Regex tester.
+pub fn regex_presets() -> &'static [RegexPreset] {
+    &[
+        RegexPreset { id: "email", label: "Email", pattern: r"(?<user>[a-zA-Z0-9._%+-]+)@(?<domain>[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})", flags: "g", sample: "Contact support@dawsha.dev or alice.chen+dev@example.co.uk for access." },
+        RegexPreset { id: "uuid", label: "UUID", pattern: r"\b[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b", flags: "gi", sample: "Request 550e8400-e29b-41d4-a716-446655440000 matched session 123e4567-e89b-12d3-a456-426614174000." },
+        RegexPreset { id: "url", label: "URL", pattern: r"https?:\/\/(?<host>[^\s/:?#]+)(?::(?<port>\d+))?(?<path>\/[^\s?#]*)?(?:\?(?<query>[^\s#]*))?", flags: "g", sample: "Fetch https://api.example.com:8443/v2/users?active=true or http://localhost:3000/health" },
+        RegexPreset { id: "ipv4", label: "IPv4", pattern: r"\b(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}\b", flags: "g", sample: "Allowed: 192.168.1.10, 10.0.0.1, 127.0.0.1. Invalid: 999.10.0.1." },
+        RegexPreset { id: "semver", label: "Semver", pattern: r"v?(?<major>0|[1-9]\d*)\.(?<minor>0|[1-9]\d*)\.(?<patch>0|[1-9]\d*)(?:-(?<prerelease>[0-9A-Za-z.-]+))?", flags: "g", sample: "Upgraded from 1.16.3 to v1.16.4-rc.1 (next: 2.0.0)." },
+        RegexPreset { id: "iso-date", label: "ISO Date", pattern: r"(?<year>\d{4})-(?<month>0[1-9]|1[0-2])-(?<day>0[1-9]|[12]\d|3[01])(?:T(?<time>\d{2}:\d{2}:\d{2}(?:\.\d+)?)(?:Z|[+-]\d{2}:\d{2})?)?", flags: "g", sample: "Deploy window: 2026-12-17T16:43:05Z until 2026-12-18." },
+    ]
+}
+
 /// One match and its byte offsets into the input string.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RegexMatch {
