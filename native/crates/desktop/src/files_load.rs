@@ -1,6 +1,7 @@
 //! The Files view's disk work: reading a file for the viewer, and the create, rename and delete of an explorer entry.
 //! Every path is checked against the project before the disk is touched; deletes go to the Recycle Bin.
 
+use crate::app::files::editor::EditorDocument;
 use dawsha_editor::document::decode;
 use dawsha_editor::{language_for_path, SyntaxHighlighter};
 use dawsha_files::{create_entry, describe, existing_entry, move_entry, EntryKind};
@@ -87,6 +88,48 @@ pub fn read_viewer(folder: &str, path: &str, dark: bool) -> Result<ViewFile, Str
         spans,
         note,
     })
+}
+
+/// Reads a complete text file for editing; folders, binary data, and invalid text are refused.
+pub fn read_editor(folder: &str, path: &str) -> Result<EditorDocument, String> {
+    let (full, kind) =
+        existing_entry(folder, path).map_err(|error| describe(error, "Could not open it."))?;
+    if kind == EntryKind::Folder {
+        return Err("That is a folder, not a file.".to_string());
+    }
+    let bytes = std::fs::read(full).map_err(|_| "Could not read the file.".to_string())?;
+    EditorDocument::from_bytes(&bytes, path).map_err(|error| match error {
+        dawsha_editor::LoadError::Binary => BINARY_NOTE.to_string(),
+        dawsha_editor::LoadError::NotText => ENCODING_NOTE.to_string(),
+    })
+}
+
+/// Writes the editor's current text using the project's `.editorconfig` rules.
+pub fn save_editor(
+    folder: &str,
+    path: &str,
+    editor_bytes: &[u8],
+    original: &str,
+) -> Result<String, String> {
+    let (full, kind) =
+        existing_entry(folder, path).map_err(|error| describe(error, "Could not save it."))?;
+    if kind == EntryKind::Folder {
+        return Err("That is a folder, not a file.".to_string());
+    }
+    let document = dawsha_editor::document::decode(editor_bytes)
+        .map_err(|_| "Could not encode the file for saving.".to_string())?;
+    let rules = dawsha_files::editor_config(folder, path);
+    let output = dawsha_files::save_with_rules(&document.text, original, &rules);
+    let normalized = dawsha_editor::document::decode(output.as_bytes())
+        .map_err(|_| "Could not encode the file for saving.".to_string())?;
+    let bytes = dawsha_editor::document::encode_with_endings(
+        &normalized.text,
+        document.encoding,
+        &normalized.line_endings,
+        normalized.line_ending,
+    );
+    std::fs::write(full, bytes).map_err(|_| "Could not save the file.".to_string())?;
+    Ok(output)
 }
 
 fn trim_partial_utf8(bytes: &[u8]) -> &[u8] {

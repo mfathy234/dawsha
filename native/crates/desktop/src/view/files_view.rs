@@ -1,9 +1,9 @@
 //! The Files screen: explorer and search beside the open file tabs and read-only viewer.
 
-use super::{files_debug, files_explorer, files_viewer};
+use super::{files_debug, files_explorer, files_scm, files_viewer};
 use crate::app::{App, Msg};
 use crate::files_ui::{
-    diagnostics_counts, DiagnosticSeverity, Dialog, FilesMode, FilesMsg, FilesState,
+    diagnostics_counts, CloseChoice, DiagnosticSeverity, Dialog, FilesMode, FilesMsg, FilesState,
 };
 use crate::theme::Palette;
 use iced::widget::{button, column, container, row, text, TextInput};
@@ -11,12 +11,16 @@ use iced::{Background, Border, Element, Length, Padding};
 
 /// Draws the native Files layout using the active theme's palette.
 pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
+    if app.files.mode == FilesMode::SourceControl {
+        return files_scm::source_control(app, p);
+    }
     let explorer = match app.files.mode {
         FilesMode::Explorer => files_explorer::explorer(&app.files, p),
         FilesMode::Search => files_explorer::search(&app.files, p),
         FilesMode::Tests => super::files_testing::testing_view(&app.files.testing, p),
         FilesMode::Profiler => super::files_profiler::profiler_view(&app.files.profiler, p),
         FilesMode::Debug => files_explorer::explorer(&app.files, p),
+        FilesMode::SourceControl => files_explorer::explorer(&app.files, p),
     };
     let mode_row = row![
         mode_button(
@@ -49,6 +53,12 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
             FilesMode::Profiler,
             p
         ),
+        mode_button(
+            "Source control",
+            app.files.mode == FilesMode::SourceControl,
+            FilesMode::SourceControl,
+            p
+        ),
     ]
     .spacing(5)
     .padding(Padding::from([8.0, 8.0]));
@@ -69,16 +79,23 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
             .color(p.text2),
     ]
     .padding(Padding::from([5.0, 10.0]));
-    let right_content = if app.files.mode == FilesMode::Debug {
+    let right_content: Element<'_, Msg> = if app.files.mode == FilesMode::Debug {
         files_debug::panel(&app.files.debug, app.files.active_path(), p)
     } else {
-        column![
-            files_viewer::tabs(&app.files, p),
-            files_viewer::viewer(&app.files, p),
-            problems,
-            status
-        ]
-        .into()
+        let mut editor_column = column![files_viewer::tabs(&app.files, p)];
+        if app.files.find_open {
+            editor_column = editor_column.push(find_bar(&app.files, p));
+        }
+        editor_column
+            .push(files_viewer::viewer(
+                &app.files,
+                p,
+                app.settings.theme == crate::settings::Theme::Dark,
+                app.settings.font_size,
+            ))
+            .push(problems)
+            .push(status)
+            .into()
     };
     let right = container(right_content)
         .width(Length::Fill)
@@ -126,6 +143,35 @@ fn problems(state: &FilesState, p: Palette) -> Element<'static, Msg> {
         .into()
 }
 
+fn find_bar(state: &FilesState, p: Palette) -> Element<'static, Msg> {
+    row![
+        TextInput::new("Find", &state.find_query)
+            .on_input(|text| Msg::Files(FilesMsg::FindQuery(text)))
+            .on_submit(Msg::Files(FilesMsg::FindNext))
+            .padding(5)
+            .width(Length::Fixed(180.0)),
+        TextInput::new("Replace", &state.find_replacement)
+            .on_input(|text| Msg::Files(FilesMsg::FindReplacement(text)))
+            .padding(5)
+            .width(Length::Fixed(180.0)),
+        button(text("Next").size(12))
+            .style(move |_, status| crate::view::widgets::control(p, status, false))
+            .on_press(Msg::Files(FilesMsg::FindNext)),
+        button(text("Replace").size(12))
+            .style(move |_, status| crate::view::widgets::control(p, status, false))
+            .on_press(Msg::Files(FilesMsg::FindReplace)),
+        button(text("Replace all").size(12))
+            .style(move |_, status| crate::view::widgets::control(p, status, false))
+            .on_press(Msg::Files(FilesMsg::FindReplaceAll)),
+        button(text("×").size(12))
+            .style(move |_, status| crate::view::widgets::control(p, status, false))
+            .on_press(Msg::Files(FilesMsg::FindClose)),
+    ]
+    .spacing(5)
+    .padding(Padding::from([5.0, 8.0]))
+    .into()
+}
+
 fn mode_button(
     label: &'static str,
     selected: bool,
@@ -157,6 +203,136 @@ fn panel_style(p: Palette) -> container::Style {
 
 /// Draws the active explorer dialog, including the shared confirmation modal for deletion.
 pub(super) fn files_dialog(state: &FilesState, p: Palette) -> Option<Element<'static, Msg>> {
+    if let Some(conflict) = &state.scm.conflict {
+        let mut card = column![
+            text(format!("Resolve {}", conflict.path))
+                .size(16)
+                .color(p.text),
+            text("Choose current, incoming, or both for each conflict.")
+                .size(13)
+                .color(p.text2),
+        ]
+        .spacing(10);
+        let mut index = 0usize;
+        for chunk in &conflict.merge.chunks {
+            if let dawsha_files::MergeChunk::Conflict { mine, theirs, .. } = chunk {
+                let choice = conflict.resolutions.get(index).copied().flatten();
+                card = card.push(
+                    text(format!(
+                        "Conflict {}: current {} lines, incoming {} lines",
+                        index + 1,
+                        mine.len(),
+                        theirs.len()
+                    ))
+                    .size(12)
+                    .color(p.text2),
+                );
+                card = card.push(
+                    row![
+                        button(
+                            text(if choice == Some(dawsha_files::Resolution::Mine) {
+                                "Current ✓"
+                            } else {
+                                "Current"
+                            })
+                            .size(12)
+                        )
+                        .on_press(Msg::Files(
+                            FilesMsg::ScmResolveConflict(index, dawsha_files::Resolution::Mine)
+                        )),
+                        button(
+                            text(if choice == Some(dawsha_files::Resolution::Theirs) {
+                                "Incoming ✓"
+                            } else {
+                                "Incoming"
+                            })
+                            .size(12)
+                        )
+                        .on_press(Msg::Files(
+                            FilesMsg::ScmResolveConflict(index, dawsha_files::Resolution::Theirs)
+                        )),
+                        button(
+                            text(if choice == Some(dawsha_files::Resolution::Both) {
+                                "Both ✓"
+                            } else {
+                                "Both"
+                            })
+                            .size(12)
+                        )
+                        .on_press(Msg::Files(
+                            FilesMsg::ScmResolveConflict(index, dawsha_files::Resolution::Both)
+                        )),
+                    ]
+                    .spacing(6),
+                );
+                index += 1;
+            }
+        }
+        let ready = dawsha_files::all_resolved(&conflict.merge, &conflict.resolutions);
+        let save = button(text("Save").size(13));
+        let save = if ready {
+            save.on_press(Msg::Files(FilesMsg::ScmSaveConflict))
+        } else {
+            save
+        };
+        card = card.push(
+            row![
+                button(text("Cancel").size(13)).on_press(Msg::Files(FilesMsg::ScmCancelConflict)),
+                save,
+            ]
+            .spacing(8),
+        );
+        return Some(super::dialogs::modal(card.width(Length::Fixed(540.0)), p));
+    }
+    if let Some(path) = &state.scm.discard {
+        let card = column![
+            text(format!("Discard changes to {path}?"))
+                .size(16)
+                .color(p.text),
+            text(format!(
+                "This will discard changes to {path}. This cannot be undone."
+            ))
+            .size(13)
+            .color(p.text2),
+            row![
+                button(text("Cancel").size(13))
+                    .on_press(Msg::Files(FilesMsg::ScmDiscardConfirm(false))),
+                button(text(format!("Discard {path}")).size(13))
+                    .on_press(Msg::Files(FilesMsg::ScmDiscardConfirm(true))),
+            ]
+            .spacing(8),
+        ]
+        .spacing(12)
+        .width(Length::Fixed(420.0));
+        return Some(super::dialogs::modal(card, p));
+    }
+    if let Some(index) = state.close_confirmation {
+        let name = state
+            .tabs
+            .get(index)
+            .map(|tab| tab.path.clone())
+            .unwrap_or_default();
+        let card = column![
+            text(format!("Save changes to {name}?"))
+                .size(16)
+                .color(p.text),
+            text("Your edits will be lost if you don't save them.")
+                .size(13)
+                .color(p.text2),
+            row![
+                button(text("Cancel").size(13))
+                    .on_press(Msg::Files(FilesMsg::CloseChoice(CloseChoice::Cancel))),
+                button(text("Don't save").size(13))
+                    .on_press(Msg::Files(FilesMsg::CloseChoice(CloseChoice::Discard))),
+                button(text("Save").size(13))
+                    .on_press(Msg::Files(FilesMsg::CloseChoice(CloseChoice::Save))),
+            ]
+            .spacing(8),
+        ]
+        .spacing(12)
+        .width(Length::Fixed(420.0));
+        return Some(super::dialogs::modal(card, p));
+    }
     let dialog = state.dialog.as_ref()?;
     if let Dialog::Delete { path, .. } = dialog {
         let name = dawsha_files::name_of(path).to_string();

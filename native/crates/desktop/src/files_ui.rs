@@ -7,6 +7,7 @@ mod testing;
 pub use profiler::ProfilerState;
 pub use testing::TestingState;
 
+use crate::app::files::editor::EditorDocument;
 use crate::files_load::ViewFile;
 use crate::files_tree::{tree_rows, TreeRow};
 use dawsha_files::{EntryKind, ExplorerListing, ProjectWatch, SearchRequest, SearchResult};
@@ -36,6 +37,8 @@ pub enum FilesMode {
     Tests,
     /// .NET counters, traces and heap snapshots.
     Profiler,
+    /// Source control and changed files.
+    SourceControl,
 }
 
 /// What an open tab shows: the file while it loads, the file, or the reason it cannot be shown.
@@ -120,8 +123,26 @@ pub struct FilesState {
     pub show_ignored: bool,
     pub mode: FilesMode,
     pub tabs: Vec<OpenTab>,
+    /// The editable document for each loaded text tab.
+    pub editors: std::collections::HashMap<String, EditorDocument>,
     /// The index of the tab in front.
     pub active: Option<usize>,
+    /// Whether keyboard input belongs to the active editor tab.
+    pub editor_focus: bool,
+    /// A tab to close after its requested save succeeds.
+    pub close_after_save: Option<usize>,
+    /// Whether the active editor's find and replace strip is open.
+    pub find_open: bool,
+    /// Current editor find query.
+    pub find_query: String,
+    /// Current editor replacement text.
+    pub find_replacement: String,
+    /// Pointer position in the editor viewport, used for click and drag selection.
+    pub editor_pointer: iced::Point,
+    /// The offset where an editor mouse drag began.
+    pub editor_drag_anchor: Option<usize>,
+    /// The latest edit time, for splitting undo groups after a typing pause.
+    pub last_editor_input: Option<std::time::Instant>,
     pub search: SearchForm,
     pub results: Option<SearchResult>,
     pub search_error: Option<String>,
@@ -129,6 +150,8 @@ pub struct FilesState {
     /// Counts searches, so a result that arrives late is dropped.
     pub search_run: u64,
     pub dialog: Option<Dialog>,
+    /// A dirty tab waiting for Save, Don't save, or Cancel before closing.
+    pub close_confirmation: Option<usize>,
     /// A line of feedback about the last explorer action.
     pub notice: Option<String>,
     /// The watch of the project folder; dropping it stops the watcher.
@@ -149,6 +172,8 @@ pub struct FilesState {
     pub testing: TestingState,
     /// The .NET profiler tools and saved results.
     pub profiler: ProfilerState,
+    /// Source control status and controls for this project.
+    pub scm: ScmState,
 }
 
 impl FilesState {
@@ -243,6 +268,33 @@ impl FilesDebugState {
     }
 }
 
+/// Source control status and controls for the Files screen.
+#[derive(Debug, Clone, Default)]
+pub struct ScmState {
+    /// Whether a worker is refreshing or changing the repository.
+    pub busy: bool,
+    /// Current repository status, when the project is a Git repository.
+    pub status: Option<dawsha_git::RepoStatus>,
+    /// The selected project relative path.
+    pub selected: Option<String>,
+    /// Diff text for the selected file.
+    pub diff: Option<ScmDiff>,
+    /// Whether the diff is inline.
+    pub inline: bool,
+    /// Commit message text.
+    pub commit_message: String,
+    /// Feedback from the latest action.
+    pub notice: Option<String>,
+    /// File awaiting discard confirmation.
+    pub discard: Option<String>,
+    /// Replacement text for the replace-in-files preview.
+    pub replacement: String,
+    /// Files and ranges that the replacement would change.
+    pub replace_preview: Option<dawsha_files::ReplacePreview>,
+    /// An open conflict merge with one choice slot per conflict.
+    pub conflict: Option<ScmConflict>,
+}
+
 impl FilesState {
     /// Shows another project folder. Returns false, changing nothing, when it is the one already shown.
     pub fn set_folder(&mut self, folder: Option<String>) -> bool {
@@ -275,6 +327,7 @@ impl FilesState {
     /// Makes a row the selection.
     pub fn select(&mut self, path: &str) {
         self.selected = Some(path.to_string());
+        self.editor_focus = false;
     }
 
     /// Flips whether git-ignored files show. Returns the new setting.
@@ -306,6 +359,7 @@ impl FilesState {
                 }
             }
             self.active = Some(index);
+            self.editor_focus = true;
             return (index, false);
         }
         self.tabs.push(OpenTab {
@@ -315,6 +369,7 @@ impl FilesState {
         });
         let index = self.tabs.len() - 1;
         self.active = Some(index);
+        self.editor_focus = true;
         (index, true)
     }
 
@@ -382,6 +437,21 @@ fn is_within(path: &str, folder: &str) -> bool {
 impl FilesState {
     /// Tabs whose file was moved or renamed follow it to its new path.
     pub fn follow_move(&mut self, from: &str, to: &str) {
+        let moved: Vec<(String, String)> = self
+            .editors
+            .keys()
+            .filter(|path| is_within(path, from))
+            .map(|path| {
+                let rest = path.get(from.len()..).unwrap_or_default();
+                (path.clone(), format!("{to}{rest}"))
+            })
+            .collect();
+        for (old, new) in moved {
+            if let Some(mut document) = self.editors.remove(&old) {
+                document.path = new.clone();
+                self.editors.insert(new, document);
+            }
+        }
         for tab in &mut self.tabs {
             if is_within(&tab.path, from) {
                 let rest = tab.path.get(from.len()..).unwrap_or_default();
@@ -392,6 +462,7 @@ impl FilesState {
 
     /// Closes the tabs of a file, or of every file inside a folder, that was deleted.
     pub fn forget_path(&mut self, path: &str) {
+        self.editors.retain(|open, _| !is_within(open, path));
         let mut index = self.tabs.len();
         while index > 0 {
             index -= 1;
@@ -431,6 +502,42 @@ pub type DebugLoad = Result<
 /// A message of the Files layout.
 #[derive(Debug, Clone)]
 pub enum FilesMsg {
+    /// Refresh source control status.
+    ScmRefresh,
+    /// A source control worker completed.
+    ScmDone(Result<ScmResult, String>),
+    /// Select a changed path and load its diff.
+    ScmSelect(String),
+    /// Change the commit message.
+    ScmMessage(String),
+    /// Toggle the diff layout.
+    ScmLayout,
+    /// Run a source control action.
+    ScmAction(ScmAction),
+    /// Confirm or cancel a pending discard.
+    ScmDiscardConfirm(bool),
+    /// Build a replace-in-files preview.
+    ScmReplacePreview,
+    /// The replacement preview completed.
+    ScmReplacePreviewDone(Result<dawsha_files::ReplacePreview, String>),
+    /// Change replacement text.
+    ScmReplacement(String),
+    /// Apply the current replacement preview.
+    ScmReplaceAll,
+    /// Applying a replacement preview finished.
+    ScmReplaceDone(Result<usize, String>),
+    /// Open a conflict merge view.
+    ScmOpenConflict(String),
+    /// Choose a side for one conflict.
+    ScmResolveConflict(usize, dawsha_files::Resolution),
+    /// Save all resolved conflict choices.
+    ScmSaveConflict,
+    /// Close the conflict merge without saving.
+    ScmCancelConflict,
+    /// A conflict merge was loaded or saved.
+    ScmConflictDone(Result<ScmConflict, String>),
+    /// Saving the resolved merge finished.
+    ScmConflictSaved(Result<String, String>),
     /// The listing of a folder came back; it is dropped when the folder is no longer the one shown.
     Listed(String, Result<ExplorerListing, String>),
     /// Reads the listing again.
@@ -445,6 +552,34 @@ pub enum FilesMsg {
     CloseTab(usize),
     /// The file of a tab was read.
     Viewed(String, Result<ViewFile, String>),
+    /// An editable text file finished loading.
+    EditorLoaded(String, Result<EditorDocument, String>),
+    /// Saves the active editor tab.
+    SaveActive,
+    /// Inserts text read from the system clipboard into the active tab.
+    EditorPaste(String),
+    /// Updates the active editor's find query.
+    FindQuery(String),
+    /// Updates the active editor's replacement text.
+    FindReplacement(String),
+    /// Moves to the next matching editor range.
+    FindNext,
+    /// Replaces the current editor match.
+    FindReplace,
+    /// Replaces every editor match.
+    FindReplaceAll,
+    /// Closes the editor find strip.
+    FindClose,
+    /// Moves the pointer within the editor viewport.
+    EditorPointerMoved(iced::Point),
+    /// Starts an editor click or drag selection.
+    EditorPointerPressed,
+    /// Ends an editor drag selection.
+    EditorPointerReleased,
+    /// The requested editor save finished.
+    EditorSaved(String, Result<String, String>),
+    /// Chooses an action in the unsaved tab close confirmation.
+    CloseChoice(CloseChoice),
     SearchText(String),
     SearchIncludeText(String),
     SearchToggle(SearchOption),
@@ -550,4 +685,59 @@ pub enum DiagnosticSeverity {
     Information,
     /// A hint reported by a language server.
     Hint,
+}
+
+/// Result returned by a source control worker.
+#[derive(Debug, Clone)]
+pub struct ScmResult {
+    /// Repository status after the operation.
+    pub status: dawsha_git::RepoStatus,
+    /// Diff for the selected file, when requested.
+    pub diff: Option<ScmDiff>,
+    /// Feedback after a successful write.
+    pub notice: Option<String>,
+}
+
+/// The two texts shown in a changed file's diff.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScmDiff {
+    /// The committed version, or empty for a new file.
+    pub base: String,
+    /// The current working tree version.
+    pub current: String,
+}
+
+/// A Git conflict's three-way merge and the user's per-conflict choices.
+#[derive(Debug, Clone)]
+pub struct ScmConflict {
+    /// Project relative path being resolved.
+    pub path: String,
+    /// Base, current, and incoming chunks.
+    pub merge: dawsha_files::MergeResult,
+    /// Resolution choices in conflict order.
+    pub resolutions: Vec<Option<dawsha_files::Resolution>>,
+}
+
+/// A source control operation.
+#[derive(Debug, Clone)]
+pub enum ScmAction {
+    /// Stage a path.
+    Stage(String),
+    /// Unstage a path.
+    Unstage(String),
+    /// Discard a path's working tree changes.
+    Discard(String),
+    /// Commit staged changes.
+    Commit,
+}
+
+/// The user's choice when closing a tab with unsaved changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CloseChoice {
+    /// Save the file, then close its tab.
+    Save,
+    /// Discard edits and close the tab.
+    Discard,
+    /// Keep the tab open.
+    Cancel,
 }

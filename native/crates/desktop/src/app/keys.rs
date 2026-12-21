@@ -14,6 +14,9 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
     if shortcut(event, "e") {
         return Task::done(Msg::SetLayout(Layout::Files));
     }
+    if let Some(task) = crate::app::files::editor::key(app, event) {
+        return task;
+    }
     if app.layout == Layout::Files && shortcut(event, "f") {
         app.files.mode = crate::files_ui::FilesMode::Search;
         return Task::none();

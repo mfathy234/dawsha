@@ -4,8 +4,12 @@
 
 #[path = "files/debug.rs"]
 mod debug;
+pub mod editor;
+mod editor_ops;
 #[path = "files/ops.rs"]
 mod ops;
+#[path = "files/scm.rs"]
+pub mod scm;
 use ops::{ask_new, confirm, set_dialog_text, written};
 
 use std::path::Path;
@@ -20,7 +24,7 @@ use iced::widget::scrollable::AbsoluteOffset;
 use iced::Task;
 
 use super::{App, Layout, Msg};
-use crate::files_load::{read_viewer, ViewFile};
+use crate::files_load::{read_editor, ViewFile};
 use crate::files_ui::{
     viewer_id, Dialog, FilesMsg, FilesState, SearchOption, TabBody, LINE_HEIGHT,
 };
@@ -47,6 +51,16 @@ fn current_folder(app: &App) -> Option<String> {
 pub(super) fn files_tick(app: &mut App) -> Task<Msg> {
     if app.layout != Layout::Files {
         return Task::none();
+    }
+    if app
+        .files
+        .last_editor_input
+        .is_some_and(|at| at.elapsed() >= std::time::Duration::from_millis(500))
+    {
+        if let Some(document) = editor::active_document_mut(&mut app.files) {
+            document.editor.break_undo_group();
+        }
+        app.files.last_editor_input = None;
     }
     let folder = current_folder(app);
     app.files.set_folder(folder.clone());
@@ -136,6 +150,24 @@ pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
         return task;
     }
     match message {
+        FilesMsg::ScmRefresh
+        | FilesMsg::ScmDone(_)
+        | FilesMsg::ScmSelect(_)
+        | FilesMsg::ScmMessage(_)
+        | FilesMsg::ScmLayout
+        | FilesMsg::ScmAction(_)
+        | FilesMsg::ScmDiscardConfirm(_) => return scm::update(app, message),
+        FilesMsg::ScmReplacePreview
+        | FilesMsg::ScmReplacePreviewDone(_)
+        | FilesMsg::ScmReplacement(_)
+        | FilesMsg::ScmReplaceAll
+        | FilesMsg::ScmReplaceDone(_)
+        | FilesMsg::ScmOpenConflict(_)
+        | FilesMsg::ScmResolveConflict(_, _)
+        | FilesMsg::ScmSaveConflict
+        | FilesMsg::ScmCancelConflict
+        | FilesMsg::ScmConflictDone(_)
+        | FilesMsg::ScmConflictSaved(_) => return scm::update(app, message),
         FilesMsg::Listed(folder, result) => listed(&mut app.files, &folder, result),
         FilesMsg::Refresh => return refresh(app),
         FilesMsg::ToggleFolder(path) => {
@@ -153,19 +185,42 @@ pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
             if mode == crate::files_ui::FilesMode::Debug {
                 return debug::update(app, FilesMsg::DebugRead).unwrap_or_else(Task::none);
             }
+            if mode == crate::files_ui::FilesMode::SourceControl {
+                return scm::update(app, FilesMsg::ScmRefresh);
+            }
         }
         FilesMsg::ActivateTab(index) => {
             if index < app.files.tabs.len() {
                 app.files.active = Some(index);
+                app.files.editor_focus = true;
             }
         }
-        FilesMsg::CloseTab(index) => {
-            if let Some(tab) = app.files.tabs.get(index) {
-                app.files.clear_diagnostics(&tab.path.clone());
-            }
-            app.files.close_tab(index);
-        }
+        FilesMsg::CloseTab(index) => editor_ops::close_tab(app, index),
         FilesMsg::Viewed(path, result) => return viewed(app, &path, result),
+        FilesMsg::EditorLoaded(path, result) => match result {
+            Ok(document) => {
+                app.files.editors.insert(path, document);
+                app.files.editor_focus = true;
+            }
+            Err(error) => app.files.set_tab_body(&path, TabBody::Failed(error)),
+        },
+        FilesMsg::SaveActive => return editor_ops::save_active(app),
+        FilesMsg::EditorPaste(text) => {
+            if let Some(document) = editor::active_document_mut(&mut app.files) {
+                let _ = document.editor.insert_text(&text);
+            }
+        }
+        FilesMsg::FindQuery(text) => app.files.find_query = text,
+        FilesMsg::FindReplacement(text) => app.files.find_replacement = text,
+        FilesMsg::FindNext => editor_ops::find_next(&mut app.files),
+        FilesMsg::FindReplace => editor_ops::replace_current(&mut app.files),
+        FilesMsg::FindReplaceAll => editor_ops::replace_all(&mut app.files),
+        FilesMsg::FindClose => app.files.find_open = false,
+        FilesMsg::EditorPointerMoved(point) => editor_ops::pointer_moved(app, point),
+        FilesMsg::EditorPointerPressed => editor_ops::pointer_pressed(app),
+        FilesMsg::EditorPointerReleased => app.files.editor_drag_anchor = None,
+        FilesMsg::EditorSaved(path, result) => return editor_ops::saved(app, &path, result),
+        FilesMsg::CloseChoice(choice) => return editor_ops::close_choice(app, choice),
         FilesMsg::SearchText(text) => {
             app.files.search.query = text;
             return search(app);
@@ -413,11 +468,9 @@ fn read_tab(app: &App, path: &str) -> Task<Msg> {
     };
     let path = path.to_string();
     let key = path.clone();
-    let dark = app.settings.theme == crate::settings::Theme::Dark;
-    Task::perform(
-        async move { read_viewer(&folder, &path, dark) },
-        move |result| wrap(FilesMsg::Viewed(key.clone(), result)),
-    )
+    Task::perform(async move { read_editor(&folder, &path) }, move |result| {
+        wrap(FilesMsg::EditorLoaded(key.clone(), result))
+    })
 }
 
 fn viewed(app: &mut App, path: &str, result: Result<ViewFile, String>) -> Task<Msg> {
