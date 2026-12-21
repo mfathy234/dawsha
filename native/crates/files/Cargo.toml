@@ -9,7 +9,9 @@ version.workspace = true
 dawsha-git = { path = "../git" }
 dawsha-workspace = { path = "../workspace" }
 globset = "0.4"
+mermaid-svg = "0.7"
 notify = "8"
+pulldown-cmark = "0.13.6"
 regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
