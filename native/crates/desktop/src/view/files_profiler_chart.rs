@@ -3,18 +3,17 @@
 use crate::app::Msg;
 use crate::files_ui::{FilesMsg, ProfilerState};
 use crate::run_output::FlameLayout;
+use crate::ui::{self, Look};
 use iced::mouse;
 use iced::widget::canvas::{self, Canvas, Frame, Geometry, Program};
-use iced::{Color, Element, Length, Point, Rectangle, Size, Theme};
+use iced::{Element, Length, Point, Rectangle, Size, Theme};
 
 const ROW_HEIGHT: f32 = 22.0;
 
 /// Draws the opened trace with one clickable box per frame.
-pub(super) fn chart(state: &ProfilerState) -> Element<'static, Msg> {
+pub(super) fn chart(state: &ProfilerState, look: &Look) -> Element<'static, Msg> {
     let Some(data) = state.flame.clone() else {
-        return iced::widget::text("Open a trace to see its flame chart.")
-            .size(12)
-            .into();
+        return ui::empty_line(look, "Open a trace to see its flame chart.");
     };
     let rows = data
         .rows
@@ -23,7 +22,7 @@ pub(super) fn chart(state: &ProfilerState) -> Element<'static, Msg> {
         .filter_map(|depth| usize::try_from(depth).ok())
         .max()
         .map_or(1, |depth| depth + 1);
-    let chart = Canvas::new(FlameChart { data })
+    let chart = Canvas::new(FlameChart { data, look: *look })
         .width(Length::Fill)
         .height(Length::Fixed(
             (rows as f32 * ROW_HEIGHT).clamp(ROW_HEIGHT, 440.0),
@@ -33,6 +32,7 @@ pub(super) fn chart(state: &ProfilerState) -> Element<'static, Msg> {
 
 struct FlameChart {
     data: dawsha_profiler::speedscope::FlameData,
+    look: Look,
 }
 
 #[derive(Default)]
@@ -59,10 +59,10 @@ impl Program<Msg> for FlameChart {
             };
             let label = self.data.names.get(*name).map(String::as_str).unwrap_or("");
             let color = match kind {
-                0 => Color::from_rgb8(37, 160, 112),
-                1 => Color::from_rgb8(86, 121, 176),
-                2 => Color::from_rgb8(180, 119, 54),
-                _ => Color::from_rgb8(101, 103, 116),
+                0 => self.look.p.accent,
+                1 => self.look.p.working,
+                2 => self.look.p.needs,
+                _ => self.look.p.text3,
             };
             let y = item.depth as f32 * ROW_HEIGHT;
             let rect = Rectangle {
@@ -75,7 +75,7 @@ impl Program<Msg> for FlameChart {
                 Point::new(rect.x, rect.y),
                 Size::new(rect.width, rect.height),
                 if state.hovered == Some(item.row) {
-                    Color::from_rgb8(239, 191, 74)
+                    self.look.p.needs
                 } else {
                     color
                 },
@@ -84,7 +84,7 @@ impl Program<Msg> for FlameChart {
                 frame.fill_text(canvas::Text {
                     content: format!("{label}  {total:.1} ms"),
                     position: Point::new(rect.x + 4.0, rect.y + 4.0),
-                    color: Color::WHITE,
+                    color: self.look.p.text,
                     size: 11.0.into(),
                     ..canvas::Text::default()
                 });

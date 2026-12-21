@@ -3,58 +3,218 @@
 #[path = "files_debug_run.rs"]
 mod run;
 
-use super::widgets::{control, danger, primary};
 use crate::app::Msg;
 use crate::files_ui::{FilesDebugState, FilesMsg};
-use crate::theme::{Palette, RADIUS_CONTROL};
+use crate::theme::Palette;
+use crate::ui::{self, Ink, Kind, Look, Role, Size};
 use dawsha_debug::model::DebugControl;
-use iced::widget::{button, checkbox, column, container, row, scrollable, text, TextInput};
-use iced::{Background, Border, Element, Length, Padding};
+use iced::widget::{column, row};
+use iced::Element;
 
-/// Draws Run and Debug controls using the current native palette.
+/// Draws Run and Debug controls using the shared design system.
 pub(super) fn panel<'a>(
     state: &'a FilesDebugState,
     active_file: Option<&str>,
     p: Palette,
 ) -> Element<'a, Msg> {
-    let mut body = column![text("Run & Debug").size(18).color(p.text)].spacing(10);
+    let look = Look::new(p);
+    let mut body =
+        column![ui::tc(&look, Role::PageTitle, Ink::Text, "Run & Debug")].spacing(ui::tokens::SP4);
     if state.loading {
-        body = body.push(
-            text("Detecting run configurations…")
-                .size(13)
-                .color(p.text2),
-        );
+        body = body.push(ui::loading(&look, "Detecting run configurations…"));
     }
     if let Some(error) = &state.error {
-        body = body.push(text(error).size(12).color(p.err));
+        body = body.push(ui::callout(&look, ui::Severity::Error, error.clone(), None));
     }
     for warning in &state.warnings {
-        body = body.push(text(warning).size(12).color(p.needs));
+        body = body.push(ui::callout(
+            &look,
+            ui::Severity::Warning,
+            warning.clone(),
+            None,
+        ));
     }
-    body = body.push(config_picker(state, p));
-    body = body.push(config_actions(state, p));
+    body = body.push(config_picker(state, &look));
+    body = body.push(config_actions(state, &look));
     body = body.push(run::controls(state, p));
     body = body.push(run::prompts(state, p));
     if !state.apps.is_empty() {
-        body = body.push(section_title("Output", p));
-        body = body.push(run_output(state.output.as_str(), p));
+        body = body.push(ui::section(
+            &look,
+            "Output",
+            None,
+            ui::card(
+                &look,
+                ui::tc(&look, Role::MonoSm, Ink::Text2, state.output.clone()),
+            ),
+        ));
     }
-    body = body.push(config_form(state, p));
-    body = body.push(remove_prompt(state, p));
-    body = body.push(section_title("Breakpoints", p));
-    if state.breakpoints.is_empty() {
-        body = body.push(
-            text("No breakpoints in this checkout.")
-                .size(12)
-                .color(p.text3),
-        );
-        if let Some(file) = active_file {
+    body = body.push(config_form(state, &look));
+    body = body.push(breakpoints(state, active_file, &look));
+    body = body.push(call_stack(state, &look));
+    if let Some(session) = &state.session {
+        if session.state == dawsha_debug::model::SessionState::Paused {
             body = body.push(
-                button(text("Add breakpoint on line 1").size(12))
-                    .padding(Padding::from([4.0, 10.0]))
-                    .style(move |_, s| primary(p, s))
+                row![
+                    control_button("Continue", DebugControl::Continue, &look),
+                    control_button("Step over", DebugControl::StepOver, &look),
+                    control_button("Step into", DebugControl::StepInto, &look),
+                    control_button("Step out", DebugControl::StepOut, &look),
+                    control_button("Stop", DebugControl::Stop, &look),
+                ]
+                .spacing(ui::tokens::SP2)
+                .wrap(),
+            );
+        } else if session.state == dawsha_debug::model::SessionState::Running {
+            body = body.push(control_button("Pause", DebugControl::Pause, &look));
+        }
+    }
+    body = body.push(variables(state, &look));
+    body = body.push(watch(state, &look));
+    body = body.push(exceptions(state, &look));
+    let content = ui::scroll(&look, body);
+    if let Some((_, name)) = &state.removing {
+        return ui::modal(
+            &look,
+            content,
+            ui::confirm(
+                &look,
+                ui::Verb::Delete,
+                "configuration",
+                name,
+                "is removed from .dawsha/run.json. The command it ran is not touched.",
+                Msg::Files(FilesMsg::DebugConfirmRemove),
+                Msg::Files(FilesMsg::DebugCancelRemove),
+            ),
+            Msg::Files(FilesMsg::DebugCancelRemove),
+        );
+    }
+    if state.confirm_stop_owner {
+        if let Some((port, Some(owner))) = &state.port_failure {
+            let name = if owner.name.is_empty() {
+                format!("process {}", owner.pid)
+            } else {
+                owner.name.clone()
+            };
+            return ui::modal(
+                &look,
+                content,
+                ui::confirm(
+                    &look,
+                    ui::Verb::Stop,
+                    "process",
+                    &name,
+                    &format!("is listening on port {port}. Stopping it ends that program and everything it started."),
+                    Msg::Files(FilesMsg::DebugConfirmStopOwner(true)),
+                    Msg::Files(FilesMsg::DebugConfirmStopOwner(false)),
+                ),
+                Msg::Files(FilesMsg::DebugConfirmStopOwner(false)),
+            );
+        }
+    }
+    content
+}
+
+fn config_picker<'a>(state: &'a FilesDebugState, look: &Look) -> Element<'a, Msg> {
+    let mut rows = column![].spacing(ui::tokens::SP1);
+    if state.configs.is_empty() {
+        rows = rows.push(ui::empty_line(look, "Add a run configuration to start."));
+    }
+    for config in &state.configs {
+        rows = rows.push(
+            ui::list_row(look, config.name.clone())
+                .secondary(config.group.clone())
+                .selected(state.selected.as_deref() == Some(config.id.as_str()))
+                .on_press(Msg::Files(FilesMsg::DebugSelect(config.id.clone()))),
+        );
+    }
+    ui::section(look, "Configuration", None, rows)
+}
+
+fn config_actions(state: &FilesDebugState, look: &Look) -> Element<'static, Msg> {
+    let remove = state
+        .configs
+        .iter()
+        .find(|item| Some(&item.id) == state.selected.as_ref() && item.custom);
+    let mut actions = row![
+        ui::btn(look, Kind::Primary, "Add configuration")
+            .size(Size::Sm)
+            .on_press(Msg::Files(FilesMsg::DebugAdd)),
+        ui::btn(look, Kind::Default, "Edit")
+            .size(Size::Sm)
+            .on_press(Msg::Files(FilesMsg::DebugEdit)),
+        ui::btn(look, Kind::Default, "Detect again")
+            .size(Size::Sm)
+            .on_press(Msg::Files(FilesMsg::DebugRead)),
+    ]
+    .spacing(ui::tokens::SP2);
+    if let Some(config) = remove {
+        actions = actions.push(
+            ui::btn(look, Kind::DangerQuiet, "Remove")
+                .size(Size::Sm)
+                .on_press(Msg::Files(FilesMsg::DebugAskRemove(config.id.clone()))),
+        );
+    }
+    actions.wrap().into()
+}
+
+fn config_form<'a>(state: &'a FilesDebugState, look: &Look) -> Element<'a, Msg> {
+    if state.editing.is_none() && state.config_name.is_empty() {
+        return column![].into();
+    }
+    let title = if state.editing.is_some() {
+        "Edit configuration"
+    } else {
+        "Add configuration"
+    };
+    let fields = column![
+        ui::field(look, "Name", state.config_name.clone())
+            .label("Name")
+            .on_input(|v| Msg::Files(FilesMsg::DebugConfigField("name", v))),
+        ui::field(look, "Command", state.config_command.clone())
+            .label("Command")
+            .mono()
+            .on_input(|v| Msg::Files(FilesMsg::DebugConfigField("command", v))),
+        ui::field(look, "Working folder", state.config_cwd.clone())
+            .label("Working folder")
+            .mono()
+            .on_input(|v| Msg::Files(FilesMsg::DebugConfigField("cwd", v))),
+        ui::field(look, "Arguments", state.config_args.clone())
+            .label("Arguments")
+            .mono()
+            .on_input(|v| Msg::Files(FilesMsg::DebugConfigField("args", v))),
+        row![
+            ui::btn(look, Kind::Default, "Cancel")
+                .size(Size::Sm)
+                .on_press(Msg::Files(FilesMsg::DebugConfigField(
+                    "cancel",
+                    String::new()
+                ))),
+            ui::btn(look, Kind::Primary, "Save changes")
+                .size(Size::Sm)
+                .on_press(Msg::Files(FilesMsg::DebugSave)),
+        ]
+        .spacing(ui::tokens::SP2)
+        .wrap(),
+    ]
+    .spacing(ui::tokens::SP3);
+    ui::card_headed(look, title, vec![], fields).into()
+}
+
+fn breakpoints<'a>(
+    state: &'a FilesDebugState,
+    active_file: Option<&str>,
+    look: &Look,
+) -> Element<'a, Msg> {
+    let mut rows = column![].spacing(ui::tokens::SP1);
+    if state.breakpoints.is_empty() {
+        rows = rows.push(ui::empty_line(look, "No breakpoints in this checkout."));
+        if let Some(file) = active_file {
+            rows = rows.push(
+                ui::btn(look, Kind::Default, "Add breakpoint on line 1")
+                    .size(Size::Sm)
                     .on_press(Msg::Files(FilesMsg::DebugToggleBreakpoint(
-                        file.to_string(),
+                        file.to_owned(),
                         1,
                     ))),
             );
@@ -62,346 +222,143 @@ pub(super) fn panel<'a>(
     } else {
         for (file, points) in &state.breakpoints {
             for point in points {
-                body = body.push(breakpoint_row(file, point, p));
+                let file_for_toggle = file.clone();
+                let line = point.line;
+                let check = ui::check(look, format!("{file}:{line}"), point.enabled, move |_| {
+                    Msg::Files(FilesMsg::DebugToggleBreakpoint(
+                        file_for_toggle.clone(),
+                        line,
+                    ))
+                });
+                rows = rows.push(
+                    row![
+                        check,
+                        ui::btn(look, Kind::DangerQuiet, "Remove")
+                            .size(Size::Sm)
+                            .on_press(Msg::Files(FilesMsg::DebugRemoveBreakpoint(
+                                file.clone(),
+                                point.line
+                            )))
+                    ]
+                    .spacing(ui::tokens::SP2)
+                    .wrap(),
+                );
             }
         }
     }
-    body = body.push(section_title("Call stack", p));
+    ui::section(look, "Breakpoints", None, rows)
+}
+
+fn call_stack<'a>(state: &'a FilesDebugState, look: &Look) -> Element<'a, Msg> {
+    let mut rows = column![].spacing(ui::tokens::SP1);
     if state.stack.is_empty() {
-        body = body.push(
-            text(if state.session.is_some() {
+        rows = rows.push(ui::empty_line(
+            look,
+            if state.session.is_some() {
                 "Waiting for a pause."
             } else {
                 "Start debugging to inspect a paused call stack."
-            })
-            .size(12)
-            .color(p.text3),
-        );
+            },
+        ));
     }
     for (index, frame) in state.stack.iter().enumerate() {
-        body = body.push(
-            button(
-                text(format!(
-                    "{}  {}:{}",
-                    frame.name,
+        rows = rows.push(
+            ui::list_row(look, frame.name.clone())
+                .meta(format!(
+                    "{}:{}",
                     frame.file.as_deref().unwrap_or(""),
                     frame.line
                 ))
-                .size(12),
-            )
-            .padding(Padding::from([4.0, 10.0]))
-            .style(move |_, status| control(p, status, false))
-            .on_press(Msg::Files(FilesMsg::DebugFrame(index))),
+                .on_press(Msg::Files(FilesMsg::DebugFrame(index))),
         );
     }
-    if let Some(session) = &state.session {
-        if session.state == dawsha_debug::model::SessionState::Paused {
-            body = body.push(
-                row![
-                    control_button("Continue", DebugControl::Continue, p),
-                    control_button("Step over", DebugControl::StepOver, p),
-                    control_button("Step into", DebugControl::StepInto, p),
-                    control_button("Step out", DebugControl::StepOut, p),
-                    control_button("Stop", DebugControl::Stop, p),
-                ]
-                .spacing(6)
-                .wrap(),
-            );
-        } else if session.state == dawsha_debug::model::SessionState::Running {
-            body = body.push(control_button("Pause", DebugControl::Pause, p));
-        }
-    }
-    body = body.push(section_title("Variables", p));
+    ui::section(look, "Call stack", None, rows)
+}
+
+fn variables<'a>(state: &'a FilesDebugState, look: &Look) -> Element<'a, Msg> {
+    let mut rows = column![].spacing(ui::tokens::SP1);
     for (scope, variables) in &state.scopes {
-        body = body.push(
-            button(text(scope.name.as_str()).size(12))
-                .padding(Padding::from([4.0, 10.0]))
-                .style(move |_, status| control(p, status, false))
-                .on_press(Msg::Files(FilesMsg::DebugScope(scope.reference))),
-        );
+        let load = ui::btn(look, Kind::Ghost, "Load")
+            .on_press(Msg::Files(FilesMsg::DebugScope(scope.reference)))
+            .into();
+        rows = rows.push(ui::group_header(look, scope.name.clone(), vec![load]));
         for variable in variables {
-            let mut label = format!("{}: {}", variable.name, variable.value);
-            if let Some(kind) = &variable.type_name {
-                label.push_str(&format!(" ({kind})"));
-            }
-            body = body.push(
-                button(text(label).size(12))
-                    .padding(Padding::from([4.0, 10.0]))
-                    .style(move |_, status| control(p, status, false))
-                    .on_press_maybe(
-                        (variable.reference > 0)
-                            .then_some(Msg::Files(FilesMsg::DebugExpand(variable.reference))),
-                    ),
+            let label = variable.type_name.as_ref().map_or_else(
+                || format!("{}: {}", variable.name, variable.value),
+                |kind| format!("{}: {} ({kind})", variable.name, variable.value),
             );
+            let message = (variable.reference > 0)
+                .then_some(Msg::Files(FilesMsg::DebugExpand(variable.reference)));
+            let item: Element<'a, Msg> = if let Some(message) = message {
+                ui::list_row(look, label).on_press(message).into()
+            } else {
+                ui::list_row(look, label).into()
+            };
+            rows = rows.push(item);
         }
     }
-    for (reference, variables) in &state.expanded {
-        body = body.push(
-            text(format!("Expanded {reference}"))
-                .size(11)
-                .color(p.text3),
-        );
-        for variable in variables {
-            body = body.push(
-                text(format!("  {}: {}", variable.name, variable.value))
-                    .size(11)
-                    .color(p.text2),
-            );
+    for (reference, expanded) in &state.expanded {
+        rows = rows.push(ui::group_header(
+            look,
+            format!("Expanded {reference}"),
+            vec![],
+        ));
+        for variable in expanded {
+            rows = rows
+                .push(ui::list_row(look, format!("{}: {}", variable.name, variable.value)).light());
         }
     }
-    body = body.push(section_title("Watch", p));
-    body = body.push(
-        TextInput::new("Add expression", &state.watch_text)
-            .padding(7)
-            .size(12)
+    ui::section(look, "Variables", None, rows)
+}
+
+fn watch<'a>(state: &'a FilesDebugState, look: &Look) -> Element<'a, Msg> {
+    let mut rows = column![
+        ui::field(look, "Add expression", state.watch_text.clone())
+            .mono()
             .on_input(|value| Msg::Files(FilesMsg::DebugWatchText(value))),
-    );
-    body = body.push(
-        button(text("Evaluate").size(12))
-            .padding(Padding::from([4.0, 10.0]))
-            .style(move |_, status| primary(p, status))
+        ui::btn(look, Kind::Default, "Evaluate")
+            .size(Size::Sm)
             .on_press(Msg::Files(FilesMsg::DebugEvaluate)),
-    );
+    ]
+    .spacing(ui::tokens::SP2);
     if let Some(result) = &state.watch_result {
-        body = body.push(text(result).size(12).color(p.text2));
+        rows = rows.push(ui::tc(look, Role::Body, Ink::Text2, result.clone()));
     }
-    body = body.push(section_title("Exceptions", p));
+    ui::section(look, "Watch", None, rows)
+}
+
+fn exceptions(state: &FilesDebugState, look: &Look) -> Element<'static, Msg> {
     let filters = if state.exceptions.is_empty() {
         dawsha_debug::model::default_exception_filters()
     } else {
         state.exceptions.clone()
     };
+    let mut rows = column![].spacing(ui::tokens::SP1);
     for filter in filters {
         let id = filter.id.clone();
-        body = body.push(
-            checkbox(filter.enabled)
-                .label(filter.label)
-                .size(12)
-                .on_toggle(move |_| Msg::Files(FilesMsg::DebugException(id.clone()))),
-        );
+        rows = rows.push(ui::check(look, filter.label, filter.enabled, move |_| {
+            Msg::Files(FilesMsg::DebugException(id.clone()))
+        }));
     }
-    container(scrollable(body).height(Length::Fill))
-        .padding(14)
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .style(move |_| surface(p))
-        .into()
+    ui::section(look, "Exceptions", None, rows)
 }
 
-fn run_output(output: &str, p: Palette) -> Element<'static, Msg> {
-    let spans: Vec<_> = crate::run_output::parse_ansi(output)
-        .into_iter()
-        .map(|span| {
-            let color = span.color.map_or(p.text2, |rgb| {
-                iced::Color::from_rgb8(rgb[0], rgb[1], rgb[2])
-            });
-            iced::widget::text::Span::<()>::new(span.text).color(color)
-        })
-        .collect();
-    iced::widget::text::Rich::with_spans(spans)
-        .size(11)
-        .font(iced::Font::MONOSPACE)
-        .into()
-}
-
-fn control_button(label: &'static str, action: DebugControl, p: Palette) -> Element<'static, Msg> {
-    button(text(label).size(12))
-        .padding(Padding::from([4.0, 10.0]))
-        .style(move |_, status| {
-            if matches!(action, DebugControl::Stop) {
-                danger(p, status)
-            } else {
-                control(p, status, false)
-            }
-        })
-        .on_press(Msg::Files(FilesMsg::DebugControl(action)))
-        .into()
-}
-
-fn config_picker<'a>(state: &'a FilesDebugState, p: Palette) -> Element<'a, Msg> {
-    let mut items = column![text("Configuration").size(12).color(p.text2)].spacing(5);
-    if state.configs.is_empty() {
-        items = items.push(
-            text("Add a run configuration to start.")
-                .size(12)
-                .color(p.text3),
-        );
-    }
-    for config in &state.configs {
-        let selected = state.selected.as_deref() == Some(config.id.as_str());
-        items = items.push(
-            button(
-                row![
-                    text(config.name.as_str()).size(13).color(p.text),
-                    text(config.group.as_str()).size(11).color(p.text3)
-                ]
-                .spacing(8),
-            )
-            .width(Length::Fill)
-            .padding(Padding::from([7.0, 9.0]))
-            .on_press(Msg::Files(FilesMsg::DebugSelect(config.id.clone())))
-            .style(move |_, _| iced::widget::button::Style {
-                background: Some(Background::Color(if selected { p.pop } else { p.raised })),
-                border: Border {
-                    color: if selected { p.accent } else { p.line },
-                    width: 1.0,
-                    radius: RADIUS_CONTROL.into(),
-                },
-                text_color: p.text,
-                ..iced::widget::button::Style::default()
-            }),
-        );
-    }
-    items.into()
-}
-
-fn config_actions(state: &FilesDebugState, p: Palette) -> Element<'static, Msg> {
-    let remove = state
-        .configs
-        .iter()
-        .find(|item| Some(&item.id) == state.selected.as_ref() && item.custom);
-    let mut actions = row![
-        button(text("Add configuration").size(12))
-            .padding(Padding::from([4.0, 10.0]))
-            .style(move |_, s| primary(p, s))
-            .on_press(Msg::Files(FilesMsg::DebugAdd)),
-        button(text("Edit").size(12))
-            .padding(Padding::from([4.0, 10.0]))
-            .style(move |_, s| control(p, s, false))
-            .on_press(Msg::Files(FilesMsg::DebugEdit)),
-        button(text("Detect again").size(12))
-            .padding(Padding::from([4.0, 10.0]))
-            .style(move |_, s| control(p, s, false))
-            .on_press(Msg::Files(FilesMsg::DebugRead)),
-    ]
-    .spacing(6);
-    if let Some(config) = remove {
-        actions = actions.push(
-            button(text("Remove").size(12))
-                .padding(Padding::from([4.0, 10.0]))
-                .style(move |_, s| danger(p, s))
-                .on_press(Msg::Files(FilesMsg::DebugAskRemove(config.id.clone()))),
-        );
-    }
-    actions.wrap().into()
-}
-
-fn config_form<'a>(state: &'a FilesDebugState, p: Palette) -> Element<'a, Msg> {
-    if state.editing.is_none() && state.config_name.is_empty() {
-        return column![].into();
-    }
-    column![
-        section_title(
-            if state.editing.is_some() {
-                "Edit configuration"
-            } else {
-                "Add configuration"
-            },
-            p
-        ),
-        field("Name", &state.config_name, "name"),
-        field("Command", &state.config_command, "command"),
-        field("Working folder", &state.config_cwd, "cwd"),
-        field("Arguments", &state.config_args, "args"),
-        row![
-            button(text("Cancel").size(12))
-                .padding(Padding::from([4.0, 10.0]))
-                .style(move |_, s| control(p, s, false))
-                .on_press(Msg::Files(FilesMsg::DebugConfigField(
-                    "cancel",
-                    String::new()
-                ))),
-            button(text("Save changes").size(12))
-                .padding(Padding::from([4.0, 10.0]))
-                .style(move |_, s| primary(p, s))
-                .on_press(Msg::Files(FilesMsg::DebugSave)),
-        ]
-        .spacing(6)
-        .wrap()
-    ]
-    .spacing(6)
-    .into()
-}
-
-fn field<'a>(label: &'static str, value: &'a str, key: &'static str) -> Element<'a, Msg> {
-    column![
-        text(label).size(11),
-        TextInput::new(label, value)
-            .padding(6)
-            .size(12)
-            .on_input(move |next| Msg::Files(FilesMsg::DebugConfigField(key, next)))
-    ]
-    .spacing(3)
-    .into()
-}
-
-fn remove_prompt<'a>(state: &'a FilesDebugState, p: Palette) -> Element<'a, Msg> {
-    let Some((_, name)) = &state.removing else {
-        return column![].into();
+fn control_button(label: &'static str, action: DebugControl, look: &Look) -> Element<'static, Msg> {
+    let icon = match action {
+        DebugControl::Continue => ui::icons::PLAY,
+        DebugControl::Pause => ui::icons::PAUSE,
+        DebugControl::StepOver | DebugControl::StepInto | DebugControl::StepOut => {
+            ui::icons::SKIP_FORWARD
+        }
+        DebugControl::Stop => ui::icons::CLOSE,
+        _ => ui::icons::PLAY,
     };
-    column![
-        text(format!("Delete {name}?")).size(14).color(p.text),
-        text(format!(
-            "{name} is removed from .dawsha/run.json. The command it ran is not touched."
-        ))
-        .size(12)
-        .color(p.text2),
-        row![
-            button(text("Cancel").size(12))
-                .padding(Padding::from([4.0, 10.0]))
-                .style(move |_, s| control(p, s, false))
-                .on_press(Msg::Files(FilesMsg::DebugCancelRemove)),
-            button(text(format!("Delete {name}")).size(12))
-                .padding(Padding::from([4.0, 10.0]))
-                .style(move |_, s| danger(p, s))
-                .on_press(Msg::Files(FilesMsg::DebugConfirmRemove)),
-        ]
-        .spacing(6)
-        .wrap()
-    ]
-    .spacing(6)
-    .into()
-}
-
-fn breakpoint_row<'a>(
-    file: &'a str,
-    point: &'a dawsha_debug::model::SourceBreakpoint,
-    p: Palette,
-) -> Element<'a, Msg> {
-    row![
-        checkbox(point.enabled).size(12).on_toggle({
-            let file = file.to_string();
-            let line = point.line;
-            move |_| Msg::Files(FilesMsg::DebugToggleBreakpoint(file.clone(), line))
-        }),
-        text(format!("{}:{}", file, point.line))
-            .size(12)
-            .color(p.text),
-        button(text("Remove").size(12))
-            .padding(Padding::from([4.0, 10.0]))
-            .style(move |_, s| danger(p, s))
-            .on_press(Msg::Files(FilesMsg::DebugRemoveBreakpoint(
-                file.to_string(),
-                point.line
-            ))),
-    ]
-    .spacing(7)
-    .into()
-}
-
-fn section_title(label: &'static str, p: Palette) -> Element<'static, Msg> {
-    text(label).size(14).color(p.text).into()
-}
-
-fn surface(p: Palette) -> container::Style {
-    container::Style {
-        background: Some(Background::Color(p.surface)),
-        text_color: Some(p.text),
-        border: Border {
-            color: p.line,
-            width: 1.0,
-            radius: RADIUS_CONTROL.into(),
-        },
-        ..container::Style::default()
-    }
+    ui::icon_btn(
+        look,
+        icon,
+        label,
+        ui::IconSize::Md,
+        false,
+        Some(Msg::Files(FilesMsg::DebugControl(action))),
+    )
 }
