@@ -283,7 +283,7 @@ pub(crate) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
                     return Some(if content.is_empty() {
                         Task::none()
                     } else {
-                        iced::clipboard::write(content)
+                        crate::app::clips::copied(app, content)
                     });
                 }
                 "v" if !shift => {
