@@ -25,6 +25,8 @@ pub enum FilesMode {
     Explorer,
     /// Find in files.
     Search,
+    /// Source control and changed files.
+    SourceControl,
 }
 
 /// What an open tab shows: the file while it loads, the file, or the reason it cannot be shown.
@@ -128,6 +130,35 @@ pub struct FilesState {
     pub watch_error: Arc<Mutex<Option<String>>>,
     /// True while an explorer write runs; the dialog waits for it.
     pub writing: bool,
+    /// Source control status and controls for this project.
+    pub scm: ScmState,
+}
+
+/// Source control status and controls for the Files screen.
+#[derive(Debug, Clone, Default)]
+pub struct ScmState {
+    /// Whether a worker is refreshing or changing the repository.
+    pub busy: bool,
+    /// Current repository status, when the project is a Git repository.
+    pub status: Option<dawsha_git::RepoStatus>,
+    /// The selected project relative path.
+    pub selected: Option<String>,
+    /// Diff text for the selected file.
+    pub diff: Option<ScmDiff>,
+    /// Whether the diff is inline.
+    pub inline: bool,
+    /// Commit message text.
+    pub commit_message: String,
+    /// Feedback from the latest action.
+    pub notice: Option<String>,
+    /// File awaiting discard confirmation.
+    pub discard: Option<String>,
+    /// Replacement text for the replace-in-files preview.
+    pub replacement: String,
+    /// Files and ranges that the replacement would change.
+    pub replace_preview: Option<dawsha_files::ReplacePreview>,
+    /// An open conflict merge with one choice slot per conflict.
+    pub conflict: Option<ScmConflict>,
 }
 
 impl FilesState {
@@ -308,6 +339,42 @@ pub enum Written {
 /// A message of the Files layout.
 #[derive(Debug, Clone)]
 pub enum FilesMsg {
+    /// Refresh source control status.
+    ScmRefresh,
+    /// A source control worker completed.
+    ScmDone(Result<ScmResult, String>),
+    /// Select a changed path and load its diff.
+    ScmSelect(String),
+    /// Change the commit message.
+    ScmMessage(String),
+    /// Toggle the diff layout.
+    ScmLayout,
+    /// Run a source control action.
+    ScmAction(ScmAction),
+    /// Confirm or cancel a pending discard.
+    ScmDiscardConfirm(bool),
+    /// Build a replace-in-files preview.
+    ScmReplacePreview,
+    /// The replacement preview completed.
+    ScmReplacePreviewDone(Result<dawsha_files::ReplacePreview, String>),
+    /// Change replacement text.
+    ScmReplacement(String),
+    /// Apply the current replacement preview.
+    ScmReplaceAll,
+    /// Applying a replacement preview finished.
+    ScmReplaceDone(Result<usize, String>),
+    /// Open a conflict merge view.
+    ScmOpenConflict(String),
+    /// Choose a side for one conflict.
+    ScmResolveConflict(usize, dawsha_files::Resolution),
+    /// Save all resolved conflict choices.
+    ScmSaveConflict,
+    /// Close the conflict merge without saving.
+    ScmCancelConflict,
+    /// A conflict merge was loaded or saved.
+    ScmConflictDone(Result<ScmConflict, String>),
+    /// Saving the resolved merge finished.
+    ScmConflictSaved(Result<String, String>),
     /// The listing of a folder came back; it is dropped when the folder is no longer the one shown.
     Listed(String, Result<ExplorerListing, String>),
     /// Reads the listing again.
@@ -340,4 +407,48 @@ pub enum FilesMsg {
     /// An explorer write finished, or was refused with the reason.
     Written(Result<Written, String>),
     DismissNotice,
+}
+
+/// Result returned by a source control worker.
+#[derive(Debug, Clone)]
+pub struct ScmResult {
+    /// Repository status after the operation.
+    pub status: dawsha_git::RepoStatus,
+    /// Diff for the selected file, when requested.
+    pub diff: Option<ScmDiff>,
+    /// Feedback after a successful write.
+    pub notice: Option<String>,
+}
+
+/// The two texts shown in a changed file's diff.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScmDiff {
+    /// The committed version, or empty for a new file.
+    pub base: String,
+    /// The current working tree version.
+    pub current: String,
+}
+
+/// A Git conflict's three-way merge and the user's per-conflict choices.
+#[derive(Debug, Clone)]
+pub struct ScmConflict {
+    /// Project relative path being resolved.
+    pub path: String,
+    /// Base, current, and incoming chunks.
+    pub merge: dawsha_files::MergeResult,
+    /// Resolution choices in conflict order.
+    pub resolutions: Vec<Option<dawsha_files::Resolution>>,
+}
+
+/// A source control operation.
+#[derive(Debug, Clone)]
+pub enum ScmAction {
+    /// Stage a path.
+    Stage(String),
+    /// Unstage a path.
+    Unstage(String),
+    /// Discard a path's working tree changes.
+    Discard(String),
+    /// Commit staged changes.
+    Commit,
 }

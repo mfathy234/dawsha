@@ -4,6 +4,8 @@
 
 #[path = "files/ops.rs"]
 mod ops;
+#[path = "files/scm.rs"]
+pub mod scm;
 use ops::{ask_new, confirm, set_dialog_text, written};
 
 use std::path::Path;
@@ -110,6 +112,24 @@ fn refresh(app: &mut App) -> Task<Msg> {
 /// Applies one message of the Files layout.
 pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
     match message {
+        FilesMsg::ScmRefresh
+        | FilesMsg::ScmDone(_)
+        | FilesMsg::ScmSelect(_)
+        | FilesMsg::ScmMessage(_)
+        | FilesMsg::ScmLayout
+        | FilesMsg::ScmAction(_)
+        | FilesMsg::ScmDiscardConfirm(_) => return scm::update(app, message),
+        FilesMsg::ScmReplacePreview
+        | FilesMsg::ScmReplacePreviewDone(_)
+        | FilesMsg::ScmReplacement(_)
+        | FilesMsg::ScmReplaceAll
+        | FilesMsg::ScmReplaceDone(_)
+        | FilesMsg::ScmOpenConflict(_)
+        | FilesMsg::ScmResolveConflict(_, _)
+        | FilesMsg::ScmSaveConflict
+        | FilesMsg::ScmCancelConflict
+        | FilesMsg::ScmConflictDone(_)
+        | FilesMsg::ScmConflictSaved(_) => return scm::update(app, message),
         FilesMsg::Listed(folder, result) => listed(&mut app.files, &folder, result),
         FilesMsg::Refresh => return refresh(app),
         FilesMsg::ToggleFolder(path) => {
@@ -122,7 +142,12 @@ pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
             app.files.toggle_ignored();
             return refresh(app);
         }
-        FilesMsg::SetMode(mode) => app.files.mode = mode,
+        FilesMsg::SetMode(mode) => {
+            app.files.mode = mode;
+            if mode == crate::files_ui::FilesMode::SourceControl {
+                return scm::update(app, FilesMsg::ScmRefresh);
+            }
+        }
         FilesMsg::ActivateTab(index) => {
             if index < app.files.tabs.len() {
                 app.files.active = Some(index);
