@@ -257,13 +257,8 @@ fn logs_body(state: &ServicesState, p: Palette) -> Column<'_, Msg> {
             background: Some(Background::Color(p.well)),
             ..container::Style::default()
         });
-    column![
-        row![search, levels]
-            .spacing(8)
-            .align_y(iced::Alignment::Center),
-        log
-    ]
-    .spacing(6)
+    // The level chips sit on their own row so they never run past a narrow log panel.
+    column![search, levels, log].spacing(6)
 }
 
 /// The confirmation for freeing a port or updating packages: its words, and the button that does it.

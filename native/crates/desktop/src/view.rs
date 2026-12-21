@@ -77,6 +77,11 @@ fn main_view(app: &App) -> Element<'_, Msg> {
         .height(Length::Fill)
         .style(move |_| surface(p.bg, None));
     let mut layers = stack![page];
+    // Pip floats over the terminals only: the other layouts have buttons in that corner (Home
+    // shows Pip in its own card). Pushed first so menus and dialogs sit above it.
+    if app.settings.companion && pip_floats(app.layout) {
+        layers = layers.push(companion_layer(app));
+    }
     if app.show_settings {
         layers = layers.push(settings_panel(app, p));
     }
@@ -102,9 +107,6 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     if let Some(action) = app.confirm_bridge {
         layers = layers.push(bridge_dialog(action, p));
     }
-    if app.settings.companion {
-        layers = layers.push(companion_layer(app));
-    }
     if let Some(confirm) = &app.panel.accounts.confirm {
         layers = layers.push(account_dialog(confirm, p));
     }
@@ -118,6 +120,11 @@ fn main_view(app: &App) -> Element<'_, Msg> {
         layers = layers.push(update_dialog(version, p));
     }
     layers.into()
+}
+
+/// Whether Pip floats in the bottom-right corner for this layout.
+pub fn pip_floats(layout: Layout) -> bool {
+    matches!(layout, Layout::Grid | Layout::Focus)
 }
 
 /// Pip, in the bottom-right corner over the panes.

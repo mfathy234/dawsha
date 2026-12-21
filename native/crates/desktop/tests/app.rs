@@ -282,3 +282,20 @@ fn layouts_are_found_by_name_for_demos() {
     assert_eq!(Layout::from_name(" delivery "), Some(Layout::Delivery));
     assert_eq!(Layout::from_name("nope"), None);
 }
+
+#[test]
+fn pip_floats_over_the_terminals_only() {
+    use dawsha_desktop::app::Layout;
+    use dawsha_desktop::view::pip_floats;
+    assert!(pip_floats(Layout::Grid));
+    assert!(pip_floats(Layout::Focus));
+    for layout in [
+        Layout::Home,
+        Layout::Missions,
+        Layout::Services,
+        Layout::Delivery,
+        Layout::Chat,
+    ] {
+        assert!(!pip_floats(layout));
+    }
+}
