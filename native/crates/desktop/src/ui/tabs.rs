@@ -3,7 +3,7 @@
 use super::look::Look;
 use super::tokens::*;
 use super::typo::Role;
-use iced::alignment::Vertical;
+use iced::alignment::{Horizontal, Vertical};
 use iced::border::Radius;
 use iced::widget::{container, row};
 use iced::{Background, Border, Color, Element, Length, Padding};
@@ -89,6 +89,11 @@ fn tabs_with_width<'a, M: Clone + 'a>(
                 Length::FillPortion(1)
             } else {
                 Length::Shrink
+            })
+            .align_x(if equal_width {
+                Horizontal::Center
+            } else {
+                Horizontal::Left
             })
             .align_y(Vertical::Center)
             .padding(Padding::from([0.0, SP3]));

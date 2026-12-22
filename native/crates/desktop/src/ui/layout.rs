@@ -15,9 +15,9 @@ pub fn logo<'a, M: 'a>(look: &Look, side: f32) -> Element<'a, M> {
         let [r, g, b, _] = c.into_rgba8();
         format!("#{r:02x}{g:02x}{b:02x}")
     };
-    let (bg, accent, ink) = (hex(look.p.bg), hex(look.p.accent), hex(look.p.on_accent));
+    let (accent, ink) = (hex(look.p.accent), hex(look.p.on_accent));
     let doc = format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256"><rect x="8" y="8" width="240" height="240" rx="58" fill="{bg}"/><path d="M51 62h154a25 25 0 0 1 25 25v84a25 25 0 0 1-25 25h-74l-38 30v-30H51a25 25 0 0 1-25-25V87a25 25 0 0 1 25-25Z" fill="{accent}"/><path d="m61 114 27 19-27 19m56 1h34" fill="none" stroke="{ink}" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/><rect x="166" y="108" width="33" height="10" rx="5" fill="{ink}"/><rect x="166" y="128" width="33" height="10" rx="5" fill="{ink}"/><rect x="166" y="148" width="33" height="10" rx="5" fill="{ink}"/></svg>"#
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256"><path d="M51 62h154a25 25 0 0 1 25 25v84a25 25 0 0 1-25 25h-74l-38 30v-30H51a25 25 0 0 1-25-25V87a25 25 0 0 1 25-25Z" fill="{accent}"/><path d="m61 114 27 19-27 19m56 1h34" fill="none" stroke="{ink}" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/><rect x="166" y="108" width="33" height="10" rx="5" fill="{ink}"/><rect x="166" y="128" width="33" height="10" rx="5" fill="{ink}"/><rect x="166" y="148" width="33" height="10" rx="5" fill="{ink}"/></svg>"#
     );
     svg(svg::Handle::from_memory(doc.into_bytes()))
         .width(Length::Fixed(side))
