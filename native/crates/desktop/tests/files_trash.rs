@@ -52,7 +52,8 @@ fn confirmed_project_path_is_validated_then_sent_to_the_fake_recycle_bin() {
         },
     )
     .expect("known project path should be accepted");
-    assert_eq!(moved, vec![target]);
+    let resolved = dawsha_git::real_path(&target).expect("target resolves");
+    assert_eq!(moved, vec![resolved]);
     assert!(
         root.join("nested/\u{0645}\u{0644}\u{0641}.txt").exists(),
         "fake bin leaves the file untouched"
@@ -116,7 +117,8 @@ fn trash_accepts_a_registered_worktree_of_a_recent_project() {
         },
     )
     .expect("registered worktree is an allowed folder");
-    assert_eq!(moved, Some(target));
+    let resolved = dawsha_git::real_path(&target).expect("target resolves");
+    assert_eq!(moved, Some(resolved));
 }
 
 fn git(folder: &Path, args: &[&str]) {
