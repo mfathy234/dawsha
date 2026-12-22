@@ -52,7 +52,7 @@ fn option<'a, M: Clone + 'a>(
     }
     let ink = if checked { Ink::Accent } else { Ink::Text };
     content = content.push(
-        container(line(&look, Role::Body, ink, label))
+        container(super::fit_line(&look, Role::Body, ink, label))
             .width(Length::Fill)
             .clip(true),
     );

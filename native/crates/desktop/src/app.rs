@@ -72,6 +72,7 @@ mod skills;
 mod startup;
 mod status;
 mod team_board;
+mod team_board_keys;
 mod terminal;
 pub mod todo_feed;
 pub(super) mod tools;
@@ -1176,7 +1177,7 @@ pub enum Msg {
     /// Choose and validate a settings import file.
     ImportSettings,
     /// The settings import preview is ready, cancelled or invalid.
-    SettingsImported(Result<Option<crate::settings_transfer::ImportPreview>, String>),
+    SettingsImported(Result<Option<Box<crate::settings_transfer::ImportPreview>>, String>),
     /// Apply the settings shown in the import preview.
     ApplySettingsImport,
     /// Cancel the settings import preview.
@@ -2566,7 +2567,9 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             Err(error) => app.status = error,
         },
         Msg::ImportSettings => return settings_transfer::import(app),
-        Msg::SettingsImported(Ok(preview)) => app.settings_import = preview,
+        Msg::SettingsImported(Ok(preview)) => {
+            app.settings_import = preview.map(|preview| *preview);
+        }
         Msg::SettingsImported(Err(error)) => app.status = error,
         Msg::ApplySettingsImport => {
             if let Some(preview) = app.settings_import.take() {

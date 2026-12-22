@@ -119,12 +119,20 @@ impl<'a> Page<'a> {
             }
             None => format!("{place}{resolved}"),
         };
-        let mut body = column![row![
+        let heading = row![
             ui::fill_line(look, Role::Secondary, Ink::Text2, title),
             toggle
         ]
         .spacing(ui::tokens::SP2)
-        .align_y(iced::Alignment::Center)]
+        .align_y(iced::Alignment::Center);
+        // N and P stand on a thread: its heading wears the keyboard's ring.
+        let reached = self.pane.thread.as_ref() == Some(&thread.id);
+        let mut body = column![ui::focus_ring(
+            look,
+            reached,
+            ui::tokens::R_CONTROL,
+            heading
+        )]
         .spacing(ui::tokens::SP2);
         if open {
             for comment in &thread.comments {

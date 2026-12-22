@@ -67,7 +67,7 @@ pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
     let content = if app.files.inspector_hidden || narrow_hidden {
         ui::empty_line(&look, "")
     } else if app.files.inspector_tab == FilesInspectorTab::Activity {
-        super::files_explorer::history(&app.files, p)
+        activity(app, p)
     } else {
         outline(app, &look)
     };
@@ -75,6 +75,60 @@ pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
         .width(Length::Fixed(width(app)))
         .height(Length::Fill)
         .into()
+}
+
+/// The file's saved versions, and under them the commits that touched it.
+fn activity(app: &App, p: Palette) -> Element<'_, Msg> {
+    let look = Look::new(p);
+    let history = super::files_explorer::history(&app.files, p);
+    let scm = &app.files.scm;
+    if app.files.active_path().is_none() || scm.selected.as_deref() != app.files.active_path() {
+        return history;
+    }
+    let Some(path) = scm.selected.clone() else {
+        return history;
+    };
+    let mut commits = iced::widget::column![ui::menu_group(&look, "Commits")];
+    if scm.history_busy {
+        commits = commits.push(ui::loading(&look, "Loading commits\u{2026}"));
+    } else if scm.history.is_empty() {
+        commits = commits.push(ui::menu_group(&look, "No commits touch this file."));
+    }
+    for commit in &scm.history {
+        commits = commits.push(ui::file_row(
+            &look,
+            ui::FileRow {
+                lead: ui::tc(
+                    &look,
+                    ui::Role::MonoSm,
+                    ui::Ink::Text3,
+                    commit.short.clone(),
+                )
+                .into(),
+                name: commit.subject.clone(),
+                folder: String::new(),
+                trailing: None,
+                selected: scm.selected_commit.as_deref() == Some(commit.hash.as_str()),
+                on_press: Msg::Files(FilesMsg::ScmCommitLoad(commit.hash.clone(), path.clone())),
+                on_right_press: None,
+            },
+        ));
+    }
+    let commits =
+        iced::widget::container(commits).padding(iced::Padding::from([0.0, ui::tokens::SP2]));
+    let commits: Element<'_, Msg> = if scm.history.len() > 6 {
+        iced::widget::container(ui::scroll(&look, commits))
+            .height(Length::Fixed(220.0))
+            .into()
+    } else {
+        commits.into()
+    };
+    iced::widget::column![
+        iced::widget::container(history).height(Length::Fill),
+        ui::seam(&look),
+        commits
+    ]
+    .into()
 }
 
 /// How wide the inspector is in this window.

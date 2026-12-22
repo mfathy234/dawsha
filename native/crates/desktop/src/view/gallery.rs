@@ -54,6 +54,7 @@ pub(super) fn gallery_view(p: Palette) -> Element<'static, Msg> {
             Size::Lg,
             "New session",
             None,
+            false,
             noop(),
             noop()
         ),

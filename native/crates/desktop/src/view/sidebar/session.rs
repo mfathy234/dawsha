@@ -42,9 +42,7 @@ pub(super) fn session<'a>(
         .spacing(ui::tokens::SP2)
         .align_y(Alignment::Center);
     let time = session_time(session.state, session.secs);
-    if hovered {
-        title = title.push(Space::new().width(Length::Fixed(2.0 * ui::tokens::H_SM)));
-    } else if !time.is_empty() && listing != Listing::Dimmed {
+    if !hovered && !time.is_empty() && listing != Listing::Dimmed {
         title = title.push(ui::line(look, Role::Caption, Ink::Text3, time));
     }
     let second: Element<'a, Msg> = match listing {
@@ -80,7 +78,16 @@ pub(super) fn session<'a>(
             line.into()
         }
     };
-    let face = row![mark, column![title, second].spacing(2).width(Length::Fill)]
+    // Both lines end before the buttons that show on hover.
+    let tray = if hovered { 2.0 * ui::tokens::H_SM } else { 0.0 };
+    let words = container(column![title, second].spacing(2).width(Length::Fill))
+        .width(Length::Fill)
+        .padding(Padding {
+            right: tray,
+            ..Padding::ZERO
+        })
+        .clip(true);
+    let face = row![mark, words]
         .spacing(ui::tokens::SP3)
         .align_y(Alignment::Start)
         .padding(Padding::from([6.0, 0.0]));

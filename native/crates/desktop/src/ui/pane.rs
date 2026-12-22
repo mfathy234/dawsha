@@ -1,7 +1,7 @@
 //! The terminal pane: an elevated frame on the terminal background with a 36 px header. The
-//! focused pane's header takes the anchor gradient, so focus reads the same as Home's anchor cards.
+//! focused pane's header is the flat dark anchor.
 
-use super::card::{anchor_style, card_style};
+use super::card::card_style;
 use super::look::{alpha, Ink, Look};
 use super::tokens::*;
 use super::typo::{line, Role};
@@ -17,6 +17,9 @@ pub const PANE_HEADER: f32 = 36.0;
 const STATE_HEIGHT: f32 = 22.0;
 /// The state pill's side padding.
 pub const STATE_PAD: f32 = 8.0;
+
+/// The branch link's side padding.
+const BRANCH_PAD: f32 = 6.0;
 
 /// The pane title: `card_title`, anchor ink when focused, never wrapping.
 pub fn pane_title<'a>(
@@ -67,26 +70,71 @@ pub fn pane_header<'a, M: Clone + 'a>(
             left: 10.0,
         })
         .style(move |_| {
-            let mut style = if focused {
-                anchor_style(&look)
+            let fill = if focused {
+                look.anchor_flat
             } else {
-                container::Style {
-                    background: Some(Background::Color(look.p.raised)),
-                    ..container::Style::default()
-                }
+                look.p.raised
             };
-            style.border = Border {
-                radius: top,
-                ..Border::default()
-            };
-            style.shadow = iced::Shadow::default();
-            style
+            container::Style {
+                background: Some(Background::Color(fill)),
+                text_color: focused.then_some(look.anchor_ink),
+                border: Border {
+                    radius: top,
+                    ..Border::default()
+                },
+                ..container::Style::default()
+            }
         });
     super::press::press(face)
         .padding(0)
         .width(Length::Fill)
         .on_press(on_focus)
         .into()
+}
+
+/// The branch in a pane header: plain monospace text with its icon, filled only under the pointer.
+/// `on_press` is `None` while there is nothing to open.
+pub fn branch_link<'a, M: Clone + 'a>(
+    look: &Look,
+    words: impl Into<String>,
+    on_press: Option<M>,
+) -> Element<'a, M> {
+    let look = *look;
+    let content = row![
+        super::icon_sized(super::icons::BRANCH, ICON_SM, look.p.text3),
+        super::typo::plain(Role::MonoSm, words.into()),
+    ]
+    .spacing(SP1)
+    .align_y(iced::Alignment::Center);
+    super::press::press(
+        container(content)
+            .height(Length::Fill)
+            .align_y(iced::alignment::Vertical::Center),
+    )
+    .height(Length::Fixed(STATE_HEIGHT))
+    .padding(Padding::from([0.0, BRANCH_PAD]))
+    .on_press_maybe(on_press)
+    .style(move |_, status| {
+        let lit = matches!(
+            status,
+            iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed
+        );
+        iced::widget::button::Style {
+            background: lit.then_some(Background::Color(look.hover)),
+            text_color: if lit { look.p.text } else { look.p.text3 },
+            border: Border {
+                radius: R_PILL.into(),
+                ..Border::default()
+            },
+            ..iced::widget::button::Style::default()
+        }
+    })
+    .into()
+}
+
+/// The width of [`branch_link`] around `words`.
+pub fn branch_width(words: &str) -> f32 {
+    super::typo::text_width(words, Role::MonoSm, None) + ICON_SM + SP1 + 2.0 * BRANCH_PAD
 }
 
 /// A session's state in a pane header: a pill with a dot (a ring while idle) and its word, tinted

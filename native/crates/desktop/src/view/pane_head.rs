@@ -1,9 +1,10 @@
 //! The header of a terminal pane: mark, number and name, state, the Terminal and Chat switch and the
 //! pane's buttons. What does not fit the pane's width falls away, or moves into the "…" menu.
 
+use super::pane_words::{git_line, note};
 use super::{home_marks, pr_watch};
 use crate::app::sidebar::{pane_state, Menu, SidebarMsg};
-use crate::app::{App, Layout, Msg, PaneGitStatus};
+use crate::app::{App, Layout, Msg};
 use crate::frame::model::State;
 use crate::pane::{Kind as Agent, Pane};
 use crate::pr_watch_ui::PrWatchMsg;
@@ -19,11 +20,14 @@ const BUTTON: f32 = 28.0;
 const CHIP_ICON: f32 = 18.0;
 /// The header's padding and the frame's border.
 const EDGES: f32 = 18.0;
+/// The least room worth showing a cut agent name in.
+const AGENT_ROOM: f32 = 28.0;
+/// What the session's name keeps before the branch may take room.
+const TITLE_ROOM: f32 = 104.0;
 
 /// What a header of one width shows.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Fit {
-    agent_name: bool,
     state_word: bool,
     inventory: bool,
     switch: bool,
@@ -34,12 +38,11 @@ struct Fit {
 
 fn fit(width: f32, agent: bool, maximized: bool) -> Fit {
     Fit {
-        agent_name: width >= 520.0,
         state_word: width >= 520.0,
         inventory: agent && width >= 416.0,
         switch: agent && width >= 380.0,
         // The branch is in the header only when the pane is maximised, as in the released app.
-        branch: maximized && width >= 640.0,
+        branch: maximized && width >= 460.0,
         pull_request: width >= 640.0,
         long_note: width >= 560.0,
     }
@@ -58,49 +61,6 @@ fn state_of(app: &App, pane: &Pane) -> State {
         .clocks
         .get(&pane.snapshot.session.0)
         .map_or_else(|| pane_state(pane), |clock| clock.state)
-}
-
-fn git_line(app: &App, pane: &Pane) -> Option<(String, bool)> {
-    let launch = pane.launch.as_ref()?;
-    let status = app
-        .pane_git_roots
-        .get(&launch.cwd)
-        .and_then(|root| app.pane_git_status.get(root))
-        .or_else(|| app.pane_git_status.get(&launch.cwd))?;
-    match status {
-        PaneGitStatus::Ready(status) => {
-            let branch = status.info.branch.as_deref()?;
-            let line = format!(
-                "{branch} · {} changed · ↑{} ↓{}",
-                status.info.files.len(),
-                status.info.ahead,
-                status.info.behind
-            );
-            Some((line, true))
-        }
-        PaneGitStatus::Failed(error) => Some((format!("Git: {error}"), false)),
-        PaneGitStatus::NotRepository => None,
-    }
-}
-
-fn note(pane: &Pane, long: bool) -> Option<String> {
-    if let Some(code) = pane.exit {
-        return Some(match (long, code) {
-            (true, Some(c)) => format!("Ended with code {c}. Press Enter to close."),
-            (true, None) => "Ended. Press Enter to close.".into(),
-            (false, _) => "Ended".into(),
-        });
-    }
-    (pane.offset > 0).then(|| {
-        if long {
-            format!(
-                "{} lines back. Type or Shift+PageDown to return.",
-                pane.offset
-            )
-        } else {
-            format!("{} lines back", pane.offset)
-        }
-    })
 }
 
 fn icon_button<'a>(
@@ -147,21 +107,14 @@ pub(super) fn pane_header<'a>(
     };
 
     let chip_width = |words: &str| ui::text_width(words, Role::Caption, None) + 24.0;
+    let mut branch_at = 0;
     if fit.pull_request {
         if let Some((words, chip)) = pr_watch::header_chip(app, pane, &look) {
             add(chip, chip_width(&words) + CHIP_ICON, &mut used);
+            branch_at = 1;
         }
     }
-    if fit.branch {
-        if let Some((words, ready)) = git_line(app, pane) {
-            let words = ui::fit_text(&words, 40);
-            let width = ui::text_width(&words, Role::Label, None) + 24.0;
-            let branch = ui::btn(&look, ui::Kind::Ghost, words)
-                .size(ui::Size::Sm)
-                .on_press_maybe(ready.then_some(Msg::OpenPaneGit(i)));
-            add(branch.into(), width, &mut used);
-        }
-    }
+    // The branch goes here, sized last: it takes only what the buttons and the name leave.
     if let Some(words) = note(pane, fit.long_note) {
         let tone = if focused {
             Tone::NeedsOnDark
@@ -245,12 +198,22 @@ pub(super) fn pane_header<'a>(
     );
 
     let title = format!("{} · {}", i + 1, pane.name);
-    let agent = short_name(pane.kind);
-    let named = fit.agent_name && pane.kind.agent().is_some() && pane.name != agent;
-    if named {
-        used += ui::text_width(agent, Role::Secondary, None) + SP2;
+    if let Some((words, ready)) = git_line(app, pane).filter(|_| fit.branch) {
+        let kept = ui::text_width(&title, Role::CardTitle, None).min(TITLE_ROOM);
+        let spare = rect.width - used - kept - SP2 - ui::pane::branch_width("");
+        if spare >= AGENT_ROOM {
+            let words = ui::fit_width(&ui::fit_text(&words, 40), spare, Role::MonoSm, None);
+            used += ui::pane::branch_width(&words) + SP2;
+            let press = ready.then_some(Msg::OpenPaneGit(i));
+            trailing.insert(branch_at, ui::pane::branch_link(&look, words, press));
+        }
     }
-    let shown = ui::fit_width(&title, (rect.width - used).max(0.0), Role::CardTitle, None);
+    let room = (rect.width - used).max(0.0);
+    let shown = ui::fit_width(&title, room, Role::CardTitle, None);
+    // The agent's name takes only what the session's name leaves, so it gives way first.
+    let left = room - ui::text_width(&shown, Role::CardTitle, None) - SP2;
+    let agent = short_name(pane.kind);
+    let named = pane.kind.agent().is_some() && pane.name != agent && left >= AGENT_ROOM;
     let words = ui::pane_title(&look, focused, shown.clone());
     let words = if shown == title {
         words.into()
@@ -260,6 +223,7 @@ pub(super) fn pane_header<'a>(
     let mut lead = vec![mark_box(&look, app, pane.kind), words];
     if named {
         let ink = if focused { Ink::Anchor } else { Ink::Text3 };
+        let agent = ui::fit_width(agent, left, Role::Secondary, None);
         lead.push(ui::line(&look, Role::Secondary, ink, agent).into());
     }
     ui::pane_header(&look, focused, lead, trailing, Msg::Focus(i))
@@ -291,7 +255,8 @@ pub(super) fn menu_extras<'a>(app: &App, look: &Look, i: usize) -> Vec<Element<'
         let press = send(SidebarMsg::PaneInfo(session));
         items.push(item("In this chat".into(), Some(press)));
     }
-    if !fit.branch {
+    // Listed here too while the header may have had no room to show it.
+    if !fit.branch || rect.1.w < 640.0 {
         if let Some((words, ready)) = git_line(app, pane) {
             let press = ready.then_some(Msg::OpenPaneGit(i));
             items.push(item(ui::fit_text(&words, 34), press));
@@ -398,6 +363,7 @@ mod tests {
     fn narrow_headers_move_things_into_the_menu() {
         let wide = fit(900.0, true, true);
         assert!(wide.switch && wide.inventory && wide.branch && wide.state_word);
+        assert!(fit(470.0, true, true).branch && !fit(450.0, true, true).branch);
         let narrow = fit(260.0, true, false);
         assert!(!narrow.switch && !narrow.inventory && !narrow.state_word);
         assert!(!fit(900.0, false, false).switch, "a shell has no chat");

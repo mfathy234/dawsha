@@ -9,7 +9,8 @@ use iced::Task;
 use crate::app::{App, Msg};
 use crate::files_load::DiskStamp;
 use crate::files_ui::{
-    ConflictTarget, FilesMsg, ScmAction, ScmBranch, ScmConflict, ScmDiff, ScmQuickAction, ScmResult,
+    ConflictTarget, FilesMsg, ScmAction, ScmBranch, ScmConflict, ScmDiff, ScmMenu, ScmQuickAction,
+    ScmResult,
 };
 
 const REMOTE_TIMEOUT: Duration = Duration::from_secs(60);
@@ -94,7 +95,7 @@ fn wrap(message: FilesMsg) -> Msg {
     Msg::Files(message)
 }
 
-fn wrap_for(folder: String, message: FilesMsg) -> Msg {
+pub(super) fn wrap_for(folder: String, message: FilesMsg) -> Msg {
     wrap(FilesMsg::ScmFolderDone(folder, Box::new(message)))
 }
 
@@ -112,6 +113,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
             }
             return update(app, *message);
         }
+        FilesMsg::Scm(message) => return super::scm_panel::update(app, message),
         FilesMsg::ScmRefresh => return refresh(app, None),
         FilesMsg::ScmSelect(path) => {
             app.files.scm.selected = Some(path.clone());
@@ -480,6 +482,11 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
                 Ok(result) => {
                     app.files.scm.status = Some(result.status);
                     app.files.scm.diff = result.diff;
+                    // A menu names its change by position, which the new diff may have moved.
+                    let panel = &mut app.files.scm.panel;
+                    if matches!(panel.menu, Some((ScmMenu::Hunk(..), _))) {
+                        panel.menu = None;
+                    }
                     app.files.scm.notice = result.notice;
                 }
                 Err(error) => app.files.scm.notice = Some(error),
@@ -611,7 +618,8 @@ pub fn list_branches(folder: &str) -> Result<Vec<ScmBranch>, String> {
         Path::new(&status.root),
         &[
             "for-each-ref",
-            "--format=%(refname)%09%(HEAD)",
+            "--format=%(refname)%09%(HEAD)%09%(committerdate:unix)",
+            "--sort=-committerdate",
             "refs/heads",
             "refs/remotes",
         ],
@@ -620,7 +628,12 @@ pub fn list_branches(folder: &str) -> Result<Vec<ScmBranch>, String> {
     let mut branches: Vec<ScmBranch> = String::from_utf8_lossy(&output.stdout)
         .lines()
         .filter_map(|line| {
-            let (reference, head) = line.split_once('\t')?;
+            let mut fields = line.split('\t');
+            let (reference, head) = (fields.next()?, fields.next()?);
+            let date = fields
+                .next()
+                .and_then(|text| text.parse().ok())
+                .unwrap_or(0);
             let (remote, name) = if let Some(name) = reference.strip_prefix("refs/heads/") {
                 (false, name)
             } else {
@@ -634,6 +647,7 @@ pub fn list_branches(folder: &str) -> Result<Vec<ScmBranch>, String> {
                 name: name.to_string(),
                 remote,
                 current: !remote && head == "*",
+                date,
             })
         })
         .collect();
@@ -1244,7 +1258,7 @@ pub fn apply_preview(folder: &str, preview: dawsha_files::ReplacePreview) -> Res
     Ok(preview.files.len())
 }
 
-fn refresh(app: &mut App, selected: Option<String>) -> Task<Msg> {
+pub(super) fn refresh(app: &mut App, selected: Option<String>) -> Task<Msg> {
     let Some(folder) = app.files.folder.clone() else {
         return Task::none();
     };

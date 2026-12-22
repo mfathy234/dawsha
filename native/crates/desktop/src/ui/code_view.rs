@@ -271,12 +271,12 @@ fn line_row(
 }
 
 /// The line's text in its own order, coloured by its spans; the shaper orders right-to-left runs.
-fn rich(
+pub(super) fn rich<M: 'static>(
     line: &str,
     styles: &[Span],
     colors: EditorColors,
     font_size: f32,
-) -> Element<'static, Msg> {
+) -> Element<'static, M> {
     let chars: Vec<char> = line.chars().collect();
     let fallback = rgb(colors.foreground);
     let piece = |from: usize, to: usize, color: Color| -> TextSpan<'static, ()> {

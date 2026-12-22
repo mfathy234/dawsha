@@ -77,12 +77,17 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
         if let Some(notice) = files_view_ide::server_notice(&app.files, &look) {
             editor = editor.push(notice);
         }
-        let viewer = files_viewer::viewer(
-            &app.files,
-            p,
-            !app.settings.theme.is_light(),
-            app.settings.font_size,
-        );
+        let diff = (app.files.mode == FilesMode::SourceControl)
+            .then(|| files_scm::changes(app, p))
+            .flatten();
+        let viewer = diff.unwrap_or_else(|| {
+            files_viewer::viewer(
+                &app.files,
+                p,
+                !app.settings.theme.is_light(),
+                app.settings.font_size,
+            )
+        });
         let viewer = if let Some(overlay) = super::files_nav::overlay(&app.files, p) {
             iced::widget::stack![viewer, overlay].into()
         } else {
@@ -243,7 +248,7 @@ fn files_path_bar<'a>(state: &FilesState, look: &Look) -> Element<'a, Msg> {
                 Msg::Files(FilesMsg::SetMode(FilesMode::Explorer)),
             ),
             ui::segment(
-                "Changes",
+                changes_label(state, path),
                 state.mode == FilesMode::SourceControl,
                 Msg::Files(FilesMsg::SetMode(FilesMode::SourceControl)),
             ),
@@ -337,6 +342,26 @@ fn path_menu(state: &FilesState, look: &Look) -> Element<'static, Msg> {
             ),
         ],
     )
+}
+
+/// "Changes", with the file's added and removed lines when git counted them.
+fn changes_label(state: &FilesState, path: &str) -> String {
+    let counted = state.scm.status.as_ref().and_then(|status| {
+        status
+            .info
+            .files
+            .iter()
+            .find(|file| file.path == path)
+            .filter(|file| file.added.is_some() || file.removed.is_some())
+    });
+    match counted {
+        Some(file) => format!(
+            "Changes +{} \u{2212}{}",
+            file.added.unwrap_or(0),
+            file.removed.unwrap_or(0)
+        ),
+        None => "Changes".to_string(),
+    }
 }
 
 fn crumb_mark<'a>(look: &Look) -> Element<'a, Msg> {

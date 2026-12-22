@@ -2,11 +2,14 @@
 
 use crate::app::{App, Msg};
 use crate::file_actions::FileAction;
-use crate::files_ui::{FilesMsg, LocationMenu, RowMenu, ScmQuickAction};
+use crate::files_ui::{FilesMsg, LocationMenu, RowMenu, ScmUi};
 use crate::theme::Palette;
 use crate::ui::{self, Anchor, Lead, Look};
 use dawsha_files::{EntryKind, PreviewKind};
 use iced::Element;
+
+#[path = "files_scm_menus.rs"]
+mod files_scm_menus;
 
 const WIDTH: f32 = 290.0;
 const ROW: f32 = 34.0;
@@ -52,21 +55,29 @@ impl<'a> Items<'a> {
 
 /// The menu open over the Files screen, if any.
 pub(super) fn view(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
+    if let Some(menu) = files_scm_menus::view(app, p) {
+        return Some(menu);
+    }
     let mut items = Items {
         look: Look::new(p),
         items: Vec::new(),
     };
+    let mut extra = None;
     let at = if let Some(menu) = &app.files.row_menu {
         row_menu(app, menu, &mut items);
         menu.at
     } else {
         match app.files.location_menu? {
             LocationMenu::Project => project_menu(app, &mut items),
-            LocationMenu::Branch => branch_menu(app, &mut items),
+            LocationMenu::Branch => {
+                let (rows, height) = files_scm_menus::branch_menu(app, &items.look);
+                items.items = rows;
+                extra = Some(height);
+            }
         }
         app.files.location_at
     };
-    let height = items.items.len() as f32 * ROW;
+    let height = extra.unwrap_or(items.items.len() as f32 * ROW);
     let x = at.x.min(app.window.width - WIDTH - 8.0).max(8.0);
     let y = at.y.min(app.window.height - height - 8.0).max(8.0);
     let surface = ui::menu(&items.look, WIDTH, items.items);
@@ -130,7 +141,7 @@ fn row_menu(app: &App, menu: &RowMenu, items: &mut Items<'static>) {
             items.entry(
                 "Compare with main",
                 None,
-                FilesMsg::ImageBaseLoad(path.clone()),
+                FilesMsg::Scm(ScmUi::ImageCompare(path.clone())),
             );
         }
     }
@@ -141,6 +152,21 @@ fn row_menu(app: &App, menu: &RowMenu, items: &mut Items<'static>) {
     );
     if !menu.folder {
         items.entry("Show changes", None, FilesMsg::ShowChanges(path.clone()));
+    }
+    let untracked = format!("{path}/");
+    if menu.folder
+        && app
+            .files
+            .scm
+            .untracked_folders
+            .iter()
+            .any(|folder| folder.path == untracked)
+    {
+        items.entry(
+            "Add to .gitignore",
+            None,
+            FilesMsg::ScmIgnoreFolder(path.clone()),
+        );
     }
     items.rule();
     let kind = if menu.folder {
@@ -200,38 +226,5 @@ fn project_menu(app: &App, items: &mut Items<'static>) {
         "Reveal in File Explorer",
         None,
         FilesMsg::FileAction(FileAction::Reveal, None),
-    );
-}
-
-fn branch_menu(app: &App, items: &mut Items<'static>) {
-    items.group("Branches");
-    let branches: Vec<_> = app
-        .files
-        .scm
-        .branches
-        .iter()
-        .filter(|branch| !branch.remote)
-        .take(12)
-        .collect();
-    if branches.is_empty() {
-        items.row("Loading branches…", None, false, None);
-    }
-    for branch in branches {
-        let message = (!branch.current)
-            .then(|| pick(FilesMsg::ScmQuick(ScmQuickAction::Switch(branch.clone()))));
-        items.row(&branch.name, None, branch.current, message);
-    }
-    items.rule();
-    items.entry("Fetch", None, FilesMsg::ScmQuick(ScmQuickAction::Fetch));
-    items.entry("Stash", None, FilesMsg::ScmQuick(ScmQuickAction::Stash));
-    items.entry(
-        "Apply last stash",
-        None,
-        FilesMsg::ScmQuick(ScmQuickAction::StashPop),
-    );
-    items.entry(
-        "New branch…",
-        None,
-        FilesMsg::SetMode(crate::files_ui::FilesMode::SourceControl),
     );
 }
