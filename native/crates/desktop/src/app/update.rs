@@ -197,10 +197,8 @@ pub(super) fn confirm_restart(app: &mut App) -> Task<Msg> {
     let Some(installer) = app.update_file.clone() else {
         return Task::none();
     };
-    let files = super::unsaved_work(app);
-    if !files.is_empty() {
+    if super::leaving::must_ask(app) {
         app.restart_after_quit = true;
-        app.confirm_quit = Some(files);
         return super::windows::show_main(app.main_window);
     }
     start_ready_update(app, &installer)

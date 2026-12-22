@@ -75,8 +75,11 @@ pub(super) fn drain(app: &mut App) -> Task<Msg> {
                 session,
                 exit_code,
                 duration_ms,
-                command,
-                folder,
+                command.clone(),
+                folder.clone(),
+            ));
+            tasks.push(super::shell_history::command_finished(
+                session, command, folder,
             ));
         }
     }
@@ -111,10 +114,12 @@ fn prune_session_baselines(
 
 /// Applies one message from the supervisor; returns true when the set of panes changed.
 pub fn apply(app: &mut App, message: Message) -> bool {
+    super::agent_ui::observe(app, &message);
     match message {
         Message::Snapshot(snapshot) => match position(app, snapshot.session) {
             Some(i) => app.panes[i].snapshot = snapshot,
             None => {
+                let session = snapshot.session;
                 let kind = app
                     .commands
                     .get(&snapshot.session)
@@ -122,6 +127,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                 let launch = app.launches.remove(&snapshot.session);
                 let mut pane = Pane::new(snapshot, kind);
                 pane.launch = launch;
+                pane.folder = app.settings.folder.clone();
                 pane.baseline = app
                     .settings
                     .session_baselines
@@ -129,8 +135,12 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                         super::files::scm::baseline_key(pane.snapshot.session, launch.started_at)
                     }))
                     .and_then(dawsha_git::sanitize_baseline);
+                let focused = app.panes.get(app.focused).map(|p| p.snapshot.session);
                 app.panes.push(pane);
                 app.focused = app.panes.len() - 1;
+                if !super::account_resume::adopt(app, focused) {
+                    super::agent_open::pane_appeared(app, session, focused);
+                }
                 return true;
             }
         },
@@ -144,6 +154,11 @@ pub fn apply(app: &mut App, message: Message) -> bool {
         }
         Message::Exit { session, code } => {
             app.terminal_progress.remove(&session);
+            super::taskbar::progress_changed(app);
+            let key = session.0.to_string();
+            if app.pr_watch.tidying.contains_key(&key) {
+                app.pr_watch.exited.insert(key);
+            }
             if let Some(i) = position(app, session) {
                 app.panes[i].exit = Some(code);
             }
@@ -185,9 +200,70 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                 app.panes[i].offset = offset;
             }
         }
-        Message::Notice { text } => app.status = text,
-        Message::Recordings { entries } => app.panel.recordings.entries = Some(entries),
-        Message::Deleted { .. } => app.send(Message::ListRecordings),
+        Message::Notice { text } => {
+            super::account_resume::start_refused(app, &text);
+            app.status = text;
+        }
+        Message::Recordings { entries } => super::recordings::set_entries(app, entries),
+        Message::Deleted { removed } => {
+            if app.panel.recordings.delete_all_pending {
+                let Some(expected) = app.panel.recordings.delete_all_expected else {
+                    app.panel.recordings.delete_all_pending = false;
+                    app.send(Message::ListRecordings);
+                    return false;
+                };
+                match usize::try_from(removed) {
+                    Ok(removed) => {
+                        super::recordings::delete_all_finished(app, expected, Ok(removed))
+                    }
+                    Err(_) => super::recordings::delete_all_finished(
+                        app,
+                        expected,
+                        Err("The deleted recording count could not be checked.".into()),
+                    ),
+                }
+            } else {
+                app.send(Message::ListRecordings);
+            }
+        }
+        Message::RecordingPaused { session, paused } => {
+            if let Some(paused) = paused {
+                app.recording_paused.insert(session, paused);
+                app.status = if paused {
+                    "Recording paused for this terminal.".into()
+                } else {
+                    "Recording resumed.".into()
+                };
+            } else {
+                app.status = "This session is not being recorded.".into();
+            }
+        }
+        Message::RecordingTitleResult {
+            session,
+            title,
+            error,
+        } => {
+            if let Some(error) = error {
+                app.status = error;
+            } else {
+                if let Some(replay) = app
+                    .recording_replay
+                    .as_mut()
+                    .filter(|replay| crate::recordings::session_id(&replay.id) == Some(session))
+                {
+                    replay.title = title.clone();
+                }
+                if let Some(entries) = app.panel.recordings.entries.as_mut() {
+                    if let Some(entry) = entries
+                        .iter_mut()
+                        .find(|entry| crate::recordings::session_id(&entry.id) == Some(session))
+                    {
+                        entry.title = title;
+                    }
+                }
+                app.status = "Recording title saved.".into();
+            }
+        }
         Message::TerminalEvent { session, event } => match event {
             TerminalEventData::Progress { state, percent } => {
                 if state == 0 {
@@ -195,6 +271,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                 } else {
                     app.terminal_progress.insert(session, (state, percent));
                 }
+                super::taskbar::progress_changed(app);
             }
             TerminalEventData::CommandFinished {
                 exit_code,

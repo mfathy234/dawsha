@@ -119,8 +119,30 @@ impl WorkspaceTypescript {
         if let Some(parent) = self.file.parent() {
             fs::create_dir_all(parent)?;
         }
-        let text = serde_json::to_string_pretty(next).unwrap_or_else(|_| "{}".to_string());
-        fs::write(&self.file, text)
+        let text = serde_json::to_string_pretty(next).map_err(io::Error::other)?;
+        let mut temporary = self.file.clone();
+        let name = self
+            .file
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or_else(|| io::Error::other("The TypeScript approval file has no valid name."))?;
+        temporary.set_file_name(format!(".{name}.{}.tmp", std::process::id()));
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)?;
+        use std::io::Write;
+        if let Err(error) = file
+            .write_all(text.as_bytes())
+            .and_then(|_| file.sync_all())
+        {
+            return Err(cleanup_temporary(&temporary, error));
+        }
+        drop(file);
+        if let Err(error) = fs::rename(&temporary, &self.file) {
+            return Err(cleanup_temporary(&temporary, error));
+        }
+        Ok(())
     }
 
     /// The project's own tsserver, when it has one.
@@ -149,7 +171,9 @@ impl WorkspaceTypescript {
         let Some(own) = self.candidate(folder) else {
             return Ok(None);
         };
-        let digest = digest_of(&own).unwrap_or_default();
+        let digest = digest_of(&own).ok_or_else(|| {
+            io::Error::other("Could not verify the project's TypeScript server files.")
+        })?;
         let mut next = self.read();
         next.insert(
             folder.to_string_lossy().into_owned(),
@@ -164,6 +188,18 @@ impl WorkspaceTypescript {
         let mut next = self.read();
         next.remove(folder.to_string_lossy().as_ref());
         self.write(&next)
+    }
+}
+
+fn cleanup_temporary(path: &Path, cause: io::Error) -> io::Error {
+    match fs::remove_file(path) {
+        Ok(()) => cause,
+        Err(cleanup) => io::Error::new(
+            cause.kind(),
+            format!(
+                "Could not save the TypeScript approval file: {cause}. The temporary file could not be removed: {cleanup}."
+            ),
+        ),
     }
 }
 

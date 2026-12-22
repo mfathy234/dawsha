@@ -28,6 +28,8 @@ pub enum Verb {
     Overwrite,
     /// Restore an earlier version.
     Restore,
+    /// Run a project-owned tool after the user approves it.
+    Run,
     /// Empty a list of entries.
     Clear,
 }
@@ -44,13 +46,14 @@ impl Verb {
             Verb::Free => "Free",
             Verb::Overwrite => "Overwrite",
             Verb::Restore => "Restore",
+            Verb::Run => "Run",
             Verb::Clear => "Clear",
         }
     }
 
     /// Whether the action loses something.
     pub fn destructive(self) -> bool {
-        !matches!(self, Verb::Restore)
+        !matches!(self, Verb::Restore | Verb::Run)
     }
 }
 

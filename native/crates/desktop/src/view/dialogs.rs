@@ -48,9 +48,18 @@ pub(super) fn confirm_dialog<'a>(name: String, p: Palette) -> Element<'a, Msg> {
     )
 }
 
-/// Names every unsaved file before the window discards changes and quits.
-pub(super) fn quit_dialog<'a>(files: &[String], p: Palette) -> Element<'a, Msg> {
+/// The question before quitting: what is not saved, and what will stop.
+pub(super) fn quit_dialog<'a>(
+    files: &[String],
+    rows: String,
+    stops: &[String],
+    only_files: bool,
+    p: Palette,
+) -> Element<'a, Msg> {
     let look = Look::new(p);
+    if !rows.is_empty() || !stops.is_empty() || !only_files {
+        return ui::dialog_layer(&look, unsaved_rows(&look, files, &rows, stops, only_files));
+    }
     ui::dialog_layer(
         &look,
         ui::confirm_many(
@@ -61,6 +70,71 @@ pub(super) fn quit_dialog<'a>(files: &[String], p: Palette) -> Element<'a, Msg> 
             Msg::ConfirmQuit,
             Msg::CancelQuit,
         ),
+    )
+}
+
+/// The quit question when more than files is at stake: each thing that would be lost or stopped.
+fn unsaved_rows<'a>(
+    look: &Look,
+    files: &[String],
+    rows: &str,
+    stops: &[String],
+    only_files: bool,
+) -> Element<'a, Msg> {
+    let count = files.len();
+    let noun = match (only_files, count) {
+        (true, 1) => "file",
+        (true, _) => "files",
+        (false, 1) => "item",
+        (false, _) => "items",
+    };
+    // What the title and the button name as lost.
+    let lost = match (rows.is_empty(), files) {
+        (false, []) => rows.to_string(),
+        (false, _) => format!("{rows} and {count} unsaved {noun}"),
+        (true, []) => String::new(),
+        (true, [only]) => only.clone(),
+        (true, _) => format!("{count} unsaved {noun}"),
+    };
+    let line = |text: String| ui::tc(look, Role::Body, Ink::Text2, text);
+    let mut body = iced::widget::column![].spacing(ui::tokens::SP2);
+    if !rows.is_empty() {
+        body = body.push(line(format!("Not saved: {rows}.")));
+    } else if !files.is_empty() {
+        body = body.push(line("Not saved:".into()));
+    }
+    for file in files.iter().take(5) {
+        body = body.push(ui::tc(look, Role::Mono, Ink::Text, ui::fit_text(file, 60)));
+    }
+    if count > 5 {
+        body = body.push(line(format!("and {} more", count - 5)));
+    }
+    if !stops.is_empty() {
+        body = body.push(line(format!("Will stop: {}.", stops.join(", "))));
+    }
+    let (title, confirm) = if lost.is_empty() {
+        (
+            "Quit and stop what is running?".to_string(),
+            "Stop and quit".to_string(),
+        )
+    } else {
+        (
+            format!("Quit and discard {}?", ui::fit_text(&lost, 80)),
+            ui::fit_text(&format!("Discard {lost} and quit"), 60),
+        )
+    };
+    ui::dialog_frame(
+        look,
+        title,
+        body.into(),
+        vec![
+            ui::btn(look, Kind::Default, "Cancel")
+                .on_press(Msg::CancelQuit)
+                .into(),
+            ui::btn(look, Kind::Danger, confirm)
+                .on_press(Msg::ConfirmQuit)
+                .into(),
+        ],
     )
 }
 
@@ -102,13 +176,14 @@ pub(super) fn settings_import_dialog(preview: &ImportPreview, p: Palette) -> Ele
         Role::Secondary,
         format!("File: {}", preview.path.display()),
     ));
-    if preview.changed.is_empty() {
-        lines = lines.push(ui::t(&look, Role::Body, "These settings already match."));
+    let heading = if preview.changed.is_empty() {
+        "These settings already match."
     } else {
-        lines = lines.push(ui::t(&look, Role::Body, "Settings that will change:"));
-        for line in &preview.lines {
-            lines = lines.push(ui::t(&look, Role::Body, line.clone()));
-        }
+        "Settings that will change:"
+    };
+    lines = lines.push(ui::t(&look, Role::Body, heading));
+    for line in &preview.lines {
+        lines = lines.push(ui::t(&look, Role::Body, line.clone()));
     }
     let card = ui::dialog_frame(
         &look,
@@ -212,8 +287,59 @@ pub(super) fn recording_dialog<'a>(delete: &RecordingDelete, p: Palette) -> Elem
     )
 }
 
+/// Confirms bulk deletion with the number of stopped recordings named in both places.
+pub(super) fn recordings_all_dialog(count: usize, p: Palette) -> Element<'static, Msg> {
+    let noun = if count == 1 {
+        "recording"
+    } else {
+        "recordings"
+    };
+    ask(
+        p,
+        format!("Delete all {count} stopped {noun}?"),
+        format!("Dawsha will remove {count} stopped {noun}. Recordings in progress stay open. This cannot be undone."),
+        format!("Delete {count} {noun}"),
+        Kind::Danger,
+        Msg::ConfirmDeleteAllRecordings,
+        Msg::CancelDeleteAllRecordings,
+    )
+}
+
 /// Confirms a switch or a removal of a saved account, naming it in the message and on the button.
-pub(super) fn account_dialog<'a>(confirm: &Confirm, p: Palette) -> Element<'a, Msg> {
+pub(super) fn account_dialog<'a>(
+    confirm: &Confirm,
+    open_claude_tabs: Option<usize>,
+    p: Palette,
+) -> Element<'a, Msg> {
+    if let (AccountOp::Switch(_), Some(count)) = (&confirm.op, open_claude_tabs) {
+        let look = Look::new(p);
+        let tabs = if count == 1 {
+            "1 Claude tab is open.".to_string()
+        } else {
+            format!("{count} Claude tabs are open.")
+        };
+        let body = format!(
+            "{tabs} Resuming restarts them on {}'s account and continues each conversation. Left running, they use the new account with their next message.",
+            confirm.label
+        );
+        let dialog = ui::dialog_frame(
+            &look,
+            format!("Switch to {}?", confirm.label),
+            ui::tc(&look, Role::Body, Ink::Text2, body).into(),
+            vec![
+                ui::btn(&look, Kind::Ghost, "Cancel")
+                    .on_press(Msg::CancelAccount)
+                    .into(),
+                ui::btn(&look, Kind::Default, "Switch only")
+                    .on_press(Msg::ConfirmAccountTabs(false))
+                    .into(),
+                ui::btn(&look, Kind::Primary, "Switch and resume tabs")
+                    .on_press(Msg::ConfirmAccountTabs(true))
+                    .into(),
+            ],
+        );
+        return ui::dialog_layer(&look, dialog);
+    }
     let label = confirm.label.clone();
     let (title, body, action, kind) = match confirm.op {
         AccountOp::Switch(_) => (
@@ -234,6 +360,12 @@ pub(super) fn account_dialog<'a>(confirm: &Confirm, p: Palette) -> Element<'a, M
             "Save current".to_string(),
             Kind::Primary,
         ),
+        AccountOp::BeginAdd(_)
+        | AccountOp::CancelAdd
+        | AccountOp::Update { .. }
+        | AccountOp::Reorder(_) => {
+            return ui::empty_line(&Look::new(p), "")
+        }
     };
     ask(
         p,
@@ -242,6 +374,31 @@ pub(super) fn account_dialog<'a>(confirm: &Confirm, p: Palette) -> Element<'a, M
         action,
         kind,
         Msg::ConfirmAccount,
+        Msg::CancelAccount,
+    )
+}
+
+/// Confirms opening Claude to add another account, explaining that the current login is kept for rollback.
+pub(super) fn add_account_dialog(p: Palette, replacing: Option<String>) -> Element<'static, Msg> {
+    let (title, body, button) = match replacing {
+        Some(name) => (
+            format!("Sign in again as {name}?"),
+            format!("Dawsha keeps your current login, then opens a new Claude tab to renew {name}'s saved login. Nothing is revoked. You can cancel to restore the current login."),
+            format!("Sign in again as {name}"),
+        ),
+        None => (
+            "Add a Claude account?".to_string(),
+            "Dawsha keeps the current login, then opens a new Claude tab so you can sign in with another account. Nothing is revoked. You can cancel to restore the current login.".to_string(),
+            "Open Claude to sign in".to_string(),
+        ),
+    };
+    ask(
+        p,
+        title,
+        body,
+        button,
+        Kind::Primary,
+        Msg::ConfirmAddAccount,
         Msg::CancelAccount,
     )
 }

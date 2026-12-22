@@ -280,7 +280,32 @@ fn detail(state: &ServicesState, item: &PerfItem, p: Palette) -> Element<'static
     })
     .width(Length::Fill)
     .height(Length::Fixed(120.0));
-    ui::card(
+    let activity = state
+        .process_activity
+        .as_ref()
+        .filter(|(key, _)| key == &item.key)
+        .map_or_else(
+            || note("Select a service to see its process activity.", p),
+            |(_, result)| match result {
+                Ok(processes) if processes.is_empty() => {
+                    note("No process activity is available.", p)
+                }
+                Ok(processes) => processes.iter().fold(
+                    Column::new().spacing(ui::tokens::SP1),
+                    |rows, process| {
+                        rows.push(
+                            ui::list_row(
+                                &look,
+                                format!("{}  ·  PID {}", process.name, process.pid),
+                            )
+                            .secondary(format!("{:.0} MB", process.memory_bytes / 1_048_576.0)),
+                        )
+                    },
+                ),
+                Err(error) => note(error.clone(), p),
+            },
+        );
+    let summary = ui::card(
         &look,
         column![
             row![
@@ -292,6 +317,98 @@ fn detail(state: &ServicesState, item: &PerfItem, p: Palette) -> Element<'static
             .wrap(),
             ui::tc(&look, Role::Caption, Ink::Text3, subtitle(item, now)),
             graph
+        ]
+        .spacing(ui::tokens::SP2),
+    );
+    let live_http = live_http(state, item, &look);
+    column![
+        summary,
+        live_http,
+        ui::card(
+            &look,
+            column![ui::t(&look, Role::CardTitle, "Process activity"), activity,]
+                .spacing(ui::tokens::SP2)
+        ),
+    ]
+    .spacing(ui::tokens::SP2)
+    .into()
+}
+
+fn live_http(state: &ServicesState, item: &PerfItem, look: &Look) -> Element<'static, Msg> {
+    let (Some(pid), Some(port), Some(started_at)) = (item.pid, item.port, item.started_at) else {
+        return ui::card(
+            look,
+            ui::t(
+                look,
+                Role::Secondary,
+                "Live requests are available for local ASP.NET Core services.",
+            ),
+        )
+        .into();
+    };
+    if !crate::live_requests::helper_available() {
+        return ui::card(
+            look,
+            ui::t(
+                look,
+                Role::Secondary,
+                "Live requests are not available in this build.",
+            ),
+        )
+        .into();
+    }
+    let snapshot = state
+        .live_requests
+        .as_ref()
+        .filter(|(key, _)| key == &item.key)
+        .map(|(_, data)| data);
+    let active = snapshot.is_some_and(|data| !data.closed);
+    let button = if active || state.live_requests_busy {
+        ui::btn(look, Kind::Default, "Stop live requests")
+            .on_press(act(ServicesMsg::StopLiveRequests))
+    } else {
+        ui::btn(look, Kind::Default, "Live requests").on_press(act(
+            ServicesMsg::LiveRequestsStart {
+                key: item.key.clone(),
+                pid,
+                port,
+                started_at,
+            },
+        ))
+    };
+    let status = snapshot
+        .and_then(|data| data.error.as_deref())
+        .unwrap_or(match snapshot {
+            Some(data) if data.closed => "Live request feed unavailable. Refresh to retry.",
+            Some(data) if data.active && data.output.is_empty() => {
+                "Listening for new HTTP requests. Send a request to this port."
+            }
+            Some(data) if data.active => "Live · ASP.NET",
+            Some(_) => "Starting the live request feed…",
+            None => "Live requests are off.",
+        });
+    let output = snapshot.map_or_else(
+        || ui::empty_line(look, status),
+        |data| {
+            let body = if data.output.is_empty() {
+                ui::empty_line(look, status)
+            } else {
+                ui::scroll(look, ui::t(look, Role::MonoSm, data.output.clone()))
+            };
+            ui::card(look, body).into()
+        },
+    );
+    ui::card(
+        look,
+        column![
+            row![
+                ui::t(look, Role::CardTitle, "Live requests").width(Length::Fill),
+                button
+            ]
+            .spacing(ui::tokens::SP2)
+            .align_y(iced::Alignment::Center)
+            .wrap(),
+            output
         ]
         .spacing(ui::tokens::SP2),
     )

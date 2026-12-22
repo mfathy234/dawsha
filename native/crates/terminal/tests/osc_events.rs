@@ -75,3 +75,42 @@ fn directory_and_indeterminate_progress_match_electron_sequences() {
         ]
     );
 }
+
+#[test]
+fn a_directory_on_a_network_share_is_never_reported() {
+    // Opening such a folder would make Windows send the login proof to that host.
+    for uri in [
+        "//host/share",
+        "%2F%2Fhost/share",
+        "/%2Fhost/share",
+        "%5C%5Chost%5Cshare",
+        "/%5C%5Chost%5Cshare",
+        r"\\host\share",
+        r"/\host/share",
+        "%5C%5C%3F%5CUNC%5Chost%5Cshare",
+        "%5C%5C.%5Cpipe%5Cx",
+        "localhost//host/share",
+        "localhost%5C%5Chost%5Cshare",
+    ] {
+        let mut parser = OscParser::default();
+        let sequence = format!("\x1b]7;file://{uri}\x07");
+        assert!(parser.feed(sequence.as_bytes()).is_empty(), "{uri}");
+    }
+}
+
+#[test]
+fn an_unfinished_marker_neither_stops_the_recording_nor_grows() {
+    let mut printed = b"\x1b]133;D".to_vec();
+    printed.resize(printed.len() + 1024 * 1024, b'x');
+    let mut held = Vec::new();
+    let mut recorded = Vec::new();
+    for read in printed.chunks(512) {
+        held.extend_from_slice(read);
+        let (safe, pending) = dawsha_terminal::osc::strip_command_sequences_pending(&held);
+        recorded.extend(safe);
+        held = pending;
+        assert!(held.len() <= 13_000, "held {} bytes", held.len());
+    }
+    recorded.extend(dawsha_terminal::osc::held_for_recording(held));
+    assert_eq!(recorded, printed);
+}

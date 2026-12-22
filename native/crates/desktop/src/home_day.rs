@@ -332,5 +332,9 @@ pub fn bar_fact(session: &DaySession, now: i64) -> String {
         return bar_label(CardState::Needs).to_string();
     }
     let span = (session.end.min(now) - session.start).max(0);
+    if span < 60_000 {
+        // Just started, or its start is not known: a time would say nothing or be wrong.
+        return bar_label(session.state).to_string();
+    }
     format!("{} · {}", bar_label(session.state), span_text(span))
 }

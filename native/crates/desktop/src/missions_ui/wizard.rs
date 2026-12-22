@@ -2,8 +2,11 @@
 //! planner's analysis turns into.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
+use dawsha_missions::inventory::{read_inventory, ProjectRef};
 use dawsha_missions::planning::Analysis;
+use dawsha_missions::planning::{analyze, source_text};
 use dawsha_missions::workers::{Role, MISSION_WORKERS};
 use dawsha_missions::{Autonomy, Plan, Worker, AGENTS};
 
@@ -22,6 +25,8 @@ pub struct WizardDraft {
     pub goal: String,
     /// The repository the work happens in: one of the recent folders.
     pub folder: Option<String>,
+    /// Repositories selected for analysis, in the order the person selected them.
+    pub repositories: Vec<String>,
     /// The provider whose workers do the work and review it.
     pub agent: String,
     /// How many workers run at once.
@@ -33,10 +38,38 @@ impl Default for WizardDraft {
         WizardDraft {
             goal: String::new(),
             folder: None,
+            repositories: Vec::new(),
             agent: AGENTS[0].into(),
             cap: 1,
         }
     }
+}
+
+/// Reads and analyzes the selected recent repositories without creating or changing a saved mission.
+pub fn inspect_repositories(draft: &WizardDraft, recent: &[String]) -> Result<Analysis, String> {
+    let selected = if draft.repositories.is_empty() {
+        draft.folder.iter().cloned().collect::<Vec<_>>()
+    } else {
+        draft.repositories.clone()
+    };
+    if selected.is_empty() || selected.len() > 10 {
+        return Err("Choose one to ten repositories.".into());
+    }
+    let mut unique = Vec::new();
+    let mut inventories = Vec::new();
+    for folder in selected {
+        if !recent.iter().any(|candidate| candidate == &folder) || unique.contains(&folder) {
+            return Err("Choose each repository from the recent folders only once.".into());
+        }
+        unique.push(folder.clone());
+        let project = ProjectRef {
+            id: folder.clone(),
+            folder: PathBuf::from(&folder),
+        };
+        inventories.push(read_inventory(&[project], &folder)?);
+    }
+    let source = source_text(&draft.goal)?;
+    analyze(&source, &inventories)
 }
 
 /// The two workers an agent brings: its implementer, then its reviewer, with the models the presets fix.
@@ -64,9 +97,30 @@ pub fn validate(draft: &WizardDraft, recent: &[String]) -> Result<(), String> {
     if draft.goal.trim().is_empty() {
         return Err("Describe the goal first.".into());
     }
-    match draft.folder.as_deref() {
-        Some(folder) if recent.iter().any(|r| r == folder) => {}
-        _ => return Err("Choose a repository from the recent folders.".into()),
+    let repositories = if draft.repositories.is_empty() {
+        draft.folder.iter().cloned().collect::<Vec<_>>()
+    } else {
+        draft.repositories.clone()
+    };
+    if repositories.is_empty() {
+        return Err("Choose a repository from the recent folders.".into());
+    }
+    if repositories.len() > 10 {
+        return Err("Choose one to ten repositories.".into());
+    }
+    if repositories.iter().any(|folder| !recent.contains(folder)) {
+        return Err(if repositories.len() == 1 {
+            "Choose a repository from the recent folders.".into()
+        } else {
+            "Choose repositories from the recent folders.".into()
+        });
+    }
+    if repositories
+        .iter()
+        .enumerate()
+        .any(|(index, folder)| repositories[..index].contains(folder))
+    {
+        return Err("Choose each repository only once.".into());
     }
     let workers = agent_workers(&draft.agent)?;
     let most = i64::try_from(workers.len()).unwrap_or(i64::MAX);

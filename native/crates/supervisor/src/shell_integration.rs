@@ -1,31 +1,11 @@
 //! Shell markers emitted by recognized interactive shells so the window gets exact command facts.
 
-use std::path::{Path, PathBuf};
+pub use crate::script_folder::ScriptFolder;
+use std::path::PathBuf;
 
-/// A session-owned folder containing injected shell startup scripts.
-pub struct ScriptFolder(PathBuf);
-
-impl ScriptFolder {
-    /// The private folder containing the startup scripts.
-    pub fn path(&self) -> &Path {
-        &self.0
-    }
-
-    /// Removes the private script folder when its session ends.
-    pub fn remove(self) -> std::io::Result<()> {
-        match std::fs::remove_dir_all(&self.0) {
-            Ok(()) => Ok(()),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(error),
-        }
-    }
-}
-
-impl Drop for ScriptFolder {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+/// The longest base64 command or folder a script reports, so a whole marker stays within the parser's
+/// limit and never reaches a recording with its secret.
+const MARKER_PART_MAX: &str = "5464";
 
 /// Arguments, environment and owned files required by one shell integration.
 pub struct ShellIntegration {
@@ -56,40 +36,45 @@ pub fn integrated_launch(
             }),
         );
     }
+    if args.iter().any(|arg| runs_a_command(arg)) {
+        return Ok(None);
+    }
     if name.eq_ignore_ascii_case("bash") {
         return bash_launch(args, secret).map(Some);
     }
     if name.eq_ignore_ascii_case("zsh") {
-        return zsh_launch(args, secret).map(Some);
+        return zsh_launch(args, secret);
     }
     Ok(None)
 }
 
+fn runs_a_command(arg: &str) -> bool {
+    matches!(
+        arg.to_ascii_lowercase().as_str(),
+        "-c" | "-command" | "-encodedcommand"
+    )
+}
+
 fn script_folder() -> Result<ScriptFolder, String> {
-    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    for _ in 0..8 {
-        let seq = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!("dawsha-shell-{}-{seq}", std::process::id()));
-        match std::fs::create_dir(&path) {
-            Ok(()) => return Ok(ScriptFolder(path)),
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(_) => return Err("The shell integration folder could not be created.".into()),
-        }
-    }
-    Err("The shell integration folder could not be created.".into())
+    ScriptFolder::create(&std::env::temp_dir())
+        .map_err(|_| "The shell integration folder could not be created.".to_string())
 }
 
 fn write_script(folder: &ScriptFolder, name: &str, contents: &str) -> Result<PathBuf, String> {
-    let path = folder.path().join(name);
-    std::fs::write(&path, contents)
-        .map_err(|_| "A shell integration script could not be written.".to_string())?;
-    Ok(path)
+    folder
+        .write(name, contents)
+        .map_err(|_| "A shell integration script could not be written.".to_string())
+}
+
+fn script_text(template: &str, secret: &str) -> String {
+    template
+        .replace("__DAWSHA_SECRET__", secret)
+        .replace("__DAWSHA_MAX__", MARKER_PART_MAX)
 }
 
 fn bash_launch(args: &[String], secret: &str) -> Result<ShellIntegration, String> {
     let folder = script_folder()?;
-    let script = BASH.replace("__DAWSHA_SECRET__", secret);
-    let path = write_script(&folder, "bashrc", &script)?;
+    let path = write_script(&folder, "bashrc", &script_text(BASH, secret))?;
     let login = args.iter().any(|arg| arg == "-l" || arg == "--login");
     let mut launch_args = vec!["--init-file".into(), path.to_string_lossy().into_owned()];
     launch_args.extend(
@@ -108,40 +93,37 @@ fn bash_launch(args: &[String], secret: &str) -> Result<ShellIntegration, String
     })
 }
 
-fn zsh_launch(args: &[String], secret: &str) -> Result<ShellIntegration, String> {
+fn zsh_launch(args: &[String], secret: &str) -> Result<Option<ShellIntegration>, String> {
+    // Without a known home there are no profile files to hand on to, so the shell starts unchanged.
+    let Some(user) = ["ZDOTDIR", "HOME", "USERPROFILE"]
+        .iter()
+        .find_map(std::env::var_os)
+    else {
+        return Ok(None);
+    };
     let folder = script_folder()?;
-    let user = std::env::var_os("ZDOTDIR")
-        .or_else(|| std::env::var_os("HOME"))
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from)
-        .map_or_else(std::env::temp_dir, PathBuf::from);
     for startup in [".zshenv", ".zprofile", ".zlogin"] {
         let script = format!(
-            "ZDOTDIR=\"$DAWSHA_USER_ZDOTDIR\"\n[[ -f \\\"$ZDOTDIR/{startup}\\\" ]] && source \\\"$ZDOTDIR/{startup}\\\"\nDAWSHA_USER_ZDOTDIR=$ZDOTDIR\nZDOTDIR=$DAWSHA_INJECT_ZDOTDIR\n"
+            "ZDOTDIR=$DAWSHA_USER_ZDOTDIR\n[[ -f \"$ZDOTDIR/{startup}\" ]] && source \"$ZDOTDIR/{startup}\"\nDAWSHA_USER_ZDOTDIR=$ZDOTDIR\nZDOTDIR=$DAWSHA_INJECT_ZDOTDIR\n"
         );
         write_script(&folder, startup, &script)?;
     }
-    write_script(&folder, ".zshrc", &ZSH.replace("__DAWSHA_SECRET__", secret))?;
+    write_script(&folder, ".zshrc", &script_text(ZSH, secret))?;
     let mut launch_args = args.to_vec();
     launch_args.push("-i".into());
-    Ok(ShellIntegration {
+    let injected = folder.path().to_string_lossy().into_owned();
+    Ok(Some(ShellIntegration {
         args: launch_args,
         env: vec![
             (
                 "DAWSHA_USER_ZDOTDIR".into(),
                 user.to_string_lossy().into_owned(),
             ),
-            (
-                "DAWSHA_INJECT_ZDOTDIR".into(),
-                folder.path().to_string_lossy().into_owned(),
-            ),
-            (
-                "ZDOTDIR".into(),
-                folder.path().to_string_lossy().into_owned(),
-            ),
+            ("DAWSHA_INJECT_ZDOTDIR".into(), injected.clone()),
+            ("ZDOTDIR".into(), injected),
         ],
         folder: Some(folder),
-    })
+    }))
 }
 
 /// Adds Electron's PowerShell-style prompt markers to an interactive PowerShell command line.
@@ -186,7 +168,9 @@ function global:prompt {
     $duration = if ($global:__DawshaStarted) { [Math]::Max(0, [int64]$global:__DawshaStarted.ElapsedMilliseconds) } else { 0 }
     $command64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($global:__DawshaCommand))
     $folder64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($global:__DawshaStartedFolder))
-    [Console]::Write("$esc]133;D;$code;$duration;$command64;$folder64;$global:__DawshaSecret$bel")
+    if ($command64.Length -le __DAWSHA_MAX__ -and $folder64.Length -le __DAWSHA_MAX__) {
+      [Console]::Write("$esc]133;D;$code;$duration;$command64;$folder64;$global:__DawshaSecret$bel")
+    }
     $global:__DawshaCommand = $null
     $global:__DawshaStarted = $null
   }
@@ -199,7 +183,7 @@ function global:prompt {
   return "$text$esc]133;B$bel"
 }
 "#;
-    let script = script.replace("__DAWSHA_SECRET__", secret);
+    let script = script_text(script, secret);
     let mut result = args.to_vec();
     result.extend([
         "-NoLogo".into(),
@@ -252,35 +236,51 @@ else
   [[ -f ~/.bashrc ]] && source ~/.bashrc
 fi
 __dawsha_secret='__DAWSHA_SECRET__'
-__dawsha_folder=$PWD
-__dawsha_start=$SECONDS
+__dawsha_ran=0
+__dawsha_start=0
+__dawsha_seconds=0
+__dawsha_folder=''
+__dawsha_history=''
+__dawsha_report() {
+  [[ $2 =~ ^[[:space:]]*[0-9]+\*?[[:space:]]+(.*)$ ]] || return
+  local command=${BASH_REMATCH[1]} folder=$__dawsha_folder command64 folder64
+  local duration=$(( (SECONDS - __dawsha_seconds) * 1000 ))
+  local now=${EPOCHREALTIME//[!0-9]/}
+  if [[ -n $now ]]; then duration=$(( (10#$now - __dawsha_start) / 1000 )); fi
+  if [[ $OSTYPE == msys* ]]; then folder=${folder//\//\\}; fi
+  command64=$(printf '%s' "$command" | base64 | tr -d '\n')
+  folder64=$(printf '%s' "$folder" | base64 | tr -d '\n')
+  (( ${#command64} <= __DAWSHA_MAX__ && ${#folder64} <= __DAWSHA_MAX__ )) || return
+  printf '\033]133;D;%s;%s;%s;%s;%s\007' "$1" "$duration" "$command64" "$folder64" "$__dawsha_secret"
+}
 __dawsha_prompt() {
   local code=$?
-  local duration=$(( (SECONDS - __dawsha_start) * 1000 ))
-  local command64 folder64 command
-  command=$(fc -ln -1)
-  command64=$(printf '%s' "$command" | base64 | tr -d '\n')
-  folder64=$(printf '%s' "$__dawsha_folder" | base64 | tr -d '\n')
-  printf '\033]133;D;%s;%s;%s;%s;%s\007' "$code" "$duration" "$command64" "$folder64" "$__dawsha_secret"
-  local uri=$PWD
+  local entry=$(HISTTIMEFORMAT= builtin history 1)
+  if (( __dawsha_ran )) && [[ -o history ]] && [[ $entry != "$__dawsha_history" || ( -z $HISTIGNORE && ! $HISTCONTROL =~ ignorespace|ignoreboth ) ]]; then
+    __dawsha_report "$code" "$entry"
+  fi
+  __dawsha_ran=0
+  __dawsha_history=$entry
+  local here=$PWD uri
+  if [[ $OSTYPE == msys* ]]; then here=$(builtin pwd -W); uri=/$here; else uri=$here; fi
+  __dawsha_folder=$here
   uri=${uri//%/%25}; uri=${uri//#/%23}; uri=${uri//\?/%3F}
   printf '\033]7;file://localhost%s\007\033]133;A\007' "$uri"
-  __dawsha_folder=$PWD
-  __dawsha_start=$SECONDS
 }
 PROMPT_COMMAND=(__dawsha_prompt "${PROMPT_COMMAND[@]}")
 PS1="$PS1"'\[\e]133;B\a\]'
-PS0=$'\e]133;C\a'"$PS0"
+PS0='${PS0:$((__dawsha_ran=1,__dawsha_seconds=SECONDS,__dawsha_start=10#0${EPOCHREALTIME//[!0-9]/},0)):0}'$'\e]133;C\a'"$PS0"
 "#;
 
 const ZSH: &str = r#"
 ZDOTDIR=$DAWSHA_USER_ZDOTDIR
 [[ -f $ZDOTDIR/.zshrc ]] && source "$ZDOTDIR/.zshrc"
 autoload -Uz add-zsh-hook
+zmodload zsh/datetime
 __dawsha_secret='__DAWSHA_SECRET__'
 __dawsha_command=''
 __dawsha_folder=''
-__dawsha_started=$EPOCHREALTIME
+__dawsha_started=0
 __dawsha_preexec() {
   __dawsha_command=$1
   __dawsha_folder=$PWD
@@ -289,14 +289,19 @@ __dawsha_preexec() {
 }
 __dawsha_precmd() {
   local code=$?
-  local duration=$(( (EPOCHREALTIME - __dawsha_started) * 1000 ))
-  local command64 folder64
-  command64=$(printf '%s' "$__dawsha_command" | base64 | tr -d '\n')
-  folder64=$(printf '%s' "$__dawsha_folder" | base64 | tr -d '\n')
-  printf '\033]133;D;%s;%s;%s;%s;%s\007' "$code" "$duration" "$command64" "$folder64" "$__dawsha_secret"
+  if [[ -n $__dawsha_command ]]; then
+    local -i duration=$(( (EPOCHREALTIME - __dawsha_started) * 1000 ))
+    local command64 folder64
+    command64=$(printf '%s' "$__dawsha_command" | base64 | tr -d '\n')
+    folder64=$(printf '%s' "$__dawsha_folder" | base64 | tr -d '\n')
+    if (( $#command64 <= __DAWSHA_MAX__ && $#folder64 <= __DAWSHA_MAX__ )); then
+      printf '\033]133;D;%s;%s;%s;%s;%s\007' "$code" "$duration" "$command64" "$folder64" "$__dawsha_secret"
+    fi
+    __dawsha_command=''
+  fi
   local uri=$PWD
-  uri=${uri//%/%25}; uri=${uri//#/%23}; uri=${uri//\?/%3F}
-  printf '\033]7;file://localhost%s\007\033]133;A\007'
+  uri=${uri//\%/%25}; uri=${uri//\#/%23}; uri=${uri//\?/%3F}
+  printf '\033]7;file://localhost%s\007\033]133;A\007' "$uri"
 }
 add-zsh-hook preexec __dawsha_preexec
 add-zsh-hook precmd __dawsha_precmd

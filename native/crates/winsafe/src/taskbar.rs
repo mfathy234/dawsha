@@ -52,26 +52,16 @@ impl<S: TaskbarSink> TaskbarController<S> {
     }
 }
 
-/// The platform's taskbar sink.
-#[derive(Default)]
-pub struct SystemTaskbar;
-
-/// Updates the process-wide taskbar controller, skipping values already shown.
-pub fn sync_system_taskbar(state: TaskbarState) -> Result<bool, String> {
-    static CONTROLLER: std::sync::OnceLock<std::sync::Mutex<TaskbarController<SystemTaskbar>>> =
-        std::sync::OnceLock::new();
-    let controller =
-        CONTROLLER.get_or_init(|| std::sync::Mutex::new(TaskbarController::new(SystemTaskbar)));
-    let mut controller = controller
-        .lock()
-        .map_err(|_| "Taskbar state could not be updated.".to_string())?;
-    controller.update(state)
+/// The platform's taskbar sink, for the button of one window.
+pub struct SystemTaskbar {
+    /// The window's handle.
+    pub hwnd: isize,
 }
 
 impl TaskbarSink for SystemTaskbar {
     fn apply(&mut self, state: TaskbarState) -> Result<(), String> {
         #[cfg(windows)]
-        return windows_apply(state);
+        return windows_apply(self.hwnd, state);
         #[cfg(not(windows))]
         {
             let _ = state;
@@ -82,26 +72,23 @@ impl TaskbarSink for SystemTaskbar {
 
 #[cfg(windows)]
 #[allow(unsafe_code)]
-fn windows_apply(state: TaskbarState) -> Result<(), String> {
-    use windows::core::PCWSTR;
+fn windows_apply(hwnd: isize, state: TaskbarState) -> Result<(), String> {
+    use windows::Win32::Foundation::{HWND, RPC_E_CHANGED_MODE};
     use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
-    use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
 
-    let title: Vec<u16> = "Dawsha Native (preview)"
-        .encode_utf16()
-        .chain(Some(0))
-        .collect();
-    // SAFETY: The title buffer is NUL-terminated and remains alive while FindWindowW reads it.
-    let hwnd = unsafe { FindWindowW(PCWSTR::null(), PCWSTR(title.as_ptr())) }
-        .map_err(|_| "Windows could not find the Dawsha taskbar button.".to_string())?;
+    // The value is only compared by Windows, which refuses a handle that is no window.
+    let hwnd = HWND(std::ptr::with_exposed_provenance_mut(hwnd.cast_unsigned()));
     // SAFETY: This worker initializes COM on its own thread and balances successful initialization below.
     let initialized = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
-    if initialized.is_err() {
+    // A pooled thread that already uses the other COM model can still reach the taskbar.
+    if initialized.is_err() && initialized != RPC_E_CHANGED_MODE {
         return Err("Windows could not prepare taskbar updates.".to_string());
     }
     let result = update_taskbar(hwnd, state);
-    // SAFETY: CoInitializeEx succeeded on this thread.
-    unsafe { CoUninitialize() };
+    if initialized.is_ok() {
+        // SAFETY: CoInitializeEx succeeded on this thread.
+        unsafe { CoUninitialize() };
+    }
     result
 }
 
@@ -149,7 +136,7 @@ fn apply_progress(
             (flag, progress.percent)
         }
     };
-    // SAFETY: hwnd is a live window returned by FindWindowW.
+    // SAFETY: The call takes the handle by value and fails on one that is no window.
     unsafe { taskbar.SetProgressState(hwnd, flag) }
         .map_err(|_| "Windows could not update taskbar progress.".to_string())?;
     if progress.is_some_and(|progress| progress.state != 3) {
@@ -170,13 +157,18 @@ fn apply_badge(
     use windows::core::PCWSTR;
     use windows::Win32::UI::WindowsAndMessaging::{CreateIcon, DestroyIcon, HICON};
 
-    let (and_mask, xor_mask, description) = badge_icon(waiting);
-    // SAFETY: Each icon mask contains 32 bytes for a 16 by 16 monochrome image.
+    let pixels = overlay_bitmap(waiting);
+    let mask = transparency_mask(&pixels);
     let icon = if waiting == 0 {
         HICON::default()
     } else {
-        unsafe { CreateIcon(None, 16, 16, 1, 1, and_mask.as_ptr(), xor_mask.as_ptr()) }
+        // SAFETY: The mask holds 32 rows of 32 bits and the pixels 32 by 32 values of 32 bits.
+        unsafe { CreateIcon(None, 32, 32, 1, 32, mask.as_ptr(), pixels.as_ptr()) }
             .map_err(|_| "Windows could not draw the taskbar badge.".to_string())?
+    };
+    let description = match waiting {
+        0 => String::new(),
+        count => format!("{count} waiting for you"),
     };
     let wide: Vec<u16> = description.encode_utf16().chain(Some(0)).collect();
     // SAFETY: The icon and description remain valid for the duration of the call.
@@ -191,71 +183,73 @@ fn apply_badge(
     overlay.map_err(|_| "Windows could not update the taskbar badge.".to_string())
 }
 
-#[cfg(windows)]
-fn badge_icon(waiting: usize) -> ([u8; 32], [u8; 32], String) {
-    let label = if waiting > 9 {
-        "9+".to_string()
-    } else {
-        waiting.to_string()
-    };
-    let patterns: &[&[&str]] = if label == "9+" {
-        &[
-            &["111", "101", "111", "001", "111"],
-            &["000", "010", "111", "010", "000"],
-        ]
-    } else {
-        let digits = [
-            ["111", "101", "101", "101", "111"],
-            ["010", "110", "010", "010", "111"],
-            ["111", "001", "111", "100", "111"],
-            ["111", "001", "111", "001", "111"],
-            ["101", "101", "111", "001", "001"],
-            ["111", "100", "111", "001", "111"],
-            ["111", "100", "111", "101", "111"],
-            ["111", "001", "010", "010", "010"],
-            ["111", "101", "111", "101", "111"],
-            ["111", "101", "111", "001", "111"],
-        ];
-        let digit = waiting.min(9);
-        let selected = digits.get(digit).map_or(&digits[0], |pattern| pattern);
-        return draw_badge(&[selected], label);
-    };
-    draw_badge(patterns, label)
-}
+const SIZE: usize = 32;
+const AMBER: [u8; 4] = [0x24, 0xa5, 0xf5, 255];
+const INK: [u8; 4] = [0x04, 0x12, 0x1a, 255];
+const PLUS: [&str; 5] = ["000", "010", "111", "010", "000"];
+const DIGITS: [[&str; 5]; 10] = [
+    ["111", "101", "101", "101", "111"],
+    ["010", "110", "010", "010", "111"],
+    ["111", "001", "111", "100", "111"],
+    ["111", "001", "111", "001", "111"],
+    ["101", "101", "111", "001", "001"],
+    ["111", "100", "111", "001", "111"],
+    ["111", "100", "111", "101", "111"],
+    ["111", "001", "010", "010", "010"],
+    ["111", "101", "111", "101", "111"],
+    ["111", "101", "111", "001", "111"],
+];
 
-#[cfg(windows)]
-fn draw_badge(patterns: &[&[&str]], label: String) -> ([u8; 32], [u8; 32], String) {
-    let mut and_mask = [0xff; 32];
-    let mut xor_mask = [0; 32];
-    let scale = 2;
-    let width = patterns.len() * (3 * scale + scale) - scale;
-    let left = (16usize.saturating_sub(width)) / 2;
-    let top = 3usize;
-    for (digit_index, rows) in patterns.iter().enumerate() {
-        for (row_index, row) in rows.iter().enumerate() {
-            for (column_index, pixel) in row.bytes().enumerate() {
-                if pixel != b'1' {
-                    continue;
-                }
-                for dy in 0..scale {
-                    for dx in 0..scale {
-                        let x = left + digit_index * 4 * scale + column_index * scale + dx;
-                        let y = top + row_index * scale + dy;
-                        if x >= 16 || y >= 16 {
-                            continue;
-                        }
-                        let byte = y * 2 + x / 8;
-                        let bit = 0x80 >> (x % 8);
-                        if let Some(mask) = and_mask.get_mut(byte) {
-                            *mask &= !bit;
-                        }
-                        if let Some(mask) = xor_mask.get_mut(byte) {
-                            *mask |= bit;
-                        }
-                    }
+/// The released badge: a 32 by 32 BGRA picture of an amber disc with the count, or "9+" above nine.
+pub fn overlay_bitmap(count: usize) -> Vec<u8> {
+    let mut pixels = vec![0u8; SIZE * SIZE * 4];
+    for y in 0..SIZE {
+        for x in 0..SIZE {
+            // Distances from the centre, doubled so they stay whole numbers.
+            let (dx, dy) = ((2 * x + 1).abs_diff(SIZE), (2 * y + 1).abs_diff(SIZE));
+            if dx * dx + dy * dy <= (SIZE - 1) * (SIZE - 1) {
+                put(&mut pixels, x, y, AMBER);
+            }
+        }
+    }
+    let glyphs: &[[&str; 5]] = match DIGITS.get(count) {
+        Some(digit) => std::slice::from_ref(digit),
+        None => &[DIGITS[9], PLUS],
+    };
+    let scale = if glyphs.len() > 1 { 3 } else { 4 };
+    let width = glyphs.len() * 4 * scale - scale;
+    let (left, top) = ((SIZE - width + 1) / 2, (SIZE - 5 * scale + 1) / 2);
+    for (index, rows) in glyphs.iter().enumerate() {
+        for (row, cells) in rows.iter().enumerate() {
+            for (column, _) in cells.bytes().enumerate().filter(|(_, cell)| *cell == b'1') {
+                let x = left + (index * 4 + column) * scale;
+                let y = top + row * scale;
+                for offset in 0..scale * scale {
+                    put(&mut pixels, x + offset % scale, y + offset / scale, INK);
                 }
             }
         }
     }
-    (and_mask, xor_mask, format!("{label} sessions waiting"))
+    pixels
+}
+
+fn put(pixels: &mut [u8], x: usize, y: usize, colour: [u8; 4]) {
+    let at = (y * SIZE + x) * 4;
+    if let Some(pixel) = pixels.get_mut(at..at + 4) {
+        pixel.copy_from_slice(&colour);
+    }
+}
+
+/// The one-bit mask beside the colour picture: a set bit is a pixel that lets the taskbar through.
+#[cfg(windows)]
+fn transparency_mask(pixels: &[u8]) -> [u8; SIZE * SIZE / 8] {
+    let mut mask = [0u8; SIZE * SIZE / 8];
+    for (index, pixel) in pixels.chunks_exact(4).enumerate() {
+        if pixel.get(3) == Some(&0) {
+            if let Some(byte) = mask.get_mut(index / 8) {
+                *byte |= 0x80 >> (index % 8);
+            }
+        }
+    }
+    mask
 }

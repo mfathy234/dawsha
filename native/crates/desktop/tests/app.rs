@@ -117,40 +117,47 @@ fn directory_events_change_only_shell_pane_folders() {
     );
 }
 
-#[test]
-fn quit_names_unsaved_request_commit_row_and_chat_work() {
+/// An app with one saved request open, its editor holding exactly what is saved.
+fn app_with_an_open_request() -> App {
     let mut app = app_with(&[]);
-    app.http.sending = true;
-    app.files.scm.commit_message = "unfinished commit".into();
-    app.db.edit_row = Some(2);
-    app.chat.draft = "unfinished prompt".into();
-    let _ = update(&mut app, Msg::Quit);
-    let items = app.confirm_quit.expect("unsaved work needs a decision");
-    assert!(items.contains(&"HTTP request in progress".into()));
-    assert!(items.contains(&"Commit message".into()));
-    assert!(items.contains(&"Database row 3 edit".into()));
-    assert!(items.contains(&"Chat draft".into()));
-}
-
-#[test]
-fn quit_names_a_changed_http_request_by_its_request_id() {
-    let mut app = app_with(&[]);
+    let request = serde_json::json!({
+        "name": "List orders",
+        "method": "GET",
+        "url": "https://example.test",
+    });
+    app.http.editor = iced::widget::text_editor::Content::with_text(&request.to_string());
     app.http.workspace = Some(serde_json::json!({
-        "collections": [{
-            "id": "collection-1",
-            "requests": {"request-7": {"method": "GET", "url": "https://example.test"}}
-        }]
+        "collections": [{"id": "collection-1", "requests": {"request-7": request}}]
     }));
     app.http.collection_id = Some("collection-1".into());
     app.http.request_id = Some("request-7".into());
+    app
+}
+
+#[test]
+fn quit_names_an_unsaved_change_and_lists_running_work_apart() {
+    let mut app = app_with_an_open_request();
     app.http.editor = iced::widget::text_editor::Content::with_text(
-        r#"{"method":"POST","url":"https://example.test"}"#,
+        r#"{"name":"List orders","method":"POST","url":"https://example.test"}"#,
     );
+    app.http.sending = true;
+    app.files.scm.commit_message = "unfinished commit".into();
     let _ = update(&mut app, Msg::Quit);
-    assert!(app
-        .confirm_quit
-        .expect("unsaved request")
-        .contains(&"HTTP request request-7".into()));
+    assert_eq!(
+        app.confirm_quit,
+        Some(vec![
+            "Commit message".to_string(),
+            "HTTP request List orders".to_string(),
+        ])
+    );
+    assert_eq!(app.quit_stops, ["HTTP request in progress"]);
+}
+
+#[test]
+fn a_request_that_was_only_opened_is_not_unsaved() {
+    let mut app = app_with_an_open_request();
+    let _ = update(&mut app, Msg::Quit);
+    assert_eq!(app.confirm_quit, None);
 }
 
 #[test]
@@ -411,7 +418,7 @@ fn settings_import_preview_requires_an_apply_message() {
         changed: vec!["theme".into()],
         lines: vec!["Theme: Dawsha → Nord".into()],
     };
-    let _ = update(&mut app, Msg::SettingsImported(Ok(Some(preview))));
+    let _ = update(&mut app, Msg::SettingsImported(Ok(Some(Box::new(preview)))));
     assert_eq!(app.settings, Settings::default());
     assert!(app.settings_import.is_some());
 
@@ -434,7 +441,7 @@ fn applying_an_import_preserves_settings_changed_after_the_preview_opened() {
         changed: vec!["theme".into()],
         lines: vec!["Theme: Dawsha → Nord".into()],
     };
-    let _ = update(&mut app, Msg::SettingsImported(Ok(Some(preview))));
+    let _ = update(&mut app, Msg::SettingsImported(Ok(Some(Box::new(preview)))));
     app.settings.theme = dawsha_desktop::settings::Theme::Paper;
 
     let _ = update(&mut app, Msg::ApplySettingsImport);

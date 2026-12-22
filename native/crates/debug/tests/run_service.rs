@@ -84,6 +84,19 @@ impl PortsPort for NoPorts {
     }
 }
 
+struct RecordingPorts(Arc<Mutex<Vec<(u32, u16)>>>);
+
+impl PortsPort for RecordingPorts {
+    fn owner(&self, _port: u16) -> Option<PortOwner> {
+        None
+    }
+
+    fn stop(&self, pid: u32, port: u16) -> bool {
+        self.0.lock().expect("stopped owners").push((pid, port));
+        true
+    }
+}
+
 struct NoAdapters;
 
 impl AdapterOpener for NoAdapters {
@@ -93,6 +106,14 @@ impl AdapterOpener for NoAdapters {
 }
 
 fn service(root: &Path, events: Arc<Mutex<Vec<DebugEvent>>>) -> RunService {
+    service_with_ports(root, events, Arc::new(NoPorts))
+}
+
+fn service_with_ports(
+    root: &Path,
+    events: Arc<Mutex<Vec<DebugEvent>>>,
+    ports: Arc<dyn PortsPort>,
+) -> RunService {
     let sink = Arc::clone(&events);
     let emit: Arc<dyn Fn(DebugEvent) + Send + Sync> =
         Arc::new(move |event| sink.lock().expect("events").push(event));
@@ -114,7 +135,7 @@ fn service(root: &Path, events: Arc<Mutex<Vec<DebugEvent>>>) -> RunService {
         toolchain: Arc::new(toolchain),
         sessions,
         opener: Arc::new(NoAdapters),
-        ports: Arc::new(NoPorts),
+        ports,
         trust: None,
         spawner: Arc::new(FakeSpawner {
             launched: Mutex::new(Vec::new()),
@@ -124,6 +145,20 @@ fn service(root: &Path, events: Arc<Mutex<Vec<DebugEvent>>>) -> RunService {
         fake_adapter: None,
         early_exit: Duration::from_millis(50),
     })
+}
+
+#[test]
+fn stopping_a_port_owner_sends_the_confirmed_process_and_port_to_the_owner_service() {
+    let root = temp_folder("run-service-port-owner");
+    let stopped = Arc::new(Mutex::new(Vec::new()));
+    let runs = service_with_ports(
+        &root,
+        Arc::new(Mutex::new(Vec::new())),
+        Arc::new(RecordingPorts(Arc::clone(&stopped))),
+    );
+
+    assert!(runs.stop_port_owner(1234, 5173));
+    assert_eq!(*stopped.lock().expect("stopped owners"), vec![(1234, 5173)]);
 }
 
 fn custom(name: &str) -> CustomConfigInput {
@@ -221,6 +256,24 @@ fn stop_marks_a_running_app_as_exited() {
         .list()
         .iter()
         .any(|item| item.id == app.id && item.status == AppStatus::Exited));
+}
+
+#[test]
+fn stop_all_finishes_every_app_in_the_requested_project() {
+    let root = temp_folder("run-service-stop-all");
+    let folder = folder_text(&root);
+    let id = save_config(&folder, &custom("Stop all targets")).expect("save");
+    let runs = service(&root, Arc::new(Mutex::new(Vec::new())));
+    let first = runs.run(&folder, &id, RunMode::Run, RunOptions::default());
+    let second = runs.run(&folder, &id, RunMode::Run, RunOptions::default());
+    assert!(matches!(first, RunOutcome::Ok(_)));
+    assert!(matches!(second, RunOutcome::Ok(_)));
+
+    runs.stop_all(&folder);
+
+    assert!(runs.list().iter().all(|app| {
+        app.folder != folder || matches!(app.status, AppStatus::Exited | AppStatus::Failed)
+    }));
 }
 
 #[test]

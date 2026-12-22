@@ -1,5 +1,8 @@
 //! Incremental, bounded parsing of terminal OSC events that the window can act on.
 
+use dawsha_core::local_path::is_local;
+use std::path::Path;
+
 const OSC_MAX_BYTES: usize = 12_000;
 
 /// A shell or terminal event carried by an OSC sequence.
@@ -18,7 +21,7 @@ pub enum OscEvent {
     Directory(String),
 }
 
-/// Incrementally parses OSC data without retaining a sequence larger than 8 KiB.
+/// Incrementally parses OSC data without retaining a sequence larger than 12,000 bytes.
 #[derive(Default)]
 pub struct OscParser {
     data: Option<Vec<u8>>,
@@ -50,32 +53,39 @@ impl OscParser {
     pub fn feed(&mut self, bytes: &[u8]) -> Vec<OscEvent> {
         let mut events = Vec::new();
         for byte in bytes {
-            if self.data.is_none() {
-                if self.escape && *byte == b']' {
-                    self.data = Some(Vec::new());
-                }
-                self.escape = *byte == 0x1b;
-                continue;
-            }
-            if *byte == 0x07 || self.escape && *byte == b'\\' {
-                if let Some(data) = self.data.take() {
-                    if let Some(event) = parse_event(&data, self.secret.as_deref()) {
-                        events.push(event);
-                    }
-                }
-                self.escape = false;
-            } else if let Some(data) = self.data.as_mut() {
-                if self.escape {
-                    data.push(0x1b);
-                    self.escape = false;
-                }
-                data.push(*byte);
-                if data.len() > OSC_MAX_BYTES {
+            if self.data.is_some() {
+                if self.escape && *byte != b'\\' {
+                    // Any other escape abandons the sequence and may start the next one.
                     self.data = None;
+                } else {
+                    self.data_byte(*byte, &mut events);
+                    continue;
                 }
             }
+            if self.escape && *byte == b']' {
+                self.data = Some(Vec::new());
+            }
+            self.escape = *byte == 0x1b;
         }
         events
+    }
+
+    fn data_byte(&mut self, byte: u8, events: &mut Vec<OscEvent>) {
+        if byte == 0x07 || self.escape {
+            if let Some(data) = self.data.take() {
+                events.extend(parse_event(&data, self.secret.as_deref()));
+            }
+            self.escape = false;
+        } else if byte == 0x1b {
+            self.escape = true;
+        } else if byte == 0x18 || byte == 0x1a {
+            self.data = None;
+        } else if let Some(data) = self.data.as_mut() {
+            data.push(byte);
+            if data.len() > OSC_MAX_BYTES {
+                self.data = None;
+            }
+        }
     }
 }
 
@@ -120,49 +130,83 @@ fn parse_event(data: &[u8], secret: Option<&str>) -> Option<OscEvent> {
     None
 }
 
+const COMMAND_MARKER: &[u8] = b"\x1b]133;D";
+
 /// Removes complete command completion OSC sequences, including their command text and secret.
 pub fn strip_command_sequences(bytes: &[u8]) -> Vec<u8> {
     strip_command_sequences_pending(bytes).0
 }
 
-/// Removes complete command sequences and returns any incomplete sequence for the next PTY read.
+/// Removes command sequences and returns any unfinished one for the next PTY read. What is held never
+/// grows past the parser's limit: a longer sequence is not one of ours and is let through.
 pub fn strip_command_sequences_pending(bytes: &[u8]) -> (Vec<u8>, Vec<u8>) {
     let mut out = Vec::with_capacity(bytes.len());
-    let mut index = 0;
-    while index < bytes.len() {
-        let marker = b"\x1b]133;D";
-        if bytes.get(index..index.saturating_add(marker.len())) == Some(marker) {
-            let mut end = index + 7;
-            while end < bytes.len() && bytes[end] != 0x07 {
-                if bytes[end] == 0x1b && bytes.get(end + 1) == Some(&b'\\') {
-                    end += 2;
-                    break;
-                }
-                end += 1;
-            }
-            if end == bytes.len() {
-                return (out, bytes[index..].to_vec());
-            }
-            if end < bytes.len() && bytes[end] == 0x07 {
-                end += 1;
-            }
-            index = end;
-        } else if bytes[index] == 0x1b {
-            let remaining = &bytes[index..];
-            if marker.starts_with(remaining) {
-                return (out, remaining.to_vec());
-            }
-            out.push(bytes[index]);
-            index += 1;
-        } else {
-            out.push(bytes[index]);
-            index += 1;
+    let mut rest = bytes;
+    while let Some((&first, tail)) = rest.split_first() {
+        if first == 0x1b && rest.len() < COMMAND_MARKER.len() && COMMAND_MARKER.starts_with(rest) {
+            return (out, rest.to_vec());
         }
+        if rest.starts_with(COMMAND_MARKER) {
+            match marker_end(rest) {
+                MarkerEnd::At(end) => {
+                    rest = rest.get(end..).unwrap_or_default();
+                    continue;
+                }
+                MarkerEnd::Open => return (out, rest.to_vec()),
+                MarkerEnd::TooLong => {}
+            }
+        }
+        out.push(first);
+        rest = tail;
     }
     (out, Vec::new())
 }
 
+/// What a recording still gets of the bytes held when a session exits: all of them, unless they are
+/// an unfinished command sequence.
+pub fn held_for_recording(held: Vec<u8>) -> Vec<u8> {
+    if held.starts_with(COMMAND_MARKER) {
+        Vec::new()
+    } else {
+        held
+    }
+}
+
+enum MarkerEnd {
+    At(usize),
+    Open,
+    TooLong,
+}
+
+/// Where the sequence at the start of `bytes` ends, by the same rules as [`OscParser::feed`].
+fn marker_end(bytes: &[u8]) -> MarkerEnd {
+    for (index, byte) in bytes.iter().enumerate().skip(2) {
+        match byte {
+            0x07 | 0x18 | 0x1a => return MarkerEnd::At(index + 1),
+            0x1b => {
+                return match bytes.get(index + 1) {
+                    Some(b'\\') => MarkerEnd::At(index + 2),
+                    Some(_) => MarkerEnd::At(index),
+                    None => MarkerEnd::Open,
+                }
+            }
+            _ if index - 1 > OSC_MAX_BYTES => return MarkerEnd::TooLong,
+            _ => {}
+        }
+    }
+    MarkerEnd::Open
+}
+
+/// The folder in a `file://` address. One on a network share or a device is dropped, judged after
+/// decoding, because only looking at it would make Windows send the login proof to that host.
 fn decode_directory(uri: &str) -> Option<String> {
+    decode_any_directory(uri).filter(|path| {
+        let bare = path.trim_start_matches(['/', '\\']);
+        path.len() - bare.len() < 2 && is_local(Path::new(path))
+    })
+}
+
+fn decode_any_directory(uri: &str) -> Option<String> {
     let path = uri.strip_prefix("localhost").unwrap_or(uri);
     if path.starts_with('/') && path.as_bytes().get(2) == Some(&b':') {
         return decode_uri_path(&path[1..]);

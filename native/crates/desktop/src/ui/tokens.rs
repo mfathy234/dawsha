@@ -69,7 +69,9 @@ pub const TOP_BAR: f32 = 48.0;
 /// Width of the left project sidebar.
 pub const SIDEBAR: f32 = 272.0;
 /// Default width of the side panel.
-pub const SIDE_PANEL: f32 = 360.0;
+pub const SIDE_PANEL: f32 = 380.0;
+/// The side panel's tabs: an icon over a word.
+pub const PANEL_TAB: f32 = 52.0;
 /// Height of a single-line list row.
 pub const ROW: f32 = 40.0;
 /// Height of a two-line list row.

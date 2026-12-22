@@ -42,7 +42,7 @@ impl From<std::io::Error> for SessionError {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct SpawnSpec {
     pub program: String,
     pub args: Vec<String>,
@@ -50,6 +50,21 @@ pub struct SpawnSpec {
     pub env: Vec<(String, String)>,
     pub cols: u16,
     pub rows: u16,
+}
+
+/// The environment's values are left out: one of them is the pane's secret.
+impl fmt::Debug for SpawnSpec {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let names: Vec<&str> = self.env.iter().map(|(name, _)| name.as_str()).collect();
+        f.debug_struct("SpawnSpec")
+            .field("program", &self.program)
+            .field("args", &self.args)
+            .field("cwd", &self.cwd)
+            .field("env", &names)
+            .field("cols", &self.cols)
+            .field("rows", &self.rows)
+            .finish()
+    }
 }
 
 pub struct Session {
@@ -175,6 +190,16 @@ impl Session {
             .map_err(|_| "The shell integration files could not be removed.".to_string())
     }
 
+    /// The last `lines` lines of the history and the screen.
+    pub fn tail(&self, lines: usize) -> String {
+        self.screen.tail(lines)
+    }
+
+    /// The bytes still held back from the recording, for a session that is ending.
+    pub fn take_held(&mut self) -> Vec<u8> {
+        dawsha_terminal::osc::held_for_recording(std::mem::take(&mut self.recording_pending))
+    }
+
     /// Scrolls the view back (positive) or forward (negative) through the history.
     pub fn scroll(&mut self, lines: i32) {
         self.screen.scroll(lines);
@@ -183,6 +208,11 @@ impl Session {
     /// How many lines the view is scrolled back; 0 is live.
     pub fn display_offset(&self) -> usize {
         self.screen.display_offset()
+    }
+
+    /// Text as the bytes its program expects for one insertion.
+    pub fn insertion(&self, text: &str) -> Vec<u8> {
+        dawsha_terminal::screen::insertion_bytes(text, self.screen.bracketed_paste())
     }
 
     /// Sends typed input to the program; the view returns to the live screen first.

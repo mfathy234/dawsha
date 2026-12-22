@@ -6,8 +6,8 @@ use crate::{
     mysql_values::{cell_size, loopback, millis, mysql_optional_value, string},
     sql_policy::{explain_sql, is_write_statement},
     types::{
-        DbColumn, DbTable, DbTableList, Driver, Engine, QueryResult, RunOptions, MAX_NODE_ITEMS,
-        MAX_RESULT_ROWS,
+        DbColumn, DbTable, DbTableList, Driver, Engine, Origin, QueryResult, RunOptions,
+        MAX_NODE_ITEMS, MAX_RESULT_ROWS,
     },
 };
 use mysql::{
@@ -126,10 +126,22 @@ impl MysqlClient {
     }
     /// Applies parameterized changes atomically and rolls back on a failed statement.
     pub fn apply(&self, info: &EditInfo, changes: &[Change]) -> Result<usize, String> {
+        self.apply_marking(info, changes, &Arc::default())
+    }
+    /// Like apply, leaving in failed one more than the index of the change that was
+    /// running when it failed, or zero when none was.
+    pub fn apply_marking(
+        &self,
+        info: &EditInfo,
+        changes: &[Change],
+        failed: &Arc<std::sync::atomic::AtomicUsize>,
+    ) -> Result<usize, String> {
+        let failed = Arc::clone(failed);
         let statements = build_statements(EditEngine::Mysql, info, changes)?;
         self.with_conn(move |conn| {
             conn.query_drop("START TRANSACTION").map_err(|e| e.to_string())?;
             for statement in &statements {
+                failed.store(statement.change + 1, std::sync::atomic::Ordering::SeqCst);
                 let params = MysqlParams::from_values(&statement.params);
                 let result = conn.exec_iter(&statement.sql, params.0).map_err(|e| e.to_string())?;
                 let affected = result.affected_rows();
@@ -139,6 +151,7 @@ impl MysqlClient {
                     return Err(format!("This change matched {affected} rows instead of one, so nothing was changed. Reload the rows and try again."));
                 }
             }
+            failed.store(0, std::sync::atomic::Ordering::SeqCst);
             conn.query_drop("COMMIT").map_err(|e| e.to_string())?;
             Ok(statements.len())
         })
@@ -293,6 +306,18 @@ fn stream(
         .iter()
         .map(|c| c.flags().contains(ColumnFlags::BINARY_FLAG))
         .collect::<Vec<_>>();
+    let sources: Vec<_> = result
+        .columns()
+        .as_ref()
+        .iter()
+        .map(|c| {
+            let table = c.org_table_str().into_owned();
+            (!table.is_empty()).then(|| {
+                let schema = c.schema_str().into_owned();
+                (schema, table, c.org_name_str().into_owned())
+            })
+        })
+        .collect();
     let affected = result.affected_rows();
     if columns.is_empty() {
         return Ok(QueryResult {
@@ -302,6 +327,7 @@ fn stream(
             truncated: false,
             ms: millis(started),
             affected: Some(affected),
+            origin: None,
         });
     }
     let cap = options.max_rows.clamp(1, MAX_RESULT_ROWS);
@@ -316,6 +342,7 @@ fn stream(
             truncated: false,
             ms: millis(started),
             affected: None,
+            origin: None,
         });
     };
     for row in rows_iter {
@@ -365,6 +392,7 @@ fn stream(
         truncated,
         ms: millis(started),
         affected: None,
+        origin: Origin::of(&sources),
     })
 }
 struct MysqlParams(Vec<MysqlValue>);

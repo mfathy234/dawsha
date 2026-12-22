@@ -9,6 +9,8 @@ pub type Engine = SqlEngine;
 pub struct EditColumn {
     pub name: String,
     pub kind: String,
+    /// The type as the server spells it, like nvarchar(120).
+    pub type_name: String,
     pub nullable: bool,
     pub read_only: bool,
     pub auto: bool,

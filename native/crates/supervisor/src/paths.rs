@@ -1,28 +1,26 @@
 //! Where the supervisor listens and keeps its per-launch credential.
 
 use dawsha_core::handshake::Credential;
+use dawsha_core::local_path::is_local;
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
 
 /// Canonicalizes a directory reported by a terminal and returns a plain path without a trailing
-/// separator, except for a filesystem root. Invalid or missing folders are ignored.
+/// separator, except for a filesystem root. Invalid or missing folders are ignored, and a network or
+/// device path is refused before any file call.
 pub fn existing_folder(value: &str) -> Option<String> {
     let path = std::path::Path::new(value);
-    if !path.is_absolute() {
+    if !is_local(path) || !path.is_absolute() {
         return None;
     }
     let canonical = path.canonicalize().ok()?;
-    if !canonical.is_dir() {
+    if !is_local(&canonical) || !canonical.is_dir() {
         return None;
     }
     let mut shown = canonical.to_string_lossy().into_owned();
     #[cfg(windows)]
-    {
-        if let Some(unc) = shown.strip_prefix(r"\\?\UNC\") {
-            shown = format!(r"\\{unc}");
-        } else if let Some(plain) = shown.strip_prefix(r"\\?\") {
-            shown = plain.to_owned();
-        }
+    if let Some(plain) = shown.strip_prefix(r"\\?\") {
+        shown = plain.to_owned();
     }
     if canonical.file_name().is_some() {
         while shown.ends_with(['\\', '/']) {

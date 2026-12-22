@@ -7,7 +7,7 @@ pub mod taskbar;
 
 pub use listening_tcp::{listening_tcp, ListeningTcp};
 pub use presence::{PresenceFacts, PresenceSource, SystemPresenceSource};
-pub use process_tree::{is_running, process_tree, TreeProcess};
+pub use process_tree::{is_running, process_exists, process_tree, TreeProcess};
 pub use taskbar::{SystemTaskbar, TaskbarController, TaskbarProgress, TaskbarSink, TaskbarState};
 
 /// Protects bytes with the current Windows user's DPAPI key.

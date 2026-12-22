@@ -2,10 +2,13 @@
 //! description, the checks and the review conversation. The words follow Electron's review view. Pure, so it is tested
 //! without a window or a provider.
 
+use crate::delivery_review::{colour, parse_patch, Confirm, Draft, Hunk, LineKind, Target};
 use crate::delivery_ui::provider_text;
 use dawsha_devops::model::{
-    PipelineStatus, ProviderKind, PullRequestDetail, ReviewThread, Reviewer, ReviewerVote,
+    LineAnchor, PipelineStatus, ProviderKind, PullRequestDetail, ReviewFile, ReviewThread,
+    Reviewer, ReviewerVote,
 };
+use std::collections::BTreeSet;
 
 /// The sentence shown while the pull request is read.
 pub const LOADING_DETAIL: &str = "Loading pull request…";
@@ -28,9 +31,23 @@ pub struct CommentLine {
 /// One review thread: where it sits, whether it is resolved, and its comments.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ThreadBlock {
+    /// The provider's id, used for actions and never shown.
+    pub id: String,
+    pub anchor: Option<LineAnchor>,
+    pub outdated: bool,
     pub heading: String,
     pub resolved: bool,
     pub comments: Vec<CommentLine>,
+}
+
+/// One changed file with its diff.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FileView {
+    pub path: String,
+    pub added: usize,
+    pub removed: usize,
+    pub too_large: bool,
+    pub hunks: Vec<Hunk>,
 }
 
 /// What the detail page shows for one pull request.
@@ -38,6 +55,12 @@ pub struct ThreadBlock {
 pub struct DetailView {
     pub url: String,
     pub number: u64,
+    /// Commit the review was read from, used to reject a review after the PR moves.
+    pub head_sha: String,
+    /// Source branch of the pull request.
+    pub branch: String,
+    /// Base branch of the pull request.
+    pub target: String,
     pub title: String,
     pub byline: String,
     pub pipeline: String,
@@ -47,6 +70,10 @@ pub struct DetailView {
     pub notices: Vec<String>,
     pub checks: Vec<CheckLine>,
     pub threads: Vec<ThreadBlock>,
+    /// The changed files and their diffs.
+    pub files: Vec<FileView>,
+    /// Rerunnable pipelines and their provider identifiers.
+    pub pipelines: Vec<(String, String, bool)>,
     pub new_comments: u64,
 }
 
@@ -58,6 +85,74 @@ pub struct DetailPane {
     pub provider: Option<ProviderKind>,
     pub view: Option<DetailView>,
     pub error: Option<String>,
+    /// The file whose diff is shown.
+    pub selected: String,
+    /// Comments written and not yet sent.
+    pub drafts: Vec<Draft>,
+    /// The open comment box.
+    pub composer: Option<Draft>,
+    /// The pull request's address, known before it is read.
+    pub url: String,
+    /// The thread the keyboard stepped to.
+    pub thread: Option<String>,
+    /// The changed line the keyboard is on.
+    pub cursor: Option<LineAnchor>,
+    /// The changed line under the pointer.
+    pub hovered: Option<LineAnchor>,
+    /// Threads folded to one line.
+    pub collapsed: BTreeSet<String>,
+    /// What waits for the person's yes.
+    pub confirm: Option<Confirm>,
+    /// Back returns to the Board.
+    pub from_board: bool,
+    /// The PR action currently running.
+    pub action_busy: bool,
+    /// Most recent action failure or success message.
+    pub action_notice: Option<String>,
+    /// Increasing request number used to ignore late results.
+    pub action_request: u64,
+}
+
+impl DetailView {
+    /// Line drafts whose line is no longer in the diff, because the pull request moved on.
+    pub fn unplaced<'a>(&self, drafts: &'a [Draft]) -> Vec<&'a Draft> {
+        drafts
+            .iter()
+            .filter(|draft| {
+                let Target::Line(anchor) = &draft.target else {
+                    return false;
+                };
+                let placed = self.files.iter().any(|file| {
+                    file.path == anchor.path
+                        && file
+                            .hunks
+                            .iter()
+                            .flat_map(|hunk| &hunk.lines)
+                            .any(|line| line.anchor(&file.path).as_ref() == Some(anchor))
+                });
+                draft.head_sha != self.head_sha || !placed
+            })
+            .collect()
+    }
+}
+
+fn file_view(file: &ReviewFile) -> FileView {
+    let mut hunks = parse_patch(&file.patch);
+    colour(&file.path, &mut hunks);
+    let count = |kind| {
+        hunks
+            .iter()
+            .flat_map(|hunk| &hunk.lines)
+            .filter(|line| line.kind == kind)
+            .count()
+    };
+    FileView {
+        path: file.path.clone(),
+        added: count(LineKind::Added),
+        removed: count(LineKind::Removed),
+        too_large: file.too_large,
+        hunks,
+    }
 }
 
 impl DetailPane {
@@ -69,6 +164,19 @@ impl DetailPane {
             provider,
             view: None,
             error: None,
+            selected: String::new(),
+            drafts: Vec::new(),
+            composer: None,
+            url: String::new(),
+            thread: None,
+            cursor: None,
+            hovered: None,
+            collapsed: BTreeSet::new(),
+            confirm: None,
+            from_board: false,
+            action_busy: false,
+            action_notice: None,
+            action_request: 0,
         }
     }
 }
@@ -192,6 +300,9 @@ fn thread_block(thread: &ReviewThread) -> ThreadBlock {
         .collect::<Vec<_>>()
         .join(" ");
     ThreadBlock {
+        id: thread.id.clone(),
+        anchor: thread.anchor.clone(),
+        outdated: thread.outdated,
         heading,
         resolved: thread.resolved,
         comments: thread
@@ -208,6 +319,25 @@ fn thread_block(thread: &ReviewThread) -> ThreadBlock {
             })
             .collect(),
     }
+}
+
+/// Replaces only the conversation data with a fresh provider read and reports newly added comments.
+#[allow(clippy::manual_unwrap_or)]
+pub fn refresh_threads(view: &mut DetailView, threads: &[ReviewThread]) -> u64 {
+    let before: usize = view
+        .threads
+        .iter()
+        .map(|thread| thread.comments.len())
+        .sum();
+    let after: usize = threads.iter().map(|thread| thread.comments.len()).sum();
+    view.threads = threads.iter().map(thread_block).collect();
+    let added = after.saturating_sub(before);
+    let added_u64 = match u64::try_from(added) {
+        Ok(value) => value,
+        Err(_) => u64::MAX,
+    };
+    view.new_comments = view.new_comments.saturating_add(added_u64);
+    added_u64
 }
 
 /// The byline under the title: who wants to merge which branch into which, and the number and provider.
@@ -234,6 +364,9 @@ pub fn detail_view(detail: &PullRequestDetail, provider: Option<ProviderKind>) -
     DetailView {
         url: pull.url.clone(),
         number: pull.id,
+        head_sha: pull.head_sha.clone(),
+        branch: pull.branch.clone(),
+        target: pull.target.clone(),
         title: pull.title.clone(),
         byline: byline(detail, provider),
         pipeline: pipeline_sentence(pull.pipeline).to_string(),
@@ -250,6 +383,18 @@ pub fn detail_view(detail: &PullRequestDetail, provider: Option<ProviderKind>) -
             })
             .collect(),
         threads: detail.threads.iter().map(thread_block).collect(),
+        files: detail.files.iter().map(file_view).collect(),
+        pipelines: detail
+            .pipelines
+            .iter()
+            .map(|pipeline| {
+                (
+                    pipeline.id.clone(),
+                    pipeline.name.clone(),
+                    pipeline.rerunnable,
+                )
+            })
+            .collect(),
         new_comments: pull.new_comments,
     }
 }
