@@ -6,6 +6,7 @@ use super::{menu_top, open, Data};
 use crate::app::sidebar::{Hover, Menu, SidebarMsg};
 use crate::app::{App, Msg};
 use crate::frame::model::{session_time, status_line, State};
+use crate::frame::rows::Row;
 use crate::pane::Pane;
 use crate::ui::frame::{cut_line, row_shell, RowSpec};
 use crate::ui::{self, icons, IconSize, Ink, Look, Role, Tone};
@@ -61,7 +62,16 @@ pub(super) fn session<'a>(
     }
     let second: Element<'a, Msg> = match listing {
         Listing::Waiting => {
-            let ask = crate::mini::permission_prompt(pane).unwrap_or_else(|| "Needs you".into());
+            let ask = crate::mini::permission_prompt(pane)
+                .map(|screen| crate::home_needs::prompt_line(&screen))
+                .and_then(|words| {
+                    words
+                        .lines()
+                        .map(str::trim)
+                        .find(|l| !l.is_empty())
+                        .map(String::from)
+                })
+                .unwrap_or_else(|| "Needs you".into());
             let project = data
                 .projects
                 .iter()
@@ -139,6 +149,13 @@ pub(super) fn session<'a>(
         face,
         actions,
         RowSpec {
+            foot: if listing == Listing::Waiting
+                && !matches!(data.rows.get(at + 1), Some(Row::Waiting(_)))
+            {
+                ui::tokens::R_CARD
+            } else {
+                ui::tokens::R_CONTROL
+            },
             height: data.rows[at].height(),
             indent,
             selected: session.pane == app.focused

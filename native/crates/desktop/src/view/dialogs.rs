@@ -223,9 +223,14 @@ pub(super) fn catch_up_dialog(catch_up: &crate::app::CatchUp, p: Palette) -> Ele
             &look,
             "Catch up",
             body.into(),
-            vec![ui::btn(&look, Kind::Default, "Done")
-                .on_press(Msg::DismissCatchUp)
-                .into()],
+            vec![
+                ui::btn(&look, Kind::Ghost, "Open inbox")
+                    .on_press(Msg::Page(crate::app::pages::PageMsg::InboxFromCatchUp))
+                    .into(),
+                ui::btn(&look, Kind::Default, "Done")
+                    .on_press(Msg::DismissCatchUp)
+                    .into(),
+            ],
         ),
     )
 }

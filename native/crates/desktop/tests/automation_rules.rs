@@ -80,7 +80,7 @@ fn after_a_long_sleep_at_most_one_run_is_missed_and_only_within_twelve_hours() {
     let mut every_day = only(&app(saved(r#","onceAt":1"#)));
     every_day.once_at = None;
     every_day.days = (0..7).collect();
-    every_day.hour = 9;
+    every_day.hour = 6;
     every_day.last_checked_at = Some(NOW - 72 * HOUR);
     let zone = FixedOffset::east_opt(0).expect("utc");
     assert_eq!(due([&every_day], NOW, &zone).len(), 1);

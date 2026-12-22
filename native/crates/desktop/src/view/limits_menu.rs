@@ -2,10 +2,9 @@
 //! with one press to switch, as the released app's popover has them.
 
 use crate::accounts_view::{AccountRow, AccountsView};
-use crate::app::sidebar::SidebarMsg;
-use crate::app::{App, Msg};
+use crate::app::{App, Layout, Msg};
 use crate::pane::Kind as Agent;
-use crate::panel::{Confirm, PanelTab};
+use crate::panel::Confirm;
 use crate::services::{now_millis, AccountOp};
 use crate::theme::Palette;
 use crate::ui::button::Size;
@@ -266,7 +265,7 @@ pub(super) fn limits_menu(app: &App, p: Palette) -> Element<'_, Msg> {
     }
     let usage = ui::btn(&look, Kind::Ghost, "Open Usage")
         .size(Size::Sm)
-        .on_press(then(Msg::Sidebar(SidebarMsg::ShowPanel(PanelTab::Usage))));
+        .on_press(then(Msg::SetLayout(Layout::Usage)));
     body = body.push(row![Space::new().width(Length::Fill), usage]);
     let card = container(ui::scroll_fit(
         &look,

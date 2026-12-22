@@ -95,6 +95,7 @@ mod missions_wizard;
 mod missions_wizard_plan;
 mod missions_wizard_review;
 mod notify_history;
+mod pages;
 pub(crate) mod palette;
 mod pane_foot;
 mod pane_head;
@@ -105,6 +106,7 @@ mod pr_watch;
 mod recordings;
 mod replay;
 mod rewind;
+mod saved_prompts;
 mod scheduled;
 mod scheduled_dialogs;
 mod scheduled_queue;
@@ -196,6 +198,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     if app.show_view_menu {
         layers = layers.push(top_bar::view_menu(app, p));
     }
+    layers = pages::dialogs(app, p)
+        .into_iter()
+        .fold(layers, iced::widget::Stack::push);
     layers = sessions::overlays(app, p)
         .into_iter()
         .fold(layers, iced::widget::Stack::push);
@@ -233,6 +238,12 @@ fn main_view(app: &App) -> Element<'_, Msg> {
         layers = layers.push(dialog);
     }
     if let Some(dialog) = notes_clear_dialog(app, p) {
+        layers = layers.push(dialog);
+    }
+    if let Some(dialog) = settings::highlight_dialog(app, p) {
+        layers = layers.push(dialog);
+    }
+    if let Some(dialog) = saved_prompts::dialog(app, p) {
         layers = layers.push(dialog);
     }
     // A waiting question keeps the corner; the notice comes back once it is answered.
@@ -610,6 +621,9 @@ fn companion_layer(app: &App) -> Element<'_, Msg> {
 }
 
 fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
+    if let Some(page) = pages::page_view(app, p) {
+        return page;
+    }
     if app.layout == Layout::Tools {
         return tools::tools_view(app, p);
     }

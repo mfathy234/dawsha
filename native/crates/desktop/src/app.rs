@@ -59,6 +59,7 @@ mod missions;
 mod missions_wizard;
 mod notify;
 mod ops;
+pub mod pages;
 pub mod palette;
 mod pane_sessions;
 mod panel;
@@ -73,6 +74,8 @@ mod recordings;
 mod resume;
 mod review_nav;
 pub use resume::missing_project_notice;
+pub mod highlights;
+pub mod saved_prompts;
 mod services_pages_ui;
 mod services_ui;
 pub(crate) mod services_view_ui;
@@ -139,7 +142,7 @@ use self::delivery::{delivery_tick, delivery_update};
 use self::dialog_keys::dialog_key;
 use self::files::{files_tick, files_update};
 use self::folders::{add_project, pick_folder, use_folder};
-use self::home::{home_answer, home_loaded, home_open, home_show, home_tick, pr_loaded};
+use self::home::{home_loaded, home_open, home_show, home_tick, pr_loaded};
 use self::item_start::item_started;
 use self::keys::{cycle, key, send_input};
 use self::launch::start;
@@ -179,9 +182,9 @@ use self::session::{
 use self::skills::{
     ask_remove, cancel_remove, cancel_replace, change_skill, confirm_remove, confirm_replace,
     copy_path, export_skill, export_skills, skill_changed, skills_exported, skills_loaded,
-    skills_read,
+    skills_read, skills_show,
 };
-use self::startup::{startup_hidden_set, startup_loaded, startup_read, startup_set};
+use self::startup::{startup_loaded, startup_read, startup_set};
 use self::todo_feed::{loaded as todo_feed_loaded, tick as todo_feed_tick};
 #[cfg(windows)]
 use self::tray::tray_actions;
@@ -364,6 +367,14 @@ pub enum Layout {
     Board,
     /// One session with the Side panel beside it.
     Panel,
+    /// The installed skills and agent definitions.
+    Skills,
+    /// Token use, cost and limits over time.
+    Usage,
+    /// The folders sessions run in, their tasks and their instruction files.
+    Projects,
+    /// The sessions that wait for the user or finished unseen.
+    Inbox,
 }
 
 impl Layout {
@@ -385,6 +396,10 @@ impl Layout {
             "http" => Some(Layout::Http),
             "gallery" => Some(Layout::Gallery),
             "databases" => Some(Layout::Databases),
+            "skills" => Some(Layout::Skills),
+            "usage" => Some(Layout::Usage),
+            "projects" => Some(Layout::Projects),
+            "inbox" => Some(Layout::Inbox),
             _ => None,
         }
     }
@@ -706,6 +721,8 @@ pub struct App {
     pub mini_hidden: std::collections::HashSet<u64>,
     /// Whether the View menu is open.
     pub show_view_menu: bool,
+    /// What the Usage, Projects and Inbox pages have loaded and have open.
+    pub pages: pages::Pages,
     /// Whether the Mini window options menu is open.
     pub show_mini_menu: bool,
     /// Pip, the companion: its mood and motion.
@@ -769,6 +786,14 @@ pub struct App {
     pub suggestion_gate: dawsha_accounts::SuggestionGate,
     /// Whether the main window is visible rather than started hidden in the tray.
     pub window_visible: bool,
+    /// Whether the tray icon exists; without it the window is never hidden.
+    pub tray_ready: bool,
+    /// The highlight rule being typed and the lines its triggers have seen.
+    pub highlights: highlights::State,
+    /// Steps already reported as stuck, by session.
+    todo_stalled: HashMap<SessionId, String>,
+    /// The open dialog about a saved prompt.
+    pub saved_dialog: Option<crate::saved_prompts::Dialog>,
     /// When the main window last lost focus, while catch-up is enabled.
     pub away_since: Option<std::time::Instant>,
     /// Sessions observed working during this absence.
@@ -1199,6 +1224,8 @@ pub enum Msg {
     Sidebar(sidebar::SidebarMsg),
     /// A message of the Sessions layouts.
     Sessions(sessions::SessionsMsg),
+    /// A message of the Usage, Projects or Inbox page.
+    Page(pages::PageMsg),
     /// Show this tab of the side panel.
     SelectTab(PanelTab),
     /// The usage read finished: the usage, or why it could not be read.
@@ -1506,6 +1533,10 @@ pub enum Msg {
     ChatSubmit(SessionId),
     /// A slash command was picked from the suggestions.
     ChatPick(String),
+    /// Saved prompts.
+    Saved(saved_prompts::SavedMsg),
+    /// Highlight rules.
+    Highlight(highlights::HighlightMsg),
     /// The active agent's log was read: its part of the chat, or why it could not be read.
     ChatRead(SessionId, Result<LogRead, String>),
     /// The slash commands and skills the active agent offers.
@@ -1727,8 +1758,6 @@ pub enum Msg {
     ConfirmMissionAsk,
     /// The command finished, or why it did not run.
     MissionCommanded(Result<(), String>),
-    /// A quick reply on Home was clicked: these bytes go to this pane.
-    HomeAnswer(usize, Vec<u8>),
     /// The pull requests Home lists were read (or failed to read).
     HomePrLoaded(crate::home_pr_load::PrLoad),
     /// Customize, the day's filter and Pip's card on Home.
@@ -1933,6 +1962,7 @@ impl App {
             mini_window: None,
             mini_hidden: std::collections::HashSet::new(),
             show_view_menu: false,
+            pages: pages::Pages::default(),
             show_mini_menu: false,
             companion: Companion::new(std::time::Instant::now()),
             reduced_motion: dawsha_winsafe::reduced_motion(),
@@ -1965,6 +1995,10 @@ impl App {
             account_suggestion: None,
             suggestion_gate: dawsha_accounts::SuggestionGate::default(),
             window_visible: true,
+            tray_ready: false,
+            saved_dialog: None,
+            highlights: Default::default(),
+            todo_stalled: Default::default(),
             away_since: None,
             away_worked: std::collections::HashSet::new(),
             away_unread: std::collections::HashSet::new(),
@@ -2101,7 +2135,11 @@ impl App {
             | Layout::Tools
             | Layout::Http
             | Layout::Gallery
-            | Layout::Databases => Vec::new(),
+            | Layout::Databases
+            | Layout::Skills
+            | Layout::Usage
+            | Layout::Projects
+            | Layout::Inbox => Vec::new(),
             Layout::Focus | Layout::Panel if self.panes.is_empty() => Vec::new(),
             Layout::Focus | Layout::Panel => {
                 let shown = self.focused.min(self.panes.len() - 1);
@@ -2542,6 +2580,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             cli_tasks.push(ask::tick(app, now));
             cli_tasks.push(agent_jobs::tick(app, now));
             cli_tasks.push(sessions::tick(app, now));
+            cli_tasks.push(pages::tick(app));
             let mut refreshes = Vec::new();
             if app.panel.usage_due(now) {
                 refreshes.push(usage_read(app));
@@ -2628,6 +2667,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::OpenAccountSwitcher => return self::panel::open_account_switcher(app),
         Msg::Sidebar(message) => return sidebar::update(app, message),
         Msg::Sessions(message) => return sessions::update(app, message),
+        Msg::Page(message) => return pages::update(app, message),
         Msg::SelectTab(tab) => return select_tab(app, tab),
         Msg::UsageLoaded(result) => usage_loaded(app, result),
         Msg::HomeLoaded(load) => home_loaded(app, *load),
@@ -2653,7 +2693,6 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             }
         }
         Msg::HomeOpen(pane) => return home_open(app, pane),
-        Msg::HomeAnswer(pane, bytes) => return home_answer(app, pane, bytes),
         Msg::HomePrLoaded(load) => pr_loaded(app, load),
         Msg::HomeBoard(message) => return home::home_board_update(app, message),
         Msg::AccountsUpdated(request_id, result) => {
@@ -3011,7 +3050,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             app.agent_versions.rows = rows;
         }
         Msg::InstructionsLoadedFor { folder, entries } => {
-            if app.settings.folder.as_deref() == Some(folder.as_str()) {
+            if crate::instruction_files::project_folder(app).as_deref() == Some(folder.as_str()) {
                 app.instructions.loading = false;
                 app.instructions.entries = entries
                     .into_iter()
@@ -3047,7 +3086,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             result,
         } => {
             if app.instructions.opening.as_ref() != Some(&(folder.clone(), name))
-                || app.settings.folder.as_deref() != Some(folder.as_str())
+                || crate::instruction_files::project_folder(app).as_deref() != Some(folder.as_str())
             {
                 return Task::none();
             }
@@ -3140,6 +3179,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::CancelDiscardInstruction => {
             app.instructions.confirm_discard = false;
+            app.pages.instructions.pending = None;
             app.instructions.pending_open = None;
             app.instructions.pending_folder = None;
         }
@@ -3150,6 +3190,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             app.instructions.opening = None;
             app.instructions.conflict = None;
             app.instructions.pending_reload = false;
+            if let Some(folder) = app.pages.instructions.pending.take() {
+                return pages::switch_instructions(app, folder);
+            }
             if let Some(folder) = app.instructions.pending_folder.take() {
                 let opened = use_folder(app, &folder);
                 return Task::batch([opened, crate::instruction_files::load(app)]);
@@ -3221,6 +3264,8 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::ChatRemoveImage(path) => chat::remove_image(app, &path),
         Msg::ChatPick(name) => chat::pick(app, &name),
+        Msg::Saved(message) => return saved_prompts::apply(app, message),
+        Msg::Highlight(message) => return highlights::apply(app, message),
         Msg::ChatSend => return chat::send(app),
         Msg::ChatSubmit(session) => chat::submit(app, session),
         Msg::ChatRead(session, result) => return chat::read_done(app, session, result),
@@ -3327,12 +3372,12 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             }
         }
         Msg::StartupLoaded(result) => startup_loaded(app, result),
-        Msg::SetStartWithWindows(on) => return startup_set(on, app.settings.start_hidden),
+        Msg::SetStartWithWindows(on) => {
+            return startup_set(on, windows::hides_at_login(&app.settings))
+        }
         Msg::SetStartHidden(hidden) => {
             change_settings(app, |settings| settings.start_hidden = hidden);
-            if let Some(state) = app.startup.filter(|state| state.enabled) {
-                return startup_hidden_set(hidden, state.enabled);
-            }
+            return windows::refresh_login_entry(app);
         }
         Msg::SetRecordSessions(on) => set_record_sessions(app, on),
         Msg::ReadRecordings => return read_recordings(app),
@@ -3804,6 +3849,11 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             }
             app.layout = layout;
             sessions::chosen(app, layout);
+            if let Some(task) = pages::show(app, layout) {
+                app.show_more = false;
+                resize_all(app);
+                return task;
+            }
             if layout == Layout::Databases {
                 app.services.page = crate::services_ui::Page::Databases;
             }
@@ -3812,6 +3862,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             resize_all(app);
             if layout == Layout::Chat {
                 return chat::open(app);
+            }
+            if layout == Layout::Skills {
+                return skills_show(app);
             }
             if layout == Layout::Home {
                 return home_show(app);

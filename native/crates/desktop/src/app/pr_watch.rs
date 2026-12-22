@@ -123,6 +123,13 @@ pub(super) fn send(app: &mut App, command: WatchCommand) {
 
 /// Keeps the watch in step with the sessions, applies what the worker reported, and sends any merge that is now due.
 pub(super) fn pr_watch_tick(app: &mut App) -> Task<Msg> {
+    if !app.settings.watch_pull_requests {
+        // Dropping the worker ends its gh calls; what it last reported is forgotten.
+        app.pr_watch.worker = None;
+        app.pr_watch.states.clear();
+        app.pr_watch.looked_at = None;
+        return Task::none();
+    }
     ensure_worker(app);
     let sessions: Vec<(String, String)> = watched_panes(app)
         .map(|(pane, folder)| (key_of(pane.snapshot.session), folder))
