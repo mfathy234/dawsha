@@ -106,7 +106,7 @@ fn close_other_menus(app: &mut App) {
     app.show_folders = false;
     app.show_new = false;
     app.show_more = false;
-    app.show_settings = false;
+    super::background::close_settings(app);
 }
 
 /// Opens or closes the top bar's More menu, closing any other open menu.
