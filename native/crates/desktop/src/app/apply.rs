@@ -14,7 +14,18 @@ pub(super) fn drain(app: &mut App) -> Task<Msg> {
     let messages: Vec<Message> = link.inbox.try_iter().collect();
     let mut changed = false;
     let mut tasks = Vec::new();
+    let mut ended_sessions = std::collections::HashSet::new();
+    let mut started_keys = std::collections::HashMap::new();
     for message in messages {
+        let started = match &message {
+            Message::Started {
+                session,
+                started_at,
+                cwd,
+                ..
+            } => Some((*session, *started_at, cwd.clone())),
+            _ => None,
+        };
         let finished = match &message {
             Message::TerminalEvent {
                 session,
@@ -34,7 +45,30 @@ pub(super) fn drain(app: &mut App) -> Task<Msg> {
             )),
             _ => None,
         };
+        if let Message::Exit { session, .. } = &message {
+            ended_sessions.insert(session.0.to_string());
+        }
+        if let Some((session, started_at, _)) = started.as_ref() {
+            started_keys.insert(
+                session.0.to_string(),
+                super::files::scm::baseline_key(*session, *started_at),
+            );
+        }
         changed |= apply(app, message);
+        if let Some((session, started_at, folder)) =
+            started.filter(|(session, started_at, folder)| {
+                !folder.is_empty()
+                    && *started_at >= app.started_unix_ms
+                    && !app
+                        .settings
+                        .session_baselines
+                        .contains_key(&super::files::scm::baseline_key(*session, *started_at))
+            })
+        {
+            tasks.push(super::files::scm::record_session_baseline(
+                session, started_at, folder,
+            ));
+        }
         if let Some((session, exit_code, duration_ms, command, folder)) = finished {
             tasks.push(super::terminal::completed(
                 app,
@@ -50,7 +84,29 @@ pub(super) fn drain(app: &mut App) -> Task<Msg> {
         name_panes(&mut app.panes);
         resize_all(app);
     }
+    prune_session_baselines(app, &ended_sessions, &started_keys);
     Task::batch(tasks)
+}
+
+fn prune_session_baselines(
+    app: &mut App,
+    ended_sessions: &std::collections::HashSet<String>,
+    started_keys: &std::collections::HashMap<String, String>,
+) {
+    if ended_sessions.is_empty() && started_keys.is_empty() {
+        return;
+    }
+    crate::app::prefs::change_settings(app, |settings| {
+        settings.session_baselines.retain(|key, _| {
+            let Some((session, _)) = key.split_once(':') else {
+                return false;
+            };
+            !ended_sessions.contains(session)
+                && started_keys
+                    .get(session)
+                    .is_none_or(|current_key| current_key == key)
+        });
+    });
 }
 
 /// Applies one message from the supervisor; returns true when the set of panes changed.
@@ -66,6 +122,13 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                 let launch = app.launches.remove(&snapshot.session);
                 let mut pane = Pane::new(snapshot, kind);
                 pane.launch = launch;
+                pane.baseline = app
+                    .settings
+                    .session_baselines
+                    .get(&pane.launch.as_ref().map_or_else(String::new, |launch| {
+                        super::files::scm::baseline_key(pane.snapshot.session, launch.started_at)
+                    }))
+                    .and_then(dawsha_git::sanitize_baseline);
                 app.panes.push(pane);
                 app.focused = app.panes.len() - 1;
                 return true;
@@ -103,7 +166,14 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                 cwd,
             };
             match position(app, session) {
-                Some(i) => app.panes[i].launch = Some(launch),
+                Some(i) => {
+                    app.panes[i].launch = Some(launch);
+                    app.panes[i].baseline = app
+                        .settings
+                        .session_baselines
+                        .get(&super::files::scm::baseline_key(session, started_at))
+                        .and_then(dawsha_git::sanitize_baseline);
+                }
                 None => {
                     app.launches.insert(session, launch);
                 }
