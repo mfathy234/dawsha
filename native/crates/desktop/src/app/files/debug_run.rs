@@ -14,6 +14,7 @@ pub(super) fn update(app: &mut App, message: &FilesMsg) -> Option<Task<Msg>> {
     match message {
         FilesMsg::DebugRun => Some(start(app, RunMode::Run)),
         FilesMsg::DebugStart => Some(start(app, RunMode::Debug)),
+        FilesMsg::DebugHot => Some(start(app, RunMode::Hot)),
         FilesMsg::DebugNextPort => Some(retry_next_port(app)),
         FilesMsg::DebugStopPortOwner => {
             app.files.debug.confirm_stop_owner = true;

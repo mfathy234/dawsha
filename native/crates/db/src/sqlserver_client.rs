@@ -214,12 +214,24 @@ impl SqlServerClient {
     }
     /// Applies prepared edits in one transaction and requires one affected row for updates/deletes.
     pub fn apply(&self, info: &EditInfo, changes: &[Change]) -> Result<usize, String> {
+        self.apply_marking(info, changes, &Arc::default())
+    }
+    /// Like apply, leaving in failed one more than the index of the change that was
+    /// running when it failed, or zero when none was.
+    pub fn apply_marking(
+        &self,
+        info: &EditInfo,
+        changes: &[Change],
+        failed: &Arc<std::sync::atomic::AtomicUsize>,
+    ) -> Result<usize, String> {
+        let failed = Arc::clone(failed);
         let statements = build_statements(EditEngine::SqlServer, info, changes)?;
         let applied = statements.len();
         let result = self.with_client(move |client| Box::pin(async move {
             client.simple_query("BEGIN TRANSACTION").await.map_err(|e| e.to_string())?.into_results().await.map_err(|e| e.to_string())?;
             let edits = async {
                 for statement in statements {
+                    failed.store(statement.change + 1, std::sync::atomic::Ordering::SeqCst);
                     let mut query = Query::new(statement.sql);
                     for param in statement.params { query.bind(param_to_string(&param)); }
                     let affected = query.execute(client).await.map_err(|e| e.to_string())?.total();
@@ -233,6 +245,7 @@ impl SqlServerClient {
                 let _ = client.simple_query("ROLLBACK TRANSACTION").await;
                 return Err(error);
             }
+            failed.store(0, std::sync::atomic::Ordering::SeqCst);
             client.simple_query("COMMIT TRANSACTION").await.map_err(|e| e.to_string())?.into_results().await.map_err(|e| e.to_string())?;
             Ok(applied)
         }));
@@ -315,7 +328,7 @@ impl Driver for SqlServerClient {
                 if columns.is_empty() { columns = row.columns().iter().map(|c| c.name().to_owned()).collect(); }
                 if rows.len() == cap { truncated = true; } else { rows.push(row_values(&row)); }
             }
-            Ok(QueryResult { row_count: rows.len(), columns, rows, truncated, ms: started.elapsed().as_millis().try_into().unwrap_or(u64::MAX), affected: None })
+            Ok(QueryResult { row_count: rows.len(), columns, rows, truncated, ms: started.elapsed().as_millis().try_into().unwrap_or(u64::MAX), affected: None, origin: None })
         }));
         if result.as_ref().is_err_and(|error| {
             error == "The query took too long and was stopped."
@@ -382,6 +395,7 @@ impl Driver for SqlServerClient {
                     truncated,
                     ms: started.elapsed().as_millis().try_into().unwrap_or(u64::MAX),
                     affected: None,
+                    origin: None,
                 })
             })
         })

@@ -46,6 +46,18 @@ pub struct Look {
     pub line: Color,
     /// Stronger border of buttons, fields and overlays.
     pub line_strong: Color,
+    /// The quiet ring of panes, floating panels and raised selections.
+    pub ring: Color,
+    /// The rule where two regions of the window meet.
+    pub seam: Color,
+    /// The ring of the focused pane.
+    pub pane_ring: Color,
+    /// The ring of a selected segment on a quiet track.
+    pub sel_ring: Color,
+    /// The edge of a picker's trigger.
+    pub field_ring: Color,
+    /// The ring of a pane that needs the user.
+    pub needs_ring: Color,
     /// Accent used as text.
     pub accent_ink: Color,
     /// Soft accent fill: selected items and working chips.
@@ -103,21 +115,31 @@ impl Look {
         } else {
             p.needs
         };
+        let border = Color { a: 1.0, ..p.line };
+        let wash = |dark: f32, pale: f32| {
+            if light {
+                alpha(rgb(24, 28, 40), pale)
+            } else {
+                alpha(WHITE, dark)
+            }
+        };
         Self {
             p,
             light,
             hover: alpha(p.text, if light { 5.0 } else { 7.0 }),
             press: alpha(p.text, if light { 10.0 } else { 12.0 }),
             fill_neutral: alpha(p.text, 8.0),
-            line: if light {
-                alpha(rgb(21, 27, 35), 12.0)
+            line: alpha(border, if light { 75.0 } else { 82.0 }),
+            line_strong: border,
+            ring: wash(6.0, 10.0),
+            seam: wash(7.0, 12.0),
+            pane_ring: wash(24.0, 32.0),
+            sel_ring: wash(12.0, 10.0),
+            field_ring: wash(28.0, 22.0),
+            needs_ring: if light {
+                rgb(0xc2, 0x62, 0x0a)
             } else {
-                alpha(WHITE, 8.0)
-            },
-            line_strong: if light {
-                alpha(rgb(21, 27, 35), 30.0)
-            } else {
-                alpha(WHITE, 18.0)
+                p.needs
             },
             accent_ink: if light {
                 mix(p.accent, BLACK, 86.0)
@@ -211,12 +233,14 @@ impl From<Palette> for Look {
 
 impl Look {
     /// The colours for controls sitting on an anchor gradient (Home anchor cards, the focused
-    /// pane header): text and icons in the anchor inks, hover and press as light washes.
+    /// pane header): text and icons in the anchor inks, raised parts a lighter
+    /// shade of the gradient so the light ink stays readable on them, hover and press as light washes.
     pub fn on_anchor(&self) -> Look {
         let mut look = *self;
         look.p.text = self.anchor_ink;
         look.p.text2 = self.anchor_muted;
         look.p.text3 = self.anchor_muted;
+        look.p.surface = mix(Color::WHITE, self.anchor_to, 14.0);
         look.hover = alpha(Color::WHITE, 10.0);
         look.press = alpha(Color::WHITE, 16.0);
         look

@@ -3,7 +3,7 @@ name: Native
 # The Rust preview in native/. Runs only when native code changes, so the Electron CI stays as it is.
 on:
   push:
-    branches: ['feat/**', 'native/**']
+    branches: ['feat/**']
     paths: ['native/**', 'tests/fixtures/replay/**', '.github/workflows/native.yml']
   pull_request:
     branches: [main]
@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
+  lint:
     runs-on: windows-latest
     defaults:
       run:
@@ -33,7 +33,42 @@ jobs:
           workspaces: native
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test --all
+
+  # The desktop crate has most of the test programs, so it runs beside the others.
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: desktop
+            packages: -p dawsha-desktop
+          - name: crates
+            packages: --workspace --exclude dawsha-desktop
+    name: test (${{ matrix.name }})
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: native
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native
+          key: ${{ matrix.name }}
+      - run: cargo test --no-fail-fast ${{ matrix.packages }}
+
+  installer:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: native
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native
       - name: Install NSIS when the runner lacks it
         shell: pwsh
         run: if (-not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) { choco install nsis -y --no-progress }

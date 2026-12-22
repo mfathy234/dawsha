@@ -32,7 +32,7 @@ fn filled(color: Color, radius: f32) -> container::Style {
 pub fn find_field<'a, M: Clone + 'a>(
     look: &Look,
     value: &str,
-    hint: &'a str,
+    hint: impl Into<String>,
     on_input: impl Fn(String) -> M + 'a,
 ) -> Element<'a, M> {
     let look = *look;
@@ -59,7 +59,7 @@ pub fn find_field<'a, M: Clone + 'a>(
     .spacing(SP2)
     .align_y(Vertical::Center);
     if value.is_empty() {
-        content = content.push(line(&look, Role::Caption, Ink::Text3, hint));
+        content = content.push(line(&look, Role::Caption, Ink::Text3, hint.into()));
     }
     container(content)
         .height(Length::Fixed(30.0))
@@ -116,7 +116,7 @@ pub fn row_shell<'a, M: Clone + 'a>(
     .on_press(spec.on_press)
     .style(move |_, status| {
         let (bg, edge) = match status {
-            _ if selected => (look.press, look.line),
+            _ if selected => (look.p.pop, look.ring),
             iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed => {
                 (look.hover, Color::TRANSPARENT)
             }

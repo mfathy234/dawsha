@@ -1,33 +1,83 @@
 //! Keyboard handling: shortcuts, copy, paste, pane cycling and sending typed input to the focused session.
 
+use super::palette::CommandMsg;
 use super::panes::{remove_pane, resize_all};
 use super::pointer::scroll_focused;
 use super::{Layout, Msg};
 use crate::app::App;
+use crate::commands;
 use crate::input::{bytes_for, is_paste};
 use crate::pane::Pane;
+use crate::shortcuts::key_press;
 use dawsha_core::message::Message;
 use iced::keyboard::{self, key::Named, Key};
 use iced::Task;
 
 pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
-    if mini_shortcut(event) {
-        return super::update(app, Msg::ToggleMini);
-    }
-    if shortcut(event, "e") {
-        return Task::done(Msg::SetLayout(Layout::Files));
-    }
-    if let Some(task) = crate::app::files::editor::key(app, event) {
-        return task;
-    }
-    if app.layout == Layout::Files && shortcut(event, "f") {
-        app.files.mode = crate::files_ui::FilesMode::Search;
+    if app.chat.lightbox.is_some() {
+        if let keyboard::Event::KeyPressed {
+            key: Key::Named(named),
+            ..
+        } = event
+        {
+            match named {
+                Named::Escape => return Task::done(Msg::ChatLightboxClose),
+                Named::ArrowLeft => return Task::done(Msg::ChatLightboxStep(-1)),
+                Named::ArrowRight => return Task::done(Msg::ChatLightboxStep(1)),
+                _ => return Task::none(),
+            }
+        }
         return Task::none();
     }
-    if find_shortcut(event) {
-        return super::update(app, Msg::Sidebar(super::sidebar::SidebarMsg::Find));
+    if let Some(replay) = app.recording_replay.as_ref() {
+        let (playing, position, total) = (replay.playing, replay.position_ms, replay.total_ms);
+        if let keyboard::Event::KeyPressed {
+            key: Key::Named(named),
+            modifiers,
+            ..
+        } = event
+        {
+            if !modifiers.control() && !modifiers.alt() && !modifiers.command() {
+                return match named {
+                    Named::Space => Task::done(Msg::SetReplayPlaying(!playing)),
+                    Named::ArrowLeft => Task::done(Msg::ReplaySeek((position - 5_000.0).max(0.0))),
+                    Named::Escape => super::update(app, Msg::CloseRecordingReplay),
+                    Named::ArrowRight => {
+                        Task::done(Msg::ReplaySeek((position + 5_000.0).min(total)))
+                    }
+                    _ => Task::none(),
+                };
+            }
+        }
+    }
+    if shell_history_shortcut(event)
+        && app
+            .panes
+            .get(app.focused)
+            .is_some_and(|pane| pane.kind == crate::pane::Kind::Shell)
+    {
+        return Task::done(Msg::ToggleShellHistory);
+    }
+    if let Some(task) = shortcut(app, event) {
+        return task;
+    }
+    if let Some(task) = crate::app::files::editor::key(app, event) {
+        crate::app::files::settle_preview(&mut app.files);
+        return task;
     }
     if app.layout == Layout::Chat {
+        if is_paste(event) {
+            return super::chat::paste_image();
+        }
+        return Task::none();
+    }
+    if !terminal_shown(app) {
+        return Task::none();
+    }
+    if let Some(task) = super::db::key(app, event) {
+        return task;
+    }
+    if super::db::visible(app) {
         return Task::none();
     }
     if is_copy(app, event) {
@@ -35,10 +85,6 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
     }
     if is_paste(event) {
         return iced::clipboard::read().map(Msg::Paste);
-    }
-    if let Some(forward) = cycle_key(event) {
-        cycle(app, forward);
-        return Task::none();
     }
     if let Some(lines) = page_scroll(event) {
         scroll_focused(app, lines);
@@ -48,25 +94,48 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
         if let Some(pane) = app.panes.get_mut(app.focused) {
             pane.selection = None;
         }
-        send_input(app, bytes);
+        return send_input(app, bytes);
     }
     Task::none()
 }
 
-fn mini_shortcut(event: &keyboard::Event) -> bool {
-    matches!(event, keyboard::Event::KeyPressed { key: Key::Character(value), modifiers, .. }
-        if modifiers.control() && modifiers.alt() && value.eq_ignore_ascii_case("m"))
+/// Whether a terminal is on the screen; only then may a key no field used go to it. Anywhere else
+/// Enter could answer an agent's question the user does not see.
+fn terminal_shown(app: &App) -> bool {
+    matches!(app.layout, Layout::Grid | Layout::Focus)
+        && !app.show_settings
+        && app.recording_replay.is_none()
 }
 
-/// Ctrl+K types in the sidebar's "Find a session".
-fn find_shortcut(event: &keyboard::Event) -> bool {
-    matches!(event, keyboard::Event::KeyPressed { key: Key::Character(value), modifiers, .. }
-        if modifiers.control() && !modifiers.shift() && !modifiers.alt() && value.eq_ignore_ascii_case("k"))
+fn shell_history_shortcut(event: &keyboard::Event) -> bool {
+    matches!(event, keyboard::Event::KeyPressed {
+        key: Key::Character(value), modifiers, ..
+    } if modifiers.control() && modifiers.alt() && !modifiers.shift() && value.eq_ignore_ascii_case("r"))
 }
 
-fn shortcut(event: &keyboard::Event, character: &str) -> bool {
-    matches!(event, keyboard::Event::KeyPressed { key: Key::Character(value), modifiers, .. }
-        if modifiers.control() && modifiers.shift() && value.eq_ignore_ascii_case(character))
+/// Every shortcut of the window: the palette's keys, then the commands'. The focused Files editor
+/// keeps its Ctrl+K chords and its comment toggle.
+fn shortcut(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
+    let keyboard::Event::KeyPressed {
+        key,
+        physical_key,
+        modifiers,
+        ..
+    } = event
+    else {
+        return None;
+    };
+    let press = key_press(key, *physical_key, *modifiers)?;
+    let editing = app.layout == Layout::Files && app.files.editor_focus;
+    let chord = press.ctrl && !press.alt && !press.shift;
+    if editing && (app.files.nav_ctrl_k || chord && matches!(press.key.as_str(), "k" | "/")) {
+        return None;
+    }
+    if commands::is_palette_press(app, &press) {
+        return Some(super::update(app, Msg::Commands(CommandMsg::Open)));
+    }
+    let command = commands::for_press(app, &press)?;
+    Some(commands::run(app, command))
 }
 
 /// Ctrl+Shift+C always copies; Ctrl+C copies only while there is a selection (otherwise it is
@@ -88,19 +157,6 @@ fn is_copy(app: &App, event: &keyboard::Event) -> bool {
             .panes
             .get(app.focused)
             .is_some_and(|p| p.selection.is_some_and(|s| !s.is_empty()))
-}
-
-/// Ctrl+Tab focuses the next pane, Ctrl+Shift+Tab the previous one.
-fn cycle_key(event: &keyboard::Event) -> Option<bool> {
-    let keyboard::Event::KeyPressed {
-        key: Key::Named(Named::Tab),
-        modifiers,
-        ..
-    } = event
-    else {
-        return None;
-    };
-    modifiers.control().then_some(!modifiers.shift())
 }
 
 pub(super) fn cycle(app: &mut App, forward: bool) {
@@ -149,13 +205,13 @@ fn copy_selection(app: &mut App) -> Task<Msg> {
     super::clips::copied(app, text)
 }
 
-pub(super) fn send_input(app: &mut App, bytes: Vec<u8>) {
+pub(super) fn send_input(app: &mut App, bytes: Vec<u8>) -> Task<Msg> {
     // An ended pane takes no input: Enter or Escape dismisses it, other keys do nothing.
     if app.panes.get(app.focused).is_some_and(Pane::ended) {
         if bytes == b"\r" || bytes == b"\x1b" {
             remove_pane(app, app.focused);
         }
-        return;
+        return Task::none();
     }
     if let Some(pane) = app.panes.get(app.focused) {
         app.send(Message::Input {
@@ -163,4 +219,5 @@ pub(super) fn send_input(app: &mut App, bytes: Vec<u8>) {
             bytes,
         });
     }
+    Task::none()
 }

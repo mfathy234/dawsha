@@ -2,7 +2,7 @@
 
 use crate::app::{confirm_name, App, Layout, Msg};
 use crate::pane::Pane;
-use crate::theme::{palette, Palette, GAP, PANE_PAD};
+use crate::theme::{palette, Palette, GAP, PANEL_WIDTH, PANE_PAD};
 use iced::widget::{center, column, container, mouse_area, row, stack, text};
 use iced::{window, Element, Length, Padding};
 
@@ -18,13 +18,20 @@ mod companion;
 mod db;
 mod delivery;
 mod dialogs;
+mod files_bottom_panel;
 mod files_debug;
 mod files_explorer;
+mod files_menus;
 mod files_nav;
 mod files_profiler;
 mod files_profiler_chart;
+mod files_rail;
+mod files_run_bar;
 mod files_scm;
+mod files_side;
+mod files_status_bar;
 mod files_testing;
+mod files_timeline;
 mod files_view;
 mod files_viewer;
 mod gallery;
@@ -48,10 +55,12 @@ mod missions;
 mod missions_details;
 mod missions_wizard;
 mod notify_history;
+pub(crate) mod palette;
 mod pane_head;
 mod panel;
 mod pr_watch;
 mod recordings;
+mod replay;
 mod services;
 mod services_graph;
 mod services_lists;
@@ -59,6 +68,8 @@ mod services_local;
 mod services_pages;
 mod session;
 pub(crate) mod settings;
+mod shortcut_settings;
+pub mod shortcut_sheet;
 mod sidebar;
 mod skills;
 mod terminal;
@@ -71,9 +82,9 @@ use self::clips::{clip_dialog, clips_menu};
 use self::companion::{pip, pip_for};
 use self::dialogs::{
     account_dialog, add_account_dialog, bridge_dialog, confirm_dialog, recording_dialog,
-    update_dialog,
+    recordings_all_dialog, update_dialog,
 };
-use self::menus::{folder_menu, resume_menu};
+use self::menus::{folder_menu, resume_menu, shell_history_menu};
 use self::mini::mini_window;
 use self::notify_history::{notes_clear_dialog, notes_menu};
 use self::panel::panel;
@@ -93,21 +104,25 @@ pub fn view(app: &App, window: window::Id) -> Element<'_, Msg> {
 
 fn main_view(app: &App) -> Element<'_, Msg> {
     let p = palette(app.settings.theme, app.settings.accent);
-    let mut body = if matches!(app.layout, Layout::Files | Layout::Databases) {
+    let replaying = app.recording_replay.is_some();
+    let mut body = if replaying {
+        row![sidebar(app, p), replay::replay_page(app, p)].height(Length::Fill)
+    } else if app.layout == Layout::Files {
         row![grid(app, p)].height(Length::Fill)
     } else {
         row![sidebar(app, p), grid(app, p)].height(Length::Fill)
     };
-    if app.panel.open {
+    if app.panel.open && !replaying {
         body = body.push(panel(app, p));
     }
-    let page = crate::ui::region(p.bg, column![top_bar(app, p), body])
+    let content = column![top_bar(app, p)];
+    let page = crate::ui::region(p.bg, content.push(body))
         .width(Length::Fill)
         .height(Length::Fill);
     let mut layers = stack![page];
     // Pip floats over the terminals only: the other layouts have buttons in that corner (Home
     // shows Pip in its own card). Pushed first so menus and dialogs sit above it.
-    if app.settings.companion && pip_floats(app.layout) {
+    if app.settings.companion && !replaying && pip_floats(app.layout) {
         layers = layers.push(companion_layer(app));
     }
     if app.show_settings {
@@ -121,6 +136,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     }
     if app.show_resume {
         layers = layers.push(resume_menu(app, p));
+    }
+    if app.shell_history.open {
+        layers = layers.push(shell_history_menu(app, p));
     }
     if app.show_new {
         layers = layers.push(new_session_menu(app, p));
@@ -151,6 +169,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
                 layers = layers.push(toast);
             }
         }
+    }
+    if let Some(picture) = chat::lightbox(app, p) {
+        layers = layers.push(picture);
     }
     if let Some(toast) = status_toast(app, p) {
         layers = layers.push(toast);
@@ -222,6 +243,14 @@ fn main_view(app: &App) -> Element<'_, Msg> {
             ));
         }
     }
+    if app.layout == Layout::Files {
+        if let Some(menu) = files_menus::view(app, p) {
+            layers = layers.push(menu);
+        }
+        if let Some(dialog) = files_scm::switch_dialog(&app.files.scm, &crate::ui::Look::new(p)) {
+            layers = layers.push(dialog);
+        }
+    }
     if let Some(dialog) = files_view::files_dialog(&app.files, p) {
         layers = layers.push(dialog);
     }
@@ -240,6 +269,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     if let Some(delete) = &app.panel.recordings.confirm {
         layers = layers.push(recording_dialog(delete, p));
     }
+    if let Some(count) = app.panel.recordings.confirm_all_count {
+        layers = layers.push(recordings_all_dialog(count, p));
+    }
     if let Some(version) = app.update.version.as_deref() {
         if app.update_confirm {
             layers = layers.push(update_dialog(version, p));
@@ -248,7 +280,7 @@ fn main_view(app: &App) -> Element<'_, Msg> {
         }
     }
     if let Some(files) = app.confirm_quit.as_deref() {
-        layers = layers.push(dialogs::quit_dialog(files, p));
+        layers = layers.push(dialogs::quit_dialog(files, app.db.unsaved_words(), p));
     }
     if let Some(preview) = &app.settings_import {
         layers = layers.push(dialogs::settings_import_dialog(preview, p));
@@ -258,6 +290,16 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     }
     if app.control.asking_on {
         layers = layers.push(agent_control::turn_on_dialog(p));
+    }
+    for layer in [
+        shortcut_settings::restore_layer(app, p),
+        shortcut_sheet::sheet_layer(app, p),
+        palette::palette_layer(app, p),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        layers = layers.push(layer);
     }
     let dragging = app.panel.accounts.drag_source.is_some();
     crate::ui::on_release_anywhere(layers, dragging.then_some(Msg::AccountDragCancel))
@@ -357,11 +399,22 @@ pub fn pip_floats(layout: Layout) -> bool {
     matches!(layout, Layout::Grid | Layout::Focus)
 }
 
+/// The room between Pip and the edges of the panes.
+const PIP_GAP: f32 = 16.0;
+
 /// Pip, in the bottom-right corner over the panes.
 fn companion_layer(app: &App) -> Element<'_, Msg> {
     let picture = pip(pip_for(app, std::time::Instant::now()), COMPANION_SIZE);
     container(picture)
-        .padding(16)
+        .padding(Padding {
+            // Pip stays over the terminals, not over the side panel.
+            right: if app.panel.open {
+                PANEL_WIDTH + PIP_GAP
+            } else {
+                PIP_GAP
+            },
+            ..Padding::from(PIP_GAP)
+        })
         .width(Length::Fill)
         .height(Length::Fill)
         .align_x(iced::alignment::Horizontal::Right)
@@ -370,9 +423,6 @@ fn companion_layer(app: &App) -> Element<'_, Msg> {
 }
 
 fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
-    if app.layout == Layout::Databases {
-        return db::databases_view(app, p);
-    }
     if app.layout == Layout::Tools {
         return tools::tools_view(app, p);
     }
@@ -394,8 +444,8 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
     if app.layout == Layout::Missions {
         return missions::missions_view(app, p);
     }
-    if app.layout == Layout::Services {
-        return services::services_view(&app.services, p);
+    if matches!(app.layout, Layout::Services | Layout::Databases) {
+        return services::services_view(app, p);
     }
     if app.layout == Layout::Delivery {
         let project = app
@@ -464,7 +514,7 @@ fn pane_view<'a>(
 ) -> Element<'a, Msg> {
     let focused = i == app.focused;
     let header = pane_head::pane_header(app, pane, i, rect, p);
-    let body = mouse_area(terminal_text(app, pane, focused, p))
+    let body = mouse_area(terminal_text(app, pane, focused, i, p))
         .on_move(move |point| Msg::Hover(i, point))
         .on_press(Msg::Press(i))
         .on_release(Msg::Release)

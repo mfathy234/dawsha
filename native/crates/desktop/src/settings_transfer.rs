@@ -31,6 +31,8 @@ const KEYS: &[&str] = &[
     "pullRequests",
     "runCommands",
     "agentStatus",
+    "keybindings",
+    "paletteShortcut",
 ];
 
 /// What the preview and the import result say when a file has agent control on and it is off here.
@@ -328,6 +330,8 @@ fn setting_label(key: &str) -> &str {
         "miniCompact" => "Compact Mini rows",
         "miniIdleOpen" => "Show idle sessions in Mini",
         "pullRequests" => "Pull request settings",
+        "keybindings" => "Keyboard shortcuts",
+        "paletteShortcut" => "Command palette shortcut",
         _ => "Setting",
     }
 }

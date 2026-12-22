@@ -1,5 +1,6 @@
 //! The Files layout's glue: project watching and message dispatch for the explorer, editor, navigation, tests, and profiler.
 
+mod config;
 mod debug;
 pub(crate) mod debug_run;
 pub(crate) mod debug_runtime;
@@ -10,6 +11,7 @@ mod editor_tabs;
 mod explorer;
 pub mod git_extras;
 pub mod history;
+mod local_history;
 pub mod nav;
 pub mod nav_history;
 pub mod nav_rename;
@@ -17,9 +19,11 @@ mod navigation;
 mod ops;
 mod profiler;
 mod rename_ops;
+mod row_menu;
 pub mod scm;
 mod search;
 mod testing_profiler;
+mod timeline;
 pub mod trash_project;
 
 use std::path::Path;
@@ -39,7 +43,124 @@ pub(super) fn wrap(message: FilesMsg) -> Msg {
     Msg::Files(message)
 }
 
+/// Keeps a preview tab for good once it has edits.
+pub(super) fn settle_preview(state: &mut FilesState) {
+    row_menu::settle_preview(state);
+}
+
+pub(super) fn flush_local_history_next(app: &mut App) -> Task<Msg> {
+    local_history::flush_next(app)
+}
+
+/// Rechecks a clicked path and opens it only when the project probe still finds a regular file.
+pub(super) fn open_file_link(
+    app: &mut App,
+    folder: String,
+    file: crate::file_links::FileRef,
+) -> Task<Msg> {
+    app.file_link_click_number = app.file_link_click_number.saturating_add(1);
+    let number = app.file_link_click_number;
+    let key_folder = folder.clone();
+    let paths = vec![file.path.clone()];
+    Task::perform(
+        async move { dawsha_files::probe_paths(&folder, &paths) },
+        move |result| Msg::FileLinkResolved(number, key_folder, file, result),
+    )
+}
+
+pub(super) fn file_link_resolved(
+    app: &mut App,
+    number: u64,
+    folder: String,
+    file: crate::file_links::FileRef,
+    result: Result<Vec<dawsha_files::ProbeEntry>, String>,
+) -> Task<Msg> {
+    if number != app.file_link_click_number {
+        return Task::none();
+    }
+    if app.files.folder.is_some() && !app.files.shows_folder(Some(&folder)) {
+        return Task::none();
+    }
+    let found = result.ok().and_then(|entries| {
+        entries.into_iter().find(|entry| {
+            entry.path == file.path && entry.kind == Some(dawsha_files::EntryKind::File)
+        })
+    });
+    if found.is_none() {
+        app.status = "That file could not be found in this project.".to_string();
+        return Task::none();
+    }
+    app.layout = Layout::Files;
+    app.files.set_folder(Some(folder));
+    explorer::open_at(app, &file.path, file.line, file.column)
+}
+
+/// Inserts the paths of one native drop gesture through the same route as clipboard text.
+pub(super) fn drop_files(app: &mut App, paths: Vec<std::path::PathBuf>) -> Task<Msg> {
+    let chat = app.layout == Layout::Chat;
+    let pane_index = if chat {
+        app.chat.active_session().and_then(|session| {
+            app.panes
+                .iter()
+                .position(|pane| pane.snapshot.session == session)
+        })
+    } else {
+        Some(app.focused)
+    };
+    let Some(pane_index) = pane_index else {
+        app.status = "Choose an active session before dropping files.".to_string();
+        return Task::none();
+    };
+    let Some(pane) = app.panes.get(pane_index) else {
+        app.status = "The session for this drop is no longer available.".to_string();
+        return Task::none();
+    };
+    let session = pane.snapshot.session;
+    let shell_pane = !chat && pane.kind == crate::pane::Kind::Shell;
+    let syntax = shell_syntax(app.settings.shell.as_deref());
+    app.drop_request_number = app.drop_request_number.saturating_add(1);
+    let number = app.drop_request_number;
+    Task::perform(
+        async move { crate::file_drop::drop_paste_text(&paths, shell_pane, syntax) },
+        move |result| Msg::DropPasted {
+            number,
+            session,
+            pane: pane_index,
+            chat,
+            result,
+        },
+    )
+}
+
+fn shell_syntax(command: Option<&str>) -> crate::file_drop::ShellSyntax {
+    let name = command
+        .unwrap_or_default()
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if name == "cmd" || name == "cmd.exe" {
+        crate::file_drop::ShellSyntax::Cmd
+    } else if name == "powershell"
+        || name == "powershell.exe"
+        || name == "pwsh"
+        || (name.is_empty() && cfg!(windows))
+    {
+        crate::file_drop::ShellSyntax::PowerShell
+    } else {
+        crate::file_drop::ShellSyntax::Posix
+    }
+}
+
 fn current_folder(app: &App) -> Option<String> {
+    let focused = app.panes.get(app.focused).map(|pane| pane.snapshot.session);
+    if let Some((_, folder)) = app
+        .files_choice
+        .as_ref()
+        .filter(|(session, _)| *session == focused)
+    {
+        return Some(folder.clone());
+    }
     app.panes
         .get(app.focused)
         .and_then(|pane| pane.launch.as_ref())
@@ -61,6 +182,8 @@ pub(super) fn files_tick(app: &mut App) -> Task<Msg> {
 
 fn files_tick_inner(app: &mut App) -> Task<Msg> {
     if app.layout != Layout::Files {
+        app.files.bottom_panel_drag_start = None;
+        app.files.column_drag_start = None;
         if app.files.profiler.counters_running {
             app.files.profiler.counters_running = false;
             app.files.profiler.counter_due = None;
@@ -70,12 +193,12 @@ fn files_tick_inner(app: &mut App) -> Task<Msg> {
         }
         return Task::none();
     }
-    if app
+    let refresh_outline = app
         .files
         .last_editor_input
-        .is_some_and(|at| at.elapsed() >= std::time::Duration::from_millis(500))
-    {
-        if let Some(document) = editor::active_document_mut(&mut app.files) {
+        .is_some_and(|at| at.elapsed() >= std::time::Duration::from_millis(400));
+    if refresh_outline {
+        if let Some(document) = editor::active_document_for_editing(&mut app.files) {
             document.editor.break_undo_group();
         }
         app.files.last_editor_input = None;
@@ -89,7 +212,7 @@ fn files_tick_inner(app: &mut App) -> Task<Msg> {
         }
     }
     let folder = current_folder(app);
-    if app.files.folder != folder {
+    if !app.files.shows_folder(folder.as_deref()) {
         if let Some(previous) = app.files.folder.clone() {
             for path in app.files.navigation_text.keys() {
                 nav::close(&previous, path);
@@ -147,6 +270,9 @@ fn files_tick_inner(app: &mut App) -> Task<Msg> {
         app.files.scm.baseline_busy = false;
     }
     sync_navigation(&mut app.files);
+    if refresh_outline {
+        return navigation::outline_refresh(app);
+    }
     for event in nav::take_events() {
         match event {
             nav::Event::Diagnostics(event)
@@ -221,6 +347,13 @@ fn files_tick_inner(app: &mut App) -> Task<Msg> {
     let unlisted = app.files.listing.is_none() && app.files.error.is_none();
     if !app.files.loading && (changed || unlisted) {
         app.files.changed.store(false, Ordering::SeqCst);
+        if changed {
+            app.file_link_generation = app.file_link_generation.saturating_add(1);
+            app.file_link_cache.invalidate_root(&folder);
+            app.file_link_pending.retain(|(root, _)| root != &folder);
+            app.file_link_pane_seq
+                .retain(|_, (root, _)| root != &folder);
+        }
         let reread = disk::check(&app.files);
         return Task::batch([list(&mut app.files, folder), reread]);
     }
@@ -313,27 +446,23 @@ fn refresh(app: &mut App) -> Task<Msg> {
 
 /// Applies one message of the Files layout.
 pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
-    let active_folder = app.files.folder.clone();
     let (folder, message) = match message {
         FilesMsg::FolderDone(folder, message) => (folder, *message),
         message => {
-            let Some(folder) = active_folder.clone() else {
+            let Some(folder) = app.files.folder.clone() else {
                 return files_update_inner(app, message);
             };
             return tag_folder_task(files_update_inner(app, message), folder);
         }
     };
-    if active_folder.as_deref() != Some(folder.as_str()) {
-        let retained = app.files.folder_states.contains_key(&folder);
-        if !retained {
-            return Task::none();
-        }
-        app.files.set_folder(Some(folder.clone()));
+    if app.files.shows_folder(Some(&folder)) {
+        return tag_folder_task(files_update_inner(app, message), folder);
     }
+    let Some(shown) = app.files.borrow_folder(&folder) else {
+        return Task::none();
+    };
     let task = tag_folder_task(files_update_inner(app, message), folder);
-    if active_folder.as_deref() != app.files.folder.as_deref() {
-        app.files.set_folder(active_folder);
-    }
+    app.files.return_folder(shown);
     task
 }
 
@@ -347,6 +476,44 @@ fn tag_folder_task(task: Task<Msg>, folder: String) -> Task<Msg> {
 fn files_update_inner(app: &mut App, message: FilesMsg) -> Task<Msg> {
     if matches!(&message, FilesMsg::FolderDone(_, _)) {
         return files_update(app, message);
+    }
+    let message = match message {
+        FilesMsg::FileAction(action, path) => {
+            let Some(folder) = app.files.folder.clone() else {
+                app.files.notice = Some("Choose a project folder first.".to_string());
+                return Task::none();
+            };
+            app.files.action_request_number = app.files.action_request_number.saturating_add(1);
+            let number = app.files.action_request_number;
+            let request_folder = folder.clone();
+            let launcher = app.file_launcher.clone();
+            return Task::perform(
+                async move {
+                    crate::file_actions::run_file_action(
+                        launcher.as_ref(),
+                        Path::new(&folder),
+                        path.as_deref(),
+                        &action,
+                    )
+                },
+                move |result| {
+                    Msg::Files(FilesMsg::FileActionFinished(number, request_folder, result))
+                },
+            );
+        }
+        FilesMsg::FileActionFinished(number, folder, result) => {
+            if number != app.files.action_request_number || !app.files.shows_folder(Some(&folder)) {
+                return Task::none();
+            }
+            app.files.notice = Some(
+                result.map_or_else(|error| error, |_| "Opened the selected path.".to_string()),
+            );
+            return Task::none();
+        }
+        other => other,
+    };
+    if let Some(task) = row_menu::update(app, message.clone()) {
+        return task;
     }
     if let Some(task) = debug::update(app, message.clone()) {
         return task;
@@ -409,6 +576,15 @@ fn files_update_inner(app: &mut App, message: FilesMsg) -> Task<Msg> {
     if let Some(task) = editor_tabs::update(app, message.clone()) {
         return task;
     }
+    if let Some(task) = local_history::update(app, message.clone()) {
+        return task;
+    }
+    if let Some(task) = config::update(app, message.clone()) {
+        return task;
+    }
+    if let Some(task) = timeline::update(app, message.clone()) {
+        return task;
+    }
     if let Some(task) = search::update(app, message.clone()) {
         return task;
     }
@@ -419,8 +595,75 @@ fn files_update_inner(app: &mut App, message: FilesMsg) -> Task<Msg> {
         return task;
     }
     match message {
+        FilesMsg::FocusFileFilter => {
+            app.files.mode = crate::files_ui::FilesMode::Explorer;
+            app.files.go_to_open = true;
+            app.files.go_to_query.clear();
+            explorer::update_go_to_results(&mut app.files);
+            return Task::none();
+        }
+        FilesMsg::BottomPanelSelect(tab) => {
+            app.files.bottom_panel = tab;
+            app.files.bottom_panel_open = true;
+            save_panel_settings(app);
+        }
+        FilesMsg::BottomPanelToggle => {
+            app.files.bottom_panel_open = !app.files.bottom_panel_open;
+            save_panel_settings(app);
+        }
+        FilesMsg::BottomPanelResizeStart => {
+            if app.files.bottom_panel_open {
+                app.files.bottom_panel_drag_start =
+                    Some((app.cursor_position.y, app.files.bottom_panel_height));
+            }
+        }
+        FilesMsg::BottomPanelResizeEnd => {
+            if app.files.bottom_panel_drag_start.take().is_some() {
+                save_panel_settings(app);
+            }
+        }
+        FilesMsg::DragEnd => {
+            let panel_dragged = app.files.bottom_panel_drag_start.take().is_some();
+            let column_dragged = app.files.column_drag_start.take().is_some();
+            if panel_dragged || column_dragged {
+                save_panel_settings(app);
+            }
+        }
+        FilesMsg::ColumnResizeStart(splitter) => {
+            app.files.column_drag_start = Some((
+                splitter,
+                app.cursor_position.x,
+                app.files.explorer_width,
+                app.files.inspector_width,
+            ));
+        }
+        FilesMsg::ColumnResizeEnd => {
+            if app.files.column_drag_start.take().is_some() {
+                save_panel_settings(app);
+            }
+        }
+        FilesMsg::InspectorSelect(tab) => {
+            app.files.inspector_tab = tab;
+            if tab == crate::files_ui::FilesInspectorTab::Outline {
+                return navigation::outline_refresh(app);
+            }
+        }
+        FilesMsg::InspectorToggle => app.files.inspector_hidden = !app.files.inspector_hidden,
+        FilesMsg::EncodingMenuToggle => {
+            app.files.encoding_menu_open = !app.files.encoding_menu_open;
+        }
+        FilesMsg::PathMenuToggle => app.files.path_menu_open = !app.files.path_menu_open,
         FilesMsg::SetMode(mode) => {
+            app.files.path_menu_open = false;
             let was_profiler = app.files.mode == crate::files_ui::FilesMode::Profiler;
+            if app.files.mode == crate::files_ui::FilesMode::Timelines
+                && mode != crate::files_ui::FilesMode::Timelines
+            {
+                if let Some(cancel) = app.files.timeline.search_cancel.take() {
+                    cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+                app.files.timeline.loading = false;
+            }
             app.files.mode = mode;
             if was_profiler && mode != crate::files_ui::FilesMode::Profiler {
                 app.files.profiler.counters_running = false;
@@ -440,9 +683,31 @@ fn files_update_inner(app: &mut App, message: FilesMsg) -> Task<Msg> {
                     scm::update(app, FilesMsg::ScmDirtyReport),
                 ]);
             }
+            if mode == crate::files_ui::FilesMode::History {
+                return local_history::refresh(app);
+            }
+            if mode == crate::files_ui::FilesMode::Config {
+                return config::refresh_config(app);
+            }
+            if mode == crate::files_ui::FilesMode::Workspaces {
+                return config::refresh_workspaces(app);
+            }
         }
         FilesMsg::DismissNotice => app.files.notice = None,
         _ => {}
     }
     Task::none()
+}
+
+fn save_panel_settings(app: &mut App) {
+    let height = app.files.bottom_panel_height;
+    let open = app.files.bottom_panel_open;
+    let explorer_width = app.files.explorer_width;
+    let inspector_width = app.files.inspector_width;
+    super::prefs::change_settings(app, |settings| {
+        settings.files_panel_height = height;
+        settings.files_panel_open = open;
+        settings.files_explorer_width = explorer_width;
+        settings.files_inspector_width = inspector_width;
+    });
 }

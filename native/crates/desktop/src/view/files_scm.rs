@@ -1,7 +1,7 @@
 //! The Files source control panel and its file diffs.
 
 use crate::app::{App, Msg};
-use crate::files_ui::{FilesMsg, ScmAction, ScmDiff, ScmQuickAction, SearchOption};
+use crate::files_ui::{FilesMsg, ScmAction, ScmDiff, ScmQuickAction, ScmState, SearchOption};
 use crate::theme::Palette;
 use crate::ui::{self, Kind, Look, Role, Tone};
 use chrono::{DateTime, Local, Utc};
@@ -529,36 +529,34 @@ pub(super) fn source_control(app: &App, p: Palette) -> Element<'_, Msg> {
             Msg::Files(FilesMsg::ScmHunkConfirm(false)),
         );
     }
-    if let Some(branch) = &state.pending_switch {
-        let dialog = ui::dialog_frame(
-            &look,
+    screen
+}
+
+/// The question asked before switching branch over uncommitted changes, when one is waiting.
+pub(super) fn switch_dialog<'a>(state: &'a ScmState, look: &Look) -> Option<Element<'a, Msg>> {
+    let branch = state.pending_switch.as_ref()?;
+    let dialog = ui::dialog_frame(
+            look,
             format!("Stash your changes to switch to {}?", branch.name),
             column![
-                ui::t(&look, Role::Body, "You can't switch branches with uncommitted changes. Stash them first, and bring them back later with Apply last stash."),
+                ui::t(look, Role::Body, "You can't switch branches with uncommitted changes. Stash them first, and bring them back later with Apply last stash."),
                 state.dirty_report.as_ref().map_or_else(
-                    || ui::empty_line(&look, "Loading dirty report…"),
-                    |report| ui::t(&look, Role::Body, format!("{} modified files · {}{} new files · {}{}", report.modified, report.untracked, if report.capped { "+" } else { "" }, format_size(report.bytes), if report.capped { " (over limit)" } else { "" })).into(),
+                    || ui::empty_line(look, "Loading dirty report…"),
+                    |report| ui::t(look, Role::Body, format!("{} modified files · {}{} new files · {}{}", report.modified, report.untracked, if report.capped { "+" } else { "" }, format_size(report.bytes), if report.capped { " (over limit)" } else { "" })).into(),
                 ),
                 row![
-                    ui::toggle(&look, state.switch_untracked, |value| Msg::Files(FilesMsg::ScmSwitchUntracked(value))),
-                    ui::t(&look, Role::Body, "Also stash new files"),
+                    ui::toggle(look, state.switch_untracked, |value| Msg::Files(FilesMsg::ScmSwitchUntracked(value))),
+                    ui::t(look, Role::Body, "Also stash new files"),
                 ].spacing(ui::tokens::SP2)
             ].spacing(ui::tokens::SP3).into(),
             vec![
-                ui::btn(&look, Kind::Default, "Cancel")
+                ui::btn(look, Kind::Default, "Cancel")
                     .on_press(Msg::Files(FilesMsg::ScmSwitchConfirm(false))).into(),
-                ui::btn(&look, Kind::Primary, format!("Stash changes and switch to {}", branch.name))
+                ui::btn(look, Kind::Primary, format!("Stash changes and switch to {}", branch.name))
                     .on_press(Msg::Files(FilesMsg::ScmSwitchConfirm(true))).into(),
             ],
         );
-        return ui::modal(
-            &look,
-            screen,
-            dialog,
-            Msg::Files(FilesMsg::ScmSwitchConfirm(false)),
-        );
-    }
-    screen
+    Some(ui::dialog_layer(look, dialog))
 }
 
 fn search_toggle(

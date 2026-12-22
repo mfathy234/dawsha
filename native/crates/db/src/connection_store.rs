@@ -26,18 +26,20 @@ impl<S: SecretStore> ConnectionStore<S> {
     }
     fn read(&self) -> Result<Vec<Value>, String> {
         match fs::read_to_string(&self.file) {
-            Ok(text) => {
-                let Ok(data) = serde_json::from_str::<Value>(&text) else {
-                    return Ok(Vec::new());
-                };
-                Ok(data
-                    .get("connections")
-                    .and_then(Value::as_array)
-                    .cloned()
-                    .unwrap_or_default())
-            }
+            Ok(text) => serde_json::from_str::<Value>(&text)
+                .ok()
+                .and_then(|data| data.get("connections").and_then(Value::as_array).cloned())
+                .ok_or_else(|| {
+                    format!(
+                        "The saved connections file is damaged and was left untouched: {}.",
+                        self.file.display()
+                    )
+                }),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
-            Err(_) => Err("The saved connections file could not be read.".into()),
+            Err(_) => Err(format!(
+                "The saved connections file could not be read: {}.",
+                self.file.display()
+            )),
         }
     }
     /// Lists public connection fields without secret blobs.
@@ -71,7 +73,7 @@ impl<S: SecretStore> ConnectionStore<S> {
         Ok(Some(out))
     }
     /// Saves a connection object, keeping password and connection string outside plaintext JSON.
-    pub fn save(&self, input: &Value) -> Result<(), String> {
+    pub fn save(&self, input: &Value) -> Result<String, String> {
         let id = input
             .get("id")
             .and_then(Value::as_str)
@@ -163,7 +165,8 @@ impl<S: SecretStore> ConnectionStore<S> {
             }
             records.push(record);
         }
-        write_atomic(&self.file, &json!({"version":1,"connections":records}))
+        write_atomic(&self.file, &json!({"version":1,"connections":records}))?;
+        Ok(id)
     }
     /// Removes a saved connection by id.
     pub fn remove(&self, id: &str) -> Result<bool, String> {
@@ -214,7 +217,11 @@ pub(crate) fn write_atomic(file: &Path, value: &Value) -> Result<(), String> {
         .ok_or_else(|| "The data folder path is invalid.".to_owned())?;
     fs::create_dir_all(parent)
         .map_err(|_| "The database data folder could not be created.".to_owned())?;
-    let temp = file.with_extension(format!("{}.tmp", std::process::id()));
+    let temp = file.with_extension(format!(
+        "{}-{}.tmp",
+        std::process::id(),
+        IDS.fetch_add(1, Ordering::Relaxed)
+    ));
     fs::write(
         &temp,
         serde_json::to_vec_pretty(value)

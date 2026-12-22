@@ -20,19 +20,31 @@ fn reads_claude_and_codex_turns_and_removes_harness_text() {
         vec![
             Turn {
                 role: "user".into(),
-                text: "مرحبا".into()
+                text: "مرحبا".into(),
+                image_data: Vec::new(),
+                image_paths: Vec::new(),
+                image_errors: Vec::new(),
             },
             Turn {
                 role: "assistant".into(),
-                text: "أهلاً".into()
+                text: "أهلاً".into(),
+                image_data: Vec::new(),
+                image_paths: Vec::new(),
+                image_errors: Vec::new(),
             },
             Turn {
                 role: "tool".into(),
-                text: "cargo test".into()
+                text: "cargo test".into(),
+                image_data: Vec::new(),
+                image_paths: Vec::new(),
+                image_errors: Vec::new(),
             },
             Turn {
                 role: "tool".into(),
-                text: "passed".into()
+                text: "passed".into(),
+                image_data: Vec::new(),
+                image_paths: Vec::new(),
+                image_errors: Vec::new(),
             }
         ]
     );
@@ -57,7 +69,10 @@ fn transcript_file_handles_missing_and_tail_limit() {
         transcript::read_file("claude", &path, 100).unwrap(),
         vec![Turn {
             role: "user".into(),
-            text: "latest".into()
+            text: "latest".into(),
+            image_data: Vec::new(),
+            image_paths: Vec::new(),
+            image_errors: Vec::new(),
         }]
     );
 }

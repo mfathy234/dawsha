@@ -1,4 +1,5 @@
 //! Checks SQL statement boundaries and builds safe Explain statements.
+pub use crate::select::is_single_table_select;
 use crate::types::Engine;
 
 const WRITES: &[&str] = &[

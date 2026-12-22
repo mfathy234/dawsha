@@ -29,24 +29,24 @@ fn change_project(app: &mut App, id: &str, change: impl FnOnce(&mut Project)) {
     });
 }
 
-/// Makes the project's folder the one new sessions start in; false when it cannot be.
-fn use_project(app: &mut App, id: &str) -> bool {
-    let Some(project) = find(app, id) else {
-        return false;
-    };
+/// Makes the project's folder the one new sessions start in, with the work that follows from it;
+/// None when it cannot be.
+fn use_project(app: &mut App, id: &str) -> Option<Task<Msg>> {
+    let project = find(app, id)?;
     if project.folder.is_empty() {
         super::change_settings(app, |s| s.folder = None);
-        return true;
+        return Some(Task::none());
     }
     if app.sidebar.missing.contains(&project.folder) {
         app.status = format!("The folder {} does not exist.", project.folder);
-        return false;
+        return None;
     }
-    super::folders::use_folder(app, &project.folder);
+    let opened = super::folders::use_folder(app, &project.folder);
     app.settings
         .folder
         .as_deref()
         .is_some_and(|f| crate::recent::same(f, &project.folder))
+        .then_some(opened)
 }
 
 fn open(app: &mut App, session: u64) -> Task<Msg> {
@@ -57,6 +57,7 @@ fn open(app: &mut App, session: u64) -> Task<Msg> {
     else {
         return Task::none();
     };
+    super::recordings::leave_replay(app);
     let shown = matches!(app.layout, Layout::Grid | Layout::Focus | Layout::Chat);
     let focus = super::update(app, Msg::Focus(i));
     if shown {
@@ -226,22 +227,23 @@ pub(super) fn update(app: &mut App, msg: SidebarMsg) -> Task<Msg> {
             return Task::batch(tasks);
         }
         SidebarMsg::Start(id, launcher) => {
-            if use_project(app, &id) {
+            if let Some(opened) = use_project(app, &id) {
                 let started = super::update(app, Msg::Start(launcher));
                 let shown = super::update(app, Msg::SetLayout(Layout::Grid));
-                return Task::batch([started, shown]);
+                return Task::batch([opened, started, shown]);
             }
         }
         SidebarMsg::Resume(id) => {
-            if use_project(app, &id) {
+            if let Some(opened) = use_project(app, &id) {
                 app.show_resume = false;
-                return super::update(app, Msg::ToggleResume);
+                return Task::batch([opened, super::update(app, Msg::ToggleResume)]);
             }
         }
         SidebarMsg::Files(id) => {
-            if use_project(app, &id) {
+            if let Some(opened) = use_project(app, &id) {
                 app.files.set_folder(app.settings.folder.clone());
-                return super::update(app, Msg::SetLayout(Layout::Files));
+                let shown = super::update(app, Msg::SetLayout(Layout::Files));
+                return Task::batch([opened, shown]);
             }
         }
         SidebarMsg::Copy(name) => return super::clips::copied(app, name),

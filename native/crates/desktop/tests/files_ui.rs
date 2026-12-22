@@ -188,7 +188,7 @@ fn switching_folders_restores_unsaved_text_and_undo_history() {
     assert_eq!(state.active_path(), Some("README.md"));
     assert_eq!(state.editors["README.md"].editor.text(), "there!");
     assert!(state.open_folders.is_empty());
-    assert_eq!(state.selected, None);
+    assert_eq!(state.selected.as_deref(), Some("README.md"));
     assert!(state.set_folder(Some("C:/work/one".into())));
     assert_eq!(state.active_path(), Some("README.md"));
     let document = state
@@ -213,6 +213,24 @@ fn an_idle_folder_is_dropped_but_the_ignored_files_choice_is_shared() {
     assert!(state.show_ignored);
     state.set_folder(Some("C:/work/one".into()));
     assert!(state.show_ignored);
+}
+
+#[test]
+fn equivalent_windows_folder_spellings_keep_open_tabs_and_pending_open() {
+    let mut state = FilesState::default();
+    assert!(state.set_folder(Some(r"C:\work\demo".into())));
+    state.open_tab("src/cart.ts", None);
+    state.pending_open = Some(("src/other.ts".into(), None, None));
+
+    assert!(!state.set_folder(Some("c:/work/demo/".into())));
+    assert_eq!(state.active_path(), Some("src/cart.ts"));
+    assert_eq!(
+        state
+            .pending_open
+            .as_ref()
+            .map(|request| request.0.as_str()),
+        Some("src/other.ts")
+    );
 }
 
 #[test]

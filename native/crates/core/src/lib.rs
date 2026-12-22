@@ -7,6 +7,7 @@ pub mod dirty;
 pub mod frame;
 pub mod handshake;
 pub mod ids;
+pub mod local_path;
 pub mod message;
 pub mod pane_token;
 pub mod queue;

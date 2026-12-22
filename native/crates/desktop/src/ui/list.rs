@@ -6,7 +6,7 @@ use super::look::{Ink, Look};
 use super::tokens::*;
 use super::typo::{fit_width, line, tc, Role};
 use iced::alignment::Vertical;
-use iced::widget::{column, container, responsive, row, Space};
+use iced::widget::{column, container, responsive, row, scrollable, Space};
 use iced::{Background, Border, Color, Element, Length, Padding};
 
 /// What leads a row.
@@ -34,6 +34,7 @@ pub struct ListRow<'a, M> {
     raised_selection: bool,
     on_press: Option<M>,
     font: Option<iced::Font>,
+    compact: bool,
 }
 
 /// A row titled `title`.
@@ -50,6 +51,7 @@ pub fn list_row<'a, M>(look: &Look, title: impl Into<String>) -> ListRow<'a, M> 
         raised_selection: false,
         on_press: None,
         font: None,
+        compact: false,
     }
 }
 
@@ -94,9 +96,20 @@ impl<'a, M: Clone + 'a> ListRow<'a, M> {
         self.on_press = Some(message);
         self
     }
+
+    /// Enables or disables a row without changing its layout.
+    pub fn on_press_maybe(mut self, message: Option<M>) -> Self {
+        self.on_press = message;
+        self
+    }
     /// Uses a chosen typeface for the row title.
     pub fn font(mut self, font: iced::Font) -> Self {
         self.font = Some(font);
+        self
+    }
+    /// Sets a compact 28 px row height for dense trees and lists.
+    pub fn compact(mut self) -> Self {
+        self.compact = true;
         self
     }
 }
@@ -168,7 +181,13 @@ impl<'a, M: Clone + 'a> From<ListRow<'a, M>> for Element<'a, M> {
         let title = title_line(&look, role, Ink::Text, r.title, r.font);
         let mut words = column![title];
         if let Some(secondary) = r.secondary {
-            words = words.push(line(&look, Role::Secondary, Ink::Text3, secondary));
+            words = words.push(title_line(
+                &look,
+                Role::Secondary,
+                Ink::Text3,
+                secondary,
+                None,
+            ));
         }
         content = content.push(container(words).width(Length::Fill).clip(true));
         if let Some(meta) = r.meta {
@@ -177,7 +196,13 @@ impl<'a, M: Clone + 'a> From<ListRow<'a, M>> for Element<'a, M> {
         for item in r.trailing {
             content = content.push(item);
         }
-        let height = if tall { ROW_TALL } else { ROW };
+        let height = if tall {
+            ROW_TALL
+        } else if r.compact {
+            28.0
+        } else {
+            ROW
+        };
         let selected = r.selected;
         let raised = r.raised_selection;
         super::press::press(
@@ -187,28 +212,36 @@ impl<'a, M: Clone + 'a> From<ListRow<'a, M>> for Element<'a, M> {
         )
         .width(Length::Fill)
         .height(Length::Fixed(height))
-        .padding(Padding::from([0.0, SP3]))
+        .padding(Padding::from([0.0, if r.compact { SP2 } else { SP3 }]))
         .on_press_maybe(r.on_press)
-        .style(move |_, status| {
-            let (bg, edge) = match (selected, status) {
-                (true, _) if raised => (look.p.raised, look.line),
-                (true, _) => (look.accent_soft, Color::TRANSPARENT),
-                (false, iced::widget::button::Status::Hovered) => (look.hover, Color::TRANSPARENT),
-                (false, iced::widget::button::Status::Pressed) => (look.press, Color::TRANSPARENT),
-                _ => (Color::TRANSPARENT, Color::TRANSPARENT),
-            };
-            iced::widget::button::Style {
-                background: Some(Background::Color(bg)),
-                text_color: look.p.text,
-                border: Border {
-                    color: edge,
-                    width: 1.0,
-                    radius: R_TILE.into(),
-                },
-                ..iced::widget::button::Style::default()
-            }
-        })
+        .style(move |_, status| row_style(&look, selected, raised, status))
         .into()
+    }
+}
+
+/// The style of a list row: fills only, and a quiet ring round a raised selection.
+pub fn row_style(
+    look: &Look,
+    selected: bool,
+    raised: bool,
+    status: iced::widget::button::Status,
+) -> iced::widget::button::Style {
+    let (bg, edge, width) = match (selected, status) {
+        (true, _) if raised => (look.p.raised, look.ring, 1.0),
+        (true, _) => (look.accent_soft, Color::TRANSPARENT, 0.0),
+        (false, iced::widget::button::Status::Hovered) => (look.hover, Color::TRANSPARENT, 0.0),
+        (false, iced::widget::button::Status::Pressed) => (look.press, Color::TRANSPARENT, 0.0),
+        _ => (Color::TRANSPARENT, Color::TRANSPARENT, 0.0),
+    };
+    iced::widget::button::Style {
+        background: Some(Background::Color(bg)),
+        text_color: look.p.text,
+        border: Border {
+            color: edge,
+            width,
+            radius: R_TILE.into(),
+        },
+        ..iced::widget::button::Style::default()
     }
 }
 
@@ -284,13 +317,11 @@ pub fn panel<'a, M: 'a>(look: &Look, rows: Vec<Element<'a, M>>) -> Element<'a, M
     for (i, item) in rows.into_iter().enumerate() {
         col = col.push(container(item).height(Length::Shrink));
         if i + 1 < count {
-            col = col.push(container(super::card::seam(look)).padding(Padding::from([0.0, SP4])));
+            col = col
+                .push(container(super::card::rule(look.line)).padding(Padding::from([0.0, SP4])));
         }
     }
-    let look = *look;
-    container(col)
-        .style(move |_| super::card::card_style(&look))
-        .into()
+    super::card::card(look, col).padding(0).into()
 }
 
 /// A table header cell: 34 px, secondary medium text.
@@ -300,16 +331,40 @@ pub fn head_cell<'a, M: 'a>(
     width: Length,
 ) -> Element<'a, M> {
     let bg = super::look::mix(look.p.text, look.p.chrome, 5.0);
-    container(line(look, Role::Secondary, Ink::Text2, label.into()).font(super::fonts::ui_medium()))
-        .width(width)
-        .height(Length::Fixed(34.0))
-        .padding(Padding::from([0.0, 10.0]))
-        .align_y(Vertical::Center)
-        .clip(true)
-        .style(move |_| container::Style {
-            background: Some(Background::Color(bg)),
-            ..container::Style::default()
-        })
+    let cell = container(
+        line(look, Role::Secondary, Ink::Text2, label.into()).font(super::fonts::ui_medium()),
+    )
+    .width(width)
+    .height(Length::Fixed(34.0))
+    .padding(Padding::from([0.0, 10.0]))
+    .align_y(Vertical::Center)
+    .clip(true);
+    super::surface::head_band(bg, cell)
+}
+
+/// A horizontally scrollable table with a fixed header and vertically scrolling rows.
+pub fn sticky_table<'a, M: 'a>(
+    look: &Look,
+    header: impl Into<Element<'a, M>>,
+    rows: impl Into<Element<'a, M>>,
+    height: Length,
+) -> Element<'a, M> {
+    let look = *look;
+    let content = container(column![
+        header.into(),
+        container(super::layout::scroll(&look, rows)).width(Length::Shrink)
+    ])
+    .width(Length::Shrink)
+    .height(height);
+    scrollable(content)
+        .direction(scrollable::Direction::Horizontal(
+            scrollable::Scrollbar::new()
+                .width(6)
+                .scroller_width(6)
+                .spacing(4),
+        ))
+        .height(height)
+        .style(move |theme, status| super::layout::scroll_style(&look, theme, status))
         .into()
 }
 
@@ -321,12 +376,29 @@ pub fn data_cell<'a, M: Clone + 'a>(
     width: Length,
     on_press: Option<M>,
 ) -> Element<'a, M> {
+    data_cell_aligned(look, value, null, width, false, on_press)
+}
+
+/// A data-grid cell with optional right alignment for numeric values.
+pub fn data_cell_aligned<'a, M: Clone + 'a>(
+    look: &Look,
+    value: impl Into<String>,
+    null: bool,
+    width: Length,
+    right_aligned: bool,
+    on_press: Option<M>,
+) -> Element<'a, M> {
     let look = *look;
     let ink = if null { Ink::Text3 } else { Ink::Text };
     super::press::press(
         container(line(&look, Role::MonoSm, ink, value.into()))
             .height(Length::Fill)
             .align_y(Vertical::Center)
+            .align_x(if right_aligned {
+                iced::alignment::Horizontal::Right
+            } else {
+                iced::alignment::Horizontal::Left
+            })
             .clip(true),
     )
     .width(width)
@@ -349,6 +421,7 @@ pub fn data_cell<'a, M: Clone + 'a>(
 pub fn table_frame<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) -> Element<'a, M> {
     let look = *look;
     container(content)
+        .padding(1)
         .clip(true)
         .style(move |_| container::Style {
             background: Some(Background::Color(look.p.surface)),

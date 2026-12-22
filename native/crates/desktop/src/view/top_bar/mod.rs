@@ -7,7 +7,6 @@ mod menus;
 pub(super) use menus::{more_menu, new_session_menu, status_toast, view_menu};
 
 use crate::app::clips::{ClipsMsg, NotesMsg};
-use crate::app::sidebar::SidebarMsg;
 use crate::app::{App, Layout, Msg};
 use crate::theme::Palette;
 use crate::ui::nav::NavEntry;
@@ -23,7 +22,7 @@ pub fn is_sessions(layout: Layout) -> bool {
     matches!(layout, Layout::Grid | Layout::Focus | Layout::Chat)
 }
 
-const VIEWS: [(&str, Layout, icons::Icon); 9] = [
+const VIEWS: [(&str, Layout, icons::Icon); 8] = [
     ("Home", Layout::Home, icons::NAV_HOME),
     ("Sessions", Layout::Grid, icons::TERMINAL),
     ("Missions", Layout::Missions, icons::NAV_MISSIONS),
@@ -31,7 +30,6 @@ const VIEWS: [(&str, Layout, icons::Icon); 9] = [
     ("Work", Layout::Delivery, icons::NAV_WORK),
     ("HTTP", Layout::Http, icons::NAV_HTTP),
     ("Tools", Layout::Tools, icons::NAV_TOOLS),
-    ("Databases", Layout::Databases, ui::frame_icons::DATABASE),
     ("Services", Layout::Services, icons::LAYOUT),
 ];
 
@@ -42,6 +40,8 @@ const ICONS_UNDER: f32 = 1100.0;
 fn is_current(app: &App, layout: Layout) -> bool {
     if layout == Layout::Grid {
         is_sessions(app.layout)
+    } else if layout == Layout::Services {
+        matches!(app.layout, Layout::Services | Layout::Databases)
     } else {
         app.layout == layout
     }
@@ -236,9 +236,9 @@ fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
         |icon, tip, on, message| ui::icon_btn(&look, icon, tip, IconSize::Lg, on, Some(message));
     utilities.push(tool(
         icons::SEARCH,
-        "Find a session · Ctrl+K",
+        "Search",
         false,
-        Msg::Sidebar(SidebarMsg::Find),
+        Msg::Commands(crate::app::palette::CommandMsg::Open),
     ));
     utilities.push(tool(
         ui::frame_icons::CLIPBOARD,

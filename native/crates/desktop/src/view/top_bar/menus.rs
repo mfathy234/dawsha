@@ -37,7 +37,7 @@ fn view_items<'a>(app: &'a App, look: &Look) -> Vec<Element<'a, Msg>> {
             look,
             Lead::Icon(icons::NAV_VIEWS),
             "Mini window",
-            Some("Ctrl+Alt+M".into()),
+            crate::commands::shortcut_for(app, "view.mini"),
             app.mini_window.is_some(),
             Some(Msg::ToggleMini),
         ),
@@ -119,6 +119,20 @@ pub(in crate::view) fn new_session_menu(app: &App, p: Palette) -> Element<'_, Ms
         false,
         linked.then_some(Msg::ToggleResume),
     ));
+    if app
+        .panes
+        .get(app.focused)
+        .is_some_and(|pane| pane.kind == Agent::Shell)
+    {
+        items.push(ui::menu_item(
+            &look,
+            Lead::Icon(icons::HISTORY),
+            "Project shell history",
+            None,
+            false,
+            Some(Msg::ToggleShellHistory),
+        ));
+    }
     items.push(ui::menu_separator(&look));
     items.push(ui::menu_item(
         &look,
