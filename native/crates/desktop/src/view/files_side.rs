@@ -54,6 +54,14 @@ pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
         .push(row(controls).spacing(ui::tokens::SP1))
         .spacing(ui::tokens::SP1)
         .align_y(iced::Alignment::Center)
+        .padding(iced::Padding::from([
+            0.0,
+            if app.files.inspector_hidden {
+                0.0
+            } else {
+                ui::tokens::SP2
+            },
+        ]))
         .height(Length::Fixed(38.0));
     let narrow_hidden = app.window.width < 900.0;
     let content = if app.files.inspector_hidden || narrow_hidden {
