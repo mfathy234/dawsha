@@ -9,6 +9,31 @@ pub struct TreeProcess {
     pub created: u64,
 }
 
+/// One process in a system Toolhelp snapshot.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProcessEntry {
+    /// The process id.
+    pub pid: u32,
+    /// The parent process id captured by Toolhelp.
+    pub parent_pid: u32,
+    /// Process creation time, absent when Windows denied the limited query.
+    pub created: Option<u64>,
+    /// Executable basename from Toolhelp.
+    pub image: String,
+}
+
+/// Reads the process ids, parent ids and executable basenames from one Toolhelp snapshot.
+#[cfg(windows)]
+pub fn process_snapshot() -> Option<Vec<ProcessEntry>> {
+    windows_tree::process_entries()
+}
+
+/// Outside Windows there is no system process snapshot.
+#[cfg(not(windows))]
+pub fn process_snapshot() -> Option<Vec<ProcessEntry>> {
+    None
+}
+
 /// The process `pid` and every descendant of it, root first. Empty when the root cannot be inspected.
 #[cfg(windows)]
 pub fn process_tree(pid: u32) -> Vec<TreeProcess> {
@@ -167,6 +192,43 @@ mod windows_tree {
                     return links;
                 }
             }
+        }
+    }
+
+    /// Process entries from one Toolhelp snapshot, with creation times queried through the shared process helpers.
+    #[allow(unsafe_code)]
+    pub(super) fn process_entries() -> Option<Vec<super::ProcessEntry>> {
+        // SAFETY: the snapshot handle is owned by Handle and every Toolhelp write targets a live entry with dwSize set.
+        unsafe {
+            let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
+                .ok()
+                .map(Handle)?;
+            let mut entry = PROCESSENTRY32W {
+                dwSize: size_of::<PROCESSENTRY32W>() as u32,
+                ..Default::default()
+            };
+            if Process32FirstW(snapshot.0, &mut entry).is_err() {
+                return Some(Vec::new());
+            }
+            let mut rows = Vec::new();
+            loop {
+                let end = entry
+                    .szExeFile
+                    .iter()
+                    .position(|unit| *unit == 0)
+                    .unwrap_or(entry.szExeFile.len());
+                let pid = entry.th32ProcessID;
+                rows.push(super::ProcessEntry {
+                    pid,
+                    parent_pid: entry.th32ParentProcessID,
+                    created: open(pid).and_then(|handle| creation_ticks(&handle)),
+                    image: String::from_utf16_lossy(&entry.szExeFile[..end]),
+                });
+                if Process32NextW(snapshot.0, &mut entry).is_err() {
+                    break;
+                }
+            }
+            Some(rows)
         }
     }
 

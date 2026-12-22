@@ -142,6 +142,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                 let focused = app.panes.get(app.focused).map(|p| p.snapshot.session);
                 app.panes.push(pane);
                 app.focused = app.panes.len() - 1;
+                super::care::restore(app, app.focused);
                 if !super::account_resume::adopt(app, focused) {
                     super::agent_open::pane_appeared(app, session, focused);
                 }
@@ -198,6 +199,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                         .session_baselines
                         .get(&super::files::scm::baseline_key(session, started_at))
                         .and_then(dawsha_git::sanitize_baseline);
+                    super::care::restore(app, i);
                 }
                 None => {
                     app.launches.insert(session, launch);

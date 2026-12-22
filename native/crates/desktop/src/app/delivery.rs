@@ -167,31 +167,31 @@ fn open_cleanup(app: &mut App) -> Task<Msg> {
     };
     let open = open_paths(app);
     Task::perform(
-        async move { list_worktrees(&folder, &open, false) },
-        |result| wrap(Dm::CleanupListed(result)),
+        async move {
+            let result = list_worktrees(&folder, &open, false);
+            (folder, result)
+        },
+        |(folder, result)| wrap(Dm::CleanupListed(folder, result)),
     )
 }
 
-fn cleanup_listed(app: &mut App, result: Result<CleanupList, String>) {
+fn cleanup_listed(app: &mut App, folder: String, result: Result<CleanupList, String>) {
+    // Another folder was chosen since: its list is not this one.
+    if app.settings.folder.as_deref() != Some(folder.as_str()) {
+        return;
+    }
     match result {
         Err(error) => app.delivery.notice = Some(error),
         Ok(list) if list.candidates.is_empty() => {
-            let project = app
-                .settings
-                .folder
-                .as_deref()
-                .map(recent::label)
-                .unwrap_or_default();
-            app.delivery.notice = Some(wt::empty_text(&project));
+            // The notice of the Delivery screen is not seen from the sidebar.
+            app.status = wt::empty_text(&recent::label(&folder));
+            app.delivery.notice = Some(app.status.clone());
         }
         Ok(list) => {
-            let folder = app
-                .settings
-                .folder
-                .as_deref()
-                .map_or_else(String::new, str::to_string);
             let project = recent::label(&folder);
-            app.delivery.cleanup = Some(CleanupState::new(&project, &folder, &list));
+            let mut state = CleanupState::new(&project, &folder, &list);
+            state.keep_risky = true;
+            app.delivery.cleanup = Some(state);
         }
     }
 }
@@ -330,7 +330,7 @@ pub(super) fn delivery_update(app: &mut App, message: Dm) -> Task<Msg> {
             return refresh(app);
         }
         Dm::OpenCleanup => return open_cleanup(app),
-        Dm::CleanupListed(result) => cleanup_listed(app, result),
+        Dm::CleanupListed(folder, result) => cleanup_listed(app, folder, result),
         Dm::CleanupRefresh => return refresh_cleanup(app),
         Dm::CleanupRefreshed(result) => cleanup_refreshed(app, result),
         Dm::CleanupTick { path, on } => update_cleanup(app, |state| state.toggle(&path, on)),

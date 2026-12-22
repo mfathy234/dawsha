@@ -122,7 +122,10 @@ pub(super) fn adopt(app: &mut App, focused: Option<SessionId>) -> bool {
     };
     pane.rank = app.panes[old].rank;
     pane.agent_session = pending.conversation;
+    pane.mine = app.panes[old].mine.clone();
+    super::care::forget(app, old);
     app.panes[old] = pane;
+    super::care::persist(app, old);
     let focus = focused.filter(|focus| *focus != pending.old);
     app.focused = focus.and_then(|focus| position(app, focus)).unwrap_or(old);
     name_panes(&mut app.panes);

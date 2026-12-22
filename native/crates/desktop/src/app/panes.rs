@@ -10,7 +10,8 @@ pub(super) fn next_size(app: &App) -> (u16, u16) {
     if super::sessions::single(app.layout) {
         return app.cells_for(app.grid_area());
     }
-    let rects = app.grid_rects(app.panes.len() + 1);
+    let awake = (0..app.panes.len()).filter(|&i| app.awake(i)).count();
+    let rects = app.grid_rects(awake + 1);
     rects.last().map_or((80, 24), |r| app.cells_for(*r))
 }
 
@@ -69,6 +70,7 @@ pub(super) fn confirm_close(app: &mut App) {
 
 pub(super) fn remove_pane(app: &mut App, i: usize) {
     if i < app.panes.len() {
+        super::care::forget(app, i);
         app.panes.remove(i);
         app.focused = app.focused.min(app.panes.len().saturating_sub(1));
         name_panes(&mut app.panes);

@@ -14,6 +14,7 @@ pub mod app_info;
 pub mod background_image;
 pub mod bridge;
 pub mod calm_layout;
+pub mod care;
 pub mod chat;
 pub mod chat_handover;
 pub mod chat_image_action;

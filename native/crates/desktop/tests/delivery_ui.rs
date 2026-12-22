@@ -261,6 +261,17 @@ fn safe_rows_start_ticked_and_risky_or_in_use_rows_never_do() {
 }
 
 #[test]
+fn where_work_is_kept_a_worktree_with_unsaved_or_unpushed_work_is_never_planned() {
+    let mut state = sample_state();
+    state.keep_risky = true;
+    state.toggle(RISKY_C, true);
+    state.toggle_shown(true);
+    let plan = state.plan();
+    assert!(plan.risky.is_empty());
+    assert!(plan.items.iter().all(|item| item.path != RISKY_C));
+}
+
+#[test]
 fn a_row_in_use_cannot_be_ticked() {
     let mut state = sample_state();
     state.toggle(IN_USE_D, true);

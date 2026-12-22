@@ -32,11 +32,18 @@ impl App {
             .unwrap_or(focused)
     }
 
-    /// Where `count` grid panes stand.
+    /// Whether pane `i` is on screen: a snoozed one waits in the sidebar.
+    pub fn awake(&self, i: usize) -> bool {
+        self.panes.get(i).is_some_and(|p| p.mine.snooze.is_none())
+    }
+
+    /// Where `count` grid panes stand, snoozed ones left out.
     pub fn grid_rects(&self, count: usize) -> Vec<Rect> {
         let (min_w, min_h) = (self.min_pane_width(), self.min_pane_height());
         if self.settings.sessions.grid_style == GridStyle::Focus {
-            let large = self.large_pane();
+            // Its place among the panes on screen, not among all of them.
+            let before = (0..self.large_pane()).filter(|&i| self.awake(i)).count();
+            let large = before.min(count.saturating_sub(1));
             let calm = crate::calm_layout::calm(count, large, self.grid_area(), GAP, min_w, min_h);
             if let Some(rects) = calm {
                 return rects;

@@ -209,7 +209,11 @@ fn title(app: &App, window: window::Id) -> String {
 
 /// Key presses no widget used; while the palette is open or a shortcut is recorded, every one.
 fn keys(app: &App) -> Subscription<Msg> {
-    if app.keyboard.wants_all_keys() {
+    // A focused field keeps Escape to itself; the rename row and the care dialogs must still see it.
+    let field = app.sidebar.care.renaming.is_some()
+        || app.sidebar.care.dialog.is_some()
+        || app.sidebar.project_care.dialog.is_some();
+    if app.keyboard.wants_all_keys() || field {
         iced::event::listen_with(|event, _, _| match event {
             iced::Event::Keyboard(event) => Some(Msg::Key(event)),
             _ => None,

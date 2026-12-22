@@ -15,7 +15,9 @@ mod agent_ui;
 mod apply;
 pub mod background;
 mod bridge;
+pub mod care;
 pub mod chat;
+pub(crate) mod chat_reader;
 pub mod clips;
 mod companion;
 mod connected_accounts;
@@ -31,11 +33,13 @@ mod delivery_review_read;
 mod dialog_keys;
 pub mod files;
 mod folders;
+mod git_inventory;
 pub mod git_status;
 mod home;
 pub mod http;
 mod http_editor;
 mod http_run;
+pub mod inventory_service;
 mod item_start;
 mod keys;
 mod launch;
@@ -53,6 +57,7 @@ mod pr_actions;
 mod pr_tidy;
 mod pr_watch;
 mod prefs;
+pub mod project_care;
 mod recordings;
 mod resume;
 mod review_nav;
@@ -151,7 +156,9 @@ pub use self::resume::checked_folder;
 pub use self::resume::ResumeEntry;
 use self::resume::{resume, resume_checked};
 use self::services_ui::{services_show, services_tick, services_update};
-use self::session::{session_loaded, session_read};
+use self::session::{
+    inventory_loaded, inventory_read, session_loaded, session_read, workers_loaded, workers_read,
+};
 use self::skills::{
     ask_remove, cancel_remove, cancel_replace, change_skill, confirm_remove, confirm_replace,
     copy_path, export_skill, export_skills, skill_changed, skills_exported, skills_loaded,
@@ -201,6 +208,7 @@ use crate::update_check::Offer;
 use crate::updates::UpdateState;
 use crate::usage_view::UsageView;
 use dawsha_agents::scan::Agent;
+use dawsha_agents::worker_logs::WorkerRow;
 use dawsha_chat::commands::Command;
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
@@ -1364,6 +1372,26 @@ pub enum Msg {
     CopySkillPath(String),
     /// The focused session's log was read: the files it wrote, or why it could not be read.
     SessionLoaded(Result<Vec<SessionOutput>, String>),
+    /// The focused session's linked worker transcripts.
+    WorkersLoaded {
+        generation: u64,
+        agent: String,
+        session_id: String,
+        folder: String,
+        result: Result<Vec<WorkerRow>, String>,
+    },
+    /// The focused session's incrementally read chat inventory.
+    InventoryLoaded {
+        generation: u64,
+        agent: String,
+        session_id: String,
+        folder: String,
+        result: Result<dawsha_agents::inventory::ChatInventory, String>,
+    },
+    /// Opens or closes one worker's details.
+    ToggleWorker(String),
+    /// A press in the In this chat tab.
+    InChat(crate::panel::InChatMsg),
     /// The composer's text changed.
     ChatDraft(String),
     /// Text pasted by the focused Chat composer.
@@ -1964,11 +1992,11 @@ impl App {
     /// filling the area, in the focus layout.
     pub fn visible(&self) -> Vec<(usize, Rect)> {
         match self.layout {
-            Layout::Grid => self
-                .grid_rects(self.panes.len())
-                .into_iter()
-                .enumerate()
-                .collect(),
+            Layout::Grid => {
+                let awake: Vec<usize> = (0..self.panes.len()).filter(|&i| self.awake(i)).collect();
+                let rects = self.grid_rects(awake.len());
+                awake.into_iter().zip(rects).collect()
+            }
             Layout::Board => self
                 .peeked()
                 .map(|i| (i, self.peek_rect()))
@@ -1987,7 +2015,11 @@ impl App {
             | Layout::Databases => Vec::new(),
             Layout::Focus | Layout::Panel if self.panes.is_empty() => Vec::new(),
             Layout::Focus | Layout::Panel => {
-                vec![(self.focused.min(self.panes.len() - 1), self.grid_area())]
+                let shown = self.focused.min(self.panes.len() - 1);
+                self.awake(shown)
+                    .then_some((shown, self.grid_area()))
+                    .into_iter()
+                    .collect()
             }
         }
     }
@@ -2396,13 +2428,19 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             let prompts = prompt_tick(app, now);
             cli_tasks.push(agent_jobs::tick(app, now));
             cli_tasks.push(sessions::tick(app, now));
-            let refresh = if app.panel.usage_due(now) {
-                usage_read(app)
+            let mut refreshes = Vec::new();
+            if app.panel.usage_due(now) {
+                refreshes.push(usage_read(app));
             } else if app.panel.session_due(now) {
-                session_read(app)
-            } else {
-                Task::none()
-            };
+                refreshes.push(session_read(app));
+            }
+            if app.panel.workers_due(now) {
+                refreshes.push(workers_read(app));
+            }
+            if app.panel.inventory_due(now) {
+                refreshes.push(inventory_read(app));
+            }
+            let refresh = Task::batch(refreshes);
             #[cfg(windows)]
             {
                 cli_tasks.extend([
@@ -2995,6 +3033,29 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::SkillsExported(result) => skills_exported(app, result),
         Msg::CopySkillPath(path) => return copy_path(app, path),
         Msg::SessionLoaded(result) => session_loaded(app, result),
+        Msg::WorkersLoaded {
+            generation,
+            agent,
+            session_id,
+            folder,
+            result,
+        } => workers_loaded(app, generation, &agent, &session_id, &folder, result),
+        Msg::InventoryLoaded {
+            generation,
+            agent,
+            session_id,
+            folder,
+            result,
+        } => inventory_loaded(app, generation, &agent, &session_id, &folder, result),
+        Msg::ToggleWorker(id) => {
+            let state = &mut app.panel.session;
+            state.open_worker = if state.open_worker.as_deref() == Some(id.as_str()) {
+                None
+            } else {
+                Some(id)
+            };
+        }
+        Msg::InChat(message) => app.panel.session.ui.update(message),
         Msg::ChatDraft(text) => chat::draft(app, text),
         Msg::ChatPaste(text) => app.chat.draft = text,
         Msg::ChatScrolled(position) => return chat::scrolled(app, position),
@@ -3325,8 +3386,24 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::BranchPicker(message) => return branch_update(app, message),
         Msg::ItemStarted(start) => return item_started(app, start),
         Msg::Focus(i) if i < app.panes.len() => {
+            care::finish_rename(app, true);
             let before = app.focused;
+            if app.focused != i {
+                app.panel.session.workers_generation =
+                    app.panel.session.workers_generation.wrapping_add(1);
+                app.panel.session.workers_loading = false;
+                app.panel.session.workers_loaded_at = None;
+                app.panel.session.workers.clear();
+                app.panel.session.open_worker = None;
+                app.panel.session.ui.leave_session();
+                app.panel.session.inventory_generation =
+                    app.panel.session.inventory_generation.wrapping_add(1);
+                app.panel.session.inventory_loading = false;
+                app.panel.session.inventory_loaded_at = None;
+                app.panel.session.inventory = Default::default();
+            }
             app.focused = i;
+            care::wake(app, app.panes[i].snapshot.session.0);
             return sessions::focused(app, before);
         }
         Msg::Focus(_) => {}
@@ -3460,7 +3537,10 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::SetCompanion(on) => change_settings(app, |s| s.companion = on),
         Msg::Hover(i, point) => hover(app, i, point),
-        Msg::Press(i) => press(app, i),
+        Msg::Press(i) => {
+            care::finish_rename(app, true);
+            press(app, i);
+        }
         Msg::Release => app.dragging = false,
         Msg::DoubleClick(i) => select_word(app, i),
         Msg::Wheel(i, delta) => wheel(app, i, delta),
@@ -3568,6 +3648,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             app.font_search.clear();
         }
         Msg::SetLayout(layout) => {
+            care::finish_rename(app, true);
             if app.layout == Layout::Files && layout != Layout::Files {
                 app.files.bottom_panel_drag_start = None;
                 app.files.column_drag_start = None;
