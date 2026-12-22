@@ -16,39 +16,8 @@ pub(super) fn act(message: Am) -> Msg {
     Msg::Automation(message)
 }
 
-/// The switch on the Work page between its own view and this one.
-pub(super) fn temporary_work_switch<'a>(
-    app: &'a App,
-    p: Palette,
-    work: Element<'a, Msg>,
-) -> Element<'a, Msg> {
-    let look = Look::new(p);
-    let on = app.automation.on_work;
-    let switch = ui::segmented(
-        &look,
-        ui::SegStyle::Quiet,
-        false,
-        vec![
-            ui::segment("Pull requests", !on, act(Am::Show(false))),
-            ui::segment("Scheduled", on, act(Am::Show(true))),
-        ],
-    );
-    let body = if on { scheduled_view(app, p) } else { work };
-    column![
-        container(switch).padding(Padding {
-            top: SP3,
-            left: SP6,
-            right: SP6,
-            bottom: 0.0,
-        }),
-        body
-    ]
-    .into()
-}
-
 /// The whole Scheduled view.
-pub(super) fn scheduled_view(app: &App, p: Palette) -> Element<'_, Msg> {
-    let look = Look::new(p);
+pub(super) fn scheduled_body<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     let mut content = column![].spacing(SP4);
     let unread = app.settings.automation.unread();
     if unread > 0 {
@@ -58,15 +27,15 @@ pub(super) fn scheduled_view(app: &App, p: Palette) -> Element<'_, Msg> {
             format!("{unread} saved entries")
         };
         content = content.push(ui::callout(
-            &look,
+            look,
             ui::Severity::Warning,
             format!("{what} could not be read and is left in settings.json."),
             None,
         ));
     }
-    content = content.push(scheduled_card(app, &look));
-    content = content.push(queue_card(app, &look));
-    ui::page(&look, content)
+    content = content.push(scheduled_card(app, look));
+    content = content.push(queue_card(app, look));
+    content.into()
 }
 
 pub(super) fn small<'a>(

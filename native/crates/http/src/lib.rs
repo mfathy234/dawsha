@@ -1,5 +1,6 @@
 //! HTTP workspace storage, request preparation, and execution.
 
+pub mod agent;
 mod auth;
 mod cookies;
 mod deletion;

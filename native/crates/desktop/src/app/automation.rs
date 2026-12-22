@@ -39,8 +39,6 @@ pub enum Ask {
 
 #[derive(Debug, Clone)]
 pub enum AutomationMsg {
-    /// The Work page shows this view instead of its own.
-    Show(bool),
     Add,
     Edit(String),
     Name(String),
@@ -256,7 +254,6 @@ impl App {
 pub(super) fn update(app: &mut App, message: AutomationMsg) -> Task<Msg> {
     use AutomationMsg as M;
     match message {
-        M::Show(on) => app.automation.on_work = on,
         M::Add => {
             app.automation.form = first_project(app).map(|project| ScheduleDraft {
                 form: blank(project),

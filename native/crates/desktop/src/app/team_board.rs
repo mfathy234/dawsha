@@ -319,6 +319,7 @@ fn open_pull(app: &mut App, project_id: &str, id: u64) -> Task<Msg> {
         return Task::none();
     };
     app.layout = Layout::Delivery;
+    app.work.mode = crate::work_ui::WorkMode::Pulls;
     let task = delivery_review::open(app, &folder, id, Some(provider), true);
     delivery_review::update_detail(app, |pane| pane.url = url);
     task

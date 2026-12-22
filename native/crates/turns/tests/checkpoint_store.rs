@@ -266,5 +266,6 @@ fn applying_a_checkpoint_refuses_a_folder_that_is_not_another_worktree() {
     apply_checkpoint_to_worktree(&root, SESSION, &reference, &root)
         .expect_err("the project itself is never overwritten");
 
-    assert_eq!(text(&repo.root.join("src").join("a.ts")), "later\n");
+    let kept = fs::read_to_string(repo.root.join("src").join("a.ts")).expect("read");
+    assert_eq!(kept, "later\n");
 }

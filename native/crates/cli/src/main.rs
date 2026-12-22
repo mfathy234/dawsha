@@ -8,7 +8,14 @@ fn main() {
         args.first().map(String::as_str),
         Some("--missions-mcp" | "missions-mcp")
     ) {
-        run_missions_mcp();
+        run_mcp(false);
+        return;
+    }
+    if matches!(
+        args.first().map(String::as_str),
+        Some("--http-mcp" | "http-mcp")
+    ) {
+        run_mcp(true);
         return;
     }
     let cwd = std::env::current_dir()
@@ -47,14 +54,14 @@ fn pane_credential() -> Option<dawsha_cli::PaneCredential> {
     Some(dawsha_cli::PaneCredential { id, token })
 }
 
-fn run_missions_mcp() {
+fn run_mcp(http: bool) {
     let cwd = std::env::current_dir()
         .map(|path| path.to_string_lossy().into_owned())
         .unwrap_or_default();
     let pane = pane_credential();
     let stdin = std::io::stdin();
     let stdout = std::io::stdout();
-    let result = dawsha_cli::missions_mcp::serve_stdio(stdin.lock(), stdout.lock(), |args| {
+    let send = |args| {
         let request = dawsha_cli::Request {
             args,
             cwd: cwd.clone(),
@@ -63,7 +70,12 @@ fn run_missions_mcp() {
         };
         dawsha_cli::send_request(&dawsha_cli::pipe_name(), &request)
             .map_err(|_| "Dawsha is not running.".to_string())
-    });
+    };
+    let result = if http {
+        dawsha_cli::http_mcp::serve_stdio(stdin.lock(), stdout.lock(), send)
+    } else {
+        dawsha_cli::missions_mcp::serve_stdio(stdin.lock(), stdout.lock(), send)
+    };
     if result.is_err() {
         std::process::exit(1);
     }
@@ -80,7 +92,7 @@ fn connect_or_start(args: &[String], cwd: &str) -> dawsha_cli::Reply {
     match dawsha_cli::send_request(&dawsha_cli::pipe_name(), &request) {
         Ok(reply) => reply,
         // An agent's command acts on the app that started its pane, so it never opens a new one.
-        Err(_) if matches!(args.first().map(String::as_str), Some("agent" | "missions")) => {
+        Err(_) if matches!(args.first().map(String::as_str), Some("agent" | "missions" | "http")) => {
             dawsha_cli::Reply {
                 ok: false,
                 exit: 1,

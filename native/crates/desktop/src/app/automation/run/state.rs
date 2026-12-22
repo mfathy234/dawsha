@@ -34,8 +34,6 @@ pub(super) struct Launch {
 /// What the page and the runners hold between ticks.
 #[derive(Default)]
 pub struct State {
-    /// The Work page shows the Scheduled view.
-    pub on_work: bool,
     pub queue_project: Option<String>,
     pub form: Option<ScheduleDraft>,
     pub add: Option<TaskDraft>,

@@ -242,6 +242,8 @@ pub struct Settings {
     pub devops_hidden_project_ids: Vec<String>,
     /// Minutes between private provider refreshes.
     pub devops_refresh_minutes: u64,
+    /// The person's names and links for tickets on the Work page.
+    pub ticket_notes: crate::work_notes::TicketNotes,
     /// Height of the Files bottom panel in pixels.
     pub files_panel_height: f32,
     /// Whether the Files bottom panel is expanded.
@@ -258,6 +260,8 @@ pub struct Settings {
     pub agent_status: AgentStatus,
     /// Whether regular agent chats may see their project's missions and create unapproved drafts.
     pub mission_agent_access: bool,
+    /// Electron's `http`: what agents may do with the HTTP workspace.
+    pub http: dawsha_http::agent::AgentSettings,
     /// Panes opened by an agent, keyed like `session_baselines`.
     pub agent_opened: BTreeMap<String, AgentOpened>,
     /// Compared pairs that started in their own worktrees, so their bar survives a restart.
@@ -358,6 +362,7 @@ impl Default for Settings {
             run_commands: Vec::new(),
             devops_hidden_project_ids: Vec::new(),
             devops_refresh_minutes: 5,
+            ticket_notes: Default::default(),
             files_panel_height: 220.0,
             files_panel_open: false,
             files_explorer_width: 280.0,
@@ -366,6 +371,7 @@ impl Default for Settings {
             turn_checks: BTreeMap::new(),
             agent_status: AgentStatus::default(),
             mission_agent_access: false,
+            http: Default::default(),
             agent_opened: BTreeMap::new(),
             compares: Vec::new(),
             cleanup_offered: BTreeMap::new(),
@@ -795,6 +801,7 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
             }
         }
     }
+    settings.ticket_notes = crate::work_notes::TicketNotes::parse(obj, &mut warnings);
     parse_shortcuts(obj, &mut settings);
     settings.care = crate::care::Store::parse(obj, &mut warnings);
 
@@ -820,6 +827,9 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
             Some(b) => settings.mission_agent_access = b,
             None => warnings.push("missionAgentAccess must be a boolean".into()),
         }
+    }
+    if let Some(v) = obj.get("http") {
+        settings.http = crate::settings_http::parse(v, &mut warnings);
     }
     if let Some(v) = obj.get("agentOpened") {
         match v.as_object() {
@@ -1048,6 +1058,7 @@ pub fn to_json(settings: &Settings) -> String {
         "runCommands": run_overrides_json(&settings.run_commands),
         "agentStatus": status_json(&settings.agent_status),
         "missionAgentAccess": settings.mission_agent_access,
+        "http": crate::settings_http::to_json(&settings.http),
         "agentOpened": opened_json(&settings.agent_opened),
         "nativeCompares": settings.compares.iter().map(SavedCompare::to_value).collect::<Vec<_>>(),
         "worktreeCleanupOffered": settings.cleanup_offered,
@@ -1072,6 +1083,7 @@ pub fn to_json(settings: &Settings) -> String {
         settings.care.write(object);
         settings.automation.write(object);
         crate::sessions_prefs::write(&settings.sessions, object);
+        settings.ticket_notes.write(object);
     }
 
     serde_json::to_string_pretty(&val).unwrap_or_default()
