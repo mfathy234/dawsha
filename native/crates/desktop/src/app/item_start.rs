@@ -5,11 +5,13 @@ use std::time::SystemTime;
 
 use super::worktree_flow::launch_in_worktree;
 use super::{App, Msg};
+use crate::delivery_load::{devops_remote_name, pull_request_worktree};
 use crate::delivery_start::{item_prompt, item_worktree};
-use crate::delivery_ui::{item_launcher, ItemAgent, ItemAgentChoice};
+use crate::delivery_ui::{item_launcher, ItemAgent, ItemAgentChoice, PrAgentChoice};
 use crate::worktree_launch::{short_id, started_text};
 use crate::worktree_setup::{pending_path, store_at};
 use dawsha_devops::model::ProviderKind;
+use dawsha_workspace::PullRequestHead;
 use dawsha_workspace::{SessionWorktree, WorkItemTitle};
 
 /// A work item's worktree, as the window receives it: folder, prompt, launcher and result.
@@ -101,4 +103,87 @@ pub(super) fn item_started(app: &mut App, start: ItemStart) -> Task<Msg> {
         Err(error) => app.status = error,
     }
     Task::none()
+}
+
+/// Opens the agent choice for the pull request whose detail is on screen.
+pub(super) fn start_pull_request(app: &mut App) -> Task<Msg> {
+    let Some(pane) = app.delivery.detail.as_ref() else {
+        return Task::none();
+    };
+    let Some(view) = pane.view.as_ref() else {
+        return Task::none();
+    };
+    let untrusted = [
+        view.title.clone(),
+        format!("Pull request: {}", view.url),
+        view.description.clone(),
+    ]
+    .into_iter()
+    .filter(|part| !part.is_empty())
+    .collect::<Vec<_>>()
+    .join("\n\n");
+    let prompt = format!(
+        "Work on pull request #{} ({} into {}). Read the change first, then wait for my instructions.\n\n{}",
+        view.number,
+        view.branch,
+        view.target,
+        crate::delivery_start::quoted_data(&untrusted)
+    );
+    app.delivery.pr_choice = Some(PrAgentChoice {
+        folder: pane.folder.clone(),
+        number: view.number,
+        title: view.title.clone(),
+        launcher: app.delivery.last_item_launcher,
+        prompt,
+        branch: view.branch.clone(),
+        target: view.target.clone(),
+        head_sha: view.head_sha.clone(),
+        provider: pane.provider,
+    });
+    Task::none()
+}
+
+/// Starts a PR worktree once the user chooses an agent.
+pub(super) fn choose_pr_agent(app: &mut App, agent: ItemAgent) -> Task<Msg> {
+    let Some(choice) = app.delivery.pr_choice.take() else {
+        return Task::none();
+    };
+    let launcher = item_launcher(agent);
+    app.delivery.last_item_launcher = launcher;
+    let short = short_id(SystemTime::now());
+    let (user_data, folders) = super::delivery::read_inputs(app);
+    let remote_folder = choice.folder.clone();
+    let folder_for_result = choice.folder.clone();
+    let prompt = choice.prompt;
+    let number = choice.number;
+    let branch = choice.branch;
+    let head_sha = choice.head_sha;
+    let github = choice.provider == Some(ProviderKind::Github);
+    app.status = format!("Starting a session on PR #{number}…");
+    Task::perform(
+        async move {
+            let remote = devops_remote_name(user_data.as_deref(), &folders, &remote_folder)?;
+            let mut store = store_at(pending_path());
+            pull_request_worktree(
+                &mut store,
+                &remote_folder,
+                &remote,
+                github,
+                PullRequestHead {
+                    id: number,
+                    branch,
+                    head_sha,
+                },
+                &short,
+            )
+        },
+        move |result| {
+            Msg::ItemStarted(ItemStart {
+                folder: folder_for_result,
+                prompt,
+                launcher,
+                result,
+            })
+        },
+    )
 }

@@ -129,9 +129,12 @@ pub struct PullRequest {
 }
 
 /// The side of a diff a line comment sits on.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum Side {
+    /// The version of the line before the change.
     Left,
+    /// The version of the line after the change.
+    #[default]
     Right,
 }
 

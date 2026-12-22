@@ -34,6 +34,19 @@ pub struct MergeAsk {
     pub confirm_label: String,
 }
 
+/// The confirmation shown before enabling tidy after merge for a project folder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TidyAsk {
+    /// Watched session receiving the setting.
+    pub key: String,
+    /// Project folder used as the setting key.
+    pub folder: String,
+    /// Pull request the setting was requested from.
+    pub number: u64,
+    /// Session title shown in the confirmation.
+    pub title: String,
+}
+
 /// The session pull request state the window keeps: the reported states, armed merges, and the work in flight.
 #[derive(Default)]
 pub struct PrWatchState {
@@ -42,20 +55,80 @@ pub struct PrWatchState {
     pub states: BTreeMap<String, WatchState>,
     pub armed: BTreeMap<String, Armed>,
     pub fixing: BTreeSet<String>,
+    /// Sessions already scheduled for tidy after their pull request ended.
+    pub tidying: BTreeSet<String>,
     pub ask: Option<MergeAsk>,
+    /// Project tidy setting awaiting confirmation.
+    pub tidy_ask: Option<TidyAsk>,
     pub sent: Vec<WatchTarget>,
     /// The commit each session's merge last ran on, so a merge is tried once per commit and again after a new push.
     pub tried: BTreeMap<String, String>,
 }
 
 /// A message of the pane headers and the merge confirm.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PrWatchMsg {
+    /// Refresh this session's pull request now.
+    Refresh(String),
     Fix(String),
     AskMerge(String),
     ConfirmMerge,
     CancelAsk,
     DisarmMerge(String),
+    /// Ask before enabling tidy after merge for a session's project.
+    AskTidy(String),
+    /// Disable tidy after merge for a project.
+    DisableTidy(String),
+    /// Enable tidy after the named confirmation was shown.
+    ConfirmTidy,
+    /// Close the tidy confirmation without changing settings.
+    CancelTidy,
+    /// Result of safely removing a terminal session's worktree.
+    TidyFinished {
+        /// Watched session key.
+        key: String,
+        /// Pull request number that ended.
+        number: u64,
+        /// Safe worktree result.
+        result: Result<bool, String>,
+    },
+}
+
+/// The visible pane header actions for one watched pull request.
+pub fn header_actions(
+    key: &str,
+    folder: &str,
+    state: Option<&WatchState>,
+    tidy_enabled: bool,
+) -> Vec<(String, PrWatchMsg)> {
+    let Some(state) = state else {
+        return Vec::new();
+    };
+    let mut actions = vec![("Refresh".to_string(), PrWatchMsg::Refresh(key.to_string()))];
+    if fix_failed(Some(state)).is_some() {
+        actions.push((FIX_CI_LABEL.to_string(), PrWatchMsg::Fix(key.to_string())));
+    }
+    if can_merge(Some(state)) {
+        actions.push((
+            "Merge when green".to_string(),
+            PrWatchMsg::AskMerge(key.to_string()),
+        ));
+    }
+    if !is_azure(state) {
+        actions.push((
+            if tidy_enabled {
+                "Tidy up after a merge: On".to_string()
+            } else {
+                "Tidy up after a merge".to_string()
+            },
+            if tidy_enabled {
+                PrWatchMsg::DisableTidy(folder.to_string())
+            } else {
+                PrWatchMsg::AskTidy(key.to_string())
+            },
+        ));
+    }
+    actions
 }
 
 /// Whether a provider is one the session watch leaves alone: Azure DevOps has no gh pull request to read.
@@ -148,6 +221,7 @@ pub fn forget_missing(state: &mut PrWatchState, alive: &BTreeSet<String>) {
     state.states.retain(|key, _| alive.contains(key));
     state.armed.retain(|key, _| alive.contains(key));
     state.fixing.retain(|key| alive.contains(key));
+    state.tidying.retain(|key| alive.contains(key));
     state.tried.retain(|key, _| alive.contains(key));
 }
 

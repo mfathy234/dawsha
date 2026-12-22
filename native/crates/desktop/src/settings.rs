@@ -166,8 +166,14 @@ pub struct Settings {
     pub worktree_setup: BTreeMap<String, String>,
     /// Folders whose merge-when-green the person already agreed to, so it is asked once per folder.
     pub merge_confirmed: BTreeSet<String>,
+    /// Folders whose GitHub pull requests should tidy their session/worktree after merge or close.
+    pub tidy_up: BTreeSet<String>,
     /// The local run commands the user saved for each checkout, kept under `runCommands` as Electron keeps them.
     pub run_commands: Vec<RunOverride>,
+    /// Provider projects hidden on the Team Board.
+    pub devops_hidden_project_ids: Vec<String>,
+    /// Minutes between private provider refreshes.
+    pub devops_refresh_minutes: u64,
 }
 
 /// A window's place and size in pixels.
@@ -202,7 +208,10 @@ impl Default for Settings {
             mini_bounds: None,
             worktree_setup: BTreeMap::new(),
             merge_confirmed: BTreeSet::new(),
+            tidy_up: BTreeSet::new(),
             run_commands: Vec::new(),
+            devops_hidden_project_ids: Vec::new(),
+            devops_refresh_minutes: 5,
         }
     }
 }
@@ -404,7 +413,10 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
 
     if let Some(v) = obj.get("pullRequests") {
         match v.as_object() {
-            Some(entries) => settings.merge_confirmed = parse_confirmed(entries),
+            Some(entries) => {
+                settings.merge_confirmed = parse_confirmed(entries);
+                settings.tidy_up = parse_tidy_up(entries);
+            }
             None => warnings.push("pullRequests must be an object".into()),
         }
     }
@@ -414,6 +426,21 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
             settings.run_commands = sanitize_run_overrides(v);
         } else {
             warnings.push("runCommands must be a list".into());
+        }
+    }
+
+    if let Some(v) = obj.get("devops") {
+        if let Some(ids) = v.get("hiddenProjectIds").and_then(Value::as_array) {
+            settings.devops_hidden_project_ids = ids
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect();
+        }
+        match v.get("refreshMinutes").and_then(Value::as_u64) {
+            Some(value @ (1 | 5 | 10 | 15)) => settings.devops_refresh_minutes = value,
+            Some(_) => warnings.push("devops.refreshMinutes is not supported".into()),
+            None => warnings.push("devops.refreshMinutes must be a number".into()),
         }
     }
 
@@ -461,6 +488,15 @@ fn parse_confirmed(entries: &Map<String, Value>) -> BTreeSet<String> {
         .collect()
 }
 
+/// The folders whose pull request settings enable tidy after a merge.
+fn parse_tidy_up(entries: &Map<String, Value>) -> BTreeSet<String> {
+    entries
+        .iter()
+        .filter(|(_, raw)| raw.get("tidyUp").and_then(Value::as_bool) == Some(true))
+        .filter_map(|(folder, _)| crate::recent::clean(folder))
+        .collect()
+}
+
 /// Reads a saved window place; the size must be positive and every number finite.
 fn parse_bounds(value: &Value) -> Option<MiniBounds> {
     let read = |key: &str| value.get(key).and_then(Value::as_f64).map(|n| n as f32);
@@ -478,8 +514,16 @@ fn parse_bounds(value: &Value) -> Option<MiniBounds> {
 pub fn to_json(settings: &Settings) -> String {
     let pull_requests: Map<String, Value> = settings
         .merge_confirmed
-        .iter()
-        .map(|folder| (folder.clone(), json!({ "mergeConfirmed": true })))
+        .union(&settings.tidy_up)
+        .map(|folder| {
+            (
+                folder.clone(),
+                json!({
+                    "mergeConfirmed": settings.merge_confirmed.contains(folder),
+                    "tidyUp": settings.tidy_up.contains(folder),
+                }),
+            )
+        })
         .collect();
     let val = json!({
         "shell": settings.shell,
@@ -504,7 +548,11 @@ pub fn to_json(settings: &Settings) -> String {
         })),
         "worktreeSetup": settings.worktree_setup,
         "pullRequests": pull_requests,
-        "runCommands": run_overrides_json(&settings.run_commands)
+        "runCommands": run_overrides_json(&settings.run_commands),
+        "devops": {
+            "refreshMinutes": settings.devops_refresh_minutes,
+            "hiddenProjectIds": settings.devops_hidden_project_ids
+        },
     });
 
     serde_json::to_string_pretty(&val).unwrap_or_default()

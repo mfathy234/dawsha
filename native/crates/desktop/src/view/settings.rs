@@ -493,6 +493,7 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
         ui::panel(&look, rows),
         setup_rows(app, look),
         mcp_section(app, p, look),
+        super::connected_accounts::section(app, p),
         ui::tc(
             &look,
             Role::Caption,

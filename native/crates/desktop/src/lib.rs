@@ -10,6 +10,7 @@ pub mod chat_log;
 pub mod cli;
 pub mod clipboard_history;
 pub mod companion;
+pub mod connected_accounts_ui;
 pub mod delivery_detail;
 pub mod delivery_load;
 pub mod delivery_seen;
@@ -64,6 +65,7 @@ pub mod settings;
 pub mod skills_service;
 pub mod skills_view;
 pub mod startup;
+pub mod team_board_ui;
 pub mod theme;
 #[cfg(windows)]
 pub mod tray;

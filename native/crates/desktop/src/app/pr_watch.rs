@@ -7,7 +7,7 @@ use super::{chat, prefs::change_settings, App, Msg};
 use crate::notify_toast;
 use crate::pane::{Kind, Pane, STATUS_TAIL_ROWS};
 use crate::pr_watch::{spawn, WatchCommand, WatchEvent, WatchWorker};
-use crate::pr_watch_ui::{self as pw, Armed, PrWatchMsg};
+use crate::pr_watch_ui::{self as pw, Armed, PrWatchMsg, TidyAsk};
 use crate::prompt_guard;
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
@@ -129,10 +129,15 @@ fn apply_event(app: &mut App, event: WatchEvent) -> Task<Msg> {
     match event {
         WatchEvent::Update(update) => {
             let toast = notice_task(app, &update.key, update.state.as_ref());
+            let tidy = update
+                .state
+                .as_ref()
+                .map(|state| tidy_after_update(app, &update.key, state))
+                .unwrap_or_else(Task::none);
             if let Some(armed) = pw::apply_update(&mut app.pr_watch, *update) {
                 app.status = pw::disarmed_text(armed.number);
             }
-            toast
+            Task::batch([toast, tidy])
         }
         WatchEvent::Fixed { key, result } => {
             app.pr_watch.fixing.remove(&key);
@@ -225,6 +230,7 @@ fn run_due_merges(app: &mut App) {
 /// Handles one message from a pane header or the merge confirm.
 pub(super) fn pr_watch_update(app: &mut App, message: PrWatchMsg) -> Task<Msg> {
     match message {
+        PrWatchMsg::Refresh(key) => refresh_one(app, &key),
         PrWatchMsg::Fix(key) => fix(app, &key),
         PrWatchMsg::AskMerge(key) => ask_merge(app, &key),
         PrWatchMsg::ConfirmMerge => confirm_merge(app),
@@ -232,8 +238,148 @@ pub(super) fn pr_watch_update(app: &mut App, message: PrWatchMsg) -> Task<Msg> {
         PrWatchMsg::DisarmMerge(key) => {
             app.pr_watch.armed.remove(&key);
         }
+        PrWatchMsg::AskTidy(key) => ask_tidy(app, &key),
+        PrWatchMsg::DisableTidy(folder) => {
+            change_settings(app, |settings| {
+                settings.tidy_up.remove(&folder);
+            });
+        }
+        PrWatchMsg::ConfirmTidy => confirm_tidy(app),
+        PrWatchMsg::CancelTidy => app.pr_watch.tidy_ask = None,
+        PrWatchMsg::TidyFinished {
+            key,
+            number,
+            result,
+        } => tidy_finished(app, &key, number, result),
     }
     Task::none()
+}
+
+fn tidy_after_update(app: &mut App, key: &str, state: &WatchState) -> Task<Msg> {
+    let terminal = state.state != "OPEN" || matches!(state.phase.as_str(), "merged" | "closed");
+    if !terminal
+        || !app
+            .settings
+            .tidy_up
+            .iter()
+            .any(|folder| folder_of(app, key).as_ref() == Some(folder))
+    {
+        return Task::none();
+    }
+    let Some(index) = app
+        .panes
+        .iter()
+        .position(|pane| key_of(pane.snapshot.session) == key)
+    else {
+        return Task::none();
+    };
+    let Some(pane) = app.panes.get(index) else {
+        return Task::none();
+    };
+    if pane.activity == Some(RuleState::Working)
+        || pane.ended()
+        || app.pr_watch.tidying.contains(key)
+    {
+        return Task::none();
+    }
+    let Some(folder) = pane.launch.as_ref().map(|launch| launch.cwd.clone()) else {
+        return Task::none();
+    };
+    let open_paths = app
+        .panes
+        .iter()
+        .filter(|other| key_of(other.snapshot.session) != key && !other.ended())
+        .filter_map(|other| other.launch.as_ref().map(|launch| launch.cwd.clone()))
+        .collect::<Vec<_>>();
+    let branch = state.head_ref.clone();
+    let head_sha = state.head_sha.clone();
+    let merged = state.phase == "merged";
+    let number = state.number;
+    let message_key = key.to_string();
+    app.pr_watch.tidying.insert(key.to_string());
+    Task::perform(
+        async move {
+            crate::delivery_load::tidy_pr_worktree(&folder, &open_paths, &branch, &head_sha, merged)
+        },
+        move |result| {
+            Msg::PrWatch(PrWatchMsg::TidyFinished {
+                key: message_key,
+                number,
+                result,
+            })
+        },
+    )
+}
+
+fn tidy_finished(app: &mut App, key: &str, number: u64, result: Result<bool, String>) {
+    app.pr_watch.tidying.remove(key);
+    match result {
+        Err(error) => {
+            app.status = format!("PR #{number} ended. Session and worktree were kept: {error}")
+        }
+        Ok(removed_worktree) => {
+            let Some(index) = app
+                .panes
+                .iter()
+                .position(|pane| key_of(pane.snapshot.session) == key)
+            else {
+                return;
+            };
+            let name = app.panes[index].name.clone();
+            let session = app.panes[index].snapshot.session;
+            app.send(Message::Kill { session });
+            super::panes::remove_pane(app, index);
+            app.status = if removed_worktree {
+                format!("Closed {name} and removed its worktree after PR #{number} ended.")
+            } else {
+                format!("Closed {name} after PR #{number} ended.")
+            };
+        }
+    }
+}
+
+fn refresh_one(app: &mut App, key: &str) {
+    if folder_of(app, key).is_none() {
+        app.status = "That session is gone.".to_string();
+        return;
+    }
+    send(app, WatchCommand::Refresh(key.to_string()));
+}
+
+fn ask_tidy(app: &mut App, key: &str) {
+    let Some(folder) = folder_of(app, key) else {
+        app.status = "That session is gone.".to_string();
+        return;
+    };
+    let Some(state) = app.pr_watch.states.get(key) else {
+        return;
+    };
+    if state.provider.as_deref() == Some("azure") {
+        return;
+    }
+    app.pr_watch.tidy_ask = Some(TidyAsk {
+        key: key.to_string(),
+        folder,
+        number: state.number,
+        title: state.title.clone(),
+    });
+}
+
+fn confirm_tidy(app: &mut App) {
+    let Some(ask) = app.pr_watch.tidy_ask.take() else {
+        return;
+    };
+    let still_current = folder_of(app, &ask.key).as_deref() == Some(ask.folder.as_str())
+        && app.pr_watch.states.get(&ask.key).is_some_and(|state| {
+            state.number == ask.number && state.provider.as_deref() != Some("azure")
+        });
+    if !still_current {
+        app.status = "That pull request changed before tidy was enabled.".to_string();
+        return;
+    }
+    change_settings(app, |settings| {
+        settings.tidy_up.insert(ask.folder);
+    });
 }
 
 fn fix(app: &mut App, key: &str) {

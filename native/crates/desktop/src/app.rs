@@ -6,6 +6,7 @@ mod bridge;
 mod chat;
 pub mod clips;
 mod companion;
+mod connected_accounts;
 pub(crate) mod db;
 mod delivery;
 mod dialog_keys;
@@ -35,6 +36,7 @@ mod session;
 mod skills;
 mod startup;
 mod status;
+mod team_board;
 pub(super) mod tools;
 #[cfg(windows)]
 mod tray;
@@ -260,6 +262,8 @@ pub enum Layout {
     Services,
     /// The Delivery layout: the pull requests and work items of the signed-in providers, and the worktree cleanup; the terminals are not shown.
     Delivery,
+    /// The Team Board: pull requests, sprint/open work items and deployments from connected providers.
+    TeamBoard,
     /// The Files layout: the project tree, the open files and find in files; the terminals are not shown.
     Files,
     /// Local developer utilities for text, encodings, time and cryptography.
@@ -283,6 +287,7 @@ impl Layout {
             "missions" => Some(Layout::Missions),
             "services" => Some(Layout::Services),
             "delivery" => Some(Layout::Delivery),
+            "board" | "team-board" => Some(Layout::TeamBoard),
             "files" => Some(Layout::Files),
             "tools" => Some(Layout::Tools),
             "http" => Some(Layout::Http),
@@ -385,6 +390,10 @@ pub struct App {
     pub services: ServicesState,
     /// The Delivery layout: the last read of pull requests and work items, the merge confirm and the cleanup dialog.
     pub delivery: crate::delivery_ui::DeliveryState,
+    /// The Team Board's provider snapshot, work item detail and stale request guards.
+    pub team_board: crate::team_board_ui::TeamBoardState,
+    /// Connected DevOps accounts shown in Settings.
+    pub connected_accounts: crate::connected_accounts_ui::ConnectedAccountsState,
     /// The Files layout: the project tree, the open tabs, find in files and the explorer dialogs.
     pub files: crate::files_ui::FilesState,
     /// The HTTP workspace, request editor, response, and runner.
@@ -459,6 +468,8 @@ pub enum Msg {
     Services(crate::services_ui::Msg),
     /// A message of the Delivery layout and its dialogs.
     Delivery(crate::delivery_ui::DeliveryMsg),
+    /// A Team Board interaction or provider response.
+    TeamBoard(crate::team_board_ui::TeamBoardMsg),
     /// A message of the Files layout.
     Files(crate::files_ui::FilesMsg),
     /// A message from the HTTP workspace.
@@ -477,6 +488,8 @@ pub enum Msg {
     BranchPicker(crate::worktree_picker::BranchMsg),
     /// A session for a work item was started, or could not be.
     ItemStarted(self::item_start::ItemStart),
+    /// A connected DevOps account settings action or provider result.
+    ConnectedAccounts(crate::connected_accounts_ui::ConnectedAccountsMsg),
     /// The mouse moved over a pane's text, in pixels from the text area's corner.
     Hover(usize, iced::Point),
     Press(usize),
@@ -504,6 +517,8 @@ pub enum Msg {
     SetTheme(Theme),
     /// Change the accent overlay immediately and save it with the settings.
     SetAccent(Accent),
+    /// Change the connected DevOps refresh interval.
+    SetDevopsRefresh(u64),
     FontSize(f32),
     SetConfirmClose(bool),
     /// A change to the selected folder's multiline setup command editor.
@@ -807,6 +822,8 @@ impl App {
             missions: MissionsState::default(),
             services: ServicesState::new(),
             delivery: crate::delivery_ui::DeliveryState::default(),
+            team_board: crate::team_board_ui::TeamBoardState::default(),
+            connected_accounts: crate::connected_accounts_ui::ConnectedAccountsState::default(),
             files: crate::files_ui::FilesState::default(),
             http: http::HttpState::default(),
             debug_runtime: None,
@@ -889,6 +906,7 @@ impl App {
             | Layout::Missions
             | Layout::Services
             | Layout::Delivery
+            | Layout::TeamBoard
             | Layout::Files
             | Layout::Tools
             | Layout::Http
@@ -967,6 +985,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             let missions = missions_tick(app, now);
             let services = services_tick(app, now);
             let delivery = delivery_tick(app, now);
+            let team_board = team_board::tick(app, now);
             let files = files_tick(app);
             let watch = pr_watch::pr_watch_tick(app);
             setup_tick(app);
@@ -989,6 +1008,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                     missions,
                     services,
                     delivery,
+                    team_board,
                     files,
                     watch,
                     alerts,
@@ -1002,13 +1022,15 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             {
                 cli_tasks.extend([
                     refresh, sessions, chat, alerts, clicks, updates, home, missions, services,
-                    delivery, files, watch, prompts,
+                    delivery, team_board, files, watch, prompts,
                 ]);
                 return Task::batch(cli_tasks);
             }
         }
         Msg::Services(message) => return services_update(app, message),
         Msg::Delivery(message) => return delivery_update(app, message),
+        Msg::TeamBoard(message) => return team_board::update(app, message),
+        Msg::ConnectedAccounts(message) => return connected_accounts::update(app, message),
         Msg::Files(message) => return files_update(app, message),
         Msg::Http(message) => return http::update(app, message),
         Msg::PrWatch(message) => return pr_watch::pr_watch_update(app, message),
@@ -1201,6 +1223,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 self::folders::refresh_setup(app);
                 app.bridge = crate::bridge::locations().map(|at| dawsha_status::bridge_status(&at));
                 let mcp = mcp_show(app);
+                let connected = connected_accounts::open(app);
                 if !app.font_families_loading {
                     app.font_families = None;
                     app.font_families_loading = true;
@@ -1208,10 +1231,15 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                         async { crate::font_list::load_system_families() },
                         Msg::FontsLoaded,
                     );
-                    return Task::batch([startup_read(), fonts, mcp]);
+                    return Task::batch([startup_read(), fonts, mcp, connected]);
                 }
-                return Task::batch([startup_read(), mcp]);
+                return Task::batch([startup_read(), mcp, connected]);
             }
+            app.connected_accounts.request = app.connected_accounts.request.saturating_add(1);
+            app.connected_accounts.busy = false;
+            app.connected_accounts.token_account = None;
+            app.connected_accounts.token_draft.clear();
+            app.connected_accounts.remove_account = None;
             app.font_menu = None;
         }
         Msg::FontMenu(slot) => {
@@ -1269,6 +1297,9 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             if layout == Layout::Delivery {
                 return delivery_show(app);
             }
+            if layout == Layout::TeamBoard {
+                return team_board::open(app);
+            }
             if layout == Layout::Files {
                 return files_tick(app);
             }
@@ -1317,10 +1348,22 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             app.show_folders = false;
             return pick_folder(app.settings.folder.clone());
         }
-        Msg::Picked(Some(folder)) | Msg::UseFolder(folder) => use_folder(app, &folder),
+        Msg::Picked(Some(folder)) | Msg::UseFolder(folder) => {
+            app.connected_accounts.request = app.connected_accounts.request.saturating_add(1);
+            app.connected_accounts.busy = false;
+            app.connected_accounts.token_account = None;
+            app.connected_accounts.token_draft.clear();
+            app.connected_accounts.remove_account = None;
+            use_folder(app, &folder)
+        }
         Msg::Picked(None) => {}
         Msg::SetTheme(theme) => change_settings(app, |s| s.theme = theme),
         Msg::SetAccent(accent) => change_settings(app, |s| s.accent = accent),
+        Msg::SetDevopsRefresh(minutes) => {
+            if [1, 5, 10, 15].contains(&minutes) {
+                change_settings(app, |settings| settings.devops_refresh_minutes = minutes);
+            }
+        }
         Msg::FontSize(size) => {
             change_settings(app, |s| s.font_size = size.clamp(8.0, 32.0));
             resize_all(app);

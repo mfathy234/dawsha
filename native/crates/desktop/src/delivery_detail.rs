@@ -38,6 +38,12 @@ pub struct ThreadBlock {
 pub struct DetailView {
     pub url: String,
     pub number: u64,
+    /// Commit the review was read from, used to reject a review after the PR moves.
+    pub head_sha: String,
+    /// Source branch of the pull request.
+    pub branch: String,
+    /// Base branch of the pull request.
+    pub target: String,
     pub title: String,
     pub byline: String,
     pub pipeline: String,
@@ -47,6 +53,12 @@ pub struct DetailView {
     pub notices: Vec<String>,
     pub checks: Vec<CheckLine>,
     pub threads: Vec<ThreadBlock>,
+    /// Changed paths that may be used as line-comment anchors.
+    pub changed_files: Vec<String>,
+    /// Thread identifiers are retained for actions, even when their display data is simplified.
+    pub thread_ids: Vec<(String, bool)>,
+    /// Rerunnable pipelines and their provider identifiers.
+    pub pipelines: Vec<(String, String, bool)>,
     pub new_comments: u64,
 }
 
@@ -58,6 +70,83 @@ pub struct DetailPane {
     pub provider: Option<ProviderKind>,
     pub view: Option<DetailView>,
     pub error: Option<String>,
+    /// Reply target selected in the conversation.
+    pub reply_thread: String,
+    /// Text for the current reply or overall review.
+    pub reply_text: String,
+    /// File path for a line comment draft.
+    pub line_path: String,
+    /// One based line number for a line comment draft.
+    pub line_number: String,
+    /// Side of the diff for the line comment.
+    pub line_side: dawsha_devops::model::Side,
+    /// Text for a line comment draft.
+    pub line_text: String,
+    /// The PR action currently running.
+    pub action_busy: bool,
+    /// Most recent action failure or success message.
+    pub action_notice: Option<String>,
+    /// Increasing request number used to ignore late results.
+    pub action_request: u64,
+}
+
+/// Labels and enabled actions the detail screen can render for the current PR and composer state.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReviewViewModel {
+    /// Label above the comment field.
+    pub reply_target: String,
+    /// Thread ids and whether each thread is already resolved.
+    pub threads: Vec<(String, bool)>,
+    /// Pipeline ids and labels that can be rerun.
+    pub rerunnable: Vec<(String, String)>,
+    /// Paths accepted for line comments.
+    pub changed_files: Vec<String>,
+    /// Whether a provider request is pending.
+    pub busy: bool,
+    /// Whether thread-only refresh is available.
+    pub can_refresh_threads: bool,
+    /// Whether the selected thread has non-empty reply text and can be sent.
+    pub can_reply: bool,
+}
+
+/// Applies a composer message received by the window and reports whether it belonged to this detail screen.
+pub fn apply_review_input(pane: &mut DetailPane, message: crate::delivery_ui::DeliveryMsg) -> bool {
+    match message {
+        crate::delivery_ui::DeliveryMsg::ReviewReplyText(text) => pane.reply_text = text,
+        crate::delivery_ui::DeliveryMsg::ReviewReplyThread(thread) => pane.reply_thread = thread,
+        crate::delivery_ui::DeliveryMsg::ReviewLinePath(path) => pane.line_path = path,
+        crate::delivery_ui::DeliveryMsg::ReviewLineNumber(number) => pane.line_number = number,
+        crate::delivery_ui::DeliveryMsg::ReviewLineSide(side) => pane.line_side = side,
+        crate::delivery_ui::DeliveryMsg::ReviewLineText(text) => pane.line_text = text,
+        _ => return false,
+    }
+    true
+}
+
+/// Builds the review actions and labels the detail screen should show for its current state.
+pub fn review_view_model(pane: &DetailPane) -> ReviewViewModel {
+    let view = pane.view.as_ref();
+    ReviewViewModel {
+        reply_target: if pane.reply_thread.is_empty() {
+            "Whole pull request".to_string()
+        } else {
+            format!("Replying to thread {}", pane.reply_thread)
+        },
+        threads: view.map_or_else(Vec::new, |view| view.thread_ids.clone()),
+        rerunnable: view.map_or_else(Vec::new, |view| {
+            view.pipelines
+                .iter()
+                .filter(|(_, _, rerunnable)| *rerunnable)
+                .map(|(id, name, _)| (id.clone(), name.clone()))
+                .collect()
+        }),
+        changed_files: view.map_or_else(Vec::new, |view| view.changed_files.clone()),
+        busy: pane.action_busy,
+        can_refresh_threads: view.is_some() && !pane.action_busy,
+        can_reply: !pane.action_busy
+            && !pane.reply_thread.is_empty()
+            && !pane.reply_text.trim().is_empty(),
+    }
 }
 
 impl DetailPane {
@@ -69,6 +158,15 @@ impl DetailPane {
             provider,
             view: None,
             error: None,
+            reply_thread: String::new(),
+            reply_text: String::new(),
+            line_path: String::new(),
+            line_number: String::new(),
+            line_side: dawsha_devops::model::Side::Right,
+            line_text: String::new(),
+            action_busy: false,
+            action_notice: None,
+            action_request: 0,
         }
     }
 }
@@ -210,6 +308,29 @@ fn thread_block(thread: &ReviewThread) -> ThreadBlock {
     }
 }
 
+/// Replaces only the conversation data with a fresh provider read and reports newly added comments.
+#[allow(clippy::manual_unwrap_or)]
+pub fn refresh_threads(view: &mut DetailView, threads: &[ReviewThread]) -> u64 {
+    let before: usize = view
+        .threads
+        .iter()
+        .map(|thread| thread.comments.len())
+        .sum();
+    let after: usize = threads.iter().map(|thread| thread.comments.len()).sum();
+    view.thread_ids = threads
+        .iter()
+        .map(|thread| (thread.id.clone(), thread.resolved))
+        .collect();
+    view.threads = threads.iter().map(thread_block).collect();
+    let added = after.saturating_sub(before);
+    let added_u64 = match u64::try_from(added) {
+        Ok(value) => value,
+        Err(_) => u64::MAX,
+    };
+    view.new_comments = view.new_comments.saturating_add(added_u64);
+    added_u64
+}
+
 /// The byline under the title: who wants to merge which branch into which, and the number and provider.
 pub fn byline(detail: &PullRequestDetail, provider: Option<ProviderKind>) -> String {
     let pull = &detail.pull;
@@ -234,6 +355,9 @@ pub fn detail_view(detail: &PullRequestDetail, provider: Option<ProviderKind>) -
     DetailView {
         url: pull.url.clone(),
         number: pull.id,
+        head_sha: pull.head_sha.clone(),
+        branch: pull.branch.clone(),
+        target: pull.target.clone(),
         title: pull.title.clone(),
         byline: byline(detail, provider),
         pipeline: pipeline_sentence(pull.pipeline).to_string(),
@@ -250,6 +374,23 @@ pub fn detail_view(detail: &PullRequestDetail, provider: Option<ProviderKind>) -
             })
             .collect(),
         threads: detail.threads.iter().map(thread_block).collect(),
+        changed_files: detail.files.iter().map(|file| file.path.clone()).collect(),
+        thread_ids: detail
+            .threads
+            .iter()
+            .map(|thread| (thread.id.clone(), thread.resolved))
+            .collect(),
+        pipelines: detail
+            .pipelines
+            .iter()
+            .map(|pipeline| {
+                (
+                    pipeline.id.clone(),
+                    pipeline.name.clone(),
+                    pipeline.rerunnable,
+                )
+            })
+            .collect(),
         new_comments: pull.new_comments,
     }
 }

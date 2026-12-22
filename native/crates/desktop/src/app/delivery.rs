@@ -9,19 +9,18 @@ use iced::Task;
 use super::{App, Layout, Msg};
 use crate::delivery_detail::{detail_view, DetailPane, DetailView};
 use crate::delivery_load::{
-    list_worktrees, load_delivery, load_pull_request, merge_pull_request, remove_worktrees,
-    DeliveryLoad,
+    act_on_pull_request, create_pull_request, list_worktrees, load_delivery, load_pull_request,
+    load_review_threads, merge_pull_request, pull_request_overview, remove_worktrees, DeliveryLoad,
 };
 use crate::delivery_seen::{load_seen, save_seen, seen_path, unread_rows};
 use crate::delivery_ui::{self as ui, Armed, DeliveryMsg as Dm};
 use crate::recent;
 use crate::worktrees_ui::{self as wt, CleanupAsk, CleanupState};
-use dawsha_devops::model::PullRequestDetail;
+use dawsha_devops::model::{LineAnchor, LineComment, PullRequestDetail, ReviewVote};
+use dawsha_devops::runtime::DevopsAction;
 use dawsha_workspace::{CleanupItem, CleanupList, CleanupOutcome};
 use std::path::PathBuf;
 
-/// How often the Delivery layout reads again while a merge waits for its checks.
-const ARMED_EVERY: Duration = Duration::from_secs(60);
 /// The sentence shown when no folder is chosen.
 const NO_FOLDER: &str = "Choose a folder first.";
 
@@ -34,14 +33,15 @@ pub(super) fn delivery_show(app: &mut App) -> Task<Msg> {
     refresh(app)
 }
 
-/// Reads again on the tick once a minute while a merge is armed and the layout shows.
+/// Refreshes private Delivery data at the interval selected in Connected accounts settings.
 pub(super) fn delivery_tick(app: &mut App, now: Instant) -> Task<Msg> {
+    let interval = Duration::from_secs(app.settings.devops_refresh_minutes.saturating_mul(60))
+        .saturating_sub(Duration::from_secs(5));
     let due = app.layout == Layout::Delivery
-        && app.delivery.armed.is_some()
         && app
             .delivery
             .read_at
-            .is_none_or(|at| now.saturating_duration_since(at) >= ARMED_EVERY);
+            .is_none_or(|at| now.saturating_duration_since(at) >= interval);
     if due {
         return refresh(app);
     }
@@ -49,7 +49,7 @@ pub(super) fn delivery_tick(app: &mut App, now: Instant) -> Task<Msg> {
 }
 
 /// The data folder and recent folders the reads use.
-fn read_inputs(app: &App) -> (Option<PathBuf>, Vec<String>) {
+pub(super) fn read_inputs(app: &App) -> (Option<PathBuf>, Vec<String>) {
     let user_data = app
         .locations
         .accounts
@@ -181,7 +181,11 @@ fn cleanup_listed(app: &mut App, result: Result<CleanupList, String>) {
             app.delivery.notice = Some(wt::empty_text(&project));
         }
         Ok(list) => {
-            let folder = app.settings.folder.clone().unwrap_or_default();
+            let folder = app
+                .settings
+                .folder
+                .as_deref()
+                .map_or_else(String::new, str::to_string);
             let project = recent::label(&folder);
             app.delivery.cleanup = Some(CleanupState::new(&project, &folder, &list));
         }
@@ -339,9 +343,182 @@ pub(super) fn delivery_update(app: &mut App, message: Dm) -> Task<Msg> {
         Dm::CancelItemAgent => app.delivery.item_choice = None,
         Dm::OpenDetail(index) => return open_detail(app, index),
         Dm::DetailRead(result) => detail_read(app, result),
+        Dm::ReviewRefreshThreads => return refresh_review_threads(app),
+        Dm::ReviewThreadsRead {
+            folder,
+            number,
+            request,
+            result,
+        } => review_threads_read(app, &folder, number, request, result),
+        input @ (Dm::ReviewReplyText(_)
+        | Dm::ReviewReplyThread(_)
+        | Dm::ReviewLinePath(_)
+        | Dm::ReviewLineNumber(_)
+        | Dm::ReviewLineSide(_)
+        | Dm::ReviewLineText(_)) => update_detail(app, |pane| {
+            crate::delivery_detail::apply_review_input(pane, input);
+        }),
+        Dm::ReviewReply => return review_reply(app),
+        Dm::ReviewVote(vote) => return review_vote(app, vote),
+        Dm::ReviewResolve(thread) => {
+            return start_review_action(
+                app,
+                DevopsAction::Resolve { thread_id: thread },
+                "Resolve thread",
+            )
+        }
+        Dm::ReviewRerun(pipeline) => {
+            return start_review_action(
+                app,
+                DevopsAction::Rerun {
+                    pipeline_id: pipeline,
+                },
+                "Run pipeline again",
+            )
+        }
+        Dm::ReviewActionFinished {
+            folder,
+            number,
+            request,
+            action,
+            submitted_text,
+            result,
+        } => {
+            return review_action_finished(
+                app,
+                &folder,
+                number,
+                request,
+                &action,
+                submitted_text,
+                result,
+            )
+        }
+        Dm::ReviewDetailRead {
+            folder,
+            number,
+            request,
+            result,
+        } => return review_detail_read(app, &folder, number, request, result),
+        Dm::OpenPrTool => return open_pr_tool(app),
+        Dm::ClosePrTool => {
+            app.delivery.pr_tool.open = false;
+            app.delivery.pr_tool.request = app.delivery.pr_tool.request.saturating_add(1);
+        }
+        message @ (Dm::PrOverviewRead { .. }
+        | Dm::PrTitle(_)
+        | Dm::PrBody(_)
+        | Dm::PrBodyEdit(_)
+        | Dm::PrBase(_)
+        | Dm::PrDraft(_)) => {
+            let folder = app.settings.folder.clone().unwrap_or_default();
+            if !crate::delivery_ui::apply_pr_tool_message(
+                &mut app.delivery.pr_tool,
+                &folder,
+                app.settings.folder.as_deref(),
+                message,
+            ) {
+                return Task::none();
+            }
+        }
+        Dm::CreatePr => return create_pr(app),
+        Dm::PrCreated {
+            folder,
+            request,
+            result,
+        } => return pr_created(app, &folder, request, result),
+        Dm::StartPullRequest => return super::item_start::start_pull_request(app),
+        Dm::ChoosePrAgent(agent) => return super::item_start::choose_pr_agent(app, agent),
+        Dm::CancelPrAgent => app.delivery.pr_choice = None,
         Dm::CloseDetail => app.delivery.detail = None,
     }
     Task::none()
+}
+
+fn open_pr_tool(app: &mut App) -> Task<Msg> {
+    let Some(folder) = app.settings.folder.clone() else {
+        app.delivery.notice = Some(NO_FOLDER.to_string());
+        return Task::none();
+    };
+    let state = &mut app.delivery.pr_tool;
+    state.open = true;
+    state.busy = true;
+    state.notice = None;
+    state.request = state.request.saturating_add(1);
+    let request = state.request;
+    let result_folder = folder.clone();
+    Task::perform(
+        async move { pull_request_overview(&folder) },
+        move |overview| {
+            wrap(Dm::PrOverviewRead {
+                folder: result_folder,
+                request,
+                overview,
+            })
+        },
+    )
+}
+
+fn create_pr(app: &mut App) -> Task<Msg> {
+    let Some(folder) = app.settings.folder.clone() else {
+        app.delivery.pr_tool.notice = Some(NO_FOLDER.to_string());
+        return Task::none();
+    };
+    let state = &mut app.delivery.pr_tool;
+    if state.busy {
+        return Task::none();
+    }
+    let (title, body, base, draft) = (
+        state.title.clone(),
+        state.body.clone(),
+        state.base.trim().to_string(),
+        state.draft,
+    );
+    if let Some(problem) = dawsha_devops::prflow::request_problem_create(&title, &body, &base) {
+        state.notice = Some(problem.to_string());
+        return Task::none();
+    }
+    state.busy = true;
+    state.notice = Some("Opening a pull request…".to_string());
+    state.request = state.request.saturating_add(1);
+    let request = state.request;
+    let result_folder = folder.clone();
+    Task::perform(
+        async move { create_pull_request(&folder, &title, &body, &base, draft) },
+        move |result| {
+            wrap(Dm::PrCreated {
+                folder: result_folder,
+                request,
+                result,
+            })
+        },
+    )
+}
+
+fn pr_created(
+    app: &mut App,
+    folder: &str,
+    request: u64,
+    result: dawsha_devops::flow::ActionResult,
+) -> Task<Msg> {
+    if app.settings.folder.as_deref() != Some(folder)
+        || app.delivery.pr_tool.request != request
+        || !app.delivery.pr_tool.open
+    {
+        return Task::none();
+    }
+    app.delivery.pr_tool.busy = false;
+    match result {
+        dawsha_devops::flow::ActionResult::Done { message, url } => {
+            app.delivery.pr_tool.notice =
+                Some(url.map_or(message.clone(), |link| format!("{message} {link}")));
+            open_pr_tool(app)
+        }
+        dawsha_devops::flow::ActionResult::Refused { error } => {
+            app.delivery.pr_tool.notice = Some(error);
+            Task::none()
+        }
+    }
 }
 
 fn open_detail(app: &mut App, index: usize) -> Task<Msg> {
@@ -371,6 +548,291 @@ fn detail_read(app: &mut App, result: Result<Box<PullRequestDetail>, String>) {
         }
         Err(error) => update_detail(app, |pane| pane.error = Some(error)),
     }
+}
+
+fn refresh_review_threads(app: &mut App) -> Task<Msg> {
+    if app
+        .delivery
+        .detail
+        .as_ref()
+        .is_none_or(|pane| pane.view.is_none() || pane.action_busy)
+    {
+        return Task::none();
+    }
+    let request = app.delivery.next_review_request();
+    let Some(pane) = app.delivery.detail.as_mut() else {
+        return Task::none();
+    };
+    pane.action_request = request;
+    pane.action_busy = true;
+    pane.action_notice = None;
+    let folder = pane.folder.clone();
+    let request_folder = folder.clone();
+    let number = pane.number;
+    let (user_data, folders) = read_inputs(app);
+    Task::perform(
+        async move { load_review_threads(user_data.as_deref(), &folders, &request_folder, number) },
+        move |result| {
+            wrap(Dm::ReviewThreadsRead {
+                folder,
+                number,
+                request,
+                result,
+            })
+        },
+    )
+}
+
+fn review_threads_read(
+    app: &mut App,
+    folder: &str,
+    number: u64,
+    request: u64,
+    result: Result<Vec<dawsha_devops::model::ReviewThread>, String>,
+) {
+    let Some(pane) = app.delivery.detail.as_mut() else {
+        return;
+    };
+    if pane.folder != folder || pane.number != number || pane.action_request != request {
+        return;
+    }
+    pane.action_busy = false;
+    match result {
+        Ok(threads) => {
+            if let Some(view) = pane.view.as_mut() {
+                let added = crate::delivery_detail::refresh_threads(view, &threads);
+                pane.action_notice = Some(if added == 0 {
+                    "Review threads are up to date.".to_string()
+                } else {
+                    format!("Review threads updated. {added} new comments.")
+                });
+            }
+        }
+        Err(error) => pane.action_notice = Some(error),
+    }
+}
+
+fn review_reply(app: &mut App) -> Task<Msg> {
+    let Some(pane) = app.delivery.detail.as_ref() else {
+        return Task::none();
+    };
+    if pane.reply_thread.is_empty() || pane.reply_text.trim().is_empty() {
+        update_detail(app, |pane| {
+            pane.action_notice = Some("Choose a thread and write a reply first.".to_string())
+        });
+        return Task::none();
+    }
+    let action = DevopsAction::Reply {
+        thread_id: pane.reply_thread.clone(),
+        text: pane.reply_text.clone(),
+    };
+    start_review_action(app, action, "Reply")
+}
+
+fn review_vote(app: &mut App, vote: ReviewVote) -> Task<Msg> {
+    let Some(pane) = app.delivery.detail.as_ref() else {
+        return Task::none();
+    };
+    let Some(view) = pane.view.as_ref() else {
+        return Task::none();
+    };
+    let mut comments = Vec::new();
+    if !pane.line_text.trim().is_empty() {
+        let Ok(line) = pane.line_number.trim().parse::<u64>() else {
+            update_detail(app, |pane| {
+                pane.action_notice =
+                    Some("Enter a valid line number for the line comment.".to_string())
+            });
+            return Task::none();
+        };
+        if pane.line_path.trim().is_empty()
+            || !view
+                .changed_files
+                .iter()
+                .any(|path| path == pane.line_path.trim())
+            || line == 0
+        {
+            update_detail(app, |pane| {
+                pane.action_notice = Some(
+                    "Choose a changed file and enter a line number greater than zero for the line comment."
+                        .to_string(),
+                )
+            });
+            return Task::none();
+        }
+        comments.push(LineComment {
+            anchor: LineAnchor {
+                path: pane.line_path.trim().to_string(),
+                line,
+                side: pane.line_side,
+            },
+            text: pane.line_text.clone(),
+        });
+    }
+    let action = DevopsAction::Review {
+        vote,
+        text: pane.reply_text.clone(),
+        comments,
+        head_sha: (!view.head_sha.is_empty()).then(|| view.head_sha.clone()),
+    };
+    start_review_action(
+        app,
+        action,
+        match vote {
+            ReviewVote::Approve => "Approve",
+            ReviewVote::RequestChanges => "Request changes",
+            ReviewVote::Comment => "Comment",
+        },
+    )
+}
+
+fn start_review_action(app: &mut App, action: DevopsAction, label: &str) -> Task<Msg> {
+    if app
+        .delivery
+        .detail
+        .as_ref()
+        .is_none_or(|pane| pane.action_busy)
+    {
+        return Task::none();
+    }
+    if !dawsha_devops::runtime::validate_action(&action) {
+        update_detail(app, |pane| {
+            pane.action_notice = Some(
+                "Review details are incomplete or exceed the 32,000 character limit.".to_string(),
+            )
+        });
+        return Task::none();
+    }
+    let request = app.delivery.next_review_request();
+    let Some(pane) = app.delivery.detail.as_mut() else {
+        return Task::none();
+    };
+    pane.action_request = request;
+    pane.action_busy = true;
+    pane.action_notice = Some("Sending to the pull request…".to_string());
+    let folder = pane.folder.clone();
+    let request_folder = folder.clone();
+    let number = pane.number;
+    let action_name = label.to_string();
+    let submitted_text = match &action {
+        DevopsAction::Reply { text, .. } => Some(text.clone()),
+        DevopsAction::Review { text, .. } if !text.is_empty() => Some(text.clone()),
+        _ => None,
+    };
+    let (user_data, folders) = read_inputs(app);
+    Task::perform(
+        async move {
+            act_on_pull_request(
+                user_data.as_deref(),
+                &folders,
+                &request_folder,
+                number,
+                &action,
+            )
+        },
+        move |result| {
+            wrap(Dm::ReviewActionFinished {
+                folder,
+                number,
+                request,
+                action: action_name,
+                submitted_text,
+                result,
+            })
+        },
+    )
+}
+
+fn review_action_finished(
+    app: &mut App,
+    folder: &str,
+    number: u64,
+    request: u64,
+    action: &str,
+    submitted_text: Option<String>,
+    result: Result<(), String>,
+) -> Task<Msg> {
+    let Some(pane) = app.delivery.detail.as_mut() else {
+        return Task::none();
+    };
+    if pane.folder != folder || pane.number != number || pane.action_request != request {
+        return Task::none();
+    }
+    pane.action_busy = false;
+    match result {
+        Ok(()) => {
+            pane.action_notice = Some(format!("{action} sent."));
+            if submitted_text
+                .as_deref()
+                .is_some_and(|text| text == pane.reply_text)
+            {
+                pane.reply_text.clear();
+            }
+            refresh_review_detail(app)
+        }
+        Err(error) => {
+            pane.action_notice = Some(error);
+            Task::none()
+        }
+    }
+}
+
+fn refresh_review_detail(app: &mut App) -> Task<Msg> {
+    if app.delivery.detail.is_none() {
+        return Task::none();
+    }
+    let request = app.delivery.next_review_request();
+    let Some(pane) = app.delivery.detail.as_mut() else {
+        return Task::none();
+    };
+    pane.action_request = request;
+    pane.action_busy = true;
+    let folder = pane.folder.clone();
+    let request_folder = folder.clone();
+    let number = pane.number;
+    let (user_data, folders) = read_inputs(app);
+    Task::perform(
+        async move {
+            load_pull_request(user_data.as_deref(), &folders, &request_folder, number).map(Box::new)
+        },
+        move |result| {
+            wrap(Dm::ReviewDetailRead {
+                folder,
+                number,
+                request,
+                result,
+            })
+        },
+    )
+}
+
+fn review_detail_read(
+    app: &mut App,
+    folder: &str,
+    number: u64,
+    request: u64,
+    result: Result<Box<PullRequestDetail>, String>,
+) -> Task<Msg> {
+    let Some(pane) = app.delivery.detail.as_mut() else {
+        return Task::none();
+    };
+    if pane.folder != folder || pane.number != number || pane.action_request != request {
+        return Task::none();
+    }
+    pane.action_busy = false;
+    match result {
+        Ok(detail) => {
+            let provider = pane.provider;
+            let view = detail_view(&detail, provider);
+            mark_reviewed(app, &view);
+            update_detail(app, |pane| {
+                pane.view = Some(view);
+                pane.error = None;
+            });
+        }
+        Err(error) => update_detail(app, |pane| pane.action_notice = Some(error)),
+    }
+    Task::none()
 }
 
 fn update_detail(app: &mut App, change: impl FnOnce(&mut DetailPane)) {

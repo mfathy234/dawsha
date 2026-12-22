@@ -11,6 +11,7 @@ mod branch_picker;
 mod chat;
 mod clips;
 mod companion;
+mod connected_accounts;
 mod db;
 mod delivery;
 mod dialogs;
@@ -54,6 +55,7 @@ mod session;
 pub(crate) mod settings;
 mod sidebar;
 mod skills;
+mod team_board;
 mod terminal;
 mod tools;
 mod top_bar;
@@ -139,6 +141,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     }
     if let Some(merge) = pr_watch::merge_confirm(app, p) {
         layers = layers.push(merge);
+    }
+    if let Some(tidy) = pr_watch::tidy_confirm(app, p) {
+        layers = layers.push(tidy);
     }
     if let Some(picker) = branch_picker::branch_picker(app, p) {
         layers = layers.push(picker);
@@ -226,6 +231,9 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
             .map(crate::recent::label)
             .unwrap_or_default();
         return delivery::delivery_view(&app.delivery, project, p);
+    }
+    if app.layout == Layout::TeamBoard {
+        return team_board::view(app, p);
     }
     let mut layer = stack![].width(Length::Fill).height(Length::Fill);
     for (i, rect) in app.visible() {
