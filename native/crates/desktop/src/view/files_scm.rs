@@ -4,8 +4,28 @@ use crate::app::{App, Msg};
 use crate::files_ui::{FilesMsg, ScmAction, ScmDiff, ScmQuickAction, SearchOption};
 use crate::theme::Palette;
 use crate::ui::{self, Kind, Look, Role, Tone};
+use chrono::{DateTime, Local, Utc};
 use iced::widget::{column, row};
 use iced::Element;
+
+fn format_size(bytes: u64) -> String {
+    let (unit, divisor) = if bytes >= 1024 * 1024 {
+        ("MB", 1024_u64 * 1024)
+    } else {
+        ("KB", 1024_u64)
+    };
+    let whole = bytes / divisor;
+    let fraction = bytes % divisor * 10 / divisor;
+    format!("{whole}.{fraction} {unit}")
+}
+
+fn commit_date(timestamp: u64) -> String {
+    i64::try_from(timestamp)
+        .ok()
+        .and_then(|seconds| DateTime::<Utc>::from_timestamp(seconds, 0))
+        .map(|date| date.with_timezone(&Local).format("%x %H:%M").to_string())
+        .unwrap_or_else(|| "Unknown date".to_string())
+}
 
 /// Draws the Files source control panel.
 pub(super) fn source_control(app: &App, p: Palette) -> Element<'_, Msg> {
@@ -162,11 +182,11 @@ pub(super) fn source_control(app: &App, p: Palette) -> Element<'_, Msg> {
                     &look,
                     Role::Body,
                     format!(
-                        "{} modified files · {}{} new files · {} bytes{}",
+                        "{} modified files · {}{} new files · {}{}",
                         report.modified,
                         report.untracked,
                         if report.capped { "+" } else { "" },
-                        report.bytes,
+                        format_size(report.bytes),
                         if report.capped { " (over limit)" } else { "" }
                     )
                 )
@@ -183,11 +203,11 @@ pub(super) fn source_control(app: &App, p: Palette) -> Element<'_, Msg> {
                         &look,
                         Role::Body,
                         format!(
-                            "{} · {}{} files · {} bytes{}",
+                            "{} · {}{} files · {}{}",
                             folder.path,
                             folder.files,
                             if folder.capped { "+" } else { "" },
-                            folder.bytes,
+                            format_size(folder.bytes),
                             if folder.capped { " (over limit)" } else { "" }
                         )
                     ),
@@ -201,17 +221,7 @@ pub(super) fn source_control(app: &App, p: Palette) -> Element<'_, Msg> {
         }
         body = body.push(ui::section(&look, "Untracked folders", None, folders));
     }
-    let mut session_rows = column![ui::btn(
-        &look,
-        Kind::Default,
-        if state.baseline_busy {
-            "Recording session baseline…"
-        } else {
-            "Record session baseline"
-        }
-    )
-    .on_press(Msg::Files(FilesMsg::ScmBaseline)),]
-    .spacing(ui::tokens::SP2);
+    let mut session_rows = column![].spacing(ui::tokens::SP2);
     if let Some(status) = &state.since_status {
         for file in &status.info.files {
             session_rows = session_rows.push(
@@ -413,7 +423,7 @@ pub(super) fn source_control(app: &App, p: Palette) -> Element<'_, Msg> {
                     ui::t(
                         &look,
                         Role::Body,
-                        format!("{} · {}", detail.author, detail.authored_at)
+                        format!("{} · {}", detail.author, commit_date(detail.authored_at))
                     ),
                     ui::t(
                         &look,
@@ -474,6 +484,11 @@ pub(super) fn source_control(app: &App, p: Palette) -> Element<'_, Msg> {
                             ))
                         }),
                     ui::t(&look, Role::Body, detail.message.clone()),
+                    if detail.diff.is_empty() {
+                        ui::empty_line(&look, "No file diff is available for this commit.")
+                    } else {
+                        ui::card(&look, ui::t(&look, Role::MonoSm, detail.diff.clone())).into()
+                    },
                     if detail.binary {
                         ui::empty_line(&look, "Binary file; no text diff is available.")
                     } else if let Some(text) = &detail.text {
@@ -522,7 +537,7 @@ pub(super) fn source_control(app: &App, p: Palette) -> Element<'_, Msg> {
                 ui::t(&look, Role::Body, "You can't switch branches with uncommitted changes. Stash them first, and bring them back later with Apply last stash."),
                 state.dirty_report.as_ref().map_or_else(
                     || ui::empty_line(&look, "Loading dirty report…"),
-                    |report| ui::t(&look, Role::Body, format!("{} modified files · {}{} new files · {} bytes{}", report.modified, report.untracked, if report.capped { "+" } else { "" }, report.bytes, if report.capped { " (over limit)" } else { "" })).into(),
+                    |report| ui::t(&look, Role::Body, format!("{} modified files · {}{} new files · {}{}", report.modified, report.untracked, if report.capped { "+" } else { "" }, format_size(report.bytes), if report.capped { " (over limit)" } else { "" })).into(),
                 ),
                 row![
                     ui::toggle(&look, state.switch_untracked, |value| Msg::Files(FilesMsg::ScmSwitchUntracked(value))),

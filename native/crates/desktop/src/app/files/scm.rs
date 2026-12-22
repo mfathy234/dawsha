@@ -13,15 +13,96 @@ use crate::files_ui::{
 };
 
 const REMOTE_TIMEOUT: Duration = Duration::from_secs(60);
+const UNTRACKED_STASH_TIMEOUT: Duration = Duration::from_secs(180);
+
+/// Records a session's Git baseline after the supervisor reports its working folder.
+pub fn record_session_baseline(session: dawsha_core::ids::SessionId, folder: String) -> Task<Msg> {
+    let result_folder = folder.clone();
+    Task::perform(
+        async move { dawsha_git::session_baseline(&folder) },
+        move |result| Msg::SessionBaselineDone(session, result_folder, result),
+    )
+}
+
+/// Attaches a completed baseline to its session and shows it when that session is active in Files.
+pub fn session_baseline_loaded(
+    app: &mut App,
+    session: dawsha_core::ids::SessionId,
+    folder: String,
+    result: Result<dawsha_git::SessionBaseline, String>,
+) -> Task<Msg> {
+    let Ok(baseline) = result else {
+        return Task::none();
+    };
+    let baseline_value = serde_json::json!({
+        "ref": baseline.reference,
+        "at": baseline.at,
+        "untracked": baseline.untracked,
+    });
+    let key = session.0.to_string();
+    crate::app::prefs::change_settings(app, |settings| {
+        settings.session_baselines.insert(key, baseline_value);
+    });
+    let Some(pane) = app
+        .panes
+        .iter_mut()
+        .find(|pane| pane.snapshot.session == session)
+    else {
+        return Task::none();
+    };
+    if pane
+        .launch
+        .as_ref()
+        .is_none_or(|launch| launch.cwd != folder)
+    {
+        return Task::none();
+    }
+    pane.baseline = Some(baseline.clone());
+    if app.files.folder.as_deref() == Some(folder.as_str())
+        && app
+            .panes
+            .get(app.focused)
+            .is_some_and(|focused| focused.snapshot.session == session)
+    {
+        return show_session_baseline(app, session, baseline);
+    }
+    Task::none()
+}
+
+/// Shows the baseline owned by a session and starts its bounded status read.
+pub(super) fn show_session_baseline(
+    app: &mut App,
+    session: dawsha_core::ids::SessionId,
+    baseline: dawsha_git::SessionBaseline,
+) -> Task<Msg> {
+    app.files.scm.baseline = Some(baseline.clone());
+    app.files.scm.baseline_session = Some(session);
+    load_since_status(app, baseline)
+}
 const STASH_LIST_FORMAT: &str = "%gd%x09%gs";
 
 fn wrap(message: FilesMsg) -> Msg {
     Msg::Files(message)
 }
 
+fn wrap_for(folder: String, message: FilesMsg) -> Msg {
+    wrap(FilesMsg::ScmFolderDone(folder, Box::new(message)))
+}
+
 /// Applies source control messages and starts any repository work off the window thread.
 pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
     match message {
+        FilesMsg::ScmFolderDone(folder, message) => {
+            if app.files.folder.as_deref() != Some(folder.as_str()) {
+                if let Some(state) = app.files.folder_states.get_mut(&folder) {
+                    state.scm.busy = false;
+                    state.scm.baseline_busy = false;
+                    state.scm.history_busy = false;
+                }
+                return Task::none();
+            }
+            return update(app, *message);
+        }
         FilesMsg::ScmRefresh => return refresh(app, None),
         FilesMsg::ScmSelect(path) => {
             app.files.scm.selected = Some(path.clone());
@@ -53,9 +134,10 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
             };
             let request = app.files.search.request();
             let replacement = app.files.scm.replacement.clone();
+            let result_folder = folder.clone();
             return Task::perform(
                 async move { dawsha_files::replace_preview(&folder, request, &replacement) },
-                |result| wrap(FilesMsg::ScmReplacePreviewDone(result)),
+                move |result| wrap_for(result_folder, FilesMsg::ScmReplacePreviewDone(result)),
             );
         }
         FilesMsg::ScmReplacePreviewDone(result) => match result {
@@ -70,9 +152,11 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
                 return Task::none();
             };
             app.files.scm.busy = true;
-            return Task::perform(async move { apply_preview(&folder, preview) }, |result| {
-                wrap(FilesMsg::ScmReplaceDone(result))
-            });
+            let result_folder = folder.clone();
+            return Task::perform(
+                async move { apply_preview(&folder, preview) },
+                move |result| wrap_for(result_folder, FilesMsg::ScmReplaceDone(result)),
+            );
         }
         FilesMsg::ScmReplaceDone(result) => {
             app.files.scm.busy = false;
@@ -88,9 +172,11 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
             let Some(folder) = app.files.folder.clone() else {
                 return Task::none();
             };
-            return Task::perform(async move { load_conflict(&folder, &path) }, |result| {
-                wrap(FilesMsg::ScmConflictDone(result))
-            });
+            let result_folder = folder.clone();
+            return Task::perform(
+                async move { load_conflict(&folder, &path) },
+                move |result| wrap_for(result_folder, FilesMsg::ScmConflictDone(result)),
+            );
         }
         FilesMsg::ScmConflictDone(result) => match result {
             Ok(conflict) => app.files.scm.conflict = Some(conflict),
@@ -118,9 +204,11 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
                 }
                 return Task::none();
             }
-            return Task::perform(async move { save_conflict(&folder, conflict) }, |result| {
-                wrap(FilesMsg::ScmConflictSaved(result))
-            });
+            let result_folder = folder.clone();
+            return Task::perform(
+                async move { save_conflict(&folder, conflict) },
+                move |result| wrap_for(result_folder, FilesMsg::ScmConflictSaved(result)),
+            );
         }
         FilesMsg::ScmConflictSaved(result) => match result {
             Ok(path) => {
@@ -135,25 +223,37 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
             let Some(folder) = app.files.folder.clone() else {
                 return Task::none();
             };
-            return Task::perform(async move { list_branches(&folder) }, |result| {
-                wrap(FilesMsg::ScmBranchesDone(result))
+            let result_folder = folder.clone();
+            return Task::perform(async move { list_branches(&folder) }, move |result| {
+                wrap_for(result_folder, FilesMsg::ScmBranchesDone(result))
             });
         }
         FilesMsg::ScmBranchesDone(result) => match result {
             Ok(branches) => app.files.scm.branches = branches,
             Err(error) => app.files.scm.notice = Some(error),
         },
-        FilesMsg::ScmQuick(ScmQuickAction::Switch(branch))
-            if app
-                .files
-                .scm
-                .status
-                .as_ref()
-                .is_some_and(|status| !status.info.files.is_empty()) =>
-        {
-            app.files.scm.pending_switch = Some(branch);
+        FilesMsg::ScmQuick(ScmQuickAction::Switch(branch)) => {
+            let Some(folder) = app.files.folder.clone() else {
+                return Task::none();
+            };
+            let result_folder = folder.clone();
+            return Task::perform(
+                async move { super::git_extras::dirty_report(&folder) },
+                move |result| wrap_for(result_folder, FilesMsg::ScmSwitchCheckDone(branch, result)),
+            );
         }
         FilesMsg::ScmQuick(operation) => return quick_action(app, operation),
+        FilesMsg::ScmSwitchCheckDone(branch, result) => match result {
+            Ok(report) => {
+                if report.modified > 0 || report.untracked > 0 {
+                    app.files.scm.dirty_report = Some(report);
+                    app.files.scm.pending_switch = Some(branch);
+                } else {
+                    return quick_action(app, ScmQuickAction::Switch(branch));
+                }
+            }
+            Err(error) => app.files.scm.notice = Some(error),
+        },
         FilesMsg::ScmSwitchUntracked(include) => app.files.scm.switch_untracked = include,
         FilesMsg::ScmSwitchConfirm(false) => app.files.scm.pending_switch = None,
         FilesMsg::ScmSwitchConfirm(true) => {
@@ -170,9 +270,10 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
             let Some(folder) = app.files.folder.clone() else {
                 return Task::none();
             };
+            let result_folder = folder.clone();
             return Task::perform(
                 async move { super::git_extras::dirty_report(&folder) },
-                |result| wrap(FilesMsg::ScmDirtyReportDone(result)),
+                move |result| wrap_for(result_folder, FilesMsg::ScmDirtyReportDone(result)),
             );
         }
         FilesMsg::ScmDirtyReportDone(result) => match result {
@@ -183,9 +284,10 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
             let Some(folder) = app.files.folder.clone() else {
                 return Task::none();
             };
+            let result_folder = folder.clone();
             return Task::perform(
                 async move { super::git_extras::untracked_folders(&folder) },
-                |result| wrap(FilesMsg::ScmUntrackedFoldersDone(result)),
+                move |result| wrap_for(result_folder, FilesMsg::ScmUntrackedFoldersDone(result)),
             );
         }
         FilesMsg::ScmUntrackedFoldersDone(result) => match result {
@@ -196,9 +298,10 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
             let Some(folder) = app.files.folder.clone() else {
                 return Task::none();
             };
+            let result_folder = folder.clone();
             return Task::perform(
                 async move { super::git_extras::add_git_ignore(&folder, &path) },
-                |result| wrap(FilesMsg::ScmIgnoreDone(result)),
+                move |result| wrap_for(result_folder, FilesMsg::ScmIgnoreDone(result)),
             );
         }
         FilesMsg::ScmIgnoreDone(result) => match result {
@@ -211,11 +314,14 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
                 let Some(folder) = app.files.folder.clone() else {
                     return Task::none();
                 };
+                let result_folder = folder.clone();
                 return Task::batch([
                     refresh(app, None),
                     Task::perform(
                         async move { super::git_extras::untracked_folders(&folder) },
-                        |result| wrap(FilesMsg::ScmUntrackedFoldersDone(result)),
+                        move |result| {
+                            wrap_for(result_folder, FilesMsg::ScmUntrackedFoldersDone(result))
+                        },
                     ),
                 ]);
             }
@@ -242,9 +348,10 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
             };
             let worker_hash = hash.clone();
             let worker_path = path.clone();
+            let result_folder = folder.clone();
             return Task::perform(
                 async move { super::history::file_commit(&folder, &worker_hash, &worker_path) },
-                move |result| wrap(FilesMsg::ScmCommitDone(hash, path, result)),
+                move |result| wrap_for(result_folder, FilesMsg::ScmCommitDone(hash, path, result)),
             );
         }
         FilesMsg::ScmCommitDone(hash, path, result) => {
@@ -263,9 +370,10 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
                 return Task::none();
             };
             app.files.scm.baseline_busy = true;
+            let result_folder = folder.clone();
             return Task::perform(
                 async move { dawsha_git::session_baseline(&folder) },
-                |result| wrap(FilesMsg::ScmBaselineDone(result)),
+                move |result| wrap_for(result_folder, FilesMsg::ScmBaselineDone(result)),
             );
         }
         FilesMsg::ScmBaselineDone(result) => {
@@ -296,9 +404,10 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
             };
             app.files.scm.since_selected = Some(path.clone());
             let worker_path = path.clone();
+            let result_folder = folder.clone();
             return Task::perform(
                 async move { session_diff(&folder, &worker_path, &baseline) },
-                move |result| wrap(FilesMsg::ScmSinceDone(path, result)),
+                move |result| wrap_for(result_folder, FilesMsg::ScmSinceDone(path, result)),
             );
         }
         FilesMsg::ScmSinceDone(path, result) => {
@@ -317,9 +426,10 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
             app.files.scm.image_base_loading = Some(path.clone());
             app.files.scm.image_base = None;
             let worker_path = path.clone();
+            let result_folder = folder.clone();
             return Task::perform(
                 async move { image_base(&folder, &worker_path) },
-                move |result| wrap(FilesMsg::ImageBaseDone(path, result)),
+                move |result| wrap_for(result_folder, FilesMsg::ImageBaseDone(path, result)),
             );
         }
         FilesMsg::ImageBaseDone(path, result) => {
@@ -333,17 +443,27 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
             }
         }
         FilesMsg::ScmHunkAction(path, index, stage) => {
+            let Some(hunk) = app
+                .files
+                .scm
+                .diff
+                .as_ref()
+                .and_then(|diff| diff.hunks.get(index))
+                .cloned()
+            else {
+                return Task::none();
+            };
             if stage {
-                return hunk_action(app, path, index, true);
+                return hunk_action(app, path, hunk, true);
             }
-            app.files.scm.pending_hunk = Some((path, index));
+            app.files.scm.pending_hunk = Some((path, hunk));
         }
         FilesMsg::ScmHunkConfirm(false) => app.files.scm.pending_hunk = None,
         FilesMsg::ScmHunkConfirm(true) => {
-            let Some((path, index)) = app.files.scm.pending_hunk.take() else {
+            let Some((path, hunk)) = app.files.scm.pending_hunk.take() else {
                 return Task::none();
             };
-            return hunk_action(app, path, index, false);
+            return hunk_action(app, path, hunk, false);
         }
         FilesMsg::ScmDone(result) => {
             app.files.scm.busy = false;
@@ -367,9 +487,15 @@ fn load_since_status(app: &mut App, baseline: dawsha_git::SessionBaseline) -> Ta
     };
     app.files.scm.baseline_busy = true;
     let value = serde_json::json!({ "ref": baseline.reference.clone(), "at": baseline.at, "untracked": baseline.untracked.clone() });
+    let result_folder = folder.clone();
     Task::perform(
         async move { dawsha_git::session_status(&folder, &value).map(|status| status.status) },
-        move |result| wrap(FilesMsg::ScmBaselineStatusDone(baseline, result)),
+        move |result| {
+            wrap_for(
+                result_folder,
+                FilesMsg::ScmBaselineStatusDone(baseline, result),
+            )
+        },
     )
 }
 
@@ -462,9 +588,10 @@ fn history_load(app: &mut App, path: String) -> Task<Msg> {
     };
     app.files.scm.history_busy = true;
     let worker_path = path.clone();
+    let result_folder = folder.clone();
     Task::perform(
         async move { super::history::file_history(&folder, &worker_path) },
-        move |result| wrap(FilesMsg::ScmHistoryDone(path, result)),
+        move |result| wrap_for(result_folder, FilesMsg::ScmHistoryDone(path, result)),
     )
 }
 
@@ -524,14 +651,19 @@ fn quick_action(app: &mut App, operation: ScmQuickAction) -> Task<Msg> {
         return Task::none();
     };
     app.files.scm.busy = true;
+    let result_folder = folder.clone();
     Task::perform(
         async move { run_quick_action(&folder, operation) },
-        |result| wrap(FilesMsg::ScmDone(result)),
+        move |result| wrap_for(result_folder, FilesMsg::ScmDone(result)),
     )
 }
 
 /// Runs one source control bar action and returns the refreshed window model.
 pub fn run_quick_action(folder: &str, operation: ScmQuickAction) -> Result<ScmResult, String> {
+    let repo_root = dawsha_git::repo_root(folder)
+        .ok_or_else(|| "This folder is not a Git repository.".to_string())?;
+    let _lock = dawsha_workspace::try_lock_repo(&repo_root)
+        .ok_or_else(|| dawsha_workspace::REPO_BUSY.to_string())?;
     let status = repo_status(folder)?;
     let root = Path::new(&status.root);
     let result = match operation {
@@ -555,12 +687,13 @@ pub fn run_quick_action(folder: &str, operation: ScmQuickAction) -> Result<ScmRe
     })
 }
 
-fn valid_branch(name: &str) -> Result<(), String> {
+fn valid_branch(root: &Path, name: &str) -> Result<(), String> {
     if name.starts_with('-') || name.trim().is_empty() {
-        Err("Enter a valid branch name.".to_string())
-    } else {
-        Ok(())
+        return Err(format!("\"{name}\" is not a valid branch name."));
     }
+    run_git(root, &["check-ref-format", "--branch", name], QUICK_TIMEOUT)
+        .map(|_| ())
+        .map_err(|_| format!("\"{name}\" is not a valid branch name."))
 }
 
 fn switch_args(branch: &ScmBranch) -> Vec<&str> {
@@ -572,7 +705,24 @@ fn switch_args(branch: &ScmBranch) -> Vec<&str> {
 }
 
 fn switch_branch(root: &Path, status: &RepoStatus, branch: &ScmBranch) -> Result<String, String> {
-    valid_branch(&branch.name)?;
+    valid_branch(root, &branch.name)?;
+    let reference = if branch.remote {
+        format!("refs/remotes/{}", branch.name)
+    } else {
+        format!("refs/heads/{}", branch.name)
+    };
+    run_git(
+        root,
+        &["show-ref", "--verify", "--quiet", &reference],
+        QUICK_TIMEOUT,
+    )
+    .map_err(|_| {
+        if branch.remote {
+            format!("There is no remote branch {}.", branch.name)
+        } else {
+            format!("There is no local branch {}.", branch.name)
+        }
+    })?;
     if !status.info.files.is_empty() {
         return Err(
             "You can't switch branches with uncommitted changes. Stash them first.".to_string(),
@@ -583,7 +733,7 @@ fn switch_branch(root: &Path, status: &RepoStatus, branch: &ScmBranch) -> Result
 }
 
 fn create_branch(root: &Path, branch: &str) -> Result<String, String> {
-    valid_branch(branch)?;
+    valid_branch(root, branch)?;
     run_git(root, &["switch", "-c", branch], REMOTE_TIMEOUT)
         .map(|_| format!("Created and switched to {branch}."))
 }
@@ -593,20 +743,46 @@ fn stash_and_switch(
     branch: &ScmBranch,
     include_untracked: bool,
 ) -> Result<String, String> {
-    valid_branch(&branch.name)?;
+    valid_branch(root, &branch.name)?;
     let before = stash_tip(root)?;
+    let current = run_git(root, &["rev-parse", "--abbrev-ref", "HEAD"], QUICK_TIMEOUT)?;
+    let current = String::from_utf8_lossy(&current.stdout).trim().to_string();
+    let stamp = chrono::Utc::now().format("%Y-%m-%d %H:%M");
+    let stash_name = format!("Dawsha: {current} {stamp}");
     let stash_args = if include_untracked {
-        vec!["stash", "push", "-u", "-m", "Dawsha: before branch switch"]
+        vec!["stash", "push", "-u", "-m", &stash_name]
     } else {
-        vec!["stash", "push", "-m", "Dawsha: before branch switch"]
+        vec!["stash", "push", "-m", &stash_name]
     };
-    run_git(root, &stash_args, QUICK_TIMEOUT)?;
+    run_git(
+        root,
+        &stash_args,
+        if include_untracked {
+            UNTRACKED_STASH_TIMEOUT
+        } else {
+            QUICK_TIMEOUT
+        },
+    )?;
+    let stashed = stash_tip(root)? != before;
     match run_git(root, &switch_args(branch), REMOTE_TIMEOUT) {
-        Ok(_) => Ok(format!(
-            "Stashed your changes and switched to {}. Use Apply last stash to bring them back.",
-            branch.name
-        )),
-        Err(error) => restore_failed_switch(root, &before, error),
+        Ok(_) => {
+            let target = if branch.remote {
+                branch
+                    .name
+                    .split_once('/')
+                    .map_or(branch.name.as_str(), |(_, name)| name)
+            } else {
+                branch.name.as_str()
+            };
+            let note = if stashed {
+                " Your changes are stashed; run \"Apply last stash\" to bring them back."
+            } else {
+                ""
+            };
+            Ok(format!("Switched to {target}.{note}"))
+        }
+        Err(error) if stashed => restore_failed_switch(root, &before, error),
+        Err(error) => Err(error),
     }
 }
 
@@ -663,24 +839,29 @@ fn pop_stash(root: &Path) -> Result<String, String> {
         .map_err(|error| format!("{error}\nThe stash was kept so nothing is lost."))
 }
 
-fn hunk_action(app: &mut App, path: String, index: usize, stage: bool) -> Task<Msg> {
+fn hunk_action(
+    app: &mut App,
+    path: String,
+    hunk: crate::files_ui::ScmHunk,
+    stage: bool,
+) -> Task<Msg> {
+    if app
+        .files
+        .editors
+        .get(&path)
+        .is_some_and(crate::app::files::editor::EditorDocument::is_dirty)
+    {
+        app.files.scm.notice = Some(format!("Save {path} before changing one of its Git hunks."));
+        return Task::none();
+    }
     if app.files.scm.busy {
         return Task::none();
     }
     let Some(folder) = app.files.folder.clone() else {
         return Task::none();
     };
-    let Some(hunk) = app
-        .files
-        .scm
-        .diff
-        .as_ref()
-        .and_then(|diff| diff.hunks.get(index))
-        .cloned()
-    else {
-        return Task::none();
-    };
     app.files.scm.busy = true;
+    let result_folder = folder.clone();
     Task::perform(
         async move {
             apply_hunk(&folder, &path, &hunk.patch, stage)?;
@@ -694,7 +875,7 @@ fn hunk_action(app: &mut App, path: String, index: usize, stage: bool) -> Task<M
                 }),
             )
         },
-        |result| wrap(FilesMsg::ScmDone(result)),
+        move |result| wrap_for(result_folder, FilesMsg::ScmDone(result)),
     )
 }
 
@@ -708,7 +889,13 @@ pub fn apply_hunk(folder: &str, path: &str, expected: &str, stage: bool) -> Resu
     {
         return Err("This change no longer matches. Refresh Changes and try again.".to_string());
     }
-    dawsha_workspace::resolve_project_file(folder, path).map_err(|error| error.message)?;
+    let path = dawsha_workspace::resolve_project_file(folder, path)
+        .map_err(|error| error.message)?
+        .real_rel;
+    let repo_root = dawsha_git::repo_root(folder)
+        .ok_or_else(|| "This folder is not a Git repository.".to_string())?;
+    let _lock = dawsha_workspace::try_lock_repo(&repo_root)
+        .ok_or_else(|| dawsha_workspace::REPO_BUSY.to_string())?;
     let status = repo_status(folder)?;
     let root = Path::new(&status.root);
     let base_ref = merge_base(root)?;
@@ -718,11 +905,11 @@ pub fn apply_hunk(folder: &str, path: &str, expected: &str, stage: bool) -> Resu
         .iter()
         .any(|file| file.path == path && file.untracked);
     let diff_text = if untracked {
-        let file = dawsha_workspace::read_project_file(folder, path)?;
+        let file = dawsha_workspace::read_project_file(folder, &path)?;
         let text = file
             .text
             .ok_or_else(|| format!("Could not read {path} as text."))?;
-        untracked_patch(path, &text)
+        untracked_patch(&path, &text)
     } else {
         let args = [
             "diff",
@@ -735,12 +922,35 @@ pub fn apply_hunk(folder: &str, path: &str, expected: &str, stage: bool) -> Resu
             "--unified=3",
             base_ref.as_str(),
             "--",
-            path,
+            &path,
         ];
         String::from_utf8_lossy(&run_git(root, &args, QUICK_TIMEOUT)?.stdout).into_owned()
     };
-    if !hunks(&diff_text).iter().any(|hunk| hunk.patch == expected) {
+    let selected = hunks(&diff_text)
+        .into_iter()
+        .find(|hunk| hunk.patch == expected);
+    let Some(selected) = selected else {
         return Err("This change no longer matches. Refresh Changes and try again.".to_string());
+    };
+    if !stage && !untracked && !diff_text.contains("new file mode ") {
+        let original = dawsha_workspace::read_project_file(folder, &path)?;
+        let Some(text) = original.text else {
+            return Err(format!("Could not read {path} as text."));
+        };
+        let Some(reverted) = reverse_hunk_text(&text, &selected) else {
+            return Err(
+                "This change no longer matches. Refresh Changes and try again.".to_string(),
+            );
+        };
+        let checked = dawsha_workspace::read_project_file(folder, &path)?;
+        if checked.mtime_ms != original.mtime_ms || checked.text.as_deref() != Some(text.as_str()) {
+            return Err(
+                "This change no longer matches. Refresh Changes and try again.".to_string(),
+            );
+        }
+        dawsha_workspace::write_project_file(folder, &path, &reverted, original.mtime_ms)
+            .map_err(|error| error.message)?;
+        return Ok(());
     }
     let prefix = diff_text
         .lines()
@@ -769,6 +979,158 @@ pub fn apply_hunk(folder: &str, path: &str, expected: &str, stage: bool) -> Resu
         QUICK_TIMEOUT,
     )?;
     Ok(())
+}
+
+#[derive(Clone)]
+struct PatchLine {
+    kind: char,
+    text: String,
+    newline: bool,
+    crlf: bool,
+}
+
+fn line_ending(line: &str) -> &str {
+    if line.ends_with("\r\n") {
+        "\r\n"
+    } else if line.ends_with('\n') {
+        "\n"
+    } else {
+        ""
+    }
+}
+
+fn line_content(line: &str) -> &str {
+    line.strip_suffix("\r\n")
+        .or_else(|| line.strip_suffix('\n'))
+        .unwrap_or(line)
+}
+
+fn reverse_hunk_text(text: &str, hunk: &crate::files_ui::ScmHunk) -> Option<String> {
+    let lines = text.split_inclusive('\n').collect::<Vec<_>>();
+    let mut patch = Vec::<PatchLine>::new();
+    let mut body = hunk.patch.split('\n').skip(1).collect::<Vec<_>>();
+    if body.last() == Some(&"") {
+        body.pop();
+    }
+    for line in body {
+        if line == "\\ No newline at end of file" {
+            let previous = patch.last_mut()?;
+            previous.newline = false;
+            if previous.crlf {
+                previous.text.push('\r');
+            }
+            previous.crlf = false;
+            continue;
+        }
+        let kind = line.chars().next()?;
+        let value = line.strip_prefix(kind)?;
+        if !matches!(kind, ' ' | '+' | '-') {
+            return None;
+        }
+        let crlf = value.ends_with('\r');
+        patch.push(PatchLine {
+            kind,
+            text: value.strip_suffix('\r').unwrap_or(value).to_string(),
+            newline: true,
+            crlf,
+        });
+    }
+    let [_, old_lines, new_start, new_lines] = hunk.coordinates;
+    let start = if new_lines > 0 {
+        new_start.checked_sub(1)?
+    } else {
+        new_start
+    };
+    if start > lines.len() {
+        return None;
+    }
+    let source_rows = patch
+        .iter()
+        .filter(|row| row.kind != '-')
+        .collect::<Vec<_>>();
+    let normalized = source_rows.iter().enumerate().any(|(offset, row)| {
+        row.newline
+            && !row.crlf
+            && lines
+                .get(start.saturating_add(offset))
+                .is_some_and(|line| line_ending(line) == "\r\n")
+    });
+    let mut output = Vec::<String>::new();
+    let mut cursor = start;
+    let mut old_count = 0usize;
+    let mut index = 0usize;
+    while index < patch.len() {
+        let row = &patch[index];
+        if row.kind == ' ' {
+            let line = *lines.get(cursor)?;
+            if line_content(line) != row.text || line_ending(line).is_empty() != !row.newline {
+                return None;
+            }
+            output.push(line.to_string());
+            cursor = cursor.checked_add(1)?;
+            old_count = old_count.checked_add(1)?;
+            index += 1;
+            continue;
+        }
+        let mut removed = Vec::new();
+        let mut added = Vec::new();
+        while index < patch.len() && patch[index].kind != ' ' {
+            let change = &patch[index];
+            if change.kind == '-' {
+                removed.push(change.clone());
+            } else {
+                let line = *lines.get(cursor)?;
+                if line_content(line) != change.text
+                    || line_ending(line).is_empty() != !change.newline
+                {
+                    return None;
+                }
+                added.push(line);
+                cursor = cursor.checked_add(1)?;
+            }
+            index += 1;
+        }
+        let nearby = added
+            .iter()
+            .map(|line| line_ending(line))
+            .find(|ending| !ending.is_empty())
+            .or_else(|| lines.get(cursor).map(|line| line_ending(line)))
+            .or_else(|| {
+                cursor
+                    .checked_sub(1)
+                    .and_then(|at| lines.get(at).map(|line| line_ending(line)))
+            })
+            .filter(|ending| !ending.is_empty())
+            .unwrap_or("\n");
+        for (offset, old) in removed.iter().enumerate() {
+            let ending = if old.crlf {
+                "\r\n"
+            } else if normalized {
+                added
+                    .get(offset)
+                    .map(|line| line_ending(line))
+                    .filter(|ending| !ending.is_empty())
+                    .unwrap_or(nearby)
+            } else {
+                "\n"
+            };
+            output.push(format!(
+                "{}{}",
+                old.text,
+                if old.newline { ending } else { "" }
+            ));
+        }
+        old_count = old_count.checked_add(removed.len())?;
+    }
+    if cursor.checked_sub(start)? != new_lines || old_count != old_lines {
+        return None;
+    }
+    Some(format!(
+        "{}{}{}",
+        lines[..start].concat(),
+        output.concat(),
+        lines[cursor..].concat()
+    ))
 }
 
 fn hunks(diff: &str) -> Vec<crate::files_ui::ScmHunk> {
@@ -823,6 +1185,10 @@ fn byte_at_utf16(text: &str, units: usize) -> Option<usize> {
 
 /// Applies a preview only while every file still has its preview-time modification date.
 pub fn apply_preview(folder: &str, preview: dawsha_files::ReplacePreview) -> Result<usize, String> {
+    let repo_root = dawsha_git::repo_root(folder)
+        .ok_or_else(|| "This folder is not a Git repository.".to_string())?;
+    let _lock = dawsha_workspace::try_lock_repo(&repo_root)
+        .ok_or_else(|| dawsha_workspace::REPO_BUSY.to_string())?;
     for file in &preview.files {
         let mut text = file.original.clone();
         let segments: Vec<&str> = file.original.split_inclusive('\n').collect();
@@ -874,9 +1240,10 @@ fn refresh(app: &mut App, selected: Option<String>) -> Task<Msg> {
         return Task::none();
     };
     app.files.scm.busy = true;
+    let result_folder = folder.clone();
     Task::perform(
         async move { read_status(&folder, selected.as_deref(), None) },
-        |result| wrap(FilesMsg::ScmDone(result)),
+        move |result| wrap_for(result_folder, FilesMsg::ScmDone(result)),
     )
 }
 
@@ -890,12 +1257,13 @@ fn action(app: &mut App, action: ScmAction) -> Task<Msg> {
     let selected = app.files.scm.selected.clone();
     let message = app.files.scm.commit_message.clone();
     app.files.scm.busy = true;
+    let result_folder = folder.clone();
     Task::perform(
         async move {
             let notice = run_action(&folder, action, &message)?;
             read_status(&folder, selected.as_deref(), notice)
         },
-        |result| wrap(FilesMsg::ScmDone(result)),
+        move |result| wrap_for(result_folder, FilesMsg::ScmDone(result)),
     )
 }
 
@@ -1149,6 +1517,8 @@ pub fn run_action(
 ) -> Result<Option<String>, String> {
     let root = dawsha_git::repo_root(folder)
         .ok_or_else(|| "This folder is not a git repository.".to_string())?;
+    let _lock = dawsha_workspace::try_lock_repo(&root)
+        .ok_or_else(|| dawsha_workspace::REPO_BUSY.to_string())?;
     let root = Path::new(&root);
     match action {
         ScmAction::Stage(path) => run_git(root, &["add", "--", &path], QUICK_TIMEOUT)

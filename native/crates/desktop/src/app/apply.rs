@@ -15,6 +15,10 @@ pub(super) fn drain(app: &mut App) -> Task<Msg> {
     let mut changed = false;
     let mut tasks = Vec::new();
     for message in messages {
+        let started = match &message {
+            Message::Started { session, cwd, .. } => Some((*session, cwd.clone())),
+            _ => None,
+        };
         let finished = match &message {
             Message::TerminalEvent {
                 session,
@@ -35,6 +39,15 @@ pub(super) fn drain(app: &mut App) -> Task<Msg> {
             _ => None,
         };
         changed |= apply(app, message);
+        if let Some((session, folder)) = started.filter(|(session, folder)| {
+            !folder.is_empty()
+                && !app
+                    .settings
+                    .session_baselines
+                    .contains_key(&session.0.to_string())
+        }) {
+            tasks.push(super::files::scm::record_session_baseline(session, folder));
+        }
         if let Some((session, exit_code, duration_ms, command, folder)) = finished {
             tasks.push(super::terminal::completed(
                 app,
@@ -66,6 +79,11 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                 let launch = app.launches.remove(&snapshot.session);
                 let mut pane = Pane::new(snapshot, kind);
                 pane.launch = launch;
+                pane.baseline = app
+                    .settings
+                    .session_baselines
+                    .get(&pane.snapshot.session.0.to_string())
+                    .and_then(dawsha_git::sanitize_baseline);
                 app.panes.push(pane);
                 app.focused = app.panes.len() - 1;
                 return true;
@@ -103,7 +121,14 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                 cwd,
             };
             match position(app, session) {
-                Some(i) => app.panes[i].launch = Some(launch),
+                Some(i) => {
+                    app.panes[i].launch = Some(launch);
+                    app.panes[i].baseline = app
+                        .settings
+                        .session_baselines
+                        .get(&session.0.to_string())
+                        .and_then(dawsha_git::sanitize_baseline);
+                }
                 None => {
                     app.launches.insert(session, launch);
                 }

@@ -1,7 +1,20 @@
 //! Read-only file commit history, commit metadata, and snapshots from Git.
 
 use dawsha_git::{repo_root, run_git, QUICK_TIMEOUT};
+use std::io::Read;
 use std::path::Path;
+use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+
+const MAX_DIFF_BYTES: usize = 4 * 1024 * 1024;
+const DIFF_TIMEOUT: Duration = Duration::from_secs(15);
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// One commit that changed a project file.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,6 +80,9 @@ pub struct CommitFileChange {
 /// Reads the latest 20 commits touching a confined project-relative file.
 pub fn file_history(folder: &str, path: &str) -> Result<Vec<FileCommit>, String> {
     validate_path(path)?;
+    let path = dawsha_workspace::resolve_project_file(folder, path)
+        .map_err(|error| error.message)?
+        .real_rel;
     let root =
         repo_root(folder).ok_or_else(|| "This folder is not a Git repository.".to_string())?;
     let output = run_git(
@@ -77,7 +93,7 @@ pub fn file_history(folder: &str, path: &str) -> Result<Vec<FileCommit>, String>
             "20",
             "--format=%H%x1f%h%x1f%an%x1f%at%x1f%s%x1e",
             "--",
-            path,
+            &path,
         ],
         QUICK_TIMEOUT,
     )?;
@@ -100,6 +116,9 @@ pub fn file_history(folder: &str, path: &str) -> Result<Vec<FileCommit>, String>
 pub fn file_commit(folder: &str, hash: &str, path: &str) -> Result<FileCommitDetails, String> {
     validate_hash(hash)?;
     validate_path(path)?;
+    let path = dawsha_workspace::resolve_project_file(folder, path)
+        .map_err(|error| error.message)?
+        .real_rel;
     let root =
         repo_root(folder).ok_or_else(|| "This folder is not a Git repository.".to_string())?;
     let root_path = Path::new(&root);
@@ -158,7 +177,7 @@ pub fn file_commit(folder: &str, hash: &str, path: &str) -> Result<FileCommitDet
         .iter()
         .filter_map(|file| file.removed)
         .fold(0_u64, u64::saturating_add);
-    let diff_output = run_git(
+    let (diff, truncated) = git_text_bounded(
         root_path,
         &[
             "show",
@@ -168,21 +187,14 @@ pub fn file_commit(folder: &str, hash: &str, path: &str) -> Result<FileCommitDet
             "--unified=3",
             hash,
             "--",
-            path,
+            &path,
         ],
-        QUICK_TIMEOUT,
+        MAX_DIFF_BYTES,
     )?;
-    let raw_diff = String::from_utf8_lossy(&diff_output.stdout).into_owned();
-    let truncated = raw_diff.len() > 4 * 1024 * 1024;
-    let diff = if truncated {
-        raw_diff.chars().take(4 * 1024 * 1024).collect()
-    } else {
-        raw_diff.clone()
-    };
     let spec = format!("{hash}:{path}");
     let tree = run_git(
         root_path,
-        &["ls-tree", "-z", hash, "--", path],
+        &["ls-tree", "-z", hash, "--", &path],
         QUICK_TIMEOUT,
     )?;
     let text = if tree.stdout.is_empty() {
@@ -218,10 +230,122 @@ pub fn file_commit(folder: &str, hash: &str, path: &str) -> Result<FileCommitDet
         added,
         removed,
         text,
-        binary: raw_diff.contains("Binary files ") || raw_diff.contains("GIT binary patch"),
+        binary: diff.contains("Binary files ") || diff.contains("GIT binary patch"),
         diff,
         truncated,
     })
+}
+
+fn git_text_bounded(root: &Path, args: &[&str], limit: usize) -> Result<(String, bool), String> {
+    let mut command = Command::new("git");
+    command
+        .args(["--literal-pathspecs", "-c", "core.quotepath=false"])
+        .args(args)
+        .current_dir(root)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_EDITOR", "true")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    command.creation_flags(CREATE_NO_WINDOW);
+    let mut child = command
+        .spawn()
+        .map_err(|_| "Could not start Git to read this commit diff.".to_string())?;
+    let Some(mut stdout) = child.stdout.take() else {
+        child
+            .kill()
+            .map_err(|_| "Could not stop Git after its output pipe failed.".to_string())?;
+        child
+            .wait()
+            .map_err(|_| "Could not stop Git after its output pipe failed.".to_string())?;
+        return Err("Could not read this commit diff.".to_string());
+    };
+    let (sender, receiver) = mpsc::channel();
+    let read_limit = limit.saturating_add(1);
+    thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let result = stdout
+            .by_ref()
+            .take(u64::try_from(read_limit).unwrap_or(u64::MAX))
+            .read_to_end(&mut bytes)
+            .map(|_| bytes);
+        let _ = sender.send(result);
+    });
+    let bytes = match receiver.recv_timeout(DIFF_TIMEOUT) {
+        Ok(Ok(bytes)) => bytes,
+        Ok(Err(_)) => {
+            child
+                .kill()
+                .map_err(|_| "Could not stop Git after reading its output failed.".to_string())?;
+            child
+                .wait()
+                .map_err(|_| "Could not stop Git after reading its output failed.".to_string())?;
+            return Err("Could not read this commit diff.".to_string());
+        }
+        Err(_) => {
+            child
+                .kill()
+                .map_err(|_| "Could not stop Git after its time limit.".to_string())?;
+            child
+                .wait()
+                .map_err(|_| "Could not stop Git after its time limit.".to_string())?;
+            return Err("Git took too long to read this commit diff.".to_string());
+        }
+    };
+    let truncated = bytes.len() > limit;
+    if truncated {
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => {}
+            Ok(Some(_)) => return Err("Could not read this commit diff.".to_string()),
+            Ok(None) => {
+                child
+                    .kill()
+                    .map_err(|_| "Could not stop Git after reaching the diff limit.".to_string())?;
+                child
+                    .wait()
+                    .map_err(|_| "Could not stop Git after reaching the diff limit.".to_string())?;
+            }
+            Err(_) => {
+                child.kill().map_err(|_| {
+                    "Could not stop Git after checking its status failed.".to_string()
+                })?;
+                child.wait().map_err(|_| {
+                    "Could not stop Git after checking its status failed.".to_string()
+                })?;
+                return Err("Could not check Git after reading the diff.".to_string());
+            }
+        }
+    } else {
+        let deadline = Instant::now() + DIFF_TIMEOUT;
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) if status.success() => break,
+                Ok(Some(_)) => return Err("Could not read this commit diff.".to_string()),
+                Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(10)),
+                Ok(None) => {
+                    child
+                        .kill()
+                        .map_err(|_| "Could not stop Git after its time limit.".to_string())?;
+                    child
+                        .wait()
+                        .map_err(|_| "Could not stop Git after its time limit.".to_string())?;
+                    return Err("Git took too long to read this commit diff.".to_string());
+                }
+                Err(_) => {
+                    child.kill().map_err(|_| {
+                        "Could not stop Git after checking its status failed.".to_string()
+                    })?;
+                    child.wait().map_err(|_| {
+                        "Could not stop Git after checking its status failed.".to_string()
+                    })?;
+                    return Err("Could not check Git after reading the diff.".to_string());
+                }
+            }
+        }
+    }
+    let shown = bytes.get(..limit).unwrap_or(bytes.as_slice());
+    Ok((String::from_utf8_lossy(shown).into_owned(), truncated))
 }
 
 fn lines(value: &str) -> Vec<String> {

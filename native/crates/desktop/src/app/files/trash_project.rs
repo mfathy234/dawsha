@@ -1,6 +1,6 @@
 //! Safely validates a project-relative path before sending it to the system Recycle Bin.
 
-use dawsha_git::{fold_case, real_path};
+use dawsha_git::{fold_case, real_path, run_git, QUICK_TIMEOUT};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -21,15 +21,32 @@ pub fn trash_project_path(
 
 fn known_project(projects: &[String], folder: &str) -> Result<PathBuf, String> {
     let actual = real_path(Path::new(folder)).ok_or_else(|| "Not a project folder.".to_string())?;
-    let known = projects
-        .iter()
-        .filter_map(|project| real_path(Path::new(project)))
-        .any(|project| fold_case(&project) == fold_case(&actual));
-    if known {
-        Ok(actual)
-    } else {
-        Err("Not a project folder.".to_string())
+    for project in projects {
+        let Some(root) = real_path(Path::new(project)) else {
+            continue;
+        };
+        if fold_case(&root) == fold_case(&actual) || dawsha_git::inside_root(&root, &actual) {
+            return Ok(actual);
+        }
+        let Ok(worktrees) = run_git(&root, &["worktree", "list", "--porcelain"], QUICK_TIMEOUT)
+        else {
+            continue;
+        };
+        for line in String::from_utf8_lossy(&worktrees.stdout).lines() {
+            let Some(path) = line.strip_prefix("worktree ") else {
+                continue;
+            };
+            let Some(checkout) = real_path(Path::new(path)) else {
+                continue;
+            };
+            if fold_case(&checkout) == fold_case(&actual)
+                || dawsha_git::inside_root(&checkout, &actual)
+            {
+                return Ok(actual);
+            }
+        }
     }
+    Err("Not a project folder.".to_string())
 }
 
 fn trash_target(root: &Path, value: &str) -> Result<PathBuf, String> {

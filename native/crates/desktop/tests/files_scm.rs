@@ -1,7 +1,7 @@
 use dawsha_desktop::app::files::git_extras::{add_git_ignore, dirty_report, untracked_folders};
 use dawsha_desktop::app::files::history::{file_commit, file_history};
 use dawsha_desktop::app::files::scm::{
-    apply_hunk, apply_preview, file_diff, list_branches, load_conflict, run_action,
+    apply_hunk, apply_preview, file_diff, image_base, list_branches, load_conflict, run_action,
     run_quick_action, save_conflict, session_diff,
 };
 use dawsha_desktop::app::{self, App, Layout, Msg};
@@ -81,6 +81,83 @@ fn stage_all_and_unstage_all_cover_the_matching_file_groups() {
         .files
         .iter()
         .all(|file| file.index == '.' || file.untracked));
+}
+
+#[test]
+fn reverting_one_hunk_preserves_crlf_bytes_with_autocrlf_enabled() {
+    let folder = repo("hunk-crlf");
+    git(&folder, &["config", "core.autocrlf", "true"]);
+    let path = "line endings.txt";
+    fs::write(folder.join(path), b"first\nchanged\nlast\n").expect("file writes");
+    git(&folder, &["add", path]);
+    git(&folder, &["commit", "-q", "-m", "CRLF fixture"]);
+    git(&folder, &["checkout", "--", path]);
+    let original = b"first\r\nchanged\r\nlast\r\n";
+    fs::write(folder.join(path), original).expect("CRLF file writes");
+    fs::write(folder.join(path), b"first\r\nchanged edit\r\nlast\r\n")
+        .expect("changed CRLF file writes");
+    let folder_text = folder.to_str().expect("temp path is text");
+    let status = repo_status(folder_text).expect("status loads");
+    let diff = file_diff(&status, path).expect("diff loads");
+    apply_hunk(folder_text, path, &diff.hunks[0].patch, false).expect("hunk reverts");
+    assert_eq!(
+        fs::read(folder.join(path)).expect("reverted bytes read"),
+        original
+    );
+}
+
+#[test]
+fn reverting_one_hunk_preserves_mixed_endings_bom_and_missing_final_newline() {
+    let folder = repo("hunk-mixed-bom-no-final-newline");
+    let path = "mixed.txt";
+    let original = b"\xEF\xBB\xBFfirst\r\nmiddle\nlast";
+    fs::write(folder.join(path), original).expect("mixed fixture writes");
+    git(&folder, &["add", path]);
+    git(&folder, &["commit", "-q", "-m", "mixed fixture"]);
+    fs::write(folder.join(path), b"\xEF\xBB\xBFfirst\r\nmiddle\nlast edit")
+        .expect("last line edit writes");
+    let folder_text = folder.to_str().expect("temp path is text");
+    let status = repo_status(folder_text).expect("status loads");
+    let diff = file_diff(&status, path).expect("diff loads");
+    apply_hunk(folder_text, path, &diff.hunks[0].patch, false).expect("hunk reverts");
+    assert_eq!(
+        fs::read(folder.join(path)).expect("reverted bytes read"),
+        original
+    );
+}
+
+#[test]
+fn late_git_results_are_dropped_and_clear_the_hidden_folder_busy_mark() {
+    let first = repo("late-result-first");
+    let second = repo("late-result-second");
+    let first_text = first.to_string_lossy().into_owned();
+    let mut window = App::new(None, String::new(), Settings::default());
+    window.files.set_folder(Some(first_text.clone()));
+    window.files.scm.busy = true;
+    window
+        .files
+        .set_folder(Some(second.to_string_lossy().into_owned()));
+    let status = repo_status(&first_text).expect("real Git status loads");
+    let result = dawsha_desktop::files_ui::ScmResult {
+        status,
+        diff: None,
+        notice: Some("late result".into()),
+    };
+    let _task = app::update(
+        &mut window,
+        Msg::Files(FilesMsg::ScmFolderDone(
+            first_text.clone(),
+            Box::new(FilesMsg::ScmDone(Ok(result))),
+        )),
+    );
+    assert!(window.files.scm.status.is_none());
+    let cached = window
+        .files
+        .folder_states
+        .get(&first_text)
+        .expect("old folder remains cached");
+    assert!(!cached.scm.busy);
+    assert!(cached.scm.status.is_none());
 }
 
 #[test]
@@ -304,6 +381,18 @@ fn source_control_window_accepts_branch_actions_and_renders_the_git_bar() {
             current: false,
         }))),
     );
+    let _task = app::update(
+        &mut window,
+        Msg::Files(FilesMsg::ScmSwitchCheckDone(
+            ScmBranch {
+                name: "master".into(),
+                remote: false,
+                current: false,
+            },
+            Ok(dirty_report(folder.to_str().expect("temp path is text"))
+                .expect("fresh dirty report loads")),
+        )),
+    );
     assert_eq!(
         window
             .files
@@ -365,7 +454,7 @@ fn branch_picker_lists_local_and_remote_refs_and_keeps_new_files_out_by_default(
     );
     let path = "new local file.txt";
     fs::write(folder.join(path), "new\n").expect("untracked change should be written");
-    run_quick_action(
+    let switched = run_quick_action(
         folder.to_str().expect("temp path is text"),
         ScmQuickAction::StashAndSwitch(
             ScmBranch {
@@ -376,11 +465,115 @@ fn branch_picker_lists_local_and_remote_refs_and_keeps_new_files_out_by_default(
             false,
         ),
     )
-    .expect("switch should stash tracked changes only");
+    .expect("switch should leave new files out by default");
+    assert_eq!(
+        switched.notice.as_deref(),
+        Some("Switched to local-choice.")
+    );
     assert!(
         folder.join(path).exists(),
         "untracked files stay unless selected"
     );
+}
+
+#[test]
+fn switching_rejects_invalid_and_missing_refs_with_plain_messages() {
+    let folder = repo("switch-ref-checks");
+    let folder_text = folder.to_str().expect("temp path is text");
+    let invalid = run_quick_action(folder_text, ScmQuickAction::Create("bad..branch".into()))
+        .expect_err("Git's branch-name rules reject invalid names");
+    assert!(invalid.contains("not a valid branch name"));
+    let missing = run_quick_action(
+        folder_text,
+        ScmQuickAction::Switch(ScmBranch {
+            name: "missing".into(),
+            remote: false,
+            current: false,
+        }),
+    )
+    .expect_err("a missing branch ref is refused");
+    assert_eq!(missing, "There is no local branch missing.");
+}
+
+#[test]
+fn repository_actions_share_the_workspace_lock() {
+    let folder = repo("repo-action-lock");
+    let folder_text = folder.to_str().expect("temp path is text");
+    let root = dawsha_git::repo_root(folder_text).expect("repository root resolves");
+    let _held = dawsha_workspace::try_lock_repo(&root).expect("test takes repository lock");
+    let stage = run_action(folder_text, ScmAction::StageAll, "")
+        .expect_err("stage refuses a locked repository");
+    assert_eq!(stage, dawsha_workspace::REPO_BUSY);
+    let fetch = run_quick_action(folder_text, ScmQuickAction::Fetch)
+        .expect_err("fetch refuses a locked repository");
+    assert_eq!(fetch, dawsha_workspace::REPO_BUSY);
+}
+
+#[test]
+fn nested_projects_use_repository_relative_arabic_paths_for_history() {
+    let root = repo("nested-project-history");
+    let nested = root.join("workspace").join("project");
+    fs::create_dir_all(&nested).expect("nested project creates");
+    let path = "workspace/project/\u{0645}\u{0644}\u{0641}.txt";
+    fs::write(nested.join("\u{0645}\u{0644}\u{0641}.txt"), "one\n").expect("Arabic file writes");
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "-q", "-m", "nested baseline"]);
+    let folder = nested.to_string_lossy().into_owned();
+    let history = file_history(&folder, path).expect("history reads through nested project");
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].subject, "nested baseline");
+    let details = file_commit(&folder, &history[0].hash, path)
+        .expect("commit details resolve the same repository path");
+    assert_eq!(details.text.as_deref(), Some("one\n"));
+}
+
+#[test]
+fn nested_projects_resolve_hunks_image_bases_and_ignore_paths_from_git_root() {
+    let root = repo("nested-project-paths");
+    let nested = root.join("workspace").join("project");
+    fs::create_dir_all(&nested).expect("nested project creates");
+    let path = "workspace/project/\u{0645}\u{0644}\u{0641}.txt";
+    fs::write(nested.join("\u{0645}\u{0644}\u{0641}.txt"), "base\n").expect("Arabic file writes");
+    let image_path = "workspace/project/image.png";
+    let image = [137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3];
+    fs::write(nested.join("image.png"), image).expect("image writes");
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "-q", "-m", "nested baseline"]);
+    fs::write(nested.join("\u{0645}\u{0644}\u{0641}.txt"), "changed\n")
+        .expect("Arabic file changes");
+    let folder = nested.to_string_lossy().into_owned();
+    let status = repo_status(&folder).expect("nested status loads");
+    let diff = file_diff(&status, path).expect("nested Arabic diff loads");
+    apply_hunk(&folder, path, &diff.hunks[0].patch, false).expect("nested Arabic hunk reverts");
+    assert_eq!(
+        fs::read_to_string(nested.join("\u{0645}\u{0644}\u{0641}.txt")).expect("Arabic file reads"),
+        "base\n"
+    );
+    assert_eq!(
+        image_base(&folder, image_path).expect("nested image base loads"),
+        image
+    );
+    fs::create_dir(nested.join("ignore-me")).expect("untracked folder creates");
+    fs::write(nested.join("ignore-me/new.txt"), "new").expect("untracked child writes");
+    let (entry, added) = add_git_ignore(&folder, "workspace/project/ignore-me/")
+        .expect("nested ignore path is accepted");
+    assert!(added);
+    assert_eq!(entry, "/workspace/project/ignore-me/");
+}
+
+#[test]
+fn commit_diff_is_cut_at_the_byte_limit_and_exposed_in_details() {
+    let folder = repo("bounded-history-diff");
+    let path = "large.txt";
+    fs::write(folder.join(path), "x".repeat(5 * 1024 * 1024)).expect("large file writes");
+    git(&folder, &["add", path]);
+    git(&folder, &["commit", "-q", "-m", "large diff"]);
+    let folder_text = folder.to_string_lossy().into_owned();
+    let details = file_commit(&folder_text, &git(&folder, &["rev-parse", "HEAD"]), path)
+        .expect("bounded commit detail loads");
+    assert!(details.truncated);
+    assert!(details.diff.len() <= 4 * 1024 * 1024);
+    assert!(!details.diff.is_empty());
 }
 
 #[test]
@@ -418,7 +611,10 @@ fn files_window_stages_one_hunk_and_confirms_reverting_another() {
         &mut window,
         Msg::Files(FilesMsg::ScmHunkAction(path.into(), 1, false)),
     );
-    assert_eq!(window.files.scm.pending_hunk, Some((path.into(), 1)));
+    assert_eq!(
+        window.files.scm.pending_hunk,
+        Some((path.into(), diff.hunks[1].clone()))
+    );
     let _view = dawsha_desktop::view::view(&window, iced::window::Id::unique());
     apply_hunk(
         folder.to_str().expect("temp path is text"),
@@ -440,6 +636,43 @@ fn files_window_stages_one_hunk_and_confirms_reverting_another() {
     let working = fs::read_to_string(folder.join(path)).expect("working file should read");
     assert!(working.contains("line 25"));
     assert!(working.contains("changed 2"));
+}
+
+#[test]
+fn hunk_revert_refuses_an_open_document_with_unsaved_edits() {
+    let folder = repo("dirty-editor-hunk");
+    let path = "\u{0645}\u{0631}\u{062d}\u{0628}\u{0627} file.txt";
+    fs::write(folder.join(path), "changed on disk\n").expect("disk file changes");
+    let folder_text = folder.to_string_lossy().into_owned();
+    let status = repo_status(&folder_text).expect("status loads");
+    let diff = file_diff(&status, path).expect("diff loads");
+    let mut window = App::new(None, String::new(), Settings::default());
+    window.files.set_folder(Some(folder_text));
+    window.files.scm.diff = Some(diff);
+    let mut document =
+        dawsha_desktop::app::files::editor::EditorDocument::from_bytes(b"changed on disk\n", path)
+            .expect("open document loads");
+    document
+        .editor
+        .insert_text("unsaved")
+        .expect("unsaved edit enters");
+    window.files.editors.insert(path.into(), document);
+    let _task = app::update(
+        &mut window,
+        Msg::Files(FilesMsg::ScmHunkAction(path.into(), 0, false)),
+    );
+    let _task = app::update(&mut window, Msg::Files(FilesMsg::ScmHunkConfirm(true)));
+    assert!(!window.files.scm.busy);
+    assert!(window
+        .files
+        .scm
+        .notice
+        .as_deref()
+        .is_some_and(|notice| notice.contains("Save")));
+    assert_eq!(
+        fs::read_to_string(folder.join(path)).expect("disk file remains unchanged"),
+        "changed on disk\n"
+    );
 }
 
 #[test]

@@ -6,6 +6,7 @@ use dawsha_desktop::files_ui::{Dialog, FilesMsg};
 use dawsha_desktop::settings::Settings;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 fn folder(name: &str) -> PathBuf {
     let path =
@@ -73,6 +74,58 @@ fn trash_refuses_unknown_roots_traversal_git_metadata_and_nested_git_folders() {
     assert!(trash_project_path(&[], &project, "safe", fake).is_err());
     #[cfg(windows)]
     assert!(trash_project_path(std::slice::from_ref(&project), &project, "safe.", fake).is_err());
+}
+
+#[test]
+fn trash_accepts_a_registered_worktree_of_a_recent_project() {
+    let root = folder("recent-root");
+    git(&root, &["init", "-q"]);
+    git(&root, &["config", "user.name", "Test User"]);
+    git(&root, &["config", "user.email", "test@example.invalid"]);
+    fs::write(root.join("tracked.txt"), "tracked\n").expect("tracked file writes");
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "-q", "-m", "seed"]);
+    let worktree = root.with_file_name(format!(
+        "dawsha-files-trash-worktree-{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&worktree);
+    git(
+        &root,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "trash-test",
+            worktree.to_str().expect("worktree path is text"),
+        ],
+    );
+    let target = worktree.join("delete.txt");
+    fs::write(&target, "delete me").expect("worktree target writes");
+    let project = root.to_string_lossy().into_owned();
+    let folder = worktree.to_string_lossy().into_owned();
+    let mut moved = None;
+    trash_project_path(
+        std::slice::from_ref(&project),
+        &folder,
+        "delete.txt",
+        |path| {
+            moved = Some(path.to_path_buf());
+            Ok(())
+        },
+    )
+    .expect("registered worktree is an allowed folder");
+    assert_eq!(moved, Some(target));
+}
+
+fn git(folder: &Path, args: &[&str]) {
+    let output = Command::new("git")
+        .args(args)
+        .current_dir(folder)
+        .output()
+        .expect("Git test fixture command starts");
+    assert!(output.status.success(), "Git fixture command succeeds");
 }
 
 #[cfg(unix)]

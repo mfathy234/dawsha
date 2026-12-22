@@ -125,6 +125,8 @@ impl SearchForm {
 /// Everything the Files view shows and remembers while it is open.
 #[derive(Default)]
 pub struct FilesState {
+    /// Files view state retained for folders that are not currently shown.
+    pub folder_states: std::collections::HashMap<String, Box<FilesState>>,
     /// The project folder the view shows.
     pub folder: Option<String>,
     /// The project's files, once listed.
@@ -235,6 +237,21 @@ impl FilesState {
     pub fn clear_diagnostics(&mut self, path: &str) {
         self.diagnostics
             .retain(|diagnostic| diagnostic.path != path);
+    }
+
+    /// Returns the names of dirty documents in this folder and every retained folder.
+    pub fn dirty_paths(&self) -> Vec<String> {
+        let mut paths = self
+            .editors
+            .values()
+            .filter(|document| document.is_dirty())
+            .map(|document| document.path.clone())
+            .collect::<Vec<_>>();
+        for state in self.folder_states.values() {
+            paths.extend(state.dirty_paths());
+        }
+        paths.sort();
+        paths
     }
 }
 
@@ -453,7 +470,7 @@ pub struct ScmState {
     /// Branch waiting for the user's confirmation to stash and switch.
     pub pending_switch: Option<ScmBranch>,
     /// Hunk waiting for a revert confirmation.
-    pub pending_hunk: Option<(String, usize)>,
+    pub pending_hunk: Option<(String, ScmHunk)>,
     /// Commits touching the selected file.
     pub history: Vec<crate::app::files::history::FileCommit>,
     /// Metadata and snapshot for the selected historical commit.
@@ -464,6 +481,8 @@ pub struct ScmState {
     pub history_busy: bool,
     /// Snapshot recorded for session-since comparisons.
     pub baseline: Option<dawsha_git::SessionBaseline>,
+    /// Session whose baseline is currently shown.
+    pub baseline_session: Option<dawsha_core::ids::SessionId>,
     /// Files changed after the recorded baseline.
     pub since_status: Option<dawsha_git::RepoStatus>,
     /// Selected file diff against the session baseline.
@@ -501,19 +520,18 @@ impl FilesState {
         if self.folder == folder {
             return false;
         }
-        let show_ignored = self.show_ignored;
-        let search = std::mem::take(&mut self.search);
-        let run = self.search_run + 1;
-        *self = Self {
-            folder,
-            show_ignored,
-            mode: self.mode,
-            search,
-            search_run: run,
-            changed: Arc::clone(&self.changed),
-            watch_error: Arc::clone(&self.watch_error),
-            ..Self::default()
-        };
+        let mut folders = std::mem::take(&mut self.folder_states);
+        let previous = std::mem::take(self);
+        if let Some(previous_folder) = previous.folder.clone() {
+            folders.insert(previous_folder, Box::new(previous));
+        }
+        let mut next = folder
+            .as_ref()
+            .and_then(|key| folders.remove(key))
+            .map_or_else(Self::default, |state| *state);
+        next.folder = folder;
+        next.folder_states = folders;
+        *self = next;
         true
     }
 
@@ -708,6 +726,8 @@ pub enum FilesMsg {
     ScmRefresh,
     /// A source control worker completed.
     ScmDone(Result<ScmResult, String>),
+    /// A source control worker completed for a particular project folder.
+    ScmFolderDone(String, Box<FilesMsg>),
     /// Select a changed path and load its diff.
     ScmSelect(String),
     /// Change the commit message.
@@ -748,6 +768,11 @@ pub enum FilesMsg {
     ScmQuick(ScmQuickAction),
     /// Load local and remote branch names.
     ScmBranches,
+    /// A fresh dirty report for a branch switch completed.
+    ScmSwitchCheckDone(
+        ScmBranch,
+        Result<crate::app::files::git_extras::DirtyReport, String>,
+    ),
     /// The branch list worker completed.
     ScmBranchesDone(Result<Vec<ScmBranch>, String>),
     /// Change the branch name field.

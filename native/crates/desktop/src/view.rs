@@ -308,7 +308,7 @@ fn pane_header<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Elemen
     if let Some(launch) = pane.launch.as_ref() {
         if let Some(status) = app.pane_git_status.get(&launch.cwd) {
             match status {
-                Ok(status) => {
+                crate::app::PaneGitStatus::Ready(status) => {
                     if let Some(branch) = status.info.branch.as_deref() {
                         lead.push(
                             ui::btn(&look, crate::ui::Kind::Ghost, branch.to_string())
@@ -330,10 +330,10 @@ fn pane_header<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Elemen
                         );
                     }
                 }
-                Err(error) if error != "This folder is not a git repository." => {
+                crate::app::PaneGitStatus::Failed(error) => {
                     lead.push(ui::chip(&look, Tone::Needs, format!("Git: {error}")).into());
                 }
-                Err(_) => {}
+                crate::app::PaneGitStatus::NotRepository => {}
             }
         }
     }

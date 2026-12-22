@@ -91,6 +91,25 @@ pub(super) fn files_tick(app: &mut App) -> Task<Msg> {
         app.files.language_status = None;
     }
     app.files.set_folder(folder.clone());
+    if let Some((session, baseline)) = app
+        .panes
+        .get(app.focused)
+        .filter(|pane| {
+            folder.as_deref().is_some_and(|folder| {
+                pane.launch
+                    .as_ref()
+                    .is_some_and(|launch| launch.cwd == folder)
+            })
+        })
+        .and_then(|pane| {
+            pane.baseline
+                .clone()
+                .map(|baseline| (pane.snapshot.session, baseline))
+        })
+        .filter(|(session, _)| app.files.scm.baseline_session != Some(*session))
+    {
+        return scm::show_session_baseline(app, session, baseline);
+    }
     sync_navigation(&mut app.files);
     for event in nav::take_events() {
         match event {
@@ -267,6 +286,7 @@ pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
     if matches!(
         &message,
         FilesMsg::ScmRefresh
+            | FilesMsg::ScmFolderDone(_, _)
             | FilesMsg::ScmDone(_)
             | FilesMsg::ScmSelect(_)
             | FilesMsg::ScmMessage(_)
@@ -288,6 +308,7 @@ pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
             | FilesMsg::ScmConflictSaved(_)
             | FilesMsg::ScmQuick(_)
             | FilesMsg::ScmBranches
+            | FilesMsg::ScmSwitchCheckDone(_, _)
             | FilesMsg::ScmBranchesDone(_)
             | FilesMsg::ScmBranchName(_)
             | FilesMsg::ScmSwitchConfirm(_)
