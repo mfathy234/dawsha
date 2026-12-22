@@ -56,6 +56,7 @@ mod missions_wizard;
 mod notify_history;
 pub(crate) mod palette;
 mod pane_head;
+mod pane_words;
 mod panel;
 mod pr_watch;
 mod recordings;

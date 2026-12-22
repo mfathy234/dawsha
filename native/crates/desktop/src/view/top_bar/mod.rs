@@ -3,6 +3,7 @@
 
 mod limits;
 mod menus;
+mod plan;
 
 pub(super) use menus::{more_menu, new_session_menu, status_toast, view_menu};
 
@@ -10,12 +11,13 @@ use crate::app::clips::{ClipsMsg, NotesMsg};
 use crate::app::{App, Layout, Msg};
 use crate::theme::Palette;
 use crate::ui::nav::NavEntry;
-use crate::ui::tokens::{H_LG, H_MD, SP1, SP2, SP3, SP4, SP_H};
-use crate::ui::{self, icons, IconSize, Kind, Look, Role, SegStyle, Size};
+use crate::ui::tokens::{SP1, SP2};
+use crate::ui::{self, frame_icons, icons, IconSize, Kind, Look, Role, Size};
 use crate::updates::{pill_label, show_pill, UpdateStatus};
 use iced::alignment::Vertical;
 use iced::widget::{responsive, row};
 use iced::{Element, Length};
+use plan::{plan, Plan};
 
 /// Whether `layout` is one of the Sessions layouts.
 pub fn is_sessions(layout: Layout) -> bool {
@@ -33,8 +35,27 @@ const VIEWS: [(&str, Layout, icons::Icon); 8] = [
     ("Services", Layout::Services, icons::LAYOUT),
 ];
 
-/// Under this width the views are icons.
-const ICONS_UNDER: f32 = 1100.0;
+/// The Sessions layouts: word, layout, icon and tooltip.
+const LAYOUTS: [(&str, Layout, icons::Icon, &str); 3] = [
+    (
+        "Grid",
+        Layout::Grid,
+        frame_icons::LAYOUT_GRID,
+        "Show sessions as a grid",
+    ),
+    (
+        "Focus",
+        Layout::Focus,
+        icons::MAXIMIZE,
+        "Show one session at full size",
+    ),
+    (
+        "Chat",
+        Layout::Chat,
+        frame_icons::LAYOUT_CHAT,
+        "Show one session as a chat",
+    ),
+];
 
 /// Whether `layout` is the view a top-bar entry stands for.
 fn is_current(app: &App, layout: Layout) -> bool {
@@ -47,105 +68,6 @@ fn is_current(app: &App, layout: Layout) -> bool {
     }
 }
 
-/// The width a view's pill takes in the switch, with the gap after it.
-fn view_width(label: &str) -> f32 {
-    ui::text_width(label, Role::Label, None) + 2.0 * SP3 + SP_H
-}
-
-/// What the bar shows at one width.
-struct Plan {
-    icons: bool,
-    title: bool,
-    view_button: bool,
-    rings: bool,
-    account: bool,
-    long_new: bool,
-    nav: f32,
-}
-
-impl Plan {
-    /// Where the View menu hangs: under its button.
-    fn view_menu_x(&self) -> f32 {
-        SP4 + logo_width(self.title) + SP2 + self.nav + SP2 + SEGMENTS
-    }
-}
-
-const SEGMENTS: f32 = 188.0;
-const VIEW_BUTTON: f32 = 84.0;
-const NEEDS: f32 = 104.0;
-const UPDATE: f32 = 128.0;
-const ACCOUNT: f32 = 130.0;
-const NEW_LONG: f32 = 150.0;
-const NEW_SHORT: f32 = 66.0;
-
-fn logo_width(title: bool) -> f32 {
-    H_MD + if title { 64.0 } else { 0.0 }
-}
-
-/// Decides what fits: first the words of the views, then the rings, the account name, the View
-/// button (also in the logo's menu) and the words of New session.
-fn plan(app: &App, width: f32) -> Plan {
-    let words: f32 = VIEWS.iter().map(|(label, ..)| view_width(label)).sum();
-    let current = VIEWS
-        .iter()
-        .find(|(_, layout, _)| is_current(app, *layout))
-        .map_or(0.0, |(label, ..)| view_width(label));
-    let shown = if current > 0.0 { 1.0 } else { 0.0 };
-    let as_icons = (VIEWS.len() as f32 - shown) * (H_LG + SP_H) + current;
-    let sessions = is_sessions(app.layout);
-    let usage = limits::width(&limits::usage(app));
-    let mut plan = Plan {
-        icons: width < ICONS_UNDER,
-        title: width > 1720.0,
-        view_button: sessions,
-        rings: usage > 0.0,
-        account: limits::account(app).is_some(),
-        long_new: true,
-        nav: words,
-    };
-    let need = |plan: &Plan| {
-        let mut sum = 2.0 * SP4 + logo_width(plan.title) + plan.nav + 4.0 * (H_LG + SP1);
-        sum += if plan.long_new { NEW_LONG } else { NEW_SHORT };
-        sum += 7.0 * SP2;
-        if sessions {
-            sum += SEGMENTS;
-        }
-        if plan.view_button {
-            sum += VIEW_BUTTON;
-        }
-        if app.waiting > 0 {
-            sum += NEEDS;
-        }
-        if show_pill(&app.update) {
-            sum += UPDATE;
-        }
-        if plan.rings {
-            sum += usage;
-        }
-        if plan.account {
-            sum += ACCOUNT;
-        }
-        sum
-    };
-    if plan.icons || need(&plan) > width {
-        plan.icons = true;
-        plan.nav = as_icons;
-    }
-    if need(&plan) > width {
-        plan.account = false;
-    }
-    if need(&plan) > width {
-        plan.rings = false;
-    }
-    if need(&plan) > width {
-        plan.view_button = false;
-    }
-    if need(&plan) > width {
-        plan.long_new = false;
-    }
-    plan
-}
-
 pub(super) fn top_bar(app: &App, p: Palette) -> Element<'_, Msg> {
     responsive(move |size| bar_at(app, p, size.width))
         // Without this the bar takes a share of the window's height instead of its own.
@@ -153,28 +75,38 @@ pub(super) fn top_bar(app: &App, p: Palette) -> Element<'_, Msg> {
         .into()
 }
 
-fn context<'a>(app: &'a App, look: &Look, view_button: bool) -> Element<'a, Msg> {
-    let seg = |label: &'static str, layout: Layout| {
-        ui::segment(label, app.layout == layout, Msg::SetLayout(layout))
-    };
-    let segments = ui::segmented(
-        look,
-        SegStyle::Quiet,
-        true,
-        vec![
-            seg("Grid", Layout::Grid),
-            seg("Focus", Layout::Focus),
-            seg("Chat", Layout::Chat),
-        ],
-    );
-    let mut group = row![segments].spacing(SP1).align_y(Vertical::Center);
-    if view_button {
-        group = group.push(
+fn context<'a>(app: &'a App, look: &Look, plan: &Plan) -> Element<'a, Msg> {
+    let entries = LAYOUTS
+        .iter()
+        .map(|&(label, layout, icon, tip)| {
+            let entry = NavEntry {
+                label,
+                icon,
+                current: app.layout == layout,
+                on_press: Msg::SetLayout(layout),
+            };
+            (entry, tip)
+        })
+        .collect();
+    let switch = ui::nav::layout_switch(look, entries, plan.words);
+    let mut group = row![switch].spacing(SP1).align_y(Vertical::Center);
+    if plan.view_button {
+        group = group.push(if plan.view_word {
             ui::btn(look, Kind::Ghost, "View")
                 .size(Size::Sm)
                 .trailing(icons::CHEVRON_DOWN)
-                .on_press(Msg::ToggleViewMenu),
-        );
+                .on_press(Msg::ToggleViewMenu)
+                .into()
+        } else {
+            ui::icon_btn(
+                look,
+                icons::CHEVRON_DOWN,
+                "View",
+                IconSize::Md,
+                app.show_view_menu,
+                Some(Msg::ToggleViewMenu),
+            )
+        });
     }
     group.into()
 }
@@ -195,7 +127,7 @@ fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
     let mut middle = row![].spacing(SP2).align_y(Vertical::Center);
     let mut any = false;
     if is_sessions(app.layout) {
-        middle = middle.push(context(app, &look, plan.view_button));
+        middle = middle.push(context(app, &look, &plan));
         any = true;
     }
     if app.waiting > 0 {
@@ -222,7 +154,13 @@ fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
     }
     let mut utilities: Vec<Element<'_, Msg>> = Vec::new();
     if plan.rings {
-        utilities.push(limits::rings(app, &look, limits::usage(app)));
+        utilities.push(limits::rings(
+            app,
+            &look,
+            limits::usage(app),
+            plan.compact(),
+            plan.marks,
+        ));
     }
     if let Some(name) = limits::account(app).filter(|_| plan.account) {
         utilities.push(
@@ -266,9 +204,10 @@ fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
     let new_session = ui::split(
         &look,
         Kind::Primary,
-        Size::Lg,
+        Size::Md,
         if plan.long_new { "New session" } else { "" },
         None,
+        app.show_new,
         main,
         Msg::ToggleNew,
     );

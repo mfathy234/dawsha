@@ -1,12 +1,12 @@
-//! The top bar's view switch: words in pills, or icons on a narrow window with the current view
-//! still in words.
+//! The top bar's switches. Views: words in pills, or icons on a narrow window with the current
+//! view still in words. Layouts: icon and word, or the icon alone.
 
 use super::icons::Icon;
 use super::look::Look;
 use super::tokens::*;
 use super::typo::{plain, Role};
 use iced::alignment::Vertical;
-use iced::widget::{container, row};
+use iced::widget::{button, container, row};
 use iced::{Background, Border, Color, Element, Length, Padding};
 
 /// One view of the switch.
@@ -93,4 +93,81 @@ pub fn nav<'a, M: Clone + 'a>(
             ..container::Style::default()
         })
         .into()
+}
+
+/// The layout icon's size, and the space between it and its word.
+const LAYOUT_ICON: f32 = 15.0;
+const LAYOUT_GAP: f32 = 6.0;
+/// The layout pill's side padding with and without its word.
+const LAYOUT_PAD: f32 = 10.0;
+const LAYOUT_PAD_BARE: f32 = 8.0;
+
+/// The width of [`layout_switch`] over `labels`.
+pub fn layout_switch_width(labels: &[&str], words: bool) -> f32 {
+    labels
+        .iter()
+        .map(|label| {
+            if words {
+                2.0 * LAYOUT_PAD
+                    + LAYOUT_ICON
+                    + LAYOUT_GAP
+                    + super::typo::text_width(label, Role::Label, None)
+            } else {
+                2.0 * LAYOUT_PAD_BARE + LAYOUT_ICON
+            }
+        })
+        .sum()
+}
+
+/// The layout switch: a pill per layout with no tray round them. The open one has the soft accent
+/// fill. Each entry comes with its tooltip; `words` adds the word after the icon.
+pub fn layout_switch<'a, M: Clone + 'a>(
+    look: &Look,
+    entries: Vec<(NavEntry<M>, &'static str)>,
+    words: bool,
+) -> Element<'a, M> {
+    let look = *look;
+    let mut strip = row![].align_y(Vertical::Center);
+    for (entry, tip) in entries {
+        let current = entry.current;
+        let ink = if current {
+            look.accent_ink
+        } else {
+            look.p.text2
+        };
+        let mut face = row![super::icon_sized(entry.icon, LAYOUT_ICON, ink)]
+            .spacing(LAYOUT_GAP)
+            .align_y(Vertical::Center);
+        if words {
+            face = face.push(plain(Role::Label, entry.label));
+        }
+        let pad = if words { LAYOUT_PAD } else { LAYOUT_PAD_BARE };
+        let pill = super::press::press(
+            container(face)
+                .height(Length::Fill)
+                .align_y(Vertical::Center),
+        )
+        .height(Length::Fixed(30.0))
+        .padding(Padding::from([0.0, pad]))
+        .on_press(entry.on_press)
+        .style(move |_, status| {
+            let (bg, ink) = match (current, status) {
+                (true, _) => (look.accent_soft, look.accent_ink),
+                (false, button::Status::Hovered) => (look.hover, look.p.text),
+                (false, button::Status::Pressed) => (look.press, look.p.text),
+                _ => (Color::TRANSPARENT, look.p.text2),
+            };
+            button::Style {
+                background: Some(Background::Color(bg)),
+                text_color: ink,
+                border: Border {
+                    radius: R_PILL.into(),
+                    ..Border::default()
+                },
+                ..button::Style::default()
+            }
+        });
+        strip = strip.push(super::tip_on(&look, pill, tip));
+    }
+    strip.into()
 }
