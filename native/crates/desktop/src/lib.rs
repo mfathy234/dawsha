@@ -1,4 +1,5 @@
 //! The native Dawsha window: state, drawing and the pieces they use.
+pub mod account_resume;
 pub mod accounts_view;
 pub mod accounts_worker;
 pub mod agent_accounts;
@@ -19,7 +20,6 @@ pub mod delivery_load;
 pub mod delivery_seen;
 pub mod delivery_start;
 pub mod delivery_ui;
-pub mod devops_accounts;
 pub mod external;
 pub mod files_load;
 pub mod files_tree;

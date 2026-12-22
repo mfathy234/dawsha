@@ -83,12 +83,16 @@ pub struct Pane {
     pub agent_session: Option<String>,
     /// The repository state recorded when this session started.
     pub baseline: Option<dawsha_git::SessionBaseline>,
+    /// Where the pane stands in the numbering of names; a restarted pane keeps the old one's.
+    pub rank: dawsha_core::ids::SessionId,
 }
 
 impl Pane {
     /// A new pane for a snapshot; `kind` comes from the session's command.
     pub fn new(snapshot: Snapshot, kind: Kind) -> Self {
+        let rank = snapshot.session;
         Self {
+            rank,
             snapshot,
             kind,
             exit: None,
@@ -137,7 +141,7 @@ pub fn display_line(line: &str, visual_order: bool) -> String {
 /// after a window reconnects.
 pub fn name_panes(panes: &mut [Pane]) {
     let mut order: Vec<usize> = (0..panes.len()).collect();
-    order.sort_by_key(|&i| panes[i].snapshot.session);
+    order.sort_by_key(|&i| panes[i].rank);
     let mut counts = std::collections::HashMap::new();
     for i in order {
         let n = counts.entry(panes[i].kind.label()).or_insert(0u32);

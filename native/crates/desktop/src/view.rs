@@ -6,6 +6,8 @@ use crate::theme::{palette, Palette, GAP, PANE_PAD};
 use iced::widget::{center, column, container, mouse_area, row, stack, text};
 use iced::{window, Element, Length, Padding};
 
+mod account_card;
+mod account_prefs;
 mod accounts;
 mod branch_picker;
 mod chat;
@@ -34,6 +36,8 @@ mod home_ports;
 mod home_pr;
 mod home_upnext;
 mod http;
+#[cfg(test)]
+mod layout_check;
 mod mcp;
 mod mcp_form;
 mod menus;
@@ -63,8 +67,8 @@ mod worktrees;
 use self::clips::{clip_dialog, clips_menu};
 use self::companion::{pip, pip_for};
 use self::dialogs::{
-    account_dialog, add_account_dialog, bridge_dialog, confirm_dialog, devops_token_dialog,
-    recording_dialog, update_dialog,
+    account_dialog, add_account_dialog, bridge_dialog, confirm_dialog, recording_dialog,
+    update_dialog,
 };
 use self::menus::{folder_menu, resume_menu};
 use self::mini::mini_window;
@@ -176,9 +180,6 @@ fn main_view(app: &App) -> Element<'_, Msg> {
         });
         layers = layers.push(add_account_dialog(p, replacing));
     }
-    if let Some(target) = &app.devops_accounts.confirm_remove {
-        layers = layers.push(devops_token_dialog(p, target));
-    }
     if app.instructions.confirm_overwrite {
         if let Some(name) = app.instructions.editing {
             let look = crate::ui::Look::new(p);
@@ -238,11 +239,15 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     if let Some(catch_up) = &app.catch_up {
         layers = layers.push(dialogs::catch_up_dialog(catch_up, p));
     }
-    layers.into()
+    let dragging = app.panel.accounts.drag_source.is_some();
+    crate::ui::on_release_anywhere(layers, dragging.then_some(Msg::AccountDragCancel))
 }
 
 fn limit_notice_toast(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
     let look = crate::ui::Look::new(p);
+    if let Some(toast) = account_toast(app, &look) {
+        return Some(toast);
+    }
     if let Some(message) = &app.limit_warning {
         return Some(crate::ui::toast(
             &look,
@@ -271,6 +276,38 @@ fn limit_notice_toast(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
                 .into(),
         ],
         Msg::AccountSuggestionDismissed,
+    ))
+}
+
+/// A restart that failed, or what the last switch did.
+fn account_toast(app: &App, look: &crate::ui::Look) -> Option<Element<'static, Msg>> {
+    let accounts = &app.panel.accounts;
+    if let Some(failed) = accounts.resume_failed.first() {
+        return Some(crate::ui::toast(
+            look,
+            crate::ui::Severity::Error,
+            format!(
+                "Could not restart Claude Code in {}. {}",
+                failed.cwd, failed.reason
+            ),
+            vec![crate::ui::btn(look, crate::ui::Kind::Default, "Try again")
+                .on_press(Msg::RetryAccountResume)
+                .into()],
+            Msg::DismissAccountResume,
+        ));
+    }
+    let notice = accounts.notice.as_ref()?;
+    let undo = notice.undo.as_ref().map(|_| {
+        crate::ui::btn(look, crate::ui::Kind::Default, "Undo")
+            .on_press_maybe((!accounts.busy).then_some(Msg::UndoAccountSwitch))
+            .into()
+    });
+    Some(crate::ui::toast(
+        look,
+        crate::ui::Severity::Info,
+        notice.text.clone(),
+        undo.into_iter().collect(),
+        Msg::DismissAccountNotice,
     ))
 }
 

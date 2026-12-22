@@ -1,6 +1,8 @@
 //! The window's state and how messages change it. Drawing is in `view`; this module never draws,
 //! so its behaviour can be tested without a window.
 
+mod account_resume;
+mod account_switch;
 mod apply;
 mod bridge;
 mod chat;
@@ -84,7 +86,7 @@ pub use self::notify::done_notices;
 use self::notify::{needs_scan, notify_clicks};
 use self::pane_sessions::{scan_sessions, sessions_found, without_open};
 use self::panel::{
-    accounts_act, accounts_tick, accounts_updated, ask_account, cancel_account, confirm_account,
+    accounts_act, accounts_tick, ask_account, cancel_account, confirm_account,
     confirm_account_tabs, limit_warnings_planned, other_limits_tick, select_tab,
     toggle as toggle_panel, usage_loaded, usage_read,
 };
@@ -426,8 +428,6 @@ pub struct App {
     pub db: db::DbState,
     /// The right side panel: its tabs and what they have loaded.
     pub panel: Panel,
-    /// Provider account statuses and token management in Settings.
-    pub devops_accounts: crate::devops_accounts::State,
     /// Project instruction file status and editor in Settings.
     pub instructions: crate::instruction_files::State,
     /// Agent rules and Claude feature switches in Settings.
@@ -581,8 +581,6 @@ pub enum SettingsSection {
     ProjectSetup,
     /// Saved account switching preferences.
     Accounts,
-    /// GitHub and Azure DevOps connections.
-    ConnectedAccounts,
     /// Model Context Protocol servers.
     Mcp,
     /// Project instruction file controls.
@@ -596,16 +594,15 @@ pub enum SettingsSection {
 }
 
 impl SettingsSection {
-    /// Sections in the order used by the Settings navigator.
-    pub const ALL: [Self; 10] = [
+    /// Sections in the order used by the Settings navigator: Electron's first, then the native ones.
+    pub const ALL: [Self; 9] = [
         Self::General,
         Self::Appearance,
-        Self::ProjectSetup,
         Self::Accounts,
-        Self::ConnectedAccounts,
         Self::Mcp,
-        Self::Instructions,
         Self::ClaudeFeatures,
+        Self::ProjectSetup,
+        Self::Instructions,
         Self::AgentRules,
         Self::AgentVersions,
     ];
@@ -829,6 +826,16 @@ pub enum Msg {
     AccountDragOver(String),
     /// Finish dragging and persist the new account order.
     AccountDragFinish,
+    /// Let go of a dragged card outside every card: nothing moves.
+    AccountDragCancel,
+    /// Go back to the account in use before the last switch.
+    UndoAccountSwitch,
+    /// Close the sentence about the last switch.
+    DismissAccountNotice,
+    /// Start a restarted tab that did not start.
+    RetryAccountResume,
+    /// Give up on a restarted tab that did not start.
+    DismissAccountResume,
     /// Ask the user to confirm switching to or removing an account.
     AskAccount(Confirm),
     CancelAccount,
@@ -914,25 +921,6 @@ pub enum Msg {
     AskRemoveMcp(String),
     CancelRemoveMcp,
     ConfirmRemoveMcp,
-    /// Reload DevOps provider account statuses.
-    ReadDevopsAccounts,
-    /// Provider account statuses were read or why the read failed.
-    DevopsAccountsLoaded(Result<Vec<dawsha_devops::model::AccountStatus>, String>),
-    /// Open the masked token field for one provider account.
-    EditDevopsToken(crate::devops_accounts::Target),
-    /// The masked provider token draft changed.
-    DevopsTokenDraft(crate::devops_accounts::SecretToken),
-    CancelDevopsTokenEdit,
-    /// Check and save the provider token.
-    SaveDevopsToken,
-    /// The provider token was saved and checked.
-    DevopsTokenSaved(Result<dawsha_devops::model::AccountStatus, String>),
-    /// Ask before removing a saved provider token.
-    AskRemoveDevopsToken(crate::devops_accounts::Target),
-    CancelRemoveDevopsToken,
-    ConfirmRemoveDevopsToken,
-    /// The saved provider token was removed.
-    DevopsTokenRemoved(Result<dawsha_devops::model::AccountStatus, String>),
     /// CLAUDE.md and AGENTS.md were read for the saved project folder.
     /// Project instruction-file statuses were read for this exact folder.
     InstructionsLoadedFor {
@@ -1227,7 +1215,6 @@ impl App {
             notes: clips::NotesState::default(),
             db: db::DbState::default(),
             panel: Panel::default(),
-            devops_accounts: crate::devops_accounts::State::default(),
             instructions: crate::instruction_files::State::default(),
             agent_settings: crate::agent_settings::State {
                 user_data: crate::bridge::user_data_dir(),
@@ -1441,6 +1428,21 @@ pub(super) fn request_quit(app: &mut App) -> Task<Msg> {
     windows::show_main(app.main_window)
 }
 
+/// The id of the field that renames an account.
+pub fn account_name_id() -> iced::widget::Id {
+    iced::widget::Id::new("account-name")
+}
+
+fn is_escape(event: &keyboard::Event) -> bool {
+    matches!(
+        event,
+        keyboard::Event::KeyPressed {
+            key: keyboard::Key::Named(keyboard::key::Named::Escape),
+            ..
+        }
+    )
+}
+
 /// Applies one message.
 pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     match msg {
@@ -1591,28 +1593,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::HomeAnswer(pane, bytes) => return home_answer(app, pane, bytes),
         Msg::HomePrLoaded(load) => pr_loaded(app, load),
         Msg::AccountsUpdated(request_id, result) => {
-            let switched = result.is_ok();
-            let tabs = if app
-                .panel
-                .accounts
-                .restart_after_switch
-                .as_ref()
-                .is_some_and(|(id, _)| *id == request_id)
-            {
-                app.panel
-                    .accounts
-                    .restart_after_switch
-                    .take()
-                    .map(|(_, tabs)| tabs)
-            } else {
-                None
-            };
-            let follow_up = accounts_updated(app, result);
-            if switched {
-                if let Some(tabs) = tabs {
-                    self::panel::restart_account_tabs(app, tabs);
-                }
-            }
+            let follow_up = self::account_switch::accounts_answer(app, request_id, result);
             if app.panel.accounts.open_login_after_add == Some(request_id) {
                 app.panel.accounts.open_login_after_add = None;
                 if app
@@ -1635,6 +1616,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::SettingsSectionChanged(section) => app.settings_section = section,
         Msg::AskAddAccount(replace_id) => {
+            app.panel.accounts.account_menu = None;
             app.panel.accounts.add_replace_id = replace_id;
             app.panel.accounts.confirm_add = true;
         }
@@ -1649,6 +1631,8 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             let _ = accounts_act(app, AccountOp::CancelAdd);
         }
         Msg::EditAccountLabel(id) => {
+            app.panel.accounts.account_menu = None;
+            let editing = id.is_some();
             app.panel.accounts.editing_label = id
                 .as_ref()
                 .and_then(|id| {
@@ -1662,9 +1646,16 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 })
                 .map_or_else(String::new, |account| account.label.clone());
             app.panel.accounts.editing_id = id;
+            if editing {
+                return iced::widget::operation::focus(account_name_id());
+            }
         }
         Msg::AccountLabelDraft(label) => app.panel.accounts.editing_label = label,
         Msg::SaveAccountLabel => {
+            // While another change runs the field stays open with what was typed.
+            if app.panel.accounts.busy {
+                return Task::none();
+            }
             if let Some(id) = app.panel.accounts.editing_id.take() {
                 accounts_act(
                     app,
@@ -1678,6 +1669,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             }
         }
         Msg::AccountAction(op) => {
+            app.panel.accounts.account_menu = None;
             let _ = accounts_act(app, op);
         }
         Msg::AccountMenu(id) => app.panel.accounts.account_menu = id,
@@ -1691,6 +1683,10 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             if app.panel.accounts.drag_source.is_some() {
                 app.panel.accounts.drag_target = Some(id);
             }
+        }
+        Msg::AccountDragCancel => {
+            app.panel.accounts.drag_source = None;
+            app.panel.accounts.drag_target = None;
         }
         Msg::AccountDragFinish => {
             let source = app.panel.accounts.drag_source.take();
@@ -1803,57 +1799,6 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::AskRemoveMcp(id) => ask_remove_mcp(app, id),
         Msg::CancelRemoveMcp => cancel_remove_mcp(app),
         Msg::ConfirmRemoveMcp => return confirm_remove_mcp(app),
-        Msg::ReadDevopsAccounts => return crate::devops_accounts::load(app, true),
-        Msg::DevopsAccountsLoaded(result) => {
-            app.devops_accounts.busy = false;
-            match result {
-                Ok(accounts) => {
-                    app.devops_accounts.accounts = accounts;
-                    app.devops_accounts.error = None;
-                }
-                Err(error) => app.devops_accounts.error = Some(error),
-            }
-        }
-        Msg::EditDevopsToken(target) => {
-            app.devops_accounts.editing = Some(target);
-            app.devops_accounts.token.clear();
-            app.devops_accounts.error = None;
-        }
-        Msg::DevopsTokenDraft(token) => app.devops_accounts.token = token,
-        Msg::CancelDevopsTokenEdit => {
-            app.devops_accounts.editing = None;
-            app.devops_accounts.token.clear();
-        }
-        Msg::SaveDevopsToken => return crate::devops_accounts::save(app),
-        Msg::DevopsTokenSaved(result) | Msg::DevopsTokenRemoved(result) => {
-            app.devops_accounts.busy = false;
-            app.devops_accounts.editing = None;
-            match result {
-                Ok(account) => {
-                    let target = crate::devops_accounts::target(&account);
-                    if let Some(old) = app
-                        .devops_accounts
-                        .accounts
-                        .iter_mut()
-                        .find(|old| crate::devops_accounts::target(old) == target)
-                    {
-                        *old = account;
-                    } else {
-                        app.devops_accounts.accounts.push(account);
-                    }
-                    app.devops_accounts.error = None;
-                }
-                Err(error) => app.devops_accounts.error = Some(error),
-            }
-        }
-        Msg::AskRemoveDevopsToken(target) => app.devops_accounts.confirm_remove = Some(target),
-        Msg::CancelRemoveDevopsToken => app.devops_accounts.confirm_remove = None,
-        Msg::ConfirmRemoveDevopsToken => {
-            let Some(target) = app.devops_accounts.confirm_remove.take() else {
-                return Task::none();
-            };
-            return crate::devops_accounts::remove(app, target);
-        }
         Msg::ReadAgentSettings => {
             if app.agent_settings.loading {
                 return Task::none();
@@ -2131,6 +2076,14 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::ChatSwitched(to, result) => return chat::finish_switch(app, to, result),
         Msg::LimitWarning(message) => app.limit_warning = Some(message),
         Msg::LimitWarningsPlanned(plan) => return limit_warnings_planned(app, plan),
+        Msg::UndoAccountSwitch => self::account_switch::undo_switch(app),
+        Msg::DismissAccountNotice => app.panel.accounts.notice = None,
+        Msg::RetryAccountResume => self::account_resume::retry_resume(app),
+        Msg::DismissAccountResume => {
+            if !app.panel.accounts.resume_failed.is_empty() {
+                app.panel.accounts.resume_failed.remove(0);
+            }
+        }
         Msg::LimitWarningsDelivered(result) => match result {
             Ok(messages) if !messages.is_empty() => app.limit_warning = Some(messages.join(" ")),
             Ok(_) => {}
@@ -2277,6 +2230,10 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 app.font_menu = None;
                 return Task::none();
             }
+            if app.panel.accounts.editing_id.is_some() && is_escape(&event) {
+                app.panel.accounts.editing_id = None;
+                return Task::none();
+            }
             return key(app, &event);
         }
         Msg::Paste(Some(text)) => send_input(app, paste_bytes(&text)),
@@ -2391,15 +2348,11 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::ToggleSettings => {
             app.show_settings = !app.show_settings;
-            if !app.show_settings {
-                app.devops_accounts.token.clear();
-            }
             app.show_folders = false;
             if app.show_settings {
                 self::folders::refresh_setup(app);
                 app.bridge = crate::bridge::locations().map(|at| dawsha_status::bridge_status(&at));
                 let mcp = mcp_show(app);
-                let devops = crate::devops_accounts::load(app, false);
                 let instructions = crate::instruction_files::load(app);
                 let agents = update(app, Msg::ReadAgentSettings);
                 let versions = update(app, Msg::CheckAgentVersions);
@@ -2414,13 +2367,12 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                         startup_read(),
                         fonts,
                         mcp,
-                        devops,
                         instructions,
                         agents,
                         versions,
                     ]);
                 }
-                return Task::batch([startup_read(), mcp, devops, instructions, agents, versions]);
+                return Task::batch([startup_read(), mcp, instructions, agents, versions]);
             }
             app.font_menu = None;
         }
@@ -2502,7 +2454,6 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             app.show_new = false;
             app.show_more = false;
             app.show_settings = false;
-            app.devops_accounts.token.clear();
             if app.show_resume {
                 app.resumable = None;
                 return load_resumable(app.settings.folder.clone());
@@ -2514,7 +2465,6 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             app.show_folders = !app.show_folders;
             app.show_more = false;
             app.show_settings = false;
-            app.devops_accounts.token.clear();
             app.show_new = false;
         }
         Msg::ToggleNew => {
@@ -2523,7 +2473,6 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             app.show_resume = false;
             app.show_more = false;
             app.show_settings = false;
-            app.devops_accounts.token.clear();
         }
         Msg::ToggleMore => clips::toggle_more(app),
         Msg::PickFolder => {

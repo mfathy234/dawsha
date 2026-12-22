@@ -36,14 +36,9 @@ pub fn account_drop_target<'a, M: Clone + 'a>(
         .into()
 }
 
-/// A compact account-colour choice with a named tooltip and selected border.
-pub fn account_color<'a, M: Clone + 'a>(
-    look: &Look,
-    name: &'static str,
-    selected: bool,
-    on_press: Option<M>,
-) -> Element<'a, M> {
-    let color = match name {
+/// The colour an account's colour name stands for.
+pub fn account_tint(look: &Look, name: &str) -> Color {
+    match name {
         "blue" => look.p.terminal.blue,
         "violet" => look.p.terminal.magenta,
         "green" => look.p.terminal.green,
@@ -51,43 +46,7 @@ pub fn account_color<'a, M: Clone + 'a>(
         "rose" => look.p.terminal.red,
         "teal" => look.p.terminal.cyan,
         _ => look.p.terminal.bright_black,
-    };
-    let look = *look;
-    let face = container(Space::new())
-        .width(Length::Fixed(14.0))
-        .height(Length::Fixed(14.0))
-        .style(move |_| container::Style {
-            background: Some(Background::Color(color)),
-            border: Border {
-                radius: 7.0.into(),
-                ..Border::default()
-            },
-            ..container::Style::default()
-        });
-    let button = super::press::press(face)
-        .padding(Padding::from(5.0))
-        .on_press_maybe(on_press)
-        .style(move |_, status| iced::widget::button::Style {
-            background: Some(if selected {
-                Background::Color(look.accent_soft)
-            } else if status == iced::widget::button::Status::Hovered {
-                Background::Color(look.hover)
-            } else {
-                Background::Color(Color::TRANSPARENT)
-            }),
-            text_color: look.p.text,
-            border: Border {
-                color: if selected {
-                    look.p.accent
-                } else {
-                    Color::TRANSPARENT
-                },
-                width: 1.0,
-                radius: 12.0.into(),
-            },
-            ..iced::widget::button::Style::default()
-        });
-    super::tip_on(&look, button, format!("{} account colour", name))
+    }
 }
 
 /// A solid block of `color`, `width` x `height`, with corner `radius`.

@@ -16,42 +16,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 #[test]
-fn connected_accounts_messages_update_settings_view_and_named_removal_dialog() {
-    use dawsha_devops::model::{AccountState, AccountStatus, ProviderKind};
-
-    let root = scratch();
-    let mut app = App::new(None, String::new(), Settings::default());
-    app.locations.accounts = Some(test_locations(&root));
-    let mut status = AccountStatus::base(
-        ProviderKind::Github,
-        "github.com",
-        None,
-        AccountState::Connected,
-    );
-    status.account = Some("dawsha-test-user".to_string());
-    status.has_token = true;
-
-    let _ = update(&mut app, Msg::DevopsAccountsLoaded(Ok(vec![status])));
-    assert_eq!(app.devops_accounts.accounts.len(), 1);
-    assert_eq!(
-        app.devops_accounts.accounts[0].account.as_deref(),
-        Some("dawsha-test-user")
-    );
-    let _view = dawsha_desktop::view::view(&app, iced::window::Id::unique());
-    drop(_view);
-
-    let target = dawsha_desktop::devops_accounts::target(&app.devops_accounts.accounts[0]);
-    let _ = update(&mut app, Msg::AskRemoveDevopsToken(target.clone()));
-    assert_eq!(app.devops_accounts.confirm_remove, Some(target));
-    let _dialog_view = dawsha_desktop::view::view(&app, iced::window::Id::unique());
-    drop(_dialog_view);
-
-    let _ = update(&mut app, Msg::CancelRemoveDevopsToken);
-    assert!(app.devops_accounts.confirm_remove.is_none());
-    let _ = fs::remove_dir_all(root);
-}
-
-#[test]
 fn limit_warning_migration_and_account_suggestion_are_reachable_from_the_window() {
     let root = scratch();
     let mut app = App::new(None, String::new(), Settings::default());
@@ -659,23 +623,6 @@ fn the_window_worker_finishes_a_new_login_after_begin_add() {
 }
 
 #[test]
-fn devops_token_debug_is_redacted_and_closing_settings_clears_the_draft() {
-    let token = dawsha_desktop::devops_accounts::SecretToken::new("made-up-secret-token".into());
-    let debug = format!("{:?}", Msg::DevopsTokenDraft(token.clone()));
-    assert!(!debug.contains("made-up-secret-token"));
-    assert!(debug.contains("REDACTED"));
-
-    let mut app = App::new(None, String::new(), Settings::default());
-    app.show_settings = true;
-    let _ = update(&mut app, Msg::DevopsTokenDraft(token));
-    let _ = update(&mut app, Msg::ToggleSettings);
-    assert_eq!(
-        app.devops_accounts.token,
-        dawsha_desktop::devops_accounts::SecretToken::default()
-    );
-}
-
-#[test]
 fn startup_worker_undoes_an_expired_add_after_a_closed_window() {
     let root = scratch();
     let loc = test_locations(&root);
@@ -938,9 +885,16 @@ fn a_successful_account_switch_resumes_matched_and_unmatched_claude_panes() {
         matches!(message, Message::Spawn { args, cwd, .. }
             if args.iter().any(|arg| arg == "conversation-61") && cwd == &root.to_string_lossy())
     }));
-    assert!(app.unsent.iter().any(|message| {
+    // The other tab resumes by id in the same folder, so this one starts fresh.
+    assert!(!app.unsent.iter().any(|message| {
         matches!(message, Message::Spawn { args, .. }
             if args.iter().any(|arg| arg == "--continue"))
     }));
+    let spawned = app
+        .unsent
+        .iter()
+        .filter(|message| matches!(message, Message::Spawn { .. }))
+        .count();
+    assert_eq!(spawned, 2);
     let _ = fs::remove_dir_all(root);
 }

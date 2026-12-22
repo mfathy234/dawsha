@@ -39,5 +39,11 @@ fn save_settings(path: &std::path::Path, settings: &Settings) -> std::io::Result
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    std::fs::write(path, settings::to_json(settings))
+    // Written aside and moved into place, so a reader never sees half a file.
+    let aside = path.with_extension(format!("json.{}.tmp", std::process::id()));
+    std::fs::write(&aside, settings::to_json(settings))?;
+    std::fs::rename(&aside, path).inspect_err(|_| {
+        // The write already failed; a leftover temporary file changes nothing.
+        let _ = std::fs::remove_file(&aside);
+    })
 }

@@ -143,6 +143,78 @@ pub struct AccountsState {
     pub tabs_choice: Option<Vec<ClaudeResumeTab>>,
     /// Claude conversations to resume after one successful account switch request.
     pub restart_after_switch: Option<(u64, Vec<ClaudeResumeTab>)>,
+    /// When the near-limit check last asked for the accounts.
+    pub watched_at: Option<Instant>,
+    /// The near-limit check's read that is still out.
+    pub watch_id: Option<u64>,
+    /// Why the last near-limit read failed, until one works.
+    pub watch_error: Option<String>,
+    /// The switch that is waiting for its answer.
+    pub switching: Option<PendingSwitch>,
+    /// The sentence about the last switch, with its Undo.
+    pub notice: Option<AccountNotice>,
+    /// Restarted Claude tabs whose new session has not shown up yet.
+    pub resuming: Vec<PendingResume>,
+    /// Restarted Claude tabs that did not start, kept so they can be tried again.
+    pub resume_failed: Vec<FailedResume>,
+}
+
+/// What to say when a switch answers.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PendingSwitch {
+    /// The accounts job that switches.
+    pub request_id: u64,
+    /// The id of the account in use before, when it is a saved one.
+    pub from: Option<String>,
+    /// The name of the account switched to.
+    pub name: String,
+    /// Whether open Claude tabs restart.
+    pub restart: bool,
+    /// How many tabs restart.
+    pub tabs: usize,
+    /// The near-limit decision, when Dawsha switched by itself.
+    pub auto: Option<dawsha_accounts::RotationDecision>,
+}
+
+/// A sentence shown after a switch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountNotice {
+    /// The sentence.
+    pub text: String,
+    /// The account to go back to, and whether the tabs restart again.
+    pub undo: Option<(String, bool)>,
+}
+
+/// A restarted Claude tab waiting for its new session, which takes the old pane's place.
+#[derive(Debug, Clone)]
+pub struct PendingResume {
+    /// The pane being replaced.
+    pub old: SessionId,
+    /// The folder the new session starts in.
+    pub cwd: String,
+    /// The conversation it continues by id.
+    pub conversation: Option<String>,
+    /// The arguments after the program.
+    pub args: Vec<String>,
+    /// The command line the supervisor will report for the new session.
+    pub command: String,
+    /// When it was asked for.
+    pub since: Instant,
+}
+
+/// A restarted Claude tab that did not start.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FailedResume {
+    /// The pane it was to replace.
+    pub old: SessionId,
+    /// The folder it was to start in.
+    pub cwd: String,
+    /// The conversation it was to continue.
+    pub conversation: Option<String>,
+    /// The arguments to try again with.
+    pub args: Vec<String>,
+    /// What went wrong.
+    pub reason: String,
 }
 
 /// A running Claude pane and the information needed to resume it after an account switch.
@@ -274,6 +346,15 @@ impl Panel {
                 .accounts
                 .refreshed_at
                 .is_none_or(|at| now.duration_since(at) >= LIMITS_REFRESH)
+    }
+
+    /// True when the near-limit check should read the accounts again: every `every`, one read at a time.
+    pub fn watch_due(&self, now: Instant, every: Duration) -> bool {
+        self.accounts.watch_id.is_none()
+            && self
+                .accounts
+                .watched_at
+                .is_none_or(|at| now.duration_since(at) >= every)
     }
 
     /// True when the Session tab is open and its last read is older than [`SESSION_REFRESH`] (or it has never been read).

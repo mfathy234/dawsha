@@ -35,6 +35,7 @@ pub struct AccountsWorker {
     replies: Receiver<(u64, Reply)>,
     pending: usize,
     next_id: u64,
+    quiet: std::collections::HashSet<u64>,
 }
 
 impl AccountsWorker {
@@ -55,6 +56,7 @@ impl AccountsWorker {
             replies,
             pending: 0,
             next_id: 1,
+            quiet: Default::default(),
         }
     }
 
@@ -73,11 +75,26 @@ impl AccountsWorker {
         Ok(id)
     }
 
+    /// [`AccountsWorker::submit`] for a background read: it does not count as busy, so the person is not held back.
+    pub fn submit_quiet(
+        &mut self,
+        locations: Option<AccountsLocations>,
+        job: AccountsJob,
+    ) -> Result<u64, String> {
+        let id = self.submit(locations, job)?;
+        self.quiet.insert(id);
+        self.pending = self.pending.saturating_sub(1);
+        Ok(id)
+    }
+
     /// The answers that have arrived since the last call, oldest first.
     pub fn poll(&mut self) -> Vec<(u64, Reply)> {
         let mut answers = Vec::new();
         while let Ok(reply) = self.replies.try_recv() {
-            self.pending = self.pending.saturating_sub(1);
+            // Id 0 is the worker's own poll, which nobody submitted.
+            if reply.0 != 0 && !self.quiet.remove(&reply.0) {
+                self.pending = self.pending.saturating_sub(1);
+            }
             answers.push(reply);
         }
         answers

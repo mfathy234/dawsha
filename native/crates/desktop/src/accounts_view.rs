@@ -32,6 +32,12 @@ pub struct AccountRow {
     pub label: String,
     /// The login email.
     pub email: String,
+    /// The plan the login reports, such as "Max".
+    pub plan: Option<String>,
+    /// The organization the login belongs to.
+    pub organization: Option<String>,
+    /// How old the limit reading is, such as "as of 3m ago"; None without a reading.
+    pub age: Option<String>,
     /// The colour name from the vault (blue, violet, ...).
     pub color: String,
     /// True for the account Claude Code is signed in with.
@@ -98,6 +104,12 @@ fn row(account: &Account, active_id: Option<&str>, now: i64) -> AccountRow {
         name: account_name(account),
         label: account.label.clone(),
         email: account.email.clone(),
+        plan: account.plan.clone(),
+        organization: account.organization_name.clone(),
+        age: account
+            .limits
+            .as_ref()
+            .map(|entry| format!("as of {}", data_age(entry.at, now))),
         color: account.color.clone(),
         active: active_id == Some(account.id.as_str()),
         enabled: account.enabled,
@@ -113,6 +125,17 @@ fn row(account: &Account, active_id: Option<&str>, now: i64) -> AccountRow {
                     .collect()
             })
             .unwrap_or_default(),
+    }
+}
+
+/// How long ago `at` was, in the words the limits use.
+pub fn data_age(at: i64, now: i64) -> String {
+    let minutes = now.saturating_sub(at).max(0) / 60_000;
+    match (minutes, minutes / 60) {
+        (0, _) => "just now".into(),
+        (m, 0) => format!("{m}m ago"),
+        (_, h) if h < 24 => format!("{h}h ago"),
+        (_, h) => format!("{}d ago", h / 24),
     }
 }
 

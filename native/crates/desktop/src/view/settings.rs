@@ -93,106 +93,6 @@ fn font_rows(app: &App, look: &Look) -> Element<'static, Msg> {
     .into()
 }
 
-fn connected_accounts(app: &App, p: Palette) -> Element<'static, Msg> {
-    use dawsha_devops::model::{AccountState, ProviderKind, Via};
-
-    let look = Look::new(p);
-    let state = &app.devops_accounts;
-    let mut rows = column![].spacing(ui::tokens::SP2);
-    if let Some(error) = &state.error {
-        rows = rows.push(ui::callout(&look, ui::Severity::Error, error.clone(), None));
-    }
-    if state.accounts.is_empty() && state.busy {
-        rows = rows.push(ui::loading(&look, "Checking connections…"));
-    } else if state.accounts.is_empty() {
-        rows = rows.push(ui::empty_line(
-            &look,
-            "No provider accounts were found in the current projects.",
-        ));
-    }
-    for account in &state.accounts {
-        let provider = match account.provider {
-            ProviderKind::Github => "GitHub",
-            ProviderKind::Azure => "Azure DevOps",
-        };
-        let scope = account.org.as_ref().map_or_else(
-            || account.host.clone(),
-            |org| format!("{} / {org}", account.host),
-        );
-        let status = if account.invalid_token {
-            "The personal access token is invalid or expired.".to_string()
-        } else {
-            match account.state {
-                AccountState::Connected => format!(
-                    "Connected through {}{}.",
-                    if account.via == Some(Via::Token) {
-                        "a personal access token"
-                    } else {
-                        "the CLI"
-                    },
-                    account
-                        .account
-                        .as_ref()
-                        .map_or_else(String::new, |name| format!(" as {name}"))
-                ),
-                AccountState::SignedOut => "Signed out. Run the command and check again.".into(),
-                AccountState::CliMissing => format!("CLI missing. Install the {provider} CLI."),
-                AccountState::MissingPermission => "Missing permission to read the project.".into(),
-                AccountState::Unavailable => "Connection unavailable. Check again.".into(),
-            }
-        };
-        let target = crate::devops_accounts::target(account);
-        let can_save = account.provider == ProviderKind::Github || account.org.is_some();
-        let remove = ui::btn(&look, Kind::DangerQuiet, "Remove saved token")
-            .on_press(Msg::AskRemoveDevopsToken(target.clone()));
-        let edit = ui::btn(&look, Kind::Default, "Use a token instead")
-            .on_press(Msg::EditDevopsToken(target.clone()));
-        let controls: Element<'static, Msg> = match (account.has_token, can_save) {
-            (true, true) => row![remove, edit].spacing(ui::tokens::SP2).wrap().into(),
-            (true, false) => row![remove].spacing(ui::tokens::SP2).wrap().into(),
-            (false, true) => row![edit].spacing(ui::tokens::SP2).wrap().into(),
-            (false, false) => row![].spacing(ui::tokens::SP2).wrap().into(),
-        };
-        rows = rows.push(ui::setting_row(
-            &look,
-            format!("{provider} / {scope}"),
-            Some(status),
-            controls,
-        ));
-        if state.editing.as_ref() == Some(&target) {
-            rows = rows.push(
-                column![
-                    ui::field(&look, "Personal access token", state.token.clone_value())
-                        .label(format!("Token for {scope}"))
-                        .help("The token stays encrypted on this computer and is checked before it is saved.")
-                        .secure()
-                        .on_input(|value| {
-                            Msg::DevopsTokenDraft(crate::devops_accounts::SecretToken::new(value))
-                        }),
-                    row![
-                        ui::btn(&look, Kind::Primary, "Check and save token")
-                            .on_press_maybe((!state.busy).then_some(Msg::SaveDevopsToken)),
-                        ui::btn(&look, Kind::Ghost, "Cancel")
-                            .on_press(Msg::CancelDevopsTokenEdit),
-                    ]
-                    .spacing(ui::tokens::SP2)
-                    .wrap(),
-                ]
-                .spacing(ui::tokens::SP2),
-            );
-        }
-    }
-    ui::card_headed(
-        &look,
-        "Connected accounts",
-        vec![ui::btn(&look, Kind::Default, "Check again")
-            .on_press_maybe((!state.busy).then_some(Msg::ReadDevopsAccounts))
-            .into()],
-        rows,
-    )
-    .into()
-}
-
 fn instructions_panel<'a>(app: &'a App, p: Palette) -> Element<'a, Msg> {
     let look = ui::Look::new(p);
     let state = &app.instructions;
@@ -868,21 +768,7 @@ fn setup_rows<'a>(app: &'a App, look: Look) -> Element<'a, Msg> {
 }
 
 fn mcp_section(app: &App, p: Palette, look: Look) -> Element<'_, Msg> {
-    ui::card_headed(
-        &look,
-        "MCP",
-        vec![],
-        column![
-            ui::t(
-                &look,
-                Role::Secondary,
-                "The MCP servers each agent is set up with."
-            ),
-            mcp_body(app, p),
-        ]
-        .spacing(ui::tokens::SP3),
-    )
-    .into()
+    ui::card_headed(&look, "MCP", vec![], mcp_body(app, p)).into()
 }
 
 pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
@@ -985,7 +871,6 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
         SettingsSection::Accounts => {
             super::accounts::account_preferences(&app.settings.account_settings, look)
         }
-        SettingsSection::ConnectedAccounts => connected_accounts(app, p),
         SettingsSection::Mcp => mcp_section(app, p, look),
         SettingsSection::Instructions => instructions_panel(app, p),
         SettingsSection::ClaudeFeatures => agent_features_panel(app, p),
@@ -1063,24 +948,27 @@ fn section_heading(section: SettingsSection) -> (&'static str, &'static str) {
     match section {
         SettingsSection::General => (
             "General",
-            "Window, startup, notifications, recordings and the shell.",
+            "Keyboard shortcut, sidebar, recordings and setup.",
         ),
-        SettingsSection::Appearance => ("Appearance", "Theme, accent and fonts."),
+        SettingsSection::Appearance => ("Appearance", "How Dawsha looks. Changes apply at once."),
         SettingsSection::ProjectSetup => (
             "Project setup",
             "Project folders, worktrees and first-run commands.",
         ),
-        SettingsSection::Accounts => ("Accounts", "Claude logins Dawsha can switch between."),
-        SettingsSection::ConnectedAccounts => {
-            ("Connected accounts", "GitHub and Azure DevOps connections.")
-        }
-        SettingsSection::Mcp => ("MCP", "Model Context Protocol servers."),
+        SettingsSection::Accounts => (
+            "Accounts",
+            "Claude logins Dawsha can switch between. Stored encrypted on this computer.",
+        ),
+        SettingsSection::Mcp => ("MCP", "The MCP servers each agent is set up with."),
         SettingsSection::Instructions => (
             "Instructions",
             "Project instruction files and their editor.",
         ),
         SettingsSection::ClaudeFeatures => {
-            ("Claude Code features", "Feature switches for Claude Code.")
+            (
+                "Claude Code features",
+                "Switches for Claude Code that its settings file does not document. Changes apply to new Claude sessions, not ones already open.",
+            )
         }
         SettingsSection::AgentRules => ("Agent rules", "Rules used to recognise agent activity."),
         SettingsSection::AgentVersions => (
@@ -1152,47 +1040,51 @@ mod layout_tests {
     use super::*;
     use crate::settings::Settings;
     use crate::theme::palette;
-    use iced::advanced::layout::{Limits, Node};
-    use iced::advanced::renderer::Headless;
-    use iced::advanced::widget::Tree;
-    use iced::{Pixels, Size};
 
-    fn layout(width: f32, section: SettingsSection) -> Node {
-        let mut app = App::new(None, String::new(), Settings::default());
-        app.settings_section = section;
-        let mut element = settings_panel(&app, palette(app.settings.theme, app.settings.accent));
-        let renderer = iced::futures::executor::block_on(<iced::Renderer as Headless>::new(
-            Default::default(),
-            Pixels(13.0),
-            Some("tiny-skia"),
-        ))
-        .expect("headless software renderer");
-        let mut tree = Tree::new(&element);
-        element.as_widget_mut().layout(
-            &mut tree,
-            &renderer,
-            &Limits::new(Size::ZERO, Size::new(width, 780.0)),
-        )
-    }
-
-    fn assert_widths_fit(node: &Node, width: f32) {
-        assert!(node.size().width <= width + 0.5);
-        for child in node.children() {
-            assert_widths_fit(child, node.size().width);
-        }
+    #[test]
+    fn sections_follow_electron_names_order_and_introductions() {
+        let names: Vec<&str> = SettingsSection::ALL
+            .into_iter()
+            .map(|section| section_heading(section).0)
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "General",
+                "Appearance",
+                "Accounts",
+                "MCP",
+                "Claude Code features",
+                "Project setup",
+                "Instructions",
+                "Agent rules",
+                "Agent versions",
+            ]
+        );
+        assert_eq!(
+            section_heading(SettingsSection::Accounts).1,
+            "Claude logins Dawsha can switch between. Stored encrypted on this computer."
+        );
+        assert_eq!(
+            section_heading(SettingsSection::Appearance).1,
+            "How Dawsha looks. Changes apply at once."
+        );
     }
 
     #[test]
-    fn settings_fit_the_window_at_common_desktop_widths() {
-        for width in [900.0, 1280.0] {
+    fn settings_rows_neither_overlap_nor_cut_their_words() {
+        let mut found = Vec::new();
+        for width in [900.0, 1000.0, 1280.0, 1600.0] {
             for section in SettingsSection::ALL {
-                let root = layout(width, section);
-                assert!(
-                    root.size().width <= width + 0.5,
-                    "{section:?} exceeded the {width}px window"
-                );
-                assert_widths_fit(&root, root.size().width);
+                let mut app = App::new(None, String::new(), Settings::default());
+                app.settings_section = section;
+                let element =
+                    settings_panel(&app, palette(app.settings.theme, app.settings.accent));
+                for problem in crate::view::layout_check::problems(element, width, 780.0) {
+                    found.push(format!("{section:?} at {width}: {problem}"));
+                }
             }
         }
+        assert!(found.is_empty(), "{}", found.join("\n"));
     }
 }

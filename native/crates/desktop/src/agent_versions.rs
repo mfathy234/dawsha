@@ -1,11 +1,12 @@
 //! Installed agent versions and their latest npm releases for the Settings screen.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 const CHECK_TIMEOUT: Duration = Duration::from_secs(20);
+const KILL_TIMEOUT: Duration = Duration::from_secs(5);
 const REGISTRY_TIMEOUT: Duration = Duration::from_secs(8);
 const CACHE_TTL: Duration = Duration::from_secs(30 * 60);
 type VersionCache = Mutex<Option<(Instant, Vec<VersionRow>)>>;
@@ -65,19 +66,29 @@ pub fn check(force: bool) -> Vec<VersionRow> {
             return rows;
         }
     }
-    let mut rows = check_with_runner(resolve_executable, run_path);
+    let rows = check_using(resolve_executable, run_path, registry_version);
+    if let Ok(mut cached) = cache.lock() {
+        *cached = Some((Instant::now(), rows.clone()));
+    }
+    rows
+}
+
+/// [`check_with_runner`], asking `registry` once for each latest version npm could not give.
+pub fn check_using(
+    locate: impl FnMut(&str) -> Option<PathBuf>,
+    run: impl FnMut(&Path, &[&str]) -> Option<String>,
+    mut registry: impl FnMut(&str) -> Option<String>,
+) -> Vec<VersionRow> {
+    let mut rows = check_with_runner(locate, run);
     for (row, (_, _, _, package)) in rows.iter_mut().zip(TOOLS) {
         if row.latest.is_none() {
-            row.latest = package.and_then(latest_version);
+            row.latest = package.and_then(&mut registry);
             row.update_available = row
                 .installed
                 .as_deref()
                 .zip(row.latest.as_deref())
                 .is_some_and(|(current, newest)| is_newer(newest, current));
         }
-    }
-    if let Ok(mut cached) = cache.lock() {
-        *cached = Some((Instant::now(), rows.clone()));
     }
     rows
 }
@@ -137,12 +148,7 @@ fn version_core(version: &str) -> Option<[u64; 3]> {
     parts.next().is_none().then_some(values)
 }
 
-fn latest_version(package: &str) -> Option<String> {
-    if let Some(version) =
-        run("npm", &["view", package, "version"]).and_then(|out| parse_version(&out))
-    {
-        return Some(version);
-    }
+fn registry_version(package: &str) -> Option<String> {
     let encoded = package.replace('/', "%2F");
     let agent = ureq::AgentBuilder::new().timeout(REGISTRY_TIMEOUT).build();
     let response = agent
@@ -154,22 +160,19 @@ fn latest_version(package: &str) -> Option<String> {
     value.get("version")?.as_str().and_then(parse_version)
 }
 
-fn run(program: &str, args: &[&str]) -> Option<String> {
-    let path = resolve_executable(program)?;
-    run_path(&path, args)
+/// Runs one found program and returns what it printed, or nothing when it fails or takes too long.
+pub fn run_path(path: &Path, args: &[&str]) -> Option<String> {
+    run_path_within(path, args, CHECK_TIMEOUT)
 }
 
-fn run_path(path: &Path, args: &[&str]) -> Option<String> {
+/// [`run_path`] with its own time limit.
+pub fn run_path_within(path: &Path, args: &[&str], limit: Duration) -> Option<String> {
     let via_shell = path
         .extension()
         .and_then(|extension| extension.to_str())
         .is_some_and(|extension| matches!(extension.to_ascii_lowercase().as_str(), "cmd" | "bat"));
     let mut command = if via_shell {
-        let shell = std::env::var_os("ComSpec").unwrap_or_else(|| "cmd.exe".into());
-        let command_line = format!("\"\"{}\" {}\"", path.display(), args.join(" "));
-        let mut command = Command::new(shell);
-        command.args(["/d", "/s", "/c", &command_line]);
-        command
+        shell_command(path, args)?
     } else {
         let mut command = Command::new(path);
         command.args(args);
@@ -190,17 +193,11 @@ fn run_path(path: &Path, args: &[&str]) -> Option<String> {
     loop {
         match child.try_wait() {
             Ok(Some(_)) => break,
-            Ok(None) if started.elapsed() < CHECK_TIMEOUT => {
+            Ok(None) if started.elapsed() < limit => {
                 std::thread::sleep(Duration::from_millis(40));
             }
-            Ok(None) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
-            Err(_) => {
-                let _ = child.kill();
-                let _ = child.wait();
+            Ok(None) | Err(_) => {
+                end_tree(&mut child);
                 return None;
             }
         }
@@ -215,7 +212,54 @@ fn run_path(path: &Path, args: &[&str]) -> Option<String> {
         .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-fn resolve_executable(command: &str) -> Option<PathBuf> {
+/// Ends the process and everything it started: a `.cmd` leaves its program running when only `cmd.exe` is stopped.
+fn end_tree(child: &mut Child) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let killer = Command::new("taskkill")
+            .args(["/pid", &child.id().to_string(), "/t", "/f"])
+            .creation_flags(0x0800_0000)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+        if let Ok(mut killer) = killer {
+            let started = Instant::now();
+            while matches!(killer.try_wait(), Ok(None)) && started.elapsed() < KILL_TIMEOUT {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+    }
+    // Already gone when taskkill worked; these then only collect the exit.
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// The `cmd.exe` call for a script. The line is passed as it is: `args` would quote it a second time.
+#[cfg(windows)]
+fn shell_command(path: &Path, args: &[&str]) -> Option<Command> {
+    use std::os::windows::process::CommandExt;
+    let script = path.to_str()?;
+    // Either character would let the path change what cmd.exe runs.
+    if script.contains(['"', '%']) {
+        return None;
+    }
+    let shell = std::env::var_os("ComSpec").unwrap_or_else(|| "cmd.exe".into());
+    let mut command = Command::new(shell);
+    command
+        .args(["/d", "/s", "/c"])
+        .raw_arg(format!("\"\"{script}\" {}\"", args.join(" ")));
+    Some(command)
+}
+
+#[cfg(not(windows))]
+fn shell_command(_path: &Path, _args: &[&str]) -> Option<Command> {
+    None
+}
+
+/// Finds the program a command name or path stands for.
+pub fn resolve_executable(command: &str) -> Option<PathBuf> {
     let direct = PathBuf::from(command);
     if direct.components().count() > 1 || direct.is_absolute() {
         return executable_candidate(&direct);
@@ -238,18 +282,14 @@ fn resolve_executable(command: &str) -> Option<PathBuf> {
 }
 
 fn executable_candidate(path: &Path) -> Option<PathBuf> {
-    if path.is_file() {
-        return Some(path.to_path_buf());
-    }
+    // npm leaves a shell script without an extension beside its .cmd, which Windows cannot start.
     if cfg!(windows) && path.extension().is_none() {
-        for extension in ["exe", "cmd", "bat"] {
-            let candidate = path.with_extension(extension);
-            if candidate.is_file() {
-                return Some(candidate);
-            }
-        }
+        return ["exe", "cmd", "bat"]
+            .into_iter()
+            .map(|extension| path.with_extension(extension))
+            .find(|candidate| candidate.is_file());
     }
-    None
+    path.is_file().then(|| path.to_path_buf())
 }
 
 /// Extracts the first semantic version from a version command's output.

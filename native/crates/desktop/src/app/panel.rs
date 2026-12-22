@@ -1,18 +1,19 @@
 //! The side panel's messages: opening and switching tabs, reading usage and accounts off the window's thread, and
 //! confirming account changes.
 
-use super::panes::{remove_pane, resize_all};
+use super::account_resume::{resume_timeouts, running_claude_tabs};
+use super::account_switch::{account_suggestion, finish_account_change, watch_accounts};
+use super::panes::resize_all;
+use super::prefs::change_settings;
 use super::recordings::recordings_show;
 use super::session::session_read;
 use super::skills::skills_show;
 use super::{App, Msg};
 use crate::accounts_worker::AccountsJob;
 use crate::missions_ui::quota;
-use crate::pane::Kind;
-use crate::panel::{ClaudeResumeTab, Confirm, PanelTab};
+use crate::panel::{Confirm, PanelTab};
 use crate::services::{load_usage, now_millis, AccountOp, AccountsUpdate};
 use crate::usage_view::UsageView;
-use dawsha_core::message::Message;
 use dawsha_system::{
     plan_limit_warnings, AgentLimitEntry, AgentLimitStore, LimitDelivery, LimitWarningSettings,
     RateLimitWindow,
@@ -42,6 +43,7 @@ pub(super) fn open_account_switcher(app: &mut App) -> Task<Msg> {
 }
 
 pub(super) fn select_tab(app: &mut App, tab: PanelTab) -> Task<Msg> {
+    app.panel.accounts.account_menu = None;
     app.panel.tab = tab;
     if app.panel.open {
         show_tab(app)
@@ -181,7 +183,7 @@ fn submit_account(app: &mut App, job: AccountsJob) -> Option<u64> {
     accepted
 }
 
-/// Collects the accounts worker's answers and, while the Accounts tab is open, asks for the limits once a minute.
+/// Collects the accounts worker's answers, runs the near-limit check, and, while the Accounts tab is open, asks for the limits once a minute.
 pub(super) fn accounts_tick(app: &mut App, now: Instant) -> Vec<Task<Msg>> {
     let mut tasks = Vec::new();
     for (request_id, reply) in app.accounts.poll() {
@@ -191,6 +193,10 @@ pub(super) fn accounts_tick(app: &mut App, now: Instant) -> Vec<Task<Msg>> {
     if app.panel.limits_due(now) {
         accounts_refresh(app, false);
     }
+    if tasks.is_empty() {
+        watch_accounts(app, now);
+    }
+    resume_timeouts(app, now);
     tasks
 }
 
@@ -205,18 +211,11 @@ pub(super) fn other_limits_tick(app: &mut App, now: Instant) -> Task<Msg> {
 
 pub(super) fn accounts_updated(app: &mut App, result: Result<AccountsUpdate, String>) -> Task<Msg> {
     match result {
-        Ok(update) => {
-            quota::replace(&app.missions.readings, update.claude_limits.as_ref());
-            let warning = if let Some(report) = update.report.as_ref() {
-                account_suggestion(app, report);
-                limit_warning(app, update.claude_limits.as_ref())
-            } else {
-                Task::none()
-            };
-            let accounts = &mut app.panel.accounts;
-            accounts.view = Some(update.view);
-            accounts.error = None;
-            accounts.message = update.message;
+        Ok(mut update) => {
+            let message = update.message.take();
+            let warning = accounts_read_in(app, update);
+            app.panel.accounts.error = None;
+            app.panel.accounts.message = message;
             warning
         }
         Err(error) => {
@@ -226,38 +225,16 @@ pub(super) fn accounts_updated(app: &mut App, result: Result<AccountsUpdate, Str
     }
 }
 
-fn account_suggestion(app: &mut App, report: &dawsha_accounts::AccountsReport) {
-    let settings = app.settings.account_settings.clone();
-    let active = report
-        .accounts
-        .iter()
-        .find(|account| Some(account.id.as_str()) == report.active_id.as_deref());
-    let Some(decision) = dawsha_accounts::decide_rotation(
-        &report.accounts,
-        report.active_id.as_deref(),
-        active.and_then(|account| account.limits.as_ref()),
-        &settings,
-        now_millis(),
-    ) else {
-        return;
-    };
-    let auto_switch = decision.action == dawsha_accounts::RotationAction::Switch
-        && dawsha_accounts::switches_automatically(&settings, &decision);
-    if auto_switch {
-        let restart = settings.open_tabs == dawsha_accounts::OpenTabs::Restart;
-        if finish_account_change(
-            app,
-            Confirm {
-                op: AccountOp::Switch(decision.to_id.clone()),
-                label: decision.to_id.clone(),
-            },
-            restart,
-        ) {
-            return;
+/// Takes in freshly read accounts: the list, the limits, and what they call for.
+pub(super) fn accounts_read_in(app: &mut App, update: AccountsUpdate) -> Task<Msg> {
+    quota::replace(&app.missions.readings, update.claude_limits.as_ref());
+    app.panel.accounts.view = Some(update.view);
+    match update.report.as_ref() {
+        Some(report) => {
+            account_suggestion(app, report);
+            limit_warning(app, update.claude_limits.as_ref())
         }
-    }
-    if app.suggestion_gate.admit(&decision) {
-        app.account_suggestion = Some(decision);
+        None => Task::none(),
     }
 }
 
@@ -280,14 +257,17 @@ fn limit_warning(app: &mut App, claude: Option<&dawsha_accounts::LimitEntry>) ->
         notifications: app.settings.notify_needs,
         sound: false,
     };
-    let focused = app.window_focused;
-    let now = now_millis();
-    Task::perform(
-        async move { plan_limit_warnings(&settings, &previous, &readings, focused, now) },
-        Msg::LimitWarningsPlanned,
-    )
+    let plan = plan_limit_warnings(
+        &settings,
+        &previous,
+        &readings,
+        app.window_focused,
+        now_millis(),
+    );
+    limit_warnings_planned(app, plan)
 }
 
+/// Records what was warned about before anything is shown, so a second reading cannot warn again.
 pub(super) fn limit_warnings_planned(
     app: &mut App,
     plan: Option<dawsha_system::LimitWarningPlan>,
@@ -308,21 +288,12 @@ pub(super) fn limit_warnings_planned(
             )
         })
         .collect();
-    app.settings.warned_usage_windows = warned;
-    let settings_text = crate::settings::to_json(&app.settings);
-    let settings_file = app.settings_file.clone();
+    change_settings(app, |settings| settings.warned_usage_windows = warned);
+    let deliveries = plan.deliveries;
     Task::perform(
         async move {
-            if let Some(path) = settings_file {
-                if let Some(parent) = path.parent() {
-                    std::fs::create_dir_all(parent)
-                        .map_err(|_| "The warned limit settings could not be saved.".to_string())?;
-                }
-                std::fs::write(path, settings_text)
-                    .map_err(|_| "The warned limit settings could not be saved.".to_string())?;
-            }
             let mut messages = Vec::new();
-            for delivery in plan.deliveries {
+            for delivery in deliveries {
                 match delivery {
                     LimitDelivery::Toast(message) => messages.push(message),
                     LimitDelivery::Desktop { body, sound, .. } => {
@@ -358,7 +329,6 @@ fn agent_entry(entry: &dawsha_accounts::LimitEntry) -> AgentLimitEntry {
     }
 }
 
-/// Asks the user to confirm a switch or removal; nothing changes until they confirm.
 /// Asks the user to confirm a switch or removal; nothing changes until they confirm.
 pub(super) fn ask_account(app: &mut App, confirm: Confirm) {
     let tabs = matches!(confirm.op, AccountOp::Switch(_))
@@ -402,83 +372,4 @@ pub(super) fn confirm_account_tabs(app: &mut App, restart: bool) {
     };
     app.panel.accounts.tabs_choice = None;
     finish_account_change(app, confirm, restart);
-}
-
-fn finish_account_change(app: &mut App, confirm: Confirm, restart: bool) -> bool {
-    let tabs = if restart && matches!(confirm.op, AccountOp::Switch(_)) {
-        running_claude_tabs(app)
-    } else {
-        Vec::new()
-    };
-    if let Some(request_id) = accounts_act(app, confirm.op) {
-        if !tabs.is_empty() {
-            app.panel.accounts.restart_after_switch = Some((request_id, tabs));
-        }
-        true
-    } else {
-        false
-    }
-}
-
-fn running_claude_tabs(app: &App) -> Vec<ClaudeResumeTab> {
-    app.panes
-        .iter()
-        .filter(|pane| pane.kind == Kind::Claude && !pane.ended())
-        .map(|pane| ClaudeResumeTab {
-            session: pane.snapshot.session,
-            conversation: pane.agent_session.clone(),
-            cwd: pane
-                .launch
-                .as_ref()
-                .map(|launch| launch.cwd.clone())
-                .filter(|cwd| !cwd.is_empty())
-                .or_else(|| app.settings.folder.clone())
-                .unwrap_or_default(),
-        })
-        .collect()
-}
-
-/// Replaces each selected Claude terminal with a resume launch after its account switch succeeded.
-pub(super) fn restart_account_tabs(app: &mut App, tabs: Vec<ClaudeResumeTab>) {
-    let Some(launcher) = super::LAUNCHERS
-        .iter()
-        .position(|(kind, _, _)| *kind == Kind::Claude)
-    else {
-        app.status =
-            "Claude Code could not be restarted because its launcher is unavailable.".into();
-        return;
-    };
-    for tab in tabs {
-        let Some(index) = super::position(app, tab.session) else {
-            continue;
-        };
-        let matched = app.panes[index].agent_session.clone();
-        if tab
-            .conversation
-            .as_ref()
-            .zip(matched.as_ref())
-            .is_some_and(|(expected, current)| expected != current)
-        {
-            continue;
-        }
-        let current = matched.or(tab.conversation);
-        app.send(Message::Kill {
-            session: tab.session,
-        });
-        remove_pane(app, index);
-        super::launch::spawn_launcher(
-            app,
-            launcher,
-            current.map_or_else(
-                || vec!["--continue".to_string()],
-                |conversation| {
-                    dawsha_agents::scan::resume_args(
-                        dawsha_agents::scan::Agent::Claude,
-                        &conversation,
-                    )
-                },
-            ),
-            tab.cwd,
-        );
-    }
 }

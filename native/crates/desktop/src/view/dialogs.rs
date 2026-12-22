@@ -310,23 +310,6 @@ pub(super) fn add_account_dialog(p: Palette, replacing: Option<String>) -> Eleme
     )
 }
 
-/// Confirms removing a provider token, naming the provider scope on the message and button.
-pub(super) fn devops_token_dialog(
-    p: Palette,
-    target: &crate::devops_accounts::Target,
-) -> Element<'static, Msg> {
-    let scope = crate::devops_accounts::scope(target);
-    ask(
-        p,
-        format!("Remove saved token for {scope}?"),
-        "Dawsha will use the CLI connection for this provider account after removal.".to_string(),
-        format!("Remove saved token for {scope}"),
-        Kind::Danger,
-        Msg::ConfirmRemoveDevopsToken,
-        Msg::CancelRemoveDevopsToken,
-    )
-}
-
 /// Confirms restarting into a ready update, naming its version on the message and on the button.
 pub(super) fn update_dialog<'a>(version: &str, p: Palette) -> Element<'a, Msg> {
     ask(
