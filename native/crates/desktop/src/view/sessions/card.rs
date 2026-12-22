@@ -218,8 +218,8 @@ fn done<'a>(
     if let Some(PaneGitStatus::Ready(status)) = super::panel::status(app, pane) {
         let files = &status.info.files;
         if !files.is_empty() {
-            let added: u64 = files.iter().filter_map(|f| f.added.map(u64::from)).sum();
-            let removed: u64 = files.iter().filter_map(|f| f.removed.map(u64::from)).sum();
+            let added: u64 = files.iter().filter_map(|f| f.added).sum();
+            let removed: u64 = files.iter().filter_map(|f| f.removed).sum();
             let count = format!("+{added} -{removed} · {} files", files.len());
             body = body.push(ui::line(look, Role::MonoSm, Ink::Text2, count));
             let changes = send(SessionsMsg::Changes(session.id));

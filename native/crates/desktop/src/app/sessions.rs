@@ -46,8 +46,11 @@ pub struct SessionsState {
     /// Keeps one click from opening a link twice.
     pub once: crate::web_links::Once,
     /// Opens a web address. Only the real window sets it, so a test never starts a browser.
-    pub opener: Option<fn(&str) -> Result<(), String>>,
+    pub opener: Option<Opener>,
 }
+
+/// Opens an accepted web address, or says why it could not.
+pub type Opener = fn(&str) -> Result<(), String>;
 
 /// Messages of the Sessions layouts.
 #[derive(Debug, Clone, PartialEq)]

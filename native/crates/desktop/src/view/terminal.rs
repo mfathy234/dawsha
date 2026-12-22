@@ -23,10 +23,13 @@ pub(super) fn terminal_text<'a>(
         pane.kind,
         pane.selection,
         focused && !pane.ended() && pane.offset == 0,
-        hovered_web(app, pane, pane_index),
-        pane.launch
-            .as_ref()
-            .map(|launch| (pane_index, launch.cwd.as_str())),
+        Links {
+            web: hovered_web(app, pane, pane_index),
+            files: pane
+                .launch
+                .as_ref()
+                .map(|launch| (pane_index, launch.cwd.as_str())),
+        },
         p,
     )
 }
@@ -41,18 +44,26 @@ pub(super) fn hovered_web(
     crate::web_links::at(pane, point.row, point.col).map(|found| (point.row, found))
 }
 
-/// Draws a terminal snapshot, with its cursor or without. `links` is the pane's place and folder,
-/// for the files its rows name; a replay has none.
+/// What a terminal's rows lead to; a replay has neither.
+#[derive(Default)]
+pub(super) struct Links<'a> {
+    /// The web address under the pointer: its row and characters.
+    web: Option<(usize, crate::web_links::Found)>,
+    /// The pane's place and folder, for the files its rows name.
+    files: Option<(usize, &'a str)>,
+}
+
+/// Draws a terminal snapshot, with its cursor or without.
 pub(super) fn terminal_snapshot<'a>(
     app: &'a App,
     snapshot: &dawsha_core::snapshot::Snapshot,
     kind: crate::pane::Kind,
     selection: Option<crate::selection::Selection>,
     with_cursor: bool,
-    web: Option<(usize, crate::web_links::Found)>,
-    links: Option<(usize, &'a str)>,
+    links: Links<'a>,
     p: Palette,
 ) -> Element<'a, Msg> {
+    let Links { web, files: links } = links;
     let (_, cell_h) = app.cell();
     let size = app.settings.font_size;
     let dark = !app.settings.theme.is_light();
