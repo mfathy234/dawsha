@@ -45,5 +45,28 @@ fn workspace_navigation_and_search_update_without_loading_files() {
         ))),
     );
     assert_eq!(app.http.history.len(), 1);
-    assert_eq!(app.http.history[0]["response"]["status"], 200);
+    assert_eq!(app.http.history[0]["status"], 200);
+    assert_eq!(app.http.history[0]["requestId"], "request-1");
+    assert!(app.http.history[0].get("request").is_none());
+}
+
+#[test]
+fn collection_row_action_creates_a_request_inside_its_collection() {
+    let mut app = App::new(
+        None,
+        String::new(),
+        dawsha_desktop::settings::Settings::default(),
+    );
+    app.http.workspace = Some(serde_json::json!({
+        "collections":[{"id":"collection-1","name":"Shop API","order":[],"requests":{},"folders":{}}]
+    }));
+    let _task = update(
+        &mut app,
+        Msg::Http(HttpMsg::SelectCollectionAndAddRequest(
+            "collection-1".to_owned(),
+        )),
+    );
+    assert_eq!(app.http.collection_id.as_deref(), Some("collection-1"));
+    assert!(app.http.request_is_new);
+    let _view = dawsha_desktop::view::view(&app, iced::window::Id::unique());
 }

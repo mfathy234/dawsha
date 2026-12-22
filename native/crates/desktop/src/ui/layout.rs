@@ -282,6 +282,22 @@ pub fn scroll<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) -> Ele
         .into()
 }
 
+/// A plain vertical scroll area sized as one pane in a split view.
+pub fn scroll_sized<'a, M: 'a>(
+    look: &Look,
+    content: impl Into<Element<'a, M>>,
+    width: Length,
+    height: Length,
+) -> Element<'a, M> {
+    let look = *look;
+    scrollable(content)
+        .direction(thin())
+        .width(width)
+        .height(height)
+        .style(move |theme, status| scroll_style(&look, theme, status))
+        .into()
+}
+
 fn thin() -> scrollable::Direction {
     scrollable::Direction::Vertical(
         scrollable::Scrollbar::new()

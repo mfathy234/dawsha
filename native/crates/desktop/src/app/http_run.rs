@@ -9,6 +9,10 @@ use std::sync::Arc;
 
 /// Sends the currently edited request on a worker thread.
 pub(super) fn send(app: &mut App) -> Task<Msg> {
+    // Enter in the address and the Ctrl+Enter shortcut can both ask for the same send.
+    if app.http.sending {
+        return Task::none();
+    }
     let request = match super::http_editor::edited_request(&app.http) {
         Ok(request) => request,
         Err(error) => {
@@ -16,10 +20,26 @@ pub(super) fn send(app: &mut App) -> Task<Msg> {
             return Task::none();
         }
     };
+    if request
+        .get("url")
+        .and_then(Value::as_str)
+        .is_none_or(|url| url.trim().is_empty())
+    {
+        app.http.error = Some("Enter a URL before sending the request.".to_owned());
+        return Task::none();
+    }
     let cancel = Arc::new(AtomicBool::new(false));
     let signal = Arc::clone(&cancel);
     let project_dir = app.settings.folder.clone();
     let environment = environment_values(&app.http);
+    app.http.sent_request = Some(request.clone());
+    app.http.sent_request_id = request
+        .get("id")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .or_else(|| app.http.request_id.clone());
+    app.http.sent_tab_id = app.http.request_tab_id.clone();
+    app.http.sent_collection_id = app.http.collection_id.clone();
     let collection = app
         .http
         .workspace
@@ -39,6 +59,13 @@ pub(super) fn send(app: &mut App) -> Task<Msg> {
         .as_ref()
         .map(|workspace| variable_values(workspace.get("globals")))
         .unwrap_or_default();
+    app.http.sent_secrets = environment
+        .values()
+        .chain(collection.values())
+        .chain(globals.values())
+        .filter(|secret| secret.chars().count() >= 6)
+        .cloned()
+        .collect();
     app.http.sending = true;
     app.http.send_cancel = Some(cancel);
     Task::perform(

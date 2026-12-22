@@ -5,11 +5,15 @@ use dawsha_desktop::settings_transfer::{apply_import, export_to, read_import};
 use dawsha_services::run_commands::{RunCustomCommand, RunOverride};
 use std::fs;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+static NEXT_FOLDER: AtomicUsize = AtomicUsize::new(0);
 
 fn temp_folder() -> PathBuf {
     let folder = std::env::temp_dir().join(format!(
-        "dawsha-settings-transfer-test-{}",
-        std::process::id()
+        "dawsha-settings-transfer-test-{}-{}",
+        std::process::id(),
+        NEXT_FOLDER.fetch_add(1, Ordering::Relaxed)
     ));
     let _ = fs::remove_dir_all(&folder);
     fs::create_dir_all(&folder).expect("temporary folder is created");

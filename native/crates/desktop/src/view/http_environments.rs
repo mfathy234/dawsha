@@ -2,12 +2,13 @@
 
 use crate::app::http::{HttpMsg, HttpState};
 use crate::app::Msg;
-use crate::ui::{self, Ink, Look, Role};
+use crate::ui::{self, http_kit, Ink, Look, Role};
 use iced::widget::{column, row, Space};
 use iced::{Element, Length};
 use serde_json::Value;
 
-use super::http_support::{action, cookie_panel};
+use super::http_request_sections::read_row;
+use super::http_support::{action, cookie_panel, variable_value};
 
 /// Draws environment selection and delete actions.
 pub(super) fn environment_picker(state: &HttpState, look: &Look) -> Element<'static, Msg> {
@@ -88,22 +89,26 @@ pub(super) fn environment_page(
 }
 
 fn variable_section(look: &Look, title: &str, values: Option<&Value>) -> Element<'static, Msg> {
-    let mut rows = column![].spacing(ui::tokens::SP1);
-    if let Some(values) = values.and_then(Value::as_array) {
-        for value in values {
-            let name = value.get("name").and_then(Value::as_str).unwrap_or("");
-            let shared = value.get("value").and_then(Value::as_str).unwrap_or("");
-            let local = value
-                .get("localValue")
-                .and_then(Value::as_str)
-                .unwrap_or(shared);
-            rows = rows.push(ui::list_row(
+    let mut rows = column![];
+    let values = values
+        .and_then(Value::as_array)
+        .filter(|rows| !rows.is_empty());
+    for value in values.into_iter().flatten() {
+        let key = value["key"].as_str().unwrap_or("").to_owned();
+        rows = rows.push(http_kit::ruled(
+            look,
+            read_row(
                 look,
-                format!("{name}     {shared}     {local}"),
-            ));
-        }
+                [
+                    key,
+                    variable_value(value, "value"),
+                    variable_value(value, "currentValue"),
+                ],
+                Ink::Text,
+            ),
+        ));
     }
-    if values.and_then(Value::as_array).is_none_or(Vec::is_empty) {
+    if values.is_none() {
         rows = rows.push(ui::empty_line(look, "No variables."));
     }
     ui::section(look, title, None, rows)

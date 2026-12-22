@@ -13,7 +13,7 @@ fn every_bundled_font_is_a_truetype_file() {
 
 #[test]
 fn every_icon_is_a_complete_svg() {
-    assert_eq!(icons::ALL.len(), 87);
+    assert_eq!(icons::ALL.len(), 91);
     for (name, icon) in icons::ALL {
         let document = icon.document();
         assert!(

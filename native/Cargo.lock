@@ -1574,6 +1574,7 @@ dependencies = [
  "tray-icon",
  "ttf-parser",
  "ureq",
+ "url",
  "winresource",
 ]
 

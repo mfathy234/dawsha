@@ -1,7 +1,7 @@
 //! Covers the HTTP runner, mock, console and shortcut window controls.
 
 use dawsha_desktop::app::{
-    http::{HttpMsg, HttpPage},
+    http::{HttpMenu, HttpMsg, HttpPage},
     update, App, Msg,
 };
 use iced::keyboard::{key::Physical, Event, Key, Location, Modifiers};
@@ -28,8 +28,11 @@ fn bottom_bar_and_runner_controls_are_reachable() {
 
     let _task = update(&mut app, Msg::Http(HttpMsg::ToggleConsole));
     assert!(app.http.console_open);
-    let _task = update(&mut app, Msg::Http(HttpMsg::ToggleShortcuts));
-    assert!(app.http.shortcuts_open);
+    let _task = update(
+        &mut app,
+        Msg::Http(HttpMsg::ToggleMenu(Some(HttpMenu::Shortcuts))),
+    );
+    assert_eq!(app.http.menu, Some(HttpMenu::Shortcuts));
     app.layout = dawsha_desktop::app::Layout::Http;
     let _task = update(
         &mut app,

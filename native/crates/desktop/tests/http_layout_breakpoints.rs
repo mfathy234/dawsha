@@ -1,6 +1,7 @@
 //! Checks HTTP region geometry at the required widths and visual states.
 
 use dawsha_desktop::app::http::HttpLayout;
+use dawsha_desktop::app::{update, App, Msg};
 use dawsha_desktop::view::http_geometry::http_region_plan;
 
 #[test]
@@ -53,4 +54,44 @@ fn code_drawer_does_not_replace_the_request_response_split() {
     assert!(plan
         .code_drawer
         .is_some_and(|drawer| drawer.x + drawer.width <= 1000.0));
+}
+
+#[test]
+fn flat_request_and_response_panes_render_in_side_and_stacked_layouts() {
+    let mut app = App::new(
+        None,
+        String::new(),
+        dawsha_desktop::settings::Settings::default(),
+    );
+    app.http.workspace = Some(serde_json::json!({"collections":[]}));
+    app.http.request_is_new = true;
+    for layout in [HttpLayout::Side, HttpLayout::Stack] {
+        let _task = update(
+            &mut app,
+            Msg::Http(dawsha_desktop::app::http::HttpMsg::SetLayout(layout)),
+        );
+        let _view = dawsha_desktop::view::view(&app, iced::window::Id::unique());
+        assert_eq!(app.http.layout, layout);
+    }
+}
+
+#[test]
+fn request_and_response_pane_grids_render_resizable_regions() {
+    let mut app = App::new(
+        None,
+        String::new(),
+        dawsha_desktop::settings::Settings::default(),
+    );
+    app.http.workspace = Some(serde_json::json!({"collections":[]}));
+    app.http.request_is_new = true;
+    assert_eq!(app.http.split_grids.side.len(), 2);
+    assert_eq!(app.http.split_grids.stack.len(), 2);
+    for layout in [HttpLayout::Side, HttpLayout::Stack] {
+        let _task = update(
+            &mut app,
+            Msg::Http(dawsha_desktop::app::http::HttpMsg::SetLayout(layout)),
+        );
+        let _view = dawsha_desktop::view::view(&app, iced::window::Id::unique());
+        drop(_view);
+    }
 }
