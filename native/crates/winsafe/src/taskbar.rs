@@ -218,7 +218,7 @@ pub fn overlay_bitmap(count: usize) -> Vec<u8> {
     };
     let scale = if glyphs.len() > 1 { 3 } else { 4 };
     let width = glyphs.len() * 4 * scale - scale;
-    let (left, top) = ((SIZE - width + 1) / 2, (SIZE - 5 * scale + 1) / 2);
+    let (left, top) = ((SIZE - width).div_ceil(2), (SIZE - 5 * scale).div_ceil(2));
     for (index, rows) in glyphs.iter().enumerate() {
         for (row, cells) in rows.iter().enumerate() {
             for (column, _) in cells.bytes().enumerate().filter(|(_, cell)| *cell == b'1') {
@@ -244,7 +244,7 @@ fn put(pixels: &mut [u8], x: usize, y: usize, colour: [u8; 4]) {
 #[cfg(windows)]
 fn transparency_mask(pixels: &[u8]) -> [u8; SIZE * SIZE / 8] {
     let mut mask = [0u8; SIZE * SIZE / 8];
-    for (index, pixel) in pixels.chunks_exact(4).enumerate() {
+    for (index, pixel) in pixels.as_chunks::<4>().0.iter().enumerate() {
         if pixel.get(3) == Some(&0) {
             if let Some(byte) = mask.get_mut(index / 8) {
                 *byte |= 0x80 >> (index % 8);
