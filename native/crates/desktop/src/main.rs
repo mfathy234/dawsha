@@ -60,15 +60,23 @@ fn boot() -> (App, Task<Msg>) {
             .join(" ");
     }
     #[cfg(windows)]
-    if let Err(e) = dawsha_desktop::tray::install() {
-        if status.is_empty() {
-            status = e;
+    let tray_ready = match dawsha_desktop::tray::install() {
+        Ok(()) => true,
+        Err(e) => {
+            if status.is_empty() {
+                status = e;
+            }
+            false
         }
-    }
+    };
+    #[cfg(not(windows))]
+    let tray_ready = false;
     let pending = std::env::var("DAWSHA_NATIVE_AUTOSTART")
         .map(|l| autostart_indexes(&l))
         .unwrap_or_default();
-    let start_hidden = std::env::args().any(|argument| argument == "--hidden");
+    let start_hidden = tray_ready
+        && settings.close_behavior == dawsha_system::CloseBehavior::Tray
+        && std::env::args().any(|argument| argument == "--hidden");
     let mut starts = Vec::new();
     // DAWSHA_NATIVE_PANEL=accounts|usage|skills|session opens the side panel on that tab at start
     // (for screenshots and demos).
@@ -101,6 +109,7 @@ fn boot() -> (App, Task<Msg>) {
         ..window::Settings::default()
     });
     let mut app = App::new(link, status, settings);
+    app.tray_ready = tray_ready;
     app.window_visible = !start_hidden;
     app.window_is_focused = !start_hidden;
     app.cli_receiver = Some(cli_receiver);

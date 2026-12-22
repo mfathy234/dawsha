@@ -103,6 +103,7 @@ mod pr_watch;
 mod recordings;
 mod replay;
 mod rewind;
+mod saved_prompts;
 mod scheduled;
 mod scheduled_dialogs;
 mod scheduled_queue;
@@ -232,6 +233,12 @@ fn main_view(app: &App) -> Element<'_, Msg> {
         layers = layers.push(dialog);
     }
     if let Some(dialog) = notes_clear_dialog(app, p) {
+        layers = layers.push(dialog);
+    }
+    if let Some(dialog) = settings::highlight_dialog(app, p) {
+        layers = layers.push(dialog);
+    }
+    if let Some(dialog) = saved_prompts::dialog(app, p) {
         layers = layers.push(dialog);
     }
     // A waiting question keeps the corner; the notice comes back once it is answered.

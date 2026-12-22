@@ -33,6 +33,12 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if app.keyboard.settings.restore_ask {
         return Some(Msg::Commands(super::palette::CommandMsg::CancelRestore));
     }
+    if app.highlights.ask.is_some() {
+        return Some(Msg::Highlight(super::highlights::HighlightMsg::Cancel));
+    }
+    if app.saved_dialog.is_some() {
+        return Some(Msg::Saved(super::saved_prompts::SavedMsg::Cancel));
+    }
     if app.pages.limits_open {
         return Some(Msg::Page(super::pages::PageMsg::ToggleLimits));
     }

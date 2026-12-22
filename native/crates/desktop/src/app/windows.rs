@@ -5,10 +5,11 @@ use super::missions::close_engine;
 use super::panes::resize_all;
 use super::{prefs::change_settings, App, Msg};
 use crate::mini;
-use crate::settings::MiniBounds;
+use crate::settings::{MiniBounds, Settings};
 use crate::ui::motion::{set_reduced, system_reduced_motion};
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
+use dawsha_system::{close_action, CloseAction, CloseBehavior};
 use iced::window;
 use iced::{Point, Task};
 
@@ -134,7 +135,7 @@ pub(super) fn window_event(app: &mut App, id: window::Id, event: window::Event) 
         window::Event::FileDropped(path) if app.layout == super::Layout::Chat => {
             super::chat::attach_path(app, path)
         }
-        window::Event::CloseRequested => super::request_quit(app),
+        window::Event::CloseRequested => close_main(app, id),
         // Notifications are shown only while the main window is not focused.
         window::Event::Focused => {
             if !app.window_visible {
@@ -186,6 +187,35 @@ pub(super) fn window_event(app: &mut App, id: window::Id, event: window::Event) 
             Task::none()
         }
         _ => Task::none(),
+    }
+}
+
+/// Hides the window in the tray when the person asked for that, and quits otherwise.
+fn close_main(app: &mut App, id: window::Id) -> Task<Msg> {
+    let action = close_action(app.settings.close_behavior, false, app.tray_ready);
+    if action == CloseAction::Quit {
+        return super::request_quit(app);
+    }
+    app.window_visible = false;
+    app.window_is_focused = false;
+    Task::batch([
+        focus_changed(app, false),
+        window::set_mode(id, window::Mode::Hidden),
+    ])
+}
+
+/// Whether the sign-in entry starts the window hidden.
+pub(super) fn hides_at_login(settings: &Settings) -> bool {
+    settings.start_hidden && settings.close_behavior == CloseBehavior::Tray
+}
+
+/// Rewrites an enabled sign-in entry after one of the choices behind it changed.
+pub(super) fn refresh_login_entry(app: &App) -> Task<Msg> {
+    match app.startup.filter(|state| state.enabled) {
+        Some(state) => {
+            super::startup::startup_hidden_set(hides_at_login(&app.settings), state.enabled)
+        }
+        None => Task::none(),
     }
 }
 
