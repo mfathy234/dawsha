@@ -168,6 +168,7 @@ pub(super) fn update(app: &mut App, msg: SidebarMsg) -> Task<Msg> {
             | SidebarMsg::SaveRename
             | SidebarMsg::ConfirmRemove
             | SidebarMsg::Scrolled(_)
+            | SidebarMsg::Broadcast(super::broadcast::BroadcastMsg::Submit(_))
     ) {
         app.sidebar.menu = None;
     }
@@ -181,6 +182,7 @@ pub(super) fn update(app: &mut App, msg: SidebarMsg) -> Task<Msg> {
             | SidebarMsg::Scrolled(_)
             | SidebarMsg::Cancel
             | SidebarMsg::Care(super::care::CareMsg::RenameText(_))
+            | SidebarMsg::Broadcast(super::broadcast::BroadcastMsg::Submit(_))
     ) {
         super::care::finish_rename(app, true);
     }
@@ -211,6 +213,12 @@ pub(super) fn update(app: &mut App, msg: SidebarMsg) -> Task<Msg> {
             app.sidebar.care.renaming = None;
             app.sidebar.care.dialog = None;
             app.sidebar.project_care.dialog = None;
+            app.sidebar.broadcast.dialog = None;
+            app.panel.session.ui.menu = None;
+            app.panel.session.ui.next = None;
+            if app.panel.usage.replace.take().is_some() {
+                app.panel.usage.exporting = false;
+            }
         }
         SidebarMsg::Sort(sort) => super::change_settings(app, |s| s.sidebar.sort = sort),
         SidebarMsg::HideEmpty(hide) => super::change_settings(app, |s| s.sidebar.hide_empty = hide),
@@ -241,6 +249,7 @@ pub(super) fn update(app: &mut App, msg: SidebarMsg) -> Task<Msg> {
             return open(app, session);
         }
         SidebarMsg::Care(msg) => return super::care::update(app, msg),
+        SidebarMsg::Broadcast(msg) => return super::broadcast::update(app, msg),
         SidebarMsg::Project(msg) => return super::project_care::update(app, msg),
         SidebarMsg::PaneChat(session) => {
             return on_pane(app, session, Msg::SetLayout(Layout::Chat))

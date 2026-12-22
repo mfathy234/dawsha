@@ -123,8 +123,8 @@ pub use context_area::context_area;
 pub use dialog::{confirm, confirm_many, dialog_card, dialog_frame, dialog_layer, modal, Verb};
 pub use dropdown::{dropdown, dropdown_panel};
 pub use field::{
-    check, check_maybe, code_editor, code_editor_with_placeholder, field, text_box, toggle,
-    toggle_maybe,
+    area_style as field_area_style, check, check_maybe, code_editor, code_editor_with_placeholder,
+    field, text_box, toggle, toggle_maybe,
 };
 pub use file_mark::{file_mark, folder_mark};
 pub use file_row::{file_row, FileRow};
@@ -147,7 +147,9 @@ pub use markdown::{
     image_full_handle, image_in_thread, image_preview, image_thumbnail, image_thumbnail_handle,
     linked_text, markdown_table, markdown_text, svg_preview,
 };
-pub use menu::{menu, menu_group, menu_item, menu_row, menu_separator, popup_layer, toast, Anchor};
+pub use menu::{
+    menu, menu_danger, menu_group, menu_item, menu_row, menu_separator, popup_layer, toast, Anchor,
+};
 pub use notice::notice;
 pub use pane::{pane_frame, pane_header, pane_title, state_mark};
 pub use pane_split::split_grid;

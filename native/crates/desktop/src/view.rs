@@ -114,7 +114,13 @@ mod services_ports;
 mod services_runs;
 mod services_table;
 mod session;
+mod session_timeline;
 mod sessions;
+
+/// The sessions board's cards by column, for the arrow keys.
+pub(crate) fn board_columns(app: &crate::app::App) -> Vec<Vec<u64>> {
+    sessions::board::columns(app)
+}
 pub(crate) mod settings;
 mod shortcut_settings;
 pub mod shortcut_sheet;

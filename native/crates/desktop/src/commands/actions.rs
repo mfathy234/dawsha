@@ -181,6 +181,12 @@ fn view_messages(app: &App, id: &str) -> Vec<Msg> {
 /// The messages that run the command, in order.
 pub(super) fn messages(app: &App, id: &str) -> Vec<Msg> {
     match id {
+        "session.broadcast" => vec![Msg::Sidebar(SidebarMsg::Broadcast(
+            crate::app::broadcast::BroadcastMsg::Open(None),
+        ))],
+        "session.timeline" => vec![Msg::Timeline(
+            crate::app::session_timeline::TimelineMsg::Open,
+        )],
         "session.new" if !app.show_new => vec![Msg::ToggleNew],
         "session.resume" if !app.show_resume => vec![Msg::ToggleResume],
         "compare.open" => vec![Msg::Compare(crate::app::compare::CompareMsg::Open)],

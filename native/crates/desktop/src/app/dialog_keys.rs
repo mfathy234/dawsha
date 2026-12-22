@@ -92,6 +92,10 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
         || app.sidebar.care.renaming.is_some()
         || app.sidebar.care.dialog.is_some()
         || app.sidebar.project_care.dialog.is_some()
+        || app.sidebar.broadcast.dialog.is_some()
+        || app.panel.session.ui.menu.is_some()
+        || app.panel.session.ui.next.is_some()
+        || app.panel.usage.replace.is_some()
     {
         return Some(Msg::Sidebar(super::sidebar::SidebarMsg::Cancel));
     }

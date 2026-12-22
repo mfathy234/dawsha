@@ -62,6 +62,7 @@ pub mod home_upnext;
 pub mod http;
 pub mod input;
 pub mod instruction_files;
+mod inventory_handoff;
 pub mod layout;
 pub mod limits_worker;
 pub mod link;

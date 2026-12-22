@@ -118,10 +118,27 @@ fn shown(app: &App, session: &Session) -> bool {
                 .is_some_and(|p| p.kind.label() == state.agent))
 }
 
+/// The cards on screen, column by column, as session ids.
+pub(in crate::view) fn columns(app: &App) -> Vec<Vec<u64>> {
+    let sessions: Vec<Session> = sidebar::sessions(app)
+        .into_iter()
+        .filter(|s| shown(app, s))
+        .filter(|s| app.awake(s.pane))
+        .collect();
+    Lane::ALL
+        .iter()
+        .map(|lane| {
+            let mine = sessions.iter().filter(|s| column_of(s.state) == *lane);
+            mine.map(|s| s.id).collect()
+        })
+        .collect()
+}
+
 fn lanes<'a>(app: &'a App, look: &Look, projects: &[Project], room: f32) -> Element<'a, Msg> {
     let sessions: Vec<Session> = sidebar::sessions(app)
         .into_iter()
         .filter(|s| shown(app, s))
+        .filter(|s| app.awake(s.pane))
         .collect();
     let inner = room - 2.0 * ui::tokens::SP2;
     let width = ((inner - 3.0 * COLUMN_GAP) / 4.0).max(COLUMN_MIN).floor();

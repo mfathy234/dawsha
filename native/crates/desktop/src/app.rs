@@ -17,6 +17,7 @@ mod ask;
 pub mod automation;
 pub mod background;
 mod bridge;
+pub mod broadcast;
 pub mod care;
 pub mod chat;
 pub(crate) mod chat_reader;
@@ -45,6 +46,7 @@ mod http_editor;
 pub mod http_json;
 mod http_run;
 pub mod http_view_data;
+pub mod in_chat;
 pub mod inventory_service;
 mod item_start;
 mod keys;
@@ -74,6 +76,7 @@ mod services_pages_ui;
 mod services_ui;
 pub(crate) mod services_view_ui;
 mod session;
+pub mod session_timeline;
 pub mod settings_screen;
 mod settings_transfer;
 mod shell_history;
@@ -1204,6 +1207,8 @@ pub enum Msg {
     ExportUsage,
     /// The CSV export finished.
     UsageExported(Result<Option<PathBuf>, String>),
+    UsageExportPicked(Option<PathBuf>),
+    UsageExportReplace(bool),
     /// Reveal the CSV file exported most recently by this window.
     RevealUsageExport,
     /// The CSV export folder was opened or could not be opened.
@@ -1455,6 +1460,7 @@ pub enum Msg {
     ToggleWorker(String),
     /// A press in the In this chat tab.
     InChat(crate::panel::InChatMsg),
+    Timeline(session_timeline::TimelineMsg),
     /// The composer's text changed.
     ChatDraft(String),
     /// Text pasted by the focused Chat composer.
@@ -2524,6 +2530,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             cli_tasks.push(ask::tick(app, now));
             cli_tasks.push(agent_jobs::tick(app, now));
             cli_tasks.push(sessions::tick(app, now));
+            cli_tasks.push(session_timeline::tick(app, now));
             let mut refreshes = Vec::new();
             if app.panel.usage_due(now) {
                 refreshes.push(usage_read(app));
@@ -2628,6 +2635,8 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::UsageExportGrouping(grouping) => app.panel.usage.export_grouping = grouping,
         Msg::ExportUsage => return self::panel::usage_export(app),
         Msg::UsageExported(result) => self::panel::usage_exported(app, result),
+        Msg::UsageExportPicked(folder) => return self::panel::usage_export_picked(app, folder),
+        Msg::UsageExportReplace(replace) => return self::panel::usage_export_replace(app, replace),
         Msg::RevealUsageExport => return self::panel::reveal_usage_export(app),
         Msg::UsageExportRevealed(result) => {
             if let Err(error) = result {
@@ -3159,7 +3168,8 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                 Some(id)
             };
         }
-        Msg::InChat(message) => app.panel.session.ui.update(message),
+        Msg::InChat(message) => return in_chat::update(app, message),
+        Msg::Timeline(message) => return session_timeline::update(app, message),
         Msg::ChatDraft(text) => chat::draft(app, text),
         Msg::ChatPaste(text) => app.chat.draft = text,
         Msg::ChatScrolled(position) => return chat::scrolled(app, position),
@@ -3973,7 +3983,8 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             app.show_folders = false;
             return pick_folder(app.settings.folder.clone());
         }
-        Msg::Picked(Some(folder)) | Msg::UseFolder(folder) => {
+        Msg::Picked(Some(folder)) => return folders::picked(app, folder),
+        Msg::UseFolder(folder) => {
             if crate::instruction_files::is_dirty(&app.instructions) {
                 app.instructions.pending_folder = Some(folder);
                 app.instructions.pending_open = None;

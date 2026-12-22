@@ -50,7 +50,7 @@ fn needs_rows(app: &App) -> Vec<NeedsRow> {
     app.panes
         .iter()
         .enumerate()
-        .filter(|(_, pane)| pane.kind.agent().is_some())
+        .filter(|(_, pane)| pane.kind.agent().is_some() && pane.mine.snooze.is_none())
         .map(|(index, pane)| {
             let lines = pane.reading_lines();
             let start = lines.len().saturating_sub(STATUS_TAIL_ROWS);

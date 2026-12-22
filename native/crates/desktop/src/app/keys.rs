@@ -59,6 +59,9 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
     {
         return Task::done(Msg::ToggleShellHistory);
     }
+    if let Some(session) = hovered_for_rename(app, event) {
+        return super::care::update(app, super::care::CareMsg::Rename(session));
+    }
     if let Some(task) = super::db::key(app, event) {
         return task;
     }
@@ -73,6 +76,9 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
         return super::update(app, message);
     }
     if let Some(task) = super::team_board_keys::key(app, event) {
+        return task;
+    }
+    if let Some(task) = board_arrow(app, event) {
         return task;
     }
     if app.layout == Layout::Chat {
@@ -109,6 +115,70 @@ fn terminal_shown(app: &App) -> bool {
     matches!(app.layout, Layout::Grid | Layout::Focus | Layout::Panel)
         && !app.show_settings
         && app.recording_replay.is_none()
+}
+
+/// With a card peeked on the board, the arrows move to the next card or column.
+fn board_arrow(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
+    let keyboard::Event::KeyPressed {
+        key: Key::Named(named),
+        modifiers,
+        ..
+    } = event
+    else {
+        return None;
+    };
+    if app.layout != Layout::Board || !modifiers.is_empty() || app.show_settings {
+        return None;
+    }
+    let peeked = app.sessions.peek?;
+    let next = neighbour(&crate::view::board_columns(app), peeked, *named)?;
+    let click = super::sessions::SessionsMsg::Click(next);
+    Some(super::update(app, Msg::Sessions(click)))
+}
+
+/// Electron's rule: up and down stay in the column; left and right take the same row, or the
+/// last card, of the next column that has any.
+fn neighbour(columns: &[Vec<u64>], from: u64, key: Named) -> Option<u64> {
+    let (column, row) = columns
+        .iter()
+        .enumerate()
+        .find_map(|(at, cards)| cards.iter().position(|id| *id == from).map(|row| (at, row)))?;
+    let step: isize = match key {
+        Named::ArrowDown => return columns[column].get(row + 1).copied(),
+        Named::ArrowUp => return columns[column].get(row.checked_sub(1)?).copied(),
+        Named::ArrowRight => 1,
+        Named::ArrowLeft => -1,
+        _ => return None,
+    };
+    std::iter::successors(column.checked_add_signed(step), |at| {
+        at.checked_add_signed(step)
+    })
+    .take_while(|at| *at < columns.len())
+    .find_map(|at| {
+        let cards = &columns[at];
+        cards.get(row).or(cards.last()).copied()
+    })
+}
+
+/// F2 with the pointer on a session's row renames it; anywhere else F2 goes where it did.
+fn hovered_for_rename(app: &App, event: &keyboard::Event) -> Option<u64> {
+    let keyboard::Event::KeyPressed {
+        key: Key::Named(Named::F2),
+        modifiers,
+        ..
+    } = event
+    else {
+        return None;
+    };
+    if !modifiers.is_empty() || app.show_settings || app.settings.sidebar.collapsed {
+        return None;
+    }
+    match app.sidebar.hover {
+        Some(super::sidebar::Hover::Session(session)) if app.sidebar.care.renaming.is_none() => {
+            Some(session)
+        }
+        _ => None,
+    }
 }
 
 fn shell_history_shortcut(event: &keyboard::Event) -> bool {

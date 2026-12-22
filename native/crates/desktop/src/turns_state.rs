@@ -214,6 +214,8 @@ pub struct Turns {
     pub rewind: Rewind,
     pub summaries: HashMap<(SessionId, Option<usize>), Vec<TurnSummary>>,
     pub cards: HashMap<CardKey, Card>,
+    /// The reply each session's checks last ran for.
+    pub latest_checks: HashMap<SessionId, CardKey>,
     pub store: Arc<Mutex<CheckpointStore>>,
     pub runner: Option<Runner>,
     pub watched: Watched,

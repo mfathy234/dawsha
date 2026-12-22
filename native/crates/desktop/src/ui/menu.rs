@@ -33,6 +33,31 @@ pub fn menu_item<'a, M: Clone + 'a>(
     option(look, lead, label.into(), hint, (checked, false), on_press)
 }
 
+/// A menu option that removes something, in the error colour.
+pub fn menu_danger<'a, M: Clone + 'a>(
+    look: &Look,
+    label: impl Into<String>,
+    on_press: Option<M>,
+) -> Element<'a, M> {
+    let look = *look;
+    super::press::press(
+        container(super::fit_line(
+            &look,
+            Role::Body,
+            Ink::Danger,
+            label.into(),
+        ))
+        .height(Length::Fill)
+        .align_y(Vertical::Center),
+    )
+    .width(Length::Fill)
+    .height(Length::Fixed(H_LG))
+    .padding(Padding::from([0.0, 10.0]))
+    .on_press_maybe(on_press)
+    .style(move |_, status| item_style(&look, false, status))
+    .into()
+}
+
 fn option<'a, M: Clone + 'a>(
     look: &Look,
     lead: Lead<'a, M>,
