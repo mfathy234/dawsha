@@ -8,10 +8,9 @@ use dawsha_desktop::delivery_review::{changed_ranges, parse_patch, split_rows, R
 use dawsha_desktop::delivery_ui::DeliveryMsg;
 use dawsha_desktop::pr_watch_ui::{menu_position, merge_ask, with_admin, PrWatchMsg};
 use dawsha_desktop::settings::Settings;
+use dawsha_desktop::team_board_text::{linked_pr_text, work_short_label};
 use dawsha_desktop::team_board_ui::BoardTab;
-use dawsha_desktop::team_board_ui::{
-    linked_item_label, linked_pr_text, BoardProject, TeamBoardData, TeamBoardMsg,
-};
+use dawsha_desktop::team_board_ui::{BoardProject, TeamBoardData, TeamBoardMsg};
 use dawsha_devops::model::{
     PipelineStatus, ProviderKind, PullRequest, PullRequestDetail, ReviewFile, WorkItem,
 };
@@ -155,9 +154,9 @@ fn a_linked_story_and_pull_request_are_named_on_the_row() {
         item_type: Some("User Story".into()),
         ..WorkItem::default()
     };
-    assert_eq!(linked_item_label(7, Some(&item)), "User Story #7");
-    assert_eq!(linked_item_label(7, None), "#7");
-    assert_eq!(linked_pr_text(42, Some(&pull())), "PR #42 Failed");
+    assert_eq!(work_short_label(item.item_type.as_deref(), 7), "Story 7");
+    assert_eq!(work_short_label(None, 7), "#7");
+    assert_eq!(linked_pr_text(42, Some(&pull())), "PR #42, build failed");
     assert_eq!(linked_pr_text(42, None), "PR #42");
 }
 

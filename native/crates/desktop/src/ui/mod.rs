@@ -7,6 +7,9 @@ pub mod backdrop;
 pub mod bar;
 pub mod blocks;
 pub mod board;
+pub mod board_bar;
+pub mod board_meta;
+pub mod board_tabs;
 pub mod button;
 pub mod card;
 pub mod chip;
@@ -69,14 +72,22 @@ pub use backdrop::{backdrop, preview as picture_preview};
 pub use bar::{bar, BarSize, Level};
 pub use blocks::{account_drag_handle, account_drop_target, account_tint, span, swatch};
 pub use board::{
-    board_detail, board_row, board_skeleton, board_tabs, flat_choices, fold_head, BoardRow,
-    BOARD_HEAD,
+    board_detail, board_face, board_item, board_row, board_skeleton, focus_ring, BoardItem,
+    BoardRow, SideTone, BOARD_ROW,
 };
+pub use board_bar::{
+    board_clear, board_notice, board_pill, board_search, board_segments, board_separator,
+    fold_head, Pill, Segment, PILL_HEIGHT, SEARCH_HEIGHT,
+};
+pub use board_meta::{MetaPart, WorkMark};
+pub use board_tabs::{board_tabs, flat_choices, BOARD_HEAD};
 pub use button::{
     btn, content_button, icon_btn, icon_btn_badged, run_button, run_config_picker, split,
     split_with_icon, tip_on, IconSize, Kind, Size,
 };
-pub use card::{anchor, card, card_button, card_headed, region, seam, seam_v, speech, tile, Tile};
+pub use card::{
+    anchor, card, card_button, card_headed, card_rows, region, seam, seam_v, speech, tile, Tile,
+};
 pub use chip::{avatar, chip, counter, mark, tinted, ChipSize, Tone};
 pub use code_view::{editor as code_editor_view, file_lines as code_file_lines};
 pub use context_area::context_area;
@@ -102,7 +113,7 @@ pub use markdown::{
 pub use menu::{menu, menu_group, menu_item, menu_row, menu_separator, popup_layer, toast, Anchor};
 pub use pane::{pane_frame, pane_header, pane_title, state_mark};
 pub use picker::{picker, Choice};
-pub use popover::anchored;
+pub use popover::{anchored, anchored_start};
 pub use review::{
     diff_line, diff_pair, diff_side, draft_box, surface_band, thread_card, Code, Comment, DiffMark,
     Half,

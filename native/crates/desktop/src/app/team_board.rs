@@ -7,7 +7,9 @@ use iced::Task;
 use super::{delivery_review, App, Layout, Msg};
 use crate::delivery_load::{load_team_board, load_work_item};
 use crate::delivery_ui::DeliveryItem;
-use crate::team_board_ui::{BoardTab, PrShow, TeamBoardData, TeamBoardMsg as Bm, TeamBoardState};
+use crate::team_board_ui::{
+    BoardTab, PrShow, RowKey, TeamBoardData, TeamBoardMsg as Bm, TeamBoardState,
+};
 
 /// Opens the Team Board and reads its first provider snapshot.
 pub(super) fn open(app: &mut App) -> Task<Msg> {
@@ -26,6 +28,34 @@ pub(super) fn update(app: &mut App, message: Bm) -> Task<Msg> {
         }
         Bm::ClearFilters => {
             clear_filters(&mut app.team_board);
+            Task::none()
+        }
+        Bm::ClearPills => {
+            clear_pills(&mut app.team_board);
+            Task::none()
+        }
+        Bm::PrBuildChanged(build) => {
+            app.team_board.pr_build = build;
+            app.team_board.open_pill = None;
+            Task::none()
+        }
+        Bm::TogglePill(pill) => {
+            let open = &mut app.team_board.open_pill;
+            *open = (*open != Some(pill)).then_some(pill);
+            Task::none()
+        }
+        Bm::ClosePill => {
+            app.team_board.open_pill = None;
+            Task::none()
+        }
+        Bm::HoverRow(row) => {
+            app.team_board.hovered = Some(row);
+            Task::none()
+        }
+        Bm::LeaveRow(row) => {
+            if app.team_board.hovered.as_ref() == Some(&row) {
+                app.team_board.hovered = None;
+            }
             Task::none()
         }
         Bm::OpenUrl(url) => {
@@ -49,6 +79,11 @@ pub(super) fn update(app: &mut App, message: Bm) -> Task<Msg> {
         }
         Bm::TabChanged(tab) => {
             app.team_board.tab = tab;
+            app.team_board.selected = None;
+            app.team_board.start_focus = false;
+            app.team_board.open_pill = None;
+            app.team_board.expanded = None;
+            app.team_board.query.clear();
             Task::none()
         }
         Bm::PrShowChanged(show) => {
@@ -57,18 +92,22 @@ pub(super) fn update(app: &mut App, message: Bm) -> Task<Msg> {
         }
         Bm::PrAuthorChanged(author) => {
             app.team_board.pr_author = author;
+            app.team_board.open_pill = None;
             Task::none()
         }
         Bm::ProjectChanged(project) => {
             app.team_board.project_filter = project;
+            app.team_board.open_pill = None;
             Task::none()
         }
         Bm::ItemPersonChanged(person) => {
             app.team_board.item_person = person;
+            app.team_board.open_pill = None;
             Task::none()
         }
         Bm::ItemTypeChanged(kind) => {
             app.team_board.item_type = kind;
+            app.team_board.open_pill = None;
             Task::none()
         }
         Bm::Loaded {
@@ -84,7 +123,15 @@ pub(super) fn update(app: &mut App, message: Bm) -> Task<Msg> {
             match result {
                 Ok(data) => {
                     app.team_board.error = None;
-                    app.team_board.data = Some(keep_read(app.team_board.data.take(), data));
+                    let data = keep_read(app.team_board.data.take(), data);
+                    let gone = !data
+                        .projects
+                        .iter()
+                        .any(|project| project.id == app.team_board.project_filter);
+                    if gone {
+                        app.team_board.project_filter.clear();
+                    }
+                    app.team_board.data = Some(data);
                 }
                 Err(error) => app.team_board.error = Some(error),
             }
@@ -111,7 +158,10 @@ pub(super) fn update(app: &mut App, message: Bm) -> Task<Msg> {
             }
             Task::none()
         }
-        Bm::OpenPullRequest { project_id, id } => open_pull(app, &project_id, id),
+        Bm::OpenPullRequest { project_id, id } => {
+            app.team_board.selected = Some(RowKey::pull(&project_id, id));
+            open_pull(app, &project_id, id)
+        }
         Bm::StartItem { project_id, id } => start_item(app, &project_id, id),
     }
 }
@@ -119,12 +169,27 @@ pub(super) fn update(app: &mut App, message: Bm) -> Task<Msg> {
 fn clear_filters(state: &mut TeamBoardState) {
     state.query.clear();
     state.project_filter.clear();
+    state.open_pill = None;
     if state.tab == BoardTab::Items {
         state.item_person = "everyone".to_string();
         state.item_type.clear();
     } else {
         state.pr_show = PrShow::Everything;
         state.pr_author.clear();
+        state.pr_build.clear();
+    }
+}
+
+/// "Clear all": the pills go back to rest, the search and the switch stay.
+fn clear_pills(state: &mut TeamBoardState) {
+    state.project_filter.clear();
+    state.open_pill = None;
+    if state.tab == BoardTab::Items {
+        state.item_person = "me".to_string();
+        state.item_type.clear();
+    } else {
+        state.pr_author.clear();
+        state.pr_build.clear();
     }
 }
 
@@ -184,6 +249,8 @@ fn lookup(app: &mut App, project_id: String, id: u64) -> Task<Msg> {
         app.team_board.error = Some("That work item is no longer on the Board.".to_string());
         return Task::none();
     }
+    app.team_board.selected = Some(RowKey::item(&project_id, id));
+    app.team_board.start_focus = false;
     let opened = Some((project_id.clone(), id));
     if app.team_board.expanded == opened {
         app.team_board.expanded = None;

@@ -79,6 +79,8 @@ mod skills;
 pub mod team_board;
 mod team_board_filters;
 mod team_board_items;
+mod team_board_notice;
+mod team_board_pulls;
 mod terminal;
 mod tools;
 mod top_bar;
