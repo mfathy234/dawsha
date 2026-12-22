@@ -13,8 +13,27 @@ pub fn anchored<'a, M: Clone + 'a>(
     menu: Option<Element<'a, M>>,
     on_close: M,
 ) -> Element<'a, M> {
+    floating(anchor, menu, on_close, false)
+}
+
+/// [`anchored`] with the menu's start edge under the anchor's start edge, as a drop-down list hangs.
+pub fn anchored_start<'a, M: Clone + 'a>(
+    anchor: impl Into<Element<'a, M>>,
+    menu: Option<Element<'a, M>>,
+    on_close: M,
+) -> Element<'a, M> {
+    floating(anchor, menu, on_close, true)
+}
+
+fn floating<'a, M: Clone + 'a>(
+    anchor: impl Into<Element<'a, M>>,
+    menu: Option<Element<'a, M>>,
+    on_close: M,
+    start: bool,
+) -> Element<'a, M> {
     let open = menu.is_some();
     Element::new(Anchored {
+        start,
         anchor: anchor.into(),
         menu: menu.unwrap_or_else(|| iced::widget::Space::new().into()),
         open,
@@ -27,6 +46,7 @@ struct Anchored<'a, M> {
     menu: Element<'a, M>,
     open: bool,
     on_close: M,
+    start: bool,
 }
 
 impl<'a, M: Clone + 'a> Widget<M, Theme, Renderer> for Anchored<'a, M> {
@@ -140,6 +160,7 @@ impl<'a, M: Clone + 'a> Widget<M, Theme, Renderer> for Anchored<'a, M> {
             menu: &mut self.menu,
             tree: &mut tree.children[1],
             anchor,
+            start: self.start,
             on_close: self.on_close.clone(),
         })))
     }
@@ -149,6 +170,7 @@ struct Floating<'a, 'b, M> {
     menu: &'b mut Element<'a, M>,
     tree: &'b mut Tree,
     anchor: Rectangle,
+    start: bool,
     on_close: M,
 }
 
@@ -175,7 +197,14 @@ impl<M: Clone> overlay::Overlay<M, Theme, Renderer> for Floating<'_, '_, M> {
             .menu
             .as_widget_mut()
             .layout(self.tree, renderer, &limits);
-        let (x, y) = place(self.anchor, node.size(), bounds);
+        let (mut x, y) = place(self.anchor, node.size(), bounds);
+        if self.start {
+            x = self
+                .anchor
+                .x
+                .min(bounds.width - node.size().width - SP2)
+                .max(SP2);
+        }
         node.move_to(iced::Point::new(x, y))
     }
     fn draw(

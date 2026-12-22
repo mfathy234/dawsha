@@ -89,6 +89,8 @@ pub struct Pane {
     pub rank: dawsha_core::ids::SessionId,
     /// The given name, tag, pin, note and snooze.
     pub mine: crate::care::Mine,
+    /// The hyperlinks the program printed on the screen now.
+    pub links: Vec<dawsha_core::snapshot::LinkRun>,
 }
 
 impl Pane {
@@ -109,6 +111,7 @@ impl Pane {
             agent_session: None,
             baseline: None,
             mine: Default::default(),
+            links: Vec::new(),
         }
     }
 

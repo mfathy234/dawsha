@@ -40,6 +40,7 @@ mod http_run;
 mod item_start;
 mod keys;
 mod launch;
+pub mod live_info;
 mod mcp;
 mod missions;
 mod notify;
@@ -60,12 +61,15 @@ mod review_nav;
 pub use resume::missing_project_notice;
 mod services_pages_ui;
 mod services_ui;
+pub(crate) mod services_view_ui;
 mod session;
 mod settings_transfer;
 mod shell_history;
 pub use shell_history::{
     project_key as shell_history_project_key, project_key_with as shell_history_project_key_with,
 };
+pub mod sessions;
+mod sessions_geometry;
 pub mod shortcut_settings;
 pub mod sidebar;
 mod sidebar_actions;
@@ -74,11 +78,13 @@ mod skills;
 mod startup;
 mod status;
 mod team_board;
+mod team_board_keys;
 mod terminal;
 pub mod todo_feed;
 pub(super) mod tools;
 #[cfg(windows)]
 mod tray;
+pub mod turns;
 mod update;
 mod windows;
 mod worktree_flow;
@@ -86,6 +92,7 @@ mod worktree_flow;
 use std::sync::Arc;
 
 pub use self::chat::composer_id;
+pub use self::home::HomeBoardMsg;
 pub(crate) use agent::handle as agent_request;
 pub use agent_hub::AgentHub;
 pub use agent_jobs::step as agent_step;
@@ -104,7 +111,7 @@ pub use windows::show_main;
 
 use self::apply::drain;
 use self::bridge::confirm_bridge;
-use self::companion::companion_tick;
+use self::companion::{companion_tick, pet_counted};
 use self::delivery::{delivery_show, delivery_tick, delivery_update};
 use self::dialog_keys::dialog_key;
 use self::files::{files_tick, files_update};
@@ -169,7 +176,7 @@ use crate::companion::Companion;
 use crate::home_data::{HomeLoad, HomeState};
 use crate::http::UreqSend;
 use crate::input::paste_bytes;
-use crate::layout::{grid_fit, term_size, Rect};
+use crate::layout::{term_size, Rect};
 use crate::limits_worker::OtherLimitsState;
 use crate::link::Link;
 use crate::mcp_form::FormEdit;
@@ -328,6 +335,10 @@ pub enum Layout {
     Databases,
     /// The design system's component gallery (demo and screenshot builds only).
     Gallery,
+    /// The sessions as a board of cards; the terminals keep running out of sight.
+    Board,
+    /// One session with the Side panel beside it.
+    Panel,
 }
 
 impl Layout {
@@ -342,6 +353,8 @@ impl Layout {
             "services" => Some(Layout::Services),
             "delivery" => Some(Layout::Delivery),
             "board" | "team-board" => Some(Layout::TeamBoard),
+            "sessions-board" => Some(Layout::Board),
+            "panel" => Some(Layout::Panel),
             "files" => Some(Layout::Files),
             "tools" => Some(Layout::Tools),
             "http" => Some(Layout::Http),
@@ -498,11 +511,17 @@ pub struct App {
     pub waiting: usize,
     /// Whether the status bridge is installed, read when Settings opens.
     pub bridge: Option<dawsha_status::BridgeStatus>,
+    /// The status line's readings, and which panes show a footer.
+    pub live: crate::live_info::LiveInfo,
+    /// The chat's reply cards and their checks.
+    pub turns: crate::turns_state::Turns,
     pub layout: Layout,
     /// The command palette, the shortcut sheet and the Shortcuts settings.
     pub keyboard: palette::CommandsState,
     /// The project sidebar's filter, menus and folder checks.
     pub sidebar: sidebar::SidebarState,
+    /// The Sessions layouts: the board, the Side panel and the View menu's popups.
+    pub sessions: sessions::SessionsState,
     /// State for the local developer tools workspace.
     pub tools: tools::ToolsState,
     pub clips: clips::ClipsState,
@@ -1090,6 +1109,8 @@ pub enum Msg {
     OpenAccountSwitcher,
     /// A message of the project sidebar.
     Sidebar(sidebar::SidebarMsg),
+    /// A message of the Sessions layouts.
+    Sessions(sessions::SessionsMsg),
     /// Show this tab of the side panel.
     SelectTab(PanelTab),
     /// The usage read finished: the usage, or why it could not be read.
@@ -1420,6 +1441,10 @@ pub enum Msg {
         )>,
     ),
     TodoFeedScanned(todo_feed::TodoFeedRead),
+    /// The status line's files were read.
+    LiveStatusRead(live_info::StatusRead),
+    /// A reply card, its checks or the Session tab's context actions.
+    Turn(turns::TurnMsg),
     /// A Windows notification was opened or one of its approval buttons was pressed.
     NotifyActivated(crate::notify_toast::Activation),
     /// Show a Windows notification when a session needs the user.
@@ -1586,6 +1611,8 @@ pub enum Msg {
     HomeAnswer(usize, Vec<u8>),
     /// The pull requests Home lists were read (or failed to read).
     HomePrLoaded(crate::home_pr_load::PrLoad),
+    /// Customize, the day's filter and Pip's card on Home.
+    HomeBoard(HomeBoardMsg),
 }
 
 impl App {
@@ -1601,6 +1628,10 @@ impl App {
 
     /// A window with these settings, connected through `link` (or showing `status` when not).
     pub fn new(link: Option<Link>, status: String, settings: Settings) -> Self {
+        let saved_layout = match settings.sessions.layout {
+            saved if sessions::is_sessions(saved) => saved,
+            _ => Layout::Grid,
+        };
         let files = crate::files_ui::FilesState {
             bottom_panel_height: settings.files_panel_height,
             bottom_panel_open: settings.files_panel_open,
@@ -1671,9 +1702,12 @@ impl App {
             launches: HashMap::new(),
             waiting: 0,
             bridge: None,
-            layout: Layout::Grid,
+            layout: saved_layout,
+            live: crate::live_info::LiveInfo::default(),
+            turns: crate::turns_state::Turns::default(),
             keyboard: Default::default(),
             sidebar: sidebar::SidebarState::default(),
+            sessions: sessions::SessionsState::default(),
             tools: tools::ToolsState::default(),
             clips: clips::ClipsState::default(),
             notes: clips::NotesState::default(),
@@ -1850,14 +1884,25 @@ impl App {
         )
     }
 
+    /// The width the sessions and the Side panel share.
+    pub fn sessions_room(&self) -> f32 {
+        let panel = if self.panel.open { PANEL_WIDTH } else { 0.0 };
+        self.window.width - self.sidebar_width() - panel - 2.0 * GAP
+    }
+
     /// The area the pane grid fills, inside the window.
     pub fn grid_area(&self) -> Rect {
-        let panel = if self.panel.open { PANEL_WIDTH } else { 0.0 };
+        let room = self.sessions_room();
+        let strip = if sessions::single(self.layout) {
+            sessions::STRIP
+        } else {
+            0.0
+        };
         Rect {
             x: 0.0,
-            y: 0.0,
-            w: (self.window.width - self.sidebar_width() - panel - 2.0 * GAP).max(1.0),
-            h: (self.window.height - TOP_BAR - 2.0 * GAP).max(1.0),
+            y: strip,
+            w: (room - self.beside_width(room)).max(1.0),
+            h: (self.window.height - TOP_BAR - 2.0 * GAP - strip).max(1.0),
         }
     }
 
@@ -1900,17 +1945,16 @@ impl App {
         match self.layout {
             Layout::Grid => {
                 let awake: Vec<usize> = (0..self.panes.len())
-                    .filter(|&i| self.panes[i].mine.snooze.is_none())
+                    .filter(|&i| self.awake(i))
                     .collect();
-                let rects = grid_fit(
-                    awake.len(),
-                    self.grid_area(),
-                    GAP,
-                    self.min_pane_width(),
-                    self.min_pane_height(),
-                );
+                let rects = self.grid_rects(awake.len());
                 awake.into_iter().zip(rects).collect()
             }
+            Layout::Board => self
+                .peeked()
+                .map(|i| (i, self.peek_rect()))
+                .into_iter()
+                .collect(),
             Layout::Chat
             | Layout::Home
             | Layout::Missions
@@ -1922,11 +1966,10 @@ impl App {
             | Layout::Http
             | Layout::Gallery
             | Layout::Databases => Vec::new(),
-            Layout::Focus if self.panes.is_empty() => Vec::new(),
-            Layout::Focus => {
+            Layout::Focus | Layout::Panel if self.panes.is_empty() => Vec::new(),
+            Layout::Focus | Layout::Panel => {
                 let shown = self.focused.min(self.panes.len() - 1);
-                let asleep = self.panes[shown].mine.snooze.is_some();
-                (!asleep)
+                self.awake(shown)
                     .then_some((shown, self.grid_area()))
                     .into_iter()
                     .collect()
@@ -2011,7 +2054,7 @@ fn is_escape(event: &keyboard::Event) -> bool {
 }
 
 fn file_links_tick(app: &mut App) -> Task<Msg> {
-    if !matches!(app.layout, Layout::Grid | Layout::Focus | Layout::Chat) {
+    if !sessions::is_sessions(app.layout) {
         return Task::none();
     }
     let now = std::time::Instant::now();
@@ -2032,7 +2075,7 @@ fn file_links_tick(app: &mut App) -> Task<Msg> {
     let chat_revision = chat_session.zip(app.chat.loaded_at);
     let mut work: std::collections::HashMap<SessionId, (String, u64, Vec<String>)> =
         std::collections::HashMap::new();
-    let focused_only = app.layout == Layout::Focus;
+    let focused_only = sessions::single(app.layout);
     for (index, pane) in app.panes.iter().enumerate() {
         if focused_only && index != app.focused {
             continue;
@@ -2130,6 +2173,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             return crate::cli::sessions_read(app, reply, resume, found);
         }
         Msg::CursorMoved(position) => {
+            sessions::resize_to(app, position.x);
             app.cursor_position = position;
             if let Some((start_y, start_height)) = app.files.bottom_panel_drag_start {
                 let max = (app.window.height * 0.7).max(160.0);
@@ -2289,6 +2333,8 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                     Task::none()
                 };
             let supervisor = drain(app);
+            cli_tasks.push(live_info::tick(app, std::time::Instant::now()));
+            cli_tasks.push(turns::tick(app));
             run_autostart(app);
             scan_status(app);
             windows::track_away_work(app, std::time::Instant::now());
@@ -2332,6 +2378,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             setup_tick(app);
             let prompts = prompt_tick(app, now);
             cli_tasks.push(agent_jobs::tick(app, now));
+            cli_tasks.push(sessions::tick(app, now));
             let refresh = if app.panel.usage_due(now) {
                 usage_read(app)
             } else if app.panel.session_due(now) {
@@ -2407,6 +2454,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::TogglePanel => return toggle_panel(app),
         Msg::OpenAccountSwitcher => return self::panel::open_account_switcher(app),
         Msg::Sidebar(message) => return sidebar::update(app, message),
+        Msg::Sessions(message) => return sessions::update(app, message),
         Msg::SelectTab(tab) => return select_tab(app, tab),
         Msg::UsageLoaded(result) => usage_loaded(app, result),
         Msg::HomeLoaded(load) => home_loaded(app, *load),
@@ -2434,6 +2482,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::HomeOpen(pane) => return home_open(app, pane),
         Msg::HomeAnswer(pane, bytes) => return home_answer(app, pane, bytes),
         Msg::HomePrLoaded(load) => pr_loaded(app, load),
+        Msg::HomeBoard(message) => return home::home_board_update(app, message),
         Msg::AccountsUpdated(request_id, result) => {
             let follow_up = self::account_switch::accounts_answer(app, request_id, result);
             if app.panel.accounts.open_login_after_add == Some(request_id) {
@@ -2954,8 +3003,10 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::ChatPick(name) => chat::pick(app, &name),
         Msg::ChatSend => return chat::send(app),
         Msg::ChatSubmit(session) => chat::submit(app, session),
-        Msg::ChatRead(session, result) => chat::read_done(app, session, result),
+        Msg::ChatRead(session, result) => return chat::read_done(app, session, result),
         Msg::ChatCommands(commands) => app.chat.commands = commands,
+        Msg::LiveStatusRead(read) => live_info::read(app, read),
+        Msg::Turn(message) => return turns::update(app, message),
         Msg::ChatSwitch(to) => return chat::begin_switch(app, to),
         Msg::ChatSwitched(to, request, result) => {
             return chat::finish_switch(app, to, request, result)
@@ -3248,11 +3299,10 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::ItemStarted(start) => return item_started(app, start),
         Msg::Focus(i) if i < app.panes.len() => {
             care::finish_rename(app, true);
+            let before = app.focused;
             app.focused = i;
             care::wake(app, app.panes[i].snapshot.session.0);
-            if app.layout == Layout::Focus {
-                resize_all(app);
-            }
+            return sessions::focused(app, before);
         }
         Msg::Focus(_) => {}
         Msg::Commands(message) => return palette::update(app, message),
@@ -3372,6 +3422,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             settings.notification_sound = !settings.notification_sound
         }),
         Msg::PetPressed => {
+            pet_counted(app);
             let waiting = mini::rows(&app.panes)
                 .into_iter()
                 .find(|row| row.pill == Pill::NeedsYou);
@@ -3510,6 +3561,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 app.services.runtime.stop_container_log();
             }
             app.layout = layout;
+            sessions::chosen(app, layout);
             if layout == Layout::Databases {
                 app.services.page = crate::services_ui::Page::Databases;
             }

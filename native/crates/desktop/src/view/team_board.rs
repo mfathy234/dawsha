@@ -1,26 +1,19 @@
 //! The Board: every project's pull requests in three lanes and its stories and tasks by stage, with their filters.
 
 use super::team_board_filters::toolbar;
-use super::team_board_items;
+use super::team_board_notice::notice;
+use super::{team_board_items, team_board_pulls};
 use crate::app::{App, Msg};
-use crate::delivery_detail::review_sentence;
-use crate::delivery_ui::pipeline_text;
 use crate::team_board_ui::{
-    linked_item_label, pr_lane, view_model, BoardProject, BoardTab, TeamBoardMsg as Bm,
-    TeamBoardViewModel,
+    view_model, BoardProject, BoardTab, TeamBoardMsg as Bm, TeamBoardViewModel, SCROLL_ID,
 };
 use crate::theme::Palette;
 use crate::ui::{self, Ink, Kind, Look, Role};
-use dawsha_devops::model::{PipelineStatus, ProviderKind, PullRequest};
-use iced::widget::{column, container, row, Space};
+use iced::widget::{column, container, responsive, row, Space};
 use iced::{Element, Length, Padding};
 
 const BOARD_WIDTH: f32 = 1080.0;
-const LANES: [(&str, &str); 3] = [
-    ("Needs you", "Nothing needs you right now."),
-    ("Waiting on others", "Nobody owes you an answer."),
-    ("Ready to merge", "Nothing is ready to merge yet."),
-];
+const SKELETON_ROWS: usize = 6;
 
 pub(super) fn act(message: Bm) -> Msg {
     Msg::TeamBoard(message)
@@ -53,57 +46,15 @@ fn header(app: &App, model: &TeamBoardViewModel, look: &Look) -> Element<'static
             Kind::Ghost,
             if loading { "Refreshing…" } else { "Refresh" }
         )
+        .size(ui::Size::Sm)
         .on_press_maybe((!loading).then(|| act(Bm::Refresh))),
     ]
-    .spacing(ui::tokens::SP4)
+    .spacing(ui::tokens::SP5)
     .height(Length::Fixed(ui::BOARD_HEAD))
     .align_y(iced::Alignment::Center);
     container(bar)
         .padding(Padding::from([0.0, ui::tokens::SP6]))
         .into()
-}
-
-/// What could not be read, next to whatever was.
-fn notices(app: &App, look: &Look) -> Vec<Element<'static, Msg>> {
-    let mut failed: Vec<String> = app.team_board.error.iter().cloned().collect();
-    let mut notes = Vec::new();
-    if let Some(data) = app.team_board.data.as_ref() {
-        failed.extend(data.error.clone());
-        failed.extend(data.projects.iter().filter_map(|project| {
-            let error = project.error.as_ref()?;
-            Some(format!("{}: {error}", project.name))
-        }));
-        notes.extend(data.note.clone());
-    }
-    let mut out: Vec<Element<'static, Msg>> = Vec::new();
-    if !failed.is_empty() {
-        let accounts = ui::btn(look, Kind::Ghost, "Connected accounts")
-            .size(ui::Size::Sm)
-            .on_press(Msg::OpenConnectedAccounts);
-        out.push(
-            row![
-                ui::t(look, Role::Secondary, failed.join(" ")).width(Length::Fill),
-                accounts
-            ]
-            .spacing(ui::tokens::SP2)
-            .align_y(iced::Alignment::Center)
-            .into(),
-        );
-    }
-    for note in notes {
-        out.push(ui::callout(look, ui::Severity::Info, note, None));
-    }
-    out
-}
-
-pub(super) fn section_head(
-    app: &App,
-    title: &'static str,
-    count: usize,
-    look: &Look,
-) -> Element<'static, Msg> {
-    let open = !app.team_board.collapsed.contains(title);
-    ui::fold_head(look, title, count, open, act(Bm::ToggleSection(title)))
 }
 
 /// The pull request or story `id` of a project, when it is on the Board.
@@ -113,162 +64,140 @@ pub(super) fn linked<'a, T>(
     list: impl Fn(&'a BoardProject) -> &'a [T],
     found: impl Fn(&T) -> bool,
 ) -> Option<&'a T> {
-    let data = app.team_board.data.as_ref()?;
-    let project = data
-        .projects
-        .iter()
-        .find(|project| project.id == project_id)?;
+    let project = project_of(app, project_id)?;
     list(project).iter().find(|item| found(item))
 }
 
-fn provider_of(app: &App, project_id: &str) -> &'static str {
-    let provider = app
-        .team_board
-        .data
+pub(super) fn project_of<'a>(app: &'a App, project_id: &str) -> Option<&'a BoardProject> {
+    let data = app.team_board.data.as_ref()?;
+    data.projects
         .iter()
-        .flat_map(|data| &data.projects)
         .find(|project| project.id == project_id)
-        .map(|project| project.provider);
-    if provider == Some(ProviderKind::Azure) {
-        "Azure DevOps"
-    } else {
-        "GitHub"
-    }
 }
 
-fn pr_row(
+pub(super) fn section_head<'a>(
     app: &App,
-    project_id: &str,
-    project: &str,
-    pull: &PullRequest,
+    title: &'static str,
+    count: usize,
+    empty: Option<&'a str>,
     look: &Look,
-) -> Element<'static, Msg> {
-    let author = if pull.is_mine { "You" } else { &pull.author };
-    let mut meta = vec![
-        format!("#{}", pull.id),
-        author.to_string(),
-        project.to_string(),
-        provider_of(app, project_id).to_string(),
-    ];
-    if !pull.reviewers.is_empty() {
-        meta.push(review_sentence(&pull.reviewers));
-    }
-    let links: Vec<String> = pull
-        .work_items
-        .iter()
-        .map(|id| {
-            let item = linked(app, project_id, |p| &p.items, |item| item.id == *id);
-            linked_item_label(*id, item)
-        })
-        .collect();
-    if !links.is_empty() {
-        meta.push(links.join(", "));
-    }
-    ui::board_row(
+) -> Element<'a, Msg> {
+    let open = !app.team_board.collapsed.contains(title);
+    ui::fold_head(
         look,
-        ui::BoardRow {
-            name: pull.author.clone(),
-            title: pull.title.clone(),
-            meta: crate::team_board_ui::detail_line(&meta),
-            side: pipeline_text(pull.pipeline).to_string(),
-            failed: pull.pipeline == PipelineStatus::Failed,
-            unread: pull.unread_since_mine,
-            selected: false,
-            open: false,
-        },
-        act(Bm::OpenPullRequest {
-            project_id: project_id.to_string(),
-            id: pull.id,
-        }),
+        title,
+        count,
+        open,
+        empty,
+        act(Bm::ToggleSection(title)),
     )
 }
 
-/// A sentence where rows would be.
-fn quiet(look: &Look, words: &'static str) -> Element<'static, Msg> {
-    container(ui::line(look, Role::Body, Ink::Text3, words))
-        .padding(Padding::from([ui::tokens::SP2, ui::tokens::SP3]))
+/// Whether some of the Board could not be read, so an empty list proves nothing.
+pub(super) fn unread(app: &App) -> bool {
+    let state = &app.team_board;
+    state.error.is_some()
+        || state.data.as_ref().is_some_and(|data| {
+            data.error.is_some()
+                || data.projects.iter().any(|project| {
+                    project.error.is_some()
+                        && !app.settings.devops_hidden_project_ids.contains(&project.id)
+                })
+        })
+}
+
+/// What stands in the body when nothing is shown: why, and the way out when filters did it. After a failed read with
+/// nothing to show, the notice says it all.
+pub(super) fn nothing(
+    app: &App,
+    total: usize,
+    empty: &'static str,
+    look: &Look,
+) -> Element<'static, Msg> {
+    if total == 0 && unread(app) {
+        return Space::new().height(Length::Shrink).into();
+    }
+    let words = if total == 0 {
+        empty
+    } else {
+        "Nothing matches these filters."
+    };
+    let mut line = row![ui::line(look, Role::Body, Ink::Text3, words)]
+        .spacing(ui::tokens::SP3)
+        .align_y(iced::Alignment::Center);
+    if total > 0 {
+        line = line.push(
+            ui::btn(look, Kind::Ghost, "Clear filters")
+                .size(ui::Size::Sm)
+                .on_press(act(Bm::ClearFilters)),
+        );
+    }
+    container(line)
+        .padding(Padding::from([ui::tokens::SP6, ui::tokens::SP3]))
         .into()
 }
 
-pub(super) fn nothing(total: usize, empty: &'static str, look: &Look) -> Element<'static, Msg> {
-    if total == 0 {
-        return quiet(look, empty);
+fn skeleton(look: &Look) -> Element<'static, Msg> {
+    let mut rows = column![].spacing(ui::tokens::SP_H);
+    for _ in 0..SKELETON_ROWS {
+        rows = rows.push(ui::board_skeleton(look));
     }
-    column![
-        quiet(look, "Nothing matches these filters."),
-        ui::btn(look, Kind::Default, "Clear filters").on_press(act(Bm::ClearFilters)),
-    ]
-    .spacing(ui::tokens::SP2)
-    .into()
+    column![ui::skeleton(look, Length::Fixed(120.0), 10.0), rows]
+        .spacing(ui::tokens::SP2)
+        .into()
 }
 
-fn pull_sections(app: &App, model: &TeamBoardViewModel, look: &Look) -> Element<'static, Msg> {
-    let total = app
-        .team_board
-        .data
-        .iter()
-        .flat_map(|data| &data.projects)
-        .map(|project| project.prs.len())
-        .sum();
-    if model.prs.is_empty() {
-        return nothing(total, "You have no open pull requests.", look);
+fn body(app: &App, model: &TeamBoardViewModel, look: &Look) -> Element<'static, Msg> {
+    let state = &app.team_board;
+    if state.data.is_none() && state.loading {
+        skeleton(look)
+    } else if state.data.is_none() {
+        Space::new().height(Length::Shrink).into()
+    } else if state.tab == BoardTab::Items {
+        team_board_items::item_sections(app, model, look)
+    } else {
+        team_board_pulls::pull_sections(app, model, look)
     }
-    let mut out = column![].spacing(ui::tokens::SP5);
-    for (lane, empty) in LANES {
-        let rows: Vec<_> = model
-            .prs
-            .iter()
-            .filter(|(_, _, pull)| pr_lane(pull) == Some(lane))
-            .collect();
-        let mut section =
-            column![section_head(app, lane, rows.len(), look)].spacing(ui::tokens::SP_H);
-        if !app.team_board.collapsed.contains(lane) {
-            if rows.is_empty() {
-                section = section.push(quiet(look, empty));
-            }
-            for (project_id, project, pull) in rows {
-                section = section.push(pr_row(app, project_id, project, pull, look));
-            }
-        }
-        out = out.push(section);
+}
+
+/// A block of the page, held to the reading width.
+fn column_of(content: Element<'static, Msg>, top: f32, bottom: f32) -> Element<'static, Msg> {
+    container(content)
+        .max_width(BOARD_WIDTH)
+        .width(Length::Fill)
+        .padding(Padding {
+            top,
+            right: ui::tokens::SP6,
+            bottom,
+            left: ui::tokens::SP6,
+        })
+        .into()
+}
+
+fn page(app: &App, palette: Palette, width: f32) -> Element<'static, Msg> {
+    let look = Look::new(palette);
+    let model = view_model(&app.team_board, &app.settings.devops_hidden_project_ids);
+    let inner = width.min(BOARD_WIDTH) - 2.0 * ui::tokens::SP6;
+    let mut content = column![
+        header(app, &model, &look),
+        ui::seam(&look),
+        column_of(toolbar(app, &look, inner), ui::tokens::SP3, 0.0),
+    ];
+    if let Some(notice) = notice(app, &look) {
+        content = content.push(column_of(notice, ui::tokens::SP3, 0.0));
     }
-    out.into()
+    content = content.push(column_of(
+        body(app, &model, &look),
+        ui::tokens::SP4,
+        ui::tokens::SP8,
+    ));
+    container(ui::scroll_named(&look, SCROLL_ID, content))
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
 }
 
 /// Renders the Board from state only; provider and filesystem work runs in `app::team_board`.
 pub fn view(app: &App, palette: Palette) -> Element<'_, Msg> {
-    let look = Look::new(palette);
-    let model = view_model(&app.team_board, &app.settings.devops_hidden_project_ids);
-    let mut content = column![toolbar(app, &look)].spacing(ui::tokens::SP3);
-    for notice in notices(app, &look) {
-        content = content.push(notice);
-    }
-    content = content.push(if app.team_board.data.is_none() && app.team_board.loading {
-        let mut bars = column![].spacing(ui::tokens::SP_H);
-        for _ in 0..4 {
-            bars = bars.push(ui::board_skeleton(&look));
-        }
-        bars.into()
-    } else if app.team_board.data.is_none() {
-        Space::new().height(Length::Shrink).into()
-    } else if app.team_board.tab == BoardTab::Items {
-        team_board_items::item_sections(app, &model, &look)
-    } else {
-        pull_sections(app, &model, &look)
-    });
-    let body = container(content).max_width(BOARD_WIDTH).padding(Padding {
-        top: ui::tokens::SP3,
-        right: ui::tokens::SP6,
-        bottom: ui::tokens::SP8,
-        left: ui::tokens::SP6,
-    });
-    let page = column![
-        header(app, &model, &look),
-        ui::seam(&look),
-        ui::scroll(&look, body.width(Length::Fill)),
-    ];
-    container(page)
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .into()
+    responsive(move |size| page(app, palette, size.width)).into()
 }

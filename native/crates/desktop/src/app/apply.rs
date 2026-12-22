@@ -117,7 +117,11 @@ pub fn apply(app: &mut App, message: Message) -> bool {
     super::agent_ui::observe(app, &message);
     match message {
         Message::Snapshot(snapshot) => match position(app, snapshot.session) {
-            Some(i) => app.panes[i].snapshot = snapshot,
+            Some(i) => {
+                app.panes[i].snapshot = snapshot;
+                // A redraw starts without links; the supervisor sends the ones still on screen next.
+                app.panes[i].links.clear();
+            }
             None => {
                 let session = snapshot.session;
                 let kind = app
@@ -151,6 +155,11 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                     Ok(next) => app.panes[i].snapshot = next,
                     Err(_) => app.panes[i].snapshot.seq = delta.seq,
                 }
+            }
+        }
+        Message::Links { session, links } => {
+            if let Some(i) = position(app, session) {
+                app.panes[i].links = links;
             }
         }
         Message::Exit { session, code } => {

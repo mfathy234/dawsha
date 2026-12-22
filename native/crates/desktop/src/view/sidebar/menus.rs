@@ -169,6 +169,11 @@ fn project_items<'a>(app: &App, look: &Look, data: &Data, id: &str) -> Vec<Eleme
         "Clean up worktrees…",
         there.then(|| Msg::Sidebar(SidebarMsg::Project(ProjectMsg::Cleanup(id.to_string())))),
     ));
+    items.push(item(
+        look,
+        "Checks after each reply…",
+        there.then(|| Msg::Sidebar(SidebarMsg::Project(ProjectMsg::Checks(id.to_string())))),
+    ));
     items.push(ui::menu_separator(look));
     items.extend(arrange_items(app, look, data, project));
     items.push(item(

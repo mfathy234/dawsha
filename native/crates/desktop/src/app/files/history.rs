@@ -117,6 +117,8 @@ pub fn commit_versions(
     folder: &str,
     path: &str,
 ) -> Result<Vec<dawsha_files::HistoryVersion>, String> {
+    // Before any look at the disk: a network path must not even be asked for.
+    validate_path(path)?;
     let has_commits = dawsha_git::repo_root(folder).is_some_and(dawsha_git::has_head);
     if !has_commits || !std::path::Path::new(folder).join(path).exists() {
         return Ok(Vec::new());

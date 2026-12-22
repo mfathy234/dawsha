@@ -236,6 +236,12 @@ impl Supervisor {
                 });
             }
             out.push(Message::Snapshot(session.snapshot(generation)));
+            if let Some(links) = session.take_links() {
+                out.push(Message::Links {
+                    session: *id,
+                    links,
+                });
+            }
             out.push(Message::RecordingPaused {
                 session: *id,
                 paused: self.recorder.is_paused(&recording::key(*id)),
@@ -499,8 +505,15 @@ impl Supervisor {
                     event,
                 });
             }
-            if let Some(delta) = session.take_delta(generation) {
-                out.push(Message::Delta(delta));
+            let delta = session.take_delta(generation);
+            // Links are read only after output or a redraw: walking every cell on every tick costs.
+            let redrawn = !bytes.is_empty() || delta.is_some();
+            out.extend(delta.map(Message::Delta));
+            if let Some(links) = redrawn.then(|| session.take_links()).flatten() {
+                out.push(Message::Links {
+                    session: *id,
+                    links,
+                });
             }
             if let Some(code) = session.exit_code() {
                 let bytes = session.pump();

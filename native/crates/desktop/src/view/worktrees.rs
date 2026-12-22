@@ -55,7 +55,11 @@ fn cleanup_row(entry: CleanupRow, look: &Look) -> Element<'static, Msg> {
     };
     let mut item = ui::list_row(look, entry.branch.clone())
         .lead(ui::Lead::Element(lead))
-        .secondary(format!("{} · {}", entry.folder, entry.detail));
+        .secondary(format!(
+            // The mark keeps an Arabic folder name from pulling the size to its own side.
+            "{}\u{200E} · {}",
+            entry.folder, entry.detail
+        ));
     for badge in &entry.badges {
         item = item.trailing(badge_view(badge, look));
     }

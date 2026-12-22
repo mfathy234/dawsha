@@ -61,12 +61,15 @@ fn open(app: &mut App, session: u64) -> Task<Msg> {
         return Task::none();
     };
     super::recordings::leave_replay(app);
-    let shown = matches!(app.layout, Layout::Grid | Layout::Focus | Layout::Chat);
+    let shown = matches!(
+        app.layout,
+        Layout::Grid | Layout::Focus | Layout::Chat | Layout::Panel
+    );
     let focus = super::update(app, Msg::Focus(i));
     if shown {
         return focus;
     }
-    super::update(app, Msg::SetLayout(Layout::Grid))
+    super::update(app, Msg::Sessions(super::sessions::SessionsMsg::Show))
 }
 
 /// Focuses a session's pane, then does `next`.
@@ -85,7 +88,8 @@ fn on_pane(app: &mut App, session: u64, next: Msg) -> Task<Msg> {
 fn find_focus(app: &mut App) -> Task<Msg> {
     let mut tasks = Vec::new();
     if matches!(app.layout, Layout::Files | Layout::Databases) {
-        tasks.push(super::update(app, Msg::SetLayout(Layout::Grid)));
+        let show = Msg::Sessions(super::sessions::SessionsMsg::Show);
+        tasks.push(super::update(app, show));
     }
     if app.settings.sidebar.collapsed {
         super::change_settings(app, |s| s.sidebar.collapsed = false);
@@ -243,11 +247,14 @@ pub(super) fn update(app: &mut App, msg: SidebarMsg) -> Task<Msg> {
         }
         SidebarMsg::Restore => return super::update(app, Msg::SetLayout(Layout::Grid)),
         SidebarMsg::PaneInfo(session) => {
-            return on_pane(
-                app,
-                session,
-                Msg::Sidebar(SidebarMsg::ShowPanel(PanelTab::Session)),
-            )
+            // The Side panel layout already has the session's panel beside it.
+            let next = if app.layout == Layout::Panel {
+                let tab = crate::sessions_prefs::SideTab::Session;
+                Msg::Sessions(super::sessions::SessionsMsg::Tab(tab))
+            } else {
+                Msg::Sidebar(SidebarMsg::ShowPanel(PanelTab::Session))
+            };
+            return on_pane(app, session, next);
         }
         SidebarMsg::ShowPanel(tab) => {
             app.show_more = false;

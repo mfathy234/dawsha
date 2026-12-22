@@ -11,6 +11,7 @@ mod notification_history;
 mod notification_request;
 mod notify_text;
 mod startup_registry;
+pub mod time_format;
 
 pub use app_info::{
     app_info, claude_command, codex_command, home_dir, process_env, shell_command, AppInfo,

@@ -12,6 +12,8 @@ use iced::{Background, Border, Element, Length, Padding};
 
 /// The pane header's height.
 pub const PANE_HEADER: f32 = 36.0;
+/// The height of an agent pane's footer.
+pub const PANE_FOOT: f32 = 28.0;
 
 /// The state pill's height.
 const STATE_HEIGHT: f32 = 22.0;

@@ -33,17 +33,21 @@ use crate::services_ui_runtime::{Discovered, Runtime};
 pub enum Page {
     #[default]
     Overview,
+    Logs,
     Containers,
     Environments,
+    Ports,
     Performance,
     Databases,
 }
 
 /// The pages with their tab labels, as Electron names them.
-pub const PAGES: [(Page, &str); 5] = [
+pub const PAGES: [(Page, &str); 7] = [
     (Page::Overview, "Overview"),
+    (Page::Logs, "Logs"),
     (Page::Containers, "Containers"),
     (Page::Environments, "Environments"),
+    (Page::Ports, "Ports"),
     (Page::Performance, "Performance"),
     (Page::Databases, "Databases"),
 ];
@@ -205,6 +209,8 @@ pub struct ServicesState {
     pub live_requests_ticket: u64,
     /// The Performance page's history range and sampling state.
     pub performance: PerformanceControls,
+    /// What the screen keeps for the person.
+    pub view: crate::services_view::ViewState,
 }
 
 /// A service log selected in the Services window.
@@ -242,8 +248,23 @@ impl ServicesState {
         }
         // The page is the person's choice, not something read for the folder.
         let page = self.page;
+        let view = std::mem::take(&mut self.view);
+        // The listening ports belong to the computer, not to the folder.
+        let ports = self.ports.take();
+        let ports_error = self.ports_error.take();
         *self = Self::with_runtime(runtime, folder);
         self.page = page;
+        self.ports = ports;
+        self.ports_error = ports_error;
+        self.view = crate::services_view::ViewState {
+            chosen: view.chosen,
+            runs_open: view.runs_open,
+            all_ports: view.all_ports,
+            usage: view.usage,
+            followed: view.followed,
+            run_filter: view.run_filter,
+            ..Default::default()
+        };
     }
 
     fn with_runtime(runtime: Arc<Runtime>, folder: Option<String>) -> Self {
@@ -294,6 +315,7 @@ impl ServicesState {
             live_requests_next: None,
             live_requests_ticket: 0,
             performance: PerformanceControls::default(),
+            view: Default::default(),
         }
     }
 
@@ -626,4 +648,6 @@ pub enum Msg {
     LocalSaved(Result<String, String>),
     /// Ask to remove this local command.
     AskRemoveLocal(String),
+    /// A control of the screen itself.
+    View(crate::services_view::ViewMsg),
 }

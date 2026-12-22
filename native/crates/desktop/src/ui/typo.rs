@@ -84,7 +84,7 @@ pub fn tc<'a>(look: &Look, role: Role, ink: Ink, content: impl IntoFragment<'a>)
 }
 
 /// The font `content` is drawn in: the Arabic face when it holds Arabic, otherwise `font`.
-fn font_for(content: &str, font: Font) -> Font {
+pub(crate) fn font_for(content: &str, font: Font) -> Font {
     if content.chars().any(is_arabic) {
         fonts::arabic()
     } else {

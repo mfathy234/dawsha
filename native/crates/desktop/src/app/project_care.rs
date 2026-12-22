@@ -56,6 +56,8 @@ pub enum ProjectMsg {
     AskPause(String),
     Pause,
     Cleanup(String),
+    /// Choose the commands that run after each reply.
+    Checks(String),
     Settings(String),
     Colour(String, u32),
     Initials(String),
@@ -308,6 +310,9 @@ pub(super) fn update(app: &mut App, msg: ProjectMsg) -> Task<Msg> {
                 let listed = super::update(app, Msg::Delivery(DeliveryMsg::OpenCleanup));
                 return Task::batch([opened, listed]);
             }
+        }
+        ProjectMsg::Checks(id) => {
+            return super::update(app, Msg::Turn(super::turns::TurnMsg::ChecksPick(id)))
         }
         ProjectMsg::Settings(id) => return settings_dialog(app, id),
         ProjectMsg::DetectedRead(id, found) => {

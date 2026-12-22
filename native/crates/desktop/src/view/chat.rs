@@ -1,17 +1,21 @@
 //! The Chat view: the active agent's thread, slash suggestions and the composer.
 
+use super::chat_turns;
 use crate::app::{composer_id, App, Msg};
 use crate::chat::{suggestions, Row as Row2, RowKind};
 use crate::theme::Palette;
+use crate::turn_cards::TurnSummary;
 use crate::ui::{self, icons, IconSize, Ink, Kind, Look, Role, Tile, Tone};
+use dawsha_core::ids::SessionId;
 use iced::alignment::Alignment;
 use iced::widget::{center_x, column, container, responsive, row, Column, Row, Space};
 use iced::{Element, Length, Size};
+use std::collections::HashMap;
 
 /// How many slash-command suggestions the list shows.
 const SUGGESTION_ROWS: usize = 8;
 /// The widest the thread and composer grow.
-const THREAD_WIDTH: f32 = 760.0;
+const THREAD_WIDTH: f32 = 720.0;
 const LARGE_WIDTH: f32 = 900.0;
 const LARGE_HEIGHT: f32 = 560.0;
 
@@ -149,12 +153,47 @@ fn thread<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     if rows.is_empty() {
         lines = lines.push(ui::empty_line(look, empty_line(app)));
     }
-    for row in &rows {
-        lines = lines.push(row_view(row, look, folder.as_deref(), &app.file_link_cache));
+    let cards = cards_by_row(app);
+    let skipped = app.chat.row_count().saturating_sub(rows.len());
+    for (at, row) in rows.iter().enumerate() {
+        lines = lines.push(match (&row.tool, row.kind) {
+            (Some(call), RowKind::Tool) => chat_turns::tool_row(app, look, call),
+            _ => row_view(row, look, folder.as_deref(), &app.file_link_cache),
+        });
+        if let Some((session, summary)) = cards.get(&(at + skipped)) {
+            let folder = session_folder(app, *session).unwrap_or_default();
+            let key = (*session, summary.key.clone());
+            lines = lines.push(chat_turns::card(app, look, key, summary, &folder));
+        }
     }
     ui::scroll_watched(look, lines, |viewport| {
         Msg::ChatScrolled(viewport.relative_offset().y)
     })
+}
+
+/// Each reply card by the place of its reply in the whole thread.
+fn cards_by_row(app: &App) -> HashMap<usize, (SessionId, &TurnSummary)> {
+    let mut cards = HashMap::new();
+    let mut before = 0;
+    for stretch in &app.chat.stretches {
+        before += usize::from(stretch.divider.is_some());
+        let list = app.turns.summaries.get(&(stretch.session, stretch.part));
+        for summary in list.into_iter().flatten() {
+            if summary.reply < stretch.turns.len() {
+                cards.insert(before + summary.reply, (stretch.session, summary));
+            }
+        }
+        before += stretch.turns.len();
+    }
+    cards
+}
+
+fn session_folder(app: &App, session: SessionId) -> Option<String> {
+    app.panes
+        .iter()
+        .find(|pane| pane.snapshot.session == session)
+        .and_then(|pane| pane.launch.as_ref())
+        .map(|launch| launch.cwd.clone())
 }
 
 fn empty_line(app: &App) -> &'static str {
@@ -175,24 +214,7 @@ fn row_view(
         return center_x(ui::t(look, Role::Caption, row.text.clone())).into();
     }
     let mine = row.kind == RowKind::User;
-    let linked = folder.and_then(|folder| {
-        let segments = crate::file_links::cached_segments(cache, folder, &row.text)?;
-        segments
-            .iter()
-            .any(|segment| segment.link.is_some())
-            .then(|| {
-                let folder = folder.to_string();
-                ui::linked_text(
-                    look,
-                    Role::Body,
-                    segments
-                        .iter()
-                        .map(|segment| (segment.text.clone(), segment.link.clone()))
-                        .collect(),
-                    move |file| Msg::FileLinkClick(folder.clone(), file),
-                )
-            })
-    });
+    let linked = super::chat_links::linked(look, folder, cache, &row.text);
     let text =
         |ink| linked.unwrap_or_else(|| ui::tc(look, Role::Body, ink, row.text.clone()).into());
     let message: Element<'static, Msg> = match row.kind {
