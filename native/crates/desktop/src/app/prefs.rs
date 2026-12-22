@@ -15,18 +15,28 @@ pub(super) fn change_settings(app: &mut App, change: impl FnOnce(&mut Settings))
     if next == app.settings {
         return;
     }
-    app.settings = next;
+    let previous = std::mem::replace(&mut app.settings, next);
     super::agent_ui::sync_hub(app);
-    save_now(app);
+    if save_now(app) {
+        app.settings_screen.error = None;
+    } else if app.show_settings {
+        app.settings = previous;
+        super::agent_ui::sync_hub(app);
+        app.settings_screen.error = Some(format!("The change was undone. {}", app.status));
+    }
 }
 
 /// Writes the current settings to the settings file now, whether or not they changed.
-pub(super) fn save_now(app: &mut App) {
+pub(super) fn save_now(app: &mut App) -> bool {
     let Some(path) = app.settings_file.as_deref() else {
-        return;
+        return true;
     };
-    if let Err(e) = save_settings(path, &app.settings) {
-        app.status = format!("Could not save settings: {e}");
+    match save_settings(path, &app.settings) {
+        Ok(()) => true,
+        Err(e) => {
+            app.status = format!("Could not save settings: {e}");
+            false
+        }
     }
 }
 

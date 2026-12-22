@@ -1,0 +1,243 @@
+//! The Settings screen's own state: the search, the row the keyboard is on, and its messages.
+
+use super::{update, App, Layout, Msg, SettingsSection};
+use crate::sessions_prefs::GridStyle;
+use crate::settings::{Accent, Theme};
+use crate::view::settings::{first_match, row_keys, scroll_id};
+use iced::keyboard::{self, key::Named, Key};
+use iced::Task;
+
+/// How far one arrow press moves a slider.
+const DIM_STEP: u8 = 5;
+/// About how tall a row is, to keep the keyboard's row in view.
+const ROW_PITCH: f32 = 64.0;
+
+/// What the Settings screen holds while it is open.
+#[derive(Debug, Default)]
+pub struct SettingsScreen {
+    /// The text of "Find in Settings".
+    pub query: String,
+    /// The row the keyboard is on; `None` while it is on the section menu.
+    pub focus: Option<usize>,
+    /// Why the last change was not saved.
+    pub error: Option<String>,
+    /// Whether the refresh interval menu is open.
+    pub refresh_menu: bool,
+}
+
+/// Messages of the Settings screen.
+#[derive(Debug, Clone)]
+pub enum SettingsMsg {
+    /// "Find in Settings" changed.
+    Search(String),
+    /// Put the theme and accent back to the defaults.
+    ResetTheme,
+    /// The layout Dawsha opens with.
+    OpenLayout(Layout),
+    /// How the grid arranges its sessions.
+    GridStyle(GridStyle),
+    /// Whether the picked session moves to the large spot.
+    FocusMoves(bool),
+    /// Whether sessions other than the focused one are dimmed.
+    DimOthers(bool),
+    /// Whether the sidebar is folded to its rail.
+    SidebarCollapsed(bool),
+    /// Move the picture's dim by one step up or down.
+    NudgeDim(bool),
+    /// Move the picture's blur by one step up or down.
+    NudgeBlur(bool),
+    /// Open or close the refresh interval menu.
+    RefreshMenu(bool),
+    /// Pick a refresh interval from the menu.
+    Refresh(u64),
+}
+
+pub(super) fn apply(app: &mut App, message: SettingsMsg) -> Task<Msg> {
+    match message {
+        SettingsMsg::Search(query) => return search(app, query),
+        SettingsMsg::ResetTheme => super::change_settings(app, |s| {
+            s.theme = Theme::GridDark;
+            s.accent = Accent::Emerald;
+        }),
+        SettingsMsg::OpenLayout(layout) => {
+            super::change_settings(app, |s| s.sessions.layout = layout)
+        }
+        SettingsMsg::GridStyle(style) => {
+            super::change_settings(app, |s| s.sessions.grid_style = style)
+        }
+        SettingsMsg::FocusMoves(on) => {
+            super::change_settings(app, |s| s.sessions.focus_moves_selected = on)
+        }
+        SettingsMsg::DimOthers(on) => super::change_settings(app, |s| s.sessions.dim_others = on),
+        SettingsMsg::SidebarCollapsed(on) => {
+            super::change_settings(app, |s| s.sidebar.collapsed = on)
+        }
+        SettingsMsg::NudgeDim(up) => {
+            let next = nudge(app.settings.background_image.dim, up);
+            let preview = update(app, Msg::PreviewBackgroundDim(next));
+            return Task::batch([preview, update(app, Msg::ReleaseBackgroundDim)]);
+        }
+        SettingsMsg::NudgeBlur(up) => {
+            let next = nudge(app.settings.background_image.blur, up);
+            let preview = update(app, Msg::PreviewBackgroundBlur(next));
+            return Task::batch([preview, update(app, Msg::ReleaseBackgroundBlur)]);
+        }
+        SettingsMsg::RefreshMenu(open) => app.settings_screen.refresh_menu = open,
+        SettingsMsg::Refresh(minutes) => {
+            app.settings_screen.refresh_menu = false;
+            return update(app, Msg::SetDevopsRefresh(minutes));
+        }
+    }
+    Task::none()
+}
+
+fn nudge(value: u8, up: bool) -> u8 {
+    if up {
+        value.saturating_add(DIM_STEP)
+    } else {
+        value.saturating_sub(DIM_STEP)
+    }
+}
+
+/// Reads what the open section shows.
+pub(super) fn entered(app: &mut App) -> Task<Msg> {
+    match app.settings_section {
+        SettingsSection::Accounts => {
+            super::panel::accounts_read(app);
+            Task::none()
+        }
+        SettingsSection::General => super::recordings::read_recordings(app),
+        SettingsSection::AgentStatus => super::skills::skills_read(app),
+        _ => Task::none(),
+    }
+}
+
+/// Opens the data folder in the file explorer.
+pub(super) fn open_data_folder() -> Task<Msg> {
+    Task::perform(
+        async move {
+            std::process::Command::new("explorer.exe")
+                .arg(dawsha_supervisor::paths::data_dir())
+                .spawn()
+                .map(|_| ())
+                .map_err(|error| format!("Could not open the data folder: {error}"))
+        },
+        Msg::Notified,
+    )
+}
+
+/// Keeps the open section on one that matches what was typed.
+fn search(app: &mut App, query: String) -> Task<Msg> {
+    let next = first_match(&query, app.settings_section);
+    app.settings_screen.query = query;
+    app.settings_screen.focus = None;
+    match next {
+        Some(section) => update(app, Msg::SettingsSectionChanged(section)),
+        None => Task::none(),
+    }
+}
+
+/// The keys of the Settings screen: Tab and the arrows move, Enter and Space act, Escape backs out.
+pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
+    // Typing a name or a note in the sidebar sends every key here too; Space must not flip a setting.
+    let typing = app.sidebar.care.renaming.is_some()
+        || app.sidebar.care.dialog.is_some()
+        || app.sidebar.project_care.dialog.is_some();
+    if !app.show_settings || typing {
+        return None;
+    }
+    let keyboard::Event::KeyPressed {
+        key: Key::Named(named),
+        modifiers,
+        ..
+    } = event
+    else {
+        return None;
+    };
+    if modifiers.control() || modifiers.alt() || modifiers.logo() {
+        return None;
+    }
+    let task = match named {
+        Named::Escape => escape(app),
+        Named::Tab => step(app, !modifiers.shift()),
+        Named::ArrowDown | Named::ArrowUp => {
+            let down = *named == Named::ArrowDown;
+            if app.settings_screen.focus.is_some() {
+                step(app, down)
+            } else {
+                neighbour(app, down)
+            }
+        }
+        Named::Home | Named::End if app.settings_screen.focus.is_none() => {
+            let section = if *named == Named::Home {
+                SettingsSection::ALL.first()
+            } else {
+                SettingsSection::ALL.last()
+            };
+            match section {
+                Some(section) => update(app, Msg::SettingsSectionChanged(*section)),
+                None => Task::none(),
+            }
+        }
+        Named::Enter | Named::Space | Named::ArrowLeft | Named::ArrowRight => {
+            let at = app.settings_screen.focus?;
+            let keys = row_keys(app).into_iter().nth(at)?;
+            let message = match named {
+                Named::ArrowLeft => keys.back,
+                Named::ArrowRight => keys.next,
+                _ => keys.activate,
+            };
+            match message {
+                Some(message) => update(app, message),
+                None => Task::none(),
+            }
+        }
+        _ => return None,
+    };
+    Some(task)
+}
+
+fn escape(app: &mut App) -> Task<Msg> {
+    if app.settings_screen.refresh_menu {
+        app.settings_screen.refresh_menu = false;
+    } else if !app.settings_screen.query.is_empty() {
+        app.settings_screen.query.clear();
+    } else if app.settings_screen.focus.is_some() {
+        app.settings_screen.focus = None;
+    } else {
+        return update(app, Msg::ToggleSettings);
+    }
+    Task::none()
+}
+
+fn neighbour(app: &mut App, forward: bool) -> Task<Msg> {
+    let all = SettingsSection::ALL;
+    let at = all
+        .iter()
+        .position(|section| *section == app.settings_section)
+        .unwrap_or(0);
+    let next = (at + if forward { 1 } else { all.len() - 1 }) % all.len();
+    update(app, Msg::SettingsSectionChanged(all[next]))
+}
+
+/// Moves the keyboard's row; past either end it goes back to the menu.
+fn step(app: &mut App, forward: bool) -> Task<Msg> {
+    let count = row_keys(app).len();
+    app.settings_screen.focus = match (app.settings_screen.focus, forward) {
+        (None, true) => (count > 0).then_some(0),
+        (None, false) => count.checked_sub(1),
+        (Some(at), true) => (at + 1 < count).then_some(at + 1),
+        (Some(at), false) => at.checked_sub(1),
+    };
+    let y = app
+        .settings_screen
+        .focus
+        .map_or(0.0, |at| (at as f32 - 3.0).max(0.0) * ROW_PITCH);
+    iced::widget::operation::scroll_to(
+        scroll_id(),
+        iced::widget::scrollable::AbsoluteOffset {
+            x: None,
+            y: Some(y),
+        },
+    )
+}

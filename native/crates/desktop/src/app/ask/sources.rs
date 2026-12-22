@@ -14,8 +14,13 @@ pub(in crate::app) fn profiler(app: &mut App) -> Task<Msg> {
             || "this .NET process".to_string(),
             |process| process.name.clone(),
         );
-    let prompt = ask_agent::cpu_prompt(&target, state.flame.as_ref())
-        .or_else(|| ask_agent::heap_prompt(&target, state.heap_diff.as_ref()));
+    let cpu = || ask_agent::cpu_prompt(&target, state.flame.as_ref());
+    let heap = || ask_agent::heap_prompt(&target, state.heap_diff.as_ref());
+    let prompt = if state.stage == Some(crate::files_ui::ProfilerTab::Heap) {
+        heap()
+    } else {
+        cpu().or_else(heap)
+    };
     let Some(prompt) = prompt else {
         app.status = "Open a trace or compare two heap snapshots first.".into();
         return Task::none();

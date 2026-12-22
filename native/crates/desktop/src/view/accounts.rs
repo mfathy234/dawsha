@@ -9,8 +9,6 @@ use crate::ui::{self, Ink, Kind, Look, Role};
 use iced::widget::column;
 use iced::Element;
 
-pub(super) use super::account_prefs::account_preferences;
-
 const FOOTNOTE: &str = "Logins are encrypted with your system keystore and kept in Dawsha\u{2019}s own folder. They never leave this computer, and Dawsha never signs an account out.";
 
 pub(super) fn accounts_body(app: &App, p: Palette) -> Element<'_, Msg> {
@@ -53,13 +51,15 @@ pub(super) fn accounts_body(app: &App, p: Palette) -> Element<'_, Msg> {
 fn account_list(view: &AccountsView, state: &CardState<'_>, look: Look) -> Element<'static, Msg> {
     let mut list = column![].spacing(ui::tokens::SP3);
     list = list.push(ui::group_header(&look, "Signed in agents", vec![]));
+    let mut agents = column![];
     for (name, identity) in [
         ("Claude Code", &view.agent_accounts.claude),
         ("Codex", &view.agent_accounts.codex),
         ("Antigravity", &view.agent_accounts.agy),
     ] {
-        list = list.push(agent_identity(name, identity, look));
+        agents = agents.push(agent_identity(name, identity, look));
     }
+    list = list.push(agents);
     if !view.available {
         let reason = view
             .reason
@@ -135,5 +135,5 @@ fn agent_identity(
         AccountKind::ApiKey => "API key".to_string(),
         AccountKind::None => "Not signed in".to_string(),
     };
-    ui::setting_row(&look, name, Some(status), iced::widget::Space::new())
+    ui::list_row(&look, name).light().secondary(status).into()
 }

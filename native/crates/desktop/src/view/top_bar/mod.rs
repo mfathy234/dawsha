@@ -125,7 +125,7 @@ fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
         .map(|&(label, layout, icon)| NavEntry {
             label,
             icon,
-            current: is_current(app, layout),
+            current: !app.show_settings && is_current(app, layout),
             on_press: if layout == Layout::Grid {
                 Msg::Sessions(crate::app::sessions::SessionsMsg::Open)
             } else {
@@ -136,7 +136,7 @@ fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
     let views = ui::nav::nav(&look, entries, plan.icons);
     let mut middle = row![].spacing(SP2).align_y(Vertical::Center);
     let mut any = false;
-    if is_sessions(app.layout) {
+    if is_sessions(app.layout) && !app.show_settings {
         middle = middle.push(context(app, &look, &plan));
         any = true;
     }
