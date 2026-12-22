@@ -3,10 +3,8 @@
 
 use super::{position, App, Msg};
 use crate::pane_session::{resolve, terms_of, Homes};
-use dawsha_agents::scan::Resumable;
 use dawsha_core::ids::SessionId;
 use iced::Task;
-use std::collections::HashSet;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// How often the panes' agent sessions are matched.
@@ -33,25 +31,23 @@ pub(super) fn scan_sessions(app: &mut App) -> Task<Msg> {
 }
 
 /// The match finished: each pane that matched keeps the session it was matched to.
-pub(super) fn sessions_found(app: &mut App, found: Vec<(SessionId, String)>) {
+pub(super) fn sessions_found(app: &mut App, found: Vec<(SessionId, String)>) -> iced::Task<Msg> {
     app.session_scan_running = false;
     for (session, agent_session) in found {
         if let Some(i) = position(app, session) {
-            app.panes[i].agent_session = Some(agent_session);
+            if app.panes[i].agent_session.as_ref() != Some(&agent_session) {
+                app.panes[i].agent_session = Some(agent_session);
+                super::care::matched(app, i);
+            }
         }
     }
-}
-
-/// The saved sessions that no pane is running now, so Resume does not open one twice.
-pub(super) fn without_open(app: &App, list: Vec<Resumable>) -> Vec<Resumable> {
-    let open: HashSet<&str> = app
+    let tracked = app
         .panes
         .iter()
-        .filter_map(|pane| pane.agent_session.as_deref())
+        .filter(|pane| pane.kind == crate::pane::Kind::Claude)
+        .filter_map(|pane| pane.agent_session.clone())
         .collect();
-    list.into_iter()
-        .filter(|session| !open.contains(session.id.as_str()))
-        .collect()
+    super::ops::track(app, tracked)
 }
 
 fn now_millis() -> i64 {

@@ -4,9 +4,12 @@
 
 use super::panel::accounts_refresh;
 use super::panes::resize_all;
-use super::{update, App, Layout, Msg};
+use super::prefs::change_settings;
+use super::{update, App, Layout, Msg, SettingsSection};
 use crate::home_data::{load_home, work_service, HomeLoad};
+use crate::home_layout::HomeLayout;
 use crate::home_pr_load::{load_pull_requests, PrLoad};
+use crate::pane::Kind;
 use crate::services::now_millis;
 use dawsha_core::message::Message;
 use iced::Task;
@@ -15,6 +18,77 @@ use std::time::{Duration, Instant};
 
 /// How often Home asks the accounts for their limits while it shows.
 const LIMITS_EVERY: Duration = Duration::from_secs(60);
+
+/// What the person does on the board itself.
+#[derive(Debug, Clone)]
+pub enum HomeBoardMsg {
+    /// Customize, or Done.
+    Customize(bool),
+    /// Back to the Board preset.
+    Reset,
+    /// Show this card.
+    Add(&'static str),
+    /// Hide this card.
+    Remove(&'static str),
+    /// This card was taken by its handle.
+    Drag(&'static str),
+    /// The dragged card is over this one.
+    Over(&'static str),
+    /// The dragged card was let go.
+    Drop,
+    /// Open or close the day's agent menu.
+    DayMenu(bool),
+    /// Narrow the day to one agent, or show all.
+    DayAgent(Option<Kind>),
+    /// Open the setting that shows or hides Pip.
+    CustomizePip,
+}
+
+/// Applies what was done on the board.
+pub(super) fn home_board_update(app: &mut App, message: HomeBoardMsg) -> Task<Msg> {
+    match message {
+        HomeBoardMsg::Customize(on) => {
+            app.home.board.editing = on;
+            app.home.board.dragged = None;
+        }
+        HomeBoardMsg::Reset => change_settings(app, |settings| {
+            settings.home_layout = HomeLayout {
+                open_on_start: settings.home_layout.open_on_start,
+                ..HomeLayout::default()
+            };
+        }),
+        HomeBoardMsg::Add(id) => change_settings(app, |settings| {
+            settings.home_layout = settings.home_layout.with(id);
+        }),
+        HomeBoardMsg::Remove(id) => change_settings(app, |settings| {
+            settings.home_layout = settings.home_layout.without(id);
+        }),
+        HomeBoardMsg::Drag(id) => app.home.board.dragged = Some(id.to_string()),
+        HomeBoardMsg::Over(id) => {
+            if let Some(dragged) = app.home.board.dragged.clone() {
+                // The new order is shown at once and saved when the card is let go.
+                app.settings.home_layout = app.settings.home_layout.moved(&dragged, id);
+            }
+        }
+        HomeBoardMsg::Drop => {
+            if app.home.board.dragged.take().is_some() {
+                super::prefs::save_now(app);
+            }
+        }
+        HomeBoardMsg::DayMenu(open) => app.home.board.day_menu = open,
+        HomeBoardMsg::DayAgent(agent) => {
+            app.home.board.day_agent = agent;
+            app.home.board.day_menu = false;
+        }
+        HomeBoardMsg::CustomizePip => {
+            app.settings_section = SettingsSection::General;
+            if !app.show_settings {
+                return update(app, Msg::ToggleSettings);
+            }
+        }
+    }
+    Task::none()
+}
 
 /// Reloads Home's data unless a reload is already running.
 pub(super) fn home_read(app: &mut App) -> Task<Msg> {
@@ -29,10 +103,30 @@ pub(super) fn home_read(app: &mut App) -> Task<Msg> {
     let work = app.home.work.clone();
     let usage = app.locations.usage.clone();
     let folders = app.settings.recent_folders.clone();
+    let selected_icons = app.settings.project_icons.clone();
     let now = now_millis();
+    let at = Instant::now();
+    let reports_due =
+        crate::home_data::reports_due(at, app.home.report_requested_at, app.home.reports.is_some());
+    for (index, due) in reports_due.iter().copied().enumerate() {
+        if due {
+            app.home.report_requested_at[index] = Some(at);
+        }
+    }
+    let cached_reports = app.home.reports.clone();
     Task::perform(
-        async move { load_home(work.as_deref(), usage.as_ref(), now, &folders) },
-        Msg::HomeLoaded,
+        async move {
+            load_home(
+                work.as_deref(),
+                usage.as_ref(),
+                now,
+                &folders,
+                cached_reports.as_ref(),
+                reports_due,
+                &selected_icons,
+            )
+        },
+        |load| Msg::HomeLoaded(Box::new(load)),
     )
 }
 
@@ -118,6 +212,100 @@ pub(super) fn home_loaded(app: &mut App, load: HomeLoad) {
         }
         Err(error) => app.home.usage_error = Some(error),
     }
+    app.home.project_groups = load.project_groups;
+    app.home.icon_paths = load.icon_paths;
+    match load.detected_icons {
+        Ok(icons) => {
+            app.home.detected_icons = icons;
+            app.home.icons_error = None;
+        }
+        Err(error) => app.home.icons_error = Some(error),
+    }
+    reports_loaded(app, load.reports);
+}
+
+/// Applies the reports for yesterday, this week, and last week.
+pub(super) fn reports_loaded(
+    app: &mut App,
+    result: Result<[dawsha_recap::work_dashboard::WorkReport; 3], String>,
+) {
+    match result {
+        Ok(reports) => {
+            app.home.reports = Some(reports);
+            app.home.reports_error = None;
+        }
+        Err(error) => {
+            app.home.reports_error = Some(error);
+            app.home.report_requested_at = [None; 3];
+        }
+    }
+}
+
+/// Opens the project icon picker and validates the result off the window thread.
+pub(super) fn pick_project_icon(app: &mut App, folder: String) -> Task<Msg> {
+    if !app.settings.recent_folders.contains(&folder) {
+        return Task::none();
+    }
+    let project_folder = folder.clone();
+    Task::perform(
+        async move {
+            let Some(file) = rfd::AsyncFileDialog::new()
+                .set_title("Choose a project icon")
+                .set_directory(&project_folder)
+                .add_filter("Images", &["png", "svg", "ico", "jpg", "jpeg", "webp"])
+                .pick_file()
+                .await
+            else {
+                return Ok(None);
+            };
+            crate::project_icons::validate_project_icon(
+                &project_folder,
+                &file.path().to_string_lossy(),
+            )
+            .map(Some)
+        },
+        move |result| Msg::ProjectIconPicked { folder, result },
+    )
+}
+
+/// Saves a validated icon only while its project is still in the recent folder list.
+pub(super) fn project_icon_picked(
+    app: &mut App,
+    folder: &str,
+    result: Result<Option<String>, String>,
+) {
+    if !app
+        .settings
+        .recent_folders
+        .iter()
+        .any(|recent| recent == folder)
+    {
+        return;
+    }
+    match result {
+        Ok(Some(path)) => {
+            super::project_care::icon_chosen(app, folder, &path);
+            change_settings(app, |settings| {
+                settings.project_icons.insert(folder.to_string(), path);
+            });
+        }
+        Ok(None) => {}
+        Err(error) => app.status = error,
+    }
+}
+
+/// Uses the project's detected icon again by clearing its saved choice.
+pub(super) fn use_detected_project_icon(app: &mut App, folder: &str) {
+    if app
+        .settings
+        .recent_folders
+        .iter()
+        .any(|recent| recent == folder)
+    {
+        change_settings(app, |settings| {
+            settings.project_icons.remove(folder);
+        });
+    }
 }
 
 /// The pull request read finished.
@@ -140,7 +328,10 @@ pub(super) fn home_open(app: &mut App, pane: usize) -> Task<Msg> {
     if pane >= app.panes.len() {
         return Task::none();
     }
-    app.layout = Layout::Grid;
+    app.layout = match app.settings.sessions.layout {
+        Layout::Panel => Layout::Panel,
+        _ => Layout::Grid,
+    };
     resize_all(app);
     update(app, Msg::Focus(pane))
 }

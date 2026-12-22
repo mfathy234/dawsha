@@ -14,8 +14,10 @@ pub struct Field<'a, M> {
     placeholder: String,
     value: String,
     on_input: Option<Box<dyn Fn(String) -> M + 'a>>,
+    on_paste: Option<Box<dyn Fn(String) -> M + 'a>>,
     on_submit: Option<M>,
     search: bool,
+    bare: bool,
     mono: bool,
     compact: bool,
     secure: bool,
@@ -24,6 +26,8 @@ pub struct Field<'a, M> {
     error: Option<String>,
     id: Option<Id>,
     width: Length,
+    height: Option<f32>,
+    on_pane: bool,
 }
 
 /// A field showing `value`, with `placeholder` when empty. Labels are never placeholders: add one with [`Field::label`].
@@ -37,8 +41,10 @@ pub fn field<'a, M>(
         placeholder: placeholder.into(),
         value: value.into(),
         on_input: None,
+        on_paste: None,
         on_submit: None,
         search: false,
+        bare: false,
         mono: false,
         compact: false,
         secure: false,
@@ -47,6 +53,8 @@ pub fn field<'a, M>(
         error: None,
         id: None,
         width: Length::Fill,
+        height: None,
+        on_pane: false,
     }
 }
 
@@ -54,6 +62,11 @@ impl<'a, M: Clone + 'a> Field<'a, M> {
     /// Called with the new text on every edit; without it the field is read-only.
     pub fn on_input(mut self, f: impl Fn(String) -> M + 'a) -> Self {
         self.on_input = Some(Box::new(f));
+        self
+    }
+    /// Called with the complete field value after text is pasted.
+    pub fn on_paste(mut self, f: impl Fn(String) -> M + 'a) -> Self {
+        self.on_paste = Some(Box::new(f));
         self
     }
     /// Sent when Enter is pressed.
@@ -64,6 +77,11 @@ impl<'a, M: Clone + 'a> Field<'a, M> {
     /// The round search or filter look, with a leading search icon.
     pub fn search(mut self) -> Self {
         self.search = true;
+        self
+    }
+    /// A borderless well, for a field inside a card; the focus ring stays.
+    pub fn bare(mut self) -> Self {
+        self.bare = true;
         self
     }
     /// Mono text: paths, commands and patterns.
@@ -101,6 +119,16 @@ impl<'a, M: Clone + 'a> Field<'a, M> {
         self.id = Some(id);
         self
     }
+    /// A height of its own, in pixels.
+    pub fn height(mut self, height: f32) -> Self {
+        self.height = Some(height);
+        self
+    }
+    /// The pane colour behind the text, for a field standing inside a well-coloured card.
+    pub fn on_pane(mut self) -> Self {
+        self.on_pane = true;
+        self
+    }
     /// Sets the width (fields fill their row by default).
     pub fn width(mut self, width: Length) -> Self {
         self.width = width;
@@ -113,7 +141,9 @@ impl<'a, M: Clone + 'a> From<Field<'a, M>> for Element<'a, M> {
         let look = f.look;
         let invalid = f.error.is_some();
         let search = f.search;
-        let height = if f.compact { H_MD } else { H_XL };
+        let height = f.height.unwrap_or(if f.compact { H_MD } else { H_XL });
+        let on_pane = f.on_pane;
+        let bare = f.bare;
         let (size, line_px, font) = if f.mono {
             Role::Mono.metrics()
         } else {
@@ -133,9 +163,22 @@ impl<'a, M: Clone + 'a> From<Field<'a, M>> for Element<'a, M> {
                 right: if search { 14.0 } else { SP3 },
             })
             .width(Length::Fill)
-            .style(move |_, status| input_style(&look, status, search, invalid));
+            .style(move |_, status| {
+                let mut style = input_style(&look, status, search, invalid);
+                if on_pane {
+                    style.background = Background::Color(look.p.surface);
+                }
+                if bare && !matches!(status, text_input::Status::Focused { .. }) {
+                    style.border.width = 0.0;
+                    style.border.radius = R_CONTROL.into();
+                }
+                style
+            });
         if let Some(on_input) = f.on_input {
             input = input.on_input(on_input);
+        }
+        if let Some(on_paste) = f.on_paste {
+            input = input.on_paste(on_paste);
         }
         if let Some(message) = f.on_submit {
             input = input.on_submit(message);
@@ -169,23 +212,19 @@ impl<'a, M: Clone + 'a> From<Field<'a, M>> for Element<'a, M> {
     }
 }
 
-fn input_style(
+/// The well, edge and focus ring of a text field.
+pub fn input_style(
     look: &Look,
     status: text_input::Status,
     search: bool,
     invalid: bool,
 ) -> text_input::Style {
     let p = look.p;
-    let rest = if look.light {
-        alpha(p.text, 22.0)
-    } else {
-        look.line_strong
-    };
     let (edge, width) = match status {
         _ if invalid => (p.err, 2.0),
         text_input::Status::Focused { .. } => (look.focus, 2.0),
         text_input::Status::Hovered => (alpha(p.text, 28.0), 1.0),
-        _ => (rest, 1.0),
+        _ => (look.field_ring, 1.0),
     };
     let disabled = status == text_input::Status::Disabled;
     text_input::Style {
@@ -219,6 +258,15 @@ pub fn toggle<'a, M: 'a>(
     super::switch::switch(look, on, on_toggle).into()
 }
 
+/// An on/off switch that is disabled when its callback is absent.
+pub fn toggle_maybe<'a, M: 'a>(
+    look: &Look,
+    on: bool,
+    on_toggle: Option<Box<dyn Fn(bool) -> M + 'a>>,
+) -> Element<'a, M> {
+    super::switch::switch_maybe(look, on, on_toggle).into()
+}
+
 /// A checkbox with its label to the right.
 pub fn check<'a, M: 'a>(
     look: &Look,
@@ -241,7 +289,7 @@ pub fn check_maybe<'a, M: 'a>(
     checkbox(checked)
         .label(label.into())
         .on_toggle_maybe(on_toggle)
-        .size(16)
+        .size(14)
         .spacing(SP2)
         .text_size(size)
         .text_line_height(iced::widget::text::LineHeight::Absolute(line_px.into()))
@@ -254,7 +302,11 @@ pub fn check_maybe<'a, M: 'a>(
                     | checkbox::Status::Disabled { is_checked: true }
             );
             checkbox::Style {
-                background: Background::Color(if checked { look.p.accent } else { look.p.well }),
+                background: Background::Color(if checked {
+                    look.p.accent
+                } else {
+                    look.p.surface
+                }),
                 icon_color: look.p.on_accent,
                 border: Border {
                     color: if checked {
@@ -278,10 +330,26 @@ pub fn code_editor<'a, M: Clone + 'a>(
     on_action: impl Fn(text_editor::Action) -> M + 'a,
     height: f32,
 ) -> Element<'a, M> {
+    code_editor_with_placeholder(look, content, None, on_action, height)
+}
+
+/// A multi-line code editor with a placeholder shown only while its content is empty.
+pub fn code_editor_with_placeholder<'a, M: Clone + 'a>(
+    look: &Look,
+    content: &'a text_editor::Content,
+    placeholder: Option<&'a str>,
+    on_action: impl Fn(text_editor::Action) -> M + 'a,
+    height: f32,
+) -> Element<'a, M> {
     let look = *look;
     let (size, line_px, font) = Role::Mono.metrics();
-    text_editor(content)
-        .on_action(on_action)
+    let editor = text_editor(content).on_action(on_action);
+    let editor = if let Some(placeholder) = placeholder {
+        editor.placeholder(placeholder)
+    } else {
+        editor
+    };
+    editor
         .font(font)
         .size(size)
         .line_height(iced::widget::text::LineHeight::Absolute(line_px.into()))
@@ -292,11 +360,7 @@ pub fn code_editor<'a, M: Clone + 'a>(
             text_editor::Style {
                 background: Background::Color(look.p.well),
                 border: Border {
-                    color: if focused {
-                        look.focus
-                    } else {
-                        look.line_strong
-                    },
+                    color: if focused { look.focus } else { look.field_ring },
                     width: if focused { 2.0 } else { 1.0 },
                     radius: R_TILE.into(),
                 },

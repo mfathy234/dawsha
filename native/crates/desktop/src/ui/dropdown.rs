@@ -1,53 +1,70 @@
-//! A menu hung under the control that opened it: drawn above everything, kept inside the window,
-//! and closed by a press outside it.
+//! A list that opens under the button it belongs to and closes on a press outside it.
 
+use super::look::Look;
+use super::tokens::*;
 use iced::advanced::layout::{self, Layout};
-use iced::advanced::widget::{tree, Operation, Tree, Widget};
+use iced::advanced::widget::tree::{self, Tree};
+use iced::advanced::widget::{Operation, Widget};
 use iced::advanced::{mouse, overlay, renderer, Clipboard, Shell};
+use iced::widget::{column, container, scrollable};
 use iced::{keyboard, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector};
 
-/// A control with an optional menu under it. Build with [`dropdown`].
+/// The menu surface of a dropdown: `items`, `width` wide, scrolling when the window is short.
+pub fn dropdown_panel<'a, M: 'a>(
+    look: &Look,
+    width: f32,
+    items: Vec<Element<'a, M>>,
+) -> Element<'a, M> {
+    let look = *look;
+    let list = scrollable(column(items).spacing(SP_H)).direction(scrollable::Direction::Vertical(
+        scrollable::Scrollbar::new().width(6).scroller_width(6),
+    ));
+    container(list)
+        .width(Length::Fixed(width))
+        .padding(SP1)
+        .style(move |_| super::card::overlay_style(&look, R_POP))
+        .into()
+}
+
+/// `anchor`, with `menu` floating under it while there is one.
 pub struct Dropdown<'a, M> {
     anchor: Element<'a, M>,
-    popup: Option<Element<'a, M>>,
+    menu: Option<Element<'a, M>>,
     on_close: M,
 }
 
-/// `anchor`, with `popup` hanging under it while there is one.
+/// Hangs `menu` under `anchor`; a press outside it or Escape sends `on_close`.
 pub fn dropdown<'a, M: Clone + 'a>(
     anchor: impl Into<Element<'a, M>>,
-    popup: Option<Element<'a, M>>,
+    menu: Option<Element<'a, M>>,
     on_close: M,
 ) -> Element<'a, M> {
     Element::new(Dropdown {
         anchor: anchor.into(),
-        popup,
+        menu,
         on_close,
     })
 }
 
-impl<'a, M: Clone + 'a> Widget<M, Theme, Renderer> for Dropdown<'a, M> {
+impl<M: Clone> Widget<M, Theme, Renderer> for Dropdown<'_, M> {
+    fn size(&self) -> Size<Length> {
+        self.anchor.as_widget().size()
+    }
+
     fn tag(&self) -> tree::Tag {
         tree::Tag::stateless()
     }
 
     fn children(&self) -> Vec<Tree> {
         let mut children = vec![Tree::new(&self.anchor)];
-        if let Some(popup) = &self.popup {
-            children.push(Tree::new(popup));
-        }
+        children.extend(self.menu.iter().map(Tree::new));
         children
     }
 
     fn diff(&self, tree: &mut Tree) {
-        match &self.popup {
-            Some(popup) => tree.diff_children(&[&self.anchor, popup]),
-            None => tree.diff_children(std::slice::from_ref(&self.anchor)),
-        }
-    }
-
-    fn size(&self) -> Size<Length> {
-        self.anchor.as_widget().size()
+        let mut all = vec![&self.anchor];
+        all.extend(self.menu.iter());
+        tree.diff_children(&all);
     }
 
     fn layout(
@@ -96,6 +113,23 @@ impl<'a, M: Clone + 'a> Widget<M, Theme, Renderer> for Dropdown<'a, M> {
         );
     }
 
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        viewport: &Rectangle,
+        renderer: &Renderer,
+    ) -> mouse::Interaction {
+        self.anchor.as_widget().mouse_interaction(
+            &tree.children[0],
+            layout,
+            cursor,
+            viewport,
+            renderer,
+        )
+    }
+
     fn draw(
         &self,
         tree: &Tree,
@@ -117,84 +151,58 @@ impl<'a, M: Clone + 'a> Widget<M, Theme, Renderer> for Dropdown<'a, M> {
         );
     }
 
-    fn mouse_interaction(
-        &self,
-        tree: &Tree,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-        viewport: &Rectangle,
-        renderer: &Renderer,
-    ) -> mouse::Interaction {
-        self.anchor.as_widget().mouse_interaction(
-            &tree.children[0],
-            layout,
-            cursor,
-            viewport,
-            renderer,
-        )
-    }
-
     fn overlay<'b>(
         &'b mut self,
         tree: &'b mut Tree,
         layout: Layout<'b>,
-        _renderer: &Renderer,
-        _viewport: &Rectangle,
+        renderer: &Renderer,
+        viewport: &Rectangle,
         translation: Vector,
     ) -> Option<overlay::Element<'b, M, Theme, Renderer>> {
-        let popup = self.popup.as_mut()?;
-        let child = tree.children.get_mut(1)?;
-        Some(overlay::Element::new(Box::new(Hung {
-            popup,
-            tree: child,
-            anchor: layout.bounds() + translation,
-            on_close: self.on_close.clone(),
-        })))
+        let mut trees = tree.children.iter_mut();
+        let anchor_tree = trees.next()?;
+        match (self.menu.as_mut(), trees.next()) {
+            (Some(menu), Some(menu_tree)) => Some(overlay::Element::new(Box::new(Floating {
+                menu,
+                tree: menu_tree,
+                anchor: layout.bounds() + translation,
+                on_close: self.on_close.clone(),
+            }))),
+            _ => self.anchor.as_widget_mut().overlay(
+                anchor_tree,
+                layout,
+                renderer,
+                viewport,
+                translation,
+            ),
+        }
     }
 }
 
-struct Hung<'a, 'b, M> {
-    popup: &'b mut Element<'a, M>,
+struct Floating<'a, 'b, M> {
+    menu: &'b mut Element<'a, M>,
     tree: &'b mut Tree,
     anchor: Rectangle,
     on_close: M,
 }
 
-impl<M: Clone> overlay::Overlay<M, Theme, Renderer> for Hung<'_, '_, M> {
+impl<M: Clone> overlay::Overlay<M, Theme, Renderer> for Floating<'_, '_, M> {
     fn layout(&mut self, renderer: &Renderer, bounds: Size) -> layout::Node {
-        let limits = layout::Limits::new(Size::ZERO, bounds);
+        let below = bounds.height - (self.anchor.y + self.anchor.height) - SP2;
+        let above = self.anchor.y - SP2;
+        let limits = layout::Limits::new(Size::ZERO, Size::new(bounds.width, below.max(above)));
         let node = self
-            .popup
+            .menu
             .as_widget_mut()
             .layout(self.tree, renderer, &limits);
         let size = node.size();
-        let below = self.anchor.y + self.anchor.height + 4.0;
-        let y = if below + size.height <= bounds.height {
-            below
+        let y = if size.height <= below || below >= above {
+            self.anchor.y + self.anchor.height + SP1
         } else {
-            (self.anchor.y - size.height - 4.0).max(0.0)
+            self.anchor.y - size.height - SP1
         };
-        let x = self.anchor.x.min(bounds.width - size.width - 8.0).max(0.0);
-        node.move_to(Point::new(x, y))
-    }
-
-    fn draw(
-        &self,
-        renderer: &mut Renderer,
-        theme: &Theme,
-        style: &renderer::Style,
-        layout: Layout<'_>,
-        cursor: mouse::Cursor,
-    ) {
-        self.popup.as_widget().draw(
-            self.tree,
-            renderer,
-            theme,
-            style,
-            layout,
-            cursor,
-            &layout.bounds(),
-        );
+        let x = self.anchor.x.min(bounds.width - size.width - SP2).max(SP2);
+        node.move_to(Point::new(x, y.max(SP1)))
     }
 
     fn update(
@@ -206,15 +214,9 @@ impl<M: Clone> overlay::Overlay<M, Theme, Renderer> for Hung<'_, '_, M> {
         clipboard: &mut dyn Clipboard,
         shell: &mut Shell<'_, M>,
     ) {
-        self.popup.as_widget_mut().update(
-            self.tree,
-            event,
-            layout,
-            cursor,
-            renderer,
-            clipboard,
-            shell,
-            &layout.bounds(),
+        let viewport = layout.bounds();
+        self.menu.as_widget_mut().update(
+            self.tree, event, layout, cursor, renderer, clipboard, shell, &viewport,
         );
         let outside = matches!(event, Event::Mouse(mouse::Event::ButtonPressed(_)))
             && !cursor.is_over(layout.bounds());
@@ -225,7 +227,7 @@ impl<M: Clone> overlay::Overlay<M, Theme, Renderer> for Hung<'_, '_, M> {
                 ..
             })
         );
-        if (outside || escape) && !shell.is_event_captured() {
+        if outside || escape {
             shell.publish(self.on_close.clone());
             shell.capture_event();
         }
@@ -237,12 +239,34 @@ impl<M: Clone> overlay::Overlay<M, Theme, Renderer> for Hung<'_, '_, M> {
         cursor: mouse::Cursor,
         renderer: &Renderer,
     ) -> mouse::Interaction {
-        self.popup.as_widget().mouse_interaction(
+        let viewport = layout.bounds();
+        let inner = self
+            .menu
+            .as_widget()
+            .mouse_interaction(self.tree, layout, cursor, &viewport, renderer);
+        if inner == mouse::Interaction::default() && cursor.is_over(layout.bounds()) {
+            mouse::Interaction::Idle
+        } else {
+            inner
+        }
+    }
+
+    fn draw(
+        &self,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &renderer::Style,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+    ) {
+        self.menu.as_widget().draw(
             self.tree,
+            renderer,
+            theme,
+            style,
             layout,
             cursor,
             &layout.bounds(),
-            renderer,
-        )
+        );
     }
 }

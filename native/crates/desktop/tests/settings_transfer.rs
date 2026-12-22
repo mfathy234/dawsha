@@ -7,13 +7,13 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-static NEXT_FOLDER: AtomicUsize = AtomicUsize::new(0);
-
+/// A folder of its own for each test: they run at the same time, and one must not empty another's.
 fn temp_folder() -> PathBuf {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
     let folder = std::env::temp_dir().join(format!(
         "dawsha-settings-transfer-test-{}-{}",
         std::process::id(),
-        NEXT_FOLDER.fetch_add(1, Ordering::Relaxed)
+        NEXT.fetch_add(1, Ordering::Relaxed)
     ));
     let _ = fs::remove_dir_all(&folder);
     fs::create_dir_all(&folder).expect("temporary folder is created");
@@ -130,4 +130,51 @@ fn preview_names_each_command_that_will_be_added_or_changed() {
         .lines
         .iter()
         .all(|line| !line.contains("runCommands") && !line.contains("worktreeSetup")));
+}
+
+#[test]
+fn agent_status_travels_with_an_export_but_never_turns_control_on() {
+    let folder = temp_folder();
+    let path = folder.join("agents.json");
+    let mut theirs = Settings::default();
+    theirs.agent_status.control = true;
+    theirs.agent_status.codex = false;
+    theirs.agent_status.ask_prompt = false;
+    export_to(&path, &theirs).expect("export");
+
+    let preview = read_import(&path, &Settings::default()).expect("valid");
+    let merged = apply_import(&Settings::default(), &preview).expect("applies");
+    assert!(
+        !merged.agent_status.control,
+        "an import never turns control on"
+    );
+    assert!(!merged.agent_status.codex);
+    assert!(!merged.agent_status.ask_prompt);
+    assert!(
+        preview.lines.iter().any(|l| l.contains("stays off")),
+        "{:?}",
+        preview.lines
+    );
+
+    let mut on = Settings::default();
+    on.agent_status.control = true;
+    let preview = read_import(&path, &on).expect("valid");
+    assert!(
+        apply_import(&on, &preview)
+            .expect("applies")
+            .agent_status
+            .control
+    );
+}
+
+#[test]
+fn an_import_with_agent_switches_that_are_not_booleans_is_refused() {
+    let folder = temp_folder();
+    let path = folder.join("bad-agents.json");
+    fs::write(
+        &path,
+        r#"{"app":"dawsha","kind":"settings-export","version":1,"data":{"agentStatus":{"agentControlCodex":"no"}}}"#,
+    )
+    .expect("written");
+    assert!(read_import(&path, &Settings::default()).is_err());
 }

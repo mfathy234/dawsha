@@ -165,7 +165,7 @@ fn scripts_section<'a>(state: &'a HttpState, look: &Look, height: f32) -> Elemen
             .collect();
         ui::menu(look, 300.0, items)
     });
-    let snippets = ui::dropdown(
+    let snippets = ui::hung_menu(
         http_buttons::quiet(
             look,
             None,

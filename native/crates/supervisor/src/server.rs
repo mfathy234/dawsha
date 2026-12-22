@@ -1,7 +1,8 @@
 //! The supervisor loop: admits one window at a time and streams session screens to it.
 //! A newer window revokes the older one; sessions keep running while no window is connected.
 
-use crate::pane_env::{pane_environment, Launch};
+use crate::folder_checks::FolderChecks;
+use crate::pane_env::{control_environment, new_pane_token, pane_environment, Launch};
 use crate::recording;
 use crate::session::{Session, SpawnSpec};
 use dawsha_core::conn::Conn;
@@ -9,15 +10,17 @@ use dawsha_core::handshake::{Credential, Gate};
 use dawsha_core::ids::{IdGen, SessionId};
 use dawsha_core::message::Message;
 use dawsha_core::message::TerminalEventData;
+use dawsha_core::pane_token::PaneToken;
 use dawsha_core::recording::RecordingEntry;
 use dawsha_recordings::Recorder;
 use dawsha_terminal::osc::OscEvent;
 use interprocess::local_socket::prelude::*;
 use interprocess::local_socket::{GenericNamespaced, ListenerOptions, Stream};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::Arc;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 /// One end of a connection. Both ends share the stream: `&Stream` reads and writes, so the reader
@@ -50,8 +53,10 @@ fn halves(stream: Stream) -> (Half, Half) {
 /// Largest frame either side accepts (a full screen snapshot fits easily).
 pub const MAX_FRAME: usize = 4 * 1024 * 1024;
 /// Protocol version spoken by this build.
-pub const PROTOCOL: u16 = 1;
+pub const PROTOCOL: u16 = 2;
 const TICK: Duration = Duration::from_millis(16);
+/// The most history lines one `ReadTail` answers.
+const MOST_TAIL_LINES: usize = 2_000;
 
 enum Event {
     Client(u64, Conn<io::Empty, Half>),
@@ -61,11 +66,21 @@ enum Event {
 
 /// Runs the supervisor until every session has exited and no window has been connected for `idle_exit`.
 pub fn serve(name: &str, credential: Credential, idle_exit: Duration) -> io::Result<()> {
+    serve_with_protocol(name, credential, idle_exit, PROTOCOL)
+}
+
+/// Runs a supervisor using the supplied protocol version.
+pub fn serve_with_protocol(
+    name: &str,
+    credential: Credential,
+    idle_exit: Duration,
+    version: u16,
+) -> io::Result<()> {
     let listener = ListenerOptions::new()
         .name(name.to_ns_name::<GenericNamespaced>()?)
         .create_sync()?;
     let (tx, rx) = mpsc::channel();
-    std::thread::spawn(move || accept_loop(listener, Gate::new(credential, PROTOCOL), tx));
+    std::thread::spawn(move || accept_loop(listener, Gate::new(credential, version), tx));
     Supervisor::new().run(rx, idle_exit);
     Ok(())
 }
@@ -113,7 +128,12 @@ fn read_loop(generation: u64, mut reader: Conn<Half, io::Sink>, tx: Sender<Event
 struct Supervisor {
     sessions: BTreeMap<SessionId, Session>,
     commands: BTreeMap<SessionId, String>,
+    terminal_progress: BTreeMap<SessionId, (u8, u8)>,
     launches: BTreeMap<SessionId, Launch>,
+    tokens: BTreeMap<SessionId, PaneToken>,
+    /// The sessions that run a plain shell; only their folder is followed.
+    shells: BTreeSet<SessionId>,
+    folders: FolderChecks,
     ids: IdGenHolder,
     client: Option<(u64, Conn<io::Empty, Half>)>,
     recorder: Recorder,
@@ -148,7 +168,11 @@ impl Supervisor {
         Self {
             sessions: BTreeMap::new(),
             commands: BTreeMap::new(),
+            terminal_progress: BTreeMap::new(),
             launches: BTreeMap::new(),
+            tokens: BTreeMap::new(),
+            shells: BTreeSet::new(),
+            folders: FolderChecks::new(Arc::new(crate::paths::existing_folder)),
             ids: IdGenHolder::default(),
             client: None,
             recorder: recording::new_recorder(folder.clone()),
@@ -206,6 +230,19 @@ impl Supervisor {
         for (id, session) in &mut self.sessions {
             let bytes = session.pump();
             recording::note(self.recorder.output(&recording::key(*id), &bytes));
+            for event in session.take_osc_events() {
+                match event {
+                    OscEvent::Progress { state, percent } => {
+                        store_progress(&mut self.terminal_progress, *id, state, percent);
+                    }
+                    OscEvent::Directory(folder) => {
+                        if self.shells.contains(id) {
+                            self.folders.request(*id, folder);
+                        }
+                    }
+                    OscEvent::CommandFinished { .. } => {}
+                }
+            }
             let command = self.commands.get(id).cloned().unwrap_or_default();
             out.push(Message::Info {
                 session: *id,
@@ -214,25 +251,57 @@ impl Supervisor {
             if let Some(launch) = self.launches.get(id) {
                 out.push(started_message(*id, launch));
             }
+            if let Some(token) = self.tokens.get(id) {
+                out.push(Message::PaneToken {
+                    session: *id,
+                    token: token.clone(),
+                });
+            }
             out.push(Message::Snapshot(session.snapshot(generation)));
+            if let Some((state, percent)) = self.terminal_progress.get(id) {
+                out.push(Message::TerminalEvent {
+                    session: *id,
+                    event: TerminalEventData::Progress {
+                        state: *state,
+                        percent: *percent,
+                    },
+                });
+            }
+            if let Some(links) = session.take_links() {
+                out.push(Message::Links {
+                    session: *id,
+                    links,
+                });
+            }
+            out.push(Message::RecordingPaused {
+                session: *id,
+                paused: self.recorder.is_paused(&recording::key(*id)),
+            });
         }
         self.send_all(out);
+    }
+
+    fn type_into(&mut self, session: SessionId, bytes: &[u8]) {
+        if let Some(s) = self.sessions.get_mut(&session) {
+            let was_scrolled = s.display_offset() > 0;
+            // A write error means the program has exited; tick reports that.
+            let _ = s.type_input(bytes);
+            if was_scrolled {
+                self.send_all(vec![Message::Scrolled { session, offset: 0 }]);
+            }
+        }
+        let typed = String::from_utf8_lossy(bytes);
+        recording::note(self.recorder.input(&recording::key(session), &typed));
     }
 
     fn on_message(&mut self, message: Message) {
         let generation = self.live().unwrap_or(0);
         match message {
-            Message::Input { session, bytes } => {
-                if let Some(s) = self.sessions.get_mut(&session) {
-                    let was_scrolled = s.display_offset() > 0;
-                    // A write error means the program has exited; tick reports that.
-                    let _ = s.type_input(&bytes);
-                    if was_scrolled {
-                        self.send_all(vec![Message::Scrolled { session, offset: 0 }]);
-                    }
+            Message::Input { session, bytes } => self.type_into(session, &bytes),
+            Message::PasteText { session, text } => {
+                if let Some(bytes) = self.sessions.get(&session).map(|s| s.insertion(&text)) {
+                    self.type_into(session, &bytes);
                 }
-                let typed = String::from_utf8_lossy(&bytes);
-                recording::note(self.recorder.input(&recording::key(session), &typed));
             }
             Message::Scroll { session, lines } => {
                 if let Some(s) = self.sessions.get_mut(&session) {
@@ -274,7 +343,25 @@ impl Supervisor {
                     cols,
                     rows,
                 };
-                self.spawn(generation, spec, &cwd);
+                self.spawn(generation, spec, &cwd, None);
+            }
+            Message::SpawnAsk {
+                request,
+                program,
+                args,
+                cols,
+                rows,
+                cwd,
+            } => {
+                let spec = SpawnSpec {
+                    program,
+                    args,
+                    cwd: None,
+                    env: vec![],
+                    cols,
+                    rows,
+                };
+                self.spawn(generation, spec, &cwd, Some(request));
             }
             Message::Kill { session } => {
                 if let Some(s) = self.sessions.get_mut(&session) {
@@ -290,6 +377,45 @@ impl Supervisor {
                 let removed =
                     recording::delete(&self.recording_folder, &self.live_recordings(), &ids);
                 self.send_all(vec![Message::Deleted { removed }]);
+            }
+            Message::ReadTail {
+                session,
+                lines,
+                request,
+            } => {
+                let lines =
+                    usize::try_from(lines).map_or(MOST_TAIL_LINES, |n| n.min(MOST_TAIL_LINES));
+                let text = self
+                    .sessions
+                    .get(&session)
+                    .map_or_else(String::new, |s| s.tail(lines));
+                self.send_all(vec![Message::Tail { request, text }]);
+            }
+            Message::SetRecordingPaused { session, paused } => {
+                let result = self.recorder.set_paused(&recording::key(session), paused);
+                match result {
+                    Ok(paused) => self.send_all(vec![Message::RecordingPaused { session, paused }]),
+                    Err(error) => self.send_all(vec![Message::Notice {
+                        text: format!("Could not change recording pause state: {error}"),
+                    }]),
+                }
+            }
+            Message::SetRecordingTitle { session, title } => {
+                let key = recording::key(session);
+                let result = if self.recorder.is_paused(&key).is_some() {
+                    self.recorder.set_title(&key, &title)
+                } else {
+                    Err(io::Error::new(
+                        io::ErrorKind::NotFound,
+                        "This session is not being recorded.",
+                    ))
+                };
+                let error = result.err().map(|error| error.to_string());
+                self.send_all(vec![Message::RecordingTitleResult {
+                    session,
+                    title,
+                    error,
+                }]);
             }
             _ => {}
         }
@@ -327,20 +453,39 @@ impl Supervisor {
         recording::list(Path::new(&self.recording_folder), &self.live_recordings())
     }
 
-    fn spawn(&mut self, generation: u64, spec: SpawnSpec, cwd: &str) {
+    fn spawn(&mut self, generation: u64, spec: SpawnSpec, cwd: &str, ask_request: Option<u64>) {
         let folder = (!cwd.is_empty()).then(|| std::path::PathBuf::from(cwd));
         if let Some(dir) = folder.as_ref().filter(|d| !d.is_dir()) {
             let text = format!(
                 "The folder {} does not exist, so nothing was started.",
                 dir.display()
             );
-            self.send_all(vec![Message::Notice { text }]);
+            let mut messages = vec![Message::Notice { text }];
+            if let Some(request) = ask_request {
+                messages.push(Message::SpawnAskResult {
+                    request,
+                    session: None,
+                });
+            }
+            self.send_all(messages);
             return;
         }
         let id = self.ids.0.next_id();
+        let token = new_pane_token();
+        let mut env = pane_environment(id);
+        match &token {
+            Some(token) => {
+                let own = std::env::current_exe().ok();
+                env.extend(control_environment(
+                    token,
+                    own.as_deref().and_then(Path::parent),
+                ));
+            }
+            None => crate::paths::log("no secure random source, so this pane has no agent secret"),
+        }
         let spec = SpawnSpec {
             cwd: folder,
-            env: pane_environment(id),
+            env,
             ..spec
         };
         let command = std::iter::once(spec.program.as_str())
@@ -359,16 +504,31 @@ impl Supervisor {
                 };
                 let started = started_message(id, &launch);
                 self.sessions.insert(id, session);
+                if recording::agent_for(&spec.program) == "shell" {
+                    self.shells.insert(id);
+                }
                 self.commands.insert(id, command.clone());
                 self.launches.insert(id, launch);
-                self.send_all(vec![
+                let mut out = Vec::new();
+                if let Some(request) = ask_request {
+                    out.push(Message::SpawnAskResult {
+                        request,
+                        session: Some(id),
+                    });
+                }
+                out.extend([
                     Message::Info {
                         session: id,
                         command,
                     },
                     started,
-                    Message::Snapshot(snapshot),
                 ]);
+                if let Some(token) = token {
+                    self.tokens.insert(id, token.clone());
+                    out.push(Message::PaneToken { session: id, token });
+                }
+                out.push(Message::Snapshot(snapshot));
+                self.send_all(out);
             }
             Err(e) => {
                 crate::paths::log(&format!("could not start {}: {e}", spec.program));
@@ -376,7 +536,14 @@ impl Supervisor {
                     "Could not start {}. Check that it is installed, or pick another shell in Settings.",
                     spec.program
                 );
-                self.send_all(vec![Message::Notice { text }]);
+                let mut messages = vec![Message::Notice { text }];
+                if let Some(request) = ask_request {
+                    messages.push(Message::SpawnAskResult {
+                        request,
+                        session: None,
+                    });
+                }
+                self.send_all(messages);
             }
         }
     }
@@ -391,6 +558,7 @@ impl Supervisor {
             for event in session.take_osc_events() {
                 let event = match event {
                     OscEvent::Progress { state, percent } => {
+                        store_progress(&mut self.terminal_progress, *id, state, percent);
                         TerminalEventData::Progress { state, percent }
                     }
                     OscEvent::CommandFinished {
@@ -404,18 +572,31 @@ impl Supervisor {
                         command,
                         folder,
                     },
-                    OscEvent::Directory(folder) => TerminalEventData::Directory(folder),
+                    OscEvent::Directory(folder) => {
+                        if self.shells.contains(id) {
+                            self.folders.request(*id, folder);
+                        }
+                        continue;
+                    }
                 };
                 out.push(Message::TerminalEvent {
                     session: *id,
                     event,
                 });
             }
-            if let Some(delta) = session.take_delta(generation) {
-                out.push(Message::Delta(delta));
+            let delta = session.take_delta(generation);
+            // Links are read only after output or a redraw: walking every cell on every tick costs.
+            let redrawn = !bytes.is_empty() || delta.is_some();
+            out.extend(delta.map(Message::Delta));
+            if let Some(links) = redrawn.then(|| session.take_links()).flatten() {
+                out.push(Message::Links {
+                    session: *id,
+                    links,
+                });
             }
             if let Some(code) = session.exit_code() {
-                let bytes = session.pump();
+                let mut bytes = session.pump();
+                bytes.extend(session.take_held());
                 recording::note(self.recorder.output(&recording::key(*id), &bytes));
                 if let Some(delta) = session.take_delta(generation) {
                     out.push(Message::Delta(delta));
@@ -428,11 +609,28 @@ impl Supervisor {
                 ended.push(*id);
             }
         }
+        for (session, folder) in self.folders.answers() {
+            if let Some(launch) = self.launches.get_mut(&session) {
+                launch.cwd.clone_from(&folder);
+                out.push(Message::TerminalEvent {
+                    session,
+                    event: TerminalEventData::Directory(folder),
+                });
+            }
+        }
         recording::note(self.recorder.flush());
         for id in ended {
-            self.sessions.remove(&id);
+            if let Some(mut session) = self.sessions.remove(&id) {
+                if let Err(text) = session.cleanup_integration() {
+                    out.push(Message::Notice { text });
+                }
+            }
             self.commands.remove(&id);
             self.launches.remove(&id);
+            self.terminal_progress.remove(&id);
+            self.tokens.remove(&id);
+            self.shells.remove(&id);
+            self.folders.forget(id);
         }
         if self.client.is_some() {
             self.send_all(out);
@@ -452,15 +650,33 @@ impl Supervisor {
     }
 }
 
+fn store_progress(
+    progress: &mut BTreeMap<SessionId, (u8, u8)>,
+    id: SessionId,
+    state: u8,
+    percent: u8,
+) {
+    if state == 0 {
+        progress.remove(&id);
+    } else {
+        progress.insert(id, (state, percent));
+    }
+}
+
 /// Connects to a running supervisor and completes the handshake.
 pub fn connect(name: &str, credential: Credential) -> io::Result<Connection> {
+    connect_version(name, credential, PROTOCOL)
+}
+
+/// Connects to a running supervisor using the requested protocol version.
+pub fn connect_version(name: &str, credential: Credential, version: u16) -> io::Result<Connection> {
     let stream = Stream::connect(name.to_ns_name::<GenericNamespaced>()?)?;
     let (recv, send) = halves(stream);
     let mut reader = Conn::new(recv, io::sink(), MAX_FRAME);
     let mut writer = Conn::new(io::empty(), send, MAX_FRAME);
     writer
         .send(&Message::Hello {
-            version: PROTOCOL,
+            version,
             credential,
         })
         .map_err(io::Error::other)?;

@@ -1,251 +1,303 @@
-//! The Services page header, tabs, overview and confirmation dialog, built with the design system.
+//! The Services screen: one header, the Run commands panel under it, the chosen page and the log pane.
 
-use super::services_lists::{deps_section, note, ports_section, section, service_section};
-use super::services_local::local_section;
-use super::services_pages::{containers_page, environments_page, performance_page};
-use crate::app::Msg;
-use crate::recent;
-use crate::services_ui::{self as service, Ask, Msg as ServicesMsg, Page, ServicesState, PAGES};
+use super::services_containers::{containers, environments};
+use super::services_logs::logs;
+use super::services_perf::{performance, performance_tools};
+use super::services_ports::ports;
+use super::services_runs::run_panel;
+use super::services_table::overview;
+use crate::app::services_view_ui::project_list;
+use crate::app::{App, Msg};
+use crate::services_ui::{Ask, Msg as ServicesMsg, Page};
+use crate::services_view::ViewMsg;
 use crate::theme::Palette;
-use crate::ui::{self, IconSize, Ink, Kind, Look, Role, SegStyle, Tone};
-use dawsha_services::run_commands::RunCommand;
-use dawsha_services::run_processes::RunSnapshot;
-use iced::widget::{column, row, stack, Column, Space};
+use crate::ui::{self, icons, Choice, Ink, Kind, Look, Role, SegStyle, Severity, Size as Height};
+use iced::alignment::Vertical;
+use iced::widget::{column, container, responsive, row, stack, Space};
 use iced::{Element, Length};
 
-fn act(message: ServicesMsg) -> Msg {
+/// The released app hides the title below this width.
+const TITLE_FROM: f32 = 900.0;
+const PROJECT_WIDTH: f32 = 158.0;
+/// The window's bar above the page.
+const TOP_BAR: f32 = 47.0;
+
+pub(super) fn act(message: ServicesMsg) -> Msg {
     Msg::Services(message)
 }
 
-/// The Services layout's page, with the confirmation layered over its content when needed.
-pub(super) fn services_view(state: &ServicesState, p: Palette) -> Element<'_, Msg> {
+pub(super) fn view_act(message: ViewMsg) -> Msg {
+    Msg::Services(ServicesMsg::View(message))
+}
+
+/// A sentence in place of a page's content.
+pub(super) fn note<'a>(look: &Look, text: impl Into<String>) -> Element<'a, Msg> {
+    container(ui::tc(look, Role::Body, Ink::Text2, text.into()))
+        .padding(ui::tokens::SP5)
+        .width(Length::Fill)
+        .into()
+}
+
+/// The Services screen, with the confirmation and the last result layered over it.
+pub(super) fn services_view(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
-    let content = column![
-        header(state, &look),
-        notice(state, &look),
-        page_tabs(state, &look),
-        page_body(state, p)
-    ]
-    .spacing(ui::tokens::SP5);
-    let mut layers = stack![ui::page(&look, content)];
+    let state = &app.services;
+    let body: Element<'_, Msg> = if state.page == Page::Databases {
+        super::db::databases_view(app, p)
+    } else {
+        responsive(move |size| page_body(app, look, size)).into()
+    };
+    let page = column![header(app, look), ui::seam(&look), body]
+        .width(Length::Fill)
+        .height(Length::Fill);
+    let mut layers = stack![page];
+    if let Some((text, failed)) = &state.notice {
+        let severity = if *failed {
+            Severity::Error
+        } else {
+            Severity::Info
+        };
+        let toast = ui::toast(
+            &look,
+            severity,
+            text.clone(),
+            Vec::new(),
+            view_act(ViewMsg::DismissNotice),
+        );
+        layers = layers.push(
+            container(toast)
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .align_x(iced::alignment::Horizontal::Right)
+                .align_y(Vertical::Bottom)
+                .padding(ui::tokens::SP4),
+        );
+    }
     if let Some(ask) = &state.ask {
         layers = layers.push(ask_dialog(ask, &look));
     }
     layers.into()
 }
 
-fn page_tabs(state: &ServicesState, look: &Look) -> Element<'static, Msg> {
-    ui::segmented(
-        look,
-        SegStyle::Quiet,
-        false,
-        PAGES
-            .iter()
-            .map(|(page, label)| {
-                ui::segment(*label, state.page == *page, act(ServicesMsg::Page(*page)))
-            })
-            .collect(),
-    )
-}
-
-fn page_body(state: &ServicesState, p: Palette) -> Element<'_, Msg> {
-    match state.page {
-        Page::Overview => column![
-            section("Run commands", commands_body(state, p), p),
-            local_section(state, p),
-            service_section(state, p),
-            section("Logs", logs_body(state, p), p),
-            ports_section(state, p),
-            deps_section(state, p),
-        ]
-        .spacing(ui::tokens::SP6)
-        .into(),
-        Page::Containers => section("Containers", containers_page(state, p), p),
-        Page::Environments => section("Environment keys", environments_page(state, p), p),
-        Page::Performance => section("Performance", performance_page(state, p), p),
+fn page_body(app: &App, look: Look, size: iced::Size) -> Element<'_, Msg> {
+    let mut page = column![].width(Length::Fill).height(Length::Fill);
+    if app.services.view.runs_open && app.services.page != Page::Performance {
+        page = page.push(run_panel(app, look, size.height * 0.58));
     }
-}
-
-fn header(state: &ServicesState, look: &Look) -> Element<'static, Msg> {
-    let folder = state
-        .folder
-        .as_deref()
-        .map_or("No folder".to_string(), recent::label);
-    ui::page_header(
-        look,
-        "Services",
-        Some(folder),
-        vec![ui::btn(look, Kind::Default, "Refresh")
-            .on_press(act(ServicesMsg::Refresh))
-            .into()],
-    )
-}
-
-fn notice(state: &ServicesState, look: &Look) -> Element<'static, Msg> {
-    state.notice.as_ref().map_or_else(
-        || Space::new().height(Length::Fixed(0.0)).into(),
-        |(message, failed)| {
-            ui::tc(
-                look,
-                Role::Secondary,
-                if *failed { Ink::Danger } else { Ink::Text2 },
-                message.clone(),
-            )
-            .into()
-        },
-    )
-}
-
-fn commands_body(state: &ServicesState, p: Palette) -> Column<'_, Msg> {
-    let Some(found) = state.discovered.as_ref() else {
-        return match &state.error {
-            Some(error) => note(error.clone(), p),
-            None if state.discovering => note("Looking for run commands…", p),
-            None => note(service::NO_COMMANDS, p),
-        };
+    let body: Element<'_, Msg> = match app.services.page {
+        Page::Overview => split(app, look, overview(app, look, size.width)),
+        Page::Containers => split(app, look, containers(app, look)),
+        Page::Logs => logs(app, look),
+        Page::Environments => environments(app, look),
+        Page::Ports => ports(app, look),
+        Page::Performance => performance(app, look),
+        Page::Databases => Space::new().into(),
     };
-    if found.commands.is_empty() {
-        return found
-            .warnings
-            .iter()
-            .fold(note(service::NO_COMMANDS, p), |body, warning| {
-                body.push(ui::t(&Look::new(p), Role::Caption, warning.clone()))
-            });
-    }
-    found
-        .commands
+    page.push(body).into()
+}
+
+/// The page over the log pane: the logs take 34 % of the page, header included.
+fn split<'a>(app: &'a App, look: Look, top: Element<'a, Msg>) -> Element<'a, Msg> {
+    let window = app.window;
+    let least = if window.width <= 850.0 { 260.0 } else { 176.0 };
+    let below = ((window.height - TOP_BAR) * 0.34).max(least);
+    column![
+        container(top)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .clip(true),
+        container(logs(app, look)).height(Length::Fixed(below)),
+    ]
+    .height(Length::Fill)
+    .into()
+}
+
+fn page_name(page: Page) -> Option<&'static str> {
+    crate::services_ui::PAGES
         .iter()
-        .fold(Column::new().spacing(ui::tokens::SP2), |list, command| {
-            list.push(command_row(state, &found.folder, command, &state.runs, p))
-        })
+        .find(|(candidate, _)| *candidate == page)
+        .map(|(_, name)| *name)
+        .filter(|_| !matches!(page, Page::Performance | Page::Databases))
 }
 
-fn command_row<'a>(
-    state: &ServicesState,
-    folder: &str,
-    command: &'a RunCommand,
-    runs: &[RunSnapshot],
-    p: Palette,
-) -> Element<'a, Msg> {
-    let look = Look::new(p);
-    let selected = state.selected.as_deref() == Some(command.id.as_str());
-    let latest = service::latest_run(runs, folder, &command.id);
-    let active = service::latest_active_run(runs, folder, &command.id);
-    let status = latest.map_or("not running", |run| service::status_word(run.status));
-    let busy = state.busy;
-    let row = ui::list_row(&look, command.name.clone())
-        .secondary(command.display.clone())
-        .selected(selected)
-        .on_press(act(ServicesMsg::Select(command.id.clone())))
-        .trailing(ui::chip(
-            &look,
-            command_tone(latest.map(|run| run.status)),
-            status,
-        ))
-        .trailing(action(
-            ui::icons::PLAY,
-            "Start",
-            (!busy && active.is_none()).then(|| act(ServicesMsg::Start(command.id.clone()))),
-            &look,
-        ))
-        .trailing(action(
-            ui::icons::REPLAY,
-            "Restart",
-            (!busy && latest.is_some()).then(|| act(ServicesMsg::Restart(command.id.clone()))),
-            &look,
-        ))
-        .trailing(action(
-            ui::icons::CLOSE,
-            "Stop",
-            (!busy)
-                .then(|| active.map(|run| act(ServicesMsg::Stop(run.id.clone()))))
-                .flatten(),
-            &look,
-        ));
-    row.into()
-}
-
-fn command_tone(status: Option<dawsha_services::run_processes::RunStatus>) -> Tone {
-    match status {
-        Some(dawsha_services::run_processes::RunStatus::Running) => Tone::Done,
-        Some(dawsha_services::run_processes::RunStatus::Failed)
-        | Some(dawsha_services::run_processes::RunStatus::Exited) => Tone::Error,
-        Some(dawsha_services::run_processes::RunStatus::Stopping)
-        | Some(dawsha_services::run_processes::RunStatus::Stopped)
-        | None => Tone::Muted,
-    }
-}
-
-fn action(
-    icon: ui::icons::Icon,
-    label: &'static str,
-    message: Option<Msg>,
-    look: &Look,
-) -> Element<'static, Msg> {
-    ui::icon_btn(look, icon, label, IconSize::Sm, false, message)
-}
-
-fn logs_body(state: &ServicesState, p: Palette) -> Column<'_, Msg> {
-    let look = Look::new(p);
-    let search = ui::field(&look, "Search logs", &state.log_query)
-        .search()
-        .compact()
-        .on_input(|value| act(ServicesMsg::LogQuery(value)));
-    let levels = ui::segmented(
+/// The page switch: two pages of their own and a third that names the chosen one of the others.
+fn tabs(app: &App, look: Look) -> Element<'_, Msg> {
+    let page = app.services.page;
+    let other = page_name(page);
+    let tab = |label: &str, icon, target| {
+        ui::segment(label, page == target, act(ServicesMsg::Page(target))).lead(icon)
+    };
+    let switch = ui::segmented(
         &look,
-        SegStyle::Quiet,
-        true,
-        [
-            ("All levels", ""),
-            ("Info", "info"),
-            ("Warnings", "warn"),
-            ("Errors", "error"),
-        ]
-        .into_iter()
-        .map(|(label, value)| {
+        SegStyle::Accent,
+        false,
+        vec![
+            tab("Performance", icons::CHART, Page::Performance),
+            tab("Databases", icons::DATABASE, Page::Databases),
             ui::segment(
-                label,
-                state.log_level == value,
-                act(ServicesMsg::LogLevel(value.to_string())),
+                other.unwrap_or("More"),
+                other.is_some(),
+                act(ServicesMsg::ToggleMore),
             )
-        })
-        .collect(),
+            .trail(icons::CHEVRON_DOWN),
+        ],
     );
-    let selected = service::latest_run(
-        &state.runs,
-        state.discovered.as_ref().map_or("", |f| f.folder.as_str()),
-        state.selected.as_deref().unwrap_or(""),
-    )
-    .map(|run| run.id.clone());
-    let rows = service::log_rows(
-        &state.runs,
-        selected.as_deref(),
-        &state.log_query,
-        &state.log_level,
-    );
-    let lines = if rows.is_empty() {
-        let message = if !state.log_query.is_empty() || !state.log_level.is_empty() {
-            "No output matches these filters."
-        } else if state.selected.is_some() {
-            "Waiting for log output…"
-        } else {
-            "Select a service or start a project command to see its output here."
-        };
-        note(message, p)
-    } else {
-        rows.into_iter()
-            .fold(Column::new().spacing(ui::tokens::SP1), |list, line| {
-                list.push(
-                    row![
-                        ui::t(&look, Role::Caption, line.level).width(Length::Fixed(48.0)),
-                        ui::t(&look, Role::MonoSm, line.name).width(Length::Fixed(120.0)),
-                        ui::t(&look, Role::Secondary, line.message)
-                    ]
-                    .spacing(ui::tokens::SP2),
+    let menu = app.services.more_open.then(|| {
+        let items = crate::services_ui::PAGES
+            .iter()
+            .filter(|(target, _)| page_name(*target).is_some())
+            .map(|&(target, name)| {
+                ui::menu_item(
+                    &look,
+                    ui::Lead::None,
+                    name,
+                    None,
+                    page == target,
+                    Some(act(ServicesMsg::Page(target))),
                 )
             })
+            .collect();
+        ui::menu(&look, 180.0, items)
+    });
+    ui::popover::anchored(switch, menu, act(ServicesMsg::ToggleMore))
+}
+
+/// How wide a small button with an icon is.
+pub(super) fn button_width(label: &str) -> f32 {
+    ui::text_width(label, Role::Label, None) + 2.0 * ui::tokens::SP3 + 14.0 + ui::tokens::SP2
+}
+
+fn project_tools(app: &App, look: Look) -> (f32, Element<'_, Msg>) {
+    let projects = project_list(app);
+    let has = !projects.is_empty();
+    let room = PROJECT_WIDTH - 48.0;
+    let choices: Vec<Choice> = if has {
+        projects
+            .iter()
+            .map(|(folder, name)| {
+                Choice::new(folder.clone(), ui::fit_width(name, room, Role::Body, None))
+            })
+            .collect()
+    } else {
+        vec![Choice::new("", "No project")]
     };
-    column![search, levels, ui::card(&look, ui::scroll(&look, lines))].spacing(ui::tokens::SP2)
+    let shown = app.services.folder.as_deref().unwrap_or_default();
+    let selected = projects
+        .iter()
+        .find(|(folder, _)| crate::recent::same(folder, shown))
+        .map_or("", |(folder, _)| folder.as_str());
+    let picker = ui::select_field(&look, choices, selected, PROJECT_WIDTH, |folder| {
+        view_act(ViewMsg::PickProject(folder))
+    });
+    let tool = |label: &'static str, icon, message: Option<Msg>| {
+        ui::btn(&look, Kind::Default, label)
+            .size(Height::Sm)
+            .icon(icon)
+            .on_press_maybe(message)
+    };
+    let width = PROJECT_WIDTH
+        + ["Add project", "Refresh", "Run commands"]
+            .iter()
+            .map(|label| button_width(label) + ui::tokens::SP2)
+            .sum::<f32>();
+    let tools = row![
+        picker,
+        tool(
+            "Add project",
+            icons::PLUS,
+            Some(view_act(ViewMsg::AddProject))
+        ),
+        tool("Refresh", icons::REFRESH, Some(act(ServicesMsg::Refresh))),
+        tool(
+            "Run commands",
+            icons::PLAY,
+            has.then(|| view_act(ViewMsg::ToggleRuns))
+        ),
+    ]
+    .spacing(ui::tokens::SP2)
+    .align_y(Vertical::Center);
+    (width, tools.into())
+}
+
+fn database_tools(app: &App, look: Look) -> (f32, Element<'_, Msg>) {
+    use crate::app::db::DbMsg;
+    let mut tools = row![].spacing(ui::tokens::SP2).align_y(Vertical::Center);
+    let mut width = 0.0;
+    let tool = |label: &'static str, icon| {
+        ui::btn(&look, Kind::Default, label)
+            .size(Height::Sm)
+            .icon(icon)
+    };
+    if !app.db.selected.is_empty() && app.db.engine() != "mongodb" {
+        width += button_width("New query") + ui::tokens::SP2;
+        tools =
+            tools.push(tool("New query", icons::PLUS).on_press(Msg::Databases(DbMsg::NewQuery)));
+    }
+    width += button_width("New connection");
+    tools = tools.push(
+        tool("New connection", icons::PLUS).on_press_maybe(
+            app.db
+                .load_error
+                .is_none()
+                .then_some(Msg::Databases(DbMsg::OpenForm)),
+        ),
+    );
+    if !app.db.selected.is_empty() {
+        width += button_width("Ask agent") + ui::tokens::SP2;
+        tools = tools.push(ui::tip_on(
+            &look,
+            ui::btn(&look, Kind::Default, "Ask agent")
+                .size(Height::Sm)
+                .on_press_maybe(
+                    crate::app::db::ask_table(app).map(|_| Msg::Databases(DbMsg::AskAgent)),
+                ),
+            "Add this table and its columns to a session prompt".to_owned(),
+        ));
+    }
+    (width, tools.into())
+}
+
+/// One line when everything fits, else the title and pages over the page's own tools.
+fn header(app: &App, look: Look) -> Element<'_, Msg> {
+    let line = responsive(move |size| header_at(app, look, size.width)).height(Length::Shrink);
+    let chrome = look.p.chrome;
+    ui::card::region(chrome, line)
+        .padding([10.0, ui::tokens::SP4])
+        .width(Length::Fill)
+        .into()
+}
+
+fn header_at(app: &App, look: Look, width: f32) -> Element<'_, Msg> {
+    let (tools_width, tools) = match app.services.page {
+        Page::Performance => performance_tools(app, look),
+        Page::Databases => database_tools(app, look),
+        _ => project_tools(app, look),
+    };
+    let mut head = row![].spacing(ui::tokens::SP2).align_y(Vertical::Center);
+    let mut used = 0.0;
+    // The width the responsive measures is inside the bar's own padding.
+    if width + 2.0 * ui::tokens::SP4 > TITLE_FROM {
+        head = head
+            .push(ui::t(&look, Role::PageTitle, "Services"))
+            .push(Space::new().width(ui::tokens::SP1));
+        used += ui::text_width("Services", Role::PageTitle, None) + 3.0 * ui::tokens::SP2;
+    }
+    let other = page_name(app.services.page).unwrap_or("More");
+    used += ["Performance", "Databases", other]
+        .iter()
+        .map(|label| ui::text_width(label, Role::Label, None) + 28.0 + 14.0 + 4.0)
+        .sum::<f32>()
+        + 8.0;
+    head = head.push(tabs(app, look));
+    if used + ui::tokens::SP4 + tools_width <= width {
+        return head
+            .push(Space::new().width(Length::Fill))
+            .push(tools)
+            .into();
+    }
+    column![head, row![Space::new().width(Length::Fill), tools]]
+        .spacing(ui::tokens::SP2)
+        .into()
 }
 
 /// The confirmation dialog for freeing a port, removing a command, or updating packages.

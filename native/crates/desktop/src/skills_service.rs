@@ -3,9 +3,10 @@
 
 use dawsha_skills::{
     export_skill, export_skills, install_skill, list_skills, remove_installed_skill, skill_status,
-    BulkSkillExport, SkillEntry, SkillHomes, SkillLocations, SkillStatus,
+    BulkSkillExport, InstallState, SkillEntry, SkillHomes, SkillLocations, SkillStatus,
 };
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 /// The sentence shown when the home folder cannot be found.
 const NO_HOME: &str = "Could not find your home folder.";
@@ -28,6 +29,8 @@ pub struct SkillsUpdate {
     pub entries: Vec<SkillEntry>,
     /// The Dawsha skill's state for each agent.
     pub status: SkillStatus,
+    /// Files an install would overwrite because their words differ; when any, nothing was written.
+    pub differs: Vec<PathBuf>,
 }
 
 /// A change to the Dawsha skill for Claude and Codex.
@@ -35,6 +38,8 @@ pub struct SkillsUpdate {
 pub enum SkillOp {
     /// Write the current Dawsha skill for both agents.
     Install,
+    /// Write it over files that differ, after the person agreed.
+    Replace,
     /// Delete the Dawsha skill from both agents.
     Remove,
 }
@@ -68,7 +73,21 @@ pub fn load_skills(
     Ok(SkillsUpdate {
         entries: list_skills(&scan_locations(loc, projects)),
         status: skill_status(&loc.homes),
+        differs: Vec::new(),
     })
+}
+
+/// The installed skill files whose words are not Dawsha's.
+fn differing_files(homes: &SkillHomes) -> Vec<PathBuf> {
+    let status = skill_status(homes);
+    [
+        (&status.claude, &homes.claude),
+        (&status.codex, &homes.codex),
+    ]
+    .into_iter()
+    .filter(|(state, _)| **state == InstallState::Outdated)
+    .map(|(_, home)| home.join("skills").join("dawsha").join("SKILL.md"))
+    .collect()
 }
 
 /// Installs or removes the Dawsha skill for both agents, then scans again.
@@ -78,8 +97,17 @@ pub fn change_dawsha_skill(
     projects: &[PathBuf],
 ) -> Result<SkillsUpdate, String> {
     let loc = required(locations)?;
+    if *op == SkillOp::Install {
+        let differs = differing_files(&loc.homes);
+        if !differs.is_empty() {
+            return Ok(SkillsUpdate {
+                differs,
+                ..load_skills(locations, projects)?
+            });
+        }
+    }
     let change = match op {
-        SkillOp::Install => install_skill(&loc.homes, &[]),
+        SkillOp::Install | SkillOp::Replace => install_skill(&loc.homes, &[]),
         SkillOp::Remove => remove_installed_skill(&loc.homes, &[]),
     };
     if !change.ok {
@@ -110,4 +138,53 @@ pub fn export_many(
 ) -> Result<BulkSkillExport, String> {
     let loc = required(locations)?;
     export_skills(&scan_locations(loc, projects), ids, folder)
+}
+
+/// Resolves a skill or agent file inside the scanned skills folders for opening.
+pub fn skill_open_path(
+    locations: Option<&SkillsLocations>,
+    id: &str,
+    projects: &[PathBuf],
+) -> Result<PathBuf, String> {
+    let loc = required(locations)?;
+    let scan = scan_locations(loc, projects);
+    let entry = dawsha_skills::resolve_skill(&scan, id)
+        .ok_or_else(|| "Skill is no longer available.".to_string())?;
+    let candidate = if entry.kind == "agent" {
+        entry.path
+    } else {
+        entry.path.join("SKILL.md")
+    };
+    let target = std::fs::canonicalize(candidate)
+        .map_err(|_| "The skill file could not be opened.".to_string())?;
+    let roots = std::iter::once(&scan.shared)
+        .chain(std::iter::once(&scan.claude))
+        .chain(std::iter::once(&scan.codex))
+        .chain(scan.projects.iter())
+        .filter_map(|root| std::fs::canonicalize(root).ok())
+        .collect::<Vec<_>>();
+    if !roots.iter().any(|root| target.starts_with(root)) {
+        return Err("The skill file points outside its installed folder.".into());
+    }
+    Ok(target)
+}
+
+/// Opens a listed skill or agent file in the system's default application.
+pub fn open_skill(
+    locations: Option<&SkillsLocations>,
+    id: &str,
+    projects: &[PathBuf],
+) -> Result<(), String> {
+    let path = skill_open_path(locations, id, projects)?;
+    #[cfg(windows)]
+    let result = Command::new("explorer")
+        .arg(crate::path_utils::plain_path(&path))
+        .spawn();
+    #[cfg(target_os = "macos")]
+    let result = Command::new("open").arg(path).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let result = Command::new("xdg-open").arg(path).spawn();
+    result
+        .map(|_| ())
+        .map_err(|_| "The skill file could not be opened.".into())
 }

@@ -8,6 +8,9 @@ use crate::services::AccountOp;
 use crate::session_outputs::SessionOutput;
 use crate::skills_view::{SkillFilter, SkillKind};
 use crate::usage_view::UsageView;
+use dawsha_agents::inventory::ChatInventory;
+use dawsha_agents::worker_logs::WorkerRow;
+use dawsha_core::ids::SessionId;
 use dawsha_core::recording::RecordingEntry;
 use dawsha_mcp::McpStatusReport;
 use dawsha_skills::{SkillEntry, SkillStatus};
@@ -17,10 +20,12 @@ use std::time::{Duration, Instant};
 pub const USAGE_REFRESH: Duration = Duration::from_secs(30);
 /// How long the Session tab waits before it reads the session log again while it is open (the Electron Session tab refreshes every 3 s).
 pub const SESSION_REFRESH: Duration = Duration::from_secs(3);
+/// How often the In this chat tab refreshes cross-agent workers (Electron scans every 10 seconds).
+pub const WORKERS_REFRESH: Duration = Duration::from_secs(10);
 /// How long the Accounts tab waits before it asks for the limits again while it is open (Electron's limits tick is a minute).
 pub const LIMITS_REFRESH: Duration = Duration::from_secs(60);
 
-/// The panel's two tabs.
+/// The side panel's tabs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PanelTab {
     /// The saved Claude accounts.
@@ -32,6 +37,8 @@ pub enum PanelTab {
     Skills,
     /// The focused session's context and the files it wrote.
     Session,
+    /// The focused session's live chat inventory.
+    InChat,
     /// The sessions the supervisor has recorded.
     Recordings,
 }
@@ -44,6 +51,7 @@ impl PanelTab {
             "usage" => Some(Self::Usage),
             "skills" => Some(Self::Skills),
             "session" => Some(Self::Session),
+            "in this chat" | "in_chat" => Some(Self::InChat),
             "recordings" => Some(Self::Recordings),
             _ => None,
         }
@@ -72,7 +80,7 @@ pub struct Panel {
 }
 
 /// What the Usage tab has loaded.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct UsageState {
     /// The last usage that loaded.
     pub view: Option<UsageView>,
@@ -82,6 +90,29 @@ pub struct UsageState {
     pub loading: bool,
     /// When the last read finished.
     pub loaded_at: Option<Instant>,
+    /// Selected CSV export range.
+    pub export_range: dawsha_usage::csv::ExportRange,
+    /// Selected CSV row grouping.
+    pub export_grouping: dawsha_usage::csv::ExportGrouping,
+    /// Last CSV file written by this window.
+    pub export_file: Option<std::path::PathBuf>,
+    /// CSV export is running.
+    pub exporting: bool,
+}
+
+impl Default for UsageState {
+    fn default() -> Self {
+        Self {
+            view: None,
+            error: None,
+            loading: false,
+            loaded_at: None,
+            export_range: dawsha_usage::csv::ExportRange::Month,
+            export_grouping: dawsha_usage::csv::ExportGrouping::DayProjectAgent,
+            export_file: None,
+            exporting: false,
+        }
+    }
 }
 
 /// What the Accounts tab has loaded.
@@ -99,6 +130,109 @@ pub struct AccountsState {
     pub confirm: Option<Confirm>,
     /// When the accounts were last asked for, with the limits that are due fetched.
     pub refreshed_at: Option<Instant>,
+    /// True while the person confirms opening Claude to add an account.
+    pub confirm_add: bool,
+    /// The saved account being renewed, when this is a login update.
+    pub add_replace_id: Option<String>,
+    /// True when a successful Begin Add reply should open a new Claude session.
+    pub open_login_after_add: Option<u64>,
+    /// The id of the account whose display name is being edited.
+    pub editing_id: Option<String>,
+    /// The in-progress display name, kept separate until Save is pressed.
+    pub editing_label: String,
+    /// Account whose rare actions menu is open.
+    pub account_menu: Option<String>,
+    /// Account being dragged to another position.
+    pub drag_source: Option<String>,
+    /// Account currently under the dragged account.
+    pub drag_target: Option<String>,
+    /// Matched Claude conversations waiting for the Ask choice in an account switch.
+    pub tabs_choice: Option<Vec<ClaudeResumeTab>>,
+    /// Claude conversations to resume after one successful account switch request.
+    pub restart_after_switch: Option<(u64, Vec<ClaudeResumeTab>)>,
+    /// When the near-limit check last asked for the accounts.
+    pub watched_at: Option<Instant>,
+    /// The near-limit check's read that is still out.
+    pub watch_id: Option<u64>,
+    /// Why the last near-limit read failed, until one works.
+    pub watch_error: Option<String>,
+    /// The switch that is waiting for its answer.
+    pub switching: Option<PendingSwitch>,
+    /// The sentence about the last switch, with its Undo.
+    pub notice: Option<AccountNotice>,
+    /// Restarted Claude tabs whose new session has not shown up yet.
+    pub resuming: Vec<PendingResume>,
+    /// Restarted Claude tabs that did not start, kept so they can be tried again.
+    pub resume_failed: Vec<FailedResume>,
+}
+
+/// What to say when a switch answers.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PendingSwitch {
+    /// The accounts job that switches.
+    pub request_id: u64,
+    /// The id of the account in use before, when it is a saved one.
+    pub from: Option<String>,
+    /// The name of the account switched to.
+    pub name: String,
+    /// Whether open Claude tabs restart.
+    pub restart: bool,
+    /// How many tabs restart.
+    pub tabs: usize,
+    /// The near-limit decision, when Dawsha switched by itself.
+    pub auto: Option<dawsha_accounts::RotationDecision>,
+}
+
+/// A sentence shown after a switch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountNotice {
+    /// The sentence.
+    pub text: String,
+    /// The account to go back to, and whether the tabs restart again.
+    pub undo: Option<(String, bool)>,
+}
+
+/// A restarted Claude tab waiting for its new session, which takes the old pane's place.
+#[derive(Debug, Clone)]
+pub struct PendingResume {
+    /// The pane being replaced.
+    pub old: SessionId,
+    /// The folder the new session starts in.
+    pub cwd: String,
+    /// The conversation it continues by id.
+    pub conversation: Option<String>,
+    /// The arguments after the program.
+    pub args: Vec<String>,
+    /// The command line the supervisor will report for the new session.
+    pub command: String,
+    /// When it was asked for.
+    pub since: Instant,
+}
+
+/// A restarted Claude tab that did not start.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FailedResume {
+    /// The pane it was to replace.
+    pub old: SessionId,
+    /// The folder it was to start in.
+    pub cwd: String,
+    /// The conversation it was to continue.
+    pub conversation: Option<String>,
+    /// The arguments to try again with.
+    pub args: Vec<String>,
+    /// What went wrong.
+    pub reason: String,
+}
+
+/// A running Claude pane and the information needed to resume it after an account switch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClaudeResumeTab {
+    /// The current native terminal session.
+    pub session: SessionId,
+    /// Claude's conversation id matched to the terminal.
+    pub conversation: Option<String>,
+    /// The folder in which the terminal was started.
+    pub cwd: String,
 }
 
 /// A switch or removal waiting for the user to confirm it, with the account's name for the dialog.
@@ -131,6 +265,8 @@ pub struct SkillsState {
     pub busy: bool,
     /// True while the Remove question for the Dawsha skill is open.
     pub confirm_remove: bool,
+    /// The files the Replace question is about; empty while it is closed.
+    pub replace: Vec<std::path::PathBuf>,
 }
 
 /// What the MCP section of Settings has loaded, the form while it is open, and the Remove question waiting for confirmation.
@@ -165,6 +301,99 @@ pub struct McpRemove {
     pub place: String,
 }
 
+/// The cards of the In this chat tab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ChatCard {
+    /// The plan's steps.
+    Todo,
+    /// Connector servers and their calls.
+    Connectors,
+    /// Files read and changed.
+    Files,
+    /// Skills used.
+    Skills,
+    /// Published pages.
+    Artifacts,
+    /// Pull requests.
+    Pulls,
+    /// Sub-agents and workers.
+    Helpers,
+}
+
+/// Which files the Files card lists.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum FileFilter {
+    /// Every file.
+    #[default]
+    All,
+    /// Edited or created files.
+    Changed,
+    /// Files only read.
+    Read,
+}
+
+/// What the user opened and folded in the In this chat tab.
+#[derive(Debug, Default)]
+pub struct InChatUi {
+    /// Cards folded to their title.
+    pub folded: std::collections::BTreeSet<ChatCard>,
+    /// The connector whose calls are listed.
+    pub open_connector: Option<String>,
+    /// Folders closed in the file tree.
+    pub closed_folders: std::collections::BTreeSet<String>,
+    /// Which files are listed.
+    pub filter: FileFilter,
+    /// Whether the pull requests that are not open are listed.
+    pub earlier_open: bool,
+}
+
+/// A press in the In this chat tab.
+#[derive(Debug, Clone)]
+pub enum InChatMsg {
+    /// Folds or unfolds a card.
+    Fold(ChatCard),
+    /// Opens or closes a connector's calls.
+    Connector(String),
+    /// Opens or closes a folder of the file tree.
+    Folder(String),
+    /// Picks which files are listed.
+    Filter(FileFilter),
+    /// Shows or hides the earlier pull requests.
+    Earlier,
+}
+
+impl InChatUi {
+    /// Applies one press.
+    pub fn update(&mut self, message: InChatMsg) {
+        match message {
+            InChatMsg::Fold(card) => {
+                if !self.folded.remove(&card) {
+                    self.folded.insert(card);
+                }
+            }
+            InChatMsg::Connector(name) => {
+                let open = self.open_connector.as_ref() == Some(&name);
+                self.open_connector = (!open).then_some(name);
+            }
+            InChatMsg::Folder(path) => {
+                if !self.closed_folders.remove(&path) {
+                    self.closed_folders.insert(path);
+                }
+            }
+            InChatMsg::Filter(filter) => self.filter = filter,
+            InChatMsg::Earlier => self.earlier_open = !self.earlier_open,
+        }
+    }
+
+    /// Forgets what belonged to one session; folded cards stay folded.
+    pub fn leave_session(&mut self) {
+        self.open_connector = None;
+        self.closed_folders.clear();
+        self.filter = FileFilter::default();
+        self.earlier_open = false;
+    }
+}
+
 /// What the Session tab has loaded for the focused pane.
 #[derive(Debug, Default)]
 pub struct SessionState {
@@ -178,6 +407,34 @@ pub struct SessionState {
     pub loading: bool,
     /// When the last read finished.
     pub loaded_at: Option<Instant>,
+    /// Cross-agent workers linked to the focused session.
+    pub workers: Vec<WorkerRow>,
+    /// What is opened and folded in the In this chat tab.
+    pub ui: InChatUi,
+    /// What the reads remember between refreshes.
+    pub(crate) reader: std::sync::Arc<std::sync::Mutex<crate::app::chat_reader::ChatReader>>,
+    /// True while a process and worker-log scan is running.
+    pub workers_loading: bool,
+    /// When the worker list was last refreshed.
+    pub workers_loaded_at: Option<Instant>,
+    /// Worker request generation used to discard late answers.
+    pub workers_generation: u64,
+    /// The worker whose detail row is open.
+    pub open_worker: Option<String>,
+    /// Why the worker scan failed.
+    pub workers_error: Option<String>,
+    /// Parsed to-dos, transcript helpers, connectors, skills and pull requests.
+    pub inventory: ChatInventory,
+    /// True while the focused transcript inventory is being refreshed.
+    pub inventory_loading: bool,
+    /// When the focused transcript inventory was last refreshed.
+    pub inventory_loaded_at: Option<Instant>,
+    /// Generation used to discard stale focused-session inventory replies.
+    pub inventory_generation: u64,
+    /// Why the focused transcript inventory could not be read.
+    pub inventory_error: Option<String>,
+    /// The output whose actions are showing.
+    pub menu: Option<String>,
 }
 
 /// What the Recordings tab has loaded and the delete waiting for confirmation.
@@ -185,8 +442,24 @@ pub struct SessionState {
 pub struct RecordingsState {
     /// The recordings the supervisor listed, newest first; None until the first list arrives.
     pub entries: Option<Vec<RecordingEntry>>,
+    /// Search text for the recording picker list.
+    pub query: String,
+    /// Rows matching the search text, prepared when input or the recording list changes.
+    pub filtered_entries: Vec<RecordingEntry>,
     /// The recording the user asked to delete, until they confirm or cancel.
     pub confirm: Option<RecordingDelete>,
+    /// Count and size loaded from the recordings folder.
+    pub stats: Option<dawsha_recordings::Stats>,
+    /// True while the statistics read runs.
+    pub stats_loading: bool,
+    /// How many stopped recordings the user asked to delete, until confirmation or cancellation.
+    pub confirm_all_count: Option<usize>,
+    /// True while a confirmed bulk delete is awaiting the supervisor reply.
+    pub delete_all_pending: bool,
+    /// The number named in the active bulk-delete confirmation.
+    pub delete_all_expected: Option<usize>,
+    /// Deadline for clearing a bulk delete whose supervisor did not answer.
+    pub delete_all_deadline: Option<std::time::Instant>,
 }
 
 /// A recording waiting to be deleted, with its title for the dialog's message and button.
@@ -221,6 +494,15 @@ impl Panel {
                 .is_none_or(|at| now.duration_since(at) >= LIMITS_REFRESH)
     }
 
+    /// True when the near-limit check should read the accounts again: every `every`, one read at a time.
+    pub fn watch_due(&self, now: Instant, every: Duration) -> bool {
+        self.accounts.watch_id.is_none()
+            && self
+                .accounts
+                .watched_at
+                .is_none_or(|at| now.duration_since(at) >= every)
+    }
+
     /// True when the Session tab is open and its last read is older than [`SESSION_REFRESH`] (or it has never been read).
     pub fn session_due(&self, now: Instant) -> bool {
         self.open
@@ -229,6 +511,28 @@ impl Panel {
             && self
                 .session
                 .loaded_at
+                .is_none_or(|at| now.duration_since(at) >= SESSION_REFRESH)
+    }
+
+    /// True when In this chat is visible and its worker scan is due.
+    pub fn workers_due(&self, now: Instant) -> bool {
+        self.open
+            && self.tab == PanelTab::InChat
+            && !self.session.workers_loading
+            && self
+                .session
+                .workers_loaded_at
+                .is_none_or(|at| now.duration_since(at) >= WORKERS_REFRESH)
+    }
+
+    /// True when the visible inventory transcript has not been refreshed within the session interval.
+    pub fn inventory_due(&self, now: Instant) -> bool {
+        self.open
+            && self.tab == PanelTab::InChat
+            && !self.session.inventory_loading
+            && self
+                .session
+                .inventory_loaded_at
                 .is_none_or(|at| now.duration_since(at) >= SESSION_REFRESH)
     }
 }

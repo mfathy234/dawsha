@@ -23,10 +23,19 @@ const OTHER_LIMIT: usize = 60;
 const WINDOW: Duration = Duration::from_secs(60);
 
 /// Credentials the CLI attaches to a request: the pane's id and its secret.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct PaneCredentials {
     pub id: String,
     pub token: String,
+}
+
+impl std::fmt::Debug for PaneCredentials {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PaneCredentials")
+            .field("id", &self.id)
+            .field("token", &"hidden")
+            .finish()
+    }
 }
 
 /// A command from a pane: its arguments (the first is the tool name), the folder it runs in, and its credentials.

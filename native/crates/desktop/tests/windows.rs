@@ -254,6 +254,7 @@ fn focused_window_idle_for_five_minutes_starts_catch_up_absence() {
     app.main_window = Some(main);
     app.settings.catch_up = true;
     app.panes[1].activity = Some(RuleState::Blocked);
+    let _ = update(&mut app, Msg::Window(main, window::Event::Focused));
     let _ = update(
         &mut app,
         Msg::AwayPoll(dawsha_system::away::AwayFacts {

@@ -47,7 +47,7 @@ fn shortcuts_menu<'a>(state: &HttpState, look: &Look) -> Element<'a, Msg> {
             .collect();
         ui::menu(look, 290.0, items)
     });
-    ui::dropdown(
+    ui::hung_menu(
         http_buttons::quiet(
             look,
             None,
@@ -276,7 +276,7 @@ pub(super) fn code_drawer<'a>(state: &HttpState, look: &Look) -> Element<'a, Msg
         ui::menu(look, 220.0, items)
     });
     let code = snippet(state);
-    let picker = ui::dropdown(
+    let picker = ui::hung_menu(
         http_buttons::drop_button(
             look,
             None,

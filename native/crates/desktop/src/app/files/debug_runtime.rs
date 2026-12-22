@@ -5,6 +5,7 @@ use dawsha_debug::breakpoints::BreakpointStore;
 use dawsha_debug::dap::launcher::{AdapterOpener, ProcessOpener};
 use dawsha_debug::model::DebugEvent;
 use dawsha_debug::run_service::{io::SystemSpawner, PortsPort, RunDeps, RunService};
+use dawsha_debug::selected::SelectedStore;
 use dawsha_debug::sessions::DebugSessions;
 use dawsha_debug::toolchain::{Toolchain, ToolchainOptions, ToolchainService};
 use dawsha_debug::trust::TrustStore;
@@ -16,6 +17,7 @@ pub(crate) struct DebugRuntime {
     pub(crate) run: RunService,
     pub(crate) sessions: Arc<DebugSessions>,
     pub(crate) toolchain: Arc<ToolchainService>,
+    pub(crate) selected: SelectedStore,
     events: Mutex<mpsc::Receiver<DebugEvent>>,
 }
 
@@ -61,6 +63,7 @@ impl DebugRuntime {
         let data = dawsha_supervisor::paths::data_dir();
         let store = Arc::new(BreakpointStore::new(data.join("debug-breakpoints.json")));
         let trust = Arc::new(TrustStore::new(data.join("debug-trust.json")));
+        let selected = SelectedStore::new(data.join("debug-selected.json"));
         let opener: Arc<dyn AdapterOpener> = Arc::new(ProcessOpener);
         let sessions = Arc::new(DebugSessions::new(Arc::clone(&opener), Arc::clone(&store)));
         let options = ToolchainOptions::new(data.join("debug-toolchains"), Arc::clone(&emit));
@@ -83,6 +86,7 @@ impl DebugRuntime {
             run: RunService::new(deps),
             sessions,
             toolchain,
+            selected,
             events: Mutex::new(receiver),
         })
     }

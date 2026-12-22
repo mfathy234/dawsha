@@ -43,6 +43,44 @@ pub struct QueryResult {
     pub truncated: bool,
     pub ms: u64,
     pub affected: Option<u64>,
+    /// The one table the rows came from, when the engine can tell.
+    pub origin: Option<Origin>,
+}
+/// Where the columns of a result came from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Origin {
+    /// The table's schema.
+    pub schema: String,
+    /// The table.
+    pub table: String,
+    /// Per result column, the table column behind it; `None` for a computed one.
+    pub columns: Vec<Option<String>>,
+}
+
+impl Origin {
+    /// The origin of columns given as `(schema, table, column)`, or `None` unless every
+    /// column that came from a table came from the same one.
+    pub fn of(columns: &[Option<(String, String, String)>]) -> Option<Self> {
+        let mut found = columns.iter().flatten();
+        let (schema, table, _) = found.next()?;
+        if table.is_empty() || found.any(|(s, t, _)| s != schema || t != table) {
+            return None;
+        }
+        let columns = columns
+            .iter()
+            .map(|column| {
+                column
+                    .as_ref()
+                    .map(|(_, _, name)| name.clone())
+                    .filter(|name| !name.is_empty())
+            })
+            .collect();
+        Some(Self {
+            schema: schema.clone(),
+            table: table.clone(),
+            columns,
+        })
+    }
 }
 /// Database table or view in an explorer listing.
 #[derive(Clone, Debug, PartialEq, Eq)]

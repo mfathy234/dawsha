@@ -72,7 +72,7 @@ pub(super) fn choice<'a>(
             .collect();
         ui::menu(look, 220.0, items)
     });
-    ui::dropdown(
+    ui::hung_menu(
         http_buttons::drop_button(
             look,
             None,

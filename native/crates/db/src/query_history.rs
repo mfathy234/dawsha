@@ -62,7 +62,7 @@ impl QueryHistory {
             .lock()
             .map_err(|_| "Query history is unavailable.".to_owned())?;
         if !*loaded {
-            *entries = load(&self.file, self.secrets.as_deref());
+            *entries = load(&self.file, self.secrets.as_deref())?;
             *loaded = true;
         }
         Ok(())
@@ -124,6 +124,13 @@ impl QueryHistory {
             .entries
             .lock()
             .map_err(|_| "Query history is unavailable.".to_owned())?;
+        if !*self
+            .loaded
+            .lock()
+            .map_err(|_| "Query history is unavailable.".to_owned())?
+        {
+            return Ok(());
+        }
         let values: Vec<_> = entries.iter().map(to_value).collect();
         let body = if let Some(secrets) = self.secrets.as_deref() {
             let plain = json!({"entries":values}).to_string();
@@ -142,28 +149,52 @@ fn to_value(e: &HistoryEntry) -> Value {
     }
     v
 }
-fn load(file: &PathBuf, secrets: Option<&(dyn SecretStore + Send + Sync)>) -> Vec<HistoryEntry> {
-    let Ok(text) = fs::read_to_string(file) else {
-        return Vec::new();
+fn load(
+    file: &PathBuf,
+    secrets: Option<&(dyn SecretStore + Send + Sync)>,
+) -> Result<Vec<HistoryEntry>, String> {
+    let text = match fs::read_to_string(file) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(_) => {
+            return Err(format!(
+                "Query history could not be read: {}.",
+                file.display()
+            ))
+        }
     };
-    let Ok(value) = serde_json::from_str::<Value>(&text) else {
-        return Vec::new();
-    };
+    let value = serde_json::from_str::<Value>(&text).map_err(|_| {
+        format!(
+            "Query history has invalid JSON and was left untouched: {}.",
+            file.display()
+        )
+    })?;
     let decoded = match (value.get("secret").and_then(Value::as_str), secrets) {
         (Some(secret), Some(store)) => match store.open(secret).and_then(|plain| {
             serde_json::from_str::<Value>(&plain)
                 .map_err(|_| "History data could not be read.".to_owned())
         }) {
             Ok(value) => value,
-            Err(_) => return Vec::new(),
+            Err(_) => {
+                return Err(format!(
+                    "Query history could not be unlocked: {}.",
+                    file.display()
+                ))
+            }
         },
         _ => value,
     };
-    decoded
+    let rows = decoded
         .get("entries")
         .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
+        .ok_or_else(|| {
+            format!(
+                "Query history has an invalid shape and was left untouched: {}.",
+                file.display()
+            )
+        })?;
+    Ok(rows
+        .iter()
         .filter_map(|e| {
             Some(HistoryEntry {
                 connection_id: e.get("connectionId")?.as_str()?.into(),
@@ -181,5 +212,5 @@ fn load(file: &PathBuf, secrets: Option<&(dyn SecretStore + Send + Sync)>) -> Ve
             })
         })
         .take(HISTORY_LIMIT)
-        .collect()
+        .collect())
 }

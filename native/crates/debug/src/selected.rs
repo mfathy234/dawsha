@@ -88,24 +88,24 @@ impl SelectedStore {
     }
 
     /// Writes the choices if they changed since the last write.
-    pub fn flush(&self) {
+    pub fn flush(&self) -> std::io::Result<()> {
         let mut state = self
             .state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         if !state.dirty {
-            return;
+            return Ok(());
         }
         let Some(entries) = state.entries.as_ref() else {
-            return;
+            return Ok(());
         };
         let map: Map<String, Value> = entries
             .iter()
             .map(|(key, id)| (key.clone(), json!(id)))
             .collect();
         let text = Value::Object(map).to_string();
-        if write_atomic(&self.file, &text).is_ok() {
-            state.dirty = false;
-        }
+        write_atomic(&self.file, &text)?;
+        state.dirty = false;
+        Ok(())
     }
 }

@@ -144,7 +144,7 @@ fn workspace_picker<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     };
     container(
         row![
-            ui::dropdown(anchor, popup, Msg::Http(HttpMsg::ToggleMenu(None))),
+            ui::hung_menu(anchor, popup, Msg::Http(HttpMsg::ToggleMenu(None))),
             Space::new().width(Length::Fill),
             ui::line(look, Role::Caption, Ink::Text3, note),
         ]

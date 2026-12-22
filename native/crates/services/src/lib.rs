@@ -1,5 +1,6 @@
 //! Run commands, service logs and metrics, process sampling, Docker and dev ports for Dawsha Native.
 
+pub mod agent_handoff;
 pub mod child_processes;
 pub mod deps_outdated;
 pub mod deps_parse;

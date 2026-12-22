@@ -79,6 +79,7 @@ pub(super) fn profiler_view(state: &ProfilerState, p: Palette) -> Element<'_, Ms
         ));
     }
     body = body.push(processes(state, &look));
+    body = body.push(ask_agent(state, &look));
     body = body.push(
         row![
             ui::btn(&look, Kind::Primary, "Start counters")
@@ -104,6 +105,25 @@ pub(super) fn profiler_view(state: &ProfilerState, p: Palette) -> Element<'_, Ms
     body = body.push(traces(state, &look));
     body = body.push(heaps(state, &look));
     ui::page(&look, body)
+}
+
+/// Disabled until a trace with hot spots or a heap comparison with growth is on screen.
+fn ask_agent<'a>(state: &ProfilerState, look: &Look) -> Element<'a, Msg> {
+    let has_data = state.flame.as_ref().is_some_and(|f| !f.hot.is_empty())
+        || state.heap_diff.as_ref().is_some_and(|diff| {
+            diff.rows
+                .iter()
+                .any(|row| row.bytes_delta > 0 || row.count_delta > 0)
+        });
+    let ask = ui::btn(look, Kind::Default, "Ask agent")
+        .size(Size::Sm)
+        .on_press_maybe(has_data.then_some(Msg::Files(FilesMsg::ProfilerAsk)));
+    row![ui::tip_on(
+        look,
+        ask,
+        "Add what is on screen to a session prompt".to_owned()
+    )]
+    .into()
 }
 
 fn install_tools(look: &Look) -> Element<'static, Msg> {

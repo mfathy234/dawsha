@@ -79,16 +79,26 @@ pub struct Pane {
     pub activity: Option<dawsha_status::rules::RuleState>,
     /// The process and folder the supervisor started the pane's program with; None until it reports them.
     pub launch: Option<Launch>,
+    /// The folder that was current when the window first saw this session, for one that reports none.
+    pub folder: Option<String>,
     /// The agent session the pane runs, once matched; None when nothing matches.
     pub agent_session: Option<String>,
     /// The repository state recorded when this session started.
     pub baseline: Option<dawsha_git::SessionBaseline>,
+    /// Where the pane stands in the numbering of names; a restarted pane keeps the old one's.
+    pub rank: dawsha_core::ids::SessionId,
+    /// The given name, tag, pin, note and snooze.
+    pub mine: crate::care::Mine,
+    /// The hyperlinks the program printed on the screen now.
+    pub links: Vec<dawsha_core::snapshot::LinkRun>,
 }
 
 impl Pane {
     /// A new pane for a snapshot; `kind` comes from the session's command.
     pub fn new(snapshot: Snapshot, kind: Kind) -> Self {
+        let rank = snapshot.session;
         Self {
+            rank,
             snapshot,
             kind,
             exit: None,
@@ -97,8 +107,11 @@ impl Pane {
             name: kind.label().to_string(),
             activity: None,
             launch: None,
+            folder: None,
             agent_session: None,
             baseline: None,
+            mine: Default::default(),
+            links: Vec::new(),
         }
     }
 
@@ -137,15 +150,15 @@ pub fn display_line(line: &str, visual_order: bool) -> String {
 /// after a window reconnects.
 pub fn name_panes(panes: &mut [Pane]) {
     let mut order: Vec<usize> = (0..panes.len()).collect();
-    order.sort_by_key(|&i| panes[i].snapshot.session);
+    order.sort_by_key(|&i| panes[i].rank);
     let mut counts = std::collections::HashMap::new();
     for i in order {
         let n = counts.entry(panes[i].kind.label()).or_insert(0u32);
         *n += 1;
-        panes[i].name = if *n == 1 {
-            panes[i].kind.label().to_string()
-        } else {
-            format!("{} {}", panes[i].kind.label(), n)
+        panes[i].name = match &panes[i].mine.name {
+            Some(given) => given.clone(),
+            None if *n == 1 => panes[i].kind.label().to_string(),
+            None => format!("{} {}", panes[i].kind.label(), n),
         };
     }
 }
@@ -155,7 +168,10 @@ pub const STATUS_TAIL_ROWS: usize = 24;
 
 /// Reads what an agent pane is doing from the bottom of its screen. Shells and ended sessions
 /// have no activity.
-pub fn read_activity(pane: &Pane) -> Option<dawsha_status::rules::RuleState> {
+pub fn read_activity(
+    pane: &Pane,
+    overrides: &[dawsha_status::rules::AgentRule],
+) -> Option<dawsha_status::rules::RuleState> {
     let agent = pane.kind.agent()?;
     if pane.exit.is_some() {
         return None;
@@ -172,7 +188,10 @@ pub fn read_activity(pane: &Pane) -> Option<dawsha_status::rules::RuleState> {
     dawsha_status::rules::activity_state(
         agent,
         screen,
-        &dawsha_status::rules::DetectionOptions::default(),
+        &dawsha_status::rules::DetectionOptions {
+            overrides: overrides.to_vec(),
+            ..dawsha_status::rules::DetectionOptions::default()
+        },
     )
 }
 

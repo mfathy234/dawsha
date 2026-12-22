@@ -9,9 +9,24 @@ use dawsha_lsp::servers::{Bundled, DetectDeps, NodeCommand};
 use dawsha_lsp::service::{DiagnosticsEvent, LspService, ServiceSink, StateEvent};
 use dawsha_lsp::types::ContentChange;
 use dawsha_lsp::types::ServerState;
-use serde_json::Value;
+use dawsha_lsp::workspace_typescript::WorkspaceTypescript;
+use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
+
+static NEXT_NAVIGATION_REQUEST: AtomicU64 = AtomicU64::new(1);
+static LATEST_WORKSPACE_CHOICE: AtomicU64 = AtomicU64::new(0);
+static WORKSPACE_CHOICE_LOCK: Mutex<()> = Mutex::new(());
+
+/// Allocates a request id for a cancellable navigation request.
+pub fn next_request_id() -> Result<u64, String> {
+    NEXT_NAVIGATION_REQUEST
+        .try_update(Ordering::SeqCst, Ordering::SeqCst, |current| {
+            current.checked_add(1)
+        })
+        .map_err(|_| "Code navigation has run out of request ids.".to_string())
+}
 
 /// Finds the identifier at a character offset and returns its one-based line and column.
 pub fn identifier_at(text: &str, offset: usize) -> Option<(String, u64, u64)> {
@@ -62,6 +77,108 @@ pub fn project_relative(folder: &str, file: &str) -> Option<String> {
         return None;
     }
     Some(full[root.len()..].join("/"))
+}
+
+/// Reads document symbols from the language service used by the active editor.
+pub fn outline_symbols(
+    folder: &str,
+    path: &str,
+) -> Result<Vec<crate::files_ui::OutlineSymbol>, String> {
+    if dawsha_lsp::types::Language::for_path(path).is_none() {
+        return Err("This file type has no language service for an outline.".to_string());
+    }
+    let answer = service(folder).ask(
+        folder,
+        path,
+        "textDocument/documentSymbol",
+        json!({}),
+        None,
+        None,
+    );
+    match answer {
+        Ok(answer) => Ok(parse_outline_symbols(&answer.result)),
+        Err(failure) => Err(failure.message),
+    }
+}
+
+/// Converts hierarchical document symbols or flat symbol information into rows for the inspector.
+pub fn parse_outline_symbols(raw: &Value) -> Vec<crate::files_ui::OutlineSymbol> {
+    let mut symbols = Vec::new();
+    let Some(items) = raw.as_array() else {
+        return symbols;
+    };
+    for item in items {
+        collect_outline_symbol(item, 0, &mut symbols);
+    }
+    symbols
+}
+
+fn collect_outline_symbol(
+    raw: &Value,
+    depth: usize,
+    out: &mut Vec<crate::files_ui::OutlineSymbol>,
+) {
+    if out.len() >= 200 || depth >= 16 {
+        return;
+    }
+    let name = raw.get("name").and_then(Value::as_str).unwrap_or_default();
+    let kind = raw.get("kind").and_then(Value::as_u64).map(symbol_kind);
+    let range = raw.get("range").or_else(|| {
+        raw.get("location")
+            .and_then(|location| location.get("range"))
+    });
+    let line = range
+        .and_then(|range| range.get("start"))
+        .and_then(|start| start.get("line"))
+        .and_then(Value::as_u64)
+        .and_then(|line| usize::try_from(line.saturating_add(1)).ok());
+    if !name.trim().is_empty() {
+        if let (Some(kind), Some(line)) = (kind, line) {
+            out.push(crate::files_ui::OutlineSymbol {
+                name: name.to_string(),
+                kind: kind.to_string(),
+                line,
+                depth,
+            });
+        }
+    }
+    if let Some(children) = raw.get("children").and_then(Value::as_array) {
+        for child in children {
+            collect_outline_symbol(child, depth.saturating_add(1), out);
+        }
+    }
+}
+
+fn symbol_kind(kind: u64) -> &'static str {
+    match kind {
+        1 => "file",
+        2 => "module",
+        3 => "namespace",
+        4 => "package",
+        5 => "class",
+        6 => "method",
+        7 => "property",
+        8 => "field",
+        9 => "constructor",
+        10 => "enum",
+        11 => "interface",
+        12 => "function",
+        13 => "variable",
+        14 => "constant",
+        15 => "string",
+        16 => "number",
+        17 => "boolean",
+        18 => "array",
+        19 => "object",
+        20 => "key",
+        21 => "null",
+        22 => "enum member",
+        23 => "struct",
+        24 => "event",
+        25 => "operator",
+        26 => "type parameter",
+        _ => "symbol",
+    }
 }
 
 fn clean_path(path: &str) -> Option<Vec<String>> {
@@ -205,8 +322,8 @@ impl DetectDeps for SystemDeps {
         path.is_file()
     }
 
-    fn workspace_typescript_approved(&self, _folder: &Path, _tsserver: &Path) -> bool {
-        false
+    fn workspace_typescript_approved(&self, folder: &Path, tsserver: &Path) -> bool {
+        approvals().is_ok_and(|store| store.approved(folder, tsserver))
     }
 
     fn solution_for(&self, folder: &Path, _file: &Path) -> Option<PathBuf> {
@@ -239,6 +356,83 @@ impl DetectDeps for SystemDeps {
             .unwrap_or_else(|| "project".to_string());
         base.join("logs").join("lsp").join(folder)
     }
+}
+
+fn approvals() -> Result<WorkspaceTypescript, String> {
+    let folder = crate::bridge::user_data_dir()
+        .ok_or_else(|| "The Dawsha data folder is not available.".to_string())?;
+    Ok(WorkspaceTypescript::new(
+        folder.join("lsp-workspace-typescript.json"),
+    ))
+}
+
+/// Reads the project-owned TypeScript server and its exact-version approval.
+pub fn workspace_typescript_status(
+    folder: &Path,
+) -> Result<Option<crate::files_ui::WorkspaceTypescriptStatus>, String> {
+    let store = approvals()?;
+    workspace_typescript_status_with(folder, &store)
+}
+
+/// Reads project TypeScript status using an explicit approvals file, for isolated callers and tests.
+pub fn workspace_typescript_status_with(
+    folder: &Path,
+    store: &WorkspaceTypescript,
+) -> Result<Option<crate::files_ui::WorkspaceTypescriptStatus>, String> {
+    let Some(path) = store.candidate(folder) else {
+        return Ok(None);
+    };
+    Ok(Some(crate::files_ui::WorkspaceTypescriptStatus {
+        approved: store.approved(folder, &path),
+        path: path.to_string_lossy().into_owned(),
+    }))
+}
+
+/// Approves or revokes the project's own TypeScript server.
+pub fn choose_workspace_typescript(
+    folder: &Path,
+    approve: bool,
+) -> Result<Option<crate::files_ui::WorkspaceTypescriptStatus>, String> {
+    let store = approvals()?;
+    choose_workspace_typescript_with(folder, approve, &store)
+}
+
+/// Marks a TypeScript choice as the latest request before its task starts.
+pub fn mark_workspace_typescript_choice(id: u64) {
+    LATEST_WORKSPACE_CHOICE.store(id, Ordering::SeqCst);
+}
+
+/// Applies the latest project TypeScript choice in a serialized store update.
+pub fn choose_workspace_typescript_request(
+    folder: &Path,
+    approve: bool,
+    id: u64,
+) -> Result<Option<crate::files_ui::WorkspaceTypescriptStatus>, String> {
+    let _guard = WORKSPACE_CHOICE_LOCK
+        .lock()
+        .map_err(|_| "The TypeScript approval store is unavailable.".to_string())?;
+    if LATEST_WORKSPACE_CHOICE.load(Ordering::SeqCst) != id {
+        return Err("The TypeScript choice was replaced by a newer request.".to_string());
+    }
+    choose_workspace_typescript(folder, approve)
+}
+
+/// Approves or revokes a project TypeScript server using an explicit approvals file.
+pub fn choose_workspace_typescript_with(
+    folder: &Path,
+    approve: bool,
+    store: &WorkspaceTypescript,
+) -> Result<Option<crate::files_ui::WorkspaceTypescriptStatus>, String> {
+    if approve {
+        store
+            .approve(folder)
+            .map_err(|_| "Could not save the TypeScript approval.".to_string())?;
+    } else {
+        store
+            .revoke(folder)
+            .map_err(|_| "Could not remove the TypeScript approval.".to_string())?;
+    }
+    workspace_typescript_status_with(folder, store)
 }
 
 /// The desktop's shared language service. It starts servers only after a supported file is opened.
@@ -395,6 +589,22 @@ pub fn query(
         .ok_or_else(|| "This file type has no code navigation service.".to_string())?;
     let file = Path::new(folder).join(path);
     LspNavClient::new(service(folder), folder, language).query(&file, text, position, kind)
+}
+
+/// Queries code navigation with a request id the Files window can cancel.
+pub fn query_cancellable(
+    folder: &str,
+    path: &str,
+    text: &str,
+    position: NavPosition,
+    kind: NavQuery,
+    request_id: u64,
+) -> Result<Vec<ServerLocation>, String> {
+    let language = dawsha_lsp::types::Language::for_path(path)
+        .ok_or_else(|| "This file type has no code navigation service.".to_string())?;
+    let file = Path::new(folder).join(path);
+    LspNavClient::new(service(folder), folder, language)
+        .query_cancellable(&file, text, position, kind, request_id)
 }
 
 /// Gets hover text at the given one-based position.

@@ -9,17 +9,14 @@ use iced::gradient::Linear;
 use iced::widget::{column, container, row, scrollable, svg, Space};
 use iced::{Background, Border, Color, Degrees, Element, Gradient, Length, Padding};
 
-/// Dawsha's logo mark, drawn in the theme's colours.
-pub fn logo<'a, M: 'a>(look: &Look, side: f32) -> Element<'a, M> {
-    let hex = |c: Color| {
-        let [r, g, b, _] = c.into_rgba8();
-        format!("#{r:02x}{g:02x}{b:02x}")
-    };
-    let (bg, accent, ink) = (hex(look.p.bg), hex(look.p.accent), hex(look.p.on_accent));
-    let doc = format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256"><rect x="8" y="8" width="240" height="240" rx="58" fill="{bg}"/><path d="M51 62h154a25 25 0 0 1 25 25v84a25 25 0 0 1-25 25h-74l-38 30v-30H51a25 25 0 0 1-25-25V87a25 25 0 0 1 25-25Z" fill="{accent}"/><path d="m61 114 27 19-27 19m56 1h34" fill="none" stroke="{ink}" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/><rect x="166" y="108" width="33" height="10" rx="5" fill="{ink}"/><rect x="166" y="128" width="33" height="10" rx="5" fill="{ink}"/><rect x="166" y="148" width="33" height="10" rx="5" fill="{ink}"/></svg>"#
-    );
-    svg(svg::Handle::from_memory(doc.into_bytes()))
+/// Dawsha's mark as the released app ships it: the same colours in every theme.
+pub fn logo_svg() -> &'static str {
+    r##"<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256"><rect x="8" y="8" width="240" height="240" rx="58" fill="#0c0e12"/><path d="M51 62h154a25 25 0 0 1 25 25v84a25 25 0 0 1-25 25h-74l-38 30v-30H51a25 25 0 0 1-25-25V87a25 25 0 0 1 25-25Z" fill="#34d399"/><path d="m61 114 27 19-27 19m56 1h34" fill="none" stroke="#06281c" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/><rect x="166" y="108" width="33" height="10" rx="5" fill="#06281c"/><rect x="166" y="128" width="33" height="10" rx="5" fill="#06281c"/><rect x="166" y="148" width="33" height="10" rx="5" fill="#06281c"/></svg>"##
+}
+
+/// Dawsha's logo mark at `side` pixels.
+pub fn logo<'a, M: 'a>(_look: &Look, side: f32) -> Element<'a, M> {
+    svg(svg::Handle::from_memory(logo_svg().as_bytes()))
         .width(Length::Fixed(side))
         .height(Length::Fixed(side))
         .into()
@@ -28,23 +25,27 @@ pub fn logo<'a, M: 'a>(look: &Look, side: f32) -> Element<'a, M> {
 /// The logo as the top bar's first button.
 pub fn logo_button<'a, M: Clone + 'a>(look: &Look, on_press: M) -> Element<'a, M> {
     let look = *look;
-    let button = super::press::press(logo(&look, H_MD))
-        .padding(0)
-        .on_press(on_press)
-        .style(move |_, status| iced::widget::button::Style {
-            background: Some(Background::Color(
-                if status == iced::widget::button::Status::Hovered {
-                    look.hover
-                } else {
-                    Color::TRANSPARENT
-                },
-            )),
-            border: Border {
-                radius: R_BADGE.into(),
-                ..Border::default()
+    let button = super::press::press(
+        container(logo(&look, H_SM))
+            .center_x(Length::Fixed(H_MD))
+            .center_y(Length::Fixed(H_LG)),
+    )
+    .padding(0)
+    .on_press(on_press)
+    .style(move |_, status| iced::widget::button::Style {
+        background: Some(Background::Color(
+            if status == iced::widget::button::Status::Hovered {
+                look.hover
+            } else {
+                Color::TRANSPARENT
             },
-            ..iced::widget::button::Style::default()
-        });
+        )),
+        border: Border {
+            radius: R_PILL.into(),
+            ..Border::default()
+        },
+        ..iced::widget::button::Style::default()
+    });
     super::button::tip_on(&look, button, "Dawsha")
 }
 
@@ -140,12 +141,13 @@ pub fn top_bar<'a, M: 'a>(
     utilities: Vec<Element<'a, M>>,
     new_session: Element<'a, M>,
 ) -> Element<'a, M> {
-    let mut bar = row![logo_button, views, Space::new().width(Length::Fill)]
-        .spacing(SP3)
+    let mut bar = row![logo_button, views]
+        .spacing(SP2)
         .align_y(Vertical::Center);
     if let Some(context) = context {
         bar = bar.push(context);
     }
+    bar = bar.push(Space::new().width(Length::Fill));
     let mut tools = row![].spacing(SP1).align_y(Vertical::Center);
     for item in utilities {
         tools = tools.push(item);
@@ -298,6 +300,69 @@ pub fn scroll_sized<'a, M: 'a>(
         .into()
 }
 
+/// A scroll region that fills its place and can be scrolled by `id`.
+pub fn scroll_named<'a, M: 'a>(
+    look: &Look,
+    id: &'static str,
+    content: impl Into<Element<'a, M>>,
+) -> Element<'a, M> {
+    let look = *look;
+    scrollable(content)
+        .id(iced::widget::Id::new(id))
+        .direction(thin())
+        .height(Length::Fill)
+        .style(move |theme, status| scroll_style(&look, theme, status))
+        .into()
+}
+
+/// [`scroll`] that reports where it is scrolled to, for lists that build only the rows in view.
+pub fn scroll_watched<'a, M: 'a>(
+    look: &Look,
+    content: impl Into<Element<'a, M>>,
+    on_scroll: impl Fn(scrollable::Viewport) -> M + 'a,
+) -> Element<'a, M> {
+    let look = *look;
+    scrollable(content)
+        .direction(thin())
+        .height(Length::Fill)
+        .on_scroll(on_scroll)
+        .style(move |theme, status| scroll_style(&look, theme, status))
+        .into()
+}
+
+/// [`scroll`] that is only as tall as its content, up to `height`; for lists in popups.
+pub fn scroll_fit<'a, M: 'a>(
+    look: &Look,
+    content: impl Into<Element<'a, M>>,
+    height: f32,
+) -> Element<'a, M> {
+    let look = *look;
+    container(
+        scrollable(content)
+            .direction(thin())
+            .style(move |theme, status| scroll_style(&look, theme, status)),
+    )
+    .max_height(height)
+    .into()
+}
+
+/// [`scroll_watched`] with an id, so the list can also be scrolled from code.
+pub fn scroll_listed<'a, M: 'a>(
+    look: &Look,
+    id: iced::widget::Id,
+    content: impl Into<Element<'a, M>>,
+    on_scroll: impl Fn(scrollable::Viewport) -> M + 'a,
+) -> Element<'a, M> {
+    let look = *look;
+    scrollable(content)
+        .id(id)
+        .direction(thin())
+        .height(Length::Fill)
+        .on_scroll(on_scroll)
+        .style(move |theme, status| scroll_style(&look, theme, status))
+        .into()
+}
+
 fn thin() -> scrollable::Direction {
     scrollable::Direction::Vertical(
         scrollable::Scrollbar::new()
@@ -307,7 +372,11 @@ fn thin() -> scrollable::Direction {
     )
 }
 
-fn scroll_style(look: &Look, theme: &iced::Theme, status: scrollable::Status) -> scrollable::Style {
+pub(super) fn scroll_style(
+    look: &Look,
+    theme: &iced::Theme,
+    status: scrollable::Status,
+) -> scrollable::Style {
     let mut style = scrollable::default(theme, status);
     let hovered = matches!(
         status,
@@ -363,14 +432,16 @@ pub fn sidebar<'a, M: 'a>(
     .into()
 }
 
-/// The docked side panel: a head with its title and tools, a scrolling body and an optional foot.
+/// The side panel, a floating card beside the work: a head with its title and tools, its tabs, a
+/// scrolling body and an optional foot.
 pub fn side_panel<'a, M: 'a>(
     look: &Look,
     head: Element<'a, M>,
+    tabs: Element<'a, M>,
     body: Element<'a, M>,
     foot: Option<Element<'a, M>>,
 ) -> Element<'a, M> {
-    let surface = look.p.surface;
+    let (surface, ring) = (look.p.surface, look.ring);
     let mut col = column![
         container(head)
             .height(Length::Fixed(TOP_BAR))
@@ -381,6 +452,8 @@ pub fn side_panel<'a, M: 'a>(
                 left: SP4
             })
             .align_y(Vertical::Center),
+        tabs,
+        super::card::seam(look),
         container(scroll(look, container(body).padding(SP4))).height(Length::Fill),
     ];
     if let Some(foot) = foot {
@@ -391,17 +464,29 @@ pub fn side_panel<'a, M: 'a>(
                 .align_y(Vertical::Center),
         );
     }
-    row![
-        super::card::seam_v(look),
-        container(col)
-            .width(Length::Fixed(SIDE_PANEL - 1.0))
-            .height(Length::Fill)
-            .style(move |_| container::Style {
-                background: Some(Background::Color(surface)),
-                ..container::Style::default()
-            }),
-    ]
-    .into()
+    let card = container(col)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .padding(1)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(surface)),
+            border: Border {
+                color: ring,
+                width: 1.0,
+                radius: R_CARD.into(),
+            },
+            ..container::Style::default()
+        });
+    container(card)
+        .width(Length::Fixed(SIDE_PANEL))
+        .height(Length::Fill)
+        .padding(Padding {
+            top: SP2,
+            right: SP2,
+            bottom: SP2,
+            left: 0.0,
+        })
+        .into()
 }
 
 /// A page with the same padding as [`page`] that does not scroll, for screens whose own panes

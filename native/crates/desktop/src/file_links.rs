@@ -1,0 +1,371 @@
+//! Existing project-file references found in terminal and chat text.
+
+use dawsha_core::local_path::is_local;
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+type CachedRows = std::collections::HashMap<String, (Instant, Vec<Segment>, bool)>;
+type ProjectCache = std::collections::HashMap<String, CachedRows>;
+
+/// A project-relative file reference and its optional one-based editor location.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileRef {
+    /// The path relative to the project root, with forward slashes.
+    pub path: String,
+    /// The one-based line in terminal or chat output.
+    pub line: Option<usize>,
+    /// The one-based column when the output gives one.
+    pub column: Option<usize>,
+}
+
+/// One display segment; file references contain a link only when the path exists in the project.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Segment {
+    /// The exact text to draw.
+    pub text: String,
+    /// The project file to open, when this segment is a verified file reference.
+    pub link: Option<FileRef>,
+}
+
+/// Cached verified rows, grouped by project root and exact displayed text.
+#[derive(Debug, Default)]
+pub struct LinkSegmentCache {
+    entries: ProjectCache,
+}
+
+impl LinkSegmentCache {
+    /// Creates an empty link cache.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Whether one displayed row is already cached for this project.
+    pub fn contains(&self, root: &str, text: &str) -> bool {
+        self.entries
+            .get(root)
+            .and_then(|rows| rows.get(text))
+            .is_some_and(|(_, _, stale)| !stale)
+    }
+
+    /// Inserts verified segments without replacing the project map.
+    pub fn insert(&mut self, root: String, text: String, segments: Vec<Segment>, at: Instant) {
+        self.entries
+            .entry(root)
+            .or_default()
+            .insert(text, (at, segments, false));
+    }
+
+    /// Drops cached rows older than the given duration.
+    pub fn expire(&mut self, now: Instant, age: std::time::Duration) {
+        self.entries.retain(|_, rows| {
+            rows.retain(|_, (at, _, _)| now.duration_since(*at) < age);
+            !rows.is_empty()
+        });
+    }
+
+    /// Returns the oldest cache key when the cache exceeds its limit.
+    pub fn oldest(&self) -> Option<(String, String)> {
+        self.entries
+            .iter()
+            .flat_map(|(root, rows)| rows.iter().map(move |(text, (at, _, _))| (at, root, text)))
+            .min_by_key(|(at, _, _)| *at)
+            .map(|(_, root, text)| (root.clone(), text.clone()))
+    }
+
+    /// Removes one cached row by project root and displayed text.
+    pub fn remove(&mut self, root: &str, text: &str) {
+        if let Some(rows) = self.entries.get_mut(root) {
+            rows.remove(text);
+            if rows.is_empty() {
+                self.entries.remove(root);
+            }
+        }
+    }
+
+    /// Marks a project's rows stale so they can refresh while their current links remain visible.
+    pub fn invalidate_root(&mut self, root: &str) {
+        if let Some(rows) = self.entries.get_mut(root) {
+            for (_, _, stale) in rows.values_mut() {
+                *stale = true;
+            }
+        }
+    }
+
+    /// The number of cached displayed rows.
+    pub fn len(&self) -> usize {
+        self.entries
+            .values()
+            .map(std::collections::HashMap::len)
+            .sum()
+    }
+
+    /// Whether no displayed rows are cached.
+    pub fn is_empty(&self) -> bool {
+        self.entries
+            .values()
+            .all(std::collections::HashMap::is_empty)
+    }
+}
+
+/// Returns already verified segments without probing the filesystem.
+pub fn cached_segments<'a>(
+    cache: &'a LinkSegmentCache,
+    root: &str,
+    text: &str,
+) -> Option<&'a [Segment]> {
+    cache
+        .entries
+        .get(root)
+        .and_then(|rows| rows.get(text))
+        .map(|(_, segments, _)| segments.as_slice())
+}
+
+/// Whether a terminal link should be underlined in the current input state.
+pub fn link_should_underline(
+    control: bool,
+    hovered_column: Option<usize>,
+    range: std::ops::Range<usize>,
+) -> bool {
+    control || hovered_column.is_some_and(|column| range.contains(&column))
+}
+
+/// Whether text contains a possible filesystem location worth checking in the background.
+pub fn has_path_candidate(text: &str) -> bool {
+    text.contains('/') || text.contains('\\') || text.contains(':')
+}
+
+/// Finds bounded references to existing project files in one line of terminal or chat output.
+pub fn existing_file_segments(root: &Path, text: &str) -> Vec<Segment> {
+    existing_file_segments_for_rows(root, &[text.to_string()])
+        .0
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| {
+            vec![Segment {
+                text: text.to_string(),
+                link: None,
+            }]
+        })
+}
+
+/// Checks each distinct path once while preparing the visible rows for one pane.
+pub fn existing_file_segments_for_rows(root: &Path, rows: &[String]) -> (Vec<Vec<Segment>>, usize) {
+    let mut resolved = std::collections::HashMap::new();
+    for text in rows {
+        for (start, end) in tokens(text).into_iter().take(40) {
+            if let Some((candidate, _, _)) = split_location(&text[start..end]) {
+                if looks_like_file_path(candidate) && !resolved.contains_key(candidate) {
+                    let result = existing_project_file(root, candidate);
+                    resolved.insert(candidate.to_string(), result);
+                }
+            }
+        }
+    }
+    let checks = resolved.len();
+    (
+        rows.iter()
+            .map(|text| segments_from_lookup(text, &resolved))
+            .collect(),
+        checks,
+    )
+}
+
+fn looks_like_file_path(candidate: &str) -> bool {
+    has_path_candidate(candidate) || Path::new(candidate).extension().is_some()
+}
+
+fn segments_from_lookup(
+    text: &str,
+    resolved: &std::collections::HashMap<String, Option<String>>,
+) -> Vec<Segment> {
+    let mut segments = Vec::new();
+    let mut cursor = 0;
+    for (start, end) in tokens(text).into_iter().take(40) {
+        if start > cursor {
+            segments.push(Segment {
+                text: text[cursor..start].to_string(),
+                link: None,
+            });
+        }
+        let token = &text[start..end];
+        if let Some((path, line, column)) = split_location(token) {
+            if let Some(relative) = resolved.get(path).and_then(Clone::clone) {
+                segments.push(Segment {
+                    text: token.to_string(),
+                    link: Some(FileRef {
+                        path: relative,
+                        line,
+                        column,
+                    }),
+                });
+                cursor = end;
+                continue;
+            }
+        }
+        segments.push(Segment {
+            text: token.to_string(),
+            link: None,
+        });
+        cursor = end;
+    }
+    if cursor < text.len() {
+        segments.push(Segment {
+            text: text[cursor..].to_string(),
+            link: None,
+        });
+    }
+    if segments.is_empty() {
+        segments.push(Segment {
+            text: text.to_string(),
+            link: None,
+        });
+    }
+    segments
+}
+
+fn tokens(text: &str) -> Vec<(usize, usize)> {
+    let mut found = Vec::new();
+    let mut start = None;
+    let mut quote = None;
+    for (index, character) in text.char_indices() {
+        if start.is_none() {
+            if character.is_whitespace() {
+                continue;
+            }
+            start = Some(index);
+        }
+        if matches!(character, '\'' | '"') {
+            if quote == Some(character) {
+                quote = None;
+            } else if quote.is_none() {
+                quote = Some(character);
+            }
+        } else if character.is_whitespace() && quote.is_none() {
+            let left = match start.take() {
+                Some(left) => left,
+                None => index,
+            };
+            let right = trim_end(text, left, index);
+            if right > left {
+                found.push((trim_start(text, left, right), right));
+            }
+        }
+    }
+    if let Some(left) = start {
+        let right = trim_end(text, left, text.len());
+        if right > left {
+            found.push((trim_start(text, left, right), right));
+        }
+    }
+    found
+}
+
+fn trim_start(text: &str, start: usize, end: usize) -> usize {
+    let token = &text[start..end];
+    token
+        .char_indices()
+        .find(|(_, character)| !matches!(character, '\'' | '"' | '(' | '[' | '{'))
+        .map_or(end, |(offset, _)| start + offset)
+}
+
+fn trim_end(text: &str, start: usize, mut end: usize) -> usize {
+    if end > start && text[..end].ends_with(['\'', '"']) {
+        end = end.saturating_sub(1);
+    }
+    while end > start {
+        let Some((offset, character)) = text[start..end].char_indices().next_back() else {
+            break;
+        };
+        let location_close = character == ')'
+            && text[start..end].rfind('(').is_some_and(|open| {
+                let location = &text[start + open + 1..end - character.len_utf8()];
+                let values: Vec<&str> = location.split(',').collect();
+                (1..=2).contains(&values.len())
+                    && values.iter().all(|value| {
+                        !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit())
+                    })
+            });
+        if matches!(
+            character,
+            '\'' | '"' | ')' | ']' | '}' | ',' | ';' | '.' | '!'
+        ) && !location_close
+        {
+            end = start + offset;
+        } else {
+            break;
+        }
+    }
+    end
+}
+
+fn split_location(token: &str) -> Option<(&str, Option<usize>, Option<usize>)> {
+    if token.contains("://") || token.encode_utf16().count() > 400 {
+        return None;
+    }
+    if let Some(open) = token.rfind('(') {
+        if token.ends_with(')') {
+            let values: Vec<&str> = token[open + 1..token.len() - 1].split(',').collect();
+            if values.len() <= 2 {
+                if let Some(line) = positive(values.first().copied()) {
+                    return Some((
+                        &token[..open],
+                        Some(line),
+                        values.get(1).and_then(|value| positive(Some(value.trim()))),
+                    ));
+                }
+            }
+        }
+    }
+    let mut suffix = token.rsplitn(3, ':');
+    let last = suffix.next()?;
+    if let (Some(middle), Some(prefix)) = (suffix.next(), suffix.next()) {
+        if let (Some(line), Some(column)) = (positive(Some(middle)), positive(Some(last))) {
+            return Some((prefix, Some(line), Some(column)));
+        }
+    }
+    if let Some((prefix, value)) = token.rsplit_once(':') {
+        if let Some(line) = positive(Some(value)) {
+            return Some((prefix, Some(line), None));
+        }
+    }
+    Some((token, None, None))
+}
+
+fn positive(value: Option<&str>) -> Option<usize> {
+    let value = value?;
+    if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    value.parse::<usize>().ok().filter(|number| *number > 0)
+}
+
+fn existing_project_file(root: &Path, candidate: &str) -> Option<String> {
+    existing_project_file_with(root, candidate, |path| path.canonicalize())
+}
+
+/// The project-relative name of a file a terminal or chat printed, with the resolving call supplied
+/// by the caller. A network or device path is refused before it is made.
+pub fn existing_project_file_with(
+    root: &Path,
+    candidate: &str,
+    mut canonicalize: impl FnMut(&Path) -> std::io::Result<PathBuf>,
+) -> Option<String> {
+    // Joining keeps a share or device name the candidate brings, so one check covers both.
+    let asked = root.join(candidate);
+    if !is_local(root) || !is_local(Path::new(candidate)) || !is_local(&asked) {
+        return None;
+    }
+    let root = canonicalize(root).ok().filter(|root| is_local(root))?;
+    let path = PathBuf::from(candidate);
+    let full = if path.is_absolute() {
+        canonicalize(&path).ok()?
+    } else {
+        canonicalize(&root.join(path)).ok()?
+    };
+    if !full.starts_with(&root) || !full.is_file() {
+        return None;
+    }
+    full.strip_prefix(root)
+        .ok()
+        .map(|relative| relative.to_string_lossy().replace('\\', "/"))
+}

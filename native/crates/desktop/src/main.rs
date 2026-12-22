@@ -14,7 +14,7 @@ fn boot() -> (App, Task<Msg>) {
     let cli_name = dawsha_cli::pipe_name();
     let (cli_sender, cli_receiver) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let _ = dawsha_cli::serve(&cli_name, |request| {
+        let _ = dawsha_cli::serve(&cli_name, move |request| {
             match dawsha_cli::parse(&request.args, &request.cwd) {
                 Ok(dawsha_cli::CliCommand::Help) => dawsha_cli::Reply {
                     ok: true,
@@ -102,14 +102,18 @@ fn boot() -> (App, Task<Msg>) {
     });
     let mut app = App::new(link, status, settings);
     app.window_visible = !start_hidden;
+    app.window_is_focused = !start_hidden;
     app.cli_receiver = Some(cli_receiver);
     app.settings_file = Some(dawsha_desktop::app::settings_path());
     app.notification_folder = Some(dawsha_supervisor::paths::data_dir());
     app.pending_autostart = pending;
     app.main_window = Some(main);
+    app.sessions.opener = Some(dawsha_desktop::external::open_web_url);
     let mut tasks = std::iter::once(opened.discard())
         .chain(starts.into_iter().map(Task::done))
         .collect::<Vec<_>>();
+    tasks.push(dawsha_desktop::app::prepare_mcp(&app));
+    tasks.push(dawsha_desktop::app::background::restore(&mut app));
     // A chosen code font sets the terminal cell width, so its metrics are read at start, not only
     // when Settings opens.
     // DAWSHA_NATIVE_SETTINGS=fonts also scrolls Settings to the font rows once it has drawn.
@@ -132,8 +136,10 @@ fn boot() -> (App, Task<Msg>) {
 fn subscription(app: &App) -> Subscription<Msg> {
     let mut parts = vec![
         time::every(Duration::from_millis(16)).map(|_| Msg::Tick),
-        keyboard::listen().map(Msg::Key),
+        keys(app),
         window::events().map(|(id, event)| Msg::Window(id, event)),
+        away_subscription(),
+        time::every(Duration::from_secs(5)).map(|_| Msg::TaskbarPoll),
     ];
     // Run and debug events are read only once the runtime exists (after the first Run or Debug).
     if app.has_debug_runtime() {
@@ -142,14 +148,78 @@ fn subscription(app: &App) -> Subscription<Msg> {
                 .map(|_| Msg::Files(dawsha_desktop::files_ui::FilesMsg::DebugPoll)),
         );
     }
+    if app.layout == dawsha_desktop::app::Layout::Files {
+        parts.push(iced::event::listen_with(
+            |event, _status, _window| match event {
+                iced::Event::Mouse(iced::mouse::Event::CursorMoved { position }) => {
+                    Some(Msg::CursorMoved(position))
+                }
+                iced::Event::Mouse(iced::mouse::Event::ButtonReleased(
+                    iced::mouse::Button::Left,
+                )) => Some(Msg::Files(dawsha_desktop::files_ui::FilesMsg::DragEnd)),
+                _ => None,
+            },
+        ));
+    }
     Subscription::batch(parts)
+}
+
+fn away_subscription() -> Subscription<Msg> {
+    Subscription::run(|| {
+        iced::futures::stream::unfold(
+            dawsha_winsafe::SystemPresenceSource::default(),
+            |mut source| async move {
+                tokio::time::sleep(Duration::from_secs(5)).await;
+                match tokio::task::spawn_blocking(move || {
+                    let facts = dawsha_winsafe::PresenceSource::read(&mut source);
+                    (source, facts)
+                })
+                .await
+                {
+                    Ok((source, Ok(facts))) => Some((
+                        Msg::AwayPoll(dawsha_system::away::AwayFacts {
+                            window_focused: false,
+                            locked: facts.locked,
+                            suspended: facts.suspended,
+                            idle_seconds: facts.idle_seconds,
+                        }),
+                        source,
+                    )),
+                    Ok((source, Err(error))) => Some((Msg::AwayPollError(error), source)),
+                    Err(_) => Some((
+                        Msg::AwayPollError("The presence check could not finish.".into()),
+                        dawsha_winsafe::SystemPresenceSource::default(),
+                    )),
+                }
+            },
+        )
+    })
 }
 
 fn title(app: &App, window: window::Id) -> String {
     if Some(window) == app.mini_window {
         "Dawsha Mini".into()
     } else {
-        "Dawsha Native (preview)".into()
+        match dawsha_desktop::app::taskbar::badge_count(app.waiting) {
+            0 => "Dawsha Native (preview)".into(),
+            count => format!("({count}) Dawsha Native (preview)"),
+        }
+    }
+}
+
+/// Key presses no widget used; while the palette is open or a shortcut is recorded, every one.
+fn keys(app: &App) -> Subscription<Msg> {
+    // A focused field keeps Escape to itself; the rename row and the care dialogs must still see it.
+    let field = app.sidebar.care.renaming.is_some()
+        || app.sidebar.care.dialog.is_some()
+        || app.sidebar.project_care.dialog.is_some();
+    if app.keyboard.wants_all_keys() || field {
+        iced::event::listen_with(|event, _, _| match event {
+            iced::Event::Keyboard(event) => Some(Msg::Key(event)),
+            _ => None,
+        })
+    } else {
+        keyboard::listen().map(Msg::Key)
     }
 }
 
@@ -201,6 +271,10 @@ fn demo_starts() -> Vec<Msg> {
     }
     if var("DAWSHA_NATIVE_SETTINGS").is_some() {
         starts.push(Msg::ToggleSettings);
+    }
+    // DAWSHA_NATIVE_DB=<connection> or <connection>/<table>, with the databases layout.
+    if let Some(spec) = var("DAWSHA_NATIVE_DB") {
+        starts.push(Msg::Databases(dawsha_desktop::app::DbMsg::Demo(spec)));
     }
     starts
 }

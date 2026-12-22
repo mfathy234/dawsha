@@ -41,6 +41,6 @@ pub(super) fn import(app: &App) -> Task<Msg> {
             };
             read_import(file.path(), &current).map(Some)
         },
-        Msg::SettingsImported,
+        |result| Msg::SettingsImported(result.map(|preview| preview.map(Box::new))),
     )
 }

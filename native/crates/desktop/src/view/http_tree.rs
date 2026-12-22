@@ -301,7 +301,7 @@ impl<'a> Tree<'a, '_> {
                     (!open).then(|| id.to_owned()),
                 ))),
             );
-            ui::dropdown(anchor, popup, Msg::Http(HttpMsg::ToggleRequestMenu(None)))
+            ui::hung_menu(anchor, popup, Msg::Http(HttpMsg::ToggleRequestMenu(None)))
         } else {
             Space::new().into()
         };

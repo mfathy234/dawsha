@@ -115,7 +115,6 @@ pub fn show_main(main: Option<window::Id>) -> Task<Msg> {
             window::set_mode(id, window::Mode::Windowed),
             window::minimize(id, false),
             window::gain_focus(id),
-            Task::done(Msg::WindowVisible(true)),
         ]),
         None => Task::none(),
     }
@@ -132,17 +131,58 @@ pub(super) fn window_event(app: &mut App, id: window::Id, event: window::Event) 
         return Task::none();
     }
     match event {
+        window::Event::FileDropped(path) if app.layout == super::Layout::Chat => {
+            super::chat::attach_path(app, path)
+        }
         window::Event::CloseRequested => super::request_quit(app),
         // Notifications are shown only while the main window is not focused.
         window::Event::Focused => {
+            if !app.window_visible {
+                app.taskbar.made_anew();
+            }
+            app.window_visible = true;
+            app.window_is_focused = true;
             let task = focus_changed(app, true);
             set_reduced(system_reduced_motion());
             task
         }
-        window::Event::Unfocused => focus_changed(app, false),
+        window::Event::Unfocused => {
+            app.window_is_focused = false;
+            focus_changed(app, false)
+        }
         window::Event::Resized(size) => {
             app.window = size;
             resize_all(app);
+            Task::none()
+        }
+        window::Event::FileHovered(path) => {
+            if app.drop_gesture_done {
+                app.dropped_file_count = 0;
+                app.drop_gesture_done = false;
+                app.dropped_hover_paths.clear();
+            }
+            if !app.dropped_hover_paths.contains(&path) {
+                app.dropped_hover_paths.push(path);
+            }
+            Task::none()
+        }
+        window::Event::FileDropped(path) => {
+            if app.drop_gesture_done || app.dropped_file_count >= 20 {
+                return Task::none();
+            }
+            let mut paths = std::mem::take(&mut app.dropped_hover_paths);
+            if paths.is_empty() {
+                paths.push(path);
+            }
+            app.dropped_file_count = paths.len().min(20);
+            paths.truncate(20);
+            app.drop_gesture_done = true;
+            Task::done(Msg::DropFiles(paths))
+        }
+        window::Event::FilesHoveredLeft => {
+            app.dropped_file_count = 0;
+            app.dropped_hover_paths.clear();
+            app.drop_gesture_done = false;
             Task::none()
         }
         _ => Task::none(),
@@ -152,6 +192,8 @@ pub(super) fn window_event(app: &mut App, id: window::Id, event: window::Event) 
 pub(super) fn focus_changed(app: &mut App, focused: bool) -> Task<Msg> {
     app.window_focused = focused;
     if !focused {
+        app.files.bottom_panel_drag_start = None;
+        app.files.column_drag_start = None;
         if app.settings.catch_up {
             app.away_since = Some(std::time::Instant::now());
             app.away_worked.clear();
@@ -263,14 +305,20 @@ pub(super) fn focus_changed(app: &mut App, focused: bool) -> Task<Msg> {
 
 /// Applies Electron's five-second focus, lock, suspend and idle presence sample.
 pub(super) fn away_poll(app: &mut App, facts: dawsha_system::away::AwayFacts) -> Task<Msg> {
+    let facts = dawsha_system::away::AwayFacts {
+        window_focused: app.window_is_focused,
+        ..facts
+    };
     let away = dawsha_system::away::is_away(facts) || !app.window_visible;
     if away {
         if app.away_since.is_none() && app.settings.catch_up {
             let task = focus_changed(app, false);
-            if facts.window_focused && !facts.locked && !facts.suspended {
-                app.away_since = Some(
-                    std::time::Instant::now() - std::time::Duration::from_secs(facts.idle_seconds),
-                );
+            // After a sleep the time away began before the PC woke, even to its lock screen.
+            if facts.window_focused && (!facts.locked || facts.suspended) {
+                let idle = std::time::Duration::from_secs(facts.idle_seconds);
+                app.away_since = std::time::Instant::now()
+                    .checked_sub(idle)
+                    .or(app.away_since);
             }
             return task;
         }
@@ -349,7 +397,41 @@ pub(super) fn track_away_work(app: &mut App, now: std::time::Instant) {
 }
 
 /// Stops the Missions engine before the app exits.
-pub(super) fn quit(app: &App) -> Task<Msg> {
+pub(super) fn quit(app: &mut App) -> Task<Msg> {
+    let store = app.local_history.clone();
+    let mut records = app.local_history_queue.clone();
+    if let Some(current) = app.local_history_current.clone() {
+        records.push_front(current);
+    }
+    Task::perform(
+        async move {
+            std::thread::spawn(move || {
+                for record in records {
+                    store.record(
+                        &record.0,
+                        &record.1,
+                        &record.2,
+                        dawsha_files::RecordOptions {
+                            source: dawsha_files::HistorySource::You,
+                            by: None,
+                            label: Some("Saved".to_string()),
+                            at: None,
+                        },
+                    );
+                }
+                store.flush()
+            })
+            .join()
+            .map_err(|_| "Local History could not finish saving.".to_string())?
+        },
+        Msg::QuitHistoryFlushed,
+    )
+}
+
+pub(super) fn quit_finished(app: &mut App, result: Result<(), String>) -> Task<Msg> {
+    if let Err(error) = result {
+        app.status = format!("Local History could not be saved: {error}");
+    }
     app.services.runtime.stop_container_log();
     close_engine(app);
     iced::exit()

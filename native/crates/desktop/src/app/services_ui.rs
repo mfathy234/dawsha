@@ -10,6 +10,7 @@ use dawsha_services::service_history::Reading;
 use iced::Task;
 
 use super::services_pages_ui as pages;
+use super::services_view_ui as view_ui;
 use super::{App, Layout, Msg};
 use crate::services_pages::{keep_picks, toggle_pick};
 use crate::services_ui::{self as ui, Ask, Msg as ServicesMsg, Page};
@@ -34,16 +35,23 @@ pub(super) fn services_show(app: &mut App) -> Task<Msg> {
     app.services
         .runtime
         .load_overrides(app.settings.run_commands.clone());
-    let Some(folder) = app.settings.folder.clone() else {
+    let Some(folder) = view_ui::shown_folder(app) else {
         app.services.reset_for(None);
         app.services.error = Some(NO_FOLDER.to_string());
         return Task::none();
     };
+    app.services.view.chosen = Some(folder.clone());
     if app.services.folder.as_deref() != Some(folder.as_str()) {
         app.services.reset_for(Some(folder.clone()));
     }
     app.services.ports_next = None;
     app.services.sample_next = None;
+    app.services.view.stamp = 0;
+    if view_ui::logs_shown(app) {
+        if let Some(id) = &app.services.container_id {
+            app.services.runtime.start_container_log(id);
+        }
+    }
     if app.services.discovered.is_some() || app.services.discovering {
         return Task::none();
     }
@@ -76,6 +84,182 @@ pub(super) fn services_update(app: &mut App, message: ServicesMsg) -> Task<Msg> 
         ServicesMsg::Start(id) => command_action(app, id, Action::Start),
         ServicesMsg::Restart(id) => command_action(app, id, Action::Restart),
         ServicesMsg::Stop(id) => stop_run(app, id),
+        ServicesMsg::ChooseConfig => {
+            let Some(folder) = app.services.folder.clone() else {
+                notice(app, NO_FOLDER, true);
+                return Task::none();
+            };
+            let Some(request_id) = app.services.config_request.checked_add(1) else {
+                notice(app, "Run configuration requests have run out of ids.", true);
+                return Task::none();
+            };
+            app.services.config_request = request_id;
+            app.services.discovering = true;
+            let runtime = Arc::clone(&app.services.runtime);
+            let pick_folder = folder.clone();
+            Task::perform(
+                async move {
+                    let Some(file) = rfd::AsyncFileDialog::new()
+                        .set_title("Choose solution/project or package.json")
+                        .set_directory(&pick_folder)
+                        .add_filter("Run configuration", &["sln", "slnx", "csproj", "json"])
+                        .pick_file()
+                        .await
+                    else {
+                        return Ok(None);
+                    };
+                    runtime
+                        .discover_with_config(&pick_folder, Some(&file.path().to_string_lossy()))
+                        .map(Some)
+                        .map_err(|error| error.message().to_string())
+                },
+                move |result| {
+                    wrap(ServicesMsg::ConfigChosen {
+                        request_id,
+                        folder,
+                        result,
+                    })
+                },
+            )
+        }
+        ServicesMsg::ConfigChosen {
+            request_id,
+            folder,
+            result,
+        } => {
+            if app.services.config_request != request_id
+                || app.services.folder.as_deref() != Some(folder.as_str())
+            {
+                return Task::none();
+            }
+            app.services.discovering = false;
+            match result {
+                Ok(Some(discovered)) => {
+                    app.services.discovered = Some(discovered);
+                    app.services.selected = None;
+                    app.services.error = None;
+                    app.services.notice = Some(("Run configuration loaded.".to_string(), false));
+                }
+                Ok(None) => {}
+                Err(error) => notice(app, &error, true),
+            }
+            Task::none()
+        }
+        ServicesMsg::ChooseServiceLog { pid, port } => {
+            let request_id = app.services.next_service_log_request;
+            let Some(next_request_id) = request_id.checked_add(1) else {
+                notice(app, "Service log requests have run out of ids.", true);
+                return Task::none();
+            };
+            app.services.next_service_log_request = next_request_id;
+            app.services.service_log_request = Some((request_id, pid, port));
+            let runtime = Arc::clone(&app.services.runtime);
+            let owner = std::process::id();
+            Task::perform(
+                async move {
+                    let Some(file) = rfd::AsyncFileDialog::new()
+                        .set_title("Choose a service log file")
+                        .pick_file()
+                        .await
+                    else {
+                        return Ok(None);
+                    };
+                    runtime
+                        .select_service_log(owner, &file.path().to_string_lossy())
+                        .map(Some)
+                },
+                move |result| {
+                    wrap(ServicesMsg::ServiceLogSelected {
+                        request_id,
+                        owner,
+                        pid,
+                        port,
+                        result,
+                    })
+                },
+            )
+        }
+        ServicesMsg::ServiceLogSelected {
+            request_id,
+            owner,
+            pid,
+            port,
+            result,
+        } => {
+            if app.services.service_log_request != Some((request_id, pid, port)) {
+                if let Ok(Some(selected)) = result {
+                    app.services
+                        .runtime
+                        .release_service_log(owner, &selected.id);
+                }
+                return Task::none();
+            }
+            app.services.service_log_request = None;
+            match result {
+                Ok(Some(selected)) => {
+                    if let Some(previous) = app.services.service_log.take() {
+                        app.services
+                            .runtime
+                            .release_service_log(previous.owner, &previous.id);
+                    }
+                    app.services.service_log = Some(crate::services_ui::ServiceLogView {
+                        owner,
+                        pid,
+                        port,
+                        id: selected.id,
+                        name: selected.name,
+                        offset: None,
+                        output: String::new(),
+                        error: None,
+                    });
+                    app.services.service_log_next = None;
+                }
+                Ok(None) => {}
+                Err(error) => notice(app, &error, true),
+            }
+            Task::none()
+        }
+        ServicesMsg::ServiceLogRead { id, result } => {
+            app.services.service_log_busy = false;
+            let Some(log) = app.services.service_log.as_mut().filter(|log| log.id == id) else {
+                return Task::none();
+            };
+            match result {
+                Ok(chunk) => {
+                    let mut lines = if chunk.reset {
+                        Vec::new()
+                    } else {
+                        log.output.lines().map(str::to_string).collect()
+                    };
+                    lines.extend(
+                        chunk
+                            .output
+                            .lines()
+                            .filter(|line| !line.is_empty())
+                            .map(str::to_string),
+                    );
+                    if lines.len() > 400 {
+                        lines.drain(..lines.len() - 400);
+                    }
+                    log.output = lines.join("\n");
+                    log.offset = Some(chunk.offset);
+                    log.error = None;
+                }
+                Err(error) => log.error = Some(error),
+            }
+            app.services.service_log_next =
+                Some(std::time::Instant::now() + std::time::Duration::from_millis(1500));
+            Task::none()
+        }
+        ServicesMsg::ReleaseServiceLog => {
+            app.services.service_log_request = None;
+            if let Some(log) = app.services.service_log.take() {
+                app.services.runtime.release_service_log(log.owner, &log.id);
+            }
+            app.services.service_log_next = None;
+            app.services.service_log_busy = false;
+            Task::none()
+        }
         ServicesMsg::FreePort(port) => {
             let owner = port.run.as_ref().map(|run| run.name.clone());
             match ui::port_stop_ask(&port, owner.as_deref()) {
@@ -93,14 +277,19 @@ pub(super) fn services_update(app: &mut App, message: ServicesMsg) -> Task<Msg> 
         }
         ServicesMsg::LogQuery(text) => {
             app.services.log_query = text;
-            Task::none()
+            view_ui::rows(app)
         }
         ServicesMsg::LogLevel(level) => {
             app.services.log_level = level;
-            Task::none()
+            view_ui::rows(app)
         }
+        ServicesMsg::View(message) => view_ui::update(app, message),
         ServicesMsg::Refresh => refresh(app),
         ServicesMsg::Page(page) => pages::page(app, page),
+        ServicesMsg::ToggleMore => {
+            app.services.more_open = !app.services.more_open;
+            Task::none()
+        }
         ServicesMsg::Containers(result) => pages::containers(app, result),
         ServicesMsg::ViewContainer(id) => pages::view_container(app, id),
         ServicesMsg::ContainerLog { id, result } => pages::container_log(app, &id, result),
@@ -113,7 +302,137 @@ pub(super) fn services_update(app: &mut App, message: ServicesMsg) -> Task<Msg> 
             Task::none()
         }
         ServicesMsg::PerfSelect(key) => {
-            app.services.perf_selected = Some(key);
+            let had_live_requests =
+                app.services.live_requests.is_some() || app.services.live_requests_busy;
+            app.services.perf_selected = Some(key.clone());
+            app.services.process_activity = None;
+            app.services.live_requests = None;
+            app.services.live_requests_busy = false;
+            app.services.live_requests_next = None;
+            let stopped_ticket = if had_live_requests {
+                app.services.runtime.cancel_live_requests()
+            } else {
+                None
+            };
+            if let Some(ticket) = stopped_ticket {
+                app.services.live_requests_ticket = ticket;
+            } else {
+                app.services.live_requests_ticket =
+                    app.services.live_requests_ticket.saturating_add(1);
+            }
+            let Some(item) = pages::perf_list(&app.services)
+                .into_iter()
+                .find(|item| item.key == key)
+            else {
+                return Task::none();
+            };
+            let (Some(pid), Some(started_at)) = (item.pid, item.started_at) else {
+                return Task::none();
+            };
+            let runtime = Arc::clone(&app.services.runtime);
+            let result_key = key.clone();
+            let activity = Task::perform(
+                async move { runtime.process_activity(&key, pid, started_at) },
+                move |result| {
+                    wrap(ServicesMsg::PerfActivityLoaded {
+                        key: result_key,
+                        result,
+                    })
+                },
+            );
+            if had_live_requests {
+                let runtime = Arc::clone(&app.services.runtime);
+                Task::batch(vec![
+                    activity,
+                    Task::perform(
+                        async move {
+                            stopped_ticket
+                                .map_or(Ok(()), |ticket| runtime.stop_live_requests(ticket))
+                        },
+                        |result| wrap(ServicesMsg::LiveRequestsStopped(result)),
+                    ),
+                ])
+            } else {
+                activity
+            }
+        }
+        ServicesMsg::PerfActivityLoaded { key, result } => {
+            if app.services.perf_selected.as_deref() == Some(key.as_str()) {
+                app.services.process_activity = Some((key, result));
+            }
+            Task::none()
+        }
+        ServicesMsg::LiveRequestsStart {
+            key,
+            pid,
+            port,
+            started_at,
+        } => {
+            if app.services.perf_selected.as_deref() != Some(key.as_str()) || started_at <= 0 {
+                return Task::none();
+            }
+            app.services.live_requests_busy = true;
+            let runtime = Arc::clone(&app.services.runtime);
+            let Some(request_id) = runtime.begin_live_requests() else {
+                app.services.live_requests_busy = false;
+                return Task::none();
+            };
+            app.services.live_requests_ticket = request_id;
+            app.services.live_requests_next = Some(std::time::Instant::now() + ui::SAMPLE_EVERY);
+            let result_key = key.clone();
+            Task::perform(
+                async move { runtime.live_requests(request_id, pid, port, started_at) },
+                move |result| {
+                    wrap(ServicesMsg::LiveRequestsLoaded {
+                        request_id,
+                        key: result_key,
+                        result,
+                    })
+                },
+            )
+        }
+        ServicesMsg::LiveRequestsLoaded {
+            request_id,
+            key,
+            result,
+        } => {
+            if app.services.live_requests_ticket == request_id
+                && app.services.perf_selected.as_deref() == Some(key.as_str())
+            {
+                app.services.live_requests_busy = false;
+                app.services.live_requests = Some((key, result));
+                if app
+                    .services
+                    .live_requests
+                    .as_ref()
+                    .is_some_and(|(_, data)| !data.closed)
+                {
+                    app.services.live_requests_next =
+                        Some(std::time::Instant::now() + std::time::Duration::from_millis(1500));
+                } else {
+                    app.services.live_requests_next = None;
+                }
+            }
+            Task::none()
+        }
+        ServicesMsg::StopLiveRequests => {
+            app.services.live_requests_busy = false;
+            app.services.live_requests_next = None;
+            app.services.live_requests = None;
+            let runtime = Arc::clone(&app.services.runtime);
+            let ticket = runtime.cancel_live_requests();
+            if let Some(ticket) = ticket {
+                app.services.live_requests_ticket = ticket;
+            }
+            Task::perform(
+                async move { ticket.map_or(Ok(()), |ticket| runtime.stop_live_requests(ticket)) },
+                |result| wrap(ServicesMsg::LiveRequestsStopped(result)),
+            )
+        }
+        ServicesMsg::LiveRequestsStopped(result) => {
+            if let Err(error) = result {
+                notice(app, &error, true);
+            }
             Task::none()
         }
         ServicesMsg::PerformanceRange(range) => {
@@ -150,6 +469,15 @@ pub(super) fn refresh(app: &mut App) -> Task<Msg> {
     app.services.ports_next = None;
     app.services.sample_next = None;
     app.services.containers_next = None;
+    if app
+        .services
+        .live_requests
+        .as_ref()
+        .is_some_and(|(_, data)| data.closed)
+    {
+        app.services.live_requests = None;
+        app.services.live_requests_next = None;
+    }
     match app.services.folder.clone() {
         Some(folder) if !app.services.discovering => discover(app, folder),
         _ => Task::none(),
@@ -184,6 +512,9 @@ fn ports_read(app: &mut App, result: Result<PortsSnapshot, String>) -> Task<Msg>
         Ok(snapshot) => {
             app.services.ports = Some(snapshot);
             app.services.ports_error = None;
+            if app.services.view.followed.is_some() && view_ui::followed_port(app).is_none() {
+                return view_ui::project_output(app);
+            }
         }
         Err(error) => app.services.ports_error = Some(error),
     }

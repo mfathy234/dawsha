@@ -193,7 +193,7 @@ fn address_line<'a>(state: &HttpState, look: &Look) -> Element<'a, Msg> {
         "graphql" => "GraphQL",
         _ => state.request_method.as_str(),
     };
-    let method = ui::dropdown(
+    let method = ui::hung_menu(
         http_buttons::method_button(
             look,
             label,

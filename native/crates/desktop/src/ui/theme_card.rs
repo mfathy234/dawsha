@@ -3,7 +3,7 @@
 //! theme grid shows it. The chosen card has an accent ring.
 
 use super::blocks::swatch;
-use super::look::{Ink, Look};
+use super::look::{mix, Ink, Look};
 use super::tokens::*;
 use super::typo::{tc, Role};
 use crate::theme::Palette;
@@ -13,6 +13,7 @@ use iced::{Background, Border, Color, Element, Length, Padding};
 /// The card's width, as Electron's grid columns start at 150 px.
 pub const THEME_CARD_W: f32 = 156.0;
 const MINI_H: f32 = 84.0;
+const R_MINI: f32 = 4.0;
 
 /// A theme card: `theme` is the palette the card pictures, `look` the window's own.
 pub fn theme_card<'a, M: Clone + 'a>(
@@ -35,7 +36,7 @@ pub fn theme_card<'a, M: Clone + 'a>(
     .width(Length::FillPortion(27))
     .height(Length::Fill)
     .padding(Padding::from([8.0, 6.0]))
-    .style(move |_| fill(theme.surface, 4.0));
+    .style(move |_| fill(theme.surface, R_MINI));
     let pane = container(
         column![
             bar(theme.text, 48.0),
@@ -49,12 +50,12 @@ pub fn theme_card<'a, M: Clone + 'a>(
     .width(Length::FillPortion(73))
     .height(Length::Fill)
     .padding(8.0)
-    .style(move |_| fill(theme.raised, 4.0));
+    .style(move |_| fill(theme.raised, R_MINI));
     let mini = container(row![side, pane].spacing(6.0))
         .height(Length::Fixed(MINI_H))
         .width(Length::Fill)
         .padding(8.0)
-        .style(move |_| fill(theme.bg, 6.0));
+        .style(move |_| fill(theme.bg, R_TILE));
     let body = column![
         mini,
         container(tc(&look, Role::Label, Ink::Text, name.into()).width(Length::Fill))
@@ -73,15 +74,15 @@ pub fn theme_card<'a, M: Clone + 'a>(
         .style(move |_, status| iced::widget::button::Style {
             background: Some(Background::Color(match status {
                 iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed => {
-                    look.p.pop
+                    mix(look.p.text, look.p.raised, 6.0)
                 }
                 _ => look.p.raised,
             })),
             text_color: look.p.text,
             border: Border {
-                color: if selected { look.p.accent } else { look.line },
+                color: if selected { look.p.accent } else { look.ring },
                 width: if selected { 2.0 } else { 1.0 },
-                radius: R_CONTROL.into(),
+                radius: R_CARD.into(),
             },
             ..iced::widget::button::Style::default()
         })

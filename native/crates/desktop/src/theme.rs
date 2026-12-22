@@ -128,8 +128,12 @@ pub const TOP_BAR: f32 = TOP_ROW + VIEW_ROW;
 pub const PANEL_WIDTH: f32 = 380.0;
 /// Width of the session list.
 pub const SIDEBAR: f32 = crate::ui::tokens::SIDEBAR;
+/// Width of the folded session list.
+pub const RAIL: f32 = 64.0;
 /// Height of a pane's header.
 pub const PANE_HEADER: f32 = crate::ui::pane::PANE_HEADER;
+/// The height of an agent pane's footer.
+pub const PANE_FOOT: f32 = crate::ui::pane::PANE_FOOT;
 /// Gap between panes and around the grid.
 pub const GAP: f32 = 8.0;
 /// Padding inside a pane around the terminal text.

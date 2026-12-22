@@ -79,6 +79,102 @@ fn shell_completion_message_keeps_exact_command_folder_and_session() {
 }
 
 #[test]
+fn directory_events_change_only_shell_pane_folders() {
+    let mut app = app_with(&[(8, "powershell.exe"), (9, "claude.exe")]);
+    for session in [SessionId(8), SessionId(9)] {
+        let _ = apply(
+            &mut app,
+            Message::Started {
+                session,
+                pid: 12,
+                started_at: 1,
+                cwd: "C:\\Start".into(),
+            },
+        );
+    }
+    for session in [SessionId(8), SessionId(9)] {
+        let _ = apply(
+            &mut app,
+            Message::TerminalEvent {
+                session,
+                event: TerminalEventData::Directory("C:\\Work\\Project".into()),
+            },
+        );
+    }
+    assert_eq!(
+        app.panes[0]
+            .launch
+            .as_ref()
+            .map(|launch| launch.cwd.as_str()),
+        Some("C:\\Work\\Project")
+    );
+    assert_eq!(
+        app.panes[1]
+            .launch
+            .as_ref()
+            .map(|launch| launch.cwd.as_str()),
+        Some("C:\\Start")
+    );
+}
+
+/// An app with one saved request open, its editor holding exactly what is saved.
+fn app_with_an_open_request() -> App {
+    let mut app = app_with(&[]);
+    let request = serde_json::json!({
+        "name": "List orders",
+        "method": "GET",
+        "url": "https://example.test",
+    });
+    app.http.editor = iced::widget::text_editor::Content::with_text(&request.to_string());
+    app.http.workspace = Some(serde_json::json!({
+        "collections": [{"id": "collection-1", "requests": {"request-7": request}}]
+    }));
+    app.http.collection_id = Some("collection-1".into());
+    app.http.request_id = Some("request-7".into());
+    app
+}
+
+#[test]
+fn quit_names_an_unsaved_change_and_lists_running_work_apart() {
+    let mut app = app_with_an_open_request();
+    app.http.editor = iced::widget::text_editor::Content::with_text(
+        r#"{"name":"List orders","method":"POST","url":"https://example.test"}"#,
+    );
+    app.http.sending = true;
+    app.files.scm.commit_message = "unfinished commit".into();
+    let _ = update(&mut app, Msg::Quit);
+    assert_eq!(
+        app.confirm_quit,
+        Some(vec![
+            "Commit message".to_string(),
+            "HTTP request List orders".to_string(),
+        ])
+    );
+    assert_eq!(app.quit_stops, ["HTTP request in progress"]);
+}
+
+#[test]
+fn a_request_that_was_only_opened_is_not_unsaved() {
+    let mut app = app_with_an_open_request();
+    let _ = update(&mut app, Msg::Quit);
+    assert_eq!(app.confirm_quit, None);
+}
+
+#[test]
+fn ending_a_session_clears_its_taskbar_progress() {
+    let mut app = app_with(&[(8, "powershell.exe")]);
+    app.terminal_progress.insert(SessionId(8), (1, 64));
+    let _ = apply(
+        &mut app,
+        Message::Exit {
+            session: SessionId(8),
+            code: Some(0),
+        },
+    );
+    assert!(!app.terminal_progress.contains_key(&SessionId(8)));
+}
+
+#[test]
 fn long_shell_notice_matches_electron_duration_visibility_and_setting_rules() {
     let mut app = app_with(&[(8, "pwsh.exe")]);
     app.layout = dawsha_desktop::app::Layout::Grid;
@@ -322,7 +418,7 @@ fn settings_import_preview_requires_an_apply_message() {
         changed: vec!["theme".into()],
         lines: vec!["Theme: Dawsha → Nord".into()],
     };
-    let _ = update(&mut app, Msg::SettingsImported(Ok(Some(preview))));
+    let _ = update(&mut app, Msg::SettingsImported(Ok(Some(Box::new(preview)))));
     assert_eq!(app.settings, Settings::default());
     assert!(app.settings_import.is_some());
 
@@ -345,7 +441,7 @@ fn applying_an_import_preserves_settings_changed_after_the_preview_opened() {
         changed: vec!["theme".into()],
         lines: vec!["Theme: Dawsha → Nord".into()],
     };
-    let _ = update(&mut app, Msg::SettingsImported(Ok(Some(preview))));
+    let _ = update(&mut app, Msg::SettingsImported(Ok(Some(Box::new(preview)))));
     app.settings.theme = dawsha_desktop::settings::Theme::Paper;
 
     let _ = update(&mut app, Msg::ApplySettingsImport);

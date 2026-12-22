@@ -251,7 +251,7 @@ fn environment_picker<'a>(state: &HttpState, look: &Look, chars: usize) -> Eleme
         ));
         ui::menu(look, 320.0, items)
     });
-    ui::dropdown(
+    ui::hung_menu(
         http_buttons::drop_button(
             look,
             Some(ui::icons::ENV),
@@ -307,7 +307,7 @@ fn quick_look<'a>(state: &HttpState, look: &Look) -> Element<'a, Msg> {
         items.extend(variables(globals).map(row_of));
         ui::menu(look, 340.0, items)
     });
-    ui::dropdown(
+    ui::hung_menu(
         ui::icon_btn(
             look,
             ui::icons::EYE,

@@ -43,6 +43,8 @@ pub struct NotesState {
     /// Ids that were unread when the list was opened; they stay unread until the list closes or is marked read.
     pub fresh: HashSet<i64>,
     pub ask_clear: bool,
+    /// Why the last system notification could not be shown.
+    pub problem: Option<String>,
 }
 
 /// User actions of the Clipboard history panel.
@@ -106,7 +108,7 @@ fn close_other_menus(app: &mut App) {
     app.show_folders = false;
     app.show_new = false;
     app.show_more = false;
-    app.show_settings = false;
+    super::background::close_settings(app);
 }
 
 /// Opens or closes the top bar's More menu, closing any other open menu.
@@ -133,7 +135,7 @@ pub(super) fn update(app: &mut App, message: ClipsMsg) -> Task<Msg> {
         }
         ClipsMsg::Search(query) => app.clips.query = query,
         ClipsMsg::Copy(id) => return copy_clip(app, &id),
-        ClipsMsg::Paste(id) => paste_clip(app, &id),
+        ClipsMsg::Paste(id) => return paste_clip(app, &id),
         ClipsMsg::TogglePin(id) => {
             if let Err(error) = history(app).toggle_pin(&id) {
                 app.status = error;
@@ -177,17 +179,17 @@ fn copy_clip(app: &mut App, id: &str) -> Task<Msg> {
     }
 }
 
-fn paste_clip(app: &mut App, id: &str) {
+fn paste_clip(app: &mut App, id: &str) -> Task<Msg> {
     let Some(text) = history(app).text(id).map(str::to_string) else {
         app.status = "That clip is gone.".into();
-        return;
+        return Task::none();
     };
     if app.panes.get(app.focused).is_none() {
         app.status = "Focus a session first, then paste.".into();
-        return;
+        return Task::none();
     }
     app.clips.open = false;
-    send_input(app, paste_bytes(&text));
+    send_input(app, paste_bytes(&text))
 }
 
 fn confirm_ask(app: &mut App) {
