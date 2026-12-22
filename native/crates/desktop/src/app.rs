@@ -656,6 +656,8 @@ pub struct App {
     pub local_history: Arc<dawsha_files::HistoryStore>,
     /// The HTTP workspace, request editor, response, and runner.
     pub http: http::HttpState,
+    /// Agent requests to the HTTP workspace and their approvals.
+    pub http_agents: http::agents::HttpAgents,
     /// Run and debug services, created the first time the Files panel starts an app.
     pub(crate) debug_runtime: Option<Arc<files::debug_runtime::DebugRuntime>>,
     /// Whether the next agent starts in a new worktree of the chosen folder.
@@ -991,6 +993,8 @@ pub enum Msg {
     },
     /// A message from the HTTP workspace.
     Http(http::HttpMsg),
+    /// The approval prompt of agent HTTP requests.
+    HttpAgents(http::agents::HttpAgentMsg),
     /// A message of a pane header or the merge-when-green confirm.
     PrWatch(crate::pr_watch_ui::PrWatchMsg),
     /// The top bar's "In a new worktree" switch.
@@ -1867,6 +1871,7 @@ impl App {
                 dawsha_supervisor::paths::data_dir().join("local-history"),
             )),
             http: http::HttpState::default(),
+            http_agents: Default::default(),
             debug_runtime: None,
             worktree_launch: false,
             pr_watch: crate::pr_watch_ui::PrWatchState::default(),
@@ -2259,6 +2264,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::CancelAskAgent => ask::cancel(app),
         Msg::CliRequest(request, reply) => return crate::cli::handle(app, request, reply),
         Msg::Agent(message) => return agent_ui::agent_update(app, message),
+        Msg::HttpAgents(message) => return http::agents::update(app, message),
         Msg::CliSessions(reply, resume, found) => {
             return crate::cli::sessions_read(app, reply, resume, found);
         }
@@ -2422,6 +2428,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                 } else {
                     Task::none()
                 };
+            cli_tasks.push(http::agents::tick(app));
             let supervisor = drain(app);
             cli_tasks.push(live_info::tick(app, std::time::Instant::now()));
             cli_tasks.push(turns::tick(app));

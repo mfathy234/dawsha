@@ -62,6 +62,7 @@ mod home_pr;
 mod home_tokens;
 mod home_upnext;
 mod http;
+mod http_approval;
 mod http_drawers;
 mod http_environments;
 pub mod http_geometry;
@@ -380,6 +381,10 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     .flatten()
     {
         layers = layers.push(layer);
+    }
+    // Above everything, so a waiting request can always be answered.
+    if let Some(prompt) = http_approval::layer(app, p) {
+        layers = layers.push(prompt);
     }
     let dragging = app.panel.accounts.drag_source.is_some();
     crate::ui::on_release_anywhere(layers, dragging.then_some(Msg::AccountDragCancel))

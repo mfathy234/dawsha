@@ -108,6 +108,7 @@ pub mod sessions_board;
 pub mod sessions_prefs;
 pub mod settings;
 pub mod settings_agent;
+mod settings_http;
 pub mod settings_transfer;
 pub mod shortcut_sheet;
 pub mod shortcuts;

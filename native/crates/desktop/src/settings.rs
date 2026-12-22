@@ -258,6 +258,8 @@ pub struct Settings {
     pub agent_status: AgentStatus,
     /// Whether regular agent chats may see their project's missions and create unapproved drafts.
     pub mission_agent_access: bool,
+    /// Electron's `http`: what agents may do with the HTTP workspace.
+    pub http: dawsha_http::agent::AgentSettings,
     /// Panes opened by an agent, keyed like `session_baselines`.
     pub agent_opened: BTreeMap<String, AgentOpened>,
     /// Compared pairs that started in their own worktrees, so their bar survives a restart.
@@ -364,6 +366,7 @@ impl Default for Settings {
             turn_checks: BTreeMap::new(),
             agent_status: AgentStatus::default(),
             mission_agent_access: false,
+            http: Default::default(),
             agent_opened: BTreeMap::new(),
             compares: Vec::new(),
             cleanup_offered: BTreeMap::new(),
@@ -818,6 +821,9 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
             None => warnings.push("missionAgentAccess must be a boolean".into()),
         }
     }
+    if let Some(v) = obj.get("http") {
+        settings.http = crate::settings_http::parse(v, &mut warnings);
+    }
     if let Some(v) = obj.get("agentOpened") {
         match v.as_object() {
             Some(entries) => settings.agent_opened = parse_opened(entries),
@@ -1043,6 +1049,7 @@ pub fn to_json(settings: &Settings) -> String {
         "runCommands": run_overrides_json(&settings.run_commands),
         "agentStatus": status_json(&settings.agent_status),
         "missionAgentAccess": settings.mission_agent_access,
+        "http": crate::settings_http::to_json(&settings.http),
         "agentOpened": opened_json(&settings.agent_opened),
         "nativeCompares": settings.compares.iter().map(SavedCompare::to_value).collect::<Vec<_>>(),
         "worktreeCleanupOffered": settings.cleanup_offered,
