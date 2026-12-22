@@ -126,7 +126,7 @@ fn request_rows(output: &str) -> Vec<(String, String, String, u16)> {
         .lines()
         .rev()
         .filter_map(|line| {
-            let time = line.trim().split_whitespace().next()?;
+            let time = line.split_whitespace().next()?;
             let (method, path, status) =
                 dawsha_services::agent_handoff::parse_http_row(line.trim())?;
             Some((time.split('.').next()?.to_string(), method, path, status))
