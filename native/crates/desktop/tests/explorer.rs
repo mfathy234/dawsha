@@ -12,6 +12,20 @@ fn explorer_select_keeps_a_spaced_path_inside_its_option() {
 
 #[cfg(windows)]
 #[test]
+fn explorer_success_does_not_depend_on_its_exit_code() {
+    use dawsha_desktop::explorer::start_command;
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+
+    let mut command = Command::new("cmd.exe");
+    command
+        .creation_flags(0x0800_0000)
+        .args(["/c", "exit", "1"]);
+    assert!(start_command(command).is_ok());
+}
+
+#[cfg(windows)]
+#[test]
 fn raw_cmd_line_preserves_a_spaced_script_path() {
     use std::os::windows::process::CommandExt;
     use std::process::Command;

@@ -29,6 +29,10 @@ pub struct LogRead {
     pub todo: Option<Progress>,
     /// The latest agent plan, with each step's saved label and status.
     pub plan: Vec<PlanLine>,
+    /// Image handles prepared on the log worker and reused when bytes match.
+    pub images: Vec<crate::chat::PreparedChatImage>,
+    /// First global image index included in the prepared window.
+    pub image_start: usize,
 }
 
 /// One line from the latest to-do plan in an agent log.
@@ -44,13 +48,31 @@ pub struct PlanLine {
 
 /// Checks a transcript image against its canonical project or paste root before reading bounded bytes.
 pub fn read_transcript_image(path: &Path, project_folder: &Path) -> Result<Vec<u8>, String> {
-    let project = std::fs::canonicalize(project_folder)
+    read_transcript_image_with(
+        path,
+        project_folder,
+        |path| std::fs::canonicalize(path),
+        read_checked_image,
+    )
+}
+
+/// Checks a transcript image path before calling any filesystem reader.
+pub fn read_transcript_image_with(
+    path: &Path,
+    project_folder: &Path,
+    mut canonicalize: impl FnMut(&Path) -> io::Result<PathBuf>,
+    mut read: impl FnMut(&Path) -> Result<Vec<u8>, String>,
+) -> Result<Vec<u8>, String> {
+    if blocked_image_path(path) {
+        return Err("Network or device image paths are not allowed in Chat.".into());
+    }
+    let project = canonicalize(project_folder)
         .map_err(|error| format!("Could not check the project folder for this image: {error}"))?;
     let paste = std::env::var_os("DAWSHA_PASTE_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| std::env::temp_dir().join("dawsha-paste"));
     let mut roots = vec![project];
-    match std::fs::canonicalize(paste) {
+    match canonicalize(&paste) {
         Ok(root) => roots.push(root),
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(error) => {
@@ -59,17 +81,36 @@ pub fn read_transcript_image(path: &Path, project_folder: &Path) -> Result<Vec<u
             ))
         }
     }
-    let resolved = std::fs::canonicalize(path)
+    let resolved = canonicalize(path)
         .map_err(|error| format!("Could not open the transcript image: {error}"))?;
+    if blocked_canonical_image_path(&resolved) {
+        return Err("Network or device image paths are not allowed in Chat.".into());
+    }
     if !roots.iter().any(|root| resolved.starts_with(root)) {
         return Err("The transcript image is outside its allowed folder.".into());
     }
-    let metadata = std::fs::metadata(&resolved)
+    read(&resolved)
+}
+
+/// Returns whether a path names a network share or Windows device namespace.
+pub fn blocked_image_path(path: &Path) -> bool {
+    let text = path.to_string_lossy();
+    text.starts_with(r"\\") || text.starts_with("//") || text.starts_with(r"\??\")
+}
+
+fn blocked_canonical_image_path(path: &Path) -> bool {
+    let text = path.to_string_lossy();
+    let plain = text.strip_prefix(r"\\?\").unwrap_or(&text);
+    blocked_image_path(Path::new(plain))
+}
+
+fn read_checked_image(resolved: &Path) -> Result<Vec<u8>, String> {
+    let metadata = std::fs::metadata(resolved)
         .map_err(|error| format!("Could not check the transcript image size: {error}"))?;
     if metadata.len() > dawsha_chat::images::MAX_IMAGE_BYTES {
         return Err("The transcript image is too large.".into());
     }
-    let mut file = File::open(&resolved)
+    let mut file = File::open(resolved)
         .map_err(|error| format!("Could not read the transcript image: {error}"))?;
     let bound = dawsha_chat::images::MAX_IMAGE_BYTES.saturating_add(1);
     let mut bytes = Vec::new();
@@ -94,11 +135,30 @@ pub fn read_log(
     request: Option<LogRequest>,
     part: Option<usize>,
 ) -> Result<LogRead, String> {
+    read_log_with_cache(
+        homes,
+        request,
+        part,
+        &std::collections::HashMap::new(),
+        None,
+    )
+}
+
+/// Reads a log and prepares the bounded image cache on the background worker.
+pub fn read_log_with_cache(
+    homes: Option<&SessionHomes>,
+    request: Option<LogRequest>,
+    part: Option<usize>,
+    cached: &crate::chat::CachedChatImages,
+    image_start: Option<usize>,
+) -> Result<LogRead, String> {
     let empty = LogRead {
         turns: Vec::new(),
         handovers: 0,
         todo: None,
         plan: Vec::new(),
+        images: Vec::new(),
+        image_start: 0,
     };
     let Some(request) = request else {
         return Ok(empty);
@@ -124,11 +184,21 @@ pub fn read_log(
         .and_then(|text| latest_plan(&text))
         .unwrap_or_default();
     let todo = progress_of(&plan);
+    let count = turns
+        .iter()
+        .map(|turn| turn.image_data.len())
+        .sum::<usize>();
+    let image_start =
+        image_start.unwrap_or_else(|| count.saturating_sub(crate::chat::CHAT_IMAGE_CACHE_MAX));
+    let images = crate::chat::prepare_chat_image_window(&turns, cached, image_start);
+    crate::chat::retain_prepared_chat_images(&mut turns, &images);
     Ok(LogRead {
         turns,
         handovers: handovers_in(&whole),
         todo,
         plan,
+        images,
+        image_start,
     })
 }
 

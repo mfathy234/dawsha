@@ -282,6 +282,21 @@ pub fn scroll<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) -> Ele
         .into()
 }
 
+/// A plain vertical scroll area that reports its relative position.
+pub fn scroll_on<'a, M: 'a>(
+    look: &Look,
+    content: impl Into<Element<'a, M>>,
+    on_scroll: impl Fn(iced::widget::scrollable::Viewport) -> M + 'a,
+) -> Element<'a, M> {
+    let look = *look;
+    scrollable(content)
+        .direction(thin())
+        .height(Length::Fill)
+        .on_scroll(on_scroll)
+        .style(move |theme, status| scroll_style(&look, theme, status))
+        .into()
+}
+
 fn thin() -> scrollable::Direction {
     scrollable::Direction::Vertical(
         scrollable::Scrollbar::new()

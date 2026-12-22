@@ -136,8 +136,7 @@ pub(super) fn recording_loaded(
                 id, title, agent, replay,
             ));
             if live {
-                app.status =
-                    "This recording is live; title changes are sent to the supervisor.".into();
+                app.status = "Live recording title saved.".into();
             }
         }
         Err(error) => app.status = error,

@@ -75,8 +75,11 @@ pub(super) fn drain(app: &mut App) -> Task<Msg> {
                 session,
                 exit_code,
                 duration_ms,
-                command,
-                folder,
+                command.clone(),
+                folder.clone(),
+            ));
+            tasks.push(super::shell_history::command_finished(
+                session, command, folder,
             ));
         }
     }
@@ -190,7 +193,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
             if app.panel.recordings.delete_all_pending {
                 let Some(expected) = app.panel.recordings.delete_all_expected else {
                     app.panel.recordings.delete_all_pending = false;
-                    app.status = "The delete confirmation expired before the reply arrived.".into();
+                    app.send(Message::ListRecordings);
                     return false;
                 };
                 match usize::try_from(removed) {
@@ -200,7 +203,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                     Err(_) => super::recordings::delete_all_finished(
                         app,
                         expected,
-                        Err("The supervisor returned an invalid recording count.".into()),
+                        Err("The deleted recording count could not be checked.".into()),
                     ),
                 }
             } else {

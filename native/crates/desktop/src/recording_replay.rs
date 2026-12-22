@@ -4,6 +4,8 @@ use dawsha_core::ids::SessionId;
 use dawsha_core::snapshot::Snapshot;
 use dawsha_terminal::screen::Screen;
 use serde_json::Value;
+use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
+use std::sync::Arc;
 use std::time::Instant;
 
 const MAX_CAST_BYTES: usize = 33 * 1024 * 1024;
@@ -32,6 +34,15 @@ pub struct ReplayMarker {
     pub kind: String,
 }
 
+/// One text match in a recording.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReplaySearchHit {
+    /// Playback position where the matching output was written.
+    pub at_ms: f64,
+    /// Matching terminal line.
+    pub line: String,
+}
+
 /// The window's current replay position, terminal screen, and playback controls.
 pub struct Replay {
     /// The recording being played.
@@ -52,13 +63,24 @@ pub struct Replay {
     pub skip_idle: bool,
     /// Recorded markers that can be clicked to seek.
     pub markers: Vec<ReplayMarker>,
-    events: Vec<Event>,
+    events: Arc<Vec<Event>>,
     next_event: usize,
-    screen: Screen,
+    screen: Option<Screen>,
+    cached_snapshot: Snapshot,
     initial_cols: u16,
     initial_rows: u16,
     recorded_end_ms: f64,
     last_tick: Instant,
+}
+
+impl std::fmt::Debug for Replay {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Replay")
+            .field("id", &self.id)
+            .field("position_ms", &self.position_ms)
+            .field("total_ms", &self.total_ms)
+            .finish()
+    }
 }
 
 /// Parsed recording events that can safely cross from a worker task to the window thread.
@@ -74,7 +96,116 @@ pub struct ParsedReplay {
     recorded_end_ms: f64,
 }
 
+/// Latest target shared between the window and one active replay worker.
+pub struct ReplaySeekTarget {
+    request: AtomicU64,
+    position: AtomicU64,
+    skip_idle: AtomicU8,
+}
+
+impl ReplaySeekTarget {
+    /// Creates a target for the first seek request.
+    pub fn new(request: u64, position: f64) -> Self {
+        Self {
+            request: AtomicU64::new(request),
+            position: AtomicU64::new(position.to_bits()),
+            skip_idle: AtomicU8::new(0),
+        }
+    }
+
+    /// Replaces the pending position with a newer drag target.
+    pub fn seek(&self, request: u64, position: f64) {
+        self.position.store(position.to_bits(), Ordering::Relaxed);
+        self.skip_idle.store(0, Ordering::Relaxed);
+        self.request.store(request, Ordering::Release);
+    }
+
+    /// Replaces idle compression and position with a newer request.
+    pub fn set_skip_idle(&self, request: u64, position: f64, skip_idle: bool) {
+        self.position.store(position.to_bits(), Ordering::Relaxed);
+        self.skip_idle
+            .store(if skip_idle { 2 } else { 1 }, Ordering::Relaxed);
+        self.request.store(request, Ordering::Release);
+    }
+
+    /// Returns the newest request, target, and optional idle-compression setting.
+    pub fn latest(&self) -> (u64, f64, Option<bool>) {
+        let request = self.request.load(Ordering::Acquire);
+        let position = f64::from_bits(self.position.load(Ordering::Relaxed));
+        let skip_idle = match self.skip_idle.swap(0, Ordering::AcqRel) {
+            1 => Some(false),
+            2 => Some(true),
+            _ => None,
+        };
+        (request, position, skip_idle)
+    }
+
+    /// Returns the currently requested sequence number without changing its settings.
+    pub fn request(&self) -> u64 {
+        self.request.load(Ordering::Acquire)
+    }
+
+    /// Reads the newest target and setting without consuming them.
+    pub fn pending(&self) -> (u64, f64, Option<bool>) {
+        let request = self.request.load(Ordering::Acquire);
+        let position = f64::from_bits(self.position.load(Ordering::Relaxed));
+        let skip_idle = match self.skip_idle.load(Ordering::Relaxed) {
+            1 => Some(false),
+            2 => Some(true),
+            _ => None,
+        };
+        (request, position, skip_idle)
+    }
+}
+
 impl Replay {
+    /// Creates a cheap worker copy that shares parsed events and starts from a fresh screen.
+    pub fn worker_copy(&self) -> Self {
+        let screen = Screen::new(self.initial_cols, self.initial_rows);
+        let cached_snapshot = screen.snapshot(SessionId(1), 1, 0);
+        Self {
+            id: self.id.clone(),
+            title: self.title.clone(),
+            agent: self.agent.clone(),
+            playing: self.playing,
+            position_ms: 0.0,
+            total_ms: self.total_ms,
+            speed: self.speed,
+            skip_idle: self.skip_idle,
+            markers: self.markers.clone(),
+            events: Arc::clone(&self.events),
+            next_event: 0,
+            screen: Some(screen),
+            cached_snapshot,
+            initial_cols: self.initial_cols,
+            initial_rows: self.initial_rows,
+            recorded_end_ms: self.recorded_end_ms,
+            last_tick: self.last_tick,
+        }
+    }
+
+    /// Builds a view-only placeholder while the worker owns this replay's terminal.
+    pub fn pending_placeholder(&self) -> Self {
+        Self {
+            id: self.id.clone(),
+            title: self.title.clone(),
+            agent: self.agent.clone(),
+            playing: self.playing,
+            position_ms: self.position_ms,
+            total_ms: self.total_ms,
+            speed: self.speed,
+            skip_idle: self.skip_idle,
+            markers: self.markers.clone(),
+            events: Arc::clone(&self.events),
+            next_event: self.next_event,
+            screen: None,
+            cached_snapshot: self.snapshot(),
+            initial_cols: self.initial_cols,
+            initial_rows: self.initial_rows,
+            recorded_end_ms: self.recorded_end_ms,
+            last_tick: self.last_tick,
+        }
+    }
     /// Parses bounded asciicast v2 text and creates a paused replay at the start.
     pub fn parse(
         id: String,
@@ -162,6 +293,8 @@ impl Replay {
         let last_playback = parsed.events.last().map_or(0.0, |event| event.playback_ms);
         let total_ms =
             last_playback + (parsed.recorded_end_ms - last_recorded).clamp(0.0, IDLE_CAP_MS);
+        let screen = Screen::new(parsed.initial_cols, parsed.initial_rows);
+        let cached_snapshot = screen.snapshot(SessionId(1), 1, 0);
         Self {
             id: if id.is_empty() { parsed.id.clone() } else { id },
             title: if title.is_empty() {
@@ -180,9 +313,10 @@ impl Replay {
             speed: 4,
             skip_idle: true,
             markers: parsed.markers,
-            events: parsed.events,
+            events: Arc::new(parsed.events),
             next_event: 0,
-            screen: Screen::new(parsed.initial_cols, parsed.initial_rows),
+            screen: Some(screen),
+            cached_snapshot,
             initial_cols: parsed.initial_cols,
             initial_rows: parsed.initial_rows,
             recorded_end_ms: parsed.recorded_end_ms,
@@ -215,7 +349,8 @@ impl Replay {
         self.skip_idle = skip_idle;
         let mut previous = 0.0;
         let mut playback = 0.0;
-        for event in &mut self.events {
+        let events = Arc::make_mut(&mut self.events);
+        for event in events.iter_mut() {
             let gap = (event.recorded_ms - previous).max(0.0);
             playback += if skip_idle { gap.min(IDLE_CAP_MS) } else { gap };
             event.playback_ms = playback;
@@ -261,15 +396,33 @@ impl Replay {
 
     /// Seeks to a playback time, applying or replaying terminal events as needed.
     pub fn seek_to(&mut self, position_ms: f64) {
-        self.position_ms = position_ms.clamp(0.0, self.total_ms);
-        self.screen = Screen::new(self.initial_cols, self.initial_rows);
-        self.next_event = 0;
+        let position = position_ms.clamp(0.0, self.total_ms);
+        let current = self
+            .next_event
+            .checked_sub(1)
+            .and_then(|index| self.events.get(index))
+            .map_or(0.0, |event| event.playback_ms);
+        if position < current {
+            self.screen = Some(Screen::new(self.initial_cols, self.initial_rows));
+            self.next_event = 0;
+        }
+        self.position_ms = position;
+        let Some(screen) = self.screen.as_mut() else {
+            return;
+        };
         while let Some(event) = self.events.get(self.next_event) {
             if event.playback_ms > self.position_ms {
                 break;
             }
-            apply(&mut self.screen, event);
+            apply(screen, event);
             self.next_event += 1;
+        }
+        if let Some(screen) = self.screen.as_ref() {
+            self.cached_snapshot = screen.snapshot(
+                SessionId(1),
+                1,
+                u64::try_from(self.next_event).unwrap_or(u64::MAX),
+            );
         }
     }
 
@@ -284,11 +437,15 @@ impl Replay {
             let elapsed = now.duration_since(self.last_tick).as_secs_f64() * 1_000.0;
             self.position_ms =
                 (self.position_ms + elapsed * f64::from(self.speed)).min(self.total_ms);
+            let Some(screen) = self.screen.as_mut() else {
+                self.last_tick = now;
+                return;
+            };
             while let Some(event) = self.events.get(self.next_event) {
                 if event.playback_ms > self.position_ms {
                     break;
                 }
-                apply(&mut self.screen, event);
+                apply(screen, event);
                 self.next_event += 1;
             }
             if self.position_ms >= self.total_ms {
@@ -296,6 +453,13 @@ impl Replay {
             }
         }
         self.last_tick = now;
+        if let Some(screen) = self.screen.as_ref() {
+            self.cached_snapshot = screen.snapshot(
+                SessionId(1),
+                1,
+                u64::try_from(self.next_event).unwrap_or(u64::MAX),
+            );
+        }
     }
 
     /// The time from the recording shown at the current playback position.
@@ -308,8 +472,36 @@ impl Replay {
 
     /// The visible terminal screen at the current playback position.
     pub fn snapshot(&self) -> Snapshot {
+        let Some(screen) = self.screen.as_ref() else {
+            return self.cached_snapshot.clone();
+        };
         let seq = u64::try_from(self.next_event).unwrap_or(u64::MAX);
-        self.screen.snapshot(SessionId(1), 1, seq)
+        screen.snapshot(SessionId(1), 1, seq)
+    }
+
+    /// Searches recorded terminal output without changing playback.
+    pub fn search(&self, query: &str) -> Vec<ReplaySearchHit> {
+        let query = query.trim().to_lowercase();
+        if query.is_empty() {
+            return Vec::new();
+        }
+        self.events
+            .iter()
+            .flat_map(|event| {
+                let text = match &event.data {
+                    EventData::Output(text) => text,
+                    _ => return Vec::new(),
+                };
+                text.lines()
+                    .filter(|line| line.to_lowercase().contains(&query))
+                    .map(|line| ReplaySearchHit {
+                        at_ms: event.playback_ms,
+                        line: line.to_string(),
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .take(200)
+            .collect()
     }
 }
 
@@ -329,12 +521,14 @@ fn apply(screen: &mut Screen, event: &Event) {
 }
 
 fn dimension(header: &Value, name: &str, fallback: u16) -> u16 {
+    let limit = if name == "width" { 1_000 } else { 500 };
     header
         .get(name)
         .and_then(Value::as_u64)
         .and_then(|value| u16::try_from(value).ok())
         .filter(|value| *value > 0)
         .unwrap_or(fallback)
+        .min(limit)
 }
 
 fn parse_resize(text: &str) -> Option<(u16, u16)> {

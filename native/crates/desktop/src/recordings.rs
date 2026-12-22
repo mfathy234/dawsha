@@ -27,7 +27,7 @@ pub fn set_recording_message(enabled: bool) -> Message {
 
 /// Whether the window's connected supervisor understands recording messages.
 pub fn link_records(link: Option<&crate::link::Link>) -> bool {
-    link.is_some_and(|link| supervisor_records(link.started_by_window))
+    link.is_some_and(|link| link.current_protocol)
 }
 
 /// A recording's size for the list: bytes, KB or MB.

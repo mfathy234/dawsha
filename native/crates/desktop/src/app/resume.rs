@@ -162,6 +162,18 @@ fn folders(app: &App) -> Vec<String> {
     folders
 }
 
+/// Returns the one missing-folder note shown for a project choice, or a count when all projects are shown.
+pub fn missing_project_notice(missing: &[String], selected: Option<&str>) -> Option<String> {
+    match selected {
+        Some(selected) => missing
+            .iter()
+            .find(|folder| crate::recent::same(folder, selected))
+            .map(|folder| format!("Project folder is missing: {folder}")),
+        None if missing.is_empty() => None,
+        None => Some(format!("{} project folders are missing.", missing.len())),
+    }
+}
+
 /// Starts a fresh listing of every recent project and tags it so older answers are ignored.
 pub(super) fn refresh(app: &mut App) -> Task<Msg> {
     app.resume_request = app.resume_request.saturating_add(1);

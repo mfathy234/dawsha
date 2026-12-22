@@ -30,11 +30,13 @@ mod pr_watch;
 mod prefs;
 mod recordings;
 mod resume;
+pub use resume::missing_project_notice;
 mod services_pages_ui;
 mod services_ui;
 mod session;
 mod settings_transfer;
 mod shell_history;
+pub use shell_history::project_key as shell_history_project_key;
 mod skills;
 mod startup;
 mod status;
@@ -457,10 +459,18 @@ pub struct App {
     pub recording_replay: Option<crate::recording_replay::Replay>,
     /// The recording id whose replay read is still current.
     pub recording_replay_request: Option<(String, u64)>,
+    /// Monotonic id for replay seek work; late results are ignored.
+    pub recording_seek_request: u64,
+    /// Latest target owned by the active replay worker, if a seek is in flight.
+    pub recording_seek_target: Option<std::sync::Arc<crate::recording_replay::ReplaySeekTarget>>,
     /// Monotonic id for recording reads, so a late read cannot replace a newer replay.
     pub recording_request: u64,
     /// The recording title currently being edited in the replay view.
     pub recording_title_draft: String,
+    /// Search text for the open recording replay.
+    pub replay_search_query: String,
+    /// Search hits prepared when the query changes.
+    pub replay_search_hits: Vec<crate::recording_replay::ReplaySearchHit>,
     /// Pause state returned by the supervisor for live recordings.
     pub recording_paused: HashMap<SessionId, bool>,
     /// Monotonic id for title writes, so an older write result cannot replace newer state.
@@ -787,10 +797,10 @@ pub enum Msg {
     ShellHistoryLoaded {
         folder: String,
         request: u64,
-        entries: Vec<dawsha_store::shell_history::ShellHistoryEntry>,
+        entries: Result<(Vec<dawsha_store::shell_history::ShellHistoryEntry>, bool), String>,
     },
     /// Saving a submitted shell command finished.
-    ShellHistorySaved(Result<(), String>),
+    ShellHistorySaved(Result<bool, String>),
     /// Type one saved command into the focused shell without running it.
     TypeShellHistory(String),
     /// Search the project command history.
@@ -918,6 +928,10 @@ pub enum Msg {
     SessionLoaded(Result<Vec<SessionOutput>, String>),
     /// The composer's text changed.
     ChatDraft(String),
+    /// Text pasted by the focused Chat composer.
+    ChatPaste(String),
+    /// The Chat thread scrolled to a different image window.
+    ChatScrolled(f32),
     /// Open the file picker for a Chat image attachment.
     ChatPickImage,
     /// A file dropped onto the Chat window.
@@ -926,6 +940,12 @@ pub enum Msg {
     ChatClipboardImage(Result<Option<std::path::PathBuf>, String>),
     /// Copy, open, save or reveal one image in the active chat transcript.
     ChatImageAction(SessionId, usize, usize, crate::chat::ChatImageAction),
+    /// Open an image from the active chat message in the large view.
+    ChatLightboxOpen(SessionId, usize, usize),
+    /// Close the large chat image view.
+    ChatLightboxClose,
+    /// Move the large chat image view to another image in the same message.
+    ChatLightboxStep(i8),
     /// A transcript image action finished.
     ChatImageActionDone(Result<String, String>),
     /// An image was checked for the active session, or could not be attached.
@@ -1024,10 +1044,22 @@ pub enum Msg {
     SetRecordingPaused(SessionId, bool),
     /// Seek the open replay to an absolute playback time in milliseconds.
     ReplaySeek(f64),
+    /// A replay seek finished on the worker thread.
+    ReplaySeeked(
+        u64,
+        Result<std::sync::Arc<crate::recording_replay::Replay>, String>,
+    ),
     /// Change replay speed to one of its supported multipliers.
     ReplaySpeed(u8),
     /// Toggle compression of idle time in replay.
     ReplaySkipIdle(bool),
+    /// Change the recording search text.
+    ReplaySearch(String),
+    /// Seek to a selected text match.
+    ReplaySearchAt(f64),
+    /// Copy the visible replay screen text.
+    CopyReplayScreen,
+    /// The replay screen was copied.
     /// Close the replay and return to the recordings list.
     CloseRecordingReplay,
     /// Change the title draft shown in the replay view.
@@ -1177,8 +1209,12 @@ impl App {
             panel: Panel::default(),
             recording_replay: None,
             recording_replay_request: None,
+            recording_seek_request: 0,
+            recording_seek_target: None,
             recording_request: 0,
             recording_title_draft: String::new(),
+            replay_search_query: String::new(),
+            replay_search_hits: Vec::new(),
             recording_paused: HashMap::new(),
             recording_title_request: 0,
             recording_stats_request: 0,
@@ -1607,15 +1643,22 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::CopySkillPath(path) => return copy_path(app, path),
         Msg::SessionLoaded(result) => session_loaded(app, result),
         Msg::ChatDraft(text) => chat::draft(app, text),
+        Msg::ChatPaste(text) => app.chat.draft = text,
+        Msg::ChatScrolled(position) => return chat::scrolled(app, position),
         Msg::ChatPickImage => return chat::pick_image(app),
         Msg::ChatDropImage(path) => return chat::attach_path(app, path),
         Msg::ChatClipboardImage(result) => return chat::clipboard_image(app, result),
         Msg::ChatImageAction(session, turn, image, action) => {
             return chat::image_action(app, session, turn, image, action)
         }
+        Msg::ChatLightboxOpen(session, turn, image) => {
+            chat::open_lightbox(app, session, turn, image)
+        }
+        Msg::ChatLightboxClose => chat::close_lightbox(app),
+        Msg::ChatLightboxStep(direction) => chat::step_lightbox(app, direction),
         Msg::ChatImageActionDone(result) => match result {
             Ok(message) => app.status = message,
-            Err(error) => app.chat.error = Some(error),
+            Err(_) => app.status = "Image not available".into(),
         },
         Msg::ChatImagePicked(session, request, result) => {
             chat::image_picked(app, session, request, result)
@@ -1687,6 +1730,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::CancelDeleteRecording => cancel_delete_recording(app),
         Msg::ConfirmDeleteRecording => confirm_delete_recording(app),
         Msg::ReadRecording(id) => {
+            app.recording_seek_request = app.recording_seek_request.saturating_add(1);
             app.recording_request = app.recording_request.saturating_add(1);
             let request = app.recording_request;
             app.recording_replay_request = Some((id.clone(), request));
@@ -1723,22 +1767,151 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             app.send(Message::SetRecordingPaused { session, paused });
         }
         Msg::ReplaySeek(position_ms) => {
-            if let Some(replay) = app.recording_replay.as_mut() {
-                replay.seek_to(position_ms);
+            app.recording_seek_request = app.recording_seek_request.saturating_add(1);
+            let request = app.recording_seek_request;
+            if let Some(target) = &app.recording_seek_target {
+                target.seek(request, position_ms);
+                return Task::none();
             }
+            let Some(mut replay) = app.recording_replay.take() else {
+                return Task::none();
+            };
+            app.recording_replay = Some(replay.pending_placeholder());
+            let target = std::sync::Arc::new(crate::recording_replay::ReplaySeekTarget::new(
+                request,
+                position_ms,
+            ));
+            app.recording_seek_target = Some(std::sync::Arc::clone(&target));
+            return Task::perform(
+                async move {
+                    tokio::task::spawn_blocking(move || loop {
+                        let (next, position, skip_idle) = target.latest();
+                        if let Some(skip_idle) = skip_idle {
+                            replay.set_skip_idle(skip_idle);
+                        }
+                        replay.seek_to(position);
+                        let applied = next;
+                        if target.request() == applied {
+                            return (applied, std::sync::Arc::new(replay));
+                        }
+                    })
+                    .await
+                    .map_err(|_| "The replay seek could not finish.".to_string())
+                },
+                move |result| {
+                    Msg::ReplaySeeked(
+                        result.as_ref().map_or(request, |(request, _)| *request),
+                        result.map(|(_, replay)| replay),
+                    )
+                },
+            );
+        }
+        Msg::ReplaySeeked(request, result) => {
+            let current = request == app.recording_seek_request;
+            let replay = match result {
+                Ok(replay) => match std::sync::Arc::try_unwrap(replay) {
+                    Ok(replay) => Some(replay),
+                    Err(_) => {
+                        app.status = "The replay seek result was still in use.".into();
+                        None
+                    }
+                },
+                Err(error) => {
+                    app.status = error;
+                    None
+                }
+            };
+            if let Some(replay) = replay {
+                app.recording_replay = Some(replay);
+                if current {
+                    app.recording_seek_target = None;
+                } else if let Some(target) = app.recording_seek_target.take() {
+                    let (_, position, skip_idle) = target.pending();
+                    return match skip_idle {
+                        Some(skip_idle) => update(app, Msg::ReplaySkipIdle(skip_idle)),
+                        None => update(app, Msg::ReplaySeek(position)),
+                    };
+                }
+            } else if current {
+                app.recording_seek_target = None;
+            }
+        }
+        Msg::ReplaySkipIdle(skip_idle) => {
+            app.recording_seek_request = app.recording_seek_request.saturating_add(1);
+            let request = app.recording_seek_request;
+            let position_ms = app
+                .recording_replay
+                .as_ref()
+                .map_or(0.0, |current| current.position_ms);
+            if let Some(target) = &app.recording_seek_target {
+                target.set_skip_idle(request, position_ms, skip_idle);
+                return Task::none();
+            }
+            let Some(mut replay) = app.recording_replay.take() else {
+                return Task::none();
+            };
+            app.recording_replay = Some(replay.pending_placeholder());
+            let target = std::sync::Arc::new(crate::recording_replay::ReplaySeekTarget::new(
+                request,
+                position_ms,
+            ));
+            target.set_skip_idle(request, position_ms, skip_idle);
+            app.recording_seek_target = Some(std::sync::Arc::clone(&target));
+            return Task::perform(
+                async move {
+                    tokio::task::spawn_blocking(move || loop {
+                        let (next, position, next_skip) = target.latest();
+                        if let Some(next_skip) = next_skip {
+                            replay.set_skip_idle(next_skip);
+                        }
+                        replay.seek_to(position);
+                        let applied = next;
+                        if target.request() == applied {
+                            return (applied, std::sync::Arc::new(replay));
+                        }
+                    })
+                    .await
+                    .map_err(|_| "The replay timing change could not finish.".to_string())
+                },
+                move |result| {
+                    Msg::ReplaySeeked(
+                        result.as_ref().map_or(request, |(request, _)| *request),
+                        result.map(|(_, replay)| replay),
+                    )
+                },
+            );
+        }
+        Msg::ReplaySearch(query) => {
+            app.replay_search_query = query;
+            app.replay_search_hits = app
+                .recording_replay
+                .as_ref()
+                .map_or_else(Vec::new, |replay| replay.search(&app.replay_search_query));
+        }
+        Msg::ReplaySearchAt(position) => return update(app, Msg::ReplaySeek(position)),
+        Msg::CopyReplayScreen => {
+            let Some(replay) = app.recording_replay.as_ref() else {
+                return Task::none();
+            };
+            let text = replay.snapshot().lines.join("\n");
+            if text.trim().is_empty() {
+                app.status = "The screen is empty at this point.".into();
+                return Task::none();
+            }
+            app.status = "Screen text copied.".into();
+            return iced::clipboard::write::<Msg>(text);
         }
         Msg::ReplaySpeed(speed) => {
             if let Some(replay) = app.recording_replay.as_mut() {
                 replay.set_speed(speed);
             }
         }
-        Msg::ReplaySkipIdle(skip_idle) => {
-            if let Some(replay) = app.recording_replay.as_mut() {
-                replay.set_skip_idle(skip_idle);
-            }
-        }
         Msg::CloseRecordingReplay => {
+            app.recording_seek_request = app.recording_seek_request.saturating_add(1);
+            app.recording_seek_target = None;
             app.recording_replay = None;
+            app.replay_search_query.clear();
+            app.replay_search_hits.clear();
             app.recording_replay_request = None;
         }
         Msg::RecordingTitleInput(title) => app.recording_title_draft = title,
@@ -2182,11 +2355,31 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 && request == app.shell_history.request
                 && app.shell_history.folder.as_deref() == Some(&folder)
             {
-                app.shell_history.entries = Some(entries);
+                match entries {
+                    Ok((entries, recovered)) => {
+                        app.shell_history.entries = Some(entries);
+                        if recovered && !app.shell_history.recovery_reported {
+                            app.status =
+                                "Damaged shell history was moved aside. A new history has started."
+                                    .into();
+                            app.shell_history.recovery_reported = true;
+                        }
+                    }
+                    Err(error) => {
+                        app.shell_history.entries = Some(Vec::new());
+                        app.status = error;
+                    }
+                }
                 app.shell_history.loading = false;
             }
         }
-        Msg::ShellHistorySaved(Ok(())) => {}
+        Msg::ShellHistorySaved(Ok(recovered)) => {
+            if recovered && !app.shell_history.recovery_reported {
+                app.status =
+                    "Damaged shell history was moved aside. A new history has started.".into();
+                app.shell_history.recovery_reported = true;
+            }
+        }
         Msg::ShellHistorySaved(Err(error)) => app.status = error,
         Msg::TypeShellHistory(command) => {
             app.shell_history.open = false;

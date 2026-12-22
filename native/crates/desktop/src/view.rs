@@ -87,6 +87,9 @@ pub fn view(app: &App, window: window::Id) -> Element<'_, Msg> {
 
 fn main_view(app: &App) -> Element<'_, Msg> {
     let p = palette(app.settings.theme, app.settings.accent);
+    if app.recording_replay.is_some() {
+        return recordings::replay_page(app, p);
+    }
     let mut body = if matches!(app.layout, Layout::Files | Layout::Databases) {
         row![grid(app, p)].height(Length::Fill)
     } else {

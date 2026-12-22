@@ -11,6 +11,42 @@ use iced::keyboard::{self, key::Named, Key};
 use iced::Task;
 
 pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
+    if app.chat.lightbox.is_some() {
+        if let keyboard::Event::KeyPressed {
+            key: Key::Named(named),
+            ..
+        } = event
+        {
+            match named {
+                Named::Escape => return Task::done(Msg::ChatLightboxClose),
+                Named::ArrowLeft => return Task::done(Msg::ChatLightboxStep(-1)),
+                Named::ArrowRight => return Task::done(Msg::ChatLightboxStep(1)),
+                _ => return Task::none(),
+            }
+        }
+        return Task::none();
+    }
+    if let Some(replay) = app.recording_replay.as_ref() {
+        if let keyboard::Event::KeyPressed {
+            key: Key::Named(named),
+            modifiers,
+            ..
+        } = event
+        {
+            if !modifiers.control() && !modifiers.alt() && !modifiers.command() {
+                return match named {
+                    Named::Space => Task::done(Msg::SetReplayPlaying(!replay.playing)),
+                    Named::ArrowLeft => {
+                        Task::done(Msg::ReplaySeek((replay.position_ms - 5_000.0).max(0.0)))
+                    }
+                    Named::ArrowRight => Task::done(Msg::ReplaySeek(
+                        (replay.position_ms + 5_000.0).min(replay.total_ms),
+                    )),
+                    _ => Task::none(),
+                };
+            }
+        }
+    }
     if shell_history_shortcut(event)
         && app
             .panes
@@ -34,7 +70,7 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
     }
     if app.layout == Layout::Chat {
         if is_paste(event) {
-            return iced::clipboard::read().map(Msg::Paste);
+            return super::chat::paste_image();
         }
         return Task::none();
     }

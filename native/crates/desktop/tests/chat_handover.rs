@@ -22,6 +22,7 @@ fn row(kind: RowKind, who: &str, text: &str) -> Row {
         session: None,
         turn_index: None,
         images: Vec::new(),
+        image_indices: Vec::new(),
         image_errors: Vec::new(),
     }
 }
@@ -223,6 +224,8 @@ fn a_written_handover_is_reachable_from_the_chat_view_and_can_be_revealed() {
                 turns: Vec::new(),
                 handovers: 0,
                 todo: None,
+                images: Vec::new(),
+                image_start: 0,
             },
             handover,
             Ok(path.clone()),

@@ -22,7 +22,63 @@ pub(super) fn chat_view(app: &App, p: Palette) -> Element<'_, Msg> {
         .push(thread(app, &look))
         .push(suggestion_list(app, &look))
         .push(composer(app, &look));
-    ui::page(&look, body)
+    let page = ui::page(&look, body);
+    if let Some(lightbox) = app.chat.lightbox {
+        if let Some(handle) =
+            app.chat
+                .image_handle(lightbox.session, lightbox.turn_index, lightbox.image_index)
+        {
+            let image_count = app
+                .chat
+                .stretches
+                .iter()
+                .find(|stretch| stretch.session == lightbox.session)
+                .and_then(|stretch| stretch.turns.get(lightbox.turn_index))
+                .map_or(0, |turn| turn.image_data.len());
+            let mut actions = iced::widget::Row::new().spacing(ui::tokens::SP2);
+            if image_count > 1 {
+                actions = actions
+                    .push(
+                        ui::btn(&look, Kind::Ghost, "Previous").on_press(Msg::ChatLightboxStep(-1)),
+                    )
+                    .push(ui::btn(&look, Kind::Ghost, "Next").on_press(Msg::ChatLightboxStep(1)));
+            }
+            actions = actions
+                .push(
+                    ui::btn(&look, Kind::Ghost, "Copy image").on_press(Msg::ChatImageAction(
+                        lightbox.session,
+                        lightbox.turn_index,
+                        lightbox.image_index,
+                        crate::chat::ChatImageAction::Copy,
+                    )),
+                )
+                .push(ui::btn(&look, Kind::Ghost, "Open externally").on_press(
+                    Msg::ChatImageAction(
+                        lightbox.session,
+                        lightbox.turn_index,
+                        lightbox.image_index,
+                        crate::chat::ChatImageAction::Open,
+                    ),
+                ))
+                .push(ui::btn(&look, Kind::Ghost, "Reveal in folder").on_press(
+                    Msg::ChatImageAction(
+                        lightbox.session,
+                        lightbox.turn_index,
+                        lightbox.image_index,
+                        crate::chat::ChatImageAction::Reveal,
+                    ),
+                ))
+                .push(ui::btn(&look, Kind::Primary, "Close").on_press(Msg::ChatLightboxClose));
+            let dialog = ui::dialog_card(
+                &look,
+                900.0,
+                iced::widget::column![ui::image_full_handle(handle), actions.wrap(),]
+                    .spacing(ui::tokens::SP3),
+            );
+            return ui::modal(&look, page, dialog, Msg::ChatLightboxClose);
+        }
+    }
+    page
 }
 
 fn agent_bar(app: &App, look: &Look) -> Element<'static, Msg> {
@@ -65,7 +121,9 @@ fn thread<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     for row in &rows {
         lines = lines.push(row_view(row, look));
     }
-    ui::scroll(look, lines)
+    ui::scroll_on(look, lines, |viewport| {
+        Msg::ChatScrolled(viewport.relative_offset().y)
+    })
 }
 
 fn empty_line(app: &App) -> &'static str {
@@ -93,30 +151,26 @@ fn row_view(row: &Row, look: &Look) -> Element<'static, Msg> {
     );
     let mut body = column![speaker, message].spacing(ui::tokens::SP1);
     for error in &row.image_errors {
-        body = body.push(ui::callout(look, ui::Severity::Error, error.clone(), None));
+        let label = if error.contains("outside") || error.contains("Network") {
+            "Image not shown: it is outside this project"
+        } else {
+            "Image not available"
+        };
+        body = body.push(ui::t(look, Role::Caption, label));
     }
     if !row.images.is_empty() {
         let mut images = iced::widget::Row::new()
             .spacing(ui::tokens::SP2)
             .align_y(Alignment::Center);
-        for (image_index, handle) in row.images.iter().enumerate() {
-            let mut actions = iced::widget::Row::new().spacing(ui::tokens::SP1);
+        for (image_index, handle) in row.image_indices.iter().zip(&row.images) {
             if let (Some(session), Some(turn_index)) = (row.session, row.turn_index) {
-                for (label, action) in [
-                    ("Copy", crate::chat::ChatImageAction::Copy),
-                    ("Open", crate::chat::ChatImageAction::Open),
-                    ("Save", crate::chat::ChatImageAction::Save),
-                    ("Reveal", crate::chat::ChatImageAction::Reveal),
-                ] {
-                    actions = actions.push(ui::btn(look, Kind::Ghost, label).on_press(
-                        Msg::ChatImageAction(session, turn_index, image_index, action),
-                    ));
-                }
+                images = images.push(ui::content_button(
+                    look,
+                    Kind::Ghost,
+                    ui::image_thumbnail_handle(look, handle.clone()),
+                    Msg::ChatLightboxOpen(session, turn_index, *image_index),
+                ));
             }
-            images = images.push(iced::widget::column![
-                ui::image_thumbnail_handle(look, handle.clone()),
-                actions.wrap()
-            ]);
         }
         body = body.push(images.wrap());
     }
@@ -164,6 +218,7 @@ fn composer(app: &App, look: &Look) -> Element<'static, Msg> {
     let input = ui::field(look, "Type a message…", app.chat.draft.clone())
         .id(composer_id())
         .on_input(Msg::ChatDraft)
+        .on_paste(Msg::ChatPaste)
         .on_submit(Msg::ChatSend);
     let attach = ui::btn(look, Kind::Ghost, "Attach image")
         .on_press_maybe(app.chat.active_session().map(|_| Msg::ChatPickImage));

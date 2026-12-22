@@ -91,6 +91,14 @@ pub fn image_preview<'a, M: 'a>(data: Vec<u8>) -> Element<'a, M> {
         .into()
 }
 
+/// Shows a retained raster image in a large fitted view without copying its bytes.
+pub fn image_full_handle<'a, M: 'a>(handle: image::Handle) -> Element<'a, M> {
+    container(image(handle).content_fit(ContentFit::Contain))
+        .width(Length::Fill)
+        .height(Length::Fixed(560.0))
+        .into()
+}
+
 /// Shows a small validated image attachment in the Chat composer.
 pub fn image_thumbnail<'a, M: 'a>(look: &Look, data: Vec<u8>) -> Element<'a, M> {
     let look = *look;

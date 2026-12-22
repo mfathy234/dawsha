@@ -1550,6 +1550,7 @@ name = "dawsha-desktop"
 version = "0.1.0"
 dependencies = [
  "arboard",
+ "bytes",
  "chrono",
  "dawsha-accounts",
  "dawsha-agents",
@@ -1585,6 +1586,7 @@ dependencies = [
  "dawsha-workspace",
  "fontdb",
  "iced",
+ "iced_runtime",
  "image",
  "interprocess",
  "png 0.18.1",

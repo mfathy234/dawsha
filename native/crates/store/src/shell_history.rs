@@ -40,26 +40,40 @@ pub struct ShellHistory {
     folder: PathBuf,
     path: PathBuf,
     entries: BTreeMap<String, Vec<ShellHistoryEntry>>,
+    recovered: bool,
 }
 
 impl ShellHistory {
-    /// Loads the history stored in `folder`. A missing or damaged file gives an empty history, so a shell can always start.
-    pub fn open(folder: &Path) -> Self {
+    /// Loads the history stored in `folder`, moving a damaged file aside before starting a new history.
+    pub fn open(folder: &Path) -> io::Result<Self> {
         let path = folder.join(FILE_NAME);
-        let entries = std::fs::read(&path)
-            .ok()
-            .and_then(|bytes| parse_entries(&bytes).ok())
-            .unwrap_or_default();
-        Self {
+        let (entries, recovered) = match std::fs::read(&path) {
+            Ok(bytes) => match parse_entries(&bytes) {
+                Ok(entries) => (entries, false),
+                Err(_) => {
+                    preserve_damaged(&path)?;
+                    (BTreeMap::new(), true)
+                }
+            },
+            Err(error) if error.kind() == io::ErrorKind::NotFound => (BTreeMap::new(), false),
+            Err(error) => return Err(error),
+        };
+        Ok(Self {
             folder: folder.to_path_buf(),
             path,
             entries,
-        }
+            recovered,
+        })
     }
 
     /// The project's commands, newest first. Empty when the project has none.
     pub fn list(&self, project_id: &str) -> Vec<ShellHistoryEntry> {
         self.entries.get(project_id).cloned().unwrap_or_default()
+    }
+
+    /// Whether loading this history moved a damaged file aside.
+    pub fn recovered(&self) -> bool {
+        self.recovered
     }
 
     /// Puts a command at the top of the project's list, keeping the newest 500, and saves the file. Invalid commands are ignored.
@@ -71,7 +85,14 @@ impl ShellHistory {
             io::Error::other("Shell history is unavailable because another save failed.")
         })?;
         self.entries = match std::fs::read(&self.path) {
-            Ok(bytes) => parse_entries(&bytes)?,
+            Ok(bytes) => match parse_entries(&bytes) {
+                Ok(entries) => entries,
+                Err(_) => {
+                    preserve_damaged(&self.path)?;
+                    self.recovered = true;
+                    BTreeMap::new()
+                }
+            },
             Err(error) if error.kind() == io::ErrorKind::NotFound => BTreeMap::new(),
             Err(error) => return Err(error),
         };
@@ -90,6 +111,27 @@ impl ShellHistory {
     fn save(&self) -> io::Result<()> {
         std::fs::create_dir_all(&self.folder)?;
         write_atomic(&self.path, to_json(&self.entries).to_string().as_bytes())
+    }
+}
+
+fn preserve_damaged(path: &Path) -> io::Result<()> {
+    let millis = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(io::Error::other)?
+        .as_millis();
+    let mut suffix = 0_u32;
+    loop {
+        let name = if suffix == 0 {
+            format!("shell-history.damaged-{millis}.json")
+        } else {
+            format!("shell-history.damaged-{millis}-{suffix}.json")
+        };
+        let backup = path.with_file_name(name);
+        if backup.exists() {
+            suffix = suffix.saturating_add(1);
+            continue;
+        }
+        return std::fs::rename(path, backup);
     }
 }
 

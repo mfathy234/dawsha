@@ -2,9 +2,6 @@
 
 use std::path::Path;
 use std::process::Command;
-use std::time::{Duration, Instant};
-
-const PROCESS_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Builds Explorer's `/select,` argument with the target path quoted inside the option.
 pub fn select_argument(path: &str) -> String {
@@ -40,22 +37,15 @@ fn run_target(path: &Path, select: bool) -> Result<(), String> {
     }
     #[cfg(not(windows))]
     command.arg(argument);
-    let mut child = command
+    start_command(command)
+}
+
+/// Starts a detached command and reports only whether the operating system accepted the start.
+pub fn start_command(mut command: Command) -> Result<(), String> {
+    command
         .spawn()
-        .map_err(|error| format!("Could not open Explorer: {error}"))?;
-    let deadline = Instant::now() + PROCESS_TIMEOUT;
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) if status.success() => return Ok(()),
-            Ok(Some(_)) => return Err("Explorer could not select the requested item.".into()),
-            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
-            Ok(None) => {
-                let _ = child.kill();
-                return Err("Explorer did not respond in time.".into());
-            }
-            Err(error) => return Err(format!("Could not check Explorer: {error}")),
-        }
-    }
+        .map(|_child| ())
+        .map_err(|error| format!("Could not open Explorer: {error}"))
 }
 
 fn plain_path(path: &str) -> String {

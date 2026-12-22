@@ -75,8 +75,18 @@ pub(super) fn read_active(app: &mut App) -> Task<Msg> {
     let request = request_for(pane);
     app.chat.loading = true;
     let homes = app.locations.sessions.clone();
+    let cached_images = app.chat.image_cache(session);
+    let image_start = (app.chat.image_count_total > 0).then_some(app.chat.image_window_start);
     Task::perform(
-        async move { read_log(homes.as_ref(), request, part) },
+        async move {
+            crate::chat_log::read_log_with_cache(
+                homes.as_ref(),
+                request,
+                part,
+                &cached_images,
+                image_start,
+            )
+        },
         move |result| Msg::ChatRead(session, result),
     )
 }
@@ -127,7 +137,13 @@ pub(super) fn commands_for_active(app: &App) -> Task<Msg> {
 pub(super) fn read_done(app: &mut App, session: SessionId, result: Result<LogRead, String>) {
     match result {
         Ok(read) => {
-            app.chat.apply_read(session, read.turns, read.todo);
+            app.chat.apply_prepared_read(
+                session,
+                read.turns,
+                read.todo,
+                read.images,
+                read.image_start,
+            );
         }
         Err(error) => {
             app.chat.loading = false;
@@ -141,6 +157,33 @@ pub(super) fn read_done(app: &mut App, session: SessionId, result: Result<LogRea
 /// The composer's text changed.
 pub(super) fn draft(app: &mut App, text: String) {
     app.chat.draft = text;
+}
+
+/// Loads a different bounded image window when the person scrolls the transcript.
+pub(super) fn scrolled(app: &mut App, fraction: f32) -> Task<Msg> {
+    if app.chat.loading || app.chat.image_count_total <= crate::chat::CHAT_IMAGE_CACHE_MAX {
+        return Task::none();
+    }
+    let available = app
+        .chat
+        .image_count_total
+        .saturating_sub(crate::chat::CHAT_IMAGE_CACHE_MAX);
+    let position = f64::from(fraction.clamp(0.0, 1.0));
+    let mut bucket = 0_u8;
+    for candidate in 1_u8..=24 {
+        if f64::from(candidate) / 24.0 <= position {
+            bucket = candidate;
+        } else {
+            break;
+        }
+    }
+    let start = available.saturating_mul(usize::from(bucket)) / 24;
+    if start == app.chat.image_window_start {
+        return Task::none();
+    }
+    app.chat.image_window_start = start;
+    app.chat.loaded_at = None;
+    read_active(app)
 }
 
 /// Picks one supported image and reads it only after its resolved path and size have been checked.
@@ -189,7 +232,7 @@ pub fn check_image_attachment(
         .map_err(|error| format!("Could not open the project folder: {error}"))?;
     let resolved = std::fs::canonicalize(path)
         .map_err(|error| format!("Could not open the selected image: {error}"))?;
-    if network_path(&resolved) {
+    if canonical_network_path(&resolved) {
         return Err("Network image paths are not allowed in Chat.".into());
     }
     let metadata = std::fs::metadata(&resolved)
@@ -219,10 +262,12 @@ pub fn check_image_attachment(
 }
 
 fn network_path(path: &Path) -> bool {
+    crate::chat_log::blocked_image_path(path)
+}
+
+fn canonical_network_path(path: &Path) -> bool {
     let text = path.to_string_lossy();
-    text.starts_with(r"\\?\UNC\")
-        || (text.starts_with(r"\\") && !text.starts_with(r"\\?\"))
-        || text.starts_with("//")
+    crate::chat_log::blocked_image_path(Path::new(text.strip_prefix(r"\\?\").unwrap_or(&text)))
 }
 
 fn plain_path(path: &Path) -> String {
@@ -288,13 +333,82 @@ pub(super) fn image_action(
     action: crate::chat::ChatImageAction,
 ) -> Task<Msg> {
     let Some(bytes) = app.chat.image_bytes(session, turn_index, image_index) else {
-        app.chat.error = Some("That transcript image is no longer available.".into());
+        app.status = "Image not available".into();
         return Task::none();
     };
+    let source = app
+        .chat
+        .stretches
+        .iter()
+        .find(|stretch| stretch.session == session)
+        .and_then(|stretch| stretch.turns.get(turn_index))
+        .and_then(|turn| turn.image_paths.get(image_index))
+        .map(PathBuf::from);
+    let project = app
+        .panes
+        .iter()
+        .find(|pane| pane.snapshot.session == session)
+        .and_then(|pane| pane.launch.as_ref())
+        .map(|launch| PathBuf::from(&launch.cwd));
     Task::perform(
-        async move { crate::chat_image_action::run(action, bytes) },
+        async move { crate::chat_image_action::run(action, bytes, source, project) },
         Msg::ChatImageActionDone,
     )
+}
+
+/// Opens one retained image in Chat's large view.
+pub(super) fn open_lightbox(
+    app: &mut App,
+    session: SessionId,
+    turn_index: usize,
+    image_index: usize,
+) {
+    if app
+        .chat
+        .image_bytes(session, turn_index, image_index)
+        .is_some()
+    {
+        app.chat.lightbox = Some(crate::chat::ChatLightbox {
+            session,
+            turn_index,
+            image_index,
+        });
+    } else {
+        app.status = "Image not available".into();
+    }
+}
+
+/// Closes Chat's large image view.
+pub(super) fn close_lightbox(app: &mut App) {
+    app.chat.lightbox = None;
+}
+
+/// Moves the large image view through images in the same message.
+pub(super) fn step_lightbox(app: &mut App, direction: i8) {
+    let Some(mut lightbox) = app.chat.lightbox else {
+        return;
+    };
+    let count = app
+        .chat
+        .stretches
+        .iter()
+        .find(|stretch| stretch.session == lightbox.session)
+        .and_then(|stretch| stretch.turns.get(lightbox.turn_index))
+        .map_or(0, |turn| turn.image_data.len());
+    if count == 0 {
+        app.chat.lightbox = None;
+        return;
+    }
+    lightbox.image_index = if direction < 0 {
+        if lightbox.image_index == 0 {
+            count - 1
+        } else {
+            lightbox.image_index - 1
+        }
+    } else {
+        (lightbox.image_index + 1) % count
+    };
+    app.chat.lightbox = Some(lightbox);
 }
 
 pub(super) fn image_picked(

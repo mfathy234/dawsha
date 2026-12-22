@@ -386,7 +386,6 @@ fn chat_image_attachment_is_previewed_and_sent_as_a_quoted_path() {
     {
         let _view = dawsha_desktop::view::view(&app, iced::window::Id::unique());
     }
-
     let _ = update(&mut app, Msg::ChatDraft("Please inspect this image".into()));
     let _ = update(&mut app, Msg::ChatSend);
     assert!(matches!(
@@ -395,6 +394,171 @@ fn chat_image_attachment_is_previewed_and_sent_as_a_quoted_path() {
             if String::from_utf8_lossy(bytes).starts_with(&format!("\"{path}\" Please inspect this image"))
     ));
     assert!(app.chat.attachments.is_empty());
+}
+
+#[test]
+fn a_chat_keeps_only_twenty_four_transcript_image_handles() {
+    let turns = (0..30)
+        .map(|index| Turn {
+            role: "user".into(),
+            text: format!("picture {index}"),
+            image_data: vec![std::sync::Arc::from([
+                u8::try_from(index).expect("small test index fits")
+            ])],
+            image_paths: Vec::new(),
+            image_errors: Vec::new(),
+        })
+        .collect::<Vec<_>>();
+    let prepared =
+        dawsha_desktop::chat::prepare_chat_images(&turns, &std::collections::HashMap::new());
+    assert_eq!(prepared.len(), dawsha_desktop::chat::CHAT_IMAGE_CACHE_MAX);
+    assert_eq!(prepared.first().map(|entry| entry.0), Some(6));
+}
+
+#[test]
+fn chat_retains_encoded_bytes_only_for_the_current_image_window() {
+    let mut turns = (0..60)
+        .map(|index| Turn {
+            role: "user".into(),
+            text: String::new(),
+            image_data: vec![std::sync::Arc::from([
+                u8::try_from(index).expect("test byte fits")
+            ])],
+            image_paths: Vec::new(),
+            image_errors: Vec::new(),
+        })
+        .collect::<Vec<_>>();
+    let prepared =
+        dawsha_desktop::chat::prepare_chat_images(&turns, &std::collections::HashMap::new());
+    dawsha_desktop::chat::retain_prepared_chat_images(&mut turns, &prepared);
+    assert_eq!(
+        turns
+            .iter()
+            .filter(|turn| !turn.image_data[0].is_empty())
+            .count(),
+        dawsha_desktop::chat::CHAT_IMAGE_CACHE_MAX
+    );
+    assert!(turns[..36].iter().all(|turn| turn.image_data[0].is_empty()));
+    assert!(turns[36..]
+        .iter()
+        .all(|turn| !turn.image_data[0].is_empty()));
+}
+
+#[test]
+fn scrolling_to_the_top_requests_the_older_image_window() {
+    let mut app = app_with(&[(1, "cmd.exe /k claude")]);
+    app.chat.start(FIRST, Kind::Claude);
+    app.chat.image_count_total = 48;
+    app.chat.image_window_start = 24;
+    app.chat.loaded_at = Some(std::time::Instant::now());
+    let _task = update(&mut app, Msg::ChatScrolled(0.0));
+    assert_eq!(app.chat.image_window_start, 0);
+    assert!(app.chat.loading);
+}
+
+#[test]
+fn focused_composer_pastes_text_once_while_chat_image_paste_remains_available() {
+    use iced::advanced::renderer::Headless;
+    use iced::advanced::Clipboard;
+    use iced::keyboard::{key, Event as KeyEvent, Key, Location, Modifiers};
+    use iced::mouse::{self, Button, Cursor};
+    use iced::{Event, Pixels, Point, Size};
+
+    struct ClipboardText;
+    impl Clipboard for ClipboardText {
+        fn read(&self, _kind: iced::advanced::clipboard::Kind) -> Option<String> {
+            Some("hello from clipboard".into())
+        }
+        fn write(&mut self, _kind: iced::advanced::clipboard::Kind, _contents: String) {}
+    }
+
+    let mut app = app_with(&[(1, "cmd.exe /k claude")]);
+    app.layout = Layout::Chat;
+    app.chat.start(FIRST, Kind::Claude);
+    let mut messages = {
+        let size = Size::new(1280.0, 800.0);
+        let mut renderer = iced::futures::executor::block_on(<iced::Renderer as Headless>::new(
+            Default::default(),
+            Pixels(13.0),
+            Some("tiny-skia"),
+        ))
+        .expect("software renderer is available");
+        let mut ui = iced_runtime::UserInterface::build(
+            dawsha_desktop::view::view(&app, iced::window::Id::unique()),
+            size,
+            iced_runtime::user_interface::Cache::new(),
+            &mut renderer,
+        );
+        let mut clipboard = ClipboardText;
+        let mut messages = Vec::new();
+        let paste = Event::Keyboard(KeyEvent::KeyPressed {
+            key: Key::Character("v".into()),
+            modified_key: Key::Character("v".into()),
+            physical_key: key::Physical::Code(key::Code::KeyV),
+            location: Location::Standard,
+            modifiers: Modifiers::CTRL,
+            text: None,
+            repeat: false,
+        });
+        let mut captured = false;
+        for y in (0..=760).step_by(40) {
+            for x in (0..=1_200).step_by(80) {
+                messages.clear();
+                let point = Point::new(
+                    f32::from(u16::try_from(x).expect("test x coordinate fits")),
+                    f32::from(u16::try_from(y).expect("test y coordinate fits")),
+                );
+                let cursor = Cursor::Available(point);
+                let events = [
+                    Event::Mouse(mouse::Event::CursorMoved { position: point }),
+                    Event::Mouse(mouse::Event::ButtonPressed(Button::Left)),
+                    Event::Mouse(mouse::Event::ButtonReleased(Button::Left)),
+                    Event::Keyboard(KeyEvent::ModifiersChanged(Modifiers::CTRL)),
+                    paste.clone(),
+                ];
+                ui.update(
+                    &events,
+                    cursor,
+                    &mut renderer,
+                    &mut clipboard,
+                    &mut messages,
+                );
+                if matches!(messages.as_slice(), [Msg::ChatPaste(text)] if text == "hello from clipboard")
+                {
+                    captured = true;
+                    break;
+                }
+            }
+            if captured {
+                break;
+            }
+        }
+        assert!(
+            captured,
+            "pasting into the focused composer should publish one message: {messages:?}"
+        );
+        messages
+    };
+    assert!(matches!(
+        messages.as_slice(),
+        [Msg::ChatPaste(text)] if text == "hello from clipboard"
+    ));
+    let _ = update(&mut app, messages.remove(0));
+    assert_eq!(app.chat.draft, "hello from clipboard");
+    app.chat.attachment_request = 1;
+    let _ = update(
+        &mut app,
+        Msg::ChatImagePicked(
+            FIRST,
+            1,
+            Ok(Some(dawsha_desktop::chat::ChatAttachment {
+                path: "C:\\project\\picture.png".into(),
+                image: iced::widget::image::Handle::from_bytes(vec![1, 2, 3]),
+            })),
+        ),
+    );
+    assert_eq!(app.chat.draft, "hello from clipboard");
+    assert_eq!(app.chat.attachments.len(), 1);
 }
 
 #[test]
@@ -452,6 +616,16 @@ fn a_transcript_image_is_shown_and_its_actions_are_reachable_in_chat() {
         .write_to(&mut encoded, image::ImageFormat::Png)
         .expect("png should encode");
     let image_bytes: std::sync::Arc<[u8]> = encoded.into_inner().into();
+    let prepared = dawsha_desktop::chat::prepare_chat_images(
+        &[Turn {
+            role: "user".into(),
+            text: "What is in this picture?".into(),
+            image_data: vec![std::sync::Arc::clone(&image_bytes)],
+            image_paths: Vec::new(),
+            image_errors: Vec::new(),
+        }],
+        &std::collections::HashMap::new(),
+    );
     let _ = update(
         &mut app,
         Msg::ChatRead(
@@ -467,6 +641,8 @@ fn a_transcript_image_is_shown_and_its_actions_are_reachable_in_chat() {
                 }],
                 handovers: 0,
                 todo: None,
+                images: prepared,
+                image_start: 0,
             }),
         ),
     );
@@ -477,10 +653,17 @@ fn a_transcript_image_is_shown_and_its_actions_are_reachable_in_chat() {
     {
         let _view = dawsha_desktop::view::view(&app, iced::window::Id::unique());
     }
-    let _task = update(
-        &mut app,
-        Msg::ChatImageAction(FIRST, 0, 0, dawsha_desktop::chat::ChatImageAction::Save),
-    );
+    let cached = app.chat.image_cache(FIRST);
+    let refreshed =
+        dawsha_desktop::chat::prepare_chat_images(&app.chat.stretches[0].turns, &cached);
+    assert_eq!(refreshed[0].3, rows[0].images[0]);
+    let _ = update(&mut app, Msg::ChatLightboxOpen(FIRST, 0, 0));
+    assert!(app.chat.lightbox.is_some());
+    {
+        let _view = dawsha_desktop::view::view(&app, iced::window::Id::unique());
+    }
+    let _ = update(&mut app, Msg::ChatLightboxClose);
+    assert!(app.chat.lightbox.is_none());
     let folder = std::env::temp_dir().join(format!("dawsha-chat-save-{}", std::process::id()));
     let bytes = app
         .chat
@@ -488,6 +671,9 @@ fn a_transcript_image_is_shown_and_its_actions_are_reachable_in_chat() {
         .expect("the transcript image stays available for actions");
     let saved = dawsha_desktop::chat_image_action::save_image(&folder, &bytes)
         .expect("the transcript image should save under the supplied temp folder");
+    let repeated = dawsha_desktop::chat_image_action::save_image(&folder, &bytes)
+        .expect("the same image should reuse its content-named file");
+    assert_eq!(saved, repeated);
     assert_eq!(
         std::fs::read(&saved).expect("saved image should be readable"),
         bytes.as_ref()

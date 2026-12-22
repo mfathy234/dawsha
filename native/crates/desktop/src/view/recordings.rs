@@ -106,6 +106,7 @@ fn replay_body<'a>(
                 .iter()
                 .any(|entry| entry.id == replay.id && entry.live)
         });
+    let live_controls = crate::recordings::link_records(app.link.as_ref());
     let speed = ui::segmented(
         look,
         SegStyle::Quiet,
@@ -121,7 +122,7 @@ fn replay_body<'a>(
             })
             .collect(),
     );
-    let controls = row![
+    let mut controls = row![
         ui::btn(look, Kind::Ghost, "Back to recordings").on_press(Msg::CloseRecordingReplay),
         ui::btn(look, Kind::Primary, if playing { "Pause" } else { "Play" })
             .on_press(Msg::SetReplayPlaying(!playing)),
@@ -132,18 +133,23 @@ fn replay_body<'a>(
             replay.skip_idle,
             Msg::ReplaySkipIdle
         ),
-        ui::field(look, "Recording title", app.recording_title_draft.clone())
-            .on_input(Msg::RecordingTitleInput)
-            .on_submit(Msg::SaveRecordingTitle)
-            .label(if live {
-                "Live recording title"
-            } else {
-                "Recording title"
-            }),
-        ui::btn(look, Kind::Ghost, "Save title").on_press(Msg::SaveRecordingTitle),
     ]
-    .spacing(ui::tokens::SP2)
-    .wrap();
+    .spacing(ui::tokens::SP2);
+    if !live || live_controls {
+        controls = controls
+            .push(
+                ui::field(look, "Recording title", app.recording_title_draft.clone())
+                    .on_input(Msg::RecordingTitleInput)
+                    .on_submit(Msg::SaveRecordingTitle)
+                    .label(if live {
+                        "Live recording title"
+                    } else {
+                        "Recording title"
+                    }),
+            )
+            .push(ui::btn(look, Kind::Ghost, "Save title").on_press(Msg::SaveRecordingTitle));
+    }
+    let controls = controls.wrap();
     let screen = replay.snapshot();
     let terminal = super::terminal::terminal_snapshot(
         app,
@@ -189,6 +195,190 @@ fn replay_body<'a>(
     .into()
 }
 
+pub(super) fn replay_page<'a>(app: &'a App, palette: Palette) -> Element<'a, Msg> {
+    let look = Look::new(palette);
+    let Some(replay) = app.recording_replay.as_ref() else {
+        return ui::empty_line(&look, "Choose a recording to replay.");
+    };
+    let header = ui::page_header(
+        &look,
+        replay.title.clone(),
+        Some(format!(
+            "{} · {} · {}",
+            dawsha_system::agent_label(&replay.agent),
+            replay.id,
+            replay_time(replay.total_ms)
+        )),
+        vec![ui::btn(&look, Kind::Ghost, "Back to recordings")
+            .on_press(Msg::CloseRecordingReplay)
+            .into()],
+    );
+    let snapshot = replay.snapshot();
+    let terminal = super::terminal::terminal_snapshot(
+        app,
+        &snapshot,
+        crate::pane::Kind::Shell,
+        0,
+        None,
+        false,
+        palette,
+    );
+    let started_at = app
+        .panel
+        .recordings
+        .entries
+        .as_ref()
+        .and_then(|entries| entries.iter().find(|entry| entry.id == replay.id))
+        .map(|entry| entry.started_at);
+    let elapsed = std::time::Duration::try_from_secs_f64(replay.recorded_position_ms() / 1_000.0)
+        .ok()
+        .and_then(|duration| chrono::Duration::from_std(duration).ok());
+    let clock = started_at
+        .and_then(chrono::DateTime::from_timestamp_millis)
+        .zip(elapsed)
+        .map(|(start, elapsed)| (start + elapsed).format("%H:%M:%S").to_string())
+        .unwrap_or_else(|| "—".into());
+    let facts = ui::card_headed(
+        &look,
+        "At this point",
+        Vec::new(),
+        column![
+            ui::setting_row(
+                &look,
+                "Time elapsed",
+                None,
+                ui::t(
+                    &look,
+                    ui::Role::Mono,
+                    replay_time(replay.recorded_position_ms())
+                )
+            ),
+            ui::setting_row(
+                &look,
+                "Clock time",
+                None,
+                ui::t(&look, ui::Role::Mono, clock)
+            ),
+            ui::btn(&look, Kind::Ghost, "Copy screen text").on_press(Msg::CopyReplayScreen),
+        ]
+        .spacing(ui::tokens::SP2),
+    );
+    let hits = app
+        .replay_search_hits
+        .iter()
+        .map(|hit| {
+            ui::btn(
+                &look,
+                Kind::Ghost,
+                format!("{}  {}", replay_time(hit.at_ms), hit.line),
+            )
+            .fill()
+            .on_press(Msg::ReplaySearchAt(hit.at_ms))
+            .into()
+        })
+        .collect::<Vec<_>>();
+    let search = ui::card_headed(
+        &look,
+        "Search the recording",
+        Vec::new(),
+        column![
+            ui::field(
+                &look,
+                "Find text in this recording",
+                app.replay_search_query.clone()
+            )
+            .on_input(Msg::ReplaySearch),
+            ui::panel(&look, hits),
+        ]
+        .spacing(ui::tokens::SP2),
+    );
+    let side = column![facts, search]
+        .spacing(ui::tokens::SP3)
+        .width(iced::Length::Fixed(340.0));
+    let stage = ui::card_headed(&look, "Recorded terminal", Vec::new(), terminal);
+    let middle = row![
+        stage.width(iced::Length::Fill).height(iced::Length::Fill),
+        side
+    ]
+    .spacing(ui::tokens::SP3)
+    .height(iced::Length::Fill);
+    let markers = row(replay.markers.iter().map(|marker| {
+        ui::chip(
+            &look,
+            Tone::Muted,
+            format!("{} · {}", marker.kind, replay_time(marker.at_ms)),
+        )
+        .on_press(Msg::ReplaySeek(marker.at_ms))
+        .into()
+    }))
+    .spacing(ui::tokens::SP1)
+    .wrap();
+    let speed = ui::segmented(
+        &look,
+        SegStyle::Quiet,
+        true,
+        [1_u8, 4, 16]
+            .into_iter()
+            .map(|speed| {
+                ui::segment(
+                    format!("{speed}x"),
+                    replay.speed == speed,
+                    Msg::ReplaySpeed(speed),
+                )
+            })
+            .collect(),
+    );
+    let controls = column![
+        ui::seek_element(&look, replay.position_ms, replay.total_ms, Msg::ReplaySeek),
+        markers,
+        row![
+            ui::btn(&look, Kind::Ghost, "Previous marker").on_press(Msg::ReplaySeek(
+                replay
+                    .markers
+                    .iter()
+                    .rev()
+                    .find(|marker| marker.at_ms < replay.position_ms)
+                    .map_or(0.0, |marker| marker.at_ms)
+            )),
+            ui::btn(
+                &look,
+                Kind::Primary,
+                if replay.playing { "Pause" } else { "Play" }
+            )
+            .on_press(Msg::SetReplayPlaying(!replay.playing)),
+            ui::btn(&look, Kind::Ghost, "Next marker").on_press(Msg::ReplaySeek(
+                replay
+                    .markers
+                    .iter()
+                    .find(|marker| marker.at_ms > replay.position_ms)
+                    .map_or(replay.total_ms, |marker| marker.at_ms)
+            )),
+            ui::tc(
+                &look,
+                ui::Role::Mono,
+                ui::Ink::Text,
+                format!(
+                    "{} / {}",
+                    replay_time(replay.position_ms),
+                    replay_time(replay.total_ms)
+                )
+            ),
+            speed,
+            ui::check(
+                &look,
+                "Skip idle time",
+                replay.skip_idle,
+                Msg::ReplaySkipIdle
+            ),
+        ]
+        .spacing(ui::tokens::SP2)
+        .align_y(Alignment::Center)
+        .wrap(),
+    ]
+    .spacing(ui::tokens::SP2);
+    ui::page_fixed(column![header, middle, controls].spacing(ui::tokens::SP3))
+}
+
 fn replay_time(milliseconds: f64) -> String {
     let seconds = (milliseconds.max(0.0) / 1_000.0).floor() as u64;
     format!("{}:{:02}", seconds / 60, seconds % 60)
@@ -230,7 +420,7 @@ fn recording_row(app: &App, entry: &RecordingEntry, look: &Look) -> Element<'sta
         session.is_some_and(|session| app.recording_paused.get(&session).copied().unwrap_or(false));
     let mut actions =
         row![ui::btn(look, Kind::Ghost, "Replay").on_press(Msg::ReadRecording(entry.id.clone()))];
-    if live {
+    if live && crate::recordings::link_records(app.link.as_ref()) {
         if let Some(session) = session {
             actions = actions.push(
                 ui::btn(

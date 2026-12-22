@@ -185,6 +185,59 @@ fn a_missing_project_folder_does_not_start_the_session() {
 }
 
 #[test]
+fn resume_project_picker_scopes_missing_folder_notice_and_builds_in_the_window() {
+    let missing = vec![
+        r"C:\work\gone".to_string(),
+        r"C:\work\other-gone".to_string(),
+    ];
+    assert_eq!(
+        dawsha_desktop::app::missing_project_notice(&missing, Some(r"C:\work\gone")),
+        Some(format!("Project folder is missing: {}", r"C:\work\gone")),
+    );
+    assert_eq!(
+        dawsha_desktop::app::missing_project_notice(&missing, None),
+        Some("2 project folders are missing.".into()),
+    );
+    assert_eq!(
+        dawsha_desktop::app::missing_project_notice(&missing, Some(r"C:\work\present")),
+        None
+    );
+
+    let mut app = App::new(None, String::new(), Settings::default());
+    app.show_resume = true;
+    app.resume_missing = missing;
+    app.settings.recent_folders = vec![r"C:\work\gone".into(), r"C:\work\present".into()];
+    {
+        let _view = dawsha_desktop::view::view(&app, iced::window::Id::unique());
+    }
+    let _ = update(&mut app, Msg::ResumeProject(Some(r"C:\work\gone".into())));
+    assert_eq!(app.resume_project.as_deref(), Some(r"C:\work\gone"));
+}
+
+#[test]
+fn shell_history_project_key_groups_subfolders_and_linked_worktrees() {
+    let root = std::env::temp_dir().join(format!("dawsha-history-project-{}", std::process::id()));
+    let project = root.join("project");
+    let subfolder = project.join("packages").join("api");
+    let worktree = root.join("project-worktree");
+    let git_dir = project.join(".git").join("worktrees").join("branch");
+    std::fs::create_dir_all(&subfolder).expect("project subfolder should exist");
+    std::fs::create_dir_all(&git_dir).expect("worktree metadata should exist");
+    std::fs::create_dir_all(&worktree).expect("worktree should exist");
+    std::fs::write(git_dir.join("commondir"), "../..\n")
+        .expect("common directory should be written");
+    std::fs::write(
+        worktree.join(".git"),
+        format!("gitdir: {}\n", git_dir.display()),
+    )
+    .expect("worktree link should be written");
+    assert_eq!(
+        dawsha_desktop::app::shell_history_project_key(&subfolder),
+        dawsha_desktop::app::shell_history_project_key(&worktree),
+    );
+}
+
+#[test]
 fn folder_check_resolves_a_temporary_project_and_rejects_missing_paths() {
     let folder =
         std::env::temp_dir().join(format!("dawsha-native-{}-folder-check", std::process::id()));
@@ -238,7 +291,7 @@ fn project_shell_history_loads_into_the_window_and_old_project_answers_are_ignor
         Msg::ShellHistoryLoaded {
             folder: r"C:\work\dawsha".into(),
             request: 2,
-            entries: vec![entry.clone()],
+            entries: Ok((vec![entry.clone()], false)),
         },
     );
     assert_eq!(app.shell_history.entries, Some(vec![entry]));
@@ -248,14 +301,14 @@ fn project_shell_history_loads_into_the_window_and_old_project_answers_are_ignor
         Msg::ShellHistoryLoaded {
             folder: r"C:\work\other".into(),
             request: 1,
-            entries: Vec::new(),
+            entries: Ok((Vec::new(), false)),
         },
     );
     assert_eq!(app.shell_history.entries.as_ref().map(Vec::len), Some(1));
 }
 
 #[test]
-fn shell_history_uses_the_project_root_when_a_pane_runs_in_a_subfolder() {
+fn shell_history_uses_the_focused_pane_folder_before_the_last_opened_folder() {
     use dawsha_core::ids::SessionId;
     use dawsha_core::snapshot::{Cursor, Snapshot};
     use dawsha_supervisor::pane_env::Launch;
@@ -290,7 +343,7 @@ fn shell_history_uses_the_project_root_when_a_pane_runs_in_a_subfolder() {
 
     assert_eq!(
         app.shell_history.folder.as_deref(),
-        Some(r"C:\work\project")
+        Some(r"C:\work\project\packages\api")
     );
 }
 

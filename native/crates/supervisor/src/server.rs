@@ -61,11 +61,21 @@ enum Event {
 
 /// Runs the supervisor until every session has exited and no window has been connected for `idle_exit`.
 pub fn serve(name: &str, credential: Credential, idle_exit: Duration) -> io::Result<()> {
+    serve_with_protocol(name, credential, idle_exit, PROTOCOL)
+}
+
+/// Runs a supervisor using the supplied protocol version.
+pub fn serve_with_protocol(
+    name: &str,
+    credential: Credential,
+    idle_exit: Duration,
+    version: u16,
+) -> io::Result<()> {
     let listener = ListenerOptions::new()
         .name(name.to_ns_name::<GenericNamespaced>()?)
         .create_sync()?;
     let (tx, rx) = mpsc::channel();
-    std::thread::spawn(move || accept_loop(listener, Gate::new(credential, PROTOCOL), tx));
+    std::thread::spawn(move || accept_loop(listener, Gate::new(credential, version), tx));
     Supervisor::new().run(rx, idle_exit);
     Ok(())
 }
@@ -215,6 +225,10 @@ impl Supervisor {
                 out.push(started_message(*id, launch));
             }
             out.push(Message::Snapshot(session.snapshot(generation)));
+            out.push(Message::RecordingPaused {
+                session: *id,
+                paused: self.recorder.is_paused(&recording::key(*id)),
+            });
         }
         self.send_all(out);
     }
@@ -480,13 +494,18 @@ impl Supervisor {
 
 /// Connects to a running supervisor and completes the handshake.
 pub fn connect(name: &str, credential: Credential) -> io::Result<Connection> {
+    connect_version(name, credential, PROTOCOL)
+}
+
+/// Connects to a running supervisor using the requested protocol version.
+pub fn connect_version(name: &str, credential: Credential, version: u16) -> io::Result<Connection> {
     let stream = Stream::connect(name.to_ns_name::<GenericNamespaced>()?)?;
     let (recv, send) = halves(stream);
     let mut reader = Conn::new(recv, io::sink(), MAX_FRAME);
     let mut writer = Conn::new(io::empty(), send, MAX_FRAME);
     writer
         .send(&Message::Hello {
-            version: PROTOCOL,
+            version,
             credential,
         })
         .map_err(io::Error::other)?;

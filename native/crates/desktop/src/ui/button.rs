@@ -199,6 +199,21 @@ pub fn btn<'a, M>(look: &Look, kind: Kind, label: impl Into<String>) -> Btn<'a, 
     }
 }
 
+/// A button with designed content instead of a text label.
+pub fn content_button<'a, M: Clone + 'a>(
+    look: &Look,
+    kind: Kind,
+    content: impl Into<iced::Element<'a, M>>,
+    on_press: M,
+) -> iced::Element<'a, M> {
+    let look = *look;
+    iced::widget::button(content)
+        .on_press(on_press)
+        .padding(0)
+        .style(move |_, status| style(paint(&look, kind, status), 6.0.into()))
+        .into()
+}
+
 impl<'a, M: Clone + 'a> Btn<'a, M> {
     /// Sets the height.
     pub fn size(mut self, size: Size) -> Self {

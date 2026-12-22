@@ -117,6 +117,28 @@ fn the_recordings_list_from_the_supervisor_replaces_the_tab_data() {
     assert_eq!(app.panel.recordings.entries.as_ref().map(Vec::len), Some(0));
 }
 
+#[test]
+fn a_late_delete_all_reply_refreshes_the_recording_list() {
+    let mut app = window();
+    apply(&mut app, Message::Deleted { removed: 3 });
+    assert_eq!(app.unsent, vec![Message::ListRecordings]);
+    assert!(!app.status.contains("confirmation expired"));
+    assert!(!app.status.contains("invalid recording count"));
+}
+
+#[test]
+fn recording_pause_state_from_the_supervisor_updates_the_window() {
+    let mut app = window();
+    apply(
+        &mut app,
+        Message::RecordingPaused {
+            session: SessionId(7),
+            paused: Some(true),
+        },
+    );
+    assert_eq!(app.recording_paused.get(&SessionId(7)), Some(&true));
+}
+
 fn entry(id: &str, live: bool) -> RecordingEntry {
     RecordingEntry {
         id: id.into(),
@@ -230,6 +252,26 @@ fn replay_play_message_controls_and_advances_the_recording() {
 }
 
 #[test]
+fn replay_search_is_reachable_on_the_full_page_and_jumps_to_a_match() {
+    let mut app = window();
+    recording_loaded(&mut app, "2026-12-21/one");
+    app.panel.recordings.entries = Some(vec![entry("2026-12-21/one", false)]);
+    let _ = update(&mut app, Msg::ReplaySearch("hello".into()));
+    assert_eq!(app.replay_search_hits.len(), 1);
+    {
+        let _view = dawsha_desktop::view::view(&app, iced::window::Id::unique());
+    }
+    let target = app.replay_search_hits[0].at_ms;
+    let _ = update(&mut app, Msg::ReplaySearchAt(target));
+    assert_eq!(
+        app.recording_seek_target
+            .as_ref()
+            .map(|seek| seek.pending().1),
+        Some(target)
+    );
+}
+
+#[test]
 fn replay_window_seeks_changes_speed_skips_idle_and_exposes_markers() {
     let mut app = window();
     let cast = concat!(
@@ -264,7 +306,46 @@ fn replay_window_seeks_changes_speed_skips_idle_and_exposes_markers() {
         Some(1)
     );
 
+    let _ = update(&mut app, Msg::ReplaySeek(500.0));
     let _ = update(&mut app, Msg::ReplaySeek(1_010.0));
+    assert_eq!(app.recording_seek_request, 2);
+    assert_eq!(
+        app.recording_seek_target
+            .as_ref()
+            .map(|target| target.request()),
+        Some(2),
+        "the active worker receives the newest seek target"
+    );
+    assert!(!app.recording_replay.as_ref().is_some_and(|replay| replay
+        .snapshot()
+        .lines
+        .iter()
+        .any(|line| line.contains("last"))));
+    let mut sought = app
+        .recording_replay
+        .as_ref()
+        .expect("replay remains open")
+        .worker_copy();
+    sought.seek_to(500.0);
+    let _ = update(
+        &mut app,
+        Msg::ReplaySeeked(1, Ok(std::sync::Arc::new(sought))),
+    );
+    assert!(!app.recording_replay.as_ref().is_some_and(|replay| replay
+        .snapshot()
+        .lines
+        .iter()
+        .any(|line| line.contains("last"))));
+    let mut sought = app
+        .recording_replay
+        .as_ref()
+        .expect("replay remains open")
+        .worker_copy();
+    sought.seek_to(1_010.0);
+    let _ = update(
+        &mut app,
+        Msg::ReplaySeeked(2, Ok(std::sync::Arc::new(sought))),
+    );
     assert!(app.recording_replay.as_ref().is_some_and(|replay| replay
         .snapshot()
         .lines
@@ -272,6 +353,17 @@ fn replay_window_seeks_changes_speed_skips_idle_and_exposes_markers() {
         .any(|line| line.contains("last"))));
     let _ = update(&mut app, Msg::ReplaySpeed(16));
     let _ = update(&mut app, Msg::ReplaySkipIdle(false));
+    let mut uncompressed = app
+        .recording_replay
+        .as_ref()
+        .expect("replay remains open")
+        .worker_copy();
+    uncompressed.set_skip_idle(false);
+    uncompressed.seek_to(1_010.0);
+    let _ = update(
+        &mut app,
+        Msg::ReplaySeeked(3, Ok(std::sync::Arc::new(uncompressed))),
+    );
 
     let replay = app.recording_replay.as_ref().expect("replay remains open");
     assert_eq!(replay.speed, 16);
@@ -280,6 +372,27 @@ fn replay_window_seeks_changes_speed_skips_idle_and_exposes_markers() {
     {
         let _view = dawsha_desktop::view::view(&app, iced::window::Id::unique());
     }
+}
+
+#[test]
+fn replay_caps_damaged_header_dimensions_to_electron_limits() {
+    let cast = "{\"version\":2,\"width\":65535,\"height\":65535}\n[0,\"o\",\"hello\"]";
+    let parsed = dawsha_desktop::recording_replay::Replay::parse(
+        "2026-12-21/dimensions".into(),
+        "dimensions".into(),
+        "shell".into(),
+        cast,
+    )
+    .expect("cast parses");
+    let replay = dawsha_desktop::recording_replay::Replay::from_parsed(
+        "2026-12-21/dimensions".into(),
+        "dimensions".into(),
+        "shell".into(),
+        parsed,
+    );
+    let snapshot = replay.snapshot();
+    assert_eq!(snapshot.cols, 1_000);
+    assert_eq!(snapshot.rows, 500);
 }
 
 #[test]

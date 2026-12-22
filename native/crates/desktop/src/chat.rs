@@ -21,6 +21,22 @@ pub const REFRESH_EVERY: Duration = Duration::from_secs(1);
 pub const TRANSCRIPT_MAX_BYTES: usize = 8 * 1024 * 1024;
 /// How many slash-command suggestions are offered at once.
 pub const SUGGESTIONS_MAX: usize = 50;
+/// Maximum number of decoded transcript image handles kept in one chat.
+pub const CHAT_IMAGE_CACHE_MAX: usize = 24;
+/// Maximum encoded image bytes retained by one chat at a time.
+pub const CHAT_IMAGE_BYTES_MAX: usize = 32 * 1024 * 1024;
+
+/// A worker-prepared image handle and the bytes it represents.
+pub type PreparedChatImage = (
+    usize,
+    usize,
+    std::sync::Arc<[u8]>,
+    iced::widget::image::Handle,
+);
+
+/// Cached transcript bytes and decoded handles keyed by local turn and image index.
+pub type CachedChatImages =
+    HashMap<(usize, usize), (std::sync::Arc<[u8]>, iced::widget::image::Handle)>;
 
 /// What a row of the thread is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,10 +58,19 @@ pub enum ChatImageAction {
     Copy,
     /// Open a saved image in its default application.
     Open,
-    /// Save a copy in Dawsha's paste folder.
-    Save,
     /// Select the saved image in Explorer.
     Reveal,
+}
+
+/// The picture currently open over the Chat thread.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChatLightbox {
+    /// The session whose message contains this picture.
+    pub session: SessionId,
+    /// The index of the message in its session's transcript stretch.
+    pub turn_index: usize,
+    /// The image index in that message.
+    pub image_index: usize,
 }
 
 /// One row of the thread as the view shows it.
@@ -61,6 +86,8 @@ pub struct Row {
     pub turn_index: Option<usize>,
     /// Cached image handles attached to this turn.
     pub images: Vec<iced::widget::image::Handle>,
+    /// Original image indices for retained handles.
+    pub image_indices: Vec<usize>,
     /// Image paths that failed validation, shown beside other transcript content.
     pub image_errors: Vec<String>,
 }
@@ -117,8 +144,16 @@ pub struct ChatState {
     pub handover_file: Option<PathBuf>,
     /// Validated image attachments for the next message.
     pub attachments: Vec<ChatAttachment>,
+    /// The image shown in the large view, if one is open.
+    pub lightbox: Option<ChatLightbox>,
     /// Cached transcript image handles keyed by session, turn and image index.
     pub image_handles: HashMap<(SessionId, usize, usize), iced::widget::image::Handle>,
+    /// Original bytes shared with image handles for cached transcript images.
+    pub image_bytes: HashMap<(SessionId, usize, usize), std::sync::Arc<[u8]>>,
+    /// Total number of images in the last log read, including images outside the loaded window.
+    pub image_count_total: usize,
+    /// First image index requested by the current scroll window.
+    pub image_window_start: usize,
     /// Monotonic id for image picker and preview work.
     pub attachment_request: u64,
 }
@@ -154,6 +189,16 @@ impl ChatState {
             .image_data
             .get(image_index)
             .cloned()
+    }
+
+    /// Returns a retained decoded handle for one transcript image.
+    pub fn image_handle(
+        &self,
+        session: SessionId,
+        turn: usize,
+        image: usize,
+    ) -> Option<iced::widget::image::Handle> {
+        self.image_handles.get(&(session, turn, image)).cloned()
     }
 
     /// Whether the active agent's log is due for another read.
@@ -229,23 +274,77 @@ impl ChatState {
         if self.active_session() != Some(session) {
             return false;
         }
+        let count = turns
+            .iter()
+            .map(|turn| turn.image_data.len())
+            .sum::<usize>();
+        let prepared = prepare_chat_images(&turns, &HashMap::new());
+        let start = count.saturating_sub(CHAT_IMAGE_CACHE_MAX);
+        self.apply_prepared_read(session, turns, todo, prepared, start);
+        true
+    }
+
+    /// Stores a log read and image handles prepared off the window thread.
+    pub fn apply_prepared_read(
+        &mut self,
+        session: SessionId,
+        turns: Vec<Turn>,
+        todo: Option<Progress>,
+        prepared: Vec<PreparedChatImage>,
+        image_start: usize,
+    ) {
+        if self.active_session() != Some(session) {
+            return;
+        }
+        let image_count = turns.iter().map(|turn| turn.image_data.len()).sum();
+        let loaded = prepared
+            .iter()
+            .map(|(turn, image, _, _)| (*turn, *image))
+            .collect::<std::collections::HashSet<_>>();
+        let mut turns = turns;
+        for (turn_index, turn) in turns.iter_mut().enumerate() {
+            for image_index in 0..turn.image_data.len() {
+                if !loaded.contains(&(turn_index, image_index)) {
+                    turn.image_data[image_index] = std::sync::Arc::from([]);
+                }
+            }
+        }
         if let Some(stretch) = self.stretches.last_mut() {
+            self.image_count_total = image_count;
+            self.image_window_start = image_start;
             self.image_handles
                 .retain(|(owner, _, _), _| *owner != session);
-            for (turn_index, turn) in turns.iter().enumerate() {
-                for (image_index, data) in turn.image_data.iter().enumerate() {
-                    self.image_handles.insert(
-                        (session, turn_index, image_index),
-                        iced::widget::image::Handle::from_bytes(data.as_ref().to_vec()),
-                    );
-                }
+            self.image_bytes
+                .retain(|(owner, _, _), _| *owner != session);
+            for (turn_index, image_index, bytes, handle) in prepared {
+                self.image_handles
+                    .insert((session, turn_index, image_index), handle);
+                self.image_bytes
+                    .insert((session, turn_index, image_index), bytes);
             }
             stretch.turns = turns;
         }
         self.todo = todo;
         self.loaded_at = Some(Instant::now());
         self.error = None;
-        true
+    }
+
+    /// Returns cached transcript images for a worker to reuse when bytes are unchanged.
+    pub fn image_cache(&self, session: SessionId) -> CachedChatImages {
+        self.image_handles
+            .iter()
+            .filter(|((owner, _, _), _)| *owner == session)
+            .filter_map(|((_, turn, image), handle)| {
+                self.image_bytes
+                    .get(&(session, *turn, *image))
+                    .map(|bytes| {
+                        (
+                            (*turn, *image),
+                            (std::sync::Arc::clone(bytes), handle.clone()),
+                        )
+                    })
+            })
+            .collect()
     }
 
     /// The number of user turns in the whole thread.
@@ -268,11 +367,12 @@ impl ChatState {
                     session: None,
                     turn_index: None,
                     images: Vec::new(),
+                    image_indices: Vec::new(),
                     image_errors: Vec::new(),
                 });
             }
             rows.extend(stretch.turns.iter().enumerate().map(|(turn_index, turn)| {
-                let images = turn
+                let (image_indices, images) = turn
                     .image_data
                     .iter()
                     .enumerate()
@@ -280,9 +380,17 @@ impl ChatState {
                         self.image_handles
                             .get(&(stretch.session, turn_index, image_index))
                             .cloned()
+                            .map(|handle| (image_index, handle))
                     })
-                    .collect();
-                row_of(turn, stretch.kind, stretch.session, turn_index, images)
+                    .unzip();
+                row_of(
+                    turn,
+                    stretch.kind,
+                    stretch.session,
+                    turn_index,
+                    image_indices,
+                    images,
+                )
             }));
         }
         rows
@@ -315,11 +423,93 @@ impl ChatState {
     }
 }
 
+/// Prepares at most the newest image handles, reusing an existing handle when its bytes match.
+pub fn prepare_chat_images(turns: &[Turn], cached: &CachedChatImages) -> Vec<PreparedChatImage> {
+    let count = turns
+        .iter()
+        .map(|turn| turn.image_data.len())
+        .sum::<usize>();
+    prepare_chat_image_window(turns, cached, count.saturating_sub(CHAT_IMAGE_CACHE_MAX))
+}
+
+/// Prepares the image window starting at a global image index, bounded by count and bytes.
+pub fn prepare_chat_image_window(
+    turns: &[Turn],
+    cached: &CachedChatImages,
+    start: usize,
+) -> Vec<PreparedChatImage> {
+    let images = turns
+        .iter()
+        .enumerate()
+        .flat_map(|(turn_index, turn)| {
+            turn.image_data
+                .iter()
+                .enumerate()
+                .map(move |(image_index, bytes)| (turn_index, image_index, bytes))
+        })
+        .collect::<Vec<_>>();
+    let mut out = Vec::new();
+    let mut bytes_total = 0usize;
+    for (turn_index, image_index, bytes) in images.into_iter().skip(start) {
+        if out.len() >= CHAT_IMAGE_CACHE_MAX
+            || bytes_total.saturating_add(bytes.len()) > CHAT_IMAGE_BYTES_MAX
+        {
+            break;
+        }
+        let handle = cached
+            .get(&(turn_index, image_index))
+            .filter(|(old, _)| old.as_ref() == bytes.as_ref())
+            .map(|(_, handle)| handle.clone())
+            .unwrap_or_else(|| transcript_image_handle(bytes));
+        bytes_total = bytes_total.saturating_add(bytes.len());
+        out.push((
+            turn_index,
+            image_index,
+            std::sync::Arc::clone(bytes),
+            handle,
+        ));
+    }
+    out
+}
+
+/// Drops encoded bytes outside the worker-prepared window while preserving image indices.
+pub fn retain_prepared_chat_images(turns: &mut [Turn], images: &[PreparedChatImage]) {
+    let retained = images
+        .iter()
+        .map(|(turn, image, _, _)| (*turn, *image))
+        .collect::<std::collections::HashSet<_>>();
+    for (turn_index, turn) in turns.iter_mut().enumerate() {
+        for (image_index, bytes) in turn.image_data.iter_mut().enumerate() {
+            if !retained.contains(&(turn_index, image_index)) {
+                *bytes = std::sync::Arc::from([]);
+            }
+        }
+    }
+}
+
+fn transcript_image_handle(bytes: &std::sync::Arc<[u8]>) -> iced::widget::image::Handle {
+    if let Ok(image) = image::load_from_memory(bytes) {
+        let (width, height) = (image.width(), image.height());
+        if width.max(height) > 1_600 {
+            let resized = image.thumbnail(1_600, 1_600);
+            let mut output = std::io::Cursor::new(Vec::new());
+            if resized
+                .write_to(&mut output, image::ImageFormat::Png)
+                .is_ok()
+            {
+                return iced::widget::image::Handle::from_bytes(output.into_inner());
+            }
+        }
+    }
+    iced::widget::image::Handle::from_bytes(bytes::Bytes::from_owner(std::sync::Arc::clone(bytes)))
+}
+
 fn row_of(
     turn: &Turn,
     kind: Kind,
     session: SessionId,
     turn_index: usize,
+    image_indices: Vec<usize>,
     images: Vec<iced::widget::image::Handle>,
 ) -> Row {
     match turn.role.as_str() {
@@ -330,6 +520,7 @@ fn row_of(
             session: Some(session),
             turn_index: Some(turn_index),
             images,
+            image_indices,
             image_errors: turn.image_errors.clone(),
         },
         "tool" => Row {
@@ -339,6 +530,7 @@ fn row_of(
             session: Some(session),
             turn_index: Some(turn_index),
             images,
+            image_indices,
             image_errors: turn.image_errors.clone(),
         },
         _ => Row {
@@ -348,6 +540,7 @@ fn row_of(
             session: Some(session),
             turn_index: Some(turn_index),
             images,
+            image_indices,
             image_errors: turn.image_errors.clone(),
         },
     }

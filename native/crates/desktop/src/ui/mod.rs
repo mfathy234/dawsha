@@ -38,7 +38,7 @@ pub mod typo;
 
 pub use bar::{bar, BarSize, Level};
 pub use blocks::{span, swatch};
-pub use button::{btn, icon_btn, split, tip_on, IconSize, Kind, Size};
+pub use button::{btn, content_button, icon_btn, split, tip_on, IconSize, Kind, Size};
 pub use card::{anchor, card, card_button, card_headed, region, seam, seam_v, speech, tile, Tile};
 pub use chip::{chip, counter, mark, tinted, ChipSize, Tone};
 pub use code_view::{editor as code_editor_view, file_lines as code_file_lines};
@@ -46,15 +46,15 @@ pub use dialog::{confirm, confirm_many, dialog_card, dialog_frame, dialog_layer,
 pub use field::{check, check_maybe, code_editor, field, toggle};
 pub use layout::{
     hero_header, inline_views, logo, logo_button, page, page_fixed, page_header, page_scroll,
-    scroll, section, side_panel, sidebar, top_bar, view_switch, View,
+    scroll, scroll_on, section, side_panel, sidebar, top_bar, view_switch, View,
 };
 pub use list::{
     data_cell, group_header, head_cell, list_row, panel, setting_row, table_frame, Lead,
 };
 pub use look::{Ink, Look};
 pub use markdown::{
-    image_preview, image_thumbnail, image_thumbnail_handle, markdown_table, markdown_text,
-    svg_preview,
+    image_full_handle, image_preview, image_thumbnail, image_thumbnail_handle, markdown_table,
+    markdown_text, svg_preview,
 };
 pub use menu::{menu, menu_group, menu_item, menu_separator, popup_layer, toast, Anchor};
 pub use pane::{pane_frame, pane_header, pane_title};

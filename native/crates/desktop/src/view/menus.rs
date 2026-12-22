@@ -30,38 +30,38 @@ pub(super) fn resume_menu(app: &App, p: Palette) -> Element<'_, Msg> {
             folders.insert(0, current.clone());
         }
     }
-    let selected = app
-        .resume_project
-        .as_deref()
-        .map(crate::recent::label)
-        .unwrap_or_else(|| "All projects".into());
-    body = body.push(
-        ui::btn(&look, ui::Kind::Default, format!("Project: {selected}  ▾"))
-            .on_press(Msg::ToggleResumeProjects),
-    );
-    if app.resume_project_menu {
-        let mut options = vec![ui::menu_item(
+    let mut projects = Row::new().spacing(ui::tokens::SP1);
+    projects = projects.push(
+        ui::chip(
             &look,
-            Lead::None,
+            if app.resume_project.is_none() {
+                ui::Tone::Accent
+            } else {
+                ui::Tone::Neutral
+            },
             "All projects",
-            None,
-            app.resume_project.is_none(),
-            Some(Msg::ResumeProject(None)),
-        )];
-        for folder in &folders {
-            options.push(ui::menu_item(
+        )
+        .on_press(Msg::ResumeProject(None)),
+    );
+    for folder in &folders {
+        let selected = app
+            .resume_project
+            .as_deref()
+            .is_some_and(|chosen| crate::recent::same(chosen, folder));
+        projects = projects.push(
+            ui::chip(
                 &look,
-                Lead::Icon(icons::FOLDER),
+                if selected {
+                    ui::Tone::Accent
+                } else {
+                    ui::Tone::Neutral
+                },
                 crate::recent::label(folder),
-                Some(folder.clone()),
-                app.resume_project
-                    .as_deref()
-                    .is_some_and(|selected| crate::recent::same(selected, folder)),
-                Some(Msg::ResumeProject(Some(folder.clone()))),
-            ));
-        }
-        body = body.push(ui::menu(&look, 420.0, options));
+            )
+            .on_press(Msg::ResumeProject(Some(folder.clone()))),
+        );
     }
+    body = body.push(projects.wrap());
     let mut agents = Row::new().spacing(ui::tokens::SP1);
     for (agent, label) in [
         (None, "All agents"),
@@ -83,11 +83,10 @@ pub(super) fn resume_menu(app: &App, p: Palette) -> Element<'_, Msg> {
         );
     }
     body = body.push(agents.wrap());
-    for folder in &app.resume_missing {
-        body = body.push(ui::empty_line(
-            &look,
-            format!("Project folder is missing: {folder}"),
-        ));
+    let missing =
+        crate::app::missing_project_notice(&app.resume_missing, app.resume_project.as_deref());
+    if let Some(missing) = missing {
+        body = body.push(ui::empty_line(&look, missing));
     }
     match &app.resumable {
         None => body = body.push(ui::loading(&look, "Looking for sessions…")),
