@@ -6,7 +6,10 @@ pub mod missions_mcp;
 use interprocess::local_socket::{prelude::*, GenericNamespaced, ListenerOptions, Stream};
 use serde::{Deserialize, Serialize};
 use std::io::{self, BufRead, BufReader, Read, Write};
+use std::ops::ControlFlow;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 /// The response used for actions unavailable in the native preview.
 pub const PREVIEW_MESSAGE: &str = "This command is not in this preview yet.";
@@ -151,6 +154,28 @@ pub fn send_request(name: &str, request: &Request) -> io::Result<Reply> {
     serde_json::from_str(&line).map_err(io::Error::other)
 }
 
+/// How many clients are answered at once; past it a client is told the app is too busy.
+pub const MOST_CLIENTS: usize = 64;
+
+/// The pause after a connection that could not be accepted, so a lasting fault does not spin.
+const ACCEPT_PAUSE: Duration = Duration::from_millis(100);
+
+/// Calls `accept` until `handle` says to stop; a failed accept is tried again.
+pub fn accept_each<S>(
+    mut accept: impl FnMut() -> io::Result<S>,
+    mut handle: impl FnMut(S) -> ControlFlow<()>,
+) {
+    loop {
+        let Ok(client) = accept() else {
+            std::thread::sleep(ACCEPT_PAUSE);
+            continue;
+        };
+        if handle(client).is_break() {
+            return;
+        }
+    }
+}
+
 /// Runs a local socket accept loop and handles one request per client, each client on its own thread so a slow command
 /// or a silent client holds up nobody else.
 pub fn serve<F>(name: &str, run: F) -> io::Result<()>
@@ -161,11 +186,60 @@ where
         .name(name.to_ns_name::<GenericNamespaced>()?)
         .create_sync()?;
     let run = Arc::new(run);
-    loop {
-        let stream = listener.accept()?;
-        let run = run.clone();
-        std::thread::spawn(move || answer(stream, run.as_ref()));
+    let clients = Arc::new(AtomicUsize::new(0));
+    accept_each(
+        || listener.accept(),
+        |stream| {
+            if clients.load(Ordering::SeqCst) >= MOST_CLIENTS {
+                send_reply(
+                    stream,
+                    &refused("dawsha: Dawsha is too busy. Try again in a moment."),
+                );
+                return ControlFlow::Continue(());
+            }
+            let slot = Slot::taken(&clients);
+            let run = run.clone();
+            std::thread::spawn(move || {
+                answer(stream, run.as_ref());
+                drop(slot);
+            });
+            ControlFlow::Continue(())
+        },
+    );
+    Ok(())
+}
+
+/// One of the [`MOST_CLIENTS`] places, given back when the client's thread ends however it ends.
+struct Slot(Arc<AtomicUsize>);
+
+impl Slot {
+    fn taken(clients: &Arc<AtomicUsize>) -> Self {
+        clients.fetch_add(1, Ordering::SeqCst);
+        Self(clients.clone())
     }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+fn refused(out: &str) -> Reply {
+    Reply {
+        ok: false,
+        exit: 2,
+        out: out.into(),
+    }
+}
+
+fn send_reply(mut stream: Stream, reply: &Reply) {
+    let Ok(mut line) = serde_json::to_vec(reply) else {
+        return;
+    };
+    line.push(b'\n');
+    // A client that went away has nobody to read its answer.
+    let _ = stream.write_all(&line);
 }
 
 fn answer<F: Fn(Request) -> Reply>(mut stream: Stream, run: &F) {
@@ -176,11 +250,6 @@ fn answer<F: Fn(Request) -> Reply>(mut stream: Stream, run: &F) {
             .take((MAX_REQUEST_BYTES + 1) as u64)
             .read_until(b'\n', &mut bytes)
     };
-    let refused = |out: &str| Reply {
-        ok: false,
-        exit: 2,
-        out: out.into(),
-    };
     let reply = match read {
         Ok(size) if size > MAX_REQUEST_BYTES => refused("dawsha: request too large."),
         Ok(_) => match serde_json::from_slice::<Request>(&bytes) {
@@ -189,12 +258,7 @@ fn answer<F: Fn(Request) -> Reply>(mut stream: Stream, run: &F) {
         },
         Err(_) => refused("dawsha: could not read the request."),
     };
-    let Ok(mut line) = serde_json::to_vec(&reply) else {
-        return;
-    };
-    line.push(b'\n');
-    // A client that went away has nobody to read its answer.
-    let _ = stream.write_all(&line);
+    send_reply(stream, &reply);
 }
 
 impl Reply {

@@ -5,7 +5,7 @@ use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::index::{Column, Line};
 use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::test::TermSize;
-use alacritty_terminal::term::Config;
+use alacritty_terminal::term::{Config, TermMode};
 use alacritty_terminal::vte::ansi::Processor;
 use alacritty_terminal::Term;
 
@@ -106,6 +106,11 @@ impl Screen {
             result.pop();
         }
         result
+    }
+
+    /// Whether the program asked for pasted text to be bracketed.
+    pub fn bracketed_paste(&self) -> bool {
+        self.term.mode().contains(TermMode::BRACKETED_PASTE)
     }
 
     /// The last `count` lines of the history and the screen together, ignoring where the view is scrolled to.
@@ -270,4 +275,27 @@ fn named_index(named: NamedColor) -> Option<u8> {
         Foreground | Background | Cursor | BrightForeground | DimForeground => return None,
     };
     Some(index)
+}
+
+/// Text to type into a program as one insertion, as Electron's `insertionData` builds it. Control characters go, so
+/// nothing inside the text can end a paste; several lines are bracketed, or joined when the program did not ask for that.
+pub fn insertion_bytes(text: &str, bracketed: bool) -> Vec<u8> {
+    let clean: String = text
+        .replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .chars()
+        .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
+        .collect();
+    if !clean.contains('\n') {
+        return clean.into_bytes();
+    }
+    if bracketed {
+        return format!("\x1b[200~{}\x1b[201~", clean.replace('\n', "\r")).into_bytes();
+    }
+    let lines: Vec<&str> = clean
+        .split('\n')
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    lines.join(" ").into_bytes()
 }

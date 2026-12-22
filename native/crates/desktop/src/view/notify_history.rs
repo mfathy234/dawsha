@@ -50,6 +50,9 @@ pub(super) fn notes_menu(app: &App, p: Palette) -> Element<'_, Msg> {
     } else if visible.is_empty() {
         items.push(ui::empty_line(&look, "Nothing matches."));
     }
+    if let Some(problem) = app.notes.problem.as_deref() {
+        items.push(ui::empty_line(&look, problem));
+    }
     let now = crate::services_ui::now_millis();
     for (name, entries) in notify_history::groups(&visible) {
         items.push(ui::group_header(&look, name, vec![]));

@@ -116,7 +116,6 @@ pub fn apply(app: &mut App, message: Message) -> bool {
         Message::Snapshot(snapshot) => match position(app, snapshot.session) {
             Some(i) => app.panes[i].snapshot = snapshot,
             None => {
-                let focused = app.panes.get(app.focused).map(|p| p.snapshot.session);
                 let session = snapshot.session;
                 let kind = app
                     .commands
@@ -125,6 +124,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                 let launch = app.launches.remove(&snapshot.session);
                 let mut pane = Pane::new(snapshot, kind);
                 pane.launch = launch;
+                pane.folder = app.settings.folder.clone();
                 pane.baseline = app
                     .settings
                     .session_baselines
@@ -132,9 +132,12 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                         super::files::scm::baseline_key(pane.snapshot.session, launch.started_at)
                     }))
                     .and_then(dawsha_git::sanitize_baseline);
+                let focused = app.panes.get(app.focused).map(|p| p.snapshot.session);
                 app.panes.push(pane);
                 app.focused = app.panes.len() - 1;
-                super::agent_open::pane_appeared(app, session, focused);
+                if !super::account_resume::adopt(app, focused) {
+                    super::agent_open::pane_appeared(app, session, focused);
+                }
                 return true;
             }
         },
@@ -188,7 +191,10 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                 app.panes[i].offset = offset;
             }
         }
-        Message::Notice { text } => app.status = text,
+        Message::Notice { text } => {
+            super::account_resume::start_refused(app, &text);
+            app.status = text;
+        }
         Message::Recordings { entries } => app.panel.recordings.entries = Some(entries),
         Message::Deleted { .. } => app.send(Message::ListRecordings),
         Message::TerminalEvent { session, event } => match event {

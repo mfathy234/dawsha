@@ -73,6 +73,8 @@ fn a_fresh_folder_has_no_accounts_and_no_usage() {
         login: dawsha_accounts::login_paths(&dir.join("home"), Some(&dir.join("claude")), None),
         user_data: dir.join("data"),
         api_base: None,
+        codex_auth: None,
+        agy_accounts: None,
     };
     let view = load_accounts(&loc, NoNetwork, 1_000).expect("a fresh folder reads");
     assert!(view.rows.is_empty());

@@ -1,13 +1,14 @@
 //! `dawsha agent prompt`: the guard, the question, typing into the other pane, Enter, and watching it start.
 
-use super::agent::{agent_session, ask_or_run, not_found, push, Job, Stage, Then};
+use super::agent::{agent_session, ask_or_run, not_found, push};
 use super::agent_panes::{label_of, pane, read_state, screen_of};
+use super::agent_state::{Job, Stage, Then};
 use super::{App, Msg};
 use crate::agent_control::approvals::{Ask, AskKind};
 use crate::agent_control::args::Until;
 use crate::agent_control::flows::{ReadState, Started, StartedFlow, WaitFlow};
 use crate::agent_control::reply::{err, ok};
-use crate::chat::{composer_bytes, submit_delay, SUBMIT};
+use crate::chat::{submit_delay, SUBMIT};
 use crate::pane::STATUS_TAIL_ROWS;
 use crate::prompt_guard;
 use dawsha_core::ids::SessionId;
@@ -101,21 +102,21 @@ pub(super) fn send(app: &mut App, job: Job, spec: SendSpec) -> Task<Msg> {
         job.finish(&err("not_found", "That session is gone."));
         return Task::none();
     };
-    let Some(bytes) = composer_bytes(&spec.text.text) else {
+    if spec.text.text.trim().is_empty() {
         job.finish(&err(
             "bad_args",
             "prompt needs the text to send, in quotes.",
         ));
         return Task::none();
-    };
+    }
     let note = format!(
         "{} sent a prompt to {}",
         label_of(app, job.caller.session),
         label_of(app, spec.target)
     );
-    app.send(Message::Input {
+    app.send(Message::PasteText {
         session: spec.target,
-        bytes,
+        text: spec.text.text.clone(),
     });
     let at = Instant::now() + submit_delay(kind);
     let noted = super::agent_notes::note(app, note);

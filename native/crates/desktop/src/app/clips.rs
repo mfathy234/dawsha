@@ -43,6 +43,8 @@ pub struct NotesState {
     /// Ids that were unread when the list was opened; they stay unread until the list closes or is marked read.
     pub fresh: HashSet<i64>,
     pub ask_clear: bool,
+    /// Why the last system notification could not be shown.
+    pub problem: Option<String>,
 }
 
 /// User actions of the Clipboard history panel.
@@ -106,7 +108,7 @@ fn close_other_menus(app: &mut App) {
     app.show_folders = false;
     app.show_new = false;
     app.show_more = false;
-    app.show_settings = false;
+    super::background::close_settings(app);
 }
 
 /// Opens or closes the top bar's More menu, closing any other open menu.

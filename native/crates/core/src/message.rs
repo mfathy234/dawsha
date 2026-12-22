@@ -121,6 +121,11 @@ pub enum Message {
         request: u64,
         text: String,
     },
+    /// Window to supervisor: type `text` into a session as one insertion, bracketed when its program asked for that.
+    PasteText {
+        session: SessionId,
+        text: String,
+    },
 }
 
 /// A terminal event delivered with its owning session.
@@ -343,6 +348,11 @@ pub fn encode(message: &Message) -> Vec<u8> {
             w.u64(*request);
             w.str(text);
         }
+        Message::PasteText { session, text } => {
+            w.u8(31);
+            w.u64(session.0);
+            w.str(text);
+        }
     }
     w.finish()
 }
@@ -519,6 +529,10 @@ pub fn decode(bytes: &[u8]) -> Result<Message, MessageError> {
         },
         30 => Message::Tail {
             request: r.u64()?,
+            text: r.str()?.to_string(),
+        },
+        31 => Message::PasteText {
+            session: SessionId(r.u64()?),
             text: r.str()?.to_string(),
         },
         _ => return Err(MessageError::UnknownTag(tag)),

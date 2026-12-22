@@ -101,17 +101,23 @@ impl<'a, M: Clone + 'a> ListRow<'a, M> {
     }
 }
 
+/// One line of `title` that ends in "…" when it does not fit; the full text is in a tooltip then.
+pub fn fit_line<'a, M: 'a>(look: &Look, role: Role, ink: Ink, title: String) -> Element<'a, M> {
+    title_line(look, role, ink, title, None)
+}
+
 /// A row title that ends in "…" when the row is too narrow for it; the full title is in a tooltip then.
 fn title_line<'a, M: 'a>(
     look: &Look,
     role: Role,
+    ink: Ink,
     title: String,
     font: Option<iced::Font>,
 ) -> Element<'a, M> {
     let look = *look;
     responsive(move |size| {
         let shown = fit_width(&title, size.width, role, font);
-        let mut text = line(&look, role, Ink::Text, shown.clone());
+        let mut text = line(&look, role, ink, shown.clone());
         if let Some(font) = font {
             text = text.font(font);
         }
@@ -159,7 +165,7 @@ impl<'a, M: Clone + 'a> From<ListRow<'a, M>> for Element<'a, M> {
         } else {
             Role::Label
         };
-        let title = title_line(&look, role, r.title, r.font);
+        let title = title_line(&look, role, Ink::Text, r.title, r.font);
         let mut words = column![title];
         if let Some(secondary) = r.secondary {
             words = words.push(line(&look, Role::Secondary, Ink::Text3, secondary));
@@ -247,6 +253,27 @@ pub fn setting_row<'a, M: 'a>(
     .width(Length::Fill)
     .padding(Padding::from([SP3, SP4]))
     .style(|_| container::Style::default())
+    .into()
+}
+
+/// [`setting_row`] for a card that already pads its sides, so the words line up with the card's own.
+pub fn setting_row_flush<'a, M: 'a>(
+    look: &Look,
+    title: impl Into<String>,
+    description: Option<String>,
+    control: impl Into<Element<'a, M>>,
+) -> Element<'a, M> {
+    let mut words = column![tc(look, Role::Label, Ink::Text, title.into())].spacing(2);
+    if let Some(description) = description {
+        words = words.push(tc(look, Role::Secondary, Ink::Text2, description));
+    }
+    container(
+        row![container(words).width(Length::Fill), control.into()]
+            .spacing(SP4)
+            .align_y(Vertical::Center),
+    )
+    .width(Length::Fill)
+    .padding(Padding::from([SP3, 0.0]))
     .into()
 }
 

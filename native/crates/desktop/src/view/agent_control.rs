@@ -3,11 +3,13 @@
 
 use crate::agent_control::approvals::Decision;
 use crate::app::{AgentMsg, App, Msg};
+use crate::skills_service::SkillOp;
+use crate::skills_view;
 use crate::theme::Palette;
-use crate::ui::{self, Ink, Kind, Look, Role, Severity, Size, Tone};
+use crate::ui::{self, Ink, Kind, Look, Role, Size, Tone};
 use dawsha_core::ids::SessionId;
-use iced::widget::{column, row};
-use iced::Element;
+use iced::widget::{column, container, row};
+use iced::{Element, Length, Padding};
 
 const POWERS: [&str; 4] = [
     "open and close panes",
@@ -35,19 +37,19 @@ fn options(app: &App, look: &Look) -> Element<'static, Msg> {
     ]
     .spacing(ui::tokens::SP4);
     column![
-        ui::setting_row(
+        ui::setting_row_flush(
             look,
             "Allowed agents",
             Some("Only these agents can use the dawsha agent command from their panes.".into()),
             allowed,
         ),
-        ui::setting_row(
+        ui::setting_row_flush(
             look,
             "Ask me before an agent opens a pane",
             Some("Shows the agent, folder and command first.".into()),
             ui::toggle(look, agents.ask_open, |on| msg(AgentMsg::AskOpen(on))),
         ),
-        ui::setting_row(
+        ui::setting_row_flush(
             look,
             "Ask me before an agent types into another agent",
             Some("Shows both sessions and the exact text. Allow once, Always or Deny.".into()),
@@ -58,7 +60,7 @@ fn options(app: &App, look: &Look) -> Element<'static, Msg> {
     .into()
 }
 
-/// The "Agent status" part of Settings.
+/// The card of the "Agent status" part of Settings.
 pub(super) fn settings_card(app: &App, look: &Look) -> Element<'static, Msg> {
     let on = app.settings.agent_status.control;
     let badge = ui::chip::<Msg>(
@@ -74,18 +76,18 @@ pub(super) fn settings_card(app: &App, look: &Look) -> Element<'static, Msg> {
     )]
     .spacing(ui::tokens::SP3);
     body = if on {
-        body.push(options(app, look)).push(
-            ui::btn(look, Kind::Default, "Turn off agent control").on_press(msg(AgentMsg::TurnOff)),
-        )
+        body.push(options(app, look))
+            .push(skill_block(app, look))
+            .push(
+                ui::btn(look, Kind::Default, "Turn off agent control")
+                    .on_press(msg(AgentMsg::TurnOff)),
+            )
     } else {
         body.push(ui::btn(look, Kind::Default, "Turn on…").on_press(msg(AgentMsg::AskTurnOn)))
     };
-    column![
-        ui::t(look, Role::SectionTitle, "Agent status"),
-        ui::card_headed(look, "Agents controlling Dawsha", vec![badge.into()], body),
-    ]
-    .spacing(ui::tokens::SP2)
-    .into()
+    // The head pads its end less than the body does; this puts the badge on the body's edge.
+    let badge = container(badge).padding(Padding::ZERO.right(ui::tokens::SP2));
+    ui::card_headed(look, "Agents controlling Dawsha", vec![badge.into()], body).into()
 }
 
 /// The question before agent control is turned on.
@@ -111,7 +113,7 @@ pub(super) fn turn_on_dialog(p: Palette) -> Element<'static, Msg> {
         "Let agents control Dawsha?",
         body.into(),
         vec![
-            ui::btn(&look, Kind::Ghost, "Cancel")
+            ui::btn(&look, Kind::Default, "Cancel")
                 .on_press(msg(AgentMsg::CancelTurnOn))
                 .into(),
             ui::btn(&look, Kind::Primary, "Turn on agent control")
@@ -154,13 +156,13 @@ pub(super) fn request_for(app: &App, pane: SessionId, p: Palette) -> Option<Elem
     let buttons = row![
         answer(Kind::Default, "Deny".into(), Decision::Deny),
         answer(Kind::Primary, "Allow once".into(), Decision::Once),
+        answer(Kind::Ghost, "Always allow".into(), Decision::Always),
     ]
     .spacing(ui::tokens::SP2);
     body = body
         .push(buttons)
-        .push(ui::tc(&look, Role::Caption, Ink::Text2, ask.always_label()))
-        .push(answer(Kind::Ghost, "Always allow".into(), Decision::Always));
-    Some(ui::card(&look, body).into())
+        .push(ui::tc(&look, Role::Caption, Ink::Text2, ask.always_label()));
+    Some(ui::card(&look, body).width(Length::Fill).into())
 }
 
 /// The notice that an agent opened a pane.
@@ -173,14 +175,54 @@ pub(super) fn opened_toast(app: &App, p: Palette) -> Option<Element<'static, Msg
             .on_press(msg(message))
             .into()
     };
-    Some(ui::toast(
+    Some(ui::notice(
         &look,
-        Severity::Info,
-        notice.message.clone(),
+        &notice.message,
         vec![
             action("Show", AgentMsg::ShowOpened(notice.pane)),
             action("Close pane", AgentMsg::CloseOpened(notice.pane)),
         ],
         msg(AgentMsg::DismissOpened),
     ))
+}
+
+/// The Dawsha skill's line: what is installed, and putting it in or taking it out.
+fn skill_block(app: &App, look: &Look) -> Element<'static, Msg> {
+    let state = &app.panel.skills;
+    let status = state.status.as_ref();
+    let installed = status.is_some_and(skills_view::skill_installed);
+    let current = status.is_some_and(skills_view::skill_current);
+    let label = match (installed, current) {
+        (false, _) => "Install skill",
+        (true, true) => "Installed",
+        (true, false) => "Update skill",
+    };
+    let install = ui::btn(look, Kind::Default, label)
+        .size(Size::Sm)
+        .on_press_maybe(
+            (!state.busy && !(installed && current))
+                .then_some(Msg::ChangeDawshaSkill(SkillOp::Install)),
+        );
+    let mut actions = row![install].spacing(ui::tokens::SP2);
+    if installed {
+        actions = actions.push(
+            ui::btn(look, Kind::DangerQuiet, "Remove…")
+                .size(Size::Sm)
+                .on_press_maybe((!state.busy).then_some(Msg::AskRemoveSkill)),
+        );
+    }
+    let summary = status.map_or_else(
+        || "Checking what is installed…".to_string(),
+        skills_view::install_summary,
+    );
+    let mut block = column![ui::setting_row_flush(
+        look,
+        "The Dawsha skill teaches an agent the commands.",
+        Some(summary),
+        actions,
+    )];
+    if let Some(error) = &state.error {
+        block = block.push(ui::tc(look, Role::Secondary, Ink::Needs, error.clone()));
+    }
+    block.into()
 }

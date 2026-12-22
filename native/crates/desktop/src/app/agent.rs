@@ -3,19 +3,19 @@
 
 use super::agent_jobs::step;
 use super::agent_panes::{label_of, scope_of, session_entries};
+use super::agent_state::{answer, Job, Stage, Then};
 use super::{agent_open, agent_send, App, Msg};
-use crate::agent_control::approvals::{Answer, Ask, AskKind, Broker, Decision};
+use crate::agent_control::approvals::{Answer, Ask, AskKind, Decision};
 use crate::agent_control::args::{parse_agent_args, Action};
-use crate::agent_control::flows::{StartedFlow, WaitFlow};
-use crate::agent_control::reply::{err, ok, render};
-use crate::agent_control::rules::{can_read_without_asking, Bucket, RateLimiter};
+use crate::agent_control::flows::WaitFlow;
+use crate::agent_control::reply::{err, ok};
+use crate::agent_control::rules::{can_read_without_asking, Bucket};
 use crate::pane_secrets::{Identity, NO_SECRET};
 use dawsha_cli::{Reply, Request};
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
 use iced::Task;
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
@@ -24,107 +24,6 @@ const TAIL_WAIT: Duration = Duration::from_secs(5);
 pub(super) const OFF_HINT: &str = "Agent control is off. The person using Dawsha can turn it on in Settings > Agent status > Agents controlling Dawsha.";
 /// The text `dawsha agent skill` prints.
 const SKILL: &str = include_str!("../../assets/dawsha-skill.md");
-
-/// What an agent asked for, waiting for the person's yes.
-pub(super) enum Then {
-    Open(agent_open::OpenSpec),
-    Send(agent_send::SendSpec),
-    Read { target: SessionId, lines: usize },
-}
-
-/// Where a command is.
-pub(super) enum Stage {
-    /// Between two steps of one tick.
-    Idle,
-    /// The start folder is being checked in the background.
-    Folder(agent_open::OpenSpec),
-    Approval {
-        request: u64,
-        then: Then,
-    },
-    Submit {
-        send: agent_send::SendSpec,
-        at: Instant,
-    },
-    Starting {
-        send: agent_send::SendSpec,
-        flow: StartedFlow,
-    },
-    Waiting {
-        target: SessionId,
-        flow: WaitFlow,
-        sent: bool,
-    },
-    Spawned {
-        spec: agent_open::OpenSpec,
-        command: String,
-        deadline: Instant,
-    },
-    Readying {
-        spec: agent_open::OpenSpec,
-        target: SessionId,
-        deadline: Instant,
-    },
-    Tail {
-        request: u64,
-        target: SessionId,
-        lines: usize,
-        deadline: Instant,
-    },
-}
-
-/// One command being run for a pane.
-pub(super) struct Job {
-    pub id: u64,
-    pub caller: Identity,
-    pub tty: bool,
-    pub command: &'static str,
-    pub reply: Sender<Reply>,
-    pub stage: Stage,
-}
-
-/// What the window keeps for agent control.
-#[derive(Default)]
-pub struct Control {
-    pub broker: Broker,
-    limiter: RateLimiter,
-    pub(super) jobs: Vec<Job>,
-    next_job: u64,
-    next_tail: u64,
-    pub(super) tails: BTreeMap<u64, String>,
-    pub(super) next_poll: Option<Instant>,
-    last_bad_secret: Option<Instant>,
-    /// Names given with `--name`, by pane.
-    pub(super) names: BTreeMap<SessionId, String>,
-    /// The pane an agent just opened, until the person dismisses the notice.
-    pub notice: Option<agent_open::Opened>,
-    /// Whether the question before turning agent control on is open.
-    pub asking_on: bool,
-}
-
-impl Control {
-    /// Whether any command is still running.
-    pub fn busy(&self) -> bool {
-        !self.jobs.is_empty()
-    }
-}
-
-/// Sends the reply that ends a command.
-pub(super) fn answer(reply: &Sender<Reply>, command: Option<&str>, tty: bool, envelope: &Value) {
-    let good = envelope.get("ok").and_then(Value::as_bool) == Some(true);
-    // A command whose terminal is gone has nobody to tell.
-    let _ = reply.send(Reply {
-        ok: good,
-        exit: i32::from(!good),
-        out: render(command, envelope, tty),
-    });
-}
-
-impl Job {
-    pub(super) fn finish(&self, envelope: &Value) {
-        answer(&self.reply, Some(self.command), self.tty, envelope);
-    }
-}
 
 fn enabled_for(app: &App, agent: &str) -> bool {
     let settings = &app.settings.agent_status;
@@ -338,7 +237,15 @@ pub(super) fn allowed(app: &mut App, job: Job, then: Then) -> Task<Msg> {
     match then {
         Then::Open(spec) => agent_open::open(app, job, spec),
         Then::Send(send) => agent_send::send(app, job, send),
-        Then::Read { target, lines } => read_screen(app, job, target, lines),
+        Then::Read { target, lines } => {
+            let note = format!(
+                "{} read the screen of {}",
+                label_of(app, job.caller.session),
+                label_of(app, target)
+            );
+            let noted = super::agent_notes::note(app, note);
+            Task::batch([noted, read_screen(app, job, target, lines)])
+        }
     }
 }
 
@@ -371,15 +278,7 @@ fn read(app: &mut App, job: Job, id: &str, lines: usize) -> Task<Msg> {
         folder: None,
         text: None,
     };
-    let note = format!(
-        "{} read the screen of {}",
-        ask.caller_label, ask.target_label
-    );
-    let noted = super::agent_notes::note(app, note);
-    Task::batch([
-        noted,
-        ask_or_run(app, job, ask, true, Then::Read { target, lines }),
-    ])
+    ask_or_run(app, job, ask, true, Then::Read { target, lines })
 }
 
 /// Asks the supervisor for the pane's recent lines; the answer comes on a later tick.

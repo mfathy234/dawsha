@@ -233,3 +233,44 @@ fn cli_says_saved_layouts_and_agent_updates_are_not_available() {
         "Updating agents is not available in this version."
     );
 }
+
+#[test]
+fn start_with_a_project_name_opens_that_project_or_says_there_is_none() {
+    let folder = std::env::temp_dir().join(format!("dawsha-cli-named-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("folder");
+    let settings = Settings {
+        recent_folders: vec![folder.to_string_lossy().into_owned()],
+        ..Settings::default()
+    };
+    let mut app = App::new(None, String::new(), settings);
+    let name = folder
+        .file_name()
+        .expect("name")
+        .to_string_lossy()
+        .into_owned();
+
+    let reply = run(&mut app, &["start", &name]);
+    assert!(reply.ok, "{}", reply.out);
+    assert_eq!(
+        app.settings.folder,
+        app.settings.recent_folders.first().cloned()
+    );
+
+    let reply = run(&mut app, &["start", "no-such-project"]);
+    assert!(!reply.ok);
+    assert!(reply.out.contains("no-such-project"), "{}", reply.out);
+}
+
+#[test]
+fn network_and_device_paths_are_refused_unless_a_project_holds_them() {
+    let folder = std::env::temp_dir().join(format!("dawsha-cli-device-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("folder");
+    let device = format!(r"\\?\{}", folder.display());
+    let mut app = App::new(None, String::new(), Settings::default());
+
+    for words in [["add", device.as_str()], ["start", device.as_str()]] {
+        let reply = run(&mut app, &words);
+        assert!(!reply.ok, "{words:?}: {}", reply.out);
+    }
+    assert!(app.settings.recent_folders.is_empty());
+}

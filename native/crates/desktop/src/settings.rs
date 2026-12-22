@@ -1,5 +1,6 @@
 //! This module provides functionality for parsing and serializing application settings.
 
+use crate::background_image::{clamp_dim, BLUR_DEFAULT, BLUR_MAX, DIM_DEFAULT, DIM_MAX};
 use crate::settings_agent::{opened_json, parse_opened, parse_status, status_json};
 pub use crate::settings_agent::{AgentOpened, AgentStatus};
 use dawsha_services::run_commands::{sanitize_run_overrides, RunOverride};
@@ -158,6 +159,12 @@ pub struct Settings {
     pub project_names: BTreeMap<String, String>,
     /// Whether a session that needs the user shows a Windows notification.
     pub notify_needs: bool,
+    /// Whether Claude and Codex limit warnings are shown.
+    pub warn_usage_limits: bool,
+    /// Electron-compatible saved-account rotation and switch behavior.
+    pub account_settings: dawsha_accounts::AccountSettings,
+    /// Limit windows already warned about, kept across launches.
+    pub warned_usage_windows: Map<String, Value>,
     /// Whether Windows notifications play the system sound (Electron's `sessionInfo.sound`).
     pub notification_sound: bool,
     /// Whether long completed shell commands show a Windows notification.
@@ -194,6 +201,34 @@ pub struct Settings {
     pub mission_agent_access: bool,
     /// Panes opened by an agent, keyed like `session_baselines`.
     pub agent_opened: BTreeMap<String, AgentOpened>,
+    /// The projects and how the sidebar was left.
+    pub sidebar: crate::frame::project::SidebarPrefs,
+    /// The picture behind the session panes (Electron's `theme.image`).
+    pub background_image: BackgroundImage,
+}
+
+/// The background picture: the file it comes from, whether it shows, and how much the panes dim it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BackgroundImage {
+    /// Whether the picture shows; never true without a path.
+    pub enabled: bool,
+    /// The picture file the user chose, kept where it is as Electron keeps it.
+    pub path: Option<String>,
+    /// The dim over the picture, in percent from 0 to [`DIM_MAX`].
+    pub dim: u8,
+    /// The blur over the picture, in pixels from 0 to [`BLUR_MAX`] (Electron's `blur`).
+    pub blur: u8,
+}
+
+impl Default for BackgroundImage {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            path: None,
+            dim: DIM_DEFAULT,
+            blur: BLUR_DEFAULT,
+        }
+    }
 }
 
 /// A window's place and size in pixels.
@@ -223,6 +258,9 @@ impl Default for Settings {
             recent_folders: Vec::new(),
             project_names: BTreeMap::new(),
             notify_needs: true,
+            warn_usage_limits: true,
+            account_settings: dawsha_accounts::default_account_settings(),
+            warned_usage_windows: Map::new(),
             notification_sound: false,
             notify_long_commands: true,
             catch_up: false,
@@ -241,6 +279,8 @@ impl Default for Settings {
             agent_status: AgentStatus::default(),
             mission_agent_access: false,
             agent_opened: BTreeMap::new(),
+            sidebar: Default::default(),
+            background_image: BackgroundImage::default(),
         }
     }
 }
@@ -386,6 +426,25 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
 
+    if let Some(v) = obj.get("warnUsageLimits") {
+        match v.as_bool() {
+            Some(enabled) => settings.warn_usage_limits = enabled,
+            None => warnings.push("warnUsageLimits must be a boolean".into()),
+        }
+    }
+    settings.warned_usage_windows = dawsha_system::sanitize_warned_windows(
+        obj.get("warnedUsageWindows").unwrap_or(&Value::Null),
+    )
+    .into_iter()
+    .map(|(id, window)| {
+        (
+            id,
+            json!({ "resetsAt": window.resets_at, "threshold": window.threshold }),
+        )
+    })
+    .collect();
+    settings.account_settings =
+        dawsha_accounts::sanitize_account_settings(obj.get("accounts").unwrap_or(&Value::Null));
     if let Some(v) = obj.get("notificationSound") {
         match v.as_bool() {
             Some(b) => settings.notification_sound = b,
@@ -498,6 +557,12 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
             None => warnings.push("worktreeSetup must be an object".into()),
         }
     }
+    if let Some(v) = obj.get("backgroundImage") {
+        match v.as_object() {
+            Some(entries) => settings.background_image = parse_background(entries, &mut warnings),
+            None => warnings.push("backgroundImage must be an object".into()),
+        }
+    }
     if let Some(v) = obj.get("sessionBaselines") {
         match v.as_object() {
             Some(entries) => {
@@ -526,10 +591,21 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
 
+    settings.sidebar = crate::frame::project::SidebarPrefs::parse(
+        obj,
+        &settings.recent_folders,
+        settings.folder.as_deref(),
+        &mut warnings,
+    );
     if let Some(v) = obj.get("agentStatus") {
-        match v.is_object() {
-            true => settings.agent_status = parse_status(v),
-            false => warnings.push("agentStatus must be an object".into()),
+        match v.as_object() {
+            Some(entries) => {
+                if entries.values().any(|value| !value.is_boolean()) {
+                    warnings.push("agentStatus switches must be booleans".into());
+                }
+                settings.agent_status = parse_status(v);
+            }
+            None => warnings.push("agentStatus must be an object".into()),
         }
     }
     if let Some(v) = obj.get("missionAgentAccess") {
@@ -546,6 +622,43 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
     }
 
     (settings, warnings)
+}
+
+fn parse_background(entries: &Map<String, Value>, warnings: &mut Vec<String>) -> BackgroundImage {
+    let path = match entries.get("path") {
+        Some(Value::String(path)) if !path.trim().is_empty() => Some(path.trim().to_string()),
+        _ => None,
+    };
+    let dim = match entries.get("dim") {
+        None => DIM_DEFAULT,
+        Some(value) => match value.as_u64() {
+            Some(dim) => clamp_dim(u8::try_from(dim).unwrap_or(DIM_MAX)),
+            None => {
+                warnings.push("backgroundImage dim must be a number".into());
+                DIM_DEFAULT
+            }
+        },
+    };
+    let enabled = match entries.get("enabled") {
+        Some(Value::Bool(enabled)) => *enabled && path.is_some(),
+        _ => false,
+    };
+    let blur = match entries.get("blur") {
+        None => BLUR_DEFAULT,
+        Some(value) => match value.as_u64() {
+            Some(blur) => u8::try_from(blur).unwrap_or(BLUR_MAX).min(BLUR_MAX),
+            None => {
+                warnings.push("backgroundImage blur must be a number".into());
+                BLUR_DEFAULT
+            }
+        },
+    };
+    BackgroundImage {
+        enabled,
+        path,
+        dim,
+        blur,
+    }
 }
 
 fn optional_font(value: Option<&Value>) -> Option<String> {
@@ -609,7 +722,7 @@ pub fn to_json(settings: &Settings) -> String {
         .iter()
         .map(|folder| (folder.clone(), json!({ "mergeConfirmed": true })))
         .collect();
-    let val = json!({
+    let mut val = json!({
         "shell": settings.shell,
         "fontSize": settings.font_size,
         "uiFont": settings.ui_font,
@@ -622,6 +735,9 @@ pub fn to_json(settings: &Settings) -> String {
         "recentFolders": settings.recent_folders,
         "projectNames": settings.project_names,
         "notifyNeeds": settings.notify_needs,
+        "warnUsageLimits": settings.warn_usage_limits,
+        "accounts": account_settings_json(&settings.account_settings),
+        "warnedUsageWindows": settings.warned_usage_windows,
         "notificationSound": settings.notification_sound,
         "notifyLongCommands": settings.notify_long_commands,
         "catchUp": settings.catch_up,
@@ -644,10 +760,47 @@ pub fn to_json(settings: &Settings) -> String {
         "runCommands": run_overrides_json(&settings.run_commands),
         "agentStatus": status_json(&settings.agent_status),
         "missionAgentAccess": settings.mission_agent_access,
-        "agentOpened": opened_json(&settings.agent_opened)
+        "agentOpened": opened_json(&settings.agent_opened),
+        "backgroundImage": {
+            "enabled": settings.background_image.enabled,
+            "path": settings.background_image.path,
+            "dim": settings.background_image.dim,
+            "blur": settings.background_image.blur
+        }
     });
+    if let Some(object) = val.as_object_mut() {
+        settings.sidebar.write(object);
+    }
 
     serde_json::to_string_pretty(&val).unwrap_or_default()
+}
+
+fn account_settings_json(settings: &dawsha_accounts::AccountSettings) -> Value {
+    use dawsha_accounts::{NearLimit, OpenTabs, PickBy, WindowChoice};
+    json!({
+        "nearLimit": match settings.near_limit {
+            NearLimit::Off => "off",
+            NearLimit::Suggest => "suggest",
+            NearLimit::Auto => "auto",
+        },
+        "threshold": settings.threshold,
+        "window": match settings.window {
+            WindowChoice::FiveHour => "five_hour",
+            WindowChoice::SevenDay => "seven_day",
+            WindowChoice::Either => "either",
+        },
+        "pickBy": match settings.pick_by {
+            PickBy::Headroom => "headroom",
+            PickBy::Order => "order",
+        },
+        "openTabs": match settings.open_tabs {
+            OpenTabs::Ask => "ask",
+            OpenTabs::Restart => "restart",
+            OpenTabs::Leave => "leave",
+        },
+        "showInTopbar": settings.show_in_topbar,
+        "fetchLimits": settings.fetch_limits,
+    })
 }
 
 /// The saved local commands in the shape the settings file keeps them.

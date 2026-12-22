@@ -1,5 +1,6 @@
 //! Routes local CLI commands to the native window's existing messages.
 
+use crate::agent_control::folder::is_foreign_path;
 use crate::app::{self, App, Layout, Msg};
 use crate::cli_sessions;
 use dawsha_agents::scan::Resumable;
@@ -30,7 +31,7 @@ fn dispatch(app: &mut App, cwd: &str, command: CliCommand, reply: Sender<Reply>)
             path,
             agent,
             ..
-        } => start_command(app, target, path, agent, reply),
+        } => start_command(app, cwd, target, path, agent, reply),
         CliCommand::Missions => {
             let task = app::update(app, Msg::SetLayout(Layout::Missions));
             let _ = reply.send(success("Opened Missions"));
@@ -69,30 +70,38 @@ fn open_layout(app: &mut App, name: String, reply: Sender<Reply>) -> Task<Msg> {
 
 fn start_command(
     app: &mut App,
+    cwd: &str,
     target: Option<String>,
     path: Option<String>,
     agent: Option<String>,
     reply: Sender<Reply>,
 ) -> Task<Msg> {
-    let Some(path) = path else {
-        return send_reply(reply, Reply::preview("start"));
+    let folder = match &path {
+        Some(path) => request_folder(app, path, cwd)
+            .ok_or_else(|| "The folder is unavailable or is outside the allowed location.".into()),
+        None => project_folder(app, target.as_deref()),
     };
-    let Some(folder) = safe_folder(&path) else {
-        return send_reply(
-            reply,
-            failure("The folder is unavailable or is outside the allowed location."),
-        );
+    let folder = match folder {
+        Ok(folder) => folder,
+        Err(why) => return send_reply(reply, failure(why)),
     };
     let index = agent_index(agent.as_deref());
-    let folder = folder.display().to_string();
     let first = app::update(app, Msg::UseFolder(folder));
     let second = app::update(app, Msg::Start(index));
     let name = match target {
         Some(value) => value,
-        None => path_name(&path),
+        None => path_name(path.as_deref().unwrap_or_default()),
     };
     let _ = reply.send(success(format!("Started a session in {name}")));
     Task::batch([first, second])
+}
+
+/// The folder of the project with this name.
+fn project_folder(app: &App, name: Option<&str>) -> Result<String, String> {
+    let name = name.unwrap_or_default();
+    folders_for(app, Some(name))
+        .and_then(|folders| folders.into_iter().next())
+        .ok_or_else(|| format!("No project called {name}. Run dawsha ls."))
 }
 
 fn agent_index(agent: Option<&str>) -> usize {
@@ -238,7 +247,7 @@ fn resume_newest(
 }
 
 fn add_command(app: &mut App, cwd: &str, path: String, name: Option<String>) -> (Reply, Task<Msg>) {
-    let Some(folder) = request_folder(&path, cwd) else {
+    let Some(folder) = request_folder(app, &path, cwd) else {
         return (
             failure(format!("{path}: the folder is unavailable.")),
             Task::none(),
@@ -333,7 +342,7 @@ fn folders_for(app: &App, name: Option<&str>) -> Option<Vec<String>> {
 }
 
 fn folders_for_path(app: &App, path: &str, cwd: &str) -> Option<String> {
-    let requested = resolve_folder(path, cwd)?;
+    let requested = resolve_folder(app, path, cwd)?;
     app.settings
         .recent_folders
         .iter()
@@ -346,19 +355,32 @@ fn folders_for_path(app: &App, path: &str, cwd: &str) -> Option<String> {
         .cloned()
 }
 
-fn resolve_folder(path: &str, cwd: &str) -> Option<PathBuf> {
+/// The resolved folder a request names. A network or device path no project holds is refused before any file call.
+fn resolve_folder(app: &App, path: &str, cwd: &str) -> Option<PathBuf> {
+    let trusted: Vec<&str> = app
+        .settings
+        .recent_folders
+        .iter()
+        .map(String::as_str)
+        .collect();
     let candidate = Path::new(path);
     let candidate = if candidate.is_absolute() {
         candidate.to_path_buf()
     } else {
         Path::new(cwd).join(candidate)
     };
+    if [path, &candidate.to_string_lossy()]
+        .iter()
+        .any(|path| is_foreign_path(path, &trusted))
+    {
+        return None;
+    }
     let canonical = candidate.canonicalize().ok()?;
     canonical.is_dir().then_some(canonical)
 }
 
-fn request_folder(path: &str, cwd: &str) -> Option<String> {
-    resolve_folder(path, cwd).map(|folder| display_folder(&folder))
+fn request_folder(app: &App, path: &str, cwd: &str) -> Option<String> {
+    resolve_folder(app, path, cwd).map(|folder| display_folder(&folder))
 }
 
 fn display_folder(folder: &Path) -> String {
@@ -390,11 +412,6 @@ fn failure_with_exit(exit: i32, out: impl Into<String>) -> Reply {
         exit,
         out: out.into(),
     }
-}
-
-fn safe_folder(path: &str) -> Option<std::path::PathBuf> {
-    let candidate = Path::new(path).canonicalize().ok()?;
-    candidate.is_dir().then_some(candidate)
 }
 
 fn path_name(path: &str) -> String {

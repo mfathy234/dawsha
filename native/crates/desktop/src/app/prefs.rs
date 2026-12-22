@@ -2,6 +2,12 @@
 
 use super::App;
 use crate::settings::{self, Settings};
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+const FILE_TRIES: u32 = 5;
+const FILE_WAIT: Duration = Duration::from_millis(20);
 
 pub(super) fn change_settings(app: &mut App, change: impl FnOnce(&mut Settings)) {
     let mut next = app.settings.clone();
@@ -11,6 +17,11 @@ pub(super) fn change_settings(app: &mut App, change: impl FnOnce(&mut Settings))
     }
     app.settings = next;
     super::agent_ui::sync_hub(app);
+    save_now(app);
+}
+
+/// Writes the current settings to the settings file now, whether or not they changed.
+pub(super) fn save_now(app: &mut App) {
     let Some(path) = app.settings_file.as_deref() else {
         return;
     };
@@ -20,25 +31,56 @@ pub(super) fn change_settings(app: &mut App, change: impl FnOnce(&mut Settings))
 }
 
 /// Where the settings file lives: `settings.json` in the native app's data folder.
-pub fn settings_path() -> std::path::PathBuf {
+pub fn settings_path() -> PathBuf {
     dawsha_supervisor::paths::data_dir().join("settings.json")
 }
 
 /// Reads the settings file; a missing file gives the defaults, problems give warnings.
 pub fn load_settings() -> (Settings, Vec<String>) {
-    match std::fs::read_to_string(settings_path()) {
-        Ok(text) => settings::parse(&text),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Settings::default(), vec![]),
-        Err(e) => (
-            Settings::default(),
-            vec![format!("Could not read settings: {e}")],
+    load_settings_from(&settings_path())
+}
+
+/// Reads the settings at `path`. A file that cannot be read is moved aside and named in the
+/// warning, so the next save never writes the defaults over it.
+pub fn load_settings_from(path: &Path) -> (Settings, Vec<String>) {
+    let text = match with_retry(|| std::fs::read_to_string(path)) {
+        Ok(text) => text,
+        Err(e) if e.kind() == ErrorKind::NotFound => return (Settings::default(), vec![]),
+        Err(_) => return (Settings::default(), vec![keep_aside(path)]),
+    };
+    if serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&text).is_err() {
+        return (Settings::default(), vec![keep_aside(path)]);
+    }
+    settings::parse(&text)
+}
+
+fn keep_aside(path: &Path) -> String {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis());
+    let backup = PathBuf::from(format!("{}.corrupt-{stamp}", path.display()));
+    match with_retry(|| std::fs::rename(path, &backup)) {
+        Ok(()) => format!(
+            "it could not be read and was reset. The old file was kept as {}",
+            backup.display()
         ),
+        Err(_) => "it could not be read and was reset".to_string(),
     }
 }
 
-fn save_settings(path: &std::path::Path, settings: &Settings) -> std::io::Result<()> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
+/// Another program (a virus scanner, a backup) can hold the file for a moment.
+fn with_retry<T>(action: impl Fn() -> std::io::Result<T>) -> std::io::Result<T> {
+    for _ in 1..FILE_TRIES {
+        match action() {
+            Err(e) if e.kind() != ErrorKind::NotFound => std::thread::sleep(FILE_WAIT),
+            done => return done,
+        }
     }
-    std::fs::write(path, settings::to_json(settings))
+    action()
+}
+
+/// Writes a temporary file and renames it, so a crash in between leaves the old settings whole.
+fn save_settings(path: &Path, settings: &Settings) -> std::io::Result<()> {
+    let text = settings::to_json(settings);
+    with_retry(|| dawsha_debug::store_file::write_atomic(path, &text))
 }

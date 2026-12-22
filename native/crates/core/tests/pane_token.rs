@@ -30,7 +30,7 @@ fn debug_text_never_holds_the_secret() {
 }
 
 #[test]
-fn the_tail_request_and_answer_are_tags_29_and_30() {
+fn tail_and_paste_messages_are_tags_29_to_31() {
     for (tag, message) in [
         (
             29,
@@ -45,6 +45,13 @@ fn the_tail_request_and_answer_are_tags_29_and_30() {
             Message::Tail {
                 request: 9,
                 text: "مرحبا\nline".into(),
+            },
+        ),
+        (
+            31,
+            Message::PasteText {
+                session: SessionId(2),
+                text: "one\ntwo".into(),
             },
         ),
     ] {

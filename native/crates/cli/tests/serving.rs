@@ -100,3 +100,60 @@ fn agent_and_mission_commands_never_start_the_app() {
     }
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+#[test]
+fn past_the_client_limit_the_answer_is_too_busy_at_once() {
+    let name = format!("dawsha-cli-busy-{}", std::process::id());
+    let server = name.clone();
+    std::thread::spawn(move || {
+        let _ = dawsha_cli::serve(&server, |_| Reply {
+            ok: true,
+            exit: 0,
+            out: "done".into(),
+        });
+    });
+    let ns = name
+        .as_str()
+        .to_ns_name::<GenericNamespaced>()
+        .expect("name");
+    let mut silent = Vec::new();
+    for _ in 0..500 {
+        if silent.len() == dawsha_cli::MOST_CLIENTS {
+            break;
+        }
+        match Stream::connect(ns.clone()) {
+            Ok(stream) => silent.push(stream),
+            Err(_) => std::thread::sleep(Duration::from_millis(10)),
+        }
+    }
+    assert_eq!(silent.len(), dawsha_cli::MOST_CLIENTS);
+    let (sender, receiver) = mpsc::channel();
+    let extra = name.clone();
+    std::thread::spawn(move || sender.send(send_request(&extra, &request(&["ls"]))));
+    let reply = receiver
+        .recv_timeout(Duration::from_secs(5))
+        .expect("answered at once")
+        .expect("a reply");
+    assert!(!reply.ok);
+    assert!(reply.out.contains("too busy"), "{}", reply.out);
+}
+
+#[test]
+fn a_failed_accept_does_not_end_the_server() {
+    let mut calls = 0;
+    let mut handled = Vec::new();
+    dawsha_cli::accept_each(
+        || {
+            calls += 1;
+            match calls {
+                1 => Err(std::io::Error::other("one bad connection")),
+                _ => Ok(calls),
+            }
+        },
+        |client| {
+            handled.push(client);
+            std::ops::ControlFlow::Break(())
+        },
+    );
+    assert_eq!(handled, vec![2]);
+}

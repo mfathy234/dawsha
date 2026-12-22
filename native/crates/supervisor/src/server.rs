@@ -230,20 +230,27 @@ impl Supervisor {
         self.send_all(out);
     }
 
+    fn type_into(&mut self, session: SessionId, bytes: &[u8]) {
+        if let Some(s) = self.sessions.get_mut(&session) {
+            let was_scrolled = s.display_offset() > 0;
+            // A write error means the program has exited; tick reports that.
+            let _ = s.type_input(bytes);
+            if was_scrolled {
+                self.send_all(vec![Message::Scrolled { session, offset: 0 }]);
+            }
+        }
+        let typed = String::from_utf8_lossy(bytes);
+        recording::note(self.recorder.input(&recording::key(session), &typed));
+    }
+
     fn on_message(&mut self, message: Message) {
         let generation = self.live().unwrap_or(0);
         match message {
-            Message::Input { session, bytes } => {
-                if let Some(s) = self.sessions.get_mut(&session) {
-                    let was_scrolled = s.display_offset() > 0;
-                    // A write error means the program has exited; tick reports that.
-                    let _ = s.type_input(&bytes);
-                    if was_scrolled {
-                        self.send_all(vec![Message::Scrolled { session, offset: 0 }]);
-                    }
+            Message::Input { session, bytes } => self.type_into(session, &bytes),
+            Message::PasteText { session, text } => {
+                if let Some(bytes) = self.sessions.get(&session).map(|s| s.insertion(&text)) {
+                    self.type_into(session, &bytes);
                 }
-                let typed = String::from_utf8_lossy(&bytes);
-                recording::note(self.recorder.input(&recording::key(session), &typed));
             }
             Message::Scroll { session, lines } => {
                 if let Some(s) = self.sessions.get_mut(&session) {

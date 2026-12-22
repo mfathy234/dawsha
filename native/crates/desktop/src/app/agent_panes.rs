@@ -41,7 +41,7 @@ pub(super) fn read_state(app: &App, session: SessionId) -> ReadState {
     if detect_permission_prompt(&tail, agent) || parse_menu_prompt(&tail).is_some() {
         return ReadState::Needs;
     }
-    match crate::pane::read_activity(pane) {
+    match crate::pane::read_activity(pane, &app.agent_settings.rules) {
         Some(RuleState::Blocked) => ReadState::Needs,
         Some(RuleState::Working) => ReadState::Working,
         _ => ReadState::Idle,

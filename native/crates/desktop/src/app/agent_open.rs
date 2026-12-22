@@ -1,8 +1,9 @@
 //! `dawsha agent start` and `close`: the folder check, the limits, the question, the new pane beside the caller's, and
 //! closing only what the caller opened.
 
-use super::agent::{ask_or_run, not_found, push, Job, Stage, Then};
+use super::agent::{ask_or_run, not_found, push};
 use super::agent_panes::{label_of, opener, pane, project_of, read_state, screen_of};
+use super::agent_state::{Job, Stage, Then};
 use super::{agent_send, AgentMsg, App, Msg};
 use crate::agent_control::agent_name;
 use crate::agent_control::approvals::{Ask, AskKind};

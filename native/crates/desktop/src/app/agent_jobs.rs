@@ -1,7 +1,8 @@
 //! Moving the waiting commands on: the tick, and what each stage of a command does next.
 
-use super::agent::{allowed, push, Job, Stage, OFF_HINT};
+use super::agent::{allowed, push, OFF_HINT};
 use super::agent_panes::{read_state, screen_of};
+use super::agent_state::{Job, Stage};
 use super::{agent_open, agent_send, App, Msg};
 use crate::agent_control::approvals::Decision;
 use crate::agent_control::reply::{err, ok};
@@ -35,10 +36,14 @@ pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
 /// One step of every command, whatever the clock of the last one.
 pub fn step(app: &mut App, now: Instant) -> Task<Msg> {
     app.control.broker.expire(now);
-    let jobs = std::mem::take(&mut app.control.jobs);
-    let mut tasks = Vec::with_capacity(jobs.len());
-    for job in jobs {
-        tasks.push(advance(app, job, now));
+    // One at a time, so the pane limit sees every command still waiting.
+    let waiting: Vec<u64> = app.control.jobs.iter().map(|job| job.id).collect();
+    let mut tasks = Vec::with_capacity(waiting.len());
+    for id in waiting {
+        if let Some(at) = app.control.jobs.iter().position(|job| job.id == id) {
+            let job = app.control.jobs.remove(at);
+            tasks.push(advance(app, job, now));
+        }
     }
     Task::batch(tasks)
 }

@@ -5,7 +5,7 @@ use dawsha_desktop::agent_control::args::{parse_agent_args, Action, Until, PROMP
 use dawsha_desktop::agent_control::flows::{
     agent_ready, ready_step, ReadState, Reading, Started, StartedFlow, WaitFlow,
 };
-use dawsha_desktop::agent_control::folder::check_start_folder;
+use dawsha_desktop::agent_control::folder::{check_start_folder, is_foreign_path};
 use dawsha_desktop::agent_control::reply::{err, ok, render};
 use dawsha_desktop::agent_control::rules::{
     can_read_without_asking, open_limit, project_for_folder, Bucket, RateLimiter, Scope,
@@ -459,4 +459,50 @@ fn approvals_wait_time_out_and_remember_always_for_one_pair() {
         broker.ask(question(AskKind::Prompt, "1", Some("2")), start),
         Answer::Pending(_)
     ));
+}
+
+#[test]
+fn a_network_or_device_path_is_foreign_unless_a_trusted_folder_holds_it() {
+    let trusted = [r"\\server\work\shop", r"C:\mine"];
+    let foreign = [
+        r"\\host\share",
+        "//host/share",
+        r"\/host\share",
+        r"\\?\UNC\host\share",
+        r"\\.\pipe\x",
+        r"\??\C:\x",
+        r"\\?\C:\mine",
+        r"\\server\work\shop2",
+        r"\\server\work\shop\..\secret",
+    ];
+    for path in foreign {
+        assert!(is_foreign_path(path, &trusted), "{path}");
+    }
+    let fine = [
+        r"C:\anything",
+        r"relative\folder",
+        r"\\server\work\shop",
+        "//SERVER/work/shop/src",
+    ];
+    for path in fine {
+        assert!(!is_foreign_path(path, &trusted), "{path}");
+    }
+}
+
+#[test]
+fn a_start_folder_given_as_a_device_path_is_refused_before_it_is_looked_at() {
+    let folder = std::env::temp_dir().join(format!("dawsha-device-start-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("folder");
+    let home = folder.to_string_lossy().into_owned();
+    let device = format!(r"\\?\{home}");
+    let refused = check_start_folder(Some(&device), &home, &home, &[]);
+    assert!(
+        refused.as_ref().is_err_and(|why| why.contains("network")),
+        "{refused:?}"
+    );
+    let joined = check_start_folder(Some("sub"), r"\\.\nowhere", &home, &[]);
+    assert!(
+        joined.as_ref().is_err_and(|why| why.contains("network")),
+        "{joined:?}"
+    );
 }

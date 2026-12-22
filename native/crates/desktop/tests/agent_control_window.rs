@@ -120,6 +120,10 @@ fn inputs(app: &App) -> Vec<Vec<u8>> {
                 session: SessionId(TARGET),
                 bytes,
             } => Some(bytes.clone()),
+            Message::PasteText {
+                session: SessionId(TARGET),
+                text,
+            } => Some(text.clone().into_bytes()),
             _ => None,
         })
         .collect()
@@ -351,4 +355,146 @@ fn the_skill_is_printed_and_starts_are_limited_per_pane() {
         let _ = ask(&mut app, &["start", "codex"]);
     }
     assert_eq!(code(&ask(&mut app, &["start", "codex"])), "rate_limited");
+}
+
+#[test]
+fn an_approval_answered_after_a_later_one_does_not_pass_the_limit_of_panes() {
+    let mut app = app();
+    for session in 10..17 {
+        open_pane(&mut app, session, "claude", &project("shop"));
+        app.settings.agent_opened.insert(
+            format!("{session}:7"),
+            dawsha_desktop::settings::AgentOpened {
+                by: TARGET.to_string(),
+                agent: "codex".into(),
+                name: "Codex".into(),
+            },
+        );
+    }
+    let replies = [
+        ask(&mut app, &["start", "claude"]),
+        ask(&mut app, &["start", "codex"]),
+    ];
+    for (id, _) in replies.iter().enumerate() {
+        let _ = update(
+            &mut app,
+            Msg::Agent(AgentMsg::Folder(id as u64 + 1, Ok(project("shop")))),
+        );
+    }
+    let asked: Vec<u64> = app.control.broker.pending().iter().map(|p| p.0).collect();
+    assert_eq!(asked.len(), 2);
+    for request in asked.into_iter().rev() {
+        let _ = update(
+            &mut app,
+            Msg::Agent(AgentMsg::Decide(request, Decision::Once)),
+        );
+    }
+    let spawned = app
+        .unsent
+        .iter()
+        .filter(|m| matches!(m, Message::Spawn { .. }))
+        .count();
+    assert_eq!(spawned, 1);
+    assert_eq!(code(&replies[0]), "agent_limit");
+}
+
+#[test]
+fn a_read_is_noted_only_when_it_happens() {
+    let mut app = app();
+    app.notification_folder =
+        Some(std::env::temp_dir().join(format!("dawsha-read-note-{}", std::process::id())));
+    open_pane(&mut app, 3, "codex", &project("متجر"));
+    let token = PaneToken::new([CALLER as u8; 32]).hex();
+    let asked = |app: &mut App| {
+        let (sender, receiver) = mpsc::channel();
+        let request = Request {
+            args: ["agent", "read", "3"].map(String::from).to_vec(),
+            cwd: project("shop"),
+            tty: Some(false),
+            pane: Some(PaneCredential {
+                id: CALLER.to_string(),
+                token: token.clone(),
+            }),
+        };
+        (handle(app, request, sender), receiver)
+    };
+    let (task, _reply) = asked(&mut app);
+    assert_eq!(task.units(), 1, "only the question is noted");
+    let request = pending(&app);
+    let denied = update(
+        &mut app,
+        Msg::Agent(AgentMsg::Decide(request, Decision::Deny)),
+    );
+    assert_eq!(denied.units(), 0, "nothing was read");
+
+    let (_task, _reply) = asked(&mut app);
+    let request = pending(&app);
+    let allowed = update(
+        &mut app,
+        Msg::Agent(AgentMsg::Decide(request, Decision::Once)),
+    );
+    assert_eq!(allowed.units(), 1, "the read is noted");
+}
+
+#[test]
+fn a_prompt_of_several_lines_is_handed_over_as_a_paste() {
+    let mut app = app();
+    let _reply = ask(&mut app, &["prompt", "2", "first\nsecond"]);
+    let request = pending(&app);
+    let _ = update(
+        &mut app,
+        Msg::Agent(AgentMsg::Decide(request, Decision::Once)),
+    );
+    assert!(app.unsent.iter().any(|message| matches!(
+        message,
+        Message::PasteText { session: SessionId(TARGET), text } if text == "first\nsecond"
+    )));
+}
+
+#[test]
+fn a_tab_restarted_for_another_account_gets_a_new_secret_and_the_old_one_stops() {
+    let mut app = app();
+    let old = PaneToken::new([CALLER as u8; 32]).hex();
+    let _ = apply(
+        &mut app,
+        Message::Exit {
+            session: SessionId(CALLER),
+            code: Some(0),
+        },
+    );
+    app.panel
+        .accounts
+        .resume_failed
+        .push(dawsha_desktop::panel::FailedResume {
+            old: SessionId(CALLER),
+            cwd: project("shop"),
+            conversation: None,
+            args: Vec::new(),
+            reason: "test".into(),
+        });
+    let _ = update(&mut app, Msg::RetryAccountResume);
+    let command = app
+        .unsent
+        .iter()
+        .find_map(|message| match message {
+            Message::Spawn { program, args, .. } => Some(format!("{program} {}", args.join(" "))),
+            _ => None,
+        })
+        .expect("a restart");
+    open_pane(&mut app, 4, &command, &project("shop"));
+    assert_eq!(
+        app.panes.len(),
+        2,
+        "the new session takes the old one's place"
+    );
+
+    let fresh = PaneToken::new([4; 32]).hex();
+    assert_eq!(
+        envelope(&send(&mut app, 4, &fresh, &["list"]))["ok"],
+        json!(true)
+    );
+    let stale = send(&mut app, CALLER, &old, &["list"]);
+    assert_eq!(code(&stale), "unauthorized");
+    let crossed = send(&mut app, 4, &old, &["list"]);
+    assert_eq!(code(&crossed), "unauthorized");
 }
