@@ -189,10 +189,24 @@ pub struct Settings {
     pub merge_confirmed: BTreeSet<String>,
     /// The local run commands the user saved for each checkout, kept under `runCommands` as Electron keeps them.
     pub run_commands: Vec<RunOverride>,
+    /// Height of the Files bottom panel in pixels.
+    pub files_panel_height: f32,
+    /// Whether the Files bottom panel is expanded.
+    pub files_panel_open: bool,
+    /// Width of the Files explorer in pixels.
+    pub files_explorer_width: f32,
+    /// Width of the Files inspector in pixels.
+    pub files_inspector_width: f32,
     /// Git starting points keyed by supervisor session id, saved with the session workspace.
     pub session_baselines: BTreeMap<String, serde_json::Value>,
     /// The projects and how the sidebar was left.
     pub sidebar: crate::frame::project::SidebarPrefs,
+    /// The user's own shortcuts by command id (Electron's `keybindings`).
+    pub keybindings: crate::shortcuts::Overrides,
+    /// The key that opens the command palette (Electron's `paletteShortcut`).
+    pub palette_shortcut: String,
+    /// The commands lately run from the palette, newest first.
+    pub palette_recent: Vec<String>,
     /// The picture behind the session panes (Electron's `theme.image`).
     pub background_image: BackgroundImage,
 }
@@ -264,8 +278,15 @@ impl Default for Settings {
             worktree_setup: BTreeMap::new(),
             merge_confirmed: BTreeSet::new(),
             run_commands: Vec::new(),
+            files_panel_height: 220.0,
+            files_panel_open: false,
+            files_explorer_width: 280.0,
+            files_inspector_width: 260.0,
             session_baselines: BTreeMap::new(),
             sidebar: Default::default(),
+            keybindings: Default::default(),
+            palette_shortcut: crate::shortcuts::DEFAULT_PALETTE_SHORTCUT.into(),
+            palette_recent: Vec::new(),
             background_image: BackgroundImage::default(),
         }
     }
@@ -558,6 +579,46 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
 
+    if let Some(v) = obj.get("filesPanelHeight") {
+        match v.as_f64().filter(|height| height.is_finite()) {
+            Some(height) => settings.files_panel_height = height.clamp(160.0, 2000.0) as f32,
+            None => warnings.push("filesPanelHeight must be a finite number".into()),
+        }
+    }
+    if let Some(v) = obj.get("filesPanelOpen") {
+        match v.as_bool() {
+            Some(open) => settings.files_panel_open = open,
+            None => warnings.push("filesPanelOpen must be a boolean".into()),
+        }
+    }
+    for (key, target, min, max, fallback) in [
+        (
+            "filesExplorerWidth",
+            &mut settings.files_explorer_width,
+            200.0,
+            560.0,
+            280.0,
+        ),
+        (
+            "filesInspectorWidth",
+            &mut settings.files_inspector_width,
+            200.0,
+            520.0,
+            260.0,
+        ),
+    ] {
+        if let Some(value) = obj.get(key) {
+            match value.as_f64().filter(|width| width.is_finite()) {
+                Some(width) => *target = width.round().clamp(min, max) as f32,
+                None => {
+                    *target = fallback;
+                    warnings.push(format!("{key} must be a finite number"));
+                }
+            }
+        }
+    }
+    parse_shortcuts(obj, &mut settings);
+
     settings.sidebar = crate::frame::project::SidebarPrefs::parse(
         obj,
         &settings.recent_folders,
@@ -566,6 +627,27 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
     );
 
     (settings, warnings)
+}
+
+fn parse_shortcuts(obj: &Map<String, Value>, settings: &mut Settings) {
+    if let Some(raw) = obj.get("keybindings") {
+        settings.keybindings = crate::shortcuts::sanitize_keybindings(raw);
+    }
+    if let Some(binding) = obj
+        .get("paletteShortcut")
+        .and_then(Value::as_str)
+        .and_then(crate::shortcuts::parse_shortcut)
+    {
+        settings.palette_shortcut = crate::shortcuts::format_shortcut(&binding);
+    }
+    if let Some(items) = obj.get("paletteRecent").and_then(Value::as_array) {
+        settings.palette_recent = items
+            .iter()
+            .filter_map(Value::as_str)
+            .take(2 * crate::palette::RECENT_LIMIT)
+            .map(str::to_string)
+            .collect();
+    }
 }
 
 fn parse_background(entries: &Map<String, Value>, warnings: &mut Vec<String>) -> BackgroundImage {
@@ -699,8 +781,15 @@ pub fn to_json(settings: &Settings) -> String {
         "miniIdleOpen": settings.mini_idle_open,
         "worktreeSetup": settings.worktree_setup,
         "sessionBaselines": settings.session_baselines,
+        "keybindings": settings.keybindings,
+        "paletteShortcut": settings.palette_shortcut,
+        "paletteRecent": settings.palette_recent,
         "pullRequests": pull_requests,
         "runCommands": run_overrides_json(&settings.run_commands),
+        "filesPanelHeight": settings.files_panel_height,
+        "filesPanelOpen": settings.files_panel_open,
+        "filesExplorerWidth": settings.files_explorer_width,
+        "filesInspectorWidth": settings.files_inspector_width,
         "backgroundImage": {
             "enabled": settings.background_image.enabled,
             "path": settings.background_image.path,

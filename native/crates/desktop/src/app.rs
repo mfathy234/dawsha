@@ -6,7 +6,7 @@ mod account_switch;
 mod apply;
 pub mod background;
 mod bridge;
-mod chat;
+pub mod chat;
 pub mod clips;
 mod companion;
 pub(crate) mod db;
@@ -25,6 +25,7 @@ mod launch;
 mod mcp;
 mod missions;
 mod notify;
+pub mod palette;
 mod pane_sessions;
 mod panel;
 mod panes;
@@ -33,10 +34,16 @@ mod pr_watch;
 mod prefs;
 mod recordings;
 mod resume;
+pub use resume::missing_project_notice;
 mod services_pages_ui;
 mod services_ui;
 mod session;
 mod settings_transfer;
+mod shell_history;
+pub use shell_history::{
+    project_key as shell_history_project_key, project_key_with as shell_history_project_key_with,
+};
+pub mod shortcut_settings;
 pub mod sidebar;
 mod sidebar_actions;
 mod sidebar_data;
@@ -59,6 +66,7 @@ pub use apply::apply;
 pub use launch::is_program;
 pub use panes::confirm_name;
 pub use prefs::{load_settings, load_settings_from, settings_path};
+pub use recordings::write_recording_title;
 pub use status::{scan_status, STATUS_SCAN_EVERY};
 pub use terminal::should_notify_terminal_command;
 pub use windows::show_main;
@@ -77,8 +85,8 @@ use self::launch::start;
 use self::mcp::{
     ask_remove as ask_remove_mcp, cancel_remove as cancel_remove_mcp, close_form,
     confirm_remove as confirm_remove_mcp, edit_loaded, form_edit, form_saved, mcp_changed,
-    mcp_loaded, mcp_read, mcp_show, mcp_status_loaded, open_add, request_edit, reveal, revealed,
-    save_form, toggle as toggle_mcp_switch,
+    mcp_loaded, mcp_read, mcp_show, mcp_status_loaded, open_add, open_config, request_edit, reveal,
+    revealed, save_form, toggle as toggle_mcp_switch,
 };
 use self::missions::{
     ask_action, cancel_ask, cancel_wizard, command_done, confirm_ask, diff_read, edit_goal,
@@ -88,7 +96,7 @@ use self::missions::{
 };
 pub use self::notify::done_notices;
 use self::notify::{needs_scan, notify_clicks};
-use self::pane_sessions::{scan_sessions, sessions_found, without_open};
+use self::pane_sessions::{scan_sessions, sessions_found};
 use self::panel::{
     accounts_act, accounts_tick, ask_account, cancel_account, confirm_account,
     confirm_account_tabs, limit_warnings_planned, other_limits_tick, select_tab,
@@ -101,7 +109,9 @@ use self::recordings::{
     ask_delete_recording, cancel_delete_recording, confirm_delete_recording, read_recordings,
     restore_recording, set_record_sessions,
 };
-use self::resume::{load_resumable, resume};
+pub use self::resume::checked_folder;
+pub use self::resume::ResumeEntry;
+use self::resume::{resume, resume_checked};
 use self::services_ui::{services_show, services_tick, services_update};
 use self::session::{session_loaded, session_read};
 use self::skills::{
@@ -151,7 +161,7 @@ use crate::theme::{GAP, PANEL_WIDTH, PANE_HEADER, PANE_PAD, RAIL, SIDEBAR, TOP_B
 use crate::update_check::Offer;
 use crate::updates::UpdateState;
 use crate::usage_view::UsageView;
-use dawsha_agents::scan::Resumable;
+use dawsha_agents::scan::Agent;
 use dawsha_chat::commands::Command;
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
@@ -378,6 +388,10 @@ pub struct App {
     pub pane_git_loading: std::collections::HashSet<String>,
     pub focused: usize,
     pub window: Size,
+    /// The project or worktree chosen in Files, held while the same session stays focused.
+    pub files_choice: Option<(Option<SessionId>, String)>,
+    /// Last cursor position, used for window-level drag gestures.
+    pub cursor_position: iced::Point,
     pub settings: Settings,
     /// The section currently shown in Settings.
     pub settings_section: SettingsSection,
@@ -399,7 +413,33 @@ pub struct App {
     /// Whether the top bar's More menu of folded views is open.
     pub show_more: bool,
     /// The saved sessions for the current folder, once listed; None while loading.
-    pub resumable: Option<Vec<Resumable>>,
+    pub resumable: Option<Vec<ResumeEntry>>,
+    /// Project folders whose native session directories are missing.
+    pub resume_missing: Vec<String>,
+    /// File stamps for the last completed Resume watcher check, keyed by project folder.
+    pub resume_stamps: HashMap<String, u64>,
+    /// Whether at least one background session stamp check has completed.
+    pub resume_watcher_ready: bool,
+    /// Project selected in the Resume picker; None shows every recent project.
+    pub resume_project: Option<String>,
+    /// Whether the project selector menu is open.
+    pub resume_project_menu: bool,
+    /// Agent selected in the Resume picker; None shows every agent.
+    pub resume_agent: Option<Agent>,
+    /// Text matched against resume titles and folder paths.
+    pub resume_query: String,
+    /// The newest outstanding project scan, used to ignore late answers.
+    pub resume_request: u64,
+    /// The newest folder validation for a session selected in Resume.
+    pub resume_check_request: u64,
+    /// Whether the current Resume project scan is still running.
+    pub resume_loading: bool,
+    /// When the Resume picker last refreshed its session list.
+    pub resume_loaded_at: Option<std::time::Instant>,
+    /// Shell commands typed into the terminal and the open history picker state.
+    pub shell_history: shell_history::ShellHistoryState,
+    /// Search text in the shell history picker.
+    pub shell_history_query: String,
     /// The session waiting for the user to confirm closing it.
     pub confirm_close: Option<SessionId>,
     /// The bridge change waiting for the user's confirmation.
@@ -424,6 +464,8 @@ pub struct App {
     /// Whether the status bridge is installed, read when Settings opens.
     pub bridge: Option<dawsha_status::BridgeStatus>,
     pub layout: Layout,
+    /// The command palette, the shortcut sheet and the Shortcuts settings.
+    pub keyboard: palette::CommandsState,
     /// The project sidebar's filter, menus and folder checks.
     pub sidebar: sidebar::SidebarState,
     /// State for the local developer tools workspace.
@@ -434,6 +476,36 @@ pub struct App {
     pub db: db::DbState,
     /// The right side panel: its tabs and what they have loaded.
     pub panel: Panel,
+    /// The active terminal recording replay, when one is open.
+    pub recording_replay: Option<crate::recording_replay::Replay>,
+    /// The recording id whose replay read is still current.
+    pub recording_replay_request: Option<(String, u64)>,
+    /// Monotonic id for replay seek work; late results are ignored.
+    pub recording_seek_request: u64,
+    /// Latest target owned by the active replay worker, if a seek is in flight.
+    pub recording_seek_target: Option<std::sync::Arc<crate::recording_replay::ReplaySeekTarget>>,
+    /// Monotonic id for recording reads, so a late read cannot replace a newer replay.
+    pub recording_request: u64,
+    /// The recording title currently being edited in the replay view.
+    pub recording_title_draft: String,
+    /// Search text for the open recording replay.
+    pub replay_search_query: String,
+    /// Search hits prepared when the query changes.
+    pub replay_search_hits: Vec<crate::recording_replay::ReplaySearchHit>,
+    /// Whether the background search of the newest text has not answered yet.
+    pub replay_searching: bool,
+    /// The match jumped to last.
+    pub replay_search_current: Option<usize>,
+    /// The newest search typed; an older answer is ignored.
+    pub replay_search_request: u64,
+    /// Why the last seek failed, until the next one starts.
+    pub replay_seek_error: Option<String>,
+    /// Pause state returned by the supervisor for live recordings.
+    pub recording_paused: HashMap<SessionId, bool>,
+    /// Monotonic id for title writes, so an older write result cannot replace newer state.
+    pub recording_title_request: u64,
+    /// Monotonic id for recording statistics reads.
+    pub recording_stats_request: u64,
     /// Project instruction file status and editor in Settings.
     pub instructions: crate::instruction_files::State,
     /// Agent rules and Claude feature switches in Settings.
@@ -489,6 +561,10 @@ pub struct App {
     pub delivery: crate::delivery_ui::DeliveryState,
     /// The Files layout: the project tree, the open tabs, find in files and the explorer dialogs.
     pub files: crate::files_ui::FilesState,
+    /// Starts external file actions; tests can replace this with a recording launcher.
+    pub file_launcher: Arc<dyn crate::file_actions::ProgramLauncher>,
+    /// Per-user local history store; tests replace it with a temp-folder store.
+    pub local_history: Arc<dawsha_files::HistoryStore>,
     /// The HTTP workspace, request editor, response, and runner.
     pub http: http::HttpState,
     /// Run and debug services, created the first time the Files panel starts an app.
@@ -532,6 +608,40 @@ pub struct App {
     dragging: bool,
     /// Whether the window has focus; a waiting session is only announced while it does not.
     pub window_focused: bool,
+    /// Keyboard modifiers last reported by the window, used by terminal and chat file links.
+    pub modifiers: keyboard::Modifiers,
+    /// Number of files accepted from the current native drop gesture.
+    pub dropped_file_count: usize,
+    /// Paths reported by the OS for the current hover gesture.
+    pub dropped_hover_paths: Vec<PathBuf>,
+    /// Whether the current native gesture has already been handled as a group.
+    pub drop_gesture_done: bool,
+    /// Increasing id used to ignore delayed native drop work.
+    pub drop_request_number: u64,
+    /// Verified file-link segments keyed by project and exact row text.
+    pub file_link_cache: crate::file_links::LinkSegmentCache,
+    /// Rows already being checked by a background task.
+    pub file_link_pending: std::collections::HashSet<(String, String)>,
+    /// The last visible pane snapshot scanned for file references.
+    pub file_link_pane_seq: HashMap<SessionId, (String, u64)>,
+    /// When the throttled file-link scan last checked pane revisions.
+    pub file_link_scan_at: Option<std::time::Instant>,
+    /// Generation used to discard file-link answers made before a project watcher event.
+    pub file_link_generation: u64,
+    /// Rows copied for file-link analysis, used to keep idle ticks cheap.
+    pub file_link_rows_copied: usize,
+    /// Distinct candidate paths checked for file links.
+    pub file_link_disk_checks: usize,
+    /// The active chat log revision last included in file-link scans.
+    pub file_link_chat_revision: Option<(SessionId, std::time::Instant)>,
+    /// Increasing request number for clicked terminal and chat links.
+    pub file_link_click_number: u64,
+    /// Local History records waiting for ordered background persistence.
+    pub local_history_queue: std::collections::VecDeque<(String, String, String)>,
+    /// Whether one Local History record is currently being stored and flushed.
+    pub local_history_running: bool,
+    /// The record currently being persisted, retained so quit can flush it too.
+    pub local_history_current: Option<(String, String, String)>,
     /// The current in-window usage warning, when one needs to be shown.
     pub limit_warning: Option<String>,
     /// The current account switch suggestion, when one needs to be shown.
@@ -593,6 +703,8 @@ pub enum SettingsSection {
     /// Window, startup, notifications, recordings and general controls.
     #[default]
     General,
+    /// The user's own keys.
+    Shortcuts,
     /// Theme and fonts.
     Appearance,
     /// Project and worktree setup.
@@ -613,8 +725,9 @@ pub enum SettingsSection {
 
 impl SettingsSection {
     /// Sections in the order used by the Settings navigator: Electron's first, then the native ones.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::General,
+        Self::Shortcuts,
         Self::Appearance,
         Self::Accounts,
         Self::Mcp,
@@ -635,6 +748,8 @@ pub enum Msg {
         std::sync::mpsc::Sender<dawsha_cli::Reply>,
     ),
     Tick,
+    /// The main-window pointer moved.
+    CursorMoved(iced::Point),
     /// Open the selected pane's folder in Files/SCM from its branch chip.
     OpenPaneGit(usize),
     /// Git status for each folder captured by one pane poll.
@@ -651,6 +766,8 @@ pub enum Msg {
     Start(usize),
     Focus(usize),
     Key(keyboard::Event),
+    /// The command palette, the shortcut sheet and the Shortcuts settings.
+    Commands(palette::CommandMsg),
     Paste(Option<String>),
     /// A window event (moved, resized, close requested...) for the main or the Mini window.
     Window(window::Id, window::Event),
@@ -702,6 +819,45 @@ pub enum Msg {
     Delivery(crate::delivery_ui::DeliveryMsg),
     /// A message of the Files layout.
     Files(crate::files_ui::FilesMsg),
+    /// Opens a verified terminal or chat file reference in the Files layout.
+    FileLinkClick(String, crate::file_links::FileRef),
+    /// A background file-link probe completed for one project row.
+    FileLinksPaneLoaded(
+        String,
+        SessionId,
+        u64,
+        u64,
+        usize,
+        Vec<(String, Vec<crate::file_links::Segment>)>,
+    ),
+    /// A clicked file reference was rechecked off the window thread.
+    FileLinkResolved(
+        u64,
+        String,
+        crate::file_links::FileRef,
+        Result<Vec<dawsha_files::ProbeEntry>, String>,
+    ),
+    /// A Local History record and flush completed.
+    LocalHistoryFlushed(Result<(), String>),
+    /// Local History finished its final flush before quit.
+    QuitHistoryFlushed(Result<(), String>),
+    /// Inserts one native file drop into the focused terminal or chat composer.
+    DropFile(PathBuf),
+    /// Inserts all paths reported for one native drop gesture.
+    DropFiles(Vec<PathBuf>),
+    /// A native drop was resolved off the window thread.
+    DropPasted {
+        /// Request number captured when the gesture started.
+        number: u64,
+        /// Session under the pointer when the gesture started.
+        session: dawsha_core::ids::SessionId,
+        /// Pane index captured when the gesture started.
+        pane: usize,
+        /// Whether the target was the chat composer.
+        chat: bool,
+        /// Quoted paths or the reason they could not be read.
+        result: Result<String, String>,
+    },
     /// A message from the HTTP workspace.
     Http(http::HttpMsg),
     /// A message of a pane header or the merge-when-green confirm.
@@ -800,10 +956,49 @@ pub enum Msg {
     CancelBridge,
     ConfirmBridge,
     /// The saved sessions for the current folder, newest first.
-    ResumeList(Vec<Resumable>),
+    ResumeList {
+        request: u64,
+        entries: Vec<ResumeEntry>,
+        stamps: HashMap<String, u64>,
+        missing: Vec<String>,
+    },
+    /// A background watcher check found session file stamps without reading transcripts.
+    ResumeProbed {
+        request: u64,
+        stamps: HashMap<String, u64>,
+        missing: Vec<String>,
+    },
     /// The agent session of each pane that matched in the last scan.
     PaneSessions(Vec<(SessionId, String)>),
-    Resume(Resumable),
+    Resume(ResumeEntry),
+    /// The selected Resume project's folder check completed.
+    ResumeChecked {
+        request: u64,
+        entry: ResumeEntry,
+        result: Result<String, String>,
+    },
+    /// Change the project's Resume filter, or show all projects.
+    ResumeProject(Option<String>),
+    /// Open or close the Resume project selector.
+    ToggleResumeProjects,
+    /// Change the agent's Resume filter, or show all agents.
+    ResumeAgent(Option<Agent>),
+    /// Change the Resume search text.
+    ResumeQuery(String),
+    /// Open or close the focused shell's command history.
+    ToggleShellHistory,
+    /// The selected project's command history finished loading.
+    ShellHistoryLoaded {
+        folder: String,
+        request: u64,
+        entries: Result<(Vec<dawsha_store::shell_history::ShellHistoryEntry>, bool), String>,
+    },
+    /// Saving a submitted shell command finished.
+    ShellHistorySaved(Result<bool, String>),
+    /// Type one saved command into the focused shell without running it.
+    TypeShellHistory(String),
+    /// Search the project command history.
+    ShellHistorySearch(String),
     /// Open the system folder picker.
     PickFolder,
     /// The picker closed: the chosen folder, or None when cancelled.
@@ -955,6 +1150,10 @@ pub enum Msg {
     RevealMcp(String),
     /// The folder was opened, or why it could not be.
     McpRevealed(Result<(), String>),
+    /// Open the server's config file.
+    OpenMcpConfig(String),
+    /// Opening the server's config file finished.
+    McpConfigOpened(Result<(), String>),
     /// Ask the user to confirm removing a server.
     AskRemoveMcp(String),
     CancelRemoveMcp,
@@ -1053,6 +1252,34 @@ pub enum Msg {
     SessionLoaded(Result<Vec<SessionOutput>, String>),
     /// The composer's text changed.
     ChatDraft(String),
+    /// Text pasted by the focused Chat composer.
+    ChatPaste(String),
+    /// The Chat thread scrolled to a different image window.
+    ChatScrolled(f32),
+    /// Open the file picker for a Chat image attachment.
+    ChatPickImage,
+    /// A file dropped onto the Chat window.
+    ChatDropImage(std::path::PathBuf),
+    /// An image was read from the system clipboard for the Chat composer.
+    ChatClipboardImage(Result<Option<std::path::PathBuf>, String>),
+    /// Copy, open, save or reveal one image in the active chat transcript.
+    ChatImageAction(SessionId, usize, usize, crate::chat::ChatImageAction),
+    /// Open an image from the active chat message in the large view.
+    ChatLightboxOpen(SessionId, usize, usize),
+    /// Close the large chat image view.
+    ChatLightboxClose,
+    /// Move the large chat image view to another image in the same message.
+    ChatLightboxStep(i8),
+    /// A transcript image action finished.
+    ChatImageActionDone(Result<String, String>),
+    /// An image was checked for the active session, or could not be attached.
+    ChatImagePicked(
+        SessionId,
+        u64,
+        Result<Option<crate::chat::ChatAttachment>, String>,
+    ),
+    /// Remove one image from the Chat composer.
+    ChatRemoveImage(String),
     /// Send the composer's text to the active agent.
     ChatSend,
     /// Press Enter in this agent's terminal, once the delay after the text has passed.
@@ -1066,7 +1293,17 @@ pub enum Msg {
     /// Hand the chat over to this agent pane.
     ChatSwitch(SessionId),
     /// The agent taking over was read: its handover is typed in and the chat moves to it.
-    ChatSwitched(SessionId, Result<LogRead, String>),
+    ChatSwitched(SessionId, u64, Result<LogRead, String>),
+    /// A long handover transcript was written, or why the switch could not finish.
+    HandoverWritten(
+        SessionId,
+        u64,
+        LogRead,
+        crate::chat_handover::Handover,
+        Result<std::path::PathBuf, String>,
+    ),
+    /// Reveal the latest handover transcript in Explorer.
+    RevealHandover,
     /// The window gained (true) or lost (false) focus.
     WindowFocus(bool),
     /// A Claude or Codex limit warning arrived.
@@ -1133,6 +1370,60 @@ pub enum Msg {
     },
     CancelDeleteRecording,
     ConfirmDeleteRecording,
+    /// Read one recording for replay.
+    ReadRecording(String),
+    /// Search the recordings picker.
+    RecordingSearch(String),
+    /// The requested recording cast was read or failed.
+    RecordingLoaded(
+        String,
+        u64,
+        Result<crate::recording_replay::ParsedReplay, String>,
+    ),
+    /// Start or pause the currently open replay.
+    SetReplayPlaying(bool),
+    /// Pause or resume one live recording.
+    SetRecordingPaused(SessionId, bool),
+    /// Seek the open replay to an absolute playback time in milliseconds.
+    ReplaySeek(f64),
+    /// A replay seek finished on the worker thread.
+    ReplaySeeked(
+        u64,
+        u64,
+        Result<std::sync::Arc<crate::recording_replay::Replay>, String>,
+    ),
+    /// Change replay speed to one of its supported multipliers.
+    ReplaySpeed(u8),
+    /// Toggle compression of idle time in replay.
+    ReplaySkipIdle(bool),
+    /// Change the recording search text.
+    ReplaySearch(String),
+    /// The typing has rested; search for the text of this request.
+    ReplaySearchRested(u64),
+    /// The matches a background search found.
+    ReplaySearched(u64, Vec<crate::recording_replay::ReplaySearchHit>),
+    /// Seek to a selected text match.
+    ReplaySearchAt(f64),
+    /// Jump to the match after the one shown last.
+    ReplaySearchNext,
+    /// Copy the visible replay screen text.
+    CopyReplayScreen,
+    /// Close the replay and return to the recordings list.
+    CloseRecordingReplay,
+    /// Change the title draft shown in the replay view.
+    RecordingTitleInput(String),
+    /// Save the title for a stopped recording.
+    SaveRecordingTitle,
+    /// The title sidecar write finished.
+    RecordingTitleSaved(String, u64, Result<String, String>),
+    /// Recording statistics finished loading.
+    RecordingStatsLoaded(u64, Result<dawsha_recordings::Stats, String>),
+    /// Open the recordings folder in Explorer.
+    OpenRecordingsFolder,
+    /// Ask before deleting every stopped recording, naming the count.
+    AskDeleteAllRecordings,
+    CancelDeleteAllRecordings,
+    ConfirmDeleteAllRecordings,
     /// Home's data was read (or failed to read).
     HomeLoaded(HomeLoad),
     /// A session card on Home was clicked: show this pane.
@@ -1192,6 +1483,11 @@ pub enum Msg {
 }
 
 impl App {
+    /// Returns the pane and terminal cell currently under the pointer, when known.
+    pub fn hovered_cell(&self) -> Option<(usize, Point)> {
+        self.hover
+    }
+
     /// Whether Run and Debug has been used, so its events need reading.
     pub fn has_debug_runtime(&self) -> bool {
         self.debug_runtime.is_some()
@@ -1199,6 +1495,13 @@ impl App {
 
     /// A window with these settings, connected through `link` (or showing `status` when not).
     pub fn new(link: Option<Link>, status: String, settings: Settings) -> Self {
+        let files = crate::files_ui::FilesState {
+            bottom_panel_height: settings.files_panel_height,
+            bottom_panel_open: settings.files_panel_open,
+            explorer_width: settings.files_explorer_width,
+            inspector_width: settings.files_inspector_width,
+            ..crate::files_ui::FilesState::default()
+        };
         let locations = Locations::from_env();
         let setup_command_editor = text_editor::Content::with_text(
             settings
@@ -1219,6 +1522,8 @@ impl App {
             pane_git_loading: std::collections::HashSet::new(),
             focused: 0,
             window: Size::new(1280.0, 800.0),
+            files_choice: None,
+            cursor_position: iced::Point::ORIGIN,
             settings,
             settings_section: SettingsSection::default(),
             show_settings: false,
@@ -1232,6 +1537,19 @@ impl App {
             show_new: false,
             show_more: false,
             resumable: None,
+            resume_missing: Vec::new(),
+            resume_stamps: HashMap::new(),
+            resume_watcher_ready: false,
+            resume_project: None,
+            resume_project_menu: false,
+            resume_agent: None,
+            resume_query: String::new(),
+            resume_request: 0,
+            resume_check_request: 0,
+            resume_loading: false,
+            resume_loaded_at: None,
+            shell_history: shell_history::ShellHistoryState::default(),
+            shell_history_query: String::new(),
             confirm_close: None,
             confirm_bridge: None,
             last_status_scan: None,
@@ -1248,12 +1566,28 @@ impl App {
             waiting: 0,
             bridge: None,
             layout: Layout::Grid,
+            keyboard: Default::default(),
             sidebar: sidebar::SidebarState::default(),
             tools: tools::ToolsState::default(),
             clips: clips::ClipsState::default(),
             notes: clips::NotesState::default(),
             db: db::DbState::default(),
             panel: Panel::default(),
+            recording_replay: None,
+            recording_replay_request: None,
+            recording_seek_request: 0,
+            recording_seek_target: None,
+            recording_request: 0,
+            recording_title_draft: String::new(),
+            replay_search_query: String::new(),
+            replay_search_hits: Vec::new(),
+            replay_searching: false,
+            replay_search_current: None,
+            replay_search_request: 0,
+            replay_seek_error: None,
+            recording_paused: HashMap::new(),
+            recording_title_request: 0,
+            recording_stats_request: 0,
             instructions: crate::instruction_files::State::default(),
             agent_settings: crate::agent_settings::State {
                 user_data: crate::bridge::user_data_dir(),
@@ -1303,7 +1637,11 @@ impl App {
             missions: MissionsState::default(),
             services: ServicesState::new(),
             delivery: crate::delivery_ui::DeliveryState::default(),
-            files: crate::files_ui::FilesState::default(),
+            files,
+            file_launcher: Arc::new(crate::file_actions::SystemProgramLauncher),
+            local_history: Arc::new(dawsha_files::HistoryStore::new(
+                dawsha_supervisor::paths::data_dir().join("local-history"),
+            )),
             http: http::HttpState::default(),
             debug_runtime: None,
             worktree_launch: false,
@@ -1326,6 +1664,23 @@ impl App {
             hover: None,
             dragging: false,
             window_focused: true,
+            modifiers: keyboard::Modifiers::default(),
+            dropped_file_count: 0,
+            dropped_hover_paths: Vec::new(),
+            drop_gesture_done: false,
+            drop_request_number: 0,
+            file_link_cache: crate::file_links::LinkSegmentCache::new(),
+            file_link_pending: std::collections::HashSet::new(),
+            file_link_pane_seq: HashMap::new(),
+            file_link_scan_at: None,
+            file_link_generation: 0,
+            file_link_rows_copied: 0,
+            file_link_disk_checks: 0,
+            file_link_chat_revision: None,
+            file_link_click_number: 0,
+            local_history_queue: std::collections::VecDeque::new(),
+            local_history_running: false,
+            local_history_current: None,
             limit_warning: None,
             account_suggestion: None,
             suggestion_gate: dawsha_accounts::SuggestionGate::default(),
@@ -1498,9 +1853,235 @@ fn is_escape(event: &keyboard::Event) -> bool {
 }
 
 /// Applies one message.
+fn file_links_tick(app: &mut App) -> Task<Msg> {
+    if !matches!(app.layout, Layout::Grid | Layout::Focus | Layout::Chat) {
+        return Task::none();
+    }
+    let now = std::time::Instant::now();
+    if app
+        .file_link_scan_at
+        .is_some_and(|at| now.duration_since(at) < std::time::Duration::from_millis(250))
+    {
+        return Task::none();
+    }
+    app.file_link_scan_at = Some(now);
+    app.file_link_cache
+        .expire(now, std::time::Duration::from_secs(60));
+    let chat_session = if app.layout == Layout::Chat {
+        app.chat.active_session()
+    } else {
+        None
+    };
+    let chat_revision = chat_session.zip(app.chat.loaded_at);
+    let mut work: std::collections::HashMap<SessionId, (String, u64, Vec<String>)> =
+        std::collections::HashMap::new();
+    let focused_only = app.layout == Layout::Focus;
+    for (index, pane) in app.panes.iter().enumerate() {
+        if focused_only && index != app.focused {
+            continue;
+        }
+        if app.layout == Layout::Chat && Some(pane.snapshot.session) != chat_session {
+            continue;
+        }
+        let Some(launch) = pane.launch.as_ref() else {
+            continue;
+        };
+        let session = pane.snapshot.session;
+        let folder = launch.cwd.clone();
+        let changed =
+            app.file_link_pane_seq.get(&session) != Some(&(folder.clone(), pane.snapshot.seq));
+        if !changed {
+            continue;
+        }
+        app.file_link_pane_seq
+            .insert(session, (folder.clone(), pane.snapshot.seq));
+        let rows = pane
+            .snapshot
+            .lines
+            .iter()
+            .map(|line| pane.display_line(line))
+            .filter(|text| crate::file_links::has_path_candidate(text))
+            .filter(|text| {
+                !app.file_link_cache.contains(&folder, text)
+                    && app.file_link_pending.insert((folder.clone(), text.clone()))
+            })
+            .collect::<Vec<_>>();
+        app.file_link_rows_copied = app.file_link_rows_copied.saturating_add(rows.len());
+        work.insert(session, (folder, pane.snapshot.seq, rows));
+    }
+    if chat_revision != app.file_link_chat_revision {
+        app.file_link_chat_revision = chat_revision;
+        if let Some(session) = chat_session {
+            if let Some(pane) = app
+                .panes
+                .iter()
+                .find(|pane| pane.snapshot.session == session)
+            {
+                if let Some(launch) = &pane.launch {
+                    let work_item = work
+                        .entry(session)
+                        .or_insert_with(|| (launch.cwd.clone(), pane.snapshot.seq, Vec::new()));
+                    for row in app.chat.visible_rows() {
+                        if crate::file_links::has_path_candidate(&row.text)
+                            && !app.file_link_cache.contains(&work_item.0, &row.text)
+                            && app
+                                .file_link_pending
+                                .insert((work_item.0.clone(), row.text.clone()))
+                        {
+                            work_item.2.push(row.text);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let tasks = work
+        .into_iter()
+        .filter(|(_, (_, _, rows))| !rows.is_empty())
+        .map(|(session, (folder, seq, rows))| {
+            let result_folder = folder.clone();
+            let generation = app.file_link_generation;
+            iced::Task::perform(
+                async move {
+                    let (output, checks) = crate::file_links::existing_file_segments_for_rows(
+                        std::path::Path::new(&folder),
+                        &rows,
+                    );
+                    (checks, rows.into_iter().zip(output).collect::<Vec<_>>())
+                },
+                move |(checks, segments)| {
+                    Msg::FileLinksPaneLoaded(
+                        result_folder,
+                        session,
+                        seq,
+                        generation,
+                        checks,
+                        segments,
+                    )
+                },
+            )
+        });
+    Task::batch(tasks)
+}
+
 pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     match msg {
         Msg::CliRequest(request, reply) => return crate::cli::handle(app, request, reply),
+        Msg::CursorMoved(position) => {
+            app.cursor_position = position;
+            if let Some((start_y, start_height)) = app.files.bottom_panel_drag_start {
+                let max = (app.window.height * 0.7).max(160.0);
+                app.files.bottom_panel_height =
+                    (start_height + start_y - position.y).clamp(160.0, max);
+            }
+            if let Some((splitter, start_x, explorer, inspector)) = app.files.column_drag_start {
+                let dx = position.x - start_x;
+                let available = (app.window.width - 46.0 - 300.0 - 8.0).max(200.0);
+                match splitter {
+                    crate::files_ui::FilesSplitter::Explorer => {
+                        let max = (available - inspector).clamp(200.0, 560.0);
+                        app.files.explorer_width = (explorer + dx).clamp(200.0, max);
+                    }
+                    crate::files_ui::FilesSplitter::Inspector => {
+                        let max = (available - explorer).clamp(200.0, 520.0);
+                        app.files.inspector_width = (inspector - dx).clamp(200.0, max);
+                    }
+                }
+            }
+        }
+        Msg::FileLinkClick(folder, file) => {
+            if app.modifiers.command() {
+                return files::open_file_link(app, folder, file);
+            }
+            return Task::none();
+        }
+        Msg::FileLinkResolved(number, folder, file, result) => {
+            return files::file_link_resolved(app, number, folder, file, result);
+        }
+        Msg::FileLinksPaneLoaded(folder, session, seq, generation, checks, segments) => {
+            let current = app.panes.iter().any(|pane| {
+                pane.snapshot.session == session
+                    && pane.snapshot.seq == seq
+                    && pane
+                        .launch
+                        .as_ref()
+                        .is_some_and(|launch| launch.cwd == folder)
+            });
+            app.file_link_disk_checks = app.file_link_disk_checks.saturating_add(checks);
+            for (text, found) in segments {
+                app.file_link_pending
+                    .remove(&(folder.clone(), text.clone()));
+                if current && generation == app.file_link_generation {
+                    app.file_link_cache.insert(
+                        folder.clone(),
+                        text,
+                        found,
+                        std::time::Instant::now(),
+                    );
+                }
+            }
+            if !current {
+                app.file_link_pane_seq.remove(&session);
+            }
+            while app.file_link_cache.len() > 20_000 {
+                let Some((root, text)) = app.file_link_cache.oldest() else {
+                    break;
+                };
+                app.file_link_cache.remove(&root, &text);
+            }
+        }
+        Msg::LocalHistoryFlushed(result) => {
+            app.local_history_running = false;
+            app.local_history_current = None;
+            if let Err(error) = result {
+                app.files.notice = Some(format!("Local History could not be saved: {error}"));
+            }
+            return files::flush_local_history_next(app);
+        }
+        Msg::QuitHistoryFlushed(result) => {
+            return windows::quit_finished(app, result);
+        }
+        Msg::DropFile(path) => return files::drop_files(app, vec![path]),
+        Msg::DropFiles(paths) => return files::drop_files(app, paths),
+        Msg::DropPasted {
+            number,
+            session,
+            pane: _,
+            chat,
+            result,
+        } => {
+            if number != app.drop_request_number {
+                return Task::none();
+            }
+            if chat {
+                if app.layout != Layout::Chat || app.chat.active_session() != Some(session) {
+                    app.status = "The chat for this drop is no longer active.".to_string();
+                    return Task::none();
+                }
+            } else {
+                let Some(index) = app
+                    .panes
+                    .iter()
+                    .position(|target| target.snapshot.session == session && !target.ended())
+                else {
+                    app.status = "The session for this drop is no longer available.".to_string();
+                    return Task::none();
+                };
+                if app.layout == Layout::Chat {
+                    app.status = "The target session is no longer visible.".to_string();
+                    return Task::none();
+                }
+                app.focused = index;
+            }
+            match result {
+                Ok(text) if chat => app.chat.draft.push_str(&text),
+                Ok(text) => app.send(dawsha_core::message::Message::Input {
+                    session,
+                    bytes: paste_bytes(&text),
+                }),
+                Err(error) => app.status = format!("Files could not be dropped: {error}"),
+            }
+        }
         Msg::PaneGitStatusDone(folder, status) => git_status::loaded(app, folder, status),
         Msg::PaneGitStatusBatchDone(statuses) => {
             for (folder, status) in statuses {
@@ -1527,6 +2108,9 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             return files_tick(app);
         }
         Msg::Tick => {
+            if let Some(replay) = app.recording_replay.as_mut() {
+                replay.advance(std::time::Instant::now());
+            }
             let requests = app
                 .cli_receiver
                 .as_ref()
@@ -1552,8 +2136,22 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             companion_tick(app);
             let sessions = scan_sessions(app);
             let now = std::time::Instant::now();
+            if app.panel.recordings.delete_all_pending
+                && app
+                    .panel
+                    .recordings
+                    .delete_all_deadline
+                    .is_some_and(|deadline| now >= deadline)
+            {
+                app.panel.recordings.delete_all_pending = false;
+                app.panel.recordings.delete_all_expected = None;
+                app.panel.recordings.delete_all_deadline = None;
+                app.status = "The supervisor did not confirm the recording deletion.".into();
+            }
+            let resume = self::resume::refresh_due(app, now);
             let pane_git = git_status::tick(app, now);
             let chat = chat::refresh(app, now);
+            let file_links = file_links_tick(app);
             let account_tasks = accounts_tick(app, now);
             let warning_task = other_limits_tick(app, now);
             cli_tasks.extend(account_tasks);
@@ -1597,6 +2195,8 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                     todos,
                     updates,
                     prompts,
+                    resume,
+                    file_links,
                 ]);
                 return Task::batch(cli_tasks);
             }
@@ -1619,6 +2219,8 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                     files,
                     watch,
                     prompts,
+                    resume,
+                    file_links,
                     rules_startup,
                 ]);
                 return Task::batch(cli_tasks);
@@ -1853,6 +2455,12 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::McpChanged(result) => return mcp_changed(app, result),
         Msg::RevealMcp(id) => return reveal(app, id),
         Msg::McpRevealed(result) => revealed(app, result),
+        Msg::OpenMcpConfig(id) => return open_config(app, id),
+        Msg::McpConfigOpened(result) => {
+            if let Err(error) = result {
+                app.panel.mcp.error = Some(error);
+            }
+        }
         Msg::AskRemoveMcp(id) => ask_remove_mcp(app, id),
         Msg::CancelRemoveMcp => cancel_remove_mcp(app),
         Msg::ConfirmRemoveMcp => return confirm_remove_mcp(app),
@@ -2101,8 +2709,8 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             app.instructions.conflict = None;
             app.instructions.pending_reload = false;
             if let Some(folder) = app.instructions.pending_folder.take() {
-                use_folder(app, &folder);
-                return crate::instruction_files::load(app);
+                let opened = use_folder(app, &folder);
+                return Task::batch([opened, crate::instruction_files::load(app)]);
             }
             if let Some(name) = app.instructions.pending_open.take() {
                 app.instructions.pending_reload = false;
@@ -2124,13 +2732,40 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::CopySkillPath(path) => return copy_path(app, path),
         Msg::SessionLoaded(result) => session_loaded(app, result),
         Msg::ChatDraft(text) => chat::draft(app, text),
+        Msg::ChatPaste(text) => app.chat.draft = text,
+        Msg::ChatScrolled(position) => return chat::scrolled(app, position),
+        Msg::ChatPickImage => return chat::pick_image(app),
+        Msg::ChatDropImage(path) => return chat::attach_path(app, path),
+        Msg::ChatClipboardImage(result) => return chat::clipboard_image(app, result),
+        Msg::ChatImageAction(session, turn, image, action) => {
+            return chat::image_action(app, session, turn, image, action)
+        }
+        Msg::ChatLightboxOpen(session, turn, image) => {
+            chat::open_lightbox(app, session, turn, image)
+        }
+        Msg::ChatLightboxClose => chat::close_lightbox(app),
+        Msg::ChatLightboxStep(direction) => chat::step_lightbox(app, direction),
+        Msg::ChatImageActionDone(result) => match result {
+            Ok(message) => app.status = message,
+            Err(_) => app.status = "Image not available".into(),
+        },
+        Msg::ChatImagePicked(session, request, result) => {
+            chat::image_picked(app, session, request, result)
+        }
+        Msg::ChatRemoveImage(path) => chat::remove_image(app, &path),
         Msg::ChatPick(name) => chat::pick(app, &name),
         Msg::ChatSend => return chat::send(app),
         Msg::ChatSubmit(session) => chat::submit(app, session),
         Msg::ChatRead(session, result) => chat::read_done(app, session, result),
         Msg::ChatCommands(commands) => app.chat.commands = commands,
         Msg::ChatSwitch(to) => return chat::begin_switch(app, to),
-        Msg::ChatSwitched(to, result) => return chat::finish_switch(app, to, result),
+        Msg::ChatSwitched(to, request, result) => {
+            return chat::finish_switch(app, to, request, result)
+        }
+        Msg::HandoverWritten(to, request, read, handover, result) => {
+            return chat::handover_written(app, to, request, read, handover, result)
+        }
+        Msg::RevealHandover => return chat::reveal_handover(app),
         Msg::LimitWarning(message) => app.limit_warning = Some(message),
         Msg::LimitWarningsPlanned(plan) => return limit_warnings_planned(app, plan),
         Msg::UndoAccountSwitch => self::account_switch::undo_switch(app),
@@ -2225,6 +2860,135 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::AskDeleteRecording { id, title } => ask_delete_recording(app, id, title),
         Msg::CancelDeleteRecording => cancel_delete_recording(app),
         Msg::ConfirmDeleteRecording => confirm_delete_recording(app),
+        Msg::ReadRecording(id) => {
+            recordings::close_replay(app);
+            let request = app.recording_request;
+            app.recording_replay_request = Some((id.clone(), request));
+            let details = app
+                .panel
+                .recordings
+                .entries
+                .as_ref()
+                .and_then(|entries| entries.iter().find(|entry| entry.id == id));
+            let title = details.map_or_else(|| id.clone(), |entry| entry.title.clone());
+            let agent = details.map_or_else(|| "shell".to_string(), |entry| entry.agent.clone());
+            let duration = details
+                .and_then(|entry| {
+                    entry
+                        .ended_at
+                        .map(|ended| ended.saturating_sub(entry.started_at))
+                })
+                .map_or(0.0, |millis| millis.max(0) as f64);
+            return recordings::read_recording(id, title, agent, duration, request);
+        }
+        Msg::RecordingSearch(query) => recordings::search(app, query),
+        Msg::RecordingLoaded(id, request, result) => {
+            if app.recording_replay_request.as_ref() == Some(&(id.clone(), request)) {
+                app.recording_replay_request = None;
+                recordings::recording_loaded(app, id, result);
+            }
+        }
+        Msg::SetReplayPlaying(playing) => {
+            if let Some(replay) = app.recording_replay.as_mut() {
+                replay.set_playing(playing, std::time::Instant::now());
+            }
+        }
+        Msg::SetRecordingPaused(session, paused) => {
+            app.send(Message::SetRecordingPaused { session, paused });
+        }
+        Msg::ReplaySeek(position_ms) => return recordings::seek(app, Some(position_ms), None),
+        Msg::ReplaySeeked(opened, request, result) => {
+            return recordings::seeked(app, opened, request, result)
+        }
+        Msg::ReplaySkipIdle(skip_idle) => return recordings::seek(app, None, Some(skip_idle)),
+        Msg::ReplaySearch(query) => return recordings::replay_search(app, query),
+        Msg::ReplaySearchRested(request) => return recordings::search_rested(app, request),
+        Msg::ReplaySearched(request, hits) => recordings::searched(app, request, hits),
+        Msg::ReplaySearchNext => return recordings::jump_next(app),
+        Msg::ReplaySearchAt(position) => return recordings::jump(app, position),
+        Msg::CopyReplayScreen => {
+            let Some(replay) = app.recording_replay.as_ref() else {
+                return Task::none();
+            };
+            let text = replay.snapshot().lines.join("\n");
+            if text.trim().is_empty() {
+                app.status = "The screen is empty at this point.".into();
+                return Task::none();
+            }
+            app.status = "Screen text copied.".into();
+            return iced::clipboard::write::<Msg>(text);
+        }
+        Msg::ReplaySpeed(speed) => {
+            if let Some(replay) = app.recording_replay.as_mut() {
+                replay.set_speed(speed);
+            }
+        }
+        Msg::CloseRecordingReplay => recordings::close_replay(app),
+        Msg::RecordingTitleInput(title) => app.recording_title_draft = title,
+        Msg::SaveRecordingTitle => {
+            if let Some(replay) = app.recording_replay.as_ref() {
+                let is_live = app
+                    .panel
+                    .recordings
+                    .entries
+                    .as_ref()
+                    .is_some_and(|entries| {
+                        entries
+                            .iter()
+                            .any(|entry| entry.id == replay.id && entry.live)
+                    });
+                if is_live {
+                    if let Some(session) = crate::recordings::session_id(&replay.id) {
+                        app.send(Message::SetRecordingTitle {
+                            session,
+                            title: app.recording_title_draft.clone(),
+                        });
+                    } else {
+                        app.status = "This live recording cannot be renamed yet.".into();
+                    }
+                } else {
+                    app.recording_title_request = app.recording_title_request.saturating_add(1);
+                    return recordings::save_recording_title(
+                        replay.id.clone(),
+                        app.recording_title_request,
+                        app.recording_title_draft.clone(),
+                    );
+                }
+            }
+        }
+        Msg::RecordingTitleSaved(id, request, result) if request == app.recording_title_request => {
+            match result {
+                Ok(title) => {
+                    if let Some(replay) = app
+                        .recording_replay
+                        .as_mut()
+                        .filter(|replay| replay.id == id)
+                    {
+                        replay.title = title.clone();
+                    }
+                    if let Some(entries) = app.panel.recordings.entries.as_mut() {
+                        if let Some(entry) = entries.iter_mut().find(|entry| entry.id == id) {
+                            entry.title = title;
+                        }
+                    }
+                    app.status = "Recording title saved.".into();
+                }
+                Err(error) => app.status = error,
+            }
+        }
+        Msg::RecordingTitleSaved(_, _, _) => {}
+        Msg::RecordingStatsLoaded(request, result) if request == app.recording_stats_request => {
+            app.panel.recordings.stats_loading = false;
+            match result {
+                Ok(stats) => app.panel.recordings.stats = Some(stats),
+                Err(error) => app.status = error,
+            }
+        }
+        Msg::RecordingStatsLoaded(_, _) => {}
+        Msg::OpenRecordingsFolder => return recordings::open_recordings_folder(),
+        Msg::AskDeleteAllRecordings => recordings::ask_delete_all(app),
+        Msg::CancelDeleteAllRecordings => recordings::cancel_delete_all(app),
+        Msg::ConfirmDeleteAllRecordings => recordings::confirm_delete_all(app),
         Msg::MissionsRead => return missions_read(app),
         Msg::MissionsLoaded(result) => missions_loaded(app, result),
         Msg::SelectMission(id) => select_mission(app, id),
@@ -2249,6 +3013,10 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::MissionCommanded(result) => return command_done(app, result),
         Msg::Start(i) => {
             app.show_new = false;
+            app.resume_request = app.resume_request.saturating_add(1);
+            app.resume_check_request = app.resume_check_request.saturating_add(1);
+            app.shell_history.request = app.shell_history.request.saturating_add(1);
+            app.shell_history.open = false;
             if app.worktree_launch {
                 return start_in_worktree(app, i);
             }
@@ -2271,7 +3039,16 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             }
         }
         Msg::Focus(_) => {}
+        Msg::Commands(message) => return palette::update(app, message),
         Msg::Key(event) => {
+            app.modifiers = match &event {
+                keyboard::Event::KeyPressed { modifiers, .. }
+                | keyboard::Event::KeyReleased { modifiers, .. }
+                | keyboard::Event::ModifiersChanged(modifiers) => *modifiers,
+            };
+            if let Some(task) = palette::key_first(app, &event) {
+                return task;
+            }
             if let Some(task) = dialog_key(app, &event) {
                 return task;
             }
@@ -2293,7 +3070,11 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             }
             return key(app, &event);
         }
-        Msg::Paste(Some(text)) => send_input(app, paste_bytes(&text)),
+        Msg::Paste(Some(text)) if app.layout == Layout::Chat => {
+            app.chat.draft.push_str(&text);
+        }
+        Msg::Paste(Some(text)) => return send_input(app, paste_bytes(&text)),
+        Msg::Paste(None) if app.layout == Layout::Chat => return chat::paste_image(),
         Msg::Paste(None) => {}
         Msg::Window(id, event) => return window_event(app, id, event),
         Msg::WindowVisible(visible) => {
@@ -2471,6 +3252,19 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             app.font_search.clear();
         }
         Msg::SetLayout(layout) => {
+            if app.layout == Layout::Files && layout != Layout::Files {
+                app.files.bottom_panel_drag_start = None;
+                app.files.column_drag_start = None;
+                app.files.watch = None;
+                if let Some(cancel) = app.files.timeline.search_cancel.take() {
+                    cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+            }
+            recordings::leave_replay(app);
+            if layout != Layout::Chat {
+                app.chat.switching = false;
+                app.chat.switch_request = app.chat.switch_request.saturating_add(1);
+            }
             if layout != Layout::Services {
                 app.services.runtime.stop_container_log();
             }
@@ -2510,6 +3304,9 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Cycle(forward) => cycle(app, forward),
         Msg::DismissStatus => app.status.clear(),
         Msg::ToggleResume => {
+            app.shell_history.open = false;
+            app.shell_history.request = app.shell_history.request.saturating_add(1);
+            app.resume_check_request = app.resume_check_request.saturating_add(1);
             app.show_resume = !app.show_resume;
             app.show_folders = false;
             app.show_new = false;
@@ -2517,18 +3314,147 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             background::close_settings(app);
             if app.show_resume {
                 app.resumable = None;
-                return load_resumable(app.settings.folder.clone());
+                app.resume_project = app.settings.folder.clone();
+                app.resume_agent = None;
+                app.resume_query.clear();
+                return self::resume::refresh(app);
+            }
+            app.resume_request = app.resume_request.saturating_add(1);
+        }
+        Msg::ResumeList {
+            request,
+            entries,
+            stamps,
+            missing,
+        } => {
+            if request == app.resume_request && app.show_resume {
+                let open: std::collections::HashSet<&str> = app
+                    .panes
+                    .iter()
+                    .filter_map(|pane| pane.agent_session.as_deref())
+                    .collect();
+                let replaced: Vec<String> = stamps.keys().cloned().collect();
+                let existing = app.resumable.take().unwrap_or_default();
+                let retained = existing.into_iter().filter(|entry| {
+                    !replaced
+                        .iter()
+                        .any(|folder| crate::recent::same(folder, &entry.folder))
+                });
+                app.resumable = Some(
+                    retained
+                        .chain(entries)
+                        .filter(|entry| !open.contains(entry.session.id.as_str()))
+                        .collect(),
+                );
+                app.resume_stamps.extend(stamps);
+                app.resume_missing.retain(|folder| {
+                    !replaced
+                        .iter()
+                        .any(|changed| crate::recent::same(changed, folder))
+                });
+                app.resume_missing.extend(missing);
+                app.resume_watcher_ready = true;
+                app.resume_loading = false;
+                app.resume_loaded_at = Some(std::time::Instant::now());
             }
         }
-        Msg::ResumeList(list) => app.resumable = Some(without_open(app, list)),
-        Msg::Resume(session) => resume(app, &session),
+        Msg::ResumeProbed {
+            request,
+            stamps,
+            missing,
+        } => return self::resume::probed(app, request, stamps, missing),
+        Msg::Resume(entry) => return resume(app, &entry),
+        Msg::ResumeChecked {
+            request,
+            entry,
+            result,
+        } => resume_checked(app, request, entry, result),
+        Msg::ResumeProject(project) => {
+            app.resume_project = project;
+            app.resume_project_menu = false;
+        }
+        Msg::ToggleResumeProjects => app.resume_project_menu = !app.resume_project_menu,
+        Msg::ResumeAgent(agent) => app.resume_agent = agent,
+        Msg::ResumeQuery(query) => app.resume_query = query,
+        Msg::ToggleShellHistory => {
+            let open = !app.shell_history.open;
+            app.show_new = false;
+            app.resume_request = app.resume_request.saturating_add(1);
+            app.resume_check_request = app.resume_check_request.saturating_add(1);
+            app.show_resume = false;
+            app.show_folders = false;
+            app.shell_history.open = open;
+            if open {
+                let folder = self::shell_history::project_folder(app);
+                app.shell_history.folder = Some(folder.clone());
+                app.shell_history.entries = None;
+                app.shell_history.loading = true;
+                app.shell_history.request = app.shell_history.request.saturating_add(1);
+                app.shell_history_query.clear();
+                return self::shell_history::load(folder, app.shell_history.request);
+            } else {
+                app.shell_history.request = app.shell_history.request.saturating_add(1);
+            }
+        }
+        Msg::ShellHistoryLoaded {
+            folder,
+            request,
+            entries,
+        } => {
+            if app.shell_history.open
+                && request == app.shell_history.request
+                && app.shell_history.folder.as_deref() == Some(&folder)
+            {
+                match entries {
+                    Ok((entries, recovered)) => {
+                        app.shell_history.entries = Some(entries);
+                        if recovered && !app.shell_history.recovery_reported {
+                            app.status =
+                                "Damaged shell history was moved aside. A new history has started."
+                                    .into();
+                            app.shell_history.recovery_reported = true;
+                        }
+                    }
+                    Err(error) => {
+                        app.shell_history.entries = Some(Vec::new());
+                        app.status = error;
+                    }
+                }
+                app.shell_history.loading = false;
+            }
+        }
+        Msg::ShellHistorySaved(Ok(recovered)) => {
+            if recovered && !app.shell_history.recovery_reported {
+                app.status =
+                    "Damaged shell history was moved aside. A new history has started.".into();
+                app.shell_history.recovery_reported = true;
+            }
+        }
+        Msg::ShellHistorySaved(Err(error)) => app.status = error,
+        Msg::TypeShellHistory(command) => {
+            app.shell_history.open = false;
+            if let Some(pane) = app.panes.get(app.focused) {
+                app.send(dawsha_core::message::Message::Input {
+                    session: pane.snapshot.session,
+                    bytes: command.into_bytes(),
+                });
+            }
+        }
+        Msg::ShellHistorySearch(query) => app.shell_history_query = query,
         Msg::ToggleFolders => {
+            app.shell_history.open = false;
+            app.shell_history.request = app.shell_history.request.saturating_add(1);
+            app.resume_check_request = app.resume_check_request.saturating_add(1);
             app.show_folders = !app.show_folders;
             app.show_more = false;
             background::close_settings(app);
             app.show_new = false;
         }
         Msg::ToggleNew => {
+            app.resume_request = app.resume_request.saturating_add(1);
+            app.resume_check_request = app.resume_check_request.saturating_add(1);
+            app.shell_history.request = app.shell_history.request.saturating_add(1);
+            app.shell_history.open = false;
             app.show_new = !app.show_new;
             app.show_folders = false;
             app.show_resume = false;
@@ -2547,10 +3473,12 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 app.instructions.confirm_discard = true;
                 return Task::none();
             }
-            use_folder(app, &folder);
+            let opened = use_folder(app, &folder);
             if app.show_settings {
-                return crate::instruction_files::load(app);
+                let rules = crate::instruction_files::load(app);
+                return Task::batch([opened, rules]);
             }
+            return opened;
         }
         Msg::Picked(None) => {}
         Msg::SetTheme(theme) => change_settings(app, |s| s.theme = theme),

@@ -102,8 +102,8 @@ fn wrap_for(folder: String, message: FilesMsg) -> Msg {
 pub(super) fn update(app: &mut App, message: FilesMsg) -> Task<Msg> {
     match message {
         FilesMsg::ScmFolderDone(folder, message) => {
-            if app.files.folder.as_deref() != Some(folder.as_str()) {
-                if let Some(state) = app.files.folder_states.get_mut(&folder) {
+            if !app.files.shows_folder(Some(&folder)) {
+                if let Some(state) = app.files.hidden_state_mut(&folder) {
                     state.scm.busy = false;
                     state.scm.baseline_busy = false;
                     state.scm.history_busy = false;

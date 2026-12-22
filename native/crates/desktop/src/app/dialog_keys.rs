@@ -30,6 +30,12 @@ pub(super) fn dialog_key(app: &mut App, event: &keyboard::Event) -> Option<Task<
 
 /// The message that cancels the open dialog, or None when no dialog is open.
 pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
+    if app.keyboard.settings.restore_ask {
+        return Some(Msg::Commands(super::palette::CommandMsg::CancelRestore));
+    }
+    if app.keyboard.sheet.is_some() {
+        return Some(Msg::Commands(super::palette::CommandMsg::CloseSheet));
+    }
     let files = &app.files;
     if app.panel.open
         && app.panel.tab == crate::panel::PanelTab::Accounts

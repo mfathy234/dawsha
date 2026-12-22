@@ -2,7 +2,7 @@
 
 use super::editor::{self, DiskNotice};
 use crate::app::{App, Msg};
-use crate::files_load::{save_editor, DiskStamp, SaveFailure, Saved};
+use crate::files_load::{save_editor_with_encoding_and_bom, DiskStamp, SaveFailure, Saved};
 use crate::files_ui::{CloseChoice, DiskDialog, FilesMsg, FilesState};
 use iced::Task;
 
@@ -12,7 +12,7 @@ fn wrap(message: FilesMsg) -> Msg {
 
 pub(super) fn find_next(state: &mut FilesState) {
     let query = state.find_query.clone();
-    let Some(document) = editor::active_document_mut(state) else {
+    let Some(document) = editor::active_document_for_reading(state) else {
         return;
     };
     let options = dawsha_editor::FindOptions::default();
@@ -38,7 +38,7 @@ pub(super) fn find_next(state: &mut FilesState) {
 pub(super) fn replace_current(state: &mut FilesState) {
     let query = state.find_query.clone();
     let replacement = state.find_replacement.clone();
-    let Some(document) = editor::active_document_mut(state) else {
+    let Some(document) = editor::active_document_for_editing(state) else {
         return;
     };
     let selected = document.editor.selections().primary();
@@ -68,7 +68,7 @@ pub(super) fn replace_current(state: &mut FilesState) {
 pub(super) fn replace_all(state: &mut FilesState) {
     let query = state.find_query.clone();
     let replacement = state.find_replacement.clone();
-    let Some(document) = editor::active_document_mut(state) else {
+    let Some(document) = editor::active_document_for_editing(state) else {
         return;
     };
     let Ok(changes) = dawsha_editor::find::replace_all(
@@ -83,9 +83,14 @@ pub(super) fn replace_all(state: &mut FilesState) {
     let _ = document.editor.apply(edit);
 }
 
+/// A pointer position in the editor's content, when it is scrolled sideways.
+pub(super) fn scrolled(point: iced::Point, x: f32) -> iced::Point {
+    iced::Point::new(point.x + x, point.y)
+}
+
 pub(super) fn pointer_pressed(app: &mut App) -> bool {
     app.files.editor_focus = true;
-    let point = app.files.editor_pointer;
+    let point = scrolled(app.files.editor_pointer, app.files.editor_scroll_x);
     let font_size = app.settings.font_size;
     let modifiers = app.files.editor_modifiers;
     let scroll_offset = app.files.editor_scroll_offset;
@@ -115,7 +120,7 @@ pub(super) fn pointer_pressed(app: &mut App) -> bool {
         2 => editor::PointerClick::Double,
         _ => editor::PointerClick::Triple,
     };
-    let Some(document) = editor::active_document_mut(&mut app.files) else {
+    let Some(document) = editor::active_document_for_reading(&mut app.files) else {
         return false;
     };
     if modifiers.control() && !modifiers.alt() && !modifiers.shift() {
@@ -144,7 +149,8 @@ pub(super) fn pointer_moved(app: &mut App, point: iced::Point) {
     };
     let font_size = app.settings.font_size;
     let scroll_offset = app.files.editor_scroll_offset;
-    let Some(document) = editor::active_document_mut(&mut app.files) else {
+    let point = scrolled(point, app.files.editor_scroll_x);
+    let Some(document) = editor::active_document_for_reading(&mut app.files) else {
         return;
     };
     let head =
@@ -174,12 +180,17 @@ pub(super) fn close_tab(app: &mut App, index: usize) {
 }
 
 fn close_path(app: &mut App, path: &str) {
+    let active_before = app.files.active_path().map(str::to_string);
     let Some(index) = app.files.tabs.iter().position(|tab| tab.path == path) else {
         return;
     };
     app.files.close_tab(index);
     app.files.editors.remove(path);
+    app.files.encoding_requests.remove(path);
     app.files.nav_history.forget(path);
+    if app.files.active_path() != active_before.as_deref() {
+        super::editor_tabs::clear_history(&mut app.files);
+    }
 }
 
 pub(super) fn close_choice(app: &mut App, choice: CloseChoice) -> Task<Msg> {
@@ -221,6 +232,10 @@ pub(super) fn save_path(app: &mut App, path: &str, expected: Option<DiskStamp>) 
     let Some(document) = app.files.editors.get_mut(path) else {
         return Task::none();
     };
+    if document.read_only {
+        app.files.notice = Some("This large file is read-only.".to_string());
+        return Task::none();
+    }
     if document.saving {
         return Task::none();
     }
@@ -230,8 +245,20 @@ pub(super) fn save_path(app: &mut App, path: &str, expected: Option<DiskStamp>) 
     let bytes = document.editor.to_bytes();
     let sent = bytes.clone();
     let original = document.saved_text.clone();
+    let encoding = document.encoding.clone();
+    let bom = document.bom;
     Task::perform(
-        async move { save_editor(&folder, &path, &bytes, &original, expected) },
+        async move {
+            save_editor_with_encoding_and_bom(
+                &folder,
+                &path,
+                &bytes,
+                &original,
+                expected,
+                Some(&encoding),
+                bom,
+            )
+        },
         move |result| {
             wrap(FilesMsg::EditorSaved(
                 result_path.clone(),
@@ -258,11 +285,15 @@ pub(super) fn saved(
     };
     document.saving = false;
     let closing = app.files.close_after_save.as_deref() == Some(path);
+    let mut history_record = None;
     if closing {
         app.files.close_after_save = None;
     }
     match result {
         Ok(saved) => {
+            if let Some(folder) = app.files.folder.as_deref() {
+                history_record = Some((folder.to_string(), path.to_string(), saved.text.clone()));
+            }
             document.saved_text = saved.text;
             document.disk = saved.stamp;
             document.notice = None;
@@ -287,5 +318,7 @@ pub(super) fn saved(
         }
         Err(SaveFailure::Failed(error)) => app.files.notice = Some(error),
     }
-    Task::none()
+    history_record.map_or_else(Task::none, |(folder, path, text)| {
+        super::local_history::queue_saved_record(app, folder, path, text)
+    })
 }
