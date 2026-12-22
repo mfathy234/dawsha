@@ -253,12 +253,10 @@ fn git_text_bounded(root: &Path, args: &[&str], limit: usize) -> Result<(String,
         .spawn()
         .map_err(|_| "Could not start Git to read this commit diff.".to_string())?;
     let Some(mut stdout) = child.stdout.take() else {
-        child
-            .kill()
-            .map_err(|_| "Could not stop Git after its output pipe failed.".to_string())?;
-        child
-            .wait()
-            .map_err(|_| "Could not stop Git after its output pipe failed.".to_string())?;
+        stop_child(
+            &mut child,
+            "Could not stop Git after its output pipe failed.",
+        )?;
         return Err("Could not read this commit diff.".to_string());
     };
     let (sender, receiver) = mpsc::channel();
@@ -275,44 +273,32 @@ fn git_text_bounded(root: &Path, args: &[&str], limit: usize) -> Result<(String,
     let bytes = match receiver.recv_timeout(DIFF_TIMEOUT) {
         Ok(Ok(bytes)) => bytes,
         Ok(Err(_)) => {
-            child
-                .kill()
-                .map_err(|_| "Could not stop Git after reading its output failed.".to_string())?;
-            child
-                .wait()
-                .map_err(|_| "Could not stop Git after reading its output failed.".to_string())?;
+            stop_child(
+                &mut child,
+                "Could not stop Git after reading its output failed.",
+            )?;
             return Err("Could not read this commit diff.".to_string());
         }
         Err(_) => {
-            child
-                .kill()
-                .map_err(|_| "Could not stop Git after its time limit.".to_string())?;
-            child
-                .wait()
-                .map_err(|_| "Could not stop Git after its time limit.".to_string())?;
+            stop_child(&mut child, "Could not stop Git after its time limit.")?;
             return Err("Git took too long to read this commit diff.".to_string());
         }
     };
     let truncated = bytes.len() > limit;
     if truncated {
         match child.try_wait() {
-            Ok(Some(status)) if status.success() => {}
-            Ok(Some(_)) => return Err("Could not read this commit diff.".to_string()),
+            Ok(Some(_)) => {}
             Ok(None) => {
-                child
-                    .kill()
-                    .map_err(|_| "Could not stop Git after reaching the diff limit.".to_string())?;
-                child
-                    .wait()
-                    .map_err(|_| "Could not stop Git after reaching the diff limit.".to_string())?;
+                stop_child(
+                    &mut child,
+                    "Could not stop Git after reaching the diff limit.",
+                )?;
             }
             Err(_) => {
-                child.kill().map_err(|_| {
-                    "Could not stop Git after checking its status failed.".to_string()
-                })?;
-                child.wait().map_err(|_| {
-                    "Could not stop Git after checking its status failed.".to_string()
-                })?;
+                stop_child(
+                    &mut child,
+                    "Could not stop Git after checking its status failed.",
+                )?;
                 return Err("Could not check Git after reading the diff.".to_string());
             }
         }
@@ -324,21 +310,14 @@ fn git_text_bounded(root: &Path, args: &[&str], limit: usize) -> Result<(String,
                 Ok(Some(_)) => return Err("Could not read this commit diff.".to_string()),
                 Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(10)),
                 Ok(None) => {
-                    child
-                        .kill()
-                        .map_err(|_| "Could not stop Git after its time limit.".to_string())?;
-                    child
-                        .wait()
-                        .map_err(|_| "Could not stop Git after its time limit.".to_string())?;
+                    stop_child(&mut child, "Could not stop Git after its time limit.")?;
                     return Err("Git took too long to read this commit diff.".to_string());
                 }
                 Err(_) => {
-                    child.kill().map_err(|_| {
-                        "Could not stop Git after checking its status failed.".to_string()
-                    })?;
-                    child.wait().map_err(|_| {
-                        "Could not stop Git after checking its status failed.".to_string()
-                    })?;
+                    stop_child(
+                        &mut child,
+                        "Could not stop Git after checking its status failed.",
+                    )?;
                     return Err("Could not check Git after reading the diff.".to_string());
                 }
             }
@@ -346,6 +325,12 @@ fn git_text_bounded(root: &Path, args: &[&str], limit: usize) -> Result<(String,
     }
     let shown = bytes.get(..limit).unwrap_or(bytes.as_slice());
     Ok((String::from_utf8_lossy(shown).into_owned(), truncated))
+}
+
+fn stop_child(child: &mut std::process::Child, message: &str) -> Result<(), String> {
+    child.kill().map_err(|_| message.to_string())?;
+    child.wait().map_err(|_| message.to_string())?;
+    Ok(())
 }
 
 fn lines(value: &str) -> Vec<String> {

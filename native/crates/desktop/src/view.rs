@@ -306,7 +306,12 @@ fn pane_header<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Elemen
         ui::pane_title(&look, focused, format!("{} · {}", i + 1, pane.name)).into(),
     ];
     if let Some(launch) = pane.launch.as_ref() {
-        if let Some(status) = app.pane_git_status.get(&launch.cwd) {
+        if let Some(status) = app
+            .pane_git_roots
+            .get(&launch.cwd)
+            .and_then(|root| app.pane_git_status.get(root))
+            .or_else(|| app.pane_git_status.get(&launch.cwd))
+        {
             match status {
                 crate::app::PaneGitStatus::Ready(status) => {
                     if let Some(branch) = status.info.branch.as_deref() {

@@ -363,6 +363,8 @@ pub struct App {
     pub panes: Vec<Pane>,
     /// Git status cached for pane folders; views only read this background result.
     pub pane_git_status: HashMap<String, PaneGitStatus>,
+    /// Repository roots discovered by the pane status workers, keyed by pane folder.
+    pub pane_git_roots: HashMap<String, String>,
     /// Next time pane Git status may be refreshed.
     pub pane_git_due: Option<std::time::Instant>,
     /// Whether a pane Git status worker is running.
@@ -400,6 +402,8 @@ pub struct App {
     pub pending_autostart: Vec<usize>,
     /// When the window started.
     pub started: std::time::Instant,
+    /// Unix time at window startup, used to distinguish live starts from reconnect snapshots.
+    pub started_unix_ms: u64,
     /// When the panes' agent sessions were last matched.
     pub last_session_scan: Option<std::time::Instant>,
     /// Whether a session match is running off the window's thread.
@@ -561,9 +565,12 @@ pub enum Msg {
     OpenPaneGit(usize),
     /// Git status for each folder captured by one pane poll.
     PaneGitStatusDone(String, PaneGitStatus),
+    /// Git statuses for folders resolved together on the worker so one repository is read once.
+    PaneGitStatusBatchDone(Vec<(String, PaneGitStatus)>),
     /// The repository baseline recorded when one session started.
     SessionBaselineDone(
         SessionId,
+        u64,
         String,
         Result<dawsha_git::SessionBaseline, String>,
     ),
@@ -970,6 +977,7 @@ impl App {
             status,
             panes: Vec::new(),
             pane_git_status: HashMap::new(),
+            pane_git_roots: HashMap::new(),
             pane_git_due: None,
             pane_git_loading: std::collections::HashSet::new(),
             focused: 0,
@@ -991,6 +999,11 @@ impl App {
             last_status_scan: None,
             pending_autostart: Vec::new(),
             started: std::time::Instant::now(),
+            started_unix_ms: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .ok()
+                .and_then(|duration| u64::try_from(duration.as_millis()).ok())
+                .unwrap_or(u64::MAX),
             last_session_scan: None,
             session_scan_running: false,
             launches: HashMap::new(),
@@ -1195,8 +1208,13 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     match msg {
         Msg::CliRequest(request, reply) => return crate::cli::handle(app, request, reply),
         Msg::PaneGitStatusDone(folder, status) => git_status::loaded(app, folder, status),
-        Msg::SessionBaselineDone(session, folder, result) => {
-            return files::scm::session_baseline_loaded(app, session, folder, result);
+        Msg::PaneGitStatusBatchDone(statuses) => {
+            for (folder, status) in statuses {
+                git_status::loaded(app, folder, status);
+            }
+        }
+        Msg::SessionBaselineDone(session, started_at, folder, result) => {
+            return files::scm::session_baseline_loaded(app, session, started_at, folder, result);
         }
         Msg::OpenPaneGit(index) => {
             let Some(folder) = app

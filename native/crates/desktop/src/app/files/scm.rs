@@ -15,12 +15,21 @@ use crate::files_ui::{
 const REMOTE_TIMEOUT: Duration = Duration::from_secs(60);
 const UNTRACKED_STASH_TIMEOUT: Duration = Duration::from_secs(180);
 
+/// Builds the persisted key for one supervisor session lifetime.
+pub fn baseline_key(session: dawsha_core::ids::SessionId, started_at: u64) -> String {
+    format!("{}:{started_at}", session.0)
+}
+
 /// Records a session's Git baseline after the supervisor reports its working folder.
-pub fn record_session_baseline(session: dawsha_core::ids::SessionId, folder: String) -> Task<Msg> {
+pub fn record_session_baseline(
+    session: dawsha_core::ids::SessionId,
+    started_at: u64,
+    folder: String,
+) -> Task<Msg> {
     let result_folder = folder.clone();
     Task::perform(
         async move { dawsha_git::session_baseline(&folder) },
-        move |result| Msg::SessionBaselineDone(session, result_folder, result),
+        move |result| Msg::SessionBaselineDone(session, started_at, result_folder, result),
     )
 }
 
@@ -28,6 +37,7 @@ pub fn record_session_baseline(session: dawsha_core::ids::SessionId, folder: Str
 pub fn session_baseline_loaded(
     app: &mut App,
     session: dawsha_core::ids::SessionId,
+    started_at: u64,
     folder: String,
     result: Result<dawsha_git::SessionBaseline, String>,
 ) -> Task<Msg> {
@@ -39,24 +49,22 @@ pub fn session_baseline_loaded(
         "at": baseline.at,
         "untracked": baseline.untracked,
     });
-    let key = session.0.to_string();
+    let Some(pane_index) = app.panes.iter().position(|pane| {
+        pane.snapshot.session == session
+            && pane
+                .launch
+                .as_ref()
+                .is_some_and(|launch| launch.started_at == started_at && launch.cwd == folder)
+    }) else {
+        return Task::none();
+    };
+    let key = baseline_key(session, started_at);
     crate::app::prefs::change_settings(app, |settings| {
         settings.session_baselines.insert(key, baseline_value);
     });
-    let Some(pane) = app
-        .panes
-        .iter_mut()
-        .find(|pane| pane.snapshot.session == session)
-    else {
+    let Some(pane) = app.panes.get_mut(pane_index) else {
         return Task::none();
     };
-    if pane
-        .launch
-        .as_ref()
-        .is_none_or(|launch| launch.cwd != folder)
-    {
-        return Task::none();
-    }
     pane.baseline = Some(baseline.clone());
     if app.files.folder.as_deref() == Some(folder.as_str())
         && app
@@ -64,7 +72,7 @@ pub fn session_baseline_loaded(
             .get(app.focused)
             .is_some_and(|focused| focused.snapshot.session == session)
     {
-        return show_session_baseline(app, session, baseline);
+        return show_session_baseline(app, session, started_at, baseline);
     }
     Task::none()
 }
@@ -73,10 +81,11 @@ pub fn session_baseline_loaded(
 pub(super) fn show_session_baseline(
     app: &mut App,
     session: dawsha_core::ids::SessionId,
+    started_at: u64,
     baseline: dawsha_git::SessionBaseline,
 ) -> Task<Msg> {
     app.files.scm.baseline = Some(baseline.clone());
-    app.files.scm.baseline_session = Some(session);
+    app.files.scm.baseline_session = Some((session, started_at));
     load_since_status(app, baseline)
 }
 const STASH_LIST_FORMAT: &str = "%gd%x09%gs";

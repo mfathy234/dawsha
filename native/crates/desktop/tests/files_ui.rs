@@ -180,7 +180,10 @@ fn switching_folders_restores_unsaved_text_and_undo_history() {
         .set_selections(dawsha_editor::Selections::at(5));
     second.editor.insert_text("!").expect("second edit enters");
     state.editors.insert("README.md".into(), second);
-    assert_eq!(state.dirty_paths(), vec!["README.md", "README.md"]);
+    assert_eq!(
+        state.dirty_paths(),
+        vec!["C:/work/one — README.md", "C:/work/two — README.md"]
+    );
     assert!(state.listing.is_none());
     assert_eq!(state.active_path(), Some("README.md"));
     assert_eq!(state.editors["README.md"].editor.text(), "there!");
@@ -196,6 +199,20 @@ fn switching_folders_restores_unsaved_text_and_undo_history() {
     assert!(document.editor.is_dirty());
     document.editor.undo().expect("undo restores prior text");
     assert_eq!(document.editor.text(), "hello");
+}
+
+#[test]
+fn an_idle_folder_is_dropped_but_the_ignored_files_choice_is_shared() {
+    let mut state = FilesState::default();
+    state.set_folder(Some("C:/work/one".into()));
+    state.toggle_ignored();
+    state.listing = Some(listing());
+    state.set_folder(Some("C:/work/two".into()));
+
+    assert!(state.folder_states.is_empty());
+    assert!(state.show_ignored);
+    state.set_folder(Some("C:/work/one".into()));
+    assert!(state.show_ignored);
 }
 
 #[test]

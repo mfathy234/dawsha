@@ -241,17 +241,39 @@ impl FilesState {
 
     /// Returns the names of dirty documents in this folder and every retained folder.
     pub fn dirty_paths(&self) -> Vec<String> {
-        let mut paths = self
-            .editors
-            .values()
-            .filter(|document| document.is_dirty())
-            .map(|document| document.path.clone())
+        let mut entries = Vec::new();
+        self.collect_dirty_paths(&mut entries);
+        let multiple_folders = entries
+            .iter()
+            .map(|(folder, _)| folder)
+            .collect::<std::collections::HashSet<_>>()
+            .len()
+            > 1;
+        let mut paths = entries
+            .into_iter()
+            .map(|(folder, path)| {
+                if multiple_folders {
+                    format!("{folder} — {path}")
+                } else {
+                    path
+                }
+            })
             .collect::<Vec<_>>();
-        for state in self.folder_states.values() {
-            paths.extend(state.dirty_paths());
-        }
         paths.sort();
         paths
+    }
+
+    fn collect_dirty_paths(&self, paths: &mut Vec<(String, String)>) {
+        let folder = self.folder.as_deref().unwrap_or_default().to_string();
+        paths.extend(
+            self.editors
+                .values()
+                .filter(|document| document.is_dirty())
+                .map(|document| (folder.clone(), document.path.clone())),
+        );
+        for state in self.folder_states.values() {
+            state.collect_dirty_paths(paths);
+        }
     }
 }
 
@@ -482,7 +504,7 @@ pub struct ScmState {
     /// Snapshot recorded for session-since comparisons.
     pub baseline: Option<dawsha_git::SessionBaseline>,
     /// Session whose baseline is currently shown.
-    pub baseline_session: Option<dawsha_core::ids::SessionId>,
+    pub baseline_session: Option<(dawsha_core::ids::SessionId, u64)>,
     /// Files changed after the recorded baseline.
     pub since_status: Option<dawsha_git::RepoStatus>,
     /// Selected file diff against the session baseline.
@@ -520,9 +542,15 @@ impl FilesState {
         if self.folder == folder {
             return false;
         }
+        let show_ignored = self.show_ignored;
         let mut folders = std::mem::take(&mut self.folder_states);
         let previous = std::mem::take(self);
-        if let Some(previous_folder) = previous.folder.clone() {
+        folders.retain(|_, state| state.should_retain_when_hidden());
+        if let Some(previous_folder) = previous
+            .folder
+            .clone()
+            .filter(|_| previous.should_retain_when_hidden())
+        {
             folders.insert(previous_folder, Box::new(previous));
         }
         let mut next = folder
@@ -531,8 +559,26 @@ impl FilesState {
             .map_or_else(Self::default, |state| *state);
         next.folder = folder;
         next.folder_states = folders;
+        next.show_ignored = show_ignored;
         *self = next;
         true
+    }
+
+    fn should_retain_when_hidden(&self) -> bool {
+        !self.tabs.is_empty()
+            || self.editors.values().any(|document| document.is_dirty())
+            || self.loading
+            || self.writing
+            || self.debug.loading
+            || self.debug.session.is_some()
+            || self.testing.running
+            || self.testing.discovering
+            || self.profiler.busy
+            || self.profiler.counters_running
+            || self.profiler.counter_read_pending
+            || self.scm.busy
+            || self.scm.baseline_busy
+            || self.scm.history_busy
     }
 
     /// Expands a folder that is closed, or closes one that is open.
@@ -722,6 +768,8 @@ pub type DebugLoad = Result<
 /// A message of the Files layout.
 #[derive(Debug, Clone)]
 pub enum FilesMsg {
+    /// A Files worker completed for the folder where it started.
+    FolderDone(String, Box<FilesMsg>),
     /// Refresh source control status.
     ScmRefresh,
     /// A source control worker completed.

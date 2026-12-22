@@ -74,9 +74,13 @@ fn pane_header_receives_current_branch_and_sync_counts_from_a_folder_tagged_resu
         &mut window,
         Msg::PaneGitStatusDone(folder_text.clone(), PaneGitStatus::Ready(status)),
     );
+    let root = window
+        .pane_git_roots
+        .get(&folder_text)
+        .expect("pane folder resolves to a repository root");
     let pane_status = window
         .pane_git_status
-        .get(&folder_text)
+        .get(root)
         .and_then(|result| match result {
             PaneGitStatus::Ready(status) => Some(status),
             _ => None,
@@ -129,6 +133,80 @@ fn pane_git_polling_does_not_start_while_the_window_is_hidden() {
 }
 
 #[test]
+fn pane_status_is_cached_by_repository_root_for_nested_pane_folders() {
+    let folder = repo("shared-root");
+    let nested = folder.join("nested");
+    fs::create_dir_all(&nested).expect("nested folder creates");
+    let root_text = folder.to_string_lossy().into_owned();
+    let nested_text = nested.to_string_lossy().into_owned();
+    let status = PaneGitStatus::Ready(
+        dawsha_git::repo_status_typed(&root_text).expect("repository status reads"),
+    );
+    let repository_root = match &status {
+        PaneGitStatus::Ready(status) => status.root.clone(),
+        PaneGitStatus::NotRepository | PaneGitStatus::Failed(_) => {
+            panic!("temporary repository status should be ready")
+        }
+    };
+    let snapshot = |session| Snapshot {
+        session: SessionId(session),
+        generation: 1,
+        seq: 0,
+        cols: 20,
+        rows: 2,
+        lines: vec![String::new(), String::new()],
+        styles: Vec::new(),
+        cursor: Cursor { row: 0, col: 0 },
+    };
+    let mut window = App::new(None, String::new(), Settings::default());
+    for (session, cwd) in [(84, root_text.clone()), (85, nested_text.clone())] {
+        let mut pane = Pane::new(snapshot(session), Kind::Shell);
+        pane.launch = Some(Launch {
+            pid: 0,
+            started_at: 0,
+            cwd,
+        });
+        window.panes.push(pane);
+    }
+    let _task = app::update(
+        &mut window,
+        Msg::PaneGitStatusDone(root_text.clone(), status.clone()),
+    );
+    let _task = app::update(
+        &mut window,
+        Msg::PaneGitStatusDone(nested_text.clone(), status),
+    );
+
+    let _task = app::update(&mut window, Msg::Tick);
+
+    assert_eq!(
+        window.pane_git_roots.get(&root_text),
+        Some(&repository_root)
+    );
+    assert_eq!(
+        window.pane_git_roots.get(&nested_text),
+        Some(&repository_root)
+    );
+    assert_eq!(window.pane_git_status.len(), 1);
+    assert!(window.pane_git_loading.is_empty());
+}
+
+#[test]
+fn repository_status_reports_a_typed_not_repository_result_for_a_real_folder() {
+    let folder = std::env::temp_dir().join(format!(
+        "dawsha-pane-git-not-repository-{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).expect("temporary non-repository folder creates");
+
+    assert_eq!(
+        dawsha_git::repo_status_typed(&folder.to_string_lossy()),
+        Err(dawsha_git::RepoStatusError::NotRepository)
+    );
+}
+
+#[test]
 fn session_baseline_is_attached_to_the_pane_and_shown_for_its_folder() {
     let folder = repo("baseline");
     let folder_text = folder.to_string_lossy().into_owned();
@@ -155,11 +233,58 @@ fn session_baseline_is_attached_to_the_pane_and_shown_for_its_folder() {
     let _task = dawsha_desktop::app::files::scm::session_baseline_loaded(
         &mut window,
         SessionId(83),
+        0,
         folder_text,
         Ok(baseline.clone()),
     );
     assert_eq!(window.panes[0].baseline, Some(baseline));
-    assert_eq!(window.files.scm.baseline_session, Some(SessionId(83)));
+    assert_eq!(window.files.scm.baseline_session, Some((SessionId(83), 0)));
+}
+
+#[test]
+fn restarting_a_numbered_session_uses_a_distinct_baseline_key() {
+    assert_ne!(
+        dawsha_desktop::app::files::scm::baseline_key(SessionId(1), 1_700_000_000_000),
+        dawsha_desktop::app::files::scm::baseline_key(SessionId(1), 1_700_000_100_000)
+    );
+}
+
+#[test]
+fn a_pane_without_a_baseline_clears_the_previous_session_list() {
+    let folder = repo("missing-baseline");
+    let folder_text = folder.to_string_lossy().into_owned();
+    let mut pane = Pane::new(
+        Snapshot {
+            session: SessionId(86),
+            generation: 1,
+            seq: 0,
+            cols: 20,
+            rows: 2,
+            lines: vec![String::new(), String::new()],
+            styles: Vec::new(),
+            cursor: Cursor { row: 0, col: 0 },
+        },
+        Kind::Shell,
+    );
+    pane.launch = Some(Launch {
+        pid: 0,
+        started_at: 10,
+        cwd: folder_text.clone(),
+    });
+    let mut window = App::new(None, String::new(), Settings::default());
+    window.panes.push(pane);
+    window.files.set_folder(Some(folder_text.clone()));
+    window.layout = dawsha_desktop::app::Layout::Files;
+    window.files.scm.baseline =
+        Some(dawsha_git::session_baseline(&folder_text).expect("previous baseline reads"));
+    window.files.scm.baseline_session = Some((SessionId(1), 1));
+    window.files.scm.since_status =
+        Some(dawsha_git::repo_status(&folder_text).expect("previous status reads"));
+
+    let _task = app::update(&mut window, Msg::Tick);
+
+    assert!(window.files.scm.baseline.is_none());
+    assert!(window.files.scm.since_status.is_none());
 }
 
 #[test]
