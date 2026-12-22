@@ -123,6 +123,17 @@ pub(super) fn pane_header<'a>(
             branch_at = 1;
         }
     }
+    if let Some((_, slot)) = crate::app::compare::side_of(app, pane.snapshot.session) {
+        let words = crate::app::compare::slot_label(slot);
+        let tone = if focused { Tone::Accent } else { Tone::Muted };
+        let chip = ui::tip_on(
+            &look,
+            ui::chip(&look, tone, words),
+            format!("Side {words} of a comparison"),
+        );
+        add(chip, chip_width(words), &mut used);
+        branch_at += 1;
+    }
     // The branch goes here, sized last: it takes only what the buttons and the name leave.
     if let Some(words) = note(pane, fit.long_note) {
         let tone = if focused {
@@ -342,6 +353,36 @@ pub(super) fn menu_extras<'a>(app: &App, look: &Look, i: usize) -> Vec<Element<'
             .into_iter()
             .map(|(label, press)| item(label, press)),
     );
+    if crate::app::merge_back::pane_worktree(pane).is_some() {
+        let merge = Msg::Merge(crate::app::merge_back::MergeMsg::Open(session));
+        items.push(ui::menu_item(
+            look,
+            ui::Lead::Icon(icons::COMMIT),
+            "Merge back…",
+            None,
+            false,
+            Some(merge),
+        ));
+    }
+    if let Some((pair, _)) = crate::app::compare::side_of(app, pane.snapshot.session) {
+        use crate::app::compare::CompareMsg;
+        // A pair side by side has these in its footer.
+        let footer = crate::app::compare::groups(app)
+            .iter()
+            .any(|(grouped, _)| grouped.short == pair.short);
+        if !footer {
+            let short = pair.short.clone();
+            let mut pair_item = |label: &str, message: CompareMsg| {
+                items.push(item(label.into(), Some(Msg::Compare(message))));
+            };
+            pair_item("Keep A", CompareMsg::Keep(short.clone(), 0));
+            pair_item("Keep B", CompareMsg::Keep(short.clone(), 1));
+            pair_item("Keep both", CompareMsg::KeepBoth(short.clone()));
+            if pair.sides.is_some() {
+                pair_item("Diff A vs B", CompareMsg::Diff(short));
+            }
+        }
+    }
     items
 }
 

@@ -156,7 +156,7 @@ pub(super) fn forget(app: &mut App, i: usize) {
     }
 }
 
-fn change(app: &mut App, session: u64, edit: impl FnOnce(&mut Mine)) {
+pub(super) fn change(app: &mut App, session: u64, edit: impl FnOnce(&mut Mine)) {
     let Some(i) = at(app, session) else { return };
     edit(&mut app.panes[i].mine);
     name_panes(&mut app.panes);

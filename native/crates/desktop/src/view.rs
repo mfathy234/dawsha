@@ -6,6 +6,10 @@ use crate::theme::{palette, Palette, GAP, PANEL_WIDTH, PANE_PAD};
 use iced::widget::{center, column, container, mouse_area, row, stack, text};
 use iced::{window, Element, Length, Padding};
 
+/// The height of a compared pair's header and footer, as the released app's.
+pub(crate) const COMPARE_HEAD: f32 = 40.0;
+pub(crate) const COMPARE_FOOT: f32 = 48.0;
+
 mod account_card;
 mod account_prefs;
 mod accounts;
@@ -18,6 +22,7 @@ mod chat_links;
 mod chat_turns;
 mod clips;
 mod companion;
+mod compare;
 pub mod connected_accounts;
 mod db;
 pub mod delivery;
@@ -61,6 +66,7 @@ mod layout_check;
 mod mcp;
 mod mcp_form;
 mod menus;
+mod merge_back;
 pub mod mini;
 mod missions;
 mod missions_details;
@@ -74,6 +80,7 @@ mod panel;
 mod pr_watch;
 mod recordings;
 mod replay;
+mod rewind;
 mod services;
 mod services_containers;
 mod services_logs;
@@ -285,6 +292,18 @@ fn main_view(app: &App) -> Element<'_, Msg> {
         if let Some(dialog) = files_scm::switch_dialog(&app.files.scm, &crate::ui::Look::new(p)) {
             layers = layers.push(dialog);
         }
+    }
+    if let Some(layer) = merge_back::layer(app, p) {
+        layers = layers.push(layer);
+    }
+    if let Some(layer) = compare::layer(app, p) {
+        layers = layers.push(layer);
+    }
+    for layer in rewind::layers(app, p) {
+        layers = layers.push(layer);
+    }
+    if let Some(toast) = nudge_toast(app, p) {
+        layers = layers.push(toast);
     }
     for layer in turn_dialogs::layers(app, &crate::ui::Look::new(p)) {
         layers = layers.push(layer);
@@ -550,6 +569,16 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
         return sessions::board::board(app, p);
     }
     let mut layer = stack![].width(Length::Fill).height(Length::Fill);
+    for (pair, area) in crate::app::compare::groups(app) {
+        layer = layer.push(
+            container(compare::group(app, pair, area, p)).padding(Padding {
+                top: area.y,
+                left: area.x,
+                right: 0.0,
+                bottom: 0.0,
+            }),
+        );
+    }
     for (i, rect) in app.visible() {
         let Some(pane) = app.panes.get(i) else {
             continue;
@@ -606,6 +635,23 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
             .into(),
         None => panes,
     }
+}
+
+/// The one notice about worktrees left from closed sessions.
+fn nudge_toast(app: &App, p: Palette) -> Option<Element<'_, Msg>> {
+    use crate::app::cleanup_nudge::NudgeMsg;
+    let (_, name, count) = app.nudge.offer.as_ref()?;
+    let look = crate::ui::Look::new(p);
+    let clean = crate::ui::btn(&look, crate::ui::Kind::Ghost, "Clean up")
+        .size(crate::ui::Size::Sm)
+        .on_press(Msg::Nudge(NudgeMsg::CleanUp));
+    Some(crate::ui::toast(
+        &look,
+        crate::ui::Severity::Info,
+        dawsha_workspace::nudge_text(name, *count),
+        vec![clean.into()],
+        Msg::Nudge(NudgeMsg::Dismiss),
+    ))
 }
 
 fn empty_state(app: &App, p: Palette) -> Element<'_, Msg> {

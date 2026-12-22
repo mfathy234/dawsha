@@ -31,6 +31,8 @@ use std::time::Duration;
 mod checks;
 mod commit;
 mod diff;
+mod rewind;
+mod try_again;
 
 use checks::checks_read;
 pub use checks::finished;
@@ -40,6 +42,9 @@ pub use commit::CommitRead;
 use commit::{commit_open, commit_ready, commit_run, committed, push_run};
 pub use diff::DiffRead;
 use diff::{diff_read, read_diff};
+pub use rewind::{Preview, RewindMsg, Row};
+pub(super) use try_again::tick as name_tried;
+pub use try_again::TryMade;
 
 /// What the person does on a reply card, and what the background work answers.
 #[derive(Debug, Clone)]
@@ -77,6 +82,7 @@ pub enum TurnMsg {
     SendFailures(CardKey),
     ShowOutput(Option<CardKey>),
     Snapshot(Result<(), String>),
+    Rewind(RewindMsg),
     Compact(SessionId),
     ClearAsk(SessionId),
     ClearCancel,
@@ -133,8 +139,9 @@ pub(super) fn snapshot_then_submit(app: &App, session: SessionId, kind: Kind) ->
 /// Takes in a read of the active agent's log: the cards, the snapshot of a new message and the checks of a reply that
 /// has just finished.
 pub(super) fn read(app: &mut App) -> Task<Msg> {
+    let listed = rewind::list(app);
     let Some(stretch) = app.chat.stretches.last() else {
-        return Task::none();
+        return listed;
     };
     let (session, part) = (stretch.session, stretch.part);
     let list = summaries(&stretch.turns);
@@ -159,9 +166,9 @@ pub(super) fn read(app: &mut App) -> Task<Msg> {
         };
         app.turns.streak = 0;
         app.turns.summaries.insert((session, part), list);
-        return Task::none();
+        return listed;
     }
-    let mut tasks = Vec::new();
+    let mut tasks = vec![listed];
     let new_ask = asked.filter(|id| {
         app.turns
             .watched
@@ -349,7 +356,10 @@ pub(super) fn update(app: &mut App, message: TurnMsg) -> Task<Msg> {
         }
         TurnMsg::SendFailures(key) => return send_failures(app, &key),
         TurnMsg::ShowOutput(key) => app.turns.output = key,
+        TurnMsg::Rewind(message) => return rewind::update(app, message),
         TurnMsg::Snapshot(result) => {
+            // A stored snapshot gives its message the actions.
+            app.turns.rewind.listed = None;
             if let Err(error) = result {
                 app.status = error;
             }

@@ -34,6 +34,7 @@ pub mod frame_icons;
 pub mod grid;
 mod grid_scroll;
 mod height_grip;
+pub mod hover;
 pub mod icons;
 pub mod layout;
 pub mod list;
@@ -108,10 +109,11 @@ pub use chip::{avatar, chip, counter, mark, tinted, ChipSize, Tone};
 pub use code_view::{editor as code_editor_view, file_lines as code_file_lines};
 pub use context_area::context_area;
 pub use dialog::{confirm, confirm_many, dialog_card, dialog_frame, dialog_layer, modal, Verb};
-pub use field::{check, check_maybe, code_editor, field, toggle, toggle_maybe};
+pub use field::{check, check_maybe, code_editor, field, text_box, toggle, toggle_maybe};
 pub use file_mark::{file_mark, folder_mark};
 pub use file_row::{file_row, FileRow};
 pub use height_grip::height_grip;
+pub use hover::hover_actions;
 pub use layout::scroll_named;
 pub use layout::{
     hero_header, inline_views, logo, logo_button, page, page_fixed, page_header, page_scroll,

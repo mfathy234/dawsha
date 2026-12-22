@@ -17,8 +17,10 @@ pub mod background;
 mod bridge;
 pub mod care;
 pub mod chat;
+pub mod cleanup_nudge;
 pub mod clips;
 mod companion;
+pub mod compare;
 mod connected_accounts;
 pub(crate) mod db;
 pub use db::{
@@ -42,6 +44,7 @@ mod keys;
 mod launch;
 pub mod live_info;
 mod mcp;
+pub mod merge_back;
 mod missions;
 mod notify;
 mod ops;
@@ -513,6 +516,12 @@ pub struct App {
     pub bridge: Option<dawsha_status::BridgeStatus>,
     /// The status line's readings, and which panes show a footer.
     pub live: crate::live_info::LiveInfo,
+    /// The open "Merge back" dialog.
+    pub merge: Option<merge_back::MergeDialog>,
+    /// "Ask two agents": its dialog, the pairs and their confirmations.
+    pub compare: compare::CompareState,
+    /// The notice about leftover worktrees.
+    pub nudge: cleanup_nudge::Nudge,
     /// The chat's reply cards and their checks.
     pub turns: crate::turns_state::Turns,
     pub layout: Layout,
@@ -895,6 +904,12 @@ pub enum Msg {
     SetCompanion(bool),
     /// A message of the Services layout.
     Services(crate::services_ui::Msg),
+    /// The "Merge back" dialog of a session in a worktree.
+    Merge(merge_back::MergeMsg),
+    /// "Ask two agents" and its pairs.
+    Compare(compare::CompareMsg),
+    /// The leftover-worktree notice.
+    Nudge(cleanup_nudge::NudgeMsg),
     /// A message of the Delivery layout and its dialogs.
     Delivery(crate::delivery_ui::DeliveryMsg),
     /// A Team Board interaction or provider response.
@@ -1704,6 +1719,9 @@ impl App {
             bridge: None,
             layout: saved_layout,
             live: crate::live_info::LiveInfo::default(),
+            merge: None,
+            compare: compare::CompareState::default(),
+            nudge: cleanup_nudge::Nudge::default(),
             turns: crate::turns_state::Turns::default(),
             keyboard: Default::default(),
             sidebar: sidebar::SidebarState::default(),
@@ -1944,11 +1962,11 @@ impl App {
     pub fn visible(&self) -> Vec<(usize, Rect)> {
         match self.layout {
             Layout::Grid => {
-                let awake: Vec<usize> = (0..self.panes.len())
-                    .filter(|&i| self.awake(i))
-                    .collect();
+                let awake: Vec<usize> = (0..self.panes.len()).filter(|&i| self.awake(i)).collect();
                 let rects = self.grid_rects(awake.len());
-                awake.into_iter().zip(rects).collect()
+                let mut shown: Vec<(usize, Rect)> = awake.into_iter().zip(rects).collect();
+                compare::arrange(self, &mut shown);
+                shown
             }
             Layout::Board => self
                 .peeked()
@@ -2376,6 +2394,9 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             cli_tasks.push(sidebar::tick(app, now));
             cli_tasks.push(background::tick(app, now));
             setup_tick(app);
+            compare::tick(app);
+            turns::name_tried(app);
+            cli_tasks.push(cleanup_nudge::tick(app, now));
             let prompts = prompt_tick(app, now);
             cli_tasks.push(agent_jobs::tick(app, now));
             cli_tasks.push(sessions::tick(app, now));
@@ -2444,6 +2465,9 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::Services(message) => return services_update(app, message),
         Msg::Delivery(message) => return delivery_update(app, message),
+        Msg::Merge(message) => return merge_back::update(app, message),
+        Msg::Compare(message) => return compare::update(app, message),
+        Msg::Nudge(message) => return cleanup_nudge::update(app, message),
         Msg::TeamBoard(message) => return team_board::update(app, message),
         Msg::ConnectedAccounts(message) => return connected_accounts::update(app, message),
         Msg::Files(message) => return files_update(app, message),
