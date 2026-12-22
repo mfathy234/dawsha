@@ -50,6 +50,7 @@ pub mod splitter;
 pub mod sql;
 pub mod sql_highlight;
 pub mod states;
+mod surface;
 pub mod svg_path;
 pub mod switch;
 pub mod tabs;

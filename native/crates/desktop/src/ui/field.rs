@@ -179,23 +179,19 @@ impl<'a, M: Clone + 'a> From<Field<'a, M>> for Element<'a, M> {
     }
 }
 
-fn input_style(
+/// The well, edge and focus ring of a text field.
+pub fn input_style(
     look: &Look,
     status: text_input::Status,
     search: bool,
     invalid: bool,
 ) -> text_input::Style {
     let p = look.p;
-    let rest = if look.light {
-        alpha(p.text, 22.0)
-    } else {
-        look.line_strong
-    };
     let (edge, width) = match status {
         _ if invalid => (p.err, 2.0),
         text_input::Status::Focused { .. } => (look.focus, 2.0),
         text_input::Status::Hovered => (alpha(p.text, 28.0), 1.0),
-        _ => (rest, 1.0),
+        _ => (look.field_ring, 1.0),
     };
     let disabled = status == text_input::Status::Disabled;
     text_input::Style {
@@ -260,7 +256,7 @@ pub fn check_maybe<'a, M: 'a>(
     checkbox(checked)
         .label(label.into())
         .on_toggle_maybe(on_toggle)
-        .size(16)
+        .size(14)
         .spacing(SP2)
         .text_size(size)
         .text_line_height(iced::widget::text::LineHeight::Absolute(line_px.into()))
@@ -273,7 +269,11 @@ pub fn check_maybe<'a, M: 'a>(
                     | checkbox::Status::Disabled { is_checked: true }
             );
             checkbox::Style {
-                background: Background::Color(if checked { look.p.accent } else { look.p.well }),
+                background: Background::Color(if checked {
+                    look.p.accent
+                } else {
+                    look.p.surface
+                }),
                 icon_color: look.p.on_accent,
                 border: Border {
                     color: if checked {
@@ -311,11 +311,7 @@ pub fn code_editor<'a, M: Clone + 'a>(
             text_editor::Style {
                 background: Background::Color(look.p.well),
                 border: Border {
-                    color: if focused {
-                        look.focus
-                    } else {
-                        look.line_strong
-                    },
+                    color: if focused { look.focus } else { look.field_ring },
                     width: if focused { 2.0 } else { 1.0 },
                     radius: R_TILE.into(),
                 },

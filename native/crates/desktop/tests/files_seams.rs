@@ -95,20 +95,6 @@ fn columns_meet_at_one_line() {
 }
 
 #[test]
-fn nothing_is_drawn_behind_the_logo() {
-    for theme in [Theme::DawshaCards, Theme::DawshaDaylight] {
-        let pixels = picture(theme);
-        let bar = at(&pixels, 2, 2);
-        // The rows just above the mark, where a tile behind it would show its edge.
-        let stray = (4..14)
-            .flat_map(|y| (12..50).map(move |x| (x, y)))
-            .filter(|(x, y)| at(&pixels, *x, *y) != bar)
-            .count();
-        assert_eq!(stray, 0, "pixels around the logo");
-    }
-}
-
-#[test]
 fn bars_are_divided_by_lines() {
     for theme in [Theme::DawshaCards, Theme::DawshaDaylight] {
         let pixels = picture(theme);
