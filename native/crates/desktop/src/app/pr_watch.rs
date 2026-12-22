@@ -174,7 +174,7 @@ fn notice_task(app: &App, key: &str, state: Option<&WatchState>) -> Task<Msg> {
         return Task::none();
     };
     Task::perform(
-        async move { notify_toast::show(&text, false, session) },
+        async move { notify_toast::show(&text, false, session, None) },
         Msg::Notified,
     )
 }

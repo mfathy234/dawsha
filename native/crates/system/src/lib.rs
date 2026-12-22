@@ -2,6 +2,7 @@
 //! Showing toasts and windows is the window's job; this crate decides what is shown, when, and what is stored.
 
 mod app_info;
+pub mod away;
 mod desktop_settings;
 mod limit_messages;
 mod limit_warnings;
