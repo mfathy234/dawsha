@@ -2,7 +2,7 @@
 
 use crate::app::{confirm_name, App, Layout, Msg};
 use crate::pane::Pane;
-use crate::theme::{palette, Palette, GAP, PANE_PAD};
+use crate::theme::{palette, Palette, GAP, PANEL_WIDTH, PANE_PAD};
 use iced::widget::{center, column, container, mouse_area, row, stack, text};
 use iced::{window, Element, Length, Padding};
 
@@ -362,11 +362,22 @@ pub fn pip_floats(layout: Layout) -> bool {
     matches!(layout, Layout::Grid | Layout::Focus)
 }
 
+/// The room between Pip and the edges of the panes.
+const PIP_GAP: f32 = 16.0;
+
 /// Pip, in the bottom-right corner over the panes.
 fn companion_layer(app: &App) -> Element<'_, Msg> {
     let picture = pip(pip_for(app, std::time::Instant::now()), COMPANION_SIZE);
     container(picture)
-        .padding(16)
+        .padding(Padding {
+            // Pip stays over the terminals, not over the side panel.
+            right: if app.panel.open {
+                PANEL_WIDTH + PIP_GAP
+            } else {
+                PIP_GAP
+            },
+            ..Padding::from(PIP_GAP)
+        })
         .width(Length::Fill)
         .height(Length::Fill)
         .align_x(iced::alignment::Horizontal::Right)

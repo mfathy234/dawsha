@@ -100,7 +100,7 @@ pub use splitter::{splitter, SeamEdge, SplitAxis};
 pub use states::{
     callout, empty, empty_line, empty_page, error_block, loading, skeleton, Severity,
 };
-pub use tabs::{tab, tab_maybe, tabs, tabs_fill};
+pub use tabs::{panel_tabs, tab, tab_maybe, tabs, tabs_fill, PanelTabItem};
 pub use typo::{fit_text, fit_width, line, sample, t, tc, text_width, Role};
 pub use watch::{on_escape, on_release_anywhere};
 

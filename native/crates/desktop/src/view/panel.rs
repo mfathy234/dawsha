@@ -8,49 +8,48 @@ use super::usage::usage_body;
 use crate::app::{App, Msg};
 use crate::panel::PanelTab;
 use crate::theme::Palette;
-use crate::ui::{self, Kind, Look, Role};
-use iced::widget::{column, row};
-use iced::Element;
+use crate::ui::{self, icons, IconSize, Look, Role};
+use iced::widget::row;
+use iced::{Element, Length};
+
+const TABS: [(PanelTab, &str, icons::Icon); 5] = [
+    (PanelTab::Session, "Session", icons::INFO),
+    (PanelTab::Accounts, "Accounts", icons::KEY),
+    (PanelTab::Usage, "Usage", icons::CHART),
+    (PanelTab::Skills, "Skills", icons::NAV_SKILLS),
+    (PanelTab::Recordings, "Recordings", icons::REPLAY),
+];
 
 /// The panel with its tabs and active content.
 pub(super) fn panel(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
+    let title = TABS
+        .iter()
+        .find(|(tab, ..)| *tab == app.panel.tab)
+        .map_or("Session panel", |(_, label, _)| label);
     let header = row![
-        ui::t(&look, Role::SectionTitle, "Session panel"),
-        ui::btn(&look, Kind::Ghost, "Close").on_press(Msg::TogglePanel),
+        ui::t(&look, Role::SectionTitle, title).width(Length::Fill),
+        ui::icon_btn(
+            &look,
+            icons::CLOSE,
+            "Close the panel",
+            IconSize::Sm,
+            false,
+            Some(Msg::TogglePanel),
+        ),
     ]
-    .spacing(ui::tokens::SP3)
+    .spacing(ui::tokens::SP2)
     .align_y(iced::Alignment::Center);
-    let tabs = ui::tabs(
+    let tabs = ui::panel_tabs(
         &look,
-        false,
-        vec![
-            ui::tab(
-                "Accounts",
-                app.panel.tab == PanelTab::Accounts,
-                Msg::SelectTab(PanelTab::Accounts),
-            ),
-            ui::tab(
-                "Usage",
-                app.panel.tab == PanelTab::Usage,
-                Msg::SelectTab(PanelTab::Usage),
-            ),
-            ui::tab(
-                "Skills",
-                app.panel.tab == PanelTab::Skills,
-                Msg::SelectTab(PanelTab::Skills),
-            ),
-            ui::tab(
-                "Session",
-                app.panel.tab == PanelTab::Session,
-                Msg::SelectTab(PanelTab::Session),
-            ),
-            ui::tab(
-                "Recordings",
-                app.panel.tab == PanelTab::Recordings,
-                Msg::SelectTab(PanelTab::Recordings),
-            ),
-        ],
+        TABS.into_iter()
+            .map(|(tab, label, icon)| ui::PanelTabItem {
+                icon,
+                label,
+                selected: app.panel.tab == tab,
+                on_press: Msg::SelectTab(tab),
+            })
+            .collect(),
     );
     let body = match app.panel.tab {
         PanelTab::Accounts => accounts_body(app, p),
@@ -59,10 +58,5 @@ pub(super) fn panel(app: &App, p: Palette) -> Element<'_, Msg> {
         PanelTab::Session => session_body(app, p),
         PanelTab::Recordings => recordings_body(app, p),
     };
-    ui::side_panel(
-        &look,
-        header.into(),
-        column![tabs, body].spacing(ui::tokens::SP3).into(),
-        None,
-    )
+    ui::side_panel(&look, header.into(), tabs, body, None)
 }

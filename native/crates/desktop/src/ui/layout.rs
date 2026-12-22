@@ -401,10 +401,12 @@ pub fn sidebar<'a, M: 'a>(
     .into()
 }
 
-/// The side panel, a floating card beside the work: a head with its title and tools, a scrolling body and an optional foot.
+/// The side panel, a floating card beside the work: a head with its title and tools, its tabs, a
+/// scrolling body and an optional foot.
 pub fn side_panel<'a, M: 'a>(
     look: &Look,
     head: Element<'a, M>,
+    tabs: Element<'a, M>,
     body: Element<'a, M>,
     foot: Option<Element<'a, M>>,
 ) -> Element<'a, M> {
@@ -419,6 +421,8 @@ pub fn side_panel<'a, M: 'a>(
                 left: SP4
             })
             .align_y(Vertical::Center),
+        tabs,
+        super::card::seam(look),
         container(scroll(look, container(body).padding(SP4))).height(Length::Fill),
     ];
     if let Some(foot) = foot {

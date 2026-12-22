@@ -113,7 +113,13 @@ fn a_table_head_stays_inside_the_round_corner() {
 #[test]
 fn the_side_panel_is_as_wide_as_the_room_kept_for_it_and_has_no_seam() {
     let look = look(Theme::GridDark);
-    let panel = ui::side_panel(&look, blank(10.0, 10.0), blank(10.0, 10.0), None);
+    let panel = ui::side_panel(
+        &look,
+        blank(10.0, 10.0),
+        blank(10.0, 10.0),
+        blank(10.0, 10.0),
+        None,
+    );
     let picture = draw(panel, Size::new(600.0, 400.0), look.p.bg);
     assert_eq!(picture.size.width, PANEL_WIDTH);
     let ground = picture.at(599, 399);
@@ -124,4 +130,31 @@ fn the_side_panel_is_as_wide_as_the_room_kept_for_it_and_has_no_seam() {
     );
     assert_eq!(picture.at(377, 200), ground, "and of the window's edge");
     assert_ne!(picture.at(100, 200), ground, "the card itself is drawn");
+}
+
+#[test]
+fn every_side_panel_tab_fits_the_panel() {
+    let look = look(Theme::GridDark);
+    let words = ["Session", "Accounts", "Usage", "Skills", "Recordings"];
+    let items = words
+        .into_iter()
+        .map(|label| ui::PanelTabItem {
+            icon: ui::icons::INFO,
+            label,
+            selected: false,
+            on_press: (),
+        })
+        .collect();
+    let room = PANEL_WIDTH - 14.0;
+    let picture = draw(
+        ui::panel_tabs(&look, items),
+        Size::new(room, 60.0),
+        look.p.bg,
+    );
+    assert_eq!(picture.size.width, room);
+    let share = room / words.len() as f32;
+    for label in words {
+        let width = ui::text_width(label, ui::Role::Caption, None);
+        assert!(width < share, "{label} is {width} wide in {share}");
+    }
 }
