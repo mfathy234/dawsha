@@ -7,12 +7,14 @@ use dawsha_desktop::saved_prompts::SavedPrompt;
 use dawsha_desktop::settings::Settings;
 
 fn app() -> App {
-    let mut settings = Settings::default();
-    settings.saved_prompts = vec![SavedPrompt {
-        id: "a".into(),
-        name: "Review".into(),
-        text: "Read the diff".into(),
-    }];
+    let settings = Settings {
+        saved_prompts: vec![SavedPrompt {
+            id: "a".into(),
+            name: "Review".into(),
+            text: "Read the diff".into(),
+        }],
+        ..Settings::default()
+    };
     App::new(None, String::new(), settings)
 }
 
