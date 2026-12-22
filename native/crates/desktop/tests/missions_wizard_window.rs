@@ -1,9 +1,10 @@
-//! Window-message tests for the mission wizard's Analyze step and saved-draft flow.
+//! Window-message tests for the New mission form: nothing is saved or lost without being asked for.
 
-use dawsha_desktop::app::{update, App, Msg};
-use dawsha_desktop::missions_ui::wizard::{inspect_repositories, WizardDraft};
+use dawsha_desktop::app::{update, App, Msg, WizardMsg};
+use dawsha_desktop::missions_ui::gate::Effect;
+use dawsha_desktop::missions_ui::steps::{check_selection, inspect};
+use dawsha_desktop::missions_ui::wizard::{Inspected, WizardState};
 use dawsha_desktop::settings::Settings;
-use dawsha_missions::planning::Analysis;
 use dawsha_missions::view::{MissionView, TaskView};
 use dawsha_missions::{Autonomy, MissionTask, Plan, Worker};
 use iced::widget::text_editor;
@@ -42,95 +43,95 @@ fn commit(path: &std::path::Path) {
 }
 
 #[test]
-fn analyze_previews_tasks_across_up_to_ten_repositories_without_saving() {
+fn reading_the_repositories_drafts_tasks_without_saving() {
     let root = std::env::temp_dir().join(format!("dawsha-wizard-window-{}", std::process::id()));
     let first = root.join("first");
-    let second = root.join("second");
     repository(&first);
-    repository(&second);
     std::fs::write(first.join("README.md"), "# Arabic\nمرحبا\n").expect("tracked source file");
-    std::fs::write(second.join("src.rs"), "pub fn second() {}\n").expect("tracked source file");
     commit(&first);
-    commit(&second);
 
-    let folders = vec![
-        first.to_string_lossy().into_owned(),
-        second.to_string_lossy().into_owned(),
-    ];
-    let draft = WizardDraft {
-        goal: "# Deliver\n- Update README.md\n- Update src.rs".into(),
-        folder: Some(folders[0].clone()),
-        repositories: folders.clone(),
-        agent: "claude".into(),
-        cap: 1,
-    };
-
-    let preview = inspect_repositories(&draft, &folders).expect("analysis preview");
-    assert_eq!(preview.tasks.len(), 2);
-    assert!(preview.tasks.iter().all(|task| !task.repo.is_empty()));
-    assert_eq!(std::fs::read_dir(&root).expect("root remains").count(), 2);
+    let folders = vec![first.to_string_lossy().into_owned()];
+    let found = inspect(&folders, "# Deliver\n- Update README.md", "", false).expect("analysis");
+    assert_eq!(found.draft.expect("draft").tasks.len(), 1);
+    assert_eq!(std::fs::read_dir(&root).expect("root remains").count(), 1);
 
     let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]
-fn analyze_refuses_more_than_ten_or_unlisted_repositories() {
-    let too_many = WizardDraft {
-        goal: "Add a task".into(),
-        repositories: (0..11).map(|index| format!("C:/repo/{index}")).collect(),
-        ..WizardDraft::default()
-    };
-    assert_eq!(
-        inspect_repositories(&too_many, &too_many.repositories),
-        Err("Choose one to ten repositories.".into())
-    );
+fn an_unlisted_repository_is_refused_before_it_is_read() {
+    let mut state = WizardState::new(&[]);
+    state.selected = vec!["C:/outside".into()];
+    assert!(check_selection(&state, &["C:/recent".into()]).is_err());
+}
 
-    let outside = WizardDraft {
-        goal: "Add a task".into(),
-        repositories: vec!["C:/outside".into()],
-        ..WizardDraft::default()
-    };
-    assert_eq!(
-        inspect_repositories(&outside, &["C:/recent".into()]),
-        Err("Choose each repository from the recent folders only once.".into())
-    );
+fn type_goal(app: &mut App, text: &str) {
+    for c in text.chars() {
+        let _ = update(
+            app,
+            Msg::MissionGoal(text_editor::Action::Edit(text_editor::Edit::Insert(c))),
+        );
+    }
+}
+
+fn source(app: &App) -> &str {
+    app.missions
+        .wizard
+        .as_ref()
+        .expect("wizard")
+        .source
+        .trim_end()
 }
 
 #[test]
-fn the_window_keeps_analysis_as_a_preview_until_save_is_requested() {
-    let folder = std::env::temp_dir().join(format!("dawsha-wizard-state-{}", std::process::id()));
-    let folder_text = folder.to_string_lossy().into_owned();
-    let settings = Settings {
-        recent_folders: vec![folder_text.clone()],
-        ..Settings::default()
+fn an_analysis_of_a_closed_form_is_ignored() {
+    let mut app = App::new(None, String::new(), Settings::default());
+    let _ = update(&mut app, Msg::NewMission);
+    let _task = update(&mut app, Msg::AnalyzeMission);
+    let old = app.missions.analysis_serial;
+    let _ = update(&mut app, Msg::CancelNewMission);
+    let _ = update(&mut app, Msg::NewMission);
+    let late = Inspected {
+        repos: Vec::new(),
+        draft: None,
+        fingerprint: "old".into(),
     };
-    let mut app = App::new(None, String::new(), settings);
+    let _ = update(&mut app, Msg::MissionAnalyzed(old, Ok(late)));
+    assert_eq!(app.missions.wizard.as_ref().expect("wizard").step, 0);
+}
+
+#[test]
+fn closing_a_form_with_work_in_it_asks_first() {
+    let mut app = App::new(None, String::new(), Settings::default());
+    let _ = update(&mut app, Msg::NewMission);
+    type_goal(&mut app, "my own words");
+    let _ = update(&mut app, Msg::CancelNewMission);
+    assert_eq!(source(&app), "my own words");
+    let effect = app.missions.ask.as_ref().map(|ask| ask.effect.clone());
+    assert_eq!(effect, Some(Effect::Discard));
+    let _ = update(&mut app, Msg::ConfirmMissionAsk);
+    assert!(app.missions.wizard.is_none());
+}
+
+#[test]
+fn removing_a_task_asks_first() {
+    let mut app = App::new(None, String::new(), Settings::default());
     let _ = update(&mut app, Msg::NewMission);
     if let Some(wizard) = app.missions.wizard.as_mut() {
-        wizard.draft.goal = "المهمة".into();
-        wizard.draft.repositories = vec![folder_text];
+        wizard.plan.tasks = saved_mission().plan.tasks;
     }
-    let preview = Analysis {
-        title: "المهمة".into(),
-        tasks: Vec::new(),
-        questions: vec!["Review the repository scope".into()],
-        constraints: String::new(),
-    };
-    let _task = update(&mut app, Msg::AnalyzeMission);
-    let run = app.missions.analysis_serial;
-    let _ = update(&mut app, Msg::MissionAnalyzed(run, Ok(preview.clone())));
+    let _ = update(&mut app, Msg::Wizard(WizardMsg::RemoveTask));
     assert_eq!(
         app.missions
             .wizard
             .as_ref()
-            .and_then(|wizard| wizard.analysis.as_ref()),
-        Some(&preview)
+            .expect("wizard")
+            .plan
+            .tasks
+            .len(),
+        2
     );
-    assert!(
-        !folder.exists(),
-        "Analyze must not save a mission or create repository data"
-    );
-    let _view = dawsha_desktop::view::view(&app, iced::window::Id::unique());
+    assert!(app.missions.ask.is_some());
 }
 
 fn saved_mission() -> MissionView {
@@ -195,92 +196,15 @@ fn saved_mission() -> MissionView {
 }
 
 #[test]
-fn loading_a_saved_mission_puts_only_unfinished_work_in_the_goal_editor() {
-    let mut app = App::new(None, String::new(), Settings::default());
-    app.missions.missions.push(saved_mission());
-    let _ = update(&mut app, Msg::NewMission);
-    let _ = update(&mut app, Msg::LoadSavedMission("saved-1".into()));
-    let goal = app.missions.goal.text();
-    assert!(goal.contains("Finish the Arabic screen"));
-    assert!(goal.contains("Renders مرحبا"));
-    assert!(!goal.contains("Keep completed setup"));
-    assert_eq!(app.missions.missions[0].plan.tasks.len(), 2);
-}
-
-fn repo_settings(name: &str) -> (Settings, std::path::PathBuf) {
-    let folder = std::env::temp_dir().join(format!("dawsha-wizard-{name}-{}", std::process::id()));
-    let settings = Settings {
-        recent_folders: vec![folder.to_string_lossy().into_owned()],
-        ..Settings::default()
-    };
-    (settings, folder)
-}
-
-fn type_goal(app: &mut App, text: &str) {
-    for c in text.chars() {
-        let _ = update(
-            app,
-            Msg::MissionGoal(text_editor::Action::Edit(text_editor::Edit::Insert(c))),
-        );
-    }
-}
-
-fn preview_of(title: &str) -> Analysis {
-    Analysis {
-        title: title.into(),
-        tasks: Vec::new(),
-        questions: Vec::new(),
-        constraints: String::new(),
-    }
-}
-
-#[test]
-fn typing_while_analyze_runs_keeps_the_draft_in_step_and_drops_the_analysis() {
-    let (settings, _) = repo_settings("typing");
-    let mut app = App::new(None, String::new(), settings);
-    let _ = update(&mut app, Msg::NewMission);
-    type_goal(&mut app, "one");
-    let _task = update(&mut app, Msg::AnalyzeMission);
-    type_goal(&mut app, " two");
-    let wizard = app.missions.wizard.as_ref().expect("wizard");
-    assert_eq!(wizard.draft.goal.trim_end(), "one two");
-    assert!(!wizard.analyzing, "the running analysis was dropped");
-}
-
-#[test]
-fn an_analysis_of_a_closed_wizard_is_ignored() {
-    let (settings, _) = repo_settings("stale");
-    let mut app = App::new(None, String::new(), settings);
-    let _ = update(&mut app, Msg::NewMission);
-    type_goal(&mut app, "one");
-    let _task = update(&mut app, Msg::AnalyzeMission);
-    let old = app.missions.analysis_serial;
-    let _ = update(&mut app, Msg::CancelNewMission);
-    let _ = update(&mut app, Msg::NewMission);
-    type_goal(&mut app, "two");
-    let _task = update(&mut app, Msg::AnalyzeMission);
-    let _ = update(&mut app, Msg::MissionAnalyzed(old, Ok(preview_of("old"))));
-    assert!(app
-        .missions
-        .wizard
-        .as_ref()
-        .expect("wizard")
-        .analysis
-        .is_none());
-}
-
-#[test]
-fn loading_a_saved_mission_over_typed_text_asks_first() {
+fn loading_a_saved_mission_adds_its_unfinished_work_under_what_was_typed() {
     let mut app = App::new(None, String::new(), Settings::default());
     app.missions.missions.push(saved_mission());
     let _ = update(&mut app, Msg::NewMission);
     type_goal(&mut app, "my own words");
     let _ = update(&mut app, Msg::LoadSavedMission("saved-1".into()));
-    assert_eq!(app.missions.goal.text().trim_end(), "my own words");
-    let _ = update(&mut app, Msg::ConfirmLoadSaved);
-    assert!(app
-        .missions
-        .goal
-        .text()
-        .contains("Finish the Arabic screen"));
+    let goal = source(&app);
+    assert!(goal.starts_with("my own words"));
+    assert!(goal.contains("Finish the Arabic screen"));
+    assert!(!goal.contains("Keep completed setup"));
+    assert_eq!(app.missions.missions[0].plan.tasks.len(), 2);
 }

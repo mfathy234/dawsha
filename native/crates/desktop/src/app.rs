@@ -19,8 +19,10 @@ mod bridge;
 pub mod care;
 pub mod chat;
 pub(crate) mod chat_reader;
+pub mod cleanup_nudge;
 pub mod clips;
 mod companion;
+pub mod compare;
 mod connected_accounts;
 pub(crate) mod db;
 pub use db::{
@@ -48,7 +50,9 @@ mod keys;
 mod launch;
 pub mod live_info;
 mod mcp;
+pub mod merge_back;
 mod missions;
+mod missions_wizard;
 mod notify;
 mod ops;
 pub mod palette;
@@ -110,6 +114,8 @@ pub(crate) use agent_ui::missions_request;
 pub use agent_ui::{prepare_mcp, AgentMsg};
 pub use apply::apply;
 pub use launch::is_program;
+pub use missions::DETAILS as MISSION_DETAILS;
+pub use missions_wizard::{WizardMsg, BODY as MISSION_BODY};
 pub use panes::confirm_name;
 pub use prefs::{load_settings, load_settings_from, settings_path};
 pub use recordings::write_recording_title;
@@ -138,10 +144,9 @@ use self::mcp::{
     revealed, save_form, toggle as toggle_mcp_switch,
 };
 use self::missions::{
-    ask_action, cancel_ask, cancel_wizard, command_done, confirm_ask, diff_read, edit_goal,
-    edit_plan, edit_wizard, inspect_diff, merge_request, merged, missions_loaded, missions_read,
-    missions_show, missions_tick, open_wizard, save_wizard, select_mission, select_task, set_tab,
-    wizard_saved,
+    ask_action, cancel_ask, command_done, confirm_ask, diff_read, inspect_diff, merge_request,
+    merged, missions_loaded, missions_read, missions_show, missions_tick, select_mission,
+    select_task, set_tab,
 };
 pub use self::notify::done_notices;
 use self::notify::{needs_scan, notify_clicks};
@@ -529,6 +534,12 @@ pub struct App {
     pub bridge: Option<dawsha_status::BridgeStatus>,
     /// The status line's readings, and which panes show a footer.
     pub live: crate::live_info::LiveInfo,
+    /// The open "Merge back" dialog.
+    pub merge: Option<merge_back::MergeDialog>,
+    /// "Ask two agents": its dialog, the pairs and their confirmations.
+    pub compare: compare::CompareState,
+    /// The notice about leftover worktrees.
+    pub nudge: cleanup_nudge::Nudge,
     /// The chat's reply cards and their checks.
     pub turns: crate::turns_state::Turns,
     pub layout: Layout,
@@ -929,6 +940,12 @@ pub enum Msg {
     SetCompanion(bool),
     /// A message of the Services layout.
     Services(crate::services_ui::Msg),
+    /// The "Merge back" dialog of a session in a worktree.
+    Merge(merge_back::MergeMsg),
+    /// "Ask two agents" and its pairs.
+    Compare(compare::CompareMsg),
+    /// The leftover-worktree notice.
+    Nudge(cleanup_nudge::NudgeMsg),
     /// A message of the Delivery layout and its dialogs.
     Delivery(crate::delivery_ui::DeliveryMsg),
     /// A Team Board interaction or provider response.
@@ -1617,6 +1634,10 @@ pub enum Msg {
     SelectMission(String),
     /// Show this task's details on the Missions board.
     SelectMissionTask(usize),
+    /// The worker a task would be handed to.
+    MissionNextWorker(usize),
+    /// Open or close an output or a file's patch.
+    MissionLog(String),
     /// Show this tab under the mission's header.
     SetMissionTab(MissionTab),
     /// Open the New mission form.
@@ -1639,22 +1660,16 @@ pub enum Msg {
     },
     /// The merge finished: what it did and any note about recording it, or why it failed.
     MissionMerged(Result<(TaskMerge, Option<String>), String>),
-    /// The repository folder changed.
+    /// A repository of the New mission form was ticked or unticked.
     MissionFolder(String),
-    /// Analyze the goal against selected repositories without saving it.
+    /// Read the chosen repositories and draft the tasks, without saving.
     AnalyzeMission,
-    /// Load unfinished tasks from a saved mission into the goal editor.
+    /// Add a saved mission's unfinished tasks to the New mission form's text.
     LoadSavedMission(String),
-    /// The Analyze step finished and supplied its preview, or an explanation of why it could not.
-    MissionAnalyzed(u64, Result<dawsha_missions::planning::Analysis, String>),
-    /// Replace the typed goal with the saved mission that was chosen.
-    ConfirmLoadSaved,
-    /// Keep the typed goal.
-    CancelLoadSaved,
-    /// The agent changed.
-    MissionAgent(String),
-    /// The number of workers that run at once changed.
-    MissionCap(i64),
+    /// The repositories were read, or why they could not be.
+    MissionAnalyzed(u64, Result<crate::missions_ui::wizard::Inspected, String>),
+    /// One of the New mission form's own controls was used.
+    Wizard(WizardMsg),
     /// Save the New mission form as a draft.
     SaveNewMission,
     /// The draft was saved (its id), or why it could not be.
@@ -1765,6 +1780,9 @@ impl App {
             bridge: None,
             layout: saved_layout,
             live: crate::live_info::LiveInfo::default(),
+            merge: None,
+            compare: compare::CompareState::default(),
+            nudge: cleanup_nudge::Nudge::default(),
             turns: crate::turns_state::Turns::default(),
             keyboard: Default::default(),
             sidebar: sidebar::SidebarState::default(),
@@ -2012,7 +2030,9 @@ impl App {
             Layout::Grid => {
                 let awake: Vec<usize> = (0..self.panes.len()).filter(|&i| self.awake(i)).collect();
                 let rects = self.grid_rects(awake.len());
-                awake.into_iter().zip(rects).collect()
+                let mut shown: Vec<(usize, Rect)> = awake.into_iter().zip(rects).collect();
+                compare::arrange(self, &mut shown);
+                shown
             }
             Layout::Board => self
                 .peeked()
@@ -2446,6 +2466,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             cli_tasks.push(sidebar::tick(app, now));
             cli_tasks.push(background::tick(app, now));
             setup_tick(app);
+            compare::tick(app);
+            turns::name_tried(app);
+            cli_tasks.push(cleanup_nudge::tick(app, now));
             let prompts = prompt_tick(app, now);
             cli_tasks.push(ask::tick(app, now));
             cli_tasks.push(agent_jobs::tick(app, now));
@@ -2521,6 +2544,9 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::Services(message) => return services_update(app, message),
         Msg::Delivery(message) => return delivery_update(app, message),
+        Msg::Merge(message) => return merge_back::update(app, message),
+        Msg::Compare(message) => return compare::update(app, message),
+        Msg::Nudge(message) => return cleanup_nudge::update(app, message),
         Msg::TeamBoard(message) => return team_board::update(app, message),
         Msg::ConnectedAccounts(message) => return connected_accounts::update(app, message),
         Msg::Files(message) => return files_update(app, message),
@@ -3351,37 +3377,25 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::MissionsRead => return missions_read(app),
         Msg::MissionsLoaded(result) => missions_loaded(app, result),
         Msg::SelectMission(id) => select_mission(app, id),
-        Msg::SelectMissionTask(index) => select_task(app, index),
+        Msg::SelectMissionTask(index) => return select_task(app, index),
+        Msg::MissionNextWorker(index) => app.missions.next_worker = index,
+        Msg::MissionLog(key) => missions::toggle_log(app, key),
         Msg::SetMissionTab(tab) => set_tab(app, tab),
-        Msg::NewMission => open_wizard(app),
-        Msg::CancelNewMission => cancel_wizard(app),
-        Msg::MissionGoal(action) => edit_goal(app, action),
-        Msg::EditMissionPlan => edit_plan(app),
+        Msg::NewMission => missions_wizard::open(app),
+        Msg::CancelNewMission => missions_wizard::cancel(app),
+        Msg::MissionGoal(action) => missions_wizard::edit_source(app, action),
+        Msg::EditMissionPlan => missions_wizard::edit_plan(app),
+        Msg::Wizard(message) => return missions_wizard::update(app, message),
         Msg::InspectMissionDiff(index) => return inspect_diff(app, index),
         Msg::MergeMissionTask(index) => return merge_request(app, index),
         Msg::MissionDiffed { merge, refs, shown } => diff_read(app, merge, refs, shown),
         Msg::MissionMerged(result) => return merged(app, result),
-        Msg::MissionFolder(folder) => edit_wizard(app, |draft| {
-            if let Some(index) = draft
-                .repositories
-                .iter()
-                .position(|selected| selected == &folder)
-            {
-                draft.repositories.remove(index);
-            } else if draft.repositories.len() < 10 {
-                draft.repositories.push(folder.clone());
-            }
-            draft.folder = draft.repositories.first().cloned();
-        }),
-        Msg::AnalyzeMission => return missions::analyze_wizard(app),
-        Msg::LoadSavedMission(id) => missions::load_saved_mission(app, &id),
-        Msg::MissionAnalyzed(run, result) => missions::wizard_analyzed(app, run, result),
-        Msg::ConfirmLoadSaved => missions::confirm_load(app),
-        Msg::CancelLoadSaved => app.missions.pending_load = None,
-        Msg::MissionAgent(agent) => edit_wizard(app, |d| d.agent = agent),
-        Msg::MissionCap(cap) => edit_wizard(app, |d| d.cap = cap),
-        Msg::SaveNewMission => return save_wizard(app),
-        Msg::MissionSaved(result) => return wizard_saved(app, result),
+        Msg::MissionFolder(folder) => missions_wizard::toggle_repository(app, folder),
+        Msg::AnalyzeMission => return missions_wizard::analyze(app),
+        Msg::LoadSavedMission(id) => missions_wizard::load_saved_mission(app, &id),
+        Msg::MissionAnalyzed(run, result) => return missions_wizard::analyzed(app, run, result),
+        Msg::SaveNewMission => return missions_wizard::save(app),
+        Msg::MissionSaved(result) => return missions_wizard::saved(app, result),
         Msg::AskMission(action, index) => ask_action(app, action, index),
         Msg::CancelMissionAsk => cancel_ask(app),
         Msg::ConfirmMissionAsk => return confirm_ask(app),

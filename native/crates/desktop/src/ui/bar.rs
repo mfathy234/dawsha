@@ -233,6 +233,88 @@ fn within(shape: Vec<Point>, clip: &[Point]) -> Vec<Point> {
     shape
 }
 
+/// One run of a split bar: how many units it covers, its colour, and whether it is striped.
+#[derive(Debug, Clone, Copy)]
+pub struct Part {
+    pub units: usize,
+    pub color: Color,
+    pub striped: bool,
+}
+
+#[derive(Debug, Clone)]
+struct Split {
+    parts: Vec<Part>,
+    total: usize,
+    track: Color,
+}
+
+/// An 8 px bar on a dark card, filled from its start by each part in turn, out of `total` units.
+pub fn split_bar<'a, M: 'a>(parts: Vec<Part>, total: usize) -> Element<'a, M> {
+    let split = Split {
+        parts,
+        total: total.max(1),
+        track: alpha(Color::WHITE, 10.0),
+    };
+    Canvas::new(split)
+        .width(Length::Fill)
+        .height(Length::Fixed(BarSize::Md.height()))
+        .into()
+}
+
+impl<M> canvas::Program<M> for Split {
+    type State = ();
+
+    fn draw(
+        &self,
+        _state: &(),
+        renderer: &Renderer,
+        _theme: &Theme,
+        bounds: Rectangle,
+        _cursor: mouse::Cursor,
+    ) -> Vec<canvas::Geometry> {
+        let mut frame = Frame::new(renderer, bounds.size());
+        let mut top = Frame::new(renderer, bounds.size());
+        let (w, h) = (bounds.width, bounds.height);
+        let round = pill(0.0, w, h);
+        frame.fill(
+            &Path::rounded_rectangle(Point::ORIGIN, Size::new(w, h), (h / 2.0).into()),
+            self.track,
+        );
+        let unit = w / self.total as f32;
+        let mut x = 0.0_f32;
+        for part in &self.parts {
+            let wide = unit * part.units as f32;
+            if wide <= 0.0 {
+                continue;
+            }
+            let cut = within(
+                vec![
+                    Point::new(x, 0.0),
+                    Point::new(x + wide, 0.0),
+                    Point::new(x + wide, h),
+                    Point::new(x, h),
+                ],
+                &round,
+            );
+            if let Some((first, others)) = cut.split_first() {
+                let shape = Path::new(|p| {
+                    p.move_to(*first);
+                    for point in others {
+                        p.line_to(*point);
+                    }
+                    p.close();
+                });
+                frame.fill(&shape, part.color);
+                if part.striped {
+                    stripes(&mut top, &cut, x, wide, mix(part.color, Color::WHITE, 65.0));
+                }
+            }
+            x += wide;
+        }
+        vec![frame.into_geometry(), top.into_geometry()]
+    }
+}
+
 /// How many cells the small battery has.
 const CHARGE_CELLS: u8 = 10;
 

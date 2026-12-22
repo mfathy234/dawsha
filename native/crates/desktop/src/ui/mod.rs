@@ -46,6 +46,7 @@ pub mod list;
 pub mod look;
 pub mod markdown;
 pub mod menu;
+pub mod mission;
 pub mod motion;
 pub mod nav;
 pub mod notice;
@@ -88,6 +89,7 @@ pub mod typo;
 pub mod watch;
 pub mod well;
 pub mod wipe;
+pub mod wizard;
 
 pub use backdrop::{backdrop, preview as picture_preview};
 pub use bar::{bar, charge, BarSize, Level};
@@ -119,12 +121,13 @@ pub use context_area::context_area;
 pub use dialog::{confirm, confirm_many, dialog_card, dialog_frame, dialog_layer, modal, Verb};
 pub use dropdown::{dropdown, dropdown_panel};
 pub use field::{
-    check, check_maybe, code_editor, code_editor_with_placeholder, field, toggle, toggle_maybe,
+    check, check_maybe, code_editor, code_editor_with_placeholder, field, text_box, toggle,
+    toggle_maybe,
 };
 pub use file_mark::{file_mark, folder_mark};
 pub use file_row::{file_row, FileRow};
 pub use height_grip::height_grip;
-pub use hover::hover_area;
+pub use hover::{hover_actions, hover_area};
 pub use hung_menu::hung_menu;
 pub use layout::scroll_named;
 pub use layout::{
