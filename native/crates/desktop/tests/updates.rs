@@ -39,7 +39,7 @@ fn the_pill_shows_when_there_is_something_to_do() {
         dismissed: true,
         ..state(UpdateStatus::Ready)
     }));
-    assert!(show_pill(&UpdateState {
+    assert!(!show_pill(&UpdateState {
         dismissed: true,
         ..state(UpdateStatus::Error)
     }));

@@ -1,6 +1,9 @@
 //! The notification-area (tray) icon: Show Dawsha, Mini window (a check item), Quit, and a tooltip
 //! that says how many sessions are waiting for the user. A left click toggles the Mini window.
 
+use crate::pane::Pane;
+use crate::settings::Accent;
+use dawsha_status::rules::RuleState;
 use std::cell::RefCell;
 
 /// Something the user did with the tray icon.
@@ -9,6 +12,17 @@ pub enum TrayAction {
     Show,
     ToggleMini,
     Quit,
+}
+
+/// Pip's face and badge while the app is in the notification area.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PipState {
+    /// At least one session is waiting for the user.
+    Needs,
+    /// A session is working and none is waiting.
+    Working,
+    /// No session needs attention or is working.
+    Quiet,
 }
 
 /// Menu item ids; the tray reports clicks by id.
@@ -62,6 +76,82 @@ pub fn icon_pixels(size: u32) -> Vec<u8> {
 thread_local! {
     static TRAY: RefCell<Option<tray_icon::TrayIcon>> = const { RefCell::new(None) };
     static MINI_ITEM: RefCell<Option<tray_icon::menu::CheckMenuItem>> = const { RefCell::new(None) };
+    static PIP_KEY: RefCell<Option<(Option<PipState>, Accent)>> = const { RefCell::new(None) };
+}
+
+/// The Pip state implied by the window's live panes, or `None` when the companion is off.
+pub fn pip_state(panes: &[Pane], companion: bool) -> Option<PipState> {
+    if !companion {
+        return None;
+    }
+    let needs = panes
+        .iter()
+        .any(|pane| !pane.ended() && pane.activity == Some(RuleState::Blocked));
+    if needs {
+        return Some(PipState::Needs);
+    }
+    let working = panes
+        .iter()
+        .any(|pane| !pane.ended() && pane.activity == Some(RuleState::Working));
+    Some(if working {
+        PipState::Working
+    } else {
+        PipState::Quiet
+    })
+}
+
+/// The 32 by 32 RGBA tray face, with state eyes and an attention badge.
+pub fn pip_icon_pixels(state: PipState, accent: Accent) -> Vec<u8> {
+    let body = [52, 211, 153];
+    let ear = match accent {
+        Accent::Emerald => [31, 158, 116],
+        Accent::Ember => [255, 159, 114],
+    };
+    let ink = [16, 20, 26];
+    let badge = match state {
+        PipState::Needs => Some([245, 165, 36]),
+        PipState::Working => Some([52, 211, 153]),
+        PipState::Quiet => None,
+    };
+    let mut pixels = Vec::with_capacity(ICON_SIZE as usize * ICON_SIZE as usize * 4);
+    for y in 0..ICON_SIZE {
+        for x in 0..ICON_SIZE {
+            let px = f64::from(x) + 0.5;
+            let py = f64::from(y) + 0.5;
+            let mut colour = None;
+            if ellipse_contains(px, py, 6.5, 12.0, 4.6, 8.0)
+                || ellipse_contains(px, py, 25.5, 12.0, 4.6, 8.0)
+            {
+                colour = Some(ear);
+            }
+            if ellipse_contains(px, py, 16.0, 19.0, 13.5, 11.5) {
+                colour = Some(body);
+            }
+            for eye in [10.5, 21.5] {
+                if ellipse_contains(px, py, eye, 18.0, 2.2, 3.4) {
+                    colour = Some(ink);
+                }
+            }
+            if ellipse_contains(px, py, 16.0, 23.4, 2.2, 1.5) {
+                colour = Some(ink);
+            }
+            if let Some(badge) = badge {
+                if ellipse_contains(px, py, 25.0, 7.0, 7.0, 7.0) {
+                    colour = Some(ink);
+                }
+                if ellipse_contains(px, py, 25.0, 7.0, 5.2, 5.2) {
+                    colour = Some(badge);
+                }
+            }
+            let rgba = colour.map_or([0, 0, 0, 0], |rgb| [rgb[0], rgb[1], rgb[2], 255]);
+            pixels.extend_from_slice(&rgba);
+        }
+    }
+    pixels
+}
+
+fn ellipse_contains(x: f64, y: f64, cx: f64, cy: f64, rx: f64, ry: f64) -> bool {
+    ((x - cx) / rx).powi(2) + ((y - cy) / ry).powi(2) <= 1.0
 }
 
 /// Puts the icon in the notification area. Call once, on the window's thread.
@@ -125,4 +215,51 @@ pub fn set_waiting(waiting: usize) {
             let _ = tray.set_tooltip(Some(tooltip(waiting)));
         }
     });
+}
+
+/// Sets Pip's tray face while the app runs, or restores the Dawsha app icon when Pip is off.
+pub fn set_pip(state: Option<PipState>, accent: Accent) {
+    let changed = PIP_KEY.with(|key| {
+        let next = (state, accent);
+        let changed = *key.borrow() != Some(next);
+        if changed {
+            *key.borrow_mut() = Some(next);
+        }
+        changed
+    });
+    if !changed {
+        return;
+    }
+    let pixels = state.map_or_else(crate::app_icon::rgba, |state| {
+        Some((pip_icon_pixels(state, accent), ICON_SIZE, ICON_SIZE))
+    });
+    let Some((pixels, width, height)) = pixels else {
+        return;
+    };
+    let Ok(icon) = tray_icon::Icon::from_rgba(pixels, width, height) else {
+        return;
+    };
+    TRAY.with(|tray| {
+        if let Some(tray) = tray.borrow().as_ref() {
+            let _ = tray.set_icon(Some(icon));
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pip_icon_changes_its_face_and_attention_badge_by_state() {
+        let needs = pip_icon_pixels(PipState::Needs, Accent::Emerald);
+        let working = pip_icon_pixels(PipState::Working, Accent::Emerald);
+        let quiet = pip_icon_pixels(PipState::Quiet, Accent::Emerald);
+        let ember = pip_icon_pixels(PipState::Quiet, Accent::Ember);
+        assert_eq!(needs.len(), 32 * 32 * 4);
+        assert_ne!(needs, working);
+        assert_ne!(working, quiet);
+        assert_ne!(quiet, ember);
+        assert!(quiet.as_chunks::<4>().0.iter().any(|pixel| pixel[3] == 0));
+    }
 }

@@ -123,6 +123,14 @@ fn port_row<'a>(
             port.pid, port.port
         ))
         .trailing(ui::chip(&look, tone, state));
+    line = line.trailing(ui::icon_btn(
+        &look,
+        ui::icons::LINK_ON,
+        "Open in browser",
+        IconSize::Sm,
+        false,
+        Some(Msg::OpenExternal(format!("http://127.0.0.1:{}", port.port))),
+    ));
     if can_offer_stop(port.noise, port.pid) {
         line = line.trailing(ui::icon_btn(
             &look,
