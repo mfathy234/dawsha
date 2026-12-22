@@ -81,8 +81,38 @@ fn check(node: &Node, left: f32, width: f32, name: &str) {
             );
         }
     }
+    check_centres(node, width, name);
     for child in children {
         check(child, start, width, name);
+    }
+}
+
+/// Controls standing side by side on one bar share a centre line.
+fn check_centres(node: &Node, width: f32, name: &str) {
+    let children: Vec<_> = node
+        .children()
+        .iter()
+        .map(Node::bounds)
+        .filter(|bounds| bounds.width > 0.0 && bounds.height > 0.0)
+        .collect();
+    // Controls are 32 px at most, the Board's header 54. A taller child is a wrapped text column, not a control.
+    let controls = children.iter().all(|child| child.height <= 32.0)
+        || children.iter().any(|child| child.height == 54.0);
+    let beside = children.len() > 1
+        && controls
+        && children
+            .windows(2)
+            .all(|pair| pair[0].x + pair[0].width <= pair[1].x + 0.5);
+    if !beside {
+        return;
+    }
+    let centre = children[0].y + children[0].height / 2.0;
+    for bounds in &children[1..] {
+        let other = bounds.y + bounds.height / 2.0;
+        assert!(
+            (centre - other).abs() <= 1.0,
+            "{name} at {width}: a bar has centres {centre} and {other} in {children:?}"
+        );
     }
 }
 

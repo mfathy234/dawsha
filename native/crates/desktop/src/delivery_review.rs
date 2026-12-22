@@ -3,8 +3,11 @@
 
 use dawsha_devops::model::{LineAnchor, LineComment, ProviderKind, ReviewVote, Side};
 use dawsha_devops::runtime::DevopsAction;
+use dawsha_editor::{language_for_path, Span, SyntaxHighlighter};
 use iced::widget::text_editor;
 
+/// The id of the review page's main column.
+pub const SCROLL_ID: &str = "review-main";
 /// The longest diff of one file that is drawn.
 pub const DIFF_LINES_MAX: usize = 1500;
 /// Why GitHub cannot take a request for changes with nothing to change.
@@ -26,6 +29,9 @@ pub struct DiffLine {
     pub old: Option<u64>,
     pub new: Option<u64>,
     pub text: String,
+    /// Syntax colours for a dark and for a light theme, filled when the pull request is read.
+    pub dark: Vec<Span>,
+    pub light: Vec<Span>,
 }
 
 impl DiffLine {
@@ -102,12 +108,119 @@ pub fn parse_patch(patch: &str) -> Vec<Hunk> {
             old: (kind != LineKind::Added).then_some(old),
             new: (kind != LineKind::Removed).then_some(new),
             text: text.to_string(),
+            dark: Vec::new(),
+            light: Vec::new(),
         };
         old = old.saturating_add(u64::from(kind != LineKind::Added));
         new = new.saturating_add(u64::from(kind != LineKind::Removed));
         hunk.lines.push(row);
     }
     hunks
+}
+
+/// Fills the syntax colours of every line. The old and the new version of a hunk are each read as one run of code.
+pub fn colour(path: &str, hunks: &mut [Hunk]) {
+    let language = language_for_path(path);
+    for dark in [true, false] {
+        for hunk in hunks.iter_mut() {
+            for skipped in [LineKind::Removed, LineKind::Added] {
+                let side: Vec<usize> = (0..hunk.lines.len())
+                    .filter(|at| hunk.lines[*at].kind != skipped)
+                    .collect();
+                let text: Vec<String> =
+                    side.iter().map(|at| hunk.lines[*at].text.clone()).collect();
+                let mut highlighter = SyntaxHighlighter::new(language, dark);
+                highlighter.update(&text, 0);
+                for (row, at) in side.into_iter().enumerate() {
+                    let spans = highlighter.spans(row).to_vec();
+                    let line = &mut hunk.lines[at];
+                    if dark {
+                        line.dark = spans;
+                    } else {
+                        line.light = spans;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A run of characters, from and to.
+pub type Mark = Option<(usize, usize)>;
+
+/// The changed middle of two similar lines: between their shared start and shared end. Lines sharing almost nothing are
+/// a rewrite and are not marked.
+pub fn changed_ranges(before: &str, after: &str) -> (Mark, Mark) {
+    let before: Vec<char> = before.chars().collect();
+    let after: Vec<char> = after.chars().collect();
+    let start = before
+        .iter()
+        .zip(&after)
+        .take_while(|(a, b)| a == b)
+        .count();
+    let (mut end_before, mut end_after) = (before.len(), after.len());
+    while end_before > start && end_after > start && before[end_before - 1] == after[end_after - 1]
+    {
+        end_before -= 1;
+        end_after -= 1;
+    }
+    let shared = start + (before.len() - end_before);
+    if shared * 5 < before.len().min(after.len()) {
+        return (None, None);
+    }
+    let range = |end: usize| (end > start).then_some((start, end));
+    (range(end_before), range(end_after))
+}
+
+/// One side of a side-by-side row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SplitSide<'a> {
+    pub line: &'a DiffLine,
+    pub mark: Mark,
+}
+
+/// Old on the left, new on the right.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SplitRow<'a> {
+    pub left: Option<SplitSide<'a>>,
+    pub right: Option<SplitSide<'a>>,
+}
+
+/// Pairs each run of removed lines with the added lines that follow it, row by row.
+pub fn split_rows(hunk: &Hunk) -> Vec<SplitRow<'_>> {
+    let plain = |line| Some(SplitSide { line, mark: None });
+    let mut rows = Vec::new();
+    let mut lines = hunk.lines.iter().peekable();
+    while let Some(first) = lines.peek().copied() {
+        if first.kind == LineKind::Same {
+            lines.next();
+            rows.push(SplitRow {
+                left: plain(first),
+                right: plain(first),
+            });
+            continue;
+        }
+        let mut removed = Vec::new();
+        while let Some(line) = lines.next_if(|line| line.kind == LineKind::Removed) {
+            removed.push(line);
+        }
+        let mut added = Vec::new();
+        while let Some(line) = lines.next_if(|line| line.kind == LineKind::Added) {
+            added.push(line);
+        }
+        for row in 0..removed.len().max(added.len()) {
+            let (left, right) = (removed.get(row).copied(), added.get(row).copied());
+            let (before, after) = match (left, right) {
+                (Some(left), Some(right)) => changed_ranges(&left.text, &right.text),
+                _ => (None, None),
+            };
+            rows.push(SplitRow {
+                left: left.map(|line| SplitSide { line, mark: before }),
+                right: right.map(|line| SplitSide { line, mark: after }),
+            });
+        }
+    }
+    rows
 }
 
 /// Where a draft goes.
@@ -248,6 +361,16 @@ pub fn without_sent(drafts: &[Draft], sent: &[Draft]) -> Vec<Draft> {
 #[derive(Clone, Debug)]
 pub enum ReviewMsg {
     SelectFile(String),
+    /// Show the diff side by side, or unified.
+    Split(bool),
+    /// Move the keyboard's line cursor over the changed lines.
+    MoveLine(i32),
+    /// Comment on the line under the keyboard's cursor.
+    CommentHere,
+    /// The pointer came over a changed line.
+    Hover(LineAnchor),
+    /// The pointer left a changed line.
+    Unhover(LineAnchor),
     /// Open the comment box for a target.
     Compose(Target),
     Edit(text_editor::Action),

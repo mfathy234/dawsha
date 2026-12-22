@@ -96,7 +96,28 @@ fn say(app: &mut App, message: &str) {
 
 pub(super) fn update(app: &mut App, message: ReviewMsg) -> Task<Msg> {
     match message {
-        ReviewMsg::SelectFile(path) => update_detail(app, |pane| pane.selected = path),
+        ReviewMsg::SelectFile(path) => update_detail(app, |pane| {
+            pane.selected = path;
+            pane.cursor = None;
+        }),
+        ReviewMsg::Split(split) => app.delivery.review_split = split,
+        ReviewMsg::MoveLine(step) => return move_line(app, step),
+        ReviewMsg::CommentHere => {
+            let at = app
+                .delivery
+                .detail
+                .as_ref()
+                .and_then(|pane| pane.cursor.clone());
+            if let Some(at) = at {
+                compose(app, Target::Line(at));
+            }
+        }
+        ReviewMsg::Hover(at) => update_detail(app, |pane| pane.hovered = Some(at)),
+        ReviewMsg::Unhover(at) => update_detail(app, |pane| {
+            if pane.hovered.as_ref() == Some(&at) {
+                pane.hovered = None;
+            }
+        }),
         ReviewMsg::Compose(target) => compose(app, target),
         ReviewMsg::Edit(action) => edit(app, action),
         ReviewMsg::SaveDraft => save_draft(app),
@@ -132,6 +153,44 @@ pub(super) fn update(app: &mut App, message: ReviewMsg) -> Task<Msg> {
         } => return finished(app, &folder, number, request, &sent, result),
     }
     Task::none()
+}
+
+/// Steps the cursor over the changed lines of the file shown, and keeps it roughly in view.
+fn move_line(app: &mut App, step: i32) -> Task<Msg> {
+    let Some(pane) = app.delivery.detail.as_mut() else {
+        return Task::none();
+    };
+    let Some(file) = pane
+        .view
+        .as_ref()
+        .and_then(|view| view.files.iter().find(|file| file.path == pane.selected))
+    else {
+        return Task::none();
+    };
+    let lines: Vec<_> = file.hunks.iter().flat_map(|hunk| &hunk.lines).collect();
+    let changed: Vec<(usize, _)> = lines
+        .iter()
+        .enumerate()
+        .filter_map(|(row, line)| Some((row, line.anchor(&file.path)?)))
+        .collect();
+    let Some(last) = changed.len().checked_sub(1) else {
+        return Task::none();
+    };
+    let next = match changed
+        .iter()
+        .position(|(_, at)| Some(at) == pane.cursor.as_ref())
+    {
+        Some(at) if step < 0 => at.saturating_sub(1),
+        Some(at) => (at + 1).min(last),
+        None => 0,
+    };
+    let (row, at) = changed[next].clone();
+    pane.cursor = Some(at);
+    let y = row as f32 / lines.len().saturating_sub(1).max(1) as f32;
+    iced::widget::operation::snap_to(
+        iced::widget::Id::new(crate::delivery_review::SCROLL_ID),
+        iced::widget::scrollable::RelativeOffset { x: 0.0, y },
+    )
 }
 
 fn open_in_browser(app: &mut App) {

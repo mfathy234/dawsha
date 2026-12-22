@@ -3,14 +3,14 @@
 
 use super::delivery_review_body::Page;
 use crate::app::Msg;
-use crate::delivery_detail::{DetailPane, DetailView, FileView, LOADING_DETAIL};
-use crate::delivery_review::{vote_label, Confirm, ReviewMsg as Rm, Target};
+use crate::delivery_detail::{DetailPane, DetailView};
+use crate::delivery_review::{vote_label, Confirm, ReviewMsg as Rm, Target, SCROLL_ID};
 use crate::delivery_ui::{DeliveryMsg as Dm, DeliveryState};
 use crate::theme::Palette;
 use crate::ui::{self, Ink, Kind, Look, Role};
 use dawsha_devops::model::{PipelineStatus, ProviderKind, ReviewVote};
-use iced::widget::{column, container, row, Space};
-use iced::{Element, Length};
+use iced::widget::{column, container, responsive, row, Space};
+use iced::{Element, Length, Padding};
 
 const FILES_WIDTH: f32 = 260.0;
 
@@ -29,7 +29,10 @@ pub(super) fn one_line(look: &Look, role: Role, ink: Ink, text: String) -> Eleme
         .into()
 }
 
-fn header(pane: &DetailPane, look: &Look) -> Element<'static, Msg> {
+/// Below this width the session button says less, so the votes keep their room.
+const NARROW: f32 = 760.0;
+
+fn head_row(pane: &DetailPane, look: &Look, narrow: bool) -> Element<'static, Msg> {
     let back = if pane.from_board { "Board" } else { "Reviews" };
     let mut bar = row![
         ui::btn(look, Kind::Ghost, back)
@@ -37,14 +40,22 @@ fn header(pane: &DetailPane, look: &Look) -> Element<'static, Msg> {
             .on_press(delivery(Dm::CloseDetail)),
         Space::new().width(Length::Fill),
     ]
-    .spacing(ui::tokens::SP2)
+    .spacing(ui::tokens::SP1)
     .align_y(iced::Alignment::Center);
     if pane.view.is_some() {
         let idle = !pane.action_busy;
         bar = bar
             .push(
-                ui::btn(look, Kind::Ghost, "Start a session on this")
-                    .on_press(delivery(Dm::StartPullRequest)),
+                ui::btn(
+                    look,
+                    Kind::Ghost,
+                    if narrow {
+                        "Start a session"
+                    } else {
+                        "Start a session on this"
+                    },
+                )
+                .on_press(delivery(Dm::StartPullRequest)),
             )
             .push(ui::btn(look, Kind::Ghost, "Open in browser").on_press(act(Rm::OpenInBrowser)))
             .push(
@@ -65,101 +76,103 @@ fn header(pane: &DetailPane, look: &Look) -> Element<'static, Msg> {
     bar.into()
 }
 
-fn summary(pane: &DetailPane, view: &DetailView, look: &Look) -> Element<'static, Msg> {
+fn header(
+    pane: &DetailPane,
+    view: &DetailView,
+    look: &Look,
+    narrow: bool,
+) -> Element<'static, Msg> {
     let place = match pane.provider {
         Some(ProviderKind::Azure) => "Azure DevOps",
         _ => "GitHub",
     };
-    let facts = [view.pipeline.clone(), view.reviewers.clone()]
-        .into_iter()
-        .filter(|fact| !fact.is_empty())
-        .collect::<Vec<_>>()
-        .join(" · ");
+    let author = view
+        .byline
+        .split(" wants to merge ")
+        .next()
+        .unwrap_or("Someone")
+        .to_string();
+    let failed = view.pipeline_status == PipelineStatus::Failed;
+    let ink = if failed { Ink::Danger } else { Ink::Text2 };
+    let mut status = row![ui::line(look, Role::Body, ink, view.pipeline.clone())]
+        .spacing(ui::tokens::SP2)
+        .align_y(iced::Alignment::Center);
+    if !view.reviewers.is_empty() {
+        status = status
+            .push(ui::line(look, Role::Body, Ink::Text3, "·"))
+            .push(ui::fill_line(
+                look,
+                Role::Body,
+                Ink::Text2,
+                view.reviewers.clone(),
+            ));
+    }
     let mut lines = column![
-        one_line(look, Role::PageTitle, Ink::Text, view.title.clone()),
-        one_line(
+        head_row(pane, look, narrow),
+        ui::review_title(look, &view.title),
+        ui::merge_line(
             look,
-            Role::Secondary,
-            Ink::Text2,
-            format!("{} · #{} on {place}", view.byline, view.number)
+            &author,
+            &view.branch,
+            &view.target,
+            &format!("#{} on {place}", view.number),
         ),
-        one_line(
-            look,
-            Role::Secondary,
-            if view.pipeline_status == PipelineStatus::Failed {
-                Ink::Danger
-            } else {
-                Ink::Text3
-            },
-            facts
-        ),
+        status,
     ]
-    .spacing(ui::tokens::SP1);
-    for notice in &view.notices {
-        lines = lines.push(ui::callout(look, ui::Severity::Info, notice.clone(), None));
+    .spacing(6);
+    for notice in view.notices.iter().chain(&pane.action_notice) {
+        lines = lines.push(ui::line(look, Role::Secondary, Ink::Text3, notice.clone()));
     }
-    if let Some(notice) = &pane.action_notice {
-        lines = lines.push(ui::callout(look, ui::Severity::Info, notice.clone(), None));
-    }
-    lines.into()
+    container(lines)
+        .padding(Padding {
+            top: ui::tokens::SP3,
+            right: ui::tokens::SP6,
+            bottom: ui::tokens::SP4,
+            left: ui::tokens::SP5,
+        })
+        .into()
 }
 
+/// The open threads with a comment on this file.
 fn comments_on(view: &DetailView, path: &str) -> usize {
     view.threads
         .iter()
         .filter(|thread| {
-            thread
-                .anchor
-                .as_ref()
-                .is_some_and(|anchor| anchor.path == path)
+            !thread.resolved
+                && thread
+                    .anchor
+                    .as_ref()
+                    .is_some_and(|anchor| anchor.path == path)
         })
-        .map(|thread| thread.comments.len())
-        .sum()
-}
-
-fn file_row(
-    view: &DetailView,
-    file: &FileView,
-    selected: &str,
-    look: &Look,
-) -> Element<'static, Msg> {
-    let (folder, name) = match file.path.rsplit_once('/') {
-        Some((folder, name)) => (folder.to_string(), name.to_string()),
-        None => (String::new(), file.path.clone()),
-    };
-    let comments = comments_on(view, &file.path);
-    let counts = format!("+{} −{}", file.added, file.removed);
-    let second = match (folder.is_empty(), comments) {
-        (_, 0) => folder,
-        (true, 1) => "1 comment".to_string(),
-        (true, count) => format!("{count} comments"),
-        (false, 1) => format!("{folder} · 1 comment"),
-        (false, count) => format!("{folder} · {count} comments"),
-    };
-    let mut item = ui::list_row(look, name)
-        .light()
-        .meta(counts)
-        .selected(file.path == selected)
-        .on_press(act(Rm::SelectFile(file.path.clone())));
-    if !second.is_empty() {
-        item = item.secondary(second);
-    }
-    item.into()
+        .count()
 }
 
 fn files(view: &DetailView, selected: &str, look: &Look) -> Element<'static, Msg> {
     let count = view.files.len();
-    let title = if count == 1 {
-        "1 file changed".to_string()
-    } else {
-        format!("{count} files changed")
+    let title = match count {
+        0 => "No files changed".to_string(),
+        1 => "1 file changed".to_string(),
+        _ => format!("{count} files changed"),
     };
-    let mut list = column![ui::group_header(look, title, vec![])].spacing(ui::tokens::SP_H);
+    let mut list = column![
+        container(ui::line(look, Role::Secondary, Ink::Text3, title))
+            .padding(Padding::from([ui::tokens::SP1, ui::tokens::SP2]))
+    ]
+    .spacing(ui::tokens::SP_H);
     for file in &view.files {
-        list = list.push(file_row(view, file, selected, look));
+        list = list.push(ui::file_row(
+            look,
+            &file.path,
+            comments_on(view, &file.path),
+            file.added,
+            file.removed,
+            file.path == selected,
+            act(Rm::SelectFile(file.path.clone())),
+        ));
     }
     container(ui::scroll(look, list))
         .width(Length::Fixed(FILES_WIDTH))
+        .padding(Padding::from([ui::tokens::SP3, ui::tokens::SP2]))
         .into()
 }
 
@@ -174,22 +187,37 @@ fn draft_bar(pane: &DetailPane, look: &Look) -> Option<Element<'static, Msg>> {
         format!("{count} comments ready to send")
     };
     let idle = !pane.action_busy;
-    Some(
-        column![
-            ui::seam(look),
-            row![
-                one_line(look, Role::Label, Ink::Text, words),
-                ui::btn(look, Kind::Ghost, "Submit review")
-                    .on_press_maybe(idle.then(|| act(Rm::AskSubmit(ReviewVote::Comment)))),
-                ui::btn(look, Kind::Primary, "Approve")
-                    .on_press_maybe(idle.then(|| act(Rm::AskSubmit(ReviewVote::Approve)))),
-            ]
-            .spacing(ui::tokens::SP2)
-            .align_y(iced::Alignment::Center),
-        ]
-        .spacing(ui::tokens::SP2)
-        .into(),
-    )
+    let bar = row![
+        one_line(look, Role::Label, Ink::Text, words),
+        ui::btn(look, Kind::Ghost, "Submit review")
+            .on_press_maybe(idle.then(|| act(Rm::AskSubmit(ReviewVote::Comment)))),
+        ui::btn(look, Kind::Primary, "Approve")
+            .on_press_maybe(idle.then(|| act(Rm::AskSubmit(ReviewVote::Approve)))),
+    ]
+    .spacing(ui::tokens::SP2)
+    .align_y(iced::Alignment::Center);
+    Some(column![ui::seam(look), ui::surface_band(look, bar)].into())
+}
+
+/// The files beside the conversation and the diff, with the drafts waiting under them.
+fn body<'a>(
+    pane: &'a DetailPane,
+    view: &'a DetailView,
+    page: &Page<'a>,
+    look: Look,
+) -> Element<'a, Msg> {
+    let main = column![page.conversation(), ui::seam(&look), page.diff()];
+    let mut right = column![ui::scroll_named(&look, SCROLL_ID, main)];
+    if let Some(bar) = draft_bar(pane, &look) {
+        right = right.push(bar);
+    }
+    row![
+        files(view, &pane.selected, &look),
+        ui::seam_v(&look),
+        right.width(Length::Fill),
+    ]
+    .height(Length::Fill)
+    .into()
 }
 
 /// The review page of the open pull request.
@@ -198,8 +226,7 @@ pub(super) fn page<'a>(
     pane: &'a DetailPane,
     look: &Look,
 ) -> Element<'a, Msg> {
-    let mut content = column![header(pane, look)].spacing(ui::tokens::SP3);
-    match (&pane.view, &pane.error) {
+    let content: Element<'a, Msg> = match (&pane.view, &pane.error) {
         (Some(view), _) => {
             let page = Page {
                 pane,
@@ -207,27 +234,20 @@ pub(super) fn page<'a>(
                 state,
                 look: *look,
             };
-            let mut main = column(page.conversation()).spacing(ui::tokens::SP3);
-            main = main.push(ui::seam(look));
-            main = main.push(column(page.diff()).spacing(ui::tokens::SP_H));
-            content = content
-                .push(summary(pane, view, look))
-                .push(ui::seam(look))
-                .push(
-                    row![
-                        files(view, &pane.selected, look),
-                        ui::seam_v(look),
-                        container(ui::scroll(look, main)).width(Length::Fill),
-                    ]
-                    .spacing(ui::tokens::SP3)
-                    .height(Length::Fill),
-                );
-            if let Some(bar) = draft_bar(pane, look) {
-                content = content.push(bar);
-            }
+            let look = *look;
+            responsive(move |size| {
+                let narrow = size.width < NARROW;
+                column![
+                    header(pane, view, &look, narrow),
+                    ui::seam(&look),
+                    body(pane, view, &page, look),
+                ]
+                .into()
+            })
+            .into()
         }
         (None, Some(error)) => {
-            content = content.push(ui::error_block(
+            let failed = ui::error_block(
                 look,
                 "This pull request didn't open",
                 error.clone(),
@@ -235,11 +255,28 @@ pub(super) fn page<'a>(
                 vec![ui::btn(look, Kind::Default, "Connected accounts")
                     .on_press(Msg::ToggleSettings)
                     .into()],
-            ));
+            );
+            column![
+                container(head_row(pane, look, false)).padding(ui::tokens::SP3),
+                container(container(failed).max_width(560.0))
+                    .center_x(Length::Fill)
+                    .padding(Padding {
+                        top: 96.0,
+                        ..Padding::ZERO
+                    }),
+            ]
+            .into()
         }
-        (None, None) => content = content.push(ui::loading(look, LOADING_DETAIL)),
-    }
-    ui::page_fixed(content)
+        (None, None) => column![
+            container(head_row(pane, look, false)).padding(ui::tokens::SP3),
+            ui::review_skeleton(look),
+        ]
+        .into(),
+    };
+    container(content)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
 }
 
 /// The question asked before anything is posted. It names the pull request and shows the text, never an id.

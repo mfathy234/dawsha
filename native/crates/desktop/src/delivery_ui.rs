@@ -239,6 +239,8 @@ pub struct DeliveryState {
     pub pr_tool: PrToolState,
     /// PR and agent choice waiting before its worktree session starts.
     pub pr_choice: Option<PrAgentChoice>,
+    /// Whether review diffs are shown side by side.
+    pub review_split: bool,
     /// The review comment box.
     pub review_editor: text_editor::Content,
     /// Unsent drafts of the reviews left earlier, by folder and number.
@@ -430,6 +432,7 @@ impl Default for DeliveryState {
             review_request: 0,
             pr_tool: PrToolState::default(),
             pr_choice: None,
+            review_split: false,
             review_editor: text_editor::Content::new(),
             kept_drafts: std::collections::BTreeMap::new(),
         }

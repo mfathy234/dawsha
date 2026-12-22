@@ -282,6 +282,21 @@ pub fn scroll<'a, M: 'a>(look: &Look, content: impl Into<Element<'a, M>>) -> Ele
         .into()
 }
 
+/// A scroll region that fills its place and can be scrolled by `id`.
+pub fn scroll_named<'a, M: 'a>(
+    look: &Look,
+    id: &'static str,
+    content: impl Into<Element<'a, M>>,
+) -> Element<'a, M> {
+    let look = *look;
+    scrollable(content)
+        .id(iced::widget::Id::new(id))
+        .direction(thin())
+        .height(Length::Fill)
+        .style(move |theme, status| scroll_style(&look, theme, status))
+        .into()
+}
+
 fn thin() -> scrollable::Direction {
     scrollable::Direction::Vertical(
         scrollable::Scrollbar::new()

@@ -352,6 +352,25 @@ pub fn pr_lane(pull: &PullRequest) -> Option<&'static str> {
     None
 }
 
+/// "User Story #7", or only the number while the story is not on the Board.
+pub fn linked_item_label(id: u64, item: Option<&WorkItem>) -> String {
+    match item.and_then(|item| item.item_type.as_deref()) {
+        Some(kind) => format!("{kind} #{id}"),
+        None => format!("#{id}"),
+    }
+}
+
+/// "PR #42 Failed", or "PR #42" while the pull request is not in the list.
+pub fn linked_pr_text(id: u64, pull: Option<&PullRequest>) -> String {
+    match pull {
+        Some(pull) => format!(
+            "PR #{id} {}",
+            crate::delivery_ui::pipeline_text(pull.pipeline)
+        ),
+        None => format!("PR #{id}"),
+    }
+}
+
 /// The grouped Team Board stage for a provider's work item state.
 pub fn work_stage(state: &str) -> &'static str {
     match state.trim().to_ascii_lowercase().as_str() {

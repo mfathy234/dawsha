@@ -240,16 +240,39 @@ pub fn mark<'a, M: 'a>(
     .into()
 }
 
-/// A person's round avatar: the first letter of their name.
+/// The initials of a name: the first letter of its first and last words.
+pub fn initials(name: &str) -> String {
+    let words: Vec<&str> = name
+        .split(|c: char| c.is_whitespace() || matches!(c, '.' | '_' | '-'))
+        .filter(|word| !word.is_empty())
+        .collect();
+    let first = words.first().and_then(|word| word.chars().next());
+    let last = (words.len() > 1)
+        .then(|| words.last().and_then(|word| word.chars().next()))
+        .flatten();
+    let letters: String = first
+        .into_iter()
+        .chain(last)
+        .flat_map(char::to_uppercase)
+        .collect();
+    if letters.is_empty() {
+        "?".to_string()
+    } else {
+        letters
+    }
+}
+
+/// A person's round avatar with their initials; a blank name gives an empty circle.
 pub fn avatar<'a, M: 'a>(look: &Look, name: &str) -> Element<'a, M> {
-    let letter: String = name
-        .chars()
-        .find(|character| character.is_alphanumeric())
-        .map_or_else(|| "?".to_string(), |first| first.to_uppercase().collect());
+    let letters = if name == " " {
+        String::new()
+    } else {
+        initials(name)
+    };
     let fill = look.fill_neutral;
-    container(line(look, Role::Label, Ink::Text2, letter))
-        .center_x(Length::Fixed(H_MD))
-        .center_y(Length::Fixed(H_MD))
+    container(line(look, Role::Caption, Ink::Text2, letters))
+        .center_x(Length::Fixed(H_SM))
+        .center_y(Length::Fixed(H_SM))
         .style(move |_| container::Style {
             background: Some(Background::Color(fill)),
             border: Border {

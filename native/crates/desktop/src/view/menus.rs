@@ -62,7 +62,7 @@ pub(super) fn resume_menu(app: &App, p: Palette) -> Element<'_, Msg> {
 }
 
 /// "5 min ago", "3 h ago", "2 days ago".
-fn ago(when: std::time::SystemTime) -> String {
+pub(super) fn ago(when: std::time::SystemTime) -> String {
     let secs = std::time::SystemTime::now()
         .duration_since(when)
         .map_or(0, |d| d.as_secs());

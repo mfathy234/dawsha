@@ -270,6 +270,27 @@ pub fn menu_rows(key: &str, state: &WatchState, menu: &MenuState) -> Vec<MenuRow
     ]
 }
 
+/// The state merge-when-green judges: an administrator's merge does not wait for the review.
+pub fn with_admin(state: &WatchState, admin: bool) -> WatchState {
+    let mut judged = state.clone();
+    if admin && judged.phase == "waiting" {
+        judged.phase = "ready".into();
+    }
+    judged
+}
+
+/// Where the menu goes: under its pane's header, at the pane's right edge, and never outside the terminal area.
+pub fn menu_position(pane: (f32, f32, f32), area: (f32, f32), menu: (f32, f32)) -> (f32, f32) {
+    let (x, y, width) = pane;
+    let left = (x + width - menu.0 - crate::ui::tokens::SP2)
+        .min(area.0 - menu.0)
+        .max(0.0);
+    let top = (y + crate::theme::PANE_HEADER)
+        .min(area.1 - menu.1)
+        .max(0.0);
+    (left, top)
+}
+
 /// Whether the set of project keys holds `project`, comparing as Windows paths.
 pub fn has_project(set: &BTreeSet<String>, project: &str) -> bool {
     set.iter().any(|item| crate::recent::same(item, project))

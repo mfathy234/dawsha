@@ -272,10 +272,7 @@ fn run_due_merges(app: &mut App) {
             let template = merge_command_of(app, &armed.folder);
             let admin = parse_merge_command(&template, state.number, &state.head_sha)
                 .is_ok_and(|(_, admin)| admin);
-            let mut ready = state.clone();
-            if admin && ready.phase == "waiting" {
-                ready.phase = "ready".into();
-            }
+            let ready = pw::with_admin(state, admin);
             match pw::merge_command(armed, Some(&ready), tried)? {
                 WatchCommand::Merge {
                     key,

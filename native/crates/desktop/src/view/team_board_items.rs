@@ -1,13 +1,14 @@
 //! The Board's stories and tasks: grouped by stage, each row opening its details in place.
 
-use super::team_board::{act, nothing, section_head};
+use super::team_board::{act, linked, nothing, section_head};
 use crate::app::{App, Msg};
-use crate::team_board_ui::{work_stage, TeamBoardMsg as Bm, TeamBoardViewModel};
-use crate::ui::{self, Kind, Look, Role};
+use crate::team_board_ui::{linked_pr_text, work_stage, TeamBoardMsg as Bm, TeamBoardViewModel};
+use crate::ui::{self, Ink, Kind, Look, Role};
 use dawsha_devops::model::WorkItem;
 use iced::widget::{column, container, row};
-use iced::{Element, Length, Padding};
+use iced::{Element, Length};
 
+const MEASURE: f32 = 560.0;
 const STAGES: [&str; 3] = ["In progress", "To do", "Resolved, waiting to close"];
 
 fn paragraphs(
@@ -16,7 +17,10 @@ fn paragraphs(
     look: &Look,
 ) -> iced::widget::Column<'static, Msg> {
     for paragraph in text.split("\n\n").filter(|part| !part.trim().is_empty()) {
-        into = into.push(ui::t(look, Role::Body, paragraph.to_string()));
+        into = into.push(
+            container(ui::tc(look, Role::Body, Ink::Text2, paragraph.to_string()))
+                .max_width(MEASURE),
+        );
     }
     into
 }
@@ -36,7 +40,12 @@ fn item_detail(app: &App, project_id: &str, item: &WorkItem, look: &Look) -> Ele
                 body = paragraphs(body, &full.description, look);
             }
             if !full.criteria.trim().is_empty() {
-                body = body.push(ui::t(look, Role::SectionTitle, "Acceptance criteria"));
+                body = body.push(ui::line(
+                    look,
+                    Role::Secondary,
+                    Ink::Text3,
+                    "Acceptance criteria",
+                ));
                 body = paragraphs(body, &full.criteria, look);
             }
         }
@@ -45,6 +54,28 @@ fn item_detail(app: &App, project_id: &str, item: &WorkItem, look: &Look) -> Ele
             body = body.push(ui::skeleton(look, Length::Fixed(280.0), 14.0));
         }
         None => body = body.push(ui::empty_line(look, "The details didn't load.")),
+    }
+    if full.is_some() && !item.pull_requests.is_empty() {
+        body = body.push(ui::line(look, Role::Secondary, Ink::Text3, "Pull requests"));
+        let mut links = row![]
+            .spacing(ui::tokens::SP2)
+            .align_y(iced::Alignment::Center);
+        for id in &item.pull_requests {
+            links = links.push(
+                match linked(app, project_id, |p| &p.prs, |pull| pull.id == *id) {
+                    Some(pull) => Element::from(
+                        ui::btn(look, Kind::Ghost, format!("PR #{id} {}", pull.title)).on_press(
+                            act(Bm::OpenPullRequest {
+                                project_id: project_id.to_string(),
+                                id: *id,
+                            }),
+                        ),
+                    ),
+                    None => ui::line(look, Role::Body, Ink::Text3, format!("PR #{id}")).into(),
+                },
+            );
+        }
+        body = body.push(links.wrap());
     }
     let mut actions = row![
         ui::btn(look, Kind::Primary, "Start a session on this").on_press(act(Bm::StartItem {
@@ -60,15 +91,7 @@ fn item_detail(app: &App, project_id: &str, item: &WorkItem, look: &Look) -> Ele
         actions = actions
             .push(ui::btn(look, Kind::Ghost, "Open in browser").on_press(act(Bm::OpenUrl(url))));
     }
-    container(body.push(actions))
-        .width(Length::Fill)
-        .padding(Padding {
-            top: ui::tokens::SP2,
-            right: ui::tokens::SP3,
-            bottom: ui::tokens::SP3,
-            left: ui::tokens::SP8,
-        })
-        .into()
+    ui::board_detail(look, body.push(actions))
 }
 
 fn item_row(
@@ -107,16 +130,34 @@ fn item_row(
         .expanded
         .as_ref()
         .is_some_and(|(at, id)| at == project_id && *id == item.id);
-    let head: Element<'static, Msg> = ui::list_row(look, item.title.clone())
-        .lead(ui::list::Lead::Element(ui::avatar(look, name)))
-        .secondary(meta.join(" · "))
-        .meta(item.state.clone())
-        .selected(open)
-        .on_press(act(Bm::Lookup {
+    let prs: Vec<String> = item
+        .pull_requests
+        .iter()
+        .map(|id| {
+            let pull = linked(app, project_id, |p| &p.prs, |pull| pull.id == *id);
+            linked_pr_text(*id, pull)
+        })
+        .collect();
+    if !prs.is_empty() {
+        meta.push(prs.join(", "));
+    }
+    let head = ui::board_row(
+        look,
+        ui::BoardRow {
+            name: name.to_string(),
+            title: item.title.clone(),
+            meta: meta.join(" · "),
+            side: item.state.clone(),
+            failed: false,
+            unread: 0,
+            selected: open,
+            open,
+        },
+        act(Bm::Lookup {
             project_id: project_id.to_string(),
             id: item.id,
-        }))
-        .into();
+        }),
+    );
     if open {
         column![head, item_detail(app, project_id, item, look)].into()
     } else {
@@ -139,7 +180,7 @@ pub(super) fn item_sections(
     if model.items.is_empty() {
         return nothing(total, "Nothing is open here.", look);
     }
-    let mut out = column![].spacing(ui::tokens::SP3);
+    let mut out = column![].spacing(ui::tokens::SP5);
     for stage in STAGES {
         let rows: Vec<_> = model
             .items

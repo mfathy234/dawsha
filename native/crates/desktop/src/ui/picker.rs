@@ -28,12 +28,11 @@ impl std::fmt::Display for Choice {
     }
 }
 
-/// A picker 28 px high, `width` wide, showing the choice whose value is `selected`.
+/// A picker 28 px high, as wide as its words, showing the choice whose value is `selected`.
 pub fn picker<'a, M: Clone + 'a>(
     look: &Look,
     choices: Vec<Choice>,
     selected: &str,
-    width: f32,
     on_pick: impl Fn(String) -> M + 'a,
 ) -> Element<'a, M> {
     let look = *look;
@@ -42,7 +41,7 @@ pub fn picker<'a, M: Clone + 'a>(
     pick_list(choices, current, move |choice: Choice| {
         on_pick(choice.value)
     })
-    .width(Length::Fixed(width))
+    .width(Length::Shrink)
     .padding(Padding::from([(H_MD - line) / 2.0, SP3]))
     .text_size(Pixels(size))
     .text_line_height(iced::widget::text::LineHeight::Absolute(Pixels(line)))
@@ -52,13 +51,12 @@ pub fn picker<'a, M: Clone + 'a>(
         placeholder_color: look.p.text3,
         handle_color: look.p.text2,
         background: Background::Color(match status {
-            pick_list::Status::Active => look.p.surface,
+            pick_list::Status::Active => iced::Color::TRANSPARENT,
             _ => look.hover,
         }),
         border: Border {
-            color: look.line,
-            width: 1.0,
             radius: R_CONTROL.into(),
+            ..Border::default()
         },
     })
     .menu_style(move |_| menu::Style {

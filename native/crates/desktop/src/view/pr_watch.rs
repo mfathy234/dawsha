@@ -4,13 +4,14 @@ use crate::app::{App, Msg};
 use crate::pane::Pane;
 use crate::pr_watch_ui::{self as pw, MenuState, PrWatchMsg, MERGE_TITLE};
 use crate::theme::Palette;
-use crate::theme::PANE_HEADER;
 use crate::ui::{self, Ink, Kind, Look, Role, Tone};
 use dawsha_devops::watch_text::pr_line;
 use iced::widget::{container, mouse_area, Space};
 use iced::{Element, Length, Padding};
 
 const MENU_WIDTH: f32 = 300.0;
+/// The full menu: six rows with a second line, two without, three separators and the padding.
+const MENU_HEIGHT: f32 = 360.0;
 
 fn act(message: PrWatchMsg) -> Msg {
     Msg::PrWatch(message)
@@ -79,9 +80,15 @@ pub(super) fn menu(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
             } => ui::menu::menu_entry(&look, label, detail, checked, press.map(act)),
         })
         .collect();
+    let area = app.grid_area();
+    let (left, top) = pw::menu_position(
+        (rect.x, rect.y, rect.w),
+        (area.w, area.h),
+        (MENU_WIDTH, MENU_HEIGHT),
+    );
     let at = Padding {
-        top: rect.y + PANE_HEADER,
-        left: (rect.x + rect.w - MENU_WIDTH - ui::tokens::SP2).max(0.0),
+        top,
+        left,
         right: 0.0,
         bottom: 0.0,
     };

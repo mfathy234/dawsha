@@ -2,7 +2,7 @@
 //! description, the checks and the review conversation. The words follow Electron's review view. Pure, so it is tested
 //! without a window or a provider.
 
-use crate::delivery_review::{parse_patch, Confirm, Draft, Hunk, LineKind, Target};
+use crate::delivery_review::{colour, parse_patch, Confirm, Draft, Hunk, LineKind, Target};
 use crate::delivery_ui::provider_text;
 use dawsha_devops::model::{
     LineAnchor, PipelineStatus, ProviderKind, PullRequestDetail, ReviewFile, ReviewThread,
@@ -91,6 +91,10 @@ pub struct DetailPane {
     pub drafts: Vec<Draft>,
     /// The open comment box.
     pub composer: Option<Draft>,
+    /// The changed line the keyboard is on.
+    pub cursor: Option<LineAnchor>,
+    /// The changed line under the pointer.
+    pub hovered: Option<LineAnchor>,
     /// Threads folded to one line.
     pub collapsed: BTreeSet<String>,
     /// What waits for the person's yes.
@@ -129,7 +133,8 @@ impl DetailView {
 }
 
 fn file_view(file: &ReviewFile) -> FileView {
-    let hunks = parse_patch(&file.patch);
+    let mut hunks = parse_patch(&file.patch);
+    colour(&file.path, &mut hunks);
     let count = |kind| {
         hunks
             .iter()
@@ -158,6 +163,8 @@ impl DetailPane {
             selected: String::new(),
             drafts: Vec::new(),
             composer: None,
+            cursor: None,
+            hovered: None,
             collapsed: BTreeSet::new(),
             confirm: None,
             from_board: false,

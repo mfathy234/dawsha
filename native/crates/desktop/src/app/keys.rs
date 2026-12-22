@@ -4,6 +4,8 @@ use super::panes::{remove_pane, resize_all};
 use super::pointer::scroll_focused;
 use super::{Layout, Msg};
 use crate::app::App;
+use crate::delivery_review::ReviewMsg;
+use crate::delivery_ui::DeliveryMsg;
 use crate::input::{bytes_for, is_paste};
 use crate::pane::Pane;
 use dawsha_core::message::Message;
@@ -23,6 +25,9 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
     if app.layout == Layout::Files && shortcut(event, "f") {
         app.files.mode = crate::files_ui::FilesMode::Search;
         return Task::none();
+    }
+    if let Some(message) = review_key(app, event) {
+        return super::update(app, message);
     }
     if app.layout == Layout::Chat {
         return Task::none();
@@ -48,6 +53,28 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
         send_input(app, bytes);
     }
     Task::none()
+}
+
+/// Arrows walk the changed lines of an open review and Enter comments on one.
+fn review_key(app: &App, event: &keyboard::Event) -> Option<Msg> {
+    let pane = app.delivery.detail.as_ref()?;
+    if app.layout != Layout::Delivery || app.delivery.pr_tool.open || pane.composer.is_some() {
+        return None;
+    }
+    let keyboard::Event::KeyPressed {
+        key: Key::Named(named),
+        ..
+    } = event
+    else {
+        return None;
+    };
+    let message = match named {
+        Named::ArrowUp => ReviewMsg::MoveLine(-1),
+        Named::ArrowDown => ReviewMsg::MoveLine(1),
+        Named::Enter => ReviewMsg::CommentHere,
+        _ => return None,
+    };
+    Some(Msg::Delivery(DeliveryMsg::Review(message)))
 }
 
 fn mini_shortcut(event: &keyboard::Event) -> bool {

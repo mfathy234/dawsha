@@ -1,14 +1,14 @@
-//! The review page's main column: the conversation, then the diff with its threads, drafts and comment boxes in place.
+//! The conversation of the review page, and the threads, drafts and comment boxes the diff also shows.
 
-use super::delivery_review::{act, one_line};
+use super::delivery_review::act;
 use crate::app::Msg;
 use crate::delivery_detail::{DetailPane, DetailView, ThreadBlock};
-use crate::delivery_review::{actionable, Draft, LineKind, ReviewMsg as Rm, Target};
+use crate::delivery_review::{actionable, Draft, ReviewMsg as Rm, Target};
 use crate::delivery_ui::DeliveryState;
 use crate::ui::{self, Ink, Kind, Look, Role};
 use dawsha_devops::model::PipelineStatus;
-use iced::widget::{column, row};
-use iced::{Element, Length};
+use iced::widget::{column, container, row};
+use iced::{Element, Length, Padding};
 
 pub(super) struct Page<'a> {
     pub(super) pane: &'a DetailPane,
@@ -19,7 +19,7 @@ pub(super) struct Page<'a> {
 
 impl<'a> Page<'a> {
     /// The open comment box when it is for `target`.
-    fn composer(&self, target: &Target) -> Option<Element<'a, Msg>> {
+    pub(super) fn composer(&self, target: &Target) -> Option<Element<'a, Msg>> {
         let draft = self.pane.composer.as_ref()?;
         if draft.target != *target {
             return None;
@@ -47,7 +47,7 @@ impl<'a> Page<'a> {
         )
     }
 
-    fn draft(&self, draft: &Draft, place: &str, editable: bool) -> Element<'a, Msg> {
+    pub(super) fn draft(&self, draft: &Draft, place: &str, editable: bool) -> Element<'a, Msg> {
         let mut actions =
             row![ui::t(&self.look, Role::Caption, place.to_string()).width(Length::Fill)]
                 .spacing(ui::tokens::SP2)
@@ -64,18 +64,15 @@ impl<'a> Page<'a> {
                 .size(ui::Size::Sm)
                 .on_press(act(Rm::Discard(draft.target.clone()))),
         );
-        ui::tile(
+        ui::draft_box(
             &self.look,
-            ui::Tile::Well,
             column![actions, ui::t(&self.look, Role::Body, draft.text.clone())]
                 .spacing(ui::tokens::SP1),
         )
-        .width(Length::Fill)
-        .into()
     }
 
     /// The saved drafts for `target`, or the box editing them.
-    fn drafted(&self, target: &Target, place: &str) -> Vec<Element<'a, Msg>> {
+    pub(super) fn drafted(&self, target: &Target, place: &str) -> Vec<Element<'a, Msg>> {
         if let Some(composer) = self.composer(target) {
             return vec![composer];
         }
@@ -87,38 +84,44 @@ impl<'a> Page<'a> {
             .collect()
     }
 
-    fn thread(&self, thread: &ThreadBlock) -> Element<'a, Msg> {
+    pub(super) fn thread(&self, thread: &ThreadBlock) -> Element<'a, Msg> {
         let look = &self.look;
         let open = !self.pane.collapsed.contains(&thread.id);
+        let place = match &thread.anchor {
+            Some(anchor) if self.placed(thread) => format!("On line {}", anchor.line),
+            _ => thread.heading.clone(),
+        };
         let resolved = if thread.resolved { " · resolved" } else { "" };
-        let chevron = if open {
-            ui::icons::CHEVRON_DOWN
-        } else {
-            ui::icons::CHEVRON_RIGHT
+        let toggle = ui::icon_btn(
+            look,
+            if open {
+                ui::icons::CHEVRON_DOWN
+            } else {
+                ui::icons::CHEVRON_RIGHT
+            },
+            if open {
+                "Hide comments"
+            } else {
+                "Show comments"
+            },
+            ui::IconSize::Sm,
+            false,
+            Some(act(Rm::ToggleThread(thread.id.clone()))),
+        );
+        let title = match thread.comments.first().filter(|_| !open) {
+            Some(first) => {
+                let replies = thread.comments.len() - 1;
+                format!(
+                    "{} {place}{resolved} · {replies} replies · {}",
+                    first.author,
+                    first.text.lines().next().unwrap_or_default()
+                )
+            }
+            None => format!("{place}{resolved}"),
         };
         let mut body = column![row![
-            ui::icon_btn(
-                look,
-                chevron,
-                if open {
-                    "Hide comments"
-                } else {
-                    "Show comments"
-                },
-                ui::IconSize::Sm,
-                false,
-                Some(act(Rm::ToggleThread(thread.id.clone()))),
-            ),
-            one_line(
-                look,
-                Role::Secondary,
-                Ink::Text2,
-                match &thread.anchor {
-                    Some(anchor) if self.placed(thread) =>
-                        format!("On line {}{resolved}", anchor.line),
-                    _ => format!("{}{resolved}", thread.heading),
-                }
-            ),
+            ui::fill_line(look, Role::Secondary, Ink::Text2, title),
+            toggle
         ]
         .spacing(ui::tokens::SP2)
         .align_y(iced::Alignment::Center)]
@@ -126,23 +129,25 @@ impl<'a> Page<'a> {
         if open {
             for comment in &thread.comments {
                 body = body.push(
-                    column![
-                        row![
-                            ui::avatar(look, &comment.author),
-                            ui::t(look, Role::Label, comment.author.clone()),
-                            ui::t(look, Role::Caption, comment.date.clone()),
+                    row![
+                        ui::avatar(look, &comment.author),
+                        column![
+                            row![
+                                ui::line(look, Role::CardTitle, Ink::Text, comment.author.clone()),
+                                ui::line(look, Role::Secondary, Ink::Text3, when(&comment.date)),
+                            ]
+                            .spacing(ui::tokens::SP2)
+                            .align_y(iced::Alignment::Center),
+                            ui::t(look, Role::Body, comment.text.clone()),
                         ]
-                        .spacing(ui::tokens::SP2),
-                        ui::t(look, Role::Body, comment.text.clone()),
+                        .spacing(ui::tokens::SP_H),
                     ]
-                    .spacing(ui::tokens::SP1),
+                    .spacing(ui::tokens::SP2),
                 );
             }
             body = self.thread_actions(thread, body);
         }
-        ui::tile(look, ui::Tile::Well, body)
-            .width(Length::Fill)
-            .into()
+        ui::thread_card(look, thread.resolved, body)
     }
 
     fn thread_actions(
@@ -176,7 +181,7 @@ impl<'a> Page<'a> {
         for item in self.drafted(&target, "Your reply") {
             body = body.push(item);
         }
-        body.push(actions)
+        body.push(actions.wrap())
     }
 
     /// Whether a thread sits on a line of the diff as it is now.
@@ -194,14 +199,17 @@ impl<'a> Page<'a> {
         })
     }
 
-    pub(super) fn conversation(&self) -> Vec<Element<'a, Msg>> {
+    pub(super) fn conversation(&self) -> Element<'a, Msg> {
         let look = &self.look;
-        let mut out = vec![ui::group_header(look, "Conversation", vec![])];
+        let mut out = column![ui::line(look, Role::Secondary, Ink::Text3, "Conversation")]
+            .spacing(ui::tokens::SP3);
+        let mut empty = true;
         for (id, name, rerunnable) in &self.view.pipelines {
             if *rerunnable && self.view.pipeline_status == PipelineStatus::Failed {
-                out.push(
+                empty = false;
+                out = out.push(
                     row![
-                        one_line(look, Role::Body, Ink::Text, format!("{name} failed")),
+                        ui::line(look, Role::Body, Ink::Danger, format!("{name} failed")),
                         ui::btn(look, Kind::Ghost, "Run it again")
                             .size(ui::Size::Sm)
                             .on_press_maybe(
@@ -209,89 +217,39 @@ impl<'a> Page<'a> {
                             ),
                     ]
                     .spacing(ui::tokens::SP2)
-                    .align_y(iced::Alignment::Center)
-                    .into(),
+                    .align_y(iced::Alignment::Center),
                 );
             }
         }
-        let loose: Vec<&ThreadBlock> = self
+        for thread in self
             .view
             .threads
             .iter()
             .filter(|thread| !self.placed(thread))
-            .collect();
-        out.extend(loose.iter().map(|thread| self.thread(thread)));
+        {
+            empty = false;
+            out = out.push(self.thread(thread));
+        }
         for draft in self.view.unplaced(&self.pane.drafts) {
-            out.push(self.draft(draft, "Draft on a line that changed", false));
+            empty = false;
+            out = out.push(self.draft(draft, "Draft on a line that changed", false));
         }
-        out.extend(self.drafted(&Target::Overall, "Your draft, sent when you submit"));
-        if out.len() == 1 {
-            out.push(ui::empty_line(look, "No comments yet."));
+        for item in self.drafted(&Target::Overall, "Your draft, sent when you submit") {
+            empty = false;
+            out = out.push(item);
         }
-        out
+        if empty {
+            out = out.push(ui::line(look, Role::Body, Ink::Text3, "No comments yet."));
+        }
+        container(out)
+            .width(Length::Fill)
+            .padding(Padding::from([ui::tokens::SP4, ui::tokens::SP6]))
+            .into()
     }
+}
 
-    pub(super) fn diff(&self) -> Vec<Element<'a, Msg>> {
-        let look = &self.look;
-        let Some(file) = self
-            .view
-            .files
-            .iter()
-            .find(|file| file.path == self.pane.selected)
-        else {
-            return vec![ui::empty_line(look, "No files changed.")];
-        };
-        let mut out = vec![ui::t(look, Role::Mono, file.path.clone()).into()];
-        if file.too_large {
-            out.push(ui::empty_line(
-                look,
-                "This file is too large to show here. Open it in the browser.",
-            ));
-        } else if file.hunks.is_empty() {
-            out.push(ui::empty_line(
-                look,
-                "There is no text to show for this file.",
-            ));
-        }
-        for hunk in &file.hunks {
-            out.push(ui::t(look, Role::Caption, hunk.title.clone()).into());
-            for line in &hunk.lines {
-                let anchor = line.anchor(&file.path);
-                let comment = anchor
-                    .clone()
-                    .map(|anchor| act(Rm::Compose(Target::Line(anchor))));
-                let mark = match line.kind {
-                    LineKind::Added => ui::DiffMark::Added,
-                    LineKind::Removed => ui::DiffMark::Removed,
-                    LineKind::Same => ui::DiffMark::Same,
-                };
-                out.push(ui::diff_line(
-                    look, mark, line.old, line.new, &line.text, comment,
-                ));
-                out.extend(
-                    self.view
-                        .threads
-                        .iter()
-                        .filter(|thread| {
-                            !thread.outdated
-                                && thread
-                                    .anchor
-                                    .as_ref()
-                                    .is_some_and(|at| at.path == file.path && line.holds(at))
-                        })
-                        .map(|thread| self.thread(thread)),
-                );
-                if let Some(anchor) = anchor {
-                    if self.view.unplaced(&self.pane.drafts).is_empty() {
-                        out.extend(
-                            self.drafted(&Target::Line(anchor), "Your draft, sent when you submit"),
-                        );
-                    } else {
-                        out.extend(self.composer(&Target::Line(anchor)));
-                    }
-                }
-            }
-        }
-        out
-    }
+/// "2 days ago" for a provider's timestamp, or the words as they came.
+fn when(date: &str) -> String {
+    chrono::DateTime::parse_from_rfc3339(date)
+        .map_or_else(|_| date.to_string(), |at| super::menus::ago(at.into()))
 }
