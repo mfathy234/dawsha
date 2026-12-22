@@ -1,5 +1,7 @@
 //! The Files layout's glue: project watching and message dispatch for the explorer, editor, navigation, tests, and profiler.
 
+#[path = "files/browser.rs"]
+pub(crate) mod browser;
 mod debug;
 pub(crate) mod debug_run;
 pub(crate) mod debug_runtime;
@@ -253,6 +255,9 @@ fn refresh(app: &mut App) -> Task<Msg> {
 
 /// Applies one message of the Files layout.
 pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
+    if let FilesMsg::Browser(message) = message {
+        return browser::update(app, message);
+    }
     if let Some(task) = debug::update(app, message.clone()) {
         return task;
     }
@@ -300,6 +305,7 @@ pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
     match message {
         FilesMsg::SetMode(mode) => {
             let was_profiler = app.files.mode == crate::files_ui::FilesMode::Profiler;
+            let was_browser = app.files.mode == crate::files_ui::FilesMode::Browser;
             app.files.mode = mode;
             if was_profiler && mode != crate::files_ui::FilesMode::Profiler {
                 app.files.profiler.counters_running = false;
@@ -310,6 +316,12 @@ pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
             }
             if mode == crate::files_ui::FilesMode::Debug {
                 return debug::update(app, FilesMsg::DebugRead).unwrap_or_else(Task::none);
+            }
+            if mode == crate::files_ui::FilesMode::Browser && !was_browser {
+                return browser::ensure_open(app);
+            }
+            if was_browser && mode != crate::files_ui::FilesMode::Browser {
+                return browser::hide(app);
             }
             if mode == crate::files_ui::FilesMode::SourceControl {
                 return scm::update(app, FilesMsg::ScmRefresh);

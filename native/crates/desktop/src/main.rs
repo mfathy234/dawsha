@@ -101,7 +101,31 @@ fn subscription(app: &App) -> Subscription<Msg> {
                 .map(|_| Msg::Files(dawsha_desktop::files_ui::FilesMsg::DebugPoll)),
         );
     }
+    if app.files.browser.open || app.files.browser.opening {
+        parts.push(Subscription::run(browser_events));
+    }
     Subscription::batch(parts)
+}
+
+fn browser_events() -> impl iced::futures::Stream<Item = Msg> {
+    iced::stream::channel(64, async |mut output| {
+        use iced::futures::SinkExt;
+        let mut events = dawsha_browser::event_sender().subscribe();
+        loop {
+            match events.recv().await {
+                Ok((id, event)) => {
+                    let message = Msg::Files(dawsha_desktop::files_ui::FilesMsg::Browser(
+                        dawsha_desktop::files_ui::BrowserMsg::Event(id, event),
+                    ));
+                    if output.send(message).await.is_err() {
+                        break;
+                    }
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            }
+        }
+    })
 }
 
 fn title(app: &App, window: window::Id) -> String {
@@ -150,6 +174,7 @@ fn demo_starts() -> Vec<Msg> {
         "debug" => Some(FilesMode::Debug),
         "tests" => Some(FilesMode::Tests),
         "profiler" => Some(FilesMode::Profiler),
+        "browser" => Some(FilesMode::Browser),
         _ => None,
     });
     if let Some(path) = var("DAWSHA_NATIVE_OPEN") {

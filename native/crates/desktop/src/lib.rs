@@ -4,6 +4,7 @@ pub mod accounts_worker;
 pub mod app;
 pub mod app_icon;
 pub mod bridge;
+pub mod browser;
 pub mod chat;
 pub mod chat_handover;
 pub mod chat_log;

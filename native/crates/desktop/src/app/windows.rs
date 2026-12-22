@@ -67,6 +67,10 @@ pub(super) fn window_event(app: &mut App, id: window::Id, event: window::Event) 
             resize_all(app);
             Task::none()
         }
+        window::Event::Rescaled(scale) => {
+            app.files.browser.scale = scale;
+            super::files::browser::refresh_bounds(app)
+        }
         _ => Task::none(),
     }
 }

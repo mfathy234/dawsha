@@ -35,6 +35,7 @@ dawsha-profiler = { path = "../profiler" }
 dawsha-devtools = { path = "../devtools" }
 dawsha-db = { path = "../db" }
 dawsha-http = { path = "../http" }
+dawsha-browser = { path = "../browser" }
 dawsha-mcp = { path = "../mcp" }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 iced = { version = "0.14", features = ["tokio", "canvas", "svg", "advanced"] }
@@ -48,6 +49,7 @@ tokio = { version = "1", features = ["time"] }
 sha2 = "0.10"
 trash = "5"
 ureq = "2"
+url = "2"
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"

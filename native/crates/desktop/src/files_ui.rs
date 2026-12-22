@@ -39,6 +39,115 @@ pub enum FilesMode {
     Profiler,
     /// Source control and changed files.
     SourceControl,
+    /// Preview a local development server in the native browser.
+    Browser,
+}
+
+/// The browser controls and page information shown in the Files screen.
+#[derive(Debug, Clone)]
+pub struct BrowserUiState {
+    /// Current address bar value.
+    pub address: String,
+    /// Current page URL.
+    pub url: String,
+    /// Current page title.
+    pub title: String,
+    /// Whether the native child exists.
+    pub open: bool,
+    /// Bounded console error history.
+    pub errors: Vec<String>,
+    /// Element currently selected by the page picker.
+    pub picked: Option<dawsha_browser::PickedElement>,
+    /// User's note about the picked element.
+    pub pick_note: String,
+    /// Whether the element picker is active.
+    pub picking: bool,
+    /// Current picker request generation.
+    pub pick_request: u64,
+    /// The most recent browser error for the status area.
+    pub failure: Option<String>,
+    /// Whether clearing site data needs an answer.
+    pub clear_confirm: bool,
+    /// A profile folder or native child is being created.
+    pub opening: bool,
+    /// Address to load after the child is created.
+    pub pending_url: Option<String>,
+    /// Current window scale used for physical child bounds.
+    pub scale: f32,
+    /// Drops results from an older create or operation request.
+    pub request: u64,
+    /// Current logical child bounds.
+    pub bounds: Option<crate::browser::BrowserBounds>,
+}
+
+impl Default for BrowserUiState {
+    fn default() -> Self {
+        Self {
+            address: String::new(),
+            url: String::new(),
+            title: String::new(),
+            open: false,
+            errors: Vec::new(),
+            picked: None,
+            pick_note: String::new(),
+            picking: false,
+            pick_request: 0,
+            failure: None,
+            clear_confirm: false,
+            opening: false,
+            pending_url: None,
+            scale: 1.0,
+            request: 0,
+            bounds: None,
+        }
+    }
+}
+
+/// A browser control or a result returned to the Files screen.
+#[derive(Debug, Clone)]
+pub enum BrowserMsg {
+    /// Change the address field without navigating.
+    Address(String),
+    /// Open or navigate to the address field value.
+    Navigate,
+    /// Run a native WebView command.
+    Command(dawsha_browser::Operation),
+    /// Update the native child position from the page layout.
+    Bounds(crate::browser::BrowserBounds, bool),
+    /// A WebView event associated with its create generation.
+    Event(u64, dawsha_browser::BrowserEvent),
+    /// A system-browser popup open completed.
+    PopupOpened(u64, Result<(), String>),
+    /// The isolated profile folder was prepared.
+    ProfileReady(u64, Result<(), String>),
+    /// The WebView create operation completed.
+    Created(u64, Result<(), String>),
+    /// A browser command completed.
+    CommandDone(u64, Result<(), String>),
+    /// A child WebView close completed.
+    CloseDone(u64, Result<(), String>),
+    /// Ask before clearing the isolated browser profile.
+    AskClear,
+    /// Cancel or confirm the site data prompt.
+    ClearChoice(bool),
+    /// Start or cancel the page element picker.
+    Pick(bool),
+    /// Open the WebView2 installation page in the system browser.
+    OpenInstallPage,
+    /// Report the result of opening the WebView2 installation page.
+    InstallPageOpened(Result<(), String>),
+    /// Change the note sent with the picked page element.
+    PickNote(String),
+    /// Send the picked element description to the focused agent.
+    SendPicked,
+    /// The main window's desktop position was read for an element capture.
+    PositionReady(u64, u64, Option<iced::Point>),
+    /// The selected page region was captured to PNG data.
+    CaptureReady(u64, u64, Result<Vec<u8>, String>),
+    /// The PNG file was saved under the isolated browser profile.
+    ScreenshotSaved(u64, u64, Result<String, String>),
+    /// Dismiss the current element selection.
+    DismissPicked,
 }
 
 /// What an open tab shows: the file while it loads, the file, or the reason it cannot be shown.
@@ -122,6 +231,8 @@ pub struct FilesState {
     /// Whether git-ignored files are shown in the tree.
     pub show_ignored: bool,
     pub mode: FilesMode,
+    /// Browser address, page, and consent state.
+    pub browser: BrowserUiState,
     pub tabs: Vec<OpenTab>,
     /// The editable document for each loaded text tab.
     pub editors: std::collections::HashMap<String, EditorDocument>,
@@ -637,6 +748,8 @@ pub type DebugLoad = Result<
 /// A message of the Files layout.
 #[derive(Debug, Clone)]
 pub enum FilesMsg {
+    /// A browser pane action or page event.
+    Browser(BrowserMsg),
     /// Refresh source control status.
     ScmRefresh,
     /// A source control worker completed.

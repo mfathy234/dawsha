@@ -1,6 +1,6 @@
 //! The Files screen: its activity rail, project explorer and open source files.
 
-use super::{files_debug, files_explorer, files_scm, files_viewer};
+use super::{files_browser, files_debug, files_explorer, files_scm, files_viewer};
 use crate::app::{App, Msg};
 use crate::files_ui::{
     diagnostics_counts, CloseChoice, DiagnosticSeverity, Dialog, FilesMode, FilesMsg, FilesState,
@@ -19,6 +19,10 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
         FilesMode::Tests => super::files_testing::testing_view(&app.files.testing, p),
         FilesMode::Profiler => super::files_profiler::profiler_view(&app.files.profiler, p),
         FilesMode::SourceControl => files_scm::source_control(app, p),
+        FilesMode::Browser => ui::empty_line(
+            &look,
+            "Preview a local development server in the browser pane.",
+        ),
     };
     let rail = column![
         rail_button(
@@ -63,6 +67,13 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
             app.files.mode == FilesMode::Profiler,
             FilesMode::Profiler
         ),
+        rail_button(
+            &look,
+            ui::icons::NAV_HTTP,
+            "Browser",
+            app.files.mode == FilesMode::Browser,
+            FilesMode::Browser
+        ),
     ]
     .spacing(ui::tokens::SP1);
     let left = ui::card(&look, column![rail, explorer].spacing(ui::tokens::SP3))
@@ -70,7 +81,9 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
         .height(Length::Fill);
     let counts = diagnostics_counts(&app.files.diagnostics);
     let problems = problems(&app.files, &look, counts);
-    let right_content: Element<'_, Msg> = if app.files.mode == FilesMode::Debug {
+    let right_content: Element<'_, Msg> = if app.files.mode == FilesMode::Browser {
+        files_browser::browser(app, p)
+    } else if app.files.mode == FilesMode::Debug {
         let mut body = column![files_debug::panel(
             &app.files.debug,
             app.files.active_path(),

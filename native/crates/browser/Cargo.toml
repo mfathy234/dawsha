@@ -1,0 +1,20 @@
+[package]
+name = "dawsha-browser"
+description = "Isolated native browser pane control."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+wry = { version = "0.57", default-features = false }
+screenshots = "0.8"
+image = "0.24"
+
+[dependencies]
+url = "2"
+tokio = { version = "1", features = ["sync"] }
+serde_json = "1"
+open = "5"
+
+[lints]
+workspace = true

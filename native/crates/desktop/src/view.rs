@@ -13,6 +13,7 @@ mod companion;
 mod db;
 mod delivery;
 mod dialogs;
+mod files_browser;
 mod files_debug;
 mod files_explorer;
 mod files_nav;
