@@ -10,7 +10,7 @@ use crate::theme::Palette;
 use crate::ui::{self, icons, IconSize, Ink, Kind, Look, Role, SegStyle, Tone};
 use dawsha_services::run_commands::RunCommand;
 use dawsha_services::run_processes::RunSnapshot;
-use iced::widget::{column, responsive, row, stack, Column, Space};
+use iced::widget::{column, container, responsive, row, stack, Column, Space};
 use iced::{Element, Length};
 
 fn act(message: ServicesMsg) -> Msg {
@@ -21,11 +21,11 @@ fn act(message: ServicesMsg) -> Msg {
 pub(super) fn services_view(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
     let state = &app.services;
-    let content = column![header(app, &look), notice(state, &look), page_body(app, p)]
-        .spacing(ui::tokens::SP5);
     let page: Element<'_, Msg> = if state.page == Page::Databases {
-        ui::page_fixed(content)
+        databases_page(app, &look, p)
     } else {
+        let content = column![header(app, &look), notice(state, &look), page_body(app, p)]
+            .spacing(ui::tokens::SP5);
         ui::page(&look, content)
     };
     let mut layers = stack![page];
@@ -66,6 +66,45 @@ pub(super) fn services_view(app: &App, p: Palette) -> Element<'_, Msg> {
         ));
     }
     layers.into()
+}
+
+/// Databases has no page title: the page switch and the two actions share one line, and the
+/// workspace fills the rest without page padding.
+fn databases_page<'a>(app: &'a App, look: &Look, p: Palette) -> Element<'a, Msg> {
+    let state = &app.services;
+    let mongo = app.db.engine() == "mongodb";
+    let mut line = row![container(page_tabs(state, look)).width(Length::Fill),]
+        .spacing(ui::tokens::SP2)
+        .align_y(iced::Alignment::Center);
+    if !app.db.selected.is_empty() && !mongo {
+        line = line.push(
+            ui::btn(look, Kind::Default, "New query")
+                .icon(icons::PLUS)
+                .on_press(Msg::Databases(crate::app::db::DbMsg::NewQuery)),
+        );
+    }
+    line = line.push(
+        ui::btn(look, Kind::Default, "New connection")
+            .icon(icons::PLUS)
+            .on_press_maybe(
+                app.db
+                    .load_error
+                    .is_none()
+                    .then_some(Msg::Databases(crate::app::db::DbMsg::OpenForm)),
+            ),
+    );
+    let mut page = column![
+        container(line).padding([ui::tokens::SP2, ui::tokens::SP3]),
+        ui::seam(look),
+    ];
+    if state.notice.is_some() {
+        page =
+            page.push(container(notice(state, look)).padding([ui::tokens::SP2, ui::tokens::SP3]));
+    }
+    page.push(super::db::databases_view(app, p))
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
 }
 
 fn page_tabs<'a>(state: &'a ServicesState, look: &Look) -> Element<'a, Msg> {
@@ -173,28 +212,8 @@ fn header<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
         .as_deref()
         .map_or("No folder".to_string(), recent::label);
     let mut actions = row![page_tabs(state, &look)].spacing(ui::tokens::SP2);
-    if state.page == Page::Databases {
-        actions = actions.push(
-            responsive(move |size| {
-                if size.width < 260.0 {
-                    Space::new().into()
-                } else {
-                    ui::btn(&look, Kind::Default, "New connection")
-                        .on_press_maybe(
-                            app.db
-                                .edit_row
-                                .is_none()
-                                .then_some(Msg::Databases(crate::app::db::DbMsg::OpenForm)),
-                        )
-                        .into()
-                }
-            })
-            .height(Length::Shrink),
-        );
-    } else {
-        actions = actions
-            .push(ui::btn(&look, Kind::Default, "Refresh").on_press(act(ServicesMsg::Refresh)));
-    }
+    actions =
+        actions.push(ui::btn(&look, Kind::Default, "Refresh").on_press(act(ServicesMsg::Refresh)));
     ui::page_header(&look, "Services", Some(folder), vec![actions.wrap().into()])
 }
 

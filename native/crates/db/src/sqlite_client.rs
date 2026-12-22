@@ -8,7 +8,10 @@ use rusqlite::{types::ValueRef, Connection, InterruptHandle, OpenFlags};
 use serde_json::Value;
 use std::{
     path::Path,
-    sync::{mpsc, Arc, Mutex},
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        mpsc, Arc, Mutex,
+    },
     thread,
     time::Instant,
 };
@@ -119,6 +122,16 @@ impl SqliteClient {
     }
     /// Applies changes in a single transaction; any statement failure rolls the batch back.
     pub fn apply(&mut self, info: &EditInfo, changes: &[Change]) -> Result<usize, String> {
+        self.apply_marking(info, changes, &AtomicUsize::new(0))
+    }
+    /// Like SqliteClient::apply, leaving in failed one more than the index of the change
+    /// that was running when it failed, or zero when none was.
+    pub fn apply_marking(
+        &mut self,
+        info: &EditInfo,
+        changes: &[Change],
+        failed: &AtomicUsize,
+    ) -> Result<usize, String> {
         let statements = build_statements(Engine::Sqlite, info, changes)?;
         let mut connection = self
             .connection
@@ -126,6 +139,7 @@ impl SqliteClient {
             .map_err(|_| "The database connection is unavailable.".to_owned())?;
         let tx = connection.transaction().map_err(|e| e.to_string())?;
         for statement in &statements {
+            failed.store(statement.change + 1, Ordering::SeqCst);
             let affected = tx
                 .execute(
                     &statement.sql,
@@ -138,6 +152,7 @@ impl SqliteClient {
                 return Err(format!("This change matched {affected} rows instead of one, so nothing was changed. Reload the rows and try again."));
             }
         }
+        failed.store(0, Ordering::SeqCst);
         tx.commit().map_err(|e| e.to_string())?;
         Ok(statements.len())
     }

@@ -121,10 +121,22 @@ impl PostgresClient {
     }
     /// Applies parameterized changes atomically and rolls back if any row count is not one.
     pub fn apply(&self, info: &EditInfo, changes: &[Change]) -> Result<usize, String> {
+        self.apply_marking(info, changes, &Arc::default())
+    }
+    /// Like apply, leaving in failed one more than the index of the change that was
+    /// running when it failed, or zero when none was.
+    pub fn apply_marking(
+        &self,
+        info: &EditInfo,
+        changes: &[Change],
+        failed: &Arc<std::sync::atomic::AtomicUsize>,
+    ) -> Result<usize, String> {
+        let failed = Arc::clone(failed);
         let statements = build_statements(EditEngine::Postgres, info, changes)?;
         self.with_client(move |client| {
             let mut tx = client.transaction().map_err(|e| e.to_string())?;
             for statement in &statements {
+                failed.store(statement.change + 1, std::sync::atomic::Ordering::SeqCst);
                 let owned = pg_params(&statement.params);
                 let params = owned.iter().map(|p| p.as_ref()).collect::<Vec<_>>();
                 let affected = tx.execute(&statement.sql, &params).map_err(|e| e.to_string())?;
@@ -132,6 +144,7 @@ impl PostgresClient {
                     return Err(format!("This change matched {affected} rows instead of one, so nothing was changed. Reload the rows and try again."));
                 }
             }
+            failed.store(0, std::sync::atomic::Ordering::SeqCst);
             tx.commit().map_err(|e| e.to_string())?;
             Ok(statements.len())
         })

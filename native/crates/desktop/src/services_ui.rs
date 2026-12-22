@@ -191,7 +191,10 @@ impl ServicesState {
     /// Forgets what was read for a folder, keeping the services themselves.
     pub fn reset_for(&mut self, folder: Option<String>) {
         let runtime = Arc::clone(&self.runtime);
+        // The page is the person's choice, not something read for the folder.
+        let page = self.page;
         *self = Self::with_runtime(runtime, folder);
+        self.page = page;
     }
 
     fn with_runtime(runtime: Arc<Runtime>, folder: Option<String>) -> Self {

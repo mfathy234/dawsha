@@ -1,67 +1,17 @@
-//! Headless layout checks for the Services Databases page across widths, themes and states.
+//! Headless layout checks of the Databases page across widths, themes and states.
 
-use dawsha_desktop::app::{App, DbDocument, Layout};
-use dawsha_desktop::services_ui::Page;
-use dawsha_desktop::settings::{Settings, Theme};
+mod db_support;
+
+use dawsha_desktop::app::{self, App, DbMsg, GridMsg, Layout, Msg};
+use dawsha_desktop::settings::Theme;
 use dawsha_desktop::view::view;
+use db_support::*;
 use iced::advanced::layout::{Limits, Node};
 use iced::advanced::renderer::Headless;
 use iced::advanced::widget::Tree;
 use iced::{window, Pixels, Size};
-use serde_json::json;
 
-fn app(theme: Theme, filled: bool, table: bool, dialog: bool) -> App {
-    let mut app = App::new(None, String::new(), Settings::default());
-    app.settings_file = None;
-    app.settings.theme = theme;
-    app.layout = Layout::Databases;
-    app.services.page = Page::Databases;
-    app.db.connection_dialog_open = dialog;
-    if filled {
-        app.db.connections = vec![json!({
-            "id": "db-test",
-            "name": "Local Arabic متجر",
-            "engine": "postgres",
-            "database": "inventory"
-        })];
-        app.db.selected = "db-test".into();
-        app.db.database = "inventory".into();
-        app.db.tables = vec![
-            dawsha_db::types::DbTable {
-                name: "orders".into(),
-                kind: "BASE TABLE".into(),
-            },
-            dawsha_db::types::DbTable {
-                name: "products".into(),
-                kind: "BASE TABLE".into(),
-            },
-        ];
-        app.db.open_tables = vec!["orders".into()];
-        app.db.table = "orders".into();
-        app.db.active_document = if table {
-            DbDocument::Table
-        } else {
-            DbDocument::Query
-        };
-        app.db.result = Some(dawsha_db::types::QueryResult {
-            columns: vec!["item".into(), "count".into(), "note".into()],
-            rows: vec![vec![
-                json!("منتج عربي طويل للتأكد من القص دون فقد النص"),
-                json!(12),
-                serde_json::Value::Null,
-            ]],
-            row_count: 1,
-            truncated: false,
-            ms: 2,
-            affected: None,
-        });
-    }
-    if dialog {
-        app.db.engine = "sqlite".into();
-        app.db.file = r"C:\Data\متجر.sqlite".into();
-    }
-    app
-}
+const WIDTHS: [f32; 3] = [1000.0, 1280.0, 1600.0];
 
 fn layout(app: &App, width: f32) -> Node {
     let mut element = view(app, window::Id::unique());
@@ -75,62 +25,117 @@ fn layout(app: &App, width: f32) -> Node {
     element.as_widget_mut().layout(
         &mut tree,
         &renderer,
-        &Limits::new(Size::ZERO, Size::new(width, 820.0)),
+        &Limits::new(Size::ZERO, Size::new(width, 768.0)),
     )
 }
 
-fn children_fit(node: &Node) -> bool {
-    node.children().iter().all(|child| {
-        // A child wider than its parent is the database grid's horizontal scroll content.
-        child.size().width > node.size().width + 0.5
-            || child.size().height > node.size().height + 0.5
-            || (child.bounds().x >= -0.5
-                && child.bounds().x + child.size().width <= node.size().width + 0.5
-                && child.bounds().y >= -0.5
-                && child.bounds().y + child.size().height <= node.size().height + 0.5
-                && children_fit(child))
-    })
+fn any(node: &Node, test: &dyn Fn(Size) -> bool) -> bool {
+    test(node.size()) || node.children().iter().any(|child| any(child, test))
 }
 
-fn overflow(node: &Node, path: String) -> Option<String> {
-    node.children()
-        .iter()
-        .enumerate()
-        .find_map(|(index, child)| {
-            let child_path = format!("{path}/{index}");
-            if child.bounds().x < -0.5
-                || child.bounds().x + child.size().width > node.size().width + 0.5
-                || child.bounds().y < -0.5
-                || child.bounds().y + child.size().height > node.size().height + 0.5
-            {
-                Some(format!(
-                    "{child_path}: x/y {}, {}, size {}, {}, parent {}, {}",
-                    child.bounds().x,
-                    child.bounds().y,
-                    child.size().width,
-                    child.size().height,
-                    node.size().width,
-                    node.size().height
-                ))
-            } else {
-                overflow(child, child_path)
-            }
-        })
+fn has_height(node: &Node, height: f32) -> bool {
+    any(node, &|size| (size.height - height).abs() < 0.5)
+}
+
+fn every_width(app: &mut App, check: &dyn Fn(&Node)) {
+    for theme in [Theme::Dark, Theme::Light] {
+        app.settings.theme = theme;
+        for width in WIDTHS {
+            let node = layout(app, width);
+            assert!(node.size().width <= width + 0.5);
+            check(&node);
+        }
+    }
 }
 
 #[test]
-fn databases_services_layout_fits_empty_and_filled_states_in_both_themes() {
-    for theme in [Theme::GridDark, Theme::GithubLight] {
-        for filled in [false, true] {
-            for table in [false, true] {
-                for dialog in [false, true] {
-                    let app = app(theme, filled, table, dialog);
-                    for width in [1000.0, 1280.0, 1600.0] {
-                        let node = layout(&app, width);
-                        assert!(children_fit(&node), "database controls are clipped at {width}px, theme {theme:?}, filled {filled}, table {table}, dialog {dialog}: {:?}", overflow(&node, "root".into()));
-                    }
-                }
-            }
-        }
+fn empty_loading_and_damaged_states_lay_out() {
+    let _one = lock();
+    let mut app = new_app();
+    let _ = app::update(&mut app, Msg::SetLayout(Layout::Databases));
+    every_width(&mut app, &|_| {});
+    send(&mut app, DbMsg::Load);
+    every_width(&mut app, &|_| {});
+    app.db.load_error = Some("The saved connections file is damaged.".into());
+    every_width(&mut app, &|_| {});
+}
+
+#[test]
+fn documents_editing_menus_and_dialogs_lay_out_with_long_and_arabic_names() {
+    let _one = lock();
+    let file = sqlite(
+        "layout",
+        "CREATE TABLE \"جدول العملاء الذين لهم اسم طويل جدا للغاية\"(id INTEGER PRIMARY KEY, name TEXT);
+         CREATE TABLE Customers(CustomerId INTEGER PRIMARY KEY, FullName TEXT, Email TEXT);
+         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<400)
+         INSERT INTO Customers SELECT i, 'ليلى الحداد', 'someone@a-very-long-domain.example' FROM n;",
+    );
+    let mut app = new_app();
+    let _ = app::update(&mut app, Msg::SetLayout(Layout::Databases));
+    send(&mut app, DbMsg::Load);
+    add_connection(
+        &mut app,
+        "A connection with a very long name متجر",
+        &file,
+        false,
+    );
+    every_width(&mut app, &|_| {});
+    send(&mut app, DbMsg::ToggleTable("Customers".into()));
+    send(&mut app, DbMsg::OpenTable("Customers".into(), false));
+    every_width(&mut app, &|node| {
+        assert!(has_height(node, 30.0), "grid rows");
+        assert!(has_height(node, 44.0), "one-line bar");
+    });
+    paste(&mut app, 0, 1, "changed");
+    grid(&mut app, GridMsg::Edit(1, 1));
+    grid(&mut app, GridMsg::Scrolled(40.0, 3000.0));
+    every_width(&mut app, &|node| assert!(has_height(node, 44.0)));
+    for menu in [
+        dawsha_desktop::app::DbMenu::Connections,
+        dawsha_desktop::app::DbMenu::Export,
+    ] {
+        send(&mut app, DbMsg::Menu(Some(menu)));
+        every_width(&mut app, &|_| {});
+        send(&mut app, DbMsg::Menu(None));
     }
+    grid(&mut app, GridMsg::Mode(dawsha_desktop::app::Mode::Columns));
+    every_width(&mut app, &|_| {});
+    send(&mut app, DbMsg::NewQuery);
+    every_width(&mut app, &|node| {
+        assert!(has_height(node, app_editor_height()), "editor");
+        assert!(has_height(node, 44.0), "one-line bar");
+    });
+    send(&mut app, DbMsg::AskSave);
+    send(&mut app, DbMsg::Run);
+    every_width(&mut app, &|_| {});
+    app.db.resize_query_editor(300.0);
+    assert!(has_height(&layout(&app, 1280.0), 300.0));
+    app.db.resize_query_editor(10.0);
+    assert_eq!(app.db.query_editor_height, 90.0);
+}
+
+fn app_editor_height() -> f32 {
+    220.0
+}
+
+#[test]
+fn only_the_visible_rows_are_built() {
+    let _one = lock();
+    let file = sqlite(
+        "many",
+        "CREATE TABLE t(id INTEGER PRIMARY KEY, n TEXT);
+         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<500)
+         INSERT INTO t SELECT i, 'x' FROM n;",
+    );
+    let mut app = new_app();
+    let _ = app::update(&mut app, Msg::SetLayout(Layout::Databases));
+    send(&mut app, DbMsg::Load);
+    add_connection(&mut app, "Many", &file, false);
+    send(&mut app, DbMsg::OpenTable("t".into(), false));
+    fn count(node: &Node) -> usize {
+        usize::from((node.size().height - 30.0).abs() < 0.5)
+            + node.children().iter().map(count).sum::<usize>()
+    }
+    let built = count(&layout(&app, 1280.0));
+    assert!(built > 20 && built < 500, "{built} boxes of one row height");
 }

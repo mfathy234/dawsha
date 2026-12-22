@@ -82,20 +82,8 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if app.branch_picker.is_some() {
         return Some(Msg::BranchPicker(BranchMsg::Cancel));
     }
-    if app.db.remove_pending.is_some() {
-        return Some(Msg::Databases(super::db::DbMsg::ConfirmRemove(false)));
-    }
-    if app.db.saved_remove_pending.is_some() {
-        return Some(Msg::Databases(super::db::DbMsg::ConfirmSavedRemove(false)));
-    }
-    if app.db.write_pending.is_some() {
-        return Some(Msg::Databases(super::db::DbMsg::ConfirmWrite(false)));
-    }
-    if app.db.discovery_open {
-        return Some(Msg::Databases(super::db::DbMsg::PickCandidate(usize::MAX)));
-    }
-    if app.db.clear_history_pending {
-        return Some(Msg::Databases(super::db::DbMsg::ConfirmClearHistory(false)));
+    if let Some(message) = super::db::dismiss(app) {
+        return Some(message);
     }
     if app.http.delete_request.is_some() {
         return Some(Msg::Http(super::http::HttpMsg::CancelDelete));

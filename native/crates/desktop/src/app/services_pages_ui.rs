@@ -37,7 +37,7 @@ pub(super) fn page(app: &mut App, page: Page) -> Task<Msg> {
     app.services.page = page;
     app.services.more_open = false;
     if page == Page::Databases {
-        return super::db::run(app, super::db::DbOp::Load);
+        return super::db::load(app);
     }
     if matches!(page, Page::Containers | Page::Performance) {
         return containers_read(app);

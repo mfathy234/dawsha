@@ -7,7 +7,10 @@ mod chat;
 pub mod clips;
 mod companion;
 pub(crate) mod db;
-pub use db::{explorer_objects, DbDocument};
+pub use db::{
+    explorer_objects, CellEdit, Confirm as DbConfirm, DbMenu, DbMsg, DbOp, DbPayload, DbResult,
+    Doc, DocError, DocKind, Grid, GridMsg, Mode, Tag, COPY_FORMATS,
+};
 mod delivery;
 mod dialog_keys;
 pub mod files;
@@ -1666,7 +1669,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                     || app.services.page == crate::services_ui::Page::Databases
                 {
                     let services = services_show(app);
-                    let databases = db::run(app, db::DbOp::Load);
+                    let databases = db::load(app);
                     return Task::batch([services, databases]);
                 }
                 return services_show(app);

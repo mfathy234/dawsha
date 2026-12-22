@@ -1,626 +1,415 @@
-//! Message handling for the database workspace.
+//! Handles the Databases workspace's actions.
 
-use super::{DbMsg, DbOp, DbPayload};
+use super::grid_update::restore_scroll;
+use super::run::{load, send};
+use super::{Confirm, DbMenu, DbMsg, DbOp, DocKind, SaveDialog};
 use crate::app::{App, Msg};
-use dawsha_db::sql_policy;
+use dawsha_db::{edit_apply::Engine, sql_policy, sql_text};
 use iced::widget::text_editor;
-use serde_json::Value;
+use iced::Task;
 
-fn default_port(engine: &str) -> &'static str {
-    match engine {
-        "postgres" => "5432",
-        "mysql" => "3306",
-        "sqlserver" => "1433",
-        "mongodb" => "27017",
-        _ => "",
+/// Rows a new query on a table asks for.
+const QUERY_ROWS: usize = 100;
+
+/// The selection, or the statement the cursor is in.
+pub(super) fn statement(editor: &text_editor::Content) -> String {
+    if let Some(selected) = editor.selection().filter(|s| !s.trim().is_empty()) {
+        return selected.trim().to_owned();
+    }
+    let text = editor.text();
+    let cursor = editor.cursor().position;
+    let before: usize = text
+        .split_inclusive('\n')
+        .take(cursor.line)
+        .map(str::len)
+        .sum();
+    statement_offset(&text, before.saturating_add(cursor.column))
+}
+
+fn statement_offset(text: &str, offset: usize) -> String {
+    let mut at = offset.min(text.len());
+    while !text.is_char_boundary(at) {
+        at -= 1;
+    }
+    sql_text::statement_at(text, at).trim().to_owned()
+}
+
+/// Applies a database screen event or starts its background work.
+pub(crate) fn update(app: &mut App, message: DbMsg) -> Task<Msg> {
+    match message {
+        DbMsg::Finished(result) => super::finished::finished(app, *result),
+        DbMsg::Grid(message) => super::grid_update::grid(app, message),
+        DbMsg::Answer(yes) => super::answers::answer(app, yes),
+        DbMsg::Load => load(app),
+        DbMsg::CopyText(text) => iced::clipboard::write(text),
+        DbMsg::Demo(spec) => {
+            let (name, table) = match spec.split_once('/') {
+                Some((name, table)) => (name.to_owned(), Some(table.to_owned())),
+                None => (spec, None),
+            };
+            app.db.demo = Some((name, table));
+            if app.db.loaded {
+                return super::finished::demo(app);
+            }
+            Task::none()
+        }
+        message @ (DbMsg::OpenForm
+        | DbMsg::EditConnection(_)
+        | DbMsg::CloseForm
+        | DbMsg::Field(..)
+        | DbMsg::Toggle(..)
+        | DbMsg::ConnectionMode(_)
+        | DbMsg::BrowseFile
+        | DbMsg::FilePicked(_)
+        | DbMsg::Test
+        | DbMsg::Save
+        | DbMsg::Discover
+        | DbMsg::PickCandidate(_)
+        | DbMsg::CloseDiscovery) => super::form::form(app, message),
+        message @ (DbMsg::Menu(_)
+        | DbMsg::SwitchConnection(_)
+        | DbMsg::AskRemove(_)
+        | DbMsg::SelectDatabase(_)
+        | DbMsg::SelectSchema(_)
+        | DbMsg::Filter(_)
+        | DbMsg::RefreshTables
+        | DbMsg::ToggleTable(_)
+        | DbMsg::OpenTable(..)) => explorer(app, message),
+        message => document(app, message),
     }
 }
 
-/// Applies a database screen event or dispatches its background worker.
-pub(crate) fn update(app: &mut App, message: DbMsg) -> iced::Task<Msg> {
+/// Uses another connection; its tabs close, so pending changes are asked about first.
+pub(super) fn switch(app: &mut App, id: String) -> Task<Msg> {
+    app.db.reset_workspace();
+    app.db.selected = id;
+    super::finished::open_selected(app)
+}
+
+fn explorer(app: &mut App, message: DbMsg) -> Task<Msg> {
     match message {
-        DbMsg::OpenForm => {
-            app.db.name.clear();
-            app.db.engine = "postgres".into();
-            app.db.host = "localhost".into();
-            app.db.port = "5432".into();
-            app.db.port_user_changed = false;
-            app.db.database.clear();
-            app.db.file.clear();
-            app.db.user.clear();
-            app.db.password.clear();
-            app.db.connection_string.clear();
-            app.db.connection_string_mode = false;
-            app.db.ssl = false;
-            app.db.read_only = true;
-            app.db.auth_windows = false;
-            app.db.connection_dialog_open = true;
-            app.db.editing_connection = false;
-            app.db.status.clear();
-            iced::Task::none()
-        }
-        DbMsg::CloseForm => {
-            app.db.connection_dialog_open = false;
-            app.db.status.clear();
-            iced::Task::none()
-        }
-        DbMsg::QueryDocument => {
-            if app.db.edit_row.is_some() || app.db.busy {
-                return iced::Task::none();
-            }
-            if app.db.new_query_tab().is_none() {
-                app.db.status = "No more query documents can be opened.".into();
-            }
-            iced::Task::none()
-        }
-        DbMsg::SelectQueryDocument(id) => {
-            if app.db.edit_row.is_some() || app.db.busy {
-                return iced::Task::none();
-            }
-            app.db.select_query_tab(id);
-            app.db.table.clear();
-            app.db.status.clear();
-            iced::Task::none()
-        }
-        DbMsg::CloseQueryDocument(id) => {
-            if app.db.edit_row.is_some() || app.db.busy {
-                return iced::Task::none();
-            }
-            app.db.close_query_tab(id);
-            iced::Task::none()
-        }
-        DbMsg::ResizeQueryEditor(height) => {
-            app.db.resize_query_editor(height);
-            iced::Task::none()
-        }
-        DbMsg::ToggleCatalogs => {
-            app.db.catalog_menu_open = !app.db.catalog_menu_open;
-            iced::Task::none()
-        }
-        DbMsg::SelectDatabase(database) => {
-            if app.db.busy || app.db.edit_row.is_some() {
-                return iced::Task::none();
-            }
-            if app.db.select_database(&database) {
-                app.db.status.clear();
-                return super::run(app, DbOp::Explore);
-            }
-            iced::Task::none()
-        }
-        DbMsg::CloseTableDocument(table) => {
-            if app.db.edit_row.is_some() || app.db.busy {
-                return iced::Task::none();
-            }
-            app.db.open_tables.retain(|open| open != &table);
-            if app.db.table == table {
-                app.db.select_query_tab(app.db.active_query_id);
-                app.db.edit_info = None;
-            }
-            iced::Task::none()
-        }
-        DbMsg::BrowseFile => {
-            let root = app.db.project_root.clone();
-            iced::Task::perform(
-                async move {
-                    let dialog = rfd::AsyncFileDialog::new()
-                        .set_title("Choose a SQLite database")
-                        .add_filter("SQLite database", &["db", "sqlite", "sqlite3"]);
-                    let dialog = match root {
-                        Some(path) => dialog.set_directory(path),
-                        None => dialog,
-                    };
-                    dialog
-                        .pick_file()
-                        .await
-                        .map(|file| file.path().display().to_string())
-                },
-                |path| Msg::Databases(DbMsg::FilePicked(path)),
-            )
-        }
-        DbMsg::FilePicked(path) => {
-            if app.db.connection_dialog_open {
-                if let Some(path) = path {
-                    app.db.file = path;
-                }
-            }
-            iced::Task::none()
-        }
-        DbMsg::Load => super::run(app, DbOp::Load),
-        DbMsg::Field(field, value) => {
-            match field {
-                "name" => app.db.name = value,
-                "engine" => {
-                    app.db.engine = value.clone();
-                    if !app.db.port_user_changed {
-                        app.db.port = default_port(&value).into();
-                    }
-                }
-                "host" => app.db.host = value,
-                "port" => {
-                    app.db.port = value;
-                    app.db.port_user_changed = true;
-                }
-                "database" => app.db.database = value,
-                "file" => app.db.file = value,
-                "user" => app.db.user = value,
-                "password" => app.db.password = value,
-                "connection_string" => app.db.connection_string = value,
-                "filter" => {
-                    app.db.filter = value;
-                    return super::run(app, DbOp::Explore);
-                }
-                "query_name" => app.db.query_name = value,
-                "select" => app.db.selected = value,
+        DbMsg::Menu(menu) => {
+            app.db.menu = menu.filter(|m| app.db.menu != Some(*m));
+            match app.db.menu {
+                Some(DbMenu::Saved) => return send(app, DbOp::LoadSaved, None),
+                Some(DbMenu::History) => return send(app, DbOp::LoadHistory, None),
                 _ => {}
             }
-            iced::Task::none()
-        }
-        DbMsg::Toggle(field, value) => {
-            match field {
-                "ssl" => app.db.ssl = value,
-                "read_only" => app.db.read_only = value,
-                "auth_windows" => app.db.auth_windows = value,
-                _ => {}
-            }
-            iced::Task::none()
-        }
-        DbMsg::ConnectionMode(enabled) => {
-            app.db.connection_string_mode = enabled;
-            app.db.status.clear();
-            iced::Task::none()
-        }
-        DbMsg::Select(id) => {
-            if app.db.edit_row.is_some() || app.db.busy {
-                return iced::Task::none();
-            }
-            app.db.open_tables.clear();
-            app.db.active_document = super::DbDocument::Query;
-            app.db.result = None;
-            app.db.selected = id;
-            app.db.connection_dialog_open = true;
-            app.db.editing_connection = true;
-            super::run(app, DbOp::Edit)
         }
         DbMsg::SwitchConnection(id) => {
-            if app.db.busy || app.db.edit_row.is_some() {
-                return iced::Task::none();
+            app.db.menu = None;
+            if id == app.db.selected || !app.db.connections.iter().any(|c| c["id"] == id.as_str()) {
+                return Task::none();
             }
-            if app.db.switch_connection(&id) {
-                app.db.status = "Loading connection details.".into();
-                return super::run(app, DbOp::Edit);
+            if app.db.pending_changes() > 0 {
+                app.db.confirm = Some(Confirm::Switch { id });
+                return Task::none();
             }
-            iced::Task::none()
-        }
-        DbMsg::SetQuery(sql) => {
-            if app.db.busy || app.db.edit_row.is_some() {
-                return iced::Task::none();
-            }
-            if app.db.active_document == super::DbDocument::Table {
-                app.db.select_query_tab(app.db.active_query_id);
-            }
-            app.db.editor = text_editor::Content::with_text(&sql);
-            app.db.result = None;
-            app.db.plan = None;
-            app.db.document_error = None;
-            app.db.save_active_query();
-            iced::Task::none()
-        }
-        DbMsg::EditCell(row, column) => {
-            app.db.edit_value = app
-                .db
-                .result
-                .as_ref()
-                .and_then(|result| {
-                    result.rows.get(row).and_then(|values| {
-                        result
-                            .columns
-                            .iter()
-                            .position(|name| name == &column)
-                            .and_then(|index| values.get(index))
-                    })
-                })
-                .map_or_else(String::new, Value::to_string);
-            app.db.edit_row = Some(row);
-            app.db.edit_column = column;
-            iced::Task::none()
-        }
-        DbMsg::InspectCell(column, value) => {
-            app.db.inspected_cell = Some((column, value));
-            iced::Task::none()
-        }
-        DbMsg::CloseInspectCell => {
-            app.db.inspected_cell = None;
-            iced::Task::none()
-        }
-        DbMsg::CellValue(value) => {
-            app.db.edit_value = value;
-            iced::Task::none()
-        }
-        DbMsg::DiscardCell => {
-            app.db.edit_row = None;
-            app.db.edit_column.clear();
-            app.db.edit_value.clear();
-            iced::Task::none()
-        }
-        DbMsg::Page(next) => {
-            let pages = app
-                .db
-                .result
-                .as_ref()
-                .map_or(1, |result| result.rows.len().div_ceil(100).max(1));
-            app.db.page = if next {
-                (app.db.page + 1).min(pages.saturating_sub(1))
-            } else {
-                app.db.page.saturating_sub(1)
-            };
-            iced::Task::none()
-        }
-        DbMsg::Table(table) => {
-            if app.db.edit_row.is_some() || app.db.busy {
-                return iced::Task::none();
-            }
-            app.db.save_active_query();
-            app.db.table = table;
-            if !app.db.open_tables.contains(&app.db.table) {
-                app.db.open_tables.push(app.db.table.clone());
-            }
-            app.db.active_document = super::DbDocument::Table;
-            app.db.columns.clear();
-            super::run(app, DbOp::Preview)
-        }
-        DbMsg::Schema(schema) => {
-            app.db.schema = schema;
-            super::run(app, DbOp::Explore)
+            return switch(app, id);
         }
         DbMsg::AskRemove(id) => {
+            app.db.menu = None;
             let name = app
                 .db
                 .connections
                 .iter()
-                .find(|item| item["id"].as_str() == Some(&id))
-                .and_then(|item| item["name"].as_str())
+                .find(|c| c["id"] == id.as_str())
+                .and_then(|c| c["name"].as_str())
                 .unwrap_or("connection")
                 .to_owned();
-            app.db.remove_pending = Some((id, name));
-            iced::Task::none()
+            app.db.confirm = Some(Confirm::RemoveConnection { id, name });
         }
-        DbMsg::ConfirmRemove(confirmed) => {
-            let pending = app.db.remove_pending.take();
-            if confirmed {
-                if let Some((id, _)) = pending {
-                    app.db.open_tables.clear();
-                    app.db.active_document = super::DbDocument::Query;
-                    app.db.result = None;
-                    app.db.selected = id;
-                    return super::run(app, DbOp::Remove);
+        DbMsg::SelectDatabase(database) => {
+            app.db.menu = None;
+            if database == app.db.selected_database || !app.db.database_catalogs.contains(&database)
+            {
+                return Task::none();
+            }
+            app.db.reset_explorer();
+            app.db
+                .database_by_connection
+                .insert(app.db.selected.clone(), database.clone());
+            app.db.selected_database = database;
+            return super::finished::open_selected(app);
+        }
+        DbMsg::SelectSchema(schema) => {
+            app.db.menu = None;
+            app.db.schema = schema;
+            app.db.filter.clear();
+            app.db.expanded.clear();
+            app.db.table_columns.clear();
+            app.db.tables.clear();
+            return super::finished::open_selected(app);
+        }
+        DbMsg::Filter(filter) => {
+            app.db.filter = filter;
+            return super::finished::open_selected(app);
+        }
+        DbMsg::RefreshTables => {
+            app.db.expanded.clear();
+            app.db.table_columns.clear();
+            return super::finished::open_selected(app);
+        }
+        DbMsg::ToggleTable(table) => {
+            if let Some(at) = app.db.expanded.iter().position(|t| *t == table) {
+                app.db.expanded.remove(at);
+            } else {
+                app.db.expanded.push(table.clone());
+                if !app.db.table_columns.contains_key(&table) {
+                    let schema = app.db.schema.clone();
+                    return send(app, DbOp::Columns { schema, table }, None);
                 }
             }
-            iced::Task::none()
         }
-        DbMsg::ConfirmWrite(confirmed) => {
-            let pending = app.db.write_pending.take();
-            if confirmed {
-                if let Some((_, _, sql)) = pending {
-                    app.db.editor = text_editor::Content::with_text(&sql);
-                    app.db.save_active_query();
-                    app.db.write_confirmed = true;
-                    app.db.query_running = true;
-                    return super::run(app, DbOp::Query);
+        DbMsg::OpenTable(table, keep) => {
+            app.db.menu = None;
+            leave_cell(app);
+            if let Some(id) = app.db.open_table(&table, keep) {
+                let schema = app.db.schema.clone();
+                return send(app, DbOp::Preview { schema, table }, Some(id));
+            }
+            return restore_scroll(app.db.active_doc());
+        }
+        _ => {}
+    }
+    Task::none()
+}
+
+/// Keeps the text being typed in a cell before the screen moves to something else.
+pub(super) fn leave_cell(app: &mut App) {
+    if let Some(doc) = app.db.active_doc_mut() {
+        super::grid_update::commit(doc);
+    }
+}
+
+fn document(app: &mut App, message: DbMsg) -> Task<Msg> {
+    match message {
+        DbMsg::NewQuery | DbMsg::QueryTable => {
+            if app.db.selected.is_empty() || app.db.engine() == "mongodb" {
+                return Task::none();
+            }
+            leave_cell(app);
+            let text = table_query(app);
+            app.db.new_query(&text);
+            return iced::widget::operation::focus(iced::widget::Id::new("db-sql"));
+        }
+        DbMsg::Activate(id) => {
+            leave_cell(app);
+            app.db.menu = None;
+            if app.db.docs.iter().any(|d| d.id == id) {
+                app.db.active = Some(id);
+            }
+            return restore_scroll(app.db.active_doc());
+        }
+        DbMsg::Keep(id) => {
+            if let Some(doc) = app.db.doc_mut(id) {
+                doc.keep = true;
+            }
+        }
+        DbMsg::Close(id) => {
+            app.db.menu = None;
+            if let Some(doc) = app.db.doc_mut(id) {
+                super::grid_update::commit(doc);
+                if doc.pending() > 0 {
+                    app.db.confirm = Some(Confirm::CloseDoc { doc: id });
+                } else {
+                    app.db.close_doc(id);
+                    return restore_scroll(app.db.active_doc());
                 }
             }
-            iced::Task::none()
-        }
-        DbMsg::PickCandidate(index) => {
-            if index == usize::MAX {
-                app.db.discovery_open = false;
-                return iced::Task::none();
-            }
-            if let Some(candidate) = app.db.candidates.get(index).cloned() {
-                app.db.engine = match candidate.engine {
-                    dawsha_db::types::Engine::SqlServer => "sqlserver",
-                    dawsha_db::types::Engine::Postgres => "postgres",
-                    dawsha_db::types::Engine::Mysql => "mysql",
-                    dawsha_db::types::Engine::MongoDb => "mongodb",
-                    dawsha_db::types::Engine::Sqlite => "sqlite",
-                }
-                .into();
-                app.db.name = candidate.name;
-                app.db.host = candidate.host;
-                app.db.port = candidate.port.to_string();
-                app.db.port_user_changed = true;
-                app.db.file = candidate
-                    .file
-                    .map_or_else(String::new, |path| path.to_string_lossy().into_owned());
-                app.db.database.clear();
-                app.db.selected.clear();
-                app.db.discovery_open = false;
-                app.db.connection_dialog_open = true;
-                app.db.editing_connection = false;
-                app.db.status = "Candidate details filled in. Test and save to connect.".into();
-            }
-            iced::Task::none()
-        }
-        DbMsg::AskSavedRemove(id) => {
-            if let Some(query) = app.db.saved.iter().find(|query| query.id == id) {
-                app.db.saved_remove_pending = Some((id, query.name.clone()));
-            }
-            iced::Task::none()
-        }
-        DbMsg::ConfirmSavedRemove(confirmed) => {
-            if confirmed && app.db.saved_remove_pending.is_some() {
-                return super::run(app, DbOp::DeleteQuery);
-            }
-            app.db.saved_remove_pending = None;
-            iced::Task::none()
-        }
-        DbMsg::RenameSaved(id) => {
-            if let Some(query) = app.db.saved.iter().find(|query| query.id == id).cloned() {
-                app.db.query_name = query.name;
-                app.db.editor = text_editor::Content::with_text(&query.sql);
-                app.db.save_active_query();
-                app.db.rename_saved = Some(id);
-                app.db.status = "Rename the query, then save it.".into();
-            }
-            iced::Task::none()
-        }
-        DbMsg::AskClearHistory => {
-            app.db.clear_history_pending = true;
-            iced::Task::none()
-        }
-        DbMsg::ConfirmClearHistory(confirmed) => {
-            app.db.clear_history_pending = false;
-            if confirmed {
-                return super::run(app, DbOp::ClearHistory);
-            }
-            iced::Task::none()
         }
         DbMsg::Edit(action) => {
-            app.db.editor.perform(action);
-            app.db.save_active_query();
-            iced::Task::none()
-        }
-        DbMsg::Export(format) => super::export(app, format),
-        DbMsg::Run(DbOp::Query) => {
-            let sql = app.db.editor.text();
-            if sql_policy::is_write_statement(&sql) && !app.db.write_confirmed {
-                if app
-                    .db
-                    .connections
-                    .iter()
-                    .find(|value| value["id"].as_str() == Some(&app.db.selected))
-                    .is_some_and(|value| value["readOnly"].as_bool().unwrap_or(false))
-                {
-                    app.db.status =
-                        "This connection is read only, so this statement was not run.".into();
-                    return iced::Task::none();
-                }
-                let connection = app
-                    .db
-                    .connections
-                    .iter()
-                    .find(|value| value["id"].as_str() == Some(&app.db.selected))
-                    .and_then(|value| value["name"].as_str())
-                    .unwrap_or("connection")
-                    .to_owned();
-                let kind = sql_policy::change_kind(&sql);
-                app.db.write_pending = Some((connection, kind, sql));
-                return iced::Task::none();
+            if let Some(doc) = app.db.active_doc_mut() {
+                doc.editor.perform(action);
             }
-            super::run(app, DbOp::Query)
         }
-        DbMsg::Run(op) => {
-            if op == DbOp::Query && app.db.editor.text().trim().is_empty() {
-                return iced::Task::none();
+        DbMsg::Run => return run_query(app),
+        DbMsg::Explain => return explain(app),
+        DbMsg::Stop => {
+            let doc = app.db.active_doc().map(|d| (d.id, d.running));
+            if let Some((id, Some(request))) = doc {
+                return send(app, DbOp::Cancel { request }, Some(id));
             }
-            app.db.query_running = matches!(op, DbOp::Query | DbOp::Explain);
-            app.db.document_error = None;
-            app.db.save_active_query();
-            super::run(app, op)
         }
-        DbMsg::Finished(result) => {
-            app.db.busy = false;
-            app.db.query_running = false;
-            let operation = result.op.clone();
-            app.db.write_confirmed = false;
-            match result.result {
-                Ok(DbPayload::Connections(connections)) => {
-                    app.db.connections = connections;
-                    app.db.status = if app.db.connections.is_empty() {
-                        "No database connections yet".into()
-                    } else {
-                        "Connections loaded".into()
-                    };
-                    if !app
-                        .db
-                        .connections
-                        .iter()
-                        .any(|value| value["id"].as_str() == Some(&app.db.selected))
-                    {
-                        app.db.selected = app
-                            .db
-                            .connections
-                            .iter()
-                            .find(|value| value["name"].as_str() == Some(&app.db.name))
-                            .or_else(|| app.db.connections.first())
-                            .and_then(|value| value["id"].as_str())
-                            .unwrap_or("")
-                            .to_owned();
-                        if !app.db.selected.is_empty() {
-                            return super::run(app, DbOp::Edit);
-                        }
-                    }
-                    if !app.db.selected.is_empty() && app.db.status == "Connections loaded" {
-                        return super::run(app, DbOp::Explore);
-                    }
-                }
-                Ok(DbPayload::ConnectionSaved(connections)) => {
-                    app.db.connections = connections;
-                    app.db.connection_dialog_open = false;
-                    app.db.status = "Connection saved.".into();
-                    app.db.selected = app
-                        .db
-                        .connections
-                        .iter()
-                        .find(|value| value["name"].as_str() == Some(&app.db.name))
-                        .and_then(|value| value["id"].as_str())
-                        .unwrap_or("")
-                        .to_owned();
-                    return super::run(app, DbOp::Edit);
-                }
-                Ok(DbPayload::Explore(schemas, tables)) => {
-                    if !schemas.contains(&app.db.schema) {
-                        app.db.schema = schemas.first().cloned().unwrap_or_default();
-                    }
-                    app.db.schemas = schemas;
-                    app.db.tables = tables;
-                    app.db.status = if app.db.tables.is_empty() {
-                        "No tables or views found.".into()
-                    } else {
-                        String::new()
-                    };
-                }
-                Ok(DbPayload::Catalogs(catalogs)) => {
-                    app.db.database_catalogs = catalogs;
-                    app.db.catalog_menu_open = false;
-                    if app.db.database_catalogs.is_empty() {
-                        app.db.status = "No accessible database catalogs were found.".into();
-                        app.db.document_error = Some((
-                            DbOp::Catalogs,
-                            "No accessible database catalogs were found.".into(),
-                        ));
-                        return iced::Task::none();
-                    }
-                    let remembered = app
-                        .db
-                        .database_by_connection
-                        .get(&app.db.selected)
-                        .cloned()
-                        .filter(|name| app.db.database_catalogs.contains(name));
-                    let configured = app
-                        .db
-                        .database_catalogs
-                        .contains(&app.db.database)
-                        .then(|| app.db.database.clone());
-                    if let Some(database) = remembered
-                        .or(configured)
-                        .or_else(|| app.db.database_catalogs.first().cloned())
-                    {
-                        app.db.selected_database = database.clone();
-                        app.db
-                            .database_by_connection
-                            .insert(app.db.selected.clone(), database);
-                    }
-                    return super::run(app, DbOp::Explore);
-                }
-                Ok(DbPayload::Columns(columns)) => {
-                    app.db.columns = columns;
-                    app.db.status = if app.db.columns.is_empty() {
-                        "No columns found.".into()
-                    } else {
-                        String::new()
-                    };
-                }
-                Ok(DbPayload::TableResult(result, info)) => {
-                    app.db.columns = info
-                        .columns
-                        .iter()
-                        .map(|column| format!("{}  ·  {}", column.name, column.kind))
-                        .collect();
-                    app.db.result = Some(result);
-                    app.db.edit_info = Some(info);
-                    app.db.edit_row = None;
-                    app.db.page = 0;
-                    app.db.status.clear();
-                }
-                Ok(DbPayload::History(history)) => {
-                    app.db.history = history;
-                    return super::run(app, DbOp::Explore);
-                }
-                Ok(DbPayload::Query(query)) => {
-                    app.db.plan = None;
-                    app.db.result = Some(query);
-                    app.db.status = "Query completed.".into();
-                    app.db.save_active_query();
-                }
-                Ok(DbPayload::Plan(plan)) => {
-                    app.db.plan = Some(plan);
-                    app.db.result = None;
-                    app.db.status = "Execution plan ready.".into();
-                    app.db.save_active_query();
-                }
-                Ok(DbPayload::Status(status)) => {
-                    app.db.busy = status == "Cancellation requested.";
-                    app.db.query_running = status == "Cancellation requested.";
-                    app.db.status = status;
-                }
-                Ok(DbPayload::Saved(saved)) => {
-                    app.db.saved = saved;
-                    app.db.saved_remove_pending = None;
-                    app.db.rename_saved = None;
-                    app.db.status = "Query saved.".into();
-                    return super::run(app, DbOp::LoadHistory);
-                }
-                Ok(DbPayload::Candidates(candidates)) => {
-                    app.db.candidates = candidates;
-                    app.db.discovery_open = true;
-                    app.db.status = if app.db.candidates.is_empty() {
-                        "No local databases found.".into()
-                    } else {
-                        "Choose a local database to fill in its details.".into()
-                    };
-                }
-                Ok(DbPayload::Connection(value)) => {
-                    app.db.name = value["name"].as_str().unwrap_or("").into();
-                    app.db.engine = value["engine"].as_str().unwrap_or("sqlite").into();
-                    app.db.host = value["host"].as_str().unwrap_or("").into();
-                    app.db.port = value["port"].as_u64().unwrap_or(0).to_string();
-                    app.db.port_user_changed = app.db.port != default_port(&app.db.engine);
-                    app.db.database = value["database"].as_str().unwrap_or("").into();
-                    app.db.selected_database = app
-                        .db
-                        .database_by_connection
-                        .get(&app.db.selected)
-                        .cloned()
-                        .unwrap_or_else(|| app.db.database.clone());
-                    if app.db.engine != "sqlserver" {
-                        app.db.database_catalogs.clear();
-                        app.db.selected_database.clear();
-                    }
-                    app.db.file = value["file"].as_str().unwrap_or("").into();
-                    app.db.user = value["user"].as_str().unwrap_or("").into();
-                    app.db.password = value["password"].as_str().unwrap_or("").into();
-                    app.db.connection_string =
-                        value["connectionString"].as_str().unwrap_or("").into();
-                    app.db.ssl = value["ssl"].as_bool().unwrap_or(false);
-                    app.db.read_only = value["readOnly"].as_bool().unwrap_or(false);
-                    app.db.auth_windows = value["authWindows"].as_bool().unwrap_or(false);
-                    app.db.status = "Connection loaded for editing.".into();
-                    return super::run(
-                        app,
-                        if app.db.engine == "sqlserver" {
-                            DbOp::Catalogs
-                        } else {
-                            DbOp::Explore
-                        },
-                    );
-                }
-                Err(error) => {
-                    if let Some(
-                        op @ (DbOp::Query
-                        | DbOp::Explain
-                        | DbOp::Preview
-                        | DbOp::Explore
-                        | DbOp::Catalogs
-                        | DbOp::Columns),
-                    ) = operation
-                    {
-                        app.db.document_error = Some((op, error.clone()));
-                        app.db.save_active_query();
-                    }
-                    app.db.status = error;
-                }
-            }
-            iced::Task::none()
-        }
+        DbMsg::ResizeEditor(height) => app.db.resize_query_editor(height),
+        message @ (DbMsg::AskSave
+        | DbMsg::SaveName(_)
+        | DbMsg::ConfirmSave
+        | DbMsg::CloseSave
+        | DbMsg::UseSaved(_)
+        | DbMsg::AskDeleteSaved(_)
+        | DbMsg::UseHistory(_)
+        | DbMsg::AskClearHistory) => return queries(app, message),
+        DbMsg::Export(format, save) => return super::export::export(app, format, save, false),
+        DbMsg::Exported(doc, result) => super::export::exported(app, doc, result),
+        DbMsg::CloseInspect => app.db.inspect = None,
+        _ => {}
     }
+    Task::none()
+}
+
+fn table_query(app: &App) -> String {
+    let engine = match app.db.engine() {
+        "postgres" => Engine::Postgres,
+        "mysql" => Engine::Mysql,
+        "sqlserver" => Engine::SqlServer,
+        "sqlite" => Engine::Sqlite,
+        _ => return String::new(),
+    };
+    match app.db.active_doc().map(|d| &d.kind) {
+        Some(DocKind::Table { schema, table }) => {
+            sql_text::preview_sql(engine, schema, table, QUERY_ROWS)
+        }
+        _ => String::new(),
+    }
+}
+
+fn target(app: &App) -> String {
+    let name = app.db.connection_text("name");
+    if app.db.engine() == "sqlserver" && !app.db.selected_database.is_empty() {
+        format!("{name} · {}", app.db.selected_database)
+    } else {
+        name.to_owned()
+    }
+}
+
+/// The document that may run something now, and its statement.
+fn ready(app: &mut App) -> Option<(u64, String)> {
+    app.db.menu = None;
+    let doc = app.db.active_doc()?;
+    if !matches!(doc.kind, DocKind::Query { .. }) || doc.running.is_some() {
+        return None;
+    }
+    let sql = statement(&doc.editor);
+    (!sql.is_empty()).then_some((doc.id, sql))
+}
+
+fn run_query(app: &mut App) -> Task<Msg> {
+    let Some((id, sql)) = ready(app) else {
+        return Task::none();
+    };
+    if !sql_policy::is_write_statement(&sql) {
+        return send(app, DbOp::Query { sql, write: false }, Some(id));
+    }
+    if app.db.read_only() {
+        let message = format!(
+            "{} is read only, so this statement was not run. Turn off read only on the connection to change data.",
+            target(app)
+        );
+        if let Some(doc) = app.db.doc_mut(id) {
+            doc.fail("The statement did not run", message);
+            doc.summary = "Not run".into();
+        }
+    } else {
+        app.db.confirm = Some(Confirm::Write { doc: id, sql });
+    }
+    Task::none()
+}
+
+fn explain(app: &mut App) -> Task<Msg> {
+    match ready(app) {
+        Some((id, sql)) => send(app, DbOp::Explain { sql }, Some(id)),
+        None => Task::none(),
+    }
+}
+
+fn set_sql(app: &mut App, sql: &str) {
+    if let Some(doc) = app.db.active_doc_mut() {
+        doc.editor = text_editor::Content::with_text(sql);
+    }
+}
+
+fn queries(app: &mut App, message: DbMsg) -> Task<Msg> {
+    match message {
+        DbMsg::AskSave => {
+            app.db.menu = None;
+            let Some(doc) = app.db.active_doc_mut() else {
+                return Task::none();
+            };
+            let sql = doc
+                .editor
+                .selection()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| doc.editor.text())
+                .trim()
+                .to_owned();
+            if sql.is_empty() {
+                doc.note = Some("Write a query to save first.".into());
+                return Task::none();
+            }
+            let line = sql.split_whitespace().collect::<Vec<_>>().join(" ");
+            app.db.save_dialog = Some(SaveDialog {
+                name: line.chars().take(40).collect(),
+                sql,
+            });
+            return iced::widget::operation::focus(iced::widget::Id::new("db-save-name"));
+        }
+        DbMsg::SaveName(name) => {
+            if let Some(dialog) = app.db.save_dialog.as_mut() {
+                dialog.name = name;
+            }
+        }
+        DbMsg::ConfirmSave => {
+            let Some(dialog) = app.db.save_dialog.as_ref() else {
+                return Task::none();
+            };
+            let name = dialog.name.trim().to_owned();
+            if name.is_empty() || name.chars().count() > 80 {
+                return Task::none();
+            }
+            let sql = dialog.sql.clone();
+            app.db.save_dialog = None;
+            let same = app
+                .db
+                .saved
+                .iter()
+                .find(|q| q.name.to_lowercase() == name.to_lowercase());
+            if let Some(same) = same {
+                app.db.confirm = Some(Confirm::ReplaceSaved {
+                    id: same.id.clone(),
+                    name: same.name.clone(),
+                    sql,
+                });
+            } else {
+                let op = DbOp::SaveQuery {
+                    name,
+                    sql,
+                    update: None,
+                };
+                return send(app, op, None);
+            }
+        }
+        DbMsg::CloseSave => app.db.save_dialog = None,
+        DbMsg::UseSaved(id) => {
+            app.db.menu = None;
+            if let Some(sql) = app
+                .db
+                .saved
+                .iter()
+                .find(|q| q.id == id)
+                .map(|q| q.sql.clone())
+            {
+                set_sql(app, &sql);
+            }
+        }
+        DbMsg::AskDeleteSaved(id) => {
+            app.db.menu = None;
+            if let Some(query) = app.db.saved.iter().find(|q| q.id == id) {
+                let name = query.name.clone();
+                app.db.confirm = Some(Confirm::DeleteSaved { id, name });
+            }
+        }
+        DbMsg::UseHistory(index) => {
+            app.db.menu = None;
+            if let Some(sql) = app.db.history.get(index).map(|h| h.sql.clone()) {
+                set_sql(app, &sql);
+            }
+        }
+        DbMsg::AskClearHistory => {
+            app.db.menu = None;
+            app.db.confirm = Some(Confirm::ClearHistory);
+        }
+        _ => {}
+    }
+    Task::none()
 }

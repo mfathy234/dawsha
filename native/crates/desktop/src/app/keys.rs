@@ -27,6 +27,12 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
     if app.layout == Layout::Chat {
         return Task::none();
     }
+    if let Some(task) = super::db::key(app, event) {
+        return task;
+    }
+    if super::db::visible(app) {
+        return Task::none();
+    }
     if is_copy(app, event) {
         return copy_selection(app);
     }

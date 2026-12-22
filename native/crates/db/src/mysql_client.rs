@@ -126,10 +126,22 @@ impl MysqlClient {
     }
     /// Applies parameterized changes atomically and rolls back on a failed statement.
     pub fn apply(&self, info: &EditInfo, changes: &[Change]) -> Result<usize, String> {
+        self.apply_marking(info, changes, &Arc::default())
+    }
+    /// Like apply, leaving in failed one more than the index of the change that was
+    /// running when it failed, or zero when none was.
+    pub fn apply_marking(
+        &self,
+        info: &EditInfo,
+        changes: &[Change],
+        failed: &Arc<std::sync::atomic::AtomicUsize>,
+    ) -> Result<usize, String> {
+        let failed = Arc::clone(failed);
         let statements = build_statements(EditEngine::Mysql, info, changes)?;
         self.with_conn(move |conn| {
             conn.query_drop("START TRANSACTION").map_err(|e| e.to_string())?;
             for statement in &statements {
+                failed.store(statement.change + 1, std::sync::atomic::Ordering::SeqCst);
                 let params = MysqlParams::from_values(&statement.params);
                 let result = conn.exec_iter(&statement.sql, params.0).map_err(|e| e.to_string())?;
                 let affected = result.affected_rows();
@@ -139,6 +151,7 @@ impl MysqlClient {
                     return Err(format!("This change matched {affected} rows instead of one, so nothing was changed. Reload the rows and try again."));
                 }
             }
+            failed.store(0, std::sync::atomic::Ordering::SeqCst);
             conn.query_drop("COMMIT").map_err(|e| e.to_string())?;
             Ok(statements.len())
         })

@@ -135,6 +135,34 @@ pub fn is_write_statement(sql: &str) -> bool {
     false
 }
 
+/// Whether `sql` is a plain SELECT from one table, whose rows are that table's rows one for one.
+pub fn is_single_table_select(sql: &str) -> bool {
+    let Ok(plain) = scrub(sql) else {
+        return false;
+    };
+    let tokens = words(plain.trim_end_matches([' ', ';', '\n']));
+    let refused = [
+        "UNION",
+        "INTERSECT",
+        "EXCEPT",
+        "JOIN",
+        "GROUP",
+        "HAVING",
+        "DISTINCT",
+        "OVER",
+        "INTO",
+        "WINDOW",
+        "APPLY",
+        "PIVOT",
+        "UNPIVOT",
+        "WITH",
+    ];
+    !plain.trim_end().trim_end_matches(';').contains(';')
+        && tokens.first().is_some_and(|w| w == "SELECT")
+        && tokens.iter().any(|w| w == "FROM")
+        && !tokens.iter().any(|w| refused.contains(&w.as_str()))
+}
+
 /// Names the data or schema operation that caused the write policy to require confirmation.
 pub fn change_kind(sql: &str) -> String {
     let Ok(plain) = scrub(sql) else {

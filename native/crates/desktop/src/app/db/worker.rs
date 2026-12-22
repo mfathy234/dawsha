@@ -2,11 +2,10 @@
 
 mod driver;
 pub(super) use driver::{
-    apply_cell, cancel_active, databases, edit_info, explore, open_saved, table_result,
-    test_connection,
+    apply, cancel, databases, edit_info, explore, open_saved, table_result, test_connection,
 };
 
-use super::DbState;
+use super::ConnectionForm;
 use dawsha_db::{
     connection::{resolve_connection, ConnectionInput, ResolvedConnection},
     connection_store::ConnectionStore,
@@ -71,8 +70,8 @@ pub(super) fn store(data: &Path) -> ConnectionStore<crate::secrets::WindowsSecre
     )
 }
 
-pub(super) fn input(state: &DbState) -> Result<ConnectionInput, String> {
-    let engine = match state.engine.as_str() {
+fn input(form: &ConnectionForm) -> Result<ConnectionInput, String> {
+    let engine = match form.engine.as_str() {
         "postgres" => Engine::Postgres,
         "mysql" => Engine::Mysql,
         "sqlserver" => Engine::SqlServer,
@@ -83,30 +82,31 @@ pub(super) fn input(state: &DbState) -> Result<ConnectionInput, String> {
     let port = if engine == Engine::Sqlite {
         0
     } else {
-        state
-            .port
+        form.port
             .parse::<u16>()
             .map_err(|_| "The port must be a number from 1 to 65535.".to_owned())?
     };
     Ok(ConnectionInput {
-        name: state.name.clone(),
+        name: form.name.clone(),
         engine,
-        mode_string: !state.connection_string.trim().is_empty(),
-        host: state.host.clone(),
+        mode_string: form.connection_string_mode && !form.connection_string.trim().is_empty(),
+        host: form.host.clone(),
         port,
-        database: state.database.clone(),
-        file: state.file.clone(),
-        user: state.user.clone(),
-        password: state.password.clone(),
-        ssl: state.ssl,
-        read_only: state.read_only,
-        connection_string: state.connection_string.clone(),
-        auth_windows: state.auth_windows,
+        database: form.database.clone(),
+        file: form.file.clone(),
+        user: form.user.clone(),
+        password: form.password.clone(),
+        ssl: form.ssl,
+        read_only: form.read_only,
+        connection_string: form.connection_string.clone(),
+        auth_windows: form.auth_windows,
     })
 }
 
-pub(super) fn record(state: &DbState) -> Value {
-    json!({"id":state.selected,"name":state.name,"engine":state.engine,"host":state.host,"port":state.port.parse::<u16>().ok(),"database":state.database,"file":state.file,"user":state.user,"password":state.password,"connectionString":state.connection_string,"mode":if state.connection_string.is_empty(){"details"}else{"string"},"readOnly":state.read_only,"ssl":state.ssl,"authWindows":state.auth_windows})
+/// The record the store saves for the dialog's values.
+pub(super) fn saved_record(form: &ConnectionForm) -> Value {
+    let string_mode = form.connection_string_mode && !form.connection_string.is_empty();
+    json!({"id":form.id,"name":form.name,"engine":form.engine,"host":form.host,"port":form.port.parse::<u16>().ok(),"database":form.database,"file":form.file,"user":form.user,"password":form.password,"connectionString":if string_mode { form.connection_string.as_str() } else { "" },"mode":if string_mode {"string"} else {"details"},"readOnly":form.read_only,"ssl":form.ssl,"authWindows":form.auth_windows})
 }
 
 pub(super) fn resolved(value: &Value, roots: &[PathBuf]) -> Result<ResolvedConnection, String> {
@@ -139,11 +139,6 @@ pub(super) fn resolved(value: &Value, roots: &[PathBuf]) -> Result<ResolvedConne
     safe_resolve(&input, roots)
 }
 
-pub(super) fn load_connection_store(
-    data: &Path,
-) -> ConnectionStore<crate::secrets::WindowsSecretStore> {
-    store(data)
-}
 pub(super) fn saved_queries(data: &Path) -> SavedQueries<crate::secrets::WindowsSecretStore> {
     SavedQueries::encrypted(
         data.join("db-saved-queries.json"),
@@ -156,20 +151,26 @@ pub(super) fn query_history(data: &Path) -> QueryHistory {
         crate::secrets::WindowsSecretStore::new(data.join("secrets")),
     )
 }
-pub(super) fn write_test(state: &DbState, roots: &[PathBuf]) -> Result<ResolvedConnection, String> {
-    safe_resolve(&input(state)?, roots)
+/// Checks the dialog's values the way a saved connection is checked.
+pub(super) fn check_form(
+    form: &ConnectionForm,
+    roots: &[PathBuf],
+) -> Result<ResolvedConnection, String> {
+    safe_resolve(&input(form)?, roots)
 }
-pub(super) fn saved_record(state: &DbState) -> Value {
-    record(state)
-}
-pub(super) fn explain(connection: &ResolvedConnection, sql: &str) -> Result<QueryResult, String> {
+pub(super) fn explain(
+    connection: &ResolvedConnection,
+    sql: &str,
+    request: u64,
+) -> Result<QueryResult, String> {
     let sql = sql_policy::explain_sql(connection.engine, sql)?;
-    driver::with_driver(connection, |driver| driver.explain(&sql))
+    driver::with_driver(connection, request, |driver| driver.explain(&sql))
 }
 pub(super) fn run_query(
     connection: &ResolvedConnection,
     sql: &str,
     confirmed_write: bool,
+    request: u64,
 ) -> Result<QueryResult, String> {
     if sql_policy::is_write_statement(sql) {
         if connection.read_only {
@@ -179,7 +180,7 @@ pub(super) fn run_query(
             return Err("This statement changes data and needs confirmation.".into());
         }
     }
-    driver::with_driver(connection, |driver| {
+    driver::with_driver(connection, request, |driver| {
         driver.query(
             sql,
             RunOptions {

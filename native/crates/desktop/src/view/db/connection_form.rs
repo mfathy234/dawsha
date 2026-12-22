@@ -1,6 +1,6 @@
 //! Database view section.
 
-use crate::app::db::{DbMsg, DbOp};
+use crate::app::db::DbMsg;
 use crate::app::{App, Msg};
 use crate::ui::{self, Kind, Look, Role};
 use iced::widget::{column, row};
@@ -8,9 +8,6 @@ use iced::{Element, Length};
 
 fn db(message: DbMsg) -> Msg {
     Msg::Databases(message)
-}
-fn run(op: DbOp) -> Msg {
-    db(DbMsg::Run(op))
 }
 
 pub(super) fn connection_form<'a>(look: &Look, app: &'a App) -> Element<'a, Msg> {
@@ -37,18 +34,18 @@ pub(super) fn connection_form<'a>(look: &Look, app: &'a App) -> Element<'a, Msg>
             .map(|(value, label)| {
                 ui::segment(
                     *label,
-                    s.engine == *value,
+                    s.form.engine == *value,
                     db(DbMsg::Field("engine", (*value).into())),
                 )
             })
             .collect(),
     );
-    let sqlite = s.engine == "sqlite";
-    let sql_server = s.engine == "sqlserver";
-    let details_mode = !s.connection_string_mode;
+    let sqlite = s.form.engine == "sqlite";
+    let sql_server = s.form.engine == "sqlserver";
+    let details_mode = !s.form.connection_string_mode;
     let address_fields: Element<'a, Msg> = if sqlite && details_mode {
         row![
-            ui::field(look, "", s.file.as_str())
+            ui::field(look, "", s.form.file.as_str())
                 .label("SQLite file")
                 .mono()
                 .on_input(|v| db(DbMsg::Field("file", v))),
@@ -58,9 +55,9 @@ pub(super) fn connection_form<'a>(look: &Look, app: &'a App) -> Element<'a, Msg>
         .into()
     } else if details_mode {
         row![
-            field("Host", &s.host, "host"),
-            field("Port", &s.port, "port"),
-            field("Database", &s.database, "database")
+            field("Host", &s.form.host, "host"),
+            field("Port", &s.form.port, "port"),
+            field("Database", &s.form.database, "database")
         ]
         .spacing(ui::tokens::SP3)
         .into()
@@ -69,8 +66,8 @@ pub(super) fn connection_form<'a>(look: &Look, app: &'a App) -> Element<'a, Msg>
     };
     let credentials: Element<'a, Msg> = if !sqlite && details_mode {
         row![
-            field("Username", &s.user, "user"),
-            ui::field(look, "", s.password.as_str())
+            field("Username", &s.form.user, "user"),
+            ui::field(look, "", s.form.password.as_str())
                 .label("Password")
                 .secure()
                 .on_input(|v| db(DbMsg::Field("password", v))),
@@ -81,7 +78,7 @@ pub(super) fn connection_form<'a>(look: &Look, app: &'a App) -> Element<'a, Msg>
         iced::widget::Space::new().height(Length::Fixed(0.0)).into()
     };
     let connection_string: Element<'a, Msg> = if !details_mode {
-        ui::field(look, "", s.connection_string.as_str())
+        ui::field(look, "", s.form.connection_string.as_str())
             .label("Connection string")
             .mono()
             .on_input(|v| db(DbMsg::Field("connection_string", v)))
@@ -96,9 +93,9 @@ pub(super) fn connection_form<'a>(look: &Look, app: &'a App) -> Element<'a, Msg>
             "Passwords and connection strings are encrypted on this computer."
         ),
         ui::btn(look, Kind::Ghost, "Discover local databases")
-            .on_press(run(DbOp::Discover)),
+            .on_press(db(DbMsg::Discover)),
         row![
-            field("Name", &s.name, "name"),
+            field("Name", &s.form.name, "name"),
             column![ui::t(look, Role::Label, "Engine"), engine_picker].spacing(ui::tokens::SP1)
         ]
         .spacing(ui::tokens::SP3),
@@ -120,11 +117,11 @@ pub(super) fn connection_form<'a>(look: &Look, app: &'a App) -> Element<'a, Msg>
         connection_string,
         row![
             if !sqlite && details_mode {
-                ui::check(look, "Use SSL", s.ssl, |v| db(DbMsg::Toggle("ssl", v)))
+                ui::check(look, "Use SSL", s.form.ssl, |v| db(DbMsg::Toggle("ssl", v)))
             } else {
                 iced::widget::Space::new().width(Length::Fixed(0.0)).into()
             },
-            ui::check(look, "Read only", s.read_only, |v| db(DbMsg::Toggle(
+            ui::check(look, "Read only", s.form.read_only, |v| db(DbMsg::Toggle(
                 "read_only",
                 v
             ))),
@@ -132,7 +129,7 @@ pub(super) fn connection_form<'a>(look: &Look, app: &'a App) -> Element<'a, Msg>
                 ui::check(
                     look,
                     "Windows authentication (SQL Server)",
-                    s.auth_windows,
+                    s.form.auth_windows,
                     |v| db(DbMsg::Toggle("auth_windows", v)),
                 )
             } else {
@@ -144,9 +141,9 @@ pub(super) fn connection_form<'a>(look: &Look, app: &'a App) -> Element<'a, Msg>
             iced::widget::Space::new().width(Length::Fill),
             ui::btn(look, Kind::Default, "Cancel").on_press(db(DbMsg::CloseForm)),
             ui::btn(look, Kind::Default, "Test connection")
-                .on_press_maybe((!s.busy).then_some(run(DbOp::Test))),
+                .on_press_maybe((!s.busy).then_some(db(DbMsg::Test))),
             ui::btn(look, Kind::Primary, "Save connection")
-                .on_press_maybe((!s.busy).then_some(run(DbOp::Save))),
+                .on_press_maybe((!s.busy).then_some(db(DbMsg::Save))),
         ]
         .spacing(ui::tokens::SP2),
         ui::t(
@@ -154,7 +151,7 @@ pub(super) fn connection_form<'a>(look: &Look, app: &'a App) -> Element<'a, Msg>
             Role::Caption,
             "Read only refuses statements that change data. Turn it off to run writes, each of which asks you to confirm first."
         ),
-        if sql_server && s.auth_windows && details_mode {
+        if sql_server && s.form.auth_windows && details_mode {
             ui::t(
                 look,
                 Role::Caption,
@@ -173,5 +170,7 @@ pub(super) fn connection_form<'a>(look: &Look, app: &'a App) -> Element<'a, Msg>
     } else {
         "New connection"
     };
-    ui::card_headed(look, title, vec![], form).into()
+    column![ui::t(look, Role::DialogTitle, title), form]
+        .spacing(ui::tokens::SP3)
+        .into()
 }
