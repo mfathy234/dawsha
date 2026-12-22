@@ -7,6 +7,7 @@ mod chat;
 pub mod clips;
 mod companion;
 pub(crate) mod db;
+pub use db::{explorer_objects, DbDocument};
 mod delivery;
 mod dialog_keys;
 pub mod files;
@@ -1646,6 +1647,9 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 app.services.runtime.stop_container_log();
             }
             app.layout = layout;
+            if layout == Layout::Databases {
+                app.services.page = crate::services_ui::Page::Databases;
+            }
             app.show_more = false;
             resize_all(app);
             if layout == Layout::Chat {
@@ -1657,7 +1661,14 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             if layout == Layout::Missions {
                 return missions_show(app);
             }
-            if layout == Layout::Services {
+            if matches!(layout, Layout::Services | Layout::Databases) {
+                if layout == Layout::Databases
+                    || app.services.page == crate::services_ui::Page::Databases
+                {
+                    let services = services_show(app);
+                    let databases = db::run(app, db::DbOp::Load);
+                    return Task::batch([services, databases]);
+                }
                 return services_show(app);
             }
             if layout == Layout::Delivery {
@@ -1665,9 +1676,6 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             }
             if layout == Layout::Files {
                 return files_tick(app);
-            }
-            if layout == Layout::Databases {
-                return db::run(app, db::DbOp::Load);
             }
             if layout == Layout::Http && app.http.workspace.is_none() {
                 return http::update(app, http::HttpMsg::Load);

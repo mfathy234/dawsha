@@ -15,6 +15,7 @@ use iced::Task;
 use std::path::{Path, PathBuf};
 
 fn perform(op: DbOp, state: DbState) -> DbResult {
+    let result_op = op.clone();
     let (data, mut roots) = worker::paths();
     if let Some(project) = state.project_root.as_ref() {
         roots.push(project.clone());
@@ -31,7 +32,7 @@ fn perform(op: DbOp, state: DbState) -> DbResult {
                 let connection = worker::write_test(&state, &roots)?;
                 let _ = connection;
                 store.save(&worker::saved_record(&state))?;
-                Ok(DbPayload::Connections(store.list()?))
+                Ok(DbPayload::ConnectionSaved(store.list()?))
             }
             DbOp::Remove => {
                 store.remove(&state.selected)?;
@@ -57,6 +58,7 @@ fn perform(op: DbOp, state: DbState) -> DbResult {
                 let (schemas, tables) = worker::explore(&connection, &state.schema, &state.filter)?;
                 Ok(DbPayload::Explore(schemas, tables))
             }
+            DbOp::Catalogs => Ok(DbPayload::Catalogs(worker::databases(&state, &roots)?)),
             DbOp::Columns => {
                 let connection = worker::open_saved(&state, &roots)?;
                 Ok(DbPayload::Columns(worker::edit_info(
@@ -200,7 +202,10 @@ fn perform(op: DbOp, state: DbState) -> DbResult {
             }
         }
     })();
-    DbResult { result }
+    DbResult {
+        op: Some(result_op),
+        result,
+    }
 }
 
 fn listening_database_ports() -> Vec<u16> {
@@ -284,6 +289,8 @@ pub(crate) fn run(app: &mut App, op: DbOp) -> Task<Msg> {
         return Task::none();
     }
     app.db.busy = true;
+    app.db.document_error = None;
+    let failed_op = op.clone();
     let mut state = app.db.clone();
     state.project_root = app
         .panes
@@ -297,6 +304,7 @@ pub(crate) fn run(app: &mut App, op: DbOp) -> Task<Msg> {
             match tokio::task::spawn_blocking(move || perform(op, state)).await {
                 Ok(result) => result,
                 Err(_) => DbResult {
+                    op: Some(failed_op),
                     result: Err("The database worker stopped before the request finished.".into()),
                 },
             }
@@ -327,6 +335,7 @@ pub(crate) fn export(app: &mut App, format: dawsha_db::export::ExportFormat) -> 
         },
         |result| {
             Msg::Databases(DbMsg::Finished(DbResult {
+                op: None,
                 result: result.map(DbPayload::Status),
             }))
         },

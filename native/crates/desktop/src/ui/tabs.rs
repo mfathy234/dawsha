@@ -17,11 +17,20 @@ pub struct Tab<'a, M> {
     /// Whether this tab is open.
     pub selected: bool,
     /// Opens the tab.
-    pub on_press: M,
+    pub on_press: Option<M>,
 }
 
 /// A tab saying `label`.
 pub fn tab<'a, M>(label: impl Into<String>, selected: bool, on_press: M) -> Tab<'a, M> {
+    tab_maybe(label, selected, Some(on_press))
+}
+
+/// A tab that can be disabled while a document has an unsaved edit.
+pub fn tab_maybe<'a, M>(
+    label: impl Into<String>,
+    selected: bool,
+    on_press: Option<M>,
+) -> Tab<'a, M> {
     Tab {
         label: label.into(),
         extra: None,
@@ -55,7 +64,7 @@ pub fn tabs<'a, M: Clone + 'a>(
             super::press::press(face)
                 .height(Length::Fixed(H_XL))
                 .padding(0)
-                .on_press(item.on_press)
+                .on_press_maybe(item.on_press)
                 .style(move |_, status| {
                     let bg = match (selected, status) {
                         (true, _) if filled => look.p.surface,

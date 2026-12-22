@@ -86,7 +86,7 @@ pub fn view(app: &App, window: window::Id) -> Element<'_, Msg> {
 
 fn main_view(app: &App) -> Element<'_, Msg> {
     let p = palette(app.settings.theme, app.settings.accent);
-    let mut body = if matches!(app.layout, Layout::Files | Layout::Databases) {
+    let mut body = if app.layout == Layout::Files {
         row![grid(app, p)].height(Length::Fill)
     } else {
         row![sidebar(app, p), grid(app, p)].height(Length::Fill)
@@ -207,9 +207,6 @@ fn companion_layer(app: &App) -> Element<'_, Msg> {
 }
 
 fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
-    if app.layout == Layout::Databases {
-        return db::databases_view(app, p);
-    }
     if app.layout == Layout::Tools {
         return tools::tools_view(app, p);
     }
@@ -231,8 +228,8 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
     if app.layout == Layout::Missions {
         return missions::missions_view(app, p);
     }
-    if app.layout == Layout::Services {
-        return services::services_view(&app.services, p);
+    if matches!(app.layout, Layout::Services | Layout::Databases) {
+        return services::services_view(app, p);
     }
     if app.layout == Layout::Delivery {
         let project = app

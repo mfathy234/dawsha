@@ -19,7 +19,7 @@ pub fn is_sessions(layout: Layout) -> bool {
     matches!(layout, Layout::Grid | Layout::Focus | Layout::Chat)
 }
 
-const VIEWS: [(&str, Layout); 9] = [
+const VIEWS: [(&str, Layout); 8] = [
     ("Home", Layout::Home),
     ("Sessions", Layout::Grid),
     ("Missions", Layout::Missions),
@@ -27,7 +27,6 @@ const VIEWS: [(&str, Layout); 9] = [
     ("Work", Layout::Delivery),
     ("HTTP", Layout::Http),
     ("Tools", Layout::Tools),
-    ("Databases", Layout::Databases),
     ("Services", Layout::Services),
 ];
 
@@ -42,6 +41,8 @@ const BAR_GAPS: f32 = 5.0 * SP3;
 fn is_current(app: &App, layout: Layout) -> bool {
     if layout == Layout::Grid {
         is_sessions(app.layout)
+    } else if layout == Layout::Services {
+        matches!(app.layout, Layout::Services | Layout::Databases)
     } else {
         app.layout == layout
     }

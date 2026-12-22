@@ -3,7 +3,7 @@
 mod metadata;
 pub(crate) use metadata::edit_info;
 
-use super::super::DbState;
+use super::super::{explorer_objects, DbState};
 use dawsha_db::{
     connection::ResolvedConnection,
     edit_apply::{Change, EditInfo},
@@ -12,7 +12,7 @@ use dawsha_db::{
     postgres_client::PostgresClient,
     sqlite_client::SqliteClient,
     sqlserver_client::SqlServerClient,
-    types::{Driver, Engine, QueryResult, RunOptions, SqlEngine},
+    types::{DbTable, Driver, Engine, QueryResult, RunOptions, SqlEngine},
 };
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -114,25 +114,20 @@ pub(crate) fn explore(
     connection: &ResolvedConnection,
     selected: &str,
     filter: &str,
-) -> Result<(Vec<String>, Vec<String>), String> {
+) -> Result<(Vec<String>, Vec<DbTable>), String> {
     let filter = filter.to_lowercase();
     match connection.engine {
         Engine::Sqlite => {
             let client = SqliteClient::open(Path::new(&connection.file), connection.read_only)?;
             let result = client.query(
-                "SELECT name FROM sqlite_master WHERE type IN ('table','view') ORDER BY name",
+                "SELECT name,type FROM sqlite_master WHERE type IN ('table','view') ORDER BY name",
                 RunOptions {
                     max_rows: 500,
                     timeout_ms: 10_000,
                     read_only: true,
                 },
             )?;
-            let tables = result
-                .rows
-                .iter()
-                .filter_map(|row| row.first()?.as_str().map(str::to_owned))
-                .filter(|name| name.to_lowercase().contains(&filter))
-                .collect();
+            let tables = explorer_objects(&result, &filter);
             Ok((vec!["main".into()], tables))
         }
         Engine::Postgres => {
@@ -148,8 +143,7 @@ pub(crate) fn explore(
                 .tables(&schema, "")?
                 .tables
                 .into_iter()
-                .map(|table| table.name)
-                .filter(|name| name.to_lowercase().contains(&filter))
+                .filter(|table| table.name.to_lowercase().contains(&filter))
                 .collect();
             Ok((schemas, tables))
         }
@@ -167,8 +161,7 @@ pub(crate) fn explore(
                 .tables(&schema, "")?
                 .tables
                 .into_iter()
-                .map(|table| table.name)
-                .filter(|name| name.to_lowercase().contains(&filter))
+                .filter(|table| table.name.to_lowercase().contains(&filter))
                 .collect();
             Ok((schemas, tables))
         }
@@ -188,8 +181,7 @@ pub(crate) fn explore(
                 .tables(&schema, "")?
                 .tables
                 .into_iter()
-                .map(|table| table.name)
-                .filter(|name| name.to_lowercase().contains(&filter))
+                .filter(|table| table.name.to_lowercase().contains(&filter))
                 .collect();
             Ok((schemas, tables))
         }
@@ -207,8 +199,7 @@ pub(crate) fn explore(
                 .tables(&database, "")?
                 .tables
                 .into_iter()
-                .map(|table| table.name)
-                .filter(|name| name.to_lowercase().contains(&filter))
+                .filter(|table| table.name.to_lowercase().contains(&filter))
                 .collect();
             Ok((schemas, tables))
         }
@@ -350,8 +341,21 @@ pub(crate) fn test_connection(connection: &ResolvedConnection) -> Result<(), Str
 
 pub(crate) fn open_saved(state: &DbState, roots: &[PathBuf]) -> Result<ResolvedConnection, String> {
     let store = super::store(&dawsha_supervisor::paths::data_dir());
-    let value = store
+    let mut value = store
         .get(&state.selected)?
         .ok_or_else(|| "Choose a saved connection first.".to_owned())?;
+    if value["engine"].as_str() == Some("sqlserver") && !state.selected_database.is_empty() {
+        value["database"] = Value::String(state.selected_database.clone());
+    }
     super::resolved(&value, roots)
+}
+
+pub(crate) fn databases(state: &DbState, roots: &[PathBuf]) -> Result<Vec<String>, String> {
+    let mut base_state = state.clone();
+    base_state.selected_database.clear();
+    let connection = open_saved(&base_state, roots)?;
+    if connection.engine != Engine::SqlServer {
+        return Err("Database catalogs are available only for SQL Server connections.".into());
+    }
+    SqlServerClient::connect(&connection, 10_000)?.databases()
 }

@@ -3,14 +3,14 @@
 use super::services_lists::{deps_section, note, ports_section, section, service_section};
 use super::services_local::local_section;
 use super::services_pages::{containers_page, environments_page, performance_page};
-use crate::app::Msg;
+use crate::app::{App, Msg};
 use crate::recent;
-use crate::services_ui::{self as service, Ask, Msg as ServicesMsg, Page, ServicesState, PAGES};
+use crate::services_ui::{self as service, Ask, Msg as ServicesMsg, Page, ServicesState};
 use crate::theme::Palette;
-use crate::ui::{self, IconSize, Ink, Kind, Look, Role, SegStyle, Tone};
+use crate::ui::{self, icons, IconSize, Ink, Kind, Look, Role, SegStyle, Tone};
 use dawsha_services::run_commands::RunCommand;
 use dawsha_services::run_processes::RunSnapshot;
-use iced::widget::{column, row, stack, Column, Space};
+use iced::widget::{column, responsive, row, stack, Column, Space};
 use iced::{Element, Length};
 
 fn act(message: ServicesMsg) -> Msg {
@@ -18,37 +18,135 @@ fn act(message: ServicesMsg) -> Msg {
 }
 
 /// The Services layout's page, with the confirmation layered over its content when needed.
-pub(super) fn services_view(state: &ServicesState, p: Palette) -> Element<'_, Msg> {
+pub(super) fn services_view(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
-    let content = column![
-        header(state, &look),
-        notice(state, &look),
-        page_tabs(state, &look),
-        page_body(state, p)
-    ]
-    .spacing(ui::tokens::SP5);
-    let mut layers = stack![ui::page(&look, content)];
+    let state = &app.services;
+    let content = column![header(app, &look), notice(state, &look), page_body(app, p)]
+        .spacing(ui::tokens::SP5);
+    let page: Element<'_, Msg> = if state.page == Page::Databases {
+        ui::page_fixed(content)
+    } else {
+        ui::page(&look, content)
+    };
+    let mut layers = stack![page];
     if let Some(ask) = &state.ask {
         layers = layers.push(ask_dialog(ask, &look));
+    }
+    if state.more_open {
+        let choices = vec![
+            ui::menu_item(
+                &look,
+                crate::ui::Lead::None,
+                "Overview",
+                None,
+                state.page == Page::Overview,
+                Some(act(ServicesMsg::Page(Page::Overview))),
+            ),
+            ui::menu_item(
+                &look,
+                crate::ui::Lead::None,
+                "Containers",
+                None,
+                state.page == Page::Containers,
+                Some(act(ServicesMsg::Page(Page::Containers))),
+            ),
+            ui::menu_item(
+                &look,
+                crate::ui::Lead::None,
+                "Environments",
+                None,
+                state.page == Page::Environments,
+                Some(act(ServicesMsg::Page(Page::Environments))),
+            ),
+        ];
+        layers = layers.push(ui::popup_layer(
+            ui::menu(&look, 220.0, choices),
+            ui::Anchor::TopEnd(300.0),
+            act(ServicesMsg::ToggleMore),
+        ));
     }
     layers.into()
 }
 
-fn page_tabs(state: &ServicesState, look: &Look) -> Element<'static, Msg> {
-    ui::segmented(
-        look,
-        SegStyle::Quiet,
-        false,
-        PAGES
-            .iter()
-            .map(|(page, label)| {
-                ui::segment(*label, state.page == *page, act(ServicesMsg::Page(*page)))
-            })
-            .collect(),
-    )
+fn page_tabs<'a>(state: &'a ServicesState, look: &Look) -> Element<'a, Msg> {
+    let look = *look;
+    responsive(move |size| page_tabs_at(state, look, size.width))
+        .height(Length::Shrink)
+        .into()
 }
 
-fn page_body(state: &ServicesState, p: Palette) -> Element<'_, Msg> {
+fn page_tabs_at(state: &ServicesState, look: Look, width: f32) -> Element<'static, Msg> {
+    if width < 400.0 {
+        return row![
+            ui::icon_btn(
+                &look,
+                icons::CHART,
+                "Performance",
+                IconSize::Md,
+                state.page == Page::Performance,
+                Some(act(ServicesMsg::Page(Page::Performance))),
+            ),
+            ui::icon_btn(
+                &look,
+                icons::INVENTORY,
+                "Databases",
+                IconSize::Md,
+                state.page == Page::Databases,
+                Some(act(ServicesMsg::Page(Page::Databases))),
+            ),
+            ui::icon_btn(
+                &look,
+                icons::MORE,
+                "More Services pages",
+                IconSize::Md,
+                !matches!(state.page, Page::Performance | Page::Databases),
+                Some(act(ServicesMsg::ToggleMore)),
+            ),
+        ]
+        .spacing(ui::tokens::SP1)
+        .into();
+    }
+    let main = ui::segmented(
+        &look,
+        SegStyle::Quiet,
+        true,
+        [Page::Performance, Page::Databases]
+            .iter()
+            .map(|page| {
+                let label = if *page == Page::Performance {
+                    "Performance"
+                } else {
+                    "Databases"
+                };
+                ui::segment(label, state.page == *page, act(ServicesMsg::Page(*page)))
+            })
+            .collect(),
+    );
+    let label = match state.page {
+        Page::Overview => "Overview",
+        Page::Containers => "Containers",
+        Page::Environments => "Environments",
+        Page::Performance | Page::Databases => "More",
+    };
+    let more: Element<'static, Msg> = ui::btn(
+        &look,
+        if matches!(state.page, Page::Performance | Page::Databases) {
+            Kind::Default
+        } else {
+            Kind::Primary
+        },
+        label,
+    )
+    .on_press(act(ServicesMsg::ToggleMore))
+    .into();
+    row![main, more]
+        .spacing(ui::tokens::SP2)
+        .align_y(iced::Alignment::Center)
+        .into()
+}
+
+fn page_body(app: &App, p: Palette) -> Element<'_, Msg> {
+    let state = &app.services;
     match state.page {
         Page::Overview => column![
             section("Run commands", commands_body(state, p), p),
@@ -63,22 +161,41 @@ fn page_body(state: &ServicesState, p: Palette) -> Element<'_, Msg> {
         Page::Containers => section("Containers", containers_page(state, p), p),
         Page::Environments => section("Environment keys", environments_page(state, p), p),
         Page::Performance => section("Performance", performance_page(state, p), p),
+        Page::Databases => super::db::databases_view(app, p),
     }
 }
 
-fn header(state: &ServicesState, look: &Look) -> Element<'static, Msg> {
+fn header<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
+    let look = *look;
+    let state = &app.services;
     let folder = state
         .folder
         .as_deref()
         .map_or("No folder".to_string(), recent::label);
-    ui::page_header(
-        look,
-        "Services",
-        Some(folder),
-        vec![ui::btn(look, Kind::Default, "Refresh")
-            .on_press(act(ServicesMsg::Refresh))
-            .into()],
-    )
+    let mut actions = row![page_tabs(state, &look)].spacing(ui::tokens::SP2);
+    if state.page == Page::Databases {
+        actions = actions.push(
+            responsive(move |size| {
+                if size.width < 260.0 {
+                    Space::new().into()
+                } else {
+                    ui::btn(&look, Kind::Default, "New connection")
+                        .on_press_maybe(
+                            app.db
+                                .edit_row
+                                .is_none()
+                                .then_some(Msg::Databases(crate::app::db::DbMsg::OpenForm)),
+                        )
+                        .into()
+                }
+            })
+            .height(Length::Shrink),
+        );
+    } else {
+        actions = actions
+            .push(ui::btn(&look, Kind::Default, "Refresh").on_press(act(ServicesMsg::Refresh)));
+    }
+    ui::page_header(&look, "Services", Some(folder), vec![actions.wrap().into()])
 }
 
 fn notice(state: &ServicesState, look: &Look) -> Element<'static, Msg> {

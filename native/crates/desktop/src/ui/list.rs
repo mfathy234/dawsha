@@ -6,7 +6,7 @@ use super::look::{Ink, Look};
 use super::tokens::*;
 use super::typo::{fit_width, line, tc, Role};
 use iced::alignment::Vertical;
-use iced::widget::{column, container, responsive, row, Space};
+use iced::widget::{column, container, responsive, row, scrollable, Space};
 use iced::{Background, Border, Color, Element, Length, Padding};
 
 /// What leads a row.
@@ -92,6 +92,12 @@ impl<'a, M: Clone + 'a> ListRow<'a, M> {
     /// What pressing the row does.
     pub fn on_press(mut self, message: M) -> Self {
         self.on_press = Some(message);
+        self
+    }
+
+    /// Enables or disables a row without changing its layout.
+    pub fn on_press_maybe(mut self, message: Option<M>) -> Self {
+        self.on_press = message;
         self
     }
     /// Uses a chosen typeface for the row title.
@@ -286,6 +292,32 @@ pub fn head_cell<'a, M: 'a>(
         .into()
 }
 
+/// A horizontally scrollable table with a fixed header and vertically scrolling rows.
+pub fn sticky_table<'a, M: 'a>(
+    look: &Look,
+    header: impl Into<Element<'a, M>>,
+    rows: impl Into<Element<'a, M>>,
+    height: Length,
+) -> Element<'a, M> {
+    let look = *look;
+    let content = container(column![
+        header.into(),
+        container(super::layout::scroll(&look, rows)).width(Length::Shrink)
+    ])
+    .width(Length::Shrink)
+    .height(height);
+    scrollable(content)
+        .direction(scrollable::Direction::Horizontal(
+            scrollable::Scrollbar::new()
+                .width(6)
+                .scroller_width(6)
+                .spacing(4),
+        ))
+        .height(height)
+        .style(move |theme, status| super::layout::scroll_style(&look, theme, status))
+        .into()
+}
+
 /// A data-grid cell: 36 px, mono text; pressing it (when editable) picks the cell. `null` shows as a quiet word.
 pub fn data_cell<'a, M: Clone + 'a>(
     look: &Look,
@@ -294,12 +326,29 @@ pub fn data_cell<'a, M: Clone + 'a>(
     width: Length,
     on_press: Option<M>,
 ) -> Element<'a, M> {
+    data_cell_aligned(look, value, null, width, false, on_press)
+}
+
+/// A data-grid cell with optional right alignment for numeric values.
+pub fn data_cell_aligned<'a, M: Clone + 'a>(
+    look: &Look,
+    value: impl Into<String>,
+    null: bool,
+    width: Length,
+    right_aligned: bool,
+    on_press: Option<M>,
+) -> Element<'a, M> {
     let look = *look;
     let ink = if null { Ink::Text3 } else { Ink::Text };
     super::press::press(
         container(line(&look, Role::MonoSm, ink, value.into()))
             .height(Length::Fill)
             .align_y(Vertical::Center)
+            .align_x(if right_aligned {
+                iced::alignment::Horizontal::Right
+            } else {
+                iced::alignment::Horizontal::Left
+            })
             .clip(true),
     )
     .width(width)

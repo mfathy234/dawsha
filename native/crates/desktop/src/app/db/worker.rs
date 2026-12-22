@@ -2,7 +2,8 @@
 
 mod driver;
 pub(super) use driver::{
-    apply_cell, cancel_active, edit_info, explore, open_saved, table_result, test_connection,
+    apply_cell, cancel_active, databases, edit_info, explore, open_saved, table_result,
+    test_connection,
 };
 
 use super::DbState;

@@ -291,7 +291,11 @@ fn thin() -> scrollable::Direction {
     )
 }
 
-fn scroll_style(look: &Look, theme: &iced::Theme, status: scrollable::Status) -> scrollable::Style {
+pub(super) fn scroll_style(
+    look: &Look,
+    theme: &iced::Theme,
+    status: scrollable::Status,
+) -> scrollable::Style {
     let mut style = scrollable::default(theme, status);
     let hovered = matches!(
         status,

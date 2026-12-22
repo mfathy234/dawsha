@@ -27,6 +27,7 @@ pub mod segmented;
 pub mod select;
 pub mod slide;
 pub mod spinner;
+pub mod splitter;
 pub mod states;
 pub mod svg_path;
 pub mod switch;
@@ -48,18 +49,20 @@ pub use layout::{
     scroll, section, side_panel, sidebar, top_bar, view_switch, View,
 };
 pub use list::{
-    data_cell, group_header, head_cell, list_row, panel, setting_row, table_frame, Lead,
+    data_cell, data_cell_aligned, group_header, head_cell, list_row, panel, setting_row,
+    sticky_table, table_frame, Lead,
 };
 pub use look::{Ink, Look};
 pub use markdown::{image_preview, markdown_table, markdown_text, svg_preview};
 pub use menu::{menu, menu_group, menu_item, menu_separator, popup_layer, toast, Anchor};
 pub use pane::{pane_frame, pane_header, pane_title};
-pub use segmented::{segment, segmented, SegStyle};
+pub use segmented::{segment, segment_maybe, segmented, SegStyle};
 pub use select::{menu as select_menu, select as select_button};
+pub use splitter::splitter;
 pub use states::{
     callout, empty, empty_line, empty_page, error_block, loading, skeleton, Severity,
 };
-pub use tabs::{tab, tabs};
+pub use tabs::{tab, tab_maybe, tabs};
 pub use typo::{fit_text, fit_width, line, sample, t, tc, text_width, Role};
 
 use iced::widget::svg;

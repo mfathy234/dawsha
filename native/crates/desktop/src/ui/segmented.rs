@@ -28,10 +28,19 @@ pub struct Segment<M> {
 
 /// A segment saying `label`.
 pub fn segment<M>(label: impl Into<String>, selected: bool, on_press: M) -> Segment<M> {
+    segment_maybe(label, selected, Some(on_press))
+}
+
+/// A segment that can be disabled while a document has an unsaved edit.
+pub fn segment_maybe<M>(
+    label: impl Into<String>,
+    selected: bool,
+    on_press: Option<M>,
+) -> Segment<M> {
     Segment {
         label: label.into(),
         selected,
-        on_press: Some(on_press),
+        on_press,
     }
 }
 
