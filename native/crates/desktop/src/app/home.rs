@@ -32,7 +32,7 @@ pub(super) fn home_read(app: &mut App) -> Task<Msg> {
     let now = now_millis();
     Task::perform(
         async move { load_home(work.as_deref(), usage.as_ref(), now, &folders) },
-        Msg::HomeLoaded,
+        |load| Msg::HomeLoaded(Box::new(load)),
     )
 }
 
@@ -117,6 +117,93 @@ pub(super) fn home_loaded(app: &mut App, load: HomeLoad) {
             app.home.usage_error = None;
         }
         Err(error) => app.home.usage_error = Some(error),
+    }
+    app.home.project_groups = load.project_groups;
+    match load.detected_icons {
+        Ok(icons) => {
+            app.home.detected_icons = icons;
+            app.home.icons_error = None;
+        }
+        Err(error) => app.home.icons_error = Some(error),
+    }
+    reports_loaded(app, load.reports);
+}
+
+/// Applies the reports for yesterday, this week, and last week.
+pub(super) fn reports_loaded(
+    app: &mut App,
+    result: Result<[dawsha_recap::work_dashboard::WorkReport; 3], String>,
+) {
+    match result {
+        Ok(reports) => {
+            app.home.reports = Some(reports);
+            app.home.reports_error = None;
+        }
+        Err(error) => app.home.reports_error = Some(error),
+    }
+}
+
+/// Opens the project icon picker and validates the result off the window thread.
+pub(super) fn pick_project_icon(app: &mut App, folder: String) -> Task<Msg> {
+    if !app.settings.recent_folders.contains(&folder) {
+        return Task::none();
+    }
+    let project_folder = folder.clone();
+    Task::perform(
+        async move {
+            let Some(file) = rfd::AsyncFileDialog::new()
+                .set_title("Choose a project icon")
+                .set_directory(&project_folder)
+                .add_filter("Images", &["png", "svg", "ico", "jpg", "jpeg", "webp"])
+                .pick_file()
+                .await
+            else {
+                return Ok(None);
+            };
+            crate::project_icons::validate_project_icon(
+                &project_folder,
+                &file.path().to_string_lossy(),
+            )
+            .map(Some)
+        },
+        move |result| Msg::ProjectIconPicked { folder, result },
+    )
+}
+
+/// Saves a validated icon only while its project is still in the recent folder list.
+pub(super) fn project_icon_picked(
+    app: &mut App,
+    folder: &str,
+    result: Result<Option<String>, String>,
+) {
+    if !app
+        .settings
+        .recent_folders
+        .iter()
+        .any(|recent| recent == folder)
+    {
+        return;
+    }
+    match result {
+        Ok(Some(path)) => super::prefs::change_settings(app, |settings| {
+            settings.project_icons.insert(folder.to_string(), path);
+        }),
+        Ok(None) => {}
+        Err(error) => app.status = error,
+    }
+}
+
+/// Uses the project's detected icon again by clearing its saved choice.
+pub(super) fn use_detected_project_icon(app: &mut App, folder: &str) {
+    if app
+        .settings
+        .recent_folders
+        .iter()
+        .any(|recent| recent == folder)
+    {
+        super::prefs::change_settings(app, |settings| {
+            settings.project_icons.remove(folder);
+        });
     }
 }
 

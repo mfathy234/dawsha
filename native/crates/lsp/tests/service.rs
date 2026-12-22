@@ -161,6 +161,27 @@ fn a_request_cancelled_before_it_is_sent_never_reaches_the_server() {
 }
 
 #[test]
+fn cancellable_navigation_requests_keep_the_callers_request_id() {
+    let folder = temp_dir("svc-nav-cancel");
+    let folder_text = folder.to_string_lossy().into_owned();
+    write(&folder, "a.py", "value = 1\n");
+    let (service, _states) = service_with(always(json!(null)), vec!["pyright-langserver"]);
+    service.cancel(43);
+    let failure = service
+        .ask_cancellable(
+            &folder_text,
+            "a.py",
+            "textDocument/definition",
+            json!({ "position": { "line": 0, "character": 0 } }),
+            None,
+            43,
+        )
+        .expect_err("cancelled before it reaches the server");
+    assert!(failure.cancelled);
+    service.shutdown();
+}
+
+#[test]
 fn a_definition_lookup_reaches_the_server_and_comes_back_as_a_location() {
     let folder = temp_dir("svc-definition");
     let folder_text = folder.to_string_lossy().into_owned();

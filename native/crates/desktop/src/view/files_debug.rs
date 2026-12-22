@@ -38,6 +38,38 @@ pub(super) fn panel<'a>(
     body = body.push(config_actions(state, &look));
     body = body.push(run::controls(state, p));
     body = body.push(run::prompts(state, p));
+    if !state.toolchains.is_empty() {
+        let mut rows = column![].spacing(ui::tokens::SP1);
+        for toolchain in &state.toolchains {
+            rows = rows.push(
+                ui::list_row(&look, format!("{} {}", toolchain.label, toolchain.version)).trailing(
+                    ui::chip(
+                        &look,
+                        if toolchain.installed {
+                            ui::Tone::Accent
+                        } else if toolchain.platform_supported {
+                            ui::Tone::Muted
+                        } else {
+                            ui::Tone::Needs
+                        },
+                        if toolchain.installed {
+                            "Installed"
+                        } else if toolchain.platform_supported {
+                            "Not installed"
+                        } else {
+                            "Unavailable"
+                        },
+                    ),
+                ),
+            );
+        }
+        body = body.push(ui::section(
+            &look,
+            "Debugger toolchains",
+            None,
+            ui::card(&look, rows),
+        ));
+    }
     if !state.apps.is_empty() {
         body = body.push(ui::section(
             &look,
@@ -87,6 +119,27 @@ pub(super) fn panel<'a>(
                 Msg::Files(FilesMsg::DebugCancelRemove),
             ),
             Msg::Files(FilesMsg::DebugCancelRemove),
+        );
+    }
+    if state.confirm_stop_all {
+        let count = state.apps.len();
+        let name = format!(
+            "{count} running {}",
+            if count == 1 { "app" } else { "apps" }
+        );
+        return ui::modal(
+            &look,
+            content,
+            ui::confirm(
+                &look,
+                ui::Verb::Stop,
+                "running apps",
+                &name,
+                "and their processes are stopped.",
+                Msg::Files(FilesMsg::DebugConfirmStopAll(true)),
+                Msg::Files(FilesMsg::DebugConfirmStopAll(false)),
+            ),
+            Msg::Files(FilesMsg::DebugConfirmStopAll(false)),
         );
     }
     if state.confirm_stop_owner {

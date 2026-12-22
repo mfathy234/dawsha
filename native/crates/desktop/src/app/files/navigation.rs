@@ -14,8 +14,197 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
                 app.files.set_diagnostics(&path, diagnostics);
             }
         }
-        FilesMsg::NavigationState(status) => app.files.language_status = status,
+        FilesMsg::NavigationState(status, can_install) => {
+            app.files.language_status = status;
+            app.files.language_can_install = can_install;
+        }
+        FilesMsg::NavigationRestart(folder, path) => {
+            if app.files.folder.as_deref() != Some(&folder)
+                || app.files.active_path() != Some(path.as_str())
+            {
+                return Some(Task::none());
+            }
+            let Ok(id) = nav::next_request_id() else {
+                app.files.notice = Some("Code navigation has run out of request ids.".to_string());
+                return Some(Task::none());
+            };
+            app.files.language_restart = Some((id, folder.clone(), path.clone()));
+            let target_folder = folder.clone();
+            let target_path = path.clone();
+            return Some(Task::perform(
+                async move {
+                    nav::service(&target_folder)
+                        .restart(&target_folder, &target_path)
+                        .map(|_| ())
+                        .ok_or_else(|| "The language server could not be restarted.".to_string())
+                },
+                move |result| Msg::Files(FilesMsg::NavigationRestarted(id, folder, path, result)),
+            ));
+        }
+        FilesMsg::NavigationRestarted(id, folder, path, result) => {
+            if app.files.language_restart.as_ref() == Some(&(id, folder.clone(), path.clone())) {
+                app.files.language_restart = None;
+                if let Err(error) = result {
+                    if app.files.folder.as_deref() == Some(&folder)
+                        && app.files.active_path() == Some(path.as_str())
+                    {
+                        app.files.notice = Some(error);
+                    }
+                }
+            }
+        }
+        FilesMsg::NavigationInstall(folder) => {
+            if app.files.folder.as_deref() != Some(&folder)
+                || !app.files.language_can_install
+                || app.files.language_install.is_some()
+            {
+                return Some(Task::none());
+            }
+            let Ok(id) = nav::next_request_id() else {
+                app.files.notice = Some("Code navigation has run out of request ids.".to_string());
+                return Some(Task::none());
+            };
+            app.files.language_install = Some((id, folder.clone()));
+            let target = folder.clone();
+            return Some(Task::perform(
+                async move {
+                    match nav::service(&target).install_csharp() {
+                        dawsha_lsp::csharp::InstallResult::Ok => Ok(()),
+                        dawsha_lsp::csharp::InstallResult::Failed(error) => Err(error),
+                    }
+                },
+                move |result| Msg::Files(FilesMsg::NavigationInstalled(id, folder, result)),
+            ));
+        }
+        FilesMsg::NavigationInstalled(id, folder, result) => {
+            if app.files.language_install.as_ref() == Some(&(id, folder.clone())) {
+                app.files.language_install = None;
+                if app.files.folder.as_deref() == Some(&folder) {
+                    if let Err(error) = result {
+                        app.files.notice = Some(error);
+                    }
+                }
+            }
+        }
+        FilesMsg::NavigationWorkspaceTypescriptRead(folder) => {
+            if app.files.folder.as_deref() != Some(&folder)
+                || app.files.workspace_typescript_checked.as_deref() == Some(&folder)
+                || app.files.workspace_typescript_read_pending.as_deref() == Some(&folder)
+            {
+                return Some(Task::none());
+            }
+            app.files.workspace_typescript_read_pending = Some(folder.clone());
+            let target = folder.clone();
+            return Some(Task::perform(
+                async move { nav::workspace_typescript_status(std::path::Path::new(&target)) },
+                move |result| {
+                    Msg::Files(FilesMsg::NavigationWorkspaceTypescriptLoaded(
+                        folder, result,
+                    ))
+                },
+            ));
+        }
+        FilesMsg::NavigationWorkspaceTypescriptLoaded(folder, result) => {
+            if app.files.workspace_typescript_read_pending.as_deref() == Some(&folder) {
+                app.files.workspace_typescript_read_pending = None;
+            }
+            if app.files.folder.as_deref() == Some(&folder) {
+                app.files.workspace_typescript_checked = Some(folder);
+                match result {
+                    Ok(status) => app.files.workspace_typescript = status,
+                    Err(error) => app.files.notice = Some(error),
+                }
+            }
+        }
+        FilesMsg::NavigationWorkspaceTypescriptPrompt(open) => {
+            app.files.workspace_typescript_prompt =
+                if open { app.files.folder.clone() } else { None };
+        }
+        FilesMsg::NavigationWorkspaceTypescriptChoose(folder, approve) => {
+            if app.files.workspace_typescript_action.is_some() {
+                return Some(Task::none());
+            }
+            let Ok(id) = nav::next_request_id() else {
+                app.files.notice = Some("Code navigation has run out of request ids.".to_string());
+                return Some(Task::none());
+            };
+            app.files.workspace_typescript_action = Some((id, folder.clone(), approve));
+            nav::mark_workspace_typescript_choice(id);
+            let target = folder.clone();
+            return Some(Task::perform(
+                async move {
+                    let result = nav::choose_workspace_typescript_request(
+                        std::path::Path::new(&target),
+                        approve,
+                        id,
+                    )?;
+                    if let Some(status) = result.as_ref() {
+                        if nav::service(&target)
+                            .restart(&target, &status.path)
+                            .is_none()
+                        {
+                            return Err("The TypeScript server could not be restarted.".to_string());
+                        }
+                    }
+                    Ok(result)
+                },
+                move |result| {
+                    Msg::Files(FilesMsg::NavigationWorkspaceTypescriptChanged(
+                        id, folder, result,
+                    ))
+                },
+            ));
+        }
+        FilesMsg::NavigationWorkspaceTypescriptChanged(id, folder, result) => {
+            let current = app.files.workspace_typescript_action.as_ref().is_some_and(
+                |(current_id, current_folder, _)| *current_id == id && current_folder == &folder,
+            );
+            if current {
+                app.files.workspace_typescript_action = None;
+                app.files.workspace_typescript_prompt = None;
+            }
+            if current && app.files.folder.as_deref() == Some(&folder) {
+                match result {
+                    Ok(status) => app.files.workspace_typescript = status,
+                    Err(error) => app.files.notice = Some(error),
+                }
+            }
+        }
         FilesMsg::NavigationGo(kind) => return Some(navigation_go(app, kind)),
+        FilesMsg::NavigationGoLoaded(id, folder, path, result) => {
+            if app.files.nav_request_id != Some(id) {
+                return Some(Task::none());
+            }
+            app.files.nav_request_id = None;
+            let submitted_text = app.files.nav_request_text.take();
+            if app.files.folder.as_deref() != Some(&folder)
+                || app.files.active_path() != Some(path.as_str())
+                || app
+                    .files
+                    .editors
+                    .get(&path)
+                    .is_none_or(|document| Some(document.editor.text()) != submitted_text)
+            {
+                return Some(Task::none());
+            }
+            match result {
+                Ok((Some(hit), _)) => {
+                    record_navigation_origin(&mut app.files);
+                    return Some(open_navigation(app, &hit.path, hit.line));
+                }
+                Ok((None, panel)) => app.files.nav_panel = Some(panel),
+                Err(error) => app.files.notice = Some(error),
+            }
+        }
+        FilesMsg::NavigationCancel => {
+            if let (Some(id), Some(folder)) =
+                (app.files.nav_request_id.take(), app.files.folder.as_ref())
+            {
+                nav::service(folder).cancel(id);
+            }
+            app.files.nav_request_text = None;
+            app.files.nav_panel = None;
+        }
         FilesMsg::NavigationCalls(direction) => return Some(navigation_calls(app, direction)),
         FilesMsg::NavigationHover => return Some(navigation_hover(app)),
         FilesMsg::NavigationHoverAt(path, offset) => {
@@ -137,60 +326,64 @@ pub(super) fn navigation_go(app: &mut App, kind: dawsha_lsp::nav_client::NavQuer
         app.files.notice = Some("Put the cursor on a name first.".to_string());
         return Task::none();
     };
-    let result = nav::query(
-        &folder,
-        &path,
-        &text,
-        dawsha_lsp::nav_client::NavPosition { line, column },
-        kind,
-    );
-    let title = match kind {
-        NavQuery::Definition => format!("Definitions of {symbol}"),
-        NavQuery::Implementation => format!("Implementations of {symbol}"),
-        NavQuery::References => format!("References to {symbol}"),
-    };
-    let Ok(locations) = result else {
-        app.files.notice = Some(
-            result
-                .err()
-                .unwrap_or_else(|| "Navigation failed.".to_string()),
-        );
+    if let Some(previous) = app.files.nav_request_id {
+        nav::service(&folder).cancel(previous);
+    }
+    let Ok(id) = nav::next_request_id() else {
+        app.files.notice = Some("Code navigation has run out of request ids.".to_string());
         return Task::none();
     };
-    let outside = locations.iter().any(|location| location.outside);
-    let rows: Vec<nav::NavRow> = locations
-        .iter()
-        .filter_map(|location| {
-            let hit = nav::safe_hit(&folder, location)?;
-            Some(nav::NavRow {
-                label: format!("{}:{}", hit.path, hit.line),
-                detail: String::new(),
-                hit,
-            })
-        })
-        .collect();
-    if kind != NavQuery::References && rows.len() == 1 {
-        let hit = &rows[0].hit;
-        record_navigation_origin(&mut app.files);
-        return open_navigation(app, &hit.path, hit.line);
-    }
-    app.files.nav_panel = Some(nav::NavPanel {
-        title,
-        note: if rows.is_empty() {
-            if outside {
-                "Results were outside this project."
+    app.files.nav_request_id = Some(id);
+    app.files.nav_request_text = Some(text.clone());
+    app.files.nav_panel = None;
+    let request_folder = folder.clone();
+    let request_path = path.clone();
+    Task::perform(
+        async move {
+            let locations = nav::query_cancellable(
+                &request_folder,
+                &request_path,
+                &text,
+                dawsha_lsp::nav_client::NavPosition { line, column },
+                kind,
+                id,
+            )?;
+            let outside = locations.iter().any(|location| location.outside);
+            let rows: Vec<nav::NavRow> = locations
+                .iter()
+                .filter_map(|location| {
+                    let hit = nav::safe_hit(&request_folder, location)?;
+                    Some(nav::NavRow {
+                        label: format!("{}:{}", hit.path, hit.line),
+                        detail: String::new(),
+                        hit,
+                    })
+                })
+                .collect();
+            let title = match kind {
+                NavQuery::Definition => format!("Definitions of {symbol}"),
+                NavQuery::Implementation => format!("Implementations of {symbol}"),
+                NavQuery::References => format!("References to {symbol}"),
+            };
+            let direct = (kind != NavQuery::References && rows.len() == 1)
+                .then(|| rows.first().map(|row| row.hit.clone()))
+                .flatten();
+            let note = if rows.is_empty() {
+                if outside {
+                    "Results were outside this project."
+                } else {
+                    "Nothing found."
+                }
+                .to_string()
+            } else if outside {
+                "Some results outside this project were omitted.".to_string()
             } else {
-                "Nothing found."
-            }
-            .to_string()
-        } else if outside {
-            "Some results outside this project were omitted.".to_string()
-        } else {
-            format!("{line}:{column} in {path}")
+                format!("{line}:{column} in {request_path}")
+            };
+            Ok((direct, nav::NavPanel { title, note, rows }))
         },
-        rows,
-    });
-    Task::none()
+        move |result| Msg::Files(FilesMsg::NavigationGoLoaded(id, folder, path, result)),
+    )
 }
 
 pub(super) fn record_navigation_origin(state: &mut FilesState) {
@@ -209,7 +402,7 @@ pub(super) fn record_navigation_origin(state: &mut FilesState) {
     ));
 }
 
-fn open_navigation(app: &mut App, path: &str, line: usize) -> Task<Msg> {
+pub(super) fn open_navigation(app: &mut App, path: &str, line: usize) -> Task<Msg> {
     let task = open(app, path, Some(line));
     if let Some(index) = app.files.tabs.iter().position(|tab| tab.path == path) {
         if let Some(document) = app.files.editors.get_mut(path) {

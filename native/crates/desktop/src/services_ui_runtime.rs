@@ -18,10 +18,14 @@ use dawsha_services::dev_ports::PtyRoot;
 use dawsha_services::known_folder::{known_project_folder, ProjectFolder};
 use dawsha_services::live_sampler::{system_live_sampler, LiveSnapshot, SystemLiveSampler};
 use dawsha_services::local_command::SystemCommands;
+use dawsha_services::process_activity::{
+    records_from_table, select_process_activity, ProcessActivity, ProcessRoot,
+};
 use dawsha_services::run_commands::{RunCommand, RunCustomCommand, RunOverride, RunTarget};
 use dawsha_services::run_launch::resolve_executable;
 use dawsha_services::run_processes::{PortRoot, RunProcesses, RunSnapshot};
 use dawsha_services::run_service::{RunCommandService, RunDiscovery};
+use dawsha_services::service_log_files::{LogChunk, SelectedLog, ServiceLogFiles};
 use dawsha_services::service_resources::{
     environment_files, follow_container_log, list_containers, Container, ContainerLogBuffer,
     EnvironmentFile,
@@ -29,6 +33,7 @@ use dawsha_services::service_resources::{
 use dawsha_services::{ServiceError, ServiceResult};
 use serde_json::{json, Value};
 
+use crate::live_requests::{LiveRequests, Snapshot as LiveRequestSnapshot};
 use crate::services_run_store::SettingsRunStore;
 
 /// How long a restart waits for the old run to stop before it starts the command again.
@@ -70,6 +75,8 @@ pub struct Runtime {
     deps: DepsService,
     log_stop: Mutex<Option<Arc<AtomicBool>>>,
     log_buffer: Mutex<Arc<Mutex<Result<ContainerLogBuffer, String>>>>,
+    service_logs: ServiceLogFiles,
+    live_requests: LiveRequests,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -98,6 +105,8 @@ impl Runtime {
             deps: DepsService::new(now_millis),
             log_stop: Mutex::new(None),
             log_buffer: Mutex::new(Arc::new(Mutex::new(Ok(ContainerLogBuffer::default())))),
+            service_logs: ServiceLogFiles::new(),
+            live_requests: LiveRequests::new(),
         }
     }
 
@@ -118,11 +127,48 @@ impl Runtime {
 
     /// Finds the run commands, package projects and environment files of a folder. The folder must exist; it is canonicalised first.
     pub fn discover(&self, folder: &str) -> ServiceResult<Discovered> {
+        self.discover_with_config(folder, None)
+    }
+
+    /// Finds commands using one selected configuration file confined to the checkout.
+    pub fn discover_with_config(
+        &self,
+        folder: &str,
+        config_path: Option<&str>,
+    ) -> ServiceResult<Discovered> {
         let target = target_for(folder)?;
         self.store.allow_folder(&target.folder);
+        let config = if let Some(path) = config_path {
+            let root = std::fs::canonicalize(&target.folder)?;
+            let picked = std::fs::canonicalize(path)?;
+            if !picked.starts_with(&root) || !picked.is_file() {
+                return Err(ServiceError::new(
+                    "Choose a run configuration file inside this project.",
+                ));
+            }
+            let relative = picked
+                .strip_prefix(&root)
+                .map_err(|_| {
+                    ServiceError::new("The selected configuration is outside this project.")
+                })?
+                .to_string_lossy()
+                .replace('\\', "/");
+            let allowed = relative.ends_with(".sln")
+                || relative.ends_with(".slnx")
+                || relative.ends_with(".csproj")
+                || relative.ends_with("package.json");
+            if !allowed || !dawsha_services::run_commands::safe_run_relative_path(&relative) {
+                return Err(ServiceError::new(
+                    "Choose a package.json, .csproj, .sln, or .slnx file inside this project.",
+                ));
+            }
+            Some(relative)
+        } else {
+            None
+        };
         let found: RunDiscovery =
             self.commands
-                .discover(&target.folder, &target.folder, None, None)?;
+                .discover(&target.folder, &target.folder, config.as_deref(), None)?;
         let root = Path::new(&target.folder);
         let (environments, env_error) = environment_files(Some(root));
         Ok(Discovered {
@@ -247,6 +293,94 @@ impl Runtime {
     /// The live runs with their process ids, for matching a run to its process.
     pub fn run_pids(&self) -> Vec<PortRoot> {
         self.commands.port_roots()
+    }
+
+    /// Registers a user-picked external service log after validating its local file path.
+    pub fn select_service_log(&self, owner: u32, path: &str) -> Result<SelectedLog, String> {
+        self.service_logs
+            .select(owner, path)
+            .ok_or_else(|| "Could not open the selected service log file.".to_string())
+    }
+
+    /// Reads appended lines from a service log selected by this window.
+    pub fn read_service_log(
+        &self,
+        owner: u32,
+        id: &str,
+        offset: Option<u64>,
+    ) -> Result<LogChunk, String> {
+        self.service_logs
+            .read_new(owner, id, offset)
+            .map_err(|error| error.message().to_string())
+    }
+
+    /// Releases a service log selection when its view is closed or replaced.
+    pub fn release_service_log(&self, owner: u32, id: &str) {
+        self.service_logs.release(owner, id);
+    }
+
+    /// Reads the live process tree beneath a selected service port.
+    pub fn process_activity(
+        &self,
+        key: &str,
+        pid: u32,
+        started_at: i64,
+    ) -> Result<Vec<ProcessActivity>, String> {
+        let rows = dawsha_services::process_table::read_native_table()
+            .map_err(|error| error.message().to_string())?;
+        let root = ProcessRoot {
+            tab_id: key.to_string(),
+            pid,
+            started_at,
+        };
+        Ok(select_process_activity(&[root], &records_from_table(&rows)))
+    }
+
+    /// Captures recent HTTP requests after the current port scan verifies the .NET process owner.
+    pub fn begin_live_requests(&self) -> Option<u64> {
+        self.live_requests.begin()
+    }
+
+    /// Cancels pending request reads before their background cleanup starts.
+    pub fn cancel_live_requests(&self) -> Option<u64> {
+        self.live_requests.cancel()
+    }
+
+    /// Captures recent HTTP requests after the current port scan verifies the .NET process owner.
+    pub fn live_requests(
+        &self,
+        ticket: u64,
+        pid: u32,
+        port: u16,
+        started_at: i64,
+    ) -> LiveRequestSnapshot {
+        if self.live_requests.generation() != ticket {
+            return LiveRequestSnapshot {
+                active: false,
+                closed: true,
+                output: String::new(),
+                error: None,
+            };
+        }
+        if self.live_requests.has_reader(ticket, pid, port, started_at) {
+            return self.live_requests.read(ticket, &[], pid, port, started_at);
+        }
+        match self.ports(true) {
+            Ok(snapshot) => self
+                .live_requests
+                .read(ticket, &snapshot.ports, pid, port, started_at),
+            Err(error) => LiveRequestSnapshot {
+                active: false,
+                closed: true,
+                output: String::new(),
+                error: Some(error),
+            },
+        }
+    }
+
+    /// Stops the window's leased HTTP request reader.
+    pub fn stop_live_requests(&self, ticket: u64) -> Result<(), String> {
+        self.live_requests.stop_if(ticket)
     }
 
     /// Checks a project's packages with its manager's outdated command.

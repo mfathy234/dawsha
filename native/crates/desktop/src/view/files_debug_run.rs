@@ -21,6 +21,11 @@ pub(super) fn controls(state: &FilesDebugState, p: Palette) -> Element<'static, 
         ui::btn(&look, Kind::Danger, "Stop")
             .size(Size::Sm)
             .on_press_maybe((!state.apps.is_empty()).then_some(Msg::Files(FilesMsg::DebugStop))),
+        ui::btn(&look, Kind::Default, "Stop all")
+            .size(Size::Sm)
+            .on_press_maybe(
+                (!state.apps.is_empty()).then_some(Msg::Files(FilesMsg::DebugAskStopAll)),
+            ),
         ui::btn(&look, Kind::Default, "Restart")
             .size(Size::Sm)
             .on_press_maybe((!state.apps.is_empty()).then_some(Msg::Files(FilesMsg::DebugRestart))),

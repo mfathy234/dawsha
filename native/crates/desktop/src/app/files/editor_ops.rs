@@ -261,6 +261,7 @@ pub(super) fn saved(
     if closing {
         app.files.close_after_save = None;
     }
+    let save_succeeded = result.is_ok();
     match result {
         Ok(saved) => {
             document.saved_text = saved.text;
@@ -286,6 +287,11 @@ pub(super) fn saved(
             });
         }
         Err(SaveFailure::Failed(error)) => app.files.notice = Some(error),
+    }
+    if save_succeeded {
+        if let Some(folder) = app.files.folder.clone() {
+            return Task::done(wrap(FilesMsg::DebugFileSaved(folder, path.to_string())));
+        }
     }
     Task::none()
 }

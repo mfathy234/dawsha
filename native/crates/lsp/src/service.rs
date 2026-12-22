@@ -360,6 +360,29 @@ impl LspService {
         )
     }
 
+    /// Asks about a file for code navigation with a caller-owned id that can be cancelled.
+    pub fn ask_cancellable(
+        &self,
+        folder: &str,
+        rel: &str,
+        method: &str,
+        params: Value,
+        text: Option<String>,
+        request_id: u64,
+    ) -> Outcome {
+        self.run(
+            folder,
+            rel,
+            method,
+            params,
+            RunOptions {
+                request_id: Some(request_id),
+                text,
+                timeout: None,
+            },
+        )
+    }
+
     fn run(
         &self,
         folder: &str,

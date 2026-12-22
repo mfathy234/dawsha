@@ -70,7 +70,14 @@ fn board(app: &App, groups: &CardGroups, columns: Columns, p: Palette) -> Column
     let left = column![limits_card(app, p), sessions_card(app, groups, p)].spacing(gap);
     let attention = column![needs_card(app, p), pr_card(app, p), upnext_card(app, p)].spacing(gap);
     // Usage sits under the recap: the ports list alone is as tall as both.
-    let work = column![recap_card(app, p), usage_card(app, p)].spacing(gap);
+    let work = column![
+        project_groups_card(app, p),
+        recap_card(app, p),
+        work_reports_card(app, p),
+        usage_card(app, p),
+        ops_card(app, p)
+    ]
+    .spacing(gap);
     let ports = container(ports_card(app, p));
     let half = Length::FillPortion(6);
     match columns {
@@ -95,6 +102,176 @@ fn board(app: &App, groups: &CardGroups, columns: Columns, p: Palette) -> Column
         Columns::One => column![welcome, pip, attention, left, day_card(app, p), work, ports],
     }
     .spacing(gap)
+}
+
+fn project_groups_card(app: &App, p: Palette) -> Container<'static, Msg> {
+    let mut rows = iced::widget::Column::new().spacing(crate::ui::tokens::SP1);
+    for root in &app.settings.recent_folders {
+        let group = app.home.project_groups.get(root);
+        if group.is_some_and(|group| group.root_id != *root) {
+            continue;
+        }
+        rows = rows.push(project_row(app, root, crate::recent::label(root), false, p));
+        for folder in &app.settings.recent_folders {
+            if app
+                .home
+                .project_groups
+                .get(folder)
+                .is_some_and(|group| group.root_id == *root && folder != root)
+            {
+                let name = app
+                    .home
+                    .project_groups
+                    .get(folder)
+                    .and_then(|group| group.worktree.clone())
+                    .unwrap_or_else(|| crate::recent::label(folder));
+                rows = rows.push(project_row(app, folder, name, true, p));
+            }
+        }
+    }
+    card("Projects and worktrees", rows, p)
+}
+
+fn project_row(
+    app: &App,
+    folder: &str,
+    name: String,
+    worktree: bool,
+    p: Palette,
+) -> Element<'static, Msg> {
+    let look = crate::ui::Look::new(p);
+    let icon = app
+        .settings
+        .project_icons
+        .get(folder)
+        .and_then(|path| std::path::Path::new(path).file_name())
+        .and_then(|name| name.to_str())
+        .map(str::to_string)
+        .or_else(|| app.home.detected_icons.get(folder).and_then(Clone::clone));
+    let source = icon.map_or_else(
+        || "No icon detected".to_string(),
+        |icon| format!("Icon: {icon}"),
+    );
+    let title = if worktree {
+        format!("↳ {name}")
+    } else {
+        name
+    };
+    let mut row = crate::ui::list_row(&look, title)
+        .secondary(source)
+        .trailing(
+            crate::ui::btn(&look, crate::ui::Kind::Default, "Choose icon")
+                .on_press(Msg::PickProjectIcon(folder.to_string())),
+        );
+    if app.settings.project_icons.contains_key(folder) {
+        row = row.trailing(
+            crate::ui::btn(&look, crate::ui::Kind::Default, "Use detected")
+                .on_press(Msg::UseDetectedProjectIcon(folder.to_string())),
+        );
+    }
+    row.into()
+}
+
+fn work_reports_card(app: &App, p: Palette) -> Container<'static, Msg> {
+    let look = crate::ui::Look::new(p);
+    let body = if let Some(error) = &app.home.reports_error {
+        column![crate::ui::tc(
+            &look,
+            crate::ui::Role::Secondary,
+            crate::ui::Ink::Danger,
+            error.clone(),
+        )]
+    } else if let Some(reports) = &app.home.reports {
+        ["Yesterday", "This week", "Last week"]
+            .into_iter()
+            .zip(reports.iter())
+            .fold(
+                iced::widget::Column::new().spacing(crate::ui::tokens::SP2),
+                |rows, (label, report)| {
+                    let duration = report
+                        .items
+                        .iter()
+                        .map(|item| {
+                            dawsha_recap::work_dashboard::active_ms(item, report.start, report.end)
+                        })
+                        .sum::<i64>();
+                    let hours_tenths = duration.max(0).saturating_mul(10) / 3_600_000;
+                    let projects = report
+                        .projects
+                        .iter()
+                        .take(3)
+                        .map(|project| project.project.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    rows.push(crate::ui::list_row(&look, label).secondary(format!(
+                        "{} sessions  ·  {}.{} h{}",
+                        report.total,
+                        hours_tenths / 10,
+                        hours_tenths % 10,
+                        if projects.is_empty() {
+                            String::new()
+                        } else {
+                            format!("  ·  {projects}")
+                        },
+                    )))
+                },
+            )
+    } else {
+        column![crate::ui::t(
+            &look,
+            crate::ui::Role::Secondary,
+            "Loading work reports…"
+        )]
+    };
+    card("Work reports", body, p)
+}
+
+fn ops_card(app: &App, p: Palette) -> Container<'static, Msg> {
+    let look = crate::ui::Look::new(p);
+    let body = if let Some(error) = &app.ops.error {
+        column![crate::ui::tc(
+            &look,
+            crate::ui::Role::Secondary,
+            crate::ui::Ink::Danger,
+            error.clone(),
+        )]
+    } else if app.ops.tracked.is_empty() {
+        column![crate::ui::t(
+            &look,
+            crate::ui::Role::Secondary,
+            "Ops snapshots appear for matched Claude sessions.",
+        )]
+    } else if app.ops.snapshots.is_empty() {
+        column![crate::ui::t(
+            &look,
+            crate::ui::Role::Secondary,
+            if app.ops.busy {
+                "Reading ops snapshots…"
+            } else {
+                "No ops snapshot yet."
+            },
+        )]
+    } else {
+        app.ops.snapshots.iter().fold(
+            iced::widget::Column::new().spacing(crate::ui::tokens::SP1),
+            |rows, snapshot| {
+                let id: String = snapshot.session_id.chars().take(12).collect();
+                let progress = snapshot.plan.as_ref().map_or_else(
+                    || format!("{} running agents", snapshot.running_agents),
+                    |(title, done, total)| {
+                        format!(
+                            "{}  ·  {:.0}/{:.0}",
+                            title.as_deref().unwrap_or("Plan"),
+                            done,
+                            total
+                        )
+                    },
+                );
+                rows.push(crate::ui::list_row(&look, id).secondary(progress))
+            },
+        )
+    };
+    card("Ops snapshots", body, p)
 }
 
 pub(super) fn card(

@@ -9,9 +9,24 @@ use dawsha_lsp::servers::{Bundled, DetectDeps, NodeCommand};
 use dawsha_lsp::service::{DiagnosticsEvent, LspService, ServiceSink, StateEvent};
 use dawsha_lsp::types::ContentChange;
 use dawsha_lsp::types::ServerState;
+use dawsha_lsp::workspace_typescript::WorkspaceTypescript;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
+
+static NEXT_NAVIGATION_REQUEST: AtomicU64 = AtomicU64::new(1);
+static LATEST_WORKSPACE_CHOICE: AtomicU64 = AtomicU64::new(0);
+static WORKSPACE_CHOICE_LOCK: Mutex<()> = Mutex::new(());
+
+/// Allocates a request id for a cancellable navigation request.
+pub fn next_request_id() -> Result<u64, String> {
+    NEXT_NAVIGATION_REQUEST
+        .try_update(Ordering::SeqCst, Ordering::SeqCst, |current| {
+            current.checked_add(1)
+        })
+        .map_err(|_| "Code navigation has run out of request ids.".to_string())
+}
 
 /// Finds the identifier at a character offset and returns its one-based line and column.
 pub fn identifier_at(text: &str, offset: usize) -> Option<(String, u64, u64)> {
@@ -205,8 +220,8 @@ impl DetectDeps for SystemDeps {
         path.is_file()
     }
 
-    fn workspace_typescript_approved(&self, _folder: &Path, _tsserver: &Path) -> bool {
-        false
+    fn workspace_typescript_approved(&self, folder: &Path, tsserver: &Path) -> bool {
+        approvals().is_ok_and(|store| store.approved(folder, tsserver))
     }
 
     fn solution_for(&self, folder: &Path, _file: &Path) -> Option<PathBuf> {
@@ -239,6 +254,83 @@ impl DetectDeps for SystemDeps {
             .unwrap_or_else(|| "project".to_string());
         base.join("logs").join("lsp").join(folder)
     }
+}
+
+fn approvals() -> Result<WorkspaceTypescript, String> {
+    let folder = crate::bridge::user_data_dir()
+        .ok_or_else(|| "The Dawsha data folder is not available.".to_string())?;
+    Ok(WorkspaceTypescript::new(
+        folder.join("lsp-workspace-typescript.json"),
+    ))
+}
+
+/// Reads the project-owned TypeScript server and its exact-version approval.
+pub fn workspace_typescript_status(
+    folder: &Path,
+) -> Result<Option<crate::files_ui::WorkspaceTypescriptStatus>, String> {
+    let store = approvals()?;
+    workspace_typescript_status_with(folder, &store)
+}
+
+/// Reads project TypeScript status using an explicit approvals file, for isolated callers and tests.
+pub fn workspace_typescript_status_with(
+    folder: &Path,
+    store: &WorkspaceTypescript,
+) -> Result<Option<crate::files_ui::WorkspaceTypescriptStatus>, String> {
+    let Some(path) = store.candidate(folder) else {
+        return Ok(None);
+    };
+    Ok(Some(crate::files_ui::WorkspaceTypescriptStatus {
+        approved: store.approved(folder, &path),
+        path: path.to_string_lossy().into_owned(),
+    }))
+}
+
+/// Approves or revokes the project's own TypeScript server.
+pub fn choose_workspace_typescript(
+    folder: &Path,
+    approve: bool,
+) -> Result<Option<crate::files_ui::WorkspaceTypescriptStatus>, String> {
+    let store = approvals()?;
+    choose_workspace_typescript_with(folder, approve, &store)
+}
+
+/// Marks a TypeScript choice as the latest request before its task starts.
+pub fn mark_workspace_typescript_choice(id: u64) {
+    LATEST_WORKSPACE_CHOICE.store(id, Ordering::SeqCst);
+}
+
+/// Applies the latest project TypeScript choice in a serialized store update.
+pub fn choose_workspace_typescript_request(
+    folder: &Path,
+    approve: bool,
+    id: u64,
+) -> Result<Option<crate::files_ui::WorkspaceTypescriptStatus>, String> {
+    let _guard = WORKSPACE_CHOICE_LOCK
+        .lock()
+        .map_err(|_| "The TypeScript approval store is unavailable.".to_string())?;
+    if LATEST_WORKSPACE_CHOICE.load(Ordering::SeqCst) != id {
+        return Err("The TypeScript choice was replaced by a newer request.".to_string());
+    }
+    choose_workspace_typescript(folder, approve)
+}
+
+/// Approves or revokes a project TypeScript server using an explicit approvals file.
+pub fn choose_workspace_typescript_with(
+    folder: &Path,
+    approve: bool,
+    store: &WorkspaceTypescript,
+) -> Result<Option<crate::files_ui::WorkspaceTypescriptStatus>, String> {
+    if approve {
+        store
+            .approve(folder)
+            .map_err(|_| "Could not save the TypeScript approval.".to_string())?;
+    } else {
+        store
+            .revoke(folder)
+            .map_err(|_| "Could not remove the TypeScript approval.".to_string())?;
+    }
+    workspace_typescript_status_with(folder, store)
 }
 
 /// The desktop's shared language service. It starts servers only after a supported file is opened.
@@ -395,6 +487,22 @@ pub fn query(
         .ok_or_else(|| "This file type has no code navigation service.".to_string())?;
     let file = Path::new(folder).join(path);
     LspNavClient::new(service(folder), folder, language).query(&file, text, position, kind)
+}
+
+/// Queries code navigation with a request id the Files window can cancel.
+pub fn query_cancellable(
+    folder: &str,
+    path: &str,
+    text: &str,
+    position: NavPosition,
+    kind: NavQuery,
+    request_id: u64,
+) -> Result<Vec<ServerLocation>, String> {
+    let language = dawsha_lsp::types::Language::for_path(path)
+        .ok_or_else(|| "This file type has no code navigation service.".to_string())?;
+    let file = Path::new(folder).join(path);
+    LspNavClient::new(service(folder), folder, language)
+        .query_cancellable(&file, text, position, kind, request_id)
 }
 
 /// Gets hover text at the given one-based position.

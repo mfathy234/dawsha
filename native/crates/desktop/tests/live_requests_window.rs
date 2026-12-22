@@ -1,0 +1,140 @@
+//! Window message and rendering tests for the live HTTP request feed.
+
+use dawsha_desktop::app::{update, App, Layout, Msg};
+use dawsha_desktop::live_requests::{is_dotnet_command, request_line, Snapshot};
+use dawsha_desktop::services_ui::{Msg as ServicesMsg, Page};
+use dawsha_desktop::settings::Settings;
+use dawsha_services::dev_port_scan::PortsSnapshot;
+use dawsha_services::dev_ports::{DevPort, ListenHost};
+use iced::window;
+
+#[test]
+fn live_http_rows_arrive_through_window_state_and_render_on_performance_page() {
+    let mut app = App::new(None, String::new(), Settings::default());
+    app.layout = Layout::Services;
+    app.services.page = Page::Performance;
+    app.services.perf_selected = Some("701-1234".to_string());
+    app.services.ports = Some(PortsSnapshot {
+        at: 0,
+        ports: vec![DevPort {
+            run: None,
+            https: false,
+            port: 5010,
+            pid: 701,
+            name: "web".to_string(),
+            command: "dotnet run".to_string(),
+            started_at: Some(1234),
+            host: ListenHost::Loopback,
+            tab_id: None,
+            noise: None,
+        }],
+        conflicts: Vec::new(),
+    });
+    let result = Snapshot {
+        active: true,
+        closed: false,
+        output: "12:30:00.123 INFO GET /Ø§Ù„Ù…Ø³Ø§Ø±  200".to_string(),
+        error: None,
+    };
+    let _task = update(
+        &mut app,
+        Msg::Services(ServicesMsg::LiveRequestsLoaded {
+            request_id: 0,
+            key: "701-1234".to_string(),
+            result: result.clone(),
+        }),
+    );
+    assert_eq!(
+        app.services
+            .live_requests
+            .as_ref()
+            .map(|(key, data)| (key.as_str(), data)),
+        Some(("701-1234", &result))
+    );
+    let _view = dawsha_desktop::view::view(&app, window::Id::unique());
+}
+
+#[test]
+fn old_live_http_result_is_ignored_after_switching_services() {
+    let mut app = App::new(None, String::new(), Settings::default());
+    app.layout = Layout::Services;
+    app.services.perf_selected = Some("new-2".to_string());
+    let _task = update(
+        &mut app,
+        Msg::Services(ServicesMsg::LiveRequestsLoaded {
+            request_id: 0,
+            key: "old-1".to_string(),
+            result: Snapshot {
+                active: true,
+                closed: false,
+                output: "old result".to_string(),
+                error: None,
+            },
+        }),
+    );
+    assert!(app.services.live_requests.is_none());
+}
+
+#[test]
+fn live_http_start_and_stop_are_window_actions_and_same_key_late_answers_are_ignored() {
+    let mut app = App::new(None, String::new(), Settings::default());
+    app.layout = Layout::Services;
+    app.services.page = Page::Performance;
+    app.services.perf_selected = Some("701-1234".to_string());
+    let _task = update(
+        &mut app,
+        Msg::Services(ServicesMsg::LiveRequestsStart {
+            key: "701-1234".to_string(),
+            pid: 701,
+            port: 5010,
+            started_at: 1234,
+        }),
+    );
+    let current = app.services.live_requests_ticket;
+    assert!(app.services.live_requests_busy);
+    assert!(current > 0);
+    let _task = update(
+        &mut app,
+        Msg::Services(ServicesMsg::LiveRequestsLoaded {
+            request_id: current.saturating_sub(1),
+            key: "701-1234".to_string(),
+            result: Snapshot {
+                active: true,
+                closed: false,
+                output: "late row".to_string(),
+                error: None,
+            },
+        }),
+    );
+    assert!(app.services.live_requests.is_none());
+    let _task = update(&mut app, Msg::Services(ServicesMsg::StopLiveRequests));
+    assert!(!app.services.live_requests_busy);
+    let _view = dawsha_desktop::view::view(&app, window::Id::unique());
+}
+
+#[test]
+fn request_line_matches_electron_validation_and_keeps_arabic_paths() {
+    let line = r#"{"port":"5010","time":"12:30:00.123","request":"GET /Ø§Ù„Ù…Ø³Ø§Ø±?name=secret","status":"500"}"#;
+    assert_eq!(
+        request_line(line, 5010).as_deref(),
+        Some("12:30:00.123 ERROR GET /Ø§Ù„Ù…Ø³Ø§Ø±  500")
+    );
+    assert!(request_line(line, 5011).is_none());
+    assert!(request_line("not json", 5010).is_none());
+    assert!(request_line(
+        r#"{"port":"5010","time":"12:3:00.123","request":"GET /","status":"200"}"#,
+        5010
+    )
+    .is_none());
+}
+
+#[test]
+fn dotnet_owner_detection_accepts_runtime_and_build_paths() {
+    assert!(is_dotnet_command(
+        r#""C:\Program Files\dotnet\dotnet.exe" run"#
+    ));
+    assert!(is_dotnet_command(
+        r#"C:\src\app\bin\Release\net8.0\app.exe"#
+    ));
+    assert!(!is_dotnet_command("node server.js"));
+}

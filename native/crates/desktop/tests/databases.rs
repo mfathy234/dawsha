@@ -8,9 +8,17 @@ use dawsha_db::{
 use dawsha_desktop::app::Layout;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 fn temp_file(label: &str) -> PathBuf {
-    std::env::temp_dir().join(format!("dawsha-db-{label}-{}.sqlite", std::process::id()))
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("system clock is after the Unix epoch")
+        .as_nanos();
+    std::env::temp_dir().join(format!(
+        "dawsha-db-{label}-{}-{stamp}.sqlite",
+        std::process::id()
+    ))
 }
 
 #[test]
@@ -39,13 +47,11 @@ fn sqlite_worker_surface_returns_bounded_arabic_rows() {
     assert_eq!(result.rows[0][0].as_str(), Some("مرحبا"));
     assert!(!result.truncated);
     client.close().expect("sqlite client closes");
-    let _ = std::fs::remove_file(path);
 }
 
 #[test]
 fn sqlite_missing_read_only_file_returns_an_error() {
     let path = temp_file("missing");
-    let _ = std::fs::remove_file(&path);
     assert!(SqliteClient::open(&path, true).is_err());
 }
 
@@ -76,5 +82,4 @@ fn sqlite_edit_uses_the_crate_parameterized_row_update() {
         .expect("updated row can be read");
     assert_eq!(result.rows[0][0].as_str(), Some("مرحبا"));
     client.close().expect("sqlite client closes");
-    let _ = std::fs::remove_file(path);
 }

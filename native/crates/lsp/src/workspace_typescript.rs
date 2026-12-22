@@ -119,7 +119,7 @@ impl WorkspaceTypescript {
         if let Some(parent) = self.file.parent() {
             fs::create_dir_all(parent)?;
         }
-        let text = serde_json::to_string_pretty(next).unwrap_or_else(|_| "{}".to_string());
+        let text = serde_json::to_string_pretty(next).map_err(io::Error::other)?;
         fs::write(&self.file, text)
     }
 
@@ -149,7 +149,9 @@ impl WorkspaceTypescript {
         let Some(own) = self.candidate(folder) else {
             return Ok(None);
         };
-        let digest = digest_of(&own).unwrap_or_default();
+        let digest = digest_of(&own).ok_or_else(|| {
+            io::Error::other("Could not verify the project's TypeScript server files.")
+        })?;
         let mut next = self.read();
         next.insert(
             folder.to_string_lossy().into_owned(),

@@ -152,6 +152,8 @@ pub struct Settings {
     pub folder: Option<String>,
     /// Folders used before, most recent first (at most [`RECENT_CAP`]).
     pub recent_folders: Vec<String>,
+    /// User-picked project icon files keyed by the project folder.
+    pub project_icons: BTreeMap<String, String>,
     /// Whether a session that needs the user shows a Windows notification.
     pub notify_needs: bool,
     /// Whether text copied inside Dawsha is kept in the clipboard history (Electron's `clipboardHistory`).
@@ -195,6 +197,7 @@ impl Default for Settings {
             confirm_close: true,
             folder: None,
             recent_folders: Vec::new(),
+            project_icons: BTreeMap::new(),
             notify_needs: true,
             clipboard_history: true,
             record_sessions: false,
@@ -378,6 +381,22 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
 
+    if let Some(v) = obj.get("projectIcons") {
+        match v.as_object() {
+            Some(entries) => {
+                settings.project_icons = entries
+                    .iter()
+                    .filter_map(|(folder, value)| {
+                        let clean = crate::recent::clean(folder)?;
+                        let path = value.as_str()?.trim();
+                        (!path.is_empty()).then(|| (clean, path.to_string()))
+                    })
+                    .collect();
+            }
+            None => warnings.push("projectIcons must be an object".into()),
+        }
+    }
+
     if let Some(v) = obj.get("companionEnabled") {
         match v.as_bool() {
             Some(b) => settings.companion = b,
@@ -492,6 +511,7 @@ pub fn to_json(settings: &Settings) -> String {
         "confirmClose": settings.confirm_close,
         "folder": settings.folder,
         "recentFolders": settings.recent_folders,
+        "projectIcons": settings.project_icons,
         "notifyNeeds": settings.notify_needs,
         "clipboardHistory": settings.clipboard_history,
         "recordSessions": settings.record_sessions,

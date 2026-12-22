@@ -51,7 +51,17 @@ fn page_tabs(state: &ServicesState, look: &Look) -> Element<'static, Msg> {
 fn page_body(state: &ServicesState, p: Palette) -> Element<'_, Msg> {
     match state.page {
         Page::Overview => column![
-            section("Run commands", commands_body(state, p), p),
+            section(
+                "Run commands",
+                column![
+                    row![ui::btn(&Look::new(p), Kind::Default, "Choose config")
+                        .on_press(act(ServicesMsg::ChooseConfig))]
+                    .wrap(),
+                    commands_body(state, p),
+                ]
+                .spacing(ui::tokens::SP2),
+                p,
+            ),
             local_section(state, p),
             service_section(state, p),
             section("Logs", logs_body(state, p), p),
@@ -187,6 +197,31 @@ fn action(
 
 fn logs_body(state: &ServicesState, p: Palette) -> Column<'_, Msg> {
     let look = Look::new(p);
+    let mut body = Column::new().spacing(ui::tokens::SP2);
+    if let Some(log) = &state.service_log {
+        let mut feed = column![
+            row![
+                ui::tc(
+                    &look,
+                    Role::CardTitle,
+                    Ink::Text,
+                    format!("{} Â· :{}", log.name, log.port),
+                ),
+                Space::new().width(Length::Fill),
+                ui::btn(&look, Kind::Default, "Release log")
+                    .on_press(act(ServicesMsg::ReleaseServiceLog)),
+            ]
+            .align_y(iced::Alignment::Center)
+            .spacing(ui::tokens::SP2)
+            .wrap(),
+            ui::tc(&look, Role::MonoSm, Ink::Text2, log.output.clone()),
+        ]
+        .spacing(ui::tokens::SP2);
+        if let Some(error) = &log.error {
+            feed = feed.push(ui::tc(&look, Role::Secondary, Ink::Danger, error.clone()));
+        }
+        body = body.push(ui::card(&look, feed));
+    }
     let search = ui::field(&look, "Search logs", &state.log_query)
         .search()
         .compact()
@@ -245,7 +280,9 @@ fn logs_body(state: &ServicesState, p: Palette) -> Column<'_, Msg> {
                 )
             })
     };
-    column![search, levels, ui::card(&look, ui::scroll(&look, lines))].spacing(ui::tokens::SP2)
+    body.push(search)
+        .push(levels)
+        .push(ui::card(&look, ui::scroll(&look, lines)))
 }
 
 /// The confirmation dialog for freeing a port, removing a command, or updating packages.

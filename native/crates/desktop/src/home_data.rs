@@ -8,6 +8,7 @@ use crate::home_pr_load::PrLoad;
 use crate::services::{usage_projects, UsageLocations};
 use crate::usage_view::UsageView;
 use dawsha_recap::work_commits::work_commit_changes;
+use dawsha_recap::work_dashboard::{WorkPeriod, WorkReport};
 use dawsha_recap::work_recap::{build_today_recap, TodayRecap};
 use dawsha_recap::work_service::WorkService;
 use dawsha_recap::work_worktrees::WorkProject;
@@ -16,6 +17,7 @@ use dawsha_sessions::SessionHomes;
 use dawsha_usage::report::UsageReport;
 use dawsha_usage::service::UsageService;
 use dawsha_usage::window::UsageRange;
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -39,6 +41,12 @@ pub struct HomeLoad {
     /// Today's finished sessions, for the day timeline.
     pub day: Result<Vec<RecapDay>, String>,
     pub usage: Result<HomeUsage, String>,
+    /// Yesterday, this week, and last week's work report.
+    pub reports: Result<[WorkReport; 3], String>,
+    /// Home's project and worktree grouping.
+    pub project_groups: HashMap<String, dawsha_recap::work_worktrees::ProjectGroup>,
+    /// Detected folder icon labels.
+    pub detected_icons: Result<HashMap<String, Option<String>>, String>,
 }
 
 /// What Home shows and what it has loaded so far.
@@ -51,6 +59,16 @@ pub struct HomeState {
     /// Today's finished sessions, for the day timeline.
     pub day: Vec<RecapDay>,
     pub day_error: Option<String>,
+    /// Reports for yesterday, this week, and last week.
+    pub reports: Option<[WorkReport; 3]>,
+    /// Why the work reports could not be read.
+    pub reports_error: Option<String>,
+    /// Worktree ownership for recent folders.
+    pub project_groups: HashMap<String, dawsha_recap::work_worktrees::ProjectGroup>,
+    /// Detected project icons, by recent folder.
+    pub detected_icons: HashMap<String, Option<String>>,
+    /// Why a project icon could not be inspected.
+    pub icons_error: Option<String>,
     /// The pull requests read last, or None before the first read finished.
     pub pr: Option<PrLoad>,
     /// Whether a pull request read is running.
@@ -78,7 +96,52 @@ pub fn load_home(
         recap,
         day,
         usage: read_usage(usage, now, folders),
+        reports: read_reports(work, folders),
+        project_groups: project_groups(folders),
+        detected_icons: detect_icons(folders),
     }
+}
+
+fn project_groups(
+    folders: &[String],
+) -> HashMap<String, dawsha_recap::work_worktrees::ProjectGroup> {
+    let projects: Vec<WorkProject> = usage_projects(folders)
+        .into_iter()
+        .map(|project| WorkProject {
+            id: project.id,
+            name: project.name,
+            folder: project.folder,
+        })
+        .collect();
+    dawsha_recap::work_worktrees::group_worktree_projects(
+        &projects,
+        dawsha_recap::work_worktrees::main_checkout_of,
+    )
+}
+
+fn detect_icons(folders: &[String]) -> Result<HashMap<String, Option<String>>, String> {
+    folders
+        .iter()
+        .map(|folder| {
+            crate::project_icons::detected_icon_label(folder).map(|label| (folder.clone(), label))
+        })
+        .collect()
+}
+
+fn read_reports(work: Option<&WorkService>, folders: &[String]) -> Result<[WorkReport; 3], String> {
+    let service = work.ok_or_else(|| NO_SESSIONS.to_string())?;
+    let projects: Vec<WorkProject> = usage_projects(folders)
+        .into_iter()
+        .map(|project| WorkProject {
+            id: project.id,
+            name: project.name,
+            folder: project.folder,
+        })
+        .collect();
+    let yesterday = service.report(WorkPeriod::Today, &projects, -1)?;
+    let this_week = service.report(WorkPeriod::Week, &projects, 0)?;
+    let last_week = service.report(WorkPeriod::Week, &projects, -1)?;
+    Ok([yesterday, this_week, last_week])
 }
 
 /// The work service over the indexed sessions, or None when the home folder is unknown.

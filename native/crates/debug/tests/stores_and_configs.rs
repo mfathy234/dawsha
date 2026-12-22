@@ -125,7 +125,7 @@ fn selected_configuration_is_remembered_per_folder() {
     let folder = folder_text(&root);
     let store = SelectedStore::new(file.clone());
     store.set(&folder, "node-dev");
-    store.flush();
+    store.flush().expect("selected store flush");
     assert_eq!(
         SelectedStore::new(file).get(&folder).as_deref(),
         Some("node-dev")

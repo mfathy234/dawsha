@@ -31,12 +31,44 @@ pub(super) fn perf_list(state: &ui::ServicesState) -> Vec<PerfItem> {
 
 /// Shows a page; the pages that list containers read them at once.
 pub(super) fn page(app: &mut App, page: Page) -> Task<Msg> {
+    let stop_http = page != Page::Performance
+        && (app.services.live_requests.is_some() || app.services.live_requests_busy);
+    if stop_http {
+        let runtime = Arc::clone(&app.services.runtime);
+        let ticket = runtime.cancel_live_requests();
+        app.services.live_requests = None;
+        app.services.live_requests_busy = false;
+        app.services.live_requests_next = None;
+        if let Some(ticket) = ticket {
+            app.services.live_requests_ticket = ticket;
+        }
+    }
     if page != Page::Containers {
         app.services.runtime.stop_container_log();
     }
     app.services.page = page;
     if matches!(page, Page::Containers | Page::Performance) {
-        return containers_read(app);
+        let read = containers_read(app);
+        if stop_http {
+            let runtime = Arc::clone(&app.services.runtime);
+            let ticket = app.services.live_requests_ticket;
+            return Task::batch(vec![
+                read,
+                Task::perform(
+                    async move { runtime.stop_live_requests(ticket) },
+                    |result| wrap(ServicesMsg::LiveRequestsStopped(result)),
+                ),
+            ]);
+        }
+        return read;
+    }
+    if stop_http {
+        let runtime = Arc::clone(&app.services.runtime);
+        let ticket = app.services.live_requests_ticket;
+        return Task::perform(
+            async move { runtime.stop_live_requests(ticket) },
+            |result| wrap(ServicesMsg::LiveRequestsStopped(result)),
+        );
     }
     Task::none()
 }

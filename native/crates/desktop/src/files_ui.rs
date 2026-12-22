@@ -57,6 +57,24 @@ pub struct OpenTab {
     pub line: Option<usize>,
 }
 
+/// One recent commit touching the active file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileCommit {
+    /// Full commit hash.
+    pub hash: String,
+    /// Short commit hash.
+    pub short: String,
+    /// Commit author.
+    pub author: String,
+    /// Commit time in epoch milliseconds.
+    pub at: i64,
+    /// Commit subject.
+    pub subject: String,
+}
+
+/// File history state keyed by its folder and project-relative path.
+pub type FileLogState = (String, String, Result<Vec<FileCommit>, String>);
+
 /// An explorer dialog: a new file or folder, a rename, a move, or a delete. Each names what it acts on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Dialog {
@@ -144,6 +162,10 @@ pub struct FilesState {
     pub editors: std::collections::HashMap<String, EditorDocument>,
     /// The index of the tab in front.
     pub active: Option<usize>,
+    /// File history currently shown, tagged with its folder and project-relative path.
+    pub file_log: Option<FileLogState>,
+    /// Folder and path for the most recent history request.
+    pub file_log_request: Option<(String, String)>,
     /// Whether keyboard input belongs to the active editor tab.
     pub editor_focus: bool,
     /// A tab to close after its requested save succeeds.
@@ -195,8 +217,32 @@ pub struct FilesState {
     pub build_diagnostics: Vec<Diagnostic>,
     /// Language server text shown beside the active file's status.
     pub language_status: Option<String>,
+    /// Whether the active language server can be installed through its supported toolchain.
+    pub language_can_install: bool,
+    /// Project folder and request id for a language server installation.
+    pub language_install: Option<(u64, String)>,
+    /// The project and file whose language server restart is running.
+    pub language_restart: Option<(u64, String, String)>,
+    /// Stale callers scan currently running for a project folder.
+    pub stale_callers_request: Option<(u64, String)>,
+    /// Latest stale callers report shown over the editor.
+    pub stale_callers: Option<dawsha_lsp::stale_callers::StaleReport>,
+    /// Project TypeScript candidate and whether this exact file has been approved.
+    pub workspace_typescript: Option<WorkspaceTypescriptStatus>,
+    /// Project folder currently being checked for its own TypeScript server.
+    pub workspace_typescript_checked: Option<String>,
+    /// Project folder whose TypeScript status read is still running.
+    pub workspace_typescript_read_pending: Option<String>,
+    /// Folder awaiting explicit approval to execute its TypeScript server.
+    pub workspace_typescript_prompt: Option<String>,
+    /// Approval operation currently in flight: id, folder and requested state.
+    pub workspace_typescript_action: Option<(u64, String, bool)>,
     /// Code navigation results shown over the editor.
     pub nav_panel: Option<crate::app::files::nav::NavPanel>,
+    /// Request id of a code navigation query currently running in a worker.
+    pub nav_request_id: Option<u64>,
+    /// Exact editor text the running query was based on.
+    pub nav_request_text: Option<String>,
     /// Back and forward locations created by code navigation jumps.
     pub nav_history: crate::app::files::nav_history::History,
     /// Hover card text shown over the editor after a pointer rest.
@@ -260,6 +306,8 @@ pub struct FilesDebugState {
     pub selected: Option<String>,
     /// Warnings returned while detecting configurations.
     pub warnings: Vec<String>,
+    /// Debugger toolchains and their installed status.
+    pub toolchains: Vec<dawsha_debug::model::ToolchainStatus>,
     /// Breakpoints saved for the current folder.
     pub breakpoints: Vec<(String, Vec<dawsha_debug::model::SourceBreakpoint>)>,
     /// The user-facing error from a configuration read or edit.
@@ -288,6 +336,8 @@ pub struct FilesDebugState {
     pub port_failure: Option<(u16, Option<dawsha_debug::model::PortOwner>)>,
     /// Whether the named port owner is awaiting confirmation.
     pub confirm_stop_owner: bool,
+    /// Whether stopping all project apps is awaiting confirmation.
+    pub confirm_stop_all: bool,
     /// The current debug session, if one is open.
     pub session: Option<dawsha_debug::model::SessionSnapshot>,
     /// Stack frames for the paused session.
@@ -650,6 +700,8 @@ pub type DebugLoad = Result<
         Vec<String>,
         Vec<(String, Vec<dawsha_debug::model::SourceBreakpoint>)>,
         Vec<dawsha_debug::model::ExceptionFilter>,
+        Option<String>,
+        Vec<dawsha_debug::model::ToolchainStatus>,
     ),
     String,
 >;
@@ -657,6 +709,12 @@ pub type DebugLoad = Result<
 /// A message of the Files layout.
 #[derive(Debug, Clone)]
 pub enum FilesMsg {
+    /// A file history read finished.
+    FileLogRead {
+        folder: String,
+        path: String,
+        result: Result<Vec<FileCommit>, String>,
+    },
     /// Refresh source control status.
     ScmRefresh,
     /// A source control worker completed.
@@ -764,6 +822,8 @@ pub enum FilesMsg {
     DebugLoaded(String, DebugLoad),
     /// The selected run configuration changed.
     DebugSelect(String),
+    /// The selected configuration was persisted for its project.
+    DebugSelected(String, Result<(), String>),
     /// Open a blank custom configuration form.
     DebugAdd,
     /// Open the selected configuration for editing.
@@ -798,10 +858,18 @@ pub enum FilesMsg {
     DebugPortOwnerStopped(Result<bool, String>),
     /// Stops the latest app started from the panel.
     DebugStop,
+    /// Opens the confirmation before stopping every project app.
+    DebugAskStopAll,
+    /// Confirms or cancels stopping every project app.
+    DebugConfirmStopAll(bool),
+    /// Stopping every run app finished.
+    DebugStopAllDone(String, Result<(), String>),
     /// Restarts the latest app started from the panel.
     DebugRestart,
     /// A run or restart returned from the service.
     DebugOutcome(Result<dawsha_debug::model::RunOutcome, String>),
+    /// A source file was saved in the current project.
+    DebugFileSaved(String, String),
     /// A debugger service event arrived through the channel.
     DebugEvent(dawsha_debug::model::DebugEvent),
     /// A batch drained from the debugger service event channel.
@@ -860,9 +928,58 @@ pub enum FilesMsg {
     /// A language server reported diagnostics for one open file.
     NavigationDiagnostics(String, Vec<Diagnostic>),
     /// A language server changed its state for the active file.
-    NavigationState(Option<String>),
+    NavigationState(Option<String>, bool),
+    /// Restarts the server for a project file.
+    NavigationRestart(String, String),
+    /// A server restart completed for one project file.
+    NavigationRestarted(u64, String, String, Result<(), String>),
+    /// Installs csharp-ls for a project with an available dotnet SDK.
+    NavigationInstall(String),
+    /// The C# language server installation finished for one project.
+    NavigationInstalled(u64, String, Result<(), String>),
+    /// Reads whether the project has a TypeScript server and whether it was approved.
+    NavigationWorkspaceTypescriptRead(String),
+    /// The TypeScript server status for one project arrived.
+    NavigationWorkspaceTypescriptLoaded(String, Result<Option<WorkspaceTypescriptStatus>, String>),
+    /// Opens or closes the project TypeScript approval confirmation.
+    NavigationWorkspaceTypescriptPrompt(bool),
+    /// Approves or revokes the project's TypeScript server.
+    NavigationWorkspaceTypescriptChoose(String, bool),
+    /// The approval choice finished for one project.
+    NavigationWorkspaceTypescriptChanged(
+        u64,
+        String,
+        Result<Option<WorkspaceTypescriptStatus>, String>,
+    ),
     /// Run code navigation at the active editor caret.
     NavigationGo(dawsha_lsp::nav_client::NavQuery),
+    /// A code navigation query completed for its originating file.
+    NavigationGoLoaded(
+        u64,
+        String,
+        String,
+        Result<
+            (
+                Option<crate::app::files::nav::Hit>,
+                crate::app::files::nav::NavPanel,
+            ),
+            String,
+        >,
+    ),
+    /// Cancels the active code navigation query.
+    NavigationCancel,
+    /// Scans changed project symbols for callers that were not updated.
+    StaleCallersRun,
+    /// A stale callers scan completed for its originating project.
+    StaleCallersLoaded(
+        u64,
+        String,
+        Result<dawsha_lsp::stale_callers::StaleReport, String>,
+    ),
+    /// Dismisses or invalidates the active stale callers scan.
+    StaleCallersCancel,
+    /// Opens one stale caller in the Files editor.
+    StaleCallersOpen(String, u64),
     /// Show callers or callees for the active symbol.
     NavigationCalls(dawsha_lsp::nav_extras::CallDirection),
     /// Show hover documentation at the caret.
@@ -956,6 +1073,15 @@ pub enum FilesMsg {
     ProfilerExport(String, bool),
     /// A profiler operation completed.
     ProfilerOperationDone(Result<(), String>),
+}
+
+/// The project-local TypeScript server candidate and its approval state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkspaceTypescriptStatus {
+    /// Absolute path to the project-owned TypeScript server.
+    pub path: String,
+    /// Whether the user approved this exact server version.
+    pub approved: bool,
 }
 
 /// One diagnostic shown in the Files Problems list.

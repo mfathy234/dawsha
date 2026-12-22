@@ -161,17 +161,31 @@ impl LspNavClient {
     }
 
     fn ask(&self, file: &Path, text: &str, method: &str, params: Value) -> Result<Value, String> {
+        self.ask_with_id(file, text, method, params, None)
+    }
+
+    fn ask_with_id(
+        &self,
+        file: &Path,
+        text: &str,
+        method: &str,
+        params: Value,
+        request_id: Option<u64>,
+    ) -> Result<Value, String> {
         let rel = relative_to_project(&self.folder, file)
             .filter(|rel| Language::for_path(rel) == Some(self.language))
             .ok_or_else(|| "This file is outside the project.".to_string())?;
-        match self.service.ask(
-            &self.folder,
-            &rel,
-            method,
-            params,
-            Some(text.to_string()),
-            None,
-        ) {
+        let text = Some(text.to_string());
+        let answer = match request_id {
+            Some(request_id) => {
+                self.service
+                    .ask_cancellable(&self.folder, &rel, method, params, text, request_id)
+            }
+            None => self
+                .service
+                .ask(&self.folder, &rel, method, params, text, None),
+        };
+        match answer {
             Ok(answer) => Ok(answer.result),
             Err(failure) => Err(failure.message),
         }
@@ -190,6 +204,23 @@ impl LspNavClient {
             params["context"] = json!({ "includeDeclaration": true });
         }
         Ok(locations(&self.ask(file, text, kind.method(), params)?))
+    }
+
+    /// Queries a definition, implementation or reference that can be cancelled by `request_id`.
+    pub fn query_cancellable(
+        &self,
+        file: &Path,
+        text: &str,
+        position: NavPosition,
+        kind: NavQuery,
+        request_id: u64,
+    ) -> Result<Vec<ServerLocation>, String> {
+        let mut params = json!({ "position": zero_based(position) });
+        if kind == NavQuery::References {
+            params["context"] = json!({ "includeDeclaration": true });
+        }
+        let answer = self.ask_with_id(file, text, kind.method(), params, Some(request_id))?;
+        Ok(locations(&answer))
     }
 
     /// The hover text at a position.

@@ -21,6 +21,7 @@ mod launch;
 mod mcp;
 mod missions;
 mod notify;
+mod ops;
 mod pane_sessions;
 mod panel;
 mod panes;
@@ -428,6 +429,8 @@ pub struct App {
     pub startup: Option<StartupState>,
     /// Home's recap and usage, and when they were last loaded.
     pub home: HomeState,
+    /// Snapshots attached to the currently tracked Claude sessions.
+    pub ops: crate::ops_feed::OpsState,
 }
 
 /// What can happen in the window.
@@ -544,6 +547,11 @@ pub enum Msg {
     ResumeList(Vec<Resumable>),
     /// The agent session of each pane that matched in the last scan.
     PaneSessions(Vec<(SessionId, String)>),
+    /// A tracked session's latest operations snapshots arrived.
+    OpsRead {
+        generation: u64,
+        result: Result<Vec<crate::ops_feed::OpsSnapshot>, String>,
+    },
     Resume(Resumable),
     /// Open the system folder picker.
     PickFolder,
@@ -682,7 +690,16 @@ pub enum Msg {
     CancelDeleteRecording,
     ConfirmDeleteRecording,
     /// Home's data was read (or failed to read).
-    HomeLoaded(HomeLoad),
+    HomeLoaded(Box<HomeLoad>),
+    /// Opens the picker for one recent project's icon.
+    PickProjectIcon(String),
+    /// Removes a picked icon so the folder's detected icon can be used again.
+    UseDetectedProjectIcon(String),
+    /// The chosen project icon passed validation, or the picker was cancelled.
+    ProjectIconPicked {
+        folder: String,
+        result: Result<Option<String>, String>,
+    },
     /// A session card on Home was clicked: show this pane.
     HomeOpen(usize),
     /// Read the missions again now, unless a read runs or the New mission form is open.
@@ -829,6 +846,7 @@ impl App {
             needs: NeedsWatch::new(),
             startup: None,
             home: HomeState::default(),
+            ops: crate::ops_feed::OpsState::default(),
         };
         crate::ui::fonts::set_choice(crate::ui::fonts::FontChoice {
             ui: app.settings.ui_font.clone(),
@@ -959,6 +977,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             companion_tick(app);
             let sessions = scan_sessions(app);
             let now = std::time::Instant::now();
+            let ops = ops::tick(app, now);
             let chat = chat::refresh(app, now);
             accounts_tick(app, now);
             other_limits_tick(app, now);
@@ -984,6 +1003,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                     tray_actions(app.main_window),
                     refresh,
                     sessions,
+                    ops,
                     chat,
                     home,
                     missions,
@@ -1001,8 +1021,8 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             #[cfg(not(windows))]
             {
                 cli_tasks.extend([
-                    refresh, sessions, chat, alerts, clicks, updates, home, missions, services,
-                    delivery, files, watch, prompts,
+                    refresh, sessions, ops, chat, alerts, clicks, updates, home, missions,
+                    services, delivery, files, watch, prompts,
                 ]);
                 return Task::batch(cli_tasks);
             }
@@ -1012,11 +1032,17 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Files(message) => return files_update(app, message),
         Msg::Http(message) => return http::update(app, message),
         Msg::PrWatch(message) => return pr_watch::pr_watch_update(app, message),
-        Msg::PaneSessions(found) => sessions_found(app, found),
+        Msg::PaneSessions(found) => return sessions_found(app, found),
+        Msg::OpsRead { generation, result } => return ops::loaded(app, generation, result),
         Msg::TogglePanel => return toggle_panel(app),
         Msg::SelectTab(tab) => return select_tab(app, tab),
         Msg::UsageLoaded(result) => usage_loaded(app, result),
-        Msg::HomeLoaded(load) => home_loaded(app, load),
+        Msg::HomeLoaded(load) => home_loaded(app, *load),
+        Msg::PickProjectIcon(folder) => return home::pick_project_icon(app, folder),
+        Msg::UseDetectedProjectIcon(folder) => home::use_detected_project_icon(app, &folder),
+        Msg::ProjectIconPicked { folder, result } => {
+            home::project_icon_picked(app, &folder, result)
+        }
         Msg::HomeOpen(pane) => return home_open(app, pane),
         Msg::HomeAnswer(pane, bytes) => return home_answer(app, pane, bytes),
         Msg::HomePrLoaded(load) => pr_loaded(app, load),
