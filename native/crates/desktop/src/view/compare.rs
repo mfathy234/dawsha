@@ -10,7 +10,7 @@ use crate::ui::{self, icons, Ink, Look, Role};
 use dawsha_workspace::compare_sides;
 use iced::alignment::Alignment;
 use iced::widget::{column, container, row, Space};
-use iced::{Background, Border, Element, Length, Padding};
+use iced::{Element, Length, Padding};
 
 const WIDTH: f32 = 560.0;
 const PROMPT_HEIGHT: f32 = 92.0;
@@ -212,26 +212,11 @@ fn strip<'a>(
     height: f32,
     top: bool,
 ) -> Element<'a, Msg> {
-    let fill = look.p.chrome;
-    let round = ui::tokens::R_CARD;
-    let radius = if top {
-        iced::border::top(round)
-    } else {
-        iced::border::bottom(round)
-    };
-    container(content.align_y(Alignment::Center).spacing(ui::tokens::SP3))
+    let bar = container(content.align_y(Alignment::Center).spacing(ui::tokens::SP3))
         .width(Length::Fixed(width))
         .center_y(Length::Fixed(height))
-        .padding([0.0, ui::tokens::SP4])
-        .style(move |_| container::Style {
-            background: Some(Background::Color(fill)),
-            border: Border {
-                radius,
-                ..Border::default()
-            },
-            ..container::Style::default()
-        })
-        .into()
+        .padding([0.0, ui::tokens::SP4]);
+    ui::filled(look.p.chrome, bar, top, !top)
 }
 
 fn quiet<'a>(look: &Look, label: &'static str, message: Option<CompareMsg>) -> Element<'a, Msg> {
@@ -294,8 +279,7 @@ pub(super) fn group<'a>(app: &App, pair: &Pair, area: Rect, p: Palette) -> Eleme
             "Keeping one closes the other, then offers to remove its worktree",
         ));
     }
-    let surface = look.p.surface;
-    container(column![
+    let frame = container(column![
         strip(&look, head, area.w, HEAD - 1.0, true),
         ui::seam(&look),
         Space::new().height(Length::Fill),
@@ -304,14 +288,6 @@ pub(super) fn group<'a>(app: &App, pair: &Pair, area: Rect, p: Palette) -> Eleme
     ])
     .width(Length::Fixed(area.w))
     .height(Length::Fixed(area.h))
-    .style(move |_| container::Style {
-        background: Some(Background::Color(surface)),
-        border: Border {
-            radius: ui::tokens::R_CARD.into(),
-            ..Border::default()
-        },
-        ..container::Style::default()
-    })
-    .padding(Padding::ZERO)
-    .into()
+    .padding(Padding::ZERO);
+    ui::filled(look.p.surface, frame, true, true)
 }
