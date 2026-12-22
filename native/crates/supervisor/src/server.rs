@@ -8,8 +8,10 @@ use dawsha_core::conn::Conn;
 use dawsha_core::handshake::{Credential, Gate};
 use dawsha_core::ids::{IdGen, SessionId};
 use dawsha_core::message::Message;
+use dawsha_core::message::TerminalEventData;
 use dawsha_core::recording::RecordingEntry;
 use dawsha_recordings::Recorder;
+use dawsha_terminal::osc::OscEvent;
 use interprocess::local_socket::prelude::*;
 use interprocess::local_socket::{GenericNamespaced, ListenerOptions, Stream};
 use std::collections::BTreeMap;
@@ -386,6 +388,29 @@ impl Supervisor {
         for (id, session) in self.sessions.iter_mut() {
             let bytes = session.pump();
             recording::note(self.recorder.output(&recording::key(*id), &bytes));
+            for event in session.take_osc_events() {
+                let event = match event {
+                    OscEvent::Progress { state, percent } => {
+                        TerminalEventData::Progress { state, percent }
+                    }
+                    OscEvent::CommandFinished {
+                        exit_code,
+                        duration_ms,
+                        command,
+                        folder,
+                    } => TerminalEventData::CommandFinished {
+                        exit_code,
+                        duration_ms,
+                        command,
+                        folder,
+                    },
+                    OscEvent::Directory(folder) => TerminalEventData::Directory(folder),
+                };
+                out.push(Message::TerminalEvent {
+                    session: *id,
+                    event,
+                });
+            }
             if let Some(delta) = session.take_delta(generation) {
                 out.push(Message::Delta(delta));
             }

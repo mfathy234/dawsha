@@ -11,6 +11,9 @@ use iced::keyboard::{self, key::Named, Key};
 use iced::Task;
 
 pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
+    if mini_shortcut(event) {
+        return super::update(app, Msg::ToggleMini);
+    }
     if shortcut(event, "e") {
         return Task::done(Msg::SetLayout(Layout::Files));
     }
@@ -45,6 +48,11 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
         send_input(app, bytes);
     }
     Task::none()
+}
+
+fn mini_shortcut(event: &keyboard::Event) -> bool {
+    matches!(event, keyboard::Event::KeyPressed { key: Key::Character(value), modifiers, .. }
+        if modifiers.control() && modifiers.alt() && value.eq_ignore_ascii_case("m"))
 }
 
 fn shortcut(event: &keyboard::Event, character: &str) -> bool {

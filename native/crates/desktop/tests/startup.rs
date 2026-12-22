@@ -1,4 +1,4 @@
-use dawsha_desktop::startup::{is_supported, read, run, write, RUN_VALUE_NAME};
+use dawsha_desktop::startup::{is_supported, read, run, write, write_hidden, RUN_VALUE_NAME};
 use dawsha_system::StartupRegistry;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -83,6 +83,29 @@ fn disabling_removes_the_entry_and_records_the_choice_as_off() {
             .map(Vec::as_slice)
             .and_then(|b| b.first()),
         Some(&3)
+    );
+}
+
+#[test]
+fn hidden_startup_adds_only_the_native_hidden_argument() {
+    let registry = FakeRegistry::default();
+    assert!(write_hidden(&registry, EXE, true, true).expect("hidden startup is written"));
+    assert_eq!(
+        registry
+            .run
+            .borrow()
+            .get(RUN_VALUE_NAME)
+            .map(String::as_str),
+        Some(format!("\"{EXE}\" --hidden").as_str())
+    );
+    assert!(write_hidden(&registry, EXE, true, false).expect("visible startup is written"));
+    assert_eq!(
+        registry
+            .run
+            .borrow()
+            .get(RUN_VALUE_NAME)
+            .map(String::as_str),
+        Some(format!("\"{EXE}\"").as_str())
     );
 }
 

@@ -59,7 +59,24 @@ pub fn write(
     executable: &str,
     enabled: bool,
 ) -> Result<bool, String> {
-    let command = enabled.then(|| startup_command(executable, &[]));
+    write_hidden(registry, executable, enabled, false)
+}
+
+/// Adds or removes the native Run entry and optionally passes `--hidden` so the window starts in the tray.
+pub fn write_hidden(
+    registry: &dyn StartupRegistry,
+    executable: &str,
+    enabled: bool,
+    hidden: bool,
+) -> Result<bool, String> {
+    let command = enabled.then(|| {
+        let args = if hidden {
+            vec!["--hidden".to_string()]
+        } else {
+            Vec::new()
+        };
+        startup_command(executable, &args)
+    });
     registry.set_run_command(RUN_VALUE_NAME, command.as_deref())?;
     registry.set_approval(RUN_VALUE_NAME, &approval_bytes(enabled))?;
     read(registry, executable)

@@ -4,4 +4,5 @@
 
 pub mod bidi;
 pub mod keys;
+pub mod osc;
 pub mod screen;
