@@ -170,6 +170,41 @@ fn delete_one_removes_only_that_clip_and_clear_unpinned_keeps_pinned() {
 }
 
 #[test]
+fn pinning_keeps_each_clip_in_place_and_the_pinned_tab_lists_only_the_pinned() {
+    let folder = temp_folder("pin");
+    let mut history = ClipboardHistory::open(&folder);
+    history.record(true, "older", 1).expect("record");
+    history.record(true, "newer", 2).expect("record");
+    let older = history.entries()[1].id.clone();
+    history.toggle_pin(&older).expect("pin");
+    assert_eq!(history.entries()[0].text, "newer");
+    assert!(history.entries()[1].pinned);
+    let pinned = history.page("", true, 0, 100);
+    assert_eq!(pinned.total, 1);
+    assert_eq!(pinned.items[0].id, older);
+    assert_eq!(pinned.pinned, 1);
+    assert!(ClipboardHistory::open(&folder).entries()[1].pinned);
+    history.toggle_pin(&older).expect("unpin");
+    assert!(!history.entries()[1].pinned);
+    assert!(history.page("", true, 0, 100).items.is_empty());
+}
+
+#[test]
+fn a_copy_inside_the_files_editor_is_recorded_only_while_the_setting_is_on() {
+    let folder = temp_folder("editor-copy");
+    let mut history = ClipboardHistory::open(&folder);
+    history
+        .record(false, "select * from users", 1)
+        .expect("record");
+    assert!(history.is_empty());
+    history
+        .record(true, "select * from users", 2)
+        .expect("record");
+    assert_eq!(history.len(), 1);
+    assert_eq!(history.entries()[0].text, "select * from users");
+}
+
+#[test]
 fn the_panel_page_searches_limits_and_previews_the_text() {
     let folder = temp_folder("page");
     let mut history = ClipboardHistory::open(&folder);

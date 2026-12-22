@@ -44,8 +44,8 @@ pub use code_view::{editor as code_editor_view, file_lines as code_file_lines};
 pub use dialog::{confirm, confirm_many, dialog_card, dialog_frame, dialog_layer, modal, Verb};
 pub use field::{check, check_maybe, code_editor, field, toggle};
 pub use layout::{
-    hero_header, logo, logo_button, page, page_fixed, page_header, page_scroll, scroll, section,
-    side_panel, sidebar, top_bar, view_switch, View,
+    hero_header, inline_views, logo, logo_button, page, page_fixed, page_header, page_scroll,
+    scroll, section, side_panel, sidebar, top_bar, view_switch, View,
 };
 pub use list::{
     data_cell, group_header, head_cell, list_row, panel, setting_row, table_frame, Lead,
@@ -60,7 +60,7 @@ pub use states::{
     callout, empty, empty_line, empty_page, error_block, loading, skeleton, Severity,
 };
 pub use tabs::{tab, tabs};
-pub use typo::{line, sample, t, tc, Role};
+pub use typo::{fit_text, fit_width, line, sample, t, tc, text_width, Role};
 
 use iced::widget::svg;
 use iced::{Color, Element, Length};

@@ -12,7 +12,7 @@ use dawsha_agents::workers::{
 };
 use dawsha_sessions::SessionHomes;
 #[cfg(windows)]
-use dawsha_winsafe::process_tree::{AgentKind as NativeAgent, ProcessSnapshot};
+use dawsha_winsafe::agent_processes::{AgentKind as NativeAgent, ProcessSnapshot};
 use std::path::Path;
 #[cfg(windows)]
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -38,7 +38,7 @@ pub(super) fn read_workers(
         let Some(data_dir) = data_dir else {
             return Ok(Vec::new());
         };
-        let snapshot = dawsha_winsafe::process_tree::snapshot()?;
+        let snapshot = dawsha_winsafe::agent_processes::snapshot()?;
         let now = SystemTime::now();
         let candidates =
             discover_session_logs(&homes.claude_projects, &homes.codex.join("sessions"), now);

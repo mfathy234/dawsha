@@ -9,6 +9,7 @@ use crate::notify_history::{self, HistoryRow};
 use crate::services::now_millis;
 use dawsha_supervisor::paths::data_dir;
 use iced::Task;
+use std::collections::HashSet;
 
 /// How many clips the panel lists before the person searches.
 pub const PANEL_ROWS: usize = 50;
@@ -28,6 +29,7 @@ pub struct ClipsState {
     /// Loaded on first use, so the file is read only when the history is needed.
     pub history: Option<ClipboardHistory>,
     pub query: String,
+    pub pinned_only: bool,
     pub ask: Option<ClipAsk>,
 }
 
@@ -35,7 +37,11 @@ pub struct ClipsState {
 pub struct NotesState {
     pub open: bool,
     pub unread_only: bool,
+    /// The source the list is filtered to; `None` shows every source.
+    pub source: Option<String>,
     pub rows: Vec<HistoryRow>,
+    /// Ids that were unread when the list was opened; they stay unread until the list closes or is marked read.
+    pub fresh: HashSet<i64>,
     pub ask_clear: bool,
 }
 
@@ -46,6 +52,8 @@ pub enum ClipsMsg {
     Search(String),
     Copy(String),
     Paste(String),
+    TogglePin(String),
+    ShowPinned(bool),
     AskDelete(String),
     AskClear,
     ConfirmAsk,
@@ -57,6 +65,10 @@ pub enum ClipsMsg {
 pub enum NotesMsg {
     Toggle,
     SetUnreadOnly(bool),
+    SetSource(Option<String>),
+    MarkRead,
+    /// Opens the session of the notice with this id.
+    Jump(i64),
     AskClear,
     ConfirmClear,
     CancelClear,
@@ -93,7 +105,17 @@ fn close_other_menus(app: &mut App) {
     app.show_resume = false;
     app.show_folders = false;
     app.show_new = false;
+    app.show_more = false;
     app.show_settings = false;
+}
+
+/// Opens or closes the top bar's More menu, closing any other open menu.
+pub(super) fn toggle_more(app: &mut App) {
+    let open = !app.show_more;
+    close_other_menus(app);
+    app.clips.open = false;
+    app.notes.open = false;
+    app.show_more = open;
 }
 
 pub(super) fn update(app: &mut App, message: ClipsMsg) -> Task<Msg> {
@@ -101,6 +123,7 @@ pub(super) fn update(app: &mut App, message: ClipsMsg) -> Task<Msg> {
         ClipsMsg::Toggle => {
             app.clips.open = !app.clips.open;
             app.clips.query.clear();
+            app.clips.pinned_only = false;
             app.clips.ask = None;
             app.notes.open = false;
             if app.clips.open {
@@ -111,6 +134,12 @@ pub(super) fn update(app: &mut App, message: ClipsMsg) -> Task<Msg> {
         ClipsMsg::Search(query) => app.clips.query = query,
         ClipsMsg::Copy(id) => return copy_clip(app, &id),
         ClipsMsg::Paste(id) => paste_clip(app, &id),
+        ClipsMsg::TogglePin(id) => {
+            if let Err(error) = history(app).toggle_pin(&id) {
+                app.status = error;
+            }
+        }
+        ClipsMsg::ShowPinned(pinned) => app.clips.pinned_only = pinned,
         ClipsMsg::AskDelete(id) => {
             let name = history(app).text(&id).map(|text| clip_name(text, 40));
             app.clips.ask = name.map(|name| ClipAsk::Delete { id, name });
@@ -174,26 +203,72 @@ fn confirm_ask(app: &mut App) {
     }
 }
 
-pub(super) fn update_notes(app: &mut App, message: NotesMsg) {
+pub(super) fn update_notes(app: &mut App, message: NotesMsg) -> Task<Msg> {
     match message {
-        NotesMsg::Toggle => {
-            app.notes.open = !app.notes.open;
-            app.notes.ask_clear = false;
-            if app.notes.open {
-                app.clips.open = false;
-                close_other_menus(app);
-                app.notes.rows = notify_history::rows(&data_dir());
-            }
-        }
+        NotesMsg::Toggle => open_notes_toggle(app),
         NotesMsg::SetUnreadOnly(on) => app.notes.unread_only = on,
+        NotesMsg::SetSource(source) => app.notes.source = source,
+        NotesMsg::MarkRead => app.notes.fresh.clear(),
+        NotesMsg::Jump(id) => return jump_to_notice(app, id),
         NotesMsg::AskClear => app.notes.ask_clear = !app.notes.rows.is_empty(),
         NotesMsg::ConfirmClear => {
             app.notes.ask_clear = false;
             match notify_history::clear(&data_dir()) {
-                Ok(()) => app.notes.rows.clear(),
+                Ok(()) => {
+                    app.notes.rows.clear();
+                    app.notes.fresh.clear();
+                }
                 Err(error) => app.status = error,
             }
         }
         NotesMsg::CancelClear => app.notes.ask_clear = false,
     }
+    Task::none()
+}
+
+/// Opening the list takes what is unread as the new entries, then marks the saved list read, as Electron does.
+fn open_notes_toggle(app: &mut App) {
+    app.notes.open = !app.notes.open;
+    app.notes.ask_clear = false;
+    if !app.notes.open {
+        app.notes.fresh.clear();
+        return;
+    }
+    app.clips.open = false;
+    close_other_menus(app);
+    let folder = data_dir();
+    let loaded = notify_history::rows(&folder);
+    app.notes.fresh = loaded
+        .iter()
+        .filter(|row| !row.read)
+        .map(|row| row.id)
+        .collect();
+    app.notes.unread_only = false;
+    app.notes.source = None;
+    if let Err(error) = notify_history::mark_read(&folder) {
+        app.status = error;
+    }
+    app.notes.rows = notify_history::rows(&folder);
+}
+
+/// The open pane a notice belongs to. Session numbers start over with a new supervisor, so a pane that started after
+/// the notice was sent is another session that was given the same number.
+pub fn notice_pane(app: &App, entry: &HistoryRow) -> Option<usize> {
+    let pane = entry.pane_id.as_ref()?;
+    app.panes.iter().position(|p| {
+        p.snapshot.session.0.to_string() == *pane
+            && p.launch.as_ref().is_some_and(|launch| {
+                i64::try_from(launch.started_at).is_ok_and(|at| at <= entry.at)
+            })
+    })
+}
+
+/// Closes the list and focuses the pane a notice belongs to, when that session is still open.
+fn jump_to_notice(app: &mut App, id: i64) -> Task<Msg> {
+    let entry = app.notes.rows.iter().find(|row| row.id == id);
+    let Some(index) = entry.and_then(|entry| notice_pane(app, entry)) else {
+        return Task::none();
+    };
+    app.notes.open = false;
+    super::update(app, Msg::Focus(index))
 }

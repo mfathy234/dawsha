@@ -4,7 +4,7 @@
 mod apply;
 mod bridge;
 mod chat;
-pub(super) mod clips;
+pub mod clips;
 mod companion;
 pub(crate) mod db;
 mod delivery;
@@ -331,6 +331,8 @@ pub struct App {
     pub show_resume: bool,
     /// Whether the New session menu is open.
     pub show_new: bool,
+    /// Whether the top bar's More menu of folded views is open.
+    pub show_more: bool,
     /// The saved sessions for the current folder, once listed; None while loading.
     pub resumable: Option<Vec<Resumable>>,
     /// The session waiting for the user to confirm closing it.
@@ -538,6 +540,8 @@ pub enum Msg {
     ToggleFolders,
     /// Opens or closes the New session menu.
     ToggleNew,
+    /// Opens or closes the top bar's More menu.
+    ToggleMore,
     DismissStatus,
     ToggleResume,
     AskBridge(crate::bridge::BridgeAction),
@@ -793,6 +797,7 @@ impl App {
             show_folders: false,
             show_resume: false,
             show_new: false,
+            show_more: false,
             resumable: None,
             confirm_close: None,
             confirm_bridge: None,
@@ -1313,6 +1318,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 app.services.runtime.stop_container_log();
             }
             app.layout = layout;
+            app.show_more = false;
             resize_all(app);
             if layout == Layout::Chat {
                 return chat::open(app);
@@ -1341,7 +1347,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         }
         Msg::Tools(message) => return tools::update(app, message),
         Msg::Clips(message) => return clips::update(app, message),
-        Msg::Notes(message) => clips::update_notes(app, message),
+        Msg::Notes(message) => return clips::update_notes(app, message),
         Msg::SetClipboardHistory(on) => change_settings(app, |s| s.clipboard_history = on),
         Msg::Databases(message) => return db::update(app, message),
         Msg::Cycle(forward) => cycle(app, forward),
@@ -1350,6 +1356,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             app.show_resume = !app.show_resume;
             app.show_folders = false;
             app.show_new = false;
+            app.show_more = false;
             app.show_settings = false;
             if app.show_resume {
                 app.resumable = None;
@@ -1360,6 +1367,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Resume(session) => resume(app, &session),
         Msg::ToggleFolders => {
             app.show_folders = !app.show_folders;
+            app.show_more = false;
             app.show_settings = false;
             app.show_new = false;
         }
@@ -1367,8 +1375,10 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             app.show_new = !app.show_new;
             app.show_folders = false;
             app.show_resume = false;
+            app.show_more = false;
             app.show_settings = false;
         }
+        Msg::ToggleMore => clips::toggle_more(app),
         Msg::PickFolder => {
             app.show_folders = false;
             return pick_folder(app.settings.folder.clone());

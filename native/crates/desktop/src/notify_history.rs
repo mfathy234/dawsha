@@ -3,10 +3,31 @@
 
 use dawsha_system::{load_notifications, save_notifications};
 use serde_json::{json, Value};
+use std::collections::HashSet;
 use std::path::Path;
 
 /// The group of an entry that has no project name (Electron's `GENERAL_GROUP`).
 pub const GENERAL_GROUP: &str = "General";
+
+/// The sources the filter offers, in Electron's order, with their labels. Unknown sources count as `app`.
+pub const SOURCES: [(&str, &str); 7] = [
+    ("needs", "Needs you"),
+    ("done", "Done"),
+    ("limit", "Limits"),
+    ("pr", "Pull requests"),
+    ("http", "HTTP"),
+    ("service", "Services"),
+    ("app", "App"),
+];
+
+const APP_SOURCE: &str = "app";
+
+/// The filter the list is shown through: one source or all, and only the unread ones or all.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NotesFilter {
+    pub source: Option<String>,
+    pub unread_only: bool,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HistoryRow {
@@ -17,9 +38,19 @@ pub struct HistoryRow {
     pub at: i64,
     pub read: bool,
     pub group: Option<String>,
+    /// The session the notice is about, when its target is a pane.
+    pub pane_id: Option<String>,
 }
 
 impl HistoryRow {
+    /// The source key shown for this row, as the filter names it.
+    pub fn source_key(&self) -> &'static str {
+        SOURCES
+            .iter()
+            .find(|(key, _)| *key == self.source)
+            .map_or(APP_SOURCE, |(key, _)| *key)
+    }
+
     /// The group name shown for this row.
     pub fn group_name(&self) -> &str {
         self.group
@@ -60,6 +91,13 @@ fn parse_row(value: &Value) -> Option<HistoryRow> {
             .get("group")
             .and_then(Value::as_str)
             .map(str::to_string),
+        pane_id: value
+            .get("target")
+            .filter(|target| target.get("type").and_then(Value::as_str) == Some("pane"))
+            .and_then(|target| target.get("paneId"))
+            .and_then(Value::as_str)
+            .filter(|id| !id.is_empty())
+            .map(str::to_string),
     })
 }
 
@@ -67,10 +105,37 @@ pub fn unread_count(rows: &[HistoryRow]) -> usize {
     rows.iter().filter(|row| !row.read).count()
 }
 
-/// The rows the list shows: all of them, or only the unread ones.
-pub fn visible(rows: &[HistoryRow], unread_only: bool) -> Vec<&HistoryRow> {
+/// The sources that have at least one row, in the filter's order.
+pub fn sources_present(rows: &[HistoryRow]) -> Vec<&'static str> {
+    SOURCES
+        .iter()
+        .map(|(key, _)| *key)
+        .filter(|key| rows.iter().any(|row| row.source_key() == *key))
+        .collect()
+}
+
+/// The label of a source key from [`SOURCES`].
+pub fn source_label(key: &str) -> &'static str {
+    SOURCES
+        .iter()
+        .find(|(known, _)| *known == key)
+        .map_or("App", |(_, label)| *label)
+}
+
+/// The rows the list shows: the chosen source, and only the unread ones when asked. `fresh` holds the ids that were unread on opening.
+pub fn visible<'a>(
+    rows: &'a [HistoryRow],
+    filter: &NotesFilter,
+    fresh: &HashSet<i64>,
+) -> Vec<&'a HistoryRow> {
     rows.iter()
-        .filter(|row| !unread_only || !row.read)
+        .filter(|row| {
+            filter
+                .source
+                .as_deref()
+                .is_none_or(|source| row.source_key() == source)
+        })
+        .filter(|row| !filter.unread_only || fresh.contains(&row.id))
         .collect()
 }
 
@@ -104,6 +169,19 @@ pub fn clear_summary(rows: &[HistoryRow]) -> String {
         .map(|(name, entries)| format!("{name} {}", entries.len()))
         .collect();
     format!("{noun} ({})", parts.join(", "))
+}
+
+/// Marks every saved entry read, as the Electron list does when it opens. Writes only when something was unread.
+pub fn mark_read(folder: &Path) -> Result<(), String> {
+    let mut list = load_notifications(folder);
+    let unread = |item: &Value| item.get("read").and_then(Value::as_bool) == Some(false);
+    if !list.iter().any(unread) {
+        return Ok(());
+    }
+    for item in list.iter_mut() {
+        item["read"] = json!(true);
+    }
+    save_notifications(folder, &Value::Array(list))
 }
 
 /// Empties the saved history in `folder`.

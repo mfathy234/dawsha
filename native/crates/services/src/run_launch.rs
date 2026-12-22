@@ -6,6 +6,8 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use dawsha_winsafe::{is_running, process_tree, TreeProcess};
+
 use crate::error::{ServiceError, ServiceResult};
 use crate::run_commands::RunCommand;
 
@@ -178,11 +180,27 @@ pub fn kill_run_tree(pid: u32) -> ServiceResult<()> {
 }
 
 fn kill_windows_tree(pid: u32) -> ServiceResult<()> {
+    let tree = process_tree(pid);
+    let root_stopped = run_taskkill(&["/PID", &pid.to_string(), "/T", "/F"])?;
+    if tree.is_empty() {
+        return if root_stopped {
+            Ok(())
+        } else {
+            Err(tree_not_stopped())
+        };
+    }
+    finish_tree(&tree, |process| {
+        run_taskkill(&["/PID", &process.pid.to_string(), "/F"]).map(|_| ())
+    })
+}
+
+/// Runs taskkill with `args` and waits up to TREE_TIMEOUT. Returns whether taskkill exited successfully.
+fn run_taskkill(args: &[&str]) -> ServiceResult<bool> {
     let root = env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
     let taskkill = PathBuf::from(root).join("System32").join("taskkill.exe");
     let mut command = Command::new(taskkill);
     command
-        .args(["/PID", &pid.to_string(), "/T", "/F"])
+        .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -191,11 +209,7 @@ fn kill_windows_tree(pid: u32) -> ServiceResult<()> {
     let deadline = Instant::now() + TREE_TIMEOUT;
     loop {
         if let Some(status) = child.try_wait()? {
-            return if status.success() {
-                Ok(())
-            } else {
-                Err(ServiceError::new("Could not stop the run process tree."))
-            };
+            return Ok(status.success());
         }
         if Instant::now() > deadline {
             let _ = child.kill();
@@ -205,6 +219,43 @@ fn kill_windows_tree(pid: u32) -> ServiceResult<()> {
         }
         thread::sleep(Duration::from_millis(20));
     }
+}
+
+/// Waits for every process of `tree` to be gone. Any process still confirmed running gets one forced kill, then a second wait.
+/// Taskkill's exit status is not trusted: it fails when a tree member exits on its own during the call.
+fn finish_tree(
+    tree: &[TreeProcess],
+    mut kill: impl FnMut(&TreeProcess) -> ServiceResult<()>,
+) -> ServiceResult<()> {
+    if all_gone(tree) {
+        return Ok(());
+    }
+    for process in tree.iter().filter(|process| is_running(process)) {
+        kill(process)?;
+    }
+    if all_gone(tree) {
+        Ok(())
+    } else {
+        Err(tree_not_stopped())
+    }
+}
+
+/// Whether no process of `tree` is still running within SETTLE.
+fn all_gone(tree: &[TreeProcess]) -> bool {
+    let deadline = Instant::now() + SETTLE;
+    loop {
+        if !tree.iter().any(is_running) {
+            return true;
+        }
+        if Instant::now() > deadline {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn tree_not_stopped() -> ServiceError {
+    ServiceError::new("Could not stop the run process tree.")
 }
 
 fn kill_unix_tree(pid: u32) -> ServiceResult<()> {
@@ -238,4 +289,30 @@ fn process_present(pid: u32) -> bool {
         .status()
         .map(|s| s.success())
         .unwrap_or(false)
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use std::process::Command;
+
+    use super::*;
+
+    #[test]
+    fn a_confirmed_survivor_is_killed_by_pid() {
+        let mut ping = Command::new("ping")
+            .args(["-n", "30", "127.0.0.1"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("start ping");
+        let tree = process_tree(ping.id());
+        assert_eq!(tree.len(), 1);
+        let outcome = finish_tree(&tree, |process| {
+            run_taskkill(&["/PID", &process.pid.to_string(), "/F"]).map(|_| ())
+        });
+        assert!(outcome.is_ok());
+        assert!(!is_running(&tree[0]));
+        let _ = ping.wait();
+    }
 }

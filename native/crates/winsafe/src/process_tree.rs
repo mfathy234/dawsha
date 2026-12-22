@@ -1,241 +1,157 @@
-//! Lists non-interactive Claude and Codex processes and their agent ancestors.
+//! Reads a process and its descendants from one Toolhelp snapshot, and confirms by creation time that a pid still names the same process (CreateToolhelp32Snapshot, GetProcessTimes).
 
-use std::time::SystemTime;
-
-/// An agent family found in the current user's process tree.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AgentKind {
-    /// Claude Code.
-    Claude,
-    /// Codex.
-    Codex,
-}
-
-/// A non-interactive agent process with its only approved inherited environment values.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WorkerProcess {
-    /// Operating system process id.
+/// One process of a tree: its pid and its creation time, which tells a reused pid apart from the original process.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TreeProcess {
+    /// The process id.
     pub pid: u32,
-    /// Operating system parent process id.
-    pub parent_pid: u32,
-    /// Agent executable kind.
-    pub agent: AgentKind,
-    /// Process creation time.
-    pub started_at: SystemTime,
-    /// Current working directory read from process parameters.
-    pub cwd: String,
-    /// Claude session id inherited by this process.
-    pub claude_id: Option<String>,
-    /// Codex thread id inherited by this process.
-    pub codex_id: Option<String>,
+    /// The creation time in 100-nanosecond FILETIME ticks.
+    pub created: u64,
 }
 
-/// An agent ancestor used only to decide which inherited id names a worker's parent.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AgentAncestor {
-    /// Operating system process id.
-    pub pid: u32,
-    /// Operating system parent process id.
-    pub parent_pid: u32,
-    /// Agent executable kind, when this ancestor is Claude or Codex.
-    pub agent: Option<AgentKind>,
-}
-
-/// The worker processes and their agent ancestors.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct ProcessSnapshot {
-    /// Non-interactive Claude and Codex processes of the current user.
-    pub workers: Vec<WorkerProcess>,
-    /// Ancestors of those workers, with no command lines or environment values.
-    pub ancestors: Vec<AgentAncestor>,
-}
-
-/// Reads a process snapshot. Non-Windows builds do not inspect processes.
-#[cfg(not(windows))]
-pub fn snapshot() -> Result<ProcessSnapshot, String> {
-    Ok(ProcessSnapshot::default())
-}
-
-/// Reads a process snapshot without returning command lines, tokens, or unapproved environment values.
+/// The process `pid` and every descendant of it, root first. Empty when the root cannot be inspected.
 #[cfg(windows)]
-pub fn snapshot() -> Result<ProcessSnapshot, String> {
-    read_windows_snapshot()
-        .ok_or_else(|| "The current user's agent processes could not be read.".to_string())
-}
-
-#[cfg(windows)]
-fn read_windows_snapshot() -> Option<ProcessSnapshot> {
-    use serde_json::Value;
-    use std::process::Command;
-
-    let script = r#"$ErrorActionPreference='Stop'; $me=[Security.Principal.WindowsIdentity]::GetCurrent().Name; $all=Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,Name,CommandLine; $rows=@(); foreach($p in $all){ try { $owner=$p.GetOwner(); if($owner.ReturnValue -ne 0 -or (($owner.Domain+'\'+$owner.User) -ine $me)){continue} } catch { continue }; $agent=$p.Name -in @('claude.exe','codex.exe'); $rows+=@{pid=[uint32]$p.ProcessId; parent_pid=[uint32]$p.ParentProcessId; name=$(if($agent){$p.Name}else{''}); command_line=$(if($agent){[string]$p.CommandLine}else{''})} }; ConvertTo-Json -Compress -Depth 3 -InputObject @($rows)"#;
-    let output = Command::new(
-        std::env::var_os("SystemRoot")?
-            .to_string_lossy()
-            .to_string()
-            + r"\System32\WindowsPowerShell\v1.0\powershell.exe",
-    )
-    .args(["-NoProfile", "-NonInteractive", "-Command", script])
-    .output()
-    .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let raw: Value = serde_json::from_slice(&output.stdout).ok()?;
-    let rows = raw.as_array()?;
-    let mut parsed = Vec::new();
-    for row in rows {
-        let Some(pid) = row
-            .get("pid")
-            .and_then(Value::as_u64)
-            .and_then(|v| u32::try_from(v).ok())
-        else {
-            continue;
-        };
-        let Some(parent_pid) = row
-            .get("parent_pid")
-            .and_then(Value::as_u64)
-            .and_then(|v| u32::try_from(v).ok())
-        else {
-            continue;
-        };
-        let Some(name) = row.get("name").and_then(Value::as_str) else {
-            continue;
-        };
-        let Some(agent) = kind_from_name(name) else {
-            continue;
-        };
-        let Some(command_line) = row.get("command_line").and_then(Value::as_str) else {
-            continue;
-        };
-        if !is_worker_command(agent, command_line) {
-            continue;
-        }
-        let Some(environment) = crate::agent_process_environment(pid) else {
-            continue;
-        };
-        let started_at = environment.started_at;
-        parsed.push(WorkerProcess {
-            pid,
-            parent_pid,
-            agent,
-            started_at,
-            cwd: environment.current_directory,
-            claude_id: environment.claude_session_id,
-            codex_id: environment.codex_thread_id,
-        });
-    }
-    let mut ancestors = Vec::new();
-    for worker in &parsed {
-        let mut parent = worker.parent_pid;
-        for _ in 0..32 {
-            if parent == 0
-                || ancestors
-                    .iter()
-                    .any(|entry: &AgentAncestor| entry.pid == parent)
-            {
-                break;
+pub fn process_tree(pid: u32) -> Vec<TreeProcess> {
+    use windows_tree::{children_of, identity, parent_links};
+    let Some(root) = identity(pid) else {
+        return Vec::new();
+    };
+    let links = parent_links();
+    let mut tree = vec![root];
+    let mut next = 0;
+    while next < tree.len() {
+        let parent = tree[next];
+        for child_pid in children_of(&links, parent.pid) {
+            if tree.iter().any(|known| known.pid == child_pid) {
+                continue;
             }
-            let Some(row) = rows
-                .iter()
-                .find(|row| row.get("pid").and_then(Value::as_u64) == Some(u64::from(parent)))
-            else {
-                break;
-            };
-            #[allow(clippy::unnecessary_option_map_or_else)]
-            let parent_pid = row
-                .get("parent_pid")
-                .and_then(Value::as_u64)
-                .and_then(|v| u32::try_from(v).ok())
-                .map_or_else(|| 0_u32, |value| value);
-            let name = row
-                .get("name")
-                .and_then(Value::as_str)
-                .map_or("", |value| value);
-            ancestors.push(AgentAncestor {
-                pid: parent,
-                parent_pid,
-                agent: kind_from_name(name),
-            });
-            parent = parent_pid;
+            if let Some(child) = identity(child_pid).filter(|child| child.created >= parent.created)
+            {
+                tree.push(child);
+            }
+        }
+        next += 1;
+    }
+    tree
+}
+
+/// Outside Windows there is no process tree to read.
+#[cfg(not(windows))]
+pub fn process_tree(_pid: u32) -> Vec<TreeProcess> {
+    Vec::new()
+}
+
+/// Whether `process` is still running as the same process: its pid is alive, its creation time matches and it has not exited.
+#[cfg(windows)]
+pub fn is_running(process: &TreeProcess) -> bool {
+    use windows_tree::{creation_ticks, open, still_active};
+    let Some(handle) = open(process.pid) else {
+        return false;
+    };
+    creation_ticks(&handle) == Some(process.created) && still_active(&handle)
+}
+
+/// Outside Windows no process is reported as running.
+#[cfg(not(windows))]
+pub fn is_running(_process: &TreeProcess) -> bool {
+    false
+}
+
+#[cfg(windows)]
+mod windows_tree {
+    use std::mem::size_of;
+
+    use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, STILL_ACTIVE};
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+        TH32CS_SNAPPROCESS,
+    };
+    use windows::Win32::System::Threading::{
+        GetExitCodeProcess, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+
+    use super::TreeProcess;
+
+    /// An open kernel handle, closed exactly once when dropped.
+    pub(super) struct Handle(HANDLE);
+
+    impl Drop for Handle {
+        #[allow(unsafe_code)]
+        fn drop(&mut self) {
+            // SAFETY: the handle came from a successful OpenProcess or CreateToolhelp32Snapshot call and is closed only here.
+            let _ = unsafe { CloseHandle(self.0) };
         }
     }
-    Some(ProcessSnapshot {
-        workers: parsed,
-        ancestors,
-    })
-}
 
-#[cfg(windows)]
-fn kind_from_name(name: &str) -> Option<AgentKind> {
-    if name.eq_ignore_ascii_case("claude.exe") {
-        Some(AgentKind::Claude)
-    } else if name.eq_ignore_ascii_case("codex.exe") {
-        Some(AgentKind::Codex)
-    } else {
-        None
+    /// Opens a process for limited queries. None when the pid has no process or Windows refuses it.
+    #[allow(unsafe_code)]
+    pub(super) fn open(pid: u32) -> Option<Handle> {
+        // SAFETY: OpenProcess takes plain values and returns a new handle that the Handle wrapper owns.
+        unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }
+            .ok()
+            .map(Handle)
     }
-}
 
-#[cfg(windows)]
-fn is_worker_command(agent: AgentKind, command_line: &str) -> bool {
-    let mut args = Vec::new();
-    let mut word = String::new();
-    let mut quoted = false;
-    for character in command_line.chars() {
-        match character {
-            '"' => quoted = !quoted,
-            value if value.is_whitespace() && !quoted => {
-                if !word.is_empty() {
-                    args.push(std::mem::take(&mut word));
+    /// The creation time of an open process, in FILETIME ticks.
+    #[allow(unsafe_code)]
+    pub(super) fn creation_ticks(handle: &Handle) -> Option<u64> {
+        let mut created = FILETIME::default();
+        let mut exited = FILETIME::default();
+        let mut kernel = FILETIME::default();
+        let mut user = FILETIME::default();
+        // SAFETY: GetProcessTimes writes four FILETIME values into the live locals passed by pointer, on an open handle.
+        unsafe { GetProcessTimes(handle.0, &mut created, &mut exited, &mut kernel, &mut user) }
+            .ok()?;
+        Some((u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime))
+    }
+
+    /// Whether an open process has not exited yet.
+    #[allow(unsafe_code)]
+    pub(super) fn still_active(handle: &Handle) -> bool {
+        let mut code = 0u32;
+        // SAFETY: GetExitCodeProcess writes one u32 into the live local passed by pointer, on an open handle.
+        let read = unsafe { GetExitCodeProcess(handle.0, &mut code) };
+        read.is_ok() && code == STILL_ACTIVE.0 as u32
+    }
+
+    /// The pid and creation time of a process, or None when it cannot be inspected.
+    pub(super) fn identity(pid: u32) -> Option<TreeProcess> {
+        let handle = open(pid)?;
+        let created = creation_ticks(&handle)?;
+        Some(TreeProcess { pid, created })
+    }
+
+    /// Every (pid, parent pid) pair in one process snapshot. Empty when the snapshot cannot be taken.
+    #[allow(unsafe_code)]
+    pub(super) fn parent_links() -> Vec<(u32, u32)> {
+        // SAFETY: the snapshot handle is owned by the Handle wrapper and closed once. PROCESSENTRY32W is written only through
+        // the pointer to a live local whose dwSize is set before the first call, as the Toolhelp API requires.
+        unsafe {
+            let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).map(Handle) else {
+                return Vec::new();
+            };
+            let mut entry = PROCESSENTRY32W {
+                dwSize: size_of::<PROCESSENTRY32W>() as u32,
+                ..Default::default()
+            };
+            let mut links = Vec::new();
+            if Process32FirstW(snapshot.0, &mut entry).is_err() {
+                return links;
+            }
+            loop {
+                links.push((entry.th32ProcessID, entry.th32ParentProcessID));
+                if Process32NextW(snapshot.0, &mut entry).is_err() {
+                    return links;
                 }
             }
-            value => word.push(value),
         }
     }
-    if !word.is_empty() {
-        args.push(word);
-    }
-    let rest = args.iter().skip(1);
-    if args
-        .iter()
-        .any(|arg| arg == "--app-server" || arg == "app-server")
-    {
-        return false;
-    }
-    match agent {
-        AgentKind::Claude => rest.into_iter().any(|arg| arg == "-p" || arg == "--print"),
-        AgentKind::Codex => rest.into_iter().any(|arg| arg == "exec"),
-    }
-}
 
-#[cfg(test)]
-mod tests {
-    //! Command classification uses fake command lines and never queries processes.
-
-    use super::{is_worker_command, AgentKind};
-
-    #[test]
-    fn only_non_interactive_agent_commands_are_workers() {
-        assert!(is_worker_command(
-            AgentKind::Codex,
-            r#""C:\Tools\codex.exe" exec --full-auto"#
-        ));
-        assert!(is_worker_command(
-            AgentKind::Claude,
-            r#""C:\Tools\claude.exe" --print hello"#
-        ));
-        assert!(!is_worker_command(
-            AgentKind::Codex,
-            r#""C:\Tools\codex.exe""#
-        ));
-        assert!(!is_worker_command(
-            AgentKind::Codex,
-            r#""C:\Tools\codex.exe" --app-server"#
-        ));
-        assert!(!is_worker_command(
-            AgentKind::Claude,
-            r#""C:\Tools\claude.exe" --interactive"#
-        ));
+    /// The pids whose parent is `parent`, excluding the process itself.
+    pub(super) fn children_of(links: &[(u32, u32)], parent: u32) -> impl Iterator<Item = u32> + '_ {
+        links
+            .iter()
+            .filter(move |(pid, parent_pid)| *parent_pid == parent && *pid != parent)
+            .map(|(pid, _)| *pid)
     }
 }

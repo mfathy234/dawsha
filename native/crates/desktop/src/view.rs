@@ -73,7 +73,7 @@ use self::settings::settings_panel;
 use self::sidebar::close_button;
 use self::sidebar::sidebar;
 use self::terminal::terminal_text;
-use self::top_bar::{new_session_menu, status_toast, top_bar};
+use self::top_bar::{more_menu, new_session_menu, status_toast, top_bar};
 use crate::theme::COMPANION_SIZE;
 
 /// The window `window`: the Mini window's contents for the Mini window, otherwise the main window.
@@ -114,6 +114,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     }
     if app.show_new {
         layers = layers.push(new_session_menu(app, p));
+    }
+    if app.show_more {
+        layers = layers.push(more_menu(app, p));
     }
     if app.clips.open {
         layers = layers.push(clips_menu(app, p));
