@@ -259,7 +259,6 @@ impl ServicesState {
         self.view = crate::services_view::ViewState {
             chosen: view.chosen,
             runs_open: view.runs_open,
-            all_ports: view.all_ports,
             usage: view.usage,
             followed: view.followed,
             run_filter: view.run_filter,

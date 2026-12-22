@@ -176,7 +176,7 @@ fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
         utilities.push(
             ui::btn(&look, Kind::Ghost, name)
                 .size(Size::Sm)
-                .on_press(Msg::OpenAccountSwitcher)
+                .on_press(Msg::ToggleLimits)
                 .into(),
         );
     }

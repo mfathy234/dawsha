@@ -88,6 +88,17 @@ fn option<'a, M: Clone + 'a>(
     .into()
 }
 
+/// A menu row that may be checked, marked when the keyboard is on it.
+pub fn menu_item_at<'a, M: Clone + 'a>(
+    look: &Look,
+    lead: Lead<'a, M>,
+    label: impl Into<String>,
+    state: (bool, bool),
+    on_press: Option<M>,
+) -> Element<'a, M> {
+    option(look, lead, label.into(), None, state, on_press)
+}
+
 /// A menu row with a second line saying what it does. A checked row shows a check; a row without a message is dimmed
 /// and cannot be pressed.
 pub fn menu_entry<'a, M: Clone + 'a>(

@@ -32,6 +32,8 @@ pub enum Verb {
     Run,
     /// Empty a list of entries.
     Clear,
+    /// Install a newer version of a program.
+    Update,
 }
 
 impl Verb {
@@ -48,12 +50,13 @@ impl Verb {
             Verb::Restore => "Restore",
             Verb::Run => "Run",
             Verb::Clear => "Clear",
+            Verb::Update => "Update",
         }
     }
 
     /// Whether the action loses something.
     pub fn destructive(self) -> bool {
-        !matches!(self, Verb::Restore | Verb::Run)
+        !matches!(self, Verb::Restore | Verb::Run | Verb::Update)
     }
 }
 

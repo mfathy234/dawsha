@@ -12,6 +12,9 @@ mod agent_panes;
 mod agent_send;
 mod agent_state;
 mod agent_ui;
+mod agent_update;
+pub(crate) use self::agent_update::request as agent_update_request;
+pub use self::agent_update::AgentUpdateMsg;
 mod apply;
 mod ask;
 pub mod automation;
@@ -488,6 +491,10 @@ pub struct App {
     pub ask: AskState,
     /// Whether the top bar's More menu of folded views is open.
     pub show_more: bool,
+    /// "Limits by agent" is open under the top bar.
+    pub show_limits: bool,
+    /// `dawsha update-agents`, while it looks and asks.
+    pub agent_update: self::agent_update::AgentUpdate,
     /// The saved sessions for the current folder, once listed; None while loading.
     pub resumable: Option<Vec<ResumeEntry>>,
     /// Project folders whose native session directories are missing.
@@ -1234,6 +1241,14 @@ pub enum Msg {
     AccountAction(AccountOp),
     /// Open or close an account's rare actions menu.
     AccountMenu(Option<String>),
+    /// Opens or closes "Limits by agent" under the top bar's rings.
+    ToggleLimits,
+    /// The question of `dawsha update-agents`.
+    AgentUpdate(self::agent_update::AgentUpdateMsg),
+    /// Something pressed inside that popover: it closes and the message is handled.
+    FromLimits(Box<Msg>),
+    /// Settings, on the Accounts page.
+    ManageAccounts,
     /// Start dragging a saved account card.
     AccountDragStart(String),
     /// Point a dragged account at another card.
@@ -1780,6 +1795,8 @@ impl App {
             show_new: false,
             ask: AskState::default(),
             show_more: false,
+            show_limits: false,
+            agent_update: Default::default(),
             resumable: None,
             resume_missing: Vec::new(),
             resume_stamps: HashMap::new(),
@@ -1892,7 +1909,7 @@ impl App {
             services: ServicesState::new(),
             delivery: crate::delivery_ui::DeliveryState::default(),
             work: crate::work_ui::WorkState::default(),
-            team_board: crate::team_board_ui::TeamBoardState::default(),
+            team_board: Default::default(),
             connected_accounts: crate::connected_accounts_ui::ConnectedAccountsState::default(),
             files,
             file_launcher: Arc::new(crate::file_actions::SystemProgramLauncher),
@@ -1973,6 +1990,7 @@ impl App {
             home: HomeState::default(),
             ops: crate::ops_feed::OpsState::default(),
         };
+        app.settings.board_filters.apply(&mut app.team_board);
         crate::ui::fonts::set_choice(crate::ui::fonts::FontChoice {
             ui: app.settings.ui_font.clone(),
             code: app.settings.code_font.clone(),
@@ -2728,6 +2746,26 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             let _ = accounts_act(app, op);
         }
         Msg::AccountMenu(id) => app.panel.accounts.account_menu = id,
+        Msg::AgentUpdate(message) => return self::agent_update::update(app, message),
+        Msg::ToggleLimits => {
+            app.show_limits = !app.show_limits;
+            if app.show_limits {
+                self::panel::accounts_read(app);
+            }
+        }
+        Msg::FromLimits(message) => {
+            app.show_limits = false;
+            return update(app, *message);
+        }
+        Msg::ManageAccounts => {
+            let opening = if app.show_settings {
+                Task::none()
+            } else {
+                update(app, Msg::ToggleSettings)
+            };
+            let section = update(app, Msg::SettingsSectionChanged(SettingsSection::Accounts));
+            return Task::batch([opening, section]);
+        }
         Msg::AccountDragStart(id) => {
             if !app.panel.accounts.busy {
                 app.panel.accounts.drag_source = Some(id.clone());
@@ -3770,6 +3808,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
                 app.services.page = crate::services_ui::Page::Databases;
             }
             app.show_more = false;
+            app.show_limits = false;
             resize_all(app);
             if layout == Layout::Chat {
                 return chat::open(app);
@@ -3818,6 +3857,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             app.show_folders = false;
             app.show_new = false;
             app.show_more = false;
+            app.show_limits = false;
             background::close_settings(app);
             if app.show_resume {
                 app.resumable = None;
@@ -3954,6 +3994,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             app.resume_check_request = app.resume_check_request.saturating_add(1);
             app.show_folders = !app.show_folders;
             app.show_more = false;
+            app.show_limits = false;
             background::close_settings(app);
             app.show_new = false;
         }
@@ -3966,6 +4007,7 @@ fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
             app.show_folders = false;
             app.show_resume = false;
             app.show_more = false;
+            app.show_limits = false;
             background::close_settings(app);
         }
         Msg::ToggleMore => clips::toggle_more(app),

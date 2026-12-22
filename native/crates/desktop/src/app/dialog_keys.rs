@@ -36,6 +36,20 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if app.keyboard.sheet.is_some() {
         return Some(Msg::Commands(super::palette::CommandMsg::CloseSheet));
     }
+    if app.agent_update.ask.is_some() {
+        return Some(Msg::AgentUpdate(
+            super::agent_update::AgentUpdateMsg::Cancel,
+        ));
+    }
+    if app.show_limits {
+        return Some(Msg::ToggleLimits);
+    }
+    if app.home.board.ask_reset {
+        return Some(Msg::HomeBoard(super::HomeBoardMsg::CancelReset));
+    }
+    if app.home.board.pip_dialog.is_some() {
+        return Some(Msg::HomeBoard(super::HomeBoardMsg::ClosePip));
+    }
     if app.automation_dialog_open() {
         return Some(Msg::Automation(super::automation::AutomationMsg::Dismiss));
     }

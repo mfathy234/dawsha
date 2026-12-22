@@ -252,6 +252,13 @@ pub(super) fn blocks<'a>(app: &App, look: &Look) -> Vec<Block<'a>> {
             s.companion,
             Some(Msg::SetCompanion(!s.companion)),
         ),
+        action(
+            look,
+            "Customize",
+            Some("Coat, accessory, behaviour and quiet hours in one place.".into()),
+            "Customize Pip…",
+            Some(Msg::HomeBoard(crate::app::HomeBoardMsg::CustomizePip)),
+        ),
         choice(
             look,
             "Sessions grid",

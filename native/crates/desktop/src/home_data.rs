@@ -75,6 +75,12 @@ pub struct HomeLoad {
 pub struct HomeBoard {
     /// Whether the cards can be shown, hidden and moved.
     pub editing: bool,
+    /// The card being resized and the size it had when its corner was taken.
+    pub resizing: Option<(String, u16, u16)>,
+    /// The times typed in "Customize Pip" while it is open.
+    pub pip_dialog: Option<(String, String)>,
+    /// Whether Reset is being asked about.
+    pub ask_reset: bool,
     /// The card being dragged.
     pub dragged: Option<String>,
     /// The agent the day is narrowed to.
