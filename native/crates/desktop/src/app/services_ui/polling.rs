@@ -1,6 +1,7 @@
 //! Polling and command actions for the Services layout.
 
 use super::*;
+use crate::app::services_view_ui as view_ui;
 use crate::services_pages::pane_roots;
 use std::time::Instant;
 
@@ -18,7 +19,6 @@ fn pane_pids(app: &App) -> Vec<(u64, u32)> {
 
 /// Reads the dev ports and samples the selected service again when their throttles have passed. Home reads the ports too.
 pub fn services_tick(app: &mut App, now: Instant) -> Task<Msg> {
-    pages::container_log_tick(app);
     let on_services = app.layout == Layout::Services;
     let mut tasks = Vec::new();
     if !on_services {
@@ -58,10 +58,14 @@ pub fn services_tick(app: &mut App, now: Instant) -> Task<Msg> {
     if on_services {
         let sampling_enabled =
             app.services.page != Page::Performance || app.services.performance.sampling_enabled();
-        if sampling_enabled && ui::due(app.services.sample_next, now, app.services.sample_busy) {
+        if app.services.page == Page::Performance
+            && sampling_enabled
+            && ui::due(app.services.sample_next, now, app.services.sample_busy)
+        {
             app.services.sample_next = Some(now + ui::SAMPLE_EVERY);
-            tasks.extend(sample(app));
+            tasks.extend(pages::sample_performance(app));
         }
+        tasks.extend(view_ui::tick(app, now));
         tasks.push(pages::containers_tick(app, now));
         if app.services.page == Page::Performance
             && ui::due(
@@ -146,32 +150,4 @@ fn read_ports(app: &App, force: bool) -> Task<Msg> {
     Task::perform(async move { runtime.ports(force) }, |result| {
         wrap(ServicesMsg::Ports(result))
     })
-}
-
-/// Samples the Performance items on that page, or else the process of the selected run when it has one that is alive.
-fn sample(app: &mut App) -> Option<Task<Msg>> {
-    if app.services.page == Page::Performance {
-        if !app.services.performance.sampling_enabled() {
-            return None;
-        }
-        return pages::sample_performance(app);
-    }
-    let run = app.services.selected_run()?.clone();
-    let pid = app
-        .services
-        .runtime
-        .run_pids()
-        .iter()
-        .find(|root| root.id == run.id)
-        .map(|root| root.pid)?;
-    app.services.sample_busy = true;
-    let runtime = Arc::clone(&app.services.runtime);
-    let at = ui::now_millis();
-    Some(Task::perform(
-        async move {
-            let live = runtime.sample(&[pid], &[]);
-            ui::readings_for(&live, &run.id, pid)
-        },
-        move |readings| wrap(ServicesMsg::Sampled { at, readings }),
-    ))
 }

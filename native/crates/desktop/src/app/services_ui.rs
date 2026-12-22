@@ -10,6 +10,7 @@ use dawsha_services::service_history::Reading;
 use iced::Task;
 
 use super::services_pages_ui as pages;
+use super::services_view_ui as view_ui;
 use super::{App, Layout, Msg};
 use crate::services_pages::{keep_picks, toggle_pick};
 use crate::services_ui::{self as ui, Ask, Msg as ServicesMsg, Page};
@@ -34,16 +35,23 @@ pub(super) fn services_show(app: &mut App) -> Task<Msg> {
     app.services
         .runtime
         .load_overrides(app.settings.run_commands.clone());
-    let Some(folder) = app.settings.folder.clone() else {
+    let Some(folder) = view_ui::shown_folder(app) else {
         app.services.reset_for(None);
         app.services.error = Some(NO_FOLDER.to_string());
         return Task::none();
     };
+    app.services.view.chosen = Some(folder.clone());
     if app.services.folder.as_deref() != Some(folder.as_str()) {
         app.services.reset_for(Some(folder.clone()));
     }
     app.services.ports_next = None;
     app.services.sample_next = None;
+    app.services.view.stamp = 0;
+    if view_ui::logs_shown(app) {
+        if let Some(id) = &app.services.container_id {
+            app.services.runtime.start_container_log(id);
+        }
+    }
     if app.services.discovered.is_some() || app.services.discovering {
         return Task::none();
     }
@@ -269,12 +277,13 @@ pub(super) fn services_update(app: &mut App, message: ServicesMsg) -> Task<Msg> 
         }
         ServicesMsg::LogQuery(text) => {
             app.services.log_query = text;
-            Task::none()
+            view_ui::rows(app)
         }
         ServicesMsg::LogLevel(level) => {
             app.services.log_level = level;
-            Task::none()
+            view_ui::rows(app)
         }
+        ServicesMsg::View(message) => view_ui::update(app, message),
         ServicesMsg::Refresh => refresh(app),
         ServicesMsg::Page(page) => pages::page(app, page),
         ServicesMsg::ToggleMore => {
@@ -460,6 +469,15 @@ pub(super) fn refresh(app: &mut App) -> Task<Msg> {
     app.services.ports_next = None;
     app.services.sample_next = None;
     app.services.containers_next = None;
+    if app
+        .services
+        .live_requests
+        .as_ref()
+        .is_some_and(|(_, data)| data.closed)
+    {
+        app.services.live_requests = None;
+        app.services.live_requests_next = None;
+    }
     match app.services.folder.clone() {
         Some(folder) if !app.services.discovering => discover(app, folder),
         _ => Task::none(),
@@ -494,6 +512,9 @@ fn ports_read(app: &mut App, result: Result<PortsSnapshot, String>) -> Task<Msg>
         Ok(snapshot) => {
             app.services.ports = Some(snapshot);
             app.services.ports_error = None;
+            if app.services.view.followed.is_some() && view_ui::followed_port(app).is_none() {
+                return view_ui::project_output(app);
+            }
         }
         Err(error) => app.services.ports_error = Some(error),
     }

@@ -9,6 +9,7 @@ pub mod blocks;
 pub mod board;
 pub mod button;
 pub mod card;
+pub mod chart;
 pub mod chip;
 pub mod code_layout;
 pub mod code_view;
@@ -61,6 +62,7 @@ pub mod states;
 mod surface;
 pub mod svg_path;
 pub mod switch;
+pub mod table;
 pub mod tabs;
 pub mod theme_card;
 pub mod tokens;
@@ -81,6 +83,7 @@ pub use button::{
     split_with_icon, tip_on, IconSize, Kind, Size,
 };
 pub use card::{anchor, card, card_button, card_headed, region, seam, seam_v, speech, tile, Tile};
+pub use chart::{chart, Chart};
 pub use chip::{avatar, chip, counter, mark, tinted, ChipSize, Tone};
 pub use code_view::{editor as code_editor_view, file_lines as code_file_lines};
 pub use context_area::context_area;
@@ -106,7 +109,7 @@ pub use markdown::{
 pub use menu::{menu, menu_group, menu_item, menu_row, menu_separator, popup_layer, toast, Anchor};
 pub use notice::notice;
 pub use pane::{pane_frame, pane_header, pane_title, state_mark};
-pub use picker::{picker, Choice};
+pub use picker::{picker, select_field, Choice};
 pub use popover::anchored;
 pub use project_icon::project_icon;
 pub use review::{
@@ -122,6 +125,7 @@ pub use splitter::{splitter, SeamEdge, SplitAxis};
 pub use states::{
     callout, empty, empty_line, empty_page, error_block, loading, skeleton, Severity,
 };
+pub use table::{line_band, link, state_word, sunk, table_row, well};
 pub use tabs::{panel_tabs, tab, tab_maybe, tabs, tabs_fill, PanelTabItem};
 pub use typo::{
     clamp_lines, fill_line, fit_text, fit_width, line, sample, t, tc, text_width, Role,

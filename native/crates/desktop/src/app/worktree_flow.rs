@@ -211,6 +211,11 @@ fn start_agent(app: &mut App, index: usize, cwd: String, prompt: Option<String>)
 /// Starts launcher `index` in the chosen folder and types `text` into it without sending it.
 pub(super) fn start_unsent(app: &mut App, index: usize, text: String) {
     let cwd = app.settings.folder.clone().unwrap_or_default();
+    start_unsent_in(app, index, text, cwd);
+}
+
+/// [`start_unsent`] in a chosen folder.
+pub(super) fn start_unsent_in(app: &mut App, index: usize, text: String, cwd: String) {
     let skip = app.panes.iter().map(|p| p.snapshot.session).collect();
     spawn_launcher(app, index, Vec::new(), cwd.clone());
     app.pending_prompts.push(PendingPrompt {

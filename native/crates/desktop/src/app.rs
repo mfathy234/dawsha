@@ -58,6 +58,7 @@ mod review_nav;
 pub use resume::missing_project_notice;
 mod services_pages_ui;
 mod services_ui;
+pub(crate) mod services_view_ui;
 mod session;
 mod settings_transfer;
 mod shell_history;
