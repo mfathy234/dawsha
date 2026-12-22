@@ -67,14 +67,14 @@ pub(crate) fn paint(look: &Look, kind: Kind, status: iced::widget::button::Statu
     let base = match kind {
         Kind::Default => match status {
             Hovered => Paint {
-                bg: mix(p.text, p.raised, 7.0),
+                bg: mix(p.text, p.raised, 5.0),
                 ink: p.text,
-                border: alpha(p.text, 28.0),
+                border: look.line,
             },
             Pressed => Paint {
                 bg: mix(p.text, p.raised, 12.0),
                 ink: p.text,
-                border: alpha(p.text, 28.0),
+                border: look.line,
             },
             _ => Paint {
                 bg: p.raised,
@@ -84,7 +84,7 @@ pub(crate) fn paint(look: &Look, kind: Kind, status: iced::widget::button::Statu
         },
         Kind::Primary => Paint {
             bg: match status {
-                Hovered => look.accent_hover,
+                Hovered => mix(p.accent, Color::WHITE, 92.0),
                 Pressed => look.accent_press,
                 _ => p.accent,
             },
@@ -93,7 +93,7 @@ pub(crate) fn paint(look: &Look, kind: Kind, status: iced::widget::button::Statu
         },
         Kind::Danger => Paint {
             bg: match status {
-                Hovered => mix(look.danger_fill, Color::WHITE, 90.0),
+                Hovered => mix(look.danger_fill, Color::WHITE, 92.0),
                 Pressed => mix(look.danger_fill, Color::BLACK, 90.0),
                 _ => look.danger_fill,
             },
@@ -102,8 +102,8 @@ pub(crate) fn paint(look: &Look, kind: Kind, status: iced::widget::button::Statu
         },
         Kind::DangerQuiet => Paint {
             bg: match status {
-                Hovered => look.danger_soft,
-                Pressed => mix(p.err, p.surface, 22.0),
+                Hovered => look.hover,
+                Pressed => look.press,
                 _ => clear,
             },
             ink: p.err,
@@ -165,11 +165,43 @@ pub(crate) fn style(paint: Paint, radius: Radius) -> iced::widget::button::Style
         text_color: paint.ink,
         border: Border {
             color: paint.border,
-            width: 1.0,
+            width: if paint.border.a > 0.0 { 1.0 } else { 0.0 },
             radius,
         },
         ..iced::widget::button::Style::default()
     }
+}
+
+/// The corner of a button: a pill, or a small round for a quiet destructive link.
+fn corner(kind: Kind) -> f32 {
+    if kind == Kind::DangerQuiet {
+        R_CONTROL
+    } else {
+        R_PILL
+    }
+}
+
+/// The style a labelled button of `kind` draws in `status`.
+pub fn button_style(
+    look: &Look,
+    kind: Kind,
+    status: iced::widget::button::Status,
+) -> iced::widget::button::Style {
+    style(paint(look, kind, status), corner(kind).into())
+}
+
+/// The style a round icon button draws in `status`; `on` marks a pressed-in toggle.
+pub fn icon_style(
+    look: &Look,
+    on: bool,
+    status: iced::widget::button::Status,
+) -> iced::widget::button::Style {
+    let mut paint = paint(look, Kind::Ghost, status);
+    if on {
+        paint.bg = look.accent_soft;
+        paint.ink = look.accent_ink;
+    }
+    style(paint, R_PILL.into())
 }
 
 /// A labelled button. Build with [`btn`], add parts, then convert into an element.
@@ -274,7 +306,11 @@ impl<'a, M: Clone + 'a> From<Btn<'a, M>> for Element<'a, M> {
     fn from(b: Btn<'a, M>) -> Self {
         let look = b.look;
         let kind = b.kind;
-        let (height, pad) = b.size.metrics();
+        let (height, pad) = if kind == Kind::DangerQuiet {
+            (H_MD, SP2)
+        } else {
+            b.size.metrics()
+        };
         let ink_at_rest = paint(&look, kind, iced::widget::button::Status::Active).ink;
         let icon_size = if matches!(b.size, Size::Xs | Size::Sm) {
             ICON_SM
@@ -312,7 +348,7 @@ impl<'a, M: Clone + 'a> From<Btn<'a, M>> for Element<'a, M> {
             .width(width)
             .padding(Padding::from([0.0, pad]))
             .on_press_maybe(b.on_press)
-            .style(move |_, status| style(paint(&look, kind, status), R_PILL.into()))
+            .style(move |_, status| button_style(&look, kind, status))
             .into()
     }
 }
@@ -372,14 +408,7 @@ pub fn icon_btn<'a, M: Clone + 'a>(
         .height(Length::Fixed(side))
         .padding(0)
         .on_press_maybe(on_press)
-        .style(move |_, status| {
-            let mut paint = paint(&look, Kind::Ghost, status);
-            if on {
-                paint.bg = look.accent_soft;
-                paint.ink = look.accent_ink;
-            }
-            style(paint, R_PILL.into())
-        });
+        .style(move |_, status| icon_style(&look, on, status));
     tip_on(&look, button, tip)
 }
 
@@ -630,7 +659,10 @@ pub fn run_button<'a, M: Clone + 'a>(
 
 /// A split half: clear at rest (the shared pill shows), its own hover and press colours otherwise.
 fn over_pill(look: &Look, kind: Kind, status: iced::widget::button::Status) -> Paint {
-    let painted = borderless(paint(look, kind, status));
+    let mut painted = borderless(paint(look, kind, status));
+    if kind == Kind::Primary && status == iced::widget::button::Status::Hovered {
+        painted.bg = look.accent_hover;
+    }
     if status == iced::widget::button::Status::Active {
         Paint {
             bg: Color::TRANSPARENT,

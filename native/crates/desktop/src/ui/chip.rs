@@ -57,6 +57,18 @@ pub fn tone_colors(look: &Look, tone: Tone) -> (Color, Color) {
     }
 }
 
+/// The pill behind a chip of `tone`.
+pub fn chip_style(look: &Look, tone: Tone) -> container::Style {
+    container::Style {
+        background: Some(Background::Color(tone_colors(look, tone).0)),
+        border: Border {
+            radius: R_PILL.into(),
+            ..Border::default()
+        },
+        ..container::Style::default()
+    }
+}
+
 /// A chip. Build with [`chip`], then convert into an element.
 pub struct Chip<M> {
     look: Look,
@@ -119,7 +131,8 @@ impl<M: Clone> Chip<M> {
 impl<'a, M: Clone + 'a> From<Chip<M>> for Element<'a, M> {
     fn from(c: Chip<M>) -> Self {
         let look = c.look;
-        let (fill, ink) = tone_colors(&look, c.tone);
+        let tone = c.tone;
+        let (fill, ink) = tone_colors(&look, tone);
         let (height, pad, role, icon_size, dot) = match c.size {
             ChipSize::Sm => (H_XS, SP2, Role::Caption, 12.0, 6.0),
             ChipSize::Md => (22.0, 10.0, Role::Secondary, ICON_SM, 7.0),
@@ -159,16 +172,7 @@ impl<'a, M: Clone + 'a> From<Chip<M>> for Element<'a, M> {
             .padding(Padding::from([0.0, pad]))
             .align_y(Vertical::Center);
         match c.on_press {
-            None => face
-                .style(move |_| container::Style {
-                    background: Some(Background::Color(fill)),
-                    border: Border {
-                        radius: R_PILL.into(),
-                        ..Border::default()
-                    },
-                    ..container::Style::default()
-                })
-                .into(),
+            None => face.style(move |_| chip_style(&look, tone)).into(),
             Some(message) => super::press::press(face)
                 .padding(0)
                 .on_press(message)
