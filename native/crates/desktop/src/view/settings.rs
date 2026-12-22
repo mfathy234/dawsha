@@ -866,6 +866,7 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
         ]
         .spacing(ui::tokens::SP4)
         .into(),
+        SettingsSection::Shortcuts => super::shortcut_settings::card(app, &look),
         SettingsSection::Appearance => column![
             theme_rows(app, look),
             background_card(app, look),
@@ -955,6 +956,10 @@ fn section_heading(section: SettingsSection) -> (&'static str, &'static str) {
         SettingsSection::General => (
             "General",
             "Keyboard shortcut, sidebar, recordings and setup.",
+        ),
+        SettingsSection::Shortcuts => (
+            "Keyboard shortcuts",
+            "Choose a shortcut, then press a key combination. Esc cancels, Backspace removes it.",
         ),
         SettingsSection::Appearance => ("Appearance", "How Dawsha looks. Changes apply at once."),
         SettingsSection::ProjectSetup => (

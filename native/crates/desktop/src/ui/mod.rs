@@ -28,6 +28,7 @@ pub mod markdown;
 pub mod menu;
 pub mod motion;
 pub mod nav;
+pub mod palette;
 pub mod pane;
 pub mod pip;
 pub mod popover;

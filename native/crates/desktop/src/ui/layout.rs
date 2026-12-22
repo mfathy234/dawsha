@@ -314,6 +314,23 @@ pub fn scroll_fit<'a, M: 'a>(
     .into()
 }
 
+/// [`scroll_watched`] with an id, so the list can also be scrolled from code.
+pub fn scroll_listed<'a, M: 'a>(
+    look: &Look,
+    id: iced::widget::Id,
+    content: impl Into<Element<'a, M>>,
+    on_scroll: impl Fn(scrollable::Viewport) -> M + 'a,
+) -> Element<'a, M> {
+    let look = *look;
+    scrollable(content)
+        .id(id)
+        .direction(thin())
+        .height(Length::Fill)
+        .on_scroll(on_scroll)
+        .style(move |theme, status| scroll_style(&look, theme, status))
+        .into()
+}
+
 fn thin() -> scrollable::Direction {
     scrollable::Direction::Vertical(
         scrollable::Scrollbar::new()

@@ -1,0 +1,151 @@
+//! The commands made from what is open: one per session and project, the Claude accounts, and the
+//! other agents a chat can move to.
+
+use super::Command;
+use crate::app::sidebar::{self, SidebarMsg};
+use crate::app::{App, Layout, Msg};
+use crate::pane::Kind;
+use crate::panel::{Confirm, PanelTab};
+use crate::services::AccountOp;
+
+const AGENTS: [(Kind, &str, &str, usize); 3] = [
+    (Kind::Claude, "claude", "Claude", 1),
+    (Kind::Codex, "codex", "Codex", 2),
+    (Kind::Antigravity, "agy", "Antigravity", 3),
+];
+
+fn entry(id: String, title: String, group: &'static str, run: Msg) -> Command {
+    Command {
+        id,
+        title,
+        group,
+        keywords: None,
+        hint: None,
+        mark: None,
+        search_only: false,
+        keys: Vec::new(),
+        scope_grid: false,
+        run: vec![run],
+    }
+}
+
+fn sessions(app: &App) -> Vec<Command> {
+    let projects = sidebar::projects(app);
+    sidebar::sessions(app)
+        .into_iter()
+        .map(|session| {
+            let mut command = entry(
+                format!("session:{}", session.id),
+                format!("{} · {}", session.pane + 1, session.title),
+                "Sessions",
+                Msg::Sidebar(SidebarMsg::Open(session.id)),
+            );
+            command.hint = projects
+                .iter()
+                .find(|p| p.id == session.project)
+                .map(|p| p.name.clone());
+            command.mark = app
+                .panes
+                .get(session.pane)
+                .map(|p| p.kind)
+                .filter(|kind| *kind != Kind::Shell);
+            command
+        })
+        .collect()
+}
+
+fn projects(app: &App) -> Vec<Command> {
+    sidebar::projects(app)
+        .into_iter()
+        .filter(|project| !project.id.is_empty())
+        .flat_map(|project| {
+            AGENTS.map(|(kind, id, name, launcher)| {
+                let mut command = entry(
+                    format!("project:{}:{id}", project.id),
+                    format!("Start {name} in {}", project.name),
+                    "Projects",
+                    Msg::Sidebar(SidebarMsg::Start(project.id.clone(), launcher)),
+                );
+                command.mark = Some(kind);
+                command.keywords =
+                    (kind == Kind::Antigravity).then(|| "agy antigravity gemini".to_string());
+                command.search_only = kind != Kind::Claude;
+                command
+            })
+        })
+        .collect()
+}
+
+fn accounts(app: &App) -> Vec<Command> {
+    let Some(view) = app.panel.accounts.view.as_ref().filter(|v| v.available) else {
+        return Vec::new();
+    };
+    let mut commands: Vec<Command> = view
+        .rows
+        .iter()
+        .filter(|row| !row.active)
+        .map(|row| {
+            let ask = Msg::AskAccount(Confirm {
+                op: AccountOp::Switch(row.id.clone()),
+                label: row.name.clone(),
+            });
+            let mut command = entry(
+                format!("account:{}", row.id),
+                format!("Switch Claude account to {}", row.name),
+                "Actions",
+                ask,
+            );
+            command.hint = (row.name != row.email).then(|| row.email.clone());
+            command.mark = Some(Kind::Claude);
+            command.search_only = true;
+            command.keywords = Some(format!(
+                "claude account login switch {} {}",
+                row.email, row.name
+            ));
+            command
+        })
+        .collect();
+    let mut manage = entry(
+        "account.manage".into(),
+        "Manage Claude accounts".into(),
+        "Actions",
+        Msg::Sidebar(SidebarMsg::ShowPanel(PanelTab::Accounts)),
+    );
+    manage.keywords = Some("claude accounts settings switch login".into());
+    manage.search_only = true;
+    commands.push(manage);
+    commands
+}
+
+/// In the chat: move it to another agent's session.
+fn chat_switches(app: &App) -> Vec<Command> {
+    if app.layout != Layout::Chat {
+        return Vec::new();
+    }
+    let active_kind = app.chat.active_kind();
+    AGENTS
+        .iter()
+        .filter(|(kind, ..)| Some(*kind) != active_kind)
+        .filter_map(|&(kind, id, name, _)| {
+            let pane = app.panes.iter().find(|p| p.kind == kind && !p.ended())?;
+            let mut command = entry(
+                format!("relay.switch:{id}"),
+                format!("Switch to {name}"),
+                "Actions",
+                Msg::ChatSwitch(pane.snapshot.session),
+            );
+            command.keywords = Some("relay chat agent switch active baton".into());
+            command.mark = Some(kind);
+            Some(command)
+        })
+        .collect()
+}
+
+/// Every command of this kind, in the Electron app's order.
+pub(super) fn commands(app: &App) -> Vec<Command> {
+    let mut commands = sessions(app);
+    commands.extend(projects(app));
+    commands.extend(accounts(app));
+    commands.extend(chat_switches(app));
+    commands
+}

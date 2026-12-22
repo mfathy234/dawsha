@@ -54,6 +54,7 @@ mod missions;
 mod missions_details;
 mod missions_wizard;
 mod notify_history;
+pub(crate) mod palette;
 mod pane_head;
 mod panel;
 mod pr_watch;
@@ -66,6 +67,8 @@ mod services_local;
 mod services_pages;
 mod session;
 pub(crate) mod settings;
+mod shortcut_settings;
+pub mod shortcut_sheet;
 mod sidebar;
 mod skills;
 mod terminal;
@@ -271,6 +274,16 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     }
     if let Some(catch_up) = &app.catch_up {
         layers = layers.push(dialogs::catch_up_dialog(catch_up, p));
+    }
+    for layer in [
+        shortcut_settings::restore_layer(app, p),
+        shortcut_sheet::sheet_layer(app, p),
+        palette::palette_layer(app, p),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        layers = layers.push(layer);
     }
     let dragging = app.panel.accounts.drag_source.is_some();
     crate::ui::on_release_anywhere(layers, dragging.then_some(Msg::AccountDragCancel))

@@ -1,0 +1,206 @@
+//! When each command of the table can run, and the messages that run it.
+
+use crate::app::clips::{ClipsMsg, NotesMsg};
+use crate::app::sidebar::{self, SidebarMsg};
+use crate::app::tools::{ToolPage, ToolsMsg};
+use crate::app::{App, Layout, Msg, PaneGitStatus};
+use crate::delivery_ui::DeliveryMsg;
+use crate::files_ui::{FilesMode, FilesMsg, ScmQuickAction};
+use crate::frame::model::State;
+use crate::panel::PanelTab;
+use crate::updates::{UpdateMode, UpdateStatus};
+use dawsha_lsp::nav_client::NavQuery;
+use dawsha_lsp::nav_extras::CallDirection;
+
+fn session(app: &App) -> Option<u64> {
+    app.panes.get(app.focused).map(|p| p.snapshot.session.0)
+}
+
+/// The folder of the focused pane, once the supervisor has reported it.
+fn folder(app: &App) -> Option<&str> {
+    let pane = app.panes.get(app.focused)?;
+    pane.launch.as_ref().map(|launch| launch.cwd.as_str())
+}
+
+fn in_repository(app: &App) -> bool {
+    folder(app).is_some_and(|f| matches!(app.pane_git_status.get(f), Some(PaneGitStatus::Ready(_))))
+}
+
+/// The next session after the focused one that waits for the user or finished unseen.
+fn next_attention(app: &App) -> Option<u64> {
+    let waiting = sidebar::sessions(app)
+        .into_iter()
+        .filter(|s| matches!(s.state, State::Needs | State::Done))
+        .collect::<Vec<_>>();
+    waiting
+        .iter()
+        .find(|s| s.pane > app.focused)
+        .or_else(|| waiting.first())
+        .map(|s| s.id)
+}
+
+fn pane_number(id: &str) -> Option<usize> {
+    let number: usize = id.strip_prefix("pane.focus-")?.parse().ok()?;
+    number.checked_sub(1)
+}
+
+/// Whether the command can do something now.
+pub(super) fn enabled(app: &App, id: &str) -> bool {
+    let has_pane = app.panes.get(app.focused).is_some();
+    let files = app.layout == Layout::Files;
+    if let Some(index) = pane_number(id) {
+        return index < app.panes.len();
+    }
+    match id {
+        "pane.maximize" | "pane.next" | "pane.previous" | "pane.inventory" | "pane.details"
+        | "pane.close" => has_pane,
+        "pane.next-attention" => next_attention(app).is_some(),
+        "pane.diff" | "git.switch" | "git.stash" | "git.stash-pop" | "git.fetch" => {
+            folder(app).is_some()
+        }
+        "pane.changes" => in_repository(app),
+        "view.sidebar" => !matches!(app.layout, Layout::Files | Layout::Databases),
+        "pane.find" | "files.back" | "files.forward" | "files.replace" => files,
+        "files.branch" => files && app.files.folder.is_some(),
+        "files.definition"
+        | "files.implementation"
+        | "files.references"
+        | "files.rename"
+        | "files.calls" => files && app.files.active.is_some(),
+        "http.new" => app.http.workspace.is_some(),
+        "view.grid-layout" => app.layout != Layout::Grid,
+        "view.session-panel" => super::is_sessions(app.layout),
+        "app.updates" => {
+            app.update.mode != UpdateMode::Dev
+                && !matches!(
+                    app.update.status,
+                    UpdateStatus::Checking | UpdateStatus::Downloading
+                )
+        }
+        "project.cleanup-worktrees" => app.settings.folder.is_some(),
+        _ => true,
+    }
+}
+
+fn tool(page: ToolPage) -> Vec<Msg> {
+    vec![
+        Msg::SetLayout(Layout::Tools),
+        Msg::Tools(ToolsMsg::Select(page)),
+    ]
+}
+
+/// Source control of the focused pane's folder, then `next`.
+fn in_git(app: &App, next: FilesMsg) -> Vec<Msg> {
+    vec![Msg::OpenPaneGit(app.focused), Msg::Files(next)]
+}
+
+fn pane_messages(app: &App, id: &str) -> Vec<Msg> {
+    let on = |message: fn(u64) -> SidebarMsg| {
+        session(app)
+            .map(|s| vec![Msg::Sidebar(message(s))])
+            .unwrap_or_default()
+    };
+    match id {
+        "pane.maximize" if app.layout == Layout::Focus => {
+            vec![Msg::Sidebar(SidebarMsg::Restore)]
+        }
+        "pane.maximize" => on(SidebarMsg::Maximize),
+        "pane.next" => vec![Msg::Cycle(true)],
+        "pane.previous" => vec![Msg::Cycle(false)],
+        "pane.next-attention" => next_attention(app)
+            .map(|s| vec![Msg::Sidebar(SidebarMsg::Open(s))])
+            .unwrap_or_default(),
+        "pane.find" => {
+            vec![Msg::Files(FilesMsg::SetMode(FilesMode::Search))]
+        }
+        "pane.diff" | "pane.changes" => vec![Msg::OpenPaneGit(app.focused)],
+        "git.switch" => in_git(app, FilesMsg::ScmBranches),
+        "git.stash" => in_git(app, FilesMsg::ScmQuick(ScmQuickAction::Stash)),
+        "git.stash-pop" => in_git(app, FilesMsg::ScmQuick(ScmQuickAction::StashPop)),
+        "git.fetch" => in_git(app, FilesMsg::ScmQuick(ScmQuickAction::Fetch)),
+        "pane.inventory" | "pane.details" => on(SidebarMsg::PaneInfo),
+        "pane.close" => vec![Msg::AskClose(app.focused)],
+        _ => pane_number(id)
+            .map(|index| vec![Msg::Focus(index)])
+            .unwrap_or_default(),
+    }
+}
+
+fn files_messages(id: &str) -> Vec<Msg> {
+    let message = match id {
+        "files.definition" => FilesMsg::NavigationGo(NavQuery::Definition),
+        "files.implementation" => FilesMsg::NavigationGo(NavQuery::Implementation),
+        "files.references" => FilesMsg::NavigationGo(NavQuery::References),
+        "files.back" => FilesMsg::NavigationBack,
+        "files.forward" => FilesMsg::NavigationForward,
+        "files.rename" => FilesMsg::NavigationRenameStart,
+        "files.calls" => FilesMsg::NavigationCalls(CallDirection::Incoming),
+        _ => return Vec::new(),
+    };
+    vec![Msg::Files(message)]
+}
+
+fn view_messages(app: &App, id: &str) -> Vec<Msg> {
+    let layout = |layout| vec![Msg::SetLayout(layout)];
+    let panel = |tab| vec![Msg::Sidebar(SidebarMsg::ShowPanel(tab))];
+    let settings = || (!app.show_settings).then_some(Msg::ToggleSettings);
+    match id {
+        "view.sidebar" => vec![Msg::Sidebar(SidebarMsg::Collapse)],
+        "sidebar.filter" => vec![Msg::Sidebar(SidebarMsg::Find)],
+        "view.files" => layout(Layout::Files),
+        "view.missions" => layout(Layout::Missions),
+        "view.work" => layout(Layout::Delivery),
+        "view.home" => layout(Layout::Home),
+        "view.grid-layout" => layout(Layout::Grid),
+        "view.grid" if super::is_sessions(app.layout) => layout(app.layout),
+        "view.grid" => layout(Layout::Grid),
+        "view.skills" => panel(PanelTab::Skills),
+        "view.usage" => panel(PanelTab::Usage),
+        "view.session-panel" if app.panel.open => vec![Msg::TogglePanel],
+        "view.session-panel" => panel(PanelTab::Session),
+        "view.settings" => settings().into_iter().collect(),
+        "app.theme" => settings()
+            .into_iter()
+            .chain([Msg::SettingsScroll(0.0)])
+            .collect(),
+        "view.mini" => vec![Msg::ToggleMini],
+        _ => Vec::new(),
+    }
+}
+
+/// The messages that run the command, in order.
+pub(super) fn messages(app: &App, id: &str) -> Vec<Msg> {
+    match id {
+        "session.new" if !app.show_new => vec![Msg::ToggleNew],
+        "session.resume" if !app.show_resume => vec![Msg::ToggleResume],
+        "files.branch" => vec![
+            Msg::Files(FilesMsg::SetMode(FilesMode::SourceControl)),
+            Msg::Files(FilesMsg::ScmBranches),
+        ],
+        "tools.jwt" => tool(ToolPage::Jwt),
+        "tools.json" => tool(ToolPage::Json),
+        "tools.encrypt" => tool(ToolPage::Encrypt),
+        "tools.regex" => tool(ToolPage::Regex),
+        "tools.diff" => tool(ToolPage::Diff),
+        "tools.converter" => tool(ToolPage::Converter),
+        "http.open" => vec![Msg::SetLayout(Layout::Http)],
+        "http.new" => vec![
+            Msg::SetLayout(Layout::Http),
+            Msg::Http(crate::app::http::HttpMsg::AddRequest),
+        ],
+        "app.shortcuts" => vec![Msg::Commands(crate::app::palette::CommandMsg::OpenSheet)],
+        "app.updates" => vec![Msg::CheckUpdates],
+        "project.cleanup-worktrees" => vec![
+            Msg::SetLayout(Layout::Delivery),
+            Msg::Delivery(DeliveryMsg::OpenCleanup),
+        ],
+        "notifications.open" if !app.notes.open => vec![Msg::Notes(NotesMsg::Toggle)],
+        "clipboard.open" if !app.clips.open => vec![Msg::Clips(ClipsMsg::Toggle)],
+        "settings.export" => vec![Msg::ExportSettings],
+        "settings.import" => vec![Msg::ImportSettings],
+        _ if id.starts_with("pane.") || id.starts_with("git.") => pane_messages(app, id),
+        "files.replace" => vec![Msg::Files(FilesMsg::SetMode(FilesMode::SourceControl))],
+        _ if id.starts_with("files.") => files_messages(id),
+        _ => view_messages(app, id),
+    }
+}

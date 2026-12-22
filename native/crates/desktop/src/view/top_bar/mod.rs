@@ -7,7 +7,6 @@ mod menus;
 pub(super) use menus::{more_menu, new_session_menu, status_toast, view_menu};
 
 use crate::app::clips::{ClipsMsg, NotesMsg};
-use crate::app::sidebar::SidebarMsg;
 use crate::app::{App, Layout, Msg};
 use crate::theme::Palette;
 use crate::ui::nav::NavEntry;
@@ -236,9 +235,9 @@ fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
         |icon, tip, on, message| ui::icon_btn(&look, icon, tip, IconSize::Lg, on, Some(message));
     utilities.push(tool(
         icons::SEARCH,
-        "Find a session · Ctrl+K",
+        "Search",
         false,
-        Msg::Sidebar(SidebarMsg::Find),
+        Msg::Commands(crate::app::palette::CommandMsg::Open),
     ));
     utilities.push(tool(
         ui::frame_icons::CLIPBOARD,

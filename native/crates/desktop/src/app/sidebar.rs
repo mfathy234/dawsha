@@ -100,7 +100,7 @@ pub struct SidebarState {
 pub enum SidebarMsg {
     /// The find field changed.
     Filter(String),
-    /// Ctrl+K or the top bar's search: show the sidebar and type in the find field.
+    /// Show the sidebar and type in the find field.
     Find,
     /// The list scrolled.
     Scrolled(f32),

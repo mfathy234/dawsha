@@ -255,29 +255,6 @@ pub(crate) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
     let keyboard::Event::KeyPressed { key, modifiers, .. } = event else {
         return Some(Task::none());
     };
-    if modifiers.alt() && !modifiers.control() && !modifiers.shift() {
-        match key {
-            Key::Named(Named::ArrowLeft) => {
-                return Some(Task::done(Msg::Files(FilesMsg::NavigationBack)));
-            }
-            Key::Named(Named::ArrowRight) => {
-                return Some(Task::done(Msg::Files(FilesMsg::NavigationForward)));
-            }
-            _ => {}
-        }
-    }
-    if let Key::Named(Named::F12) = key {
-        return Some(Task::done(Msg::Files(FilesMsg::NavigationGo(
-            if modifiers.shift() {
-                dawsha_lsp::nav_client::NavQuery::References
-            } else {
-                dawsha_lsp::nav_client::NavQuery::Definition
-            },
-        ))));
-    }
-    if let Key::Named(Named::F2) = key {
-        return Some(Task::done(Msg::Files(FilesMsg::NavigationRenameStart)));
-    }
     if modifiers.control()
         && !modifiers.alt()
         && matches!(key, Key::Character(value) if value.eq_ignore_ascii_case("k"))
@@ -293,14 +270,6 @@ pub(crate) fn key(app: &mut App, event: &keyboard::Event) -> Option<Task<Msg>> {
         {
             return Some(Task::done(Msg::Files(FilesMsg::NavigationHover)));
         }
-    }
-    if modifiers.control()
-        && modifiers.shift()
-        && matches!(key, Key::Character(value) if value.eq_ignore_ascii_case("h"))
-    {
-        return Some(Task::done(Msg::Files(FilesMsg::NavigationCalls(
-            dawsha_lsp::nav_extras::CallDirection::Incoming,
-        ))));
     }
     if modifiers.control()
         && !modifiers.alt()
