@@ -57,17 +57,16 @@ fn metrics(mono: bool) -> (f32, f32, Font) {
     (size, line, font)
 }
 
+type OnInput<'a, M> = Box<dyn Fn(String) -> M + 'a>;
+
 fn input<'a, M: Clone + 'a>(
     placeholder: &str,
     value: &str,
     (size, line, font): (f32, f32, Font),
-    height: f32,
-    side: f32,
-    paint: (Color, Color, Color),
-    background: (Color, Color),
+    (height, side): (f32, f32),
+    (paint, background): ((Color, Color, Color), (Color, Color)),
     secure: bool,
-    on_input: Option<Box<dyn Fn(String) -> M + 'a>>,
-    on_submit: Option<M>,
+    (on_input, on_submit): (Option<OnInput<'a, M>>, Option<M>),
 ) -> text_input::TextInput<'a, M> {
     let (value_color, faint, selection) = paint;
     let (rest, focused) = background;
@@ -201,13 +200,13 @@ pub fn cell<'a, M: Clone + 'a>(
         placeholder,
         value,
         face,
-        height,
-        side,
-        (ink, look.p.text3, alpha(look.p.accent, 35.0)),
-        (Color::TRANSPARENT, look.hover),
+        (height, side),
+        (
+            (ink, look.p.text3, alpha(look.p.accent, 35.0)),
+            (Color::TRANSPARENT, look.hover),
+        ),
         style.secure,
-        on_input,
-        None,
+        (on_input, None),
     );
     let painted = if dressed {
         spans(look, &parts, ink, style.off)
@@ -235,13 +234,13 @@ pub fn address<'a, M: Clone + 'a>(
         placeholder,
         value,
         face,
-        height,
-        0.0,
-        (look.p.text, look.p.text3, alpha(look.p.accent, 35.0)),
-        (Color::TRANSPARENT, Color::TRANSPARENT),
+        (height, 0.0),
+        (
+            (look.p.text, look.p.text3, alpha(look.p.accent, 35.0)),
+            (Color::TRANSPARENT, Color::TRANSPARENT),
+        ),
         false,
-        Some(Box::new(on_input)),
-        Some(on_submit),
+        (Some(Box::new(on_input)), Some(on_submit)),
     );
     let painted = if has_variable {
         spans(look, &parts, look.p.text, false)

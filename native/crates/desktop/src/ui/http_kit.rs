@@ -98,8 +98,7 @@ pub(super) fn face<'a, M: Clone + 'a>(
     height: Length,
     padding: Padding,
     on_press: Option<M>,
-    rest: Color,
-    hover: Color,
+    (rest, hover): (Color, Color),
     radius: Radius,
     ring: Color,
 ) -> super::press::Press<'a, M> {
@@ -201,12 +200,14 @@ pub fn pill_tab<'a, M: Clone + 'a>(
         Length::Fixed(28.0),
         Padding::from([0.0, SP2]),
         Some(on_press),
-        Color::TRANSPARENT,
-        if selected {
-            Color::TRANSPARENT
-        } else {
-            look.hover
-        },
+        (
+            Color::TRANSPARENT,
+            if selected {
+                Color::TRANSPARENT
+            } else {
+                look.hover
+            },
+        ),
         radius,
         Color::TRANSPARENT,
     );
@@ -240,12 +241,14 @@ pub fn request_tab<'a, M: Clone + 'a>(
         Length::Fixed(31.0),
         Padding::from([0.0, 10.0]),
         Some(on_press),
-        Color::TRANSPARENT,
-        if selected {
-            Color::TRANSPARENT
-        } else {
-            look.hover
-        },
+        (
+            Color::TRANSPARENT,
+            if selected {
+                Color::TRANSPARENT
+            } else {
+                look.hover
+            },
+        ),
         radius,
         Color::TRANSPARENT,
     );
@@ -271,12 +274,14 @@ pub fn chips<'a, M: Clone + 'a>(look: &Look, items: Vec<(String, bool, M)>) -> E
             Length::Fixed(24.0),
             Padding::from([0.0, 10.0]),
             Some(message),
-            if on {
-                look.p.accent
-            } else {
-                Color::TRANSPARENT
-            },
-            if on { look.p.accent } else { look.hover },
+            (
+                if on {
+                    look.p.accent
+                } else {
+                    Color::TRANSPARENT
+                },
+                if on { look.p.accent } else { look.hover },
+            ),
             Radius::from(R_PILL),
             Color::TRANSPARENT,
         ));
@@ -317,8 +322,7 @@ pub fn radio<'a, M: Clone + 'a>(
         Length::Fixed(22.0),
         Padding::ZERO,
         Some(on_press),
-        Color::TRANSPARENT,
-        Color::TRANSPARENT,
+        (Color::TRANSPARENT, Color::TRANSPARENT),
         Radius::from(R_BADGE),
         Color::TRANSPARENT,
     )
@@ -343,16 +347,18 @@ pub fn tree_row<'a, M: Clone + 'a>(
             right: SP2,
         },
         Some(on_press),
-        if selected {
-            look.accent_soft
-        } else {
-            Color::TRANSPARENT
-        },
-        if selected {
-            look.accent_soft
-        } else {
-            look.hover
-        },
+        (
+            if selected {
+                look.accent_soft
+            } else {
+                Color::TRANSPARENT
+            },
+            if selected {
+                look.accent_soft
+            } else {
+                look.hover
+            },
+        ),
         Radius::from(R_TILE),
         Color::TRANSPARENT,
     )

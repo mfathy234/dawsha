@@ -31,8 +31,7 @@ pub fn method_button<'a, M: Clone + 'a>(look: &Look, method: &str, on_press: M) 
         Length::Fixed(34.0),
         Padding::from([0.0, 14.0]),
         Some(on_press),
-        look.p.raised,
-        look.p.pop,
+        (look.p.raised, look.p.pop),
         Radius::from(R_PILL),
         look.line,
     )
@@ -63,8 +62,7 @@ pub fn send_button<'a, M: Clone + 'a>(
         Length::Fixed(34.0),
         Padding::from([0.0, 18.0]),
         Some(on_press),
-        look.p.accent,
-        look.accent_hover,
+        (look.p.accent, look.accent_hover),
         Radius::from(R_PILL),
         Color::TRANSPARENT,
     )
@@ -93,8 +91,7 @@ pub fn drop_button<'a, M: Clone + 'a>(
         Length::Fixed(30.0),
         Padding::from([0.0, SP3]),
         Some(on_press),
-        Color::TRANSPARENT,
-        look.hover,
+        (Color::TRANSPARENT, look.hover),
         Radius::from(R_PILL),
         look.line,
     )
@@ -126,8 +123,7 @@ pub fn quiet<'a, M: Clone + 'a>(
         Length::Fixed(24.0),
         Padding::from([0.0, SP2]),
         Some(on_press),
-        if on { look.hover } else { Color::TRANSPARENT },
-        look.hover,
+        (if on { look.hover } else { Color::TRANSPARENT }, look.hover),
         Radius::from(R_PILL),
         Color::TRANSPARENT,
     )
