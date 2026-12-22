@@ -289,6 +289,27 @@ pub fn setting_row<'a, M: 'a>(
     .into()
 }
 
+/// [`setting_row`] for a card that already pads its sides, so the words line up with the card's own.
+pub fn setting_row_flush<'a, M: 'a>(
+    look: &Look,
+    title: impl Into<String>,
+    description: Option<String>,
+    control: impl Into<Element<'a, M>>,
+) -> Element<'a, M> {
+    let mut words = column![tc(look, Role::Label, Ink::Text, title.into())].spacing(2);
+    if let Some(description) = description {
+        words = words.push(tc(look, Role::Secondary, Ink::Text2, description));
+    }
+    container(
+        row![container(words).width(Length::Fill), control.into()]
+            .spacing(SP4)
+            .align_y(Vertical::Center),
+    )
+    .width(Length::Fill)
+    .padding(Padding::from([SP3, 0.0]))
+    .into()
+}
+
 /// A settings panel: rows in one card, separated by inset rules.
 pub fn panel<'a, M: 'a>(look: &Look, rows: Vec<Element<'a, M>>) -> Element<'a, M> {
     let mut col = column![];

@@ -2,6 +2,8 @@
 //! started Dawsha itself, and the pane id the status bridge and the window refer to.
 
 use dawsha_core::ids::SessionId;
+use dawsha_core::pane_token::PaneToken;
+use std::path::Path;
 
 /// Variables a parent agent session sets for its children. They are dropped from every session Dawsha starts, so
 /// Claude Code does not treat a new pane as a sub-session and stop saving its transcript.
@@ -34,6 +36,30 @@ pub fn pane_environment(session: SessionId) -> Vec<(String, String)> {
         ("DAWSHA_ENV".to_string(), "1".to_string()),
         ("DAWSHA_PANE_ID".to_string(), pane_id(session)),
     ]
+}
+
+/// A new secret from the operating system's secure random source, or None when it cannot give one.
+pub fn new_pane_token() -> Option<PaneToken> {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).ok()?;
+    Some(PaneToken::new(bytes))
+}
+
+/// The pane's secret and, when the `dawsha` program is in `programs`, where an agent finds it.
+pub fn control_environment(token: &PaneToken, programs: Option<&Path>) -> Vec<(String, String)> {
+    let mut env = vec![("DAWSHA_PANE_TOKEN".to_string(), token.hex())];
+    let name = if cfg!(windows) {
+        "dawsha.exe"
+    } else {
+        "dawsha"
+    };
+    if let Some(cli) = programs
+        .map(|folder| folder.join(name))
+        .filter(|p| p.is_file())
+    {
+        env.push(("DAWSHA_CLI".to_string(), cli.to_string_lossy().into_owned()));
+    }
+    env
 }
 
 /// What the window needs to find the agent session behind a pane: the process id (0 when unknown), the start time in

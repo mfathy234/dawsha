@@ -1,6 +1,8 @@
 //! This module provides functionality for parsing and serializing application settings.
 
 use crate::background_image::{clamp_dim, BLUR_DEFAULT, BLUR_MAX, DIM_DEFAULT, DIM_MAX};
+use crate::settings_agent::{opened_json, parse_opened, parse_status, status_json};
+pub use crate::settings_agent::{AgentOpened, AgentStatus};
 use dawsha_services::run_commands::{sanitize_run_overrides, RunOverride};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -153,6 +155,10 @@ pub struct Settings {
     pub folder: Option<String>,
     /// Folders used before, most recent first (at most [`RECENT_CAP`]).
     pub recent_folders: Vec<String>,
+    /// User-picked project icon files keyed by the project folder.
+    pub project_icons: BTreeMap<String, String>,
+    /// Optional CLI project names keyed by their canonical folder path.
+    pub project_names: BTreeMap<String, String>,
     /// Whether a session that needs the user shows a Windows notification.
     pub notify_needs: bool,
     /// Whether Claude and Codex limit warnings are shown.
@@ -187,8 +193,18 @@ pub struct Settings {
     pub worktree_setup: BTreeMap<String, String>,
     /// Folders whose merge-when-green the person already agreed to, so it is asked once per folder.
     pub merge_confirmed: BTreeSet<String>,
+    /// Folders whose GitHub pull requests should tidy their session/worktree after merge or close.
+    pub tidy_up: BTreeSet<String>,
+    /// The merge command of a project, when it is not the default.
+    pub merge_commands: BTreeMap<String, String>,
+    /// Why a saved session was closed by a tidy-up, by agent session id.
+    pub tidy_notes: BTreeMap<String, String>,
     /// The local run commands the user saved for each checkout, kept under `runCommands` as Electron keeps them.
     pub run_commands: Vec<RunOverride>,
+    /// Provider projects hidden on the Team Board.
+    pub devops_hidden_project_ids: Vec<String>,
+    /// Minutes between private provider refreshes.
+    pub devops_refresh_minutes: u64,
     /// Height of the Files bottom panel in pixels.
     pub files_panel_height: f32,
     /// Whether the Files bottom panel is expanded.
@@ -199,6 +215,12 @@ pub struct Settings {
     pub files_inspector_width: f32,
     /// Git starting points keyed by supervisor session id, saved with the session workspace.
     pub session_baselines: BTreeMap<String, serde_json::Value>,
+    /// The "Agents controlling Dawsha" switches.
+    pub agent_status: AgentStatus,
+    /// Whether regular agent chats may see their project's missions and create unapproved drafts.
+    pub mission_agent_access: bool,
+    /// Panes opened by an agent, keyed like `session_baselines`.
+    pub agent_opened: BTreeMap<String, AgentOpened>,
     /// The projects and how the sidebar was left.
     pub sidebar: crate::frame::project::SidebarPrefs,
     /// The user's own shortcuts by command id (Electron's `keybindings`).
@@ -260,6 +282,8 @@ impl Default for Settings {
             confirm_close: true,
             folder: None,
             recent_folders: Vec::new(),
+            project_icons: BTreeMap::new(),
+            project_names: BTreeMap::new(),
             notify_needs: true,
             warn_usage_limits: true,
             account_settings: dawsha_accounts::default_account_settings(),
@@ -277,12 +301,20 @@ impl Default for Settings {
             mini_idle_open: false,
             worktree_setup: BTreeMap::new(),
             merge_confirmed: BTreeSet::new(),
+            tidy_up: BTreeSet::new(),
+            merge_commands: BTreeMap::new(),
+            tidy_notes: BTreeMap::new(),
             run_commands: Vec::new(),
+            devops_hidden_project_ids: Vec::new(),
+            devops_refresh_minutes: 5,
             files_panel_height: 220.0,
             files_panel_open: false,
             files_explorer_width: 280.0,
             files_inspector_width: 260.0,
             session_baselines: BTreeMap::new(),
+            agent_status: AgentStatus::default(),
+            mission_agent_access: false,
+            agent_opened: BTreeMap::new(),
             sidebar: Default::default(),
             keybindings: Default::default(),
             palette_shortcut: crate::shortcuts::DEFAULT_PALETTE_SHORTCUT.into(),
@@ -509,6 +541,40 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
 
+    if let Some(v) = obj.get("projectIcons") {
+        match v.as_object() {
+            Some(entries) => {
+                settings.project_icons = entries
+                    .iter()
+                    .filter_map(|(folder, value)| {
+                        let clean = crate::recent::clean(folder)?;
+                        let path = value.as_str()?.trim();
+                        (!path.is_empty()).then(|| (clean, path.to_string()))
+                    })
+                    .collect();
+            }
+            None => warnings.push("projectIcons must be an object".into()),
+        }
+    }
+    if let Some(v) = obj.get("projectNames") {
+        match v.as_object() {
+            Some(entries) => {
+                settings.project_names = entries
+                    .iter()
+                    .filter_map(|(folder, name)| {
+                        let folder = crate::recent::clean(folder)?;
+                        let name = name.as_str()?.trim();
+                        (!name.is_empty()).then(|| (folder, name.to_string()))
+                    })
+                    .collect();
+                if settings.project_names.len() != entries.len() {
+                    warnings.push("projectNames must map folders to non-empty names".into());
+                }
+            }
+            None => warnings.push("projectNames must be an object".into()),
+        }
+    }
+
     if let Some(v) = obj.get("companionEnabled") {
         match v.as_bool() {
             Some(b) => settings.companion = b,
@@ -564,9 +630,21 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
 
+    if let Some(notes) = obj.get("tidyNotes").and_then(Value::as_object) {
+        settings.tidy_notes = notes
+            .iter()
+            .filter_map(|(id, note)| Some((id.clone(), note.as_str()?.to_string())))
+            .take(TIDY_NOTES_MAX)
+            .collect();
+    }
+
     if let Some(v) = obj.get("pullRequests") {
         match v.as_object() {
-            Some(entries) => settings.merge_confirmed = parse_confirmed(entries),
+            Some(entries) => {
+                settings.merge_confirmed = parse_confirmed(entries);
+                settings.tidy_up = parse_tidy_up(entries);
+                settings.merge_commands = parse_merge_commands(entries);
+            }
             None => warnings.push("pullRequests must be an object".into()),
         }
     }
@@ -579,6 +657,20 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
 
+    if let Some(v) = obj.get("devops") {
+        if let Some(ids) = v.get("hiddenProjectIds").and_then(Value::as_array) {
+            settings.devops_hidden_project_ids = ids
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect();
+        }
+        match v.get("refreshMinutes").and_then(Value::as_u64) {
+            Some(value @ (1 | 5 | 10 | 15)) => settings.devops_refresh_minutes = value,
+            Some(_) => warnings.push("devops.refreshMinutes is not supported".into()),
+            None => warnings.push("devops.refreshMinutes must be a number".into()),
+        }
+    }
     if let Some(v) = obj.get("filesPanelHeight") {
         match v.as_f64().filter(|height| height.is_finite()) {
             Some(height) => settings.files_panel_height = height.clamp(160.0, 2000.0) as f32,
@@ -625,6 +717,29 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         settings.folder.as_deref(),
         &mut warnings,
     );
+    if let Some(v) = obj.get("agentStatus") {
+        match v.as_object() {
+            Some(entries) => {
+                if entries.values().any(|value| !value.is_boolean()) {
+                    warnings.push("agentStatus switches must be booleans".into());
+                }
+                settings.agent_status = parse_status(v);
+            }
+            None => warnings.push("agentStatus must be an object".into()),
+        }
+    }
+    if let Some(v) = obj.get("missionAgentAccess") {
+        match v.as_bool() {
+            Some(b) => settings.mission_agent_access = b,
+            None => warnings.push("missionAgentAccess must be a boolean".into()),
+        }
+    }
+    if let Some(v) = obj.get("agentOpened") {
+        match v.as_object() {
+            Some(entries) => settings.agent_opened = parse_opened(entries),
+            None => warnings.push("agentOpened must be an object".into()),
+        }
+    }
 
     (settings, warnings)
 }
@@ -728,6 +843,33 @@ fn parse_confirmed(entries: &Map<String, Value>) -> BTreeSet<String> {
         .collect()
 }
 
+/// The folders whose pull request settings enable tidy after a merge.
+fn parse_tidy_up(entries: &Map<String, Value>) -> BTreeSet<String> {
+    entries
+        .iter()
+        .filter(|(_, raw)| raw.get("tidyUp").and_then(Value::as_bool) == Some(true))
+        .filter_map(|(folder, _)| crate::recent::clean(folder))
+        .collect()
+}
+
+/// The merge commands saved per project; a command that is too long or empty is left out.
+fn parse_merge_commands(entries: &Map<String, Value>) -> BTreeMap<String, String> {
+    entries
+        .iter()
+        .filter_map(|(folder, raw)| {
+            let command = raw.get("mergeCommand").and_then(Value::as_str)?.trim();
+            let usable = !command.is_empty() && command.len() <= MERGE_COMMAND_MAX;
+            usable.then(|| Some((crate::recent::clean(folder)?, command.to_string())))?
+        })
+        .collect()
+}
+
+/// How many closed sessions keep their tidy note.
+pub const TIDY_NOTES_MAX: usize = 100;
+
+/// The longest merge command kept.
+pub const MERGE_COMMAND_MAX: usize = 200;
+
 /// Reads a saved window place; the size must be positive and every number finite.
 fn parse_bounds(value: &Value) -> Option<MiniBounds> {
     let read = |key: &str| value.get(key).and_then(Value::as_f64).map(|n| n as f32);
@@ -745,11 +887,22 @@ fn parse_bounds(value: &Value) -> Option<MiniBounds> {
 pub fn to_json(settings: &Settings) -> String {
     let pull_requests: Map<String, Value> = settings
         .merge_confirmed
-        .iter()
-        .map(|folder| (folder.clone(), json!({ "mergeConfirmed": true })))
+        .union(&settings.tidy_up)
+        .chain(settings.merge_commands.keys())
+        .map(|folder| {
+            (
+                folder.clone(),
+                json!({
+                    "mergeConfirmed": settings.merge_confirmed.contains(folder),
+                    "tidyUp": settings.tidy_up.contains(folder),
+                    "mergeCommand": settings.merge_commands.get(folder).cloned().unwrap_or_default(),
+                }),
+            )
+        })
         .collect();
     let mut val = json!({
         "shell": settings.shell,
+        "tidyNotes": settings.tidy_notes,
         "fontSize": settings.font_size,
         "uiFont": settings.ui_font,
         "codeFont": settings.code_font,
@@ -759,6 +912,8 @@ pub fn to_json(settings: &Settings) -> String {
         "confirmClose": settings.confirm_close,
         "folder": settings.folder,
         "recentFolders": settings.recent_folders,
+        "projectIcons": settings.project_icons,
+        "projectNames": settings.project_names,
         "notifyNeeds": settings.notify_needs,
         "warnUsageLimits": settings.warn_usage_limits,
         "accounts": account_settings_json(&settings.account_settings),
@@ -786,6 +941,13 @@ pub fn to_json(settings: &Settings) -> String {
         "paletteRecent": settings.palette_recent,
         "pullRequests": pull_requests,
         "runCommands": run_overrides_json(&settings.run_commands),
+        "agentStatus": status_json(&settings.agent_status),
+        "missionAgentAccess": settings.mission_agent_access,
+        "agentOpened": opened_json(&settings.agent_opened),
+        "devops": {
+            "refreshMinutes": settings.devops_refresh_minutes,
+            "hiddenProjectIds": settings.devops_hidden_project_ids
+        },
         "filesPanelHeight": settings.files_panel_height,
         "filesPanelOpen": settings.files_panel_open,
         "filesExplorerWidth": settings.files_explorer_width,

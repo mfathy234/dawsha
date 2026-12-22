@@ -11,6 +11,15 @@ use iced::Element;
 pub(super) fn controls(state: &FilesDebugState, p: Palette) -> Element<'static, Msg> {
     let look = Look::new(p);
     let can_run = state.selected.is_some() && !state.starting;
+    let has_active = state.apps.iter().any(|app| {
+        matches!(
+            app.status,
+            dawsha_debug::model::AppStatus::Building
+                | dawsha_debug::model::AppStatus::Starting
+                | dawsha_debug::model::AppStatus::Running
+                | dawsha_debug::model::AppStatus::Stopping
+        )
+    });
     row![
         ui::btn(&look, Kind::Primary, "Run")
             .size(Size::Sm)
@@ -21,6 +30,9 @@ pub(super) fn controls(state: &FilesDebugState, p: Palette) -> Element<'static, 
         ui::btn(&look, Kind::Danger, "Stop")
             .size(Size::Sm)
             .on_press_maybe((!state.apps.is_empty()).then_some(Msg::Files(FilesMsg::DebugStop))),
+        ui::btn(&look, Kind::Default, "Stop all")
+            .size(Size::Sm)
+            .on_press_maybe(has_active.then_some(Msg::Files(FilesMsg::DebugAskStopAll)),),
         ui::btn(&look, Kind::Default, "Restart")
             .size(Size::Sm)
             .on_press_maybe((!state.apps.is_empty()).then_some(Msg::Files(FilesMsg::DebugRestart))),

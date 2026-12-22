@@ -140,13 +140,14 @@ pub(super) fn settings_import_dialog(preview: &ImportPreview, p: Palette) -> Ele
         Role::Secondary,
         format!("File: {}", preview.path.display()),
     ));
-    if preview.changed.is_empty() {
-        lines = lines.push(ui::t(&look, Role::Body, "These settings already match."));
+    let heading = if preview.changed.is_empty() {
+        "These settings already match."
     } else {
-        lines = lines.push(ui::t(&look, Role::Body, "Settings that will change:"));
-        for line in &preview.lines {
-            lines = lines.push(ui::t(&look, Role::Body, line.clone()));
-        }
+        "Settings that will change:"
+    };
+    lines = lines.push(ui::t(&look, Role::Body, heading));
+    for line in &preview.lines {
+        lines = lines.push(ui::t(&look, Role::Body, line.clone()));
     }
     let card = ui::dialog_frame(
         &look,

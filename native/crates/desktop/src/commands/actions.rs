@@ -61,7 +61,7 @@ pub(super) fn enabled(app: &App, id: &str) -> bool {
         "pane.changes" => in_repository(app),
         "view.sidebar" => app.layout != Layout::Files,
         "pane.find" | "files.back" | "files.forward" | "files.replace" => files,
-        "files.branch" => files && app.files.folder.is_some(),
+        "files.branch" | "files.stale" => files && app.files.folder.is_some(),
         "files.definition"
         | "files.implementation"
         | "files.references"
@@ -135,6 +135,7 @@ fn files_messages(id: &str) -> Vec<Msg> {
         "files.forward" => FilesMsg::NavigationForward,
         "files.rename" => FilesMsg::NavigationRenameStart,
         "files.calls" => FilesMsg::NavigationCalls(CallDirection::Incoming),
+        "files.stale" => FilesMsg::StaleCallersRun,
         _ => return Vec::new(),
     };
     vec![Msg::Files(message)]

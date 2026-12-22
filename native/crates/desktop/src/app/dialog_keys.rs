@@ -73,11 +73,20 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if app.panel.skills.confirm_remove {
         return Some(Msg::CancelRemoveSkill);
     }
+    if !app.panel.skills.replace.is_empty() {
+        return Some(Msg::CancelReplaceSkill);
+    }
     if app.panel.recordings.confirm.is_some() {
         return Some(Msg::CancelDeleteRecording);
     }
     if app.update_confirm && app.update.version.is_some() {
         return Some(Msg::CancelRestartUpdate);
+    }
+    if app.control.asking_on {
+        return Some(Msg::Agent(super::AgentMsg::CancelTurnOn));
+    }
+    if app.missions.pending_load.is_some() {
+        return Some(Msg::CancelLoadSaved);
     }
     if app.missions.ask.is_some() {
         return Some(Msg::CancelMissionAsk);

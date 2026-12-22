@@ -72,15 +72,7 @@ pub(super) fn view(app: &App, p: Palette) -> Element<'_, Msg> {
         outline(app, &look)
     };
     ui::region(p.chrome, iced::widget::column![header, content])
-        .width(Length::Fixed(if narrow_hidden {
-            0.0
-        } else if app.files.inspector_hidden {
-            36.0
-        } else if app.window.width <= 1100.0 {
-            app.files.inspector_width.clamp(200.0, 220.0)
-        } else {
-            app.files.inspector_width.clamp(200.0, 520.0)
-        }))
+        .width(Length::Fixed(width(app)))
         .height(Length::Fill)
         .into()
 }
@@ -139,15 +131,28 @@ fn activity(app: &App, p: Palette) -> Element<'_, Msg> {
     .into()
 }
 
+/// How wide the inspector is in this window.
+pub(super) fn width(app: &App) -> f32 {
+    if app.window.width < 900.0 {
+        0.0
+    } else if app.files.inspector_hidden {
+        36.0
+    } else if app.window.width <= 1100.0 {
+        app.files.inspector_width.clamp(200.0, 220.0)
+    } else {
+        app.files.inspector_width.clamp(200.0, 520.0)
+    }
+}
+
 fn outline(app: &App, look: &Look) -> Element<'static, Msg> {
     if app.files.outline_loading {
         return ui::loading(look, "Reading the file outline…");
     }
     let Some(path) = app.files.active_path().map(str::to_string) else {
-        return ui::empty_line(look, "Open a file to see its outline.");
+        return said(look, "Open a file to see its outline.");
     };
     if app.files.outline_symbols.is_empty() {
-        return ui::empty_line(look, "Nothing to outline in this file.");
+        return said(look, "Nothing to outline in this file.");
     }
     let rows = app.files.outline_symbols.iter().map(|symbol| {
         let (mark, ink) = symbol_mark(&symbol.kind);
@@ -194,4 +199,11 @@ fn symbol_mark(kind: &str) -> (&'static str, ui::Ink) {
         "heading" => ("#", ui::Ink::Text3),
         _ => ("•", ui::Ink::Text3),
     }
+}
+
+/// One quiet sentence in place of the outline, in line with the rows it stands for.
+fn said(look: &Look, sentence: &'static str) -> Element<'static, Msg> {
+    iced::widget::container(ui::empty_line(look, sentence))
+        .padding(ui::tokens::SP3)
+        .into()
 }

@@ -42,9 +42,7 @@ pub(super) fn session<'a>(
         .spacing(ui::tokens::SP2)
         .align_y(Alignment::Center);
     let time = session_time(session.state, session.secs);
-    if hovered {
-        title = title.push(Space::new().width(Length::Fixed(2.0 * ui::tokens::H_SM)));
-    } else if !time.is_empty() && listing != Listing::Dimmed {
+    if !hovered && !time.is_empty() && listing != Listing::Dimmed {
         title = title.push(ui::line(look, Role::Caption, Ink::Text3, time));
     }
     let second: Element<'a, Msg> = match listing {
@@ -70,18 +68,26 @@ pub(super) fn session<'a>(
             let mut line = row![pill(look, tone, words, session.state == State::Working)]
                 .spacing(ui::tokens::SP2)
                 .align_y(Alignment::Center);
-            if let Some(progress) = app.todo_feed.get(&pane.snapshot.session) {
-                line = line.push(ui::line(
-                    look,
-                    Role::Caption,
-                    Ink::Accent,
-                    crate::app::todo_feed::progress_line(progress),
-                ));
+            let progress = app
+                .todo_feed
+                .get(&pane.snapshot.session)
+                .map(crate::app::todo_feed::progress_line);
+            if let Some(words) = progress.or_else(|| ops_line(app, pane)) {
+                line = line.push(ui::line(look, Role::Caption, Ink::Accent, words));
             }
             line.into()
         }
     };
-    let face = row![mark, column![title, second].spacing(2).width(Length::Fill)]
+    // Both lines end before the buttons that show on hover.
+    let tray = if hovered { 2.0 * ui::tokens::H_SM } else { 0.0 };
+    let words = container(column![title, second].spacing(2).width(Length::Fill))
+        .width(Length::Fill)
+        .padding(Padding {
+            right: tray,
+            ..Padding::ZERO
+        })
+        .clip(true);
+    let face = row![mark, words]
         .spacing(ui::tokens::SP3)
         .align_y(Alignment::Start)
         .padding(Padding::from([6.0, 0.0]));
@@ -134,6 +140,26 @@ pub(super) fn session<'a>(
             ..Padding::ZERO
         })
         .into()
+}
+
+/// The plan and the running agents the session's operations snapshot reports, if it has either.
+fn ops_line(app: &App, pane: &crate::pane::Pane) -> Option<String> {
+    let snapshot = app
+        .ops
+        .snapshots
+        .iter()
+        .find(|snapshot| pane.agent_session.as_deref() == Some(snapshot.session_id.as_str()))?;
+    let plan = snapshot
+        .plan
+        .as_ref()
+        .map(|(_, done, total)| format!("Plan {done:.0}/{total:.0}"));
+    let agents = snapshot.running_agents;
+    let plural = if agents == 1 { "" } else { "s" };
+    match (plan, agents) {
+        (plan, 0) => plan,
+        (Some(plan), _) => Some(format!("{plan} · {agents} agent{plural}")),
+        (None, _) => Some(format!("{agents} running agent{plural}")),
+    }
 }
 
 fn pill<'a>(look: &Look, tone: Tone, words: String, dot: bool) -> Element<'a, Msg> {

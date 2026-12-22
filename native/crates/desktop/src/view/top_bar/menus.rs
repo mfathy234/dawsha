@@ -16,7 +16,10 @@ pub(in crate::view) fn view_menu(app: &App, p: Palette) -> Element<'_, Msg> {
     responsive(move |size| {
         ui::popup_layer(
             ui::menu(&look, 220.0, view_items(app, &look)),
-            Anchor::At(super::plan(app, size.width).view_menu_x(), TOP_BAR - SP1),
+            Anchor::At(
+                super::plan::plan(app, size.width).view_menu_x(),
+                TOP_BAR - SP1,
+            ),
             Msg::ToggleViewMenu,
         )
     })

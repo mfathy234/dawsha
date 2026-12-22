@@ -9,13 +9,19 @@ use iced::{window, Element, Length, Padding};
 mod account_card;
 mod account_prefs;
 mod accounts;
+mod agent_control;
 mod background;
 mod branch_picker;
 mod chat;
 mod clips;
 mod companion;
+pub mod connected_accounts;
 mod db;
-mod delivery;
+pub mod delivery;
+mod delivery_pr_tool;
+mod delivery_review;
+mod delivery_review_body;
+mod delivery_review_diff;
 mod dialogs;
 mod files_bottom_panel;
 mod files_debug;
@@ -56,6 +62,7 @@ mod missions_wizard;
 mod notify_history;
 pub(crate) mod palette;
 mod pane_head;
+mod pane_words;
 mod panel;
 mod pr_watch;
 mod recordings;
@@ -71,6 +78,9 @@ mod shortcut_settings;
 pub mod shortcut_sheet;
 mod sidebar;
 mod skills;
+pub mod team_board;
+mod team_board_filters;
+mod team_board_items;
 mod terminal;
 mod tools;
 mod top_bar;
@@ -127,6 +137,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     if app.show_settings {
         layers = layers.push(settings_panel(app, p));
     }
+    if let Some(dialog) = project_settings_dialog(app, p) {
+        layers = layers.push(dialog);
+    }
     if app.show_view_menu {
         layers = layers.push(top_bar::view_menu(app, p));
     }
@@ -160,6 +173,15 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     if let Some(dialog) = notes_clear_dialog(app, p) {
         layers = layers.push(dialog);
     }
+    // A waiting question keeps the corner; the notice comes back once it is answered.
+    match unseen_request(app, p) {
+        Some(banner) => layers = layers.push(banner),
+        None => {
+            if let Some(toast) = agent_control::opened_toast(app, p) {
+                layers = layers.push(toast);
+            }
+        }
+    }
     if let Some(picture) = chat::lightbox(app, p) {
         layers = layers.push(picture);
     }
@@ -175,6 +197,12 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     }
     if let Some(merge) = pr_watch::merge_confirm(app, p) {
         layers = layers.push(merge);
+    }
+    if let Some(tidy) = pr_watch::tidy_confirm(app, p) {
+        layers = layers.push(tidy);
+    }
+    if let Some(dialog) = pr_watch::command_dialog(app, p) {
+        layers = layers.push(dialog);
     }
     if let Some(picker) = branch_picker::branch_picker(app, p) {
         layers = layers.push(picker);
@@ -247,6 +275,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     if app.panel.skills.confirm_remove {
         layers = layers.push(skills::remove_dialog(&app.panel.skills, p));
     }
+    if let Some(dialog) = skills::replace_dialog(&app.panel.skills, p) {
+        layers = layers.push(dialog);
+    }
     if let Some(form) = &app.panel.mcp.form {
         layers = layers.push(mcp_form::form_dialog(form, p));
     }
@@ -274,6 +305,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     }
     if let Some(catch_up) = &app.catch_up {
         layers = layers.push(dialogs::catch_up_dialog(catch_up, p));
+    }
+    if app.control.asking_on {
+        layers = layers.push(agent_control::turn_on_dialog(p));
     }
     for layer in [
         shortcut_settings::restore_layer(app, p),
@@ -357,6 +391,61 @@ fn account_toast(app: &App, look: &crate::ui::Look) -> Option<Element<'static, M
     ))
 }
 
+fn project_settings_dialog(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
+    let folder = app.home.project_settings.as_ref()?;
+    let look = crate::ui::Look::new(p);
+    let name = crate::recent::label(folder);
+    let icon: Element<'static, Msg> =
+        match app.home.icon_paths.get(folder).and_then(Option::as_deref) {
+            Some(path) => crate::ui::project_icon(path, 96.0),
+            None => crate::ui::icon_sized(crate::ui::icons::FOLDER, 96.0, look.p.text2),
+        };
+    let content = column![
+        icon,
+        crate::ui::t(&look, crate::ui::Role::Body, name),
+        crate::ui::t(&look, crate::ui::Role::MonoSm, folder.clone()),
+    ]
+    .spacing(crate::ui::tokens::SP3);
+    let dialog = crate::ui::dialog_frame(
+        &look,
+        "Project settings",
+        content.into(),
+        vec![
+            crate::ui::btn(&look, crate::ui::Kind::Default, "Use detected icon")
+                .on_press(Msg::UseDetectedProjectIcon(folder.clone()))
+                .into(),
+            crate::ui::btn(&look, crate::ui::Kind::Primary, "Choose image")
+                .on_press(Msg::PickProjectIcon(folder.clone()))
+                .into(),
+            crate::ui::btn(&look, crate::ui::Kind::Ghost, "Done")
+                .on_press(Msg::CloseProjectSettings)
+                .into(),
+        ],
+    );
+    Some(crate::ui::dialog_layer(&look, dialog))
+}
+
+/// A request whose pane is not on screen is still shown, in the bottom-right corner.
+fn unseen_request(app: &App, p: Palette) -> Option<Element<'_, Msg>> {
+    let shown = matches!(app.layout, Layout::Grid | Layout::Focus);
+    let visible = app.visible();
+    let banner = app.panes.iter().enumerate().find_map(|(i, pane)| {
+        if shown && visible.iter().any(|(at, _)| *at == i) {
+            return None;
+        }
+        agent_control::request_for(app, pane.snapshot.session, p)
+    })?;
+    Some(
+        container(container(banner).max_width(420.0))
+            .padding(16)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_x(iced::alignment::Horizontal::Right)
+            .align_y(iced::alignment::Vertical::Bottom)
+            .into(),
+    )
+}
+
 /// Whether Pip floats in the bottom-right corner for this layout.
 pub fn pip_floats(layout: Layout) -> bool {
     matches!(layout, Layout::Grid | Layout::Focus)
@@ -411,13 +500,16 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
         return services::services_view(app, p);
     }
     if app.layout == Layout::Delivery {
-        let project = app
-            .settings
-            .folder
-            .as_deref()
-            .map(crate::recent::label)
-            .unwrap_or_default();
-        return delivery::delivery_view(&app.delivery, project, p);
+        let folder = app.settings.folder.as_deref().unwrap_or_default();
+        let session = app
+            .delivery
+            .detail
+            .as_ref()
+            .is_some_and(|pane| app.pr_session(&pane.folder, pane.number).is_some());
+        return delivery::delivery_view(&app.delivery, folder, p, session);
+    }
+    if app.layout == Layout::TeamBoard {
+        return team_board::view(app, p);
     }
     let mut layer = stack![].width(Length::Fill).height(Length::Fill);
     for (i, rect) in app.visible() {
@@ -444,6 +536,9 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
     }
     if app.panes.is_empty() {
         layer = layer.push(empty_state(app, p));
+    }
+    if let Some(menu) = pr_watch::menu(app, p) {
+        layer = layer.push(menu);
     }
     let panes: Element<'_, Msg> = container(layer)
         .padding(GAP)
@@ -484,13 +579,24 @@ fn pane_view<'a>(
         .on_double_click(Msg::DoubleClick(i))
         .on_scroll(move |delta| Msg::Wheel(i, delta));
     let look = crate::ui::Look::new(p);
-    let body = container(body).padding(PANE_PAD).height(Length::Fill);
+    let mut body: Element<'a, Msg> = container(body)
+        .padding(PANE_PAD)
+        .height(Length::Fill)
+        .into();
+    if let Some(banner) = agent_control::request_for(app, pane.snapshot.session, p) {
+        let banner = container(banner)
+            .padding(8)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_y(iced::alignment::Vertical::Bottom);
+        body = stack![body, banner].into();
+    }
     crate::ui::pane_frame(
         &look,
         focused,
         pane.ended(),
         header,
-        body.into(),
+        body,
         (rect.width, rect.height),
         crate::app::background::shown_dim(app),
     )

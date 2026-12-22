@@ -46,6 +46,7 @@ fn a_draft_the_form_rejects_is_refused_before_anything_is_read() {
     let draft = WizardDraft {
         goal: String::new(),
         folder: Some(folder_text.clone()),
+        repositories: vec![folder_text.clone()],
         agent: "claude".into(),
         cap: 1,
     };
@@ -71,6 +72,7 @@ fn a_folder_that_is_not_a_repository_is_refused_with_a_plain_sentence() {
     let draft = WizardDraft {
         goal: "Add a badge to the header".into(),
         folder: Some(folder_text.clone()),
+        repositories: vec![folder_text.clone()],
         agent: "claude".into(),
         cap: 1,
     };

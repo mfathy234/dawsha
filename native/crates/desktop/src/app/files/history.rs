@@ -112,6 +112,28 @@ pub fn file_history(folder: &str, path: &str) -> Result<Vec<FileCommit>, String>
         .collect())
 }
 
+/// The last commits that touched the file. A folder without Git or without a commit has none.
+pub fn commit_versions(
+    folder: &str,
+    path: &str,
+) -> Result<Vec<dawsha_files::HistoryVersion>, String> {
+    let has_commits = dawsha_git::repo_root(folder).is_some_and(dawsha_git::has_head);
+    if !has_commits || !std::path::Path::new(folder).join(path).exists() {
+        return Ok(Vec::new());
+    }
+    Ok(file_history(folder, path)?
+        .into_iter()
+        .map(|commit| dawsha_files::HistoryVersion {
+            id: format!("git:{}", commit.short),
+            at: commit.authored_at.saturating_mul(1000),
+            source: dawsha_files::HistorySource::Git,
+            by: Some(commit.author),
+            label: Some(format!("{} {}", commit.short, commit.subject)),
+            size: 0,
+        })
+        .collect())
+}
+
 /// Reads commit metadata, the selected file diff, and its content at that commit.
 pub fn file_commit(folder: &str, hash: &str, path: &str) -> Result<FileCommitDetails, String> {
     validate_hash(hash)?;

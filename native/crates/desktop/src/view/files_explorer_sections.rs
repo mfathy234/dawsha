@@ -177,7 +177,8 @@ pub(super) fn history(state: &FilesState, p: Palette) -> Element<'_, Msg> {
                 Some(act(FilesMsg::HistoryRefresh))
             ),]
         ),
-        ui::t(&look, ui::Role::Secondary, path.to_string()),
+        iced::widget::container(ui::t(&look, ui::Role::Secondary, path.to_string()))
+            .padding([0.0, ui::tokens::SP3]),
     ]
     .spacing(ui::tokens::SP2);
     if let Some(error) = &state.history.error {
@@ -189,7 +190,20 @@ pub(super) fn history(state: &FilesState, p: Palette) -> Element<'_, Msg> {
             Vec::new(),
         ));
     }
-    if state.history.versions.is_empty() {
+    if let Some(error) = &state.history.commits_error {
+        body = body.push(ui::error_block(
+            &look,
+            "Couldn't read the commits.",
+            error.clone(),
+            None,
+            vec![ui::btn(&look, Kind::Default, "Retry")
+                .on_press(act(FilesMsg::HistoryRefresh))
+                .into()],
+        ));
+    }
+    if state.history.list_request.is_some() {
+        body = body.push(ui::loading(&look, "Reading file activity…"));
+    } else if state.history.versions.is_empty() {
         body = body.push(ui::empty_line(&look, "No saved versions yet."));
     }
     let current_selected = state.history.selected.as_deref() == Some("now");
@@ -211,12 +225,14 @@ pub(super) fn history(state: &FilesState, p: Palette) -> Element<'_, Msg> {
                 dawsha_files::HistorySource::Disk => "Disk version kept".to_string(),
             });
         let selected = state.history.selected.as_deref() == Some(version.id.as_str());
-        body = body.push(
-            ui::list_row(&look, label)
-                .selected(selected)
-                .meta(format!("{} bytes", version.size))
-                .on_press(act(FilesMsg::HistorySelect(version.id.clone()))),
-        );
+        let row = ui::list_row(&look, label)
+            .selected(selected)
+            .on_press(act(FilesMsg::HistorySelect(version.id.clone())));
+        body = body.push(if version.source == dawsha_files::HistorySource::Git {
+            row.secondary(version_meta(version))
+        } else {
+            row.meta(version_meta(version))
+        });
     }
     if let Some(selected) = state.history.selected.as_deref() {
         let mut compare = row![ui::btn(&look, Kind::Default, "Compare with current")
@@ -258,6 +274,21 @@ pub(super) fn history(state: &FilesState, p: Palette) -> Element<'_, Msg> {
         ));
     }
     ui::scroll(&look, body)
+}
+
+/// What a version row says beside its name: who and when for a commit, the size for a saved copy.
+fn version_meta(version: &dawsha_files::HistoryVersion) -> String {
+    if version.source != dawsha_files::HistorySource::Git {
+        return format!("{} bytes", version.size);
+    }
+    let date = i64::try_from(version.at)
+        .ok()
+        .and_then(chrono::DateTime::<chrono::Utc>::from_timestamp_millis)
+        .map_or_else(
+            || "Date unavailable".to_string(),
+            |at| at.format("%b %e, %Y").to_string(),
+        );
+    format!("{} · {date}", version.by.as_deref().unwrap_or_default())
 }
 
 /// Lists project config values, opens their source lines, and reveals masked values on request.

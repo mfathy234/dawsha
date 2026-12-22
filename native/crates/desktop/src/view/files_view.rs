@@ -12,8 +12,14 @@ use iced::{Element, Length};
 mod files_view_dialogs;
 #[path = "files_view_helpers.rs"]
 mod files_view_helpers;
+#[path = "files_view_ide.rs"]
+pub(super) mod files_view_ide;
 
 use self::files_view_helpers::{disk_notice, find_bar, go_to_picker};
+
+const PATH_MENU_WIDTH: f32 = 200.0;
+/// Where the path bar ends, under the top bar, the run bar and the file tabs.
+const PATH_MENU_TOP: f32 = 170.0;
 
 /// Draws the Files layout using the shared design system.
 pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
@@ -66,6 +72,9 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
             editor = editor.push(find_bar(&app.files, &look));
         }
         if let Some(notice) = disk_notice(&app.files, &look) {
+            editor = editor.push(notice);
+        }
+        if let Some(notice) = files_view_ide::server_notice(&app.files, &look) {
             editor = editor.push(notice);
         }
         let diff = (app.files.mode == FilesMode::SourceControl)
@@ -159,6 +168,20 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
     } else {
         screen
     };
+    if app.files.path_menu_open && app.files.active_path().is_some() {
+        let x =
+            app.window.width - super::files_side::width(app) - PATH_MENU_WIDTH - ui::tokens::SP3;
+        screen = iced::widget::stack![
+            screen,
+            ui::popup_layer(
+                path_menu(&app.files, &look),
+                ui::Anchor::At(x, PATH_MENU_TOP),
+                Msg::Files(FilesMsg::PathMenuToggle),
+            )
+        ]
+        .into();
+    }
+    screen = files_view_ide::with_dialogs(&app.files, &look, screen);
     if app.files.go_to_open {
         screen = ui::modal(
             &look,
@@ -281,37 +304,44 @@ fn files_path_bar<'a>(state: &FilesState, look: &Look) -> Element<'a, Msg> {
         .align_y(iced::Alignment::Center)
         .height(Length::Fixed(40.0))
         .width(Length::Fill);
-    if state.path_menu_open {
-        let popup = ui::popup_layer(
-            ui::menu(
+    bar.into()
+}
+
+/// The path bar's "…" menu. It is laid over the whole screen, because the bar is one line high.
+fn path_menu(state: &FilesState, look: &Look) -> Element<'static, Msg> {
+    ui::menu(
+        look,
+        PATH_MENU_WIDTH,
+        vec![
+            ui::menu_item(
                 look,
-                200.0,
-                vec![
-                    ui::menu_item(
-                        look,
-                        ui::Lead::None,
-                        "Open History",
-                        None,
-                        false,
-                        Some(Msg::Files(FilesMsg::SetMode(FilesMode::History))),
-                    ),
-                    ui::menu_item(
-                        look,
-                        ui::Lead::None,
-                        "Open Changes",
-                        None,
-                        false,
-                        Some(Msg::Files(FilesMsg::SetMode(FilesMode::SourceControl))),
-                    ),
-                ],
+                ui::Lead::None,
+                "Open History",
+                None,
+                false,
+                Some(Msg::Files(FilesMsg::SetMode(FilesMode::History))),
             ),
-            ui::Anchor::TopEnd(12.0),
-            Msg::Files(FilesMsg::PathMenuToggle),
-        );
-        iced::widget::stack![bar, popup].into()
-    } else {
-        bar.into()
-    }
+            ui::menu_item(
+                look,
+                ui::Lead::None,
+                "Find stale callers",
+                None,
+                false,
+                state
+                    .stale_callers_request
+                    .is_none()
+                    .then_some(Msg::Files(FilesMsg::StaleCallersRun)),
+            ),
+            ui::menu_item(
+                look,
+                ui::Lead::None,
+                "Open Changes",
+                None,
+                false,
+                Some(Msg::Files(FilesMsg::SetMode(FilesMode::SourceControl))),
+            ),
+        ],
+    )
 }
 
 /// "Changes", with the file's added and removed lines when git counted them.

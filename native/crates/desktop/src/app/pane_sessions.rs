@@ -31,13 +31,20 @@ pub(super) fn scan_sessions(app: &mut App) -> Task<Msg> {
 }
 
 /// The match finished: each pane that matched keeps the session it was matched to.
-pub(super) fn sessions_found(app: &mut App, found: Vec<(SessionId, String)>) {
+pub(super) fn sessions_found(app: &mut App, found: Vec<(SessionId, String)>) -> iced::Task<Msg> {
     app.session_scan_running = false;
     for (session, agent_session) in found {
         if let Some(i) = position(app, session) {
             app.panes[i].agent_session = Some(agent_session);
         }
     }
+    let tracked = app
+        .panes
+        .iter()
+        .filter(|pane| pane.kind == crate::pane::Kind::Claude)
+        .filter_map(|pane| pane.agent_session.clone())
+        .collect();
+    super::ops::track(app, tracked)
 }
 
 fn now_millis() -> i64 {

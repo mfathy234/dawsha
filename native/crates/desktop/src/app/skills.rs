@@ -77,9 +77,13 @@ pub(super) fn change_skill(app: &mut App, op: SkillOp) -> Task<Msg> {
 
 /// The Dawsha skill changed: the list and the state are refreshed, and a sentence says what happened.
 pub(super) fn skill_changed(app: &mut App, op: SkillOp, result: Result<SkillsUpdate, String>) {
-    let installed = op == SkillOp::Install;
-    let succeeded = result.is_ok();
+    let installed = op != SkillOp::Remove;
+    let differs = result
+        .as_ref()
+        .map_or_else(|_| Vec::new(), |u| u.differs.clone());
+    let succeeded = result.is_ok() && differs.is_empty();
     skills_loaded(app, result);
+    app.panel.skills.replace = differs;
     if succeeded {
         app.panel.skills.message = Some(if installed {
             "Installed the Dawsha skill".into()
@@ -87,6 +91,19 @@ pub(super) fn skill_changed(app: &mut App, op: SkillOp, result: Result<SkillsUpd
             "Removed the Dawsha skill".into()
         });
     }
+}
+
+pub(super) fn cancel_replace(app: &mut App) {
+    app.panel.skills.replace.clear();
+}
+
+/// Writes over the files the person agreed to replace.
+pub(super) fn confirm_replace(app: &mut App) -> Task<Msg> {
+    if app.panel.skills.busy || app.panel.skills.replace.is_empty() {
+        return Task::none();
+    }
+    app.panel.skills.replace.clear();
+    change_skill(app, SkillOp::Replace)
 }
 
 /// Asks the user to confirm removing the Dawsha skill; nothing changes until they confirm.
