@@ -17,7 +17,7 @@ fn note<'a>(look: &Look, text: &'static str) -> Element<'a, Msg> {
         .into()
 }
 
-pub(super) fn pairs<'a>(
+pub(in crate::view) fn pairs<'a>(
     look: &Look,
     rows: &[Value],
     keys: [&str; 2],
@@ -33,9 +33,14 @@ pub(super) fn pairs<'a>(
             look,
             container(
                 row![
-                    container(ui::line(look, Role::MonoSm, Ink::Text2, text(keys[0])))
-                        .width(Length::FillPortion(2))
-                        .clip(true),
+                    container(http_kit::elided(
+                        look,
+                        Role::MonoSm,
+                        Ink::Text2,
+                        None,
+                        text(keys[0])
+                    ))
+                    .width(Length::FillPortion(2)),
                     ui::tc(look, Role::MonoSm, Ink::Text, text(keys[1]))
                         .wrapping(Wrapping::WordOrGlyph)
                         .width(Length::FillPortion(3)),
@@ -48,7 +53,7 @@ pub(super) fn pairs<'a>(
     scroll(look, table)
 }
 
-pub(super) fn test_rows<'a>(look: &Look, tests: &[Value]) -> Element<'a, Msg> {
+pub(in crate::view) fn test_rows<'a>(look: &Look, tests: &[Value]) -> Element<'a, Msg> {
     if tests.is_empty() {
         return note(look, "No tests ran. Add pm.test calls in the Scripts tab.");
     }
@@ -169,9 +174,7 @@ pub(super) fn body<'a>(state: &'a HttpState, look: &Look, response: &'a Value) -
     let bar = container(
         row![
             modes,
-            container(ui::line(look, Role::MonoSm, Ink::Text3, kind))
-                .width(Length::Fill)
-                .clip(true),
+            http_kit::elided(look, Role::MonoSm, Ink::Text3, None, kind),
             ui::icon_btn(
                 look,
                 ui::icons::COPY,

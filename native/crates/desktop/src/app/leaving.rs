@@ -1,6 +1,5 @@
 //! What quitting would lose or stop, and whether the person has to be asked first.
 
-use super::http_editor;
 use super::App;
 use serde_json::Value;
 
@@ -26,7 +25,7 @@ fn unsaved_work(app: &App) -> Vec<String> {
     {
         items.push("New mission instructions".into());
     }
-    items.extend(unsaved_request(app));
+    items.extend(unsaved_requests(app));
     items
 }
 
@@ -57,58 +56,38 @@ pub(super) fn must_ask(app: &mut App) -> bool {
     true
 }
 
-/// The open request's name, when saving it would store something else than what is saved.
-fn unsaved_request(app: &App) -> Option<String> {
-    let (workspace, collection, id) = http_editor::selected(&app.http)?;
-    let original = workspace
-        .get("collections")?
-        .as_array()?
+/// Names every open request tab that holds unsaved changes or text that no longer parses.
+fn unsaved_requests(app: &App) -> Vec<String> {
+    let http = &app.http;
+    let shown = http.request_tab_id.as_ref();
+    http.open_requests
         .iter()
-        .find(|item| item.get("id").and_then(Value::as_str) == Some(collection))?
-        .get("requests")?
-        .get(id)?;
-    let changed = match http_editor::edited_request(&app.http) {
-        Ok(edited) => {
-            let key = if app.http.script_phase {
-                "preRequest"
+        .chain(shown.filter(|id| !http.open_requests.contains(id)))
+        .filter_map(|id| {
+            let (text, dirty) = if shown == Some(id) {
+                (http.editor.text(), http.request_is_dirty)
             } else {
-                "postResponse"
+                let tab = http.request_tabs.get(id)?;
+                (tab.editor_text.clone(), tab.dirty)
             };
-            comparable(edited, Some((key, app.http.script_editor.text())))
-                != comparable(original.clone(), None)
-        }
-        // Text that no longer parses can only be something the person typed.
-        Err(_) => true,
-    };
-    let name = original
-        .get("name")
-        .and_then(Value::as_str)
-        .filter(|name| !name.trim().is_empty())
-        .unwrap_or("without a name");
-    changed.then(|| format!("HTTP request {name}"))
+            let parsed = serde_json::from_str::<Value>(&text).ok();
+            if !dirty && parsed.is_some() {
+                return None;
+            }
+            let name = parsed
+                .as_ref()
+                .and_then(|request| request["name"].as_str())
+                .or_else(|| saved_name(app, id))
+                .filter(|name| !name.trim().is_empty())
+                .unwrap_or("without a name");
+            Some(format!("HTTP request {name}"))
+        })
+        .collect()
 }
 
-/// A request without what differs between the editor and the saved file but means nothing: the
-/// id and empty scripts.
-fn comparable(mut request: Value, script: Option<(&str, String)>) -> Value {
-    let Some(fields) = request.as_object_mut() else {
-        return request;
-    };
-    fields.remove("id");
-    let mut scripts = match fields.remove("scripts") {
-        Some(Value::Object(scripts)) => scripts,
-        Some(other) => {
-            fields.insert("scripts".into(), other);
-            return request;
-        }
-        None => serde_json::Map::new(),
-    };
-    if let Some((key, text)) = script {
-        scripts.insert(key.into(), Value::String(text));
-    }
-    scripts.retain(|_, value| value.as_str() != Some(""));
-    if !scripts.is_empty() {
-        fields.insert("scripts".into(), Value::Object(scripts));
-    }
-    request
+fn saved_name<'a>(app: &'a App, id: &str) -> Option<&'a str> {
+    app.http.workspace.as_ref()?["collections"]
+        .as_array()?
+        .iter()
+        .find_map(|collection| collection["requests"][id]["name"].as_str())
 }

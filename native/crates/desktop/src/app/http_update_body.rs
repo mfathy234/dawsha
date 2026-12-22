@@ -84,7 +84,7 @@ pub(super) fn update(app: &mut crate::app::App, message: HttpMsg) -> Task<crate:
             app.http.error = None;
             super::persist_tabs(app)
         }
-        HttpMsg::FetchOAuthToken => super::http_oauth::fetch_oauth_token(app),
+        HttpMsg::FetchOAuthToken => super::http_oauth::fetch_token(app),
         HttpMsg::OAuthTokenFetched(result) => {
             match result {
                 Ok(seconds) => {

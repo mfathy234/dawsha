@@ -6,7 +6,6 @@ use crate::ui::{self, http_buttons, http_kit, Ink, Look, Role};
 use iced::alignment::Vertical;
 use iced::widget::{column, container, responsive, row, Space};
 use iced::{Element, Length, Padding};
-use serde_json::Value;
 
 const SHORTCUTS: [(&str, &str); 8] = [
     ("Send", "Ctrl Enter"),
@@ -211,48 +210,6 @@ const LANGUAGES: [(&str, &str); 5] = [
     ("http", "Raw HTTP"),
 ];
 
-fn shell_quote(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "'\\''"))
-}
-
-fn snippet(state: &HttpState) -> String {
-    let method = if state.request_kind == "websocket" {
-        "GET"
-    } else {
-        state.request_method.as_str()
-    };
-    let url = &full_url(state);
-    match state.code_language.as_str() {
-        "fetch" => format!("fetch({url:?}, {{\n  method: {method:?}\n}});"),
-        "csharp" => {
-            format!("using var request = new HttpRequestMessage(HttpMethod.{method}, {url:?});")
-        }
-        "python" => format!("import requests\n\nresponse = requests.request({method:?}, {url:?})"),
-        "http" => format!("{method} {url} HTTP/1.1"),
-        _ => format!("curl --request {method} --url {}", shell_quote(url)),
-    }
-}
-
-/// The address with its switched-on query parameters, as it is sent.
-fn full_url(state: &HttpState) -> String {
-    let request = serde_json::from_str::<Value>(&state.editor.text()).unwrap_or(Value::Null);
-    let query: Vec<String> = request["params"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|row| row["enabled"].as_bool() != Some(false))
-        .filter_map(|row| {
-            let key = row["key"].as_str().filter(|key| !key.is_empty())?;
-            Some(format!("{key}={}", row["value"].as_str().unwrap_or("")))
-        })
-        .collect();
-    if query.is_empty() {
-        state.request_url.clone()
-    } else {
-        format!("{}?{}", state.request_url, query.join("&"))
-    }
-}
-
 /// The code snippet drawer at the right side.
 pub(super) fn code_drawer<'a>(state: &HttpState, look: &Look) -> Element<'a, Msg> {
     let current = LANGUAGES
@@ -275,7 +232,7 @@ pub(super) fn code_drawer<'a>(state: &HttpState, look: &Look) -> Element<'a, Msg
             .collect();
         ui::menu(look, 220.0, items)
     });
-    let code = snippet(state);
+    let code = state.code_text.clone();
     let picker = ui::hung_menu(
         http_buttons::drop_button(
             look,
@@ -317,9 +274,26 @@ pub(super) fn code_drawer<'a>(state: &HttpState, look: &Look) -> Element<'a, Msg
     )
     .width(Length::Fill)
     .height(Length::Fill);
+    let secrets = container(
+        row![
+            ui::switch::switch(look, state.include_secrets, |_| Msg::Http(
+                HttpMsg::ToggleIncludeSecrets
+            )),
+            ui::line(
+                look,
+                Role::Secondary,
+                Ink::Text2,
+                "Include secrets when copying"
+            ),
+        ]
+        .spacing(ui::tokens::SP2)
+        .align_y(Vertical::Center),
+    )
+    .padding(Padding::from([ui::tokens::SP1, ui::tokens::SP3]));
     let content = column![
         drawer_head(look, "Code snippet", "", HttpMsg::ToggleCode),
         tools,
+        secrets,
         container(well).padding(ui::tokens::SP3)
     ];
     row![

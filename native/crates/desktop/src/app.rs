@@ -2283,7 +2283,17 @@ fn file_links_tick(app: &mut App) -> Task<Msg> {
 /// Applies one message.
 pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
     let task = handle_message(app, msg);
-    Task::batch([task, taskbar::sync(app)])
+    // The HTTP page reads its workspace whichever way it was opened.
+    let load = if app.layout == Layout::Http
+        && app.http.workspace.is_none()
+        && !app.http.loading
+        && app.http.error.is_none()
+    {
+        http::update(app, http::HttpMsg::Load)
+    } else {
+        Task::none()
+    };
+    Task::batch([task, load, taskbar::sync(app)])
 }
 
 fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {

@@ -6,7 +6,7 @@ use super::tokens::*;
 use super::typo::{text_width, Role};
 use iced::alignment::Vertical;
 use iced::widget::text::{LineHeight, Rich, Span, Wrapping};
-use iced::widget::{container, responsive, stack, text_editor, text_input};
+use iced::widget::{container, mouse_area, responsive, stack, text_editor, text_input};
 use iced::{Background, Border, Color, Element, Font, Length, Padding};
 
 /// The parts of `value`: each `{{variable}}` with whether `known` holds its name, and the rest.
@@ -169,6 +169,49 @@ fn spans(
         .collect()
 }
 
+/// A cell whose words are longer than its column stands cut with "…" and shows them whole in a
+/// tooltip; a press swaps the input in. A value that fits is the input itself.
+pub fn fitted_cell<'a, M: Clone + 'a>(
+    look: &Look,
+    value: String,
+    style: CellStyle,
+    on_edit: M,
+    input: impl Fn() -> Element<'a, M> + 'a,
+) -> Element<'a, M> {
+    let look = *look;
+    let (size, line, font) = metrics(style.mono);
+    let role = if size > 12.0 {
+        Role::Mono
+    } else {
+        Role::MonoSm
+    };
+    responsive(move |room| {
+        let room = room.width - SP1 * 2.0;
+        if style.secure || text_width(&value, role, Some(font)) <= room {
+            return input();
+        }
+        let ink = if style.off { look.p.text3 } else { look.p.text };
+        let cut = iced::widget::text(super::typo::fit_width(&value, room, role, Some(font)))
+            .size(size)
+            .font(font)
+            .line_height(LineHeight::Absolute(line.into()))
+            .color(ink)
+            .wrapping(Wrapping::None);
+        let face = mouse_area(
+            container(cut)
+                .width(Length::Fill)
+                .height(Length::Fixed(28.0))
+                .padding(Padding::from([0.0, SP1]))
+                .align_y(Vertical::Center),
+        )
+        .on_press(on_edit.clone())
+        .interaction(iced::mouse::Interaction::Text);
+        super::button::tip_on(&look, face, value.clone())
+    })
+    .height(Length::Fixed(28.0))
+    .into()
+}
+
 /// A table or form cell: no box at rest, a soft fill while it has the focus.
 pub fn cell<'a, M: Clone + 'a>(
     look: &Look,
@@ -177,6 +220,19 @@ pub fn cell<'a, M: Clone + 'a>(
     known: &[String],
     style: CellStyle,
     on_input: Option<Box<dyn Fn(String) -> M + 'a>>,
+) -> Element<'a, M> {
+    cell_with_id(look, placeholder, value, known, style, on_input, None)
+}
+
+/// [`cell`] with a name the caller can give the focus to.
+pub fn cell_with_id<'a, M: Clone + 'a>(
+    look: &Look,
+    placeholder: &str,
+    value: &str,
+    known: &[String],
+    style: CellStyle,
+    on_input: Option<Box<dyn Fn(String) -> M + 'a>>,
+    id: Option<String>,
 ) -> Element<'a, M> {
     let face = metrics(style.mono);
     let height = 28.0;
@@ -208,6 +264,10 @@ pub fn cell<'a, M: Clone + 'a>(
         style.secure,
         (on_input, None),
     );
+    let input = match id {
+        Some(id) => input.id(iced::widget::Id::from(id)),
+        None => input,
+    };
     let painted = if dressed {
         spans(look, &parts, ink, style.off)
     } else {

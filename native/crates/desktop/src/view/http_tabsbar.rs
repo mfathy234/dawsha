@@ -78,19 +78,21 @@ fn request_tabs<'a>(state: &HttpState, look: &Look, width: f32) -> Element<'a, M
         let key = format!("tab:{id}");
         let hovered = state.hovered_key_value.as_deref() == Some(key.as_str());
         let ink = if selected { Ink::Text } else { Ink::Text2 };
+        let shown = ui::fit_width(
+            &tab.name,
+            if tight && selected { 40.0 } else { budget },
+            Role::Body,
+            None,
+        );
+        let cut = shown != tab.name;
+        let word: Element<'a, Msg> = ui::line(look, Role::Body, ink, shown).into();
         let mut content = row![
             http_kit::method_word(look, &tab.method),
-            ui::line(
-                look,
-                Role::Body,
-                ink,
-                ui::fit_width(
-                    &tab.name,
-                    if tight && selected { 40.0 } else { budget },
-                    Role::Body,
-                    None
-                )
-            ),
+            if cut {
+                ui::tip_on(look, word, tab.name.clone())
+            } else {
+                word
+            },
         ]
         .spacing(ui::tokens::SP2)
         .align_y(Vertical::Center);
