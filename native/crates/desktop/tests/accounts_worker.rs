@@ -84,6 +84,8 @@ fn locations_at(base: &Path) -> AccountsLocations {
         },
         user_data: base.join("data"),
         api_base: Some("https://usage.test".to_string()),
+        codex_auth: None,
+        agy_accounts: None,
     }
 }
 

@@ -126,6 +126,12 @@ pub(super) fn account_dialog<'a>(confirm: &Confirm, p: Palette) -> Element<'a, M
             "Save current".to_string(),
             Kind::Primary,
         ),
+        AccountOp::BeginAdd(_)
+        | AccountOp::CancelAdd
+        | AccountOp::Update { .. }
+        | AccountOp::Reorder(_) => {
+            return ui::empty_line(&Look::new(p), "")
+        }
     };
     ask(
         p,
@@ -135,6 +141,48 @@ pub(super) fn account_dialog<'a>(confirm: &Confirm, p: Palette) -> Element<'a, M
         kind,
         Msg::ConfirmAccount,
         Msg::CancelAccount,
+    )
+}
+
+/// Confirms opening Claude to add another account, explaining that the current login is kept for rollback.
+pub(super) fn add_account_dialog(p: Palette, replacing: Option<String>) -> Element<'static, Msg> {
+    let (title, body, button) = match replacing {
+        Some(name) => (
+            format!("Sign in again as {name}?"),
+            format!("Dawsha keeps your current login, then opens a new Claude tab to renew {name}'s saved login. Nothing is revoked. You can cancel to restore the current login."),
+            format!("Sign in again as {name}"),
+        ),
+        None => (
+            "Add a Claude account?".to_string(),
+            "Dawsha keeps the current login, then opens a new Claude tab so you can sign in with another account. Nothing is revoked. You can cancel to restore the current login.".to_string(),
+            "Open Claude to sign in".to_string(),
+        ),
+    };
+    ask(
+        p,
+        title,
+        body,
+        button,
+        Kind::Primary,
+        Msg::ConfirmAddAccount,
+        Msg::CancelAccount,
+    )
+}
+
+/// Confirms removing a provider token, naming the provider scope on the message and button.
+pub(super) fn devops_token_dialog(
+    p: Palette,
+    target: &crate::devops_accounts::Target,
+) -> Element<'static, Msg> {
+    let scope = crate::devops_accounts::scope(target);
+    ask(
+        p,
+        format!("Remove saved token for {scope}?"),
+        "Dawsha will use the CLI connection for this provider account after removal.".to_string(),
+        format!("Remove saved token for {scope}"),
+        Kind::Danger,
+        Msg::ConfirmRemoveDevopsToken,
+        Msg::CancelRemoveDevopsToken,
     )
 }
 

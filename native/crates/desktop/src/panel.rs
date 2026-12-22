@@ -72,7 +72,7 @@ pub struct Panel {
 }
 
 /// What the Usage tab has loaded.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct UsageState {
     /// The last usage that loaded.
     pub view: Option<UsageView>,
@@ -82,6 +82,29 @@ pub struct UsageState {
     pub loading: bool,
     /// When the last read finished.
     pub loaded_at: Option<Instant>,
+    /// Selected CSV export range.
+    pub export_range: dawsha_usage::csv::ExportRange,
+    /// Selected CSV row grouping.
+    pub export_grouping: dawsha_usage::csv::ExportGrouping,
+    /// Last CSV file written by this window.
+    pub export_file: Option<std::path::PathBuf>,
+    /// CSV export is running.
+    pub exporting: bool,
+}
+
+impl Default for UsageState {
+    fn default() -> Self {
+        Self {
+            view: None,
+            error: None,
+            loading: false,
+            loaded_at: None,
+            export_range: dawsha_usage::csv::ExportRange::Month,
+            export_grouping: dawsha_usage::csv::ExportGrouping::DayProjectAgent,
+            export_file: None,
+            exporting: false,
+        }
+    }
 }
 
 /// What the Accounts tab has loaded.
@@ -99,6 +122,16 @@ pub struct AccountsState {
     pub confirm: Option<Confirm>,
     /// When the accounts were last asked for, with the limits that are due fetched.
     pub refreshed_at: Option<Instant>,
+    /// True while the person confirms opening Claude to add an account.
+    pub confirm_add: bool,
+    /// The saved account being renewed, when this is a login update.
+    pub add_replace_id: Option<String>,
+    /// True when a successful Begin Add reply should open a new Claude session.
+    pub open_login_after_add: bool,
+    /// The id of the account whose display name is being edited.
+    pub editing_id: Option<String>,
+    /// The in-progress display name, kept separate until Save is pressed.
+    pub editing_label: String,
 }
 
 /// A switch or removal waiting for the user to confirm it, with the account's name for the dialog.

@@ -154,6 +154,10 @@ pub struct Settings {
     pub recent_folders: Vec<String>,
     /// Whether a session that needs the user shows a Windows notification.
     pub notify_needs: bool,
+    /// Whether Claude and Codex limit warnings are shown.
+    pub warn_usage_limits: bool,
+    /// Limit windows already warned about, kept across launches.
+    pub warned_usage_windows: Map<String, Value>,
     /// Whether text copied inside Dawsha is kept in the clipboard history (Electron's `clipboardHistory`).
     pub clipboard_history: bool,
     /// Whether sessions started from now on are recorded by the supervisor.
@@ -196,6 +200,8 @@ impl Default for Settings {
             folder: None,
             recent_folders: Vec::new(),
             notify_needs: true,
+            warn_usage_limits: true,
+            warned_usage_windows: Map::new(),
             clipboard_history: true,
             record_sessions: false,
             companion: true,
@@ -348,6 +354,24 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
 
+    if let Some(v) = obj.get("warnUsageLimits") {
+        match v.as_bool() {
+            Some(enabled) => settings.warn_usage_limits = enabled,
+            None => warnings.push("warnUsageLimits must be a boolean".into()),
+        }
+    }
+    settings.warned_usage_windows = dawsha_system::sanitize_warned_windows(
+        obj.get("warnedUsageWindows").unwrap_or(&Value::Null),
+    )
+    .into_iter()
+    .map(|(id, window)| {
+        (
+            id,
+            json!({ "resetsAt": window.resets_at, "threshold": window.threshold }),
+        )
+    })
+    .collect();
+
     if let Some(v) = obj.get("clipboardHistory") {
         match v.as_bool() {
             Some(b) => settings.clipboard_history = b,
@@ -493,6 +517,8 @@ pub fn to_json(settings: &Settings) -> String {
         "folder": settings.folder,
         "recentFolders": settings.recent_folders,
         "notifyNeeds": settings.notify_needs,
+        "warnUsageLimits": settings.warn_usage_limits,
+        "warnedUsageWindows": settings.warned_usage_windows,
         "clipboardHistory": settings.clipboard_history,
         "recordSessions": settings.record_sessions,
         "companionEnabled": settings.companion,

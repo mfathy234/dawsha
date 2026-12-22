@@ -93,6 +93,377 @@ fn font_rows(app: &App, look: &Look) -> Element<'static, Msg> {
     .into()
 }
 
+fn connected_accounts(app: &App, p: Palette) -> Element<'static, Msg> {
+    use dawsha_devops::model::{AccountState, ProviderKind, Via};
+
+    let look = Look::new(p);
+    let state = &app.devops_accounts;
+    let mut rows = column![].spacing(ui::tokens::SP2);
+    if let Some(error) = &state.error {
+        rows = rows.push(ui::callout(&look, ui::Severity::Error, error.clone(), None));
+    }
+    if state.accounts.is_empty() && state.busy {
+        rows = rows.push(ui::loading(&look, "Checking connections…"));
+    } else if state.accounts.is_empty() {
+        rows = rows.push(ui::empty_line(
+            &look,
+            "No provider accounts were found in the current projects.",
+        ));
+    }
+    for account in &state.accounts {
+        let provider = match account.provider {
+            ProviderKind::Github => "GitHub",
+            ProviderKind::Azure => "Azure DevOps",
+        };
+        let scope = account.org.as_ref().map_or_else(
+            || account.host.clone(),
+            |org| format!("{} / {org}", account.host),
+        );
+        let status = if account.invalid_token {
+            "The personal access token is invalid or expired.".to_string()
+        } else {
+            match account.state {
+                AccountState::Connected => format!(
+                    "Connected through {}{}.",
+                    if account.via == Some(Via::Token) {
+                        "a personal access token"
+                    } else {
+                        "the CLI"
+                    },
+                    account
+                        .account
+                        .as_ref()
+                        .map_or_else(String::new, |name| format!(" as {name}"))
+                ),
+                AccountState::SignedOut => "Signed out. Run the command and check again.".into(),
+                AccountState::CliMissing => format!("CLI missing. Install the {provider} CLI."),
+                AccountState::MissingPermission => "Missing permission to read the project.".into(),
+                AccountState::Unavailable => "Connection unavailable. Check again.".into(),
+            }
+        };
+        let target = crate::devops_accounts::target(account);
+        let can_save = account.provider == ProviderKind::Github || account.org.is_some();
+        let remove = ui::btn(&look, Kind::DangerQuiet, "Remove saved token")
+            .on_press(Msg::AskRemoveDevopsToken(target.clone()));
+        let edit = ui::btn(&look, Kind::Default, "Use a token instead")
+            .on_press(Msg::EditDevopsToken(target.clone()));
+        let controls: Element<'static, Msg> = match (account.has_token, can_save) {
+            (true, true) => row![remove, edit].spacing(ui::tokens::SP2).wrap().into(),
+            (true, false) => row![remove].spacing(ui::tokens::SP2).wrap().into(),
+            (false, true) => row![edit].spacing(ui::tokens::SP2).wrap().into(),
+            (false, false) => row![].spacing(ui::tokens::SP2).wrap().into(),
+        };
+        rows = rows.push(ui::setting_row(
+            &look,
+            format!("{provider} / {scope}"),
+            Some(status),
+            controls,
+        ));
+        if state.editing.as_ref() == Some(&target) {
+            rows = rows.push(
+                column![
+                    ui::field(&look, "Personal access token", state.token.clone())
+                        .label(format!("Token for {scope}"))
+                        .help("The token stays encrypted on this computer and is checked before it is saved.")
+                        .secure()
+                        .on_input(Msg::DevopsTokenDraft),
+                    row![
+                        ui::btn(&look, Kind::Primary, "Check and save token")
+                            .on_press_maybe((!state.busy).then_some(Msg::SaveDevopsToken)),
+                        ui::btn(&look, Kind::Ghost, "Cancel")
+                            .on_press(Msg::CancelDevopsTokenEdit),
+                    ]
+                    .spacing(ui::tokens::SP2)
+                    .wrap(),
+                ]
+                .spacing(ui::tokens::SP2),
+            );
+        }
+    }
+    ui::card_headed(
+        &look,
+        "Connected accounts",
+        vec![ui::btn(&look, Kind::Default, "Check again")
+            .on_press_maybe((!state.busy).then_some(Msg::ReadDevopsAccounts))
+            .into()],
+        rows,
+    )
+    .into()
+}
+
+fn instructions_panel<'a>(app: &'a App, p: Palette) -> Element<'a, Msg> {
+    let look = ui::Look::new(p);
+    let state = &app.instructions;
+    let mut rows = column![ui::t(
+        &look,
+        Role::Secondary,
+        "Project instruction files read by Claude Code and Codex CLI."
+    )]
+    .spacing(ui::tokens::SP2);
+    if app.settings.folder.is_none() {
+        rows = rows.push(ui::empty_line(
+            &look,
+            "Choose a project folder to manage its instruction files.",
+        ));
+    }
+    for name in [
+        crate::instruction_files::FileName::Claude,
+        crate::instruction_files::FileName::Agents,
+    ] {
+        let label = name.as_str();
+        let entry = state.entries.iter().find(|entry| entry.name == name);
+        let status = entry.map_or_else(
+            || {
+                if state.loading {
+                    "Checking…".into()
+                } else {
+                    "Not read yet".into()
+                }
+            },
+            |entry| {
+                entry.error.clone().unwrap_or_else(|| {
+                    if entry.exists {
+                        format!("{} bytes", entry.stamp.map_or(0, |stamp| stamp.size))
+                    } else {
+                        "Missing".into()
+                    }
+                })
+            },
+        );
+        let can_edit = entry.is_none_or(|item| item.error.is_none());
+        let mut actions: Vec<Element<'static, Msg>> = Vec::new();
+        if can_edit {
+            actions.push(
+                ui::btn(
+                    &look,
+                    Kind::Default,
+                    if entry.is_some_and(|item| item.exists) {
+                        "Edit"
+                    } else {
+                        "Create"
+                    },
+                )
+                .on_press(Msg::EditInstruction(name))
+                .into(),
+            );
+        }
+        if entry.is_some_and(|item| item.exists && item.error.is_none()) {
+            actions.push(
+                ui::btn(&look, Kind::Default, "Open file")
+                    .on_press(Msg::OpenInstruction(name))
+                    .into(),
+            );
+        }
+        rows = rows.push(ui::setting_row(
+            &look,
+            label,
+            Some(status),
+            iced::widget::Row::with_children(actions)
+                .spacing(ui::tokens::SP2)
+                .wrap(),
+        ));
+    }
+    if let Some(name) = state.editing {
+        rows = rows.push(ui::t(
+            &look,
+            Role::Label,
+            format!("Editing {}", name.as_str()),
+        ));
+        rows = rows.push(ui::code_editor(
+            &look,
+            &state.editor,
+            Msg::InstructionEdit,
+            190.0,
+        ));
+        let mut actions: Vec<Element<'static, Msg>> = vec![
+            ui::btn(&look, Kind::Primary, "Save")
+                .on_press_maybe(
+                    crate::instruction_files::is_dirty(state).then_some(Msg::SaveInstruction),
+                )
+                .into(),
+            ui::btn(&look, Kind::Default, "Close")
+                .on_press(Msg::AskDiscardInstruction)
+                .into(),
+        ];
+        if let Some(message) = &state.conflict {
+            rows = rows.push(ui::callout(
+                &look,
+                ui::Severity::Warning,
+                message.clone(),
+                None,
+            ));
+            actions.push(
+                ui::btn(&look, Kind::Default, "Reload")
+                    .on_press(Msg::ReloadInstruction)
+                    .into(),
+            );
+            actions.push(
+                ui::btn(&look, Kind::DangerQuiet, "Overwrite…")
+                    .on_press(Msg::AskOverwriteInstruction)
+                    .into(),
+            );
+        }
+        rows = rows.push(
+            iced::widget::Row::with_children(actions)
+                .spacing(ui::tokens::SP2)
+                .wrap(),
+        );
+    }
+    if let Some(error) = &state.error {
+        rows = rows.push(ui::error_block(
+            &look,
+            "Instruction file",
+            error.clone(),
+            None,
+            vec![],
+        ));
+    }
+    ui::card_headed(&look, "Project instructions", vec![], rows).into()
+}
+
+fn agent_rules_panel(app: &App, p: Palette) -> Element<'static, Msg> {
+    let look = Look::new(p);
+    let state = &app.agent_settings;
+    let mut rows = column![ui::t(
+        &look,
+        Role::Secondary,
+        "Rules that recognize when an agent is waiting, working or idle."
+    )]
+    .spacing(ui::tokens::SP2);
+    if let Some(info) = &state.rules_info {
+        rows = rows.push(ui::setting_row(
+            &look,
+            "Rules file",
+            Some(info.path.display().to_string()),
+            row![
+                ui::btn(&look, Kind::Default, "Open file").on_press(Msg::OpenAgentRules),
+                ui::btn(&look, Kind::Default, "Reload")
+                    .on_press_maybe((!state.rules_busy).then_some(Msg::ReloadAgentRules)),
+            ]
+            .spacing(ui::tokens::SP2)
+            .wrap(),
+        ));
+        rows = rows.push(ui::t(
+            &look,
+            Role::Caption,
+            if info.exists {
+                format!(
+                    "{} built-in rules and {} loaded.",
+                    info.built_in, info.loaded
+                )
+            } else {
+                format!(
+                    "{} built-in rules loaded. Your file is created when you press Open file.",
+                    info.built_in
+                )
+            },
+        ));
+        for error in &info.errors {
+            rows = rows.push(ui::callout(&look, ui::Severity::Error, error.clone(), None));
+        }
+    } else {
+        rows = rows.push(ui::loading(&look, "Checking agent rules…"));
+    }
+    ui::card_headed(&look, "Agent rules", vec![], rows).into()
+}
+
+fn agent_features_panel(app: &App, p: Palette) -> Element<'static, Msg> {
+    let look = Look::new(p);
+    let state = &app.agent_settings;
+    let mut rows = column![ui::t(
+        &look,
+        Role::Secondary,
+        "Claude Code feature switches saved in settings.json."
+    )]
+    .spacing(ui::tokens::SP2);
+    for id in [
+        crate::agent_settings::FeatureId::TodoTools,
+        crate::agent_settings::FeatureId::Tasks,
+    ] {
+        let on = state
+            .features
+            .iter()
+            .any(|feature| feature.id == id && feature.on);
+        let toggle = ui::toggle(&look, on, move |enabled| Msg::SetAgentFeature(id, enabled));
+        rows = rows.push(ui::setting_row(
+            &look,
+            id.label(),
+            Some(id.description().into()),
+            toggle,
+        ));
+    }
+    if let Some(path) = &state.features_file {
+        rows = rows.push(ui::t(&look, Role::Caption, path.display().to_string()));
+    }
+    if let Some(error) = &state.features_error {
+        rows = rows.push(ui::callout(&look, ui::Severity::Error, error.clone(), None));
+    }
+    ui::card_headed(&look, "Claude Code features", vec![], rows).into()
+}
+
+fn agent_versions_panel(app: &App, p: Palette) -> Element<'static, Msg> {
+    let look = Look::new(p);
+    let state = &app.agent_versions;
+    let mut rows = column![].spacing(ui::tokens::SP2);
+    if state.rows.is_empty() && state.checking {
+        rows = rows.push(ui::loading(&look, "Checking installed agent versions…"));
+    } else if state.rows.is_empty() {
+        rows = rows.push(ui::empty_line(&look, "No version check has completed yet."));
+    }
+    for tool in &state.rows {
+        let installed = tool.installed.as_deref().unwrap_or("Not installed");
+        let latest = if tool.name == "Antigravity CLI" {
+            "Not checked for this agent"
+        } else {
+            tool.latest.as_deref().unwrap_or("Could not check")
+        };
+        let status = if tool.update_available {
+            "Update available"
+        } else if tool.installed.is_none() {
+            "Not installed"
+        } else if tool.name == "Antigravity CLI" {
+            "Version checked"
+        } else if tool.latest.is_some() {
+            "Up to date"
+        } else {
+            "Could not check latest version"
+        };
+        rows = rows.push(ui::setting_row(
+            &look,
+            tool.name,
+            Some(format!(
+                "{status} · Installed: {installed} · Latest: {latest}"
+            )),
+            ui::chip(
+                &look,
+                if tool.update_available {
+                    crate::ui::Tone::Needs
+                } else {
+                    crate::ui::Tone::Muted
+                },
+                status,
+            ),
+        ));
+    }
+    ui::card_headed(
+        &look,
+        "Agent versions",
+        vec![ui::btn(
+            &look,
+            Kind::Default,
+            if state.checking {
+                "Checking…"
+            } else {
+                "Check again"
+            },
+        )
+        .on_press_maybe((!state.checking).then_some(Msg::CheckAgentVersions))
+        .into()],
+        rows,
+    )
+    .into()
+}
+
 fn font_rows_panel(look: &Look, rows: Vec<Element<'static, Msg>>) -> Element<'static, Msg> {
     ui::panel(look, rows)
 }
@@ -306,6 +677,20 @@ fn notify_row(app: &App, look: Look) -> Element<'static, Msg> {
     ui::setting_row(&look, "Notify when a session needs you", None, control)
 }
 
+fn limit_warning_row(app: &App, look: Look) -> Element<'static, Msg> {
+    let enabled = app.settings.warn_usage_limits;
+    let control = ui::segmented(
+        &look,
+        SegStyle::Accent,
+        true,
+        vec![
+            ui::segment("On", enabled, Msg::SetWarnUsageLimits(true)),
+            ui::segment("Off", !enabled, Msg::SetWarnUsageLimits(false)),
+        ],
+    );
+    ui::setting_row(&look, "Warn me before a usage limit", None, control)
+}
+
 fn record_row(app: &App, look: Look) -> Element<'static, Msg> {
     let on = app.settings.record_sessions;
     let supported = link_records(app.link.as_ref());
@@ -479,6 +864,7 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
         font,
         confirm,
         notify_row(app, look),
+        limit_warning_row(app, look),
         clipboard_row(app, look),
         startup_row(app, look),
         record_row(app, look),
@@ -493,6 +879,11 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
         ui::panel(&look, rows),
         setup_rows(app, look),
         mcp_section(app, p, look),
+        connected_accounts(app, p),
+        instructions_panel(app, p),
+        agent_rules_panel(app, p),
+        agent_features_panel(app, p),
+        agent_versions_panel(app, p),
         ui::tc(
             &look,
             Role::Caption,

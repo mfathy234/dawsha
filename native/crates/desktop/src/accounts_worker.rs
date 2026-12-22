@@ -99,7 +99,7 @@ where
                     open_service = Some((loc, service));
                 }
                 match open_service.as_mut() {
-                    Some((_, service)) => perform(service, &job, clock()),
+                    Some((at, service)) => perform(service, at, &job, clock()),
                     None => Err(NO_HOME.to_string()),
                 }
             }
@@ -112,11 +112,14 @@ where
 
 fn perform<C: Cipher, H: HttpSend>(
     service: &mut AccountsService<C, H>,
+    locations: &AccountsLocations,
     job: &AccountsJob,
     now: i64,
 ) -> Reply {
-    match job {
+    let mut reply = match job {
         AccountsJob::Refresh { force } => refresh_accounts(service, *force, now),
         AccountsJob::Change(op) => change_accounts(service, op, now),
-    }
+    }?;
+    reply.view.agent_accounts = crate::services::read_agent_accounts(locations);
+    Ok(reply)
 }

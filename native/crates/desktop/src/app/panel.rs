@@ -11,6 +11,10 @@ use crate::missions_ui::quota;
 use crate::panel::{Confirm, PanelTab};
 use crate::services::{load_usage, now_millis, AccountOp, AccountsUpdate};
 use crate::usage_view::UsageView;
+use dawsha_system::{
+    plan_limit_warnings, AgentLimitEntry, AgentLimitStore, LimitDelivery, LimitWarningSettings,
+    RateLimitWindow,
+};
 use iced::Task;
 use std::time::Instant;
 
@@ -73,6 +77,57 @@ pub(super) fn usage_loaded(app: &mut App, result: Result<UsageView, String>) {
     }
 }
 
+pub(super) fn usage_export(app: &mut App) -> Task<Msg> {
+    if app.panel.usage.exporting {
+        return Task::none();
+    }
+    app.panel.usage.exporting = true;
+    app.panel.usage.error = None;
+    let locations = app.locations.usage.clone();
+    let folders = app.settings.recent_folders.clone();
+    let request = dawsha_usage::service::ExportRequest {
+        range: app.panel.usage.export_range,
+        grouping: app.panel.usage.export_grouping,
+    };
+    let now = now_millis();
+    Task::perform(
+        async move {
+            let selected = rfd::AsyncFileDialog::new()
+                .set_title("Export usage")
+                .pick_folder()
+                .await
+                .map(|folder| folder.path().to_path_buf());
+            selected.map_or(Ok(None), |folder| {
+                crate::services::export_usage(locations.as_ref(), &folder, request, now, &folders)
+                    .map(Some)
+            })
+        },
+        Msg::UsageExported,
+    )
+}
+
+pub(super) fn usage_exported(app: &mut App, result: Result<Option<std::path::PathBuf>, String>) {
+    app.panel.usage.exporting = false;
+    match result {
+        Ok(Some(path)) => {
+            app.panel.usage.export_file = Some(path);
+            app.panel.usage.error = None;
+        }
+        Ok(None) => {}
+        Err(error) => app.panel.usage.error = Some(error),
+    }
+}
+
+pub(super) fn reveal_usage_export(app: &mut App) -> Task<Msg> {
+    let Some(path) = app.panel.usage.export_file.clone() else {
+        return Task::none();
+    };
+    Task::perform(
+        async move { crate::services::reveal_usage_export(&path) },
+        Msg::UsageExportRevealed,
+    )
+}
+
 /// The Accounts tab opened: reads the accounts and fetches every limit that is due, as Electron does on open.
 fn accounts_read(app: &mut App) {
     if app.panel.accounts.busy {
@@ -118,19 +173,126 @@ pub(super) fn accounts_tick(app: &mut App, now: Instant) {
 pub(super) fn other_limits_tick(app: &mut App, now: Instant) {
     if let Some(known) = app.other_limits.tick(now) {
         quota::replace_other(&app.missions.readings, &known);
+        limit_warning(app, None);
     }
 }
 
 pub(super) fn accounts_updated(app: &mut App, result: Result<AccountsUpdate, String>) {
-    let accounts = &mut app.panel.accounts;
     match result {
         Ok(update) => {
             quota::replace(&app.missions.readings, update.claude_limits.as_ref());
+            if let Some(report) = update.report.as_ref() {
+                account_suggestion(app, report);
+                limit_warning(app, update.claude_limits.as_ref());
+            }
+            let accounts = &mut app.panel.accounts;
             accounts.view = Some(update.view);
             accounts.error = None;
             accounts.message = update.message;
         }
-        Err(error) => accounts.error = Some(error),
+        Err(error) => app.panel.accounts.error = Some(error),
+    }
+}
+
+fn account_suggestion(app: &mut App, report: &dawsha_accounts::AccountsReport) {
+    let settings = dawsha_accounts::default_account_settings();
+    let active = report
+        .accounts
+        .iter()
+        .find(|account| Some(account.id.as_str()) == report.active_id.as_deref());
+    let Some(decision) = dawsha_accounts::decide_rotation(
+        &report.accounts,
+        report.active_id.as_deref(),
+        active.and_then(|account| account.limits.as_ref()),
+        &settings,
+        now_millis(),
+    ) else {
+        return;
+    };
+    if decision.action == dawsha_accounts::RotationAction::Suggest
+        && app.suggestion_gate.admit(&decision)
+    {
+        app.account_suggestion = Some(decision);
+    }
+}
+
+fn limit_warning(app: &mut App, claude: Option<&dawsha_accounts::LimitEntry>) {
+    let codex = app
+        .other_limits
+        .known
+        .as_ref()
+        .and_then(|known| known.codex.as_ref());
+    let store = AgentLimitStore {
+        claude: claude.map(agent_entry),
+        codex: codex.map(agent_entry),
+    };
+    let readings = dawsha_system::limit_readings(&store, now_millis());
+    let previous = dawsha_system::sanitize_warned_windows(&serde_json::Value::Object(
+        app.settings.warned_usage_windows.clone(),
+    ));
+    let settings = LimitWarningSettings {
+        warn_usage_limits: app.settings.warn_usage_limits,
+        notifications: app.settings.notify_needs,
+        sound: false,
+    };
+    let Some(plan) = plan_limit_warnings(
+        &settings,
+        &previous,
+        &readings,
+        app.window_focused,
+        now_millis(),
+    ) else {
+        return;
+    };
+    let warned = plan
+        .warned
+        .into_iter()
+        .map(|(key, value)| {
+            (
+                key,
+                serde_json::json!({
+                    "resetsAt": value.resets_at,
+                    "threshold": value.threshold
+                }),
+            )
+        })
+        .collect();
+    crate::app::prefs::change_settings(app, |settings| settings.warned_usage_windows = warned);
+    let messages: Vec<String> = plan
+        .deliveries
+        .into_iter()
+        .filter_map(|delivery| match delivery {
+            LimitDelivery::Toast(message) => Some(message),
+            LimitDelivery::Desktop { body, sound, .. } => {
+                let text = dawsha_system::NotificationText {
+                    title: dawsha_system::DESKTOP_TITLE.to_string(),
+                    body,
+                    attribution: String::new(),
+                };
+                let _ = crate::notify_toast::show(&text, !sound, 0);
+                None
+            }
+        })
+        .collect();
+    if !messages.is_empty() {
+        app.limit_warning = Some(messages.join(" "));
+    }
+}
+
+fn agent_entry(entry: &dawsha_accounts::LimitEntry) -> AgentLimitEntry {
+    AgentLimitEntry {
+        at: entry.at,
+        windows: entry
+            .windows
+            .iter()
+            .map(|window| RateLimitWindow {
+                key: window.key.clone(),
+                label: window.label.clone(),
+                percent: window.percent,
+                resets_at: window.resets_at,
+                family: None,
+            })
+            .collect(),
     }
 }
 
@@ -142,6 +304,8 @@ pub(super) fn ask_account(app: &mut App, confirm: Confirm) {
 
 pub(super) fn cancel_account(app: &mut App) {
     app.panel.accounts.confirm = None;
+    app.panel.accounts.confirm_add = false;
+    app.panel.accounts.add_replace_id = None;
 }
 
 /// Runs the confirmed change. While a read or another change is running the question stays open, so it can be confirmed then.

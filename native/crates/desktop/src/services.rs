@@ -2,6 +2,7 @@
 //! locations it is given, so the window can run it on a background task.
 
 use crate::accounts_view::AccountsView;
+use crate::agent_accounts::{self, AgentAccountPaths};
 use crate::bridge::user_data_dir;
 use crate::http::UreqSend;
 use crate::mcp_service::McpLocations;
@@ -58,6 +59,24 @@ pub struct AccountsLocations {
     pub user_data: PathBuf,
     /// The Claude API address, when overridden.
     pub api_base: Option<String>,
+    /// Codex's `auth.json`, when its home folder is known.
+    pub codex_auth: Option<PathBuf>,
+    /// Antigravity's `google_accounts.json`, when its home folder is known.
+    pub agy_accounts: Option<PathBuf>,
+}
+
+/// Reads only the provider identities from these explicit agent config paths.
+pub fn read_agent_accounts(loc: &AccountsLocations) -> crate::agent_accounts::AgentAccounts {
+    agent_accounts::read(&AgentAccountPaths {
+        claude_config: Some(loc.login.config_json.clone()),
+        codex_auth: loc.codex_auth.clone(),
+        agy_accounts: loc.agy_accounts.clone(),
+    })
+}
+
+fn with_agent_accounts(mut view: AccountsView, loc: &AccountsLocations) -> AccountsView {
+    view.agent_accounts = read_agent_accounts(loc);
+    view
 }
 
 /// Every place the side panel reads from. None means the folder could not be found.
@@ -104,6 +123,11 @@ impl Locations {
                 ),
                 user_data,
                 api_base: api_base_from_env(std::env::var(API_BASE_VAR).ok().as_deref()),
+                codex_auth: dawsha_agents::scan::codex_home().map(|path| path.join("auth.json")),
+                agy_accounts: dawsha_agents::scan::agy_home().and_then(|path| {
+                    path.parent()
+                        .map(|parent| parent.join("google_accounts.json"))
+                }),
             }),
             _ => None,
         };
@@ -121,6 +145,8 @@ impl Locations {
 /// What an account action leaves behind: the accounts to show, and a sentence when there is one.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AccountsUpdate {
+    /// Provider data used to decide whether a near-limit account suggestion is due.
+    pub report: Option<dawsha_accounts::AccountsReport>,
     /// The accounts after the action.
     pub view: AccountsView,
     /// The sentence to show under the list, when there is one.
@@ -138,9 +164,26 @@ pub enum AccountOp {
     Switch(String),
     /// Forget the saved account with this id.
     Remove(String),
+    /// Begin signing in to another Claude account, keeping the current login for rollback.
+    BeginAdd(Option<String>),
+    /// Cancel the pending sign-in and restore the login that was in use before it began.
+    CancelAdd,
+    /// Edit a saved account's label, colour, or switching preference.
+    Update {
+        /// Account to edit.
+        id: String,
+        /// Replacement label, already cleaned.
+        label: Option<String>,
+        /// Replacement colour name.
+        color: Option<String>,
+        /// Whether the account can be selected for switching.
+        enabled: Option<bool>,
+    },
+    /// Set the saved account display order.
+    Reorder(Vec<String>),
 }
 
-/// Reads the usage for today and for the last 7 days.
+/// Reads the usage for today and for the last 7 and 30 days.
 pub fn load_usage(
     locations: Option<&UsageLocations>,
     now: i64,
@@ -152,7 +195,51 @@ pub fn load_usage(
     service.load();
     let today: UsageReport = service.report(&loc.homes, UsageRange::Today, now, &projects);
     let week: UsageReport = service.report(&loc.homes, UsageRange::Days7, now, &projects);
-    Ok(UsageView::build(&today, &week))
+    let month: UsageReport = service.report(&loc.homes, UsageRange::Days30, now, &projects);
+    Ok(UsageView::build_with_month(&today, &week, &month))
+}
+
+/// Exports usage under the selected, canonical destination folder.
+pub fn export_usage(
+    locations: Option<&UsageLocations>,
+    folder: &Path,
+    request: dawsha_usage::service::ExportRequest,
+    now: i64,
+    folders: &[String],
+) -> Result<PathBuf, String> {
+    let loc = locations.ok_or_else(|| NO_DATA_FOLDER.to_string())?;
+    let root = std::fs::canonicalize(folder)
+        .map_err(|_| "The selected export folder could not be opened.".to_string())?;
+    if !root.is_dir() {
+        return Err("The selected export location is not a folder.".into());
+    }
+    let mut service = UsageService::new(loc.history.clone());
+    service.load();
+    let path = service.export(&loc.homes, &root, request, now, &usage_projects(folders))?;
+    let saved = std::fs::canonicalize(&path)
+        .map_err(|_| "The CSV file could not be verified.".to_string())?;
+    if !saved.starts_with(&root) {
+        return Err("The CSV file points outside the selected folder.".into());
+    }
+    Ok(saved)
+}
+
+/// Opens the folder containing a CSV file that was just exported by this window.
+pub fn reveal_usage_export(path: &Path) -> Result<(), String> {
+    let file =
+        std::fs::canonicalize(path).map_err(|_| "The CSV file could not be found.".to_string())?;
+    let folder = file
+        .parent()
+        .ok_or_else(|| "The CSV folder could not be found.".to_string())?;
+    #[cfg(windows)]
+    let result = std::process::Command::new("explorer").arg(folder).spawn();
+    #[cfg(target_os = "macos")]
+    let result = std::process::Command::new("open").arg(folder).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let result = std::process::Command::new("xdg-open").arg(folder).spawn();
+    result
+        .map(|_| ())
+        .map_err(|_| "The CSV folder could not be opened.".into())
 }
 
 /// The usage report's projects: one per folder, named after its last path part. The window has
@@ -194,7 +281,7 @@ pub fn load_accounts<H: HttpSend>(
     let mut service = open_accounts(loc, http, Arc::new(move || now));
     service.init()?;
     let report = service.report()?;
-    Ok(AccountsView::build(&report, now))
+    Ok(with_agent_accounts(AccountsView::build(&report, now), loc))
 }
 
 /// Applies one account change and reads the accounts again.
@@ -205,7 +292,9 @@ pub fn run_account<H: HttpSend>(
     now: i64,
 ) -> Result<AccountsUpdate, String> {
     let mut service = open_accounts(loc, http, Arc::new(move || now));
-    change_accounts(&mut service, op, now)
+    let mut update = change_accounts(&mut service, op, now)?;
+    update.view = with_agent_accounts(update.view, loc);
+    Ok(update)
 }
 
 /// Applies one account change through a service that stays open, then reads the accounts again.
@@ -219,8 +308,41 @@ pub fn change_accounts<C: Cipher, H: HttpSend>(
         AccountOp::Save => service.save_current()?,
         AccountOp::Switch(id) => service.switch_to(id)?,
         AccountOp::Remove(id) => service.remove(id)?,
+        AccountOp::BeginAdd(replace_id) => service.begin_add(replace_id.as_deref())?,
+        AccountOp::CancelAdd => service.cancel_add()?,
+        AccountOp::Update {
+            id,
+            label,
+            color,
+            enabled,
+        } => {
+            let label = match label {
+                Some(value) => {
+                    Some(dawsha_accounts::clean_label(value.as_str()).ok_or_else(|| {
+                        "The account name contains an invalid character.".to_string()
+                    })?)
+                }
+                None => None,
+            };
+            if color
+                .as_deref()
+                .is_some_and(|value| !dawsha_accounts::ACCOUNT_COLORS.contains(&value))
+            {
+                return Err("Choose one of the listed account colours.".to_string());
+            }
+            service.update(
+                id,
+                dawsha_accounts::AccountPatch {
+                    label,
+                    color: color.clone(),
+                    enabled: *enabled,
+                },
+            )?
+        }
+        AccountOp::Reorder(ids) => service.reorder(ids)?,
     };
     Ok(AccountsUpdate {
+        report: Some(changed.report.clone()),
         view: AccountsView::build(&changed.report, now),
         message: changed.message,
         claude_limits: service.current_limits(),
@@ -237,6 +359,7 @@ pub fn refresh_accounts<C: Cipher, H: HttpSend>(
     service.refresh_limits(force)?;
     let report = service.report()?;
     Ok(AccountsUpdate {
+        report: Some(report.clone()),
         view: AccountsView::build(&report, now),
         message: None,
         claude_limits: service.current_limits(),
@@ -252,6 +375,7 @@ pub fn run_accounts(
     let loc = locations.ok_or_else(|| NO_HOME.to_string())?;
     match op {
         None => load_accounts(loc, UreqSend, now).map(|view| AccountsUpdate {
+            report: None,
             view,
             message: None,
             claude_limits: None,
@@ -281,44 +405,105 @@ pub fn open_accounts<H: HttpSend>(
     AccountsService::new(deps)
 }
 
-/// The cipher for saved logins: Electron's keystore key on Windows. Without it, accounts cannot be saved.
-pub struct Keystore(Option<Box<dyn Cipher>>);
+const DPAPI_RECORD: &[u8] = b"DWSHDPAPI1";
+
+enum KeystoreMode {
+    Electron(Box<dyn Cipher>),
+    NativeDpapi,
+    Failed(String),
+}
+
+/// Encrypts saved logins with the Electron key or, for new installs, Windows DPAPI.
+pub struct Keystore(KeystoreMode);
 
 impl Keystore {
+    /// Opens the Electron key when `Local State` exists; uses DPAPI only when it is absent.
     pub fn open(user_data: &Path) -> Self {
         #[cfg(windows)]
         {
-            Self(
-                dawsha_accounts::ElectronCipher::from_user_data(user_data)
-                    .ok()
-                    .map(|cipher| Box::new(cipher) as Box<dyn Cipher>),
-            )
+            let path = dawsha_accounts::local_state_path(user_data);
+            match std::fs::symlink_metadata(&path) {
+                Ok(_) => match dawsha_accounts::ElectronCipher::from_local_state(&path) {
+                    Ok(cipher) => Self(KeystoreMode::Electron(Box::new(cipher))),
+                    Err(error) => Self(KeystoreMode::Failed(error)),
+                },
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    Self(KeystoreMode::NativeDpapi)
+                }
+                Err(_) => Self(KeystoreMode::Failed(
+                    "Electron's Local State file could not be checked.".into(),
+                )),
+            }
         }
         #[cfg(not(windows))]
         {
             let _ = user_data;
-            Self(None)
+            Self(KeystoreMode::Failed(
+                "Windows secure storage is unavailable on this computer.".into(),
+            ))
+        }
+    }
+
+    fn electron(&self) -> Result<&dyn Cipher, String> {
+        match &self.0 {
+            KeystoreMode::Electron(cipher) => Ok(cipher.as_ref()),
+            KeystoreMode::NativeDpapi => Err(
+                "This login was saved with Electron's account key, which is not available.".into(),
+            ),
+            KeystoreMode::Failed(error) => Err(error.clone()),
         }
     }
 }
 
 impl Cipher for Keystore {
     fn available(&self) -> bool {
-        self.0.as_ref().is_some_and(|cipher| cipher.available())
+        match &self.0 {
+            KeystoreMode::Electron(cipher) => cipher.available(),
+            KeystoreMode::NativeDpapi => true,
+            // Let the cipher return the specific Local State failure at save/read time instead of
+            // replacing it with the generic "no system keyring" message.
+            KeystoreMode::Failed(_) => cfg!(windows),
+        }
     }
 
     fn encrypt(&self, plaintext: &[u8]) -> Result<Vec<u8>, String> {
-        self.0
-            .as_ref()
-            .ok_or_else(|| dawsha_accounts::service::NO_KEYSTORE.to_string())?
-            .encrypt(plaintext)
+        match &self.0 {
+            // Electron's `v10` prefix identifies its cipher and keeps this record readable by
+            // Electron's existing safeStorage implementation.
+            KeystoreMode::Electron(cipher) => cipher.encrypt(plaintext),
+            KeystoreMode::NativeDpapi => {
+                #[cfg(windows)]
+                {
+                    let ciphertext = dawsha_winsafe::protect(plaintext)?;
+                    let mut record =
+                        Vec::with_capacity(DPAPI_RECORD.len().saturating_add(ciphertext.len()));
+                    record.extend_from_slice(DPAPI_RECORD);
+                    record.extend_from_slice(&ciphertext);
+                    Ok(record)
+                }
+                #[cfg(not(windows))]
+                {
+                    return Err("Windows secure storage is unavailable on this computer.".into());
+                }
+            }
+            KeystoreMode::Failed(error) => Err(error.clone()),
+        }
     }
 
     fn decrypt(&self, ciphertext: &[u8]) -> Result<Vec<u8>, String> {
-        self.0
-            .as_ref()
-            .ok_or_else(|| dawsha_accounts::service::NO_KEYSTORE.to_string())?
-            .decrypt(ciphertext)
+        if let Some(body) = ciphertext.strip_prefix(DPAPI_RECORD) {
+            #[cfg(windows)]
+            return dawsha_winsafe::unprotect(body);
+            #[cfg(not(windows))]
+            {
+                let _ = body;
+                return Err("Windows secure storage is unavailable on this computer.".into());
+            }
+        }
+        if ciphertext.starts_with(b"v10") {
+            return self.electron()?.decrypt(ciphertext);
+        }
+        Err("The saved login has an unsupported encryption format.".into())
     }
 }
 

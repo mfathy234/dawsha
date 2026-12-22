@@ -152,7 +152,10 @@ pub const STATUS_TAIL_ROWS: usize = 24;
 
 /// Reads what an agent pane is doing from the bottom of its screen. Shells and ended sessions
 /// have no activity.
-pub fn read_activity(pane: &Pane) -> Option<dawsha_status::rules::RuleState> {
+pub fn read_activity(
+    pane: &Pane,
+    overrides: &[dawsha_status::rules::AgentRule],
+) -> Option<dawsha_status::rules::RuleState> {
     let agent = pane.kind.agent()?;
     if pane.exit.is_some() {
         return None;
@@ -169,7 +172,10 @@ pub fn read_activity(pane: &Pane) -> Option<dawsha_status::rules::RuleState> {
     dawsha_status::rules::activity_state(
         agent,
         screen,
-        &dawsha_status::rules::DetectionOptions::default(),
+        &dawsha_status::rules::DetectionOptions {
+            overrides: overrides.to_vec(),
+            ..dawsha_status::rules::DetectionOptions::default()
+        },
     )
 }
 

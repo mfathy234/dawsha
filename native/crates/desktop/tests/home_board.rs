@@ -42,6 +42,7 @@ fn account(name: &str, active: bool, needs_login: bool, limits: Vec<LimitBar>) -
     AccountRow {
         id: format!("id-{name}"),
         name: name.to_string(),
+        label: name.to_string(),
         email: format!("{name}@example.test"),
         color: "blue".to_string(),
         active,

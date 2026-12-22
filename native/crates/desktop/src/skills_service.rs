@@ -6,6 +6,7 @@ use dawsha_skills::{
     BulkSkillExport, SkillEntry, SkillHomes, SkillLocations, SkillStatus,
 };
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 /// The sentence shown when the home folder cannot be found.
 const NO_HOME: &str = "Could not find your home folder.";
@@ -110,4 +111,51 @@ pub fn export_many(
 ) -> Result<BulkSkillExport, String> {
     let loc = required(locations)?;
     export_skills(&scan_locations(loc, projects), ids, folder)
+}
+
+/// Resolves a skill or agent file inside the scanned skills folders for opening.
+pub fn skill_open_path(
+    locations: Option<&SkillsLocations>,
+    id: &str,
+    projects: &[PathBuf],
+) -> Result<PathBuf, String> {
+    let loc = required(locations)?;
+    let scan = scan_locations(loc, projects);
+    let entry = dawsha_skills::resolve_skill(&scan, id)
+        .ok_or_else(|| "Skill is no longer available.".to_string())?;
+    let candidate = if entry.kind == "agent" {
+        entry.path
+    } else {
+        entry.path.join("SKILL.md")
+    };
+    let target = std::fs::canonicalize(candidate)
+        .map_err(|_| "The skill file could not be opened.".to_string())?;
+    let roots = std::iter::once(&scan.shared)
+        .chain(std::iter::once(&scan.claude))
+        .chain(std::iter::once(&scan.codex))
+        .chain(scan.projects.iter())
+        .filter_map(|root| std::fs::canonicalize(root).ok())
+        .collect::<Vec<_>>();
+    if !roots.iter().any(|root| target.starts_with(root)) {
+        return Err("The skill file points outside its installed folder.".into());
+    }
+    Ok(target)
+}
+
+/// Opens a listed skill or agent file in the system's default application.
+pub fn open_skill(
+    locations: Option<&SkillsLocations>,
+    id: &str,
+    projects: &[PathBuf],
+) -> Result<(), String> {
+    let path = skill_open_path(locations, id, projects)?;
+    #[cfg(windows)]
+    let result = Command::new("explorer").arg(path).spawn();
+    #[cfg(target_os = "macos")]
+    let result = Command::new("open").arg(path).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let result = Command::new("xdg-open").arg(path).spawn();
+    result
+        .map(|_| ())
+        .map_err(|_| "The skill file could not be opened.".into())
 }

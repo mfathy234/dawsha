@@ -1,6 +1,7 @@
 //! What the Accounts tab shows, built from the accounts report: the saved Claude accounts, the one in use, and their limits.
 //! The organization id and the saved logins never reach this view.
 
+use crate::agent_accounts::AgentAccounts;
 use crate::format::reset_text;
 use dawsha_accounts::{Account, AccountsReport, LimitWindow};
 
@@ -27,6 +28,8 @@ pub struct AccountRow {
     pub id: String,
     /// The name shown: the label, or the email when there is no label.
     pub name: String,
+    /// The saved label before the email fallback is applied.
+    pub label: String,
     /// The login email.
     pub email: String,
     /// The colour name from the vault (blue, violet, ...).
@@ -54,6 +57,10 @@ pub struct AccountsView {
     pub live_email: Option<String>,
     /// True when the login Claude Code uses is one of the saved accounts.
     pub live_saved: bool,
+    /// True while the person is signing in to add or renew an account.
+    pub pending_add: bool,
+    /// Current identities for Claude, Codex, and Antigravity.
+    pub agent_accounts: AgentAccounts,
 }
 
 impl AccountsView {
@@ -69,6 +76,8 @@ impl AccountsView {
                 .collect(),
             live_email: report.live.as_ref().map(|identity| identity.email.clone()),
             live_saved: report.active_id.is_some(),
+            pending_add: report.pending_add.is_some(),
+            agent_accounts: AgentAccounts::default(),
         }
     }
 }
@@ -87,6 +96,7 @@ fn row(account: &Account, active_id: Option<&str>, now: i64) -> AccountRow {
     AccountRow {
         id: account.id.clone(),
         name: account_name(account),
+        label: account.label.clone(),
         email: account.email.clone(),
         color: account.color.clone(),
         active: active_id == Some(account.id.as_str()),
