@@ -54,7 +54,7 @@ fn view_width(label: &str) -> f32 {
 
 /// The width left for the view switch once the rest of the top bar has its share.
 fn views_available(app: &App, width: f32) -> f32 {
-    let utilities = 4.0 * UTILITY_WIDTH
+    let utilities = 5.0 * UTILITY_WIDTH
         + if app.settings.account_settings.show_in_topbar && width >= 900.0 {
             2.0 * UTILITY_WIDTH
         } else {
@@ -146,8 +146,11 @@ fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
     });
     let mut utilities: Vec<Element<'_, Msg>> = Vec::new();
     if show_pill(&app.update) {
-        let action = matches!(app.update.status, UpdateStatus::Ready | UpdateStatus::Error)
-            .then_some(Msg::UpdatePressed);
+        let action = match app.update.status {
+            UpdateStatus::Available => Some(Msg::ShowUpdateOffer),
+            UpdateStatus::Ready | UpdateStatus::Error => Some(Msg::UpdatePressed),
+            _ => None,
+        };
         utilities.push(
             ui::btn(&look, Kind::Default, pill_label(&app.update))
                 .size(Size::Sm)
@@ -178,6 +181,14 @@ fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
         IconSize::Lg,
         app.panel.open,
         Some(Msg::TogglePanel),
+    ));
+    utilities.push(ui::icon_btn(
+        &look,
+        icons::NAV_VIEWS,
+        "Mini window · Ctrl+Alt+M",
+        IconSize::Lg,
+        app.mini_window.is_some(),
+        Some(Msg::ToggleMini),
     ));
     utilities.push(ui::icon_btn(
         &look,
@@ -227,6 +238,30 @@ fn bar_at(app: &App, p: Palette, width: f32) -> Element<'_, Msg> {
     )
 }
 
+/// The View menu, including the always-on-top Mini window and its keyboard shortcut.
+pub(super) fn view_menu(app: &App, p: Palette) -> Element<'_, Msg> {
+    let look = Look::new(p);
+    ui::popup_layer(
+        ui::menu(
+            &look,
+            220.0,
+            vec![
+                ui::menu_group(&look, "View"),
+                ui::menu_item(
+                    &look,
+                    ui::Lead::None,
+                    "Mini window",
+                    Some("Ctrl+Alt+M".into()),
+                    app.mini_window.is_some(),
+                    Some(Msg::ToggleMini),
+                ),
+            ],
+        ),
+        ui::Anchor::TopEnd(ui::tokens::SP4),
+        Msg::ToggleViewMenu,
+    )
+}
+
 /// The More menu: the views that folded out of the top bar, in their order.
 pub(super) fn more_menu(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
@@ -266,6 +301,17 @@ pub(super) fn more_menu(app: &App, p: Palette) -> Element<'_, Msg> {
                         Some(Msg::SetLayout(*layout)),
                     )
                 }),
+        );
+        items.insert(
+            0,
+            ui::menu_item(
+                &look,
+                Lead::None,
+                "Mini window",
+                Some("Ctrl+Alt+M".into()),
+                app.mini_window.is_some(),
+                Some(Msg::ToggleMini),
+            ),
         );
         ui::popup_layer(
             ui::menu(&look, 200.0, items),

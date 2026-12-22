@@ -24,6 +24,11 @@ pub fn scan_status(app: &mut App) {
         #[cfg(windows)]
         crate::tray::set_waiting(waiting);
     }
+    #[cfg(windows)]
+    crate::tray::set_pip(
+        crate::tray::pip_state(&app.panes, app.settings.companion),
+        app.settings.accent,
+    );
 }
 
 /// How often the panes' activity is read from their screens.

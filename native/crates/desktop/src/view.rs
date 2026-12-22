@@ -37,7 +37,7 @@ mod http;
 mod mcp;
 mod mcp_form;
 mod menus;
-mod mini;
+pub mod mini;
 mod missions;
 mod missions_details;
 mod missions_wizard;
@@ -106,6 +106,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     }
     if app.show_settings {
         layers = layers.push(settings_panel(app, p));
+    }
+    if app.show_view_menu {
+        layers = layers.push(top_bar::view_menu(app, p));
     }
     if app.show_folders {
         layers = layers.push(folder_menu(app, p));
@@ -219,8 +222,21 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     if let Some(delete) = &app.panel.recordings.confirm {
         layers = layers.push(recording_dialog(delete, p));
     }
-    if let (true, Some(version)) = (app.update_confirm, app.update.version.as_deref()) {
-        layers = layers.push(update_dialog(version, p));
+    if let Some(version) = app.update.version.as_deref() {
+        if app.update_confirm {
+            layers = layers.push(update_dialog(version, p));
+        } else if app.update_offer_open {
+            layers = layers.push(dialogs::update_offer_dialog(version, p));
+        }
+    }
+    if let Some(files) = app.confirm_quit.as_deref() {
+        layers = layers.push(dialogs::quit_dialog(files, p));
+    }
+    if let Some(preview) = &app.settings_import {
+        layers = layers.push(dialogs::settings_import_dialog(preview, p));
+    }
+    if let Some(catch_up) = &app.catch_up {
+        layers = layers.push(dialogs::catch_up_dialog(catch_up, p));
     }
     layers.into()
 }
@@ -374,6 +390,43 @@ fn pane_header<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Elemen
         home_marks::agent_mark(&look, pane.kind, app.settings.theme),
         ui::pane_title(&look, focused, format!("{} · {}", i + 1, pane.name)).into(),
     ];
+    if let Some(launch) = pane.launch.as_ref() {
+        if let Some(status) = app
+            .pane_git_roots
+            .get(&launch.cwd)
+            .and_then(|root| app.pane_git_status.get(root))
+            .or_else(|| app.pane_git_status.get(&launch.cwd))
+        {
+            match status {
+                crate::app::PaneGitStatus::Ready(status) => {
+                    if let Some(branch) = status.info.branch.as_deref() {
+                        lead.push(
+                            ui::btn(&look, crate::ui::Kind::Ghost, branch.to_string())
+                                .on_press(Msg::OpenPaneGit(i))
+                                .into(),
+                        );
+                        lead.push(
+                            ui::chip(
+                                &look,
+                                Tone::Muted,
+                                format!(
+                                    "{} changed · ↑{} ↓{}",
+                                    status.info.files.len(),
+                                    status.info.ahead,
+                                    status.info.behind
+                                ),
+                            )
+                            .into(),
+                        );
+                    }
+                }
+                crate::app::PaneGitStatus::Failed(error) => {
+                    lead.push(ui::chip(&look, Tone::Needs, format!("Git: {error}")).into());
+                }
+                crate::app::PaneGitStatus::NotRepository => {}
+            }
+        }
+    }
     lead.extend(pr_watch::header_items(app, pane, &look));
     let ink = if focused { Ink::Anchor } else { Ink::Needs };
     if let Some(code) = pane.exit {

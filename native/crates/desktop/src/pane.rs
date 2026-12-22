@@ -81,6 +81,8 @@ pub struct Pane {
     pub launch: Option<Launch>,
     /// The agent session the pane runs, once matched; None when nothing matches.
     pub agent_session: Option<String>,
+    /// The repository state recorded when this session started.
+    pub baseline: Option<dawsha_git::SessionBaseline>,
 }
 
 impl Pane {
@@ -96,6 +98,7 @@ impl Pane {
             activity: None,
             launch: None,
             agent_session: None,
+            baseline: None,
         }
     }
 

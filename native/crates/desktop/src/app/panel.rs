@@ -331,7 +331,7 @@ pub(super) fn limit_warnings_planned(
                             body,
                             attribution: String::new(),
                         };
-                        crate::notify_toast::show(&text, !sound, 0)?;
+                        crate::notify_toast::show(&text, !sound, 0, None)?;
                     }
                 }
             }

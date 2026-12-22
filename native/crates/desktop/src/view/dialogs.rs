@@ -5,8 +5,9 @@
 use crate::app::Msg;
 use crate::panel::{Confirm, RecordingDelete};
 use crate::services::AccountOp;
+use crate::settings_transfer::ImportPreview;
 use crate::theme::Palette;
-use crate::ui::{self, Ink, Kind, Look, Role};
+use crate::ui::{self, Ink, Kind, Look, Role, Verb};
 use iced::widget::Column;
 use iced::Element;
 
@@ -44,6 +45,113 @@ pub(super) fn confirm_dialog<'a>(name: String, p: Palette) -> Element<'a, Msg> {
         Kind::Danger,
         Msg::ConfirmClose,
         Msg::CancelClose,
+    )
+}
+
+/// Names every unsaved file before the window discards changes and quits.
+pub(super) fn quit_dialog<'a>(files: &[String], p: Palette) -> Element<'a, Msg> {
+    let look = Look::new(p);
+    ui::dialog_layer(
+        &look,
+        ui::confirm_many(
+            &look,
+            Verb::Discard,
+            "unsaved files and quit",
+            files,
+            Msg::ConfirmQuit,
+            Msg::CancelQuit,
+        ),
+    )
+}
+
+/// The available release's Download, release-page and Dismiss actions.
+pub(super) fn update_offer_dialog(version: &str, p: Palette) -> Element<'static, Msg> {
+    let look = Look::new(p);
+    let release = format!("https://github.com/mfathy234/dawsha/releases/tag/native-v{version}");
+    let body = ui::tc(
+        &look,
+        Role::Body,
+        Ink::Text2,
+        format!("Dawsha Native {version} is available."),
+    );
+    let card = ui::dialog_frame(
+        &look,
+        "Update available",
+        body.into(),
+        vec![
+            ui::btn(&look, Kind::Ghost, "Dismiss")
+                .on_press(Msg::DismissUpdate)
+                .into(),
+            ui::btn(&look, Kind::Default, "Open release page")
+                .on_press(Msg::OpenExternal(release))
+                .into(),
+            ui::btn(&look, Kind::Primary, "Download")
+                .on_press(Msg::DownloadUpdate)
+                .into(),
+        ],
+    );
+    ui::dialog_layer(&look, card)
+}
+
+/// Shows the selected export path and plain language setting changes.
+pub(super) fn settings_import_dialog(preview: &ImportPreview, p: Palette) -> Element<'static, Msg> {
+    let look = Look::new(p);
+    let mut lines = Column::new().spacing(crate::ui::tokens::SP1);
+    lines = lines.push(ui::t(
+        &look,
+        Role::Secondary,
+        format!("File: {}", preview.path.display()),
+    ));
+    if preview.changed.is_empty() {
+        lines = lines.push(ui::t(&look, Role::Body, "These settings already match."));
+    } else {
+        lines = lines.push(ui::t(&look, Role::Body, "Settings that will change:"));
+        for line in &preview.lines {
+            lines = lines.push(ui::t(&look, Role::Body, line.clone()));
+        }
+    }
+    let card = ui::dialog_frame(
+        &look,
+        "Preview settings import",
+        lines.into(),
+        vec![
+            ui::btn(&look, Kind::Ghost, "Cancel")
+                .on_press(Msg::CancelSettingsImport)
+                .into(),
+            ui::btn(&look, Kind::Primary, "Apply settings")
+                .on_press(Msg::ApplySettingsImport)
+                .into(),
+        ],
+    );
+    ui::dialog_layer(&look, card)
+}
+
+/// Lists sessions needing review after a long absence and focuses one when selected.
+pub(super) fn catch_up_dialog(catch_up: &crate::app::CatchUp, p: Palette) -> Element<'static, Msg> {
+    let look = Look::new(p);
+    let mut body = Column::new().spacing(crate::ui::tokens::SP2);
+    body = body.push(ui::t(&look, Role::Body, catch_up.headline.clone()));
+    for row in &catch_up.rows {
+        body = body.push(
+            ui::list_row(&look, row.name.clone())
+                .secondary(if row.what.is_empty() {
+                    row.label.clone()
+                } else {
+                    format!("{} · {}", row.label, row.what)
+                })
+                .on_press(Msg::FocusCatchUp(row.session)),
+        );
+    }
+    ui::dialog_layer(
+        &look,
+        ui::dialog_frame(
+            &look,
+            "Catch up",
+            body.into(),
+            vec![ui::btn(&look, Kind::Default, "Done")
+                .on_press(Msg::DismissCatchUp)
+                .into()],
+        ),
     )
 }
 
