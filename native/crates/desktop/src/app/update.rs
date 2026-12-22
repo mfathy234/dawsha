@@ -197,11 +197,8 @@ pub(super) fn confirm_restart(app: &mut App) -> Task<Msg> {
     let Some(installer) = app.update_file.clone() else {
         return Task::none();
     };
-    let files = dirty_files(app);
-    app.db.hold_cells();
-    if !files.is_empty() || app.db.pending_changes() > 0 {
+    if super::leaving::must_ask(app) {
         app.restart_after_quit = true;
-        app.confirm_quit = Some(files);
         return super::windows::show_main(app.main_window);
     }
     start_ready_update(app, &installer)
@@ -221,6 +218,7 @@ pub(super) fn install_ready_update(app: &mut App) -> Task<Msg> {
 fn start_ready_update(app: &mut App, installer: &Path) -> Task<Msg> {
     match start_installer(installer) {
         Ok(()) => {
+            app.services.runtime.stop_container_log();
             super::missions::close_engine(app);
             iced::exit()
         }
@@ -229,10 +227,6 @@ fn start_ready_update(app: &mut App, installer: &Path) -> Task<Msg> {
             Task::none()
         }
     }
-}
-
-fn dirty_files(app: &App) -> Vec<String> {
-    app.files.dirty_paths()
 }
 
 /// Runs the installer silently. The window does not wait for it: the installer runs on its own.

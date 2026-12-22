@@ -163,6 +163,8 @@ pub fn apply(app: &mut App, message: Message) -> bool {
             }
         }
         Message::Exit { session, code } => {
+            app.terminal_progress.remove(&session);
+            super::taskbar::progress_changed(app);
             let key = session.0.to_string();
             if app.pr_watch.tidying.contains_key(&key) {
                 app.pr_watch.exited.insert(key);
@@ -280,6 +282,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                 } else {
                     app.terminal_progress.insert(session, (state, percent));
                 }
+                super::taskbar::progress_changed(app);
             }
             TerminalEventData::CommandFinished {
                 exit_code,
@@ -300,8 +303,10 @@ pub fn apply(app: &mut App, message: Message) -> bool {
             }
             TerminalEventData::Directory(folder) => {
                 if let Some(index) = position(app, session) {
-                    if let Some(launch) = app.panes[index].launch.as_mut() {
-                        launch.cwd = folder;
+                    if app.panes[index].kind == Kind::Shell {
+                        if let Some(launch) = app.panes[index].launch.as_mut() {
+                            launch.cwd = folder;
+                        }
                     }
                 }
             }

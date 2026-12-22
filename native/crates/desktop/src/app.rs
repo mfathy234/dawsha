@@ -71,6 +71,7 @@ mod shell_history;
 pub use shell_history::{
     project_key as shell_history_project_key, project_key_with as shell_history_project_key_with,
 };
+mod leaving;
 pub mod sessions;
 mod sessions_geometry;
 pub mod shortcut_settings;
@@ -80,6 +81,7 @@ mod sidebar_data;
 mod skills;
 mod startup;
 mod status;
+pub mod taskbar;
 mod team_board;
 mod team_board_keys;
 mod terminal;
@@ -678,6 +680,16 @@ pub struct App {
     dragging: bool,
     /// Whether the window has focus; a waiting session is only announced while it does not.
     pub window_focused: bool,
+    /// The last focus state from the native window event, preserved across idle-away transitions.
+    pub window_is_focused: bool,
+    /// The taskbar button of the main window.
+    pub taskbar: taskbar::TaskbarButton,
+    /// Whether a failed presence sample was already logged.
+    pub presence_failure_logged: bool,
+    /// The running work the leaving question says will stop.
+    pub quit_stops: Vec<String>,
+    /// Whether everything the leaving question lists is a file.
+    pub quit_only_files: bool,
     /// Keyboard modifiers last reported by the window, used by terminal and chat file links.
     pub modifiers: keyboard::Modifiers,
     /// Number of files accepted from the current native drop gesture.
@@ -1456,6 +1468,12 @@ pub enum Msg {
     WindowVisible(bool),
     /// Five-second system presence observation used by catch-up.
     AwayPoll(dawsha_system::away::AwayFacts),
+    /// A system presence observation could not be read.
+    AwayPollError(String),
+    /// Tries a failed taskbar update again.
+    TaskbarPoll,
+    /// A taskbar update failed.
+    TaskbarUpdated(Result<(), String>),
     /// Notices were written to the history and shown, or why they were not.
     Notified(Result<(), String>),
     /// To-do progress from the open agent logs.
@@ -1835,6 +1853,11 @@ impl App {
             hover: None,
             dragging: false,
             window_focused: true,
+            window_is_focused: true,
+            taskbar: taskbar::TaskbarButton::default(),
+            presence_failure_logged: false,
+            quit_stops: Vec::new(),
+            quit_only_files: false,
             modifiers: keyboard::Modifiers::default(),
             dropped_file_count: 0,
             dropped_hover_paths: Vec::new(),
@@ -2049,16 +2072,13 @@ impl App {
     }
 }
 
-/// Asks before quitting when an editor or a database grid has unsaved changes.
+/// Asks before quitting when something would be lost or stopped.
 pub(super) fn request_quit(app: &mut App) -> Task<Msg> {
-    let files = app.files.dirty_paths();
-    app.db.hold_cells();
-    if files.is_empty() && app.db.pending_changes() == 0 {
+    app.restart_after_quit = false;
+    if !leaving::must_ask(app) {
         app.restart_after_quit = false;
         return windows::quit(app);
     }
-    app.restart_after_quit = false;
-    app.confirm_quit = Some(files);
     windows::show_main(app.main_window)
 }
 
@@ -2190,6 +2210,11 @@ fn file_links_tick(app: &mut App) -> Task<Msg> {
 
 /// Applies one message.
 pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
+    let task = handle_message(app, msg);
+    Task::batch([task, taskbar::sync(app)])
+}
+
+fn handle_message(app: &mut App, msg: Msg) -> Task<Msg> {
     match msg {
         Msg::CliRequest(request, reply) => return crate::cli::handle(app, request, reply),
         Msg::Agent(message) => return agent_ui::agent_update(app, message),
@@ -3109,8 +3134,18 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
                 });
             }
         }
-        Msg::WindowFocus(focused) => return windows::focus_changed(app, focused),
+        Msg::WindowFocus(focused) => {
+            app.window_is_focused = focused;
+            return windows::focus_changed(app, focused);
+        }
         Msg::AwayPoll(facts) => return windows::away_poll(app, facts),
+        Msg::AwayPollError(error) => {
+            if !std::mem::replace(&mut app.presence_failure_logged, true) {
+                return taskbar::log(error);
+            }
+        }
+        Msg::TaskbarPoll => app.taskbar.retry(),
+        Msg::TaskbarUpdated(result) => return taskbar::updated(app, result),
         Msg::Notified(Err(error)) => app.notes.problem = Some(error),
         Msg::Notified(Ok(())) => {}
         Msg::TodoFeedLoaded(rows) => return todo_feed_loaded(app, rows),
@@ -3411,6 +3446,9 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::Paste(None) => {}
         Msg::Window(id, event) => return window_event(app, id, event),
         Msg::WindowVisible(visible) => {
+            if visible && !app.window_visible {
+                app.taskbar.made_anew();
+            }
             app.window_visible = visible;
             return windows::focus_changed(app, visible);
         }
