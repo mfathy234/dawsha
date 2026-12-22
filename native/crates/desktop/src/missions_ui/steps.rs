@@ -172,7 +172,7 @@ pub fn apply(state: &mut WizardState, found: Inspected) {
     if state.plan.workers.is_empty() && state.editing.is_none() {
         state.plan.workers = ["claude-implementer", "claude-reviewer"]
             .into_iter()
-            .filter_map(|id| worker(id))
+            .filter_map(worker)
             .collect();
     }
     state

@@ -105,7 +105,9 @@ fn a_folder_that_is_not_a_repository_is_refused_with_a_plain_sentence() {
         plan_in(&folder_text),
         None,
     );
-    let message = refused.err().expect("a plain folder is not a repository");
+    let Err(message) = refused else {
+        panic!("a plain folder is not a repository");
+    };
     assert!(!message.is_empty());
     assert!(!root.join("missions.sqlite").exists());
     let _ = std::fs::remove_dir_all(&root);

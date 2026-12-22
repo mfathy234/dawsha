@@ -22,7 +22,7 @@ fn unsaved_work(app: &App) -> Vec<String> {
         .missions
         .wizard
         .as_ref()
-        .is_some_and(|wizard| !wizard.draft.goal.trim().is_empty())
+        .is_some_and(crate::missions_ui::wizard::WizardState::has_work)
     {
         items.push("New mission instructions".into());
     }
