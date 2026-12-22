@@ -3,58 +3,54 @@
 use crate::app::http::HttpMsg;
 use crate::app::Msg;
 use crate::ui::{self, Ink, Kind, Look, Role, Size};
-use iced::widget::{column, row};
+use iced::widget::{column, container, row};
 use iced::{Element, Length};
 use serde_json::Value;
 
-/// Draws the WebSocket connection composer and message log.
+/// Draws the WebSocket connection composer and the log of this request's socket.
 pub(super) fn websocket_panel(
     state: &crate::app::http::HttpState,
     look: &Look,
 ) -> Element<'static, Msg> {
-    let connected = state.ws_session.is_some();
+    // A socket belongs to the request that opened it.
+    let mine = state.ws_owner.is_none() || state.ws_owner == state.request_tab_id;
+    let connected = mine && state.ws_session.is_some();
+    let connecting = mine && state.ws_connecting;
     let control = if connected {
         ui::btn(look, Kind::Default, "Disconnect").on_press(Msg::Http(HttpMsg::DisconnectWebSocket))
+    } else if connecting {
+        ui::btn(look, Kind::Primary, "Connecting…")
     } else {
         ui::btn(look, Kind::Primary, "Connect").on_press(Msg::Http(HttpMsg::ConnectWebSocket))
     };
-    let composer = column![
-        row![
-            ui::chip(
-                look,
-                if connected {
-                    ui::Tone::Done
-                } else {
-                    ui::Tone::Muted
-                },
-                if connected {
-                    "Connected"
-                } else {
-                    "Disconnected"
-                }
-            ),
-            control
-        ]
-        .spacing(ui::tokens::SP2)
-        .wrap(),
-        row![
+    let status = if connected {
+        "Connected"
+    } else if connecting {
+        "Connecting"
+    } else {
+        "Disconnected"
+    };
+    let send = ui::btn(look, Kind::Default, "Send");
+    let composer = row![
+        control,
+        ui::line(look, Role::Secondary, Ink::Text2, status),
+        container(
             ui::field(look, "Message to send", state.ws_message.clone())
-                .label("Message")
                 .mono()
+                .compact()
                 .on_input(|value| Msg::Http(HttpMsg::WebSocketMessage(value))),
-            if connected {
-                ui::btn(look, Kind::Primary, "Send")
-                    .on_press(Msg::Http(HttpMsg::SendWebSocketMessage))
-            } else {
-                ui::btn(look, Kind::Default, "Send")
-            }
-        ]
-        .spacing(ui::tokens::SP2)
-        .wrap()
+        )
+        .width(Length::Fill),
+        if connected {
+            send.on_press(Msg::Http(HttpMsg::SendWebSocketMessage))
+        } else {
+            send
+        },
     ]
-    .spacing(ui::tokens::SP2);
-    let mut log = column![].spacing(ui::tokens::SP2);
-    if state.ws_log.is_empty() {
+    .spacing(ui::tokens::SP2)
+    .align_y(iced::Alignment::Center);
+    let mut log = column![].spacing(ui::tokens::SP_H);
+    if !mine || state.ws_log.is_empty() {
         log = log.push(ui::empty_line(look, "Connect to see WebSocket messages."));
     } else {
         for event in &state.ws_log {
@@ -64,18 +60,37 @@ pub(super) fn websocket_panel(
                 "message-in" => "↓",
                 _ => "•",
             };
-            let time = event.get("at").and_then(Value::as_u64).unwrap_or_default();
-            let text = event.get("text").and_then(Value::as_str).unwrap_or("");
-            log = log.push(ui::list_row(look, format!("{arrow}  {time}  {text}")));
+            let time = event["at"]
+                .as_i64()
+                .and_then(chrono::DateTime::from_timestamp_millis)
+                .map_or_else(String::new, |time| {
+                    time.with_timezone(&chrono::Local)
+                        .format("%H:%M:%S")
+                        .to_string()
+                });
+            let text = event["text"].as_str().unwrap_or("").to_owned();
+            log = log.push(
+                row![
+                    ui::line(look, Role::MonoSm, Ink::Text3, time),
+                    ui::line(look, Role::MonoSm, Ink::Text2, arrow),
+                    ui::tc(look, Role::MonoSm, Ink::Text, text)
+                        .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
+                        .width(Length::Fill),
+                ]
+                .spacing(ui::tokens::SP2),
+            );
         }
     }
-    row![
-        ui::card(look, ui::section(look, "Connection", None, composer),)
-            .width(Length::FillPortion(1)),
-        ui::card::seam_v(look),
-        ui::card(look, ui::section(look, "Messages", None, log)).width(Length::FillPortion(1)),
+    column![
+        container(composer).padding([ui::tokens::SP1, ui::tokens::SP3]),
+        ui::card::seam(look),
+        ui::scroll_sized(
+            look,
+            container(log).padding(ui::tokens::SP3),
+            Length::Fill,
+            Length::Fill,
+        ),
     ]
-    .spacing(ui::tokens::SP3)
     .height(Length::Fill)
     .into()
 }
@@ -142,14 +157,6 @@ pub(super) fn cookie_panel(
         }
     }
     ui::section(look, "Cookie jar", None, rows)
-}
-
-/// Builds a compact HTTP action button.
-pub(super) fn action(label: &str, message: HttpMsg, look: &Look) -> Element<'static, Msg> {
-    ui::btn(look, Kind::Default, label.to_owned())
-        .size(Size::Sm)
-        .on_press(Msg::Http(message))
-        .into()
 }
 
 /// What a variable may show: the current value or the shared one, and dots for a secret.

@@ -416,3 +416,91 @@ pub fn parts_of_thousand(part: f64) -> u16 {
         .find(|value| f64::from(*value) >= scaled)
         .unwrap_or(1000)
 }
+
+/// One line that takes the width it is given; a longer one ends in "…" and shows whole in a tooltip.
+pub fn elided<'a, M: 'a>(
+    look: &Look,
+    role: Role,
+    ink: Ink,
+    font: Option<iced::Font>,
+    content: impl Into<String>,
+) -> Element<'a, M> {
+    let look = *look;
+    let content = content.into();
+    iced::widget::responsive(move |size| {
+        let shown = super::typo::fit_width(&content, size.width, role, font);
+        let cut = shown != content;
+        let mut text = line(&look, role, ink, shown);
+        if let Some(font) = font {
+            text = text.font(font);
+        }
+        if cut {
+            super::button::tip_on(&look, text, content.clone())
+        } else {
+            text.into()
+        }
+    })
+    .width(Length::Fill)
+    .height(Length::Fixed(role.metrics().1))
+    .into()
+}
+
+/// A sideways strip that fades at an edge where more is hidden. `wide` is the content's width
+/// and `at` how far it is scrolled, from 0 to 1.
+pub fn faded_strip<'a, M: Clone + 'a>(
+    ground: Color,
+    wide: f32,
+    at: f32,
+    content: impl Fn() -> Element<'a, M> + 'a,
+    on_scroll: impl Fn(f32) -> M + Clone + 'a,
+) -> Element<'a, M> {
+    use iced::widget::{container, responsive, scrollable, stack};
+    responsive(move |size| {
+        let on_scroll = on_scroll.clone();
+        let strip = scrollable(content())
+            .direction(scrollable::Direction::Horizontal(
+                scrollable::Scrollbar::new().width(0).scroller_width(0),
+            ))
+            .width(Length::Fill)
+            .on_scroll(move |viewport| on_scroll(viewport.relative_offset().x));
+        let fade = |right: bool| {
+            let clear = Color { a: 0.0, ..ground };
+            let (from, to) = if right {
+                (clear, ground)
+            } else {
+                (ground, clear)
+            };
+            let gradient = iced::gradient::Linear::new(iced::Degrees(90.0))
+                .add_stop(0.0, from)
+                .add_stop(1.0, to);
+            container(
+                container(iced::widget::Space::new())
+                    .width(Length::Fixed(28.0))
+                    .height(Length::Fill)
+                    .style(move |_| container::Style {
+                        background: Some(gradient.into()),
+                        ..container::Style::default()
+                    }),
+            )
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_x(if right {
+                iced::alignment::Horizontal::Right
+            } else {
+                iced::alignment::Horizontal::Left
+            })
+        };
+        let mut layers = stack![strip];
+        if wide > size.width {
+            if at < 0.99 {
+                layers = layers.push(fade(true));
+            }
+            if at > 0.01 {
+                layers = layers.push(fade(false));
+            }
+        }
+        layers.into()
+    })
+    .height(Length::Fixed(30.0))
+    .into()
+}

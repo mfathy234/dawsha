@@ -372,6 +372,7 @@ pub(super) fn save_workspace(app: &mut crate::app::App) -> Task<crate::app::Msg>
     Task::perform(
         async move {
             let store = crate::secrets::WindowsSecretStore::new(secrets);
+            let _machine_lock = machine_state_lock()?;
             guard.save(&root, || {
                 dawsha_http::save_workspace_with_secrets(
                     &root, &workspace, &machine, &store, &store,
@@ -379,5 +380,25 @@ pub(super) fn save_workspace(app: &mut crate::app::App) -> Task<crate::app::Msg>
             })
         },
         |result| crate::app::Msg::Http(HttpMsg::Saved(result)),
+    )
+}
+
+pub(super) fn persist_cookies(app: &crate::app::App) -> Task<crate::app::Msg> {
+    let cookies = app.http.cookies.clone();
+    let (_, machine, secrets) = paths(app);
+    Task::perform(
+        async move {
+            std::thread::spawn(move || {
+                let _machine_lock = machine_state_lock()?;
+                let store = crate::secrets::WindowsSecretStore::new(secrets);
+                let mut state = dawsha_http::load_machine_state(&machine, &store)?;
+                state["cookies"] = Value::Array(cookies.clone());
+                dawsha_http::save_machine_state(&machine, &state, &store)?;
+                Ok(cookies)
+            })
+            .join()
+            .unwrap_or_else(|_| Err("The cookie update worker stopped unexpectedly.".to_owned()))
+        },
+        |result| crate::app::Msg::Http(HttpMsg::CookiesUpdated(result)),
     )
 }

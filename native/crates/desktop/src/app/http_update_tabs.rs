@@ -48,8 +48,7 @@ pub(super) fn update_tabs(app: &mut crate::app::App, message: HttpMsg) -> Task<c
                 app.http.discard_confirmation = Some(HttpDiscardAction::Close(id));
                 return Task::none();
             }
-            close_request(app, &id);
-            persist_tabs(app)
+            Task::batch([close_request(app, &id), persist_tabs(app)])
         }
         HttpMsg::ConfirmDiscard => {
             let Some(action) = app.http.discard_confirmation.take() else {
@@ -57,8 +56,7 @@ pub(super) fn update_tabs(app: &mut crate::app::App, message: HttpMsg) -> Task<c
             };
             match action {
                 HttpDiscardAction::Close(id) => {
-                    close_request(app, &id);
-                    persist_tabs(app)
+                    Task::batch([close_request(app, &id), persist_tabs(app)])
                 }
                 HttpDiscardAction::SwitchWorkspace(folder) => switch_workspace(app, folder),
             }

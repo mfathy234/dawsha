@@ -88,7 +88,7 @@ pub(super) fn key(app: &mut super::App, event: &iced::keyboard::Event) -> Option
 mod http_websocket;
 use http_websocket::connect_websocket;
 
-fn cookie_from_value(value: &Value) -> Option<dawsha_http::Cookie> {
+pub(super) fn cookie_from_value(value: &Value) -> Option<dawsha_http::Cookie> {
     Some(dawsha_http::Cookie {
         name: value.get("name")?.as_str()?.to_owned(),
         value: value.get("value")?.as_str()?.to_owned(),
@@ -239,6 +239,9 @@ mod http_tabs;
 use http_tabs::*;
 
 fn switch_workspace(app: &mut super::App, folder: Option<String>) -> Task<super::Msg> {
+    let waiting = Task::batch([env_page::flush(app), http_websocket::drop_socket(app)]);
+    app.http.env_edit = None;
+    app.http.env_reveal = false;
     super::prefs::change_settings(app, |settings| settings.folder = folder);
     app.http.workspace = None;
     app.http.collection_id = None;
@@ -247,14 +250,19 @@ fn switch_workspace(app: &mut super::App, folder: Option<String>) -> Task<super:
     app.http.request_tabs.clear();
     app.http.request_is_dirty = false;
     app.http.menu = None;
-    load(app)
+    Task::batch([waiting, load(app)])
 }
 
-fn close_request(app: &mut super::App, id: &str) {
+fn close_request(app: &mut super::App, id: &str) -> Task<super::Msg> {
+    let socket = if app.http.ws_owner.as_deref() == Some(id) {
+        http_websocket::drop_socket(app)
+    } else {
+        Task::none()
+    };
     app.http.open_requests.retain(|request| request != id);
     app.http.request_tabs.remove(id);
     if app.http.request_tab_id.as_deref() != Some(id) {
-        return;
+        return socket;
     }
     app.http.request_is_dirty = false;
     app.http.request_tab_id = None;
@@ -270,6 +278,7 @@ fn close_request(app: &mut super::App, id: &str) {
         app.http.response = None;
         app.http.editor = text_editor::Content::new();
     }
+    socket
 }
 
 #[path = "http_persistence.rs"]
@@ -289,5 +298,9 @@ mod http_oauth;
 #[path = "http_update_body.rs"]
 mod http_update_body;
 
+#[path = "http_env.rs"]
+pub mod env_page;
+#[path = "http_folders.rs"]
+pub mod folders;
 #[path = "http_update_params.rs"]
 mod http_update_params;

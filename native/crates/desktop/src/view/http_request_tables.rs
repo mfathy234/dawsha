@@ -72,7 +72,11 @@ pub(super) fn section_head<'a>(
     }
     container(head)
         .height(Length::Fixed(32.0))
-        .padding(Padding::from([0.0, 10.0]))
+        .padding(Padding {
+            left: 10.0,
+            right: ui::tokens::SP_H,
+            ..Padding::ZERO
+        })
         .align_y(Vertical::Center)
         .into()
 }
@@ -157,7 +161,7 @@ pub(super) fn head_row<'a>(look: &Look, labels: [&'static str; 3]) -> Element<'a
 /// One read-only line under the same columns as the editable tables.
 pub(in crate::view) fn read_row<'a>(look: &Look, cells: [String; 3], ink: Ink) -> Element<'a, Msg> {
     let cell = |text: String, role: Role| -> Element<'a, Msg> {
-        container(ui::line(look, role, ink, text))
+        container(http_kit::elided(look, role, ink, None, text))
             .padding(Padding::from([0.0, ui::tokens::SP1]))
             .into()
     };
@@ -241,27 +245,55 @@ fn table_row<'a>(
     let enabled = value.is_none_or(|value| value["enabled"].as_bool().unwrap_or(true));
     let row_id = format!("{}:{index}", table.field().unwrap_or("headers"));
     let hovered = state.hovered_key_value.as_deref() == Some(row_id.as_str());
-    let edit = |field: &'static str| -> Box<dyn Fn(String) -> Msg + 'a> {
+    let cell = |placeholder: &'static str,
+                value: &str,
+                mono: bool,
+                field: &'static str,
+                editable: bool| {
+        let id = format!("kv:{row_id}:{field}");
+        let style = CellStyle {
+            mono,
+            off: !enabled,
+            ..CellStyle::default()
+        };
+        let editing = state.editing_cell.as_deref() == Some(id.as_str());
+        let cell_look = *look;
         let source = source.to_owned();
-        Box::new(move |text| {
-            Msg::Http(HttpMsg::SetSectionData(patch(
-                &source, table, index, field, text,
-            )))
-        })
-    };
-    let cell = |placeholder: &str, value: &str, mono: bool, on_input| {
-        http_field::cell(
-            look,
-            placeholder,
-            value,
-            &state.known_variables,
-            CellStyle {
-                mono,
-                off: !enabled,
-                ..CellStyle::default()
-            },
-            on_input,
-        )
+        let row_id = row_id.clone();
+        let shown = value.to_owned();
+        let known = state.known_variables.clone();
+        let input = move || {
+            let on_input = editable.then(|| {
+                let source = source.clone();
+                let id = format!("kv:{row_id}:{field}");
+                Box::new(move |text| {
+                    Msg::Http(HttpMsg::TypeCell(
+                        id.clone(),
+                        patch(&source, table, index, field, text),
+                    ))
+                }) as Box<dyn Fn(String) -> Msg + 'a>
+            });
+            http_field::cell_with_id(
+                &cell_look,
+                placeholder,
+                &shown,
+                &known,
+                style,
+                on_input,
+                Some(format!("kv:{row_id}:{field}")),
+            )
+        };
+        if editing {
+            input()
+        } else {
+            http_field::fitted_cell(
+                look,
+                value.to_owned(),
+                style,
+                Msg::Http(HttpMsg::EditCell(id.clone())),
+                input,
+            )
+        }
     };
     let check: Element<'a, Msg> = if blank || table == Table::PathVariables {
         Space::new().into()
@@ -281,7 +313,8 @@ fn table_row<'a>(
         if blank { table.key_label() } else { "" },
         &get("key"),
         true,
-        (table != Table::PathVariables).then(|| edit("key")),
+        "key",
+        table != Table::PathVariables,
     );
     let file = table == Table::Form && get("type") == "file";
     let content: Element<'a, Msg> = if file {
@@ -305,7 +338,8 @@ fn table_row<'a>(
             if blank { "Value" } else { "" },
             &get("value"),
             true,
-            Some(edit("value")),
+            "value",
+            true,
         )
     };
     let last: Element<'a, Msg> = if table == Table::Form {
@@ -328,7 +362,7 @@ fn table_row<'a>(
             )
         }
     } else {
-        cell("", &get("description"), false, Some(edit("description")))
+        cell("", &get("description"), false, "description", true)
     };
     let delete: Element<'a, Msg> = if !blank && hovered && table != Table::PathVariables {
         ui::icon_btn(

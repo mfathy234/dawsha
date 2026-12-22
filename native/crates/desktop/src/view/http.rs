@@ -1,9 +1,11 @@
 //! Draws the HTTP workspace, request editor, response and collection runner.
 
 use super::http_drawers::{code_drawer, console, status_bar};
-use super::http_environments::environment_page;
+use super::http_environments::{environment_page, environment_side};
 use super::http_runner_view::{mock_panel, runner_panel};
 use super::http_side::{section_tabs, side_column};
+use crate::app::http::env_page::EnvMsg;
+use crate::app::http::folders::FolderMsg;
 use crate::app::http::{HttpDiscardAction, HttpMsg, HttpPage};
 use crate::app::{App, Msg};
 use crate::theme::Palette;
@@ -17,10 +19,10 @@ pub fn http_view(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
     let main: Element<'_, Msg> = match state.page {
         HttpPage::Collections => workspace_page(state, look),
-        HttpPage::Environments => secondary(&look, environment_page(state, &look).into()),
-        HttpPage::History => secondary(&look, super::http_history::history_page(state, &look)),
-        HttpPage::Runner => secondary(&look, runner_panel(state, &look)),
-        HttpPage::Mocks => secondary(&look, mock_panel(state, &look)),
+        HttpPage::Environments => environment_page(state, &look),
+        HttpPage::History => super::http_history::history_page(state, &look),
+        HttpPage::Runner => runner_panel(state, &look),
+        HttpPage::Mocks => mock_panel(state, &look),
     };
     let mut work = column![main];
     if state.console_open {
@@ -34,6 +36,11 @@ pub fn http_view(app: &App, p: Palette) -> Element<'_, Msg> {
             .push(side_column(app, &look))
             .push(ui::card::seam_v(&look));
         content = content.push(work.width(Length::Fill).height(Length::Fill));
+    } else if state.page == HttpPage::Environments {
+        content = content
+            .push(environment_side(app, &look))
+            .push(ui::card::seam_v(&look))
+            .push(work.width(Length::Fill).height(Length::Fill));
     } else {
         let tabs =
             ui::http_kit::fill(look.p.chrome, 0.0, section_tabs(state, &look)).width(Length::Fill);
@@ -133,6 +140,102 @@ pub fn http_view(app: &App, p: Palette) -> Element<'_, Msg> {
             Msg::Http(HttpMsg::CancelClearCookies),
         );
     }
+    if let Some(doomed) = &state.delete_folder {
+        return ui::modal(
+            &look,
+            content,
+            ui::confirm(
+                &look,
+                ui::Verb::Delete,
+                "folder",
+                &doomed.name,
+                &format!(
+                    "This deletes the folder and the {} item(s) in it, unsaved changes included.",
+                    doomed.items.len().saturating_sub(1)
+                ),
+                Msg::Http(HttpMsg::Folder(FolderMsg::ConfirmDelete)),
+                Msg::Http(HttpMsg::Folder(FolderMsg::CancelDelete)),
+            ),
+            Msg::Http(HttpMsg::Folder(FolderMsg::CancelDelete)),
+        );
+    }
+    if let Some(naming) = &state.naming {
+        let cancel = Msg::Http(HttpMsg::Folder(FolderMsg::Cancel));
+        let title = if naming.folder.is_some() {
+            "Folder name"
+        } else {
+            "Collection name"
+        };
+        let dialog = ui::dialog_card(
+            &look,
+            360.0,
+            iced::widget::column![
+                ui::line(&look, ui::Role::SectionTitle, ui::Ink::Text, title),
+                ui::field(&look, title, naming.name.clone())
+                    .on_input(|value| Msg::Http(HttpMsg::Folder(FolderMsg::Name(value))))
+                    .on_submit(Msg::Http(HttpMsg::Folder(FolderMsg::Apply))),
+                iced::widget::row![
+                    iced::widget::Space::new().width(Length::Fill),
+                    ui::btn(&look, ui::Kind::Ghost, "Cancel").on_press(cancel.clone()),
+                    ui::btn(&look, ui::Kind::Primary, "Save")
+                        .on_press(Msg::Http(HttpMsg::Folder(FolderMsg::Apply))),
+                ]
+                .spacing(ui::tokens::SP2),
+            ]
+            .spacing(ui::tokens::SP3),
+        );
+        return ui::modal(&look, content, dialog, cancel);
+    }
+    if state.confirm_clear_history {
+        let name = format!("{} calls", state.history.len());
+        return ui::modal(
+            &look,
+            content,
+            ui::confirm(
+                &look,
+                ui::Verb::Clear,
+                "history",
+                &name,
+                "This removes every past call and its kept response.",
+                Msg::Http(HttpMsg::ConfirmClearHistory),
+                Msg::Http(HttpMsg::CancelClearHistory),
+            ),
+            Msg::Http(HttpMsg::CancelClearHistory),
+        );
+    }
+    if let Some((_, key)) = &state.delete_variable {
+        let name = if key.is_empty() { "unnamed" } else { key };
+        return ui::modal(
+            &look,
+            content,
+            ui::confirm(
+                &look,
+                ui::Verb::Delete,
+                "variable",
+                name,
+                "This removes the variable and its values.",
+                Msg::Http(HttpMsg::Env(EnvMsg::ConfirmDelete)),
+                Msg::Http(HttpMsg::Env(EnvMsg::CancelDelete)),
+            ),
+            Msg::Http(HttpMsg::Env(EnvMsg::CancelDelete)),
+        );
+    }
+    if let Some((name, domain, _)) = &state.delete_cookie {
+        return ui::modal(
+            &look,
+            content,
+            ui::confirm(
+                &look,
+                ui::Verb::Delete,
+                "cookie",
+                name,
+                &format!("This removes the cookie saved for {domain}."),
+                Msg::Http(HttpMsg::ConfirmDeleteCookie),
+                Msg::Http(HttpMsg::CancelDeleteCookie),
+            ),
+            Msg::Http(HttpMsg::CancelDeleteCookie),
+        );
+    }
     if let Some((_, name)) = &state.delete_collection {
         return ui::modal(
             &look,
@@ -166,16 +269,6 @@ pub fn http_view(app: &App, p: Palette) -> Element<'_, Msg> {
         );
     }
     content
-}
-
-/// A section other than the request: scrolled, with room around it.
-fn secondary<'a>(look: &Look, content: Element<'a, Msg>) -> Element<'a, Msg> {
-    ui::scroll_sized(
-        look,
-        iced::widget::container(content).padding([ui::tokens::SP4, ui::tokens::SP5]),
-        Length::Fill,
-        Length::Fill,
-    )
 }
 
 #[path = "http_workspace_page.rs"]

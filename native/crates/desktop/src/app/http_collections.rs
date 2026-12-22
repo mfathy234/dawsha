@@ -203,6 +203,11 @@ pub(super) fn delete_request(app: &mut crate::app::App) -> Task<crate::app::Msg>
         app.http.error = Some(error);
         return Task::none();
     }
+    let socket = if app.http.ws_owner.as_deref() == Some(request_id.as_str()) {
+        super::http_websocket::drop_socket(app)
+    } else {
+        Task::none()
+    };
     app.http.request_tabs.remove(&request_id);
     app.http.open_requests.retain(|open| open != &request_id);
     if app.http.request_tab_id.as_deref() == Some(request_id.as_str()) {
@@ -214,7 +219,7 @@ pub(super) fn delete_request(app: &mut crate::app::App) -> Task<crate::app::Msg>
             None => crate::app::http_editor::select_first_request(&mut app.http),
         }
     }
-    save_workspace(app)
+    Task::batch([socket, save_workspace(app)])
 }
 
 /// The collection that holds the request with this id.

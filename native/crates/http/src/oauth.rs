@@ -86,36 +86,7 @@ pub fn fetch_oauth_token(
     token_variable: &str,
     secrets: &dyn SecretProvider,
 ) -> Result<OAuthTokenInfo, String> {
-    let parsed = url::Url::parse(url).map_err(|_| "The OAuth token URL is invalid.".to_owned())?;
-    if !["http", "https"].contains(&parsed.scheme()) {
-        return Err("The OAuth token URL must use HTTP or HTTPS.".into());
-    }
-    let body = fields
-        .iter()
-        .map(|(key, value)| format!("{}={}", form(key), form(value)))
-        .collect::<Vec<_>>()
-        .join("&");
-    let response = match ureq::post(parsed.as_str())
-        .set("Content-Type", "application/x-www-form-urlencoded")
-        .send_string(&body)
-    {
-        Ok(response) | Err(ureq::Error::Status(_, response)) => response,
-        Err(ureq::Error::Transport(_)) => return Err("The OAuth token request failed.".into()),
-    };
-    if !(200..300).contains(&response.status()) {
-        return Err("The OAuth provider returned an unsuccessful response.".into());
-    }
-    let mut text = String::new();
-    response
-        .into_reader()
-        .take(1_048_577)
-        .read_to_string(&mut text)
-        .map_err(|_| "OAuth provider response could not be read.".to_owned())?;
-    if text.len() > 1_048_576 {
-        return Err("OAuth provider response exceeded the size limit.".into());
-    }
-    let token: Value = serde_json::from_str(&text)
-        .map_err(|_| "OAuth provider returned invalid JSON".to_owned())?;
+    let token = request_token(url, fields, true, 30_000)?;
     let access = token
         .get("access_token")
         .and_then(Value::as_str)
@@ -136,6 +107,54 @@ pub fn fetch_oauth_token(
     Ok(OAuthTokenInfo {
         expires_in_sec: expires,
     })
+}
+
+/// Posts the token request. Redirects are not followed, so the client secret stays with this host.
+pub(crate) fn request_token(
+    url: &str,
+    fields: &[(String, String)],
+    verify: bool,
+    timeout_ms: u64,
+) -> Result<Value, String> {
+    let parsed = url::Url::parse(url).map_err(|_| "The OAuth token URL is invalid.".to_owned())?;
+    if !["http", "https"].contains(&parsed.scheme()) {
+        return Err("The OAuth token URL must use HTTP or HTTPS.".into());
+    }
+    let body = fields
+        .iter()
+        .map(|(key, value)| format!("{}={}", form(key), form(value)))
+        .collect::<Vec<_>>()
+        .join("&");
+    let connector = native_tls::TlsConnector::builder()
+        .danger_accept_invalid_certs(!verify)
+        .build()
+        .map_err(|_| "The TLS settings could not be applied.".to_owned())?;
+    let agent = ureq::AgentBuilder::new()
+        .redirects(0)
+        .timeout(std::time::Duration::from_millis(timeout_ms.max(1)))
+        .tls_connector(std::sync::Arc::new(connector))
+        .build();
+    let response = match agent
+        .post(parsed.as_str())
+        .set("Content-Type", "application/x-www-form-urlencoded")
+        .send_string(&body)
+    {
+        Ok(response) | Err(ureq::Error::Status(_, response)) => response,
+        Err(ureq::Error::Transport(_)) => return Err("The OAuth token request failed.".into()),
+    };
+    if !(200..300).contains(&response.status()) {
+        return Err("The OAuth provider returned an unsuccessful response.".into());
+    }
+    let mut text = String::new();
+    response
+        .into_reader()
+        .take(1_048_577)
+        .read_to_string(&mut text)
+        .map_err(|_| "OAuth provider response could not be read.".to_owned())?;
+    if text.len() > 1_048_576 {
+        return Err("OAuth provider response exceeded the size limit.".into());
+    }
+    serde_json::from_str(&text).map_err(|_| "OAuth provider returned invalid JSON".to_owned())
 }
 
 fn text(value: &Value, key: &str) -> String {

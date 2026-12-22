@@ -16,13 +16,19 @@ pub(super) fn workspace_page<'a>(state: &'a HttpState, look: Look) -> Element<'a
         );
     }
     if state.workspace.is_none() {
+        let Some(error) = &state.error else {
+            return pane(
+                &look,
+                ui::page_fixed(ui::loading(&look, "Loading HTTP workspace…")),
+            );
+        };
         return pane(
             &look,
             ui::page_fixed(ui::empty(
                 &look,
-                "HTTP workspace",
-                "The HTTP workspace has no loaded data yet.",
-                vec![ui::btn(&look, Kind::Primary, "Load workspace")
+                "The workspace could not be read",
+                error,
+                vec![ui::btn(&look, Kind::Primary, "Try again")
                     .on_press(Msg::Http(HttpMsg::Load))
                     .into()],
             )),

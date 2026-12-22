@@ -92,6 +92,42 @@ pub struct HttpState {
     pub split_grids: HttpSplitGrids,
     /// Active request editor section.
     pub request_tab: RequestSection,
+    /// How far the request section tabs are scrolled, from 0 to 1.
+    pub section_scroll: f32,
+    /// History status filter: empty for any, a first digit, or `failed`.
+    pub history_status: String,
+    /// History method filter; empty for any.
+    pub history_method: String,
+    /// History sender filter; empty for anyone.
+    pub history_who: String,
+    /// Open tab of the past call.
+    pub history_tab: usize,
+    /// The clear-history question is open.
+    pub confirm_clear_history: bool,
+    /// A WebSocket handshake is under way.
+    pub ws_connecting: bool,
+    /// The request tab the socket and its log belong to.
+    pub ws_owner: Option<String>,
+    /// Folder or collection name being typed.
+    pub naming: Option<crate::app::http::folders::Naming>,
+    /// Folder waiting for the delete answer.
+    pub delete_folder: Option<crate::app::http::folders::FolderDelete>,
+    /// Environment open on the Environments page; `None` is the globals.
+    pub env_edit: Option<String>,
+    /// Secret values are shown on the Environments page.
+    pub env_reveal: bool,
+    /// Typed variables are waiting to be written.
+    pub env_dirty: bool,
+    /// Counts variable edits, so only the last one writes.
+    pub env_seq: u64,
+    /// Variable row and name waiting for the delete answer.
+    pub delete_variable: Option<(usize, String)>,
+    /// Cookie name, domain and path waiting for the delete answer.
+    pub delete_cookie: Option<(String, String, String)>,
+    /// The workspace as it was before a delete, put back if the save fails.
+    pub delete_undo: Option<Box<Value>>,
+    /// The long table cell that is showing its input.
+    pub editing_cell: Option<String>,
     /// JSON editor for the active request section.
     pub section_editor: text_editor::Content,
     /// Multiline raw request body editor.
@@ -118,6 +154,12 @@ pub struct HttpState {
     pub sending: bool,
     /// Cancels the active request.
     pub send_cancel: Option<Arc<AtomicBool>>,
+    /// Number of the latest send; an older answer is dropped.
+    pub send_seq: u64,
+    /// Whether the code drawer shows and copies real secrets.
+    pub include_secrets: bool,
+    /// The code drawer's text, rebuilt after each action.
+    pub code_text: String,
     /// Request editor value captured when the current send began.
     pub sent_request: Option<Value>,
     /// Request id associated with the current send.
@@ -183,6 +225,12 @@ pub enum HttpMenu {
     CodeLanguage,
     /// The workspace folder.
     Workspace,
+    /// The History status filter.
+    HistoryStatus,
+    /// The History method filter.
+    HistoryMethod,
+    /// The History sender filter.
+    HistoryWho,
     /// The key list.
     Shortcuts,
 }
@@ -249,6 +297,48 @@ pub struct RequestTabState {
     pub response_raw: bool,
     /// Whether the request has unsaved changes.
     pub dirty: bool,
+}
+
+/// What a send or token request changed in the workspace. Its values are never printed.
+#[derive(Clone)]
+pub struct Effects {
+    /// The workspace the work started from.
+    pub before: Value,
+    /// The workspace as the work left it.
+    pub after: Value,
+    /// Collection of the request.
+    pub collection_id: Option<String>,
+    /// Environment of the request.
+    pub environment_id: Option<String>,
+}
+
+impl std::fmt::Debug for Effects {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Effects")
+    }
+}
+
+/// A finished send. Its values are never printed.
+#[derive(Clone)]
+pub struct SendDone {
+    /// The send's number.
+    pub seq: u64,
+    /// The masked response or failure.
+    pub response: Result<Value, String>,
+    /// The masked request that went out.
+    pub request: Value,
+    /// Values to keep hidden in history.
+    pub secrets: Vec<String>,
+    /// Changes made by scripts and OAuth.
+    pub effects: Effects,
+    /// The cookie jar after the exchange.
+    pub cookies: Vec<Value>,
+}
+
+impl std::fmt::Debug for SendDone {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("SendDone")
+    }
 }
 
 /// Navigation action that waits for an unsaved request confirmation.

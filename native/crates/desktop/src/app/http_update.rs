@@ -19,8 +19,11 @@ fn dispatch(app: &mut crate::app::App, message: HttpMsg) -> Task<crate::app::Msg
     match message {
         HttpMsg::Navigate(page) => {
             app.http.page = page;
-            Task::none()
+            app.http.env_reveal = false;
+            super::env_page::flush(app)
         }
+        HttpMsg::Folder(message) => super::folders::update(app, message),
+        HttpMsg::Env(message) => super::env_page::update(app, message),
         HttpMsg::Search(value) => {
             app.http.search = value;
             Task::none()
@@ -29,6 +32,34 @@ fn dispatch(app: &mut crate::app::App, message: HttpMsg) -> Task<crate::app::Msg
             app.http.history_search = value;
             app.http.history_selected = None;
             Task::none()
+        }
+        HttpMsg::HistoryFilter(field, value) => {
+            match field {
+                "status" => app.http.history_status = value,
+                "method" => app.http.history_method = value,
+                _ => app.http.history_who = value,
+            }
+            app.http.history_selected = None;
+            app.http.menu = None;
+            Task::none()
+        }
+        HttpMsg::HistoryTab(tab) => {
+            app.http.history_tab = tab;
+            Task::none()
+        }
+        HttpMsg::AskClearHistory => {
+            app.http.confirm_clear_history = true;
+            Task::none()
+        }
+        HttpMsg::CancelClearHistory => {
+            app.http.confirm_clear_history = false;
+            Task::none()
+        }
+        HttpMsg::ConfirmClearHistory => {
+            app.http.confirm_clear_history = false;
+            app.http.history.clear();
+            app.http.history_selected = None;
+            persist_history(app)
         }
         HttpMsg::SelectHistory(index) => {
             app.http.history_selected = Some(index);
@@ -168,6 +199,7 @@ fn dispatch(app: &mut crate::app::App, message: HttpMsg) -> Task<crate::app::Msg
                 return Task::none();
             }
             crate::app::http_editor::commit_section(&mut app.http);
+            app.http.editing_cell = None;
             app.http.request_tab = section;
             app.http.menu = None;
             crate::app::http_editor::select_section(&mut app.http);
@@ -209,6 +241,18 @@ fn dispatch(app: &mut crate::app::App, message: HttpMsg) -> Task<crate::app::Msg
         }
         other if super::http_update_body::handles(&other) => {
             super::http_update_body::update(app, other)
+        }
+        HttpMsg::SectionScrolled(at) => {
+            app.http.section_scroll = at;
+            Task::none()
+        }
+        HttpMsg::EditCell(id) => {
+            app.http.editing_cell = Some(id.clone());
+            iced::widget::operation::focus(iced::widget::Id::from(id))
+        }
+        HttpMsg::TypeCell(id, section) => {
+            app.http.editing_cell = Some(id);
+            dispatch(app, HttpMsg::SetSectionData(section))
         }
         HttpMsg::ToggleParamsBulkEdit => super::http_update_params::update(app),
         HttpMsg::SetResponseSection(section) => {
@@ -259,15 +303,7 @@ fn dispatch(app: &mut crate::app::App, message: HttpMsg) -> Task<crate::app::Msg
                     app.http.error = None;
                     restore_tabs(&mut app.http, &tabs);
                 }
-                Err(error) => {
-                    app.http.error = Some(error.clone());
-                    app.http.ws_log.push(json!({
-                        "connectionId": app.http.request_id.as_deref().unwrap_or("websocket"),
-                        "kind":"error",
-                        "at":now_millis(),
-                        "text":error
-                    }));
-                }
+                Err(error) => app.http.error = Some(error),
             }
             Task::none()
         }
@@ -323,7 +359,11 @@ fn dispatch(app: &mut crate::app::App, message: HttpMsg) -> Task<crate::app::Msg
             persist_tabs(app)
         }
         HttpMsg::Edit(action) => {
+            let edited = action.is_edit();
             app.http.editor.perform(action);
+            if !edited {
+                return Task::none();
+            }
             app.http.request_is_dirty = true;
             persist_tabs(app)
         }
@@ -365,8 +405,13 @@ fn dispatch(app: &mut crate::app::App, message: HttpMsg) -> Task<crate::app::Msg
             Task::batch([save(app), persist_tabs(app)])
         }
         HttpMsg::Saved(result) => {
+            let before = app.http.delete_undo.take();
             if let Err(error) = result {
                 app.http.error = Some(error);
+                // The delete did not reach the disk, so the window shows what is still there.
+                if let Some(before) = before {
+                    app.http.workspace = Some(*before);
+                }
             } else {
                 app.http.error = None;
             }

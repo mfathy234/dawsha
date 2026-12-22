@@ -2,7 +2,7 @@
 
 use super::http_kit::{face, hue, method_hue};
 use super::icons::{self, Icon};
-use super::look::{alpha, Ink, Look};
+use super::look::{Ink, Look};
 use super::tokens::*;
 use super::typo::{line, Role};
 use iced::alignment::Vertical;
@@ -52,11 +52,7 @@ pub fn send_button<'a, M: Clone + 'a>(
         .spacing(SP2)
         .align_y(Vertical::Center);
     if !key.is_empty() {
-        content = content.push(
-            line(look, Role::Caption, Ink::Text, key)
-                .font(super::fonts::mono())
-                .color(alpha(ink, 70.0)),
-        );
+        content = content.push(line(look, Role::MonoSm, Ink::Text, key).color(ink));
     }
     face(
         content,

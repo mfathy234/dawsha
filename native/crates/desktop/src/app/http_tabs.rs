@@ -6,16 +6,6 @@ pub(super) fn has_unsaved_request(state: &HttpState) -> bool {
     state.request_is_dirty || state.request_tabs.values().any(|tab| tab.dirty)
 }
 
-pub(super) fn mask_history_url(url: &str, secrets: &[String]) -> String {
-    secrets.iter().fold(url.to_owned(), |masked, secret| {
-        if secret.chars().count() >= 6 {
-            masked.replace(secret, "••••")
-        } else {
-            masked
-        }
-    })
-}
-
 pub(super) fn tabs_value(state: &HttpState) -> Value {
     let mut rows = Vec::new();
     for id in &state.open_requests {

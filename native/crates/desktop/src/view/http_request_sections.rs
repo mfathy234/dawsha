@@ -17,8 +17,6 @@ mod request_headers;
 #[path = "http_request_tables.rs"]
 mod request_tables;
 
-pub(in crate::view) use request_tables::read_row;
-
 /// Draws the section tabs and the open section in its well.
 pub(super) fn request_section<'a>(state: &'a HttpState, look: &Look) -> Element<'a, Msg> {
     let request = serde_json::from_str::<Value>(&state.editor.text()).unwrap_or(Value::Null);
@@ -54,19 +52,34 @@ pub(super) fn request_section<'a>(state: &'a HttpState, look: &Look) -> Element<
         (RequestSection::Settings, "Settings", 0),
         (RequestSection::History, "History", 0),
     ];
-    let mut tabs = row![];
-    for (section, label, count) in sections {
-        let selected = state.request_tab == section;
-        let pill = (count > 0).then(|| http_kit::count_pill(look, count.to_string(), look.p.text2));
-        tabs = tabs.push(http_kit::pill_tab(
-            look,
-            None,
-            Some(label.to_owned()),
-            pill,
-            selected,
-            Msg::Http(HttpMsg::SetRequestSection(section)),
-        ));
+    let mut wide = 0.0;
+    for (_, label, count) in sections {
+        wide += ui::text_width(label, Role::Body, None) + 2.0 * ui::tokens::SP2;
+        if count > 0 {
+            wide += ui::text_width(&count.to_string(), Role::Caption, None) + 16.0;
+        }
     }
+    let ground = look.p.surface;
+    let strip_look = *look;
+    let selected_tab = state.request_tab;
+    let tabs = move || {
+        let look = &strip_look;
+        let mut tabs = row![];
+        for (section, label, count) in sections {
+            let selected = selected_tab == section;
+            let pill =
+                (count > 0).then(|| http_kit::count_pill(look, count.to_string(), look.p.text2));
+            tabs = tabs.push(http_kit::pill_tab(
+                look,
+                None,
+                Some(label.to_owned()),
+                pill,
+                selected,
+                Msg::Http(HttpMsg::SetRequestSection(section)),
+            ));
+        }
+        tabs.into()
+    };
     let look_copy = *look;
     let body: Element<'a, Msg> = responsive(move |size| {
         let look = look_copy;
@@ -89,7 +102,14 @@ pub(super) fn request_section<'a>(state: &'a HttpState, look: &Look) -> Element<
     })
     .into();
     column![
-        container(http_kit::strip(tabs)).padding(Padding {
+        container(http_kit::faded_strip(
+            ground,
+            wide,
+            state.section_scroll,
+            tabs,
+            |at| Msg::Http(HttpMsg::SectionScrolled(at)),
+        ))
+        .padding(Padding {
             bottom: 6.0,
             ..Padding::ZERO
         }),
@@ -224,14 +244,13 @@ fn history_section<'a>(state: &'a HttpState, look: &Look) -> Element<'a, Msg> {
             ))
             .width(Length::Fixed(36.0)),
             container(http_kit::hued(look, color, label)).width(Length::Fixed(44.0)),
-            container(ui::line(
+            http_kit::elided(
                 look,
                 Role::MonoSm,
                 Ink::Text2,
-                entry["url"].as_str().unwrap_or("").to_owned()
-            ))
-            .width(Length::Fill)
-            .clip(true),
+                None,
+                entry["url"].as_str().unwrap_or("")
+            ),
             ui::line(
                 look,
                 Role::MonoSm,
