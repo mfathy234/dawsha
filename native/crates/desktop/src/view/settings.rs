@@ -1062,6 +1062,7 @@ mod layout_tests {
             names,
             [
                 "General",
+                "Keyboard shortcuts",
                 "Appearance",
                 "Accounts",
                 "MCP",
