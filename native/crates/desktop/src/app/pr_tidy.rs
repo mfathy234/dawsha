@@ -99,7 +99,9 @@ fn keep_reason(app: &App, key: &str, number: u64, plan: &TidyPlan) -> Option<Str
         return Some("that session is gone".to_string());
     };
     let pane = &app.panes[index];
-    let folder = folder_of_pane(app, index)?;
+    let Some(folder) = folder_of_pane(app, index) else {
+        return Some("its folder is not known".to_string());
+    };
     let enabled = project_key(app, &folder)
         .is_some_and(|project| has_project(&app.settings.tidy_up, &project));
     if !enabled {
