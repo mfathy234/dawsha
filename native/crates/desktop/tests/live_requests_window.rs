@@ -205,3 +205,24 @@ fn dotnet_owner_detection_accepts_runtime_and_build_paths() {
     ));
     assert!(!is_dotnet_command("node server.js"));
 }
+
+#[test]
+fn the_helper_is_looked_for_where_the_packages_put_it() {
+    let folder = dawsha_desktop::live_requests::helper_directory_beside(std::path::Path::new(
+        r"C:\Programs\Dawsha\dawsha-native.exe",
+    ))
+    .expect("the program has a folder");
+    let name = folder
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default();
+    let packaging = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging");
+    let installer =
+        std::fs::read_to_string(packaging.join("installer.nsi")).expect("installer script");
+    let zip = std::fs::read_to_string(packaging.join("build.ps1")).expect("build script");
+    assert!(
+        installer.contains(&format!("SetOutPath \"$INSTDIR\\{name}\"")),
+        "{name}"
+    );
+    assert!(zip.contains(&format!("target\\release\\{name}")), "{name}");
+}

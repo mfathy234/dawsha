@@ -1,7 +1,7 @@
 //! Captures bounded ASP.NET request rows from the verified owner of a local development port.
 
 use std::io::{BufRead, BufReader};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError, TrySendError};
@@ -15,9 +15,11 @@ const LEASE: Duration = Duration::from_secs(15);
 const STOP_GRACE: Duration = Duration::from_secs(2);
 const MAX_ROWS: usize = 400;
 const EVENT_CAPACITY: usize = 256;
+/// The folder name `packaging/build.ps1` and `packaging/installer.nsi` use.
+const HELPER_FOLDER: &str = "request-feed";
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-/// Returns whether the packaged live request helper is beside the running executable.
+/// Returns whether the packaged live request helper is installed with the running program.
 pub fn helper_available() -> bool {
     helper_directory().is_some_and(|directory| directory.join("RequestFeed.dll").is_file())
 }
@@ -515,7 +517,12 @@ fn kill_reader(slot: &mut Option<Reader>, cause: String) -> Result<(), String> {
 }
 
 fn helper_directory() -> Option<PathBuf> {
-    std::env::current_exe().ok()?.parent().map(PathBuf::from)
+    helper_directory_beside(&std::env::current_exe().ok()?)
+}
+
+/// The folder the helper is installed in: `request-feed` beside the program, as the installer and the portable zip lay it out.
+pub fn helper_directory_beside(program: &Path) -> Option<PathBuf> {
+    program.parent().map(|folder| folder.join(HELPER_FOLDER))
 }
 
 fn resolve_dotnet() -> Option<PathBuf> {
