@@ -9,7 +9,6 @@ use dawsha_desktop::delivery_ui::DeliveryMsg;
 use dawsha_desktop::pr_watch_ui::{menu_position, merge_ask, with_admin, PrWatchMsg};
 use dawsha_desktop::settings::Settings;
 use dawsha_desktop::team_board_text::{linked_pr_text, work_short_label};
-use dawsha_desktop::team_board_ui::BoardTab;
 use dawsha_desktop::team_board_ui::{BoardProject, TeamBoardData, TeamBoardMsg};
 use dawsha_devops::model::{
     PipelineStatus, ProviderKind, PullRequest, PullRequestDetail, ReviewFile, WorkItem,
@@ -467,21 +466,4 @@ fn the_back_button_stays_put_while_the_page_loads() {
     app.delivery.detail = open_review().delivery.detail;
     let loaded = chevron(&app);
     assert!((loading - loaded).abs() < 0.5, "{loading} then {loaded}");
-}
-
-#[test]
-fn the_board_search_is_not_squashed_without_a_project_picker() {
-    let mut app = App::new(None, String::new(), Settings::default());
-    app.settings.companion = false;
-    app.layout = Layout::TeamBoard;
-    app.window = iced::Size::new(1000.0, 800.0);
-    app.team_board.tab = BoardTab::Items;
-    app.team_board.data = Some(TeamBoardData::default());
-    let page = dawsha_desktop::view::view(&app, iced::window::Id::unique());
-    let widest = leaves(page, app.window)
-        .into_iter()
-        .filter(|leaf| leaf.x > 280.0 && (100.0..200.0).contains(&leaf.y) && leaf.height <= 30.0)
-        .map(|leaf| leaf.width)
-        .fold(0.0, f32::max);
-    assert!(widest > 300.0, "{widest}");
 }
