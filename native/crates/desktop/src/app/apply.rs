@@ -114,10 +114,12 @@ fn prune_session_baselines(
 
 /// Applies one message from the supervisor; returns true when the set of panes changed.
 pub fn apply(app: &mut App, message: Message) -> bool {
+    super::agent_ui::observe(app, &message);
     match message {
         Message::Snapshot(snapshot) => match position(app, snapshot.session) {
             Some(i) => app.panes[i].snapshot = snapshot,
             None => {
+                let session = snapshot.session;
                 let kind = app
                     .commands
                     .get(&snapshot.session)
@@ -136,7 +138,9 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                 let focused = app.panes.get(app.focused).map(|p| p.snapshot.session);
                 app.panes.push(pane);
                 app.focused = app.panes.len() - 1;
-                super::account_resume::adopt(app, focused);
+                if !super::account_resume::adopt(app, focused) {
+                    super::agent_open::pane_appeared(app, session, focused);
+                }
                 return true;
             }
         },
@@ -149,6 +153,10 @@ pub fn apply(app: &mut App, message: Message) -> bool {
             }
         }
         Message::Exit { session, code } => {
+            let key = session.0.to_string();
+            if app.pr_watch.tidying.contains_key(&key) {
+                app.pr_watch.exited.insert(key);
+            }
             if let Some(i) = position(app, session) {
                 app.panes[i].exit = Some(code);
             }

@@ -258,6 +258,8 @@ pub struct SkillsState {
     pub busy: bool,
     /// True while the Remove question for the Dawsha skill is open.
     pub confirm_remove: bool,
+    /// The files the Replace question is about; empty while it is closed.
+    pub replace: Vec<std::path::PathBuf>,
 }
 
 /// What the MCP section of Settings has loaded, the form while it is open, and the Remove question waiting for confirmation.

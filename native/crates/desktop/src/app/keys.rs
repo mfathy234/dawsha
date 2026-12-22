@@ -3,6 +3,7 @@
 use super::palette::CommandMsg;
 use super::panes::{remove_pane, resize_all};
 use super::pointer::scroll_focused;
+use super::review_nav::review_key;
 use super::{Layout, Msg};
 use crate::app::App;
 use crate::commands;
@@ -58,11 +59,20 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
     {
         return Task::done(Msg::ToggleShellHistory);
     }
+    if let Some(task) = super::db::key(app, event) {
+        return task;
+    }
     if let Some(task) = shortcut(app, event) {
         return task;
     }
     if let Some(task) = crate::app::files::editor::key(app, event) {
         crate::app::files::settle_preview(&mut app.files);
+        return task;
+    }
+    if let Some(message) = review_key(app, event) {
+        return super::update(app, message);
+    }
+    if let Some(task) = super::team_board_keys::key(app, event) {
         return task;
     }
     if app.layout == Layout::Chat {
@@ -72,12 +82,6 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
         return Task::none();
     }
     if !terminal_shown(app) {
-        return Task::none();
-    }
-    if let Some(task) = super::db::key(app, event) {
-        return task;
-    }
-    if super::db::visible(app) {
         return Task::none();
     }
     if is_copy(app, event) {

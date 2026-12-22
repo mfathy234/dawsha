@@ -59,6 +59,13 @@ pub struct WatchWorker {
 }
 
 impl WatchWorker {
+    /// Creates an in-memory command channel for a host or window test that does not start the real provider worker.
+    pub fn channel() -> (Self, Receiver<WatchCommand>) {
+        let (commands, receiver) = channel();
+        let (_events_tx, events) = channel();
+        (Self { commands, events }, receiver)
+    }
+
     /// Sends a command. Returns false when the worker has stopped.
     pub fn send(&self, command: WatchCommand) -> bool {
         self.commands.send(command).is_ok()

@@ -12,6 +12,9 @@ use iced::{Element, Length};
 /// Draws the active Files confirmation or editing dialog.
 pub(super) fn files_dialog(state: &FilesState, p: Palette) -> Option<Element<'static, Msg>> {
     let look = Look::new(p);
+    if let Some(dialog) = super::super::files_scm::scm_dialog(&state.scm, &look) {
+        return Some(dialog);
+    }
     if let Some(conflict) = &state.scm.conflict {
         let mut body = column![
             ui::t(

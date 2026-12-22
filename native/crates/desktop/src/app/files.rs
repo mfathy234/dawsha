@@ -15,13 +15,15 @@ mod local_history;
 pub mod nav;
 pub mod nav_history;
 pub mod nav_rename;
-mod navigation;
+pub mod navigation;
 mod ops;
 mod profiler;
 mod rename_ops;
 mod row_menu;
 pub mod scm;
+pub mod scm_panel;
 mod search;
+mod stale;
 mod testing_profiler;
 mod timeline;
 pub mod trash_project;
@@ -181,6 +183,15 @@ pub(super) fn files_tick(app: &mut App) -> Task<Msg> {
 }
 
 fn files_tick_inner(app: &mut App) -> Task<Msg> {
+    if !app.files.nav_lookup_visible
+        && app.files.nav_request_id.is_some()
+        && app
+            .files
+            .nav_lookup_started
+            .is_some_and(|started| started.elapsed() >= std::time::Duration::from_millis(400))
+    {
+        app.files.nav_lookup_visible = true;
+    }
     if app.layout != Layout::Files {
         app.files.bottom_panel_drag_start = None;
         app.files.column_drag_start = None;
@@ -212,17 +223,21 @@ fn files_tick_inner(app: &mut App) -> Task<Msg> {
         }
     }
     let folder = current_folder(app);
-    if !app.files.shows_folder(folder.as_deref()) {
-        if let Some(previous) = app.files.folder.clone() {
-            for path in app.files.navigation_text.keys() {
-                nav::close(&previous, path);
-            }
-        }
-        app.files.navigation_text.clear();
-        app.files.diagnostics.clear();
-        app.files.language_status = None;
-    }
     app.files.set_folder(folder.clone());
+    if let Some(task) = local_history::follow_active_file(app) {
+        return task;
+    }
+    if let (Some(folder), Some(path)) = (folder.as_ref(), app.files.active_path()) {
+        if dawsha_lsp::types::Language::for_path(path)
+            == Some(dawsha_lsp::types::Language::TypeScript)
+            && app.files.workspace_typescript_checked.as_deref() != Some(folder)
+            && app.files.workspace_typescript_read_pending.as_deref() != Some(folder)
+        {
+            return Task::done(wrap(FilesMsg::NavigationWorkspaceTypescriptRead(
+                folder.clone(),
+            )));
+        }
+    }
     if let Some((session, started_at, baseline)) = app
         .panes
         .get(app.focused)
@@ -293,6 +308,7 @@ fn files_tick_inner(app: &mut App) -> Task<Msg> {
                     }) =>
             {
                 app.files.language_status = Some(nav::status_text(&event.state));
+                app.files.language_can_install = event.state.can_install == Some(true);
             }
             _ => {}
         }
@@ -304,7 +320,8 @@ fn files_tick_inner(app: &mut App) -> Task<Msg> {
     {
         app.files.debug.loading = true;
         if let Some(folder) = folder.clone() {
-            return debug::read(folder);
+            let runtime = debug_runtime::DebugRuntime::for_app(app);
+            return debug::read(folder, runtime);
         }
     }
     let events = app
@@ -396,6 +413,7 @@ fn sync_navigation(state: &mut FilesState) {
         {
             if state.active_path() == Some(path.as_str()) {
                 state.language_status = Some(nav::status_text(&server_state));
+                state.language_can_install = server_state.can_install == Some(true);
             }
         }
         state.navigation_text.insert(path, (text, version));
@@ -446,6 +464,16 @@ fn refresh(app: &mut App) -> Task<Msg> {
 
 /// Applies one message of the Files layout.
 pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
+    let follows = scm_panel::follows(&message);
+    let task = files_update_folder(app, message);
+    if follows {
+        Task::batch([task, scm_panel::follow(app)])
+    } else {
+        task
+    }
+}
+
+fn files_update_folder(app: &mut App, message: FilesMsg) -> Task<Msg> {
     let (folder, message) = match message {
         FilesMsg::FolderDone(folder, message) => (folder, *message),
         message => {
@@ -567,6 +595,7 @@ fn files_update_inner(app: &mut App, message: FilesMsg) -> Task<Msg> {
             | FilesMsg::ScmSinceDone(_, _)
             | FilesMsg::ImageBaseLoad(_)
             | FilesMsg::ImageBaseDone(_, _)
+            | FilesMsg::Scm(_)
     ) {
         return scm::update(app, message);
     }
@@ -589,6 +618,9 @@ fn files_update_inner(app: &mut App, message: FilesMsg) -> Task<Msg> {
         return task;
     }
     if let Some(task) = navigation::update(app, message.clone()) {
+        return task;
+    }
+    if let Some(task) = stale::update(app, message.clone()) {
         return task;
     }
     if let Some(task) = testing_profiler::update(app, message.clone()) {
@@ -644,9 +676,10 @@ fn files_update_inner(app: &mut App, message: FilesMsg) -> Task<Msg> {
         }
         FilesMsg::InspectorSelect(tab) => {
             app.files.inspector_tab = tab;
-            if tab == crate::files_ui::FilesInspectorTab::Outline {
-                return navigation::outline_refresh(app);
-            }
+            return match tab {
+                crate::files_ui::FilesInspectorTab::Outline => navigation::outline_refresh(app),
+                crate::files_ui::FilesInspectorTab::Activity => local_history::refresh(app),
+            };
         }
         FilesMsg::InspectorToggle => app.files.inspector_hidden = !app.files.inspector_hidden,
         FilesMsg::EncodingMenuToggle => {

@@ -2,6 +2,7 @@
 
 use super::diff::edited_since;
 use super::*;
+use crate::app::files::scm_panel::commit_paths;
 
 /// What the commit box needs: the reply's files still changed, the branch and the other changes.
 #[derive(Debug, Clone)]
@@ -99,18 +100,6 @@ pub(super) fn git(folder: &str, args: &[&str], timeout: Duration) -> Result<Stri
     } else {
         Err(String::from_utf8_lossy(&output.stderr).trim().to_string())
     }
-}
-
-/// Stages and commits only the ticked paths; every other change is left as it is. Returns the short hash.
-pub fn commit_paths(folder: &str, paths: &[String], message: &str) -> Result<String, String> {
-    let root = git(folder, &["rev-parse", "--show-toplevel"], QUICK)?;
-    let mut add = vec!["--literal-pathspecs", "add", "-A", "--"];
-    add.extend(paths.iter().map(String::as_str));
-    git(&root, &add, QUICK)?;
-    let mut commit = vec!["--literal-pathspecs", "commit", "-m", message, "--"];
-    commit.extend(paths.iter().map(String::as_str));
-    git(&root, &commit, QUICK)?;
-    git(&root, &["rev-parse", "--short", "HEAD"], QUICK)
 }
 
 const QUICK: Duration = Duration::from_secs(30);

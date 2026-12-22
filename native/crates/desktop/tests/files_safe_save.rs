@@ -59,9 +59,10 @@ fn start_save(app: &mut App, folder: &str) -> (Vec<u8>, Result<Saved, SaveFailur
 }
 
 fn finish_save(app: &mut App, sent: Vec<u8>, result: Result<Saved, SaveFailure>) {
+    let folder = app.files.folder.clone().expect("project folder is set");
     send(
         app,
-        FilesMsg::EditorSaved("note.txt".to_string(), sent, result),
+        FilesMsg::EditorSaved(folder, "note.txt".to_string(), sent, result),
     );
 }
 
@@ -452,8 +453,13 @@ fn a_late_save_clears_saving_on_its_original_document_only() {
     send(
         &mut app,
         FilesMsg::FolderDone(
-            first,
-            Box::new(FilesMsg::EditorSaved("note.txt".to_string(), sent, result)),
+            first.clone(),
+            Box::new(FilesMsg::EditorSaved(
+                first,
+                "note.txt".to_string(),
+                sent,
+                result,
+            )),
         ),
     );
 

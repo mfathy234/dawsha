@@ -76,8 +76,12 @@ fn search_summary(state: &FilesState, look: &Look) -> Element<'static, Msg> {
 /// Draws grouped search results.
 pub(super) fn search(state: &FilesState, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
-    let mut body =
-        column![search_box(state, p), search_summary(state, &look)].spacing(ui::tokens::SP3);
+    let mut body = column![
+        search_box(state, p),
+        replace_box(state, &look),
+        search_summary(state, &look)
+    ]
+    .spacing(ui::tokens::SP3);
     if let Some(found) = &state.results {
         for file in &found.files {
             body = body.push(ui::group_header(&look, file.path.clone(), Vec::new()));
@@ -92,6 +96,60 @@ pub(super) fn search(state: &FilesState, p: Palette) -> Element<'_, Msg> {
         }
     }
     ui::scroll(&look, body)
+}
+
+/// The replacement text, its preview and Replace all, under the search fields.
+fn replace_box(state: &FilesState, look: &Look) -> Element<'static, Msg> {
+    let mut body = column![row![
+        ui::field(look, "Replace with", state.scm.replacement.clone())
+            .on_input(|value| act(FilesMsg::ScmReplacement(value)))
+            .on_submit(act(FilesMsg::ScmReplacePreview)),
+        ui::btn(look, Kind::Default, "Preview").on_press_maybe(
+            (!state.search.query.is_empty()).then(|| act(FilesMsg::ScmReplacePreview))
+        ),
+    ]
+    .spacing(ui::tokens::SP2)
+    .align_y(iced::Alignment::Center)]
+    .spacing(ui::tokens::SP2);
+    let Some(preview) = &state.scm.replace_preview else {
+        return body.into();
+    };
+    body = body.push(ui::t(
+        look,
+        ui::Role::Secondary,
+        format!(
+            "{} file{} to change{}",
+            preview.files.len(),
+            if preview.files.len() == 1 { "" } else { "s" },
+            if preview.truncated {
+                " (preview limited)"
+            } else {
+                ""
+            }
+        ),
+    ));
+    for file in &preview.files {
+        body = body.push(
+            ui::list_row(look, file.path.clone())
+                .light()
+                .compact()
+                .meta(format!("{} matches", file.matches)),
+        );
+    }
+    if preview.truncated {
+        body.push(ui::callout(
+            look,
+            ui::Severity::Warning,
+            "Narrow the search before replacing all matching files.",
+            None,
+        ))
+        .into()
+    } else {
+        body.push(
+            ui::btn(look, Kind::Primary, "Replace all").on_press(act(FilesMsg::ScmReplaceAll)),
+        )
+        .into()
+    }
 }
 
 /// The active file's saved versions, selected contents, diff, and confirmed restore action.
@@ -119,7 +177,8 @@ pub(super) fn history(state: &FilesState, p: Palette) -> Element<'_, Msg> {
                 Some(act(FilesMsg::HistoryRefresh))
             ),]
         ),
-        ui::t(&look, ui::Role::Secondary, path.to_string()),
+        iced::widget::container(ui::t(&look, ui::Role::Secondary, path.to_string()))
+            .padding([0.0, ui::tokens::SP3]),
     ]
     .spacing(ui::tokens::SP2);
     if let Some(error) = &state.history.error {
@@ -131,7 +190,20 @@ pub(super) fn history(state: &FilesState, p: Palette) -> Element<'_, Msg> {
             Vec::new(),
         ));
     }
-    if state.history.versions.is_empty() {
+    if let Some(error) = &state.history.commits_error {
+        body = body.push(ui::error_block(
+            &look,
+            "Couldn't read the commits.",
+            error.clone(),
+            None,
+            vec![ui::btn(&look, Kind::Default, "Retry")
+                .on_press(act(FilesMsg::HistoryRefresh))
+                .into()],
+        ));
+    }
+    if state.history.list_request.is_some() {
+        body = body.push(ui::loading(&look, "Reading file activity…"));
+    } else if state.history.versions.is_empty() {
         body = body.push(ui::empty_line(&look, "No saved versions yet."));
     }
     let current_selected = state.history.selected.as_deref() == Some("now");
@@ -153,12 +225,14 @@ pub(super) fn history(state: &FilesState, p: Palette) -> Element<'_, Msg> {
                 dawsha_files::HistorySource::Disk => "Disk version kept".to_string(),
             });
         let selected = state.history.selected.as_deref() == Some(version.id.as_str());
-        body = body.push(
-            ui::list_row(&look, label)
-                .selected(selected)
-                .meta(format!("{} bytes", version.size))
-                .on_press(act(FilesMsg::HistorySelect(version.id.clone()))),
-        );
+        let row = ui::list_row(&look, label)
+            .selected(selected)
+            .on_press(act(FilesMsg::HistorySelect(version.id.clone())));
+        body = body.push(if version.source == dawsha_files::HistorySource::Git {
+            row.secondary(version_meta(version))
+        } else {
+            row.meta(version_meta(version))
+        });
     }
     if let Some(selected) = state.history.selected.as_deref() {
         let mut compare = row![ui::btn(&look, Kind::Default, "Compare with current")
@@ -200,6 +274,21 @@ pub(super) fn history(state: &FilesState, p: Palette) -> Element<'_, Msg> {
         ));
     }
     ui::scroll(&look, body)
+}
+
+/// What a version row says beside its name: who and when for a commit, the size for a saved copy.
+fn version_meta(version: &dawsha_files::HistoryVersion) -> String {
+    if version.source != dawsha_files::HistorySource::Git {
+        return format!("{} bytes", version.size);
+    }
+    let date = i64::try_from(version.at)
+        .ok()
+        .and_then(chrono::DateTime::<chrono::Utc>::from_timestamp_millis)
+        .map_or_else(
+            || "Date unavailable".to_string(),
+            |at| at.format("%b %e, %Y").to_string(),
+        );
+    format!("{} · {date}", version.by.as_deref().unwrap_or_default())
 }
 
 /// Lists project config values, opens their source lines, and reveals masked values on request.

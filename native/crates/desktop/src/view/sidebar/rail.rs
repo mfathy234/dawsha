@@ -69,6 +69,7 @@ pub(super) fn rail<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
         };
         let tile = RailTile {
             letters: monogram(&project.name),
+            icon: super::icon_of(app, &project.folder).map(str::to_string),
             tip,
             color: project_color(&project.name, project.color.as_deref()),
             open: group < 2,

@@ -651,7 +651,14 @@ fn startup_worker_undoes_an_expired_add_after_a_closed_window() {
     app.accounts = worker;
     app.locations.accounts = Some(loc.clone());
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    while std::time::Instant::now() < deadline && !loc.login.credentials.exists() {
+    // The identity is written back after the credentials, so it is the last thing to wait for.
+    let identity_is_back = || {
+        fs::read_to_string(&loc.login.config_json)
+            .is_ok_and(|text| text.contains("old@example.test"))
+    };
+    while std::time::Instant::now() < deadline
+        && !(loc.login.credentials.exists() && identity_is_back())
+    {
         for (request_id, reply) in app.accounts.poll() {
             let _ = update(&mut app, Msg::AccountsUpdated(request_id, reply));
         }

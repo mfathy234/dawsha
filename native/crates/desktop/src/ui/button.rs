@@ -461,13 +461,23 @@ pub fn tip_on<'a, M: 'a>(
         .into()
 }
 
-/// A split button: the main action and a chevron that opens its menu.
+/// A split button's insides: before the icon, between icon and words, before the hairline and
+/// the chevron's end cap.
+const SPLIT_START: f32 = 11.0;
+const SPLIT_GAP: f32 = 7.0;
+const SPLIT_END: f32 = 5.0;
+const SPLIT_CHEVRON: f32 = 28.0;
+
+/// A split button: the main action and, behind a hairline in the same pill, a chevron that opens
+/// its menu. `open` keeps the chevron's end lit while the menu shows.
+#[allow(clippy::too_many_arguments)]
 pub fn split<'a, M: Clone + 'a>(
     look: &Look,
     kind: Kind,
     size: Size,
     label: impl Into<String>,
     hint: Option<String>,
+    open: bool,
     on_main: M,
     on_menu: M,
 ) -> Element<'a, M> {
@@ -478,6 +488,7 @@ pub fn split<'a, M: Clone + 'a>(
         super::icons::PLUS,
         label,
         hint,
+        open,
         on_main,
         on_menu,
     )
@@ -492,16 +503,20 @@ pub fn split_with_icon<'a, M: Clone + 'a>(
     icon: Icon,
     label: impl Into<String>,
     hint: Option<String>,
+    open: bool,
     on_main: M,
     on_menu: M,
 ) -> Element<'a, M> {
     let look = *look;
-    let (height, pad) = size.metrics();
+    let (height, _) = size.metrics();
     let ink = paint(&look, kind, iced::widget::button::Status::Active).ink;
     let mut main = row![super::icon_sized(icon, ICON_SM, ink)]
-        .spacing(SP2)
+        .spacing(SPLIT_GAP)
         .align_y(Vertical::Center);
-    main = main.push(line(&look, Role::Label, Ink::Text, label.into()).color(ink));
+    let label = label.into();
+    if !label.is_empty() {
+        main = main.push(line(&look, Role::Label, Ink::Text, label).color(ink));
+    }
     if let Some(hint) = hint {
         main = main.push(key_hint(&look, hint, ink));
     }
@@ -526,8 +541,8 @@ pub fn split_with_icon<'a, M: Clone + 'a>(
     .padding(Padding {
         top: 0.0,
         bottom: 0.0,
-        left: pad,
-        right: SP3,
+        left: SPLIT_START,
+        right: SPLIT_END,
     })
     .on_press(on_main)
     .style(move |_, status| style(over_pill(&look, kind, status), start));
@@ -536,22 +551,27 @@ pub fn split_with_icon<'a, M: Clone + 'a>(
             .center_x(Length::Fill)
             .center_y(Length::Fill),
     )
-    .width(Length::Fixed(30.0))
+    .width(Length::Fixed(SPLIT_CHEVRON))
     .height(Length::Fixed(height))
     .padding(0)
     .on_press(on_menu)
-    .style(move |_, status| style(over_pill(&look, kind, status), end));
+    .style(move |_, status| {
+        let mut painted = over_pill(&look, kind, status);
+        if open || status != iced::widget::button::Status::Active {
+            painted.bg = alpha(Color::WHITE, 16.0);
+        }
+        style(painted, end)
+    });
     let rest = paint(&look, kind, iced::widget::button::Status::Active).bg;
     let divider = container(
         container(Space::new().width(Length::Fixed(1.0)).height(Length::Fill)).style(move |_| {
             container::Style {
-                background: Some(Background::Color(alpha(ink, 20.0))),
+                background: Some(Background::Color(alpha(ink, 22.0))),
                 ..container::Style::default()
             }
         }),
     )
     .height(Length::Fixed(height))
-    .padding(Padding::from([SP2, 0.0]))
     .style(move |_| container::Style {
         background: Some(Background::Color(rest)),
         ..container::Style::default()

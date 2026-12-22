@@ -51,6 +51,11 @@ pub(super) fn use_folder(app: &mut App, folder: &str) -> iced::Task<Msg> {
         s.folder = Some(clean.clone());
         s.sidebar.add_folder(&clean);
     });
+    let tool = &mut app.delivery.pr_tool;
+    if tool.folder != clean && !(tool.typed && !(tool.title.is_empty() && tool.body.is_empty())) {
+        tool.reset("");
+        tool.open = false;
+    }
     refresh_setup(app);
     if app.layout == crate::app::Layout::Files || app.files.pending_open.is_some() {
         app.files.set_folder(Some(clean));
@@ -58,6 +63,63 @@ pub(super) fn use_folder(app: &mut App, folder: &str) -> iced::Task<Msg> {
         return listing;
     }
     iced::Task::none()
+}
+
+pub(super) fn add_project(app: &mut App, folder: &str, name: Option<&str>) {
+    let Some(clean) = crate::recent::clean(folder) else {
+        app.status = "The project folder is unavailable.".into();
+        return;
+    };
+    if !std::path::Path::new(&clean).is_dir() {
+        app.status = format!("{clean}: the folder is unavailable.");
+        return;
+    }
+    let project_name = name
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned);
+    let project_name = match project_name {
+        Some(value) => value,
+        None => match std::path::Path::new(&clean)
+            .file_name()
+            .and_then(|value| value.to_str())
+        {
+            Some(value) => value.to_owned(),
+            None => clean.clone(),
+        },
+    };
+    let duplicate = app.settings.recent_folders.iter().any(|saved| {
+        crate::recent::same(saved, &clean)
+            || project_name_for(&app.settings.project_names, saved)
+                .eq_ignore_ascii_case(&project_name)
+    });
+    if duplicate {
+        app.status = format!(
+            "A project named '{}' already exists. Use dawsha add <path> --name <name>.",
+            project_name.to_lowercase()
+        );
+        return;
+    }
+    change_settings(app, |settings| {
+        settings.recent_folders = crate::recent::push(
+            &settings.recent_folders,
+            &clean,
+            crate::settings::RECENT_CAP,
+        );
+        if project_name != crate::recent::label(&clean) {
+            settings.project_names.insert(clean.clone(), project_name);
+        }
+    });
+}
+
+fn project_name_for(names: &std::collections::BTreeMap<String, String>, folder: &str) -> String {
+    match names
+        .iter()
+        .find(|(saved, _)| crate::recent::same(saved, folder))
+    {
+        Some((_, name)) => name.clone(),
+        None => crate::recent::label(folder),
+    }
 }
 
 /// Reads the selected folder's local-file rules and setup command suggestions for Settings.
