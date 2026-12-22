@@ -51,6 +51,11 @@ pub(super) fn use_folder(app: &mut App, folder: &str) -> iced::Task<Msg> {
         s.folder = Some(clean.clone());
         s.sidebar.add_folder(&clean);
     });
+    let tool = &mut app.delivery.pr_tool;
+    if tool.folder != clean && !(tool.typed && !(tool.title.is_empty() && tool.body.is_empty())) {
+        tool.reset("");
+        tool.open = false;
+    }
     refresh_setup(app);
     if app.layout == crate::app::Layout::Files || app.files.pending_open.is_some() {
         app.files.set_folder(Some(clean));

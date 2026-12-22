@@ -1,5 +1,5 @@
 //! The native Dawsha window: state, drawing and the pieces they use.
-
+// The saved settings object has more keys than the default macro depth allows.
 #![recursion_limit = "256"]
 pub mod account_resume;
 pub mod accounts_view;
@@ -21,8 +21,10 @@ pub mod clipboard_history;
 pub mod clipboard_image;
 pub mod commands;
 pub mod companion;
+pub mod connected_accounts_ui;
 pub mod delivery_detail;
 pub mod delivery_load;
+pub mod delivery_review;
 pub mod delivery_seen;
 pub mod delivery_start;
 pub mod delivery_ui;
@@ -70,6 +72,7 @@ pub mod pane;
 pub mod pane_session;
 pub mod panel;
 pub mod path_utils;
+pub mod pr_tidy;
 pub mod pr_watch;
 pub mod pr_watch_ui;
 pub mod project_icons;
@@ -94,6 +97,7 @@ pub mod shortcuts;
 pub mod skills_service;
 pub mod skills_view;
 pub mod startup;
+pub mod team_board_ui;
 pub mod theme;
 pub mod timeline_tools;
 #[cfg(windows)]

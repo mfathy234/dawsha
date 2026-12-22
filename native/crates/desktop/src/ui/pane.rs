@@ -194,11 +194,11 @@ pub fn pane_frame<'a, M: 'a>(
             style.background = Some(Background::Color(frame));
             style.text_color = Some(look.p.term_fg);
             style.border.color = if ended {
-                alpha(look.p.needs, 70.0)
+                look.needs_ring
             } else if focused {
-                look.line_strong
+                look.pane_ring
             } else {
-                look.line
+                look.ring
             };
             style
         })

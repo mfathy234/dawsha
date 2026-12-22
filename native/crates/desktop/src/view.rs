@@ -2,7 +2,7 @@
 
 use crate::app::{confirm_name, App, Layout, Msg};
 use crate::pane::Pane;
-use crate::theme::{palette, Palette, GAP, PANE_PAD};
+use crate::theme::{palette, Palette, GAP, PANEL_WIDTH, PANE_PAD};
 use iced::widget::{center, column, container, mouse_area, row, stack, text};
 use iced::{window, Element, Length, Padding};
 
@@ -14,8 +14,13 @@ mod branch_picker;
 mod chat;
 mod clips;
 mod companion;
+pub mod connected_accounts;
 mod db;
-mod delivery;
+pub mod delivery;
+mod delivery_pr_tool;
+mod delivery_review;
+mod delivery_review_body;
+mod delivery_review_diff;
 mod dialogs;
 mod files_bottom_panel;
 mod files_debug;
@@ -71,6 +76,9 @@ mod shortcut_settings;
 pub mod shortcut_sheet;
 mod sidebar;
 mod skills;
+pub mod team_board;
+mod team_board_filters;
+mod team_board_items;
 mod terminal;
 mod tools;
 mod top_bar;
@@ -178,6 +186,12 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     }
     if let Some(merge) = pr_watch::merge_confirm(app, p) {
         layers = layers.push(merge);
+    }
+    if let Some(tidy) = pr_watch::tidy_confirm(app, p) {
+        layers = layers.push(tidy);
+    }
+    if let Some(dialog) = pr_watch::command_dialog(app, p) {
+        layers = layers.push(dialog);
     }
     if let Some(picker) = branch_picker::branch_picker(app, p) {
         layers = layers.push(picker);
@@ -399,11 +413,22 @@ pub fn pip_floats(layout: Layout) -> bool {
     matches!(layout, Layout::Grid | Layout::Focus)
 }
 
+/// The room between Pip and the edges of the panes.
+const PIP_GAP: f32 = 16.0;
+
 /// Pip, in the bottom-right corner over the panes.
 fn companion_layer(app: &App) -> Element<'_, Msg> {
     let picture = pip(pip_for(app, std::time::Instant::now()), COMPANION_SIZE);
     container(picture)
-        .padding(16)
+        .padding(Padding {
+            // Pip stays over the terminals, not over the side panel.
+            right: if app.panel.open {
+                PANEL_WIDTH + PIP_GAP
+            } else {
+                PIP_GAP
+            },
+            ..Padding::from(PIP_GAP)
+        })
         .width(Length::Fill)
         .height(Length::Fill)
         .align_x(iced::alignment::Horizontal::Right)
@@ -437,13 +462,16 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
         return services::services_view(app, p);
     }
     if app.layout == Layout::Delivery {
-        let project = app
-            .settings
-            .folder
-            .as_deref()
-            .map(crate::recent::label)
-            .unwrap_or_default();
-        return delivery::delivery_view(&app.delivery, project, p);
+        let folder = app.settings.folder.as_deref().unwrap_or_default();
+        let session = app
+            .delivery
+            .detail
+            .as_ref()
+            .is_some_and(|pane| app.pr_session(&pane.folder, pane.number).is_some());
+        return delivery::delivery_view(&app.delivery, folder, p, session);
+    }
+    if app.layout == Layout::TeamBoard {
+        return team_board::view(app, p);
     }
     let mut layer = stack![].width(Length::Fill).height(Length::Fill);
     for (i, rect) in app.visible() {
@@ -470,6 +498,9 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
     }
     if app.panes.is_empty() {
         layer = layer.push(empty_state(app, p));
+    }
+    if let Some(menu) = pr_watch::menu(app, p) {
+        layer = layer.push(menu);
     }
     let panes: Element<'_, Msg> = container(layer)
         .padding(GAP)

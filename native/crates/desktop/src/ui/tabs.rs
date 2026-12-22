@@ -156,3 +156,68 @@ fn tabs_with_width<'a, M: Clone + 'a>(
     };
     super::slide::slide(strip.width(strip_width), chosen, underline).into()
 }
+
+/// One tab of the side panel: an icon over a short word.
+pub struct PanelTabItem<M> {
+    /// The picture above the word.
+    pub icon: super::icons::Icon,
+    /// One word.
+    pub label: &'static str,
+    /// Whether this is the open tab.
+    pub selected: bool,
+    /// Opens the tab.
+    pub on_press: M,
+}
+
+/// The side panel's tabs: equal shares of the width, so none is ever cut off.
+pub fn panel_tabs<'a, M: Clone + 'a>(look: &Look, items: Vec<PanelTabItem<M>>) -> Element<'a, M> {
+    let look = *look;
+    let chosen = items.iter().position(|item| item.selected);
+    let mut strip = row![].width(Length::Fill);
+    for item in items {
+        let selected = item.selected;
+        let ink = if selected { look.p.text } else { look.p.text2 };
+        let face = container(
+            iced::widget::column![
+                super::icon_sized(item.icon, ICON_MD, ink),
+                super::typo::plain(Role::Caption, item.label),
+            ]
+            .spacing(SP1)
+            .align_x(Horizontal::Center),
+        )
+        .center(Length::Fill);
+        strip = strip.push(
+            super::press::press(face)
+                .width(Length::FillPortion(1))
+                .height(Length::Fixed(PANEL_TAB))
+                .padding(0)
+                .on_press(item.on_press)
+                .style(move |_, status| {
+                    use iced::widget::button::Status::{Hovered, Pressed};
+                    iced::widget::button::Style {
+                        background: Some(Background::Color(match status {
+                            Hovered => look.hover,
+                            Pressed => look.press,
+                            _ => Color::TRANSPARENT,
+                        })),
+                        text_color: if selected || matches!(status, Hovered | Pressed) {
+                            look.p.text
+                        } else {
+                            look.p.text2
+                        },
+                        border: Border {
+                            radius: R_CONTROL.into(),
+                            ..Border::default()
+                        },
+                        ..iced::widget::button::Style::default()
+                    }
+                }),
+        );
+    }
+    let underline = super::slide::Mark::Underline {
+        color: look.p.accent,
+        height: 2.0,
+        inset: SP2,
+    };
+    super::slide::slide(strip, chosen, underline).into()
+}

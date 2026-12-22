@@ -306,6 +306,41 @@ pub(super) fn gallery_view(p: Palette) -> Element<'static, Msg> {
             ),
         ],
     );
+    let menu = ui::menu(
+        l,
+        240.0,
+        vec![
+            ui::menu_item(
+                l,
+                Lead::Icon(icons::TERMINAL),
+                "Claude Code",
+                Some("Ctrl 1".into()),
+                true,
+                Some(noop()),
+            ),
+            ui::menu_separator(l),
+            ui::menu_item(
+                l,
+                Lead::Icon(icons::FOLDER),
+                "Open folder",
+                None,
+                false,
+                Some(noop()),
+            ),
+        ],
+    );
+    let overlays = row![
+        ui::select_button(l, "Geist", false, noop()),
+        menu,
+        ui::card_headed(
+            l,
+            "A card inside a card",
+            vec![],
+            ui::card(l, ui::empty_line(l, "No edge and no second fill."))
+        )
+        .width(Length::Fill),
+    ]
+    .spacing(16);
     let body = column![
         ui::t(l, Role::PageTitle, "Design system"),
         ui::section(l, "Buttons", None, buttons),
@@ -322,6 +357,7 @@ pub(super) fn gallery_view(p: Palette) -> Element<'static, Msg> {
         ui::section(l, "Tabs", None, tabs),
         ui::section(l, "Cards", None, cards),
         ui::section(l, "Settings panel", None, settings),
+        ui::section(l, "Pickers, menus and nesting", None, overlays),
         ui::section(l, "Empty and error", None, states),
         ui::section(l, "Callouts", None, callouts),
         ui::section(l, "Confirm dialog", None, dialog),

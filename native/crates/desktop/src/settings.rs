@@ -189,8 +189,18 @@ pub struct Settings {
     pub worktree_setup: BTreeMap<String, String>,
     /// Folders whose merge-when-green the person already agreed to, so it is asked once per folder.
     pub merge_confirmed: BTreeSet<String>,
+    /// Folders whose GitHub pull requests should tidy their session/worktree after merge or close.
+    pub tidy_up: BTreeSet<String>,
+    /// The merge command of a project, when it is not the default.
+    pub merge_commands: BTreeMap<String, String>,
+    /// Why a saved session was closed by a tidy-up, by agent session id.
+    pub tidy_notes: BTreeMap<String, String>,
     /// The local run commands the user saved for each checkout, kept under `runCommands` as Electron keeps them.
     pub run_commands: Vec<RunOverride>,
+    /// Provider projects hidden on the Team Board.
+    pub devops_hidden_project_ids: Vec<String>,
+    /// Minutes between private provider refreshes.
+    pub devops_refresh_minutes: u64,
     /// Height of the Files bottom panel in pixels.
     pub files_panel_height: f32,
     /// Whether the Files bottom panel is expanded.
@@ -280,7 +290,12 @@ impl Default for Settings {
             mini_idle_open: false,
             worktree_setup: BTreeMap::new(),
             merge_confirmed: BTreeSet::new(),
+            tidy_up: BTreeSet::new(),
+            merge_commands: BTreeMap::new(),
+            tidy_notes: BTreeMap::new(),
             run_commands: Vec::new(),
+            devops_hidden_project_ids: Vec::new(),
+            devops_refresh_minutes: 5,
             files_panel_height: 220.0,
             files_panel_open: false,
             files_explorer_width: 280.0,
@@ -583,9 +598,21 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
 
+    if let Some(notes) = obj.get("tidyNotes").and_then(Value::as_object) {
+        settings.tidy_notes = notes
+            .iter()
+            .filter_map(|(id, note)| Some((id.clone(), note.as_str()?.to_string())))
+            .take(TIDY_NOTES_MAX)
+            .collect();
+    }
+
     if let Some(v) = obj.get("pullRequests") {
         match v.as_object() {
-            Some(entries) => settings.merge_confirmed = parse_confirmed(entries),
+            Some(entries) => {
+                settings.merge_confirmed = parse_confirmed(entries);
+                settings.tidy_up = parse_tidy_up(entries);
+                settings.merge_commands = parse_merge_commands(entries);
+            }
             None => warnings.push("pullRequests must be an object".into()),
         }
     }
@@ -598,6 +625,20 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
 
+    if let Some(v) = obj.get("devops") {
+        if let Some(ids) = v.get("hiddenProjectIds").and_then(Value::as_array) {
+            settings.devops_hidden_project_ids = ids
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect();
+        }
+        match v.get("refreshMinutes").and_then(Value::as_u64) {
+            Some(value @ (1 | 5 | 10 | 15)) => settings.devops_refresh_minutes = value,
+            Some(_) => warnings.push("devops.refreshMinutes is not supported".into()),
+            None => warnings.push("devops.refreshMinutes must be a number".into()),
+        }
+    }
     if let Some(v) = obj.get("filesPanelHeight") {
         match v.as_f64().filter(|height| height.is_finite()) {
             Some(height) => settings.files_panel_height = height.clamp(160.0, 2000.0) as f32,
@@ -747,6 +788,33 @@ fn parse_confirmed(entries: &Map<String, Value>) -> BTreeSet<String> {
         .collect()
 }
 
+/// The folders whose pull request settings enable tidy after a merge.
+fn parse_tidy_up(entries: &Map<String, Value>) -> BTreeSet<String> {
+    entries
+        .iter()
+        .filter(|(_, raw)| raw.get("tidyUp").and_then(Value::as_bool) == Some(true))
+        .filter_map(|(folder, _)| crate::recent::clean(folder))
+        .collect()
+}
+
+/// The merge commands saved per project; a command that is too long or empty is left out.
+fn parse_merge_commands(entries: &Map<String, Value>) -> BTreeMap<String, String> {
+    entries
+        .iter()
+        .filter_map(|(folder, raw)| {
+            let command = raw.get("mergeCommand").and_then(Value::as_str)?.trim();
+            let usable = !command.is_empty() && command.len() <= MERGE_COMMAND_MAX;
+            usable.then(|| Some((crate::recent::clean(folder)?, command.to_string())))?
+        })
+        .collect()
+}
+
+/// How many closed sessions keep their tidy note.
+pub const TIDY_NOTES_MAX: usize = 100;
+
+/// The longest merge command kept.
+pub const MERGE_COMMAND_MAX: usize = 200;
+
 /// Reads a saved window place; the size must be positive and every number finite.
 fn parse_bounds(value: &Value) -> Option<MiniBounds> {
     let read = |key: &str| value.get(key).and_then(Value::as_f64).map(|n| n as f32);
@@ -764,11 +832,22 @@ fn parse_bounds(value: &Value) -> Option<MiniBounds> {
 pub fn to_json(settings: &Settings) -> String {
     let pull_requests: Map<String, Value> = settings
         .merge_confirmed
-        .iter()
-        .map(|folder| (folder.clone(), json!({ "mergeConfirmed": true })))
+        .union(&settings.tidy_up)
+        .chain(settings.merge_commands.keys())
+        .map(|folder| {
+            (
+                folder.clone(),
+                json!({
+                    "mergeConfirmed": settings.merge_confirmed.contains(folder),
+                    "tidyUp": settings.tidy_up.contains(folder),
+                    "mergeCommand": settings.merge_commands.get(folder).cloned().unwrap_or_default(),
+                }),
+            )
+        })
         .collect();
     let mut val = json!({
         "shell": settings.shell,
+        "tidyNotes": settings.tidy_notes,
         "fontSize": settings.font_size,
         "uiFont": settings.ui_font,
         "codeFont": settings.code_font,
@@ -806,6 +885,10 @@ pub fn to_json(settings: &Settings) -> String {
         "paletteRecent": settings.palette_recent,
         "pullRequests": pull_requests,
         "runCommands": run_overrides_json(&settings.run_commands),
+        "devops": {
+            "refreshMinutes": settings.devops_refresh_minutes,
+            "hiddenProjectIds": settings.devops_hidden_project_ids
+        },
         "filesPanelHeight": settings.files_panel_height,
         "filesPanelOpen": settings.files_panel_open,
         "filesExplorerWidth": settings.files_explorer_width,

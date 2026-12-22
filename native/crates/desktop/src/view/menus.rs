@@ -149,6 +149,10 @@ fn session_rows<'a>(app: &'a App, look: &Look, visible: &[&'a ResumeEntry]) -> C
             ago(entry.session.modified),
             crate::recent::label(&entry.folder)
         );
+        let meta = match app.settings.tidy_notes.get(&entry.session.id) {
+            Some(note) => format!("{note} · {meta}"),
+            None => meta,
+        };
         rows = rows.push(
             ui::list_row(look, entry.session.title.clone())
                 .lead(Lead::Element(agent_mark(look, kind, app.settings.theme)))
@@ -247,7 +251,7 @@ pub(super) fn shell_history_menu(app: &App, p: Palette) -> Element<'_, Msg> {
 }
 
 /// "5 min ago", "3 h ago", "2 days ago".
-fn ago(when: std::time::SystemTime) -> String {
+pub(super) fn ago(when: std::time::SystemTime) -> String {
     let secs = std::time::SystemTime::now()
         .duration_since(when)
         .map_or(0, |d| d.as_secs());
