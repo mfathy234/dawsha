@@ -188,6 +188,8 @@ pub struct Settings {
     pub devops_hidden_project_ids: Vec<String>,
     /// Minutes between private provider refreshes.
     pub devops_refresh_minutes: u64,
+    /// Git starting points keyed by supervisor session id, saved with the session workspace.
+    pub session_baselines: BTreeMap<String, serde_json::Value>,
 }
 
 /// A window's place and size in pixels.
@@ -233,6 +235,7 @@ impl Default for Settings {
             run_commands: Vec::new(),
             devops_hidden_project_ids: Vec::new(),
             devops_refresh_minutes: 5,
+            session_baselines: BTreeMap::new(),
         }
     }
 }
@@ -471,6 +474,18 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
             None => warnings.push("worktreeSetup must be an object".into()),
         }
     }
+    if let Some(v) = obj.get("sessionBaselines") {
+        match v.as_object() {
+            Some(entries) => {
+                settings.session_baselines = entries
+                    .iter()
+                    .filter(|(key, _)| key.parse::<u64>().is_ok())
+                    .map(|(key, value)| (key.clone(), value.clone()))
+                    .collect();
+            }
+            None => warnings.push("sessionBaselines must be an object".into()),
+        }
+    }
 
     if let Some(v) = obj.get("pullRequests") {
         match v.as_object() {
@@ -615,6 +630,7 @@ pub fn to_json(settings: &Settings) -> String {
         "miniCompact": settings.mini_compact,
         "miniIdleOpen": settings.mini_idle_open,
         "worktreeSetup": settings.worktree_setup,
+        "sessionBaselines": settings.session_baselines,
         "pullRequests": pull_requests,
         "runCommands": run_overrides_json(&settings.run_commands),
         "devops": {
