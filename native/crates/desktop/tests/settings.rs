@@ -8,6 +8,9 @@ fn defaults() {
     assert_eq!(d.theme, Theme::Dark);
     assert!(d.confirm_close);
     assert!(d.notify_needs);
+    assert!(!d.notification_sound);
+    assert!(!d.catch_up);
+    assert!(!d.start_hidden);
     assert!(!d.record_sessions);
     assert!(d.remote_auto_reconnect);
     assert_eq!(d.ui_font, None);
@@ -113,6 +116,12 @@ fn round_trips_through_json() {
         folder: Some("C:\\Work".into()),
         recent_folders: vec!["C:\\Work".into(), "D:\\".into()],
         notify_needs: false,
+        notification_sound: true,
+        catch_up: true,
+        start_hidden: true,
+        mini_folded: true,
+        mini_compact: true,
+        mini_idle_open: true,
         record_sessions: true,
         ..Settings::default()
     };
@@ -121,6 +130,20 @@ fn round_trips_through_json() {
         parse(&to_json(&Settings::default())),
         (Settings::default(), vec![])
     );
+}
+
+#[test]
+fn session_baselines_round_trip_and_ignore_invalid_session_ids() {
+    let (settings, warnings) = parse(
+        r#"{"sessionBaselines":{"41":{"ref":"abc123","at":1730000000,"untracked":["ملاحظات.txt"]},"bad":{"ref":"no"}}}"#,
+    );
+    assert!(warnings.is_empty());
+    assert_eq!(settings.session_baselines.len(), 1);
+    assert_eq!(
+        settings.session_baselines["41"]["untracked"][0],
+        "ملاحظات.txt"
+    );
+    assert_eq!(parse(&to_json(&settings)), (settings, vec![]));
 }
 
 #[test]
