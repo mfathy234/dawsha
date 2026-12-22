@@ -223,7 +223,7 @@ fn entry_row<'a>(look: &Look, entry: &RegexMatch) -> Element<'a, Msg> {
             .spacing(ui::tokens::SP4),
         );
     }
-    ui::inset(look, content, ui::tokens::R_CONTROL)
+    ui::well_card(look, content, ui::tokens::R_CONTROL)
         .padding(Padding::from([ui::tokens::SP2, ui::tokens::SP3]))
         .into()
 }

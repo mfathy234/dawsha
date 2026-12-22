@@ -16,8 +16,6 @@ pub struct Tab<'a, M> {
     pub label: String,
     /// An optional trailing element (a counter chip, a close button).
     pub extra: Option<Element<'a, M>>,
-    /// An optional leading mark.
-    pub lead: Option<Element<'a, M>>,
     /// Draws the label in italics.
     pub italic: bool,
     /// Whether this tab is open.
@@ -41,7 +39,6 @@ pub fn tab_maybe<'a, M>(
         label: label.into(),
         lead: None,
         extra: None,
-        lead: None,
         italic: false,
         selected,
         on_press,
@@ -281,7 +278,7 @@ pub fn pill_tabs<'a, M: Clone + 'a>(
             super::press::press(face)
                 .height(Length::Fixed(H_LG))
                 .padding(0)
-                .on_press(item.on_press)
+                .on_press_maybe(item.on_press)
                 .style(move |_, status| {
                     use iced::widget::button::Status::{Hovered, Pressed};
                     let bg = match (selected, status) {

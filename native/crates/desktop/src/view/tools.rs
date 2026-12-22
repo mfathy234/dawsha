@@ -80,7 +80,7 @@ pub fn tools_view(app: &App, palette: Palette) -> Element<'_, Msg> {
 
 fn tabs<'a>(app: &App, look: &Look, tight: bool) -> Element<'a, Msg> {
     let tools = [
-        (ToolPage::Jwt, "JWT decoder", ui::icons::KEY),
+        (ToolPage::Jwt, "JWT decoder", ui::icons::KEY_SMALL),
         (ToolPage::Json, "JSON tools", ui::icons::BRACES),
         (ToolPage::Encrypt, "Encrypt & decrypt", ui::icons::LOCK),
         (ToolPage::Regex, "Regex tester", ui::icons::SEARCH),

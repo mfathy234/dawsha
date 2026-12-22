@@ -33,7 +33,7 @@ pub fn surface_card<'a, M: 'a>(
 }
 
 /// A well-coloured block with `radius` corners, no edge and no padding of its own.
-pub fn inset<'a, M: 'a>(
+pub fn well_card<'a, M: 'a>(
     look: &Look,
     content: impl Into<Element<'a, M>>,
     radius: f32,

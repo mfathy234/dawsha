@@ -131,7 +131,7 @@ fn lines<'a>(look: &Look, diff: &crate::app::tools::DiffSummary) -> Element<'a, 
     } else {
         rows.into()
     };
-    ui::inset(look, body, ui::tokens::R_CONTROL)
+    ui::well_card(look, body, ui::tokens::R_CONTROL)
         .padding(Padding::from([ui::tokens::SP2, 0.0]))
         .into()
 }

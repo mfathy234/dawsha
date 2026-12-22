@@ -247,7 +247,7 @@ pub const SEARCH: Icon = Icon {
     stroke: 1.75,
 };
 /// `key` icon used by the Electron JWT tool tab.
-pub const KEY: Icon = Icon {
+pub const KEY_SMALL: Icon = Icon {
     size: 16,
     body: r#"<circle cx="8.4" cy="15.6" r="3.6"/><path d="M11.4 13.2L19.2 5.4M16.2 8.4l2.4 2.4M18 6.6l2.4 2.4"/>"#,
     stroke: 1.8,

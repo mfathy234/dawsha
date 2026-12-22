@@ -80,8 +80,8 @@ pub mod tokens;
 pub mod tree;
 pub mod typo;
 pub mod watch;
-pub mod wipe;
 pub mod well;
+pub mod wipe;
 
 pub use backdrop::{backdrop, preview as picture_preview};
 pub use bar::{bar, charge, BarSize, Level};
@@ -112,7 +112,9 @@ pub use code_view::{editor as code_editor_view, file_lines as code_file_lines};
 pub use context_area::context_area;
 pub use dialog::{confirm, confirm_many, dialog_card, dialog_frame, dialog_layer, modal, Verb};
 pub use dropdown::{dropdown, dropdown_panel};
-pub use field::{check, check_maybe, code_editor, code_editor_with_placeholder, field, toggle, toggle_maybe};
+pub use field::{
+    check, check_maybe, code_editor, code_editor_with_placeholder, field, toggle, toggle_maybe,
+};
 pub use file_mark::{file_mark, folder_mark};
 pub use file_row::{file_row, FileRow};
 pub use height_grip::height_grip;
@@ -135,7 +137,7 @@ pub use notice::notice;
 pub use pane::{pane_frame, pane_header, pane_title, state_mark};
 pub use picker::{picker, select_field, Choice};
 pub use pieces::{
-    band, choice, flag, framed, inset, list_button, marked, mono_block, pill, surface_card,
+    band, choice, flag, framed, list_button, marked, mono_block, pill, surface_card, well_card,
     ChoiceStyle, Tint,
 };
 pub use popover::{anchored, anchored_start};

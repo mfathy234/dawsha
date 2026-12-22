@@ -45,7 +45,7 @@ pub(super) fn body<'a>(app: &'a App, look: &Look, room: Room) -> Element<'a, Msg
 }
 
 pub(super) fn section<'a>(look: &Look, content: iced::widget::Column<'a, Msg>) -> Element<'a, Msg> {
-    ui::inset(look, content.spacing(ui::tokens::SP2), ui::tokens::R_CARD)
+    ui::well_card(look, content.spacing(ui::tokens::SP2), ui::tokens::R_CARD)
         .padding(Padding::from([ui::tokens::SP3, ui::tokens::SP4]))
         .into()
 }

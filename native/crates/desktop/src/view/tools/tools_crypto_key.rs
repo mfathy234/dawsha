@@ -78,7 +78,7 @@ fn actions<'a>(
             .on_press(msg(generate)),
         saved,
         ui::btn(look, Kind::Default, "Save key")
-            .icon(ui::icons::KEY)
+            .icon(ui::icons::KEY_SMALL)
             .on_press(msg(ToolsMsg::NameKey(true))),
     ]
     .spacing(ui::tokens::SP2)

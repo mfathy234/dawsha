@@ -237,5 +237,5 @@ fn table<'a>(look: &Look, diff: &JsonDiff, width: f32) -> Element<'a, Msg> {
     let body = container(ui::scroll(look, rows)).height(Length::Fixed(
         (listed * ROW_HEIGHT).min(TABLE_HEIGHT - ROW_HEIGHT),
     ));
-    ui::inset(look, column![head, body], ui::tokens::R_CARD).into()
+    ui::well_card(look, column![head, body], ui::tokens::R_CARD).into()
 }
