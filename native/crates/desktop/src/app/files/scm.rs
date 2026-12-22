@@ -9,7 +9,8 @@ use iced::Task;
 use crate::app::{App, Msg};
 use crate::files_load::DiskStamp;
 use crate::files_ui::{
-    ConflictTarget, FilesMsg, ScmAction, ScmBranch, ScmConflict, ScmDiff, ScmMenu, ScmQuickAction, ScmResult,
+    ConflictTarget, FilesMsg, ScmAction, ScmBranch, ScmConflict, ScmDiff, ScmMenu, ScmQuickAction,
+    ScmResult,
 };
 
 const REMOTE_TIMEOUT: Duration = Duration::from_secs(60);
