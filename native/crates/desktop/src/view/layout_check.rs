@@ -51,8 +51,22 @@ fn walk(node: &Node, path: &str, problems: &mut Vec<String>) {
     }
 }
 
+/// Loads the shipped typefaces once, so a PC without them installed measures the same words.
+fn load_fonts() {
+    static LOADED: std::sync::Once = std::sync::Once::new();
+    LOADED.call_once(|| {
+        let mut system = iced::advanced::graphics::text::font_system()
+            .write()
+            .expect("font system locks");
+        for file in ui::fonts::FILES {
+            system.load_font(std::borrow::Cow::Borrowed(file));
+        }
+    });
+}
+
 /// Lays `element` out in `width` and lists what is wrong with it.
 pub(super) fn problems(mut element: Element<'_, Msg>, width: f32, height: f32) -> Vec<String> {
+    load_fonts();
     let renderer = iced::futures::executor::block_on(<iced::Renderer as Headless>::new(
         Default::default(),
         Pixels(13.0),
