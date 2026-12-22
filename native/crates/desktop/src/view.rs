@@ -56,6 +56,7 @@ mod home_pr;
 mod home_tokens;
 mod home_upnext;
 mod http;
+mod in_chat;
 #[cfg(test)]
 mod layout_check;
 mod mcp;
