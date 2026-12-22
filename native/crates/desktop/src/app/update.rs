@@ -232,15 +232,7 @@ fn start_ready_update(app: &mut App, installer: &Path) -> Task<Msg> {
 }
 
 fn dirty_files(app: &App) -> Vec<String> {
-    let mut files: Vec<String> = app
-        .files
-        .editors
-        .values()
-        .filter(|document| document.is_dirty())
-        .map(|document| document.path.clone())
-        .collect();
-    files.sort();
-    files
+    app.files.dirty_paths()
 }
 
 /// Runs the installer silently. The window does not wait for it: the installer runs on its own.

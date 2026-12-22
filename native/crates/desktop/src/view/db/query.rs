@@ -25,7 +25,7 @@ pub(super) fn document<'a>(look: &Look, app: &'a App, doc: &'a Doc) -> Element<'
     );
     let mut body = column![
         editor,
-        ui::splitter(look, app.db.query_editor_height, |height| {
+        ui::height_grip(look, app.db.query_editor_height, |height| {
             db(DbMsg::ResizeEditor(height))
         }),
     ]

@@ -1,3 +1,4 @@
+use dawsha_desktop::app::{update, App, Msg};
 use dawsha_desktop::settings::{parse, to_json, Settings, Theme};
 
 #[test]
@@ -117,6 +118,52 @@ fn round_trips_through_json() {
         parse(&to_json(&Settings::default())),
         (Settings::default(), vec![])
     );
+}
+
+#[test]
+fn account_preferences_match_electron_keys_and_round_trip() {
+    let (settings, warnings) = parse(
+        r#"{"accounts":{"nearLimit":"auto","threshold":82,"window":"seven_day","pickBy":"order","openTabs":"leave","showInTopbar":false,"fetchLimits":false}}"#,
+    );
+    assert!(warnings.is_empty());
+    let prefs = &settings.account_settings;
+    assert_eq!(prefs.near_limit, dawsha_accounts::NearLimit::Auto);
+    assert_eq!(prefs.threshold, 82.0);
+    assert_eq!(prefs.window, dawsha_accounts::WindowChoice::SevenDay);
+    assert_eq!(prefs.pick_by, dawsha_accounts::PickBy::Order);
+    assert_eq!(prefs.open_tabs, dawsha_accounts::OpenTabs::Leave);
+    assert!(!prefs.show_in_topbar);
+    assert!(!prefs.fetch_limits);
+    assert_eq!(parse(&to_json(&settings)).0, settings);
+}
+
+#[test]
+fn settings_section_selection_changes_the_visible_section_in_the_window() {
+    let mut app = App::new(None, String::new(), Settings::default());
+    let _ = update(
+        &mut app,
+        Msg::SettingsSectionChanged(dawsha_desktop::app::SettingsSection::Accounts),
+    );
+    assert_eq!(
+        app.settings_section,
+        dawsha_desktop::app::SettingsSection::Accounts
+    );
+    let window = dawsha_desktop::view::view(&app, iced::window::Id::unique());
+    drop(window);
+}
+
+#[test]
+fn session_baselines_round_trip_and_ignore_invalid_session_ids() {
+    let (settings, warnings) = parse(
+        r#"{"sessionBaselines":{"41":{"ref":"abc123","at":1730000000,"untracked":["ملاحظات.txt"]},"bad":{"ref":"no"}}}"#,
+    );
+    assert!(warnings.is_empty());
+    assert_eq!(settings.session_baselines.len(), 1);
+    assert_eq!(
+        settings.session_baselines["41"]["untracked"][0],
+        "ملاحظات.txt"
+    );
+    assert_eq!(parse(&to_json(&settings)), (settings, vec![]));
 }
 
 #[test]

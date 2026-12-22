@@ -141,6 +141,26 @@ pub(super) fn export_skills(app: &mut App, ids: Vec<String>) -> Task<Msg> {
     )
 }
 
+/// Opens a listed skill or agent file in the default editor.
+pub(super) fn open_skill(app: &mut App, id: String) -> Task<Msg> {
+    let Some((locations, projects)) = begin(app) else {
+        return Task::none();
+    };
+    Task::perform(
+        async move { crate::skills_service::open_skill(locations.as_ref(), &id, &projects) },
+        Msg::SkillOpened,
+    )
+}
+
+/// Records the result of opening a skill file in the Skills tab.
+pub(super) fn skill_opened(app: &mut App, result: Result<(), String>) {
+    app.panel.skills.busy = false;
+    match result {
+        Ok(()) => app.panel.skills.message = Some("Opened skill file.".into()),
+        Err(error) => app.panel.skills.error = Some(error),
+    }
+}
+
 async fn pick_export_folder(title: &str) -> Option<PathBuf> {
     rfd::AsyncFileDialog::new()
         .set_title(title)

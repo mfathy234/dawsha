@@ -14,6 +14,7 @@ pub struct Field<'a, M> {
     placeholder: String,
     value: String,
     on_input: Option<Box<dyn Fn(String) -> M + 'a>>,
+    on_paste: Option<Box<dyn Fn(String) -> M + 'a>>,
     on_submit: Option<M>,
     search: bool,
     mono: bool,
@@ -37,6 +38,7 @@ pub fn field<'a, M>(
         placeholder: placeholder.into(),
         value: value.into(),
         on_input: None,
+        on_paste: None,
         on_submit: None,
         search: false,
         mono: false,
@@ -54,6 +56,11 @@ impl<'a, M: Clone + 'a> Field<'a, M> {
     /// Called with the new text on every edit; without it the field is read-only.
     pub fn on_input(mut self, f: impl Fn(String) -> M + 'a) -> Self {
         self.on_input = Some(Box::new(f));
+        self
+    }
+    /// Called with the complete field value after text is pasted.
+    pub fn on_paste(mut self, f: impl Fn(String) -> M + 'a) -> Self {
+        self.on_paste = Some(Box::new(f));
         self
     }
     /// Sent when Enter is pressed.
@@ -137,6 +144,9 @@ impl<'a, M: Clone + 'a> From<Field<'a, M>> for Element<'a, M> {
         if let Some(on_input) = f.on_input {
             input = input.on_input(on_input);
         }
+        if let Some(on_paste) = f.on_paste {
+            input = input.on_paste(on_paste);
+        }
         if let Some(message) = f.on_submit {
             input = input.on_submit(message);
         }
@@ -217,6 +227,15 @@ pub fn toggle<'a, M: 'a>(
     on_toggle: impl Fn(bool) -> M + 'a,
 ) -> Element<'a, M> {
     super::switch::switch(look, on, on_toggle).into()
+}
+
+/// An on/off switch that is disabled when its callback is absent.
+pub fn toggle_maybe<'a, M: 'a>(
+    look: &Look,
+    on: bool,
+    on_toggle: Option<Box<dyn Fn(bool) -> M + 'a>>,
+) -> Element<'a, M> {
+    super::switch::switch_maybe(look, on, on_toggle).into()
 }
 
 /// A checkbox with its label to the right.

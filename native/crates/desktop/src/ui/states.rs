@@ -57,18 +57,19 @@ pub fn empty_page<'a, M: 'a>(
             },
             ..container::Style::default()
         });
-    let mut buttons = row![].spacing(SP2);
+    let mut buttons = column![].spacing(SP2).align_x(iced::Alignment::Center);
     for action in actions {
         buttons = buttons.push(action);
     }
-    let col = column![
-        mark,
-        tc(look, Role::DialogTitle, Ink::Text, title.into()),
-        container(tc(look, Role::Body, Ink::Text3, sentence.into()).center()).max_width(360.0),
-        buttons
-    ]
-    .spacing(SP3)
-    .align_x(iced::Alignment::Center);
+    let mut col = column![mark, tc(look, Role::DialogTitle, Ink::Text, title.into())]
+        .spacing(SP3)
+        .align_x(iced::Alignment::Center);
+    let sentence = sentence.into();
+    if !sentence.is_empty() {
+        col = col
+            .push(container(tc(look, Role::Body, Ink::Text3, sentence).center()).max_width(360.0));
+    }
+    let col = col.push(buttons);
     container(col).center(Length::Fill).into()
 }
 

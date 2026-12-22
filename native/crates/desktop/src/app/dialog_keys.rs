@@ -30,7 +30,19 @@ pub(super) fn dialog_key(app: &mut App, event: &keyboard::Event) -> Option<Task<
 
 /// The message that cancels the open dialog, or None when no dialog is open.
 pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
+    if app.keyboard.settings.restore_ask {
+        return Some(Msg::Commands(super::palette::CommandMsg::CancelRestore));
+    }
+    if app.keyboard.sheet.is_some() {
+        return Some(Msg::Commands(super::palette::CommandMsg::CloseSheet));
+    }
     let files = &app.files;
+    if app.panel.open
+        && app.panel.tab == crate::panel::PanelTab::Accounts
+        && app.panel.accounts.account_menu.is_some()
+    {
+        return Some(Msg::AccountMenu(None));
+    }
     if files.scm.conflict.is_some() {
         return Some(Msg::Files(FilesMsg::ScmCancelConflict));
     }
@@ -45,6 +57,9 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     }
     if files.dialog.is_some() {
         return Some(Msg::Files(FilesMsg::DialogCancel));
+    }
+    if app.sidebar.menu.is_some() || app.sidebar.rename.is_some() || app.sidebar.remove.is_some() {
+        return Some(Msg::Sidebar(super::sidebar::SidebarMsg::Cancel));
     }
     if app.confirm_close.is_some() {
         return Some(Msg::CancelClose);

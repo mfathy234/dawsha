@@ -51,3 +51,25 @@ fn directory_and_indeterminate_progress_match_electron_sequences() {
         ]
     );
 }
+
+#[test]
+fn a_directory_on_a_network_share_is_never_reported() {
+    // Opening such a folder would make Windows send the login proof to that host.
+    for uri in [
+        "//host/share",
+        "%2F%2Fhost/share",
+        "/%2Fhost/share",
+        "%5C%5Chost%5Cshare",
+        "/%5C%5Chost%5Cshare",
+        r"\\host\share",
+        r"/\host/share",
+        "%5C%5C%3F%5CUNC%5Chost%5Cshare",
+        "%5C%5C.%5Cpipe%5Cx",
+        "localhost//host/share",
+        "localhost%5C%5Chost%5Cshare",
+    ] {
+        let mut parser = OscParser::default();
+        let sequence = format!("\x1b]7;file://{uri}\x07");
+        assert!(parser.feed(sequence.as_bytes()).is_empty(), "{uri}");
+    }
+}

@@ -18,7 +18,7 @@ fn drag(from: Point, to: Point) -> Vec<f32> {
         app.settings.accent,
     ));
     let mut view = UserInterface::build(
-        ui::splitter(&look, 200.0, |height| height),
+        ui::height_grip(&look, 200.0, |height| height),
         Size::new(400.0, 8.0),
         Cache::new(),
         &mut renderer,

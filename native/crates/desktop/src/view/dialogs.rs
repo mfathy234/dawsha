@@ -250,8 +250,59 @@ pub(super) fn recording_dialog<'a>(delete: &RecordingDelete, p: Palette) -> Elem
     )
 }
 
+/// Confirms bulk deletion with the number of stopped recordings named in both places.
+pub(super) fn recordings_all_dialog(count: usize, p: Palette) -> Element<'static, Msg> {
+    let noun = if count == 1 {
+        "recording"
+    } else {
+        "recordings"
+    };
+    ask(
+        p,
+        format!("Delete all {count} stopped {noun}?"),
+        format!("Dawsha will remove {count} stopped {noun}. Recordings in progress stay open. This cannot be undone."),
+        format!("Delete {count} {noun}"),
+        Kind::Danger,
+        Msg::ConfirmDeleteAllRecordings,
+        Msg::CancelDeleteAllRecordings,
+    )
+}
+
 /// Confirms a switch or a removal of a saved account, naming it in the message and on the button.
-pub(super) fn account_dialog<'a>(confirm: &Confirm, p: Palette) -> Element<'a, Msg> {
+pub(super) fn account_dialog<'a>(
+    confirm: &Confirm,
+    open_claude_tabs: Option<usize>,
+    p: Palette,
+) -> Element<'a, Msg> {
+    if let (AccountOp::Switch(_), Some(count)) = (&confirm.op, open_claude_tabs) {
+        let look = Look::new(p);
+        let tabs = if count == 1 {
+            "1 Claude tab is open.".to_string()
+        } else {
+            format!("{count} Claude tabs are open.")
+        };
+        let body = format!(
+            "{tabs} Resuming restarts them on {}'s account and continues each conversation. Left running, they use the new account with their next message.",
+            confirm.label
+        );
+        let dialog = ui::dialog_frame(
+            &look,
+            format!("Switch to {}?", confirm.label),
+            ui::tc(&look, Role::Body, Ink::Text2, body).into(),
+            vec![
+                ui::btn(&look, Kind::Ghost, "Cancel")
+                    .on_press(Msg::CancelAccount)
+                    .into(),
+                ui::btn(&look, Kind::Default, "Switch only")
+                    .on_press(Msg::ConfirmAccountTabs(false))
+                    .into(),
+                ui::btn(&look, Kind::Primary, "Switch and resume tabs")
+                    .on_press(Msg::ConfirmAccountTabs(true))
+                    .into(),
+            ],
+        );
+        return ui::dialog_layer(&look, dialog);
+    }
     let label = confirm.label.clone();
     let (title, body, action, kind) = match confirm.op {
         AccountOp::Switch(_) => (
@@ -272,6 +323,12 @@ pub(super) fn account_dialog<'a>(confirm: &Confirm, p: Palette) -> Element<'a, M
             "Save current".to_string(),
             Kind::Primary,
         ),
+        AccountOp::BeginAdd(_)
+        | AccountOp::CancelAdd
+        | AccountOp::Update { .. }
+        | AccountOp::Reorder(_) => {
+            return ui::empty_line(&Look::new(p), "")
+        }
     };
     ask(
         p,
@@ -280,6 +337,31 @@ pub(super) fn account_dialog<'a>(confirm: &Confirm, p: Palette) -> Element<'a, M
         action,
         kind,
         Msg::ConfirmAccount,
+        Msg::CancelAccount,
+    )
+}
+
+/// Confirms opening Claude to add another account, explaining that the current login is kept for rollback.
+pub(super) fn add_account_dialog(p: Palette, replacing: Option<String>) -> Element<'static, Msg> {
+    let (title, body, button) = match replacing {
+        Some(name) => (
+            format!("Sign in again as {name}?"),
+            format!("Dawsha keeps your current login, then opens a new Claude tab to renew {name}'s saved login. Nothing is revoked. You can cancel to restore the current login."),
+            format!("Sign in again as {name}"),
+        ),
+        None => (
+            "Add a Claude account?".to_string(),
+            "Dawsha keeps the current login, then opens a new Claude tab so you can sign in with another account. Nothing is revoked. You can cancel to restore the current login.".to_string(),
+            "Open Claude to sign in".to_string(),
+        ),
+    };
+    ask(
+        p,
+        title,
+        body,
+        button,
+        Kind::Primary,
+        Msg::ConfirmAddAccount,
         Msg::CancelAccount,
     )
 }
