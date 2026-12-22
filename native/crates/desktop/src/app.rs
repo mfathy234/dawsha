@@ -23,6 +23,7 @@ mod launch;
 mod mcp;
 mod missions;
 mod notify;
+pub mod palette;
 mod pane_sessions;
 mod panel;
 mod panes;
@@ -35,6 +36,7 @@ mod services_pages_ui;
 mod services_ui;
 mod session;
 mod settings_transfer;
+pub mod shortcut_settings;
 pub mod sidebar;
 mod sidebar_actions;
 mod sidebar_data;
@@ -419,6 +421,8 @@ pub struct App {
     /// Whether the status bridge is installed, read when Settings opens.
     pub bridge: Option<dawsha_status::BridgeStatus>,
     pub layout: Layout,
+    /// The command palette, the shortcut sheet and the Shortcuts settings.
+    pub keyboard: palette::CommandsState,
     /// The project sidebar's filter, menus and folder checks.
     pub sidebar: sidebar::SidebarState,
     /// State for the local developer tools workspace.
@@ -595,6 +599,8 @@ pub enum Msg {
     Start(usize),
     Focus(usize),
     Key(keyboard::Event),
+    /// The command palette, the shortcut sheet and the Shortcuts settings.
+    Commands(palette::CommandMsg),
     Paste(Option<String>),
     /// A window event (moved, resized, close requested...) for the main or the Mini window.
     Window(window::Id, window::Event),
@@ -1048,6 +1054,7 @@ impl App {
             waiting: 0,
             bridge: None,
             layout: Layout::Grid,
+            keyboard: Default::default(),
             sidebar: sidebar::SidebarState::default(),
             tools: tools::ToolsState::default(),
             clips: clips::ClipsState::default(),
@@ -1581,7 +1588,11 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             }
         }
         Msg::Focus(_) => {}
+        Msg::Commands(message) => return palette::update(app, message),
         Msg::Key(event) => {
+            if let Some(task) = palette::key_first(app, &event) {
+                return task;
+            }
             if let Some(task) = dialog_key(app, &event) {
                 return task;
             }

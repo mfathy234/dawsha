@@ -589,6 +589,7 @@ pub(super) fn settings_panel(app: &App, p: Palette) -> Element<'_, Msg> {
         background_card(app, look),
         font_rows(app, &look),
         ui::panel(&look, rows),
+        super::shortcut_settings::card(app, &look),
         transfer_card(&look),
         about_card(&look),
         setup_rows(app, look),

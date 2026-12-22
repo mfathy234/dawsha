@@ -89,9 +89,12 @@ pub(super) fn sidebar(app: &App, p: Palette) -> Element<'_, Msg> {
 
 fn head<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
     let filter = &app.sidebar.filter;
-    let mut head = row![ui::frame::find_field(look, filter, "Ctrl+K", |text| {
-        Msg::Sidebar(SidebarMsg::Filter(text))
-    })]
+    let mut head = row![ui::frame::find_field(
+        look,
+        filter,
+        crate::commands::palette_label(app),
+        |text| { Msg::Sidebar(SidebarMsg::Filter(text)) }
+    )]
     .spacing(ui::tokens::SP1)
     .align_y(iced::Alignment::Center);
     if !filter.is_empty() {

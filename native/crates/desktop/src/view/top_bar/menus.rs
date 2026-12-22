@@ -37,7 +37,7 @@ fn view_items<'a>(app: &'a App, look: &Look) -> Vec<Element<'a, Msg>> {
             look,
             Lead::Icon(icons::NAV_VIEWS),
             "Mini window",
-            Some("Ctrl+Alt+M".into()),
+            crate::commands::shortcut_for(app, "view.mini"),
             app.mini_window.is_some(),
             Some(Msg::ToggleMini),
         ),

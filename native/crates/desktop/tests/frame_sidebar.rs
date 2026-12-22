@@ -1,4 +1,4 @@
-//! The sidebar through the window's own messages: folding, menus, projects, folders and Ctrl+K.
+//! The sidebar through the window's own messages: folding, menus, projects, folders and the find key.
 use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
 use dawsha_core::snapshot::{Cursor, Snapshot};
@@ -116,12 +116,15 @@ fn escape() -> keyboard::Event {
 }
 
 #[test]
-fn ctrl_k_opens_the_rail_for_the_find_field() {
+fn the_filter_key_opens_the_rail_for_the_find_field() {
     let mut app = app();
     send(&mut app, SidebarMsg::Collapse);
     let _ = update(
         &mut app,
-        Msg::Key(press(Key::Character("k".into()), Modifiers::CTRL)),
+        Msg::Key(press(
+            Key::Character("o".into()),
+            Modifiers::CTRL | Modifiers::SHIFT,
+        )),
     );
     assert!(!app.settings.sidebar.collapsed);
 }
