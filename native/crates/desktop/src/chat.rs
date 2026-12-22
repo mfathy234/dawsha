@@ -8,6 +8,7 @@ use dawsha_chat::Turn;
 use dawsha_core::ids::SessionId;
 use dawsha_skills::SkillEntry;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 /// The text that starts every message Dawsha types into an agent during a handover; the thread leaves those out.
@@ -20,6 +21,22 @@ pub const REFRESH_EVERY: Duration = Duration::from_secs(1);
 pub const TRANSCRIPT_MAX_BYTES: usize = 8 * 1024 * 1024;
 /// How many slash-command suggestions are offered at once.
 pub const SUGGESTIONS_MAX: usize = 50;
+/// Maximum number of decoded transcript image handles kept in one chat.
+pub const CHAT_IMAGE_CACHE_MAX: usize = 24;
+/// Maximum encoded image bytes retained by one chat at a time.
+pub const CHAT_IMAGE_BYTES_MAX: usize = 32 * 1024 * 1024;
+
+/// A worker-prepared image handle and the bytes it represents.
+pub type PreparedChatImage = (
+    usize,
+    usize,
+    std::sync::Arc<[u8]>,
+    iced::widget::image::Handle,
+);
+
+/// Cached transcript bytes and decoded handles keyed by local turn and image index.
+pub type CachedChatImages =
+    HashMap<(usize, usize), (std::sync::Arc<[u8]>, iced::widget::image::Handle)>;
 
 /// What a row of the thread is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,6 +51,28 @@ pub enum RowKind {
     Divider,
 }
 
+/// An action available on an image in the Chat transcript.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChatImageAction {
+    /// Put the image on the system clipboard.
+    Copy,
+    /// Open a saved image in its default application.
+    Open,
+    /// Select the saved image in Explorer.
+    Reveal,
+}
+
+/// The picture currently open over the Chat thread.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChatLightbox {
+    /// The session whose message contains this picture.
+    pub session: SessionId,
+    /// The index of the message in its session's transcript stretch.
+    pub turn_index: usize,
+    /// The image index in that message.
+    pub image_index: usize,
+}
+
 /// One row of the thread as the view shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Row {
@@ -41,6 +80,18 @@ pub struct Row {
     /// Who wrote the row: "You", the agent's name or "Tool".
     pub who: String,
     pub text: String,
+    /// The call behind a tool row.
+    pub tool: Option<Box<dawsha_chat::ToolCall>>,
+    /// Source session for image actions, when this row came from a session log.
+    pub session: Option<SessionId>,
+    /// Turn index for image actions, when this row came from a session log.
+    pub turn_index: Option<usize>,
+    /// Cached image handles attached to this turn.
+    pub images: Vec<iced::widget::image::Handle>,
+    /// Original image indices for retained handles.
+    pub image_indices: Vec<usize>,
+    /// Image paths that failed validation, shown beside other transcript content.
+    pub image_errors: Vec<String>,
 }
 
 /// One stretch of the chat in which one agent answered.
@@ -57,9 +108,20 @@ pub struct Stretch {
     pub divider: Option<String>,
 }
 
+/// A validated image waiting to be typed into the active agent's composer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatAttachment {
+    /// The resolved file path the agent receives.
+    pub path: String,
+    /// Decoded image handle retained so drawing does not copy the image on each frame.
+    pub image: iced::widget::image::Handle,
+}
+
 /// Everything the Chat view knows.
 #[derive(Debug, Default)]
 pub struct ChatState {
+    /// Stable identifier for this relay, preserved as the active agent changes.
+    pub relay_id: Option<String>,
     /// The stretches in order; the last one is the agent that takes the composer.
     pub stretches: Vec<Stretch>,
     /// How many user turns each agent had seen when the chat last left it; a return is caught up from there.
@@ -78,6 +140,24 @@ pub struct ChatState {
     pub error: Option<String>,
     /// True while a switch is being prepared (reading the agent that is about to take over).
     pub switching: bool,
+    /// Monotonic id for log and transcript work during an agent switch.
+    pub switch_request: u64,
+    /// The last handover transcript written for an agent, when it was too long to type inline.
+    pub handover_file: Option<PathBuf>,
+    /// Validated image attachments for the next message.
+    pub attachments: Vec<ChatAttachment>,
+    /// The image shown in the large view, if one is open.
+    pub lightbox: Option<ChatLightbox>,
+    /// Cached transcript image handles keyed by session, turn and image index.
+    pub image_handles: HashMap<(SessionId, usize, usize), iced::widget::image::Handle>,
+    /// Original bytes shared with image handles for cached transcript images.
+    pub image_bytes: HashMap<(SessionId, usize, usize), std::sync::Arc<[u8]>>,
+    /// Total number of images in the last log read, including images outside the loaded window.
+    pub image_count_total: usize,
+    /// First image index requested by the current scroll window.
+    pub image_window_start: usize,
+    /// Monotonic id for image picker and preview work.
+    pub attachment_request: u64,
 }
 
 impl ChatState {
@@ -94,6 +174,33 @@ impl ChatState {
     /// Only the active agent takes messages; the others are read-only in the chat.
     pub fn writable(&self, session: SessionId) -> bool {
         self.active_session() == Some(session)
+    }
+
+    /// Gets an image's shared bytes for an action without copying the full image on the window thread.
+    pub fn image_bytes(
+        &self,
+        session: SessionId,
+        turn_index: usize,
+        image_index: usize,
+    ) -> Option<std::sync::Arc<[u8]>> {
+        self.stretches
+            .iter()
+            .find(|stretch| stretch.session == session)?
+            .turns
+            .get(turn_index)?
+            .image_data
+            .get(image_index)
+            .cloned()
+    }
+
+    /// Returns a retained decoded handle for one transcript image.
+    pub fn image_handle(
+        &self,
+        session: SessionId,
+        turn: usize,
+        image: usize,
+    ) -> Option<iced::widget::image::Handle> {
+        self.image_handles.get(&(session, turn, image)).cloned()
     }
 
     /// Whether the active agent's log is due for another read.
@@ -117,10 +224,16 @@ impl ChatState {
             turns: Vec::new(),
             divider: None,
         }];
+        self.relay_id = Some(format!("session-{}", session.0));
         self.seen.clear();
         self.todo = None;
         self.loaded_at = None;
         self.error = None;
+        self.handover_file = None;
+        self.attachments.clear();
+        self.attachment_request = self.attachment_request.saturating_add(1);
+        self.switching = false;
+        self.switch_request = self.switch_request.saturating_add(1);
     }
 
     /// Hands the chat to another agent after its handover text was sent. The agent that leaves has seen every turn so far,
@@ -147,6 +260,9 @@ impl ChatState {
         self.todo = None;
         self.loaded_at = None;
         self.error = None;
+        self.handover_file = None;
+        self.attachments.clear();
+        self.attachment_request = self.attachment_request.saturating_add(1);
     }
 
     /// Stores what was read from the active agent's log. A read for an agent that is no longer active is dropped.
@@ -160,13 +276,77 @@ impl ChatState {
         if self.active_session() != Some(session) {
             return false;
         }
+        let count = turns
+            .iter()
+            .map(|turn| turn.image_data.len())
+            .sum::<usize>();
+        let prepared = prepare_chat_images(&turns, &HashMap::new());
+        let start = count.saturating_sub(CHAT_IMAGE_CACHE_MAX);
+        self.apply_prepared_read(session, turns, todo, prepared, start);
+        true
+    }
+
+    /// Stores a log read and image handles prepared off the window thread.
+    pub fn apply_prepared_read(
+        &mut self,
+        session: SessionId,
+        turns: Vec<Turn>,
+        todo: Option<Progress>,
+        prepared: Vec<PreparedChatImage>,
+        image_start: usize,
+    ) {
+        if self.active_session() != Some(session) {
+            return;
+        }
+        let image_count = turns.iter().map(|turn| turn.image_data.len()).sum();
+        let loaded = prepared
+            .iter()
+            .map(|(turn, image, _, _)| (*turn, *image))
+            .collect::<std::collections::HashSet<_>>();
+        let mut turns = turns;
+        for (turn_index, turn) in turns.iter_mut().enumerate() {
+            for image_index in 0..turn.image_data.len() {
+                if !loaded.contains(&(turn_index, image_index)) {
+                    turn.image_data[image_index] = std::sync::Arc::from([]);
+                }
+            }
+        }
         if let Some(stretch) = self.stretches.last_mut() {
+            self.image_count_total = image_count;
+            self.image_window_start = image_start;
+            self.image_handles
+                .retain(|(owner, _, _), _| *owner != session);
+            self.image_bytes
+                .retain(|(owner, _, _), _| *owner != session);
+            for (turn_index, image_index, bytes, handle) in prepared {
+                self.image_handles
+                    .insert((session, turn_index, image_index), handle);
+                self.image_bytes
+                    .insert((session, turn_index, image_index), bytes);
+            }
             stretch.turns = turns;
         }
         self.todo = todo;
         self.loaded_at = Some(Instant::now());
         self.error = None;
-        true
+    }
+
+    /// Returns cached transcript images for a worker to reuse when bytes are unchanged.
+    pub fn image_cache(&self, session: SessionId) -> CachedChatImages {
+        self.image_handles
+            .iter()
+            .filter(|((owner, _, _), _)| *owner == session)
+            .filter_map(|((_, turn, image), handle)| {
+                self.image_bytes
+                    .get(&(session, *turn, *image))
+                    .map(|bytes| {
+                        (
+                            (*turn, *image),
+                            (std::sync::Arc::clone(bytes), handle.clone()),
+                        )
+                    })
+            })
+            .collect()
     }
 
     /// The number of user turns in the whole thread.
@@ -186,11 +366,45 @@ impl ChatState {
                     kind: RowKind::Divider,
                     who: String::new(),
                     text: divider.clone(),
+                    tool: None,
+                    session: None,
+                    turn_index: None,
+                    images: Vec::new(),
+                    image_indices: Vec::new(),
+                    image_errors: Vec::new(),
                 });
             }
-            rows.extend(stretch.turns.iter().map(|turn| row_of(turn, stretch.kind)));
+            rows.extend(stretch.turns.iter().enumerate().map(|(turn_index, turn)| {
+                let (image_indices, images) = turn
+                    .image_data
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(image_index, _)| {
+                        self.image_handles
+                            .get(&(stretch.session, turn_index, image_index))
+                            .cloned()
+                            .map(|handle| (image_index, handle))
+                    })
+                    .unzip();
+                row_of(
+                    turn,
+                    stretch.kind,
+                    stretch.session,
+                    turn_index,
+                    image_indices,
+                    images,
+                )
+            }));
         }
         rows
+    }
+
+    /// How many rows [`rows`](Self::rows) would make, without building them.
+    pub fn row_count(&self) -> usize {
+        self.stretches
+            .iter()
+            .map(|stretch| usize::from(stretch.divider.is_some()) + stretch.turns.len())
+            .sum()
     }
 
     /// The thread's last rows, the most the view draws.
@@ -220,22 +434,128 @@ impl ChatState {
     }
 }
 
-fn row_of(turn: &Turn, kind: Kind) -> Row {
+/// Prepares at most the newest image handles, reusing an existing handle when its bytes match.
+pub fn prepare_chat_images(turns: &[Turn], cached: &CachedChatImages) -> Vec<PreparedChatImage> {
+    let count = turns
+        .iter()
+        .map(|turn| turn.image_data.len())
+        .sum::<usize>();
+    prepare_chat_image_window(turns, cached, count.saturating_sub(CHAT_IMAGE_CACHE_MAX))
+}
+
+/// Prepares the image window starting at a global image index, bounded by count and bytes.
+pub fn prepare_chat_image_window(
+    turns: &[Turn],
+    cached: &CachedChatImages,
+    start: usize,
+) -> Vec<PreparedChatImage> {
+    let images = turns
+        .iter()
+        .enumerate()
+        .flat_map(|(turn_index, turn)| {
+            turn.image_data
+                .iter()
+                .enumerate()
+                .map(move |(image_index, bytes)| (turn_index, image_index, bytes))
+        })
+        .collect::<Vec<_>>();
+    let mut out = Vec::new();
+    let mut bytes_total = 0usize;
+    for (turn_index, image_index, bytes) in images.into_iter().skip(start) {
+        if out.len() >= CHAT_IMAGE_CACHE_MAX
+            || bytes_total.saturating_add(bytes.len()) > CHAT_IMAGE_BYTES_MAX
+        {
+            break;
+        }
+        let handle = cached
+            .get(&(turn_index, image_index))
+            .filter(|(old, _)| old.as_ref() == bytes.as_ref())
+            .map(|(_, handle)| handle.clone())
+            .unwrap_or_else(|| transcript_image_handle(bytes));
+        bytes_total = bytes_total.saturating_add(bytes.len());
+        out.push((
+            turn_index,
+            image_index,
+            std::sync::Arc::clone(bytes),
+            handle,
+        ));
+    }
+    out
+}
+
+/// Drops encoded bytes outside the worker-prepared window while preserving image indices.
+pub fn retain_prepared_chat_images(turns: &mut [Turn], images: &[PreparedChatImage]) {
+    let retained = images
+        .iter()
+        .map(|(turn, image, _, _)| (*turn, *image))
+        .collect::<std::collections::HashSet<_>>();
+    for (turn_index, turn) in turns.iter_mut().enumerate() {
+        for (image_index, bytes) in turn.image_data.iter_mut().enumerate() {
+            if !retained.contains(&(turn_index, image_index)) {
+                *bytes = std::sync::Arc::from([]);
+            }
+        }
+    }
+}
+
+fn transcript_image_handle(bytes: &std::sync::Arc<[u8]>) -> iced::widget::image::Handle {
+    if let Ok(image) = image::load_from_memory(bytes) {
+        let (width, height) = (image.width(), image.height());
+        if width.max(height) > 1_600 {
+            let resized = image.thumbnail(1_600, 1_600);
+            let mut output = std::io::Cursor::new(Vec::new());
+            if resized
+                .write_to(&mut output, image::ImageFormat::Png)
+                .is_ok()
+            {
+                return iced::widget::image::Handle::from_bytes(output.into_inner());
+            }
+        }
+    }
+    iced::widget::image::Handle::from_bytes(bytes::Bytes::from_owner(std::sync::Arc::clone(bytes)))
+}
+
+fn row_of(
+    turn: &Turn,
+    kind: Kind,
+    session: SessionId,
+    turn_index: usize,
+    image_indices: Vec<usize>,
+    images: Vec<iced::widget::image::Handle>,
+) -> Row {
     match turn.role.as_str() {
         "user" => Row {
             kind: RowKind::User,
             who: "You".into(),
             text: turn.text.clone(),
+            tool: turn.tool.clone(),
+            session: Some(session),
+            turn_index: Some(turn_index),
+            images,
+            image_indices,
+            image_errors: turn.image_errors.clone(),
         },
         "tool" => Row {
             kind: RowKind::Tool,
             who: "Tool".into(),
             text: turn.text.clone(),
+            tool: turn.tool.clone(),
+            session: Some(session),
+            turn_index: Some(turn_index),
+            images,
+            image_indices,
+            image_errors: turn.image_errors.clone(),
         },
         _ => Row {
             kind: RowKind::Reply,
             who: kind.label().into(),
             text: turn.text.clone(),
+            tool: turn.tool.clone(),
+            session: Some(session),
+            turn_index: Some(turn_index),
+            images,
+            image_indices,
+            image_errors: turn.image_errors.clone(),
         },
     }
 }

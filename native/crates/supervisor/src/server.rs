@@ -1,7 +1,7 @@
 //! The supervisor loop: admits one window at a time and streams session screens to it.
 //! A newer window revokes the older one; sessions keep running while no window is connected.
 
-use crate::pane_env::{pane_environment, Launch};
+use crate::pane_env::{control_environment, new_pane_token, pane_environment, Launch};
 use crate::recording;
 use crate::session::{Session, SpawnSpec};
 use dawsha_core::conn::Conn;
@@ -9,6 +9,7 @@ use dawsha_core::handshake::{Credential, Gate};
 use dawsha_core::ids::{IdGen, SessionId};
 use dawsha_core::message::Message;
 use dawsha_core::message::TerminalEventData;
+use dawsha_core::pane_token::PaneToken;
 use dawsha_core::recording::RecordingEntry;
 use dawsha_recordings::Recorder;
 use dawsha_terminal::osc::OscEvent;
@@ -50,8 +51,10 @@ fn halves(stream: Stream) -> (Half, Half) {
 /// Largest frame either side accepts (a full screen snapshot fits easily).
 pub const MAX_FRAME: usize = 4 * 1024 * 1024;
 /// Protocol version spoken by this build.
-pub const PROTOCOL: u16 = 1;
+pub const PROTOCOL: u16 = 2;
 const TICK: Duration = Duration::from_millis(16);
+/// The most history lines one `ReadTail` answers.
+const MOST_TAIL_LINES: usize = 2_000;
 
 enum Event {
     Client(u64, Conn<io::Empty, Half>),
@@ -61,11 +64,21 @@ enum Event {
 
 /// Runs the supervisor until every session has exited and no window has been connected for `idle_exit`.
 pub fn serve(name: &str, credential: Credential, idle_exit: Duration) -> io::Result<()> {
+    serve_with_protocol(name, credential, idle_exit, PROTOCOL)
+}
+
+/// Runs a supervisor using the supplied protocol version.
+pub fn serve_with_protocol(
+    name: &str,
+    credential: Credential,
+    idle_exit: Duration,
+    version: u16,
+) -> io::Result<()> {
     let listener = ListenerOptions::new()
         .name(name.to_ns_name::<GenericNamespaced>()?)
         .create_sync()?;
     let (tx, rx) = mpsc::channel();
-    std::thread::spawn(move || accept_loop(listener, Gate::new(credential, PROTOCOL), tx));
+    std::thread::spawn(move || accept_loop(listener, Gate::new(credential, version), tx));
     Supervisor::new().run(rx, idle_exit);
     Ok(())
 }
@@ -114,6 +127,7 @@ struct Supervisor {
     sessions: BTreeMap<SessionId, Session>,
     commands: BTreeMap<SessionId, String>,
     launches: BTreeMap<SessionId, Launch>,
+    tokens: BTreeMap<SessionId, PaneToken>,
     ids: IdGenHolder,
     client: Option<(u64, Conn<io::Empty, Half>)>,
     recorder: Recorder,
@@ -149,6 +163,7 @@ impl Supervisor {
             sessions: BTreeMap::new(),
             commands: BTreeMap::new(),
             launches: BTreeMap::new(),
+            tokens: BTreeMap::new(),
             ids: IdGenHolder::default(),
             client: None,
             recorder: recording::new_recorder(folder.clone()),
@@ -214,25 +229,42 @@ impl Supervisor {
             if let Some(launch) = self.launches.get(id) {
                 out.push(started_message(*id, launch));
             }
+            if let Some(token) = self.tokens.get(id) {
+                out.push(Message::PaneToken {
+                    session: *id,
+                    token: token.clone(),
+                });
+            }
             out.push(Message::Snapshot(session.snapshot(generation)));
+            out.push(Message::RecordingPaused {
+                session: *id,
+                paused: self.recorder.is_paused(&recording::key(*id)),
+            });
         }
         self.send_all(out);
+    }
+
+    fn type_into(&mut self, session: SessionId, bytes: &[u8]) {
+        if let Some(s) = self.sessions.get_mut(&session) {
+            let was_scrolled = s.display_offset() > 0;
+            // A write error means the program has exited; tick reports that.
+            let _ = s.type_input(bytes);
+            if was_scrolled {
+                self.send_all(vec![Message::Scrolled { session, offset: 0 }]);
+            }
+        }
+        let typed = String::from_utf8_lossy(bytes);
+        recording::note(self.recorder.input(&recording::key(session), &typed));
     }
 
     fn on_message(&mut self, message: Message) {
         let generation = self.live().unwrap_or(0);
         match message {
-            Message::Input { session, bytes } => {
-                if let Some(s) = self.sessions.get_mut(&session) {
-                    let was_scrolled = s.display_offset() > 0;
-                    // A write error means the program has exited; tick reports that.
-                    let _ = s.type_input(&bytes);
-                    if was_scrolled {
-                        self.send_all(vec![Message::Scrolled { session, offset: 0 }]);
-                    }
+            Message::Input { session, bytes } => self.type_into(session, &bytes),
+            Message::PasteText { session, text } => {
+                if let Some(bytes) = self.sessions.get(&session).map(|s| s.insertion(&text)) {
+                    self.type_into(session, &bytes);
                 }
-                let typed = String::from_utf8_lossy(&bytes);
-                recording::note(self.recorder.input(&recording::key(session), &typed));
             }
             Message::Scroll { session, lines } => {
                 if let Some(s) = self.sessions.get_mut(&session) {
@@ -309,6 +341,45 @@ impl Supervisor {
                     recording::delete(&self.recording_folder, &self.live_recordings(), &ids);
                 self.send_all(vec![Message::Deleted { removed }]);
             }
+            Message::ReadTail {
+                session,
+                lines,
+                request,
+            } => {
+                let lines =
+                    usize::try_from(lines).map_or(MOST_TAIL_LINES, |n| n.min(MOST_TAIL_LINES));
+                let text = self
+                    .sessions
+                    .get(&session)
+                    .map_or_else(String::new, |s| s.tail(lines));
+                self.send_all(vec![Message::Tail { request, text }]);
+            }
+            Message::SetRecordingPaused { session, paused } => {
+                let result = self.recorder.set_paused(&recording::key(session), paused);
+                match result {
+                    Ok(paused) => self.send_all(vec![Message::RecordingPaused { session, paused }]),
+                    Err(error) => self.send_all(vec![Message::Notice {
+                        text: format!("Could not change recording pause state: {error}"),
+                    }]),
+                }
+            }
+            Message::SetRecordingTitle { session, title } => {
+                let key = recording::key(session);
+                let result = if self.recorder.is_paused(&key).is_some() {
+                    self.recorder.set_title(&key, &title)
+                } else {
+                    Err(io::Error::new(
+                        io::ErrorKind::NotFound,
+                        "This session is not being recorded.",
+                    ))
+                };
+                let error = result.err().map(|error| error.to_string());
+                self.send_all(vec![Message::RecordingTitleResult {
+                    session,
+                    title,
+                    error,
+                }]);
+            }
             _ => {}
         }
     }
@@ -363,9 +434,21 @@ impl Supervisor {
             return;
         }
         let id = self.ids.0.next_id();
+        let token = new_pane_token();
+        let mut env = pane_environment(id);
+        match &token {
+            Some(token) => {
+                let own = std::env::current_exe().ok();
+                env.extend(control_environment(
+                    token,
+                    own.as_deref().and_then(Path::parent),
+                ));
+            }
+            None => crate::paths::log("no secure random source, so this pane has no agent secret"),
+        }
         let spec = SpawnSpec {
             cwd: folder,
-            env: pane_environment(id),
+            env,
             ..spec
         };
         let command = std::iter::once(spec.program.as_str())
@@ -386,22 +469,26 @@ impl Supervisor {
                 self.sessions.insert(id, session);
                 self.commands.insert(id, command.clone());
                 self.launches.insert(id, launch);
-                let mut messages = Vec::new();
+                let mut out = Vec::new();
                 if let Some(request) = ask_request {
-                    messages.push(Message::SpawnAskResult {
+                    out.push(Message::SpawnAskResult {
                         request,
                         session: Some(id),
                     });
                 }
-                messages.extend([
+                out.extend([
                     Message::Info {
                         session: id,
                         command,
                     },
                     started,
-                    Message::Snapshot(snapshot),
                 ]);
-                self.send_all(messages);
+                if let Some(token) = token {
+                    self.tokens.insert(id, token.clone());
+                    out.push(Message::PaneToken { session: id, token });
+                }
+                out.push(Message::Snapshot(snapshot));
+                self.send_all(out);
             }
             Err(e) => {
                 crate::paths::log(&format!("could not start {}: {e}", spec.program));
@@ -473,6 +560,7 @@ impl Supervisor {
             self.sessions.remove(&id);
             self.commands.remove(&id);
             self.launches.remove(&id);
+            self.tokens.remove(&id);
         }
         if self.client.is_some() {
             self.send_all(out);
@@ -494,13 +582,18 @@ impl Supervisor {
 
 /// Connects to a running supervisor and completes the handshake.
 pub fn connect(name: &str, credential: Credential) -> io::Result<Connection> {
+    connect_version(name, credential, PROTOCOL)
+}
+
+/// Connects to a running supervisor using the requested protocol version.
+pub fn connect_version(name: &str, credential: Credential, version: u16) -> io::Result<Connection> {
     let stream = Stream::connect(name.to_ns_name::<GenericNamespaced>()?)?;
     let (recv, send) = halves(stream);
     let mut reader = Conn::new(recv, io::sink(), MAX_FRAME);
     let mut writer = Conn::new(io::empty(), send, MAX_FRAME);
     writer
         .send(&Message::Hello {
-            version: PROTOCOL,
+            version,
             credential,
         })
         .map_err(io::Error::other)?;

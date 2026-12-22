@@ -1,7 +1,7 @@
 //! Empty, loading and error states, and callouts.
 
 use super::icons;
-use super::look::{alpha, mix, Ink, Look};
+use super::look::{mix, Ink, Look};
 use super::tokens::*;
 use super::typo::{line, t, tc, Role};
 use iced::alignment::Vertical;
@@ -57,18 +57,19 @@ pub fn empty_page<'a, M: 'a>(
             },
             ..container::Style::default()
         });
-    let mut buttons = row![].spacing(SP2);
+    let mut buttons = column![].spacing(SP2).align_x(iced::Alignment::Center);
     for action in actions {
         buttons = buttons.push(action);
     }
-    let col = column![
-        mark,
-        tc(look, Role::DialogTitle, Ink::Text, title.into()),
-        container(tc(look, Role::Body, Ink::Text3, sentence.into()).center()).max_width(360.0),
-        buttons
-    ]
-    .spacing(SP3)
-    .align_x(iced::Alignment::Center);
+    let mut col = column![mark, tc(look, Role::DialogTitle, Ink::Text, title.into())]
+        .spacing(SP3)
+        .align_x(iced::Alignment::Center);
+    let sentence = sentence.into();
+    if !sentence.is_empty() {
+        col = col
+            .push(container(tc(look, Role::Body, Ink::Text3, sentence).center()).max_width(360.0));
+    }
+    let col = col.push(buttons);
     container(col).center(Length::Fill).into()
 }
 
@@ -106,19 +107,40 @@ pub fn error_block<'a, M: 'a>(
     detail: Option<String>,
     actions: Vec<Element<'a, M>>,
 ) -> Element<'a, M> {
+    let body = error_body(look, title.into(), what.into(), detail, actions);
+    container(body).padding(SP6).width(Length::Fill).into()
+}
+
+/// [`error_block`] without its own margin, for a column that already has one, such as the side panel.
+pub fn error_block_flush<'a, M: 'a>(
+    look: &Look,
+    title: impl Into<String>,
+    what: impl Into<String>,
+    actions: Vec<Element<'a, M>>,
+) -> Element<'a, M> {
+    let body = error_body(look, title.into(), what.into(), None, actions);
+    container(body).width(Length::Fill).into()
+}
+
+fn error_body<'a, M: 'a>(
+    look: &Look,
+    title: String,
+    what: String,
+    detail: Option<String>,
+    actions: Vec<Element<'a, M>>,
+) -> iced::widget::Column<'a, M> {
     let mut col = column![
         row![
             super::icon_sized(icons::CIRCLE_ALERT, ICON_MD, look.p.err),
-            tc(look, Role::DialogTitle, Ink::Text, title.into()).font(super::fonts::ui_medium())
+            tc(look, Role::DialogTitle, Ink::Text, title).font(super::fonts::ui_medium())
         ]
         .spacing(SP2)
         .align_y(Vertical::Center),
-        container(tc(look, Role::Body, Ink::Text2, what.into())).max_width(MEASURE),
+        container(tc(look, Role::Body, Ink::Text2, what)).max_width(MEASURE),
     ]
     .spacing(SP2);
     if let Some(detail) = detail {
         let well = look.p.well;
-        let edge = look.line;
         col = col.push(
             container(scrollable(t(look, Role::MonoSm, detail)).height(Length::Shrink))
                 .max_height(6.0 * 16.0 + 20.0)
@@ -127,9 +149,8 @@ pub fn error_block<'a, M: 'a>(
                 .style(move |_| container::Style {
                     background: Some(Background::Color(well)),
                     border: Border {
-                        color: edge,
-                        width: 1.0,
                         radius: R_TILE.into(),
+                        ..Border::default()
                     },
                     ..container::Style::default()
                 }),
@@ -142,7 +163,7 @@ pub fn error_block<'a, M: 'a>(
         }
         col = col.push(buttons);
     }
-    container(col).padding(SP6).width(Length::Fill).into()
+    col
 }
 
 /// How serious a callout is.
@@ -164,10 +185,10 @@ pub fn callout<'a, M: 'a>(
     action: Option<Element<'a, M>>,
 ) -> Element<'a, M> {
     let p = look.p;
-    let (fill, icon, ink) = match severity {
-        Severity::Info => (p.raised, icons::INFO, p.text2),
-        Severity::Warning => (look.needs_soft, icons::CIRCLE_ALERT, look.needs_ink),
-        Severity::Error => (mix(p.err, p.surface, 11.0), icons::CIRCLE_ALERT, p.err),
+    let (icon, ink) = match severity {
+        Severity::Info => (icons::INFO, p.text2),
+        Severity::Warning => (icons::CIRCLE_ALERT, look.needs_ink),
+        Severity::Error => (icons::CIRCLE_ALERT, p.err),
     };
     let mut content = row![
         super::icon_sized(icon, ICON_MD, ink),
@@ -178,18 +199,27 @@ pub fn callout<'a, M: 'a>(
     if let Some(action) = action {
         content = content.push(action);
     }
-    let edge = alpha(ink, 25.0);
+    let look = *look;
     container(content)
         .padding(Padding::from([SP3, SP4]))
         .width(Length::Fill)
-        .style(move |_| container::Style {
-            background: Some(Background::Color(fill)),
-            border: Border {
-                color: edge,
-                width: 1.0,
-                radius: R_CARD.into(),
-            },
-            ..container::Style::default()
-        })
+        .style(move |_| callout_style(&look, severity))
         .into()
+}
+
+/// The fill behind a callout.
+pub fn callout_style(look: &Look, severity: Severity) -> container::Style {
+    let fill = match severity {
+        Severity::Info => look.p.raised,
+        Severity::Warning => look.needs_soft,
+        Severity::Error => mix(look.p.err, look.p.surface, 11.0),
+    };
+    container::Style {
+        background: Some(Background::Color(fill)),
+        border: Border {
+            radius: R_CARD.into(),
+            ..Border::default()
+        },
+        ..container::Style::default()
+    }
 }

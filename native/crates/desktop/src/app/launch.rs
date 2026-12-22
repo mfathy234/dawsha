@@ -10,54 +10,47 @@ pub(super) fn start(app: &mut App, index: usize) {
     start_with(app, index, Vec::new());
 }
 
+/// Starts the named agent launcher without depending on its position in the top-bar list.
+pub(super) fn start_kind(app: &mut App, kind: Kind) {
+    if let Some(index) = super::LAUNCHERS
+        .iter()
+        .position(|(candidate, _, _)| *candidate == kind)
+    {
+        start(app, index);
+    }
+}
+
 /// Starts launcher `index` with `extra` arguments after the program (such as a resume flag).
 pub(super) fn start_with(app: &mut App, index: usize, extra: Vec<String>) {
     let cwd = app.settings.folder.clone().unwrap_or_default();
     spawn_launcher(app, index, extra, cwd);
 }
 
-/// Starts a launcher with the protocol correlation ID for the pending Ask agent question.
-pub(super) fn start_for_ask(app: &mut App, index: usize, request: u64) {
-    let cwd = app.settings.folder.clone().unwrap_or_default();
-    let Some((kind, var, default)) = LAUNCHERS.get(index).copied() else {
-        app.ask_prompt = None;
-        app.ask_request = None;
-        app.ask_launching = false;
-        app.ask_session = None;
-        app.ask_wait = None;
-        app.ask_folder = None;
-        app.status = "That agent could not be started.".into();
-        return;
-    };
-    let configured = std::env::var(var)
-        .ok()
-        .filter(|program| !program.is_empty());
-    let program = match kind {
-        Kind::Shell => configured
-            .or_else(|| app.settings.shell.clone())
-            .unwrap_or_else(default_shell),
-        _ => configured.unwrap_or_else(|| default.to_string()),
-    };
-    let (cols, rows) = next_size(app);
-    let (program, args) = match kind {
-        Kind::Shell => (program, Vec::new()),
-        _ => ("cmd.exe".to_string(), vec!["/k".into(), program]),
-    };
-    app.send(Message::SpawnAsk {
-        request,
-        program,
-        args,
-        cols,
-        rows,
-        cwd,
-    });
+/// Starts launcher `index` in `cwd`, with `extra` arguments after the program.
+/// Returns the command as the supervisor names it, or None when there is no such launcher.
+pub(super) fn spawn_launcher(
+    app: &mut App,
+    index: usize,
+    extra: Vec<String>,
+    cwd: String,
+) -> Option<String> {
+    spawn_request(app, index, extra, cwd, None)
 }
 
-/// Starts launcher `index` in `cwd`, with `extra` arguments after the program.
-pub(super) fn spawn_launcher(app: &mut App, index: usize, extra: Vec<String>, cwd: String) {
-    let Some((kind, var, default)) = LAUNCHERS.get(index).copied() else {
-        return;
-    };
+/// As [`spawn_launcher`]; with a request id the supervisor also says which session answered it.
+pub(super) fn spawn_request(
+    app: &mut App,
+    index: usize,
+    mut extra: Vec<String>,
+    cwd: String,
+    request: Option<u64>,
+) -> Option<String> {
+    let (kind, var, default) = LAUNCHERS.get(index).copied()?;
+    if app.settings.mission_agent_access {
+        if let Some(entry) = &app.mcp_entry {
+            extra.extend(crate::mcp_attach::args(entry, kind));
+        }
+    }
     let configured = std::env::var(var).ok().filter(|p| !p.is_empty());
     let program = match kind {
         Kind::Shell => configured
@@ -77,13 +70,28 @@ pub(super) fn spawn_launcher(app: &mut App, index: usize, extra: Vec<String>, cw
                 .collect(),
         ),
     };
-    app.send(Message::Spawn {
-        program,
-        args,
-        cols,
-        rows,
-        cwd,
+    let command = std::iter::once(program.as_str())
+        .chain(args.iter().map(String::as_str))
+        .collect::<Vec<_>>()
+        .join(" ");
+    app.send(match request {
+        Some(request) => Message::SpawnAsk {
+            request,
+            program,
+            args,
+            cols,
+            rows,
+            cwd,
+        },
+        None => Message::Spawn {
+            program,
+            args,
+            cols,
+            rows,
+            cwd,
+        },
     });
+    Some(command)
 }
 
 /// A real program file. The Microsoft Store puts empty placeholder files (app execution aliases)

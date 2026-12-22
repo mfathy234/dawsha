@@ -30,7 +30,19 @@ pub(super) fn dialog_key(app: &mut App, event: &keyboard::Event) -> Option<Task<
 
 /// The message that cancels the open dialog, or None when no dialog is open.
 pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
+    if app.keyboard.settings.restore_ask {
+        return Some(Msg::Commands(super::palette::CommandMsg::CancelRestore));
+    }
+    if app.keyboard.sheet.is_some() {
+        return Some(Msg::Commands(super::palette::CommandMsg::CloseSheet));
+    }
     let files = &app.files;
+    if app.panel.open
+        && app.panel.tab == crate::panel::PanelTab::Accounts
+        && app.panel.accounts.account_menu.is_some()
+    {
+        return Some(Msg::AccountMenu(None));
+    }
     if files.scm.conflict.is_some() {
         return Some(Msg::Files(FilesMsg::ScmCancelConflict));
     }
@@ -46,6 +58,9 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if files.dialog.is_some() {
         return Some(Msg::Files(FilesMsg::DialogCancel));
     }
+    if app.sidebar.menu.is_some() || app.sidebar.rename.is_some() || app.sidebar.remove.is_some() {
+        return Some(Msg::Sidebar(super::sidebar::SidebarMsg::Cancel));
+    }
     if app.confirm_close.is_some() {
         return Some(Msg::CancelClose);
     }
@@ -58,11 +73,20 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if app.panel.skills.confirm_remove {
         return Some(Msg::CancelRemoveSkill);
     }
+    if !app.panel.skills.replace.is_empty() {
+        return Some(Msg::CancelReplaceSkill);
+    }
     if app.panel.recordings.confirm.is_some() {
         return Some(Msg::CancelDeleteRecording);
     }
     if app.update_confirm && app.update.version.is_some() {
         return Some(Msg::CancelRestartUpdate);
+    }
+    if app.control.asking_on {
+        return Some(Msg::Agent(super::AgentMsg::CancelTurnOn));
+    }
+    if app.missions.pending_load.is_some() {
+        return Some(Msg::CancelLoadSaved);
     }
     if app.missions.ask.is_some() {
         return Some(Msg::CancelMissionAsk);
@@ -82,20 +106,8 @@ pub(super) fn dismiss_message(app: &App) -> Option<Msg> {
     if app.branch_picker.is_some() {
         return Some(Msg::BranchPicker(BranchMsg::Cancel));
     }
-    if app.db.remove_pending.is_some() {
-        return Some(Msg::Databases(super::db::DbMsg::ConfirmRemove(false)));
-    }
-    if app.db.saved_remove_pending.is_some() {
-        return Some(Msg::Databases(super::db::DbMsg::ConfirmSavedRemove(false)));
-    }
-    if app.db.write_pending.is_some() {
-        return Some(Msg::Databases(super::db::DbMsg::ConfirmWrite(false)));
-    }
-    if app.db.discovery_open {
-        return Some(Msg::Databases(super::db::DbMsg::PickCandidate(usize::MAX)));
-    }
-    if app.db.clear_history_pending {
-        return Some(Msg::Databases(super::db::DbMsg::ConfirmClearHistory(false)));
+    if let Some(message) = super::db::dismiss(app) {
+        return Some(message);
     }
     if app.http.delete_request.is_some() {
         return Some(Msg::Http(super::http::HttpMsg::CancelDelete));

@@ -542,3 +542,17 @@ fn rate_limits_drafts_per_pane_and_leaves_reads_alone() {
     );
     assert!(call(&w, &["list"], Some(pane), &w.sub).0);
 }
+
+#[test]
+fn debug_text_never_holds_the_pane_secret() {
+    let request = CliRequest {
+        args: vec!["missions".into(), "list".into()],
+        cwd: std::path::PathBuf::from("C:\\x"),
+        pane: Some(PaneCredentials {
+            id: "7".into(),
+            token: "s3cret-value".into(),
+        }),
+    };
+    let printed = format!("{request:?} {request:#?}");
+    assert!(!printed.contains("s3cret-value"), "{}", printed.len());
+}

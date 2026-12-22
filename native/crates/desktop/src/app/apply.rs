@@ -75,8 +75,11 @@ pub(super) fn drain(app: &mut App) -> Task<Msg> {
                 session,
                 exit_code,
                 duration_ms,
-                command,
-                folder,
+                command.clone(),
+                folder.clone(),
+            ));
+            tasks.push(super::shell_history::command_finished(
+                session, command, folder,
             ));
         }
     }
@@ -111,49 +114,50 @@ fn prune_session_baselines(
 
 /// Applies one message from the supervisor; returns true when the set of panes changed.
 pub fn apply(app: &mut App, message: Message) -> bool {
+    super::agent_ui::observe(app, &message);
     match message {
-        Message::Snapshot(snapshot) => {
-            let incoming_session = snapshot.session;
-            let has_output = snapshot.lines.iter().any(|line| !line.trim().is_empty());
-            match position(app, incoming_session) {
-                Some(i) => {
-                    app.panes[i].snapshot = snapshot;
-                    note_ask_output(app, incoming_session, has_output);
-                }
-                None => {
-                    let kind = app
-                        .commands
-                        .get(&snapshot.session)
-                        .map_or(Kind::Shell, |c| kind_of(c));
-                    let launch = app.launches.remove(&snapshot.session);
-                    let mut pane = Pane::new(snapshot, kind);
-                    pane.launch = launch;
-                    pane.baseline = app
-                        .settings
-                        .session_baselines
-                        .get(&pane.launch.as_ref().map_or_else(String::new, |launch| {
-                            super::files::scm::baseline_key(
-                                pane.snapshot.session,
-                                launch.started_at,
-                            )
-                        }))
-                        .and_then(dawsha_git::sanitize_baseline);
-                    app.panes.push(pane);
-                    app.focused = app.panes.len() - 1;
-                    if app.ask_prompt.is_some()
-                        && (app.ask_launching || app.ask_session.is_some())
-                        && app.ask_session != Some(incoming_session)
-                    {
-                        clear_ask(app);
-                    } else {
-                        note_ask_output(app, incoming_session, has_output);
-                    }
-                    return true;
+        Message::Snapshot(snapshot) => match position(app, snapshot.session) {
+            Some(i) => {
+                let session = snapshot.session;
+                let printed = has_text(&snapshot.lines);
+                app.panes[i].snapshot = snapshot;
+                if printed {
+                    super::ask::output(app, session);
                 }
             }
-        }
+            None => {
+                let session = snapshot.session;
+                let printed = has_text(&snapshot.lines);
+                let kind = app
+                    .commands
+                    .get(&snapshot.session)
+                    .map_or(Kind::Shell, |c| kind_of(c));
+                let launch = app.launches.remove(&snapshot.session);
+                let mut pane = Pane::new(snapshot, kind);
+                pane.launch = launch;
+                pane.folder = app.settings.folder.clone();
+                pane.baseline = app
+                    .settings
+                    .session_baselines
+                    .get(&pane.launch.as_ref().map_or_else(String::new, |launch| {
+                        super::files::scm::baseline_key(pane.snapshot.session, launch.started_at)
+                    }))
+                    .and_then(dawsha_git::sanitize_baseline);
+                let focused = app.panes.get(app.focused).map(|p| p.snapshot.session);
+                app.panes.push(pane);
+                app.focused = app.panes.len() - 1;
+                super::ask::appeared(app, app.focused);
+                if printed {
+                    super::ask::output(app, session);
+                }
+                if !super::account_resume::adopt(app, focused) {
+                    super::agent_open::pane_appeared(app, session, focused);
+                }
+                return true;
+            }
+        },
         Message::Delta(delta) => {
-            note_ask_output(app, delta.session, true);
+            super::ask::output(app, delta.session);
             if let Some(i) = position(app, delta.session) {
                 match app.panes[i].snapshot.apply(&delta) {
                     Ok(next) => app.panes[i].snapshot = next,
@@ -162,13 +166,14 @@ pub fn apply(app: &mut App, message: Message) -> bool {
             }
         }
         Message::Exit { session, code } => {
+            let key = session.0.to_string();
+            if app.pr_watch.tidying.contains_key(&key) {
+                app.pr_watch.exited.insert(key);
+            }
             if let Some(i) = position(app, session) {
                 app.panes[i].exit = Some(code);
             }
-            if app.ask_session == Some(session) {
-                clear_ask(app);
-                app.status = "The new agent session closed before the question was added.".into();
-            }
+            super::ask::ended(app, session);
         }
         Message::Info { session, command } => {
             if let Some(i) = position(app, session) {
@@ -176,24 +181,6 @@ pub fn apply(app: &mut App, message: Message) -> bool {
             }
             app.commands.insert(session, command);
             return true;
-        }
-        Message::SpawnAskResult { request, session } => {
-            if app.ask_request == Some(request) {
-                if let Some(session) = session {
-                    app.ask_launching = false;
-                    app.ask_session = Some(session);
-                    app.ask_wait = Some(super::AskSessionWait {
-                        request,
-                        session,
-                        started: std::time::Instant::now(),
-                        first_output: None,
-                        last_output: None,
-                    });
-                } else {
-                    clear_ask(app);
-                    app.status = "The agent session could not be started.".into();
-                }
-            }
         }
         Message::Started {
             session,
@@ -220,14 +207,78 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                 }
             }
         }
+        Message::SpawnAskResult { request, session } => {
+            super::ask::spawned(app, request, session);
+        }
         Message::Scrolled { session, offset } => {
             if let Some(i) = position(app, session) {
                 app.panes[i].offset = offset;
             }
         }
-        Message::Notice { text } => app.status = text,
-        Message::Recordings { entries } => app.panel.recordings.entries = Some(entries),
-        Message::Deleted { .. } => app.send(Message::ListRecordings),
+        Message::Notice { text } => {
+            super::account_resume::start_refused(app, &text);
+            app.status = text;
+        }
+        Message::Recordings { entries } => super::recordings::set_entries(app, entries),
+        Message::Deleted { removed } => {
+            if app.panel.recordings.delete_all_pending {
+                let Some(expected) = app.panel.recordings.delete_all_expected else {
+                    app.panel.recordings.delete_all_pending = false;
+                    app.send(Message::ListRecordings);
+                    return false;
+                };
+                match usize::try_from(removed) {
+                    Ok(removed) => {
+                        super::recordings::delete_all_finished(app, expected, Ok(removed))
+                    }
+                    Err(_) => super::recordings::delete_all_finished(
+                        app,
+                        expected,
+                        Err("The deleted recording count could not be checked.".into()),
+                    ),
+                }
+            } else {
+                app.send(Message::ListRecordings);
+            }
+        }
+        Message::RecordingPaused { session, paused } => {
+            if let Some(paused) = paused {
+                app.recording_paused.insert(session, paused);
+                app.status = if paused {
+                    "Recording paused for this terminal.".into()
+                } else {
+                    "Recording resumed.".into()
+                };
+            } else {
+                app.status = "This session is not being recorded.".into();
+            }
+        }
+        Message::RecordingTitleResult {
+            session,
+            title,
+            error,
+        } => {
+            if let Some(error) = error {
+                app.status = error;
+            } else {
+                if let Some(replay) = app
+                    .recording_replay
+                    .as_mut()
+                    .filter(|replay| crate::recordings::session_id(&replay.id) == Some(session))
+                {
+                    replay.title = title.clone();
+                }
+                if let Some(entries) = app.panel.recordings.entries.as_mut() {
+                    if let Some(entry) = entries
+                        .iter_mut()
+                        .find(|entry| crate::recordings::session_id(&entry.id) == Some(session))
+                    {
+                        entry.title = title;
+                    }
+                }
+                app.status = "Recording title saved.".into();
+            }
+        }
         Message::TerminalEvent { session, event } => match event {
             TerminalEventData::Progress { state, percent } => {
                 if state == 0 {
@@ -270,28 +321,6 @@ pub fn apply(app: &mut App, message: Message) -> bool {
     false
 }
 
-fn note_ask_output(app: &mut App, session: dawsha_core::ids::SessionId, has_output: bool) {
-    if !has_output {
-        return;
-    }
-    let Some(wait) = app.ask_wait.as_mut() else {
-        return;
-    };
-    if wait.session != session || app.ask_request != Some(wait.request) {
-        return;
-    }
-    let now = std::time::Instant::now();
-    if wait.first_output.is_none() {
-        wait.first_output = Some(now);
-    }
-    wait.last_output = Some(now);
-}
-
-fn clear_ask(app: &mut App) {
-    app.ask_prompt = None;
-    app.ask_request = None;
-    app.ask_launching = false;
-    app.ask_session = None;
-    app.ask_wait = None;
-    app.ask_folder = None;
+fn has_text(lines: &[String]) -> bool {
+    lines.iter().any(|line| !line.trim().is_empty())
 }

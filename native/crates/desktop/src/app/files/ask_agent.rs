@@ -108,7 +108,12 @@ fn collect(
                     .collect::<Vec<_>>();
                 (Some(symbol.clone()), hits, false)
             }
-            _ => (Some(symbol.clone()), name_references(folder, symbol)?, true),
+            // A failed search must not lose the question: it goes without references.
+            _ => (
+                Some(symbol.clone()),
+                name_references(folder, symbol).unwrap_or_default(),
+                true,
+            ),
         }
     } else {
         (None, Vec::new(), false)

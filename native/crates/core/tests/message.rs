@@ -68,6 +68,27 @@ fn all() -> Vec<Message> {
             request: 42,
             session: Some(SessionId(7)),
         },
+        Message::SetRecordingPaused {
+            session: SessionId(3),
+            paused: true,
+        },
+        Message::RecordingPaused {
+            session: SessionId(3),
+            paused: None,
+        },
+        Message::RecordingPaused {
+            session: SessionId(3),
+            paused: Some(false),
+        },
+        Message::SetRecordingTitle {
+            session: SessionId(3),
+            title: "Arabic title: مرحبا".into(),
+        },
+        Message::RecordingTitleResult {
+            session: SessionId(3),
+            title: "New title".into(),
+            error: Some("The recording ended.".into()),
+        },
         Message::TerminalEvent {
             session: SessionId(3),
             event: TerminalEventData::CommandFinished {
@@ -91,7 +112,10 @@ fn every_message_round_trips() {
 #[test]
 fn each_kind_has_a_distinct_leading_tag() {
     let tags: Vec<u8> = all().iter().map(|m| encode(m)[0]).collect();
-    assert_eq!(tags, vec![1, 2, 3, 4, 5, 6, 7, 7, 8, 9, 10, 22, 23, 21]);
+    assert_eq!(
+        tags,
+        vec![1, 2, 3, 4, 5, 6, 7, 7, 8, 9, 10, 22, 23, 24, 25, 25, 26, 27, 21]
+    );
 }
 
 #[test]

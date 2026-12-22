@@ -37,9 +37,9 @@ fn pointer_mapping_adds_the_scroll_offset_before_finding_the_line() {
         EditorDocument::from_bytes(b"zero\none\ntwo\nthree", "note.txt").expect("text loads");
     let offset = map_pointer_offset(
         document.editor.buffer(),
-        iced::Point::new(62.0, 2.0),
+        iced::Point::new(62.0, dawsha_desktop::ui::code_layout::PAD_TOP + 2.0),
         10.0,
-        28.0,
+        dawsha_desktop::ui::code_layout::line_height(10.0) * 2.0,
     );
     assert_eq!(document.editor.buffer().position_of(offset).line, 2);
 }

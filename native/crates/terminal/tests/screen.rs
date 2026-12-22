@@ -140,3 +140,45 @@ fn style_runs_count_characters_like_the_text() {
     assert_eq!(look_at(row, 1).fg, Color::Indexed(2));
     assert_eq!(look_at(row, 2).fg, Color::Indexed(2));
 }
+
+#[test]
+fn several_lines_go_as_one_bracketed_paste_only_when_the_program_asked() {
+    use dawsha_terminal::screen::insertion_bytes;
+    assert_eq!(insertion_bytes("one", true), b"one");
+    assert_eq!(
+        insertion_bytes("one\r\ntwo\nthree", true),
+        b"\x1b[200~one\rtwo\rthree\x1b[201~"
+    );
+    assert_eq!(insertion_bytes("one\n\n  two  \n", false), b"one two");
+}
+
+#[test]
+fn an_escape_inside_the_text_never_ends_the_paste() {
+    use dawsha_terminal::screen::insertion_bytes;
+    let bytes = insertion_bytes("a\x1b[201~\u{9b}201~b\nrm\x03", true);
+    let text = String::from_utf8(bytes).expect("utf-8");
+    assert_eq!(text, "\x1b[200~a[201~201~b\rrm\x1b[201~");
+}
+
+#[test]
+fn a_prompt_for_a_program_without_bracketed_paste_can_never_press_enter() {
+    use dawsha_terminal::screen::insertion_bytes;
+    let prompt = "About:\r\n\n```\n\tif x {\r\t\ty();\n}\n```\n\n";
+    assert_eq!(
+        insertion_bytes(prompt, false),
+        b"About: ``` if x { y(); } ```"
+    );
+    assert!(insertion_bytes(prompt, true)
+        .windows(4)
+        .any(|w| w == b"\r\t\ty"));
+}
+
+#[test]
+fn the_screen_says_whether_the_program_asked_for_bracketed_paste() {
+    let mut s = Screen::new(20, 3);
+    assert!(!s.bracketed_paste());
+    s.feed(b"\x1b[?2004h");
+    assert!(s.bracketed_paste());
+    s.feed(b"\x1b[?2004l");
+    assert!(!s.bracketed_paste());
+}
