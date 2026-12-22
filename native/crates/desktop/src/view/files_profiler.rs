@@ -102,13 +102,13 @@ fn target<'a>(state: &ProfilerState, look: &Look) -> Element<'a, Msg> {
 }
 
 fn actions<'a>(state: &ProfilerState, look: &Look) -> Element<'a, Msg> {
-    let button = |kind, label: String, message: Option<FilesMsg>| {
+    let tool = |kind, label: String, message: Option<FilesMsg>| {
         ui::btn(look, kind, label)
             .size(Size::Sm)
             .on_press_maybe(message.map(act))
     };
     if state.status.as_ref().is_some_and(|s| s.recording.is_some()) {
-        return button(
+        return tool(
             Kind::Primary,
             "Show recording".to_owned(),
             Some(FilesMsg::ProfilerStage(Some(ProfilerTab::Flame))),
@@ -121,7 +121,7 @@ fn actions<'a>(state: &ProfilerState, look: &Look) -> Element<'a, Msg> {
     row![
         ui::tip_on(
             look,
-            button(
+            tool(
                 Kind::Primary,
                 "Record CPU".to_owned(),
                 record.then_some(FilesMsg::ProfilerRecordStart),
@@ -132,14 +132,14 @@ fn actions<'a>(state: &ProfilerState, look: &Look) -> Element<'a, Msg> {
                 "Pick a process and install dotnet-trace first"
             },
         ),
-        button(
+        tool(
             Kind::Default,
             "Counters".to_owned(),
             Some(FilesMsg::ProfilerStage(Some(ProfilerTab::Counters))),
         ),
         ui::tip_on(
             look,
-            button(
+            tool(
                 Kind::Default,
                 "Heap snapshot".to_owned(),
                 heap.then_some(FilesMsg::ProfilerHeapTake),
