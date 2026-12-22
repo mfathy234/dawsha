@@ -2,11 +2,15 @@
 
 use crate::app::{App, Msg, PaneGitStatus};
 use iced::Task;
-use std::collections::HashMap;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
+use tokio::sync::Semaphore;
 
 const REFRESH_EVERY: Duration = Duration::from_secs(5);
+const MAX_READERS: usize = 4;
+
+static READERS: OnceLock<Arc<Semaphore>> = OnceLock::new();
 
 /// Runs one status reader on Tokio's blocking pool so slow folders cannot hold up the window.
 pub async fn read_on_worker<T, F>(reader: F) -> Result<T, String>
@@ -14,12 +18,21 @@ where
     T: Send + 'static,
     F: FnOnce() -> T + Send + 'static,
 {
-    tokio::task::spawn_blocking(reader)
+    let permit = READERS
+        .get_or_init(|| Arc::new(Semaphore::new(MAX_READERS)))
+        .clone()
+        .acquire_owned()
         .await
-        .map_err(|_| "Could not read Git status.".to_string())
+        .map_err(|_| "Could not start a Git status reader.".to_string())?;
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        reader()
+    })
+    .await
+    .map_err(|_| "Could not read Git status.".to_string())
 }
 
-/// Starts one bounded worker per repository when the visible window's timer is due.
+/// Starts one worker per known repository when the visible window's timer is due.
 pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
     if !app.window_visible {
         app.pane_git_due = None;
@@ -50,63 +63,60 @@ pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
         }
     }
     let present: HashSet<String> = folders.iter().cloned().collect();
+    app.pane_git_roots
+        .retain(|folder, _| present.contains(folder));
     app.pane_git_status.retain(|key, _| {
         present.contains(key) || app.pane_git_roots.values().any(|root| root == key)
     });
-    app.pane_git_roots
-        .retain(|folder, _| present.contains(folder));
     app.pane_git_loading
         .retain(|folder| present.contains(folder));
-    let pending = folders
-        .into_iter()
-        .filter(|folder| {
-            let already_loaded = app
-                .pane_git_roots
-                .get(folder)
-                .is_some_and(|root| app.pane_git_status.contains_key(root));
-            !already_loaded && app.pane_git_loading.insert(folder.clone())
-        })
-        .collect::<Vec<_>>();
-    if pending.is_empty() {
-        return Task::none();
-    }
-    let failed_folders = pending.clone();
-    let known_roots = app
-        .pane_git_roots
+    let running_roots = app
+        .pane_git_loading
         .iter()
-        .filter_map(|(folder, root)| {
-            app.pane_git_status
-                .get(root)
-                .cloned()
-                .map(|status| (folder.clone(), (root.clone(), status)))
-        })
-        .collect::<HashMap<_, _>>();
-    Task::perform(
-        async move {
-            read_on_worker(move || read_status_batch(pending, known_roots))
-                .await
-                .unwrap_or_else(|error| {
-                    failed_folders
-                        .into_iter()
-                        .map(|folder| (folder, PaneGitStatus::Failed(error.clone())))
-                        .collect()
-                })
-        },
-        Msg::PaneGitStatusBatchDone,
-    )
+        .filter_map(|folder| app.pane_git_roots.get(folder).cloned())
+        .collect::<HashSet<_>>();
+    let mut grouped = HashMap::<String, Vec<String>>::new();
+    for folder in folders {
+        if let Some(root) = app.pane_git_roots.get(&folder) {
+            if running_roots.contains(root) {
+                continue;
+            }
+        }
+        if !app.pane_git_loading.insert(folder.clone()) {
+            continue;
+        }
+        let key = app
+            .pane_git_roots
+            .get(&folder)
+            .cloned()
+            .unwrap_or_else(|| format!("folder:{folder}"));
+        grouped.entry(key).or_default().push(folder);
+    }
+    let jobs = grouped.into_values().map(|pending| {
+        let failed_folders = pending.clone();
+        Task::perform(
+            async move {
+                read_on_worker(move || read_status_batch(pending))
+                    .await
+                    .unwrap_or_else(|error| {
+                        failed_folders
+                            .into_iter()
+                            .map(|folder| (folder, PaneGitStatus::Failed(error.clone())))
+                            .collect()
+                    })
+            },
+            Msg::PaneGitStatusBatchDone,
+        )
+    });
+    Task::batch(jobs)
 }
 
-fn read_status_batch(
-    folders: Vec<String>,
-    known: HashMap<String, (String, PaneGitStatus)>,
-) -> Vec<(String, PaneGitStatus)> {
+/// Resolves current roots and reads each repository status once for the supplied folders.
+pub fn read_status_batch(folders: Vec<String>) -> Vec<(String, PaneGitStatus)> {
     let mut roots = HashMap::<String, PaneGitStatus>::new();
     let mut results = Vec::with_capacity(folders.len());
     for folder in folders {
-        let status = if let Some((root, status)) = known.get(&folder) {
-            roots.insert(root.clone(), status.clone());
-            status.clone()
-        } else if let Some(root) = dawsha_git::repo_root(&folder) {
+        let status = if let Some(root) = dawsha_git::repo_root(&folder) {
             roots
                 .entry(root.clone())
                 .or_insert_with(|| {
@@ -140,17 +150,32 @@ pub(super) fn loaded(app: &mut App, folder: String, status: PaneGitStatus) {
             .is_some_and(|launch| launch.cwd == folder)
     });
     if present {
+        let previous_root = app.pane_git_roots.get(&folder).cloned();
         match &status {
             PaneGitStatus::Ready(repository) => {
                 app.pane_git_roots.insert(folder, repository.root.clone());
                 app.pane_git_status.insert(repository.root.clone(), status);
+                remove_unused_root(app, previous_root.as_deref());
             }
             PaneGitStatus::NotRepository | PaneGitStatus::Failed(_) => {
-                app.pane_git_status.insert(folder, status);
+                app.pane_git_roots.remove(&folder);
+                app.pane_git_status.insert(folder.clone(), status);
+                remove_unused_root(app, previous_root.as_deref());
             }
         }
     } else {
+        let previous_root = app.pane_git_roots.get(&folder).cloned();
         app.pane_git_roots.remove(&folder);
         app.pane_git_status.remove(&folder);
+        remove_unused_root(app, previous_root.as_deref());
+    }
+}
+
+fn remove_unused_root(app: &mut App, root: Option<&str>) {
+    let Some(root) = root else {
+        return;
+    };
+    if !app.pane_git_roots.values().any(|current| current == root) {
+        app.pane_git_status.remove(root);
     }
 }

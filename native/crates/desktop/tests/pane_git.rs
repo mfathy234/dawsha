@@ -188,7 +188,10 @@ fn pane_status_is_cached_by_repository_root_for_nested_pane_folders() {
         Some(&repository_root)
     );
     assert_eq!(window.pane_git_status.len(), 1);
-    assert!(window.pane_git_loading.is_empty());
+    assert_eq!(
+        window.pane_git_loading,
+        std::collections::HashSet::from([root_text, nested_text])
+    );
 }
 
 #[test]
@@ -293,16 +296,16 @@ fn one_slow_git_reader_does_not_hold_up_another_folder() {
         .build()
         .expect("test runtime builds");
     runtime.block_on(async {
-        let slow = tokio::spawn(dawsha_desktop::app::git_status::read_on_worker(|| {
-            std::thread::sleep(std::time::Duration::from_millis(300));
+        let (release, blocked) = std::sync::mpsc::channel();
+        let slow = tokio::spawn(dawsha_desktop::app::git_status::read_on_worker(move || {
+            let _result = blocked.recv();
             "slow"
         }));
-        let started = std::time::Instant::now();
         let fast = dawsha_desktop::app::git_status::read_on_worker(|| "fast")
             .await
             .expect("fast fake reader completes");
         assert_eq!(fast, "fast");
-        assert!(started.elapsed() < std::time::Duration::from_millis(200));
+        release.send(()).expect("blocked reader is still waiting");
         assert_eq!(
             slow.await
                 .expect("slow worker task joins")
@@ -310,4 +313,119 @@ fn one_slow_git_reader_does_not_hold_up_another_folder() {
             "slow"
         );
     });
+}
+
+#[test]
+fn cached_repository_root_does_not_freeze_status_between_refreshes() {
+    let folder = repo("refresh");
+    let folder_text = folder.to_string_lossy().into_owned();
+    git(&folder, &["branch", "-m", "refreshed"]);
+    fs::write(folder.join("another.txt"), "new file\n").expect("new file writes");
+
+    let statuses = dawsha_desktop::app::git_status::read_status_batch(vec![folder_text.clone()]);
+    let status = match statuses.into_iter().next().map(|(_, status)| status) {
+        Some(PaneGitStatus::Ready(status)) => status,
+        _ => panic!("refreshed repository status should be ready"),
+    };
+    assert_eq!(status.info.branch.as_deref(), Some("refreshed"));
+    assert_eq!(status.info.files.len(), 2);
+}
+
+#[test]
+fn pane_folder_refresh_detects_becoming_and_stopping_a_repository() {
+    let folder =
+        std::env::temp_dir().join(format!("dawsha-pane-git-transition-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).expect("transition folder creates");
+    let folder_text = folder.to_string_lossy().into_owned();
+    assert!(matches!(
+        dawsha_desktop::app::git_status::read_status_batch(vec![folder_text.clone()])
+            .into_iter()
+            .next()
+            .map(|(_, status)| status),
+        Some(PaneGitStatus::NotRepository)
+    ));
+
+    git(&folder, &["init", "-q"]);
+    git(&folder, &["config", "user.name", "Test User"]);
+    git(&folder, &["config", "user.email", "test@example.invalid"]);
+    fs::write(folder.join("tracked.txt"), "baseline\n").expect("tracked file writes");
+    git(&folder, &["add", "tracked.txt"]);
+    git(&folder, &["commit", "-q", "-m", "baseline"]);
+    assert!(matches!(
+        dawsha_desktop::app::git_status::read_status_batch(vec![folder_text.clone()])
+            .into_iter()
+            .next()
+            .map(|(_, status)| status),
+        Some(PaneGitStatus::Ready(_))
+    ));
+
+    fs::remove_dir_all(folder.join(".git")).expect("repository metadata removes");
+    assert!(matches!(
+        dawsha_desktop::app::git_status::read_status_batch(vec![folder_text])
+            .into_iter()
+            .next()
+            .map(|(_, status)| status),
+        Some(PaneGitStatus::NotRepository)
+    ));
+}
+
+#[test]
+fn pane_folder_change_and_close_remove_unused_repository_roots() {
+    let first = repo("root-change-first");
+    let second = repo("root-change-second");
+    let first_text = first.to_string_lossy().into_owned();
+    let second_text = second.to_string_lossy().into_owned();
+    let make_status = |folder: &str| {
+        PaneGitStatus::Ready(
+            dawsha_git::repo_status_typed(folder).expect("temporary repository status reads"),
+        )
+    };
+    let mut window = App::new(None, String::new(), Settings::default());
+    let mut pane = Pane::new(
+        Snapshot {
+            session: SessionId(87),
+            generation: 1,
+            seq: 0,
+            cols: 20,
+            rows: 2,
+            lines: vec![String::new(), String::new()],
+            styles: Vec::new(),
+            cursor: Cursor { row: 0, col: 0 },
+        },
+        Kind::Shell,
+    );
+    pane.launch = Some(Launch {
+        pid: 0,
+        started_at: 0,
+        cwd: first_text.clone(),
+    });
+    window.panes.push(pane);
+    let _task = app::update(
+        &mut window,
+        Msg::PaneGitStatusDone(first_text.clone(), make_status(&first_text)),
+    );
+    window.panes[0]
+        .launch
+        .as_mut()
+        .expect("launch is present")
+        .cwd = second_text.clone();
+    let _task = app::update(
+        &mut window,
+        Msg::PaneGitStatusDone(second_text.clone(), make_status(&second_text)),
+    );
+    window.pane_git_due = Some(std::time::Instant::now() - std::time::Duration::from_secs(1));
+    let _task = app::update(&mut window, Msg::Tick);
+    assert!(!window.pane_git_status.contains_key(&first_text));
+    assert!(window.pane_git_roots.contains_key(&second_text));
+
+    window.panes.clear();
+    window.pane_git_due = Some(std::time::Instant::now() - std::time::Duration::from_secs(1));
+    let _task = app::update(&mut window, Msg::Tick);
+    assert!(
+        window.pane_git_status.is_empty(),
+        "unused status entries remain: {:?}",
+        window.pane_git_status.keys().collect::<Vec<_>>()
+    );
+    assert!(window.pane_git_roots.is_empty());
 }
