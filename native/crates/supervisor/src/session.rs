@@ -78,6 +78,7 @@ pub struct Session {
     seq: u64,
     exit: Option<Option<i32>>,
     osc_events: Vec<OscEvent>,
+    last_links: Vec<dawsha_core::snapshot::LinkRun>,
 }
 
 impl Session {
@@ -152,6 +153,7 @@ impl Session {
             seq: 0,
             exit: None,
             osc_events: Vec::new(),
+            last_links: Vec::new(),
         })
     }
 
@@ -252,6 +254,15 @@ impl Session {
         })
     }
 
+    /// The screen's hyperlinks when they differ from the ones last taken.
+    pub fn take_links(&mut self) -> Option<Vec<dawsha_core::snapshot::LinkRun>> {
+        let links = self.screen.links();
+        (links != self.last_links).then(|| {
+            self.last_links.clone_from(&links);
+            links
+        })
+    }
+
     pub fn lines(&self) -> Vec<String> {
         self.screen.lines()
     }
@@ -267,6 +278,7 @@ impl Session {
             .screen
             .snapshot(self.id, generation, self.seq.wrapping_add(1));
         self.seq = snapshot.seq;
+        self.last_links.clear();
         self.last_lines = self.screen.lines();
         self.last_styles = self.screen.styles();
         self.last_cursor = Some(snapshot.cursor);

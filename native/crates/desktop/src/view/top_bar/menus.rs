@@ -7,6 +7,7 @@ use crate::panel::PanelTab;
 use crate::theme::{mark, Palette};
 use crate::ui::tokens::{SP1, SP4, TOP_BAR};
 use crate::ui::{self, icons, Anchor, Kind, Lead, Look, Severity, Size};
+use crate::view::sessions::view_items;
 use iced::widget::responsive;
 use iced::Element;
 
@@ -15,7 +16,7 @@ pub(in crate::view) fn view_menu(app: &App, p: Palette) -> Element<'_, Msg> {
     let look = Look::new(p);
     responsive(move |size| {
         ui::popup_layer(
-            ui::menu(&look, 220.0, view_items(app, &look)),
+            ui::menu(&look, crate::view::sessions::WIDTH, view_items(app, &look)),
             Anchor::At(
                 super::plan::plan(app, size.width).view_menu_x(),
                 TOP_BAR - SP1,
@@ -24,27 +25,6 @@ pub(in crate::view) fn view_menu(app: &App, p: Palette) -> Element<'_, Msg> {
         )
     })
     .into()
-}
-
-fn view_items<'a>(app: &'a App, look: &Look) -> Vec<Element<'a, Msg>> {
-    vec![
-        ui::menu_item(
-            look,
-            Lead::Icon(icons::PANEL_RIGHT),
-            "Side panel",
-            None,
-            app.panel.open,
-            Some(Msg::TogglePanel),
-        ),
-        ui::menu_item(
-            look,
-            Lead::Icon(icons::NAV_VIEWS),
-            "Mini window",
-            crate::commands::shortcut_for(app, "view.mini"),
-            app.mini_window.is_some(),
-            Some(Msg::ToggleMini),
-        ),
-    ]
 }
 
 /// The logo's menu.
@@ -58,6 +38,14 @@ pub(in crate::view) fn more_menu(app: &App, p: Palette) -> Element<'_, Msg> {
         false,
         Some(Msg::Sidebar(SidebarMsg::ShowPanel(PanelTab::Usage))),
     )];
+    items.push(ui::menu_item(
+        &look,
+        Lead::Icon(icons::PANEL_RIGHT),
+        "Session panel",
+        None,
+        app.panel.open,
+        Some(Msg::TogglePanel),
+    ));
     items.extend(view_items(app, &look));
     items.push(ui::menu_separator(&look));
     items.push(ui::menu_item(
@@ -69,7 +57,7 @@ pub(in crate::view) fn more_menu(app: &App, p: Palette) -> Element<'_, Msg> {
         Some(Msg::Quit),
     ));
     ui::popup_layer(
-        ui::menu(&look, 220.0, items),
+        ui::menu(&look, crate::view::sessions::WIDTH, items),
         Anchor::TopStart(SP4),
         Msg::ToggleMore,
     )
