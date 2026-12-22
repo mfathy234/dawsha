@@ -259,5 +259,10 @@ pub(super) fn tabs(state: &FilesState, p: Palette) -> Element<'_, Msg> {
         );
         items.push(item);
     }
+    items.push(ui::tab(
+        "Activity",
+        state.activity_open,
+        Msg::Files(FilesMsg::ActivityOpen(!state.activity_open)),
+    ));
     ui::tabs(&look, true, items)
 }

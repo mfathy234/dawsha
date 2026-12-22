@@ -227,6 +227,7 @@ pub(super) fn save_path(app: &mut App, path: &str, expected: Option<DiskStamp>) 
     document.saving = true;
     let path = path.to_string();
     let result_path = path.clone();
+    let result_folder = folder.clone();
     let bytes = document.editor.to_bytes();
     let sent = bytes.clone();
     let original = document.saved_text.clone();
@@ -234,6 +235,7 @@ pub(super) fn save_path(app: &mut App, path: &str, expected: Option<DiskStamp>) 
         async move { save_editor(&folder, &path, &bytes, &original, expected) },
         move |result| {
             wrap(FilesMsg::EditorSaved(
+                result_folder,
                 result_path.clone(),
                 sent.clone(),
                 result,
@@ -244,10 +246,14 @@ pub(super) fn save_path(app: &mut App, path: &str, expected: Option<DiskStamp>) 
 
 pub(super) fn saved(
     app: &mut App,
+    folder: &str,
     path: &str,
     sent: &[u8],
     result: Result<Saved, SaveFailure>,
 ) -> Task<Msg> {
+    if app.files.folder.as_deref() != Some(folder) {
+        return Task::none();
+    }
     let Some(document) = app
         .files
         .editors
@@ -289,9 +295,10 @@ pub(super) fn saved(
         Err(SaveFailure::Failed(error)) => app.files.notice = Some(error),
     }
     if save_succeeded {
-        if let Some(folder) = app.files.folder.clone() {
-            return Task::done(wrap(FilesMsg::DebugFileSaved(folder, path.to_string())));
-        }
+        return Task::done(wrap(FilesMsg::DebugFileSaved(
+            folder.to_string(),
+            path.to_string(),
+        )));
     }
     Task::none()
 }

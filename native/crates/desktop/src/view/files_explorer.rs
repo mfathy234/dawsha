@@ -47,6 +47,12 @@ fn actions(state: &FilesState, look: &Look) -> Element<'static, Msg> {
                 act(FilesMsg::ToggleIgnored),
             ),
             icon(ui::icons::REFRESH, "Refresh", false, act(FilesMsg::Refresh)),
+            icon(
+                ui::icons::SEARCH,
+                "Find stale callers",
+                state.stale_callers_request.is_some(),
+                act(FilesMsg::StaleCallersRun),
+            ),
         ],
     );
     let Some(path) = selected else {

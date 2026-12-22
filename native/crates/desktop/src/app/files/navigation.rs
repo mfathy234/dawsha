@@ -6,6 +6,28 @@ use crate::app::{App, Msg};
 use crate::files_ui::{FilesMsg, FilesState};
 use iced::Task;
 
+/// Returns an open TypeScript document for the requested project, if one exists.
+pub fn open_typescript_path(files: &FilesState, folder: &str) -> Option<String> {
+    let state = if files.folder.as_deref() == Some(folder) {
+        files
+    } else {
+        files.folder_states.get(folder)?.as_ref()
+    };
+    state
+        .tabs
+        .iter()
+        .find(|tab| {
+            state.editors.contains_key(&tab.path)
+                && std::path::Path::new(&tab.path)
+                    .extension()
+                    .is_some_and(|extension| {
+                        extension.eq_ignore_ascii_case("ts")
+                            || extension.eq_ignore_ascii_case("tsx")
+                    })
+        })
+        .map(|tab| tab.path.clone())
+}
+
 /// Handles code navigation, hover, rename, and history messages.
 pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
     match message {
@@ -131,6 +153,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
             app.files.workspace_typescript_action = Some((id, folder.clone(), approve));
             nav::mark_workspace_typescript_choice(id);
             let target = folder.clone();
+            let open_path = open_typescript_path(&app.files, &folder);
             return Some(Task::perform(
                 async move {
                     let result = nav::choose_workspace_typescript_request(
@@ -138,15 +161,15 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
                         approve,
                         id,
                     )?;
-                    if let Some(status) = result.as_ref() {
-                        if nav::service(&target)
-                            .restart(&target, &status.path)
-                            .is_none()
-                        {
-                            return Err("The TypeScript server could not be restarted.".to_string());
+                    let mut restart_error = None;
+                    if approve && result.is_some() {
+                        if let Some(path) = open_path {
+                            if nav::service(&target).restart(&target, &path).is_none() {
+                                restart_error = Some("The approval was saved, but the TypeScript server could not be restarted.".to_string());
+                            }
                         }
                     }
-                    Ok(result)
+                    Ok((result, restart_error))
                 },
                 move |result| {
                     Msg::Files(FilesMsg::NavigationWorkspaceTypescriptChanged(
@@ -165,7 +188,12 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
             }
             if current && app.files.folder.as_deref() == Some(&folder) {
                 match result {
-                    Ok(status) => app.files.workspace_typescript = status,
+                    Ok((status, restart_error)) => {
+                        app.files.workspace_typescript = status;
+                        if let Some(error) = restart_error {
+                            app.files.notice = Some(error);
+                        }
+                    }
                     Err(error) => app.files.notice = Some(error),
                 }
             }
@@ -176,6 +204,8 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
                 return Some(Task::none());
             }
             app.files.nav_request_id = None;
+            app.files.nav_lookup_visible = false;
+            app.files.nav_lookup_started = None;
             let submitted_text = app.files.nav_request_text.take();
             if app.files.folder.as_deref() != Some(&folder)
                 || app.files.active_path() != Some(path.as_str())
@@ -204,6 +234,8 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
             }
             app.files.nav_request_text = None;
             app.files.nav_panel = None;
+            app.files.nav_lookup_visible = false;
+            app.files.nav_lookup_started = None;
         }
         FilesMsg::NavigationCalls(direction) => return Some(navigation_calls(app, direction)),
         FilesMsg::NavigationHover => return Some(navigation_hover(app)),
@@ -334,6 +366,8 @@ pub(super) fn navigation_go(app: &mut App, kind: dawsha_lsp::nav_client::NavQuer
         return Task::none();
     };
     app.files.nav_request_id = Some(id);
+    app.files.nav_lookup_visible = false;
+    app.files.nav_lookup_started = Some(std::time::Instant::now());
     app.files.nav_request_text = Some(text.clone());
     app.files.nav_panel = None;
     let request_folder = folder.clone();

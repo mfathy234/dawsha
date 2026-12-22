@@ -86,6 +86,11 @@ fn debugger_tools_stop_all_and_named_port_owner_confirmation_are_reachable() {
     let _ = update(&mut app, Msg::Files(FilesMsg::DebugAskStopAll));
     let _task = update(&mut app, Msg::Files(FilesMsg::DebugConfirmStopAll(true)));
     assert!(app.has_debug_runtime());
+    for run in &mut app.files.debug.apps {
+        run.status = AppStatus::Exited;
+    }
+    let _ = update(&mut app, Msg::Files(FilesMsg::DebugAskStopAll));
+    assert!(!app.files.debug.confirm_stop_all);
 
     let _ = update(&mut app, Msg::Files(FilesMsg::DebugStopPortOwner));
     assert!(app.files.debug.confirm_stop_owner);
@@ -152,5 +157,33 @@ fn saved_debug_selection_and_toolchain_status_reach_the_files_panel() {
         Some("package.json#dev")
     );
     assert!(app.files.debug.toolchains[0].installed);
+    let _view = dawsha_desktop::view::view(&app, window::Id::unique());
+}
+
+#[test]
+fn selected_configuration_displays_its_source_file_in_the_window() {
+    let mut app = app();
+    app.files
+        .debug
+        .configs
+        .push(dawsha_debug::model::RunConfig {
+            id: "package.json#dev".into(),
+            name: "Development server".into(),
+            app: "Node".into(),
+            group: "Node scripts".into(),
+            group_short: "Node".into(),
+            kind: ConfigKind::Node,
+            source: "apps/web/package.json".into(),
+            cwd: ".".into(),
+            command: "npm".into(),
+            args: "run dev".into(),
+            env: Vec::new(),
+            url: None,
+            can_debug: true,
+            can_hot: false,
+            entry: None,
+            custom: false,
+        });
+    app.files.debug.selected = Some("package.json#dev".into());
     let _view = dawsha_desktop::view::view(&app, window::Id::unique());
 }

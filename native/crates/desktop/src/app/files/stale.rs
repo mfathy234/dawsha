@@ -254,6 +254,7 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
             };
             app.files.stale_callers_request = Some((id, folder.clone()));
             app.files.stale_callers = None;
+            app.files.stale_callers_query.clear();
             let result_folder = folder.clone();
             return Some(Task::perform(async move { scan(&folder) }, move |result| {
                 Msg::Files(FilesMsg::StaleCallersLoaded(id, result_folder, result))
@@ -274,6 +275,10 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
         FilesMsg::StaleCallersCancel => {
             app.files.stale_callers_request = None;
             app.files.stale_callers = None;
+            app.files.stale_callers_query.clear();
+        }
+        FilesMsg::StaleCallersSearch(query) => {
+            app.files.stale_callers_query = query;
         }
         FilesMsg::StaleCallersOpen(path, line) => {
             let Ok(line) = usize::try_from(line) else {

@@ -3,12 +3,21 @@
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant, SystemTime};
 
 const MAX_TRACKED: usize = 256;
 const MAX_SNAPSHOT_BYTES: u64 = 1_048_576;
+static OPS_CACHE: OnceLock<Mutex<HashMap<PathBuf, CachedSnapshot>>> = OnceLock::new();
 
-/// Window state for snapshots belonging to currently tracked Claude sessions.
+#[derive(Clone)]
+struct CachedSnapshot {
+    modified: Option<SystemTime>,
+    size: u64,
+    snapshot: Option<OpsSnapshot>,
+}
+
+/// Window state for snapshots belonging to currently tracked agent sessions.
 #[derive(Default)]
 pub struct OpsState {
     /// Session ids currently reported by Claude panes.
@@ -90,6 +99,12 @@ pub fn list_ops(dirs: &[PathBuf], tracked: &[String]) -> Result<Vec<OpsSnapshot>
         .map(String::as_str)
         .collect();
     let mut newest: HashMap<String, OpsSnapshot> = HashMap::new();
+    let cache = OPS_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut cached = cache
+        .lock()
+        .map_err(|_| "The ops snapshot cache is unavailable.".to_string())?
+        .clone();
+    let mut seen = std::collections::HashSet::new();
     for dir in dirs {
         let Ok(root) = std::fs::canonicalize(dir) else {
             continue;
@@ -97,11 +112,10 @@ pub fn list_ops(dirs: &[PathBuf], tracked: &[String]) -> Result<Vec<OpsSnapshot>
         let entries = match std::fs::read_dir(&root) {
             Ok(entries) => entries,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(error) => return Err(format!("Could not read ops folder: {error}")),
+            Err(_) => continue,
         };
         for entry in entries {
-            let entry =
-                entry.map_err(|error| format!("Could not read ops folder entry: {error}"))?;
+            let Ok(entry) = entry else { continue };
             if entry.path().extension().and_then(|value| value.to_str()) != Some("json") {
                 continue;
             }
@@ -112,16 +126,35 @@ pub fn list_ops(dirs: &[PathBuf], tracked: &[String]) -> Result<Vec<OpsSnapshot>
             if !real.starts_with(&root) {
                 continue;
             }
-            let metadata = std::fs::metadata(&real)
-                .map_err(|error| format!("Could not inspect an ops snapshot: {error}"))?;
+            seen.insert(real.clone());
+            let Ok(metadata) = std::fs::metadata(&real) else {
+                continue;
+            };
             if !metadata.is_file() || metadata.len() > MAX_SNAPSHOT_BYTES {
                 continue;
             }
-            let text = std::fs::read_to_string(&real)
-                .map_err(|error| format!("Could not read an ops snapshot: {error}"))?;
-            let Some(snapshot) = parse_snapshot(&text) else {
-                continue;
+            let modified = metadata.modified().ok();
+            let known = cached.get(&real);
+            let snapshot = if known
+                .is_some_and(|entry| entry.modified == modified && entry.size == metadata.len())
+            {
+                known.and_then(|entry| entry.snapshot.clone())
+            } else {
+                let parsed = std::fs::read_to_string(&real)
+                    .ok()
+                    .and_then(|text| parse_snapshot(&text));
+                let snapshot = parsed.or_else(|| known.and_then(|entry| entry.snapshot.clone()));
+                cached.insert(
+                    real.clone(),
+                    CachedSnapshot {
+                        modified,
+                        size: metadata.len(),
+                        snapshot: snapshot.clone(),
+                    },
+                );
+                snapshot
             };
+            let Some(snapshot) = snapshot else { continue };
             if !ids.contains(&snapshot.session_id.as_str()) {
                 continue;
             }
@@ -133,6 +166,10 @@ pub fn list_ops(dirs: &[PathBuf], tracked: &[String]) -> Result<Vec<OpsSnapshot>
             }
         }
     }
+    cached.retain(|path, _| seen.contains(path));
+    *cache
+        .lock()
+        .map_err(|_| "The ops snapshot cache is unavailable.".to_string())? = cached;
     let mut snapshots: Vec<_> = newest.into_values().collect();
     snapshots.sort_by(|left, right| left.session_id.cmp(&right.session_id));
     Ok(snapshots)

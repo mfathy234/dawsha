@@ -168,6 +168,8 @@ pub struct FilesState {
     pub file_log: Option<FileLogState>,
     /// Folder and path for the most recent history request.
     pub file_log_request: Option<(String, String)>,
+    /// Whether the file Activity inspector is open.
+    pub activity_open: bool,
     /// Whether keyboard input belongs to the active editor tab.
     pub editor_focus: bool,
     /// A tab to close after its requested save succeeds.
@@ -229,6 +231,8 @@ pub struct FilesState {
     pub stale_callers_request: Option<(u64, String)>,
     /// Latest stale callers report shown over the editor.
     pub stale_callers: Option<dawsha_lsp::stale_callers::StaleReport>,
+    /// Search text for the stale callers result list.
+    pub stale_callers_query: String,
     /// Project TypeScript candidate and whether this exact file has been approved.
     pub workspace_typescript: Option<WorkspaceTypescriptStatus>,
     /// Project folder currently being checked for its own TypeScript server.
@@ -243,6 +247,10 @@ pub struct FilesState {
     pub nav_panel: Option<crate::app::files::nav::NavPanel>,
     /// Request id of a code navigation query currently running in a worker.
     pub nav_request_id: Option<u64>,
+    /// Becomes true after a navigation query has taken longer than its quiet delay.
+    pub nav_lookup_visible: bool,
+    /// When the current navigation query started.
+    pub nav_lookup_started: Option<std::time::Instant>,
     /// Exact editor text the running query was based on.
     pub nav_request_text: Option<String>,
     /// Back and forward locations created by code navigation jumps.
@@ -826,6 +834,10 @@ pub enum FilesMsg {
         path: String,
         result: Result<Vec<FileCommit>, String>,
     },
+    /// Opens or closes the file Activity inspector.
+    ActivityOpen(bool),
+    /// Retries the selected file's history read.
+    ActivityRetry,
     /// A Files worker completed for the folder where it started.
     FolderDone(String, Box<FilesMsg>),
     /// Refresh source control status.
@@ -972,7 +984,7 @@ pub enum FilesMsg {
     /// Updates the editor's scroll offset and visible height.
     EditorScrolled(f32, f32),
     /// The requested editor save finished.
-    EditorSaved(String, Vec<u8>, Result<Saved, SaveFailure>),
+    EditorSaved(String, String, Vec<u8>, Result<Saved, SaveFailure>),
     /// The open files were read again, for the project folder named.
     DiskRead(String, Vec<DiskSeen>),
     /// Asks what to do about the named file's change on disk.
@@ -1129,7 +1141,7 @@ pub enum FilesMsg {
     NavigationWorkspaceTypescriptChanged(
         u64,
         String,
-        Result<Option<WorkspaceTypescriptStatus>, String>,
+        Result<(Option<WorkspaceTypescriptStatus>, Option<String>), String>,
     ),
     /// Run code navigation at the active editor caret.
     NavigationGo(dawsha_lsp::nav_client::NavQuery),
@@ -1150,6 +1162,8 @@ pub enum FilesMsg {
     NavigationCancel,
     /// Scans changed project symbols for callers that were not updated.
     StaleCallersRun,
+    /// Search the current stale callers report.
+    StaleCallersSearch(String),
     /// A stale callers scan completed for its originating project.
     StaleCallersLoaded(
         u64,

@@ -43,6 +43,71 @@ pub(super) fn sidebar(app: &App, p: Palette) -> Element<'_, Msg> {
             ))
             .on_press(Msg::ToggleFolders),
     );
+    let folders = &app.settings.recent_folders;
+    for root in folders {
+        let group = app.home.project_groups.get(root);
+        if group.is_some_and(|group| group.root_id != *root) {
+            continue;
+        }
+        let root_name = crate::recent::label(root);
+        let root_lead = app
+            .home
+            .icon_paths
+            .get(root)
+            .and_then(Option::as_deref)
+            .map(|path| Lead::Element(ui::project_icon(path, ui::tokens::ICON_XL)))
+            .unwrap_or(Lead::Icon(icons::FOLDER));
+        list = list.push(
+            ui::list_row(&look, root_name)
+                .light()
+                .lead(root_lead)
+                .trailing(ui::icon_btn(
+                    &look,
+                    icons::SETTINGS,
+                    "Choose project icon",
+                    IconSize::Sm,
+                    false,
+                    Some(Msg::OpenProjectSettings(root.clone())),
+                ))
+                .on_press(Msg::UseFolder(root.clone())),
+        );
+        for worktree in folders {
+            if app
+                .home
+                .project_groups
+                .get(worktree)
+                .is_some_and(|group| group.root_id == *root && worktree != root)
+            {
+                let name = app
+                    .home
+                    .project_groups
+                    .get(worktree)
+                    .and_then(|group| group.worktree.clone())
+                    .unwrap_or_else(|| crate::recent::label(worktree));
+                let worktree_lead = app
+                    .home
+                    .icon_paths
+                    .get(worktree)
+                    .and_then(Option::as_deref)
+                    .map(|path| Lead::Element(ui::project_icon(path, ui::tokens::ICON_XL)))
+                    .unwrap_or(Lead::Icon(icons::FOLDER));
+                list = list.push(
+                    ui::list_row(&look, format!("↳ {name}"))
+                        .light()
+                        .lead(worktree_lead)
+                        .trailing(ui::icon_btn(
+                            &look,
+                            icons::SETTINGS,
+                            "Choose project icon",
+                            IconSize::Sm,
+                            false,
+                            Some(Msg::OpenProjectSettings(worktree.clone())),
+                        ))
+                        .on_press(Msg::UseFolder(worktree.clone())),
+                );
+            }
+        }
+    }
     if app.panes.is_empty() {
         list = list.push(
             ui::list_row(&look, "No sessions yet")
@@ -68,6 +133,37 @@ fn session_row<'a>(app: &'a App, look: &Look, pane: &'a Pane, i: usize) -> Eleme
         Lead::Element(ui::mark(look, letter, bg, fg, ui::tokens::ICON_XL))
     };
     let (word, tone) = state(pane);
+    let ops = app
+        .ops
+        .snapshots
+        .iter()
+        .find(|snapshot| pane.agent_session.as_deref() == Some(snapshot.session_id.as_str()));
+    let secondary = match ops {
+        Some(snapshot) => {
+            let agents = snapshot.running_agents;
+            let plan = snapshot
+                .plan
+                .as_ref()
+                .map(|(_, done, total)| format!("Plan {:.0}/{:.0}", done, total));
+            match (plan, agents) {
+                (Some(plan), agents) if agents > 0 => {
+                    format!(
+                        "{plan} · {agents} agent{}",
+                        if agents == 1 { "" } else { "s" }
+                    )
+                }
+                (Some(plan), _) => plan,
+                (None, agents) if agents > 0 => {
+                    format!(
+                        "{agents} running agent{}",
+                        if agents == 1 { "" } else { "s" }
+                    )
+                }
+                (None, _) => String::new(),
+            }
+        }
+        None => String::new(),
+    };
     let mut item = ui::list_row(look, pane.name.clone())
         .light()
         .lead(lead)
@@ -78,6 +174,8 @@ fn session_row<'a>(app: &'a App, look: &Look, pane: &'a Pane, i: usize) -> Eleme
         .on_press(Msg::Focus(i));
     if let Some(progress) = app.todo_feed.get(&pane.snapshot.session) {
         item = item.secondary(crate::app::todo_feed::progress_line(progress));
+    } else if !secondary.is_empty() {
+        item = item.secondary(secondary);
     }
     item.into()
 }

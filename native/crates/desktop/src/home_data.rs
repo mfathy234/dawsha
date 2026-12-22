@@ -17,14 +17,33 @@ use dawsha_sessions::SessionHomes;
 use dawsha_usage::report::UsageReport;
 use dawsha_usage::service::UsageService;
 use dawsha_usage::window::UsageRange;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 /// The sentence shown when the sessions' folders cannot be found.
 const NO_SESSIONS: &str = "Could not find your home folder.";
 /// The sentence shown when the Dawsha data folder cannot be found.
 const NO_DATA_FOLDER: &str = "Could not find the Dawsha data folder.";
+const REPORT_REFRESH: [Duration; 3] = [
+    Duration::from_secs(10 * 60),
+    Duration::from_secs(5 * 60),
+    Duration::from_secs(30 * 60),
+];
+
+/// Whether each report is due, in yesterday, this week, last week order.
+pub fn reports_due(
+    now: Instant,
+    requested_at: [Option<Instant>; 3],
+    has_reports: bool,
+) -> [bool; 3] {
+    std::array::from_fn(|index| {
+        !has_reports
+            || requested_at[index]
+                .is_none_or(|previous| now.duration_since(previous) >= REPORT_REFRESH[index])
+    })
+}
 
 /// Today's usage: the tiles of today and of the week, and the tokens of each hour today.
 #[derive(Debug, Clone, PartialEq)]
@@ -47,6 +66,8 @@ pub struct HomeLoad {
     pub project_groups: HashMap<String, dawsha_recap::work_worktrees::ProjectGroup>,
     /// Detected folder icon labels.
     pub detected_icons: Result<HashMap<String, Option<String>>, String>,
+    /// Confined selected or detected image paths, ready for the project sidebar.
+    pub icon_paths: HashMap<String, Option<String>>,
 }
 
 /// What Home shows and what it has loaded so far.
@@ -63,12 +84,18 @@ pub struct HomeState {
     pub reports: Option<[WorkReport; 3]>,
     /// Why the work reports could not be read.
     pub reports_error: Option<String>,
+    /// The last request time for yesterday, this week and last week, respectively.
+    pub report_requested_at: [Option<std::time::Instant>; 3],
     /// Worktree ownership for recent folders.
     pub project_groups: HashMap<String, dawsha_recap::work_worktrees::ProjectGroup>,
     /// Detected project icons, by recent folder.
     pub detected_icons: HashMap<String, Option<String>>,
+    /// Confined selected or detected image paths, loaded off the window thread.
+    pub icon_paths: HashMap<String, Option<String>>,
     /// Why a project icon could not be inspected.
     pub icons_error: Option<String>,
+    /// Project whose icon controls are open in the Home settings popover.
+    pub project_settings: Option<String>,
     /// The pull requests read last, or None before the first read finished.
     pub pr: Option<PrLoad>,
     /// Whether a pull request read is running.
@@ -87,6 +114,9 @@ pub fn load_home(
     usage: Option<&UsageLocations>,
     now: i64,
     folders: &[String],
+    cached_reports: Option<&[WorkReport; 3]>,
+    reports_due: [bool; 3],
+    selected_icons: &BTreeMap<String, String>,
 ) -> HomeLoad {
     let (recap, day) = match read_recap(work, folders, now) {
         Ok((recap, items)) => (Ok(recap), Ok(items)),
@@ -96,10 +126,30 @@ pub fn load_home(
         recap,
         day,
         usage: read_usage(usage, now, folders),
-        reports: read_reports(work, folders),
+        reports: read_reports(work, folders, cached_reports, reports_due),
         project_groups: project_groups(folders),
         detected_icons: detect_icons(folders),
+        icon_paths: detect_icon_paths(folders, selected_icons),
     }
+}
+
+/// Resolves each selected or detected icon independently, ignoring one project's failures.
+pub fn detect_icon_paths(
+    folders: &[String],
+    selected: &BTreeMap<String, String>,
+) -> HashMap<String, Option<String>> {
+    folders
+        .iter()
+        .map(|folder| {
+            (
+                folder.clone(),
+                crate::project_icons::resolved_icon_path(
+                    folder,
+                    selected.get(folder).map(String::as_str),
+                ),
+            )
+        })
+        .collect()
 }
 
 fn project_groups(
@@ -119,16 +169,32 @@ fn project_groups(
     )
 }
 
-fn detect_icons(folders: &[String]) -> Result<HashMap<String, Option<String>>, String> {
-    folders
+/// Detects each recent project's icon independently, preserving other folders when one is unreadable.
+pub fn detect_icons(folders: &[String]) -> Result<HashMap<String, Option<String>>, String> {
+    Ok(folders
         .iter()
         .map(|folder| {
-            crate::project_icons::detected_icon_label(folder).map(|label| (folder.clone(), label))
+            (
+                folder.clone(),
+                crate::project_icons::detected_icon_label(folder)
+                    .ok()
+                    .flatten(),
+            )
         })
-        .collect()
+        .collect())
 }
 
-fn read_reports(work: Option<&WorkService>, folders: &[String]) -> Result<[WorkReport; 3], String> {
+pub(crate) fn read_reports(
+    work: Option<&WorkService>,
+    folders: &[String],
+    cached: Option<&[WorkReport; 3]>,
+    due: [bool; 3],
+) -> Result<[WorkReport; 3], String> {
+    if due.iter().all(|read| !read) {
+        return cached
+            .cloned()
+            .ok_or_else(|| "Work reports are not ready yet.".to_string());
+    }
     let service = work.ok_or_else(|| NO_SESSIONS.to_string())?;
     let projects: Vec<WorkProject> = usage_projects(folders)
         .into_iter()
@@ -138,9 +204,33 @@ fn read_reports(work: Option<&WorkService>, folders: &[String]) -> Result<[WorkR
             folder: project.folder,
         })
         .collect();
-    let yesterday = service.report(WorkPeriod::Today, &projects, -1)?;
-    let this_week = service.report(WorkPeriod::Week, &projects, 0)?;
-    let last_week = service.report(WorkPeriod::Week, &projects, -1)?;
+    let periods = [
+        (WorkPeriod::Today, -1),
+        (WorkPeriod::Week, 0),
+        (WorkPeriod::Week, -1),
+    ];
+    let mut reports = Vec::with_capacity(3);
+    for (index, (period, offset)) in periods.into_iter().enumerate() {
+        let report = if due[index] {
+            service.report(period, &projects, offset)?
+        } else {
+            cached
+                .and_then(|reports| reports.get(index))
+                .cloned()
+                .ok_or_else(|| "Work reports are not ready yet.".to_string())?
+        };
+        reports.push(report);
+    }
+    let mut reports = reports.into_iter();
+    let yesterday = reports
+        .next()
+        .ok_or_else(|| "Could not read yesterday's work report.".to_string())?;
+    let this_week = reports
+        .next()
+        .ok_or_else(|| "Could not read this week's work report.".to_string())?;
+    let last_week = reports
+        .next()
+        .ok_or_else(|| "Could not read last week's work report.".to_string())?;
     Ok([yesterday, this_week, last_week])
 }
 

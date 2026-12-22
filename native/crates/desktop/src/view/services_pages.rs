@@ -328,7 +328,7 @@ fn detail(state: &ServicesState, item: &PerfItem, p: Palette) -> Element<'static
             &look,
             column![ui::t(&look, Role::CardTitle, "Process activity"), activity,]
                 .spacing(ui::tokens::SP2)
-        )
+        ),
     ]
     .spacing(ui::tokens::SP2)
     .into()
@@ -341,11 +341,22 @@ fn live_http(state: &ServicesState, item: &PerfItem, look: &Look) -> Element<'st
             ui::t(
                 look,
                 Role::Secondary,
-                "Live HTTP diagnostics are available for external .NET services.",
+                "Live requests are available for local ASP.NET Core services.",
             ),
         )
         .into();
     };
+    if !crate::live_requests::helper_available() {
+        return ui::card(
+            look,
+            ui::t(
+                look,
+                Role::Secondary,
+                "Live requests are not available in this build.",
+            ),
+        )
+        .into();
+    }
     let snapshot = state
         .live_requests
         .as_ref()
@@ -365,13 +376,17 @@ fn live_http(state: &ServicesState, item: &PerfItem, look: &Look) -> Element<'st
             },
         ))
     };
-    let status = snapshot.and_then(|data| data.error.as_deref()).unwrap_or(match snapshot {
-        Some(data) if data.closed => "Live HTTP diagnostics unavailable. Refresh to retry, attach a log file, or open Containers for Docker output.",
-        Some(data) if data.active && data.output.is_empty() => "Listening for new HTTP requests. Send a request to this port.",
-        Some(data) if data.active => "Live HTTP · ASP.NET",
-        Some(_) => "Starting live HTTP diagnostics…",
-        None => "Live HTTP diagnostics are off.",
-    });
+    let status = snapshot
+        .and_then(|data| data.error.as_deref())
+        .unwrap_or(match snapshot {
+            Some(data) if data.closed => "Live request feed unavailable. Refresh to retry.",
+            Some(data) if data.active && data.output.is_empty() => {
+                "Listening for new HTTP requests. Send a request to this port."
+            }
+            Some(data) if data.active => "Live · ASP.NET",
+            Some(_) => "Starting the live request feed…",
+            None => "Live requests are off.",
+        });
     let output = snapshot.map_or_else(
         || ui::empty_line(look, status),
         |data| {
@@ -387,7 +402,7 @@ fn live_http(state: &ServicesState, item: &PerfItem, look: &Look) -> Element<'st
         look,
         column![
             row![
-                ui::t(look, Role::CardTitle, "Live HTTP requests").width(Length::Fill),
+                ui::t(look, Role::CardTitle, "Live requests").width(Length::Fill),
                 button
             ]
             .spacing(ui::tokens::SP2)

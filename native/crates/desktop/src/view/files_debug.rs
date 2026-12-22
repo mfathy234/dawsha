@@ -122,20 +122,28 @@ pub(super) fn panel<'a>(
         );
     }
     if state.confirm_stop_all {
-        let count = state.apps.len();
-        let name = format!(
-            "{count} running {}",
-            if count == 1 { "app" } else { "apps" }
-        );
+        let names = state
+            .apps
+            .iter()
+            .filter(|app| {
+                matches!(
+                    app.status,
+                    dawsha_debug::model::AppStatus::Building
+                        | dawsha_debug::model::AppStatus::Starting
+                        | dawsha_debug::model::AppStatus::Running
+                        | dawsha_debug::model::AppStatus::Stopping
+                )
+            })
+            .map(|app| app.name.clone())
+            .collect::<Vec<_>>();
         return ui::modal(
             &look,
             content,
-            ui::confirm(
+            ui::confirm_many(
                 &look,
                 ui::Verb::Stop,
                 "running apps",
-                &name,
-                "and their processes are stopped.",
+                &names,
                 Msg::Files(FilesMsg::DebugConfirmStopAll(true)),
                 Msg::Files(FilesMsg::DebugConfirmStopAll(false)),
             ),
@@ -176,7 +184,7 @@ fn config_picker<'a>(state: &'a FilesDebugState, look: &Look) -> Element<'a, Msg
     for config in &state.configs {
         rows = rows.push(
             ui::list_row(look, config.name.clone())
-                .secondary(config.group.clone())
+                .secondary(format!("{} · {}", config.group, config.source))
                 .selected(state.selected.as_deref() == Some(config.id.as_str()))
                 .on_press(Msg::Files(FilesMsg::DebugSelect(config.id.clone()))),
         );

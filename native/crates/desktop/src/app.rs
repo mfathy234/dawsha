@@ -909,6 +909,10 @@ pub enum Msg {
     HomeLoaded(Box<HomeLoad>),
     /// Opens the picker for one recent project's icon.
     PickProjectIcon(String),
+    /// Opens the project's Home settings.
+    OpenProjectSettings(String),
+    /// Closes the project settings popover.
+    CloseProjectSettings,
     /// Removes a picked icon so the folder's detected icon can be used again.
     UseDetectedProjectIcon(String),
     /// The chosen project icon passed validation, or the picker was cancelled.
@@ -1336,6 +1340,12 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::UsageLoaded(result) => usage_loaded(app, result),
         Msg::HomeLoaded(load) => home_loaded(app, *load),
         Msg::PickProjectIcon(folder) => return home::pick_project_icon(app, folder),
+        Msg::OpenProjectSettings(folder) => {
+            if app.settings.recent_folders.contains(&folder) {
+                app.home.project_settings = Some(folder);
+            }
+        }
+        Msg::CloseProjectSettings => app.home.project_settings = None,
         Msg::UseDetectedProjectIcon(folder) => home::use_detected_project_icon(app, &folder),
         Msg::ProjectIconPicked { folder, result } => {
             home::project_icon_picked(app, &folder, result)

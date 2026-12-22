@@ -205,7 +205,7 @@ fn logs_body(state: &ServicesState, p: Palette) -> Column<'_, Msg> {
                     &look,
                     Role::CardTitle,
                     Ink::Text,
-                    format!("{} Â· :{}", log.name, log.port),
+                    format!("{} · :{}", log.name, log.port),
                 ),
                 Space::new().width(Length::Fill),
                 ui::btn(&look, Kind::Default, "Release log")

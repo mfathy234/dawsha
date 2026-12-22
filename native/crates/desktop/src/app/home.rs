@@ -29,9 +29,29 @@ pub(super) fn home_read(app: &mut App) -> Task<Msg> {
     let work = app.home.work.clone();
     let usage = app.locations.usage.clone();
     let folders = app.settings.recent_folders.clone();
+    let selected_icons = app.settings.project_icons.clone();
     let now = now_millis();
+    let at = Instant::now();
+    let reports_due =
+        crate::home_data::reports_due(at, app.home.report_requested_at, app.home.reports.is_some());
+    for (index, due) in reports_due.iter().copied().enumerate() {
+        if due {
+            app.home.report_requested_at[index] = Some(at);
+        }
+    }
+    let cached_reports = app.home.reports.clone();
     Task::perform(
-        async move { load_home(work.as_deref(), usage.as_ref(), now, &folders) },
+        async move {
+            load_home(
+                work.as_deref(),
+                usage.as_ref(),
+                now,
+                &folders,
+                cached_reports.as_ref(),
+                reports_due,
+                &selected_icons,
+            )
+        },
         |load| Msg::HomeLoaded(Box::new(load)),
     )
 }
@@ -119,6 +139,7 @@ pub(super) fn home_loaded(app: &mut App, load: HomeLoad) {
         Err(error) => app.home.usage_error = Some(error),
     }
     app.home.project_groups = load.project_groups;
+    app.home.icon_paths = load.icon_paths;
     match load.detected_icons {
         Ok(icons) => {
             app.home.detected_icons = icons;
@@ -139,7 +160,10 @@ pub(super) fn reports_loaded(
             app.home.reports = Some(reports);
             app.home.reports_error = None;
         }
-        Err(error) => app.home.reports_error = Some(error),
+        Err(error) => {
+            app.home.reports_error = Some(error);
+            app.home.report_requested_at = [None; 3];
+        }
     }
 }
 

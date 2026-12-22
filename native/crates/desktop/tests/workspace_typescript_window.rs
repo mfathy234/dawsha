@@ -159,7 +159,9 @@ fn cancelling_navigation_drops_its_late_answer() {
     assert!(app.files.nav_request_id.is_none());
     assert!(app.files.nav_panel.is_none());
     assert!(app.files.notice.is_none());
-    let _view = dawsha_desktop::view::view(&app, window::Id::unique());
+    {
+        let _view = dawsha_desktop::view::view(&app, window::Id::unique());
+    }
 }
 
 #[test]
@@ -207,10 +209,13 @@ fn an_older_typescript_choice_cannot_replace_the_latest_one() {
         Msg::Files(FilesMsg::NavigationWorkspaceTypescriptChanged(
             11,
             folder.clone(),
-            Ok(Some(WorkspaceTypescriptStatus {
-                path: "C:/project/node_modules/typescript/lib/tsserver.js".into(),
-                approved: true,
-            })),
+            Ok((
+                Some(WorkspaceTypescriptStatus {
+                    path: "C:/project/node_modules/typescript/lib/tsserver.js".into(),
+                    approved: true,
+                }),
+                None,
+            )),
         )),
     );
 
@@ -331,6 +336,57 @@ fn stale_callers_window_result_is_applied_only_to_the_request_folder() {
     );
     assert_eq!(app.files.stale_callers, Some(report));
     let _view = dawsha_desktop::view::view(&app, window::Id::unique());
+}
+
+#[test]
+fn stale_callers_command_opens_the_searchable_files_window() {
+    let folder = folder();
+    let mut app = app(&folder);
+    let _task = update(&mut app, Msg::Files(FilesMsg::StaleCallersRun));
+    assert_eq!(
+        app.files
+            .stale_callers_request
+            .as_ref()
+            .map(|(_, project)| project.as_str()),
+        Some(folder.as_str())
+    );
+    {
+        let _view = dawsha_desktop::view::view(&app, window::Id::unique());
+    }
+    let _ = update(
+        &mut app,
+        Msg::Files(FilesMsg::StaleCallersSearch("Arabic".into())),
+    );
+    assert_eq!(app.files.stale_callers_query, "Arabic");
+    let _view = dawsha_desktop::view::view(&app, window::Id::unique());
+}
+
+#[test]
+fn workspace_typescript_restart_uses_only_an_open_file_from_its_project() {
+    let first = folder();
+    let second = format!("{first}-other");
+    let mut app = app(&first);
+    let first_path = "src/Arabic-ملف.ts";
+    app.files.tabs[0].path = first_path.to_string();
+    app.files.editors.insert(
+        first_path.to_string(),
+        EditorDocument::from_bytes("const name = 'عربي';".as_bytes(), first_path)
+            .expect("an Arabic TypeScript document loads"),
+    );
+    assert_eq!(
+        dawsha_desktop::app::files::navigation::open_typescript_path(&app.files, &first).as_deref(),
+        Some(first_path)
+    );
+
+    app.files.set_folder(Some(second.clone()));
+    assert_eq!(
+        dawsha_desktop::app::files::navigation::open_typescript_path(&app.files, &first).as_deref(),
+        Some(first_path)
+    );
+    assert_eq!(
+        dawsha_desktop::app::files::navigation::open_typescript_path(&app.files, &second),
+        None
+    );
 }
 
 #[test]

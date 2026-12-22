@@ -1,12 +1,11 @@
 //! Captures bounded ASP.NET request rows from the verified owner of a local development port.
 
-use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver, TryRecvError};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::mpsc::{self, Receiver, TryRecvError, TrySendError};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -15,9 +14,13 @@ use dawsha_services::dev_ports::DevPort;
 const LEASE: Duration = Duration::from_secs(15);
 const STOP_GRACE: Duration = Duration::from_secs(2);
 const MAX_ROWS: usize = 400;
+const EVENT_CAPACITY: usize = 256;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-include!(concat!(env!("OUT_DIR"), "/request_feed_assets.rs"));
+/// Returns whether the packaged live request helper is beside the running executable.
+pub fn helper_available() -> bool {
+    helper_directory().is_some_and(|directory| directory.join("RequestFeed.dll").is_file())
+}
 
 /// The bounded rows and connection status for one request feed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,6 +91,33 @@ pub fn is_dotnet_command(command: &str) -> bool {
     })
 }
 
+/// Whether a request-feed lease has passed its last-read deadline.
+pub fn lease_expired(lease_until: Instant, now: Instant) -> bool {
+    now >= lease_until
+}
+
+/// Stops and reaps a child process after its request-feed lease expires.
+pub fn stop_child(child: &mut Child) -> Result<(), String> {
+    match child.try_wait() {
+        Ok(Some(_)) => return Ok(()),
+        Ok(None) => {}
+        Err(error) => return Err(format!("Could not check the live request helper: {error}")),
+    }
+    if let Err(kill_error) = child.kill() {
+        return match child.try_wait() {
+            Ok(Some(_)) => Ok(()),
+            Ok(None) => Err(format!(
+                "Could not stop the live request helper: {kill_error}"
+            )),
+            Err(error) => Err(format!("Could not check the live request helper: {error}")),
+        };
+    }
+    child
+        .wait()
+        .map(|_| ())
+        .map_err(|error| format!("Could not reap the live request helper: {error}"))
+}
+
 /// A process-safe manager for one leased live request reader.
 pub struct LiveRequests {
     state: Arc<Mutex<State>>,
@@ -114,8 +144,10 @@ struct Reader {
 impl LiveRequests {
     /// Creates a reader manager without starting a process.
     pub fn new() -> Self {
+        let state = Arc::new(Mutex::new(State { reader: None }));
+        spawn_lease_reaper(Arc::downgrade(&state));
         Self {
-            state: Arc::new(Mutex::new(State { reader: None })),
+            state,
             generation: AtomicU64::new(0),
         }
     }
@@ -298,7 +330,8 @@ fn verified_owner(ports: &[DevPort], pid: u32, port: u16, started_at: i64) -> Op
 }
 
 fn start_reader(owner: &DevPort) -> Result<Reader, String> {
-    let directory = extract_assets()?;
+    let directory = helper_directory()
+        .ok_or_else(|| "Live requests are not available in this build.".to_string())?;
     let dotnet = resolve_dotnet().ok_or_else(|| "The .NET runtime was not found.".to_string())?;
     let started_at = owner
         .started_at
@@ -339,17 +372,16 @@ fn start_reader(owner: &DevPort) -> Result<Reader, String> {
             };
         }
     };
-    let (sender, events) = mpsc::channel();
+    let (sender, events) = mpsc::sync_channel(EVENT_CAPACITY);
     let reader_thread = thread::Builder::new()
         .name("dawsha-http-feed".to_string())
         .spawn(move || {
             for line in BufReader::new(stdout).lines() {
                 match line {
-                    Ok(line) => {
-                        if sender.send(line).is_err() {
-                            break;
-                        }
-                    }
+                    Ok(line) => match sender.try_send(line) {
+                        Ok(()) | Err(TrySendError::Full(_)) => {}
+                        Err(TrySendError::Disconnected(_)) => break,
+                    },
                     _ => break,
                 }
             }
@@ -409,8 +441,40 @@ fn receive_rows(reader: &mut Reader) {
             }
         }
     }
-    if Instant::now() >= reader.lease_until {
+    if lease_expired(reader.lease_until, Instant::now()) {
         reader.closed = true;
+    }
+}
+
+fn spawn_lease_reaper(state: Weak<Mutex<State>>) {
+    let result = thread::Builder::new()
+        .name("dawsha-request-feed-lease".to_string())
+        .spawn(move || loop {
+            thread::sleep(Duration::from_millis(250));
+            let Some(state) = state.upgrade() else {
+                break;
+            };
+            let expired = {
+                let mut state = lock(&state);
+                if state
+                    .reader
+                    .as_ref()
+                    .is_some_and(|reader| lease_expired(reader.lease_until, Instant::now()))
+                {
+                    state.reader.take()
+                } else {
+                    None
+                }
+            };
+            if let Some(reader) = expired {
+                let mut slot = Some(reader);
+                if let Err(error) = stop_reader(&mut slot) {
+                    eprintln!("Could not stop expired live HTTP diagnostics: {error}");
+                }
+            }
+        });
+    if let Err(error) = result {
+        eprintln!("Could not monitor live HTTP diagnostics lease: {error}");
     }
 }
 
@@ -441,39 +505,17 @@ fn kill_reader(slot: &mut Option<Reader>, cause: String) -> Result<(), String> {
     let Some(reader) = slot.as_mut() else {
         return Ok(());
     };
-    match reader.process.kill() {
+    match stop_child(&mut reader.process) {
         Ok(()) => {
-            reader.process.wait().map_err(|error| {
-                format!("Could not finish stopping live HTTP diagnostics: {error}")
-            })?;
             slot.take();
             Ok(())
         }
-        Err(kill_error) => match reader.process.try_wait() {
-            Ok(Some(_)) => {
-                slot.take();
-                Ok(())
-            }
-            Ok(None) => Err(format!("{cause} Could not stop it: {kill_error}")),
-            Err(wait_error) => Err(format!("{cause} Could not check it: {wait_error}")),
-        },
+        Err(error) => Err(format!("{cause} {error}")),
     }
 }
 
-fn extract_assets() -> Result<PathBuf, String> {
-    let directory = std::env::temp_dir()
-        .join("Dawsha")
-        .join(format!("request-feed-{}", std::process::id()));
-    fs::create_dir_all(&directory)
-        .map_err(|_| "Could not prepare live HTTP diagnostics.".to_string())?;
-    for (name, contents) in FILES {
-        if name.contains(['/', '\\']) || *name == "." || *name == ".." {
-            return Err("The live HTTP diagnostics files are invalid.".to_string());
-        }
-        fs::write(directory.join(name), contents)
-            .map_err(|_| "Could not prepare live HTTP diagnostics.".to_string())?;
-    }
-    Ok(directory)
+fn helper_directory() -> Option<PathBuf> {
+    std::env::current_exe().ok()?.parent().map(PathBuf::from)
 }
 
 fn resolve_dotnet() -> Option<PathBuf> {
@@ -484,6 +526,7 @@ fn resolve_dotnet() -> Option<PathBuf> {
     };
     let path = std::env::var_os("PATH")?;
     std::env::split_paths(&path)
+        .filter(|directory| directory.is_absolute())
         .map(|directory| directory.join(name))
         .find(|candidate| candidate.is_file())
 }

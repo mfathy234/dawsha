@@ -23,6 +23,7 @@ pub mod motion;
 pub mod pane;
 pub mod pip;
 pub mod press;
+pub mod project_icon;
 pub mod segmented;
 pub mod select;
 pub mod slide;
@@ -54,6 +55,7 @@ pub use look::{Ink, Look};
 pub use markdown::{image_preview, markdown_table, markdown_text, svg_preview};
 pub use menu::{menu, menu_group, menu_item, menu_separator, popup_layer, toast, Anchor};
 pub use pane::{pane_frame, pane_header, pane_title};
+pub use project_icon::project_icon;
 pub use segmented::{segment, segmented, SegStyle};
 pub use select::{menu as select_menu, select as select_button};
 pub use states::{

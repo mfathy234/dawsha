@@ -9,6 +9,49 @@ use serde_json::{json, Value};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
+struct TsDeps;
+
+impl dawsha_lsp::servers::DetectDeps for TsDeps {
+    fn find_executable(&self, _name: &str) -> Option<std::path::PathBuf> {
+        None
+    }
+    fn can_install_csharp(&self) -> bool {
+        false
+    }
+    fn bundled_typescript(&self) -> Option<dawsha_lsp::servers::Bundled> {
+        Some(dawsha_lsp::servers::Bundled {
+            cli: std::path::PathBuf::from("/fake/tsserver/cli.mjs"),
+            tsserver: std::path::PathBuf::from("/fake/tsserver/tsserver.js"),
+        })
+    }
+    fn exists(&self, _path: &std::path::Path) -> bool {
+        false
+    }
+    fn workspace_typescript_approved(
+        &self,
+        _folder: &std::path::Path,
+        _tsserver: &std::path::Path,
+    ) -> bool {
+        false
+    }
+    fn solution_for(
+        &self,
+        _folder: &std::path::Path,
+        _file: &std::path::Path,
+    ) -> Option<std::path::PathBuf> {
+        None
+    }
+    fn node(&self) -> Option<dawsha_lsp::servers::NodeCommand> {
+        Some(dawsha_lsp::servers::NodeCommand {
+            command: "/fake/node".into(),
+            env: Vec::new(),
+        })
+    }
+    fn log_directory(&self, root: &std::path::Path) -> std::path::PathBuf {
+        root.join("logs")
+    }
+}
+
 struct Sink {
     states: Mutex<mpsc::Sender<StateEvent>>,
     diagnostics: Mutex<mpsc::Sender<DiagnosticsEvent>>,
@@ -90,6 +133,51 @@ fn a_file_without_a_server_language_is_not_opened() {
     assert!(service
         .open(&folder_text, "readme.md", 1, "# hi".to_string())
         .is_none());
+}
+
+#[test]
+fn workspace_typescript_restart_uses_an_open_project_file_with_a_fake_server() {
+    let folder = temp_dir("svc-ts-restart");
+    write(&folder, "src/main.ts", "const value = 'عربي';\n");
+    let folder_text = folder.to_string_lossy().into_owned();
+    let (state_tx, _states) = mpsc::channel();
+    let (diag_tx, _diag_rx) = mpsc::channel();
+    let sink = Sink {
+        states: Mutex::new(state_tx),
+        diagnostics: Mutex::new(diag_tx),
+    };
+    let launcher = Arc::new(FakeLauncher::new(always(json!(null))));
+    let options = HostOptions {
+        idle: Duration::from_secs(600),
+        max_per_language: 2,
+        request: Duration::from_secs(5),
+        start: Duration::from_secs(5),
+        stop: Duration::from_millis(200),
+    };
+    let service = LspService::new(options, launcher.clone(), Arc::new(TsDeps), Arc::new(sink));
+    assert!(service
+        .open(
+            &folder_text,
+            "src/main.ts",
+            1,
+            "const value = 'عربي';\n".into()
+        )
+        .is_some());
+    assert!(service
+        .restart(
+            &folder_text,
+            "C:/project/node_modules/typescript/lib/tsserver.js"
+        )
+        .is_none());
+    assert!(service.restart(&folder_text, "src/main.ts").is_some());
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while launcher.launches.load(std::sync::atomic::Ordering::SeqCst) < 2
+        && std::time::Instant::now() < deadline
+    {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(launcher.launches.load(std::sync::atomic::Ordering::SeqCst) >= 2);
+    service.shutdown();
 }
 
 #[test]

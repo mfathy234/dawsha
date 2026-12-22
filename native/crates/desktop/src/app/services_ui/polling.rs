@@ -94,6 +94,23 @@ pub fn services_tick(app: &mut App, now: Instant) -> Task<Msg> {
                         }
                     }
                 }
+                let still_listed = pages::perf_list(&app.services)
+                    .iter()
+                    .any(|item| item.key == *key);
+                if !still_listed {
+                    let runtime = Arc::clone(&app.services.runtime);
+                    let ticket = runtime.cancel_live_requests();
+                    if let Some(ticket) = ticket {
+                        app.services.live_requests_ticket = ticket;
+                        tasks.push(Task::perform(
+                            async move { runtime.stop_live_requests(ticket) },
+                            |result| wrap(ServicesMsg::LiveRequestsStopped(result)),
+                        ));
+                    }
+                    app.services.live_requests = None;
+                    app.services.live_requests_next = None;
+                    app.services.live_requests_busy = false;
+                }
             }
         }
         if ui::due(

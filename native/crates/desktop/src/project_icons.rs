@@ -19,6 +19,33 @@ pub fn detected_icon_label(folder: &str) -> Result<Option<String>, String> {
         .transpose()
 }
 
+/// Detects a project icon and returns its plain, confined path for rendering.
+pub fn detected_icon_path(folder: &str) -> Result<Option<String>, String> {
+    let root = std::fs::canonicalize(folder)
+        .map_err(|_| "Could not read the project folder.".to_string())?;
+    let Some(found) = find_icon(&root)? else {
+        return Ok(None);
+    };
+    if !found.starts_with(&root) {
+        return Ok(None);
+    }
+    Ok(Some(
+        dawsha_services::run_paths::plain_path(found)
+            .to_string_lossy()
+            .into_owned(),
+    ))
+}
+
+/// Resolves the saved project icon when valid, otherwise the icon detected in that project.
+pub fn resolved_icon_path(folder: &str, selected: Option<&str>) -> Option<String> {
+    if let Some(path) = selected {
+        if let Ok(path) = validate_project_icon(folder, path) {
+            return Some(path);
+        }
+    }
+    detected_icon_path(folder).ok().flatten()
+}
+
 /// Validates a picked image, resolves links, and returns its plain path inside the project.
 pub fn validate_project_icon(folder: &str, path: &str) -> Result<String, String> {
     let root = std::fs::canonicalize(folder)

@@ -7,7 +7,9 @@ use std::fs;
 use common::{folder_text, temp_folder};
 use dawsha_debug::breakpoints::BreakpointStore;
 use dawsha_debug::config_file::{custom_id, from_input, read_stored, write_stored, RUN_FILE};
-use dawsha_debug::configs::{config_list, list_configs, remove_config, save_config};
+use dawsha_debug::configs::{
+    config_list, is_package_manifest, list_configs, remove_config, save_config,
+};
 use dawsha_debug::model::{CustomConfigInput, SourceBreakpoint};
 use dawsha_debug::selected::SelectedStore;
 use dawsha_debug::trust::{config_hash, TrustStore, TrustedFields};
@@ -52,6 +54,15 @@ fn trust_hash_changes_when_the_command_changes() {
     };
     assert_eq!(config_hash(&base), config_hash(&reordered_env));
     assert_ne!(config_hash(&base), config_hash(&changed));
+}
+
+#[test]
+fn package_manifest_match_requires_the_whole_file_name_on_windows_and_posix_paths() {
+    assert!(is_package_manifest("package.json"));
+    assert!(is_package_manifest(r"C:\repo\package.json"));
+    assert!(is_package_manifest("apps/web/PACKAGE.JSON"));
+    assert!(!is_package_manifest("package.json.backup"));
+    assert!(!is_package_manifest("my-package.json"));
 }
 
 #[test]

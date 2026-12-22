@@ -84,6 +84,10 @@ fn home_load_reaches_worktree_groups_and_all_three_work_reports() {
                 root_text.clone(),
                 Some(".dawsha/icon.svg".into()),
             )])),
+            icon_paths: HashMap::from([(
+                root_text.clone(),
+                Some(root.join(".dawsha/icon.svg").to_string_lossy().into_owned()),
+            )]),
         })),
     );
     assert_eq!(
@@ -94,6 +98,32 @@ fn home_load_reaches_worktree_groups_and_all_three_work_reports() {
     assert_eq!(
         app.home.detected_icons[&root.to_string_lossy().into_owned()],
         Some(".dawsha/icon.svg".into())
+    );
+    assert!(app.home.icon_paths[&root.to_string_lossy().into_owned()]
+        .as_deref()
+        .is_some_and(
+            |path| path.ends_with(".dawsha\\icon.svg") || path.ends_with(".dawsha/icon.svg")
+        ));
+    let _view = dawsha_desktop::view::view(&app, window::Id::unique());
+    fs::remove_dir_all(root).expect("temporary project folder is removed");
+}
+
+#[test]
+fn one_unreadable_recent_folder_does_not_hide_other_project_icons() {
+    let root = std::env::temp_dir().join(format!("dawsha-home-icons-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(root.join("public")).expect("valid project is available");
+    fs::write(root.join("public/favicon.svg"), "<svg/>").expect("icon is available");
+    let valid = root.to_string_lossy().into_owned();
+    let missing = root.join("missing").to_string_lossy().into_owned();
+    let icons = dawsha_desktop::home_data::detect_icons(&[valid.clone(), missing])
+        .expect("per-folder icon failures are ignored");
+    let mut app = App::new(None, String::new(), Settings::default());
+    app.layout = Layout::Home;
+    app.home.detected_icons = icons;
+    assert_eq!(
+        app.home.detected_icons[&valid].as_deref(),
+        Some("public/favicon.svg")
     );
     let _view = dawsha_desktop::view::view(&app, window::Id::unique());
     fs::remove_dir_all(root).expect("temporary project folder is removed");
@@ -112,6 +142,11 @@ fn project_icon_picker_message_saves_only_a_valid_project_local_file() {
     let mut app = App::new(None, String::new(), Settings::default());
     app.settings_file = None;
     app.settings.recent_folders = vec![folder.clone()];
+    let _ = update(&mut app, Msg::OpenProjectSettings(folder.clone()));
+    assert_eq!(app.home.project_settings.as_deref(), Some(folder.as_str()));
+    {
+        let _settings_view = dawsha_desktop::view::view(&app, window::Id::unique());
+    }
     let valid =
         dawsha_desktop::project_icons::validate_project_icon(&folder, &icon.to_string_lossy())
             .expect("local icon passes validation");
@@ -126,6 +161,77 @@ fn project_icon_picker_message_saves_only_a_valid_project_local_file() {
         app.settings.project_icons.get(&folder),
         Some(&icon.to_string_lossy().into_owned())
     );
+    let _ = update(&mut app, Msg::CloseProjectSettings);
+    assert!(app.home.project_settings.is_none());
     let _view = dawsha_desktop::view::view(&app, window::Id::unique());
     fs::remove_dir_all(root).expect("temporary project folder is removed");
+}
+
+#[test]
+fn running_agent_plan_data_reaches_the_session_sidebar() {
+    let mut app = App::new(None, String::new(), Settings::default());
+    app.layout = Layout::Home;
+    let session = dawsha_core::ids::SessionId(41);
+    app.panes.push(dawsha_desktop::pane::Pane::new(
+        dawsha_core::snapshot::Snapshot {
+            session,
+            generation: 1,
+            seq: 0,
+            cols: 10,
+            rows: 1,
+            lines: vec![String::new()],
+            styles: Vec::new(),
+            cursor: dawsha_core::snapshot::Cursor { row: 0, col: 0 },
+        },
+        dawsha_desktop::pane::Kind::Claude,
+    ));
+    app.panes[0].agent_session = Some("ops-session".into());
+    app.ops
+        .snapshots
+        .push(dawsha_desktop::ops_feed::OpsSnapshot {
+            session_id: "ops-session".into(),
+            updated_at: 1,
+            ended: false,
+            model: None,
+            plan: Some((Some("Build".into()), 2.0, 5.0)),
+            running_agents: 1,
+            files: Vec::new(),
+            latest_check: None,
+        });
+    {
+        let _view = dawsha_desktop::view::view(&app, window::Id::unique());
+    }
+    app.layout = Layout::Grid;
+    let _pane_view = dawsha_desktop::view::view(&app, window::Id::unique());
+}
+
+#[test]
+fn home_work_reports_keep_electron_refresh_intervals() {
+    let requested = std::time::Instant::now();
+    assert_eq!(
+        dawsha_desktop::home_data::reports_due(
+            requested + std::time::Duration::from_secs(5 * 60),
+            [Some(requested); 3],
+            true,
+        ),
+        [false, true, false]
+    );
+    assert_eq!(
+        dawsha_desktop::home_data::reports_due(
+            requested + std::time::Duration::from_secs(10 * 60),
+            [Some(requested); 3],
+            true,
+        ),
+        [true, true, false]
+    );
+    assert_eq!(
+        dawsha_desktop::home_data::reports_due(
+            requested + std::time::Duration::from_secs(30 * 60),
+            [Some(requested); 3],
+            true,
+        ),
+        [true; 3]
+    );
+    let app = App::new(None, String::new(), Settings::default());
+    let _view = dawsha_desktop::view::view(&app, window::Id::unique());
 }

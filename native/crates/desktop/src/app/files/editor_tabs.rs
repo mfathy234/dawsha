@@ -86,8 +86,18 @@ pub(super) fn update(app: &mut App, message: FilesMsg) -> Option<Task<Msg>> {
             app.files.editor_scroll_offset = offset.max(0.0);
             app.files.editor_viewport_height = height.max(0.0);
         }
-        FilesMsg::EditorSaved(path, sent, result) => {
-            return Some(editor_ops::saved(app, &path, &sent, result))
+        FilesMsg::EditorSaved(folder, path, sent, result) => {
+            if app.files.folder.as_deref() == Some(folder.as_str()) {
+                return Some(editor_ops::saved(app, &folder, &path, &sent, result));
+            }
+            if let Some(hidden) = app.files.folder_states.remove(&folder) {
+                let visible = std::mem::replace(&mut app.files, *hidden);
+                let task = editor_ops::saved(app, &folder, &path, &sent, result);
+                let completed = std::mem::replace(&mut app.files, visible);
+                app.files.folder_states.insert(folder, Box::new(completed));
+                return Some(task);
+            }
+            return Some(Task::none());
         }
         FilesMsg::DiskRead(folder, seen) => disk::apply(&mut app.files, &folder, seen),
         FilesMsg::DiskReview(path) => disk::review(&mut app.files, &path),

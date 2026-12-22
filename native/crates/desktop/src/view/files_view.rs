@@ -90,93 +90,6 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
         if let Some(notice) = disk_notice(&app.files, &look) {
             editor = editor.push(notice);
         }
-        if let (Some(folder), Some(path)) = (app.files.folder.as_ref(), app.files.active_path()) {
-            if dawsha_lsp::types::Language::for_path(path).is_some() {
-                let restarting = app.files.language_restart.as_ref().is_some_and(
-                    |(_, pending_folder, pending_path)| {
-                        pending_folder == folder && pending_path == path
-                    },
-                );
-                let restart = ui::btn(
-                    &look,
-                    Kind::Default,
-                    if restarting {
-                        "Restarting language server"
-                    } else {
-                        "Restart language server"
-                    },
-                );
-                let restart = if restarting {
-                    restart
-                } else {
-                    restart.on_press(Msg::Files(FilesMsg::NavigationRestart(
-                        folder.clone(),
-                        path.to_string(),
-                    )))
-                };
-                let install = if dawsha_lsp::types::Language::for_path(path)
-                    == Some(dawsha_lsp::types::Language::CSharp)
-                    && app.files.language_can_install
-                {
-                    let installing = app
-                        .files
-                        .language_install
-                        .as_ref()
-                        .is_some_and(|(_, pending_folder)| pending_folder == folder);
-                    let button = ui::btn(
-                        &look,
-                        if installing {
-                            Kind::Default
-                        } else {
-                            Kind::Primary
-                        },
-                        if installing { "Installing" } else { "Install" },
-                    );
-                    Some(if installing {
-                        button
-                    } else {
-                        button.on_press(Msg::Files(FilesMsg::NavigationInstall(folder.clone())))
-                    })
-                } else {
-                    None
-                };
-                let controls = row![
-                    ui::tc(
-                        &look,
-                        Role::Secondary,
-                        Ink::Text2,
-                        app.files
-                            .language_status
-                            .as_deref()
-                            .unwrap_or("")
-                            .to_string(),
-                    ),
-                    Space::new().width(Length::Fill),
-                    restart,
-                ]
-                .spacing(ui::tokens::SP2)
-                .wrap();
-                editor = editor.push(controls);
-                if let Some(install) = install {
-                    editor = editor.push(row![install].wrap());
-                }
-                let stale = ui::btn(
-                    &look,
-                    Kind::Default,
-                    if app.files.stale_callers_request.is_some() {
-                        "Checking changed symbols"
-                    } else {
-                        "Find stale callers"
-                    },
-                );
-                let stale = if app.files.stale_callers_request.is_some() {
-                    stale
-                } else {
-                    stale.on_press(Msg::Files(FilesMsg::StaleCallersRun))
-                };
-                editor = editor.push(row![stale].wrap());
-            }
-        }
         if let Some(status) = &app.files.workspace_typescript {
             let busy = app.files.workspace_typescript_action.is_some();
             let action = if busy {
@@ -190,39 +103,47 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
                     ui::btn(&look, Kind::Default, "Use the bundled TypeScript")
                 }
             } else {
-                ui::btn(&look, Kind::Primary, "Use this workspace's TypeScript").on_press(
-                    Msg::Files(FilesMsg::NavigationWorkspaceTypescriptPrompt(true)),
-                )
+                ui::btn(&look, Kind::Primary, "Run it").on_press(Msg::Files(
+                    FilesMsg::NavigationWorkspaceTypescriptPrompt(true),
+                ))
             };
-            editor = editor.push(ui::card(
+            editor = editor.push(ui::callout(
                 &look,
-                column![
-                    ui::t(
-                        &look,
-                        Role::CardTitle,
-                        if status.approved {
-                            "Running this workspace's TypeScript"
-                        } else {
-                            "This project has its own TypeScript"
-                        },
-                    ),
-                    ui::tc(
-                        &look,
-                        Role::Secondary,
-                        Ink::Text2,
-                        if status.approved {
-                            status.path.clone()
-                        } else {
-                            format!(
-                                "The editor uses its bundled TypeScript. Switching runs {}.",
-                                status.path
-                            )
-                        },
-                    ),
-                    row![action].wrap(),
-                ]
-                .spacing(ui::tokens::SP2),
+                ui::Severity::Info,
+                format!(
+                    "{} · {}",
+                    if status.approved {
+                        "Using workspace TypeScript"
+                    } else {
+                        "Workspace TypeScript available"
+                    },
+                    status.path
+                ),
+                Some(action.into()),
             ));
+        }
+        if let (Some(folder), Some(path), Some(status)) = (
+            app.files.folder.as_ref(),
+            app.files.active_path(),
+            app.files.language_status.as_deref(),
+        ) {
+            let failed = status == "Stopped" || status == "No language server";
+            if failed {
+                let action = if app.files.language_can_install {
+                    ui::btn(&look, Kind::Primary, "Install")
+                        .on_press(Msg::Files(FilesMsg::NavigationInstall(folder.clone())))
+                } else {
+                    ui::btn(&look, Kind::Default, "Restart").on_press(Msg::Files(
+                        FilesMsg::NavigationRestart(folder.clone(), path.to_string()),
+                    ))
+                };
+                editor = editor.push(ui::callout(
+                    &look,
+                    ui::Severity::Warning,
+                    format!("The language server needs attention: {status}"),
+                    Some(action.into()),
+                ));
+            }
         }
         let viewer = files_viewer::viewer(
             &app.files,
@@ -236,40 +157,58 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
             viewer
         };
         editor = editor.push(viewer).push(problems);
-        if let (Some(folder), Some(path)) = (app.files.folder.as_ref(), app.files.active_path()) {
-            let history = app
-                .files
-                .file_log
-                .as_ref()
-                .filter(|(loaded_folder, loaded_path, _)| {
-                    loaded_folder == folder && loaded_path == path
-                });
-            editor = editor.push(file_history(history, path, p));
+        let editor =
+            if app.files.stale_callers_request.is_some() || app.files.stale_callers.is_some() {
+                ui::modal(
+                    &look,
+                    editor,
+                    stale_callers_dialog(&app.files, &look),
+                    Msg::Files(FilesMsg::StaleCallersCancel),
+                )
+            } else {
+                editor.into()
+            };
+        if app.files.activity_open {
+            row![
+                iced::widget::container(editor).width(Length::Fill),
+                iced::widget::container(file_activity_panel(&app.files, &look))
+                    .width(Length::Fixed(300.0))
+                    .height(Length::Fill)
+            ]
+            .spacing(ui::tokens::SP2)
+            .height(Length::Fill)
+            .into()
+        } else {
+            editor
         }
-        editor.into()
     };
     let right_content = if app.files.workspace_typescript_prompt.is_some() {
         if let (Some(folder), Some(status)) = (
             app.files.workspace_typescript_prompt.as_ref(),
             app.files.workspace_typescript.as_ref(),
         ) {
-            ui::modal(
+            let cancel = Msg::Files(FilesMsg::NavigationWorkspaceTypescriptPrompt(false));
+            let body: Element<'static, Msg> = column![
+                ui::t(&look, Role::Body, "The language server will run code from this project. Continue only if you trust it."),
+                ui::t(&look, Role::MonoSm, status.path.clone()),
+            ].spacing(ui::tokens::SP2).into();
+            let confirm = ui::dialog_frame(
                 &look,
-                right_content,
-                ui::confirm(
-                    &look,
-                    ui::Verb::Run,
-                    "TypeScript server",
-                    &status.path,
-                    "runs code from this project. Continue only if you trust it.",
-                    Msg::Files(FilesMsg::NavigationWorkspaceTypescriptChoose(
-                        folder.clone(),
-                        true,
-                    )),
-                    Msg::Files(FilesMsg::NavigationWorkspaceTypescriptPrompt(false)),
-                ),
-                Msg::Files(FilesMsg::NavigationWorkspaceTypescriptPrompt(false)),
-            )
+                "Use this workspace's TypeScript?",
+                body,
+                vec![
+                    ui::btn(&look, Kind::Default, "Cancel")
+                        .on_press(cancel.clone())
+                        .into(),
+                    ui::btn(&look, Kind::Primary, "Run it")
+                        .on_press(Msg::Files(FilesMsg::NavigationWorkspaceTypescriptChoose(
+                            folder.clone(),
+                            true,
+                        )))
+                        .into(),
+                ],
+            );
+            ui::modal(&look, right_content, confirm, cancel)
         } else {
             right_content
         }
@@ -288,41 +227,121 @@ pub(super) fn files_view(app: &App, p: Palette) -> Element<'_, Msg> {
     .into()
 }
 
-fn file_history(
-    history: Option<&crate::files_ui::FileLogState>,
-    path: &str,
-    p: Palette,
-) -> Element<'static, Msg> {
-    let look = Look::new(p);
-    let body: Element<'static, Msg> = match history.map(|(_, _, result)| result) {
-        None => ui::t(&look, Role::Secondary, "Loading file history…").into(),
-        Some(Err(error)) => ui::tc(&look, Role::Secondary, Ink::Danger, error.clone()).into(),
-        Some(Ok(commits)) if commits.is_empty() => {
-            ui::t(&look, Role::Secondary, "No commits for this file.").into()
-        }
-        Some(Ok(commits)) => commits
-            .iter()
-            .fold(
-                iced::widget::Column::new().spacing(ui::tokens::SP1),
-                |rows, commit| {
-                    rows.push(
-                        ui::list_row(&look, format!("{}  ·  {}", commit.short, commit.subject))
-                            .secondary(commit.author.clone()),
-                    )
-                },
-            )
-            .into(),
+fn file_activity_panel(state: &FilesState, look: &Look) -> Element<'static, Msg> {
+    let Some(folder) = state.folder.as_deref() else {
+        return ui::card(
+            look,
+            ui::empty_line(look, "Choose a project to see file activity."),
+        )
+        .into();
     };
-    ui::card(
-        &look,
-        column![
-            ui::t(&look, Role::CardTitle, "File history"),
-            ui::tc(&look, Role::Caption, Ink::Text3, path.to_string()),
-            body,
-        ]
-        .spacing(ui::tokens::SP2),
+    let Some(path) = state.active_path() else {
+        return ui::card(
+            look,
+            ui::empty_line(look, "Open a file to see its activity."),
+        )
+        .into();
+    };
+    let content = match state
+        .file_log
+        .as_ref()
+        .filter(|(loaded_folder, loaded_path, _)| loaded_folder == folder && loaded_path == path)
+    {
+        Some((_, _, Ok(commits))) if commits.is_empty() => {
+            ui::empty_line(look, "No committed activity for this file yet.")
+        }
+        Some((_, _, Ok(commits))) => {
+            let rows = commits.iter().map(|commit| {
+                let date = chrono::DateTime::<chrono::Utc>::from_timestamp_millis(commit.at)
+                    .map_or_else(
+                        || "Date unavailable".to_string(),
+                        |at| at.format("%b %e, %Y").to_string(),
+                    );
+                ui::list_row(look, commit.subject.clone())
+                    .secondary(format!("{} · {date}", commit.author))
+                    .into()
+            });
+            ui::scroll(look, column(rows).spacing(ui::tokens::SP1))
+        }
+        Some((_, _, Err(error))) => ui::callout(
+            look,
+            ui::Severity::Error,
+            error.clone(),
+            Some(
+                ui::btn(look, Kind::Default, "Retry")
+                    .on_press(Msg::Files(FilesMsg::ActivityRetry))
+                    .into(),
+            ),
+        ),
+        None if state.file_log_request.as_ref()
+            == Some(&(folder.to_string(), path.to_string())) =>
+        {
+            ui::loading(look, "Reading file activity...")
+        }
+        None => ui::empty_line(look, "File activity has not been read."),
+    };
+    ui::card_headed(look, "Activity", Vec::new(), content)
+        .height(Length::Fill)
+        .into()
+}
+
+fn stale_callers_dialog(state: &FilesState, look: &Look) -> Element<'static, Msg> {
+    let search = ui::field(
+        look,
+        "Search stale callers",
+        state.stale_callers_query.clone(),
     )
-    .into()
+    .on_input(|query| Msg::Files(FilesMsg::StaleCallersSearch(query)));
+    let mut body = column![search].spacing(ui::tokens::SP2);
+    if state.stale_callers_request.is_some() {
+        body = body.push(ui::loading(look, "Finding stale callers..."));
+    } else if let Some(report) = &state.stale_callers {
+        let query = state.stale_callers_query.to_lowercase();
+        let mut count = 0;
+        for symbol in &report.symbols {
+            for hit in symbol
+                .references
+                .iter()
+                .chain(symbol.implementations.iter())
+            {
+                if !query.is_empty()
+                    && !symbol.symbol.preview.to_lowercase().contains(&query)
+                    && !hit.path.to_lowercase().contains(&query)
+                    && !hit.preview.to_lowercase().contains(&query)
+                {
+                    continue;
+                }
+                count += 1;
+                body = body.push(
+                    ui::list_row(look, format!("{} · {}", symbol.symbol.preview, hit.path))
+                        .secondary(format!("Line {} · {}", hit.line, hit.preview))
+                        .on_press(Msg::Files(FilesMsg::StaleCallersOpen(
+                            hit.path.clone(),
+                            hit.line,
+                        ))),
+                );
+            }
+        }
+        if count == 0 {
+            body = body.push(ui::empty_line(
+                look,
+                if query.is_empty() {
+                    "No stale callers found."
+                } else {
+                    "No stale callers match this search."
+                },
+            ));
+        }
+    }
+    let content: Element<'static, Msg> = ui::scroll(look, body);
+    ui::dialog_frame(
+        look,
+        "Stale callers",
+        content,
+        vec![ui::btn(look, Kind::Default, "Close")
+            .on_press(Msg::Files(FilesMsg::StaleCallersCancel))
+            .into()],
+    )
 }
 
 fn disk_notice<'a>(state: &FilesState, look: &Look) -> Option<Element<'a, Msg>> {

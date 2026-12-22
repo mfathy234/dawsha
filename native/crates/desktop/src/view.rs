@@ -106,6 +106,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     if app.show_settings {
         layers = layers.push(settings_panel(app, p));
     }
+    if let Some(dialog) = project_settings_dialog(app, p) {
+        layers = layers.push(dialog);
+    }
     if app.show_view_menu {
         layers = layers.push(top_bar::view_menu(app, p));
     }
@@ -187,6 +190,40 @@ fn main_view(app: &App) -> Element<'_, Msg> {
         layers = layers.push(dialogs::catch_up_dialog(catch_up, p));
     }
     layers.into()
+}
+
+fn project_settings_dialog(app: &App, p: Palette) -> Option<Element<'static, Msg>> {
+    let folder = app.home.project_settings.as_ref()?;
+    let look = crate::ui::Look::new(p);
+    let name = crate::recent::label(folder);
+    let icon: Element<'static, Msg> =
+        match app.home.icon_paths.get(folder).and_then(Option::as_deref) {
+            Some(path) => crate::ui::project_icon(path, 96.0),
+            None => crate::ui::icon_sized(crate::ui::icons::FOLDER, 96.0, look.p.text2),
+        };
+    let content = column![
+        icon,
+        crate::ui::t(&look, crate::ui::Role::Body, name),
+        crate::ui::t(&look, crate::ui::Role::MonoSm, folder.clone()),
+    ]
+    .spacing(crate::ui::tokens::SP3);
+    let dialog = crate::ui::dialog_frame(
+        &look,
+        "Project settings",
+        content.into(),
+        vec![
+            crate::ui::btn(&look, crate::ui::Kind::Default, "Use detected icon")
+                .on_press(Msg::UseDetectedProjectIcon(folder.clone()))
+                .into(),
+            crate::ui::btn(&look, crate::ui::Kind::Primary, "Choose image")
+                .on_press(Msg::PickProjectIcon(folder.clone()))
+                .into(),
+            crate::ui::btn(&look, crate::ui::Kind::Ghost, "Done")
+                .on_press(Msg::CloseProjectSettings)
+                .into(),
+        ],
+    );
+    Some(crate::ui::dialog_layer(&look, dialog))
 }
 
 /// Whether Pip floats in the bottom-right corner for this layout.
@@ -340,6 +377,37 @@ fn pane_header<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Elemen
                 }
                 crate::app::PaneGitStatus::NotRepository => {}
             }
+        }
+    }
+    if let Some(snapshot) = app
+        .ops
+        .snapshots
+        .iter()
+        .find(|snapshot| pane.agent_session.as_deref() == Some(snapshot.session_id.as_str()))
+    {
+        if let Some(model) = snapshot.model.as_deref() {
+            lead.push(ui::chip(&look, Tone::Muted, model.to_string()).into());
+        }
+        if let Some((_, done, total)) = snapshot.plan.as_ref() {
+            lead.push(ui::chip(&look, Tone::Accent, format!("Plan {done:.0}/{total:.0}")).into());
+        }
+        if snapshot.running_agents > 0 {
+            lead.push(
+                ui::chip(
+                    &look,
+                    Tone::Accent,
+                    format!(
+                        "{} running agent{}",
+                        snapshot.running_agents,
+                        if snapshot.running_agents == 1 {
+                            ""
+                        } else {
+                            "s"
+                        }
+                    ),
+                )
+                .into(),
+            );
         }
     }
     lead.extend(pr_watch::header_items(app, pane, &look));

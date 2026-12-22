@@ -7,6 +7,73 @@ use dawsha_desktop::settings::Settings;
 use dawsha_services::dev_port_scan::PortsSnapshot;
 use dawsha_services::dev_ports::{DevPort, ListenHost};
 use iced::window;
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+const CHILD_FLAG: &str = "DAWSHA_TEST_LEASE_CHILD";
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+struct ChildGuard(Child);
+
+impl Drop for ChildGuard {
+    fn drop(&mut self) {
+        match self.0.try_wait() {
+            Ok(Some(_)) => {}
+            Ok(None) => {
+                if let Err(error) = self.0.kill() {
+                    eprintln!("Could not stop the test child: {error}");
+                }
+                if let Err(error) = self.0.wait() {
+                    eprintln!("Could not reap the test child: {error}");
+                }
+            }
+            Err(error) => eprintln!("Could not check the test child: {error}"),
+        }
+    }
+}
+
+#[test]
+fn lease_child_process() {
+    if std::env::var_os(CHILD_FLAG).is_some() {
+        std::thread::sleep(Duration::from_secs(60));
+    }
+}
+
+#[test]
+fn expired_lease_stops_and_reaps_a_harmless_child() {
+    let executable = std::env::current_exe().expect("test executable is available");
+    let mut command = Command::new(executable);
+    command
+        .arg("--exact")
+        .arg("lease_child_process")
+        .arg("--nocapture")
+        .env(CHILD_FLAG, "1")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let child = command.spawn().expect("harmless test child starts");
+    let mut child = ChildGuard(child);
+    std::thread::sleep(Duration::from_millis(150));
+    assert!(child
+        .0
+        .try_wait()
+        .expect("child status is readable")
+        .is_none());
+
+    let deadline = Instant::now() - Duration::from_millis(1);
+    assert!(dawsha_desktop::live_requests::lease_expired(
+        deadline,
+        Instant::now()
+    ));
+    dawsha_desktop::live_requests::stop_child(&mut child.0).expect("expired child is stopped");
+    assert!(child.0.try_wait().expect("child was reaped").is_some());
+}
 
 #[test]
 fn live_http_rows_arrive_through_window_state_and_render_on_performance_page() {

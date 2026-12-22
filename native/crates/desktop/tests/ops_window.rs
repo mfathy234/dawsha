@@ -58,6 +58,31 @@ fn tracked_ops_files_choose_the_newest_snapshot_and_ignore_untracked_data() {
 }
 
 #[test]
+fn a_half_written_ops_file_keeps_its_last_good_window_snapshot() {
+    let root = std::env::temp_dir().join(format!("dawsha-ops-cache-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(&root).expect("temporary ops folder is available");
+    let file = root.join("session.json");
+    fs::write(&file, snapshot("session-1", 1_700_000_000, false)).expect("good snapshot writes");
+    let first = list_ops(std::slice::from_ref(&root), &["session-1".into()]).expect("first read");
+    fs::write(&file, "{\"v\":1,").expect("partial snapshot writes");
+    let last_good =
+        list_ops(std::slice::from_ref(&root), &["session-1".into()]).expect("cached read");
+    assert_eq!(last_good, first);
+    let mut app = app();
+    let _ = update(
+        &mut app,
+        Msg::OpsRead {
+            generation: 4,
+            result: Ok(last_good),
+        },
+    );
+    let _view = dawsha_desktop::view::view(&app, window::Id::unique());
+    assert_eq!(app.ops.snapshots, first);
+    fs::remove_dir_all(root).expect("temporary ops folder is removed");
+}
+
+#[test]
 fn late_ops_updates_are_ignored_and_current_snapshot_is_reachable_in_home() {
     let mut app = app();
     let current = OpsSnapshot {

@@ -216,6 +216,7 @@ fn file_history_result_is_rendered_only_for_the_active_file() {
         .expect("temporary project folder exists")
         .to_string_lossy()
         .into_owned();
+    app.settings.folder = Some(folder.clone());
     app.files.folder = Some(folder.clone());
     app.files.tabs.push(OpenTab {
         path: "service.log".into(),
@@ -256,6 +257,81 @@ fn file_history_result_is_rendered_only_for_the_active_file() {
         Some(("service.log", Ok(1)))
     );
     let _view = dawsha_desktop::view::view(&app, window::Id::unique());
+    fs::remove_file(path).expect("temporary log is removed");
+}
+
+#[test]
+fn file_activity_opens_loads_errors_retries_and_ignores_closed_results() {
+    let (mut app, path) = app("file-activity");
+    app.layout = Layout::Files;
+    let folder = path
+        .parent()
+        .expect("temporary project folder exists")
+        .to_string_lossy()
+        .into_owned();
+    app.settings.folder = Some(folder.clone());
+    app.files.folder = Some(folder.clone());
+    app.files.tabs.push(OpenTab {
+        path: "service.log".into(),
+        body: TabBody::Loading,
+        line: None,
+    });
+    app.files.active = Some(0);
+
+    let _task = update(&mut app, Msg::Files(FilesMsg::ActivityOpen(true)));
+    assert!(app.files.activity_open);
+    assert_eq!(
+        app.files.file_log_request,
+        Some((folder.clone(), "service.log".into()))
+    );
+    let _tick = update(&mut app, Msg::Tick);
+    assert_eq!(
+        app.files.file_log_request,
+        Some((folder.clone(), "service.log".into()))
+    );
+    {
+        let _loading_view = dawsha_desktop::view::view(&app, window::Id::unique());
+    }
+
+    let _task = update(
+        &mut app,
+        Msg::Files(FilesMsg::FileLogRead {
+            folder: folder.clone(),
+            path: "service.log".into(),
+            result: Err("This folder is not a Git repository.".into()),
+        }),
+    );
+    assert!(app
+        .files
+        .file_log
+        .as_ref()
+        .is_some_and(|(_, _, result)| result.is_err()));
+    {
+        let _error_view = dawsha_desktop::view::view(&app, window::Id::unique());
+    }
+
+    let _retry = update(&mut app, Msg::Files(FilesMsg::ActivityRetry));
+    assert!(app.files.activity_open);
+    assert_eq!(
+        app.files.file_log_request,
+        Some((folder.clone(), "service.log".into()))
+    );
+    assert!(app.files.file_log.is_none());
+    {
+        let _retry_view = dawsha_desktop::view::view(&app, window::Id::unique());
+    }
+
+    let _task = update(&mut app, Msg::Files(FilesMsg::ActivityOpen(false)));
+    let _ = update(
+        &mut app,
+        Msg::Files(FilesMsg::FileLogRead {
+            folder,
+            path: "service.log".into(),
+            result: Ok(Vec::new()),
+        }),
+    );
+    assert!(!app.files.activity_open);
+    assert!(app.files.file_log.is_none());
     fs::remove_file(path).expect("temporary log is removed");
 }
 

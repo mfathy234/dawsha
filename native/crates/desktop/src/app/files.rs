@@ -8,13 +8,12 @@ pub mod editor;
 mod editor_ops;
 mod editor_tabs;
 mod explorer;
-mod file_history;
 pub mod git_extras;
 pub mod history;
 pub mod nav;
 pub mod nav_history;
 pub mod nav_rename;
-mod navigation;
+pub mod navigation;
 mod ops;
 mod profiler;
 mod rename_ops;
@@ -39,7 +38,20 @@ pub fn read_file_history(
     folder: &str,
     path: &str,
 ) -> Result<Vec<crate::files_ui::FileCommit>, String> {
-    file_history::read(folder, path)
+    history::file_history(folder, path).map(|commits| {
+        commits
+            .into_iter()
+            .map(|commit| crate::files_ui::FileCommit {
+                hash: commit.hash,
+                short: commit.short,
+                author: commit.author,
+                at: i64::try_from(commit.authored_at)
+                    .unwrap_or(i64::MAX)
+                    .saturating_mul(1000),
+                subject: commit.subject,
+            })
+            .collect()
+    })
 }
 
 /// The watch tells the user when it cannot see the project's changes.
@@ -70,6 +82,15 @@ pub(super) fn files_tick(app: &mut App) -> Task<Msg> {
 }
 
 fn files_tick_inner(app: &mut App) -> Task<Msg> {
+    if !app.files.nav_lookup_visible
+        && app.files.nav_request_id.is_some()
+        && app
+            .files
+            .nav_lookup_started
+            .is_some_and(|started| started.elapsed() >= std::time::Duration::from_millis(400))
+    {
+        app.files.nav_lookup_visible = true;
+    }
     if app.layout != Layout::Files {
         if app.files.profiler.counters_running {
             app.files.profiler.counters_running = false;
@@ -99,29 +120,12 @@ fn files_tick_inner(app: &mut App) -> Task<Msg> {
         }
     }
     let folder = current_folder(app);
-    if app.files.folder != folder {
-        if let Some(previous) = app.files.folder.clone() {
-            for path in app.files.navigation_text.keys() {
-                nav::close(&previous, path);
-            }
-        }
-        app.files.navigation_text.clear();
-        app.files.diagnostics.clear();
-        app.files.language_status = None;
-        app.files.language_can_install = false;
-        app.files.language_install = None;
-        app.files.workspace_typescript = None;
-        app.files.workspace_typescript_checked = None;
-        app.files.workspace_typescript_read_pending = None;
-        app.files.workspace_typescript_prompt = None;
-        app.files.workspace_typescript_action = None;
-        app.files.language_restart = None;
-        app.files.nav_request_id = None;
-        app.files.nav_request_text = None;
-        app.files.stale_callers_request = None;
-        app.files.stale_callers = None;
-    }
     app.files.set_folder(folder.clone());
+    if app.files.activity_open {
+        if let Some(task) = file_activity_read(&mut app.files) {
+            return task;
+        }
+    }
     if let (Some(folder), Some(path)) = (folder.as_ref(), app.files.active_path()) {
         if dawsha_lsp::types::Language::for_path(path)
             == Some(dawsha_lsp::types::Language::TypeScript)
@@ -247,37 +251,6 @@ fn files_tick_inner(app: &mut App) -> Task<Msg> {
         app.files.file_log_request = None;
         return Task::none();
     };
-    if matches!(
-        app.files.mode,
-        crate::files_ui::FilesMode::Explorer | crate::files_ui::FilesMode::Search
-    ) {
-        if let Some(path) = app.files.active_path() {
-            let is_current = app.files.file_log_request.as_ref().is_some_and(
-                |(requested_folder, requested_path)| {
-                    requested_folder == &folder && requested_path == path
-                },
-            );
-            if !is_current {
-                let current = (folder.clone(), path.to_string());
-                app.files.file_log_request = Some(current.clone());
-                let (request_folder, request_path) = current;
-                let read_folder = request_folder.clone();
-                let read_path = request_path.clone();
-                return Task::perform(
-                    async move { file_history::read(&read_folder, &read_path) },
-                    move |result| {
-                        wrap(FilesMsg::FileLogRead {
-                            folder: request_folder,
-                            path: request_path,
-                            result,
-                        })
-                    },
-                );
-            }
-        }
-    } else if app.files.mode != crate::files_ui::FilesMode::Debug {
-        app.files.file_log_request = None;
-    }
     if app.files.watch.is_none() {
         start_watch(&mut app.files, &folder);
     }
@@ -379,6 +352,38 @@ fn refresh(app: &mut App) -> Task<Msg> {
     }
 }
 
+fn file_activity_read(state: &mut FilesState) -> Option<Task<Msg>> {
+    if !state.activity_open {
+        return None;
+    }
+    let folder = state.folder.clone()?;
+    let path = state.active_path()?.to_string();
+    let request = (folder.clone(), path.clone());
+    if state.file_log_request.as_ref() == Some(&request)
+        || state
+            .file_log
+            .as_ref()
+            .is_some_and(|(loaded_folder, loaded_path, _)| {
+                loaded_folder == &folder && loaded_path == &path
+            })
+    {
+        return None;
+    }
+    state.file_log_request = Some(request);
+    let read_folder = folder.clone();
+    let read_path = path.clone();
+    Some(Task::perform(
+        async move { read_file_history(&read_folder, &read_path) },
+        move |result| {
+            wrap(FilesMsg::FileLogRead {
+                folder,
+                path,
+                result,
+            })
+        },
+    ))
+}
+
 /// Applies one message of the Files layout.
 pub(super) fn files_update(app: &mut App, message: FilesMsg) -> Task<Msg> {
     let active_folder = app.files.folder.clone();
@@ -415,6 +420,32 @@ fn tag_folder_task(task: Task<Msg>, folder: String) -> Task<Msg> {
 fn files_update_inner(app: &mut App, message: FilesMsg) -> Task<Msg> {
     if matches!(&message, FilesMsg::FolderDone(_, _)) {
         return files_update(app, message);
+    }
+    match message {
+        FilesMsg::ActivityOpen(open) => {
+            app.files.activity_open = open;
+            if !open {
+                app.files.file_log_request = None;
+                return Task::none();
+            }
+            return file_activity_read(&mut app.files).unwrap_or_else(Task::none);
+        }
+        FilesMsg::ActivityRetry => {
+            app.files.activity_open = true;
+            if let Some(path) = app.files.active_path().map(str::to_string) {
+                if app
+                    .files
+                    .file_log
+                    .as_ref()
+                    .is_some_and(|(_, loaded, _)| loaded == &path)
+                {
+                    app.files.file_log = None;
+                }
+            }
+            app.files.file_log_request = None;
+            return file_activity_read(&mut app.files).unwrap_or_else(Task::none);
+        }
+        _ => {}
     }
     if let FilesMsg::FileLogRead {
         folder,
