@@ -32,6 +32,7 @@ pub(super) fn use_folder(app: &mut App, folder: &str) {
         s.recent_folders =
             crate::recent::push(&s.recent_folders, &clean, crate::settings::RECENT_CAP);
         s.folder = Some(clean.clone());
+        s.sidebar.add_folder(&clean);
     });
     refresh_setup(app);
 }

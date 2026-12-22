@@ -22,6 +22,7 @@ pub mod files_tree;
 pub mod files_ui;
 pub mod font_list;
 pub mod format;
+pub mod frame;
 pub mod home;
 pub mod home_data;
 pub mod home_day;

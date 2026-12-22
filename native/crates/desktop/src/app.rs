@@ -34,6 +34,9 @@ mod services_pages_ui;
 mod services_ui;
 mod session;
 mod settings_transfer;
+pub mod sidebar;
+mod sidebar_actions;
+mod sidebar_data;
 mod skills;
 mod startup;
 mod status;
@@ -140,7 +143,7 @@ use crate::settings::{Accent, Settings, Theme};
 use crate::skills_service::{SkillExport, SkillOp, SkillsUpdate};
 use crate::skills_view::{SkillFilter, SkillKind};
 use crate::startup::StartupState;
-use crate::theme::{GAP, PANEL_WIDTH, PANE_HEADER, PANE_PAD, SIDEBAR, TOP_BAR};
+use crate::theme::{GAP, PANEL_WIDTH, PANE_HEADER, PANE_PAD, RAIL, SIDEBAR, TOP_BAR};
 use crate::update_check::Offer;
 use crate::updates::UpdateState;
 use crate::usage_view::UsageView;
@@ -415,6 +418,8 @@ pub struct App {
     /// Whether the status bridge is installed, read when Settings opens.
     pub bridge: Option<dawsha_status::BridgeStatus>,
     pub layout: Layout,
+    /// The project sidebar's filter, menus and folder checks.
+    pub sidebar: sidebar::SidebarState,
     /// State for the local developer tools workspace.
     pub tools: tools::ToolsState,
     pub clips: clips::ClipsState,
@@ -720,6 +725,8 @@ pub enum Msg {
     UseFolder(String),
     /// Show or hide the right side panel.
     TogglePanel,
+    /// A message of the project sidebar.
+    Sidebar(sidebar::SidebarMsg),
     /// Show this tab of the side panel.
     SelectTab(PanelTab),
     /// The usage read finished: the usage, or why it could not be read.
@@ -1010,6 +1017,7 @@ impl App {
             waiting: 0,
             bridge: None,
             layout: Layout::Grid,
+            sidebar: sidebar::SidebarState::default(),
             tools: tools::ToolsState::default(),
             clips: clips::ClipsState::default(),
             notes: clips::NotesState::default(),
@@ -1119,8 +1127,17 @@ impl App {
         Rect {
             x: 0.0,
             y: 0.0,
-            w: (self.window.width - SIDEBAR - panel - 2.0 * GAP).max(1.0),
+            w: (self.window.width - self.sidebar_width() - panel - 2.0 * GAP).max(1.0),
             h: (self.window.height - TOP_BAR - 2.0 * GAP).max(1.0),
+        }
+    }
+
+    /// The width of the project sidebar: the list, or the rail when folded.
+    pub fn sidebar_width(&self) -> f32 {
+        if self.settings.sidebar.collapsed {
+            RAIL
+        } else {
+            SIDEBAR
         }
     }
 
@@ -1263,6 +1280,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
             let delivery = delivery_tick(app, now);
             let files = files_tick(app);
             let watch = pr_watch::pr_watch_tick(app);
+            cli_tasks.push(sidebar::tick(app, now));
             setup_tick(app);
             let prompts = prompt_tick(app, now);
             let refresh = if app.panel.usage_due(now) {
@@ -1311,6 +1329,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::PrWatch(message) => return pr_watch::pr_watch_update(app, message),
         Msg::PaneSessions(found) => sessions_found(app, found),
         Msg::TogglePanel => return toggle_panel(app),
+        Msg::Sidebar(message) => return sidebar::update(app, message),
         Msg::SelectTab(tab) => return select_tab(app, tab),
         Msg::UsageLoaded(result) => usage_loaded(app, result),
         Msg::HomeLoaded(load) => home_loaded(app, load),

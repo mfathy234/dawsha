@@ -70,7 +70,6 @@ use self::mini::mini_window;
 use self::notify_history::{notes_clear_dialog, notes_menu};
 use self::panel::panel;
 use self::settings::settings_panel;
-use self::sidebar::close_button;
 use self::sidebar::sidebar;
 use self::terminal::terminal_text;
 use self::top_bar::{more_menu, new_session_menu, status_toast, top_bar};
@@ -127,6 +126,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     if app.notes.open {
         layers = layers.push(notes_menu(app, p));
     }
+    layers = sidebar::layers(app, p)
+        .into_iter()
+        .fold(layers, iced::widget::Stack::push);
     if let Some(dialog) = clip_dialog(app, p) {
         layers = layers.push(dialog);
     }
@@ -375,5 +377,17 @@ fn pane_header<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Elemen
         lead,
         vec![close_button(i, look)],
         Msg::Focus(i),
+    )
+}
+
+/// The close button of a session: asks before closing.
+fn close_button<'a>(i: usize, look: crate::ui::Look) -> Element<'a, Msg> {
+    crate::ui::icon_btn(
+        &look,
+        crate::ui::icons::CLOSE,
+        "Close session",
+        crate::ui::IconSize::Sm,
+        false,
+        Some(Msg::AskClose(i)),
     )
 }

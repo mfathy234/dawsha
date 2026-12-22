@@ -24,6 +24,9 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
         app.files.mode = crate::files_ui::FilesMode::Search;
         return Task::none();
     }
+    if find_shortcut(event) {
+        return super::update(app, Msg::Sidebar(super::sidebar::SidebarMsg::Find));
+    }
     if app.layout == Layout::Chat {
         return Task::none();
     }
@@ -53,6 +56,12 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
 fn mini_shortcut(event: &keyboard::Event) -> bool {
     matches!(event, keyboard::Event::KeyPressed { key: Key::Character(value), modifiers, .. }
         if modifiers.control() && modifiers.alt() && value.eq_ignore_ascii_case("m"))
+}
+
+/// Ctrl+K types in the sidebar's "Find a session".
+fn find_shortcut(event: &keyboard::Event) -> bool {
+    matches!(event, keyboard::Event::KeyPressed { key: Key::Character(value), modifiers, .. }
+        if modifiers.control() && !modifiers.shift() && !modifiers.alt() && value.eq_ignore_ascii_case("k"))
 }
 
 fn shortcut(event: &keyboard::Event, character: &str) -> bool {

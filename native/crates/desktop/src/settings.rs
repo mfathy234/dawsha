@@ -184,6 +184,8 @@ pub struct Settings {
     pub run_commands: Vec<RunOverride>,
     /// Git starting points keyed by supervisor session id, saved with the session workspace.
     pub session_baselines: BTreeMap<String, serde_json::Value>,
+    /// The projects and how the sidebar was left.
+    pub sidebar: crate::frame::project::SidebarPrefs,
 }
 
 /// A window's place and size in pixels.
@@ -227,6 +229,7 @@ impl Default for Settings {
             merge_confirmed: BTreeSet::new(),
             run_commands: Vec::new(),
             session_baselines: BTreeMap::new(),
+            sidebar: Default::default(),
         }
     }
 }
@@ -493,6 +496,13 @@ pub fn parse(text: &str) -> (Settings, Vec<String>) {
         }
     }
 
+    settings.sidebar = crate::frame::project::SidebarPrefs::parse(
+        obj,
+        &settings.recent_folders,
+        settings.folder.as_deref(),
+        &mut warnings,
+    );
+
     (settings, warnings)
 }
 
@@ -557,7 +567,7 @@ pub fn to_json(settings: &Settings) -> String {
         .iter()
         .map(|folder| (folder.clone(), json!({ "mergeConfirmed": true })))
         .collect();
-    let val = json!({
+    let mut val = json!({
         "shell": settings.shell,
         "fontSize": settings.font_size,
         "uiFont": settings.ui_font,
@@ -590,6 +600,9 @@ pub fn to_json(settings: &Settings) -> String {
         "pullRequests": pull_requests,
         "runCommands": run_overrides_json(&settings.run_commands)
     });
+    if let Some(object) = val.as_object_mut() {
+        settings.sidebar.write(object);
+    }
 
     serde_json::to_string_pretty(&val).unwrap_or_default()
 }

@@ -13,6 +13,8 @@ pub mod dialog;
 pub mod enter;
 pub mod field;
 pub mod fonts;
+pub mod frame;
+pub mod frame_icons;
 pub mod icons;
 pub mod layout;
 pub mod list;
@@ -20,9 +22,11 @@ pub mod look;
 pub mod markdown;
 pub mod menu;
 pub mod motion;
+pub mod nav;
 pub mod pane;
 pub mod pip;
 pub mod press;
+pub mod rings;
 pub mod segmented;
 pub mod select;
 pub mod slide;
@@ -45,7 +49,7 @@ pub use dialog::{confirm, confirm_many, dialog_card, dialog_frame, dialog_layer,
 pub use field::{check, check_maybe, code_editor, field, toggle};
 pub use layout::{
     hero_header, inline_views, logo, logo_button, page, page_fixed, page_header, page_scroll,
-    scroll, section, side_panel, sidebar, top_bar, view_switch, View,
+    scroll, scroll_watched, section, side_panel, sidebar, top_bar, view_switch, View,
 };
 pub use list::{
     data_cell, group_header, head_cell, list_row, panel, setting_row, table_frame, Lead,

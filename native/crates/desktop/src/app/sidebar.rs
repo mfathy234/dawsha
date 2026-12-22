@@ -1,0 +1,223 @@
+//! The sidebar's state and messages: filtering, hovering, menus, projects and their folders. The
+//! folders are checked off the window's thread.
+
+use super::{App, Msg};
+use crate::frame::model::State;
+use crate::frame::project::Sort;
+use crate::panel::PanelTab;
+use dawsha_status::rules::RuleState;
+use iced::Task;
+use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+pub(super) use super::sidebar_actions::update;
+pub use super::sidebar_data::{projects, sessions};
+
+/// The id of the rename field, for focusing it.
+pub const RENAME_ID: &str = "sidebar-rename";
+/// How often the project folders are looked for.
+const CHECK_EVERY: Duration = Duration::from_secs(10);
+/// How often the sessions' states are timed.
+const CLOCK_EVERY: Duration = Duration::from_millis(500);
+
+/// An open menu, with the window height it opened at.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Menu {
+    /// Sort and filter the projects.
+    Sort(f32),
+    /// A project's actions.
+    Project(String, f32),
+    /// A session's actions, by its number.
+    Session(u64, f32),
+    /// The sessions of a project on the rail.
+    Flyout(String, f32),
+}
+
+/// The row under the pointer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Hover {
+    /// A project row.
+    Project(String),
+    /// A session row.
+    Session(u64),
+}
+
+/// How long a session has been doing what it does.
+#[derive(Debug, Clone, Copy)]
+pub struct Clock {
+    /// What it is doing.
+    pub state: State,
+    /// Since when.
+    pub since: Instant,
+    /// The same moment in Unix seconds.
+    pub at: u64,
+}
+
+/// What the sidebar holds while the window runs.
+#[derive(Debug, Default)]
+pub struct SidebarState {
+    /// The text in "Find a session".
+    pub filter: String,
+    /// The open menu.
+    pub menu: Option<Menu>,
+    /// The row under the pointer.
+    pub hover: Option<Hover>,
+    /// Quiet projects opened by the user; not kept between starts.
+    pub open_quiet: HashSet<String>,
+    /// Folders the last check did not find.
+    pub missing: HashSet<String>,
+    /// How far the list is scrolled.
+    pub scroll: f32,
+    /// The project being renamed and the name typed so far.
+    pub rename: Option<(String, String)>,
+    /// The project waiting for the remove question.
+    pub remove: Option<String>,
+    /// Each session's state and when it began.
+    pub clocks: HashMap<u64, Clock>,
+    clock_due: Option<Instant>,
+    pub(super) check_due: Option<Instant>,
+    pub(super) checking: bool,
+}
+
+/// A message of the sidebar.
+#[derive(Debug, Clone)]
+pub enum SidebarMsg {
+    /// The find field changed.
+    Filter(String),
+    /// Ctrl+K or the top bar's search: show the sidebar and type in the find field.
+    Find,
+    /// The list scrolled.
+    Scrolled(f32),
+    /// The pointer entered a row.
+    Enter(Hover),
+    /// The pointer left a row.
+    Leave(Hover),
+    /// Open a menu, or close it when it is open.
+    Menu(Menu),
+    /// Close the menu or dialog.
+    Cancel,
+    /// Change the order of the projects.
+    Sort(Sort),
+    /// Leave out projects without sessions, or show them.
+    HideEmpty(bool),
+    /// Fold or open a project's sessions.
+    Fold(String),
+    /// Open or close a project of the "No sessions" group.
+    Quiet(String),
+    /// Fold the sidebar to the rail, or open it.
+    Collapse,
+    /// Open the side panel on this tab.
+    ShowPanel(PanelTab),
+    /// Show this session.
+    Open(u64),
+    /// Start a launcher in this project.
+    Start(String, usize),
+    /// List this project's saved sessions.
+    Resume(String),
+    /// Open this project in Files.
+    Files(String),
+    /// Copy a session's name.
+    Copy(String),
+    /// Close a session, asking first.
+    Close(u64),
+    /// Pin or unpin a project.
+    Pin(String, bool),
+    /// Move a project one place, up when true.
+    Move(String, bool),
+    /// Open the rename dialog.
+    Rename(String),
+    /// The rename field changed.
+    RenameText(String),
+    /// Save the typed name.
+    SaveRename,
+    /// Ask to remove a project.
+    Remove(String),
+    /// Remove the asked project.
+    ConfirmRemove,
+    /// Pick the folder a project moved to.
+    Locate(String),
+    /// The folder picked for the project that had this folder.
+    Located(String, String, Option<String>),
+    /// Which of these folders exist.
+    Checked(Vec<(String, bool)>),
+}
+
+/// Times the sessions' states and looks for the project folders, each when due.
+pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
+    if app.sidebar.clock_due.is_none_or(|due| now >= due) {
+        app.sidebar.clock_due = Some(now + CLOCK_EVERY);
+        time_states(app, now);
+    }
+    let due = app.sidebar.check_due.is_none_or(|due| now >= due);
+    if app.sidebar.checking || !due {
+        return Task::none();
+    }
+    app.sidebar.check_due = Some(now + CHECK_EVERY);
+    let folders: Vec<String> = projects(app)
+        .into_iter()
+        .map(|p| p.folder)
+        .filter(|f| !f.is_empty())
+        .collect();
+    if folders.is_empty() {
+        return Task::none();
+    }
+    app.sidebar.checking = true;
+    Task::perform(
+        async move {
+            folders
+                .into_iter()
+                .map(|folder| {
+                    let found = std::path::Path::new(&folder).is_dir();
+                    (folder, found)
+                })
+                .collect()
+        },
+        |found| Msg::Sidebar(SidebarMsg::Checked(found)),
+    )
+}
+
+/// What a pane does, from its program and screen.
+pub fn pane_state(pane: &crate::pane::Pane) -> State {
+    if pane.exit.is_some() {
+        return State::Exited;
+    }
+    match pane.activity {
+        Some(RuleState::Blocked) => State::Needs,
+        Some(RuleState::Working) => State::Working,
+        _ => State::Idle,
+    }
+}
+
+/// Keeps each session's state clock. A session that stops working while unseen is "Done" until it
+/// is focused.
+pub fn time_states(app: &mut App, now: Instant) {
+    let unix = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let mut next = HashMap::with_capacity(app.panes.len());
+    for (i, pane) in app.panes.iter().enumerate() {
+        let id = pane.snapshot.session.0;
+        let seen = app.window_focused && i == app.focused;
+        let old = app.sidebar.clocks.get(&id).copied();
+        let mut state = pane_state(pane);
+        if state == State::Idle
+            && !seen
+            && old.is_some_and(|c| matches!(c.state, State::Working | State::Done))
+        {
+            state = State::Done;
+        }
+        let clock = match old {
+            Some(clock) if clock.state == state => clock,
+            old => Clock {
+                state,
+                since: now,
+                at: match (old, pane.launch.as_ref()) {
+                    (None, Some(launch)) => launch.started_at / 1000,
+                    _ => unix,
+                },
+            },
+        };
+        next.insert(id, clock);
+    }
+    app.sidebar.clocks = next;
+}
