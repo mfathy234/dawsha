@@ -31,6 +31,8 @@ dawsha-winsafe = { path = "../winsafe" }
 dawsha-usage = { path = "../usage" }
 dawsha-services = { path = "../services" }
 dawsha-system = { path = "../system" }
+dawsha-store = { path = "../store" }
+dawsha-recordings = { path = "../recordings" }
 dawsha-testing = { path = "../testing" }
 dawsha-profiler = { path = "../profiler" }
 dawsha-devtools = { path = "../devtools" }

@@ -289,6 +289,20 @@ pub(super) fn new_session_menu(app: &App, p: Palette) -> Element<'_, Msg> {
         false,
         linked.then_some(Msg::ToggleResume),
     ));
+    if app
+        .panes
+        .get(app.focused)
+        .is_some_and(|pane| pane.kind == crate::pane::Kind::Shell)
+    {
+        items.push(ui::menu_item(
+            &look,
+            Lead::Icon(icons::HISTORY),
+            "Project shell history",
+            None,
+            false,
+            Some(Msg::ToggleShellHistory),
+        ));
+    }
     items.push(ui::menu_separator(&look));
     items.push(ui::menu_item(
         &look,

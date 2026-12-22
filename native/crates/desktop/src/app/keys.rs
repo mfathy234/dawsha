@@ -11,6 +11,14 @@ use iced::keyboard::{self, key::Named, Key};
 use iced::Task;
 
 pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
+    if shell_history_shortcut(event)
+        && app
+            .panes
+            .get(app.focused)
+            .is_some_and(|pane| pane.kind == crate::pane::Kind::Shell)
+    {
+        return Task::done(Msg::ToggleShellHistory);
+    }
     if shortcut(event, "e") {
         return Task::done(Msg::SetLayout(Layout::Files));
     }
@@ -42,9 +50,15 @@ pub(super) fn key(app: &mut App, event: &keyboard::Event) -> Task<Msg> {
         if let Some(pane) = app.panes.get_mut(app.focused) {
             pane.selection = None;
         }
-        send_input(app, bytes);
+        return send_input(app, bytes);
     }
     Task::none()
+}
+
+fn shell_history_shortcut(event: &keyboard::Event) -> bool {
+    matches!(event, keyboard::Event::KeyPressed {
+        key: Key::Character(value), modifiers, ..
+    } if modifiers.control() && modifiers.alt() && !modifiers.shift() && value.eq_ignore_ascii_case("r"))
 }
 
 fn shortcut(event: &keyboard::Event, character: &str) -> bool {
@@ -132,18 +146,20 @@ fn copy_selection(app: &mut App) -> Task<Msg> {
     super::clips::copied(app, text)
 }
 
-pub(super) fn send_input(app: &mut App, bytes: Vec<u8>) {
+pub(super) fn send_input(app: &mut App, bytes: Vec<u8>) -> Task<Msg> {
     // An ended pane takes no input: Enter or Escape dismisses it, other keys do nothing.
     if app.panes.get(app.focused).is_some_and(Pane::ended) {
         if bytes == b"\r" || bytes == b"\x1b" {
             remove_pane(app, app.focused);
         }
-        return;
+        return Task::none();
     }
+    let tasks = super::shell_history::capture_input(app, &bytes);
     if let Some(pane) = app.panes.get(app.focused) {
         app.send(Message::Input {
             session: pane.snapshot.session,
             bytes,
         });
     }
+    Task::batch(tasks)
 }

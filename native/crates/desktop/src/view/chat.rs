@@ -50,7 +50,10 @@ fn agent_bar(app: &App, look: &Look) -> Element<'static, Msg> {
             format!("To-dos {}/{} · {}", todo.done, todo.total, todo.current),
         ));
     }
-    bar.into()
+    if app.chat.handover_file.is_some() {
+        bar = bar.push(ui::btn(look, Kind::Ghost, "Reveal handover").on_press(Msg::RevealHandover));
+    }
+    bar.wrap().into()
 }
 
 fn thread<'a>(app: &'a App, look: &Look) -> Element<'a, Msg> {
@@ -116,16 +119,32 @@ fn composer(app: &App, look: &Look) -> Element<'static, Msg> {
             format!("Reply to {}", kind.label()),
         ));
     }
+    for attachment in &app.chat.attachments {
+        body = body.push(
+            row![
+                ui::image_thumbnail(look, attachment.bytes.clone()),
+                ui::t(look, Role::Secondary, attachment.path.clone()),
+                ui::btn(look, Kind::Ghost, "Remove image")
+                    .on_press(Msg::ChatRemoveImage(attachment.path.clone())),
+            ]
+            .spacing(ui::tokens::SP2)
+            .align_y(Alignment::Center)
+            .wrap(),
+        );
+    }
     let input = ui::field(look, "Type a message…", app.chat.draft.clone())
         .id(composer_id())
         .on_input(Msg::ChatDraft)
         .on_submit(Msg::ChatSend);
+    let attach = ui::btn(look, Kind::Ghost, "Attach image")
+        .on_press_maybe(app.chat.active_session().map(|_| Msg::ChatPickImage));
     let send = ui::btn(look, Kind::Primary, "Send")
         .on_press_maybe(app.chat.active_session().map(|_| Msg::ChatSend));
     body.push(
-        row![input, send]
+        row![input, attach, send]
             .spacing(ui::tokens::SP2)
-            .align_y(Alignment::Center),
+            .align_y(Alignment::Center)
+            .wrap(),
     )
     .into()
 }

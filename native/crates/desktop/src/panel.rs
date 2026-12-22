@@ -187,6 +187,14 @@ pub struct RecordingsState {
     pub entries: Option<Vec<RecordingEntry>>,
     /// The recording the user asked to delete, until they confirm or cancel.
     pub confirm: Option<RecordingDelete>,
+    /// Count and size loaded from the recordings folder.
+    pub stats: Option<dawsha_recordings::Stats>,
+    /// True while the statistics read runs.
+    pub stats_loading: bool,
+    /// How many stopped recordings the user asked to delete, until confirmation or cancellation.
+    pub confirm_all_count: Option<usize>,
+    /// True while a confirmed bulk delete is awaiting the supervisor reply.
+    pub delete_all_pending: bool,
 }
 
 /// A recording waiting to be deleted, with its title for the dialog's message and button.

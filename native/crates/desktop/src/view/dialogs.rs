@@ -104,6 +104,19 @@ pub(super) fn recording_dialog<'a>(delete: &RecordingDelete, p: Palette) -> Elem
     )
 }
 
+/// Confirms bulk deletion with the number of stopped recordings named in both places.
+pub(super) fn recordings_all_dialog(count: usize, p: Palette) -> Element<'static, Msg> {
+    ask(
+        p,
+        format!("Delete all {count} stopped recordings?"),
+        format!("Dawsha will remove {count} stopped recordings. Recordings in progress stay open. This cannot be undone."),
+        format!("Delete {count} recordings"),
+        Kind::Danger,
+        Msg::ConfirmDeleteAllRecordings,
+        Msg::CancelDeleteAllRecordings,
+    )
+}
+
 /// Confirms a switch or a removal of a saved account, naming it in the message and on the button.
 pub(super) fn account_dialog<'a>(confirm: &Confirm, p: Palette) -> Element<'a, Msg> {
     let label = confirm.label.clone();

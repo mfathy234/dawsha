@@ -10,7 +10,14 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 fn temp_file(label: &str) -> PathBuf {
-    std::env::temp_dir().join(format!("dawsha-db-{label}-{}.sqlite", std::process::id()))
+    let path =
+        std::env::temp_dir().join(format!("dawsha-db-{label}-{}.sqlite", std::process::id()));
+    match std::fs::remove_file(&path) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => panic!("could not clear the temporary database: {error}"),
+    }
+    path
 }
 
 #[test]

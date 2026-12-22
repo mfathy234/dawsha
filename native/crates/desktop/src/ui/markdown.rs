@@ -91,6 +91,18 @@ pub fn image_preview<'a, M: 'a>(data: Vec<u8>) -> Element<'a, M> {
         .into()
 }
 
+/// Shows a small validated image attachment in the Chat composer.
+pub fn image_thumbnail<'a, M: 'a>(look: &Look, data: Vec<u8>) -> Element<'a, M> {
+    let look = *look;
+    let handle = image::Handle::from_bytes(data);
+    container(image(handle).content_fit(ContentFit::Contain))
+        .width(Length::Fixed(128.0))
+        .height(Length::Fixed(88.0))
+        .padding(tokens::SP1)
+        .style(move |_| super::card::card_style(&look))
+        .into()
+}
+
 /// Shows SVG bytes inside a fitted preview region.
 pub fn svg_preview<'a, M: 'a>(data: Vec<u8>) -> Element<'a, M> {
     let handle = svg::Handle::from_memory(data);

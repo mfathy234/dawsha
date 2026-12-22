@@ -8,6 +8,7 @@ use dawsha_chat::Turn;
 use dawsha_core::ids::SessionId;
 use dawsha_skills::SkillEntry;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 /// The text that starts every message Dawsha types into an agent during a handover; the thread leaves those out.
@@ -57,6 +58,15 @@ pub struct Stretch {
     pub divider: Option<String>,
 }
 
+/// A validated image waiting to be typed into the active agent's composer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatAttachment {
+    /// The resolved file path the agent receives.
+    pub path: String,
+    /// Image bytes already read and checked off the window thread.
+    pub bytes: Vec<u8>,
+}
+
 /// Everything the Chat view knows.
 #[derive(Debug, Default)]
 pub struct ChatState {
@@ -78,6 +88,14 @@ pub struct ChatState {
     pub error: Option<String>,
     /// True while a switch is being prepared (reading the agent that is about to take over).
     pub switching: bool,
+    /// Monotonic id for log and transcript work during an agent switch.
+    pub switch_request: u64,
+    /// The last handover transcript written for an agent, when it was too long to type inline.
+    pub handover_file: Option<PathBuf>,
+    /// Validated image attachments for the next message.
+    pub attachments: Vec<ChatAttachment>,
+    /// Monotonic id for image picker and preview work.
+    pub attachment_request: u64,
 }
 
 impl ChatState {
@@ -121,6 +139,11 @@ impl ChatState {
         self.todo = None;
         self.loaded_at = None;
         self.error = None;
+        self.handover_file = None;
+        self.attachments.clear();
+        self.attachment_request = self.attachment_request.saturating_add(1);
+        self.switching = false;
+        self.switch_request = self.switch_request.saturating_add(1);
     }
 
     /// Hands the chat to another agent after its handover text was sent. The agent that leaves has seen every turn so far,
@@ -147,6 +170,9 @@ impl ChatState {
         self.todo = None;
         self.loaded_at = None;
         self.error = None;
+        self.handover_file = None;
+        self.attachments.clear();
+        self.attachment_request = self.attachment_request.saturating_add(1);
     }
 
     /// Stores what was read from the active agent's log. A read for an agent that is no longer active is dropped.

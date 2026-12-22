@@ -16,11 +16,12 @@ use dawsha_core::ids::SessionId;
 use dawsha_core::message::Message;
 use iced::widget::{operation, Id};
 use iced::Task;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 /// The folder handover files are written to.
 const HANDOVER_DIR: &str = "dawsha-relay";
+const ATTACHMENTS_MAX: usize = 20;
 
 /// The composer's input id, so the window can focus it when the chat opens.
 pub fn composer_id() -> Id {
@@ -141,6 +142,125 @@ pub(super) fn draft(app: &mut App, text: String) {
     app.chat.draft = text;
 }
 
+/// Picks one supported image and reads it only after its resolved path is inside the project or paste folder.
+pub(super) fn pick_image(app: &mut App) -> Task<Msg> {
+    let Some(session) = app.chat.active_session() else {
+        return Task::none();
+    };
+    let Some(pane) = app
+        .panes
+        .iter()
+        .find(|pane| pane.snapshot.session == session)
+    else {
+        return Task::none();
+    };
+    let Some(folder) = pane.launch.as_ref().map(|launch| launch.cwd.clone()) else {
+        app.chat.error = Some("The project folder is not ready for image attachments.".into());
+        return Task::none();
+    };
+    app.chat.attachment_request = app.chat.attachment_request.saturating_add(1);
+    let request = app.chat.attachment_request;
+    Task::perform(
+        async move {
+            let Some(file) = rfd::AsyncFileDialog::new()
+                .set_title("Attach an image")
+                .add_filter("Images", &["png", "jpg", "jpeg", "gif", "webp", "bmp"])
+                .pick_file()
+                .await
+            else {
+                return Ok(None);
+            };
+            let path = file.path().to_path_buf();
+            check_image_attachment(&folder, &path).map(Some)
+        },
+        move |result| Msg::ChatImagePicked(session, request, result),
+    )
+}
+
+fn check_image_attachment(
+    folder: &str,
+    path: &Path,
+) -> Result<crate::chat::ChatAttachment, String> {
+    if network_path(path) {
+        return Err("Network image paths are not allowed in Chat.".into());
+    }
+    let project = std::fs::canonicalize(folder)
+        .map_err(|error| format!("Could not open the project folder: {error}"))?;
+    let paste = std::env::var_os("DAWSHA_PASTE_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join("dawsha-paste"));
+    let paste = std::fs::canonicalize(paste).ok();
+    let resolved = std::fs::canonicalize(path)
+        .map_err(|error| format!("Could not open the selected image: {error}"))?;
+    if network_path(&resolved)
+        || (!resolved.starts_with(&project)
+            && !paste
+                .as_ref()
+                .is_some_and(|root| resolved.starts_with(root)))
+    {
+        return Err("Choose an image inside this project or the Dawsha paste folder.".into());
+    }
+    let bytes = std::fs::read(&resolved)
+        .map_err(|error| format!("Could not read the selected image: {error}"))?;
+    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > dawsha_chat::images::MAX_IMAGE_BYTES {
+        return Err("The image is too large for Chat.".into());
+    }
+    dawsha_chat::images::validate(&resolved)
+        .map_err(|error| format!("The selected file is not a supported image: {error}"))?;
+    Ok(crate::chat::ChatAttachment {
+        path: plain_path(&resolved),
+        bytes,
+    })
+}
+
+fn network_path(path: &Path) -> bool {
+    let text = path.to_string_lossy();
+    text.starts_with(r"\\?\UNC\")
+        || (text.starts_with(r"\\") && !text.starts_with(r"\\?\"))
+        || text.starts_with("//")
+}
+
+fn plain_path(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    if let Some(unc) = text.strip_prefix(r"\\?\UNC\") {
+        return format!(r"\\{unc}");
+    }
+    text.strip_prefix(r"\\?\").unwrap_or(&text).to_string()
+}
+
+pub(super) fn image_picked(
+    app: &mut App,
+    session: SessionId,
+    request: u64,
+    result: Result<Option<crate::chat::ChatAttachment>, String>,
+) {
+    if app.chat.active_session() != Some(session) || app.chat.attachment_request != request {
+        return;
+    }
+    match result {
+        Ok(Some(attachment)) => {
+            if app.chat.attachments.len() >= ATTACHMENTS_MAX {
+                app.chat.error = Some("Chat can attach up to 20 images at a time.".into());
+            } else if !app
+                .chat
+                .attachments
+                .iter()
+                .any(|current| current.path == attachment.path)
+            {
+                app.chat.attachments.push(attachment);
+            }
+        }
+        Ok(None) => {}
+        Err(error) => app.chat.error = Some(error),
+    }
+}
+
+pub(super) fn remove_image(app: &mut App, path: &str) {
+    app.chat
+        .attachments
+        .retain(|attachment| attachment.path != path);
+}
+
 /// Picks a slash command from the suggestions: the composer holds it, ready for the rest of the message.
 pub(super) fn pick(app: &mut App, name: &str) {
     app.chat.draft = format!("/{name} ");
@@ -161,10 +281,23 @@ pub(super) fn send(app: &mut App) -> Task<Msg> {
         return Task::none();
     }
     let kind = pane.kind;
-    let Some(bytes) = composer_bytes(&app.chat.draft) else {
+    let mut text = String::new();
+    for attachment in &app.chat.attachments {
+        if kind == Kind::Shell || attachment.path.chars().any(char::is_whitespace) {
+            text.push('"');
+            text.push_str(&attachment.path);
+            text.push('"');
+        } else {
+            text.push_str(&attachment.path);
+        }
+        text.push(' ');
+    }
+    text.push_str(&app.chat.draft);
+    let Some(bytes) = composer_bytes(&text) else {
         return Task::none();
     };
     app.chat.draft.clear();
+    app.chat.attachments.clear();
     app.chat.error = None;
     app.send(Message::Input { session, bytes });
     submit_later(session, kind)
@@ -213,10 +346,12 @@ pub(super) fn begin_switch(app: &mut App, to: SessionId) -> Task<Msg> {
     }
     let request = request_for(pane);
     app.chat.switching = true;
+    app.chat.switch_request = app.chat.switch_request.saturating_add(1);
+    let switch_request = app.chat.switch_request;
     let homes = app.locations.sessions.clone();
     Task::perform(
         async move { read_log(homes.as_ref(), request, None) },
-        move |result| Msg::ChatSwitched(to, result),
+        move |result| Msg::ChatSwitched(to, switch_request, result),
     )
 }
 
@@ -224,27 +359,83 @@ pub(super) fn begin_switch(app: &mut App, to: SessionId) -> Task<Msg> {
 pub(super) fn finish_switch(
     app: &mut App,
     to: SessionId,
+    request: u64,
     result: Result<LogRead, String>,
 ) -> Task<Msg> {
-    app.chat.switching = false;
+    if app.layout != Layout::Chat || !app.chat.switching || app.chat.switch_request != request {
+        return Task::none();
+    }
     let read = match result {
         Ok(read) => read,
         Err(error) => {
+            app.chat.switching = false;
             app.chat.error = Some(format!("The chat could not be handed over: {error}"));
             return Task::none();
         }
     };
     let Some(index) = position(app, to) else {
+        app.chat.switching = false;
         return Task::none();
     };
-    let (name, kind) = (app.panes[index].name.clone(), app.panes[index].kind);
+    let kind = app.panes[index].kind;
     let handover = build_handover(app, to, kind);
-    let text = match handover_text(app, &handover) {
-        Ok(text) => text,
+    if delivery(&handover) == Delivery::Inline {
+        return complete_switch(app, to, read, handover.clone(), handover.text.clone(), None);
+    }
+    let name = format!(
+        "handover-{}-{}.md",
+        app.chat.active_session().map_or(0, |session| session.0),
+        now_millis()
+    );
+    let folder = std::env::temp_dir().join(HANDOVER_DIR);
+    let text = handover.text.clone();
+    Task::perform(
+        async move { write_handover(&folder, &name, &text).map_err(|error| error.to_string()) },
+        move |result| Msg::HandoverWritten(to, request, read, handover, result),
+    )
+}
+
+/// The handover file was written; only now switch the chat and send its pointer.
+pub(super) fn handover_written(
+    app: &mut App,
+    to: SessionId,
+    request: u64,
+    read: LogRead,
+    handover: Handover,
+    result: Result<PathBuf, String>,
+) -> Task<Msg> {
+    if app.layout != Layout::Chat || !app.chat.switching || app.chat.switch_request != request {
+        return Task::none();
+    }
+    let path = match result {
+        Ok(path) => path,
         Err(error) => {
-            app.chat.error = Some(format!("Could not hand the chat to {name}: {error}"));
+            app.chat.switching = false;
+            app.chat.error = Some(format!("Could not save the handover transcript: {error}"));
             return Task::none();
         }
+    };
+    let text = pointer_prompt(&handover, &path);
+    complete_switch(app, to, read, handover, text, Some(path))
+}
+
+fn complete_switch(
+    app: &mut App,
+    to: SessionId,
+    read: LogRead,
+    handover: Handover,
+    text: String,
+    path: Option<PathBuf>,
+) -> Task<Msg> {
+    let Some(index) = position(app, to) else {
+        app.chat.switching = false;
+        return Task::none();
+    };
+    let kind = app.panes[index].kind;
+    let Some(bytes) = composer_bytes(&text) else {
+        app.chat.switching = false;
+        app.chat.error = Some("The handover transcript is empty.".into());
+        return Task::none();
     };
     app.chat.switch(
         to,
@@ -252,17 +443,41 @@ pub(super) fn finish_switch(
         read.handovers,
         divider_text(kind.label(), &handover),
     );
+    app.chat.handover_file = path;
     app.focused = index;
     app.chat.error = None;
-    app.send(Message::Input {
-        session: to,
-        bytes: composer_bytes(&text).unwrap_or_default(),
-    });
+    app.chat.switching = false;
+    app.send(Message::Input { session: to, bytes });
     Task::batch([
         submit_later(to, kind),
         read_active(app),
         commands_for_active(app),
     ])
+}
+
+/// Opens Explorer on the last handover transcript, when one was written.
+pub(super) fn reveal_handover(app: &App) -> Task<Msg> {
+    let Some(path) = app.chat.handover_file.clone() else {
+        return Task::none();
+    };
+    Task::perform(
+        async move {
+            let resolved = std::fs::canonicalize(&path)
+                .map_err(|error| format!("Could not find the handover transcript: {error}"))?;
+            let plain = resolved.to_string_lossy();
+            let plain = plain
+                .strip_prefix(r"\\?\UNC\")
+                .map(|tail| format!(r"\\{tail}"))
+                .or_else(|| plain.strip_prefix(r"\\?\").map(str::to_string))
+                .unwrap_or_else(|| plain.into_owned());
+            std::process::Command::new("explorer.exe")
+                .arg(format!("/select,{plain}"))
+                .spawn()
+                .map_err(|error| format!("Could not reveal the handover transcript: {error}"))?;
+            Ok(())
+        },
+        Msg::Notified,
+    )
 }
 
 fn build_handover(app: &App, to: SessionId, kind: Kind) -> Handover {
@@ -292,21 +507,6 @@ fn build_handover(app: &App, to: SessionId, kind: Kind) -> Handover {
         }
         None => join_handover(&project, &app.chat.rows()),
     }
-}
-
-/// The text typed into the agent: the handover itself when it is short, otherwise a line pointing at the file it was written to.
-fn handover_text(app: &App, handover: &Handover) -> Result<String, String> {
-    if delivery(handover) == Delivery::Inline {
-        return Ok(handover.text.clone());
-    }
-    let name = format!(
-        "handover-{}-{}.md",
-        app.chat.active_session().map_or(0, |session| session.0),
-        now_millis()
-    );
-    let dir = std::env::temp_dir().join(HANDOVER_DIR);
-    let path = write_handover(&dir, &name, &handover.text).map_err(|error| error.to_string())?;
-    Ok(pointer_prompt(handover, &path))
 }
 
 /// Reads the active agent's log again while the chat is open and its last read is a second old.

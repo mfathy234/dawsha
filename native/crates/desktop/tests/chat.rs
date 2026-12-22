@@ -339,3 +339,57 @@ fn keys_do_not_reach_a_terminal_while_the_chat_layout_is_shown() {
     let _ = update(&mut app, Msg::Key(event));
     assert!(app.unsent.is_empty());
 }
+
+#[test]
+fn chat_image_attachment_is_previewed_and_sent_as_a_quoted_path() {
+    let mut app = app_with(&[(1, "cmd.exe /k claude")]);
+    app.layout = Layout::Chat;
+    app.chat.start(FIRST, Kind::Claude);
+    let request = app.chat.attachment_request;
+    let path = std::env::temp_dir()
+        .join(format!(
+            "dawsha-native-{}-screen capture.png",
+            std::process::id()
+        ))
+        .to_string_lossy()
+        .into_owned();
+    let attachment = dawsha_desktop::chat::ChatAttachment {
+        path: path.clone(),
+        bytes: vec![137, 80, 78, 71, 13, 10, 26, 10],
+    };
+    let _ = update(
+        &mut app,
+        Msg::ChatImagePicked(FIRST, request, Ok(Some(attachment.clone()))),
+    );
+    assert_eq!(app.chat.attachments, vec![attachment]);
+
+    app.chat.attachment_request = app.chat.attachment_request.saturating_add(1);
+    let stale = dawsha_desktop::chat::ChatAttachment {
+        path: std::env::temp_dir()
+            .join(format!("dawsha-native-{}-old.png", std::process::id()))
+            .to_string_lossy()
+            .into_owned(),
+        bytes: vec![137, 80, 78, 71, 13, 10, 26, 10],
+    };
+    let _ = update(
+        &mut app,
+        Msg::ChatImagePicked(FIRST, request, Ok(Some(stale))),
+    );
+    assert_eq!(
+        app.chat.attachments.len(),
+        1,
+        "late picker result is ignored"
+    );
+    {
+        let _view = dawsha_desktop::view::view(&app, iced::window::Id::unique());
+    }
+
+    let _ = update(&mut app, Msg::ChatDraft("Please inspect this image".into()));
+    let _ = update(&mut app, Msg::ChatSend);
+    assert!(matches!(
+        app.unsent.as_slice(),
+        [Message::Input { session: FIRST, bytes }]
+            if String::from_utf8_lossy(bytes).starts_with(&format!("\"{path}\" Please inspect this image"))
+    ));
+    assert!(app.chat.attachments.is_empty());
+}

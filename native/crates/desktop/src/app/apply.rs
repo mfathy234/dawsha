@@ -84,7 +84,19 @@ pub fn apply(app: &mut App, message: Message) -> bool {
         }
         Message::Notice { text } => app.status = text,
         Message::Recordings { entries } => app.panel.recordings.entries = Some(entries),
-        Message::Deleted { .. } => app.send(Message::ListRecordings),
+        Message::Deleted { removed } => {
+            if app.panel.recordings.delete_all_pending {
+                match usize::try_from(removed) {
+                    Ok(removed) => super::recordings::delete_all_finished(app, Ok(removed)),
+                    Err(_) => super::recordings::delete_all_finished(
+                        app,
+                        Err("The supervisor returned an invalid recording count.".into()),
+                    ),
+                }
+            } else {
+                app.send(Message::ListRecordings);
+            }
+        }
         Message::Bye => {
             app.link = None;
             app.status = "This window was replaced by a newer Dawsha Native window.".into();

@@ -63,9 +63,10 @@ mod worktrees;
 use self::clips::{clip_dialog, clips_menu};
 use self::companion::{pip, pip_for};
 use self::dialogs::{
-    account_dialog, bridge_dialog, confirm_dialog, recording_dialog, update_dialog,
+    account_dialog, bridge_dialog, confirm_dialog, recording_dialog, recordings_all_dialog,
+    update_dialog,
 };
-use self::menus::{folder_menu, resume_menu};
+use self::menus::{folder_menu, resume_menu, shell_history_menu};
 use self::mini::mini_window;
 use self::notify_history::{notes_clear_dialog, notes_menu};
 use self::panel::panel;
@@ -111,6 +112,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     }
     if app.show_resume {
         layers = layers.push(resume_menu(app, p));
+    }
+    if app.shell_history.open {
+        layers = layers.push(shell_history_menu(app, p));
     }
     if app.show_new {
         layers = layers.push(new_session_menu(app, p));
@@ -166,6 +170,9 @@ fn main_view(app: &App) -> Element<'_, Msg> {
     }
     if let Some(delete) = &app.panel.recordings.confirm {
         layers = layers.push(recording_dialog(delete, p));
+    }
+    if let Some(count) = app.panel.recordings.confirm_all_count {
+        layers = layers.push(recordings_all_dialog(count, p));
     }
     if let (true, Some(version)) = (app.update_confirm, app.update.version.as_deref()) {
         layers = layers.push(update_dialog(version, p));
