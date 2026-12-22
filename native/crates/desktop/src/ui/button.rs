@@ -466,7 +466,7 @@ pub fn icon_btn_badged<'a, M: Clone + 'a>(
     iced::widget::stack![button, badge].into()
 }
 
-/// A list entry of two lines that wrap instead of being cut; `selected` raises it.
+/// A list entry of two lines, each ending in "…" when it does not fit; `selected` raises it.
 pub fn block_row<'a, M: Clone + 'a>(
     look: &Look,
     title: impl Into<String>,
@@ -476,10 +476,8 @@ pub fn block_row<'a, M: Clone + 'a>(
 ) -> Element<'a, M> {
     let look = *look;
     let words = iced::widget::column![
-        super::typo::tc(&look, Role::Label, Ink::Text, title.into())
-            .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
-        super::typo::tc(&look, Role::Caption, Ink::Text3, detail.into())
-            .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
+        super::list::fit_line(&look, Role::Label, Ink::Text, title.into()),
+        super::list::fit_line(&look, Role::Caption, Ink::Text3, detail.into()),
     ]
     .spacing(1);
     super::press::press(container(words).width(Length::Fill))
@@ -496,18 +494,27 @@ pub fn block_row<'a, M: Clone + 'a>(
         .into()
 }
 
-/// A full-width drop-down trigger whose chosen words wrap onto as many lines as they need.
-pub fn wrap_select<'a, M: Clone + 'a>(
+/// A full-width drop-down trigger: the choice on one line and, when there is any, its detail under it.
+pub fn detail_select<'a, M: Clone + 'a>(
     look: &Look,
-    label: impl Into<String>,
+    title: impl Into<String>,
+    detail: Option<String>,
     open: bool,
     on_press: M,
 ) -> Element<'a, M> {
     let look = *look;
+    let title = title.into();
+    let words = match detail {
+        Some(detail) => iced::widget::column![
+            super::list::fit_line(&look, Role::Body, Ink::Text, title),
+            super::list::fit_line(&look, Role::Caption, Ink::Text3, detail),
+        ],
+        None => iced::widget::column![super::typo::tc(&look, Role::Body, Ink::Text, title)],
+    }
+    .width(Length::Fill)
+    .spacing(1);
     let face = row![
-        super::typo::tc(&look, Role::Body, Ink::Text, label.into())
-            .width(Length::Fill)
-            .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
+        words,
         super::icon_sized(
             if open {
                 super::icons::CHEVRON_UP

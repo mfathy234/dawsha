@@ -55,8 +55,8 @@ pub(super) fn profiler_view(files: &FilesState, p: Palette) -> Element<'_, Msg> 
         .into()
 }
 
-fn process_label(process: &ProfilerProcess) -> String {
-    let mut label = format!("{} · PID {}", process.name, process.pid);
+fn process_detail(process: &ProfilerProcess) -> String {
+    let mut label = format!("PID {}", process.pid);
     if let Some(run) = &process.run {
         label.push_str(&format!(" · {run}"));
     }
@@ -72,11 +72,12 @@ fn target<'a>(state: &ProfilerState, look: &Look) -> Element<'a, Msg> {
     } else {
         "Pick a .NET process"
     };
-    let trigger = ui::wrap_select(
+    let trigger = ui::detail_select(
         look,
         state
             .selected()
-            .map_or_else(|| none.to_owned(), process_label),
+            .map_or_else(|| none.to_owned(), |process| process.name.clone()),
+        state.selected().map(process_detail),
         state.target_open,
         act(FilesMsg::ProfilerTargetToggle),
     );
@@ -86,10 +87,7 @@ fn target<'a>(state: &ProfilerState, look: &Look) -> Element<'a, Msg> {
             rows = rows.push(ui::block_row(
                 look,
                 process.name.clone(),
-                process_label(process)
-                    .trim_start_matches(&process.name)
-                    .trim_start_matches(" · ")
-                    .to_owned(),
+                process_detail(process),
                 state.selected_pid == Some(process.pid),
                 act(FilesMsg::ProfilerSelect(process.pid)),
             ));
@@ -109,10 +107,10 @@ fn actions<'a>(state: &ProfilerState, look: &Look) -> Element<'a, Msg> {
             .size(Size::Sm)
             .on_press_maybe(message.map(act))
     };
-    if let Some(recording) = state.status.as_ref().and_then(|s| s.recording.as_ref()) {
+    if state.status.as_ref().is_some_and(|s| s.recording.is_some()) {
         return button(
             Kind::Primary,
-            format!("Recording {}", ui::dialog::shorten(&recording.name, 20)),
+            "Show recording".to_owned(),
             Some(FilesMsg::ProfilerStage(Some(ProfilerTab::Flame))),
         )
         .into();
@@ -232,14 +230,11 @@ fn traces<'a>(state: &ProfilerState, look: &Look) -> Element<'a, Msg> {
             if let Some(ms) = trace.duration_ms {
                 title.push_str(&format!(", {:.1} s", ms / 1000.0));
             }
-            let mut detail = format!(
-                "{} · {:.1} MB",
-                trace.label,
-                trace.bytes as f64 / 1_048_576.0
-            );
+            let mut detail = format!("{:.1} MB", trace.bytes as f64 / 1_048_576.0);
             if let Some(samples) = trace.samples {
                 detail.push_str(&format!(" · {} samples", grouped(samples)));
             }
+            detail.push_str(&format!(" · {}", trace.label));
             ui::block_row(
                 look,
                 title,
@@ -262,10 +257,10 @@ fn heaps<'a>(state: &ProfilerState, look: &Look) -> Element<'a, Msg> {
                 look,
                 format!("Snapshot {}", index + 1),
                 format!(
-                    "{} · {} · {} MB",
-                    heap.label,
+                    "{} · {} MB · {}",
                     clock(heap.at),
-                    heap.megabytes
+                    heap.megabytes,
+                    heap.label
                 ),
                 false,
                 act(FilesMsg::ProfilerPickHeap(heap.id.clone())),
@@ -289,7 +284,7 @@ pub(super) fn grouped(value: u64) -> String {
     let digits = value.to_string();
     let mut out = String::new();
     for (index, digit) in digits.chars().enumerate() {
-        if index > 0 && (digits.len() - index) % 3 == 0 {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
             out.push(',');
         }
         out.push(digit);
