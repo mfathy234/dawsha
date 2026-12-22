@@ -72,7 +72,7 @@ impl Plan {
 }
 
 const SEGMENTS: f32 = 188.0;
-const VIEW_BUTTON: f32 = 64.0;
+const VIEW_BUTTON: f32 = 84.0;
 const NEEDS: f32 = 104.0;
 const UPDATE: f32 = 128.0;
 const ACCOUNT: f32 = 130.0;
@@ -173,6 +173,7 @@ fn context<'a>(app: &'a App, look: &Look, view_button: bool) -> Element<'a, Msg>
         group = group.push(
             ui::btn(look, Kind::Ghost, "View")
                 .size(Size::Sm)
+                .trailing(icons::CHEVRON_DOWN)
                 .on_press(Msg::ToggleViewMenu),
         );
     }

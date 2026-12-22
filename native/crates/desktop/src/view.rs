@@ -42,6 +42,7 @@ mod missions;
 mod missions_details;
 mod missions_wizard;
 mod notify_history;
+mod pane_head;
 mod panel;
 mod pr_watch;
 mod recordings;
@@ -250,7 +251,17 @@ fn grid(app: &App, p: Palette) -> Element<'_, Msg> {
         let Some(pane) = app.panes.get(i) else {
             continue;
         };
-        let placed = container(pane_view(app, pane, i, rect.w, rect.h, p)).padding(Padding {
+        let placed = container(pane_view(
+            app,
+            pane,
+            i,
+            iced::Rectangle::new(
+                iced::Point::new(rect.x, rect.y),
+                iced::Size::new(rect.w, rect.h),
+            ),
+            p,
+        ))
+        .padding(Padding {
             top: rect.y,
             left: rect.x,
             right: 0.0,
@@ -281,12 +292,11 @@ fn pane_view<'a>(
     app: &'a App,
     pane: &'a Pane,
     i: usize,
-    w: f32,
-    h: f32,
+    rect: iced::Rectangle,
     p: Palette,
 ) -> Element<'a, Msg> {
     let focused = i == app.focused;
-    let header = pane_header(app, pane, i, p);
+    let header = pane_head::pane_header(app, pane, i, rect, p);
     let body = mouse_area(terminal_text(app, pane, focused, p))
         .on_move(move |point| Msg::Hover(i, point))
         .on_press(Msg::Press(i))
@@ -295,99 +305,13 @@ fn pane_view<'a>(
         .on_scroll(move |delta| Msg::Wheel(i, delta));
     let look = crate::ui::Look::new(p);
     let body = container(body).padding(PANE_PAD).height(Length::Fill);
-    crate::ui::pane_frame(&look, focused, pane.ended(), header, body.into(), w, h)
-}
-
-fn pane_header<'a>(app: &'a App, pane: &'a Pane, i: usize, p: Palette) -> Element<'a, Msg> {
-    use crate::ui::{self, Ink, Role, Tone};
-    let focused = i == app.focused;
-    let base = ui::Look::new(p);
-    let look = if focused { base.on_anchor() } else { base };
-    let mut lead: Vec<Element<'a, Msg>> = vec![
-        home_marks::agent_mark(&look, pane.kind, app.settings.theme),
-        ui::pane_title(&look, focused, format!("{} · {}", i + 1, pane.name)).into(),
-    ];
-    if let Some(launch) = pane.launch.as_ref() {
-        if let Some(status) = app
-            .pane_git_roots
-            .get(&launch.cwd)
-            .and_then(|root| app.pane_git_status.get(root))
-            .or_else(|| app.pane_git_status.get(&launch.cwd))
-        {
-            match status {
-                crate::app::PaneGitStatus::Ready(status) => {
-                    if let Some(branch) = status.info.branch.as_deref() {
-                        lead.push(
-                            ui::btn(&look, crate::ui::Kind::Ghost, branch.to_string())
-                                .on_press(Msg::OpenPaneGit(i))
-                                .into(),
-                        );
-                        lead.push(
-                            ui::chip(
-                                &look,
-                                Tone::Muted,
-                                format!(
-                                    "{} changed · ↑{} ↓{}",
-                                    status.info.files.len(),
-                                    status.info.ahead,
-                                    status.info.behind
-                                ),
-                            )
-                            .into(),
-                        );
-                    }
-                }
-                crate::app::PaneGitStatus::Failed(error) => {
-                    lead.push(ui::chip(&look, Tone::Needs, format!("Git: {error}")).into());
-                }
-                crate::app::PaneGitStatus::NotRepository => {}
-            }
-        }
-    }
-    lead.extend(pr_watch::header_items(app, pane, &look));
-    let ink = if focused { Ink::Anchor } else { Ink::Needs };
-    if let Some(code) = pane.exit {
-        let note = match code {
-            Some(c) => format!("Ended with code {c}. Press Enter to close."),
-            None => "Ended. Press Enter to close.".to_string(),
-        };
-        let tone = if focused {
-            Tone::NeedsOnDark
-        } else {
-            Tone::Needs
-        };
-        lead.push(ui::chip(&look, tone, note).into());
-    } else if pane.offset > 0 {
-        lead.push(
-            ui::line(
-                &look,
-                Role::Secondary,
-                ink,
-                format!(
-                    "{} lines back. Type or Shift+PageDown to return.",
-                    pane.offset
-                ),
-            )
-            .into(),
-        );
-    }
-    ui::pane_header(
+    crate::ui::pane_frame(
         &look,
         focused,
-        lead,
-        vec![close_button(i, look)],
-        Msg::Focus(i),
-    )
-}
-
-/// The close button of a session: asks before closing.
-fn close_button<'a>(i: usize, look: crate::ui::Look) -> Element<'a, Msg> {
-    crate::ui::icon_btn(
-        &look,
-        crate::ui::icons::CLOSE,
-        "Close session",
-        crate::ui::IconSize::Sm,
-        false,
-        Some(Msg::AskClose(i)),
+        pane.ended(),
+        header,
+        body.into(),
+        rect.width,
+        rect.height,
     )
 }

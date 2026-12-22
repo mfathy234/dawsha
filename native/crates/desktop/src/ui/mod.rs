@@ -57,7 +57,7 @@ pub use list::{
 pub use look::{Ink, Look};
 pub use markdown::{image_preview, markdown_table, markdown_text, svg_preview};
 pub use menu::{menu, menu_group, menu_item, menu_separator, popup_layer, toast, Anchor};
-pub use pane::{pane_frame, pane_header, pane_title};
+pub use pane::{pane_frame, pane_header, pane_title, state_mark};
 pub use segmented::{segment, segmented, SegStyle};
 pub use select::{menu as select_menu, select as select_button};
 pub use states::{

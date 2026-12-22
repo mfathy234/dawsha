@@ -122,6 +122,7 @@ pub fn apply(app: &mut App, message: Message) -> bool {
                 let launch = app.launches.remove(&snapshot.session);
                 let mut pane = Pane::new(snapshot, kind);
                 pane.launch = launch;
+                pane.folder = app.settings.folder.clone();
                 pane.baseline = app
                     .settings
                     .session_baselines

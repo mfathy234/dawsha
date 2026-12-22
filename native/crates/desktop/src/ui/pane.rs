@@ -5,12 +5,18 @@ use super::card::{anchor_style, card_style};
 use super::look::{alpha, Ink, Look};
 use super::tokens::*;
 use super::typo::{line, Role};
+use crate::frame::model::State;
 use iced::border::Radius;
 use iced::widget::{column, container, row, Space};
 use iced::{Background, Border, Element, Length, Padding};
 
 /// The pane header's height.
 pub const PANE_HEADER: f32 = 36.0;
+
+/// The state pill's height.
+const STATE_HEIGHT: f32 = 22.0;
+/// The state pill's side padding.
+pub const STATE_PAD: f32 = 8.0;
 
 /// The pane title: `card_title`, anchor ink when focused, never wrapping.
 pub fn pane_title<'a>(
@@ -53,6 +59,7 @@ pub fn pane_header<'a, M: Clone + 'a>(
     let face = container(bar)
         .width(Length::Fill)
         .height(Length::Fixed(PANE_HEADER))
+        .align_y(iced::alignment::Vertical::Center)
         .padding(Padding {
             top: 0.0,
             right: 6.0,
@@ -80,6 +87,59 @@ pub fn pane_header<'a, M: Clone + 'a>(
         .width(Length::Fill)
         .on_press(on_focus)
         .into()
+}
+
+/// A session's state in a pane header: a pill with a dot (a ring while idle) and its word, tinted
+/// while the session works or waits. Without the word, the pill says it in a tooltip.
+pub fn state_mark<'a, M: 'a>(look: &Look, state: State, worded: bool) -> Element<'a, M> {
+    let color = match state {
+        State::Needs => look.p.needs,
+        State::Working => look.p.working,
+        State::Done => look.p.done,
+        State::Exited => look.p.err,
+        State::Idle => look.p.text3,
+    };
+    let hollow = state == State::Idle;
+    let word = worded.then(|| state.label());
+    let dot = container(Space::new())
+        .width(Length::Fixed(8.0))
+        .height(Length::Fixed(8.0))
+        .style(move |_| container::Style {
+            background: (!hollow).then_some(Background::Color(color)),
+            border: Border {
+                color,
+                width: 1.5,
+                radius: R_PILL.into(),
+            },
+            ..container::Style::default()
+        });
+    let fill = if hollow {
+        alpha(look.p.text, 7.0)
+    } else {
+        alpha(color, 14.0)
+    };
+    let mut content = row![dot]
+        .spacing(SP1 + 2.0)
+        .align_y(iced::Alignment::Center);
+    if let Some(word) = word {
+        content = content.push(line(look, Role::Secondary, Ink::Text2, word));
+    }
+    let pill = container(content)
+        .height(Length::Fixed(STATE_HEIGHT))
+        .padding(Padding::from([0.0, STATE_PAD]))
+        .align_y(iced::alignment::Vertical::Center)
+        .style(move |_| container::Style {
+            background: Some(Background::Color(fill)),
+            border: Border {
+                radius: R_PILL.into(),
+                ..Border::default()
+            },
+            ..container::Style::default()
+        });
+    match word {
+        None => super::tip_on(look, pill, state.label()),
+        Some(_) => pill.into(),
+    }
 }
 
 /// The pane frame: header over body, on the terminal background, radius 18. A focused pane gets

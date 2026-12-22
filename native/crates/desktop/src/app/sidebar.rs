@@ -31,6 +31,22 @@ pub enum Menu {
     Session(u64, f32),
     /// The sessions of a project on the rail.
     Flyout(String, f32),
+    /// A pane header's actions: the session, and where the menu's right edge and top are.
+    Pane(u64, f32, f32),
+}
+
+impl Menu {
+    /// Whether both menus belong to the same button, wherever it has scrolled to.
+    pub fn same_target(&self, other: &Menu) -> bool {
+        match (self, other) {
+            (Menu::Sort(_), Menu::Sort(_)) => true,
+            (Menu::Project(a, _), Menu::Project(b, _))
+            | (Menu::Flyout(a, _), Menu::Flyout(b, _)) => a == b,
+            (Menu::Session(a, _), Menu::Session(b, _)) => a == b,
+            (Menu::Pane(a, ..), Menu::Pane(b, ..)) => a == b,
+            _ => false,
+        }
+    }
 }
 
 /// The row under the pointer.
@@ -104,6 +120,14 @@ pub enum SidebarMsg {
     Fold(String),
     /// Open or close a project of the "No sessions" group.
     Quiet(String),
+    /// A pane header's Chat: focus the session and open its chat.
+    PaneChat(u64),
+    /// A pane header's restore button: back to the grid.
+    Restore,
+    /// Show only this session's pane.
+    Maximize(u64),
+    /// A pane header's "In this chat": the side panel on this session.
+    PaneInfo(u64),
     /// Fold the sidebar to the rail, or open it.
     Collapse,
     /// Open the side panel on this tab.
@@ -164,13 +188,19 @@ pub(super) fn tick(app: &mut App, now: Instant) -> Task<Msg> {
     app.sidebar.checking = true;
     Task::perform(
         async move {
-            folders
-                .into_iter()
-                .map(|folder| {
-                    let found = std::path::Path::new(&folder).is_dir();
-                    (folder, found)
-                })
-                .collect()
+            let check = move || {
+                folders
+                    .into_iter()
+                    .map(|folder| {
+                        let found = std::path::Path::new(&folder).is_dir();
+                        (folder, found)
+                    })
+                    .collect()
+            };
+            // A check that could not run says nothing is missing.
+            tokio::task::spawn_blocking(check)
+                .await
+                .unwrap_or_else(|_| Vec::new())
         },
         |found| Msg::Sidebar(SidebarMsg::Checked(found)),
     )

@@ -485,6 +485,8 @@ pub struct App {
     pub setup_patterns_editor: text_editor::Content,
     /// Manifest based commands offered for the selected folder.
     pub setup_commands: Vec<dawsha_workspace::DetectedCommand>,
+    /// Why the folder's worktree setup could not be read, shown in Settings only.
+    pub setup_note: String,
     /// Cache of the main Git checkout for local-file setup reads and saves.
     pub setup_checkouts: dawsha_workspace::MainCheckouts,
     /// Prompts waiting for the agent of a new worktree to start.
@@ -1055,6 +1057,7 @@ impl App {
             setup_command_editor,
             setup_patterns_editor,
             setup_commands: Vec::new(),
+            setup_note: String::new(),
             setup_checkouts: dawsha_workspace::MainCheckouts::new(),
             pending_prompts: Vec::new(),
             main_window: None,
@@ -1451,7 +1454,7 @@ pub fn update(app: &mut App, msg: Msg) -> Task<Msg> {
         Msg::ChatSwitched(to, result) => return chat::finish_switch(app, to, result),
         Msg::WindowFocus(focused) => return windows::focus_changed(app, focused),
         Msg::AwayPoll(facts) => return windows::away_poll(app, facts),
-        Msg::Notified(Err(error)) => app.status = error,
+        Msg::Notified(Err(error)) => app.notes.problem = Some(error),
         Msg::Notified(Ok(())) => {}
         Msg::TodoFeedLoaded(rows) => return todo_feed_loaded(app, rows),
         Msg::TodoFeedScanned(read) => {

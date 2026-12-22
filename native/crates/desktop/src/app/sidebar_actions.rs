@@ -3,6 +3,7 @@
 use super::sidebar::{projects, sessions, SidebarMsg, RENAME_ID};
 use super::{App, Layout, Msg};
 use crate::frame::project::Project;
+use crate::panel::PanelTab;
 use iced::Task;
 
 /// Keeps a project that only its sessions showed, so it can be changed.
@@ -62,6 +63,19 @@ fn open(app: &mut App, session: u64) -> Task<Msg> {
         return focus;
     }
     super::update(app, Msg::SetLayout(Layout::Grid))
+}
+
+/// Focuses a session's pane, then does `next`.
+fn on_pane(app: &mut App, session: u64, next: Msg) -> Task<Msg> {
+    let Some(i) = app
+        .panes
+        .iter()
+        .position(|p| p.snapshot.session.0 == session)
+    else {
+        return Task::none();
+    };
+    let focus = super::update(app, Msg::Focus(i));
+    Task::batch([focus, super::update(app, next)])
 }
 
 fn find_focus(app: &mut App) -> Task<Msg> {
@@ -163,10 +177,11 @@ pub(super) fn update(app: &mut App, msg: SidebarMsg) -> Task<Msg> {
             }
         }
         SidebarMsg::Menu(menu) => {
-            let same =
-                app.sidebar.menu.as_ref().is_some_and(|open| {
-                    std::mem::discriminant(open) == std::mem::discriminant(&menu)
-                });
+            let same = app
+                .sidebar
+                .menu
+                .as_ref()
+                .is_some_and(|open| open.same_target(&menu));
             app.sidebar.menu = (!same).then_some(menu);
         }
         SidebarMsg::Cancel => {
@@ -187,6 +202,20 @@ pub(super) fn update(app: &mut App, msg: SidebarMsg) -> Task<Msg> {
             super::panes::resize_all(app);
         }
         SidebarMsg::Open(session) => return open(app, session),
+        SidebarMsg::PaneChat(session) => {
+            return on_pane(app, session, Msg::SetLayout(Layout::Chat))
+        }
+        SidebarMsg::Maximize(session) => {
+            return on_pane(app, session, Msg::SetLayout(Layout::Focus))
+        }
+        SidebarMsg::Restore => return super::update(app, Msg::SetLayout(Layout::Grid)),
+        SidebarMsg::PaneInfo(session) => {
+            return on_pane(
+                app,
+                session,
+                Msg::Sidebar(SidebarMsg::ShowPanel(PanelTab::Session)),
+            )
+        }
         SidebarMsg::ShowPanel(tab) => {
             app.show_more = false;
             let mut tasks = Vec::new();

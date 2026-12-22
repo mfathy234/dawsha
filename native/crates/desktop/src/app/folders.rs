@@ -43,6 +43,7 @@ pub(super) fn refresh_setup(app: &mut App) {
         app.setup_patterns_editor = iced::widget::text_editor::Content::new();
         app.setup_commands.clear();
         app.setup_command_editor = iced::widget::text_editor::Content::new();
+        app.setup_note.clear();
         return;
     };
     app.setup_command_editor = iced::widget::text_editor::Content::with_text(
@@ -64,11 +65,12 @@ pub(super) fn refresh_setup(app: &mut App) {
             };
             app.setup_patterns_editor = iced::widget::text_editor::Content::with_text(&patterns);
             app.setup_commands = found.commands;
+            app.setup_note.clear();
         }
         Err(error) => {
             app.setup_patterns_editor = iced::widget::text_editor::Content::new();
             app.setup_commands.clear();
-            app.status = error;
+            app.setup_note = error;
         }
     }
 }

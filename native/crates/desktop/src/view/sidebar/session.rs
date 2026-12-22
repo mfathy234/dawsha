@@ -32,7 +32,7 @@ pub(super) fn session<'a>(
     };
     let hover = Hover::Session(session.id);
     let hovered = app.sidebar.hover.as_ref() == Some(&hover) && listing != Listing::Waiting;
-    let mark = super::super::home_marks::agent_mark(look, pane.kind, app.settings.theme);
+    let mark = super::super::pane_head::mark_box(look, app, pane.kind);
     let ink = if listing == Listing::Dimmed {
         Ink::Text3
     } else {

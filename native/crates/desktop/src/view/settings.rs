@@ -460,6 +460,7 @@ fn setup_rows<'a>(app: &'a App, look: Look) -> Element<'a, Msg> {
         vec![],
         column![
             ui::t(&look, Role::Secondary, "New worktrees get their own copies of your local files. Setup runs in the session terminal before the agent starts."),
+            ui::t(&look, Role::Secondary, app.setup_note.as_str()),
             ui::code_editor(&look, &app.setup_patterns_editor, Msg::SetupPatternsEdit, 112.0),
             ui::t(&look, Role::Secondary, "Saved in .worktreeinclude in the main checkout. Use .gitignore patterns, # comments and ! exclusions. Only ignored files inside the repository are copied, up to 50 MB."),
             ui::btn(&look, Kind::Default, "Save local files")

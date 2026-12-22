@@ -7,10 +7,10 @@ use crate::frame::project::Project;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The folder a pane runs in; empty for the home folder.
-fn folder_of(app: &App, pane: &crate::pane::Pane) -> String {
+fn folder_of(pane: &crate::pane::Pane) -> String {
     let folder = match pane.launch.as_ref() {
         Some(launch) => launch.cwd.as_str(),
-        None => app.settings.folder.as_deref().unwrap_or_default(),
+        None => pane.folder.as_deref().unwrap_or_default(),
     };
     crate::recent::clean(folder).unwrap_or_default()
 }
@@ -36,7 +36,7 @@ fn holder<'a>(projects: &'a [Project], folder: &str) -> Option<&'a Project> {
 pub fn projects(app: &App) -> Vec<Project> {
     let mut projects = app.settings.sidebar.projects.clone();
     let current = app.settings.folder.iter().cloned();
-    let open = app.panes.iter().map(|pane| folder_of(app, pane));
+    let open = app.panes.iter().map(folder_of);
     for folder in current.chain(open) {
         if holder(&projects, &folder).is_none() {
             projects.push(Project::new(&folder));
@@ -62,7 +62,7 @@ pub fn sessions(app: &App) -> Vec<Session> {
                 pane: i,
                 id,
                 title: pane.name.clone(),
-                project: holder(&projects, &folder_of(app, pane))
+                project: holder(&projects, &folder_of(pane))
                     .map(|p| p.id.clone())
                     .unwrap_or_default(),
                 state: clock.map_or_else(|| pane_state(pane), |c| c.state),
