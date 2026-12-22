@@ -27,7 +27,7 @@ fn layout<'a>(
     let node = element.as_widget_mut().layout(
         &mut tree,
         renderer,
-        &Limits::new(Size::ZERO, Size::new(f32::from(width), 800.0)),
+        &Limits::new(Size::ZERO, Size::new(width, 800.0)),
     );
     (element, tree, node)
 }
